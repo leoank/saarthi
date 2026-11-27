@@ -125,12 +125,15 @@ async fn main() -> Result<()> {
     authz.load_stored(&db).await.with_context(|| {
         format!("the stored policies; remove the one named with sqlite3 {} \"DELETE FROM policies WHERE id = '...'\"", cli.db.display())
     })?;
+    let authz = Arc::new(authz);
     let hub = Hub {
-        notifier: Arc::new(Notifier::new(cli.ntfy.clone(), db.clone(), cli.no_notify.clone())),
+        notifier: Arc::new(
+            Notifier::new(cli.ntfy.clone(), db.clone(), cli.no_notify.clone()).heard_by(authz.clone()),
+        ),
         db,
         node_tokens: Arc::new(Tokens::load(&cli.node_tokens)?),
         client_tokens: Arc::new(client_tokens),
-        authz: Arc::new(authz),
+        authz,
         claude_tokens: Arc::new(claude_tokens),
         claude_api: Arc::new(saarthi_hub::claude_api::ClaudeApi::new(saarthi_hub::claude_api::UPSTREAM)),
         live: Live::new(),

@@ -48,6 +48,10 @@ $ saarthi-hub … --no-notify turn --no-notify ended
 The kinds are `permission`, `question`, `turn`, `ended` and `usage`. The setting applies
 to both ways of delivery.
 
+Which sessions you hear of is up to the hub's policies: a notification about a session
+reaches a device only if the policies give it `Notify` on that session, so an app's
+sessions can be kept off your phone. See [An app's requests](hub.md#an-apps-requests).
+
 ## Rate-limit alerts
 
 With `--claude-usage` on a node (see [Rate limits](../using/health.md#rate-limits)), the

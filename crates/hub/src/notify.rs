@@ -9,6 +9,10 @@
 //! - each client holding the `Notifications` stream (ADR-0075): the same JSON as an endpoint
 //!   gets, and none to that client's endpoints while it holds one.
 //!
+//! A message about a session reaches a client's stream and endpoints only if the policies
+//! give that client `Notify` on the session, and the ntfy topic only if they give it the
+//! owner (phase item 10); the usage and expiry alerts are about no session and go to all.
+//!
 //! The PermissionRequest itself is the trigger, since Claude Code's own Notification hook
 //! arrives only after it returns (EXP-0001). Sending never blocks the node's stream: each
 //! message goes out on its own task and a failure is only logged; an endpoint that answers
@@ -17,6 +21,7 @@
 use saarthi_proto::event::v1::{Event, EventSource, HealthSample, Metric, PendingKind, PendingRequest, Session};
 use serde_json::{Value, json};
 
+use crate::authz::Authz;
 use crate::db::Db;
 use crate::node_service::now_ms;
 
@@ -37,6 +42,8 @@ pub struct Notifier {
     /// client holds.
     live: tokio::sync::broadcast::Sender<std::sync::Arc<String>>,
     holding: std::sync::Mutex<std::collections::HashMap<String, usize>>,
+    /// Who hears of a session; without it, everyone.
+    authz: Option<std::sync::Arc<Authz>>,
 }
 
 /// A client's hold on the notifications stream, given up when dropped.
@@ -80,7 +87,19 @@ impl Notifier {
             long_turn: std::time::Duration::from_secs(60),
             live: tokio::sync::broadcast::channel(64).0,
             holding: Default::default(),
+            authz: None,
         }
+    }
+
+    /// Sends a message about a session only to whom the policies let hear of it.
+    pub fn heard_by(mut self, authz: std::sync::Arc<Authz>) -> Self {
+        self.authz = Some(authz);
+        self
+    }
+
+    /// Whether `client` (or with `None` the owner, for the ntfy topic) hears this message.
+    pub fn hears(&self, client: Option<&str>, push: &Value) -> bool {
+        hears(self.authz.as_deref(), client, push)
     }
 
     /// Holds the notifications stream for `client` until the returned hold is dropped.
@@ -176,7 +195,8 @@ impl Notifier {
         }
         let body = m.push.to_string();
         let _ = self.live.send(std::sync::Arc::new(body.clone()));
-        let (client, topic, db) = (self.client.clone(), self.topic_url.clone(), self.db.clone());
+        let topic = self.topic_url.clone().filter(|_| self.hears(None, &m.push));
+        let (client, db, authz) = (self.client.clone(), self.db.clone(), self.authz.clone());
         // A client holding the stream has it there; its endpoints would only repeat it.
         let skip: Vec<String> = self.holding.lock().expect("the holders' lock").keys().cloned().collect();
         tokio::spawn(async move {
@@ -194,7 +214,10 @@ impl Notifier {
                 }
             }
             let endpoints = db.push_endpoints_by_client().await.unwrap_or_default();
-            for (endpoint, _) in endpoints.into_iter().filter(|(_, c)| !skip.contains(c)) {
+            let endpoints = endpoints
+                .into_iter()
+                .filter(|(_, c)| !skip.contains(c) && hears(authz.as_deref(), Some(c), &m.push));
+            for (endpoint, _) in endpoints {
                 match client.post(&endpoint).body(body.clone()).send().await {
                     Ok(r) if r.status() == 404 || r.status() == 410 => {
                         tracing::info!(%endpoint, "push endpoint gone; forgetting it");
@@ -208,6 +231,13 @@ impl Notifier {
                 }
             }
         });
+    }
+}
+
+fn hears(authz: Option<&Authz>, client: Option<&str>, push: &Value) -> bool {
+    match (authz, push["node_id"].as_str(), push["session_id"].as_str()) {
+        (Some(authz), Some(node), Some(session)) => authz.notifies(client, node, session),
+        _ => true,
     }
 }
 

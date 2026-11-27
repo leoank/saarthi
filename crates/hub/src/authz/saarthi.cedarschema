@@ -39,6 +39,10 @@ namespace Saarthi {
   // A session (list, watch, search and pending filter on ViewSession).
   action ViewSession, StreamSession, History, SessionAbout in ["read"]
     appliesTo { principal: [Person, Client, App], resource: [Session] };
+  // A notification about the session (a held request, a finished turn, its end) reaching
+  // a client's stream and push endpoints, or the ntfy topic as the owner (phase item 10).
+  action Notify in ["read"]
+    appliesTo { principal: [Person, Client, App], resource: [Session] };
   action Prompt, Interrupt, Unqueue, Resolve, SetModel, Kill, DeleteSession in ["operate"]
     appliesTo { principal: [Person, Client, App], resource: [Session] };
   action Resume in ["operate"]
@@ -65,7 +69,7 @@ namespace Saarthi {
   // A person's own clients and apps (onboarding a device, adding an app).
   action ManageClients in ["manage"]
     appliesTo { principal: [Person, Client], resource: [Person] };
-  // A client's own push registration and notification stream; what reaches it is item 10's.
+  // A client's own push registration and notification stream; what reaches it is Notify's.
   action RegisterPush, Notifications
     appliesTo { principal: [Person, Client, App], resource: [Hub] };
   // The hub: people, tokens, policies, the audit of refusals.

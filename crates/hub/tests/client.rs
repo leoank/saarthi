@@ -1,6 +1,6 @@
 //! What the phone reads besides lists and pending requests: a session's events, stored
 //! ones first and then live, health history, and notifications to an ntfy topic and to a
-//! registered UnifiedPush endpoint.
+//! registered UnifiedPush endpoint, each only where the policies let it be heard.
 
 mod common;
 
@@ -241,5 +241,65 @@ async fn a_client_streams_a_session_reads_health_and_is_notified() {
     post_hook(node.hooks, held.to_string()).await;
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert!(pushed.lock().unwrap().iter().all(|(t, _)| t != "up"));
+    hub.stop();
+}
+
+/// A held request reaches a client's endpoint and stream, and the ntfy topic as the owner,
+/// only where the policies give `Notify` on its session (phase PHS-20261126-f3e51h item 10).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_notification_goes_only_where_the_policies_let_it_be_heard() {
+    let dir = tempfile::tempdir().unwrap();
+    let (ntfy_url, pushed) = fake_ntfy().await;
+    let (hub, addr) = HubProc::start_with(&dir.path().join("hub.db"), "127.0.0.1:0", Some(ntfy_url.clone()));
+    let node = start_node(&addr, "t-node", dir.path(), Duration::from_millis(300)).await;
+    let mut c = ControlServiceClient::connect(format!("http://{addr}")).await.unwrap();
+    let start = json!({"hook_event_name": "UserPromptSubmit", "session_id": "s1", "cwd": "/w", "prompt": "go"});
+    post_hook(node.hooks, start.to_string()).await;
+    loop {
+        let sessions = c.list_sessions(req(ListSessionsRequest::default())).await.unwrap().into_inner().sessions;
+        if sessions.iter().any(|s| s.id == "s1") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let up = ntfy_url.replace("/saarthi", "/up");
+    c.register_push(req(RegisterPushRequest { endpoint: up, unregister: false })).await.unwrap();
+    let held = json!({"hook_event_name": "PermissionRequest", "session_id": "s1",
+                      "tool_name": "Bash", "tool_input": {"command": "make deploy"}})
+    .to_string();
+    // Where the held request went: the topic, the phone's endpoint.
+    let sent = |pushed: &Got| {
+        let got = pushed.lock().unwrap();
+        (
+            got.iter().any(|(t, _)| t == "test-node: allow Bash?"),
+            got.iter().any(|(t, b)| t == "up" && b.contains("make deploy")),
+        )
+    };
+    let policies = c.clone();
+    let only = async |id: &str, policy: &str| {
+        let mut c = policies.clone();
+        let listed = c.list_policies(req(ListPoliciesRequest {})).await.unwrap().into_inner();
+        for p in listed.stored {
+            c.delete_policy(req(DeletePolicyRequest { id: p.id })).await.unwrap();
+        }
+        c.set_policy(req(SetPolicyRequest { id: id.into(), text: policy.into() })).await.unwrap();
+        pushed.lock().unwrap().clear();
+        post_hook(node.hooks, held.clone()).await;
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        sent(&pushed)
+    };
+
+    // The phone silenced: the owner's topic still has it.
+    let phone = r#"forbid (principal == Saarthi::Client::"test-client", action == Saarthi::Action::"Notify", resource);"#;
+    assert_eq!(only("quiet-phone", phone).await, (true, false));
+    // The topic silenced: the phone still has it.
+    let topic = r#"forbid (principal == Saarthi::Person::"owner", action == Saarthi::Action::"Notify", resource);"#;
+    assert_eq!(only("quiet-topic", topic).await, (false, true));
+
+    // Holding the stream, the phone gets nothing it may not hear, only the heartbeat.
+    let mut stream = c.notifications(req(NotificationsRequest {})).await.unwrap().into_inner();
+    assert_eq!(only("quiet-phone", phone).await, (true, false));
+    let next = tokio::time::timeout(Duration::from_millis(300), stream.message()).await;
+    assert!(next.is_err() || next.unwrap().unwrap().unwrap().push_json.is_empty());
     hub.stop();
 }

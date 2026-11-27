@@ -288,13 +288,18 @@ impl ControlService for Hub {
         let client = self.client(&request)?;
         self.authz.check(&client, "Notifications", Res::Hub, json!({}))?;
         let mut held = self.notifier.hold(&client);
+        let notifier = self.notifier.clone();
         tracing::info!(%client, "holds the notifications stream");
         let stream = async_stream(move |tx| async move {
             let mut beat = tokio::time::interval(NOTIFICATION_BEAT);
             loop {
                 let next = tokio::select! {
                     m = held.messages.recv() => match m {
-                        Ok(m) => m.to_string(),
+                        // Only what the policies let this client hear of (phase item 10).
+                        Ok(m) => match serde_json::from_str(&m) {
+                            Ok(push) if !notifier.hears(Some(&client), &push) => continue,
+                            _ => m.to_string(),
+                        },
                         // Missed some: carry on with the next; what was missed shows in the app.
                         Err(RecvError::Lagged(_)) => continue,
                         Err(RecvError::Closed) => return,

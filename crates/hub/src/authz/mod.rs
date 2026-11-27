@@ -172,6 +172,17 @@ impl Authz {
         self.decide(uid("Client", client), action, res, context).unwrap_or(false)
     }
 
+    /// Whether a notification about a session reaches `client`, or with `None` the owner,
+    /// who the ntfy topic is for (phase item 10).
+    pub fn notifies(&self, client: Option<&str>, node: &str, session: &str) -> bool {
+        let principal = match client {
+            Some(c) => uid("Client", c),
+            None => uid("Person", OWNER),
+        };
+        self.decide(principal, "Notify", Res::Session { node, id: session }, json!({}))
+            .unwrap_or(false)
+    }
+
     fn decide(&self, principal: EntityUid, action: &str, res: Res, context: Value) -> Result<bool> {
         let action = EntityUid::from_type_name_and_id("Saarthi::Action".parse()?, action.parse()?);
         let context = Context::from_json_value(context, Some((&self.schema, &action)))
@@ -424,6 +435,40 @@ mod tests {
         a.set_session("n1", &s).unwrap();
         assert!(!a.allows("phone", "Kill", res, json!({})));
         assert!(a.allows("phone", "Prompt", res, json!({})));
+    }
+
+    /// Phase item 10: an app's sessions answered by the app alone and kept off the owner's
+    /// phone and topic, while the owner's own sessions are untouched; by default both hear.
+    #[test]
+    fn an_apps_requests_are_answered_and_heard_where_the_policies_say() {
+        let app = r#"
+            @id("ci-answers-alone")
+            forbid (principal, action == Saarthi::Action::"Resolve", resource is Saarthi::Session)
+            when { resource.launched_by == "client:ci" }
+            unless { principal == Saarthi::Client::"ci" };
+            @id("ci-quiet")
+            forbid (principal, action == Saarthi::Action::"Notify", resource is Saarthi::Session)
+            when { resource.launched_by == "client:ci" }
+            unless { principal == Saarthi::Client::"ci" };
+        "#;
+        let a = Authz::new(DEFAULT_POLICIES, ["phone", "ci"], []).unwrap();
+        a.set_node("n1", &[]).unwrap();
+        for (id, by) in [("s1", "client:phone"), ("s2", "client:ci")] {
+            a.set_session("n1", &Session { id: id.into(), launched_by: by.into(), ..Default::default() }).unwrap();
+        }
+        let ci = Res::Session { node: "n1", id: "s2" };
+        assert!(a.allows("phone", "Resolve", ci, json!({})));
+        assert!(a.notifies(Some("phone"), "n1", "s2") && a.notifies(None, "n1", "s2"));
+
+        a.set_stored(vec![("ci".into(), app.into())]).unwrap();
+        assert!(!a.allows("phone", "Resolve", ci, json!({})));
+        assert!(a.allows("ci", "Resolve", ci, json!({})));
+        assert!(!a.notifies(Some("phone"), "n1", "s2") && !a.notifies(None, "n1", "s2"));
+        assert!(a.notifies(Some("ci"), "n1", "s2"));
+        // Still a session the phone reads, and the phone's own as before.
+        assert!(a.allows("phone", "ViewSession", ci, json!({})));
+        assert!(a.allows("phone", "Resolve", Res::Session { node: "n1", id: "s1" }, json!({})));
+        assert!(a.notifies(Some("phone"), "n1", "s1") && a.notifies(None, "n1", "s1"));
     }
 
     #[test]

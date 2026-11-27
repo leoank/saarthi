@@ -147,9 +147,14 @@ impl HubProc {
                 .unwrap();
                 authz.fill(&db).await.unwrap();
                 authz.load_stored(&db).await.unwrap();
+                let authz = Arc::new(authz);
                 let hub = Hub {
-                    authz: Arc::new(authz),
-                    notifier: Arc::new(saarthi_hub::notify::Notifier::new(ntfy, db.clone(), Vec::new()).quiet(Default::default(), Default::default())),
+                    notifier: Arc::new(
+                        saarthi_hub::notify::Notifier::new(ntfy, db.clone(), Vec::new())
+                            .quiet(Default::default(), Default::default())
+                            .heard_by(authz.clone()),
+                    ),
+                    authz,
                     db,
                     node_tokens: Arc::new(Tokens::parse(TOKENS).unwrap()),
                     client_tokens: Arc::new(Tokens::parse(CLIENT_TOKENS).unwrap()),

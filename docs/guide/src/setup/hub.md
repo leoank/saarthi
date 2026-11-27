@@ -191,6 +191,36 @@ together with the rest before it is taken, so a policy naming an attribute that 
 exist is refused with the reason. A `forbid` wins over every `permit`, the admin's too.
 Managing policies is itself the action `ManagePolicies`, an admin's.
 
+### An app's requests
+
+By default a held permission request or question from an app's session reaches your
+phone like any other, and you or the app may answer it. Two actions change that, per
+app, matched by who launched the session:
+
+- `Resolve` on a session: who may answer its requests.
+- `Notify` on a session: who hears of its requests, finished turns and end, on a client's
+  notifications stream and push endpoints. The ntfy topic is for you, as
+  `Saarthi::Person::"owner"`.
+
+For an app `ci` that answers its own requests and should not ring your phone:
+
+```cedar
+@id("ci-answers-alone")
+forbid (principal, action == Saarthi::Action::"Resolve", resource is Saarthi::Session)
+when { resource.launched_by == "client:ci" }
+unless { principal == Saarthi::Client::"ci" };
+
+@id("ci-quiet")
+forbid (principal, action == Saarthi::Action::"Notify", resource is Saarthi::Session)
+when { resource.launched_by == "client:ci" }
+unless { principal == Saarthi::Client::"ci" };
+```
+
+Keep only `ci-quiet` and you can still answer from the app when you look, without being
+told; keep only `ci-answers-alone` to be told and leave it to the app. The sessions stay
+in your lists either way. Labels work the same way, with
+`resource.hasTag("job") && …` in place of `launched_by`.
+
 ## Checking it
 
 `journalctl -u saarthi-hub` shows `hub serving` at start and one `node registered` line per

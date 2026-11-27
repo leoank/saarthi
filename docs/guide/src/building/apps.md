@@ -102,6 +102,14 @@ work: a job, a ticket, a run. Keys are 1 to 64 letters, digits or `_.-/`; values
 a session a resume forks takes them too. Labels are the app's; who launched a session is
 the hub's alone (`Session.launched_by`), and no request can set it.
 
+## Its sessions' requests
+
+A permission request or question held for an app's session reaches the owner's phone
+and may be answered by the owner or the app (`Resolve`), unless the hub's policies say
+otherwise: per app, the owner can leave the answering to the app and keep its requests
+off the phone. The app hears of its own sessions on its `Notifications` stream either
+way. See [An app's requests](../setup/hub.md#an-apps-requests).
+
 ## Finding your sessions
 
 `ListSessions`, `History`, `Search` and `Watch` each take the same filter:
