@@ -181,7 +181,10 @@ One Rust binary, tonic for gRPC, sqlx on SQLite in WAL mode.
   about a session (a held request, a turn, its end) reaches a client's stream and push
   endpoints only with `Notify` on it, and the ntfy topic only with the owner's, so who
   hears of and who answers (`Resolve`) an app's requests are set per app by policy
-  (item 10). cedar-policy turns on serde_json's `preserve_order` for
+  (item 10). Every refusal, a client's or a node's, says which action on what kind of
+  thing and is recorded in the `refusals` table (the latest 10 000) from a channel the
+  check never waits on; `ListRefusals` pages through them newest first under `ViewAudit`
+  (item 11). cedar-policy turns on serde_json's `preserve_order` for
   the whole workspace, so JSON the node writes keeps its keys' written order.
 - **Identity and secrets (ADR-0082).** People, their device clients, apps and
   nodes are principals the hub recorded, never what they claim; `launched_by` is stamped

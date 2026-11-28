@@ -85,6 +85,7 @@ $ saarthi ctl policies                    # the bootstrap set's source, then eac
 $ saarthi ctl policies --full             # with their Cedar text
 $ saarthi ctl set-policy keep keep.cedar  # store a policy under an id (- for stdin)
 $ saarthi ctl delete-policy keep
+$ saarthi ctl refusals --limit 50          # the latest calls the policies refused
 ```
 
 See [Policies of your own](../setup/hub.md#policies-of-your-own).

@@ -78,6 +78,8 @@ service ControlService {
   rpc ListPolicies(ListPoliciesRequest) returns (ListPoliciesResponse);
   rpc SetPolicy(SetPolicyRequest) returns (ListPoliciesResponse);
   rpc DeletePolicy(DeletePolicyRequest) returns (ListPoliciesResponse);
+  // Calls the policies refused, newest first, for the admin (ViewAudit).
+  rpc ListRefusals(ListRefusalsRequest) returns (ListRefusalsResponse);
 }
 
 message Node {
@@ -430,4 +432,22 @@ message SetPolicyRequest {
 
 message DeletePolicyRequest {
   string id = 1;
+}
+
+message Refusal {
+  int64 id = 1;
+  int64 time_ms = 2;
+  string principal = 3;         // Saarthi::Client::"phone", or Saarthi::Node::"<id>"
+  string action = 4;            // Kill, Spawn, GetClaudeToken, ...
+  string resource = 5;          // Saarthi::Session::"<node id>/<session id>", ...
+  string reason = 6;            // refused by the policies, or why the request does not fit the schema
+}
+
+message ListRefusalsRequest {
+  int64 before_id = 1;          // the next page: refusals older than this id; 0 for the newest
+  uint32 limit = 2;             // 0 for 100; at most 1000
+}
+
+message ListRefusalsResponse {
+  repeated Refusal refusals = 1;  // newest first
 }

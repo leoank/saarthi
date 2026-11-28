@@ -921,6 +921,29 @@ impl ControlService for Hub {
             .map(Response::new)
     }
 
+    async fn list_refusals(&self, request: Request<ListRefusalsRequest>) -> Result<Response<ListRefusalsResponse>, Status> {
+        let client = self.client(&request)?;
+        self.authz.check(&client, "ViewAudit", Res::Hub, json!({}))?;
+        let r = request.into_inner();
+        let limit = match r.limit {
+            0 => 100,
+            n => n.min(1000),
+        };
+        let refusals = self.db.refusals(r.before_id, limit.into()).await.map_err(internal)?;
+        let refusals = refusals
+            .into_iter()
+            .map(|(id, r)| Refusal {
+                id,
+                time_ms: r.time_ms,
+                principal: r.principal,
+                action: r.action,
+                resource: r.resource,
+                reason: r.reason,
+            })
+            .collect();
+        Ok(Response::new(ListRefusalsResponse { refusals }))
+    }
+
     async fn list_policies(&self, request: Request<ListPoliciesRequest>) -> Result<Response<ListPoliciesResponse>, Status> {
         let client = self.client(&request)?;
         self.authz.check(&client, "ManagePolicies", Res::Hub, json!({}))?;

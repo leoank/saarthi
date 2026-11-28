@@ -30,6 +30,9 @@ pub struct NodeRow {
     pub tailnet_peer: String,
 }
 
+/// How many refusals the hub keeps (phase PHS-20261126-f3e51h item 11).
+pub const KEPT_REFUSALS: i64 = 10_000;
+
 #[derive(Clone)]
 pub struct Db {
     pub(crate) pool: SqlitePool,
@@ -540,6 +543,48 @@ impl Db {
             .execute(&self.pool)
             .await?;
         Ok(())
+    }
+
+    /// Records a refused call, keeping the latest [`KEPT_REFUSALS`].
+    pub async fn record_refusal(&self, r: &crate::authz::Refusal) -> Result<()> {
+        let id = sqlx::query("INSERT INTO refusals (time_ms, principal, action, resource, reason) VALUES (?1, ?2, ?3, ?4, ?5)")
+            .bind(r.time_ms)
+            .bind(&r.principal)
+            .bind(&r.action)
+            .bind(&r.resource)
+            .bind(&r.reason)
+            .execute(&self.pool)
+            .await?
+            .last_insert_rowid();
+        sqlx::query("DELETE FROM refusals WHERE id <= ?1")
+            .bind(id - KEPT_REFUSALS)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    /// Refusals newest first, at most `limit`, those before id `before` when it is not 0.
+    pub async fn refusals(&self, before: i64, limit: i64) -> Result<Vec<(i64, crate::authz::Refusal)>> {
+        let rows = sqlx::query(
+            "SELECT id, time_ms, principal, action, resource, reason FROM refusals WHERE ?1 = 0 OR id < ?1 ORDER BY id DESC LIMIT ?2",
+        )
+        .bind(before)
+        .bind(limit)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .iter()
+            .map(|r| {
+                let refusal = crate::authz::Refusal {
+                    time_ms: r.get("time_ms"),
+                    principal: r.get("principal"),
+                    action: r.get("action"),
+                    resource: r.get("resource"),
+                    reason: r.get("reason"),
+                };
+                (r.get("id"), refusal)
+            })
+            .collect())
     }
 
     /// Whether there was one to delete.

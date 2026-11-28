@@ -117,6 +117,13 @@ pub enum Ctl {
     SetPolicy { id: String, file: std::path::PathBuf },
     /// Remove a stored policy.
     DeletePolicy { id: String },
+    /// Calls the hub's policies refused, newest first: when, who, what, on what, and why
+    /// (the hub keeps the latest 10 000).
+    Refusals {
+        /// How many, at most 1000.
+        #[arg(long, default_value_t = 20)]
+        limit: u32,
+    },
     /// Set the Claude token a node's spawned sessions run under when none is picked.
     DefaultToken {
         node: String,
@@ -617,6 +624,12 @@ pub async fn run(hub: &str, token: &str, cmd: Ctl) -> Result<()> {
             let r = c.inner.delete_policy(c.request(DeletePolicyRequest { id })).await?.into_inner();
             print_policies(&r, false);
         }
+        Ctl::Refusals { limit } => {
+            let r = c.inner.list_refusals(c.request(ListRefusalsRequest { before_id: 0, limit })).await?.into_inner();
+            for f in r.refusals.iter().rev() {
+                println!("{}", refusal_line(f));
+            }
+        }
         Ctl::DefaultToken {
             node,
             name,
@@ -803,6 +816,15 @@ fn print_policies(r: &ListPoliciesResponse, full: bool) {
             println!("{}", p.text.trim_end());
         }
     }
+}
+
+/// One refusal: when (UTC), who, what on what, and why unless it is the usual.
+fn refusal_line(f: &Refusal) -> String {
+    let when = jiff::Timestamp::from_millisecond(f.time_ms)
+        .map(|t| t.strftime("%Y-%m-%d %H:%M:%S").to_string())
+        .unwrap_or_else(|_| f.time_ms.to_string());
+    let why = if f.reason == "refused by the policies" { String::new() } else { format!("  ({})", f.reason) };
+    format!("{when}  {}  {} on {}{why}", f.principal, f.action, f.resource)
 }
 
 /// A `key=value` label.

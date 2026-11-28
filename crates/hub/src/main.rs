@@ -125,6 +125,7 @@ async fn main() -> Result<()> {
     authz.load_stored(&db).await.with_context(|| {
         format!("the stored policies; remove the one named with sqlite3 {} \"DELETE FROM policies WHERE id = '...'\"", cli.db.display())
     })?;
+    authz.record_refusals(db.clone());
     let authz = Arc::new(authz);
     let hub = Hub {
         notifier: Arc::new(

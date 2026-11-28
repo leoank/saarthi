@@ -2,7 +2,8 @@
 //! engine (item 9), end to end on loopback. Stored policies are listed beside the bootstrap
 //! set, apply at once, are refused when they do not fit the schema and outlive a restart;
 //! the bootstrap file is read again when it changes. A node gets a Claude token, and its
-//! sessions reach the API, only under the accounts the policies give it.
+//! sessions reach the API, only under the accounts the policies give it. Every refusal is
+//! recorded for the admin, newest first, the latest 10 000 kept (item 11).
 
 mod common;
 
@@ -160,4 +161,62 @@ async fn a_node_runs_only_under_the_accounts_policies_give_it() {
     let (status, _) = through_socket(&socket, "/v1/messages").await;
     assert!(!status.contains("200"), "{status}");
     hub.stop();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_call_is_recorded_for_the_admin() {
+    let dir = tempfile::tempdir().unwrap();
+    let (hub, addr) = HubProc::start(&dir.path().join("hub.db"), "127.0.0.1:0");
+    let _node = start_node(&addr, "t-node", &dir.path().join(".claude"), Duration::from_secs(5)).await;
+    let mut c = ControlServiceClient::connect(format!("http://{addr}")).await.unwrap();
+    let node = node_id(&mut c).await;
+    c.set_policy(req(SetPolicyRequest { id: "no-shells".into(), text: NO_SHELLS.into() })).await.unwrap();
+    for _ in 0..3 {
+        let e = c.list_shells(req(ListShellsRequest { node_id: node.clone() })).await.unwrap_err();
+        assert_eq!(e.message(), "not allowed: ListShells on this node");
+    }
+    let list = |before_id, limit| {
+        let mut c = c.clone();
+        async move { c.list_refusals(req(ListRefusalsRequest { before_id, limit })).await.unwrap().into_inner().refusals }
+    };
+    let mut got = list(0, 0).await;
+    for _ in 0..250 {
+        if got.len() == 3 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        got = list(0, 0).await;
+    }
+    assert_eq!(got.len(), 3);
+    let r = &got[0];
+    assert_eq!(
+        (r.principal.as_str(), r.action.as_str(), r.resource.as_str(), r.reason.as_str()),
+        (r#"Saarthi::Client::"test-client""#, "ListShells", format!(r#"Saarthi::Node::"{node}""#).as_str(), "refused by the policies")
+    );
+    assert!(got[0].id > got[1].id && got[0].time_ms >= got[1].time_ms);
+    // A page at a time, older than the last one seen.
+    let first = list(0, 2).await;
+    let next = list(first[1].id, 2).await;
+    assert_eq!((first.len(), next.len(), next[0].id), (2, 1, got[2].id));
+    hub.stop();
+}
+
+#[tokio::test]
+async fn the_hub_keeps_the_latest_refusals() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = saarthi_hub::db::Db::open(&dir.path().join("hub.db")).await.unwrap();
+    let kept = saarthi_hub::db::KEPT_REFUSALS;
+    for i in 0..kept + 5 {
+        let r = saarthi_hub::authz::Refusal {
+            time_ms: i,
+            principal: "p".into(),
+            action: "a".into(),
+            resource: "r".into(),
+            reason: "refused by the policies".into(),
+        };
+        db.record_refusal(&r).await.unwrap();
+    }
+    let all = db.refusals(0, kept + 10).await.unwrap();
+    assert_eq!(all.len() as i64, kept);
+    assert_eq!((all[0].1.time_ms, all.last().unwrap().1.time_ms), (kept + 4, 5));
 }

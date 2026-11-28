@@ -18,7 +18,8 @@ Where to look first: the daemon's log (the file named in the launchd plist on ma
 
 *not allowed: Kill on this session* (or another action and thing) is the hub's policies
 refusing it (see [Who may do what](../setup/hub.md#who-may-do-what)). The hub's log has
-a `refused` line with who asked (`Saarthi::Client::"phone"`, or a node), the action and what it was on. With the hub's default
+a `refused` line with who asked (`Saarthi::Client::"phone"`, or a node), the action and what it was on, and
+`saarthi ctl refusals` lists the latest from any client allowed to read them. With the hub's default
 policies every client in its client-token file may do everything, so a refusal there means
 the client's token is in another file, or the hub runs policies of your own.
 

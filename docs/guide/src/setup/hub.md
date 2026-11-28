@@ -156,7 +156,15 @@ For now the hub knows one person, you, as its admin: every client in the client-
 is a device of yours, and every node and Claude account is yours, so every client may do
 everything, as before. Other people and apps held to a grant are coming. A call the
 policies refuse fails with `PERMISSION_DENIED`, *not allowed: Kill on this session*, and
-the hub logs who was refused what.
+the hub logs and records who was refused what. `saarthi ctl refusals` lists the latest:
+
+```console
+$ saarthi ctl refusals
+2026-11-28 20:28:14  Saarthi::Client::"phone"  Kill on Saarthi::Session::"<node id>/<session id>"
+```
+
+The hub keeps the latest 10 000; reading them is the action `ViewAudit`, an admin's. A
+list that leaves out what you may not read is not a refusal and is not recorded.
 
 Nodes are asked too: a node gets a Claude token, and its sessions reach the Claude API,
 only under the accounts the policies give it (by default its owner's, which is every

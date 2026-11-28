@@ -147,6 +147,7 @@ impl HubProc {
                 .unwrap();
                 authz.fill(&db).await.unwrap();
                 authz.load_stored(&db).await.unwrap();
+                authz.record_refusals(db.clone());
                 let authz = Arc::new(authz);
                 let hub = Hub {
                     notifier: Arc::new(

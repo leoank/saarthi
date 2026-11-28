@@ -99,6 +99,20 @@ pub struct Authz {
     /// Each entity's JSON as last set, so an unchanged one is not upserted again.
     known: RwLock<HashMap<String, Value>>,
     authorizer: Authorizer,
+    /// Where each refusal goes to be recorded (phase item 11), once [`Self::record_refusals`]
+    /// is called.
+    refusals: std::sync::OnceLock<tokio::sync::mpsc::Sender<Refusal>>,
+}
+
+/// A call the policies refused: who asked (`Saarthi::Client::"phone"`), what, on what
+/// (`Saarthi::Session::"<node>/<id>"`), and why.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Refusal {
+    pub time_ms: i64,
+    pub principal: String,
+    pub action: String,
+    pub resource: String,
+    pub reason: String,
 }
 
 impl Authz {
@@ -121,6 +135,7 @@ impl Authz {
             entities: RwLock::new(actions),
             known: RwLock::new(HashMap::new()),
             authorizer: Authorizer::new(),
+            refusals: std::sync::OnceLock::new(),
         };
         this.upsert(vec![
             ent("Role", "admin", json!({}), &[]),
@@ -153,18 +168,48 @@ impl Authz {
     }
 
     fn check_as(&self, principal: EntityUid, action: &str, res: Res, context: Value) -> Result<(), Status> {
-        match self.decide(principal.clone(), action, res, context) {
-            Ok(true) => Ok(()),
+        let reason = match self.decide(principal.clone(), action, res, context) {
+            Ok(true) => return Ok(()),
             Ok(false) => {
                 tracing::info!(%principal, %action, resource = %res.uid(), "refused");
-                Err(Status::permission_denied(format!("not allowed: {action} on this {}", res.kind())))
+                "refused by the policies".to_string()
             }
             // A request the schema does not admit is refused the same way (ADR-0081).
             Err(e) => {
                 tracing::warn!(%principal, %action, resource = %res.uid(), error = %format!("{e:#}"), "refused: the request does not fit the schema");
-                Err(Status::permission_denied(format!("not allowed: {action} on this {}", res.kind())))
+                format!("does not fit the schema: {e:#}")
+            }
+        };
+        if let Some(tx) = self.refusals.get() {
+            let refusal = Refusal {
+                time_ms: crate::node_service::now_ms(),
+                principal: principal.to_string(),
+                action: action.to_string(),
+                resource: res.uid().to_string(),
+                reason,
+            };
+            // A flood of refusals is dropped rather than held: the log line has each.
+            if tx.try_send(refusal).is_err() {
+                tracing::warn!("a refusal went unrecorded: too many at once");
             }
         }
+        Err(Status::permission_denied(format!("not allowed: {action} on this {}", res.kind())))
+    }
+
+    /// Records every refusal from now on in the hub's database, for the admin page (phase
+    /// item 11), on a task of its own so a check never waits for it.
+    pub fn record_refusals(&self, db: crate::db::Db) {
+        let (tx, mut rx) = tokio::sync::mpsc::channel::<Refusal>(1024);
+        if self.refusals.set(tx).is_err() {
+            return;
+        }
+        tokio::spawn(async move {
+            while let Some(r) = rx.recv().await {
+                if let Err(e) = db.record_refusal(&r).await {
+                    tracing::warn!(error = %format!("{e:#}"), "recording a refusal failed");
+                }
+            }
+        });
     }
 
     /// [`Self::check`] as a yes or no, for filtering a list: a refusal there is not logged.
