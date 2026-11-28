@@ -94,6 +94,56 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
+## Collecting a turn's result
+
+An app that starts work and comes back for the answer need not follow the session's
+stream. `AwaitTurn` waits for a turn to end and answers with how it ended and Claude's last
+reply, whole:
+
+- `end`: `stopped` (Claude finished; `reply` is its last message), `interrupted`, `killed`,
+  or `ended` (the session itself ended).
+- `seq`: pass it as `after_seq` to collect the next turn, after a `Prompt`.
+- `after_seq` 0 is the turn after the session's latest prompt: for a new spawn its first
+  turn, answered at once if that has already ended.
+- `timeout_s` (5 minutes by default, an hour at most): when it passes the answer is
+  `done: false`; ask again with its `seq`.
+
+```rust
+async fn turn(
+    hub: &mut ControlServiceClient<tonic::transport::Channel>,
+    token: &str,
+    node_id: &str,
+    session_id: &str,
+    after_seq: u64,
+) -> Result<AwaitTurnResponse, tonic::Status> {
+    let mut after_seq = after_seq;
+    loop {
+        let ask = AwaitTurnRequest { node_id: node_id.into(), session_id: session_id.into(), after_seq, timeout_s: 0 };
+        let r = hub.await_turn(req(ask, token)).await?.into_inner();
+        if r.done {
+            return Ok(r);
+        }
+        after_seq = r.seq;
+    }
+}
+
+let first = turn(&mut hub, &token, &node.id, &spawned.session_id, 0).await?;
+println!("{}: {}", first.end, first.reply);
+// Then a follow-up, collected after the first turn's end.
+hub.prompt(req(PromptRequest { node_id: node.id.clone(), session_id: spawned.session_id.clone(), text: "Now open a ticket for each".into(), ..Default::default() }, &token)).await?;
+let second = turn(&mut hub, &token, &node.id, &spawned.session_id, first.seq).await?;
+```
+
+Waiting is reading the session (`AwaitTurn`, in the `read` group of the hub's policies).
+A held permission request blocks the turn until someone answers it; see
+[Its sessions' requests](#its-sessions-requests). From a shell, `saarthi ctl wait`:
+
+```console
+$ saarthi ctl wait ghost001 <session id>             # the reply on stdout, "stopped 812" on stderr
+$ saarthi ctl prompt ghost001 <session id> "now open a ticket for each"
+$ saarthi ctl wait ghost001 <session id> --after 812 --timeout 600
+```
+
 ## Labels
 
 A spawn may carry up to 16 labels, `key = value`, to match a session to the app's own

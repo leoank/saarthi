@@ -30,6 +30,19 @@ pub struct NodeRow {
     pub tailnet_peer: String,
 }
 
+/// How an event ends a turn (phase PHS-20261126-f3e51h item 13): `stopped` (the Stop hook),
+/// `interrupted` or `killed` (the daemon's, as no Stop hook fires then), `ended` (the
+/// session's SessionEnd hook); `None` for any other event.
+pub fn turn_end(e: &Event) -> Option<&'static str> {
+    match (e.source(), e.kind.as_str()) {
+        (EventSource::Hook, "Stop") => Some("stopped"),
+        (EventSource::Hook, "SessionEnd") => Some("ended"),
+        (EventSource::Daemon, "interrupted") => Some("interrupted"),
+        (EventSource::Daemon, "killed") => Some("killed"),
+        _ => None,
+    }
+}
+
 /// How many refusals the hub keeps (phase PHS-20261126-f3e51h item 11).
 pub const KEPT_REFUSALS: i64 = 10_000;
 
@@ -818,6 +831,15 @@ impl Db {
     /// has text; empty when there is none.
     pub async fn last_reply(&self, node_id: &str, session_id: &str) -> Result<String> {
         const PREVIEW: usize = 280;
+        let flat = self.last_reply_text(node_id, session_id).await?.split_whitespace().collect::<Vec<_>>().join(" ");
+        Ok(match flat.char_indices().nth(PREVIEW) {
+            Some((at, _)) => format!("{}…", &flat[..at]),
+            None => flat,
+        })
+    }
+
+    /// The whole text of a session's latest assistant line that has text.
+    pub async fn last_reply_text(&self, node_id: &str, session_id: &str) -> Result<String> {
         let payload: Option<String> = sqlx::query_scalar(
             "SELECT payload FROM events
              WHERE node_id = ?1 AND session_id = ?2 AND source = ?3 AND kind = 'assistant'
@@ -830,19 +852,45 @@ impl Db {
         .fetch_optional(&self.pool)
         .await?;
         let v: serde_json::Value = payload.and_then(|p| serde_json::from_str(&p).ok()).unwrap_or_default();
-        let text: String = v["message"]["content"]
+        Ok(v["message"]["content"]
             .as_array()
             .into_iter()
             .flatten()
             .filter(|b| b["type"] == "text")
             .filter_map(|b| b["text"].as_str())
             .collect::<Vec<_>>()
-            .join(" ");
-        let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
-        Ok(match flat.char_indices().nth(PREVIEW) {
-            Some((at, _)) => format!("{}…", &flat[..at]),
-            None => flat,
-        })
+            .join("\n\n"))
+    }
+
+    /// The seq of a session's latest prompt (its `UserPromptSubmit` hook), 0 if none.
+    pub async fn latest_prompt_seq(&self, node_id: &str, session_id: &str) -> Result<u64> {
+        let seq: Option<i64> = sqlx::query_scalar(
+            "SELECT max(seq) FROM events WHERE node_id = ?1 AND session_id = ?2 AND source = ?3 AND kind = 'UserPromptSubmit'",
+        )
+        .bind(node_id)
+        .bind(session_id)
+        .bind(EventSource::Hook.as_str_name())
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(seq.unwrap_or(0) as u64)
+    }
+
+    /// The first event after `after_seq` that ends a turn of the session (see [`turn_end`]).
+    pub async fn turn_end_after(&self, node_id: &str, session_id: &str, after_seq: u64) -> Result<Option<Event>> {
+        let row = sqlx::query(
+            "SELECT seq, session_id, time_ms, source, kind, payload, line_id FROM events
+             WHERE node_id = ?1 AND session_id = ?2 AND seq > ?3
+               AND ((source = ?4 AND kind IN ('Stop', 'SessionEnd')) OR (source = ?5 AND kind IN ('interrupted', 'killed')))
+             ORDER BY seq LIMIT 1",
+        )
+        .bind(node_id)
+        .bind(session_id)
+        .bind(after_seq as i64)
+        .bind(EventSource::Hook.as_str_name())
+        .bind(EventSource::Daemon.as_str_name())
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row.as_ref().map(event_from))
     }
 
     /// A session's title, where it came from and its git branch, from a `meta` event; the

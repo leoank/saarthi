@@ -55,6 +55,18 @@ pub enum Ctl {
         session_id: String,
         text: String,
     },
+    /// Wait for a session's turn to end and print Claude's last reply; how it ended and its
+    /// seq go to stderr (`stopped 1234`), the seq to pass as `--after` for the next turn.
+    /// Without `--after`, the turn after the session's latest prompt.
+    Wait {
+        node: String,
+        session_id: String,
+        #[arg(long, default_value_t = 0)]
+        after: u64,
+        /// Give up after this many seconds, exiting 2; without it, wait as long as it takes.
+        #[arg(long)]
+        timeout: Option<u64>,
+    },
     /// End a session's process: a wrapped or spawned one through the node, a bare one by
     /// SIGTERM.
     Kill { node: String, session_id: String },
@@ -502,6 +514,28 @@ pub async fn run(hub: &str, token: &str, cmd: Ctl) -> Result<()> {
             }
             let d = resolution::Decision::Answers(Answers { answers: map });
             resolve(&mut c, &node, pending_id, d).await?;
+        }
+        Ctl::Wait { node, session_id, after, timeout } => {
+            let node_id = c.node_id(&node).await?;
+            let until = timeout.map(|s| std::time::Instant::now() + std::time::Duration::from_secs(s));
+            let mut after_seq = after;
+            loop {
+                let left = until.map(|u| u.saturating_duration_since(std::time::Instant::now()).as_secs());
+                if left == Some(0) {
+                    std::process::exit(2);
+                }
+                let timeout_s = left.unwrap_or(300).min(300) as u32;
+                let req = AwaitTurnRequest { node_id: node_id.clone(), session_id: session_id.clone(), after_seq, timeout_s };
+                let r = c.inner.await_turn(c.request(req)).await?.into_inner();
+                if r.done {
+                    if !r.reply.is_empty() {
+                        println!("{}", r.reply);
+                    }
+                    eprintln!("{} {}", r.end, r.seq);
+                    break;
+                }
+                after_seq = r.seq;
+            }
         }
         Ctl::Prompt {
             node,

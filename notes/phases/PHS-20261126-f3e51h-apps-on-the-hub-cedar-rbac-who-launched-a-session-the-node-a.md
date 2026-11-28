@@ -54,7 +54,7 @@ done ones. The project page's *Progress* lists this phase on one line.
 
 ### Apps as clients
 - [ ] 12. What an app needs from a spawn beyond today's (an appended system prompt, MCP servers, allowed tools, structured output): through the node's launch profiles, per spawn, or both, each gated by policy. Decided in the ADR of item 3 or its own.
-- [ ] 13. A turn's result without following the stream: wait for a session's turn to end and get its last reply, for apps that start work and collect it.
+- [x] 13. A turn's result without following the stream: wait for a session's turn to end and get its last reply, for apps that start work and collect it. Done: `AwaitTurn` (the first turn end after a seq, with the Stop hook's `last_assistant_message` whole; interrupted, killed or ended otherwise; a timeout answers not done) and `saarthi ctl wait`.
 - [ ] 14. A client library for apps: the Rust client the core and `ctl` use, published as a crate with the protos; apps in other languages generate from the protos, nothing more for now.
 
 ### The node as a library

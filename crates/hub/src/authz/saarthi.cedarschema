@@ -37,7 +37,7 @@ namespace Saarthi {
   action "admin";
 
   // A session (list, watch, search and pending filter on ViewSession).
-  action ViewSession, StreamSession, History, SessionAbout in ["read"]
+  action ViewSession, StreamSession, AwaitTurn, History, SessionAbout in ["read"]
     appliesTo { principal: [Person, Client, App], resource: [Session] };
   // A notification about the session (a held request, a finished turn, its end) reaching
   // a client's stream and push endpoints, or the ntfy topic as the owner (phase item 10).

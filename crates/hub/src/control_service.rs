@@ -413,6 +413,75 @@ impl ControlService for Hub {
         Ok(Response::new(stream))
     }
 
+    async fn await_turn(&self, request: Request<AwaitTurnRequest>) -> Result<Response<AwaitTurnResponse>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        self.may_session(&client, "AwaitTurn", &r.node_id, &r.session_id, json!({})).await?;
+        let timeout = std::time::Duration::from_secs(match r.timeout_s {
+            0 => 300,
+            n => n.min(3600).into(),
+        });
+        // Subscribe before reading the record, so an end stored in between is not missed.
+        let (mut events, mut updates) = (self.live.subscribe_events(), self.live.subscribe());
+        let after = match r.after_seq {
+            0 => self.db.latest_prompt_seq(&r.node_id, &r.session_id).await.map_err(internal)?,
+            n => n,
+        };
+        let db = &self.db;
+        let answer = async |e: Event| -> Result<Response<AwaitTurnResponse>, Status> {
+            let end = crate::db::turn_end(&e).unwrap_or_default();
+            let mut reply = String::new();
+            if end == "stopped" {
+                // The Stop hook carries the reply whole; the transcript's latest is the fallback.
+                let input: serde_json::Value = serde_json::from_str(&e.payload_json).unwrap_or_default();
+                reply = match input["last_assistant_message"].as_str() {
+                    Some(text) => text.to_string(),
+                    None => db.last_reply_text(&r.node_id, &r.session_id).await.map_err(internal)?,
+                };
+            }
+            Ok(Response::new(AwaitTurnResponse { done: true, end: end.into(), reply, seq: e.seq, time_ms: e.time_ms }))
+        };
+        let ended = |after: u64, time_ms: i64| {
+            Response::new(AwaitTurnResponse { done: true, end: "ended".into(), seq: after, time_ms, ..Default::default() })
+        };
+        if let Some(e) = self.db.turn_end_after(&r.node_id, &r.session_id, after).await.map_err(internal)? {
+            return answer(e).await;
+        }
+        let session = self.db.session(&r.node_id, &r.session_id).await.map_err(internal)?;
+        if let Some(ended_ms) = session.and_then(|s| s.ended_ms) {
+            return Ok(ended(after, ended_ms));
+        }
+        let deadline = tokio::time::sleep(timeout);
+        tokio::pin!(deadline);
+        loop {
+            tokio::select! {
+                e = events.recv() => match e {
+                    Ok((node, e)) if node == r.node_id && e.session_id == r.session_id && e.seq > after && crate::db::turn_end(&e).is_some() => {
+                        return answer(e).await;
+                    }
+                    Ok(_) => {}
+                    // Behind: the record has whatever was missed.
+                    Err(RecvError::Lagged(_)) => {
+                        if let Some(e) = self.db.turn_end_after(&r.node_id, &r.session_id, after).await.map_err(internal)? {
+                            return answer(e).await;
+                        }
+                    }
+                    Err(RecvError::Closed) => return Err(Status::unavailable("the hub is stopping")),
+                },
+                u = updates.recv() => {
+                    // A session that ends without its SessionEnd hook, as a process that dies.
+                    if let Ok(Update { body: Some(update::Body::Session(s)) }) = u
+                        && s.node_id == r.node_id && s.id == r.session_id
+                        && let Some(ended_ms) = s.ended_ms
+                    {
+                        return Ok(ended(after, ended_ms));
+                    }
+                }
+                _ = &mut deadline => return Ok(Response::new(AwaitTurnResponse { seq: after, ..Default::default() })),
+            }
+        }
+    }
+
     async fn get_health(
         &self,
         request: Request<GetHealthRequest>,

@@ -16,6 +16,9 @@ service ControlService {
   rpc Watch(WatchRequest) returns (stream Update);
   // A session's events after a seq, stored ones first, then live until the client cancels.
   rpc StreamSession(StreamSessionRequest) returns (stream saarthi.event.v1.Event);
+  // A turn's end and Claude's last reply, without following the stream (phase item 13):
+  // waits for the first end after `after_seq`, up to a timeout.
+  rpc AwaitTurn(AwaitTurnRequest) returns (AwaitTurnResponse);
   rpc GetHealth(GetHealthRequest) returns (GetHealthResponse);
 
   rpc Resolve(ResolveRequest) returns (CommandResponse);
@@ -164,6 +167,26 @@ message Update {
 message PendingClosedOnNode {
   string node_id = 1;
   saarthi.event.v1.PendingClosed closed = 2;
+}
+
+message AwaitTurnRequest {
+  string node_id = 1;
+  string session_id = 2;
+  // The first turn end after this seq: the previous answer's `seq` to collect the next
+  // turn. 0 for the end of the turn after the session's latest prompt, at once if it has
+  // ended, which for a new spawn is the end of its first turn.
+  uint64 after_seq = 3;
+  uint32 timeout_s = 4;         // 0 for 300; at most 3600
+}
+
+message AwaitTurnResponse {
+  bool done = 1;                // false: the timeout passed; ask again with `seq`
+  // How the turn ended: "stopped" (Claude finished), "interrupted", "killed", or "ended"
+  // (the session itself ended).
+  string end = 2;
+  string reply = 3;             // Claude's last reply, whole, when it stopped
+  uint64 seq = 4;               // the end's seq, the after_seq for the next turn
+  int64 time_ms = 5;
 }
 
 message StreamSessionRequest {

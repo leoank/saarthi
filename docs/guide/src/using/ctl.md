@@ -45,12 +45,15 @@ $ saarthi ctl prompt laptop <session id> "run the tests again"
 $ saarthi ctl interrupt laptop <session id>
 $ saarthi ctl interrupt laptop <session id> --then "stop, try the other approach"
 $ saarthi ctl kill laptop <session id>
+$ saarthi ctl wait laptop <session id>               # until the turn ends; prints Claude's reply
 ```
 
 `interrupt` works on sessions under `saarthi run` and sessions started from a client;
 `kill` on any session (a plain `claude` gets SIGTERM). Each command prints `ok`, or `ok:`
 followed by a note from the node, for example when a prompt is held for approval in a
-bypass-permissions session, or the reason it could not be done.
+bypass-permissions session, or the reason it could not be done. `wait` prints how the turn
+ended and its seq on stderr (`stopped 812`); `--after 812` waits for the turn after that one,
+and `--timeout <seconds>` gives up with exit status 2.
 
 ## Starting sessions and switching keep-awake
 

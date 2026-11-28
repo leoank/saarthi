@@ -226,6 +226,15 @@ One Rust binary, tonic for gRPC, sqlx on SQLite in WAL mode.
   the node's reply, takes them (phase PHS-20261126-f3e51h items 4 and 5). `ListSessions`,
   `History`, `Search` and `Watch` take one filter: a launcher, exactly or every launcher of
   a kind (`node:`), and labels; `ListNodes` tells a client its own launcher name (item 6).
+- **A turn's result (phase PHS-20261126-f3e51h item 13).** `AwaitTurn` answers an app
+  that starts work and collects it, without the stream: the first turn end after a seq
+  (the Stop hook, the daemon's `interrupted` or `killed`, the SessionEnd hook, or the
+  session reported ended), with Claude's last reply whole from the Stop hook's
+  `last_assistant_message` (else the transcript's latest assistant line, for a Claude Code
+  too old to send it). Seq 0 is the turn after the latest `UserPromptSubmit`; the answer's
+  seq chains the next turn; a timeout (5 minutes by default, an hour at most) answers
+  not done. The hub subscribes to live events before reading the record, so an end
+  stored in between is not missed. `saarthi ctl wait` is the same from a shell.
 - **Related sessions.** A session resumed or forked from another records it as its parent
   (`Session.parent_id`), as the node reads it from the transcript: a continuation's
   copied lines keep the old session's id, and a fork's first message has the uuid of its
