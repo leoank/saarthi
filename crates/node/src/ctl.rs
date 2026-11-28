@@ -781,7 +781,8 @@ fn report(r: CommandResponse) -> Result<()> {
 /// the app's core reads these lines in full.
 fn first_prompt(payload: &str) -> Option<String> {
     let v: serde_json::Value = serde_json::from_str(payload).ok()?;
-    if v["isMeta"].as_bool().unwrap_or(false) {
+    // Text for the model, or a compaction's summary: neither is the person's.
+    if v["isMeta"].as_bool().unwrap_or(false) || v["isCompactSummary"].as_bool().unwrap_or(false) {
         return None;
     }
     let text = v["message"]["content"].as_str()?.trim();

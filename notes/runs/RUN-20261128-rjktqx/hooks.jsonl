@@ -1,0 +1,13 @@
+{"hook_event_name": "SessionStart", "source": "startup"}
+{"hook_event_name": "UserPromptSubmit", "prompt": "Reply with exactly: ALPHA"}
+{"hook_event_name": "Stop", "last_assistant_message": "ALPHA", "stop_hook_active": false}
+{"hook_event_name": "SessionEnd", "reason": "other"}
+{"hook_event_name": "SessionStart", "source": "resume"}
+{"hook_event_name": "PreCompact", "trigger": "manual"}
+{"hook_event_name": "SessionStart", "source": "compact"}
+{"hook_event_name": "PostCompact", "trigger": "manual"}
+{"hook_event_name": "SessionEnd", "reason": "other"}
+{"hook_event_name": "SessionStart", "source": "resume"}
+{"hook_event_name": "UserPromptSubmit", "prompt": "Reply with exactly: BETA"}
+{"hook_event_name": "Stop", "last_assistant_message": "BETA", "stop_hook_active": false}
+{"hook_event_name": "SessionEnd", "reason": "other"}

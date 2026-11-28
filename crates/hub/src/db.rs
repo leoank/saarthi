@@ -803,7 +803,8 @@ impl Db {
     }
 
     /// A session's first `n` transcript `user` lines that may hold its first prompt: not a
-    /// tool's result, not text injected for the model (`isMeta`), and no longer than
+    /// tool's result, not text injected for the model (`isMeta`), not a compaction's summary
+    /// (`isCompactSummary`, which opens a session resumed from a compacted one), and no longer than
     /// `max_bytes`. Tool results are `user` lines too and can run to megabytes (a
     /// screenshot, a whole file), which once made a page of history too big for the app.
     pub async fn opening(&self, node_id: &str, session_id: &str, n: i64, max_bytes: i64) -> Result<Vec<Event>> {
@@ -813,6 +814,7 @@ impl Db {
                AND length(payload) <= ?5
                AND CASE WHEN json_valid(payload) THEN
                      coalesce(json_extract(payload, '$.isMeta'), 0) = 0
+                     AND coalesce(json_extract(payload, '$.isCompactSummary'), 0) = 0
                      AND coalesce(json_extract(payload, '$.message.content[0].type'), '') <> 'tool_result'
                    ELSE 0 END
              ORDER BY seq LIMIT ?4",
@@ -1175,12 +1177,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_opening_leaves_out_tool_results_meta_lines_and_outsized_ones() {
+    async fn the_opening_leaves_out_tool_results_meta_lines_summaries_and_outsized_ones() {
         let dir = tempfile::tempdir().unwrap();
         let db = Db::open(&dir.path().join("hub.db")).await.unwrap();
         let (node, _) = db.register_node("mac", "0.1.0", 1).await.unwrap();
         let lines = [
             serde_json::json!({"type": "user", "isMeta": true, "message": {"role": "user", "content": "skill body"}}),
+            serde_json::json!({"type": "user", "isCompactSummary": true, "message": {"role": "user", "content": "This session is being continued"}}),
             serde_json::json!({"type": "user", "message": {"role": "user", "content": [
                 {"type": "tool_result", "tool_use_id": "t1", "content": "x".repeat(100)}]}}),
             serde_json::json!({"type": "user", "message": {"role": "user", "content": "y".repeat(200)}}),
@@ -1201,7 +1204,7 @@ mod tests {
         }
         let opening = db.opening(&node, "s1", 8, 150).await.unwrap();
         let seqs: Vec<u64> = opening.iter().map(|e| e.seq).collect();
-        assert_eq!(seqs, [4, 5], "only the typed prompts that fit");
+        assert_eq!(seqs, [5, 6], "only the typed prompts that fit");
     }
 
     #[tokio::test]

@@ -241,7 +241,10 @@ One Rust binary, tonic for gRPC, sqlx on SQLite in WAL mode.
   too old to send it). Seq 0 is the turn after the latest `UserPromptSubmit`; the answer's
   seq chains the next turn; a timeout (5 minutes by default, an hour at most) answers
   not done. The hub subscribes to live events before reading the record, so an end
-  stored in between is not missed. `saarthi ctl wait` is the same from a shell.
+  stored in between is not missed. `saarthi ctl wait` is the same from a shell. A
+  compaction fires PreCompact, SessionStart and PostCompact but no Stop
+  ([[EXP-20261128-rjdjkt]]), so it never ends a turn or becomes the reply; a `/compact`
+  sent as a prompt is therefore waited on until the timeout.
 - **Related sessions.** A session resumed or forked from another records it as its parent
   (`Session.parent_id`), as the node reads it from the transcript: a continuation's
   copied lines keep the old session's id, and a fork's first message has the uuid of its
@@ -286,13 +289,16 @@ core makes each readable or drops it: a prompt sent over the messaging socket co
 inside the "another session sent a message" banner and is unwrapped; slash commands and
 their output, `!` shell commands and their output, background-task notices and the
 interrupt marker become short notices or outputs; system reminders, skill bodies and other
-`isMeta` text injected for the model are dropped; images and tool definitions in results
-are named, not shown.
+`isMeta` text injected for the model are dropped; a compaction's summary (the user line
+with `isCompactSummary`, after the `compact_boundary` line; [[EXP-20261128-rjdjkt]]) is its
+own kind of item, never the person's prompt, and the hub leaves it out of a session's
+opening (its History title) and of search; images and tool definitions in results are
+named, not shown.
 
 The session screen shows this the way the terminal does, loosely: the person's prompt as
 a boxed line, Claude's text as rendered markdown, a tool call as one line with its output
-folded to a count of lines (or the error's first line) until tapped, thinking folded,
-notices as captions.
+folded to a count of lines (or the error's first line) until tapped, thinking and a
+compaction's summary folded, notices as captions.
 
 The Android app (`android/`) starts on a boot log: on black, in the manner of a Linux
 boot, one line per real step of the start (the app, phone and core versions, the settings,

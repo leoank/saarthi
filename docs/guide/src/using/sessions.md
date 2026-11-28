@@ -93,7 +93,10 @@ Tap a session to open it. The conversation reads loosely like the terminal:
 - an edit shows its diff, a long command its script: the first lines under the call, and
   the whole thing full screen when you tap *N more lines*;
 - notices from Claude Code and from saarthi (interrupted, killed, a slash command) as small
-  captions.
+  captions;
+- a compaction as the caption *Conversation compacted* and, folded under it, the summary
+  Claude Code wrote for itself to carry on with. It is not one of your prompts: it does not
+  start a turn, count as your last prompt, title a session in History or turn up in search.
 
 While Claude is on a turn, a turning star and *Working…* with the seconds so far sit
 under the last line. The view follows new output while you are at the bottom; scroll up

@@ -948,6 +948,14 @@ private fun ConversationRow(e: Entry, cwd: String, delivered: Boolean = false, e
             var open by remember(item.seq) { mutableStateOf(false) }
             Box(Modifier.fillMaxWidth().clickable { open = !open }) { Output(item, open) }
         }
+        // Claude Code's summary for itself after a compaction: folded, as it is not the person's.
+        Role.COMPACTION -> Folded(
+            label = "Compaction summary",
+            summary = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        ) {
+            Markdown(item.text, Modifier.fillMaxWidth().padding(start = 24.dp, top = 4.dp))
+        }
         Role.SYSTEM -> Caption(item.text)
         Role.DAEMON -> Caption(item.text.uppercase(), color = MaterialTheme.colorScheme.error)
         Role.TURN -> Text(

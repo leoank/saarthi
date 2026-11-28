@@ -39,13 +39,14 @@ pub struct Hit {
 }
 
 /// The words a transcript line adds to the index: a typed prompt, a reply's text. A tool's
-/// result, text injected for the model, and every other kind of line add none.
+/// result, text injected for the model, a compaction's summary (EXP-20261128-rjdjkt) and
+/// every other kind of line add none.
 pub fn searchable(kind: &str, payload: &str) -> Option<String> {
     if kind != "user" && kind != "assistant" {
         return None;
     }
     let v: Value = serde_json::from_str(payload).ok()?;
-    if v["isMeta"] == true {
+    if v["isMeta"] == true || v["isCompactSummary"] == true {
         return None;
     }
     let text = match &v["message"]["content"] {
@@ -307,6 +308,7 @@ mod tests {
         let result = r#"{"message":{"content":[{"type":"tool_result","content":"secret file"}]}}"#;
         assert_eq!(searchable("user", result), None);
         assert_eq!(searchable("user", r#"{"isMeta":true,"message":{"content":"injected"}}"#), None);
+        assert_eq!(searchable("user", r#"{"isCompactSummary":true,"message":{"content":"This session is being continued"}}"#), None);
         assert_eq!(searchable("system", r#"{"message":{"content":"x"}}"#), None);
     }
 
@@ -380,5 +382,33 @@ mod tests {
         // A title that changes is found by its new words.
         db.set_session_meta(&node, "old", "Tab handling", "ai", "main", "").await.unwrap();
         assert_eq!(db.search("handling", "", 10, now, &all).await.unwrap()[0].session.id, "old");
+    }
+
+    /// A compaction's summary is not found, and one indexed before the indexer left them out
+    /// is taken out by migration 0017 (EXP-20261128-rjdjkt).
+    #[tokio::test]
+    async fn a_compaction_summary_is_not_searched() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(&dir.path().join("hub.db")).await.unwrap();
+        let (node, _) = db.register_node("n", "0", 1).await.unwrap();
+        let s = Session { id: "s".into(), cwd: "/w/s".into(), started_ms: 1, ..Default::default() };
+        db.store_session(&node, &s).await.unwrap();
+        let mut summary = line(1, "s", "user", "This session is being continued, the parser rework");
+        summary.payload_json = summary.payload_json.replacen('{', r#"{"isCompactSummary":true,"#, 1);
+        db.store_event(&node, &summary).await.unwrap();
+        db.store_event(&node, &line(2, "s", "user", "now the parser tests")).await.unwrap();
+        while db.index_search().await.unwrap() as i64 >= BATCH {}
+        let all = crate::db::Filter::default();
+        assert!(db.search("continued", "", 10, 1, &all).await.unwrap().is_empty());
+        assert_eq!(db.search("parser", "", 10, 1, &all).await.unwrap().len(), 1);
+
+        // As an older hub indexed it, then the migration.
+        sqlx::query("INSERT INTO search_text (rowid, body) SELECT rowid, 'This session is being continued' FROM events WHERE seq = 1")
+            .execute(&db.pool)
+            .await
+            .unwrap();
+        assert_eq!(db.search("continued", "", 10, 1, &all).await.unwrap().len(), 1);
+        sqlx::raw_sql(include_str!("../migrations/0017_unindex_compact_summaries.sql")).execute(&db.pool).await.unwrap();
+        assert!(db.search("continued", "", 10, 1, &all).await.unwrap().is_empty());
     }
 }

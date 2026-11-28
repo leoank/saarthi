@@ -35,6 +35,10 @@ pub enum Role {
     ToolResult,
     /// Claude Code's own notices: slash commands, compaction, held messages, notifications.
     System,
+    /// The summary Claude Code writes for itself when it compacts the conversation (a
+    /// `user` line with `isCompactSummary`, EXP-20261128-rjdjkt): not the person's, folded
+    /// by default.
+    Compaction,
     /// Facts only the daemon knows, such as an interrupted turn.
     Daemon,
     /// A turn's time and tokens, after Claude's reply: "14 s · 3.2k in · 410 out · $0.01".
@@ -435,6 +439,15 @@ pub fn items(e: &Event) -> Vec<Item> {
     let mut out = Vec::new();
     match e.source() {
         EventSource::Transcript => match e.kind.as_str() {
+            // Written as the person's turn, but Claude Code's own summary for itself.
+            "user" if v["isCompactSummary"].as_bool().unwrap_or(false) => {
+                let summary = match &v["message"]["content"] {
+                    Value::String(s) => s.clone(),
+                    Value::Array(blocks) => blocks.iter().map(|b| text(&b["text"])).collect::<Vec<_>>().join("\n\n"),
+                    _ => String::new(),
+                };
+                out.push(item(Role::Compaction, summary.trim().to_string()));
+            }
             "user" => {
                 let meta = v["isMeta"].as_bool().unwrap_or(false);
                 match &v["message"]["content"] {
@@ -1078,6 +1091,14 @@ mod tests {
         assert_eq!(shown(slash), [(Role::System, "/context".into())]);
         let compact = event(EventSource::Transcript, "system", serde_json::json!({"subtype": "compact_boundary", "content": "Conversation compacted"}));
         assert_eq!(shown(compact), [(Role::System, "Conversation compacted".into())]);
+        // The summary after it is Claude Code's, not a prompt (EXP-20261128-rjdjkt).
+        let summary = event(
+            EventSource::Transcript,
+            "user",
+            serde_json::json!({"isCompactSummary": true, "isVisibleInTranscriptOnly": true,
+                               "message": {"role": "user", "content": "This session is being continued from a previous conversation.\n"}}),
+        );
+        assert_eq!(shown(summary), [(Role::Compaction, "This session is being continued from a previous conversation.".into())]);
         let away = event(EventSource::Transcript, "system", serde_json::json!({"subtype": "away_summary", "content": "Planning…"}));
         assert!(shown(away).is_empty());
     }
