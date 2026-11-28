@@ -9,13 +9,11 @@ mod tailnet;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use saarthi_proto::control::v1::control_service_client::ControlServiceClient;
 use saarthi_proto::control::v1::*;
 use saarthi_proto::event::v1 as ev;
 use saarthi_proto::event::v1::resolution::Decision;
 use serde_json::Value;
 use tokio::sync::watch;
-use tonic::transport::Channel;
 
 pub use conversation::{ContextUsage, Conversation, Item, ModelInUse, ModelTotals, QueuedPrompt, Role, model_label};
 pub use tailnet::TailnetLogin;
@@ -479,8 +477,8 @@ impl Drop for Subscription {
 
 #[derive(uniffi::Object)]
 pub struct Hub {
-    client: ControlServiceClient<Channel>,
-    bearer: tonic::metadata::MetadataValue<tonic::metadata::Ascii>,
+    /// The control service with this client's token on every call (phase item 14).
+    client: saarthi_client::Client,
     /// The tailnet the last node list came over, by the hub's name for it.
     tailnet: std::sync::Mutex<String>,
     /// This client as a launcher, from the last node list.
@@ -497,24 +495,12 @@ impl Hub {
         // newline or stray space in the token otherwise fails to parse as a
         // header value, and in the address breaks the endpoint URL.
         let address = address.trim().to_string();
-        let bearer = format!("Bearer {}", token.trim())
-            .parse()
-            .map_err(|_| CoreError::Hub {
-                reason: "the token is not valid in a header".into(),
-            })?;
         // A phone's link dies silently (sleep, a network change, the tailnet relay
-        // moving): HTTP/2 pings notice within half a minute and the streams end with an
-        // error the app reconnects on, and a connect attempt gives up in seconds rather
-        // than hanging until the OS does.
-        let endpoint = tonic::transport::Endpoint::from_shared(address.clone())
-            .map_err(|e| CoreError::Connection {
-                reason: format!("{address}: {e}"),
-            })?
-            .connect_timeout(std::time::Duration::from_secs(6))
-            .tcp_keepalive(Some(std::time::Duration::from_secs(30)))
-            .http2_keep_alive_interval(std::time::Duration::from_secs(15))
-            .keep_alive_timeout(std::time::Duration::from_secs(10))
-            .keep_alive_while_idle(true);
+        // moving): the client's endpoint pings it, so the streams end with an error the app
+        // reconnects on, and a connect attempt gives up in seconds rather than hanging.
+        let endpoint = saarthi_client::endpoint(&address).map_err(|e| CoreError::Connection {
+            reason: e.to_string(),
+        })?;
         let channel = match tailnet {
             None => endpoint.connect().await,
             Some(t) => tailnet::connect(&endpoint, &t).await,
@@ -522,9 +508,11 @@ impl Hub {
         .map_err(|e| CoreError::Connection {
             reason: format!("{address}: {}", error_chain(&e)),
         })?;
+        let client = saarthi_client::Client::with_channel(channel, &token).map_err(|e| CoreError::Hub {
+            reason: e.to_string(),
+        })?;
         let hub = Self {
-            client: ControlServiceClient::new(channel),
-            bearer,
+            client,
             tailnet: std::sync::Mutex::new(String::new()),
             you: std::sync::Mutex::new(String::new()),
         };
@@ -559,7 +547,7 @@ impl Hub {
         let r = self
             .client
             .clone()
-            .list_nodes(self.req(ListNodesRequest {}))
+            .list_nodes(ListNodesRequest {})
             .await?
             .into_inner();
         *self.tailnet.lock().unwrap() = r.tailnet;
@@ -587,7 +575,7 @@ impl Hub {
             labels: Default::default(),
             launched_by: String::new(),
         };
-        let r = self.client.clone().list_sessions(self.req(req)).await?;
+        let r = self.client.clone().list_sessions(req).await?;
         Ok(r.into_inner().sessions.into_iter().map(session).collect())
     }
 
@@ -595,7 +583,7 @@ impl Hub {
         let r = self
             .client
             .clone()
-            .list_pending(self.req(ListPendingRequest {}))
+            .list_pending(ListPendingRequest {})
             .await?;
         Ok(r.into_inner()
             .pending
@@ -611,7 +599,7 @@ impl Hub {
         since_ms: i64,
     ) -> Result<Vec<HealthPoint>, CoreError> {
         let req = GetHealthRequest { node_id, since_ms };
-        let r = self.client.clone().get_health(self.req(req)).await?;
+        let r = self.client.clone().get_health(req).await?;
         Ok(r.into_inner()
             .samples
             .into_iter()
@@ -685,7 +673,7 @@ impl Hub {
                 .map(|p| saarthi_proto::node::v1::Attachment { name: p.name, data: p.data })
                 .collect(),
         };
-        let r = self.client.clone().prompt(self.req(req)).await?.into_inner();
+        let r = self.client.clone().prompt(req).await?.into_inner();
         let queued = r.queued;
         Ok(PromptSent { note: outcome(r)?, queued })
     }
@@ -693,7 +681,7 @@ impl Hub {
     /// What the hub holds of a session (phase PHS-20261117-f22kxe item 19).
     pub async fn session_about(&self, node_id: String, session_id: String) -> Result<SessionAbout, CoreError> {
         let req = SessionAboutRequest { node_id, session_id };
-        let r = self.client.clone().session_about(self.req(req)).await?.into_inner();
+        let r = self.client.clone().session_about(req).await?.into_inner();
         Ok(SessionAbout { events: r.events, bytes: r.bytes, transcript_lines: r.transcript_lines, first_ms: r.first_ms, last_ms: r.last_ms })
     }
 
@@ -701,13 +689,13 @@ impl Hub {
     /// leaves one as it is.
     pub async fn set_model(&self, node_id: String, session_id: String, model: String, effort: String) -> Result<String, CoreError> {
         let req = SetModelRequest { node_id, session_id, model, effort };
-        outcome(self.client.clone().set_model(self.req(req)).await?.into_inner())
+        outcome(self.client.clone().set_model(req).await?.into_inner())
     }
 
     /// Deletes an ended session from the hub, for good (ADR-0065).
     pub async fn delete_session(&self, node_id: String, session_id: String) -> Result<String, CoreError> {
         let req = DeleteSessionRequest { node_id, session_id };
-        outcome(self.client.clone().delete_session(self.req(req)).await?.into_inner())
+        outcome(self.client.clone().delete_session(req).await?.into_inner())
     }
 
     /// Takes a queued prompt off a session's queue: delivered now when `send`, else dropped.
@@ -719,7 +707,7 @@ impl Hub {
         send: bool,
     ) -> Result<String, CoreError> {
         let req = UnqueueRequest { node_id, session_id, queued_id, send };
-        outcome(self.client.clone().unqueue(self.req(req)).await?.into_inner())
+        outcome(self.client.clone().unqueue(req).await?.into_inner())
     }
 
     pub async fn interrupt(
@@ -736,7 +724,7 @@ impl Hub {
         outcome(
             self.client
                 .clone()
-                .interrupt(self.req(req))
+                .interrupt(req)
                 .await?
                 .into_inner(),
         )
@@ -747,7 +735,7 @@ impl Hub {
             node_id,
             session_id,
         };
-        outcome(self.client.clone().kill(self.req(req)).await?.into_inner())
+        outcome(self.client.clone().kill(req).await?.into_inner())
     }
 
     /// Starts a headless session on a node and returns its id (ADR-0034). An empty prompt
@@ -780,7 +768,7 @@ impl Hub {
             claude_token,
             labels: Default::default(),
         };
-        let r = self.client.clone().spawn(self.req(req)).await?.into_inner();
+        let r = self.client.clone().spawn(req).await?.into_inner();
         let id = r.session_id.clone();
         outcome(r).map(|_| id)
     }
@@ -803,7 +791,7 @@ impl Hub {
             model,
             claude_token,
         };
-        let r = self.client.clone().resume(self.req(req)).await?.into_inner();
+        let r = self.client.clone().resume(req).await?.into_inner();
         let forked = r.session_id.clone();
         Ok(Resumed { note: outcome(r)?, session_id: forked })
     }
@@ -824,7 +812,7 @@ impl Hub {
             launched_by: filter.launched_by,
             labels: filter.labels,
         };
-        let r = self.client.clone().history(self.req(req)).await?.into_inner();
+        let r = self.client.clone().history(req).await?.into_inner();
         Ok(r.sessions.into_iter().map(history_item).collect())
     }
 
@@ -838,7 +826,7 @@ impl Hub {
         lines: u32,
     ) -> Result<OlderPage, CoreError> {
         let req = StreamSessionRequest { node_id, session_id, after_seq: 0, tail: lines, before_seq };
-        let mut stream = self.client.clone().stream_session(self.req(req)).await?.into_inner();
+        let mut stream = self.client.clone().stream_session(req).await?.into_inner();
         let mut conversation = Conversation::paged();
         let (mut items, mut transcript, mut first_seq) = (Vec::new(), 0u32, before_seq);
         while let Some(e) = stream.message().await? {
@@ -857,7 +845,7 @@ impl Hub {
     /// every node (ADR-0063), that `filter` keeps.
     pub async fn search(&self, query: String, node_id: String, filter: SessionFilter) -> Result<Vec<SearchHit>, CoreError> {
         let req = SearchRequest { query, node_id, limit: 0, launched_by: filter.launched_by, labels: filter.labels };
-        let r = self.client.clone().search(self.req(req)).await?.into_inner();
+        let r = self.client.clone().search(req).await?.into_inner();
         Ok(r.hits
             .into_iter()
             .map(|h| SearchHit { session: session(h.session.unwrap_or_default()), snippet: h.snippet, seq: h.seq })
@@ -870,7 +858,7 @@ impl Hub {
         outcome(
             self.client
                 .clone()
-                .set_keep_awake(self.req(req))
+                .set_keep_awake(req)
                 .await?
                 .into_inner(),
         )
@@ -881,7 +869,7 @@ impl Hub {
         let r = self
             .client
             .clone()
-            .list_claude_tokens(self.req(ListClaudeTokensRequest {}))
+            .list_claude_tokens(ListClaudeTokensRequest {})
             .await?;
         Ok(r.into_inner().tokens.into_iter().map(claude_token).collect())
     }
@@ -897,7 +885,7 @@ impl Hub {
         let r = self
             .client
             .clone()
-            .set_claude_token_expiry(self.req(req))
+            .set_claude_token_expiry(req)
             .await?;
         Ok(r.into_inner().tokens.into_iter().map(claude_token).collect())
     }
@@ -906,7 +894,7 @@ impl Hub {
     /// are now.
     pub async fn set_claude_token_model(&self, name: String, model: String) -> Result<Vec<ClaudeTokenInfo>, CoreError> {
         let req = SetClaudeTokenModelRequest { name, model };
-        let r = self.client.clone().set_claude_token_model(self.req(req)).await?;
+        let r = self.client.clone().set_claude_token_model(req).await?;
         Ok(r.into_inner().tokens.into_iter().map(claude_token).collect())
     }
 
@@ -916,7 +904,7 @@ impl Hub {
         let req = SetDefaultClaudeTokenRequest { node_id, name };
         self.client
             .clone()
-            .set_default_claude_token(self.req(req))
+            .set_default_claude_token(req)
             .await?;
         Ok(())
     }
@@ -927,7 +915,7 @@ impl Hub {
             endpoint,
             unregister: false,
         };
-        self.client.clone().register_push(self.req(req)).await?;
+        self.client.clone().register_push(req).await?;
         Ok(())
     }
 
@@ -936,7 +924,7 @@ impl Hub {
             endpoint,
             unregister: true,
         };
-        self.client.clone().register_push(self.req(req)).await?;
+        self.client.clone().register_push(req).await?;
         Ok(())
     }
 
@@ -980,7 +968,7 @@ impl Hub {
         let mut stream = self
             .client
             .clone()
-            .service_request(self.req(tokio_stream::iter(parts)))
+            .service_request(tokio_stream::iter(parts))
             .await?
             .into_inner();
         let head = stream
@@ -1031,7 +1019,7 @@ impl Hub {
         let mut stream = self
             .client
             .clone()
-            .terminal(self.req(tokio_stream::wrappers::UnboundedReceiverStream::new(up_rx)))
+            .terminal(tokio_stream::wrappers::UnboundedReceiverStream::new(up_rx))
             .await?
             .into_inner();
         tokio::spawn(async move {
@@ -1058,7 +1046,7 @@ impl Hub {
 
     /// The shells a node's holder keeps (ADR-0078), oldest first.
     pub async fn shells(&self, node_id: String) -> Result<Vec<ShellInfo>, CoreError> {
-        let r = self.client.clone().list_shells(self.req(ListShellsRequest { node_id })).await?.into_inner();
+        let r = self.client.clone().list_shells(ListShellsRequest { node_id }).await?.into_inner();
         Ok(r.shells
             .into_iter()
             .map(|s| ShellInfo { id: s.id, started_ms: s.started_ms, clients: s.clients, cols: s.cols, rows: s.rows, title: s.title })
@@ -1067,7 +1055,7 @@ impl Hub {
 
     /// Ends a shell a node's holder keeps; every client attached is told.
     pub async fn kill_shell(&self, node_id: String, shell_id: String) -> Result<String, CoreError> {
-        let r = self.client.clone().kill_shell(self.req(KillShellRequest { node_id, shell_id })).await?.into_inner();
+        let r = self.client.clone().kill_shell(KillShellRequest { node_id, shell_id }).await?.into_inner();
         if !r.ok {
             return Err(CoreError::Refused { reason: r.error });
         }
@@ -1112,7 +1100,7 @@ impl Hub {
         let mut stream = self
             .client
             .clone()
-            .watch(self.req(WatchRequest::default()))
+            .watch(WatchRequest::default())
             .await?
             .into_inner();
         let (stop, mut stopped) = watch::channel(false);
@@ -1144,7 +1132,7 @@ impl Hub {
         let mut stream = self
             .client
             .clone()
-            .notifications(self.req(NotificationsRequest {}))
+            .notifications(NotificationsRequest {})
             .await?
             .into_inner();
         let (stop, mut stopped) = watch::channel(false);
@@ -1191,7 +1179,7 @@ impl Hub {
         let mut stream = self
             .client
             .clone()
-            .stream_session(self.req(req))
+            .stream_session(req)
             .await?
             .into_inner();
         let (stop, mut stopped) = watch::channel(false);
@@ -1230,13 +1218,6 @@ impl Hub {
 }
 
 impl Hub {
-    fn req<T>(&self, body: T) -> tonic::Request<T> {
-        let mut r = tonic::Request::new(body);
-        r.metadata_mut()
-            .insert("authorization", self.bearer.clone());
-        r
-    }
-
     async fn resolve(
         &self,
         node_id: String,
@@ -1253,7 +1234,7 @@ impl Hub {
         outcome(
             self.client
                 .clone()
-                .resolve(self.req(req))
+                .resolve(req)
                 .await?
                 .into_inner(),
         )

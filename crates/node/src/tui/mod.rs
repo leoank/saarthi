@@ -113,7 +113,7 @@ fn key(code: KeyCode, mods: KeyModifiers) -> Option<Key> {
 /// Follows `Watch`, reconnecting every few seconds after it ends.
 async fn watch(mut c: Client, tx: mpsc::Sender<Watched>) {
     loop {
-        let why = match c.inner.watch(c.request(WatchRequest::default())).await {
+        let why = match c.watch(WatchRequest::default()).await {
             Ok(stream) => {
                 if tx.send(Watched::Up).await.is_err() {
                     return;
@@ -143,8 +143,8 @@ async fn watch(mut c: Client, tx: mpsc::Sender<Watched>) {
 }
 
 async fn tokens(c: &mut Client) -> Result<Vec<ClaudeToken>> {
-    Ok(c.inner
-        .list_claude_tokens(c.request(ListClaudeTokensRequest {}))
+    Ok(c
+        .list_claude_tokens(ListClaudeTokensRequest {})
         .await?
         .into_inner()
         .tokens)
@@ -153,20 +153,18 @@ async fn tokens(c: &mut Client) -> Result<Vec<ClaudeToken>> {
 /// Everything at once: after connecting, after a reconnect, and on `r`.
 async fn reload(c: &mut Client, state: &mut State) {
     let all = async {
-        let nodes = c.inner.list_nodes(c.request(ListNodesRequest {})).await?.into_inner().nodes;
+        let nodes = c.list_nodes(ListNodesRequest {}).await?.into_inner().nodes;
         let sessions = c
-            .inner
-            .list_sessions(c.request(ListSessionsRequest {
+            .list_sessions(ListSessionsRequest {
                 node_id: String::new(),
                 include_ended: false,
                 ..Default::default()
-            }))
+            })
             .await?
             .into_inner()
             .sessions;
         let pending = c
-            .inner
-            .list_pending(c.request(ListPendingRequest {}))
+            .list_pending(ListPendingRequest {})
             .await?
             .into_inner()
             .pending
@@ -219,11 +217,11 @@ async fn call(c: &mut Client, action: Action) -> Result<String, String> {
         Action::Quit | Action::Reload => Ok(String::new()),
         Action::Allow { node, pending } => {
             let req = resolve(node, pending, resolution::Decision::Allow(Default::default()));
-            report(c.inner.resolve(c.request(req)).await, "allowed")
+            report(c.resolve(req).await, "allowed")
         }
         Action::Deny { node, pending, message } => {
             let req = resolve(node, pending, resolution::Decision::Deny(Deny { message }));
-            report(c.inner.resolve(c.request(req)).await, "denied")
+            report(c.resolve(req).await, "denied")
         }
         Action::Answer { node, pending, answers } => {
             let map: HashMap<String, AnswerValue> = answers
@@ -231,7 +229,7 @@ async fn call(c: &mut Client, action: Action) -> Result<String, String> {
                 .map(|(q, values)| (q, AnswerValue { values }))
                 .collect();
             let req = resolve(node, pending, resolution::Decision::Answers(Answers { answers: map }));
-            report(c.inner.resolve(c.request(req)).await, "answered")
+            report(c.resolve(req).await, "answered")
         }
         Action::Prompt { node, session, text } => {
             let req = PromptRequest {
@@ -241,7 +239,7 @@ async fn call(c: &mut Client, action: Action) -> Result<String, String> {
                 attachments: Vec::new(),
                 queue: false,
             };
-            report(c.inner.prompt(c.request(req)).await, "sent")
+            report(c.prompt(req).await, "sent")
         }
         Action::Interrupt { node, session } => {
             let req = InterruptRequest {
@@ -249,14 +247,14 @@ async fn call(c: &mut Client, action: Action) -> Result<String, String> {
                 session_id: session,
                 then_prompt: None,
             };
-            report(c.inner.interrupt(c.request(req)).await, "interrupted")
+            report(c.interrupt(req).await, "interrupted")
         }
         Action::Kill { node, session } => {
             let req = KillRequest {
                 node_id: node,
                 session_id: session,
             };
-            report(c.inner.kill(c.request(req)).await, "ended")
+            report(c.kill(req).await, "ended")
         }
         Action::Spawn {
             node,
@@ -277,7 +275,7 @@ async fn call(c: &mut Client, action: Action) -> Result<String, String> {
                 claude_token: token,
                 labels: Default::default(),
             };
-            match c.inner.spawn(c.request(req)).await {
+            match c.spawn(req).await {
                 Ok(r) => {
                     let r = r.into_inner();
                     if r.ok {

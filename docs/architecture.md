@@ -226,6 +226,13 @@ One Rust binary, tonic for gRPC, sqlx on SQLite in WAL mode.
   the node's reply, takes them (phase PHS-20261126-f3e51h items 4 and 5). `ListSessions`,
   `History`, `Search` and `Watch` take one filter: a launcher, exactly or every launcher of
   a kind (`node:`), and labels; `ListNodes` tells a client its own launcher name (item 6).
+- **A client library (phase PHS-20261126-f3e51h item 14).** `crates/client`,
+  `saarthi-client`: a `Client` that derefs to the generated control client with a bearer
+  interceptor, so every call carries the token, plus `node_id` and `collect_turn`; the
+  endpoint with the phone's connect timeout and keepalives; `with_channel` for a channel
+  made otherwise (the core's tailnet identity). `saarthi ctl`, its TUI and the core use
+  it. It re-exports `saarthi-proto`; apps in other languages generate from the protos.
+  Publishing it waits on a license for the repository.
 - **A turn's result (phase PHS-20261126-f3e51h item 13).** `AwaitTurn` answers an app
   that starts work and collects it, without the stream: the first turn end after a seq
   (the Stop hook, the daemon's `interrupted` or `killed`, the SessionEnd hook, or the
@@ -684,6 +691,8 @@ saarthi/
   Cargo.toml             workspace
   crates/
     proto/               .proto files and generated rust
+    client/              saarthi-client: the control service with a token on every call,
+                         for apps, ctl and core (phase PHS-20261126-f3e51h item 14)
     tailnet/             embedded tsnet: libtailscale for the hub and node
     hub/
     node/

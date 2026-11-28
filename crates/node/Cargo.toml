@@ -23,6 +23,7 @@ sha2 = "0.10.9"
 libc = "0.2.191"
 portable-pty = "0.9"
 pulldown-cmark = { version = "0.13.4", default-features = false, features = ["html"] }
+saarthi-client = { version = "0.23.0", path = "../client" }
 saarthi-proto = { version = "0.23.0", path = "../proto" }
 saarthi-tailnet = { version = "0.23.0", path = "../tailnet" }
 serde = { version = "1.0.229", features = ["derive"] }

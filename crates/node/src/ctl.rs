@@ -6,11 +6,8 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use clap::Subcommand;
-use saarthi_proto::control::v1::control_service_client::ControlServiceClient;
 use saarthi_proto::control::v1::*;
 use saarthi_proto::event::v1::{AnswerValue, Answers, Deny, Resolution, resolution};
-use tonic::Request;
-use tonic::transport::Channel;
 
 #[derive(Subcommand)]
 pub enum Ctl {
@@ -245,7 +242,7 @@ async fn pair(hub: &str, token_file: &Path, address: Option<String>, name: &str,
     // The phone's token, tried from here: a wrong one is better found now than on the phone.
     let check = async {
         let mut c = Client::connect(hub, &token).await?;
-        c.inner.list_nodes(c.request(ListNodesRequest {})).await?;
+        c.list_nodes(ListNodesRequest {}).await?;
         anyhow::Ok(())
     };
     match tokio::time::timeout(std::time::Duration::from_secs(10), check).await {
@@ -303,49 +300,8 @@ fn date(ms: i64) -> String {
         .unwrap_or_else(|_| ms.to_string())
 }
 
-pub(crate) struct Client {
-    pub(crate) inner: ControlServiceClient<Channel>,
-    bearer: tonic::metadata::MetadataValue<tonic::metadata::Ascii>,
-}
-
-impl Client {
-    /// A client of the hub's control service at `hub`, authenticated with `token`.
-    pub(crate) async fn connect(hub: &str, token: &str) -> Result<Self> {
-        let channel = tonic::transport::Endpoint::from_shared(hub.to_string())
-            .context("hub address")?
-            .connect_timeout(std::time::Duration::from_secs(6))
-            .connect()
-            .await
-            .with_context(|| format!("connecting to {hub}"))?;
-        Ok(Self {
-            inner: ControlServiceClient::new(channel),
-            bearer: format!("Bearer {token}")
-                .parse()
-                .context("token is not valid in a header")?,
-        })
-    }
-
-    pub(crate) fn request<T>(&self, body: T) -> Request<T> {
-        let mut r = Request::new(body);
-        r.metadata_mut()
-            .insert("authorization", self.bearer.clone());
-        r
-    }
-
-    /// A node's hub id from its name or id.
-    async fn node_id(&mut self, node: &str) -> Result<String> {
-        let nodes = self
-            .inner
-            .list_nodes(self.request(ListNodesRequest {}))
-            .await?
-            .into_inner()
-            .nodes;
-        match nodes.iter().find(|n| n.id == node || n.name == node) {
-            Some(n) => Ok(n.id.clone()),
-            None => bail!("no node named {node:?}"),
-        }
-    }
-}
+/// The hub's control service as this client: the crate apps use too (phase item 14).
+pub(crate) use saarthi_client::Client;
 
 /// `ctl.toml` in the saarthi config directory: the hub and the token file, so neither has to
 /// be given on every call. A flag or its environment variable wins over the file.
@@ -401,7 +357,7 @@ pub async fn run(hub: &str, token: &str, cmd: Ctl) -> Result<()> {
     let mut c = Client::connect(hub, token).await?;
     match cmd {
         Ctl::Nodes => {
-            let r = c.inner.list_nodes(c.request(ListNodesRequest {})).await?;
+            let r = c.list_nodes(ListNodesRequest {}).await?;
             for n in r.into_inner().nodes {
                 let state = if n.connected { "connected" } else { "offline" };
                 let roots = if n.spawn_roots.is_empty() {
@@ -443,7 +399,7 @@ pub async fn run(hub: &str, token: &str, cmd: Ctl) -> Result<()> {
                 labels: labels.into_iter().collect(),
                 launched_by: by,
             };
-            let r = c.inner.list_sessions(c.request(req)).await?;
+            let r = c.list_sessions(req).await?;
             for s in r.into_inner().sessions {
                 let ended = if s.ended_ms.is_some() { "  ended" } else { "" };
                 println!(
@@ -459,8 +415,7 @@ pub async fn run(hub: &str, token: &str, cmd: Ctl) -> Result<()> {
         }
         Ctl::Pending => {
             let r = c
-                .inner
-                .list_pending(c.request(ListPendingRequest {}))
+                .list_pending(ListPendingRequest {})
                 .await?;
             for p in r.into_inner().pending {
                 let q = p.request.unwrap_or_default();
@@ -477,8 +432,7 @@ pub async fn run(hub: &str, token: &str, cmd: Ctl) -> Result<()> {
         }
         Ctl::Watch => {
             let mut s = c
-                .inner
-                .watch(c.request(WatchRequest::default()))
+                .watch(WatchRequest::default())
                 .await?
                 .into_inner();
             while let Some(u) = s.message().await? {
@@ -526,7 +480,7 @@ pub async fn run(hub: &str, token: &str, cmd: Ctl) -> Result<()> {
                 }
                 let timeout_s = left.unwrap_or(300).min(300) as u32;
                 let req = AwaitTurnRequest { node_id: node_id.clone(), session_id: session_id.clone(), after_seq, timeout_s };
-                let r = c.inner.await_turn(c.request(req)).await?.into_inner();
+                let r = c.await_turn(req).await?.into_inner();
                 if r.done {
                     if !r.reply.is_empty() {
                         println!("{}", r.reply);
@@ -550,7 +504,7 @@ pub async fn run(hub: &str, token: &str, cmd: Ctl) -> Result<()> {
                 attachments: Vec::new(),
                 queue: false,
             };
-            let r = c.inner.prompt(c.request(req)).await?.into_inner();
+            let r = c.prompt(req).await?.into_inner();
             report(r)?;
         }
         Ctl::Kill { node, session_id } => {
@@ -559,7 +513,7 @@ pub async fn run(hub: &str, token: &str, cmd: Ctl) -> Result<()> {
                 node_id,
                 session_id,
             };
-            report(c.inner.kill(c.request(req)).await?.into_inner())?;
+            report(c.kill(req).await?.into_inner())?;
         }
         Ctl::Spawn {
             node,
@@ -584,7 +538,7 @@ pub async fn run(hub: &str, token: &str, cmd: Ctl) -> Result<()> {
                 claude_token: token.pick(),
                 labels: labels.into_iter().collect(),
             };
-            let r = c.inner.spawn(c.request(req)).await?.into_inner();
+            let r = c.spawn(req).await?.into_inner();
             if !r.ok {
                 bail!("refused: {}", r.error);
             }
@@ -605,12 +559,11 @@ pub async fn run(hub: &str, token: &str, cmd: Ctl) -> Result<()> {
                 model,
                 claude_token: token.pick(),
             };
-            report(c.inner.resume(c.request(req)).await?.into_inner())?;
+            report(c.resume(req).await?.into_inner())?;
         }
         Ctl::Tokens => {
             let r = c
-                .inner
-                .list_claude_tokens(c.request(ListClaudeTokensRequest {}))
+                .list_claude_tokens(ListClaudeTokensRequest {})
                 .await?;
             for t in r.into_inner().tokens {
                 println!("{}", token_line(&t, saarthi_node::outbox::now_ms()));
@@ -628,7 +581,7 @@ pub async fn run(hub: &str, token: &str, cmd: Ctl) -> Result<()> {
                     .as_millisecond()
             };
             let req = SetClaudeTokenExpiryRequest { name, expires_ms };
-            let r = c.inner.set_claude_token_expiry(c.request(req)).await?;
+            let r = c.set_claude_token_expiry(req).await?;
             for t in r.into_inner().tokens {
                 println!("{}", token_line(&t, saarthi_node::outbox::now_ms()));
             }
@@ -636,13 +589,13 @@ pub async fn run(hub: &str, token: &str, cmd: Ctl) -> Result<()> {
         Ctl::TokenModel { name, model } => {
             let model = if model == "clear" { String::new() } else { model };
             let req = SetClaudeTokenModelRequest { name, model };
-            let r = c.inner.set_claude_token_model(c.request(req)).await?;
+            let r = c.set_claude_token_model(req).await?;
             for t in r.into_inner().tokens {
                 println!("{}", token_line(&t, saarthi_node::outbox::now_ms()));
             }
         }
         Ctl::Policies { full } => {
-            let r = c.inner.list_policies(c.request(ListPoliciesRequest {})).await?.into_inner();
+            let r = c.list_policies(ListPoliciesRequest {}).await?.into_inner();
             print_policies(&r, full);
         }
         Ctl::SetPolicy { id, file } => {
@@ -651,15 +604,15 @@ pub async fn run(hub: &str, token: &str, cmd: Ctl) -> Result<()> {
             } else {
                 std::fs::read_to_string(&file).with_context(|| format!("reading {}", file.display()))?
             };
-            let r = c.inner.set_policy(c.request(SetPolicyRequest { id, text })).await?.into_inner();
+            let r = c.set_policy(SetPolicyRequest { id, text }).await?.into_inner();
             print_policies(&r, false);
         }
         Ctl::DeletePolicy { id } => {
-            let r = c.inner.delete_policy(c.request(DeletePolicyRequest { id })).await?.into_inner();
+            let r = c.delete_policy(DeletePolicyRequest { id }).await?.into_inner();
             print_policies(&r, false);
         }
         Ctl::Refusals { limit } => {
-            let r = c.inner.list_refusals(c.request(ListRefusalsRequest { before_id: 0, limit })).await?.into_inner();
+            let r = c.list_refusals(ListRefusalsRequest { before_id: 0, limit }).await?.into_inner();
             for f in r.refusals.iter().rev() {
                 println!("{}", refusal_line(f));
             }
@@ -674,7 +627,7 @@ pub async fn run(hub: &str, token: &str, cmd: Ctl) -> Result<()> {
                 node_id,
                 name: name.unwrap_or_default(),
             };
-            c.inner.set_default_claude_token(c.request(req)).await?;
+            c.set_default_claude_token(req).await?;
         }
         Ctl::History { node, limit, by, labels } => {
             let node_id = match node {
@@ -688,7 +641,7 @@ pub async fn run(hub: &str, token: &str, cmd: Ctl) -> Result<()> {
                 launched_by: by,
                 labels: labels.into_iter().collect(),
             };
-            for h in c.inner.history(c.request(req)).await?.into_inner().sessions {
+            for h in c.history(req).await?.into_inner().sessions {
                 let s = h.session.unwrap_or_default();
                 let first = h
                     .opening
@@ -705,7 +658,7 @@ pub async fn run(hub: &str, token: &str, cmd: Ctl) -> Result<()> {
                 node_id,
                 on: state == "on",
             };
-            report(c.inner.set_keep_awake(c.request(req)).await?.into_inner())?;
+            report(c.set_keep_awake(req).await?.into_inner())?;
         }
         Ctl::Interrupt {
             node,
@@ -718,7 +671,7 @@ pub async fn run(hub: &str, token: &str, cmd: Ctl) -> Result<()> {
                 session_id,
                 then_prompt: then,
             };
-            let r = c.inner.interrupt(c.request(req)).await?.into_inner();
+            let r = c.interrupt(req).await?.into_inner();
             report(r)?;
         }
         Ctl::Pair { .. } => unreachable!("pairing is handled before connecting"),
@@ -753,8 +706,7 @@ pub async fn run(hub: &str, token: &str, cmd: Ctl) -> Result<()> {
                 body: Vec::new(),
             };
             let mut stream = c
-                .inner
-                .service_request(c.request(tokio_stream::iter([first])))
+                .service_request(tokio_stream::iter([first]))
                 .await?
                 .into_inner();
             let Some(head) = stream.message().await?.and_then(|m| m.head) else {
@@ -791,7 +743,7 @@ async fn resolve(
             decision: Some(decision),
         }),
     };
-    report(c.inner.resolve(c.request(req)).await?.into_inner())
+    report(c.resolve(req).await?.into_inner())
 }
 
 /// `work  expires 2027-11-11 (set)  model opus  5h 4%  7d 36%  (2 min ago)`

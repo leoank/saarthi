@@ -8,6 +8,7 @@ edition.workspace = true
 crate-type = ["lib", "cdylib"]
 
 [dependencies]
+saarthi-client = { version = "0.23.0", path = "../client" }
 saarthi-proto = { version = "0.23.0", path = "../proto" }
 saarthi-tailnet = { version = "0.23.0", path = "../tailnet" }
 jiff = { version = "0.2.38", default-features = false, features = ["std"] }

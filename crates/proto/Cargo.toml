@@ -2,6 +2,8 @@
 name = "saarthi-proto"
 version.workspace = true
 edition.workspace = true
+description = "The saarthi hub's gRPC protocols (control, node, events), generated with tonic"
+repository = "https://github.com/leoank/saarthi"
 
 [dependencies]
 prost = "0.14.4"
