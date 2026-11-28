@@ -69,6 +69,13 @@ done ones. The project page's *Progress* lists this phase on one line.
 - [ ] 21. Policies: view the bootstrap and stored policies, edit the stored ones with the schema's validation, and try a request against them before saving.
 - [ ] 22. The user guide and the nix modules: the hub's new options (policy file, the encryption key's agenix file, the admin listener), and how to add an app.
 
+### Left over from items 7 to 10
+Work deferred while building the items above, added on 2026-11-28; it matters once the
+hub has principals other than the owner (items 16 and 20).
+- [ ] 23. Lists narrow by the hub's query before Cedar decides, as ADR-0081 says (item 7 filters row by row): ListSessions, History, Search, Watch and pending fetch only what the policies could allow, and History pages come back full rather than short.
+- [ ] 24. Pending requests a client may not resolve: left out of its pending list and watch, or shown as not its to answer, so the phone does not offer Allow and Deny that the hub will refuse (item 10).
+- [ ] 25. The rate-limit and expiry alerts name an account, not a session: send each only to clients with `ViewAccount` on that account, and to the ntfy topic as the owner (item 10).
+
 ## Notes
 Planned on 2026-11-26 with the owner ([[AGS-20261126-f3e4hp]]): the apps are the owner's
 own, but this is the time for proper RBAC, with Cedar; no assumption about where an app
