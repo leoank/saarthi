@@ -226,6 +226,14 @@ One Rust binary, tonic for gRPC, sqlx on SQLite in WAL mode.
   the node's reply, takes them (phase PHS-20261126-f3e51h items 4 and 5). `ListSessions`,
   `History`, `Search` and `Watch` take one filter: a launcher, exactly or every launcher of
   a kind (`node:`), and labels; `ListNodes` tells a client its own launcher name (item 6).
+- **An app's node (phase PHS-20261126-f3e51h item 16).** A node-token line may end in
+  `app=<client>`: the node is embedded in that app, as the hub's file says and never as
+  the node claims. It is recorded on the node at each registration (`nodes.app`, migration
+  0018) and listed as `Node.app`, `client:<name>`, the form of `launched_by` and `you`. The
+  phone's Agents list counts app nodes apart from machines, lists them under *app nodes*
+  in the filter and offers only machines for a new session; `ctl nodes` marks them. Cedar
+  does not see it yet: the schema's `Node.app` is an `App`, and apps become principals of
+  their own with item 20.
 - **A client library (phase PHS-20261126-f3e51h item 14).** `crates/client`,
   `saarthi-client`: a `Client` that derefs to the generated control client with a bearer
   interceptor, so every call carries the token, plus `node_id` and `collect_turn`; the

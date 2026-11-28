@@ -69,7 +69,11 @@ fun HomeScreen(
     openSettings: () -> Unit,
 ) {
     var newSession by remember { mutableStateOf(false) }
-    val spawnable = model.conn.nodes.filter { it.connected && it.spawnRoots.isNotEmpty() }
+    // A node embedded in an app is the app's (phase PHS-20261126-f3e51h item 16): kept apart
+    // from the person's machines, counted on its own and not offered for a new session.
+    val machines = model.conn.nodes.filter { it.app.isEmpty() }
+    val appNodes = model.conn.nodes.size - machines.size
+    val spawnable = machines.filter { it.connected && it.spawnRoots.isNotEmpty() }
     var refreshing by remember { mutableStateOf(false) }
     if (refreshing) {
         androidx.compose.runtime.LaunchedEffect(Unit) {
@@ -82,13 +86,14 @@ fun HomeScreen(
         topBar = {
             TopAppBar(
                 title = {
-                    val up = model.conn.nodes.count { it.connected }
+                    val up = machines.count { it.connected }
+                    val apps = if (appNodes > 0) " · $appNodes app node${if (appNodes == 1) "" else "s"}" else ""
                     val ok = model.conn.link == Link.Connected || model.conn.link == Link.Connecting || !model.conn.reconnecting && model.conn.link == Link.Reconnecting
                     PromptLine(
                         model.conn.hubName,
                         "~/agents",
                         when (model.conn.link) {
-                            Link.Connected -> "● $up/${model.conn.nodes.size} machines up · ${model.conn.sessions.size} sessions"
+                            Link.Connected -> "● $up/${machines.size} machines up$apps · ${model.conn.sessions.size} sessions"
                             Link.Connecting -> "○ connecting…"
                             Link.Reconnecting -> if (model.conn.reconnecting) "○ reconnecting…" else "● hub · $up machines up"
                             Link.Disconnected -> "✕ not connected · settings ›"

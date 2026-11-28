@@ -249,11 +249,22 @@ fun FilterSheet(model: AgentsModel, withRepo: Boolean, dismiss: () -> Unit) {
             }
 
             if (conn.nodes.size > 1 || f.nodeId.isNotEmpty()) {
+                // The person's machines, then the nodes embedded in apps, each under its app
+                // (phase PHS-20261126-f3e51h item 16).
+                val (embedded, machines) = conn.nodes.sortedBy { it.name }.partition { it.app.isNotEmpty() }
                 SectionTitle("machine")
                 Option("any machine", null, f.nodeId.isEmpty(), keeps(f.copy(nodeId = ""))) { set(f.copy(nodeId = "")) }
-                for (n in conn.nodes.sortedBy { it.name }) {
+                for (n in machines) {
                     Option(n.name, netLabel(n.tailnet), f.nodeId == n.id, keeps(f.copy(nodeId = n.id)), mark = { StatusDot(n.connected) }) {
                         set(f.copy(nodeId = n.id))
+                    }
+                }
+                if (embedded.isNotEmpty()) {
+                    SectionTitle("app nodes", count = embedded.size)
+                    for (n in embedded) {
+                        Option(n.name, n.app.removePrefix("client:"), f.nodeId == n.id, keeps(f.copy(nodeId = n.id)), mark = { StatusDot(n.connected) }) {
+                            set(f.copy(nodeId = n.id))
+                        }
                     }
                 }
             }

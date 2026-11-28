@@ -17,7 +17,7 @@ use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
 
 /// A second node token, for a test with two nodes.
-pub const TOKENS: &str = "test-node t-node\nother-node t-node-2\n";
+pub const TOKENS: &str = "test-node t-node\nother-node t-node-2\napp-node t-app app=test-client\n";
 pub const CLIENT_TOKENS: &str = "test-client t-client\n";
 
 /// A hub on its own runtime in its own thread, so stopping it drops every connection and

@@ -86,6 +86,9 @@ pub struct NodeInfo {
     /// The tailnet its link last came over, by the hub's name for it; empty for plain TCP
     /// (ADR-0048).
     pub tailnet: String,
+    /// The app it is embedded in, `client:<name>`, as the hub records it (phase item 16);
+    /// empty for a person's machine.
+    pub app: String,
 }
 
 /// A shell a node's holder keeps (ADR-0078), to attach to again.
@@ -1380,6 +1383,7 @@ fn node(n: Node) -> NodeInfo {
         services: n.services,
         terminal: n.terminal,
         tailnet: n.tailnet,
+        app: n.app,
     }
 }
 

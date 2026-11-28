@@ -100,6 +100,7 @@ impl Hub {
             default_claude_token,
             tailnet,
             tailnet_peer,
+            app,
         } = row;
         let spawning = self.live.spawning(&id).await;
         let connected = spawning.is_some();
@@ -119,6 +120,7 @@ impl Hub {
             tailnet_peer,
             services,
             terminal,
+            app,
         }
     }
 

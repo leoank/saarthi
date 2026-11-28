@@ -10,7 +10,9 @@ one process, a SQLite file, a few tens of MB of memory.
   Linux and macOS; the NixOS module below is for Linux.
 - A directory on persistent storage for `hub.db`, created on first start.
 - Two token files, kept secret:
-  - **node tokens**, one line per machine: `<node name> <token>`;
+  - **node tokens**, one line per machine: `<node name> <token>`, or for a node an app
+    embeds, `<node name> <token> app=<the app's client name>` (see
+    [Embedding a node](../building/embedded-node.md#the-apps-node));
   - **client tokens**, one line per client (the phone, `saarthi ctl`): `<client name> <token>`.
 
   The hub knows a peer by its token, not its name; the name is what logs and the app show.

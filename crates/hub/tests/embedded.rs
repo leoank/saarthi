@@ -2,7 +2,8 @@
 //! each registers with a token of its own and lists only the sessions it starts; those run
 //! in the node's own Claude config directory, only under the hub's Claude tokens, through a
 //! proxy whose socket is in the node's state directory; an app's labels come back with the
-//! session and find it (phase item 5); stopping a node ends its sessions.
+//! session and find it (phase item 5); stopping a node ends its sessions. A node whose line
+//! in the hub's node-token file names an app is listed as that app's (phase item 16).
 
 mod common;
 
@@ -178,5 +179,37 @@ async fn two_embedded_nodes_in_one_process_keep_to_their_own_sessions() {
     let nodes = c.list_nodes(req(ListNodesRequest {})).await.unwrap().into_inner().nodes;
     assert!(nodes.iter().any(|n| n.id == idb && n.connected));
     b.stop().await;
+    hub.stop();
+}
+
+/// The app a node is embedded in is what the hub's token file says (`app=test-client` on
+/// `app-node`'s line), never what the node calls itself; a node without one is a machine.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_node_is_the_app_s_its_token_line_names() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("work");
+    std::fs::create_dir_all(&root).unwrap();
+    let (hub, addr) = HubProc::start(&dir.path().join("hub.db"), "127.0.0.1:0");
+    let claude = Path::new("/usr/bin/false");
+    let embedded = node(&dir.path().join("a"), "reports-node", "t-app", &addr, claude, &root).await;
+    let machine = node(&dir.path().join("m"), "laptop", "t-node", &addr, claude, &root).await;
+    let mut c = ControlServiceClient::connect(format!("http://{addr}")).await.unwrap();
+    let mut apps = Vec::new();
+    wait_for(
+        async || {
+            let r = c.list_nodes(req(ListNodesRequest {})).await.unwrap().into_inner();
+            apps = r.nodes.iter().filter(|n| n.connected).map(|n| (n.name.clone(), n.app.clone())).collect();
+            apps.sort();
+            apps.len() == 2
+        },
+        "both nodes connected",
+    )
+    .await;
+    assert_eq!(apps, [("app-node".to_string(), "client:test-client".to_string()), ("test-node".to_string(), String::new())]);
+    // The app knows its own node by comparing with what the hub calls it.
+    let you = c.list_nodes(req(ListNodesRequest {})).await.unwrap().into_inner().you;
+    assert_eq!(you, "client:test-client");
+    embedded.stop().await;
+    machine.stop().await;
     hub.stop();
 }

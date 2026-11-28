@@ -299,6 +299,9 @@ async fn serve_node(
         tracing::info!(node = %name, claimed = %register.name, "node registered under another name than its token's");
     }
     let (node_id, last_seq) = db.register_node(name, &register.version, now_ms()).await?;
+    // Whose it is comes from the hub's token file, never from the node (phase item 16).
+    let app = hub.node_tokens.app_of(name).map(|a| format!("client:{a}")).unwrap_or_default();
+    db.set_node_app(&node_id, &app).await?;
     let profiles: Vec<(String, bool)> = register.profiles.iter().map(|p| (p.name.clone(), p.sandboxed)).collect();
     hub.authz.set_node(&node_id, &profiles)?;
     let (tailnet, peer) = match &remote {

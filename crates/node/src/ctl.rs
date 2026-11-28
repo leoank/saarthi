@@ -386,8 +386,10 @@ pub async fn run(hub: &str, token: &str, cmd: Ctl) -> Result<()> {
                 } else {
                     format!("  tailnet {}: {}", n.tailnet, n.tailnet_peer)
                 };
+                // A node embedded in an app (phase item 16), apart from a person's machine.
+                let app = n.app.strip_prefix("client:").map(|a| format!("  app: {a}")).unwrap_or_default();
                 println!(
-                    "{}  {}  {}  {state}{roots}{profiles}{services}{token}{tailnet}",
+                    "{}  {}  {}  {state}{app}{roots}{profiles}{services}{token}{tailnet}",
                     n.id, n.name, n.version
                 );
             }

@@ -59,7 +59,7 @@ done ones. The project page's *Progress* lists this phase on one line.
 
 ### The node as a library
 - [x] 15. A `Node` an app builds and runs (hub address and credential, state directory, spawn roots, profiles, which Claude login), started and stopped by the app, holding nothing process-wide that a second node or the app itself would trip over (what item 2 found). Done: `saarthi_node::node` (ADR-0080), `saarthi node serve` rewritten onto it, and `crates/hub/tests/embedded.rs`, two embedded nodes in one process against a test hub with a stand-in claude; the hub's test helpers still assemble their node from parts.
-- [ ] 16. An embedded node is registered as the app's: the hub records its owner, and the app's Agents list keeps it apart from the owner's machines.
+- [x] 16. An embedded node is registered as the app's: the hub records its owner, and the app's Agents list keeps it apart from the owner's machines. Done: `app=<client>` on the node's line in the node-token file, recorded at registration and listed as `Node.app` (`client:<name>`); the phone counts and lists app nodes apart and offers only machines for a new session; Cedar sees it with item 20's App principals.
 - [ ] 17. An example app and an end-to-end test: an embedded node and a client in one process, spawning and collecting a session against a test hub.
 
 ### The hub admin UI

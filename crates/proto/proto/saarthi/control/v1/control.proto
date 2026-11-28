@@ -109,6 +109,10 @@ message Node {
   repeated string services = 11;
   // Whether it offers a shell (ADR-0054), as the node last registered.
   bool terminal = 12;
+  // The app it is embedded in (phase item 16), as the hub's node-token file says, in the
+  // form of a launcher: `client:<name>`, to compare with ListNodesResponse.you. Empty for a
+  // person's machine.
+  string app = 13;
 }
 
 message ListNodesRequest {}

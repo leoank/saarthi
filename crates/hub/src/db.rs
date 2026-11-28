@@ -28,6 +28,8 @@ pub struct NodeRow {
     pub tailnet: String,
     /// Who that tailnet said the caller was: `host (login)`.
     pub tailnet_peer: String,
+    /// The app it is embedded in, `client:<name>`; empty for a person's machine.
+    pub app: String,
 }
 
 /// How an event ends a turn (phase PHS-20261126-f3e51h item 13): `stopped` (the Stop hook),
@@ -99,6 +101,12 @@ impl Db {
                 .fetch_one(&self.pool)
                 .await?;
         Ok((id, last.unwrap_or(0) as u64))
+    }
+
+    /// Records the app a node is embedded in, `client:<name>`, or none (phase item 16).
+    pub async fn set_node_app(&self, node_id: &str, app: &str) -> Result<()> {
+        sqlx::query("UPDATE nodes SET app = ?2 WHERE id = ?1").bind(node_id).bind(app).execute(&self.pool).await?;
+        Ok(())
     }
 
     pub async fn touch_node(&self, node_id: &str, now_ms: i64) -> Result<()> {
@@ -449,7 +457,7 @@ impl Db {
     /// Every node's record.
     pub async fn nodes(&self) -> Result<Vec<NodeRow>> {
         Ok(sqlx::query_as(
-            "SELECT id, name, version, last_seen_ms, default_claude_token, tailnet, tailnet_peer
+            "SELECT id, name, version, last_seen_ms, default_claude_token, tailnet, tailnet_peer, app
              FROM nodes ORDER BY name",
         )
             .fetch_all(&self.pool)
@@ -459,7 +467,7 @@ impl Db {
     /// One node's record.
     pub async fn node(&self, node_id: &str) -> Result<Option<NodeRow>> {
         Ok(sqlx::query_as(
-            "SELECT id, name, version, last_seen_ms, default_claude_token, tailnet, tailnet_peer
+            "SELECT id, name, version, last_seen_ms, default_claude_token, tailnet, tailnet_peer, app
              FROM nodes WHERE id = ?1",
         )
             .bind(node_id)

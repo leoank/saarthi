@@ -108,6 +108,16 @@ async fn main() -> Result<()> {
         .await?;
     tracing::info!(names = ?claude_tokens, "Claude tokens");
     let client_tokens = Tokens::load(&cli.client_tokens)?;
+    if client_tokens.apps().next().is_some() {
+        anyhow::bail!("{}: `app=` belongs on a node's line, in the node-token file", cli.client_tokens.display());
+    }
+    let node_tokens = Tokens::load(&cli.node_tokens)?;
+    // A node embedded in an app (phase item 16) names the app's client.
+    for (node, app) in node_tokens.apps() {
+        if !client_tokens.names().any(|c| c == app) {
+            tracing::warn!(%node, %app, "the node-token file names an app with no line in the client-token file");
+        }
+    }
     // Who may do what (ADR-0081): the default policies, the owner with every client in the
     // client-token file as a device of theirs, and every node, session and account recorded.
     let authz = saarthi_hub::authz::Authz::new(
@@ -132,7 +142,7 @@ async fn main() -> Result<()> {
             Notifier::new(cli.ntfy.clone(), db.clone(), cli.no_notify.clone()).heard_by(authz.clone()),
         ),
         db,
-        node_tokens: Arc::new(Tokens::load(&cli.node_tokens)?),
+        node_tokens: Arc::new(node_tokens),
         client_tokens: Arc::new(client_tokens),
         authz,
         claude_tokens: Arc::new(claude_tokens),
