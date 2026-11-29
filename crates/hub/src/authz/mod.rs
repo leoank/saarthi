@@ -167,6 +167,22 @@ impl Authz {
         self.check_as(uid("Node", node), action, res, context)
     }
 
+    /// The same for a person signed in to the admin page (ADR-0082, phase item 18).
+    pub fn check_person(&self, person: &str, action: &str, res: Res, context: Value) -> Result<(), Status> {
+        self.check_as(uid("Person", person), action, res, context)
+    }
+
+    /// [`Self::check_person`] as a yes or no, for what the admin page offers: not logged.
+    pub fn allows_person(&self, person: &str, action: &str, res: Res, context: Value) -> bool {
+        self.decide(uid("Person", person), action, res, context).unwrap_or(false)
+    }
+
+    /// Whether the hub knows `name` as a person: only the owner until people are onboarded
+    /// (phase item 20).
+    pub fn is_person(&self, name: &str) -> bool {
+        name.parse::<cedar_policy::EntityId>().is_ok() && self.entities.read().unwrap().get(&uid("Person", name)).is_some()
+    }
+
     fn check_as(&self, principal: EntityUid, action: &str, res: Res, context: Value) -> Result<(), Status> {
         let reason = match self.decide(principal.clone(), action, res, context) {
             Ok(true) => return Ok(()),

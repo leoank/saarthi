@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>saarthi hub</title>
+<link rel="stylesheet" href="/app.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<header>
+  <h1>saarthi hub</h1>
+  <div id="who" hidden><span id="person"></span> <button id="signout" class="quiet">Sign out</button></div>
+</header>
+<main>
+  <p id="message" role="status" hidden></p>
+
+  <section id="enrol" hidden>
+    <h2>Register a passkey</h2>
+    <p>This one-time link registers a passkey for you on this hub. Your browser keeps it on this device or in your password manager.</p>
+    <button id="enrol-go">Register a passkey</button>
+  </section>
+
+  <section id="signin" hidden>
+    <h2>Sign in</h2>
+    <p>Sign in with a passkey you registered for this hub. An admin's one-time link registers your first one.</p>
+    <button id="signin-go">Sign in with a passkey</button>
+  </section>
+
+  <section id="home" hidden>
+    <h2>Passkeys</h2>
+    <table>
+      <thead><tr><th>Added</th><th>Last used</th><th></th></tr></thead>
+      <tbody id="passkeys"></tbody>
+    </table>
+    <p class="hint">To add a passkey on another device, an admin makes a new link (<code>saarthi ctl admin enrol &lt;person&gt;</code>).</p>
+
+    <div id="audit" hidden>
+      <h2>Recent refusals</h2>
+      <table>
+        <thead><tr><th>When</th><th>Who</th><th>Action</th><th>On</th></tr></thead>
+        <tbody id="refusals"></tbody>
+      </table>
+      <p id="no-refusals" class="hint" hidden>The policies have refused nothing.</p>
+    </div>
+  </section>
+</main>
+</body>
+</html>

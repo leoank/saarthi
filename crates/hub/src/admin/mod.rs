@@ -1,0 +1,514 @@
+//! The hub's admin page (ADR-0082, phase PHS-20261126-f3e51h item 18): a web page on a
+//! listener of its own, signed in to with a passkey, whose calls are checked by the same
+//! policies as the control service's, made as the person signed in.
+//!
+//! A person's first passkey comes from a one-time link (`EnrolAdmin`, `saarthi ctl admin
+//! enrol`): single-use, for 24 hours, its code after the `#` so it never reaches a log.
+//! Signing in asks the browser for any passkey of this hub's (a discoverable credential with
+//! user verification), and the hub knows the person from it. A session is a cookie
+//! (HttpOnly, Secure, SameSite=Strict) for 12 hours, kept by the hub as a hash. Passkeys
+//! need a secure origin: HTTPS with a certificate the browser trusts, or plain HTTP on
+//! `localhost`.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use anyhow::{Context, Result, bail};
+use axum::extract::{Path as UrlPath, Query, Request, State};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{delete, get, post};
+use axum::{Json, Router};
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use sqlx::Row;
+use tokio::net::TcpListener;
+use webauthn_rs::prelude::*;
+
+use crate::authz::Res;
+use crate::db::Db;
+use crate::node_service::{Hub, now_ms};
+
+/// How long an enrolment link stays good.
+pub const ENROL_MS: i64 = 24 * 3600 * 1000;
+/// How long a sign-in lasts.
+const SESSION_MS: i64 = 12 * 3600 * 1000;
+/// How long the browser has to answer a registration or sign-in.
+const CEREMONY_MS: i64 = 5 * 60 * 1000;
+const COOKIE: &str = "saarthi_admin";
+
+/// Checks the admin page's origin: HTTPS, or HTTP on `localhost`, with no path. The
+/// passkeys' relying party is its host name.
+pub fn origin(text: &str) -> Result<Url> {
+    let url = Url::parse(text).with_context(|| format!("the admin origin {text}"))?;
+    match (url.scheme(), url.host_str()) {
+        ("https", Some(_)) => {}
+        ("http", Some("localhost")) => {}
+        _ => bail!("the admin origin must be https://<name>[:port], or http://localhost:<port> to try it on one machine"),
+    }
+    if url.path() != "/" || url.query().is_some() {
+        bail!("the admin origin is a scheme, a name and a port, with no path");
+    }
+    Ok(url)
+}
+
+/// The origin as a browser sends it in an `Origin` header and as links begin.
+fn serialised(url: &Url) -> String {
+    url.origin().ascii_serialization()
+}
+
+/// A random secret, base64url, with a prefix naming its kind.
+fn secret(prefix: &str) -> String {
+    let mut bytes = [0u8; 32];
+    getrandom::fill(&mut bytes).expect("the OS's random source");
+    format!("{prefix}{}", URL_SAFE_NO_PAD.encode(bytes))
+}
+
+fn hash(secret: &str) -> String {
+    format!("{:x}", Sha256::digest(secret.as_bytes()))
+}
+
+/// Makes a one-time link that registers a passkey for `person` (`EnrolAdmin`), recorded as
+/// made by `by`.
+pub async fn enrol(db: &Db, origin: &str, person: &str, by: &str) -> Result<(String, i64)> {
+    let code = secret("se_");
+    let now = now_ms();
+    let expires = now + ENROL_MS;
+    sqlx::query("INSERT INTO enrolments (hash, person, created_by, created_ms, expires_ms) VALUES (?1, ?2, ?3, ?4, ?5)")
+        .bind(hash(&code))
+        .bind(person)
+        .bind(by)
+        .bind(now)
+        .bind(expires)
+        .execute(&db.pool)
+        .await?;
+    Ok((format!("{origin}/enrol#{code}"), expires))
+}
+
+enum Ceremony {
+    Enrol { hash: String, person: String, user_id: Uuid, state: PasskeyRegistration },
+    SignIn(DiscoverableAuthentication),
+}
+
+pub struct Admin {
+    hub: Hub,
+    webauthn: Webauthn,
+    origin: String,
+    /// Registrations and sign-ins under way, by a random id the page sends back.
+    ceremonies: Mutex<HashMap<String, (i64, Ceremony)>>,
+}
+
+impl Admin {
+    pub fn new(hub: Hub, origin: &Url) -> Result<Arc<Self>> {
+        let rp_id = origin.host_str().context("the admin origin's host")?;
+        let webauthn = WebauthnBuilder::new(rp_id, origin)?.rp_name("saarthi hub").build()?;
+        Ok(Arc::new(Self { hub, webauthn, origin: serialised(origin), ceremonies: Mutex::default() }))
+    }
+
+    fn begin(&self, c: Ceremony) -> String {
+        let id = secret("");
+        let now = now_ms();
+        let mut all = self.ceremonies.lock().unwrap();
+        all.retain(|_, (t, _)| now - *t < CEREMONY_MS);
+        all.insert(id.clone(), (now, c));
+        id
+    }
+
+    fn take(&self, id: &str) -> Result<Ceremony, ApiError> {
+        match self.ceremonies.lock().unwrap().remove(id) {
+            Some((t, c)) if now_ms() - t < CEREMONY_MS => Ok(c),
+            _ => Err(ApiError::new(StatusCode::BAD_REQUEST, "this attempt timed out; start again")),
+        }
+    }
+
+    /// The person signed in with the request's cookie, if they still are a person.
+    async fn person(&self, headers: &HeaderMap) -> Result<String, ApiError> {
+        let Some(cookie) = session_cookie(headers) else { return Err(ApiError::signed_out()) };
+        let row = sqlx::query("SELECT person FROM admin_sessions WHERE hash = ?1 AND expires_ms > ?2")
+            .bind(hash(&cookie))
+            .bind(now_ms())
+            .fetch_optional(&self.hub.db.pool)
+            .await
+            .map_err(ApiError::internal)?;
+        match row.map(|r| r.get::<String, _>("person")) {
+            Some(p) if self.hub.authz.is_person(&p) => Ok(p),
+            _ => Err(ApiError::signed_out()),
+        }
+    }
+
+    /// Signs `person` in: a session row and its cookie.
+    async fn sign_in(&self, person: &str) -> Result<Response, ApiError> {
+        let cookie = secret("");
+        let now = now_ms();
+        let db = &self.hub.db.pool;
+        sqlx::query("DELETE FROM admin_sessions WHERE expires_ms <= ?1").bind(now).execute(db).await.map_err(ApiError::internal)?;
+        sqlx::query("INSERT INTO admin_sessions (hash, person, created_ms, expires_ms) VALUES (?1, ?2, ?3, ?4)")
+            .bind(hash(&cookie))
+            .bind(person)
+            .bind(now)
+            .bind(now + SESSION_MS)
+            .execute(db)
+            .await
+            .map_err(ApiError::internal)?;
+        tracing::info!(%person, "signed in to the admin page");
+        let set = format!("{COOKIE}={cookie}; Path=/; Max-Age={}; HttpOnly; Secure; SameSite=Strict", SESSION_MS / 1000);
+        Ok(([(header::SET_COOKIE, set)], Json(json!({"person": person}))).into_response())
+    }
+
+    async fn passkeys_of(&self, person: &str) -> Result<Vec<(String, String, Passkey, i64, Option<i64>)>, ApiError> {
+        let rows = sqlx::query("SELECT id, user_id, passkey, created_ms, last_used_ms FROM passkeys WHERE person = ?1 ORDER BY created_ms")
+            .bind(person)
+            .fetch_all(&self.hub.db.pool)
+            .await
+            .map_err(ApiError::internal)?;
+        rows.iter()
+            .map(|r| {
+                let key: Passkey = serde_json::from_str(r.get("passkey")).map_err(ApiError::internal)?;
+                Ok((r.get("id"), r.get("user_id"), key, r.get("created_ms"), r.get("last_used_ms")))
+            })
+            .collect()
+    }
+}
+
+fn session_cookie(headers: &HeaderMap) -> Option<String> {
+    headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(';'))
+        .find_map(|kv| kv.trim().strip_prefix(&format!("{COOKIE}=")).map(str::to_string))
+}
+
+/// A failed call: a status and what to tell the person.
+pub struct ApiError(StatusCode, String);
+
+impl ApiError {
+    fn new(status: StatusCode, message: impl Into<String>) -> Self {
+        Self(status, message.into())
+    }
+    fn signed_out() -> Self {
+        Self::new(StatusCode::UNAUTHORIZED, "not signed in")
+    }
+    fn internal(e: impl std::fmt::Display) -> Self {
+        tracing::warn!(error = %e, "admin page");
+        Self::new(StatusCode::INTERNAL_SERVER_ERROR, "the hub failed; its log says why")
+    }
+    fn refused(e: impl std::fmt::Display) -> Self {
+        Self::new(StatusCode::BAD_REQUEST, format!("the passkey was not accepted: {e}"))
+    }
+}
+
+impl From<tonic::Status> for ApiError {
+    fn from(s: tonic::Status) -> Self {
+        let status = match s.code() {
+            tonic::Code::PermissionDenied => StatusCode::FORBIDDEN,
+            tonic::Code::NotFound => StatusCode::NOT_FOUND,
+            _ => StatusCode::INTERNAL_SERVER_ERROR,
+        };
+        Self(status, s.message().to_string())
+    }
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        (self.0, Json(json!({"error": self.1}))).into_response()
+    }
+}
+
+type S = State<Arc<Admin>>;
+type Answer = Result<Response, ApiError>;
+
+fn ok(v: Value) -> Answer {
+    Ok(Json(v).into_response())
+}
+
+/// Registration and sign-in options as the page hands them to the browser.
+fn options(ceremony: String, options: impl serde::Serialize) -> Answer {
+    ok(json!({"ceremony": ceremony, "options": options}))
+}
+
+#[derive(serde::Deserialize)]
+struct EnrolStart {
+    code: String,
+}
+
+async fn enrol_start(State(a): S, Json(body): Json<EnrolStart>) -> Answer {
+    let h = hash(&body.code);
+    let row = sqlx::query("SELECT person FROM enrolments WHERE hash = ?1 AND used_ms IS NULL AND expires_ms > ?2")
+        .bind(&h)
+        .bind(now_ms())
+        .fetch_optional(&a.hub.db.pool)
+        .await
+        .map_err(ApiError::internal)?;
+    let Some(person) = row.map(|r| r.get::<String, _>("person")) else {
+        return Err(ApiError::new(StatusCode::GONE, "this link was used or has expired; ask an admin for another"));
+    };
+    let existing = a.passkeys_of(&person).await?;
+    // One WebAuthn user per person, so their passkeys sit together on a device.
+    let user_id = match existing.first() {
+        Some((_, u, ..)) => Uuid::parse_str(u).map_err(ApiError::internal)?,
+        None => Uuid::new_v4(),
+    };
+    let exclude = existing.iter().map(|(_, _, k, ..)| k.cred_id().clone()).collect();
+    let (mut ccr, state) = a
+        .webauthn
+        .start_passkey_registration(user_id, &person, &person, Some(exclude))
+        .map_err(ApiError::internal)?;
+    // webauthn-rs leaves residency to the authenticator; signing in without a name needs
+    // the passkey kept on it.
+    let sel = ccr.public_key.authenticator_selection.get_or_insert_with(Default::default);
+    sel.require_resident_key = true;
+    sel.resident_key = Some(webauthn_rs_proto::ResidentKeyRequirement::Required);
+    let id = a.begin(Ceremony::Enrol { hash: h, person, user_id, state });
+    options(id, ccr)
+}
+
+#[derive(serde::Deserialize)]
+struct EnrolFinish {
+    ceremony: String,
+    credential: RegisterPublicKeyCredential,
+}
+
+async fn enrol_finish(State(a): S, Json(body): Json<EnrolFinish>) -> Answer {
+    let Ceremony::Enrol { hash: h, person, user_id, state } = a.take(&body.ceremony)? else {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "not a registration"));
+    };
+    let key = a.webauthn.finish_passkey_registration(&body.credential, &state).map_err(ApiError::refused)?;
+    let now = now_ms();
+    let mut tx = a.hub.db.pool.begin().await.map_err(ApiError::internal)?;
+    // The link is spent here, by whichever registration finishes first.
+    let spent = sqlx::query("UPDATE enrolments SET used_ms = ?1 WHERE hash = ?2 AND used_ms IS NULL AND expires_ms > ?1")
+        .bind(now)
+        .bind(&h)
+        .execute(&mut *tx)
+        .await
+        .map_err(ApiError::internal)?;
+    if spent.rows_affected() != 1 {
+        return Err(ApiError::new(StatusCode::GONE, "this link was used or has expired; ask an admin for another"));
+    }
+    sqlx::query("INSERT INTO passkeys (id, person, user_id, passkey, created_ms) VALUES (?1, ?2, ?3, ?4, ?5)")
+        .bind(URL_SAFE_NO_PAD.encode(key.cred_id()))
+        .bind(&person)
+        .bind(user_id.to_string())
+        .bind(serde_json::to_string(&key).map_err(ApiError::internal)?)
+        .bind(now)
+        .execute(&mut *tx)
+        .await
+        .map_err(ApiError::internal)?;
+    tx.commit().await.map_err(ApiError::internal)?;
+    tracing::info!(%person, "passkey registered for the admin page");
+    a.sign_in(&person).await
+}
+
+async fn signin_start(State(a): S) -> Answer {
+    let (rcr, state) = a.webauthn.start_discoverable_authentication().map_err(ApiError::internal)?;
+    options(a.begin(Ceremony::SignIn(state)), rcr)
+}
+
+#[derive(serde::Deserialize)]
+struct SignInFinish {
+    ceremony: String,
+    credential: PublicKeyCredential,
+}
+
+async fn signin_finish(State(a): S, Json(body): Json<SignInFinish>) -> Answer {
+    let Ceremony::SignIn(state) = a.take(&body.ceremony)? else {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "not a sign-in"));
+    };
+    let (user_id, _) = a.webauthn.identify_discoverable_authentication(&body.credential).map_err(ApiError::refused)?;
+    let unknown = || ApiError::new(StatusCode::UNAUTHORIZED, "this hub does not know that passkey");
+    let row = sqlx::query("SELECT person FROM passkeys WHERE user_id = ?1 LIMIT 1")
+        .bind(user_id.to_string())
+        .fetch_optional(&a.hub.db.pool)
+        .await
+        .map_err(ApiError::internal)?;
+    let person: String = row.map(|r| r.get("person")).ok_or_else(unknown)?;
+    if !a.hub.authz.is_person(&person) {
+        return Err(unknown());
+    }
+    let mut keys = a.passkeys_of(&person).await?;
+    let discoverable: Vec<DiscoverableKey> = keys.iter().map(|(_, _, k, ..)| k.into()).collect();
+    let result = a
+        .webauthn
+        .finish_discoverable_authentication(&body.credential, state, &discoverable)
+        .map_err(ApiError::refused)?;
+    if let Some((id, _, key, ..)) = keys.iter_mut().find(|(_, _, k, ..)| k.cred_id() == result.cred_id()) {
+        key.update_credential(&result);
+        sqlx::query("UPDATE passkeys SET passkey = ?1, last_used_ms = ?2 WHERE id = ?3")
+            .bind(serde_json::to_string(key).map_err(ApiError::internal)?)
+            .bind(now_ms())
+            .bind(&*id)
+            .execute(&a.hub.db.pool)
+            .await
+            .map_err(ApiError::internal)?;
+    }
+    a.sign_in(&person).await
+}
+
+async fn signout(State(a): S, headers: HeaderMap) -> Answer {
+    if let Some(cookie) = session_cookie(&headers) {
+        sqlx::query("DELETE FROM admin_sessions WHERE hash = ?1")
+            .bind(hash(&cookie))
+            .execute(&a.hub.db.pool)
+            .await
+            .map_err(ApiError::internal)?;
+    }
+    let clear = format!("{COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict");
+    Ok(([(header::SET_COOKIE, clear)], Json(json!({}))).into_response())
+}
+
+async fn me(State(a): S, headers: HeaderMap) -> Answer {
+    let person = a.person(&headers).await?;
+    let passkeys: Vec<Value> = a
+        .passkeys_of(&person)
+        .await?
+        .into_iter()
+        .map(|(id, _, _, created, used)| json!({"id": id, "created_ms": created, "last_used_ms": used}))
+        .collect();
+    let may = |action| a.hub.authz.allows_person(&person, action, Res::Hub, json!({}));
+    ok(json!({
+        "person": person,
+        "passkeys": passkeys,
+        "may": {"audit": may("ViewAudit"), "people": may("ManagePeople")},
+    }))
+}
+
+/// Removes a passkey: one's own, but never the last, or anyone's with `ManagePeople`.
+async fn remove_passkey(State(a): S, headers: HeaderMap, UrlPath(id): UrlPath<String>) -> Answer {
+    let person = a.person(&headers).await?;
+    let row = sqlx::query("SELECT person FROM passkeys WHERE id = ?1")
+        .bind(&id)
+        .fetch_optional(&a.hub.db.pool)
+        .await
+        .map_err(ApiError::internal)?;
+    let Some(owner) = row.map(|r| r.get::<String, _>("person")) else {
+        return Err(ApiError::new(StatusCode::NOT_FOUND, "no such passkey"));
+    };
+    if owner == person {
+        if a.passkeys_of(&person).await?.len() < 2 {
+            return Err(ApiError::new(StatusCode::CONFLICT, "this is your last passkey: add another before removing it"));
+        }
+    } else {
+        a.hub.authz.check_person(&person, "ManagePeople", Res::Hub, json!({}))?;
+    }
+    sqlx::query("DELETE FROM passkeys WHERE id = ?1").bind(&id).execute(&a.hub.db.pool).await.map_err(ApiError::internal)?;
+    tracing::info!(%person, %owner, "passkey removed");
+    ok(json!({}))
+}
+
+#[derive(serde::Deserialize)]
+struct Page {
+    #[serde(default)]
+    before: i64,
+}
+
+/// The refusals the policies made, newest first (`ViewAudit`).
+async fn refusals(State(a): S, headers: HeaderMap, Query(page): Query<Page>) -> Answer {
+    let person = a.person(&headers).await?;
+    a.hub.authz.check_person(&person, "ViewAudit", Res::Hub, json!({}))?;
+    let rows = a.hub.db.refusals(page.before, 100).await.map_err(ApiError::internal)?;
+    let rows: Vec<Value> = rows
+        .into_iter()
+        .map(|(id, r)| {
+            json!({"id": id, "time_ms": r.time_ms, "principal": r.principal, "action": r.action, "resource": r.resource, "reason": r.reason})
+        })
+        .collect();
+    ok(json!({"refusals": rows}))
+}
+
+/// A call that changes something must come from the page itself: its `Origin` is the
+/// admin origin. With the SameSite cookie this keeps other sites' pages out.
+async fn same_origin(State(a): S, request: Request, next: Next) -> Response {
+    if request.method() != Method::GET {
+        let from = request.headers().get(header::ORIGIN).and_then(|v| v.to_str().ok());
+        if from != Some(a.origin.as_str()) {
+            return ApiError::new(StatusCode::FORBIDDEN, "not from the admin page").into_response();
+        }
+    }
+    let mut response = next.run(request).await;
+    let h = response.headers_mut();
+    h.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"),
+    );
+    h.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    h.insert(header::REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
+}
+
+fn asset(kind: &'static str, body: &'static str) -> Response {
+    ([(header::CONTENT_TYPE, kind)], body).into_response()
+}
+
+pub fn router(admin: Arc<Admin>) -> Router {
+    let page = || async { asset("text/html; charset=utf-8", include_str!("page.html")) };
+    Router::new()
+        .route("/", get(page))
+        .route("/enrol", get(page))
+        .route("/app.js", get(|| async { asset("text/javascript; charset=utf-8", include_str!("app.js")) }))
+        .route("/app.css", get(|| async { asset("text/css; charset=utf-8", include_str!("app.css")) }))
+        .route("/api/enrol/start", post(enrol_start))
+        .route("/api/enrol/finish", post(enrol_finish))
+        .route("/api/signin/start", post(signin_start))
+        .route("/api/signin/finish", post(signin_finish))
+        .route("/api/signout", post(signout))
+        .route("/api/me", get(me))
+        .route("/api/passkeys/{id}", delete(remove_passkey))
+        .route("/api/refusals", get(refusals))
+        .layer(middleware::from_fn_with_state(admin.clone(), same_origin))
+        .with_state(admin)
+}
+
+/// The certificate and key, as PEM files, for HTTPS.
+pub struct Tls {
+    pub cert: PathBuf,
+    pub key: PathBuf,
+}
+
+fn tls_config(tls: &Tls) -> Result<rustls::ServerConfig> {
+    use rustls::pki_types::pem::PemObject;
+    use rustls::pki_types::{CertificateDer, PrivateKeyDer};
+    let certs = CertificateDer::pem_file_iter(&tls.cert)
+        .and_then(|i| i.collect::<Result<Vec<_>, _>>())
+        .with_context(|| format!("reading {}", tls.cert.display()))?;
+    let key = PrivateKeyDer::from_pem_file(&tls.key).with_context(|| format!("reading {}", tls.key.display()))?;
+    let mut config = rustls::ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+        .with_safe_default_protocol_versions()?
+        .with_no_client_auth()
+        .with_single_cert(certs, key)
+        .context("the admin certificate and key")?;
+    config.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
+    Ok(config)
+}
+
+/// Serves the page on `listener`, over HTTPS when `tls` is given. A renewed certificate is
+/// taken within the hour, without a restart.
+pub async fn serve(listener: TcpListener, admin: Arc<Admin>, tls: Option<Tls>) -> Result<()> {
+    let app = router(admin).into_make_service();
+    let Some(tls) = tls else {
+        axum::serve(listener, app).await?;
+        return Ok(());
+    };
+    let config = axum_server::tls_rustls::RustlsConfig::from_config(Arc::new(tls_config(&tls)?));
+    let reload = config.clone();
+    tokio::spawn(async move {
+        let mut hourly = tokio::time::interval(Duration::from_secs(3600));
+        hourly.tick().await;
+        loop {
+            hourly.tick().await;
+            match tls_config(&tls) {
+                Ok(c) => reload.reload_from_config(Arc::new(c)),
+                Err(e) => tracing::warn!(error = %format!("{e:#}"), "the admin certificate was not reloaded"),
+            }
+        }
+    });
+    axum_server::from_tcp_rustls(listener.into_std()?, config).serve(app).await?;
+    Ok(())
+}
+

@@ -81,6 +81,22 @@ struct Cli {
     /// their titles, first prompts and totals (ADR-0065). Without it the hub keeps everything.
     #[arg(long)]
     retain_days: Option<u64>,
+    /// Serve the admin page (ADR-0082) on this address, signed in to with passkeys. Needs
+    /// `--admin-origin`, and `--admin-cert` and `--admin-key` unless the origin is
+    /// `http://localhost`.
+    #[arg(long, requires = "admin_origin")]
+    admin_listen: Option<SocketAddr>,
+    /// The admin page's address as the browser opens it, `https://<name>[:port]`: the
+    /// certificate's name, and the passkeys' relying party. Enrolment links begin with it.
+    #[arg(long)]
+    admin_origin: Option<String>,
+    /// The admin page's certificate chain, PEM; read again every hour, so a renewal needs
+    /// no restart.
+    #[arg(long, requires = "admin_key")]
+    admin_cert: Option<PathBuf>,
+    /// The certificate's private key, PEM.
+    #[arg(long, requires = "admin_cert")]
+    admin_key: Option<PathBuf>,
 }
 
 #[tokio::main]
@@ -137,7 +153,21 @@ async fn main() -> Result<()> {
     })?;
     authz.record_refusals(db.clone());
     let authz = Arc::new(authz);
-    let hub = Hub {
+    let admin_origin = match &cli.admin_origin {
+        Some(o) => Some(saarthi_hub::admin::origin(o)?),
+        None => None,
+    };
+    let admin_tls = match (&cli.admin_cert, &cli.admin_key) {
+        (Some(cert), Some(key)) => Some(saarthi_hub::admin::Tls { cert: cert.clone(), key: key.clone() }),
+        _ => None,
+    };
+    if let Some(o) = &admin_origin
+        && o.scheme() == "https"
+        && admin_tls.is_none()
+    {
+        anyhow::bail!("--admin-origin {} is HTTPS: give the page its certificate with --admin-cert and --admin-key", o.origin().ascii_serialization());
+    }
+    let mut hub = Hub {
         notifier: Arc::new(
             Notifier::new(cli.ntfy.clone(), db.clone(), cli.no_notify.clone()).heard_by(authz.clone()),
         ),
@@ -148,7 +178,21 @@ async fn main() -> Result<()> {
         claude_tokens: Arc::new(claude_tokens),
         claude_api: Arc::new(saarthi_hub::claude_api::ClaudeApi::new(saarthi_hub::claude_api::UPSTREAM)),
         live: Live::new(),
+        admin_origin: None,
     };
+    hub.admin_origin = admin_origin.as_ref().map(|o| o.origin().ascii_serialization());
+    if let (Some(addr), Some(origin)) = (cli.admin_listen, &admin_origin) {
+        let admin = saarthi_hub::admin::Admin::new(hub.clone(), origin)?;
+        let listener = tokio::net::TcpListener::bind(addr)
+            .await
+            .with_context(|| format!("binding {addr} for the admin page"))?;
+        tracing::info!(listen = %addr, %origin, "admin page serving");
+        tokio::spawn(async move {
+            if let Err(e) = saarthi_hub::admin::serve(listener, admin, admin_tls).await {
+                tracing::error!(error = %format!("{e:#}"), "the admin page stopped");
+            }
+        });
+    }
     if let Some(path) = cli.policies.clone() {
         tokio::spawn(saarthi_hub::authz::watch_file(hub.authz.clone(), path));
     }

@@ -10,6 +10,13 @@ use saarthi_proto::control::v1::*;
 use saarthi_proto::event::v1::{AnswerValue, Answers, Deny, Resolution, resolution};
 
 #[derive(Subcommand)]
+pub enum Admin {
+    /// Print a one-time link that registers a passkey for a person on the admin page:
+    /// single-use, for 24 hours. Open it in the browser that should hold the passkey.
+    Enrol { person: String },
+}
+
+#[derive(Subcommand)]
 pub enum Ctl {
     /// Every node the hub knows, connected or not.
     Nodes,
@@ -133,6 +140,9 @@ pub enum Ctl {
         #[arg(long, default_value_t = 20)]
         limit: u32,
     },
+    /// The hub's admin page (ADR-0082).
+    #[command(subcommand)]
+    Admin(Admin),
     /// Set the Claude token a node's spawned sessions run under when none is picked.
     DefaultToken {
         node: String,
@@ -618,6 +628,13 @@ pub async fn run(hub: &str, token: &str, cmd: Ctl) -> Result<()> {
             for f in r.refusals.iter().rev() {
                 println!("{}", refusal_line(f));
             }
+        }
+        Ctl::Admin(Admin::Enrol { person }) => {
+            let r = c.enrol_admin(EnrolAdminRequest { person }).await?.into_inner();
+            let until = jiff::Timestamp::from_millisecond(r.expires_ms)
+                .map(|t| t.to_zoned(jiff::tz::TimeZone::system()).strftime("%Y-%m-%d %H:%M").to_string())
+                .unwrap_or_default();
+            println!("{}\n(one use, until {until})", r.link);
         }
         Ctl::DefaultToken {
             node,

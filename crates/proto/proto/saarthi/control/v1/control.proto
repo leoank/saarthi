@@ -83,6 +83,9 @@ service ControlService {
   rpc DeletePolicy(DeletePolicyRequest) returns (ListPoliciesResponse);
   // Calls the policies refused, newest first, for the admin (ViewAudit).
   rpc ListRefusals(ListRefusalsRequest) returns (ListRefusalsResponse);
+  // A one-time link that registers a passkey for a person on the hub's admin page
+  // (ADR-0082): single-use, for 24 hours (ManagePeople).
+  rpc EnrolAdmin(EnrolAdminRequest) returns (EnrolAdminResponse);
 }
 
 message Node {
@@ -477,4 +480,13 @@ message ListRefusalsRequest {
 
 message ListRefusalsResponse {
   repeated Refusal refusals = 1;  // newest first
+}
+
+message EnrolAdminRequest {
+  string person = 1;
+}
+
+message EnrolAdminResponse {
+  string link = 1;              // the admin page's origin with the one-time code after `#`
+  int64 expires_ms = 2;
 }

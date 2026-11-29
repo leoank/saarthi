@@ -203,10 +203,11 @@
             version = "0.23.0";
             src = saarthiSrc;
             inherit cargoLock;
-            nativeBuildInputs = [ pkgs.protobuf ];
+            nativeBuildInputs = [ pkgs.protobuf pkgs.pkg-config ];
             # sqlx's query macros link the system sqlite on the build host (the hub's
-            # own copy is bundled); the macOS SDK stopped providing it in nixpkgs.
-            buildInputs = [ pkgs.sqlite ];
+            # own copy is bundled); the macOS SDK stopped providing it in nixpkgs. The
+            # hub's passkeys (webauthn-rs, ADR-0082) link openssl.
+            buildInputs = [ pkgs.sqlite pkgs.openssl ];
             PROTOC = "${pkgs.protobuf}/bin/protoc";
             LIBTAILSCALE_LIB_DIR = "${libtailscale}/lib";
             # The shell holder's screen (ADR-0078), linked into the node.
@@ -246,6 +247,8 @@
               pkgs.rust-analyzer
               pkgs.protobuf
               pkgs.sqlite
+              pkgs.openssl
+              pkgs.pkg-config
               inputs.yajna.packages.${system}.yajna
             ];
             PROTOC = "${pkgs.protobuf}/bin/protoc";
@@ -325,10 +328,10 @@
               fileset = lib.fileset.unions [ ./Cargo.toml ./Cargo.lock ./crates ./android/app/src/main/assets/demo.json ];
             };
             inherit cargoLock;
-            nativeBuildInputs = [ pkgs.protobuf ];
+            nativeBuildInputs = [ pkgs.protobuf pkgs.pkg-config ];
             # The node's changes tests make a repository (ADR-0067).
             nativeCheckInputs = [ pkgs.git ];
-            buildInputs = [ pkgs.sqlite ];
+            buildInputs = [ pkgs.sqlite pkgs.openssl ];
             PROTOC = "${pkgs.protobuf}/bin/protoc";
             LIBTAILSCALE_LIB_DIR = "${libtailscale}/lib";
             LIBGHOSTTY_VT = "${libghostty-vt}";

@@ -1015,6 +1015,25 @@ impl ControlService for Hub {
         Ok(Response::new(ListRefusalsResponse { refusals }))
     }
 
+    async fn enrol_admin(&self, request: Request<EnrolAdminRequest>) -> Result<Response<EnrolAdminResponse>, Status> {
+        let client = self.client(&request)?;
+        self.authz.check(&client, "ManagePeople", Res::Hub, json!({}))?;
+        let Some(origin) = &self.admin_origin else {
+            return Err(Status::failed_precondition("this hub serves no admin page: start it with --admin-listen and --admin-origin"));
+        };
+        let person = request.into_inner().person;
+        if !self.authz.is_person(&person) {
+            return Err(Status::not_found(format!(
+                "no person {person:?}: the hub knows only {:?} until people are onboarded",
+                crate::authz::OWNER
+            )));
+        }
+        let by = format!("Saarthi::Client::\"{client}\"");
+        let (link, expires_ms) = crate::admin::enrol(&self.db, origin, &person, &by).await.map_err(internal)?;
+        tracing::info!(%client, %person, "admin enrolment link made");
+        Ok(Response::new(EnrolAdminResponse { link, expires_ms }))
+    }
+
     async fn list_policies(&self, request: Request<ListPoliciesRequest>) -> Result<Response<ListPoliciesResponse>, Status> {
         let client = self.client(&request)?;
         self.authz.check(&client, "ManagePolicies", Res::Hub, json!({}))?;

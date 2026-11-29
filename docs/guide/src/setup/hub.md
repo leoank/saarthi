@@ -231,6 +231,48 @@ told; keep only `ci-answers-alone` to be told and leave it to the app. The sessi
 in your lists either way. Labels work the same way, with
 `resource.hasTag("job") && …` in place of `launched_by`.
 
+## The admin page
+
+The hub can serve a web page for its admin on a listener of its own, signed in to with a
+passkey (ADR-0082). For now it lists your passkeys and the calls the policies refused;
+watching clients and nodes, adding and revoking tokens and editing policies come to it
+next.
+
+```console
+$ saarthi-hub ... \
+    --admin-listen 0.0.0.0:7701 \
+    --admin-origin https://hub.example.org:7701 \
+    --admin-cert /var/lib/saarthi-hub/admin.crt --admin-key /var/lib/saarthi-hub/admin.key
+```
+
+- `--admin-origin` is the address you open in the browser. Passkeys are tied to its name,
+  so keep it: a passkey registered under one name does not sign in under another.
+- Browsers make passkeys only on HTTPS with a certificate they trust, so the page needs a
+  certificate for that name (PEM files; the hub reads them again every hour, so a renewal
+  needs no restart). One from the tailnet (`tailscale cert` for the machine's tailnet
+  name, with HTTPS turned on for the tailnet) or from your own CA that your devices trust
+  both work. A certificate from a public CA, the tailnet's included, puts its name in the
+  public Certificate Transparency logs.
+- To try it on one machine, `--admin-origin http://localhost:7701` needs no certificate:
+  browsers treat `localhost` as secure.
+
+The NixOS module does not have these options yet; pass them in `extraArgs`.
+
+Your first passkey comes from a one-time link that a client of yours makes:
+
+```console
+$ saarthi ctl admin enrol owner
+https://hub.example.org:7701/enrol#se_…
+(one use, until 2026-11-30 14:05)
+```
+
+Open it in the browser that should hold the passkey and choose *Register a passkey*; your
+browser keeps it on the device or in your password manager, and you are signed in. After
+that, *Sign in with a passkey* on the page needs no name. A sign-in lasts 12 hours. The
+link works once and for 24 hours; make another for each further device. Making one is the
+action `ManagePeople`, an admin's, and the page's own calls are checked against the
+policies as you (`Saarthi::Person::"owner"`), as any client's are.
+
 ## Checking it
 
 `journalctl -u saarthi-hub` shows `hub serving` at start and one `node registered` line per

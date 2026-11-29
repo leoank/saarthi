@@ -192,6 +192,24 @@ One Rust binary, tonic for gRPC, sqlx on SQLite in WAL mode.
   tokens added from the admin page are encrypted under a key from agenix. The agenix files
   bootstrap the owner (an admin) and their devices, nodes and accounts. People sign in to
   the admin page with passkeys, over HTTPS ([[EXP-20261127-1gz93p]]).
+- **The admin page (item 18).** `crates/hub/src/admin/`: an axum router on
+  `--admin-listen`, over HTTPS with `--admin-cert`/`--admin-key` (rustls on ring, the
+  files read again hourly) or plain HTTP for an origin on `localhost`; `--admin-origin` is
+  the WebAuthn relying party (webauthn-rs, which brings openssl into the hub's build).
+  `EnrolAdmin` (`ManagePeople`) stores the SHA-256 of a one-time code
+  (`enrolments`, 24 hours, spent in the transaction that stores the passkey) and returns
+  `<origin>/enrol#<code>`. Registration asks for a discoverable credential with user
+  verification (webauthn-rs leaves residency to the authenticator, so the hub requires it
+  in the options), one WebAuthn user handle per person; sign-in offers no credential list
+  and finds the person by the handle. A sign-in is a row in `admin_sessions` (the cookie's
+  hash, 12 hours) and an HttpOnly, Secure, SameSite=Strict cookie. Ceremonies wait in
+  memory for 5 minutes. A call that is not a GET must carry the admin origin in `Origin`;
+  every answer has a CSP of `script-src 'self'` (the page is HTML, a script and a
+  stylesheet compiled into the hub). The page's calls are checked as `Person` principals
+  (`check_person`); only the owner is a person until item 20. Tested end to end by
+  `tests/admin.rs` with a software authenticator in the test. The tailnet's certificate
+  served by the hub's own tsnet identity waits on [[EXP-20261127-1gz93p]]'s run on the
+  owner's tailnet and devices.
 
 - **Node service.** The daemon-facing API: register, stream events, receive commands,
   push health samples, and relay the Claude API requests of sessions under the hub's

@@ -162,6 +162,7 @@ impl HubProc {
                     claude_tokens: Arc::new(claude_tokens),
                     claude_api: Arc::new(saarthi_hub::claude_api::ClaudeApi::new(&upstream)),
                     live: Live::new(),
+                    admin_origin: None,
                 };
                 tokio::spawn(saarthi_hub::search::run_index(hub.db.clone()));
                 if let Some((node, every)) = probes {

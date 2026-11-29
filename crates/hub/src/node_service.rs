@@ -42,6 +42,9 @@ pub struct Hub {
     pub notifier: Arc<Notifier>,
     /// Who may do what (ADR-0081).
     pub authz: Arc<crate::authz::Authz>,
+    /// The admin page's origin (`--admin-origin`), which enrolment links begin with; none
+    /// when the hub serves no admin page.
+    pub admin_origin: Option<String>,
 }
 
 #[tonic::async_trait]
