@@ -1,0 +1,1 @@
+{"http://localhost:7781":{"secureContext":true,"register":{"registered":"owner"},"credentials":[{"resident":true,"rpId":"localhost"}],"signIn":{"counter":2,"signed_in":"owner","user_verified":true}},"https://localhost:7782":{"open":"Error: page.goto: net::ERR_CERT_AUTHORITY_INVALID at https://localhost:7782/"}}

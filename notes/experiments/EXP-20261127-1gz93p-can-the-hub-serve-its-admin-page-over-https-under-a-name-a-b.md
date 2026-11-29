@@ -4,7 +4,7 @@ type: experiment
 schema_version: 1
 title: Can the hub serve its admin page over HTTPS under a name a browser trusts, so a passkey registers and signs in?
 project: PRJ-0001
-status: planned           # planned | active | paused | concluded | abandoned
+status: active            # planned | active | paused | concluded | abandoned
 outcome: null             # null | positive | negative | inconclusive | infra
 influenced_by: []
 created: 2026-11-27
@@ -49,6 +49,7 @@ certificate warning. If neither works, ADR-0082's sign-in is revisited before it
 ## Runs
 One line per run after its link, what was tried and what it showed; `yajna validate`
 rejects a bare link here. Metric runs also land in results.tsv.
+- [[RUN-20261129-2s063a]] on one machine, without the tailnet: webauthn-rs registers a discoverable passkey with user verification and signs in with it, with no name, in Chromium on `http://localhost`; the spike serves HTTPS from certificate files, which curl verifies against their CA, and the browser refuses that origin when it does not trust the CA. H1 and the devices of H2 wait on a run on the owner's tailnet
 
 ## Conclusion
 Written when status becomes `concluded`; an agent's draft waits for a human to approve it.

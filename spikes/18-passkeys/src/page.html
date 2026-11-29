@@ -1,0 +1,50 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>passkeys spike</title>
+<input id="name" value="owner">
+<button id="register">Register</button>
+<button id="login">Sign in</button>
+<pre id="out"></pre>
+<script>
+const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const bytes = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+const post = (path, body) => fetch(path, {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify(body ?? {})}).then((r) => r.json());
+const out = (v) => { document.getElementById("out").textContent = JSON.stringify(v); return v; };
+
+async function register() {
+  const o = await post("/register/start", {name: document.getElementById("name").value});
+  if (o.error) return out(o);
+  const pk = o.publicKey;
+  pk.challenge = bytes(pk.challenge);
+  pk.user.id = bytes(pk.user.id);
+  (pk.excludeCredentials || []).forEach((c) => c.id = bytes(c.id));
+  const c = await navigator.credentials.create({publicKey: pk});
+  return out(await post("/register/finish", {
+    id: c.id, rawId: b64(c.rawId), type: c.type,
+    response: {clientDataJSON: b64(c.response.clientDataJSON), attestationObject: b64(c.response.attestationObject), transports: c.response.getTransports?.()},
+    extensions: c.getClientExtensionResults(),
+  }));
+}
+
+async function login() {
+  const o = await post("/login/start");
+  if (o.error) return out(o);
+  const pk = o.publicKey;
+  pk.challenge = bytes(pk.challenge);
+  (pk.allowCredentials || []).forEach((c) => c.id = bytes(c.id));
+  const c = await navigator.credentials.get({publicKey: pk});
+  return out(await post("/login/finish", {
+    id: c.id, rawId: b64(c.rawId), type: c.type,
+    response: {
+      clientDataJSON: b64(c.response.clientDataJSON), authenticatorData: b64(c.response.authenticatorData),
+      signature: b64(c.response.signature), userHandle: c.response.userHandle && b64(c.response.userHandle),
+    },
+    extensions: c.getClientExtensionResults(),
+  }));
+}
+
+const run = (f) => f().catch((e) => out({error: String(e)}));
+document.getElementById("register").onclick = () => run(register);
+document.getElementById("login").onclick = () => run(login);
+window.spike = {register, login};
+</script>
