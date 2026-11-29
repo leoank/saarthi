@@ -46,6 +46,9 @@ session; `saarthi ctl nodes` marks them `app: reports`. Only the hub's file says
 node is; a node cannot claim it. The hub warns at start when `app=` names a client its
 client-token file does not have.
 
+[`crates/node/examples/app.rs`](https://github.com/leoank/saarthi/blob/main/crates/node/examples/app.rs)
+puts an embedded node and a client together in one app; see [Apps](apps.md#an-example).
+
 ## What differs from the machine's daemon
 
 - **It sees only the sessions it starts.** It does not watch `~/.claude`, take `saarthi

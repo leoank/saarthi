@@ -90,6 +90,27 @@ turn's result (below). `Client::with_channel` takes a channel made otherwise, su
 through a tailnet identity; `saarthi_client::endpoint` gives the phone's connect timeout
 and keepalives for one.
 
+## An example
+
+[`crates/node/examples/app.rs`](https://github.com/leoank/saarthi/blob/main/crates/node/examples/app.rs)
+is a whole app in one file: it runs a node of its own (see
+[Embedding a node](embedded-node.md)) and a client in one process, finds its node among the
+hub's as the app's, spawns a labelled session there under one of the hub's Claude
+accounts, and prints Claude's reply when the turn ends. The hub needs the app's client
+token (`reports <token>`) and its node's token with the app named
+(`reports-node <token> app=reports`).
+
+```console
+$ SAARTHI_HUB=http://hub:7700 \
+  APP_CLIENT_TOKEN_FILE=/run/secrets/reports-token \
+  APP_NODE_TOKEN_FILE=/run/secrets/reports-node-token \
+  APP_STATE=/var/lib/reports/node APP_ROOT=/srv/reports APP_CLAUDE_TOKEN=work \
+  cargo run -p saarthi-node --example app -- "Summarise yesterday's failures"
+Summary written to failures.md.
+```
+
+The hub's test suite runs the same code against a test hub (`crates/hub/tests/example_app.rs`).
+
 ## From other languages
 
 Generate a client from the protos in

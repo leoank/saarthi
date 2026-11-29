@@ -3139,6 +3139,7 @@ dependencies = [
  "cedar-policy",
  "clap",
  "reqwest",
+ "saarthi-client",
  "saarthi-node",
  "saarthi-proto",
  "saarthi-tailnet",

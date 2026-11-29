@@ -23,5 +23,6 @@ uuid = { version = "1.28.0", features = ["v4"] }
 
 [dev-dependencies]
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
+saarthi-client = { path = "../client" }
 saarthi-node = { path = "../node" }
 tempfile = "3.27.0"

@@ -234,6 +234,12 @@ One Rust binary, tonic for gRPC, sqlx on SQLite in WAL mode.
   in the filter and offers only machines for a new session; `ctl nodes` marks them. Cedar
   does not see it yet: the schema's `Node.app` is an `App`, and apps become principals of
   their own with item 20.
+- **An example app (phase PHS-20261126-f3e51h item 17).** `crates/node/examples/app.rs`:
+  an embedded node and a `saarthi-client` in one process, the node found as the app's by
+  `Node.app == you`, a labelled spawn under a hub Claude account, the reply from
+  `collect_turn`, the node stopped. `crates/hub/tests/example_app.rs` includes the file and
+  runs it against a test hub, with a stand-in `claude` that posts UserPromptSubmit and Stop
+  to the hook URL its `--settings` names, so the example cannot drift from what works.
 - **A client library (phase PHS-20261126-f3e51h item 14).** `crates/client`,
   `saarthi-client`: a `Client` that derefs to the generated control client with a bearer
   interceptor, so every call carries the token, plus `node_id` and `collect_turn`; the
