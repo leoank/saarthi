@@ -2,10 +2,11 @@
 #
 # The hub records every node's sessions, events and health over one gRPC stream per node,
 # and relays a client's decisions back. Nodes and clients (the app, `saarthi ctl`) connect
-# to it. Auth is pre-shared tokens in two files of `<name> <token>` lines, one for nodes,
-# one for clients; keep them in a secrets manager (agenix, sops-nix) readable by the
-# service user. The SQLite database under `dataDir` is the hub's record: put it on storage
-# that survives reprovisioning.
+# to it. Auth is tokens: two files of `<name> <token>` lines, one for nodes, one for
+# clients, bootstrap the hub, and more are added from its admin page (ADR-0082); keep the
+# files, and the key Claude tokens added there are sealed under, in a secrets manager
+# (agenix, sops-nix) readable by the service user. The SQLite database under `dataDir` is
+# the hub's record: put it on storage that survives reprovisioning.
 #
 # `self` is this flake, for the default package.
 self:
@@ -17,7 +18,9 @@ self:
 }:
 let
   cfg = config.services.saarthi-hub;
-  port = lib.toInt (lib.last (lib.splitString ":" cfg.listen));
+  portOf = address: lib.toInt (lib.last (lib.splitString ":" address));
+  port = portOf cfg.listen;
+  admin = cfg.admin;
 in
 {
   options.services.saarthi-hub = {
@@ -119,6 +122,67 @@ in
       '';
     };
 
+    secretsKeyFile = lib.mkOption {
+      type = lib.types.nullOr lib.types.path;
+      default = null;
+      example = "/run/agenix/saarthiHubSecretsKey";
+      description = ''
+        File holding the 32-byte key (64 hex digits, `openssl rand -hex 32`) that Claude
+        tokens added from the admin page are encrypted under (ADR-0082). Readable by the
+        service user. Null: the page adds no Claude tokens, and those added before are left
+        out. Losing it loses them, not those in `claudeTokensFile`.
+      '';
+    };
+
+    admin = {
+      listen = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = null;
+        example = "0.0.0.0:7701";
+        description = ''
+          Where the hub serves its admin page (ADR-0082): people signed in with passkeys
+          watch who uses the hub and manage people, tokens, Claude accounts and policies.
+          Null: no admin page. Needs `admin.origin`.
+        '';
+      };
+      origin = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = null;
+        example = "https://hub.example.ts.net:7701";
+        description = ''
+          The admin page's address as the browser opens it, `https://<name>[:port]`, or
+          `http://localhost[:port]` to try it on the hub's own machine. Passkeys are tied to
+          the name: keep it once people have registered theirs. An HTTPS origin needs
+          `admin.certFile` and `admin.keyFile`.
+        '';
+      };
+      certFile = lib.mkOption {
+        type = lib.types.nullOr lib.types.path;
+        default = null;
+        example = "/var/lib/saarthi-hub/admin.crt";
+        description = ''
+          The admin page's certificate chain, PEM, for `admin.origin`'s name and trusted by
+          the browsers that open it (from the tailnet, `tailscale cert`, or a CA of your
+          own). Readable by the service user; the hub reads it again every hour, so a
+          renewal needs no restart.
+        '';
+      };
+      keyFile = lib.mkOption {
+        type = lib.types.nullOr lib.types.path;
+        default = null;
+        example = "/var/lib/saarthi-hub/admin.key";
+        description = "The certificate's private key, PEM, readable by the service user.";
+      };
+      openFirewall = lib.mkOption {
+        type = lib.types.bool;
+        default = false;
+        description = ''
+          Open `admin.listen`'s port in the host firewall. Prefer opening it on the private
+          network's interface only, as `networking.firewall.interfaces.tailscale0`.
+        '';
+      };
+    };
+
     usageProbeNode = lib.mkOption {
       type = lib.types.nullOr lib.types.str;
       default = null;
@@ -198,6 +262,21 @@ in
   };
 
   config = lib.mkIf cfg.enable {
+    assertions = [
+      {
+        assertion = admin.listen == null || admin.origin != null;
+        message = "services.saarthi-hub.admin.listen needs admin.origin, the address the browser opens.";
+      }
+      {
+        assertion = (admin.certFile == null) == (admin.keyFile == null);
+        message = "services.saarthi-hub.admin.certFile and admin.keyFile come together.";
+      }
+      {
+        assertion = admin.origin == null || !(lib.hasPrefix "https://" admin.origin) || admin.certFile != null;
+        message = "services.saarthi-hub.admin.origin is HTTPS: give the page its certificate with admin.certFile and admin.keyFile.";
+      }
+    ];
+
     users.users.${cfg.user} = {
       isSystemUser = true;
       group = cfg.group;
@@ -233,6 +312,24 @@ in
           ++ lib.optionals (cfg.claudeTokensFile != null) [
             "--claude-tokens"
             (toString cfg.claudeTokensFile)
+          ]
+          ++ lib.optionals (cfg.secretsKeyFile != null) [
+            "--secrets-key-file"
+            (toString cfg.secretsKeyFile)
+          ]
+          ++ lib.optionals (admin.listen != null) [
+            "--admin-listen"
+            admin.listen
+          ]
+          ++ lib.optionals (admin.origin != null) [
+            "--admin-origin"
+            admin.origin
+          ]
+          ++ lib.optionals (admin.certFile != null) [
+            "--admin-cert"
+            (toString admin.certFile)
+            "--admin-key"
+            (toString admin.keyFile)
           ]
           ++ lib.optionals (cfg.usageProbeNode != null) [
             "--usage-probe-node"
@@ -294,6 +391,8 @@ in
       };
     };
 
-    networking.firewall = lib.mkIf cfg.openFirewall { allowedTCPPorts = [ port ]; };
+    networking.firewall.allowedTCPPorts =
+      lib.optional cfg.openFirewall port
+      ++ lib.optional (admin.openFirewall && admin.listen != null) (portOf admin.listen);
   };
 }

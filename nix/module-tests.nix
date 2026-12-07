@@ -52,7 +52,20 @@ let
       work = { };
     };
   };
+  hubAdmin = hub {
+    policiesFile = "/etc/saarthi/policies.cedar";
+    secretsKeyFile = "/run/agenix/s";
+    admin = {
+      listen = "0.0.0.0:7701";
+      origin = "https://hub.example.ts.net:7701";
+      certFile = "/var/lib/saarthi-hub/admin.crt";
+      keyFile = "/var/lib/saarthi-hub/admin.key";
+      openFirewall = true;
+    };
+  };
   exec = c: c.systemd.services.saarthi-hub.serviceConfig.ExecStart;
+  # The messages of the assertions a configuration fails.
+  failed = c: map (a: a.message) (lib.filter (a: !a.assertion) c.assertions);
 
   hubTests = {
     test-hub-defaults = {
@@ -107,6 +120,55 @@ let
           "AF_UNIX"
           "AF_NETLINK"
         ];
+      };
+    };
+    test-hub-admin = {
+      expr =
+        let
+          e = exec hubAdmin;
+        in
+        {
+          flags = lib.hasInfix "--policies /etc/saarthi/policies.cedar" e
+            && lib.hasInfix "--secrets-key-file /run/agenix/s --admin-listen 0.0.0.0:7701 --admin-origin https://hub.example.ts.net:7701 --admin-cert /var/lib/saarthi-hub/admin.crt --admin-key /var/lib/saarthi-hub/admin.key" e;
+          ports = hubAdmin.networking.firewall.allowedTCPPorts;
+          ok = failed hubAdmin;
+          none = !(lib.hasInfix "--admin" (exec hubBase)) && !(lib.hasInfix "--secrets-key-file" (exec hubBase));
+        };
+      expected = {
+        flags = true;
+        ports = [ 7701 ];
+        ok = [ ];
+        none = true;
+      };
+    };
+    test-hub-admin-checks = {
+      expr = {
+        noOrigin = failed (hub { admin.listen = "0.0.0.0:7701"; });
+        halfTls = failed (hub {
+          admin = {
+            listen = "127.0.0.1:7701";
+            origin = "http://localhost:7701";
+            certFile = "/c";
+          };
+        });
+        httpsNoCert = failed (hub {
+          admin = {
+            listen = "0.0.0.0:7701";
+            origin = "https://hub.example.ts.net:7701";
+          };
+        });
+        localhost = failed (hub {
+          admin = {
+            listen = "127.0.0.1:7701";
+            origin = "http://localhost:7701";
+          };
+        });
+      };
+      expected = {
+        noOrigin = [ "services.saarthi-hub.admin.listen needs admin.origin, the address the browser opens." ];
+        halfTls = [ "services.saarthi-hub.admin.certFile and admin.keyFile come together." ];
+        httpsNoCert = [ "services.saarthi-hub.admin.origin is HTTPS: give the page its certificate with admin.certFile and admin.keyFile." ];
+        localhost = [ ];
       };
     };
     test-hub-options = {

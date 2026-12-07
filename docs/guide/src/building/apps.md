@@ -5,23 +5,36 @@ work on your machines, follow them, answer what they ask and collect what they d
 a client of the hub's control service, the same gRPC API the app and `saarthi ctl` use,
 defined in `crates/proto/proto/saarthi/control/v1/control.proto`.
 
-> **For now an app is a client like any other.** Its token is a line in the hub's
-> client-token file, and with the hub's default policies a client token may do everything
-> the phone can, on every node. Tokens of its own, held to a grant of nodes, launch
-> profiles and Claude accounts, come with apps as principals of their own (ADR-0081,
-> ADR-0082). Until then give an app a token of its own, so its sessions say which app
-> started them and [policies](../setup/hub.md#who-may-do-what) can name it.
+> **An app is a client of a person's.** It acts as that person: with the default policies
+> an admin's app may do everything the admin's phone can, and a member's app what the
+> member may. Hold it to less with [policies](../setup/hub.md#who-may-do-what) that name
+> it. Apps as principals of their own, held to a grant of nodes, launch profiles and Claude
+> accounts (ADR-0081, ADR-0082), are not built yet.
 
-## A token
+## Adding an app
 
-Add a line for the app to the hub's client-token file and restart the hub:
+1. **A token.** On the hub's [admin page](../setup/hub.md#people-and-tokens), under
+   *Tokens*, add a `client` token named for the app, such as `reports`, for the person
+   whose app it is. The page shows the token once: put it where the app reads it, as a
+   secret of its deployment. (Or add a line `reports 9c1e…` to the hub's client-token file
+   and restart the hub; that one is the owner's.) The name is how the hub knows the app:
+   sessions it starts are launched by `client:reports`, which the app can filter on.
+2. **Where it runs sessions.** On the person's machines, as any client spawns; or on a
+   node of the app's own, [embedded](embedded-node.md) in it, with a `node` token whose
+   *in app* is `reports`.
+3. **What it may do.** Write the limits as stored policies on the admin page's
+   *Policies*, and try a request as `Client` `reports` before saving. For example, to let
+   it spawn only on one node:
 
-```text
-reports 9c1e…
-```
+   ```cedar
+   @id("reports-on-ci-only")
+   forbid (principal == Saarthi::Client::"reports", action == Saarthi::Action::"Spawn", resource)
+   unless { resource == Saarthi::Node::"<the ci node's id>" };
+   ```
 
-The name, `reports`, is how the hub knows the app: sessions it starts are launched by
-`client:reports`.
+   A node's id is in `saarthi ctl nodes`, or offered as you type on the page.
+4. **Rotating or revoking** its token is a click on the page; a revoked token's open
+   streams end at once.
 
 ## From Rust
 

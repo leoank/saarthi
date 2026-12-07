@@ -253,6 +253,11 @@ One Rust binary, tonic for gRPC, sqlx on SQLite in WAL mode.
   `ManagePolicies`); `PUT`/`DELETE /api/policies/{id}` go through the same
   `Hub::store_policy`/`remove_policy` as the control service's `SetPolicy`/`DeletePolicy`
   (`ManagePolicies`), recording the person as who set it.
+- **The NixOS module (item 22).** `nix/hub-module.nix` gains `secretsKeyFile` and
+  `admin.{listen,origin,certFile,keyFile,openFirewall}`, passed as the hub's flags, with
+  assertions for what the binary would refuse at start (a listener without an origin, a
+  certificate without its key, an HTTPS origin without a certificate); `policiesFile`
+  was there since item 8. `nix/module-tests.nix` checks the flags and each assertion.
 - **Node service.** The daemon-facing API: register, stream events, receive commands,
   push health samples, and relay the Claude API requests of sessions under the hub's
   tokens (`ClaudeApi`, ADR-0051).

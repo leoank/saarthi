@@ -30,8 +30,9 @@ async fn main() -> anyhow::Result<()> {
 
 ## The app's node
 
-Add a line for it to the hub's node-token file, naming the app it belongs to by its client
-name, and restart the hub:
+On the hub's admin page, add a node token for it with the app's client name under *in
+app* (`reports`); the page shows the token once. Or add a line for it to the hub's
+node-token file, naming the app, and restart the hub:
 
 ```text
 reports-node 51ab… app=reports
@@ -42,9 +43,9 @@ it as the app's: `Node.app` is `client:reports`, which the app can compare with 
 `you` of `ListNodes` to find its own node. Without `app=` it is a machine like any other.
 The app on your phone keeps app nodes apart from your machines: they are counted on their
 own in the Agents header, listed under *app nodes* in the filter, and not offered for a new
-session; `saarthi ctl nodes` marks them `app: reports`. Only the hub's file says whose a
-node is; a node cannot claim it. The hub warns at start when `app=` names a client its
-client-token file does not have.
+session; `saarthi ctl nodes` marks them `app: reports`. Only the hub says whose a node is,
+from its token; a node cannot claim it. The page refuses an app it has no client for, and
+the hub warns at start when a file's `app=` names one.
 
 [`crates/node/examples/app.rs`](https://github.com/leoank/saarthi/blob/main/crates/node/examples/app.rs)
 puts an embedded node and a client together in one app; see [Apps](apps.md#an-example).

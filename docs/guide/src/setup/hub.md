@@ -136,7 +136,16 @@ The flake exports a NixOS module, with the token files from your secrets manager
     usageProbeNode = "server";                               # optional, a node on the hub's host
     ntfy = "http://127.0.0.1:2586/saarthi";                  # optional
     tailnets.home.authKeyFile = "/run/agenix/saarthiHubHomeTailnetKey";  # optional
+    policiesFile = ./policies.cedar;                         # optional, the bootstrap policies
+    secretsKeyFile = "/run/agenix/saarthiHubSecretsKey";     # optional, for Claude tokens added on the admin page
+    admin = {                                                # optional, the admin page
+      listen = "0.0.0.0:7701";
+      origin = "https://hub.example.ts.net:7701";
+      certFile = "/var/lib/saarthi-hub/admin.crt";
+      keyFile = "/var/lib/saarthi-hub/admin.key";
+    };
   };
+  networking.firewall.interfaces.tailscale0.allowedTCPPorts = [ 7701 ];  # the admin page, on the tailnet only
 }
 ```
 
@@ -259,7 +268,30 @@ $ saarthi-hub ... \
 - To try it on one machine, `--admin-origin http://localhost:7701` needs no certificate:
   browsers treat `localhost` as secure.
 
-The NixOS module does not have these options yet; pass them in `extraArgs`.
+In the NixOS module these are `admin.listen`, `admin.origin`, `admin.certFile` and
+`admin.keyFile` (and `admin.openFirewall`, though opening the port on the tailnet's
+interface alone is better); the module refuses a listener without an origin, a certificate
+without its key, and an HTTPS origin without a certificate. To use the tailnet's
+certificate, have `tailscale cert` write it where the hub can read it, as a small service
+of your own that runs before the hub and daily after:
+
+```nix
+systemd.services.saarthi-hub-cert = {
+  before = [ "saarthi-hub.service" ];
+  wantedBy = [ "saarthi-hub.service" ];
+  after = [ "tailscaled.service" ];
+  startAt = "daily";
+  serviceConfig.Type = "oneshot";
+  script = ''
+    d=/var/lib/saarthi-hub
+    ${pkgs.tailscale}/bin/tailscale cert --cert-file $d/admin.crt --key-file $d/admin.key hub.example.ts.net
+    chown saarthi-hub:saarthi-hub $d/admin.crt $d/admin.key
+    chmod 600 $d/admin.key
+  '';
+};
+```
+
+The hub reads the files again every hour, so a renewed certificate needs no restart.
 
 Your first passkey comes from a one-time link that a client of yours makes:
 

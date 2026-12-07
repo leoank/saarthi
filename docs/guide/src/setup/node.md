@@ -6,7 +6,9 @@ user's `~/.claude`. macOS and Linux are supported.
 
 ## 1. A token
 
-Add a line for the machine to the hub's node-token file and restart the hub:
+On the hub's [admin page](hub.md#people-and-tokens), add a node token for the machine
+(*Tokens*, kind `node`, a name such as `laptop`, and whose machine it is); the page shows
+the token once. Or add a line for it to the hub's node-token file and restart the hub:
 
 ```text
 laptop 3f9a…
@@ -21,7 +23,7 @@ Put the token alone in a file on the machine, readable only by you, for example
 $ saarthi node serve --hub http://hub:7700 --token-file ~/.config/saarthi/node-token --name laptop
 ```
 
-The app shows the node by its token's name in the hub's node-token file (`laptop` above):
+The app shows the node by its token's name (`laptop` above):
 the hub knows a node by its token, whatever name it registers with. `--name`, which
 defaults to the hostname, is the name it registers with and logs. The daemon connects out
 to the hub and reconnects by itself, with backoff, when the link drops. While the hub is
