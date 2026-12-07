@@ -61,6 +61,7 @@ async fn the_core_reads_a_nodes_notebooks_and_streams_its_answers() {
     let db = Db::open(&dir.path().join("hub.db")).await.unwrap();
     let hub = saarthi_hub::node_service::Hub {
         notifier: Arc::new(saarthi_hub::notify::Notifier::new(None, db.clone(), Vec::new())),
+        activity: saarthi_hub::activity::Activity::new(db.clone()),
         db,
         node_tokens: Arc::new(Tokens::parse("mac t-node").unwrap()),
         client_tokens: Arc::new(Tokens::parse("phone t-phone").unwrap()),

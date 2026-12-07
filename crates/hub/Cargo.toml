@@ -11,6 +11,12 @@ anyhow = "1.0.104"
 axum = "0.8.9"
 axum-server = { version = "0.7.3", features = ["tls-rustls-no-provider"] }
 base64 = "0.22.1"
+# Noting who calls the hub (phase item 19): a tower layer around the gRPC services.
+bytes = "1.12.1"
+http = "1.5.0"
+http-body = "1.1.0"
+tower-layer = "0.3.3"
+tower-service = "0.3.3"
 getrandom = "0.4.3"
 rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12", "logging"] }
 webauthn-rs = { version = "0.5.5", features = ["conditional-ui"] }

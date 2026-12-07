@@ -447,6 +447,92 @@ fn asset(kind: &'static str, body: &'static str) -> Response {
     ([(header::CONTENT_TYPE, kind)], body).into_response()
 }
 
+/// Hours of calls the monitoring shows, ending with the current one.
+const CALL_HOURS: i64 = 7 * 24;
+
+/// Who uses the hub (phase PHS-20261126-f3e51h item 19): each person with their passkeys and
+/// last sign-in (registering a passkey signs in too); each client and node with its last call, where it came from, the calls it
+/// has open (its streams), the sessions it launched and its calls per hour over a week.
+/// Reading it is `ViewAudit`, as the refusals are.
+async fn activity(State(a): S, headers: HeaderMap) -> Answer {
+    let person = a.person(&headers).await?;
+    a.hub.authz.check_person(&person, "ViewAudit", Res::Hub, json!({}))?;
+    let now = now_ms();
+    let activity = &a.hub.activity;
+    activity.flush(now).await.map_err(ApiError::internal)?;
+    let open = activity.open();
+    let last: HashMap<String, (i64, String, String)> = activity
+        .last_calls()
+        .await
+        .map_err(ApiError::internal)?
+        .into_iter()
+        .map(|(p, ms, call, address)| (p, (ms, call, address)))
+        .collect();
+    let hour = |ms: i64| ms - ms.rem_euclid(3_600_000);
+    let first = hour(now) - (CALL_HOURS - 1) * 3_600_000;
+    let mut calls: HashMap<String, Vec<i64>> = HashMap::new();
+    for (p, h, n) in activity.calls_since(first).await.map_err(ApiError::internal)? {
+        let i = ((h - first) / 3_600_000) as usize;
+        if i < CALL_HOURS as usize {
+            calls.entry(p).or_insert_with(|| vec![0; CALL_HOURS as usize])[i] += n;
+        }
+    }
+    let launched: HashMap<String, i64> = sqlx::query_as("SELECT launched_by, COUNT(*) FROM sessions GROUP BY launched_by")
+        .fetch_all(&a.hub.db.pool)
+        .await
+        .map_err(ApiError::internal)?
+        .into_iter()
+        .collect();
+    let row = |principal: String, name: &str| {
+        let (last_ms, last_call, address) = last.get(&principal).cloned().unwrap_or_default();
+        json!({
+            "name": name,
+            // Every client and node is the owner's until people come (item 20).
+            "person": crate::authz::OWNER,
+            "last_ms": last_ms,
+            "last_call": last_call,
+            "address": address,
+            "open": open.get(&principal).copied().unwrap_or(0),
+            "launched": launched.get(&principal).copied().unwrap_or(0),
+            "calls": calls.get(&principal).cloned().unwrap_or_else(|| vec![0; CALL_HOURS as usize]),
+        })
+    };
+    let mut client_names: Vec<&str> = a.hub.client_tokens.names().collect();
+    client_names.sort();
+    let clients: Vec<Value> = client_names.iter().map(|n| row(format!("client:{n}"), n)).collect();
+    let mut known = HashMap::new();
+    for r in a.hub.db.nodes().await.map_err(ApiError::internal)? {
+        let node = a.hub.node_view(r).await;
+        known.insert(node.name.clone(), node);
+    }
+    let mut node_names: Vec<&str> = a.hub.node_tokens.names().collect();
+    node_names.sort();
+    let nodes: Vec<Value> = node_names
+        .iter()
+        .map(|n| {
+            let mut v = row(format!("node:{n}"), n);
+            let node = known.get(*n);
+            v["connected"] = json!(node.is_some_and(|x| x.connected));
+            v["version"] = json!(node.map(|x| x.version.clone()).unwrap_or_default());
+            v["app"] = json!(node.map(|x| x.app.clone()).unwrap_or_default());
+            v
+        })
+        .collect();
+    let people: Vec<Value> = sqlx::query_as::<_, (String, i64, Option<i64>)>(
+        "SELECT ?1, (SELECT COUNT(*) FROM passkeys WHERE person = ?1), (SELECT MAX(MAX(created_ms, COALESCE(last_used_ms, 0))) FROM passkeys WHERE person = ?1)",
+    )
+    .bind(crate::authz::OWNER)
+    .fetch_all(&a.hub.db.pool)
+    .await
+    .map_err(ApiError::internal)?
+    .into_iter()
+    .map(|(p, keys, signed_in)| {
+        json!({"person": p, "passkeys": keys, "last_signin_ms": signed_in.unwrap_or(0), "clients": clients.len(), "nodes": nodes.len()})
+    })
+    .collect();
+    ok(json!({"now_ms": now, "first_hour_ms": first, "people": people, "clients": clients, "nodes": nodes}))
+}
+
 pub fn router(admin: Arc<Admin>) -> Router {
     let page = || async { asset("text/html; charset=utf-8", include_str!("page.html")) };
     Router::new()
@@ -462,6 +548,7 @@ pub fn router(admin: Arc<Admin>) -> Router {
         .route("/api/me", get(me))
         .route("/api/passkeys/{id}", delete(remove_passkey))
         .route("/api/refusals", get(refusals))
+        .route("/api/activity", get(activity))
         .layer(middleware::from_fn_with_state(admin.clone(), same_origin))
         .with_state(admin)
 }

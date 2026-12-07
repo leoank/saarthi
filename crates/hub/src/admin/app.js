@@ -6,6 +6,15 @@ const $ = (id) => document.getElementById(id);
 const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const bytes = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
 const when = (ms) => (ms ? new Date(ms).toLocaleString() : "never");
+// "3 min ago", with the full time on hover.
+function ago(ms, now) {
+  if (!ms) return "never";
+  const s = Math.max(0, Math.round((now - ms) / 1000));
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  return `${Math.floor(s / 86400)} d ago`;
+}
 
 async function call(method, path, body) {
   const r = await fetch(path, {
@@ -106,6 +115,7 @@ async function home() {
   }
   $("audit").hidden = !me.may.audit;
   if (me.may.audit) {
+    await activity();
     const { refusals } = await call("GET", "/api/refusals");
     const rows = $("refusals");
     rows.replaceChildren();
@@ -120,6 +130,72 @@ async function home() {
   }
 }
 
+// Calls per hour as bars, oldest first; a bar's height is its share of the busiest hour.
+function sparkline(counts, firstHourMs) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  const w = 2, h = 24, max = Math.max(1, ...counts);
+  svg.setAttribute("viewBox", `0 0 ${counts.length * w} ${h}`);
+  svg.setAttribute("preserveAspectRatio", "none");
+  svg.setAttribute("class", "spark");
+  counts.forEach((n, i) => {
+    if (!n) return;
+    const bar = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+    const bh = Math.max(1, (n / max) * h);
+    bar.setAttribute("x", i * w);
+    bar.setAttribute("y", h - bh);
+    bar.setAttribute("width", w - 0.5);
+    bar.setAttribute("height", bh);
+    const t = document.createElementNS("http://www.w3.org/2000/svg", "title");
+    t.textContent = `${n} call${n === 1 ? "" : "s"}, hour from ${new Date(firstHourMs + i * 3600000).toLocaleString()}`;
+    bar.append(t);
+    svg.append(bar);
+  });
+  const total = counts.reduce((a, b) => a + b, 0);
+  const box = document.createElement("div");
+  box.className = "spark-box";
+  box.title = `${total} calls in 7 days, busiest hour ${Math.max(...counts)}`;
+  box.append(svg);
+  return box;
+}
+
+function callerCells(row, c, now, first) {
+  cell(row, c.last_ms ? `${c.last_call}, ${ago(c.last_ms, now)}` : "never").title = when(c.last_ms);
+  cell(row, c.address || "");
+  cell(row, String(c.open)).className = c.open ? "num live" : "num";
+  cell(row, String(c.launched)).className = "num";
+  row.insertCell().append(sparkline(c.calls, first));
+}
+
+async function activity() {
+  const a = await call("GET", "/api/activity");
+  const now = a.now_ms, first = a.first_hour_ms;
+  const people = $("people");
+  people.replaceChildren();
+  for (const p of a.people) {
+    const row = people.insertRow();
+    cell(row, p.person);
+    cell(row, String(p.passkeys)).className = "num";
+    cell(row, ago(p.last_signin_ms, now)).title = when(p.last_signin_ms);
+    cell(row, String(p.clients)).className = "num";
+    cell(row, String(p.nodes)).className = "num";
+  }
+  const clients = $("clients");
+  clients.replaceChildren();
+  for (const c of a.clients) {
+    const row = clients.insertRow();
+    cell(row, c.name);
+    callerCells(row, c, now, first);
+  }
+  const nodes = $("nodes");
+  nodes.replaceChildren();
+  for (const n of a.nodes) {
+    const row = nodes.insertRow();
+    cell(row, n.app ? `${n.name} (in ${n.app})` : n.name);
+    cell(row, n.connected ? `connected${n.version ? ", " + n.version : ""}` : "offline").className = n.connected ? "live" : "";
+    callerCells(row, n, now, first);
+  }
+}
+
 async function act(f) {
   say("");
   try {
@@ -129,6 +205,11 @@ async function act(f) {
     say(e.name === "NotAllowedError" ? "The passkey request was cancelled." : e.message);
   }
 }
+
+// The activity again every half minute while it is on screen.
+setInterval(() => {
+  if (!$("audit").hidden && !document.hidden) activity().catch(() => {});
+}, 30000);
 
 function start() {
   if (!window.PublicKeyCredential) say("This browser cannot use passkeys here.");
@@ -156,4 +237,4 @@ function start() {
 
 start();
 // For a test driving the page.
-window.admin = { register, signIn, home };
+window.admin = { register, signIn, home, activity };

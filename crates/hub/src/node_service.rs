@@ -45,6 +45,8 @@ pub struct Hub {
     /// The admin page's origin (`--admin-origin`), which enrolment links begin with; none
     /// when the hub serves no admin page.
     pub admin_origin: Option<String>,
+    /// Who calls the hub, for the admin page (phase PHS-20261126-f3e51h item 19).
+    pub activity: Arc<crate::activity::Activity>,
 }
 
 #[tonic::async_trait]

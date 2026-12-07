@@ -156,6 +156,7 @@ impl HubProc {
                             .heard_by(authz.clone()),
                     ),
                     authz,
+                    activity: saarthi_hub::activity::Activity::new(db.clone()),
                     db,
                     node_tokens: Arc::new(Tokens::parse(TOKENS).unwrap()),
                     client_tokens: Arc::new(Tokens::parse(CLIENT_TOKENS).unwrap()),

@@ -1,0 +1,324 @@
+//! Who calls the hub (phase PHS-20261126-f3e51h item 19): a layer on both gRPC services
+//! notes each call a known token makes, by its client or node, with the method, where it
+//! came from and whether its answer is still open (a stream). It keeps that in memory and
+//! writes it, with the calls per hour, to the database every minute; the admin page reads it.
+
+use std::collections::HashMap;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll};
+
+use anyhow::Result;
+use bytes::Bytes;
+use http_body::{Body, Frame, SizeHint};
+
+use crate::db::Db;
+use crate::tokens::Tokens;
+
+const HOUR_MS: i64 = 3_600_000;
+/// How long the calls per hour are kept.
+pub const KEPT_MS: i64 = 30 * 24 * HOUR_MS;
+
+/// Where a call came from: a tailnet peer, or an address on the host's network.
+#[derive(Clone)]
+enum From {
+    Unknown,
+    Tcp(std::net::IpAddr),
+    Tailnet(saarthi_tailnet::Remote),
+}
+
+struct Seen {
+    last_ms: i64,
+    call: String,
+    from: From,
+    open: u32,
+    /// Changed since it was last written.
+    dirty: bool,
+}
+
+#[derive(Default)]
+struct State {
+    seen: HashMap<String, Seen>,
+    /// Calls not yet written, by principal and hour.
+    hours: HashMap<(String, i64), i64>,
+}
+
+pub struct Activity {
+    db: Db,
+    state: Mutex<State>,
+    /// Who the tailnet says holds an address, asked once per address.
+    peers: tokio::sync::Mutex<HashMap<String, String>>,
+}
+
+impl Activity {
+    pub fn new(db: Db) -> Arc<Self> {
+        Arc::new(Self { db, state: Mutex::default(), peers: Default::default() })
+    }
+
+    fn start(&self, principal: &str, call: &str, from: From, now_ms: i64) {
+        let mut s = self.state.lock().unwrap();
+        let seen = s.seen.entry(principal.to_string()).or_insert(Seen {
+            last_ms: 0,
+            call: String::new(),
+            from: From::Unknown,
+            open: 0,
+            dirty: true,
+        });
+        seen.last_ms = now_ms;
+        seen.call = call.to_string();
+        if !matches!(from, From::Unknown) {
+            seen.from = from;
+        }
+        seen.open += 1;
+        seen.dirty = true;
+        *s.hours.entry((principal.to_string(), now_ms - now_ms % HOUR_MS)).or_default() += 1;
+    }
+
+    fn end(&self, principal: &str) {
+        if let Some(seen) = self.state.lock().unwrap().seen.get_mut(principal) {
+            seen.open = seen.open.saturating_sub(1);
+        }
+    }
+
+    /// Calls each principal has open now: its streams, and any call still being answered.
+    pub fn open(&self) -> HashMap<String, u32> {
+        self.state.lock().unwrap().seen.iter().map(|(p, s)| (p.clone(), s.open)).collect()
+    }
+
+    /// Writes what changed since the last time, and forgets calls older than [`KEPT_MS`].
+    pub async fn flush(&self, now_ms: i64) -> Result<()> {
+        let (seen, hours) = {
+            let mut s = self.state.lock().unwrap();
+            let seen: Vec<(String, i64, String, From)> = s
+                .seen
+                .iter_mut()
+                .filter(|(_, v)| v.dirty)
+                .map(|(p, v)| {
+                    v.dirty = false;
+                    (p.clone(), v.last_ms, v.call.clone(), v.from.clone())
+                })
+                .collect();
+            (seen, std::mem::take(&mut s.hours))
+        };
+        let mut rows = Vec::with_capacity(seen.len());
+        for (principal, last_ms, call, from) in seen {
+            rows.push((principal, last_ms, call, self.address(&from).await));
+        }
+        let mut tx = self.db.pool.begin().await?;
+        for (principal, last_ms, call, address) in rows {
+            sqlx::query(
+                "INSERT INTO activity (principal, last_ms, last_call, address) VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT (principal) DO UPDATE SET last_ms = excluded.last_ms, last_call = excluded.last_call,
+                   address = CASE excluded.address WHEN '' THEN activity.address ELSE excluded.address END",
+            )
+            .bind(principal)
+            .bind(last_ms)
+            .bind(call)
+            .bind(address)
+            .execute(&mut *tx)
+            .await?;
+        }
+        for ((principal, hour_ms), count) in hours {
+            sqlx::query(
+                "INSERT INTO calls (principal, hour_ms, count) VALUES (?1, ?2, ?3)
+                 ON CONFLICT (principal, hour_ms) DO UPDATE SET count = calls.count + excluded.count",
+            )
+            .bind(principal)
+            .bind(hour_ms)
+            .bind(count)
+            .execute(&mut *tx)
+            .await?;
+        }
+        sqlx::query("DELETE FROM calls WHERE hour_ms < ?1").bind(now_ms - KEPT_MS).execute(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// `host (login) on <tailnet>` for a tailnet peer, the IP address for the host's network.
+    async fn address(&self, from: &From) -> String {
+        match from {
+            From::Unknown => String::new(),
+            From::Tcp(ip) => ip.to_string(),
+            From::Tailnet(remote) => {
+                let mut peers = self.peers.lock().await;
+                if !peers.contains_key(&remote.addr) {
+                    let who = remote.peer().await.map(|p| p.to_string()).unwrap_or_else(|| remote.addr.clone());
+                    peers.insert(remote.addr.clone(), who);
+                }
+                format!("{} on {}", peers[&remote.addr], remote.tailnet_name())
+            }
+        }
+    }
+
+    /// Each principal's last call (`principal`, ms, method, address), from the database.
+    pub async fn last_calls(&self) -> Result<Vec<(String, i64, String, String)>> {
+        Ok(sqlx::query_as("SELECT principal, last_ms, last_call, address FROM activity")
+            .fetch_all(&self.db.pool)
+            .await?)
+    }
+
+    /// Calls per hour since `since_ms`: (`principal`, hour, count).
+    pub async fn calls_since(&self, since_ms: i64) -> Result<Vec<(String, i64, i64)>> {
+        Ok(sqlx::query_as("SELECT principal, hour_ms, count FROM calls WHERE hour_ms >= ?1 ORDER BY hour_ms")
+            .bind(since_ms)
+            .fetch_all(&self.db.pool)
+            .await?)
+    }
+}
+
+/// The layer that notes calls, for `tonic::transport::Server::builder().layer(..)`.
+#[derive(Clone)]
+pub struct Layer {
+    pub activity: Arc<Activity>,
+    pub nodes: Arc<Tokens>,
+    pub clients: Arc<Tokens>,
+}
+
+impl Layer {
+    /// `node:<name>` or `client:<name>` for a call whose token the hub knows, and its method.
+    fn principal<B>(&self, request: &http::Request<B>) -> Option<(String, String)> {
+        let path = request.uri().path();
+        let (service, method) = path.trim_start_matches('/').split_once('/')?;
+        let auth = request.headers().get("authorization")?.to_str().ok()?;
+        let principal = if service.starts_with("saarthi.node.") {
+            format!("node:{}", self.nodes.name_for(auth)?)
+        } else {
+            format!("client:{}", self.clients.name_for(auth)?)
+        };
+        Some((principal, method.to_string()))
+    }
+}
+
+impl<S> tower_layer::Layer<S> for Layer {
+    type Service = Noted<S>;
+    fn layer(&self, inner: S) -> Noted<S> {
+        Noted { inner, layer: self.clone() }
+    }
+}
+
+#[derive(Clone)]
+pub struct Noted<S> {
+    inner: S,
+    layer: Layer,
+}
+
+type Answer<E> = Pin<Box<dyn Future<Output = Result<http::Response<tonic::body::Body>, E>> + Send>>;
+
+impl<S, B> tower_service::Service<http::Request<B>> for Noted<S>
+where
+    S: tower_service::Service<http::Request<B>, Response = http::Response<tonic::body::Body>>,
+    S::Future: Send + 'static,
+{
+    type Response = http::Response<tonic::body::Body>;
+    type Error = S::Error;
+    type Future = Answer<S::Error>;
+
+    fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+        self.inner.poll_ready(cx)
+    }
+
+    fn call(&mut self, request: http::Request<B>) -> Self::Future {
+        let Some((principal, method)) = self.layer.principal(&request) else {
+            return Box::pin(self.inner.call(request));
+        };
+        let from = if let Some(remote) = request.extensions().get::<saarthi_tailnet::Remote>() {
+            From::Tailnet(remote.clone())
+        } else if let Some(ip) =
+            request.extensions().get::<tonic::transport::server::TcpConnectInfo>().and_then(|c| c.remote_addr())
+        {
+            From::Tcp(ip.ip())
+        } else {
+            From::Unknown
+        };
+        let activity = self.layer.activity.clone();
+        activity.start(&principal, &method, from, crate::node_service::now_ms());
+        let open = Open { activity, principal };
+        let answer = self.inner.call(request);
+        Box::pin(async move {
+            let response = answer.await?;
+            Ok(response.map(|body| tonic::body::Body::new(Guarded { body, _open: open })))
+        })
+    }
+}
+
+/// A call open until its answer's body is done with.
+struct Open {
+    activity: Arc<Activity>,
+    principal: String,
+}
+
+impl Drop for Open {
+    fn drop(&mut self) {
+        self.activity.end(&self.principal);
+    }
+}
+
+struct Guarded {
+    body: tonic::body::Body,
+    _open: Open,
+}
+
+impl Body for Guarded {
+    type Data = Bytes;
+    type Error = tonic::Status;
+
+    fn poll_frame(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Result<Frame<Bytes>, tonic::Status>>> {
+        Pin::new(&mut self.body).poll_frame(cx)
+    }
+
+    fn is_end_stream(&self) -> bool {
+        self.body.is_end_stream()
+    }
+
+    fn size_hint(&self) -> SizeHint {
+        self.body.size_hint()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_call_is_its_node_or_client_by_the_service_and_the_token() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(&dir.path().join("hub.db")).await.unwrap();
+        let layer = Layer {
+            activity: Activity::new(db),
+            nodes: Arc::new(Tokens::parse("laptop t-node\n").unwrap()),
+            clients: Arc::new(Tokens::parse("phone t-phone\n").unwrap()),
+        };
+        let call = |path: &str, token: &str| {
+            let r = http::Request::builder().uri(path).header("authorization", format!("Bearer {token}")).body(()).unwrap();
+            layer.principal(&r)
+        };
+        let named = |p: &str, m: &str| Some((p.to_string(), m.to_string()));
+        assert_eq!(call("/saarthi.node.v1.NodeService/Link", "t-node"), named("node:laptop", "Link"));
+        assert_eq!(call("/saarthi.control.v1.ControlService/Watch", "t-phone"), named("client:phone", "Watch"));
+        // A token of the other kind, or none the hub knows, is nobody's call.
+        assert_eq!(call("/saarthi.control.v1.ControlService/Watch", "t-node"), None);
+        assert_eq!(call("/saarthi.node.v1.NodeService/Link", "t-phone"), None);
+        assert_eq!(call("/saarthi.control.v1.ControlService/Watch", "nope"), None);
+    }
+
+    #[tokio::test]
+    async fn calls_are_counted_by_the_hour_and_kept_a_month() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = Activity::new(Db::open(&dir.path().join("hub.db")).await.unwrap());
+        let day = 24 * HOUR_MS;
+        a.start("client:phone", "Watch", From::Unknown, 40 * day);
+        a.start("client:phone", "Prompt", From::Tcp([10, 0, 0, 2].into()), 40 * day + 10);
+        a.end("client:phone");
+        a.flush(40 * day).await.unwrap();
+        a.start("client:phone", "Prompt", From::Unknown, 40 * day + 20);
+        a.flush(40 * day).await.unwrap();
+        assert_eq!(a.calls_since(0).await.unwrap(), [("client:phone".into(), 40 * day, 3)]);
+        // The address an unknown one does not overwrite; one call still open.
+        assert_eq!(a.last_calls().await.unwrap(), [("client:phone".into(), 40 * day + 20, "Prompt".into(), "10.0.0.2".into())]);
+        assert_eq!(a.open()["client:phone"], 2);
+        // A month on, the old hour is gone.
+        a.flush(40 * day + KEPT_MS + HOUR_MS).await.unwrap();
+        assert!(a.calls_since(0).await.unwrap().is_empty());
+    }
+}

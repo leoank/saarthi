@@ -234,9 +234,8 @@ in your lists either way. Labels work the same way, with
 ## The admin page
 
 The hub can serve a web page for its admin on a listener of its own, signed in to with a
-passkey (ADR-0082). For now it lists your passkeys and the calls the policies refused;
-watching clients and nodes, adding and revoking tokens and editing policies come to it
-next.
+passkey (ADR-0082). It lists your passkeys, who uses the hub and the calls the policies
+refused; adding and revoking tokens and editing policies come to it next.
 
 ```console
 $ saarthi-hub ... \
@@ -272,6 +271,19 @@ that, *Sign in with a passkey* on the page needs no name. A sign-in lasts 12 hou
 link works once and for 24 hours; make another for each further device. Making one is the
 action `ManagePeople`, an admin's, and the page's own calls are checked against the
 policies as you (`Saarthi::Person::"owner"`), as any client's are.
+
+Under your passkeys the page shows who uses the hub, and updates every half minute:
+
+- **People**: each person, their passkeys and when they last signed in.
+- **Clients** and **nodes**, one row per name in the token files: the last call (its
+  method, such as `Watch` or `Prompt`, and when), where it came from (the machine and its
+  tailnet when it came over one of the hub's tailnets, otherwise the IP address), the calls
+  open now (mostly streams: a phone watching, a node's link), the sessions it launched, and
+  its calls per hour over the last week as bars, each with its count on hover. A node also
+  shows whether it is connected, and its version.
+
+The hub writes the calls down every minute, so they outlast a restart, and keeps the hourly
+counts for 30 days. Seeing this is the action `ViewAudit`, as the refusals are.
 
 ## Checking it
 

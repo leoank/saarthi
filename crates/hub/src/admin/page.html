@@ -36,6 +36,25 @@
     <p class="hint">To add a passkey on another device, an admin makes a new link (<code>saarthi ctl admin enrol &lt;person&gt;</code>).</p>
 
     <div id="audit" hidden>
+      <h2>People</h2>
+      <table>
+        <thead><tr><th>Person</th><th>Passkeys</th><th>Last sign-in</th><th>Clients</th><th>Nodes</th></tr></thead>
+        <tbody id="people"></tbody>
+      </table>
+
+      <h2>Clients</h2>
+      <div class="scroll"><table class="activity">
+        <thead><tr><th>Client</th><th>Last call</th><th>From</th><th>Open</th><th>Sessions</th><th>Calls, 7 days</th></tr></thead>
+        <tbody id="clients"></tbody>
+      </table></div>
+
+      <h2>Nodes</h2>
+      <div class="scroll"><table class="activity">
+        <thead><tr><th>Node</th><th>Link</th><th>Last call</th><th>From</th><th>Open</th><th>Sessions</th><th>Calls, 7 days</th></tr></thead>
+        <tbody id="nodes"></tbody>
+      </table></div>
+      <p class="hint">Open counts the calls still being answered, which are mostly streams: a phone watching, a node's link. Sessions counts those each launched.</p>
+
       <h2>Recent refusals</h2>
       <table>
         <thead><tr><th>When</th><th>Who</th><th>Action</th><th>On</th></tr></thead>

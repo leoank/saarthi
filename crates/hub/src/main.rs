@@ -171,6 +171,7 @@ async fn main() -> Result<()> {
         notifier: Arc::new(
             Notifier::new(cli.ntfy.clone(), db.clone(), cli.no_notify.clone()).heard_by(authz.clone()),
         ),
+        activity: saarthi_hub::activity::Activity::new(db.clone()),
         db,
         node_tokens: Arc::new(node_tokens),
         client_tokens: Arc::new(client_tokens),
@@ -217,6 +218,17 @@ async fn main() -> Result<()> {
         tracing::info!(days, "dropping transcripts of sessions ended longer ago");
         tokio::spawn(saarthi_hub::keep::run_retention(hub.db.clone(), days));
     }
+    // Who called the hub, written every minute (phase item 19).
+    let activity = hub.activity.clone();
+    tokio::spawn(async move {
+        let mut minutely = tokio::time::interval(std::time::Duration::from_secs(60));
+        loop {
+            minutely.tick().await;
+            if let Err(e) = activity.flush(saarthi_hub::node_service::now_ms()).await {
+                tracing::warn!(error = %format!("{e:#}"), "recording the hub's callers failed");
+            }
+        }
+    });
     let reminders = hub.clone();
     tokio::spawn(async move {
         let mut hourly = tokio::time::interval(std::time::Duration::from_secs(3600));

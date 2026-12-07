@@ -199,6 +199,7 @@ async fn a_passkey_enrolled_from_a_one_time_link_signs_the_owner_in_and_the_page
     authz.record_refusals(db.clone());
     let hub = Hub {
         notifier: Arc::new(saarthi_hub::notify::Notifier::new(None, db.clone(), Vec::new())),
+        activity: saarthi_hub::activity::Activity::new(db.clone()),
         db: db.clone(),
         node_tokens: Arc::new(Tokens::parse(common::TOKENS).unwrap()),
         client_tokens: Arc::new(Tokens::parse(common::CLIENT_TOKENS).unwrap()),
@@ -293,6 +294,36 @@ async fn a_passkey_enrolled_from_a_one_time_link_signs_the_owner_in_and_the_page
     let (status, _) = page.call(reqwest::Method::DELETE, &format!("/api/passkeys/{id}"), None).await;
     assert_eq!(status, StatusCode::CONFLICT);
 
+    // Who calls the hub: the client's two calls and the stream it now holds open, from
+    // this machine; the nodes, which never called; the owner with one passkey.
+    let watch = c.watch(req(WatchRequest::default())).await.unwrap().into_inner();
+    let (status, seen) = page.get("/api/activity").await;
+    assert_eq!(status, StatusCode::OK);
+    let client = &seen["clients"][0];
+    assert_eq!((client["name"].as_str(), client["last_call"].as_str()), (Some("test-client"), Some("Watch")));
+    assert_eq!((client["address"].as_str(), client["open"].as_i64()), (Some("127.0.0.1"), Some(1)));
+    let calls = client["calls"].as_array().unwrap();
+    assert_eq!((calls.len(), calls.iter().map(|n| n.as_i64().unwrap()).sum::<i64>()), (168, 3));
+    let nodes: Vec<(&str, i64, bool)> = seen["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|n| (n["name"].as_str().unwrap(), n["last_ms"].as_i64().unwrap(), n["connected"].as_bool().unwrap()))
+        .collect();
+    assert_eq!(nodes, [("app-node", 0, false), ("other-node", 0, false), ("test-node", 0, false)]);
+    assert_eq!((seen["people"][0]["person"].as_str(), seen["people"][0]["passkeys"].as_i64()), (Some("owner"), Some(1)));
+    // The stream closed, nothing is open.
+    drop(watch);
+    let mut open = 1;
+    for _ in 0..50 {
+        open = page.get("/api/activity").await.1["clients"][0]["open"].as_i64().unwrap();
+        if open == 0 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!(open, 0);
+
     // The refusals are the owner's to read until a policy says otherwise, which holds for
     // the page as for any client.
     let (status, list) = page.get("/api/refusals").await;
@@ -305,4 +336,5 @@ async fn a_passkey_enrolled_from_a_one_time_link_signs_the_owner_in_and_the_page
     let (status, refused) = page.get("/api/refusals").await;
     assert_eq!(status, StatusCode::FORBIDDEN);
     assert_eq!(refused["error"], "not allowed: ViewAudit on this hub");
+    assert_eq!(page.get("/api/activity").await.0, StatusCode::FORBIDDEN);
 }

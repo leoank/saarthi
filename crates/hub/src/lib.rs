@@ -1,6 +1,7 @@
 //! The saarthi hub: records every node's sessions, events and health, and passes a person's
 //! decisions and prompts from a client to the node that holds the session.
 
+pub mod activity;
 pub mod admin;
 pub mod authz;
 pub mod claude_api;
@@ -27,14 +28,20 @@ use tokio_stream::wrappers::TcpListenerStream;
 
 use crate::node_service::{Hub, now_ms};
 
-/// Both services, with HTTP/2 pings from the hub's side too: a node or phone that vanished
-/// is found within half a minute instead of when the OS gives up on the connection (phase
-/// 1.5 item 15).
-fn router(hub: Hub) -> tonic::transport::server::Router {
+/// Both services, each call noted by who made it (phase PHS-20261126-f3e51h item 19), with
+/// HTTP/2 pings from the hub's side too: a node or phone that vanished is found within half
+/// a minute instead of when the OS gives up on the connection (phase 1.5 item 15).
+fn router(hub: Hub) -> tonic::transport::server::Router<tower_layer::Stack<activity::Layer, tower_layer::Identity>> {
+    let noted = activity::Layer {
+        activity: hub.activity.clone(),
+        nodes: hub.node_tokens.clone(),
+        clients: hub.client_tokens.clone(),
+    };
     tonic::transport::Server::builder()
         .http2_keepalive_interval(Some(std::time::Duration::from_secs(15)))
         .http2_keepalive_timeout(Some(std::time::Duration::from_secs(10)))
         .tcp_keepalive(Some(std::time::Duration::from_secs(30)))
+        .layer(noted)
         .add_service(NodeServiceServer::new(hub.clone()))
         .add_service(ControlServiceServer::new(hub))
 }

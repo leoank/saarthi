@@ -207,9 +207,20 @@ One Rust binary, tonic for gRPC, sqlx on SQLite in WAL mode.
   every answer has a CSP of `script-src 'self'` (the page is HTML, a script and a
   stylesheet compiled into the hub). The page's calls are checked as `Person` principals
   (`check_person`); only the owner is a person until item 20. Tested end to end by
-  `tests/admin.rs` with a software authenticator in the test. The tailnet's certificate
-  served by the hub's own tsnet identity waits on [[EXP-20261127-1gz93p]]'s run on the
-  owner's tailnet and devices.
+  `tests/admin.rs` with a software authenticator in the test. [[EXP-20261127-1gz93p]] ran
+  it on the owner's Mac and phone with a `tailscale cert` certificate for the hub machine's
+  tailnet name, given as files; a certificate for the hub's own tsnet identity is not built.
+- **Monitoring (item 19).** `crates/hub/src/activity.rs`: a tower layer around both gRPC
+  services names each call by its token, `client:<name>` or `node:<name>` (a call with
+  no known token is left to the service to refuse), and notes the method, where it came
+  from (the tailnet peer from `saarthi_tailnet::Remote`, which `whois` names once per
+  address, or the TCP peer's IP) and that it is open until its answer's body is dropped, so
+  a stream counts as open while it lasts. It keeps this in memory and writes it every
+  minute, and before the page reads it: the last call to `activity`, the calls per hour to
+  `calls` (kept 30 days). The page's `/api/activity` (`ViewAudit`, as the refusals) adds the
+  sessions each launched (`launched_by`), a node's link and version, and a person's passkeys
+  and last sign-in, with a week of hourly counts per caller; the page draws them as bars
+  and asks again every 30 seconds.
 
 - **Node service.** The daemon-facing API: register, stream events, receive commands,
   push health samples, and relay the Claude API requests of sessions under the hub's
