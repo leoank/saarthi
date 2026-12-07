@@ -330,7 +330,11 @@ named, not shown.
 The session screen shows this the way the terminal does, loosely: the person's prompt as
 a boxed line, Claude's text as rendered markdown, a tool call as one line with its output
 folded to a count of lines (or the error's first line) until tapped, thinking and a
-compaction's summary folded, notices as captions.
+compaction's summary folded, notices as captions. The app keeps each session's items on
+disk and streams only the events after the last one it holds, so an item it converted
+stays as it was converted; the cache carries the core's `ITEMS_VERSION`, raised whenever
+an event would become different items, and a cache written under another is dropped and
+the session read again from its start.
 
 The Android app (`android/`) starts on a boot log: on black, in the manner of a Linux
 boot, one line per real step of the start (the app, phone and core versions, the settings,

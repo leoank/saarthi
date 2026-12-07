@@ -95,7 +95,8 @@ Tap a session to open it. The conversation reads loosely like the terminal:
 - notices from Claude Code and from saarthi (interrupted, killed, a slash command) as small
   captions;
 - a compaction as the caption *Conversation compacted* and, folded under it, the summary
-  Claude Code wrote for itself to carry on with. It is not one of your prompts: it does not
+  Claude Code wrote for itself to carry on with, tapped to read; both stay in view when the
+  turn before them is folded. It is not one of your prompts: it does not
   start a turn, count as your last prompt, title a session in History or turn up in search.
 
 While Claude is on a turn, a turning star and *Working…* with the seconds so far sit

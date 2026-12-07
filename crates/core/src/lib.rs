@@ -368,6 +368,13 @@ pub fn core_version() -> String {
     env!("CARGO_PKG_VERSION").to_string()
 }
 
+/// How events become conversation items ([`conversation::ITEMS_VERSION`]): the app drops a
+/// session's cached items converted under another.
+#[uniffi::export]
+pub fn items_version() -> u32 {
+    conversation::ITEMS_VERSION
+}
+
 /// Receives the hub's changes to nodes, sessions and pending requests.
 #[uniffi::export(with_foreign)]
 pub trait WatchListener: Send + Sync {

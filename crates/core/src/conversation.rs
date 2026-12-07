@@ -21,6 +21,11 @@ const DETAIL_CHARS: usize = 4000;
 const EDIT_CHARS: usize = 200_000;
 /// The one-line input of a tool call.
 const HEADLINE_CHARS: usize = 200;
+/// How [`items`] turns events into items. The app keeps the items it has converted on disk
+/// and streams only the events after them, so raise this whenever an event would now become
+/// different items: the app drops a session's cache written under another number and reads
+/// the session again. 2: a compaction's summary is its own item, no longer a prompt.
+pub const ITEMS_VERSION: u32 = 2;
 
 #[derive(Debug, Clone, PartialEq, uniffi::Enum)]
 pub enum Role {

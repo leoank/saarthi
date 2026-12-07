@@ -30,6 +30,7 @@ import uniffi.saarthi_core.SearchHit
 import uniffi.saarthi_core.SessionAbout
 import uniffi.saarthi_core.SessionInfo
 import uniffi.saarthi_core.SessionListener
+import uniffi.saarthi_core.itemsVersion
 import uniffi.saarthi_core.Subscription
 import java.io.File
 
@@ -38,6 +39,7 @@ class SessionCache(val items: ArrayList<Item>, val usage: ArrayList<ModelTotals>
     /** The cache as JSON; only the last [KEPT] items go to disk. */
     fun snapshot(): String {
         val o = JSONObject()
+        o.put("itemsVersion", itemsVersion().toLong())
         o.put("lastSeq", lastSeq.toString())
         o.put("items", JSONArray().apply {
             for (i in items.takeLast(KEPT)) put(JSONObject().apply {
@@ -64,6 +66,9 @@ class SessionCache(val items: ArrayList<Item>, val usage: ArrayList<ModelTotals>
             if (!file.exists()) return empty
             return runCatching {
                 val o = JSONObject(file.readText())
+                // Converted by an older core (a cache from before the stamp has none): the
+                // session is read again from its start instead.
+                if (o.optLong("itemsVersion", 1) != itemsVersion().toLong()) return empty
                 val items = ArrayList<Item>()
                 val arr = o.getJSONArray("items")
                 for (k in 0 until arr.length()) {

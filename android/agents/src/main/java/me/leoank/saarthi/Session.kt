@@ -520,11 +520,12 @@ private sealed interface Line {
     data class Header(val turn: Turn, val open: Boolean) : Line
 }
 
-/** A folded turn keeps its last reply, its turn line and its notices in view. */
+/** A folded turn keeps its last reply, its turn line, its notices and a compaction's
+ *  summary (itself folded, under the "Conversation compacted" notice) in view. */
 private fun folded(turn: Turn): List<Entry> {
     val reply = turn.body.lastOrNull { it.item.role == Role.ASSISTANT }
     return turn.body.filter {
-        it === reply || it.item.role in setOf(Role.TURN, Role.SYSTEM, Role.DAEMON)
+        it === reply || it.item.role in setOf(Role.TURN, Role.SYSTEM, Role.DAEMON, Role.COMPACTION)
     }
 }
 
