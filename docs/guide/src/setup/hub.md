@@ -314,6 +314,24 @@ the line stays in the file; only editing the file (and restarting) replaces it, 
 token. The same goes for the Claude-token file's: a revocation holds until the file has
 another token under that name.
 
+### Policies
+
+The page shows the policies in force: the bootstrap set (and where it is read from) and the
+stored ones, with who set each and when. Those who may manage policies (`ManagePolicies`)
+edit them there; those who may read the audit see them.
+
+- **Edit** a stored policy, or write a new one under an id, and **Check** it: the page says
+  whether the whole set would fit the schema, and if not, which policy and why. **Save**
+  puts it in force at once, for every client and the page alike; **Delete** takes it out.
+  The bootstrap set is changed only in its file.
+- **Try a request** before saving: who (a client, person, node or app, by id), does what
+  (an action), on what (a session `<node id>/<session id>`, a node, a Claude account, the
+  hub, …), with a context for the actions that take one (a spawn's profile and model, a
+  resume's account), as JSON. The page answers under the policies in force and, ticking
+  *with the policy being edited*, under the draft too: allowed or refused, and by which
+  policies, named by where they are (`bootstrap`, or a stored id) and their `@id`. The ids
+  the hub knows are offered as you type. Trying saves and records nothing.
+
 ## Checking it
 
 `journalctl -u saarthi-hub` shows `hub serving` at start and one `node registered` line per

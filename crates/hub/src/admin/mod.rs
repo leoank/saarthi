@@ -380,6 +380,7 @@ async fn me(State(a): S, headers: HeaderMap) -> Answer {
             "audit": may("ViewAudit"),
             "people": may("ManagePeople"),
             "tokens": may("ManageTokens"),
+            "policies": may("ManagePolicies"),
             "own_clients": a.hub.authz.allows_person(&person, "ManageClients", Res::Person(&person), json!({})),
         },
     }))
@@ -580,6 +581,126 @@ async fn revoke_claude(State(a): S, headers: HeaderMap, UrlPath(name): UrlPath<S
     ok(json!({}))
 }
 
+/// Who may see the policies: one who may manage them, or read the audit.
+fn may_view_policies(a: &Admin, person: &str) -> Result<bool, ApiError> {
+    let may = |action| a.hub.authz.allows_person(person, action, Res::Hub, json!({}));
+    let edit = may("ManagePolicies");
+    if !edit && !may("ViewAudit") {
+        a.hub.authz.check_person(person, "ManagePolicies", Res::Hub, json!({}))?;
+    }
+    Ok(edit)
+}
+
+/// The policies (phase PHS-20261126-f3e51h item 21): the bootstrap set and where it is read
+/// from, the stored ones with who set them, and what the page offers for trying a request
+/// (the schema's actions, and the entities the hub knows, by type).
+async fn policies(State(a): S, headers: HeaderMap) -> Answer {
+    let person = a.person(&headers).await?;
+    let edit = may_view_policies(&a, &person)?;
+    let (bootstrap, source) = a.hub.authz.bootstrap();
+    let stored: Vec<Value> = a
+        .hub
+        .db
+        .policies()
+        .await
+        .map_err(ApiError::internal)?
+        .into_iter()
+        .map(|(id, text, updated_ms, updated_by)| json!({"id": id, "text": text, "updated_ms": updated_ms, "updated_by": updated_by}))
+        .collect();
+    ok(json!({
+        "bootstrap": bootstrap,
+        "bootstrap_source": source,
+        "stored": stored,
+        "may_edit": edit,
+        "actions": a.hub.authz.actions(),
+        "entities": a.hub.authz.entity_ids(500),
+        "person": person,
+    }))
+}
+
+#[derive(serde::Deserialize)]
+struct Draft {
+    /// The stored policy changed: set to `text`, or removed when `text` is absent.
+    id: String,
+    text: Option<String>,
+}
+
+/// Whether the stored policies with the draft fit the schema, as saving would check.
+async fn check_policy(State(a): S, headers: HeaderMap, Json(d): Json<Draft>) -> Answer {
+    let person = a.person(&headers).await?;
+    may_view_policies(&a, &person)?;
+    match a.hub.authz.fit(&a.hub.stored_with(&d.id, d.text.as_deref())) {
+        Ok(()) => ok(json!({"fits": true})),
+        Err(e) => ok(json!({"fits": false, "error": format!("{e:#}")})),
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct Uid {
+    #[serde(rename = "type")]
+    kind: String,
+    id: String,
+}
+
+#[derive(serde::Deserialize)]
+struct TryRequest {
+    principal: Uid,
+    action: String,
+    resource: Uid,
+    #[serde(default)]
+    context: Option<Value>,
+    /// A change to try it with, beside the policies in force.
+    #[serde(default)]
+    draft: Option<Draft>,
+}
+
+fn trial_json(t: &crate::authz::Trial) -> Value {
+    json!({
+        "allowed": t.allowed,
+        "reasons": t.reasons.iter().map(|(part, name)| json!({"part": part, "policy": name})).collect::<Vec<_>>(),
+        "errors": t.errors,
+    })
+}
+
+/// What a request comes to under the policies in force and, with a draft, under the draft:
+/// allowed or not and which policies decided it. Nothing is saved.
+async fn try_policy(State(a): S, headers: HeaderMap, Json(r): Json<TryRequest>) -> Answer {
+    let person = a.person(&headers).await?;
+    may_view_policies(&a, &person)?;
+    let context = r.context.unwrap_or_else(|| json!({}));
+    let run = |stored: &[(String, String)]| {
+        a.hub
+            .authz
+            .trial(stored, (&r.principal.kind, &r.principal.id), &r.action, (&r.resource.kind, &r.resource.id), context.clone())
+            .map_err(|e| ApiError::new(StatusCode::BAD_REQUEST, &format!("{e:#}")))
+    };
+    let now = run(&a.hub.authz.stored())?;
+    let draft = match &r.draft {
+        Some(d) => Some(trial_json(&run(&a.hub.stored_with(&d.id, d.text.as_deref()))?)),
+        None => None,
+    };
+    ok(json!({"now": trial_json(&now), "draft": draft}))
+}
+
+#[derive(serde::Deserialize)]
+struct PolicyText {
+    text: String,
+}
+
+async fn save_policy(State(a): S, headers: HeaderMap, UrlPath(id): UrlPath<String>, Json(p): Json<PolicyText>) -> Answer {
+    let person = a.person(&headers).await?;
+    a.hub.authz.check_person(&person, "ManagePolicies", Res::Hub, json!({}))?;
+    a.hub.store_policy(&id, &p.text, &by(&person)).await?;
+    ok(json!({}))
+}
+
+async fn delete_policy(State(a): S, headers: HeaderMap, UrlPath(id): UrlPath<String>) -> Answer {
+    let person = a.person(&headers).await?;
+    a.hub.authz.check_person(&person, "ManagePolicies", Res::Hub, json!({}))?;
+    a.hub.remove_policy(&id, &by(&person)).await?;
+    ok(json!({}))
+}
+
 /// Hours of calls the monitoring shows, ending with the current one.
 const CALL_HOURS: i64 = 7 * 24;
 
@@ -698,6 +819,10 @@ pub fn router(admin: Arc<Admin>) -> Router {
         .route("/api/tokens/{id}/rotate", post(rotate_token))
         .route("/api/claude", post(add_claude))
         .route("/api/claude/{name}/revoke", post(revoke_claude))
+        .route("/api/policies", get(policies))
+        .route("/api/policies/check", post(check_policy))
+        .route("/api/policies/try", post(try_policy))
+        .route("/api/policies/{id}", axum::routing::put(save_policy).delete(delete_policy))
         .layer(middleware::from_fn_with_state(admin.clone(), same_origin))
         .with_state(admin)
 }

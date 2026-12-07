@@ -86,6 +86,47 @@
       </div>
     </div>
 
+    <div id="policies" hidden>
+      <h2>Policies</h2>
+      <details id="bootstrap">
+        <summary id="bootstrap-what">Bootstrap policies</summary>
+        <pre id="bootstrap-text" class="policy"></pre>
+      </details>
+      <table>
+        <thead><tr><th>Stored policy</th><th>Set</th><th></th></tr></thead>
+        <tbody id="stored-list"></tbody>
+      </table>
+      <p id="no-stored" class="hint" hidden>No stored policies: the bootstrap set alone decides.</p>
+
+      <form id="policy-edit" class="editor" hidden>
+        <h3 id="policy-edit-what">A new stored policy</h3>
+        <input name="id" placeholder="id" required pattern="[A-Za-z0-9_\-]{1,64}" autocomplete="off">
+        <textarea name="text" rows="9" spellcheck="false" placeholder='forbid (principal == Saarthi::Client::"ci", action == Saarthi::Action::"Kill", resource);'></textarea>
+        <div class="row">
+          <button type="button" id="policy-check" class="quiet">Check</button>
+          <button>Save</button>
+          <button type="button" id="policy-new" class="quiet">New</button>
+          <span id="policy-status" class="hint"></span>
+        </div>
+      </form>
+
+      <h3>Try a request</h3>
+      <form id="try" class="try">
+        <label>Who <select name="ptype"><option>Client</option><option>Person</option><option>Node</option><option>App</option></select>
+          <input name="pid" list="try-pids" placeholder="id" required autocomplete="off"></label>
+        <label>Does <select name="action"></select></label>
+        <label>On <select name="rtype"><option>Session</option><option>Node</option><option>ClaudeAccount</option><option>Shell</option><option>Hub</option><option>Person</option></select>
+          <input name="rid" list="try-rids" placeholder="id" required autocomplete="off"></label>
+        <label class="wide">Context <input name="context" placeholder='{} (a spawn: {"profile": {"__entity": {"type": "Saarthi::Profile", "id": "<node>/"}}, "model": ""})' autocomplete="off"></label>
+        <label class="check"><input type="checkbox" name="draft"> with the policy being edited</label>
+        <button>Try</button>
+      </form>
+      <datalist id="try-pids"></datalist>
+      <datalist id="try-rids"></datalist>
+      <div id="try-result" class="result" hidden></div>
+      <p class="hint">Tried against the hub's people, clients, nodes, sessions and accounts as they are now; nothing is saved or recorded.</p>
+    </div>
+
     <div id="audit" hidden>
       <h2>Activity</h2>
       <h3>People</h3>

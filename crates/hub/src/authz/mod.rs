@@ -2,10 +2,10 @@
 //! is a request of the schema's actions, allowed or refused by the policy set, against one
 //! entity set the hub keeps live as nodes, sessions and accounts change.
 //!
-//! Until ADR-0082's principals land, the hub knows one person, the owner, an admin: every
-//! client in the client-token file is a device of theirs, and every node and Claude account
-//! is theirs. The default policies (`default.cedar`) then allow what a client token always
-//! could.
+//! The hub starts knowing one person, the owner, an admin: every client in the client-token
+//! file is a device of theirs, and every node and Claude account is theirs, so the default
+//! policies (`default.cedar`) allow what a client token always could. People onboarded from
+//! the admin page (ADR-0082, phase item 20) hold their own clients, nodes and accounts.
 
 use std::collections::{HashMap, HashSet};
 use std::str::FromStr;
@@ -13,8 +13,8 @@ use std::sync::{Arc, RwLock};
 
 use anyhow::{Result, anyhow};
 use cedar_policy::{
-    Authorizer, Context, Decision, Entities, Entity, EntityUid, PolicySet, Request, Schema, ValidationMode,
-    Validator,
+    Authorizer, Context, Decision, Entities, Entity, EntityUid, PolicyId, PolicySet, Request, Schema,
+    ValidationMode, Validator,
 };
 use saarthi_proto::event::v1::Session;
 use serde_json::{Value, json};
@@ -111,6 +111,15 @@ pub struct Authz {
     /// Where each refusal goes to be recorded (phase item 11), once [`Self::record_refusals`]
     /// is called.
     refusals: std::sync::OnceLock<tokio::sync::mpsc::Sender<Refusal>>,
+}
+
+/// What a request would come to (phase item 21): see [`Authz::trial`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct Trial {
+    pub allowed: bool,
+    /// The policies that decided it: (`bootstrap` or a stored id, the policy's `@id` or `#n`).
+    pub reasons: Vec<(String, String)>,
+    pub errors: Vec<String>,
 }
 
 /// A call the policies refused: who asked (`Saarthi::Client::"phone"`), what, on what
@@ -329,6 +338,110 @@ impl Authz {
     /// The bootstrap policies in force, and where they were read from.
     pub fn bootstrap(&self) -> (String, String) {
         (self.sources.lock().unwrap().0.clone(), self.bootstrap_source.lock().unwrap().clone())
+    }
+
+    /// The stored policies in force, by id.
+    pub fn stored(&self) -> Vec<(String, String)> {
+        self.sources.lock().unwrap().1.clone()
+    }
+
+    /// What a request would come to under the bootstrap policies and `stored` in place of
+    /// the stored ones (phase item 21), against the entities as they are now: allowed or
+    /// not, the policies that decided it (each named by where it is, `bootstrap` or a stored
+    /// id, and its `@id` or place there) and any errors evaluating them. `stored` that does
+    /// not fit the schema is an error, as it would be refused if saved.
+    pub fn trial(&self, stored: &[(String, String)], principal: (&str, &str), action: &str, resource: (&str, &str), context: Value) -> Result<Trial> {
+        const PRINCIPALS: [&str; 4] = ["Person", "Client", "App", "Node"];
+        const RESOURCES: [&str; 7] = ["Session", "Node", "ClaudeAccount", "Shell", "Hub", "Person", "Profile"];
+        if !PRINCIPALS.contains(&principal.0) {
+            return Err(anyhow!("a principal is a Person, Client, App or Node"));
+        }
+        if !RESOURCES.contains(&resource.0) {
+            return Err(anyhow!("a resource is a {}", RESOURCES.join(", ")));
+        }
+        let entity = |(kind, id): (&str, &str)| -> Result<EntityUid> {
+            Ok(EntityUid::from_type_name_and_id(format!("Saarthi::{kind}").parse()?, id.parse().map_err(|e| anyhow!("{kind} id {id:?}: {e}"))?))
+        };
+        let bootstrap = self.sources.lock().unwrap().0.clone();
+        // Checked as saving would check it, then labelled part by part.
+        self.fit(stored)?;
+        let mut set = PolicySet::new();
+        for (part, text) in std::iter::once(("bootstrap", bootstrap.as_str())).chain(stored.iter().map(|(i, t)| (i.as_str(), t.as_str()))) {
+            let parsed = PolicySet::from_str(text).map_err(|e| anyhow!("{part}: {e}"))?;
+            let mut policies: Vec<_> = parsed.policies().collect();
+            policies.sort_by_key(|p| p.id().to_string());
+            for (n, p) in policies.into_iter().enumerate() {
+                let name = p.annotation("id").map(str::to_string).unwrap_or_else(|| format!("#{}", n + 1));
+                set.add(p.new_id(PolicyId::new(format!("{part}/{name}")))).map_err(|e| anyhow!("{part}: {e}"))?;
+            }
+        }
+        let action = EntityUid::from_type_name_and_id("Saarthi::Action".parse()?, action.parse().map_err(|e| anyhow!("action {action:?}: {e}"))?);
+        let context = Context::from_json_value(context, Some((&self.schema, &action))).map_err(|e| anyhow!("the context: {e}"))?;
+        let request = Request::new(entity(principal)?, action, entity(resource)?, context, Some(&self.schema))
+            .map_err(|e| anyhow!("the request does not fit the schema: {e}"))?;
+        let entities = self.entities.read().unwrap();
+        let answer = self.authorizer.is_authorized(&request, &set, &entities);
+        let mut reasons: Vec<(String, String)> = answer
+            .diagnostics()
+            .reason()
+            .map(|id| {
+                let id = id.to_string();
+                let (part, name) = id.split_once('/').unwrap_or((&id, ""));
+                (part.to_string(), name.to_string())
+            })
+            .collect();
+        reasons.sort();
+        Ok(Trial {
+            allowed: answer.decision() == Decision::Allow,
+            reasons,
+            errors: answer.diagnostics().errors().map(|e| e.to_string()).collect(),
+        })
+    }
+
+    /// Whether the bootstrap policies with `stored` in place of the stored ones fit the
+    /// schema, as saving them would require; the error names the policy that does not.
+    pub fn fit(&self, stored: &[(String, String)]) -> Result<()> {
+        let mut whole = self.sources.lock().unwrap().0.clone();
+        for (id, text) in stored {
+            validated(&self.schema, text).map_err(|e| anyhow!("policy {id}: {e:#}"))?;
+            whole.push('\n');
+            whole.push_str(text);
+        }
+        validated(&self.schema, &whole)?;
+        Ok(())
+    }
+
+    /// The schema's actions, without the groups (`read`, `operate`, ...), for the page.
+    pub fn actions(&self) -> Vec<String> {
+        let mut actions: Vec<String> = self
+            .schema
+            .actions()
+            .map(|a| a.id().unescaped().to_string())
+            .filter(|a| a.chars().next().is_some_and(|c| c.is_ascii_uppercase()))
+            .collect();
+        actions.sort();
+        actions
+    }
+
+    /// The ids of the entities the hub knows, by type, at most `each` of a type, for the page
+    /// to suggest.
+    pub fn entity_ids(&self, each: usize) -> std::collections::BTreeMap<String, Vec<String>> {
+        let mut out: std::collections::BTreeMap<String, Vec<String>> = Default::default();
+        for k in self.known.read().unwrap().keys() {
+            let Some((kind, id)) = k.split_once('|') else { continue };
+            let kind = kind.trim_start_matches("Saarthi::");
+            if kind == "Role" {
+                continue;
+            }
+            let ids = out.entry(kind.to_string()).or_default();
+            if ids.len() < each {
+                ids.push(id.to_string());
+            }
+        }
+        for ids in out.values_mut() {
+            ids.sort();
+        }
+        out
     }
 
     fn swap(&self, bootstrap: &str, stored: &[(String, String)]) -> Result<()> {
@@ -688,5 +801,35 @@ mod tests {
         let bad = r#"permit (principal, action, resource) when { resource.no_such_attribute == 1 };"#;
         let e = Authz::new(bad, ["phone"], []).err().expect("refused");
         assert!(format!("{e:#}").contains("do not fit the schema"), "{e:#}");
+    }
+
+    #[test]
+    fn a_trial_says_what_a_request_comes_to_and_which_policies_decided_it() {
+        let a = authz();
+        let kill = |stored: &[(String, String)], who: &str| {
+            a.trial(stored, ("Client", who), "Kill", ("Session", "n1/s1"), json!({})).unwrap()
+        };
+        // In force: the owner's device may, by the bootstrap's admin policy.
+        let now = kill(&[], "phone");
+        assert!(now.allowed);
+        assert!(now.reasons.contains(&("bootstrap".to_string(), "admin".to_string())), "{:?}", now.reasons);
+        // With a forbid stored, refused by it, named by its id and its place there.
+        let draft = [("no-kill".to_string(), r#"forbid (principal == Saarthi::Client::"phone", action == Saarthi::Action::"Kill", resource);"#.to_string())];
+        let then = kill(&draft, "phone");
+        assert!(!then.allowed);
+        assert_eq!(then.reasons, [("no-kill".to_string(), "#1".to_string())]);
+        assert!(kill(&draft, "ctl").allowed);
+        // Nothing was put in force by trying.
+        assert!(a.allows("phone", "Kill", Res::Session { node: "n1", id: "s1" }, json!({})));
+        // A draft that does not fit the schema, or a request that does not, is an error.
+        let bad = [("bad".to_string(), "permit (principal, action, resource) when { resource.nope == 1 };".to_string())];
+        assert!(format!("{:#}", a.trial(&bad, ("Client", "phone"), "Kill", ("Session", "n1/s1"), json!({})).unwrap_err()).contains("policy bad"));
+        assert!(a.fit(&bad).is_err() && a.fit(&draft).is_ok());
+        assert!(a.trial(&[], ("Client", "phone"), "NoSuchAction", ("Session", "n1/s1"), json!({})).is_err());
+        assert!(a.trial(&[], ("Client", "phone"), "Kill", ("Node", "n1"), json!({})).is_err());
+        assert!(a.trial(&[], ("Room", "x"), "Kill", ("Session", "n1/s1"), json!({})).is_err());
+        // What the page offers.
+        assert!(a.actions().contains(&"Kill".to_string()) && !a.actions().contains(&"read".to_string()));
+        assert_eq!(a.entity_ids(10)["Session"], ["n1/s1"]);
     }
 }

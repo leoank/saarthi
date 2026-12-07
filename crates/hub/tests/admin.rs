@@ -475,3 +475,62 @@ async fn people_onboarded_hold_their_own_tokens_and_offboarding_takes_everything
     load_claude(&hub.db, &other, Some(&SecretsKey::parse(&KEY.replace('0', "f")).unwrap()), &hub.authz).await.unwrap();
     assert!(other.names().is_empty());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn policies_are_checked_tried_and_saved_from_the_page_and_apply_to_clients_at_once() {
+    let Setup { dir: _dir, hub: _, origin, mut c, page: mut owner } = setup(None).await;
+    let link = c.enrol_admin(req(EnrolAdminRequest { person: "owner".into() })).await.unwrap().into_inner().link;
+    enrol_with(&mut owner, &link, &origin).await;
+
+    let (status, p) = owner.get("/api/policies").await;
+    assert_eq!(status, StatusCode::OK, "{p}");
+    assert_eq!((p["bootstrap_source"].as_str(), p["may_edit"].as_bool()), (Some("built in"), Some(true)));
+    assert!(p["bootstrap"].as_str().unwrap().contains("@id(\"admin\")"));
+    assert!(p["actions"].as_array().unwrap().iter().any(|a| a == "ManagePolicies"));
+    assert!(p["entities"]["Client"].as_array().unwrap().iter().any(|c| c == "test-client"));
+
+    // A draft that does not fit the schema is said so; one that does, fits.
+    let (_, bad) = owner.post("/api/policies/check", json!({"id": "bad", "text": "permit (principal, action, resource) when { resource.nope };"})).await;
+    assert_eq!(bad["fits"], false);
+    assert!(bad["error"].as_str().unwrap().contains("policy bad"));
+    let forbid = r#"@id("no-policy-changes") forbid (principal == Saarthi::Client::"test-client", action == Saarthi::Action::"ManagePolicies", resource);"#;
+    let (_, fits) = owner.post("/api/policies/check", json!({"id": "lock", "text": forbid})).await;
+    assert_eq!(fits["fits"], true);
+
+    // Tried: allowed now by the bootstrap's admin policy, refused with the draft by it.
+    let ask = |draft: Value| {
+        json!({"principal": {"type": "Client", "id": "test-client"}, "action": "ManagePolicies", "resource": {"type": "Hub", "id": "hub"}, "draft": draft})
+    };
+    let (status, tried) = owner.post("/api/policies/try", ask(json!({"id": "lock", "text": forbid}))).await;
+    assert_eq!(status, StatusCode::OK, "{tried}");
+    assert_eq!(tried["now"]["allowed"], true);
+    assert_eq!(tried["now"]["reasons"], json!([{"part": "bootstrap", "policy": "admin"}]));
+    assert_eq!(tried["draft"]["allowed"], false);
+    assert_eq!(tried["draft"]["reasons"], json!([{"part": "lock", "policy": "no-policy-changes"}]));
+    // Trying saved nothing: the client still changes policies.
+    c.set_policy(req(SetPolicyRequest { id: "harmless".into(), text: "".into() })).await.unwrap();
+    // A request that does not fit the schema is refused with the reason.
+    let (status, wrong) = owner.post("/api/policies/try", json!({"principal": {"type": "Client", "id": "test-client"}, "action": "Kill", "resource": {"type": "Hub", "id": "hub"}})).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{wrong}");
+
+    // Saved, it applies to the client at once; deleted, it no longer does.
+    let (status, saved) = owner.call(reqwest::Method::PUT, "/api/policies/lock", Some(json!({"text": forbid}))).await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    let refused = c.set_policy(req(SetPolicyRequest { id: "harmless".into(), text: "".into() })).await.unwrap_err();
+    assert_eq!(refused.code(), tonic::Code::PermissionDenied);
+    let (_, p) = owner.get("/api/policies").await;
+    let lock = p["stored"].as_array().unwrap().iter().find(|s| s["id"] == "lock").unwrap().clone();
+    assert_eq!(lock["updated_by"], "Saarthi::Person::\"owner\"");
+    assert_eq!(owner.call(reqwest::Method::PUT, "/api/policies/bad", Some(json!({"text": "permit (principal, action, resource) when { resource.nope };"}))).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(owner.call(reqwest::Method::DELETE, "/api/policies/lock", None).await.0, StatusCode::OK);
+    c.set_policy(req(SetPolicyRequest { id: "harmless".into(), text: "".into() })).await.unwrap();
+    assert_eq!(owner.call(reqwest::Method::DELETE, "/api/policies/lock", None).await.0, StatusCode::NOT_FOUND);
+
+    // A member neither sees nor changes them.
+    let (_, made) = owner.post("/api/people", json!({"name": "ana", "role": "member"})).await;
+    let mut ana = Page { http: reqwest::Client::new(), base: origin.clone(), origin: origin.clone(), cookie: None };
+    enrol_with(&mut ana, made["link"].as_str().unwrap(), &origin).await;
+    assert_eq!(ana.get("/api/policies").await.0, StatusCode::FORBIDDEN);
+    assert_eq!(ana.post("/api/policies/try", ask(Value::Null)).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(ana.call(reqwest::Method::PUT, "/api/policies/x", Some(json!({"text": ""}))).await.0, StatusCode::FORBIDDEN);
+}

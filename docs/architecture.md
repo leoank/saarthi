@@ -243,6 +243,16 @@ One Rust binary, tonic for gRPC, sqlx on SQLite in WAL mode.
   who may `ManagePeople` or `ManageTokens`, and a person their own clients otherwise;
   onboarding and offboarding are `ManagePeople`, a node's token or a Claude account
   `ManageTokens`, a client's `ManageClients` on its person.
+- **Policies on the page (item 21).** `Authz::trial` decides one request under the
+  bootstrap set with a candidate stored set in place of the one in force, against the live
+  entities: it validates the candidate as saving would (`Authz::fit`), then builds a policy
+  set whose ids are `<bootstrap or stored id>/<@id or #n>`, so Cedar's reasons say which
+  policy decided. `/api/policies` lists the bootstrap set and the stored ones with the
+  schema's actions and the entity ids the hub knows (at most 500 a type, for suggestions);
+  `/api/policies/check` and `/api/policies/try` change nothing (`ViewAudit` or
+  `ManagePolicies`); `PUT`/`DELETE /api/policies/{id}` go through the same
+  `Hub::store_policy`/`remove_policy` as the control service's `SetPolicy`/`DeletePolicy`
+  (`ManagePolicies`), recording the person as who set it.
 - **Node service.** The daemon-facing API: register, stream events, receive commands,
   push health samples, and relay the Claude API requests of sessions under the hub's
   tokens (`ClaudeApi`, ADR-0051).

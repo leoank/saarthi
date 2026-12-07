@@ -115,6 +115,8 @@ async function home() {
   }
   $("manage").hidden = !(me.may.people || me.may.tokens || me.may.own_clients);
   if (!$("manage").hidden) await manage(me);
+  $("policies").hidden = !(me.may.audit || me.may.policies);
+  if (!$("policies").hidden) await policies();
   $("audit").hidden = !me.may.audit;
   if (me.may.audit) {
     await activity();
@@ -335,6 +337,135 @@ async function manage(me) {
     : "The hub has no secrets key (--secrets-key-file), so it cannot keep a Claude token added here.";
 }
 
+// The policies (phase item 21): what the page knows for trying a request, kept between calls.
+let known = { entities: {} };
+
+function editPolicy(id, text, existing) {
+  const f = $("policy-edit");
+  f.elements.id.value = id;
+  f.elements.id.readOnly = existing;
+  f.elements.text.value = text;
+  $("policy-edit-what").textContent = existing ? `Stored policy ${id}` : "A new stored policy";
+  $("policy-status").textContent = "";
+}
+
+function draft() {
+  const f = $("policy-edit");
+  const id = f.elements.id.value.trim();
+  return id ? { id, text: f.elements.text.value } : null;
+}
+
+function suggest(list, kind) {
+  const ids = kind === "Hub" ? ["hub"] : known.entities[kind] || [];
+  $(list).replaceChildren(...ids.map((i) => new Option(i, i)));
+}
+
+async function policies() {
+  const p = await call("GET", "/api/policies");
+  known = p;
+  $("bootstrap-what").textContent = `Bootstrap policies, ${p.bootstrap_source}`;
+  $("bootstrap-text").textContent = p.bootstrap;
+  const list = $("stored-list");
+  list.replaceChildren();
+  for (const s of p.stored) {
+    const row = list.insertRow();
+    cell(row, s.id);
+    cell(row, `${when(s.updated_ms)}, ${s.updated_by}`);
+    const actions = row.insertCell();
+    actions.className = "actions";
+    if (p.may_edit) {
+      actions.append(button("Edit", async () => {
+        editPolicy(s.id, s.text, true);
+        $("policy-edit").scrollIntoView({ block: "nearest" });
+      }));
+      actions.append(button("Delete", async () => {
+        if (!confirm(`Delete the stored policy ${s.id}? It stops applying now.`)) return;
+        await call("DELETE", `/api/policies/${encodeURIComponent(s.id)}`);
+        await policies();
+      }));
+    }
+  }
+  $("no-stored").hidden = p.stored.length > 0;
+  $("policy-edit").hidden = !p.may_edit;
+  const t = $("try");
+  t.elements.draft.disabled = !p.may_edit;
+  const action = t.elements.action;
+  const picked = action.value;
+  action.replaceChildren(...p.actions.map((a) => new Option(a, a)));
+  if (picked) action.value = picked;
+  suggest("try-pids", t.elements.ptype.value);
+  suggest("try-rids", t.elements.rtype.value);
+}
+
+function verdict(label, r) {
+  const p = document.createElement("p");
+  const b = document.createElement("strong");
+  b.textContent = r.allowed ? "allowed" : "refused";
+  b.className = r.allowed ? "allow" : "deny";
+  const by = r.reasons.map((x) => (x.part === "bootstrap" ? `bootstrap ${x.policy}` : `stored ${x.part} (${x.policy})`));
+  const why = r.reasons.length ? ` by ${by.join(", ")}` : r.allowed ? "" : ": no policy permits it";
+  p.append(`${label}: `, b, why);
+  for (const e of r.errors) {
+    const err = document.createElement("p");
+    err.className = "hint";
+    err.textContent = e;
+    p.append(err);
+  }
+  return p;
+}
+
+$("try").elements.ptype.onchange = (e) => suggest("try-pids", e.target.value);
+$("try").elements.rtype.onchange = (e) => {
+  suggest("try-rids", e.target.value);
+  if (e.target.value === "Hub") $("try").elements.rid.value = "hub";
+};
+$("try").onsubmit = (e) => {
+  e.preventDefault();
+  act(async () => {
+    const f = $("try").elements;
+    const body = {
+      principal: { type: f.ptype.value, id: f.pid.value.trim() },
+      action: f.action.value,
+      resource: { type: f.rtype.value, id: f.rid.value.trim() },
+    };
+    const ctx = f.context.value.trim();
+    if (ctx) {
+      try {
+        body.context = JSON.parse(ctx);
+      } catch {
+        throw new Error("The context is not JSON.");
+      }
+    }
+    if (f.draft.checked) {
+      const d = draft();
+      if (!d) throw new Error("Give the policy being edited an id first.");
+      body.draft = d;
+    }
+    const r = await call("POST", "/api/policies/try", body);
+    const out = $("try-result");
+    out.replaceChildren(verdict("Now", r.now));
+    if (r.draft) out.append(verdict("With the policy being edited", r.draft));
+    out.hidden = false;
+  });
+};
+$("policy-check").onclick = () => act(async () => {
+  const d = draft();
+  if (!d) throw new Error("Give the policy an id first.");
+  const r = await call("POST", "/api/policies/check", d);
+  $("policy-status").textContent = r.fits ? "It fits the schema." : r.error;
+});
+$("policy-new").onclick = () => editPolicy("", "", false);
+$("policy-edit").onsubmit = (e) => {
+  e.preventDefault();
+  act(async () => {
+    const d = draft();
+    await call("PUT", `/api/policies/${encodeURIComponent(d.id)}`, { text: d.text });
+    editPolicy(d.id, d.text, true);
+    $("policy-status").textContent = `Saved; ${d.id} is in force.`;
+    await policies();
+  });
+};
+
 async function act(f) {
   say("");
   try {
@@ -397,4 +528,4 @@ function start() {
 
 start();
 // For a test driving the page.
-window.admin = { register, signIn, home, activity, manage };
+window.admin = { register, signIn, home, activity, manage, policies };

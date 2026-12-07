@@ -81,6 +81,42 @@ impl Hub {
         Ok(())
     }
 
+    /// The stored policies with `id` set to `text` (added or replaced), or without it; checked
+    /// as a whole against the schema, in force at once.
+    pub(crate) fn stored_with(&self, id: &str, text: Option<&str>) -> Vec<(String, String)> {
+        let mut stored: Vec<(String, String)> = self.authz.stored().into_iter().filter(|(i, _)| i != id).collect();
+        if let Some(text) = text {
+            stored.push((id.to_string(), text.to_string()));
+        }
+        stored.sort();
+        stored
+    }
+
+    /// Stores a policy under `id`, replacing one there, once the set it makes fits the schema;
+    /// `by` is who set it (ADR-0081, phase item 8; the admin page's, item 21).
+    pub(crate) async fn store_policy(&self, id: &str, text: &str, by: &str) -> Result<(), Status> {
+        if !(1..=64).contains(&id.len()) || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+            return Err(Status::invalid_argument("a policy id is 1 to 64 letters, digits, - or _"));
+        }
+        let stored = self.stored_with(id, Some(text));
+        self.change_policies(stored, self.db.set_policy(id, text, crate::node_service::now_ms(), by)).await?;
+        tracing::info!(%by, policy = %id, "policy set");
+        Ok(())
+    }
+
+    /// Removes a stored policy.
+    pub(crate) async fn remove_policy(&self, id: &str, by: &str) -> Result<(), Status> {
+        if !self.authz.stored().iter().any(|(i, _)| i == id) {
+            return Err(Status::not_found(format!("no stored policy {id}")));
+        }
+        let stored = self.stored_with(id, None);
+        let db = self.db.clone();
+        let owned = id.to_string();
+        self.change_policies(stored, async move { db.delete_policy(&owned).await.map(|_| ()) }).await?;
+        tracing::info!(%by, policy = %id, "policy removed");
+        Ok(())
+    }
+
     /// Whether a list shows `client` the session `s`.
     fn sees(&self, client: &str, s: &saarthi_proto::event::v1::Session) -> bool {
         if !self.authz.knows_session(&s.node_id, &s.id) {
@@ -1045,15 +1081,7 @@ impl ControlService for Hub {
         let client = self.client(&request)?;
         self.authz.check(&client, "ManagePolicies", Res::Hub, json!({}))?;
         let r = request.into_inner();
-        if !(1..=64).contains(&r.id.len()) || !r.id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
-            return Err(Status::invalid_argument("a policy id is 1 to 64 letters, digits, - or _"));
-        }
-        let mut stored: Vec<(String, String)> =
-            self.db.policies().await.map_err(internal)?.into_iter().map(|(id, text, ..)| (id, text)).filter(|(id, _)| *id != r.id).collect();
-        stored.push((r.id.clone(), r.text.clone()));
-        stored.sort();
-        self.change_policies(stored, self.db.set_policy(&r.id, &r.text, crate::node_service::now_ms(), &client)).await?;
-        tracing::info!(%client, policy = %r.id, "policy set");
+        self.store_policy(&r.id, &r.text, &client).await?;
         self.policy_list().await
     }
 
@@ -1061,15 +1089,7 @@ impl ControlService for Hub {
         let client = self.client(&request)?;
         self.authz.check(&client, "ManagePolicies", Res::Hub, json!({}))?;
         let r = request.into_inner();
-        let all = self.db.policies().await.map_err(internal)?;
-        if !all.iter().any(|(id, ..)| *id == r.id) {
-            return Err(Status::not_found(format!("no stored policy {}", r.id)));
-        }
-        let stored = all.into_iter().map(|(id, text, ..)| (id, text)).filter(|(id, _)| *id != r.id).collect();
-        let db = self.db.clone();
-        let id = r.id.clone();
-        self.change_policies(stored, async move { db.delete_policy(&id).await.map(|_| ()) }).await?;
-        tracing::info!(%client, policy = %r.id, "policy removed");
+        self.remove_policy(&r.id, &client).await?;
         self.policy_list().await
     }
 }
