@@ -220,6 +220,8 @@ async fn a_passkey_enrolled_from_a_one_time_link_signs_the_owner_in_and_the_page
     let html = page.http.get(format!("{origin}/")).send().await.unwrap();
     assert!(html.headers()["content-security-policy"].to_str().unwrap().contains("script-src 'self'"));
     assert!(html.text().await.unwrap().contains("/app.js"));
+    // A HEAD, such as `curl -I`, carries no Origin and changes nothing, as a GET.
+    assert_eq!(page.http.head(format!("{origin}/")).send().await.unwrap().status(), StatusCode::OK);
     assert_eq!(page.get("/api/me").await.0, StatusCode::UNAUTHORIZED);
 
     // A link for the owner from a client of theirs; none for a person the hub does not know.

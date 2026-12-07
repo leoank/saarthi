@@ -203,7 +203,7 @@ One Rust binary, tonic for gRPC, sqlx on SQLite in WAL mode.
   in the options), one WebAuthn user handle per person; sign-in offers no credential list
   and finds the person by the handle. A sign-in is a row in `admin_sessions` (the cookie's
   hash, 12 hours) and an HttpOnly, Secure, SameSite=Strict cookie. Ceremonies wait in
-  memory for 5 minutes. A call that is not a GET must carry the admin origin in `Origin`;
+  memory for 5 minutes. A call other than a GET or HEAD must carry the admin origin in `Origin`;
   every answer has a CSP of `script-src 'self'` (the page is HTML, a script and a
   stylesheet compiled into the hub). The page's calls are checked as `Person` principals
   (`check_person`); only the owner is a person until item 20. Tested end to end by

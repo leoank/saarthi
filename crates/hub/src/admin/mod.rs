@@ -422,9 +422,10 @@ async fn refusals(State(a): S, headers: HeaderMap, Query(page): Query<Page>) -> 
 }
 
 /// A call that changes something must come from the page itself: its `Origin` is the
-/// admin origin. With the SameSite cookie this keeps other sites' pages out.
+/// admin origin. With the SameSite cookie this keeps other sites' pages out. A GET or HEAD
+/// changes nothing, and a HEAD (`curl -I`) carries no `Origin`.
 async fn same_origin(State(a): S, request: Request, next: Next) -> Response {
-    if request.method() != Method::GET {
+    if request.method() != Method::GET && request.method() != Method::HEAD {
         let from = request.headers().get(header::ORIGIN).and_then(|v| v.to_str().ok());
         if from != Some(a.origin.as_str()) {
             return ApiError::new(StatusCode::FORBIDDEN, "not from the admin page").into_response();
