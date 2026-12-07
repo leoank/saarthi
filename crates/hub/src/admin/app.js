@@ -113,6 +113,8 @@ async function home() {
     });
     row.insertCell().append(remove);
   }
+  $("manage").hidden = !(me.may.people || me.may.tokens || me.may.own_clients);
+  if (!$("manage").hidden) await manage(me);
   $("audit").hidden = !me.may.audit;
   if (me.may.audit) {
     await activity();
@@ -196,6 +198,143 @@ async function activity() {
   }
 }
 
+// A secret shown once: a new token, or an enrolment link.
+function showOnce(what, value, hint) {
+  $("shown-what").textContent = what;
+  $("shown-value").textContent = value;
+  $("shown-hint").textContent = hint;
+  $("shown").hidden = false;
+  $("shown").scrollIntoView({ block: "nearest" });
+}
+
+function button(text, f) {
+  const b = document.createElement("button");
+  b.textContent = text;
+  b.className = "quiet";
+  b.type = "button";
+  b.onclick = () => act(f);
+  return b;
+}
+
+function form(id, f) {
+  $(id).onsubmit = (e) => {
+    e.preventDefault();
+    const data = Object.fromEntries(new FormData($(id)));
+    act(async () => {
+      await f(data);
+      $(id).reset();
+    });
+  };
+}
+
+async function manage(me) {
+  const all = await call("GET", "/api/people");
+  const may = all.may;
+  const active = all.people.filter((p) => !p.offboarded_ms).map((p) => p.name);
+  // Whom a new token or account may be for: anyone, to one who manages; else oneself.
+  for (const sel of document.querySelectorAll('select[name="person"]')) {
+    sel.replaceChildren(...(may.people || may.tokens ? active : [me.person]).map((n) => new Option(n, n, n === me.person, n === me.person)));
+  }
+  const kind = document.querySelector('#add-token select[name="kind"]');
+  kind.querySelector('option[value="node"]').disabled = !may.tokens;
+
+  $("people-admin").hidden = !may.people;
+  const people = $("people-list");
+  people.replaceChildren();
+  for (const p of all.people) {
+    const row = people.insertRow();
+    cell(row, p.name);
+    cell(row, p.role);
+    cell(row, p.owner ? "the hub's start" : when(p.created_ms));
+    const actions = row.insertCell();
+    actions.className = "actions";
+    if (p.offboarded_ms) {
+      row.className = "muted";
+      actions.textContent = `offboarded ${when(p.offboarded_ms)}`;
+      actions.append(button("Onboard again", async () => {
+        const r = await call("POST", "/api/people", { name: p.name, role: p.role });
+        showOnce(`${p.name} is back. Send them this one-time link to register a passkey:`, r.link, `It works once, until ${when(r.expires_ms)}.`);
+        await home();
+      }));
+    } else {
+      actions.append(button("New link", async () => {
+        const r = await call("POST", `/api/people/${encodeURIComponent(p.name)}/link`, {});
+        showOnce(`A one-time link that registers a passkey for ${p.name}:`, r.link, `It works once, until ${when(r.expires_ms)}.`);
+      }));
+      if (!p.owner && p.name !== me.person) {
+        actions.append(button("Offboard", async () => {
+          if (!confirm(`Offboard ${p.name}? Every token they hold is revoked and their passkeys removed.`)) return;
+          await call("POST", `/api/people/${encodeURIComponent(p.name)}/offboard`, {});
+          await home();
+        }));
+      }
+    }
+  }
+
+  const tokens = $("token-list");
+  tokens.replaceChildren();
+  for (const t of all.tokens) {
+    const row = tokens.insertRow();
+    cell(row, t.kind);
+    cell(row, t.app ? `${t.name} (in ${t.app})` : t.name);
+    cell(row, t.person);
+    cell(row, t.bootstrap ? "from the file" : when(t.created_ms)).title = t.created_by;
+    const state = cell(row, t.revoked_ms ? `revoked ${when(t.revoked_ms)}` : "active");
+    if (t.revoked_ms) {
+      row.className = "muted";
+      state.title = t.revoked_by || "";
+      row.insertCell();
+      continue;
+    }
+    const buttons = row.insertCell();
+    buttons.className = "actions";
+    if (!t.bootstrap) {
+      buttons.append(button("Rotate", async () => {
+        if (!confirm(`A new token for ${t.kind} ${t.name}? The one it holds stops working now.`)) return;
+        const r = await call("POST", `/api/tokens/${encodeURIComponent(t.id)}/rotate`, {});
+        showOnce(`The new token for ${t.kind} ${t.name}:`, r.token, "Copy it now: the hub keeps only its hash. The old one no longer works.");
+        await home();
+      }));
+    }
+    buttons.append(button("Revoke", async () => {
+      const file = t.bootstrap ? " It stays revoked while its line is in the token file." : "";
+      if (!confirm(`Revoke the token of ${t.kind} ${t.name}? It stops working now, and what it has open closes.${file}`)) return;
+      await call("POST", `/api/tokens/${encodeURIComponent(t.id)}/revoke`, {});
+      await home();
+    }));
+  }
+
+  $("claude-admin").hidden = !may.tokens;
+  const claude = $("claude-list");
+  claude.replaceChildren();
+  for (const c of all.claude) {
+    const row = claude.insertRow();
+    cell(row, c.name);
+    cell(row, c.person);
+    cell(row, c.bootstrap ? "from the file" : when(c.created_ms));
+    if (c.revoked_ms) {
+      row.className = "muted";
+      cell(row, `revoked ${when(c.revoked_ms)}`).title = c.revoked_by || "";
+      row.insertCell();
+      continue;
+    }
+    cell(row, "active");
+    const buttons = row.insertCell();
+    buttons.className = "actions";
+    buttons.append(button("Revoke", async () => {
+      const file = c.bootstrap ? " It stays revoked until the token file has another token under this name." : "";
+      if (!confirm(`Stop relaying under the Claude account ${c.name}?${file}`)) return;
+      await call("POST", `/api/claude/${encodeURIComponent(c.name)}/revoke`, {});
+      await home();
+    }));
+  }
+  const addClaude = document.querySelector("#add-claude button");
+  addClaude.disabled = !all.secrets_key;
+  $("claude-hint").textContent = all.secrets_key
+    ? "The token is kept encrypted under the hub's secrets key and never shown again."
+    : "The hub has no secrets key (--secrets-key-file), so it cannot keep a Claude token added here.";
+}
+
 async function act(f) {
   say("");
   try {
@@ -210,6 +349,27 @@ async function act(f) {
 setInterval(() => {
   if (!$("audit").hidden && !document.hidden) activity().catch(() => {});
 }, 30000);
+
+form("onboard", async (d) => {
+  const r = await call("POST", "/api/people", d);
+  showOnce(`${d.name} is onboarded. Send them this one-time link to register a passkey:`, r.link, `It works once, until ${when(r.expires_ms)}.`);
+  await home();
+});
+form("add-token", async (d) => {
+  if (d.kind !== "node") delete d.app;
+  const r = await call("POST", "/api/tokens", d);
+  showOnce(`The token for ${d.kind} ${d.name}:`, r.token, "Copy it now: the hub keeps only its hash and will not show it again.");
+  await home();
+});
+form("add-claude", async (d) => {
+  await call("POST", "/api/claude", d);
+  await home();
+});
+$("shown-copy").onclick = () => navigator.clipboard.writeText($("shown-value").textContent).then(() => say("Copied."), () => say("Select the text and copy it."));
+$("shown-done").onclick = () => {
+  $("shown").hidden = true;
+  $("shown-value").textContent = "";
+};
 
 function start() {
   if (!window.PublicKeyCredential) say("This browser cannot use passkeys here.");
@@ -237,4 +397,4 @@ function start() {
 
 start();
 // For a test driving the page.
-window.admin = { register, signIn, home, activity };
+window.admin = { register, signIn, home, activity, manage };

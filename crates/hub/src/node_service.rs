@@ -47,6 +47,9 @@ pub struct Hub {
     pub admin_origin: Option<String>,
     /// Who calls the hub, for the admin page (phase PHS-20261126-f3e51h item 19).
     pub activity: Arc<crate::activity::Activity>,
+    /// The key Claude tokens added from the admin page are sealed under
+    /// (`--secrets-key-file`, ADR-0082); without it the page takes none.
+    pub secrets_key: Option<Arc<crate::people::SecretsKey>>,
 }
 
 #[tonic::async_trait]
@@ -276,7 +279,7 @@ impl NodeService for Hub {
 
 impl Hub {
     fn tokens_name(&self, auth: &str) -> Option<String> {
-        self.node_tokens.name_for(auth).map(str::to_string)
+        self.node_tokens.name_for(auth)
     }
 
     /// The hub's id for the node its token names, once it has registered.
@@ -308,6 +311,7 @@ async fn serve_node(
     let app = hub.node_tokens.app_of(name).map(|a| format!("client:{a}")).unwrap_or_default();
     db.set_node_app(&node_id, &app).await?;
     let profiles: Vec<(String, bool)> = register.profiles.iter().map(|p| (p.name.clone(), p.sandboxed)).collect();
+    hub.authz.name_node(&node_id, name);
     hub.authz.set_node(&node_id, &profiles)?;
     let (tailnet, peer) = match &remote {
         Some(r) => {

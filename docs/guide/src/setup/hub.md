@@ -40,6 +40,7 @@ $ saarthi-hub --listen 100.101.102.103:7700 --db /var/lib/saarthi-hub/hub.db \
 | `--db` | The SQLite database. Back it up like any other SQLite file; it is the hub's whole record. |
 | `--node-tokens`, `--client-tokens` | The token files. Read at start; restart the hub after editing them. |
 | `--claude-tokens` | The Claude tokens file. Read at start, like the others. Without it, or when it does not parse (the log says why), sessions run under each node's own login. |
+| `--secrets-key-file` | A 32-byte key (`openssl rand -hex 32`, kept as an agenix secret) that Claude tokens added from the admin page are encrypted under. Without it the page adds none. Losing it loses those tokens, not the file's. |
 | `--usage-probe-node` | A node that runs a throwaway Haiku turn under each Claude token about every `--usage-probe-minutes` (default 30), so every account's usage stays fresh. It must allow headless sessions. |
 | `--ntfy` | An ntfy topic URL to publish notifications to, besides the phones' own push. |
 | `--no-notify <kind>` | Turn one kind of notification off: `permission`, `question`, `turn`, `ended`, `usage` or `token` (a Claude token about to expire). Repeat for several. |
@@ -154,9 +155,12 @@ Every call a client makes is checked by the hub against
 account) and how (a spawn's launch profile and account). A list or the live updates show
 only what the asker may read.
 
-For now the hub knows one person, you, as its admin: every client in the client-token file
-is a device of yours, and every node and Claude account is yours, so every client may do
-everything, as before. Other people and apps held to a grant are coming. A call the
+The hub starts knowing one person, you (`owner`), as its admin: every client in the
+client-token file is a device of yours, and every node and Claude account is yours, so
+every client may do everything, as before. Other people are onboarded from the admin page
+(below), each in a role: `admin` (everything), `member` (their own sessions, nodes, Claude
+accounts and devices, and nodes and accounts shared with them) or `monitor` (reading
+everything, changing nothing). A client acts as its person. A call the
 policies refuse fails with `PERMISSION_DENIED`, *not allowed: Kill on this session*, and
 the hub logs and records who was refused what. `saarthi ctl refusals` lists the latest:
 
@@ -284,6 +288,31 @@ Under your passkeys the page shows who uses the hub, and updates every half minu
 
 The hub writes the calls down every minute, so they outlast a restart, and keeps the hourly
 counts for 30 days. Seeing this is the action `ViewAudit`, as the refusals are.
+
+### People and tokens
+
+An admin manages people and secrets on the page too, with no restart:
+
+- **Onboard** a person by name and role: the page shows a one-time link that registers
+  their first passkey; *New link* makes another, for a further device. **Offboard** one, and
+  every token they hold is revoked (what it has open, a phone's watch or a node's link,
+  closes at once), their passkeys, sign-ins and unused links go, and their Claude accounts
+  stop. Their sessions stay in history under them. You cannot offboard the owner, or
+  yourself.
+- **Add a token** for a client or a node of a person's, by name: the page shows it once, as
+  `sc_…` or `sn_…`, and the hub keeps only its SHA-256. Give a client's to `ctl`
+  (`token_file` in `ctl.toml`) or the app; a node's to `saarthi node serve --token-file`. A
+  node's token may name an app it is embedded in. **Rotate** one for a new token under the
+  same name; **revoke** one to stop it now. A member may add, rotate and revoke the tokens of
+  their own clients; nodes are an admin's (`ManageTokens`).
+- **Claude accounts**: paste a `claude setup-token` token under a name, for a person; it is
+  encrypted under `--secrets-key-file` and never shown again. Revoking one stops relaying
+  under it.
+
+The token files' lines are listed as *from the file*. Revoking one from the page holds while
+the line stays in the file; only editing the file (and restarting) replaces it, with a new
+token. The same goes for the Claude-token file's: a revocation holds until the file has
+another token under that name.
 
 ## Checking it
 

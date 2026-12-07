@@ -60,6 +60,11 @@ struct Cli {
     /// nodes see the names only.
     #[arg(long)]
     claude_tokens: Option<PathBuf>,
+    /// A file holding the 32-byte key (64 hex digits, `openssl rand -hex 32`, or base64)
+    /// that Claude tokens added from the admin page are sealed under (ADR-0082). Without it
+    /// the page adds none, and those added before are left out.
+    #[arg(long)]
+    secrets_key_file: Option<PathBuf>,
     /// The node that runs usage probes: one throwaway Haiku turn under each Claude token
     /// about every `--usage-probe-minutes`, so every account's usage stays fresh (ADR-0043).
     /// It must allow headless sessions (`--spawn-root`). Without it, an account's usage
@@ -116,21 +121,18 @@ async fn main() -> Result<()> {
         }),
         None => ClaudeTokens::default(),
     };
-    let fingerprints: Vec<(String, String)> = claude_tokens
-        .fingerprints()
-        .map(|(n, f)| (n.to_string(), f))
-        .collect();
-    db.sync_claude_tokens(&fingerprints, saarthi_hub::node_service::now_ms())
-        .await?;
-    tracing::info!(names = ?claude_tokens, "Claude tokens");
+    let secrets_key = match &cli.secrets_key_file {
+        Some(path) => Some(Arc::new(saarthi_hub::people::SecretsKey::load(path)?)),
+        None => None,
+    };
     let client_tokens = Tokens::load(&cli.client_tokens)?;
-    if client_tokens.apps().next().is_some() {
+    if !client_tokens.apps().is_empty() {
         anyhow::bail!("{}: `app=` belongs on a node's line, in the node-token file", cli.client_tokens.display());
     }
     let node_tokens = Tokens::load(&cli.node_tokens)?;
     // A node embedded in an app (phase item 16) names the app's client.
     for (node, app) in node_tokens.apps() {
-        if !client_tokens.names().any(|c| c == app) {
+        if !client_tokens.names().contains(&app) {
             tracing::warn!(%node, %app, "the node-token file names an app with no line in the client-token file");
         }
     }
@@ -138,9 +140,19 @@ async fn main() -> Result<()> {
     // client-token file as a device of theirs, and every node, session and account recorded.
     let authz = saarthi_hub::authz::Authz::new(
         saarthi_hub::authz::DEFAULT_POLICIES,
-        client_tokens.names(),
-        claude_tokens.names(),
+        client_tokens.names().iter().map(String::as_str),
+        claude_tokens.names().iter().map(String::as_str),
     )?;
+    // The people onboarded, the tokens added from the admin page beside the files' lines
+    // (less those revoked), and the Claude tokens sealed there (ADR-0082).
+    use saarthi_hub::people::{self, Kind};
+    people::load_people(&db, &authz).await?;
+    people::load_tokens(&db, Kind::Client, &client_tokens, &authz).await?;
+    people::load_tokens(&db, Kind::Node, &node_tokens, &authz).await?;
+    people::load_claude(&db, &claude_tokens, secrets_key.as_deref(), &authz).await?;
+    db.sync_claude_tokens(&claude_tokens.fingerprints(), saarthi_hub::node_service::now_ms())
+        .await?;
+    tracing::info!(names = ?claude_tokens, "Claude tokens");
     authz.fill(&db).await?;
     if let Some(path) = &cli.policies {
         let text = std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
@@ -172,6 +184,7 @@ async fn main() -> Result<()> {
             Notifier::new(cli.ntfy.clone(), db.clone(), cli.no_notify.clone()).heard_by(authz.clone()),
         ),
         activity: saarthi_hub::activity::Activity::new(db.clone()),
+        secrets_key,
         db,
         node_tokens: Arc::new(node_tokens),
         client_tokens: Arc::new(client_tokens),

@@ -222,6 +222,27 @@ One Rust binary, tonic for gRPC, sqlx on SQLite in WAL mode.
   and last sign-in, with a week of hourly counts per caller; the page draws them as bars
   and asks again every 30 seconds.
 
+- **People and secrets (item 20).** `crates/hub/src/people.rs`, `tokens.rs` (ADR-0082).
+  `Tokens` maps the SHA-256 of a token to its holder (row id, name, person, app), behind a
+  lock, so the admin page adds and revokes without a restart. At start the token files'
+  lines become `tokens` rows marked `bootstrap` (a line gone from the file takes its row),
+  those revoked from the page are taken away, and the rows added from the page are put
+  beside them. A new token is `sc_`/`sn_` and 32 random bytes; only the hash is stored.
+  `people` holds those onboarded besides the owner, in a role; offboarding revokes their
+  tokens and Claude accounts, deletes their passkeys, admin sessions and enrolment links,
+  and puts their `Person` entity in no role (`is_person` is then false). `Authz` keeps who
+  holds what (`client:<name>`, `node:<name>`, `nodeid:<id>` to a person): a client entity
+  is in its person, a node's owner is its token's person, and a session's owner is its
+  launcher's person, else its node's. Claude tokens added from the page are sealed with
+  XChaCha20-Poly1305 under `--secrets-key-file` (a fresh 24-byte nonce, the name as
+  associated data) in `claude_secrets`, opened at start into `ClaudeTokens` (also behind a
+  lock); a revocation of the file's is a row with its fingerprint, which holds while the
+  file has that token. Revoking a token also ends what it has open: the activity layer
+  gives each call's answer a future that is ready when its token's id is revoked, and the
+  body then ends with `UNAUTHENTICATED`. The page's `/api/people` lists everything to one
+  who may `ManagePeople` or `ManageTokens`, and a person their own clients otherwise;
+  onboarding and offboarding are `ManagePeople`, a node's token or a Claude account
+  `ManageTokens`, a client's `ManageClients` on its person.
 - **Node service.** The daemon-facing API: register, stream events, receive commands,
   push health samples, and relay the Claude API requests of sessions under the hub's
   tokens (`ClaudeApi`, ADR-0051).

@@ -34,6 +34,7 @@ header {
 }
 h1 { font-size: 17px; margin: 0; letter-spacing: 0.01em; }
 h2 { font-size: 15px; margin: 28px 0 8px; }
+h3 { font-size: 14px; margin: 18px 0 6px; color: var(--muted); font-weight: 600; }
 main { max-width: 760px; margin: 0 auto; padding: 8px 16px 48px; }
 button {
   font: inherit;
@@ -60,3 +61,13 @@ table.activity { font-size: 13px; }
 main { max-width: 1040px; }
 .scroll { overflow-x: auto; }
 .scroll table { min-width: 640px; }
+form.inline { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 4px; }
+input, select { font: inherit; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); min-width: 0; }
+input[name="token"] { flex: 1 1 220px; }
+.shown { border: 1px solid var(--accent); border-radius: 8px; padding: 10px 12px; margin-top: 16px; }
+.shown p { margin: 0 0 8px; }
+.shown .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.shown code { font-size: 13px; overflow-wrap: anywhere; user-select: all; flex: 1 1 260px; }
+.muted { color: var(--muted); }
+td.actions { white-space: nowrap; text-align: right; }
+td.actions button { margin-left: 6px; }

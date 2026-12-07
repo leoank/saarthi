@@ -208,6 +208,8 @@ impl From<tonic::Status> for ApiError {
         let status = match s.code() {
             tonic::Code::PermissionDenied => StatusCode::FORBIDDEN,
             tonic::Code::NotFound => StatusCode::NOT_FOUND,
+            tonic::Code::InvalidArgument => StatusCode::BAD_REQUEST,
+            tonic::Code::AlreadyExists | tonic::Code::FailedPrecondition => StatusCode::CONFLICT,
             _ => StatusCode::INTERNAL_SERVER_ERROR,
         };
         Self(status, s.message().to_string())
@@ -374,7 +376,12 @@ async fn me(State(a): S, headers: HeaderMap) -> Answer {
     ok(json!({
         "person": person,
         "passkeys": passkeys,
-        "may": {"audit": may("ViewAudit"), "people": may("ManagePeople")},
+        "may": {
+            "audit": may("ViewAudit"),
+            "people": may("ManagePeople"),
+            "tokens": may("ManageTokens"),
+            "own_clients": a.hub.authz.allows_person(&person, "ManageClients", Res::Person(&person), json!({})),
+        },
     }))
 }
 
@@ -447,6 +454,132 @@ fn asset(kind: &'static str, body: &'static str) -> Response {
     ([(header::CONTENT_TYPE, kind)], body).into_response()
 }
 
+/// How the page names the person acting, in the record of what they changed.
+fn by(person: &str) -> String {
+    format!("Saarthi::Person::\"{person}\"")
+}
+
+/// People and secrets (phase PHS-20261126-f3e51h item 20): everyone and every token to one
+/// who may manage people or tokens; to anyone else, themselves and their own clients' tokens.
+async fn people(State(a): S, headers: HeaderMap) -> Answer {
+    let person = a.person(&headers).await?;
+    let may = |action| a.hub.authz.allows_person(&person, action, Res::Hub, json!({}));
+    let (people_, tokens_) = (may("ManagePeople"), may("ManageTokens"));
+    let mut all = crate::people::list(&a.hub).await?;
+    if !people_ {
+        all["people"] = json!(all["people"].as_array().unwrap().iter().filter(|p| p["name"] == person).collect::<Vec<_>>());
+    }
+    if !tokens_ {
+        let own = |t: &&Value| t["kind"] == "client" && t["person"] == person;
+        all["tokens"] = json!(all["tokens"].as_array().unwrap().iter().filter(own).collect::<Vec<_>>());
+        all["claude"] = json!([]);
+    }
+    all["may"] = json!({"people": people_, "tokens": tokens_, "own_clients": a.hub.authz.allows_person(&person, "ManageClients", Res::Person(&person), json!({}))});
+    ok(all)
+}
+
+#[derive(serde::Deserialize)]
+struct Onboard {
+    name: String,
+    role: String,
+}
+
+/// Onboards a person and makes their first enrolment link.
+async fn onboard(State(a): S, headers: HeaderMap, Json(body): Json<Onboard>) -> Answer {
+    let person = a.person(&headers).await?;
+    a.hub.authz.check_person(&person, "ManagePeople", Res::Hub, json!({}))?;
+    crate::people::onboard(&a.hub, &body.name, &body.role, &by(&person)).await?;
+    let (link, expires_ms) = enrol(&a.hub.db, &a.origin, &body.name, &by(&person)).await.map_err(ApiError::internal)?;
+    ok(json!({"link": link, "expires_ms": expires_ms}))
+}
+
+/// Another enrolment link for a person, for a further device.
+async fn person_link(State(a): S, headers: HeaderMap, UrlPath(name): UrlPath<String>) -> Answer {
+    let person = a.person(&headers).await?;
+    a.hub.authz.check_person(&person, "ManagePeople", Res::Hub, json!({}))?;
+    if !a.hub.authz.is_person(&name) {
+        return Err(ApiError::new(StatusCode::NOT_FOUND, "no such person"));
+    }
+    let (link, expires_ms) = enrol(&a.hub.db, &a.origin, &name, &by(&person)).await.map_err(ApiError::internal)?;
+    ok(json!({"link": link, "expires_ms": expires_ms}))
+}
+
+async fn offboard(State(a): S, headers: HeaderMap, UrlPath(name): UrlPath<String>) -> Answer {
+    let person = a.person(&headers).await?;
+    a.hub.authz.check_person(&person, "ManagePeople", Res::Hub, json!({}))?;
+    if name == person {
+        return Err(ApiError::new(StatusCode::CONFLICT, "you cannot offboard yourself"));
+    }
+    crate::people::offboard(&a.hub, &name, &by(&person)).await?;
+    ok(json!({}))
+}
+
+/// Who may change a token: a person's own clients are theirs (`ManageClients` on them);
+/// anything else is `ManageTokens`.
+fn may_change_token(a: &Admin, person: &str, kind: crate::people::Kind, holder: &str) -> Result<(), ApiError> {
+    match kind {
+        crate::people::Kind::Client => a.hub.authz.check_person(person, "ManageClients", Res::Person(holder), json!({}))?,
+        crate::people::Kind::Node => a.hub.authz.check_person(person, "ManageTokens", Res::Hub, json!({}))?,
+    }
+    Ok(())
+}
+
+#[derive(serde::Deserialize)]
+struct NewToken {
+    kind: String,
+    name: String,
+    person: String,
+    #[serde(default)]
+    app: String,
+}
+
+/// A new client or node token, shown in the answer this once.
+async fn add_token(State(a): S, headers: HeaderMap, Json(body): Json<NewToken>) -> Answer {
+    let person = a.person(&headers).await?;
+    let kind = crate::people::Kind::parse(&body.kind).ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, "a token is a client's or a node's"))?;
+    may_change_token(&a, &person, kind, &body.person)?;
+    let (id, token) = crate::people::add_token(&a.hub, kind, &body.name, &body.person, &body.app, &by(&person)).await?;
+    ok(json!({"id": id, "token": token}))
+}
+
+async fn revoke_token(State(a): S, headers: HeaderMap, UrlPath(id): UrlPath<String>) -> Answer {
+    let person = a.person(&headers).await?;
+    let (kind, _, holder) = crate::people::token_owner(&a.hub.db, &id).await?;
+    may_change_token(&a, &person, kind, &holder)?;
+    crate::people::revoke_token(&a.hub, &id, &by(&person)).await?;
+    ok(json!({}))
+}
+
+/// A new token in place of one, which is revoked; shown in the answer this once.
+async fn rotate_token(State(a): S, headers: HeaderMap, UrlPath(id): UrlPath<String>) -> Answer {
+    let person = a.person(&headers).await?;
+    let (kind, _, holder) = crate::people::token_owner(&a.hub.db, &id).await?;
+    may_change_token(&a, &person, kind, &holder)?;
+    let (id, token) = crate::people::rotate_token(&a.hub, &id, &by(&person)).await?;
+    ok(json!({"id": id, "token": token}))
+}
+
+#[derive(serde::Deserialize)]
+struct NewClaude {
+    name: String,
+    token: String,
+    person: String,
+}
+
+async fn add_claude(State(a): S, headers: HeaderMap, Json(body): Json<NewClaude>) -> Answer {
+    let person = a.person(&headers).await?;
+    a.hub.authz.check_person(&person, "ManageTokens", Res::Hub, json!({}))?;
+    crate::people::add_claude(&a.hub, &body.name, &body.token, &body.person, &by(&person)).await?;
+    ok(json!({}))
+}
+
+async fn revoke_claude(State(a): S, headers: HeaderMap, UrlPath(name): UrlPath<String>) -> Answer {
+    let person = a.person(&headers).await?;
+    a.hub.authz.check_person(&person, "ManageTokens", Res::Hub, json!({}))?;
+    crate::people::revoke_claude(&a.hub, &name, &by(&person)).await?;
+    ok(json!({}))
+}
+
 /// Hours of calls the monitoring shows, ending with the current one.
 const CALL_HOURS: i64 = 7 * 24;
 
@@ -483,12 +616,11 @@ async fn activity(State(a): S, headers: HeaderMap) -> Answer {
         .map_err(ApiError::internal)?
         .into_iter()
         .collect();
-    let row = |principal: String, name: &str| {
+    let row = |principal: String, name: &str, person: Option<String>| {
         let (last_ms, last_call, address) = last.get(&principal).cloned().unwrap_or_default();
         json!({
             "name": name,
-            // Every client and node is the owner's until people come (item 20).
-            "person": crate::authz::OWNER,
+            "person": person.unwrap_or_else(|| crate::authz::OWNER.to_string()),
             "last_ms": last_ms,
             "last_call": last_call,
             "address": address,
@@ -497,29 +629,37 @@ async fn activity(State(a): S, headers: HeaderMap) -> Answer {
             "calls": calls.get(&principal).cloned().unwrap_or_else(|| vec![0; CALL_HOURS as usize]),
         })
     };
-    let mut client_names: Vec<&str> = a.hub.client_tokens.names().collect();
-    client_names.sort();
-    let clients: Vec<Value> = client_names.iter().map(|n| row(format!("client:{n}"), n)).collect();
+    let clients: Vec<Value> = a
+        .hub
+        .client_tokens
+        .names()
+        .iter()
+        .map(|n| row(format!("client:{n}"), n, a.hub.client_tokens.person_of(n)))
+        .collect();
     let mut known = HashMap::new();
     for r in a.hub.db.nodes().await.map_err(ApiError::internal)? {
         let node = a.hub.node_view(r).await;
         known.insert(node.name.clone(), node);
     }
-    let mut node_names: Vec<&str> = a.hub.node_tokens.names().collect();
-    node_names.sort();
-    let nodes: Vec<Value> = node_names
+    let nodes: Vec<Value> = a
+        .hub
+        .node_tokens
+        .names()
         .iter()
         .map(|n| {
-            let mut v = row(format!("node:{n}"), n);
-            let node = known.get(*n);
+            let mut v = row(format!("node:{n}"), n, a.hub.node_tokens.person_of(n));
+            let node = known.get(n);
             v["connected"] = json!(node.is_some_and(|x| x.connected));
             v["version"] = json!(node.map(|x| x.version.clone()).unwrap_or_default());
             v["app"] = json!(node.map(|x| x.app.clone()).unwrap_or_default());
             v
         })
         .collect();
+    // The owner and everyone onboarded and not offboarded.
     let people: Vec<Value> = sqlx::query_as::<_, (String, i64, Option<i64>)>(
-        "SELECT ?1, (SELECT COUNT(*) FROM passkeys WHERE person = ?1), (SELECT MAX(MAX(created_ms, COALESCE(last_used_ms, 0))) FROM passkeys WHERE person = ?1)",
+        "SELECT p, (SELECT COUNT(*) FROM passkeys WHERE person = p),
+           (SELECT MAX(MAX(created_ms, COALESCE(last_used_ms, 0))) FROM passkeys WHERE person = p)
+         FROM (SELECT ?1 AS p UNION SELECT name FROM people WHERE offboarded_ms IS NULL) ORDER BY p",
     )
     .bind(crate::authz::OWNER)
     .fetch_all(&a.hub.db.pool)
@@ -527,7 +667,8 @@ async fn activity(State(a): S, headers: HeaderMap) -> Answer {
     .map_err(ApiError::internal)?
     .into_iter()
     .map(|(p, keys, signed_in)| {
-        json!({"person": p, "passkeys": keys, "last_signin_ms": signed_in.unwrap_or(0), "clients": clients.len(), "nodes": nodes.len()})
+        let held = |rows: &[Value]| rows.iter().filter(|r| r["person"] == p.as_str()).count();
+        json!({"person": p, "passkeys": keys, "last_signin_ms": signed_in.unwrap_or(0), "clients": held(&clients), "nodes": held(&nodes)})
     })
     .collect();
     ok(json!({"now_ms": now, "first_hour_ms": first, "people": people, "clients": clients, "nodes": nodes}))
@@ -549,6 +690,14 @@ pub fn router(admin: Arc<Admin>) -> Router {
         .route("/api/passkeys/{id}", delete(remove_passkey))
         .route("/api/refusals", get(refusals))
         .route("/api/activity", get(activity))
+        .route("/api/people", get(people).post(onboard))
+        .route("/api/people/{name}/link", post(person_link))
+        .route("/api/people/{name}/offboard", post(offboard))
+        .route("/api/tokens", post(add_token))
+        .route("/api/tokens/{id}/revoke", post(revoke_token))
+        .route("/api/tokens/{id}/rotate", post(rotate_token))
+        .route("/api/claude", post(add_claude))
+        .route("/api/claude/{name}/revoke", post(revoke_claude))
         .layer(middleware::from_fn_with_state(admin.clone(), same_origin))
         .with_state(admin)
 }

@@ -35,20 +35,72 @@
     </table>
     <p class="hint">To add a passkey on another device, an admin makes a new link (<code>saarthi ctl admin enrol &lt;person&gt;</code>).</p>
 
+    <div id="manage" hidden>
+      <div id="shown" class="shown" hidden>
+        <p id="shown-what"></p>
+        <div class="row"><code id="shown-value"></code> <button id="shown-copy" class="quiet">Copy</button> <button id="shown-done" class="quiet">Done</button></div>
+        <p class="hint" id="shown-hint"></p>
+      </div>
+
+      <div id="people-admin" hidden>
+        <h2>People</h2>
+        <table>
+          <thead><tr><th>Person</th><th>Role</th><th>Since</th><th></th></tr></thead>
+          <tbody id="people-list"></tbody>
+        </table>
+        <form id="onboard" class="inline">
+          <input name="name" placeholder="name" required pattern="[A-Za-z0-9_\-]+" autocomplete="off">
+          <select name="role"><option>member</option><option>monitor</option><option>admin</option></select>
+          <button>Onboard</button>
+        </form>
+        <p class="hint">Onboarding makes a one-time link that registers the person's first passkey. Offboarding revokes every token they hold, ends their streams and sign-ins, removes their passkeys and stops their Claude accounts; their sessions stay in history.</p>
+      </div>
+
+      <h2>Tokens</h2>
+      <div class="scroll"><table class="activity">
+        <thead><tr><th>Kind</th><th>Name</th><th>Person</th><th>Added</th><th>State</th><th></th></tr></thead>
+        <tbody id="token-list"></tbody>
+      </table></div>
+      <form id="add-token" class="inline">
+        <select name="kind"><option value="client">client</option><option value="node">node</option></select>
+        <input name="name" placeholder="name" required pattern="[A-Za-z0-9_\-]+" autocomplete="off">
+        <select name="person"></select>
+        <input name="app" placeholder="in app (a node's, optional)" pattern="[A-Za-z0-9_\-]*" autocomplete="off">
+        <button>Add token</button>
+      </form>
+      <p class="hint">A token is shown once; the hub keeps only its hash. A client acts as its person; a node runs sessions for its person. The token files' lines are listed as <em>from the file</em>: revoking one holds while the line stays, and only editing the file replaces it.</p>
+
+      <div id="claude-admin" hidden>
+        <h2>Claude accounts</h2>
+        <table>
+          <thead><tr><th>Name</th><th>Person</th><th>Added</th><th>State</th><th></th></tr></thead>
+          <tbody id="claude-list"></tbody>
+        </table>
+        <form id="add-claude" class="inline">
+          <input name="name" placeholder="name" required pattern="[A-Za-z0-9_\-]+" autocomplete="off">
+          <select name="person"></select>
+          <input name="token" type="password" placeholder="token from claude setup-token" required autocomplete="off">
+          <button>Add account</button>
+        </form>
+        <p class="hint" id="claude-hint">The token is kept encrypted under the hub's secrets key and never shown again.</p>
+      </div>
+    </div>
+
     <div id="audit" hidden>
-      <h2>People</h2>
+      <h2>Activity</h2>
+      <h3>People</h3>
       <table>
         <thead><tr><th>Person</th><th>Passkeys</th><th>Last sign-in</th><th>Clients</th><th>Nodes</th></tr></thead>
         <tbody id="people"></tbody>
       </table>
 
-      <h2>Clients</h2>
+      <h3>Clients</h3>
       <div class="scroll"><table class="activity">
         <thead><tr><th>Client</th><th>Last call</th><th>From</th><th>Open</th><th>Sessions</th><th>Calls, 7 days</th></tr></thead>
         <tbody id="clients"></tbody>
       </table></div>
 
-      <h2>Nodes</h2>
+      <h3>Nodes</h3>
       <div class="scroll"><table class="activity">
         <thead><tr><th>Node</th><th>Link</th><th>Last call</th><th>From</th><th>Open</th><th>Sessions</th><th>Calls, 7 days</th></tr></thead>
         <tbody id="nodes"></tbody>

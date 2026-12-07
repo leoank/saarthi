@@ -30,7 +30,6 @@ impl Hub {
             .unwrap_or_default();
         self.client_tokens
             .name_for(auth)
-            .map(str::to_string)
             .ok_or_else(|| Status::unauthenticated("unknown client token"))
     }
 }
@@ -153,11 +152,13 @@ impl Hub {
 
     /// The Claude tokens `client` may see, by name with their dates and usage.
     async fn token_list(&self, client: &str) -> Result<Response<ListClaudeTokensResponse>, Status> {
-        let names: Vec<&str> = self
+        let names: Vec<String> = self
             .claude_tokens
             .names()
+            .into_iter()
             .filter(|n| self.authz.allows(client, "ViewAccount", Res::Account(n), json!({})))
             .collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
         let tokens = self.db.claude_tokens(&names).await.map_err(internal)?;
         Ok(Response::new(ListClaudeTokensResponse { tokens }))
     }

@@ -2,8 +2,10 @@
 //! notes each call a known token makes, by its client or node, with the method, where it
 //! came from and whether its answer is still open (a stream). It keeps that in memory and
 //! writes it, with the calls per hour, to the database every minute; the admin page reads it.
+//! It also ends what a token has open when the token is revoked (ADR-0082): a watch, a
+//! node's link.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
@@ -49,11 +51,35 @@ pub struct Activity {
     state: Mutex<State>,
     /// Who the tailnet says holds an address, asked once per address.
     peers: tokio::sync::Mutex<HashMap<String, String>>,
+    /// The ids of the tokens revoked while the hub runs, which open calls watch for theirs.
+    revoked: tokio::sync::watch::Sender<HashSet<String>>,
 }
 
 impl Activity {
     pub fn new(db: Db) -> Arc<Self> {
-        Arc::new(Self { db, state: Mutex::default(), peers: Default::default() })
+        Arc::new(Self { db, state: Mutex::default(), peers: Default::default(), revoked: tokio::sync::watch::Sender::new(HashSet::new()) })
+    }
+
+    /// Ends every call open under the token with this id.
+    pub fn revoke(&self, id: &str) {
+        self.revoked.send_modify(|ids| {
+            ids.insert(id.to_string());
+        });
+    }
+
+    /// Ready once the token with this id is revoked.
+    fn revoked(&self, id: String) -> Pin<Box<dyn Future<Output = ()> + Send>> {
+        let mut rx = self.revoked.subscribe();
+        Box::pin(async move {
+            loop {
+                if rx.borrow_and_update().contains(&id) {
+                    return;
+                }
+                if rx.changed().await.is_err() {
+                    std::future::pending::<()>().await;
+                }
+            }
+        })
     }
 
     fn start(&self, principal: &str, call: &str, from: From, now_ms: i64) {
@@ -176,17 +202,18 @@ pub struct Layer {
 }
 
 impl Layer {
-    /// `node:<name>` or `client:<name>` for a call whose token the hub knows, and its method.
-    fn principal<B>(&self, request: &http::Request<B>) -> Option<(String, String)> {
+    /// `node:<name>` or `client:<name>` for a call whose token the hub knows, its method,
+    /// and the token's id.
+    fn principal<B>(&self, request: &http::Request<B>) -> Option<(String, String, String)> {
         let path = request.uri().path();
         let (service, method) = path.trim_start_matches('/').split_once('/')?;
         let auth = request.headers().get("authorization")?.to_str().ok()?;
-        let principal = if service.starts_with("saarthi.node.") {
-            format!("node:{}", self.nodes.name_for(auth)?)
+        let (kind, holder) = if service.starts_with("saarthi.node.") {
+            ("node", self.nodes.holder(auth)?)
         } else {
-            format!("client:{}", self.clients.name_for(auth)?)
+            ("client", self.clients.holder(auth)?)
         };
-        Some((principal, method.to_string()))
+        Some((format!("{kind}:{}", holder.name), method.to_string(), holder.id))
     }
 }
 
@@ -219,7 +246,7 @@ where
     }
 
     fn call(&mut self, request: http::Request<B>) -> Self::Future {
-        let Some((principal, method)) = self.layer.principal(&request) else {
+        let Some((principal, method, token)) = self.layer.principal(&request) else {
             return Box::pin(self.inner.call(request));
         };
         let from = if let Some(remote) = request.extensions().get::<saarthi_tailnet::Remote>() {
@@ -233,11 +260,12 @@ where
         };
         let activity = self.layer.activity.clone();
         activity.start(&principal, &method, from, crate::node_service::now_ms());
+        let revoked = activity.revoked(token);
         let open = Open { activity, principal };
         let answer = self.inner.call(request);
         Box::pin(async move {
             let response = answer.await?;
-            Ok(response.map(|body| tonic::body::Body::new(Guarded { body, _open: open })))
+            Ok(response.map(|body| tonic::body::Body::new(Guarded { body, revoked, ended: false, _open: open })))
         })
     }
 }
@@ -256,6 +284,9 @@ impl Drop for Open {
 
 struct Guarded {
     body: tonic::body::Body,
+    /// Ready when the call's token is revoked: the answer ends there.
+    revoked: Pin<Box<dyn Future<Output = ()> + Send>>,
+    ended: bool,
     _open: Open,
 }
 
@@ -264,11 +295,18 @@ impl Body for Guarded {
     type Error = tonic::Status;
 
     fn poll_frame(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Result<Frame<Bytes>, tonic::Status>>> {
+        if self.ended {
+            return Poll::Ready(None);
+        }
+        if self.revoked.as_mut().poll(cx).is_ready() {
+            self.ended = true;
+            return Poll::Ready(Some(Err(tonic::Status::unauthenticated("the token was revoked"))));
+        }
         Pin::new(&mut self.body).poll_frame(cx)
     }
 
     fn is_end_stream(&self) -> bool {
-        self.body.is_end_stream()
+        self.ended || self.body.is_end_stream()
     }
 
     fn size_hint(&self) -> SizeHint {
@@ -293,9 +331,9 @@ mod tests {
             let r = http::Request::builder().uri(path).header("authorization", format!("Bearer {token}")).body(()).unwrap();
             layer.principal(&r)
         };
-        let named = |p: &str, m: &str| Some((p.to_string(), m.to_string()));
-        assert_eq!(call("/saarthi.node.v1.NodeService/Link", "t-node"), named("node:laptop", "Link"));
-        assert_eq!(call("/saarthi.control.v1.ControlService/Watch", "t-phone"), named("client:phone", "Watch"));
+        let named = |p: &str, m: &str, token: &str| Some((p.to_string(), m.to_string(), format!("file:{}", &crate::tokens::hash(token)[..16])));
+        assert_eq!(call("/saarthi.node.v1.NodeService/Link", "t-node"), named("node:laptop", "Link", "t-node"));
+        assert_eq!(call("/saarthi.control.v1.ControlService/Watch", "t-phone"), named("client:phone", "Watch", "t-phone"));
         // A token of the other kind, or none the hub knows, is nobody's call.
         assert_eq!(call("/saarthi.control.v1.ControlService/Watch", "t-node"), None);
         assert_eq!(call("/saarthi.node.v1.NodeService/Link", "t-phone"), None);

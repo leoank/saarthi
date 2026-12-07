@@ -11,6 +11,7 @@ pub mod db;
 pub mod keep;
 pub mod live;
 pub mod node_service;
+pub mod people;
 pub mod notify;
 pub mod search;
 pub mod services;
@@ -72,7 +73,8 @@ pub async fn serve_tailnet(
 /// one for its current expiry date (ADR-0039). Run at start and then hourly.
 pub async fn remind_expiring(hub: &Hub) -> Result<()> {
     let now = now_ms();
-    let names: Vec<&str> = hub.claude_tokens.names().collect();
+    let names = hub.claude_tokens.names();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
     for t in hub.db.claude_tokens(&names).await? {
         if hub.db.claim_expiry_reminder(&t.name, now).await? {
             tracing::info!(token = %t.name, expires_ms = t.expires_ms, "Claude token expiry reminder");
@@ -132,7 +134,8 @@ async fn probe_due(
     if hub.live.spawning(&node_id).await.is_none() {
         return Ok(());
     }
-    let names: Vec<&str> = hub.claude_tokens.names().collect();
+    let names = hub.claude_tokens.names();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
     let fresh = every.as_millis() as i64 * 85 / 100;
     for t in hub.db.claude_tokens(&names).await? {
         let first = first_within.as_millis().max(1);

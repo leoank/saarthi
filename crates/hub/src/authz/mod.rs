@@ -7,7 +7,7 @@
 //! is theirs. The default policies (`default.cedar`) then allow what a client token always
 //! could.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::str::FromStr;
 use std::sync::{Arc, RwLock};
 
@@ -35,6 +35,8 @@ pub enum Res<'a> {
     Session { node: &'a str, id: &'a str },
     Account(&'a str),
     Shell { node: &'a str, id: &'a str },
+    /// A person, whose own clients and apps are theirs to manage (phase item 20).
+    Person(&'a str),
 }
 
 impl Res<'_> {
@@ -45,6 +47,7 @@ impl Res<'_> {
             Res::Session { node, id } => uid("Session", &format!("{node}/{id}")),
             Res::Account(a) => uid("ClaudeAccount", a),
             Res::Shell { node, id } => uid("Shell", &format!("{node}/{id}")),
+            Res::Person(p) => uid("Person", p),
         }
     }
 
@@ -56,6 +59,7 @@ impl Res<'_> {
             Res::Session { .. } => "session",
             Res::Account(_) => "Claude account",
             Res::Shell { .. } => "shell",
+            Res::Person(_) => "person",
         }
     }
 }
@@ -98,6 +102,11 @@ pub struct Authz {
     entities: RwLock<Entities>,
     /// Each entity's JSON as last set, so an unchanged one is not upserted again.
     known: RwLock<HashMap<String, Value>>,
+    /// Who holds what (ADR-0082): `client:<name>`, `node:<name>` (by token name) and
+    /// `nodeid:<id>` (by the hub's id) to a person; anything missing is the owner's.
+    owners: RwLock<HashMap<String, String>>,
+    /// People offboarded: still entities, for their sessions, in no role.
+    retired: RwLock<HashSet<String>>,
     authorizer: Authorizer,
     /// Where each refusal goes to be recorded (phase item 11), once [`Self::record_refusals`]
     /// is called.
@@ -134,6 +143,8 @@ impl Authz {
             schema,
             entities: RwLock::new(actions),
             known: RwLock::new(HashMap::new()),
+            owners: RwLock::new(HashMap::new()),
+            retired: RwLock::new(HashSet::new()),
             authorizer: Authorizer::new(),
             refusals: std::sync::OnceLock::new(),
         };
@@ -177,10 +188,45 @@ impl Authz {
         self.decide(uid("Person", person), action, res, context).unwrap_or(false)
     }
 
-    /// Whether the hub knows `name` as a person: only the owner until people are onboarded
-    /// (phase item 20).
+    /// Whether the hub knows `name` as a person: the owner, or one onboarded and not
+    /// offboarded (phase item 20).
     pub fn is_person(&self, name: &str) -> bool {
-        name.parse::<cedar_policy::EntityId>().is_ok() && self.entities.read().unwrap().get(&uid("Person", name)).is_some()
+        name.parse::<cedar_policy::EntityId>().is_ok()
+            && self.entities.read().unwrap().get(&uid("Person", name)).is_some()
+            && !self.retired.read().unwrap().contains(name)
+    }
+
+    /// A person in a role (`admin`, `member` or `monitor`), onboarded (phase item 20).
+    pub fn set_person(&self, name: &str, role: &str) -> Result<()> {
+        if !["admin", "member", "monitor"].contains(&role) {
+            return Err(anyhow!("no role {role:?}: admin, member or monitor"));
+        }
+        self.retired.write().unwrap().remove(name);
+        self.upsert(vec![ent("Person", name, json!({"name": name}), &[("Role", role)])])
+    }
+
+    /// A person offboarded: in no role, so nothing allows them anything a role gives, and
+    /// no longer a person enrolment or sign-in knows.
+    pub fn retire_person(&self, name: &str) -> Result<()> {
+        self.retired.write().unwrap().insert(name.to_string());
+        self.upsert(vec![ent("Person", name, json!({"name": name}), &[])])
+    }
+
+    /// A device client of a person, who it acts as.
+    pub fn set_client(&self, name: &str, person: &str) -> Result<()> {
+        self.owners.write().unwrap().insert(format!("client:{name}"), person.to_string());
+        self.upsert(vec![ent("Client", name, json!({"kind": "device"}), &[("Person", person)])])
+    }
+
+    /// The person a node's token is held by, before it registers.
+    pub fn own_node(&self, name: &str, person: &str) {
+        self.owners.write().unwrap().insert(format!("node:{name}"), person.to_string());
+    }
+
+    /// The person holding `key` (`client:<name>`, `node:<name>`, `nodeid:<id>`), else the
+    /// owner.
+    fn owner_of(&self, key: &str) -> String {
+        self.owners.read().unwrap().get(key).cloned().unwrap_or_else(|| OWNER.to_string())
     }
 
     fn check_as(&self, principal: EntityUid, action: &str, res: Res, context: Value) -> Result<(), Status> {
@@ -301,37 +347,68 @@ impl Authz {
         Ok(())
     }
 
-    /// A node of the owner's, with its launch profiles (name, sandboxed); the host's profile,
-    /// the empty name, always.
+    /// A node, by its hub id, with its launch profiles (name, sandboxed); the host's profile,
+    /// the empty name, always. Its owner is its token's person ([`Self::name_node`]).
     pub fn set_node(&self, node: &str, profiles: &[(String, bool)]) -> Result<()> {
-        let mut ents = vec![ent("Node", node, json!({"owner": r("Person", OWNER), "shared_with": []}), &[])];
+        let owner = self.owner_of(&format!("nodeid:{node}"));
+        let mut ents = vec![ent("Node", node, json!({"owner": r("Person", &owner), "shared_with": []}), &[])];
         for (name, sandboxed) in std::iter::once((String::new(), false)).chain(profiles.iter().cloned()) {
             ents.push(ent("Profile", &format!("{node}/{name}"), json!({"node": r("Node", node), "sandboxed": sandboxed}), &[]));
         }
         self.upsert(ents)
     }
 
-    /// A session as stored: its node, its owner (the owner's, for now), who launched it and
-    /// its labels as tags.
+    /// The hub's id for a node whose token is `name`'s, so the node is its token's person's.
+    pub fn name_node(&self, id: &str, name: &str) {
+        let owner = self.owner_of(&format!("node:{name}"));
+        self.owners.write().unwrap().insert(format!("nodeid:{id}"), owner);
+    }
+
+    /// A session as stored: its node, its owner (the person of whoever launched it, else
+    /// the node's), who launched it and its labels as tags.
     pub fn set_session(&self, node: &str, s: &Session) -> Result<()> {
-        self.upsert(vec![session_entity(node, s)])
+        self.upsert(vec![self.session_entity(node, s)])
+    }
+
+    fn session_entity(&self, node: &str, s: &Session) -> Value {
+        let owners = self.owners.read().unwrap();
+        let owner = owners
+            .get(&s.launched_by)
+            .or_else(|| owners.get(&format!("nodeid:{node}")))
+            .map(String::as_str)
+            .unwrap_or(OWNER);
+        let mut e = ent(
+            "Session",
+            &format!("{node}/{}", s.id),
+            json!({"node": r("Node", node), "owner": r("Person", owner), "launched_by": s.launched_by}),
+            &[],
+        );
+        e["tags"] = json!(s.labels);
+        e
     }
 
     /// Every node and session the hub has recorded, at start, in one update.
     pub async fn fill(&self, db: &crate::db::Db) -> Result<()> {
         let mut ents = Vec::new();
         for n in db.nodes().await? {
-            ents.push(ent("Node", &n.id, json!({"owner": r("Person", OWNER), "shared_with": []}), &[]));
+            self.name_node(&n.id, &n.name);
+            let owner = self.owner_of(&format!("nodeid:{}", n.id));
+            ents.push(ent("Node", &n.id, json!({"owner": r("Person", &owner), "shared_with": []}), &[]));
             ents.push(ent("Profile", &format!("{}/", n.id), json!({"node": r("Node", &n.id), "sandboxed": false}), &[]));
         }
         let sessions = db.sessions("", true, &Default::default()).await?;
-        ents.extend(sessions.iter().map(|s| session_entity(&s.node_id, s)));
+        ents.extend(sessions.iter().map(|s| self.session_entity(&s.node_id, s)));
         tracing::info!(entities = ents.len(), "authorization entities loaded");
         self.upsert(ents)
     }
 
     pub fn set_account(&self, name: &str) -> Result<()> {
-        self.upsert(vec![ent("ClaudeAccount", name, json!({"owner": r("Person", OWNER), "shared_with": []}), &[])])
+        self.set_account_of(name, OWNER)
+    }
+
+    /// A Claude account of a person's (phase item 20).
+    pub fn set_account_of(&self, name: &str, person: &str) -> Result<()> {
+        self.upsert(vec![ent("ClaudeAccount", name, json!({"owner": r("Person", person), "shared_with": []}), &[])])
     }
 
     /// A shell on a node, before a request about it.
@@ -400,17 +477,6 @@ fn validated(schema: &Schema, text: &str) -> Result<PolicySet> {
         return Err(anyhow!("the policies do not fit the schema: {}", errors.join("; ")));
     }
     Ok(policies)
-}
-
-fn session_entity(node: &str, s: &Session) -> Value {
-    let mut e = ent(
-        "Session",
-        &format!("{node}/{}", s.id),
-        json!({"node": r("Node", node), "owner": r("Person", OWNER), "launched_by": s.launched_by}),
-        &[],
-    );
-    e["tags"] = json!(s.labels);
-    e
 }
 
 /// An entity's key in [`Authz::known`]: its type and id.

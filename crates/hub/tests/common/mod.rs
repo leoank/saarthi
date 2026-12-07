@@ -128,10 +128,7 @@ impl HubProc {
             rt.block_on(async move {
                 let db = Db::open(&db_path).await.unwrap();
                 let claude_tokens = ClaudeTokens::parse(&claude_tokens).unwrap();
-                let fps: Vec<(String, String)> = claude_tokens
-                    .fingerprints()
-                    .map(|(n, f)| (n.to_string(), f))
-                    .collect();
+                let fps: Vec<(String, String)> = claude_tokens.fingerprints();
                 db.sync_claude_tokens(&fps, saarthi_hub::node_service::now_ms())
                     .await
                     .unwrap();
@@ -141,8 +138,8 @@ impl HubProc {
                     .unwrap();
                 let authz = saarthi_hub::authz::Authz::new(
                     &policies,
-                    Tokens::parse(CLIENT_TOKENS).unwrap().names(),
-                    claude_tokens.names(),
+                    Tokens::parse(CLIENT_TOKENS).unwrap().names().iter().map(String::as_str),
+                    claude_tokens.names().iter().map(String::as_str),
                 )
                 .unwrap();
                 authz.fill(&db).await.unwrap();
@@ -157,6 +154,7 @@ impl HubProc {
                     ),
                     authz,
                     activity: saarthi_hub::activity::Activity::new(db.clone()),
+                    secrets_key: None,
                     db,
                     node_tokens: Arc::new(Tokens::parse(TOKENS).unwrap()),
                     client_tokens: Arc::new(Tokens::parse(CLIENT_TOKENS).unwrap()),

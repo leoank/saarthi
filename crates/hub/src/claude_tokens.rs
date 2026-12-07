@@ -5,6 +5,7 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::RwLock;
 
 use anyhow::{Context, Result, bail};
 use sha2::{Digest, Sha256};
@@ -15,13 +16,15 @@ pub const LIFETIME_MS: i64 = 365 * 24 * 3600 * 1000;
 /// How long before expiry the reminder goes out.
 pub const REMIND_MS: i64 = 30 * 24 * 3600 * 1000;
 
+/// The tokens by name: the file's, read at start, and those added from the admin page
+/// (ADR-0082), which come and go while the hub runs.
 #[derive(Default)]
-pub struct ClaudeTokens(BTreeMap<String, String>);
+pub struct ClaudeTokens(RwLock<BTreeMap<String, String>>);
 
 // Never print a value, even in a debug log.
 impl std::fmt::Debug for ClaudeTokens {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_list().entries(self.0.keys()).finish()
+        f.debug_list().entries(self.0.read().unwrap().keys()).finish()
     }
 }
 
@@ -53,20 +56,28 @@ impl ClaudeTokens {
                 bail!("line {}: {name} named twice", n + 1);
             }
         }
-        Ok(Self(map))
+        Ok(Self(RwLock::new(map)))
     }
 
-    pub fn get(&self, name: &str) -> Option<&str> {
-        self.0.get(name).map(String::as_str)
+    pub fn get(&self, name: &str) -> Option<String> {
+        self.0.read().unwrap().get(name).cloned()
     }
 
     /// Every name with its token's fingerprint.
-    pub fn fingerprints(&self) -> impl Iterator<Item = (&str, String)> {
-        self.0.iter().map(|(n, t)| (n.as_str(), fingerprint(t)))
+    pub fn fingerprints(&self) -> Vec<(String, String)> {
+        self.0.read().unwrap().iter().map(|(n, t)| (n.clone(), fingerprint(t))).collect()
     }
 
-    pub fn names(&self) -> impl Iterator<Item = &str> {
-        self.0.keys().map(String::as_str)
+    pub fn names(&self) -> Vec<String> {
+        self.0.read().unwrap().keys().cloned().collect()
+    }
+
+    pub fn insert(&self, name: &str, token: &str) {
+        self.0.write().unwrap().insert(name.to_string(), token.to_string());
+    }
+
+    pub fn remove(&self, name: &str) -> bool {
+        self.0.write().unwrap().remove(name).is_some()
     }
 }
 
@@ -113,8 +124,8 @@ mod tests {
     #[test]
     fn parses_names_and_refuses_what_would_be_ambiguous() {
         let t = ClaudeTokens::parse("# accounts\nwork  sk-a\n\npersonal sk-b\n").unwrap();
-        assert_eq!(t.get("work"), Some("sk-a"));
-        assert_eq!(t.names().collect::<Vec<_>>(), ["personal", "work"]);
+        assert_eq!(t.get("work").as_deref(), Some("sk-a"));
+        assert_eq!(t.names(), ["personal", "work"]);
         assert_eq!(fingerprint("sk-a").len(), 16);
         assert_ne!(fingerprint("sk-a"), fingerprint("sk-b"));
         assert!(!format!("{t:?}").contains("sk-"));

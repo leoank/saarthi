@@ -42,6 +42,7 @@ async fn a_node_links_over_the_tailnet_and_the_hub_records_who_it_is() {
     let hub = Hub {
         notifier: Arc::new(saarthi_hub::notify::Notifier::new(None, db.clone(), Vec::new())),
         activity: saarthi_hub::activity::Activity::new(db.clone()),
+        secrets_key: None,
         db: db.clone(),
         node_tokens: Arc::new(Tokens::parse(common::TOKENS).unwrap()),
         client_tokens: Arc::new(Tokens::parse(common::CLIENT_TOKENS).unwrap()),
@@ -50,7 +51,7 @@ async fn a_node_links_over_the_tailnet_and_the_hub_records_who_it_is() {
         live: Live::new(),
         admin_origin: None,
         authz: Arc::new(
-            saarthi_hub::authz::Authz::new(saarthi_hub::authz::DEFAULT_POLICIES, Tokens::parse(common::CLIENT_TOKENS).unwrap().names(), [])
+            saarthi_hub::authz::Authz::new(saarthi_hub::authz::DEFAULT_POLICIES, Tokens::parse(common::CLIENT_TOKENS).unwrap().names().iter().map(String::as_str), [])
                 .unwrap(),
         ),
     };

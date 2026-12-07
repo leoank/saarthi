@@ -189,17 +189,27 @@ fn req<T>(body: T) -> tonic::Request<T> {
     r
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn a_passkey_enrolled_from_a_one_time_link_signs_the_owner_in_and_the_page_is_held_to_the_policies() {
+/// A hub with its admin page on loopback, the token files loaded as at start; `key`, a
+/// secrets key, lets it keep Claude tokens added from the page.
+struct Setup {
+    dir: tempfile::TempDir,
+    hub: Hub,
+    origin: String,
+    c: ControlServiceClient<tonic::transport::Channel>,
+    page: Page,
+}
+
+async fn setup(key: Option<&str>) -> Setup {
     let dir = tempfile::tempdir().unwrap();
     let admin_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let origin = format!("http://localhost:{}", admin_listener.local_addr().unwrap().port());
     let db = Db::open(&dir.path().join("hub.db")).await.unwrap();
-    let authz = saarthi_hub::authz::Authz::new(saarthi_hub::authz::DEFAULT_POLICIES, Tokens::parse(common::CLIENT_TOKENS).unwrap().names(), []).unwrap();
+    let authz = saarthi_hub::authz::Authz::new(saarthi_hub::authz::DEFAULT_POLICIES, Tokens::parse(common::CLIENT_TOKENS).unwrap().names().iter().map(String::as_str), []).unwrap();
     authz.record_refusals(db.clone());
     let hub = Hub {
         notifier: Arc::new(saarthi_hub::notify::Notifier::new(None, db.clone(), Vec::new())),
         activity: saarthi_hub::activity::Activity::new(db.clone()),
+        secrets_key: key.map(|k| Arc::new(saarthi_hub::people::SecretsKey::parse(k).unwrap())),
         db: db.clone(),
         node_tokens: Arc::new(Tokens::parse(common::TOKENS).unwrap()),
         client_tokens: Arc::new(Tokens::parse(common::CLIENT_TOKENS).unwrap()),
@@ -212,10 +222,19 @@ async fn a_passkey_enrolled_from_a_one_time_link_signs_the_owner_in_and_the_page
     let control = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let control_addr = control.local_addr().unwrap();
     let admin = saarthi_hub::admin::Admin::new(hub.clone(), &saarthi_hub::admin::origin(&origin).unwrap()).unwrap();
-    tokio::spawn(saarthi_hub::serve(control, hub));
+    use saarthi_hub::people::{Kind, load_tokens};
+    load_tokens(&hub.db, Kind::Client, &hub.client_tokens, &hub.authz).await.unwrap();
+    load_tokens(&hub.db, Kind::Node, &hub.node_tokens, &hub.authz).await.unwrap();
+    tokio::spawn(saarthi_hub::serve(control, hub.clone()));
     tokio::spawn(saarthi_hub::admin::serve(admin_listener, admin, None));
-    let mut c = ControlServiceClient::connect(format!("http://{control_addr}")).await.unwrap();
-    let mut page = Page { http: reqwest::Client::new(), base: origin.clone(), origin: origin.clone(), cookie: None };
+    let c = ControlServiceClient::connect(format!("http://{control_addr}")).await.unwrap();
+    let page = Page { http: reqwest::Client::new(), base: origin.clone(), origin: origin.clone(), cookie: None };
+    Setup { dir, hub, origin, c, page }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_passkey_enrolled_from_a_one_time_link_signs_the_owner_in_and_the_page_is_held_to_the_policies() {
+    let Setup { dir: _dir, hub: _, origin, mut c, mut page } = setup(None).await;
 
     // The page itself, with a policy that runs only its own script.
     let html = page.http.get(format!("{origin}/")).send().await.unwrap();
@@ -337,4 +356,122 @@ async fn a_passkey_enrolled_from_a_one_time_link_signs_the_owner_in_and_the_page
     assert_eq!(status, StatusCode::FORBIDDEN);
     assert_eq!(refused["error"], "not allowed: ViewAudit on this hub");
     assert_eq!(page.get("/api/activity").await.0, StatusCode::FORBIDDEN);
+}
+
+/// Registers a passkey on `page` from an enrolment link, which signs it in.
+async fn enrol_with(page: &mut Page, link: &str, origin: &str) -> Authenticator {
+    let code = link.strip_prefix(&format!("{origin}/enrol#")).expect("a link to the page");
+    let (status, start) = page.post("/api/enrol/start", json!({"code": code})).await;
+    assert_eq!(status, StatusCode::OK, "{start}");
+    let (key, cred) = Authenticator::create(&start["options"], origin);
+    let (status, done) = page.post("/api/enrol/finish", json!({"ceremony": start["ceremony"], "credential": cred})).await;
+    assert_eq!(status, StatusCode::OK, "{done}");
+    key
+}
+
+fn as_token<T>(body: T, token: &str) -> tonic::Request<T> {
+    let mut r = tonic::Request::new(body);
+    r.metadata_mut().insert("authorization", format!("Bearer {token}").parse().unwrap());
+    r
+}
+
+const KEY: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+#[tokio::test(flavor = "multi_thread")]
+async fn people_onboarded_hold_their_own_tokens_and_offboarding_takes_everything_back() {
+    let Setup { dir, hub, origin, mut c, page: mut owner } = setup(Some(KEY)).await;
+    let link = c.enrol_admin(req(EnrolAdminRequest { person: "owner".into() })).await.unwrap().into_inner().link;
+    enrol_with(&mut owner, &link, &origin).await;
+
+    // Ana is onboarded as a member, with a link for her first passkey; a name twice or a
+    // role the hub lacks is refused.
+    let (status, made) = owner.post("/api/people", json!({"name": "ana", "role": "member"})).await;
+    assert_eq!(status, StatusCode::OK, "{made}");
+    assert_eq!(owner.post("/api/people", json!({"name": "ana", "role": "member"})).await.0, StatusCode::CONFLICT);
+    assert_eq!(owner.post("/api/people", json!({"name": "bo", "role": "king"})).await.0, StatusCode::BAD_REQUEST);
+    let mut ana = Page { http: reqwest::Client::new(), base: origin.clone(), origin: origin.clone(), cookie: None };
+    enrol_with(&mut ana, made["link"].as_str().unwrap(), &origin).await;
+    let (_, me) = ana.get("/api/me").await;
+    assert_eq!(me["person"], "ana");
+    assert_eq!((me["may"]["people"].as_bool(), me["may"]["tokens"].as_bool(), me["may"]["own_clients"].as_bool()), (Some(false), Some(false), Some(true)));
+
+    // She adds a client of her own, shown once; not one of the owner's, and no node.
+    let (status, phone) = ana.post("/api/tokens", json!({"kind": "client", "name": "ana-phone", "person": "ana"})).await;
+    assert_eq!(status, StatusCode::OK, "{phone}");
+    let phone_token = phone["token"].as_str().unwrap().to_string();
+    assert!(phone_token.starts_with("sc_"));
+    assert_eq!(ana.post("/api/tokens", json!({"kind": "client", "name": "x", "person": "owner"})).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(ana.post("/api/tokens", json!({"kind": "node", "name": "ana-mac", "person": "ana"})).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(ana.post("/api/tokens", json!({"kind": "client", "name": "ana-phone", "person": "ana"})).await.0, StatusCode::CONFLICT);
+    // She sees herself and her own tokens; the owner sees everyone's, the files' lines as such.
+    let (_, hers) = ana.get("/api/people").await;
+    assert_eq!(hers["people"].as_array().unwrap().len(), 1);
+    assert!(hers["tokens"].as_array().unwrap().iter().all(|t| t["person"] == "ana"));
+    let (_, all) = owner.get("/api/people").await;
+    let listed = |name: &str| all["tokens"].as_array().unwrap().iter().find(|t| t["name"] == name).cloned().unwrap();
+    assert_eq!((listed("test-client")["bootstrap"].as_bool(), listed("ana-phone")["bootstrap"].as_bool()), (Some(true), Some(false)));
+    assert!(!all.to_string().contains(&phone_token));
+
+    // Her token calls as her, and holds a watch open.
+    c.list_nodes(as_token(ListNodesRequest::default(), &phone_token)).await.unwrap();
+    let mut watch = c.watch(as_token(WatchRequest::default(), &phone_token)).await.unwrap().into_inner();
+
+    // A node token for her from the owner, rotated: the old one stops, the new one is hers.
+    let (_, mac) = owner.post("/api/tokens", json!({"kind": "node", "name": "ana-mac", "person": "ana"})).await;
+    let (status, rotated) = owner.post(&format!("/api/tokens/{}/rotate", mac["id"].as_str().unwrap()), json!({})).await;
+    assert_eq!(status, StatusCode::OK, "{rotated}");
+    let new_mac = rotated["token"].as_str().unwrap();
+    assert_eq!(hub.node_tokens.name_for(&format!("Bearer {}", mac["token"].as_str().unwrap())), None);
+    assert_eq!(hub.node_tokens.holder(&format!("Bearer {new_mac}")).map(|h| (h.name, h.person)), Some(("ana-mac".into(), "ana".into())));
+    // A token file's line, revoked from the page, stops.
+    let file_node = all["tokens"].as_array().unwrap().iter().find(|t| t["name"] == "other-node").unwrap()["id"].as_str().unwrap().to_string();
+    assert_eq!(owner.post(&format!("/api/tokens/{file_node}/revoke"), json!({})).await.0, StatusCode::OK);
+    assert_eq!(hub.node_tokens.name_for("Bearer t-node-2"), None);
+
+    // Claude accounts: kept sealed under the key, relayed, and stopped.
+    let (status, added) = owner.post("/api/claude", json!({"name": "team", "token": "sk-ant-oat01-team", "person": "ana"})).await;
+    assert_eq!(status, StatusCode::OK, "{added}");
+    owner.post("/api/claude", json!({"name": "kept", "token": "sk-ant-oat01-kept", "person": "owner"})).await;
+    assert_eq!(hub.claude_tokens.get("team").as_deref(), Some("sk-ant-oat01-team"));
+    let file = sqlx::SqlitePool::connect(&format!("sqlite://{}", dir.path().join("hub.db").display())).await.unwrap();
+    let sealed: Vec<u8> = sqlx::query_scalar("SELECT sealed FROM claude_secrets WHERE name = 'team'").fetch_one(&file).await.unwrap();
+    assert!(!sealed.windows(6).any(|w| w == b"sk-ant"));
+
+    // Ana offboarded: her watch closes, her token fails, her sign-in ends, her account stops.
+    // The owner is not offboarded, by anyone.
+    assert_eq!(owner.post("/api/people/owner/offboard", json!({})).await.0, StatusCode::CONFLICT);
+    assert_eq!(owner.post("/api/people/ana/offboard", json!({})).await.0, StatusCode::OK);
+    let closed = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            match watch.message().await {
+                Ok(Some(_)) => continue,
+                other => return other,
+            }
+        }
+    })
+    .await
+    .expect("the watch closes");
+    assert!(closed.is_err() || matches!(closed, Ok(None)), "{closed:?}");
+    let refused = c.list_nodes(as_token(ListNodesRequest::default(), &phone_token)).await.unwrap_err();
+    assert_eq!(refused.code(), tonic::Code::Unauthenticated);
+    assert_eq!(ana.get("/api/me").await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(hub.node_tokens.name_for(&format!("Bearer {new_mac}")), None);
+    assert_eq!(hub.claude_tokens.get("team"), None);
+    assert!(!hub.authz.is_person("ana"));
+
+    // After a restart: the revoked file line stays revoked, the page's tokens and the kept
+    // account come back under the key, and nothing of Ana's does.
+    use saarthi_hub::people::{Kind, SecretsKey, load_claude, load_tokens};
+    let nodes = Tokens::parse(common::TOKENS).unwrap();
+    load_tokens(&hub.db, Kind::Node, &nodes, &hub.authz).await.unwrap();
+    assert_eq!((nodes.name_for("Bearer t-node-2"), nodes.name_for("Bearer t-node").as_deref()), (None, Some("test-node")));
+    assert_eq!(nodes.name_for(&format!("Bearer {new_mac}")), None);
+    let claude = ClaudeTokens::parse("").unwrap();
+    load_claude(&hub.db, &claude, Some(&SecretsKey::parse(KEY).unwrap()), &hub.authz).await.unwrap();
+    assert_eq!(claude.names(), ["kept"]);
+    assert_eq!(claude.get("kept").as_deref(), Some("sk-ant-oat01-kept"));
+    // Under another key it does not open, and is left out.
+    let other = ClaudeTokens::parse("").unwrap();
+    load_claude(&hub.db, &other, Some(&SecretsKey::parse(&KEY.replace('0', "f")).unwrap()), &hub.authz).await.unwrap();
+    assert!(other.names().is_empty());
 }
