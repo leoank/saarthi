@@ -4,8 +4,8 @@ type: experiment
 schema_version: 1
 title: Can the hub serve its admin page over HTTPS under a name a browser trusts, so a passkey registers and signs in?
 project: PRJ-0001
-status: active            # planned | active | paused | concluded | abandoned
-outcome: null             # null | positive | negative | inconclusive | infra
+status: concluded         # planned | active | paused | concluded | abandoned
+outcome: positive         # null | positive | negative | inconclusive | infra
 influenced_by: []
 created: 2026-11-27
 author: agent:claude
@@ -50,6 +50,24 @@ certificate warning. If neither works, ADR-0082's sign-in is revisited before it
 One line per run after its link, what was tried and what it showed; `yajna validate`
 rejects a bare link here. Metric runs also land in results.tsv.
 - [[RUN-20261129-2s063a]] on one machine, without the tailnet: webauthn-rs registers a discoverable passkey with user verification and signs in with it, with no name, in Chromium on `http://localhost`; the spike serves HTTPS from certificate files, which curl verifies against their CA, and the browser refuses that origin when it does not trust the CA. H1 and the devices of H2 wait on a run on the owner's tailnet
+- [[RUN-20261207-mn5nt2]] the owner's hub, Mac and phone: a `tailscale cert` certificate for the hub machine's tailnet name, served from files, trusted by Safari on the Mac and by the phone; a passkey registered and signed in with no name on each, and the phone's signed in on the Mac through its QR code. `curl -I` got 403 from the page's origin check, since fixed
+- [[RUN-20261207-mn5nt2]] compute run, not yet described
 
 ## Conclusion
 Written when status becomes `concluded`; an agent's draft waits for a human to approve it.
+
+*Draft by agent:claude, for the owner to approve.* Positive: the success criteria are met.
+A passkey registers and signs in, with no name asked, from Safari on the Mac and from the
+phone, on an HTTPS origin under a tailnet name, with no certificate warning
+([[RUN-20261207-mn5nt2]]); the phone's passkey also signs in on the Mac across devices.
+ADR-0082's sign-in stands, and item 18's admin page works on real devices as built.
+
+- H2: confirmed on both devices, the RP ID being the tailnet name.
+- H3: confirmed, with the tailnet as the CA: `tailscale cert` on the hub machine, given to
+  the hub as files and refreshed by the owner's config. A certificate the browser does not
+  trust gives no page at all ([[RUN-20261129-2s063a]]).
+- H1 (the certificate for the hub's embedded tsnet name) was not tested and is not needed:
+  the host's own tailnet name serves. It would need a Go export in libtailscale; worth
+  building only for a hub host with no `tailscaled` of its own.
+- A tailnet certificate puts the machine's tailnet name in the public Certificate
+  Transparency logs; the guide says so, and a certificate from the owner's own CA avoids it.
