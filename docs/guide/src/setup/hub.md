@@ -308,22 +308,36 @@ link works once and for 24 hours; make another for each further device. Making o
 action `ManagePeople`, an admin's, and the page's own calls are checked against the
 policies as you (`Saarthi::Person::"owner"`), as any client's are.
 
-Under your passkeys the page shows who uses the hub, and updates every half minute:
+The page has a section for each part of the hub, chosen from the side (a strip along the
+top on a phone), and shows only those you may see. Each section has its own address
+(`#/nodes`, `#/people`, …), so a bookmark or the back button returns to it.
 
-- **People**: each person, their passkeys and when they last signed in.
-- **Clients** and **nodes**, one row per name in the token files: the last call (its
-  method, such as `Watch` or `Prompt`, and when), where it came from (the machine and its
-  tailnet when it came over one of the hub's tailnets, otherwise the IP address), the calls
-  open now (mostly streams: a phone watching, a node's link), the sessions it launched, and
-  its calls per hour over the last week as bars, each with its count on hover. A node also
-  shows whether it is connected, and its version.
+- **Overview**: nodes online, open streams, people and the day's refusals at a glance,
+  what needs attention (offline nodes, a missing secrets key), each node's state, the
+  busiest clients of the week and the latest refusals.
+- **People**: each person with their role, passkeys, last sign-in and how many clients and
+  nodes they hold.
+- **Clients** and **Nodes**: one row per name, with its token and what it has been doing:
+  the last call (its method, such as `Watch` or `Prompt`, and when), where it came from
+  (the machine and its tailnet when it came over one of the hub's tailnets, otherwise the
+  IP address), the calls open now (mostly streams: a phone watching, a node's link), the
+  sessions it launched, and its calls per hour over the last week as bars, each with its
+  count on hover. A node also shows whether it is connected, its version and the app it
+  is embedded in. Each list filters by name or person and can show the revoked tokens too.
+- **Claude accounts**, **Policies** and **Refusals**, below; and **Your passkeys**, the ones
+  that sign you in.
+
+The overview, the clients, nodes and people, and the refusals update every half minute.
 
 The hub writes the calls down every minute, so they outlast a restart, and keeps the hourly
 counts for 30 days. Seeing this is the action `ViewAudit`, as the refusals are.
 
 ### People and tokens
 
-An admin manages people and secrets on the page too, with no restart:
+An admin manages people and secrets on the page too, with no restart. Adding something
+opens a form over the page; a new token or link is shown once in a box with a *Copy*
+button, and anything that cannot be undone (revoking, offboarding, deleting a policy) asks
+first.
 
 - **Onboard** a person by name and role: the page shows a one-time link that registers
   their first passkey; *New link* makes another, for a further device. **Offboard** one, and
@@ -348,8 +362,9 @@ another token under that name.
 
 ### Policies
 
-The page shows the policies in force: the bootstrap set (and where it is read from) and the
-stored ones, with who set each and when. Those who may manage policies (`ManagePolicies`)
+The page shows the policies in force: the stored ones in a list, with who set each and
+when, beside an editor that opens the one you pick, and the bootstrap set (and where it is
+read from) on request. Those who may manage policies (`ManagePolicies`)
 edit them there; those who may read the audit see them.
 
 - **Edit** a stored policy, or write a new one under an id, and **Check** it: the page says

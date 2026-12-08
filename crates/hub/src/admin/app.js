@@ -1,20 +1,25 @@
 // The hub's admin page (ADR-0082): enrolment from a one-time link, sign-in with a passkey,
-// and what the person signed in may see. WebAuthn's binary fields travel as base64url.
+// and, signed in, one view per part of the hub the person may see, chosen from the side
+// navigation by the address's hash (#/people, #/nodes, …). WebAuthn's binary fields travel
+// as base64url.
 "use strict";
 
 const $ = (id) => document.getElementById(id);
 const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const bytes = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
 const when = (ms) => (ms ? new Date(ms).toLocaleString() : "never");
-// "3 min ago", with the full time on hover.
-function ago(ms, now) {
+const DAY = 86400000;
+// "3 min ago", with the full time on hover where it is shown.
+function ago(ms, now = Date.now()) {
   if (!ms) return "never";
   const s = Math.max(0, Math.round((now - ms) / 1000));
   if (s < 60) return "just now";
   if (s < 3600) return `${Math.floor(s / 60)} min ago`;
   if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
-  return `${Math.floor(s / 86400)} d ago`;
+  if (s < 86400 * 30) return `${Math.floor(s / 86400)} d ago`;
+  return new Date(ms).toLocaleDateString();
 }
+const plural = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 
 async function call(method, path, body) {
   const r = await fetch(path, {
@@ -27,20 +32,147 @@ async function call(method, path, body) {
   return v;
 }
 
-function say(text) {
-  $("message").textContent = text;
-  $("message").hidden = !text;
+// ---- Building elements ----
+
+function el(tag, attrs = {}, ...children) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v === undefined || v === null || v === false) continue;
+    if (k === "class") e.className = v;
+    else if (k === "text") e.textContent = v;
+    else if (k.startsWith("on")) e[k] = v;
+    else e.setAttribute(k, v === true ? "" : v);
+  }
+  e.append(...children.filter((c) => c !== null && c !== undefined && c !== false));
+  return e;
+}
+const td = (attrs, ...children) => el("td", attrs, ...children);
+const pill = (text, kind = "", title) => el("span", { class: `pill ${kind}`, title }, text);
+function nameCell(name, sub, title) {
+  return td({}, el("span", { class: "name", title }, name), sub ? el("span", { class: "sub" }, sub) : null);
+}
+function timeCell(ms, now, extra = {}) {
+  return td({ title: ms ? when(ms) : undefined, ...extra }, ago(ms, now));
+}
+function button(text, f, cls = "ghost small") {
+  return el("button", { type: "button", class: cls, onclick: () => act(f) }, text);
+}
+function fill(tbody, rows, empty, emptyText) {
+  $(tbody).replaceChildren(...rows);
+  $(empty).textContent = emptyText;
+  $(empty).hidden = rows.length > 0;
+}
+const matches = (q, ...fields) => !q || fields.some((f) => (f || "").toLowerCase().includes(q));
+
+// ---- Messages ----
+
+function toast(text, bad = false) {
+  if ($("app").hidden) {
+    $("gate-message").textContent = text;
+    $("gate-message").hidden = !text;
+    return;
+  }
+  if (!text) return;
+  // Over a modal dialog a toast would sit behind it: the dialog says it instead.
+  const d = document.querySelector("dialog[open]");
+  if (d && bad) {
+    let p = d.querySelector(".dialog-error");
+    if (!p) {
+      p = el("p", { class: "dialog-error", role: "alert" });
+      d.querySelector(".actions-row").before(p);
+    }
+    p.textContent = text;
+    return;
+  }
+  const t = el("div", { class: `toast${bad ? " bad" : ""}`, role: bad ? "alert" : "status" }, el("span", {}, text));
+  const close = () => t.remove();
+  t.append(el("button", { type: "button", "aria-label": "Dismiss", onclick: close }, "✕"));
+  $("toasts").append(t);
+  setTimeout(close, bad ? 9000 : 4000);
 }
 
-function show(section) {
-  for (const s of ["enrol", "signin", "home"]) $(s).hidden = s !== section;
+async function act(f) {
+  if (!$("gate").hidden) $("gate-message").hidden = true;
+  try {
+    await f();
+  } catch (e) {
+    // The browser's own dialog was dismissed or timed out.
+    toast(e.name === "NotAllowedError" ? "The passkey request was cancelled." : e.message, true);
+  }
 }
 
-function cell(row, text) {
-  const td = row.insertCell();
-  td.textContent = text;
-  return td;
+// ---- Dialogs ----
+
+function wireDialogs() {
+  for (const d of document.querySelectorAll("dialog")) {
+    for (const c of d.querySelectorAll("[data-close]")) c.onclick = () => d.close();
+    // A click on the backdrop closes it, as Escape does.
+    d.addEventListener("click", (e) => {
+      if (e.target === d) d.close();
+    });
+  }
 }
+
+function open(id) {
+  const d = $(id);
+  d.querySelector(".dialog-error")?.remove();
+  d.querySelector("form")?.reset();
+  d.showModal();
+  d.querySelector("input:not([type=hidden]):not([type=radio]), select")?.focus();
+  return d;
+}
+
+// A form in a dialog: its data to `f`, the dialog closed once `f` succeeds.
+function dialogForm(id, f) {
+  const d = $(id);
+  const form = d.querySelector("form");
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    const data = Object.fromEntries(new FormData(form));
+    const submit = form.querySelector("button.primary");
+    submit.disabled = true;
+    act(async () => {
+      try {
+        await f(data);
+        d.close();
+      } finally {
+        submit.disabled = false;
+      }
+    });
+  };
+}
+
+// Asks before something that cannot be undone; resolves to whether to go on.
+function ask(title, body, yes) {
+  $("confirm-title").textContent = title;
+  $("confirm-body").textContent = body;
+  $("confirm-yes").textContent = yes;
+  const d = $("dlg-confirm");
+  return new Promise((resolve) => {
+    let answer = false;
+    $("confirm-yes").onclick = () => {
+      answer = true;
+      d.close();
+    };
+    $("confirm-no").onclick = () => d.close();
+    d.addEventListener("close", () => resolve(answer), { once: true });
+    d.querySelector(".dialog-error")?.remove();
+    d.showModal();
+    $("confirm-no").focus();
+  });
+}
+
+// A secret shown once: a new token, or an enrolment link.
+function showOnce(title, what, value, hint) {
+  $("secret-title").textContent = title;
+  $("secret-what").textContent = what;
+  $("secret-value").textContent = value;
+  $("secret-hint").textContent = hint;
+  $("dlg-secret").showModal();
+  $("secret-copy").focus();
+}
+
+// ---- Passkeys ----
 
 async function register(code) {
   const { ceremony, options } = await call("POST", "/api/enrol/start", { code });
@@ -84,60 +216,178 @@ async function signIn() {
   });
 }
 
-async function home() {
-  let me;
+// ---- What the page knows ----
+
+// me: /api/me; all: /api/people (people, tokens, Claude accounts, what may be changed);
+// seen: /api/activity; refusals; pol: /api/policies. Fetched together, drawn by view.
+let me = null, all = null, seen = null, refusals = [], pol = null;
+let editing = null; // the stored policy open in the editor, by id
+
+// The views and who sees them.
+const VIEWS = {
+  overview: (m) => m.audit,
+  people: (m) => m.people || m.audit,
+  clients: (m) => m.tokens || m.own_clients || m.audit,
+  nodes: (m) => m.tokens || m.audit,
+  claude: (m) => m.tokens,
+  policies: (m) => m.audit || m.policies,
+  refusals: (m) => m.audit,
+  account: () => true,
+};
+const allowed = (v) => me && VIEWS[v] && VIEWS[v](me.may);
+
+function gate(section) {
+  $("app").hidden = true;
+  $("gate").hidden = false;
+  for (const s of ["enrol", "signin"]) $(s).hidden = s !== section;
+}
+
+async function load() {
   try {
     me = await call("GET", "/api/me");
   } catch (e) {
-    if (e.status !== 401) say(e.message);
-    $("who").hidden = true;
-    show("signin");
+    me = null;
+    gate("signin");
+    if (e.status !== 401) toast(e.message, true);
     return;
   }
-  $("person").textContent = me.person;
-  $("who").hidden = false;
-  show("home");
-  const keys = $("passkeys");
-  keys.replaceChildren();
-  for (const k of me.passkeys) {
-    const row = keys.insertRow();
-    cell(row, when(k.created_ms));
-    cell(row, when(k.last_used_ms));
-    const remove = document.createElement("button");
-    remove.textContent = "Remove";
-    remove.className = "quiet";
-    remove.onclick = () => act(async () => {
-      if (!confirm("Remove this passkey? It will no longer sign in to this hub.")) return;
-      await call("DELETE", "/api/passkeys/" + encodeURIComponent(k.id));
-      await home();
-    });
-    row.insertCell().append(remove);
-  }
-  $("manage").hidden = !(me.may.people || me.may.tokens || me.may.own_clients);
-  if (!$("manage").hidden) await manage(me);
-  $("policies").hidden = !(me.may.audit || me.may.policies);
-  if (!$("policies").hidden) await policies();
-  $("audit").hidden = !me.may.audit;
-  if (me.may.audit) {
-    await activity();
-    const { refusals } = await call("GET", "/api/refusals");
-    const rows = $("refusals");
-    rows.replaceChildren();
-    for (const r of refusals) {
-      const row = rows.insertRow();
-      cell(row, when(r.time_ms));
-      cell(row, r.principal);
-      cell(row, r.action);
-      cell(row, r.resource).title = r.reason;
-    }
-    $("no-refusals").hidden = refusals.length > 0;
-  }
+  const may = me.may;
+  [all, seen, refusals, pol] = await Promise.all([
+    call("GET", "/api/people"),
+    may.audit ? call("GET", "/api/activity") : null,
+    may.audit ? call("GET", "/api/refusals").then((r) => r.refusals) : [],
+    may.audit || may.policies ? call("GET", "/api/policies") : null,
+  ]);
+  $("gate").hidden = true;
+  $("app").hidden = false;
+  render();
 }
+
+// The activity and refusals again, every half minute while the page is in view.
+async function refresh() {
+  if (!me || !me.may.audit) return;
+  [seen, refusals] = await Promise.all([call("GET", "/api/activity"), call("GET", "/api/refusals").then((r) => r.refusals)]);
+  render();
+}
+
+function render() {
+  const may = me.may;
+  const mine = all.people.find((p) => p.name === me.person);
+  $("who-name").textContent = me.person;
+  $("who-initial").textContent = me.person.slice(0, 1);
+  $("who-role").textContent = mine ? (mine.owner ? "admin, the hub's owner" : mine.role) : "";
+  for (const a of document.querySelectorAll("#nav a")) a.hidden = !allowed(a.dataset.view);
+  const can = {
+    people: may.people,
+    clients: may.tokens || may.own_clients,
+    tokens: may.tokens,
+    policies: pol && pol.may_edit,
+  };
+  for (const b of document.querySelectorAll("[data-may]")) b.hidden = !can[b.dataset.may];
+  for (const th of document.querySelectorAll("th[data-audit]")) th.hidden = !seen;
+  counts();
+  if (may.audit) overview();
+  people();
+  callers("client");
+  callers("node");
+  claude();
+  if (pol) policies();
+  refusalList();
+  passkeys();
+  route();
+}
+
+let shown = null; // the view on screen
+
+function route() {
+  if (!me) return;
+  let v = location.hash.replace(/^#\/?/, "");
+  if (!allowed(v)) v = ["overview", "clients", "account"].find(allowed);
+  for (const s of document.querySelectorAll("main.view > section")) s.hidden = s.dataset.view !== v;
+  if (v !== shown) {
+    // a new view starts at its top, its tab in sight in the strip on a phone
+    if (shown !== null) window.scrollTo(0, 0);
+    document.querySelector(`#nav a[data-view="${v}"]`).scrollIntoView({ block: "nearest", inline: "nearest" });
+    shown = v;
+  }
+  for (const a of document.querySelectorAll("#nav a")) {
+    if (a.dataset.view === v) a.setAttribute("aria-current", "page");
+    else a.removeAttribute("aria-current");
+  }
+  document.title = `${document.querySelector(`#nav a[data-view="${v}"] span`).textContent} · saarthi hub`;
+}
+
+function counts() {
+  const set = (k, v) => (document.querySelector(`[data-count="${k}"]`).textContent = v || "");
+  const now = seen ? seen.now_ms : Date.now();
+  set("people", (seen ? seen.people : all.people.filter((p) => !p.offboarded_ms)).length);
+  set("clients", rowsOf("client").filter((r) => r.active).length);
+  const nodes = rowsOf("node").filter((r) => r.active);
+  set("nodes", seen ? `${nodes.filter((r) => r.act && r.act.connected).length}/${nodes.length}` : nodes.length);
+  set("claude", all.claude.filter((c) => !c.revoked_ms).length);
+  set("refusals", refusals.filter((r) => r.time_ms > now - DAY).length);
+}
+
+// ---- Overview ----
+
+function overview() {
+  const now = seen.now_ms;
+  const nodes = seen.nodes, clients = seen.clients;
+  const up = nodes.filter((n) => n.connected);
+  $("t-nodes").textContent = `${up.length} / ${nodes.length}`;
+  $("t-nodes-sub").textContent = nodes.length === up.length ? (nodes.length ? "all connected" : "none yet") : `${plural(nodes.length - up.length, "node")} offline`;
+  const openC = clients.reduce((a, c) => a + c.open, 0), openN = nodes.reduce((a, n) => a + n.open, 0);
+  $("t-open").textContent = openC + openN;
+  $("t-open-sub").textContent = `${openC} from clients, ${openN} from nodes`;
+  $("t-people").textContent = seen.people.length;
+  const today = seen.people.filter((p) => p.last_signin_ms && p.last_signin_ms > now - DAY).length;
+  $("t-people-sub").textContent = `${today} signed in today`;
+  const recent = refusals.filter((r) => r.time_ms > now - DAY);
+  $("t-refusals").textContent = recent.length;
+  $("t-refusals-sub").textContent = refusals.length ? `latest ${ago(refusals[0].time_ms, now)}` : "none recorded";
+
+  const notes = [];
+  const down = nodes.filter((n) => !n.connected);
+  if (down.length) notes.push(el("div", { class: "note warn" }, `Offline: ${down.map((n) => n.name).join(", ")}. `, el("a", { href: "#/nodes" }, "Nodes")));
+  if (me.may.tokens && !all.secrets_key) notes.push(el("div", { class: "note warn" }, "The hub has no secrets key, so Claude accounts can be added only to its token file."));
+  $("attention").replaceChildren(...notes);
+
+  const byState = [...nodes].sort((a, b) => b.connected - a.connected || a.name.localeCompare(b.name));
+  $("o-nodes").replaceChildren(
+    ...byState.map((n) =>
+      el("li", {},
+        el("span", { class: `dot${n.connected ? " ok" : ""}`, title: n.connected ? "connected" : "offline" }),
+        el("span", { class: "grow" }, el("span", { class: "name" }, n.name), " ", el("span", { class: "muted small" }, n.app ? `in ${n.app}` : n.version || "")),
+        el("span", { class: "muted small", title: when(n.last_ms) }, ago(n.last_ms, now))),
+    ),
+    ...(nodes.length ? [] : [el("li", { class: "none" }, "No nodes yet.")]),
+  );
+  const total = (c) => c.calls.reduce((a, b) => a + b, 0);
+  const busy = [...clients].sort((a, b) => total(b) - total(a)).slice(0, 5);
+  $("o-clients").replaceChildren(
+    ...busy.map((c) =>
+      el("li", {},
+        el("span", { class: "grow" }, el("span", { class: "name" }, c.name), " ", el("span", { class: "muted small" }, c.person)),
+        sparkline(c.calls, seen.first_hour_ms),
+        el("span", { class: "muted small num" }, String(total(c))))),
+    ...(clients.length ? [] : [el("li", { class: "none" }, "No clients yet.")]),
+  );
+  $("o-refusals").replaceChildren(
+    ...refusals.slice(0, 5).map((r) =>
+      el("li", { title: r.reason },
+        el("span", { class: "grow" }, el("span", { class: "name" }, r.action), " ", el("span", { class: "muted" }, `by ${short(r.principal)} on ${short(r.resource)}`)),
+        el("span", { class: "muted small", title: when(r.time_ms) }, ago(r.time_ms, now)))),
+    ...(refusals.length ? [] : [el("li", { class: "none" }, "The policies have refused nothing.")]),
+  );
+}
+
+// `Saarthi::Client::"pixel"` as `Client pixel`.
+const short = (uid) => (uid || "").replace(/^Saarthi::/, "").replace(/::"(.*)"$/, " $1");
 
 // Calls per hour as bars, oldest first; a bar's height is its share of the busiest hour.
 function sparkline(counts, firstHourMs) {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  const w = 2, h = 24, max = Math.max(1, ...counts);
+  const w = 2, h = 22, max = Math.max(1, ...counts);
   svg.setAttribute("viewBox", `0 0 ${counts.length * w} ${h}`);
   svg.setAttribute("preserveAspectRatio", "none");
   svg.setAttribute("class", "spark");
@@ -155,198 +405,261 @@ function sparkline(counts, firstHourMs) {
     svg.append(bar);
   });
   const total = counts.reduce((a, b) => a + b, 0);
-  const box = document.createElement("div");
-  box.className = "spark-box";
-  box.title = `${total} calls in 7 days, busiest hour ${Math.max(...counts)}`;
-  box.append(svg);
-  return box;
+  return el("div", { class: "spark-box", title: `${total} calls in 7 days, busiest hour ${Math.max(...counts)}` }, svg);
 }
 
-function callerCells(row, c, now, first) {
-  cell(row, c.last_ms ? `${c.last_call}, ${ago(c.last_ms, now)}` : "never").title = when(c.last_ms);
-  cell(row, c.address || "");
-  cell(row, String(c.open)).className = c.open ? "num live" : "num";
-  cell(row, String(c.launched)).className = "num";
-  row.insertCell().append(sparkline(c.calls, first));
-}
+// ---- People ----
 
-async function activity() {
-  const a = await call("GET", "/api/activity");
-  const now = a.now_ms, first = a.first_hour_ms;
-  const people = $("people");
-  people.replaceChildren();
-  for (const p of a.people) {
-    const row = people.insertRow();
-    cell(row, p.person);
-    cell(row, String(p.passkeys)).className = "num";
-    cell(row, ago(p.last_signin_ms, now)).title = when(p.last_signin_ms);
-    cell(row, String(p.clients)).className = "num";
-    cell(row, String(p.nodes)).className = "num";
-  }
-  const clients = $("clients");
-  clients.replaceChildren();
-  for (const c of a.clients) {
-    const row = clients.insertRow();
-    cell(row, c.name);
-    callerCells(row, c, now, first);
-  }
-  const nodes = $("nodes");
-  nodes.replaceChildren();
-  for (const n of a.nodes) {
-    const row = nodes.insertRow();
-    cell(row, n.app ? `${n.name} (in ${n.app})` : n.name);
-    cell(row, n.connected ? `connected${n.version ? ", " + n.version : ""}` : "offline").className = n.connected ? "live" : "";
-    callerCells(row, n, now, first);
-  }
-}
-
-// A secret shown once: a new token, or an enrolment link.
-function showOnce(what, value, hint) {
-  $("shown-what").textContent = what;
-  $("shown-value").textContent = value;
-  $("shown-hint").textContent = hint;
-  $("shown").hidden = false;
-  $("shown").scrollIntoView({ block: "nearest" });
-}
-
-function button(text, f) {
-  const b = document.createElement("button");
-  b.textContent = text;
-  b.className = "quiet";
-  b.type = "button";
-  b.onclick = () => act(f);
-  return b;
-}
-
-function form(id, f) {
-  $(id).onsubmit = (e) => {
-    e.preventDefault();
-    const data = Object.fromEntries(new FormData($(id)));
-    act(async () => {
-      await f(data);
-      $(id).reset();
-    });
-  };
-}
-
-async function manage(me) {
-  const all = await call("GET", "/api/people");
-  const may = all.may;
+// Whom a new token or account may be for: anyone, to one who manages; else oneself.
+function forWhom(select) {
   const active = all.people.filter((p) => !p.offboarded_ms).map((p) => p.name);
-  // Whom a new token or account may be for: anyone, to one who manages; else oneself.
-  for (const sel of document.querySelectorAll('select[name="person"]')) {
-    sel.replaceChildren(...(may.people || may.tokens ? active : [me.person]).map((n) => new Option(n, n, n === me.person, n === me.person)));
-  }
-  const kind = document.querySelector('#add-token select[name="kind"]');
-  kind.querySelector('option[value="node"]').disabled = !may.tokens;
+  const names = all.may.people || all.may.tokens ? active : [me.person];
+  select.replaceChildren(...names.map((n) => new Option(n, n, n === me.person, n === me.person)));
+}
 
-  $("people-admin").hidden = !may.people;
-  const people = $("people-list");
-  people.replaceChildren();
-  for (const p of all.people) {
-    const row = people.insertRow();
-    cell(row, p.name);
-    cell(row, p.role);
-    cell(row, p.owner ? "the hub's start" : when(p.created_ms));
-    const actions = row.insertCell();
-    actions.className = "actions";
+function people() {
+  const now = seen ? seen.now_ms : Date.now();
+  const q = $("people-filter").value.trim().toLowerCase();
+  const gone = $("people-gone").checked;
+  const counts = new Map((seen ? seen.people : []).map((p) => [p.person, p]));
+  // One who may only read the audit sees everyone from the activity, without roles.
+  const list = all.may.people ? all.people : seen ? seen.people.map((p) => all.people.find((x) => x.name === p.person) || { name: p.person }) : all.people;
+  const rows = [];
+  for (const p of list) {
+    if (p.offboarded_ms && !gone) continue;
+    if (!matches(q, p.name)) continue;
+    const c = counts.get(p.name);
+    const tr = el("tr", { class: p.offboarded_ms ? "gone" : "" });
+    const name = el("td", {}, el("span", { class: "name" }, p.name), p.name === me.person ? el("span", { class: "sub" }, "you") : null);
+    const role = td({}, p.owner ? pill("owner", "accent", "the hub's owner, an admin") : p.role ? pill(p.role, p.role === "admin" ? "accent" : "") : "");
+    const actions = td({ class: "actions" });
     if (p.offboarded_ms) {
-      row.className = "muted";
-      actions.textContent = `offboarded ${when(p.offboarded_ms)}`;
-      actions.append(button("Onboard again", async () => {
-        const r = await call("POST", "/api/people", { name: p.name, role: p.role });
-        showOnce(`${p.name} is back. Send them this one-time link to register a passkey:`, r.link, `It works once, until ${when(r.expires_ms)}.`);
-        await home();
-      }));
-    } else {
+      actions.append(el("span", { class: "muted small", title: p.offboarded_by || "" }, `offboarded ${ago(p.offboarded_ms, now)} `));
+      if (all.may.people) {
+        actions.append(button("Onboard again", async () => {
+          const r = await call("POST", "/api/people", { name: p.name, role: p.role });
+          await load();
+          showOnce(`${p.name} is back`, "Send them this one-time link to register a passkey:", r.link, `It works once, until ${when(r.expires_ms)}.`);
+        }));
+      }
+    } else if (all.may.people) {
       actions.append(button("New link", async () => {
         const r = await call("POST", `/api/people/${encodeURIComponent(p.name)}/link`, {});
-        showOnce(`A one-time link that registers a passkey for ${p.name}:`, r.link, `It works once, until ${when(r.expires_ms)}.`);
+        showOnce("A one-time link", `It registers a passkey for ${p.name} on the device they open it on:`, r.link, `It works once, until ${when(r.expires_ms)}.`);
       }));
       if (!p.owner && p.name !== me.person) {
         actions.append(button("Offboard", async () => {
-          if (!confirm(`Offboard ${p.name}? Every token they hold is revoked and their passkeys removed.`)) return;
+          const held = c ? ` They hold ${plural(c.clients, "client")} and ${plural(c.nodes, "node")}.` : "";
+          if (!(await ask(`Offboard ${p.name}?`, `Every token they hold is revoked and what it has open closes, and their passkeys, sign-ins and Claude accounts go.${held} Their sessions stay in history.`, "Offboard"))) return;
           await call("POST", `/api/people/${encodeURIComponent(p.name)}/offboard`, {});
-          await home();
-        }));
+          await load();
+          toast(`${p.name} is offboarded.`);
+        }, "danger ghost small"));
       }
     }
+    tr.append(
+      name,
+      role,
+      td({ class: "num" }, c ? String(c.passkeys) : "–"),
+      c ? timeCell(c.last_signin_ms, now) : td({}, "–"),
+      td({ class: "num" }, c ? String(c.clients) : "–"),
+      td({ class: "num" }, c ? String(c.nodes) : "–"),
+      td({ class: "opt", title: p.created_by || "" }, p.owner ? "the start" : p.created_ms ? new Date(p.created_ms).toLocaleDateString() : "–"),
+      actions,
+    );
+    rows.push(tr);
   }
-
-  const tokens = $("token-list");
-  tokens.replaceChildren();
-  for (const t of all.tokens) {
-    const row = tokens.insertRow();
-    cell(row, t.kind);
-    cell(row, t.app ? `${t.name} (in ${t.app})` : t.name);
-    cell(row, t.person);
-    cell(row, t.bootstrap ? "from the file" : when(t.created_ms)).title = t.created_by;
-    const state = cell(row, t.revoked_ms ? `revoked ${when(t.revoked_ms)}` : "active");
-    if (t.revoked_ms) {
-      row.className = "muted";
-      state.title = t.revoked_by || "";
-      row.insertCell();
-      continue;
-    }
-    const buttons = row.insertCell();
-    buttons.className = "actions";
-    if (!t.bootstrap) {
-      buttons.append(button("Rotate", async () => {
-        if (!confirm(`A new token for ${t.kind} ${t.name}? The one it holds stops working now.`)) return;
-        const r = await call("POST", `/api/tokens/${encodeURIComponent(t.id)}/rotate`, {});
-        showOnce(`The new token for ${t.kind} ${t.name}:`, r.token, "Copy it now: the hub keeps only its hash. The old one no longer works.");
-        await home();
-      }));
-    }
-    buttons.append(button("Revoke", async () => {
-      const file = t.bootstrap ? " It stays revoked while its line is in the token file." : "";
-      if (!confirm(`Revoke the token of ${t.kind} ${t.name}? It stops working now, and what it has open closes.${file}`)) return;
-      await call("POST", `/api/tokens/${encodeURIComponent(t.id)}/revoke`, {});
-      await home();
-    }));
-  }
-
-  $("claude-admin").hidden = !may.tokens;
-  const claude = $("claude-list");
-  claude.replaceChildren();
-  for (const c of all.claude) {
-    const row = claude.insertRow();
-    cell(row, c.name);
-    cell(row, c.person);
-    cell(row, c.bootstrap ? "from the file" : when(c.created_ms));
-    if (c.revoked_ms) {
-      row.className = "muted";
-      cell(row, `revoked ${when(c.revoked_ms)}`).title = c.revoked_by || "";
-      row.insertCell();
-      continue;
-    }
-    cell(row, "active");
-    const buttons = row.insertCell();
-    buttons.className = "actions";
-    buttons.append(button("Revoke", async () => {
-      const file = c.bootstrap ? " It stays revoked until the token file has another token under this name." : "";
-      if (!confirm(`Stop relaying under the Claude account ${c.name}?${file}`)) return;
-      await call("POST", `/api/claude/${encodeURIComponent(c.name)}/revoke`, {});
-      await home();
-    }));
-  }
-  const addClaude = document.querySelector("#add-claude button");
-  addClaude.disabled = !all.secrets_key;
-  $("claude-hint").textContent = all.secrets_key
-    ? "The token is kept encrypted under the hub's secrets key and never shown again."
-    : "The hub has no secrets key (--secrets-key-file), so it cannot keep a Claude token added here.";
+  fill("people-rows", rows, "people-empty", q ? "No one matches." : "No one yet.");
 }
 
-// The policies (phase item 21): what the page knows for trying a request, kept between calls.
-let known = { entities: {} };
+// ---- Clients and nodes ----
 
-function editPolicy(id, text, existing) {
+// One row per name: its live token (from /api/people, as far as this person may see) and
+// its activity (with ViewAudit). A name whose tokens are all revoked has no activity.
+function rowsOf(kind) {
+  const by = new Map();
+  for (const a of seen ? (kind === "client" ? seen.clients : seen.nodes) : []) by.set(a.name, { name: a.name, person: a.person, act: a, token: null });
+  for (const t of all.tokens.filter((t) => t.kind === kind && !t.revoked_ms)) {
+    const r = by.get(t.name) || { name: t.name, person: t.person, act: null, token: null };
+    r.token = t;
+    r.person = t.person;
+    by.set(t.name, r);
+  }
+  return [...by.values()].map((r) => ({ ...r, active: true })).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function mayChange(t) {
+  return t.kind === "node" ? all.may.tokens : all.may.tokens || (all.may.own_clients && t.person === me.person);
+}
+
+function tokenCell(t, now) {
+  if (!t) return td({ class: "muted" }, "–");
+  if (t.revoked_ms) return td({ title: t.revoked_by || "" }, pill(`revoked ${ago(t.revoked_ms, now)}`, "bad"));
+  if (t.bootstrap) return td({}, pill("file", "", "a line of the token file"));
+  return td({ title: `added ${when(t.created_ms)}${t.created_by ? " by " + short(t.created_by) : ""}` }, el("span", { class: "muted small nowrap" }, `added ${ago(t.created_ms, now)}`));
+}
+
+function tokenActions(t) {
+  const cell = td({ class: "actions" });
+  if (!t || t.revoked_ms || !mayChange(t)) return cell;
+  const what = `${t.kind} ${t.name}`;
+  if (!t.bootstrap) {
+    cell.append(button("Rotate", async () => {
+      if (!(await ask(`Rotate the token of ${what}?`, "It gets a new token under the same name. The one it holds stops working now.", "Rotate"))) return;
+      const r = await call("POST", `/api/tokens/${encodeURIComponent(t.id)}/rotate`, {});
+      await load();
+      showOnce(`The new token for ${what}`, "Copy it now: the hub keeps only its hash. The old one no longer works.", r.token, t.kind === "node" ? "Give it to saarthi node serve --token-file." : "Give it to ctl (token_file in ctl.toml) or the app.");
+    }));
+  }
+  cell.append(button("Revoke", async () => {
+    const file = t.bootstrap ? " It stays revoked while its line is in the token file; only editing the file replaces it." : "";
+    if (!(await ask(`Revoke the token of ${what}?`, `It stops working now, and what it has open closes.${file}`, "Revoke"))) return;
+    await call("POST", `/api/tokens/${encodeURIComponent(t.id)}/revoke`, {});
+    await load();
+    toast(`${what} is revoked.`);
+  }, "danger ghost small"));
+  return cell;
+}
+
+function callers(kind) {
+  const plural_ = kind + "s";
+  const now = seen ? seen.now_ms : Date.now();
+  const q = $(`${plural_}-filter`).value.trim().toLowerCase();
+  const rows = [];
+  const audit = (...cells) => (seen ? cells : []);
+  for (const r of rowsOf(kind)) {
+    if (!matches(q, r.name, r.person, r.token && r.token.app, r.act && r.act.app)) continue;
+    const a = r.act;
+    const app = (a && a.app) || (r.token && r.token.app);
+    const sub = kind === "node" ? [app && `in ${app}`, a && a.version].filter(Boolean).join(" · ") : "";
+    const tr = el("tr", {}, nameCell(r.name, sub));
+    tr.append(td({}, r.person));
+    if (kind === "node") tr.append(...audit(td({}, a && a.connected ? pill("connected", "ok") : pill("offline"))));
+    tr.append(
+      ...audit(
+        a && a.last_ms ? td({ title: when(a.last_ms) }, el("span", {}, a.last_call), el("span", { class: "sub" }, ago(a.last_ms, now))) : td({ class: "muted" }, "never"),
+        td({ class: "opt" }, (a && a.address) || ""),
+        td({ class: a && a.open ? "num live" : "num" }, a ? String(a.open) : "–"),
+        td({ class: "num opt" }, a ? String(a.launched) : "–"),
+        td({ class: "opt" }, a ? sparkline(a.calls, seen.first_hour_ms) : ""),
+      ),
+      tokenCell(r.token, now),
+      tokenActions(r.token),
+    );
+    rows.push(tr);
+  }
+  if ($(`${plural_}-revoked`).checked) {
+    for (const t of all.tokens.filter((t) => t.kind === kind && t.revoked_ms)) {
+      if (!matches(q, t.name, t.person, t.app)) continue;
+      const tr = el("tr", { class: "gone" }, nameCell(t.name, t.app ? `in ${t.app}` : ""), td({}, t.person));
+      // empty under the activity's columns, hidden on a phone where those are
+      const blanks = !seen ? [] : kind === "node" ? ["", "", "opt", "", "opt", "opt"] : ["", "opt", "", "opt", "opt"];
+      for (const cls of blanks) tr.append(td({ class: cls }));
+      tr.append(tokenCell(t, now), td({}));
+      rows.push(tr);
+    }
+  }
+  fill(`${plural_}-rows`, rows, `${plural_}-empty`, q ? "Nothing matches." : `No ${plural_} yet.`);
+}
+
+function openToken(kind) {
+  const d = open("dlg-token");
+  const f = d.querySelector("form").elements;
+  f.kind.value = kind;
+  forWhom(f.person);
+  $("token-title").textContent = kind === "node" ? "Add a node" : "Add a client";
+  $("token-app").hidden = kind !== "node";
+  $("token-hint").textContent =
+    kind === "node"
+      ? "The node runs sessions for this person. Its token is shown once, for saarthi node serve --token-file."
+      : "The client acts as this person. Its token is shown once, for ctl or the app.";
+}
+
+// ---- Claude accounts ----
+
+function claude() {
+  const now = Date.now();
+  $("no-key").hidden = !!all.secrets_key;
+  $("claude-open").disabled = !all.secrets_key;
+  $("claude-open").title = all.secrets_key ? "" : "The hub has no secrets key";
+  const rows = all.claude.map((c) => {
+    const tr = el("tr", { class: c.revoked_ms ? "gone" : "" }, nameCell(c.name), td({}, c.person));
+    tr.append(c.bootstrap ? td({}, pill("file", "", "from the Claude-token file")) : timeCell(c.created_ms, now));
+    if (c.revoked_ms) {
+      tr.append(td({ title: c.revoked_by || "" }, pill(`revoked ${ago(c.revoked_ms, now)}`, "bad")), td({}));
+      return tr;
+    }
+    tr.append(
+      td({}, pill("active", "ok")),
+      td({ class: "actions" }, button("Revoke", async () => {
+        const file = c.bootstrap ? " It stays revoked until the token file has another token under this name." : "";
+        if (!(await ask(`Revoke ${c.name}?`, `The hub stops relaying under this Claude account now.${file}`, "Revoke"))) return;
+        await call("POST", `/api/claude/${encodeURIComponent(c.name)}/revoke`, {});
+        await load();
+        toast(`${c.name} is revoked.`);
+      }, "danger ghost small")),
+    );
+    return tr;
+  });
+  fill("claude-rows", rows, "claude-empty", "No Claude accounts.");
+}
+
+// ---- Policies ----
+
+function policies() {
+  const p = pol;
+  $("bootstrap-what").textContent = ` ${p.bootstrap_source}`;
+  $("bootstrap-source").textContent = `Read from ${p.bootstrap_source}.`;
+  $("bootstrap-text").textContent = p.bootstrap;
+  $("stored-list").replaceChildren(
+    ...p.stored.map((s) =>
+      el("li", {},
+        el("button", { type: "button", "aria-current": s.id === editing ? "true" : undefined, onclick: () => editPolicy(s) },
+          el("span", {}, el("strong", {}, s.id), el("span", { class: "muted small" }, `${ago(s.updated_ms)}, ${short(s.updated_by)}`)),
+          el("span", { class: "muted" }, p.may_edit ? "Edit" : "View")))),
+  );
+  $("no-stored").hidden = p.stored.length > 0;
+  // Nothing open yet: a new one for an editor, else the editor stays shut.
+  if (editing === null && $("policy-edit").hidden && p.may_edit) editPolicy(null, false);
+  const t = $("try");
+  t.elements.draft.disabled = !p.may_edit || $("policy-edit").hidden;
+  const action = t.elements.action;
+  const picked = action.value;
+  action.replaceChildren(...p.actions.map((a) => new Option(a, a)));
+  if (picked) action.value = picked;
+  suggest("try-pids", t.elements.ptype.value);
+  suggest("try-rids", t.elements.rtype.value);
+}
+
+// Opens a stored policy, or a new one with null, in the editor.
+function editPolicy(s, focus = true) {
   const f = $("policy-edit");
-  f.elements.id.value = id;
-  f.elements.id.readOnly = existing;
-  f.elements.text.value = text;
-  $("policy-edit-what").textContent = existing ? `Stored policy ${id}` : "A new stored policy";
-  $("policy-status").textContent = "";
+  const edit = pol.may_edit;
+  editing = s ? s.id : null;
+  f.hidden = false;
+  f.elements.id.value = s ? s.id : "";
+  f.elements.id.readOnly = !!s || !edit;
+  f.elements.text.value = s ? s.text : "";
+  f.elements.text.readOnly = !edit;
+  $("policy-edit-what").textContent = s ? s.id : "A new stored policy";
+  $("policy-meta").textContent = s ? `set ${ago(s.updated_ms)} by ${short(s.updated_by)}` : "";
+  $("policy-status").hidden = true;
+  $("policy-delete").hidden = !(s && edit);
+  for (const b of f.querySelectorAll("#policy-check, button.primary")) b.hidden = !edit;
+  $("try").elements.draft.disabled = !edit;
+  $("bootstrap-card").hidden = true;
+  for (const b of document.querySelectorAll("#stored-list button")) {
+    if (s && b.querySelector("strong").textContent === s.id) b.setAttribute("aria-current", "true");
+    else b.removeAttribute("aria-current");
+  }
+  if (focus) (s ? f.elements.text : f.elements.id).focus({ preventScroll: true });
+}
+
+function policyStatus(ok, text) {
+  const s = $("policy-status");
+  s.className = `status ${ok ? "ok" : "bad"}`;
+  s.textContent = text;
+  s.hidden = false;
 }
 
 function draft() {
@@ -356,176 +669,198 @@ function draft() {
 }
 
 function suggest(list, kind) {
-  const ids = kind === "Hub" ? ["hub"] : known.entities[kind] || [];
+  const ids = kind === "Hub" ? ["hub"] : (pol && pol.entities[kind]) || [];
   $(list).replaceChildren(...ids.map((i) => new Option(i, i)));
 }
 
-async function policies() {
-  const p = await call("GET", "/api/policies");
-  known = p;
-  $("bootstrap-what").textContent = `Bootstrap policies, ${p.bootstrap_source}`;
-  $("bootstrap-text").textContent = p.bootstrap;
-  const list = $("stored-list");
-  list.replaceChildren();
-  for (const s of p.stored) {
-    const row = list.insertRow();
-    cell(row, s.id);
-    cell(row, `${when(s.updated_ms)}, ${s.updated_by}`);
-    const actions = row.insertCell();
-    actions.className = "actions";
-    if (p.may_edit) {
-      actions.append(button("Edit", async () => {
-        editPolicy(s.id, s.text, true);
-        $("policy-edit").scrollIntoView({ block: "nearest" });
-      }));
-      actions.append(button("Delete", async () => {
-        if (!confirm(`Delete the stored policy ${s.id}? It stops applying now.`)) return;
-        await call("DELETE", `/api/policies/${encodeURIComponent(s.id)}`);
-        await policies();
-      }));
-    }
-  }
-  $("no-stored").hidden = p.stored.length > 0;
-  $("policy-edit").hidden = !p.may_edit;
-  const t = $("try");
-  t.elements.draft.disabled = !p.may_edit;
-  const action = t.elements.action;
-  const picked = action.value;
-  action.replaceChildren(...p.actions.map((a) => new Option(a, a)));
-  if (picked) action.value = picked;
-  suggest("try-pids", t.elements.ptype.value);
-  suggest("try-rids", t.elements.rtype.value);
-}
-
 function verdict(label, r) {
-  const p = document.createElement("p");
-  const b = document.createElement("strong");
-  b.textContent = r.allowed ? "allowed" : "refused";
-  b.className = r.allowed ? "allow" : "deny";
   const by = r.reasons.map((x) => (x.part === "bootstrap" ? `bootstrap ${x.policy}` : `stored ${x.part} (${x.policy})`));
-  const why = r.reasons.length ? ` by ${by.join(", ")}` : r.allowed ? "" : ": no policy permits it";
-  p.append(`${label}: `, b, why);
-  for (const e of r.errors) {
-    const err = document.createElement("p");
-    err.className = "hint";
-    err.textContent = e;
-    p.append(err);
-  }
-  return p;
+  const why = r.reasons.length ? `by ${by.join(", ")}` : r.allowed ? "" : "no policy permits it";
+  return el("div", { class: "verdict" },
+    pill(r.allowed ? "allowed" : "refused", r.allowed ? "ok" : "bad"),
+    el("div", { class: "what" },
+      el("strong", {}, label), why ? el("span", { class: "muted" }, ` ${why}`) : null,
+      ...r.errors.map((e) => el("div", { class: "errors" }, e))));
 }
 
-$("try").elements.ptype.onchange = (e) => suggest("try-pids", e.target.value);
-$("try").elements.rtype.onchange = (e) => {
-  suggest("try-rids", e.target.value);
-  if (e.target.value === "Hub") $("try").elements.rid.value = "hub";
-};
-$("try").onsubmit = (e) => {
-  e.preventDefault();
-  act(async () => {
-    const f = $("try").elements;
-    const body = {
-      principal: { type: f.ptype.value, id: f.pid.value.trim() },
-      action: f.action.value,
-      resource: { type: f.rtype.value, id: f.rid.value.trim() },
-    };
-    const ctx = f.context.value.trim();
-    if (ctx) {
-      try {
-        body.context = JSON.parse(ctx);
-      } catch {
-        throw new Error("The context is not JSON.");
+function wirePolicies() {
+  const t = $("try");
+  t.elements.ptype.onchange = (e) => suggest("try-pids", e.target.value);
+  t.elements.rtype.onchange = (e) => {
+    suggest("try-rids", e.target.value);
+    if (e.target.value === "Hub") t.elements.rid.value = "hub";
+  };
+  t.onsubmit = (e) => {
+    e.preventDefault();
+    act(async () => {
+      const f = t.elements;
+      const body = {
+        principal: { type: f.ptype.value, id: f.pid.value.trim() },
+        action: f.action.value,
+        resource: { type: f.rtype.value, id: f.rid.value.trim() },
+      };
+      const ctx = f.context.value.trim();
+      if (ctx) {
+        try {
+          body.context = JSON.parse(ctx);
+        } catch {
+          throw new Error("The context is not JSON.");
+        }
       }
-    }
-    if (f.draft.checked) {
-      const d = draft();
-      if (!d) throw new Error("Give the policy being edited an id first.");
-      body.draft = d;
-    }
-    const r = await call("POST", "/api/policies/try", body);
-    const out = $("try-result");
-    out.replaceChildren(verdict("Now", r.now));
-    if (r.draft) out.append(verdict("With the policy being edited", r.draft));
-    out.hidden = false;
-  });
-};
-$("policy-check").onclick = () => act(async () => {
-  const d = draft();
-  if (!d) throw new Error("Give the policy an id first.");
-  const r = await call("POST", "/api/policies/check", d);
-  $("policy-status").textContent = r.fits ? "It fits the schema." : r.error;
-});
-$("policy-new").onclick = () => editPolicy("", "", false);
-$("policy-edit").onsubmit = (e) => {
-  e.preventDefault();
-  act(async () => {
+      if (f.draft.checked) {
+        const d = draft();
+        if (!d) throw new Error("Give the policy being edited an id first.");
+        body.draft = d;
+      }
+      const r = await call("POST", "/api/policies/try", body);
+      const out = $("try-result");
+      out.replaceChildren(verdict("In force now", r.now));
+      if (r.draft) out.append(verdict("With the policy being edited", r.draft));
+      out.hidden = false;
+      out.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    });
+  };
+  $("policy-check").onclick = () => act(async () => {
     const d = draft();
-    await call("PUT", `/api/policies/${encodeURIComponent(d.id)}`, { text: d.text });
-    editPolicy(d.id, d.text, true);
-    $("policy-status").textContent = `Saved; ${d.id} is in force.`;
-    await policies();
+    if (!d) throw new Error("Give the policy an id first.");
+    const r = await call("POST", "/api/policies/check", d);
+    policyStatus(r.fits, r.fits ? "It fits the schema, with every other policy." : r.error);
   });
-};
-
-async function act(f) {
-  say("");
-  try {
-    await f();
-  } catch (e) {
-    // The browser's own dialog was dismissed or timed out.
-    say(e.name === "NotAllowedError" ? "The passkey request was cancelled." : e.message);
-  }
+  $("policy-new").onclick = () => editPolicy(null);
+  $("policy-delete").onclick = () => act(async () => {
+    const id = editing;
+    if (!(await ask(`Delete ${id}?`, "The stored policy stops applying now, for every client and this page.", "Delete"))) return;
+    await call("DELETE", `/api/policies/${encodeURIComponent(id)}`);
+    editing = null;
+    pol = await call("GET", "/api/policies");
+    editPolicy(null);
+    policies();
+    toast(`${id} is deleted.`);
+  });
+  $("policy-edit").onsubmit = (e) => {
+    e.preventDefault();
+    act(async () => {
+      const d = draft();
+      await call("PUT", `/api/policies/${encodeURIComponent(d.id)}`, { text: d.text });
+      pol = await call("GET", "/api/policies");
+      editPolicy(pol.stored.find((s) => s.id === d.id));
+      policies();
+      policyStatus(true, `Saved: ${d.id} is in force.`);
+    });
+  };
+  $("bootstrap-show").onclick = () => {
+    $("bootstrap-card").hidden = false;
+    $("bootstrap-card").scrollIntoView({ block: "nearest" });
+  };
+  $("bootstrap-hide").onclick = () => ($("bootstrap-card").hidden = true);
 }
 
-// The activity again every half minute while it is on screen.
-setInterval(() => {
-  if (!$("audit").hidden && !document.hidden) activity().catch(() => {});
-}, 30000);
+// ---- Refusals ----
 
-form("onboard", async (d) => {
-  const r = await call("POST", "/api/people", d);
-  showOnce(`${d.name} is onboarded. Send them this one-time link to register a passkey:`, r.link, `It works once, until ${when(r.expires_ms)}.`);
-  await home();
-});
-form("add-token", async (d) => {
-  if (d.kind !== "node") delete d.app;
-  const r = await call("POST", "/api/tokens", d);
-  showOnce(`The token for ${d.kind} ${d.name}:`, r.token, "Copy it now: the hub keeps only its hash and will not show it again.");
-  await home();
-});
-form("add-claude", async (d) => {
-  await call("POST", "/api/claude", d);
-  await home();
-});
-$("shown-copy").onclick = () => navigator.clipboard.writeText($("shown-value").textContent).then(() => say("Copied."), () => say("Select the text and copy it."));
-$("shown-done").onclick = () => {
-  $("shown").hidden = true;
-  $("shown-value").textContent = "";
-};
+function refusalList() {
+  const now = seen ? seen.now_ms : Date.now();
+  const q = $("refusals-filter").value.trim().toLowerCase();
+  const rows = refusals
+    .filter((r) => matches(q, r.principal, r.action, r.resource))
+    .map((r) => el("tr", {}, timeCell(r.time_ms, now), td({}, short(r.principal)), td({}, el("span", { class: "name" }, r.action)), td({ title: r.reason }, short(r.resource))));
+  fill("refusals-rows", rows, "refusals-empty", q ? "Nothing matches." : "The policies have refused nothing.");
+}
 
-function start() {
-  if (!window.PublicKeyCredential) say("This browser cannot use passkeys here.");
+// ---- Your passkeys ----
+
+function passkeys() {
+  const now = Date.now();
+  const last = me.passkeys.length === 1;
+  $("passkeys").replaceChildren(
+    ...me.passkeys.map((k) =>
+      el("tr", {},
+        timeCell(k.created_ms, now),
+        timeCell(k.last_used_ms, now),
+        td({ class: "actions" }, last ? el("span", { class: "muted small" }, "your only passkey") : button("Remove", async () => {
+          if (!(await ask("Remove this passkey?", "It will no longer sign in to this hub.", "Remove"))) return;
+          await call("DELETE", "/api/passkeys/" + encodeURIComponent(k.id));
+          await load();
+          toast("The passkey is removed.");
+        }, "danger ghost small")))),
+  );
+}
+
+// ---- Start ----
+
+function wire() {
+  wireDialogs();
+  wirePolicies();
+  window.addEventListener("hashchange", route);
   $("signin-go").onclick = () => act(async () => {
     await signIn();
-    await home();
+    await load();
   });
   $("signout").onclick = () => act(async () => {
     await call("POST", "/api/signout", {});
-    await home();
+    me = null;
+    gate("signin");
   });
+  for (const [input, f] of [
+    ["people-filter", people], ["people-gone", people],
+    ["clients-filter", () => callers("client")], ["clients-revoked", () => callers("client")],
+    ["nodes-filter", () => callers("node")], ["nodes-revoked", () => callers("node")],
+    ["refusals-filter", refusalList],
+  ]) $(input).addEventListener("input", f);
+
+  $("onboard-open").onclick = () => open("dlg-onboard");
+  dialogForm("dlg-onboard", async (d) => {
+    const r = await call("POST", "/api/people", d);
+    await load();
+    showOnce(`${d.name} is onboarded`, "Send them this one-time link to register a passkey:", r.link, `It works once, until ${when(r.expires_ms)}.`);
+  });
+  $("client-open").onclick = () => openToken("client");
+  $("node-open").onclick = () => openToken("node");
+  dialogForm("dlg-token", async (d) => {
+    if (d.kind !== "node") delete d.app;
+    const r = await call("POST", "/api/tokens", d);
+    await load();
+    showOnce(`The token for ${d.kind} ${d.name}`, "Copy it now: the hub keeps only its hash and will not show it again.", r.token,
+      d.kind === "node" ? "Give it to saarthi node serve --token-file." : "Give it to ctl (token_file in ctl.toml) or the app.");
+  });
+  $("claude-open").onclick = () => forWhom(open("dlg-claude").querySelector("select"));
+  dialogForm("dlg-claude", async (d) => {
+    await call("POST", "/api/claude", d);
+    await load();
+    toast(`${d.name} is added.`);
+  });
+  $("secret-copy").onclick = () =>
+    navigator.clipboard.writeText($("secret-value").textContent).then(
+      () => {
+        $("secret-copy").textContent = "Copied";
+        setTimeout(() => ($("secret-copy").textContent = "Copy"), 2000);
+      },
+      () => toast("Select the text and copy it.", true),
+    );
+  $("secret-done").onclick = () => $("dlg-secret").close();
+  $("dlg-secret").addEventListener("close", () => ($("secret-value").textContent = ""));
+
+  setInterval(() => {
+    if (!document.hidden && !$("app").hidden && !document.querySelector("dialog[open]")) refresh().catch(() => {});
+  }, 30000);
+}
+
+function start() {
+  wire();
+  if (!window.PublicKeyCredential) toast("This browser cannot use passkeys here.", true);
   const code = location.pathname === "/enrol" ? location.hash.slice(1) : "";
   if (code) {
-    show("enrol");
+    gate("enrol");
     $("enrol-go").onclick = () => act(async () => {
       await register(code);
       // The code is spent: keep it out of the address bar and history.
       history.replaceState(null, "", "/");
-      await home();
+      await load();
     });
     return;
   }
-  act(home);
+  act(load);
 }
 
 start();
 // For a test driving the page.
-window.admin = { register, signIn, home, activity, manage, policies };
+window.admin = { register, signIn, home: load, load, refresh };

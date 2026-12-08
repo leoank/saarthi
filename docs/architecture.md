@@ -210,6 +210,14 @@ One Rust binary, tonic for gRPC, sqlx on SQLite in WAL mode.
   `tests/admin.rs` with a software authenticator in the test. [[EXP-20261127-1gz93p]] ran
   it on the owner's Mac and phone with a `tailscale cert` certificate for the hub machine's
   tailnet name, given as files; a certificate for the hub's own tsnet identity is not built.
+  The page is one HTML file with a section per view (overview, people, clients, nodes,
+  Claude accounts, policies, refusals, passkeys), picked by the address's hash and shown
+  by what `/api/me` says the person may do; one load fetches `/api/me`, `/api/people`,
+  `/api/activity`, `/api/refusals` and `/api/policies` as allowed and draws every view,
+  and the activity and refusals are fetched again every 30 s. Clients and nodes are one
+  row per name, the live token from `/api/people` joined with the name's activity. Forms
+  open in `<dialog>`s and submit from the script (the CSP has `form-action 'none'` and no
+  inline styles).
 - **Monitoring (item 19).** `crates/hub/src/activity.rs`: a tower layer around both gRPC
   services names each call by its token, `client:<name>` or `node:<name>` (a call with
   no known token is left to the service to refuse), and notes the method, where it came
