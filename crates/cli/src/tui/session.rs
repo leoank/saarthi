@@ -402,7 +402,7 @@ pub fn question_lines(
 
 /// The box at the bottom: the prompt being typed, as in Claude Code, or a request of the
 /// session's waiting for an answer.
-fn input_box(sc: &Screen, waiting: &[&PendingRequest], mode: &Mode, width: usize) -> Vec<Line<'static>> {
+fn input_box(sc: &Screen, waiting: &[&PendingRequest], mode: &Mode, suggestion: &str, width: usize) -> Vec<Line<'static>> {
     let inner = width.saturating_sub(4);
     let edge = |l: &str, r: &str, c: Color| Line::from(Span::raw(format!("{l}{}{r}", "─".repeat(width.saturating_sub(2)))).fg(c));
     let side = |l: Line<'static>, c: Color| {
@@ -459,7 +459,15 @@ fn input_box(sc: &Screen, waiting: &[&PendingRequest], mode: &Mode, width: usize
     }
     let c = Color::DarkGray;
     out.push(edge("╭", "╮", c));
-    let typed = if sc.draft.is_empty() {
+    let typed = if sc.draft.is_empty() && !suggestion.is_empty() {
+        // Claude Code's suggested next prompt, dim, for Tab to take (EXP-20261209-krtvaq)
+        vec![Line::from(vec![
+            Span::raw("> ").bold(),
+            Span::raw("▏").fg(ACCENT),
+            Span::raw(suggestion.to_string()).dim().italic(),
+            Span::raw("  (tab to take)").dim(),
+        ])]
+    } else if sc.draft.is_empty() {
         vec![Line::from(vec![Span::raw("> ").bold(), Span::raw("▏").fg(ACCENT), Span::raw("type a prompt for Claude").dim()])]
     } else {
         let mut lines = wrap(&[(sc.draft.clone(), Style::new())], inner, Span::raw("> ").bold(), Span::raw("  "));
@@ -490,7 +498,8 @@ pub fn draw(
     now_ms: i64,
 ) {
     let width = area.width.saturating_sub(2) as usize;
-    let mut bottom = input_box(sc, waiting, mode, area.width as usize);
+    let suggestion = session.map(|s| s.prompt_suggestion.as_str()).unwrap_or_default();
+    let mut bottom = input_box(sc, waiting, mode, suggestion, area.width as usize);
     // the conversation keeps a few lines however tall the box
     bottom.truncate((area.height as usize).saturating_sub(6).max(3));
     let mut queued: Vec<Line<'static>> = sc

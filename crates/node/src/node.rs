@@ -141,6 +141,9 @@ pub struct Options {
     pub buffer_events: usize,
     /// Keep the machine awake while a session is busy, at start (ADR-0031).
     pub keep_awake: bool,
+    /// Ask the sessions the node starts for a suggested next prompt after each turn, as
+    /// Claude Code's terminal suggests one (EXP-20261209-krtvaq): one more request per turn.
+    pub prompt_suggestions: bool,
     /// `<state>/changes.sock` when `None`.
     pub changes_socket: Option<PathBuf>,
     /// The hooks of sandboxed sessions; `<state>/hook.sock` when `None`.
@@ -173,6 +176,7 @@ impl Options {
             wrapped_hold: Duration::from_secs(540),
             buffer_events: 200_000,
             keep_awake: false,
+            prompt_suggestions: true,
             changes_socket: None,
             hook_socket: None,
             machine: None,
@@ -291,6 +295,7 @@ impl Node {
             contained,
             sessions.clone(),
         );
+        spawner.set_prompt_suggestions(opts.prompt_suggestions);
         let sandboxed = spawner.profiles().any_sandboxed();
         let profile_dirs = spawner.claude_dirs();
         for p in spawner.profiles().all() {

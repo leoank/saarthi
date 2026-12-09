@@ -153,6 +153,18 @@ impl Sessions {
         self.entries.lock().await.get(id).map(|e| e.session.permission_mode.clone()).unwrap_or_default()
     }
 
+    /// Records the next prompt a spawned session's stream suggests, or clears it ("").
+    pub async fn set_suggestion(&self, id: &str, text: &str) {
+        let mut entries = self.entries.lock().await;
+        let Some(entry) = entries.get_mut(id) else { return };
+        let text = text.trim();
+        if entry.session.prompt_suggestion == text {
+            return;
+        }
+        entry.session.prompt_suggestion = text.to_string();
+        self.outbox.session(entry.session.clone()).await;
+    }
+
     /// Records the mode a spawned session's stream reports, or one just switched to; the hub
     /// hears of a change.
     pub async fn set_permission_mode(&self, id: &str, mode: &str) {
@@ -344,6 +356,17 @@ impl Sessions {
             entry.permission_mode = mode.to_string();
             entry.session.permission_mode = mode.to_string();
         }
+        // A suggestion holds until the next prompt (EXP-20261209-krtvaq): Claude Code makes it
+        // as a subagent of no type whose last message it is, in a terminal session.
+        match input["hook_event_name"].as_str() {
+            Some("UserPromptSubmit") => entry.session.prompt_suggestion.clear(),
+            Some("SubagentStop") => {
+                if let Some(text) = suggestion(input) {
+                    entry.session.prompt_suggestion = text;
+                }
+            }
+            _ => {}
+        }
         if input["hook_event_name"] == "SessionEnd" {
             self.end(entry).await;
         } else {
@@ -509,6 +532,26 @@ pub fn transcript_path(claude_dir: &Path, cwd: &str, session_id: &str) -> PathBu
         .join(format!("{session_id}.jsonl"))
 }
 
+/// What Claude Code's suggestion subagent tells it to answer with, in its own transcript's
+/// first lines (EXP-20261209-krtvaq): the mark that a typeless subagent is the suggestion.
+const SUGGESTION_MARK: &str = "Reply with ONLY the suggestion";
+
+/// The suggested next prompt a `SubagentStop` hook carries: the last message of a subagent of
+/// no type, short and on one line, whose transcript is the suggestion's.
+fn suggestion(input: &Value) -> Option<String> {
+    if input["agent_type"].as_str() != Some("") {
+        return None;
+    }
+    let text = input["last_assistant_message"].as_str()?.trim();
+    if text.is_empty() || text.len() > 200 || text.contains('\n') {
+        return None;
+    }
+    let path = input["agent_transcript_path"].as_str()?;
+    let mut head = vec![0u8; 64 * 1024];
+    let n = std::io::Read::read(&mut std::fs::File::open(path).ok()?, &mut head).ok()?;
+    String::from_utf8_lossy(&head[..n]).contains(SUGGESTION_MARK).then(|| text.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -555,6 +598,28 @@ mod tests {
         // Either one working makes the session busy.
         sessions.apply_registry(&[record(93263, 100, "busy"), new.clone()]).await;
         assert_eq!(drain_sessions(&mut rx).last().unwrap().status(), SessionStatus::Busy);
+    }
+
+    #[tokio::test]
+    async fn a_terminal_sessions_suggestion_comes_from_its_typeless_subagent_and_goes_at_the_next_prompt() {
+        let dir = tempfile::tempdir().unwrap();
+        let (outbox, mut rx) = Outbox::new(100);
+        let sessions = Sessions::new(dir.path().to_path_buf(), outbox, Duration::from_secs(60), Vec::new());
+        let agent = dir.path().join("agent.jsonl");
+        std::fs::write(&agent, "{\"message\": \"... Reply with ONLY the suggestion, no quotes or explanation.\"}\n").unwrap();
+        let other = dir.path().join("other.jsonl");
+        std::fs::write(&other, "{\"message\": \"Summarise the session\"}\n").unwrap();
+        let stop = |path: &std::path::Path, kind: &str, text: &str| {
+            serde_json::json!({"hook_event_name": "SubagentStop", "session_id": "s", "cwd": "/w", "agent_type": kind,
+                "agent_transcript_path": path.to_string_lossy(), "last_assistant_message": text})
+        };
+        sessions.apply_hook(&stop(&other, "", "a summary")).await;
+        sessions.apply_hook(&stop(&agent, "general-purpose", "a real agent's answer")).await;
+        assert!(drain_sessions(&mut rx).iter().all(|s| s.prompt_suggestion.is_empty()), "not a suggestion's");
+        sessions.apply_hook(&stop(&agent, "", "commit this")).await;
+        assert_eq!(drain_sessions(&mut rx).last().unwrap().prompt_suggestion, "commit this");
+        sessions.apply_hook(&serde_json::json!({"hook_event_name": "UserPromptSubmit", "session_id": "s", "cwd": "/w"})).await;
+        assert_eq!(drain_sessions(&mut rx).last().unwrap().prompt_suggestion, "", "gone at the next prompt");
     }
 
     #[test]

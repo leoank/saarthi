@@ -47,6 +47,7 @@ Useful flags (all of them are in the [command line reference](../reference/cli.m
 | Flag | What it does |
 |---|---|
 | `--claude-usage` | Report your Claude rate-limit usage as health, polled every five minutes. See [Rate limits](../using/health.md#rate-limits). Off by default. |
+| `--no-prompt-suggestions` | Do not ask the sessions this node starts for a suggested next prompt after each turn. By default they are asked, as Claude Code's own terminal asks, and the app and `saarthi tui` offer it in the prompt box; each costs one more request on the session's Claude account. (`promptSuggestions = false` in the home-manager module.) |
 | `--keep-awake` | Keep the machine from idle-sleeping while any session is busy (`caffeinate -i` on macOS, a `systemd-inhibit` lock on Linux where polkit allows it; see [Keep-awake on Linux](#keep-awake-on-linux)), so a turn finishes when the screen turns off. Lid-close sleep still happens. Off at start by default; the switch on the node's health screen turns it on and off while the daemon runs. |
 | `--spawn-root <dir>` | Allow the app to start sessions in this directory or below it. Repeatable; without it, nobody can start sessions on this node. A missing directory is created at start; one that cannot be is left out, with an error in the log. See [Starting sessions from the app](#starting-sessions-from-the-app). |
 | `--claude <path>` | The `claude` that started sessions run. Default `claude`, found on your login shell's PATH. |

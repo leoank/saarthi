@@ -251,6 +251,9 @@ pub struct SessionInfo {
     /// The permission mode in force: `default`, `acceptEdits`, `plan`, `auto` or
     /// `bypassPermissions`; empty until the node has heard one (EXP-20261209-m72qhj).
     pub permission_mode: String,
+    /// The next prompt Claude Code suggests after its turn, to offer dim in the prompt box
+    /// (EXP-20261209-krtvaq); empty when none.
+    pub prompt_suggestion: String,
 }
 
 /// Which sessions the history or a search returns (phase PHS-20261126-f3e51h item 6): those
@@ -1464,6 +1467,7 @@ fn session(s: ev::Session) -> SessionInfo {
         launched_by: s.launched_by,
         labels: s.labels,
         permission_mode: s.permission_mode,
+        prompt_suggestion: s.prompt_suggestion,
     }
 }
 

@@ -289,6 +289,12 @@ One Rust binary, tonic for gRPC, sqlx on SQLite in WAL mode.
   `saarthi-node serve`, with `saarthi-node hooks` and the shell holder `saarthi-node shells
   serve`, and carries neither the terminal app nor the core. One package has both, released
   together, since `run` and the daemon speak the same wrapper protocol.
+  A session's suggested next prompt (`Session.prompt_suggestion`, EXP-20261209-krtvaq): the
+  node starts its sessions with `--prompt-suggestions` and `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=1`
+  (unless `--no-prompt-suggestions`) and takes a spawned session's `prompt_suggestion`
+  message, and a terminal session's from the `SubagentStop` of a subagent of no type whose
+  own transcript carries the suggestion's instruction; the next prompt (`UserPromptSubmit`,
+  or a prompt the node sends) clears it. The clients show it dim in the empty prompt box.
   A session's permission mode is the latest hook's `permission_mode` (and a spawned
   session's `system` messages), kept on the session (`Session.permission_mode`, a column the
   hub keeps when a restarted node does not know it yet). `SetPermissionMode` switches it: a

@@ -50,6 +50,7 @@ let
   ++ lib.optional cfg.claudeUsage "--claude-usage"
   ++ lib.optional cfg.keepAwake "--keep-awake"
   ++ lib.optional cfg.terminal "--terminal"
+  ++ lib.optional (!cfg.promptSuggestions) "--no-prompt-suggestions"
   ++ lib.concatMap (r: [
     "--spawn-root"
     r
@@ -161,6 +162,16 @@ in
         Report the account's rate-limit utilisation as health, reading the OAuth access
         token from Claude Code's credential store, read only, and polling Anthropic's usage
         endpoint every five minutes (ADR-0030).
+      '';
+    };
+
+    promptSuggestions = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = ''
+        Ask the sessions the node starts for a suggested next prompt after each turn, which
+        the app and `saarthi tui` offer in the prompt box (EXP-20261209-krtvaq): one more
+        request on the session's Claude account per turn.
       '';
     };
 

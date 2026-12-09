@@ -55,6 +55,10 @@ message Session {
   // `auto` or `bypassPermissions`, from the latest hook (and a spawned session's stream); empty
   // until the node has heard one.
   string permission_mode = 21;
+  // The next prompt Claude Code suggests after a turn, as its terminal shows it dim in the
+  // empty prompt box (EXP-20261209-krtvaq); empty when there is none or a prompt has been sent
+  // since.
+  string prompt_suggestion = 22;
 }
 
 // A way a node can start a session (`--profiles`, ADR-0038), as the app offers it.

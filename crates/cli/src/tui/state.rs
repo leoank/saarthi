@@ -600,6 +600,11 @@ impl State {
             self.waiting = self.waiting().iter().position(|(_, p)| p.id == id).unwrap_or(0);
             return self.waiting_key(if choice == 0 { Key::Enter } else { Key::Char('d') });
         }
+        let suggestion = self
+            .sessions
+            .get(&(node.clone(), session.clone()))
+            .map(|s| s.prompt_suggestion.clone())
+            .unwrap_or_default();
         let sc = self.screen.as_mut().unwrap();
         let last = sc.rows.saturating_sub(1);
         let action = match key {
@@ -666,6 +671,11 @@ impl State {
                 sc.follow = true;
                 sc.cursor = last;
                 Some(Action::Prompt { node, session, text })
+            }
+            // As in Claude Code: Tab takes the suggested next prompt into the empty box.
+            Key::Tab if sc.draft.is_empty() && !suggestion.is_empty() => {
+                sc.draft = suggestion;
+                None
             }
             Key::Enter | Key::Tab => Some(Action::Activate { row: sc.cursor }),
             Key::Up => {
@@ -1240,6 +1250,11 @@ mod tests {
         s.screen.as_mut().unwrap().queued = vec![("q1".into(), "later".into())];
         assert_eq!(s.key(Key::Ctrl('k')), Some(Action::Unqueue { node: "a".into(), session: "s2".into(), id: "q1".into(), send: false }));
         assert_eq!(s.key(Key::Ctrl('c')), Some(Action::Interrupt { node: "a".into(), session: "s2".into() }));
+        // Tab takes the suggested next prompt into the empty box
+        s.sessions.get_mut(&("a".into(), "s2".into())).unwrap().prompt_suggestion = "commit this".into();
+        assert_eq!(s.key(Key::Tab), None);
+        assert_eq!(s.screen.as_ref().unwrap().draft, "commit this");
+        s.key(Key::Esc);
         // Shift+Tab: the next mode in Claude Code's cycle, once the session's mode is known
         assert_eq!(s.key(Key::BackTab), None, "not known yet");
         s.sessions.get_mut(&("a".into(), "s2".into())).unwrap().permission_mode = "plan".into();

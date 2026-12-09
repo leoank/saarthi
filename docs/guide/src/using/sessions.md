@@ -177,7 +177,14 @@ once, through Claude Code's own controls; one under `saarthi run` gets `/model` 
 `/effort` typed at its terminal. The next reply is the new model's. A session started with
 plain `claude` shows the chip but cannot be switched from here.
 
-Beside it, a second chip shows the permission mode in force, as Claude Code's terminal says
+After a turn the empty prompt bar may show, dim, the prompt Claude Code expects next,
+*commit this*, as its own terminal does; *take* puts it in the bar to send or change. It
+goes at your next prompt. Sessions started from the app are asked for one after each turn
+(the node's `--no-prompt-suggestions` turns that off: each costs one more request on the
+session's account); a session at a terminal shows one when Claude Code suggests there, which
+it does with `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=1` set.
+
+Beside the model's chip, a second chip shows the permission mode in force, as Claude Code's terminal says
 it under its prompt: *⏵ ask*, *⏵⏵ accept edits*, *⏸ plan*, *⏵⏵ auto*, *⏵⏵ bypass*. It is the
 mode the session's latest hook reported. Tap it to switch: a session started from the app
 switches at once; one under `saarthi run` gets Shift+Tab typed at its terminal until it

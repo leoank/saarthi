@@ -62,6 +62,8 @@ pub struct Spawner {
     questions: Arc<crate::questions::Questions>,
     /// Control requests waiting for their `control_response`, by request id ([`Self::ask`]).
     answers: Mutex<HashMap<String, tokio::sync::oneshot::Sender<Value>>>,
+    /// Whether its sessions suggest the next prompt after each turn (EXP-20261209-krtvaq).
+    suggest: std::sync::atomic::AtomicBool,
 }
 
 /// Where sessions run besides the spawn roots: what sandboxed ones need besides their
@@ -132,6 +134,7 @@ impl Spawner {
             sessions,
             procs: Mutex::new(HashMap::new()),
             answers: Mutex::new(HashMap::new()),
+            suggest: std::sync::atomic::AtomicBool::new(true),
             hub_api: std::sync::OnceLock::new(),
             questions: Default::default(),
         })
@@ -490,6 +493,11 @@ impl Spawner {
         if !model.is_empty() {
             args.extend(["--model", model]);
         }
+        // A suggested next prompt after each turn, as a `prompt_suggestion` message; Claude
+        // Code makes one only with CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION set (EXP-20261209-krtvaq).
+        if self.suggests() {
+            args.push("--prompt-suggestions");
+        }
         // A question tool in place of the AskUserQuestion `-p` lacks (ADR-0061); on the host
         // only, where the hook port is in reach.
         let mcp = match contained {
@@ -604,6 +612,9 @@ impl Spawner {
                         // `init` names the mode it starts in, `status` each change
                         // (EXP-20261209-m72qhj).
                         this.sessions.set_permission_mode(&sid, mode).await;
+                    } else if msg["type"] == "prompt_suggestion" {
+                        let text = msg["suggestion"].as_str().unwrap_or_default();
+                        this.sessions.set_suggestion(&sid, text).await;
                     } else if msg["type"] == "rate_limit_event" {
                         // The account's windows, from the API's response headers: the hub
                         // keeps them per Claude token (ADR-0042).
@@ -731,6 +742,9 @@ impl Spawner {
         if asks {
             command.envs(crate::questions::env());
         }
+        if self.suggests() {
+            command.env("CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION", "1");
+        }
         let proxy = match hub {
             Some(hub) => {
                 let socket = self.api_socket().map_err(|e| format!("the session's API socket: {e}"))?;
@@ -799,6 +813,7 @@ impl Spawner {
         if text.trim().is_empty() {
             return Err("the prompt is empty".into());
         }
+        self.sessions.set_suggestion(id, "").await;
         self.send(id, user_line(text)).await?;
         self.sessions.set_status(id, SessionStatus::Busy).await;
         Ok(())
@@ -819,6 +834,15 @@ impl Spawner {
             self.send(id, request(json!({"subtype": "apply_flag_settings", "settings": {"effortLevel": effort}}))).await?;
         }
         Ok(())
+    }
+
+    /// Whether the sessions it starts suggest the next prompt (on unless the node says not).
+    pub fn set_prompt_suggestions(&self, on: bool) {
+        self.suggest.store(on, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    fn suggests(&self) -> bool {
+        self.suggest.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// Sends a control request and waits for its answer: the response's body, or why the
@@ -970,6 +994,7 @@ echo "$@" > LOG
 while IFS= read -r line; do
   echo "$line" >> LOG
   case "$line" in
+    *'please suggest'*) echo '{"type":"result","subtype":"success"}'; echo '{"type":"prompt_suggestion","suggestion":"commit this"}' ;;
     *'"type":"user"'*) echo '{"type":"result","subtype":"success"}' ;;
     *'"set_permission_mode"'*)
       rid=$(echo "$line" | sed -n 's/.*"request_id":"\([^"]*\)".*/\1/p')
@@ -1068,7 +1093,7 @@ echo closed >> LOG
         let args = log.lines().next().unwrap();
         assert!(args.contains(&format!("--session-id {id}")), "{args}");
         assert!(args.contains("--input-format stream-json --output-format stream-json"));
-        assert!(args.ends_with("--model haiku"), "{args}");
+        assert!(args.contains("--model haiku"), "{args}");
 
         let first = loop {
             match f.rx.recv().await.unwrap().body {
@@ -1112,6 +1137,28 @@ echo closed >> LOG
         }
         assert!(status_of(&f.sessions, &id).await.1, "ended once the process exited");
         assert!(f.spawner.prompt(&id, "late").await.is_err());
+    }
+
+    #[tokio::test]
+    async fn a_spawned_session_is_asked_for_suggestions_and_its_suggestion_goes_at_the_next_prompt() {
+        let f = fixture();
+        let id = uuid::Uuid::new_v4().to_string();
+        let cwd = f.root.join("repo");
+        f.spawner.spawn(&id, &cwd.to_string_lossy(), "please suggest", "", false, "", "", None).await.unwrap();
+        let args = log_has(&f.log, "please suggest").await;
+        assert!(args.lines().next().unwrap().contains("--prompt-suggestions"), "{args}");
+        let suggested = || async {
+            f.sessions.snapshot().await.into_iter().find(|s| s.id == id).map(|s| s.prompt_suggestion).unwrap_or_default()
+        };
+        for _ in 0..100 {
+            if suggested().await == "commit this" {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert_eq!(suggested().await, "commit this");
+        f.spawner.prompt(&id, "commit this").await.unwrap();
+        assert_eq!(suggested().await, "", "gone with the next prompt");
     }
 
     #[tokio::test]

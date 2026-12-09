@@ -8,12 +8,16 @@ pub mod event {
 }
 
 pub mod node {
+    // The session record rides in a oneof of these as it is, as prost generates it.
+    #[allow(clippy::large_enum_variant)]
     pub mod v1 {
         tonic::include_proto!("saarthi.node.v1");
     }
 }
 
 pub mod control {
+    // The session record rides in a oneof of these as it is, as prost generates it.
+    #[allow(clippy::large_enum_variant)]
     pub mod v1 {
         tonic::include_proto!("saarthi.control.v1");
     }

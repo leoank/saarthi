@@ -367,6 +367,7 @@ fun SessionScreen(
                             outgoing = "${s.nodeId}/${s.id}" in model.outgoing,
                             modelInUse = model.modelOf(s),
                             mode = s.permissionMode,
+                            suggestion = s.promptSuggestion,
                             // Switched where the node can: spawned, or under saarthi run.
                             pickMode = if ((s.wrapped || s.spawned) && !ended) ({ m -> model.setPermissionMode(s, m) }) else null,
                             // A session started outside saarthi run: shown, not switched.
@@ -1328,6 +1329,9 @@ private fun PromptBar(
     notSent: String? = null,
     modelInUse: ModelInUse? = null,
     pickModel: (() -> Unit)? = null,
+    /** Claude Code's suggested next prompt (EXP-20261209-krtvaq), shown dim in the empty bar
+     *  with a chip that takes it; empty when there is none. */
+    suggestion: String = "",
     /** The permission mode in force, and how to switch it; null where it cannot be. */
     mode: String = "",
     pickMode: ((String) -> Unit)? = null,
@@ -1429,7 +1433,36 @@ private fun PromptBar(
                     modifier = Modifier.weight(1f),
                     decorationBox = { inner ->
                         Box(Modifier.heightIn(min = 40.dp).padding(vertical = 8.dp)) {
-                            if (field.text.isEmpty() && ghost == null) {
+                            val suggested = suggestion.takeIf { it.isNotBlank() && !resuming && !answering && !busy }
+                            if (field.text.isEmpty() && ghost == null && suggested != null) {
+                                // As Claude Code's terminal offers it: dim, taken whole with a tap.
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        suggested,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        fontStyle = FontStyle.Italic,
+                                        color = Flame.Dim,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false),
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        "take ⇥",
+                                        fontFamily = Mono,
+                                        fontSize = 11.sp,
+                                        color = Flame.Soft,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .border(1.dp, Flame.LineStrong, RoundedCornerShape(4.dp))
+                                            .clickable {
+                                                field = TextFieldValue(suggested, TextRange(suggested.length))
+                                                onText(suggested)
+                                            }
+                                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                                    )
+                                }
+                            } else if (field.text.isEmpty() && ghost == null) {
                                 Text(
                                     when {
                                         resuming -> "Resume with a prompt"

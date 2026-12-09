@@ -148,6 +148,10 @@ struct Serve {
     /// start; a client can switch it.
     #[arg(long)]
     keep_awake: bool,
+    /// Do not ask the sessions this node starts for a suggested next prompt after each turn
+    /// (one more request on the session's account per turn, EXP-20261209-krtvaq).
+    #[arg(long)]
+    no_prompt_suggestions: bool,
     /// A directory clients may spawn headless sessions under, itself or any directory
     /// below it (ADR-0034). Repeatable; without one, spawning is off.
     #[arg(long = "spawn-root")]
@@ -285,6 +289,7 @@ async fn serve(args: Serve) -> Result<()> {
         wrapped_hold: Duration::from_secs(args.wrapped_hold_secs),
         buffer_events: args.buffer_events,
         keep_awake: args.keep_awake,
+        prompt_suggestions: !args.no_prompt_suggestions,
         changes_socket: args.changes_socket,
         hook_socket: args.hook_socket,
         machine: Some(node::Machine {
