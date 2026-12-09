@@ -1,0 +1,556 @@
+//! A session's conversation as the rows a client shows (ADR-0083): a tool call with its
+//! result, a prompt and what followed as a turn, a finished turn folded under a header, the
+//! list keys, the time captions, the prompt map and search. The app and `saarthi tui` both
+//! draw from a [`ConversationView`], which keeps the items and is asked for a range of rows
+//! (EXP-20261209-gmkec8: about 1 ms a change at 5 000 items, where rebuilding in the app's
+//! Kotlin took 3 to 8 ms and passing the whole list across about 150 ms).
+
+use std::collections::HashMap;
+use std::sync::Mutex;
+
+use crate::conversation::{Item, Role};
+
+/// A caption with the time goes above a row that comes this long after the one before.
+const CAPTION_GAP_MS: i64 = 10 * 60_000;
+
+#[derive(Debug, Clone, Copy, PartialEq, uniffi::Enum)]
+pub enum RowKind {
+    /// An item, with a tool call's result attached.
+    Shown,
+    /// The header a foldable turn folds under.
+    Header,
+}
+
+/// What a turn did, for its header: "Worked for 2m 36s · 2 edits · 3 reads", failures apart.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct TurnSummary {
+    /// Claude Code wrote the turn's line, or another prompt followed.
+    pub finished: bool,
+    /// How long it worked, from the prompt to the turn's line: "45s", "2m 36s", "1h 4m".
+    pub worked: String,
+    /// "2 edits", "3 reads", "1 command", "2 searches", "1 other tool", the ones there are.
+    pub parts: Vec<String>,
+    /// Tool calls that failed.
+    pub failed: u32,
+}
+
+/// One row of a conversation.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct Row {
+    pub kind: RowKind,
+    /// The list key, the same for the same row as rows come and go around it: `<seq>-<n>`
+    /// for an item (the n-th row of that seq), `turn-<start>` for a header.
+    pub key: String,
+    /// The item shown; for a header, its turn's first.
+    pub item: Item,
+    /// A tool call's result.
+    pub result: Option<Item>,
+    /// The seq the row's turn starts at: what [`ConversationView::set_open`] takes.
+    pub turn_start: u64,
+    /// For a header: whether its turn is open.
+    pub open: bool,
+    pub summary: Option<TurnSummary>,
+    /// A time to caption the row with: the first row, and a row long after the one before.
+    pub caption_ms: Option<i64>,
+}
+
+/// A prompt of the person's, by its row: the map of prompts at the list's edge.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct PromptAt {
+    pub row: u32,
+    pub text: String,
+}
+
+/// An item whose text has the words searched for, in its turn, oldest first.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct Found {
+    pub seq: u64,
+    /// The item's place among the view's items, for [`ConversationView::row_of`].
+    pub index: u32,
+    pub turn_start: u64,
+    /// Its turn folds, and it is folded now: open it to show the item.
+    pub hidden: bool,
+}
+
+/// Tools that change files: their call shows the edit.
+pub const EDIT_TOOLS: [&str; 4] = ["Edit", "Write", "NotebookEdit", "MultiEdit"];
+
+/// Whether a tool changes files.
+#[uniffi::export]
+pub fn is_edit_tool(tool: String) -> bool {
+    EDIT_TOOLS.contains(&tool.as_str())
+}
+
+/// A tool call said as what it did: "Read", "Edited", "Ran"; an MCP tool as its server and
+/// tool, `mcp__saarthi__ask_user_question` as "saarthi · ask_user_question".
+#[uniffi::export]
+pub fn tool_verb(tool: String) -> String {
+    match tool.as_str() {
+        "Edit" | "MultiEdit" => "Edited".into(),
+        "Write" => "Wrote".into(),
+        "NotebookEdit" => "Edited notebook".into(),
+        "Bash" => "Ran".into(),
+        "Grep" => "Searched".into(),
+        "Glob" => "Listed".into(),
+        "WebSearch" => "Searched the web".into(),
+        "WebFetch" => "Fetched".into(),
+        "ToolSearch" => "Loaded tools".into(),
+        "TodoWrite" => "Updated todos".into(),
+        "Task" | "Agent" => "Agent".into(),
+        _ => match tool.strip_prefix("mcp__") {
+            Some(rest) => rest.replace("__", " · "),
+            None => tool,
+        },
+    }
+}
+
+/// A duration as a turn's header says it: "45s", "2m 36s", "1h 4m".
+#[uniffi::export]
+pub fn worked_for(ms: i64) -> String {
+    let s = (ms / 1000).max(1);
+    match s {
+        0..=59 => format!("{s}s"),
+        60..=3599 => format!("{}m {}s", s / 60, s % 60),
+        _ => format!("{}h {}m", s / 3600, (s % 3600) / 60),
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Entry {
+    item: usize,
+    result: Option<usize>,
+}
+
+struct Turn {
+    prompt: Option<Entry>,
+    body: Vec<Entry>,
+    finished: bool,
+}
+
+/// Each item an entry, a tool call taking its result with it: the result follows its call,
+/// at most a notice or two in between, which then come after the call.
+fn entries(items: &[Item]) -> Vec<Entry> {
+    let mut out = Vec::with_capacity(items.len());
+    let mut i = 0;
+    while i < items.len() {
+        if items[i].role == Role::Tool {
+            let mut j = i + 1;
+            while j < items.len() && j <= i + 3 && items[j].role == Role::System {
+                j += 1;
+            }
+            if j < items.len() && items[j].role == Role::ToolResult {
+                out.push(Entry { item: i, result: Some(j) });
+                out.extend((i + 1..j).map(|k| Entry { item: k, result: None }));
+                i = j + 1;
+                continue;
+            }
+        }
+        out.push(Entry { item: i, result: None });
+        i += 1;
+    }
+    out
+}
+
+/// One prompt and what followed, up to the next prompt. Finished once Claude Code wrote the
+/// turn's line, or another prompt followed (an interrupted turn).
+fn turns(items: &[Item], entries: Vec<Entry>) -> Vec<Turn> {
+    let mut out = Vec::new();
+    let mut prompt: Option<Entry> = None;
+    let mut body = Vec::new();
+    let close = |out: &mut Vec<Turn>, prompt: Option<Entry>, body: Vec<Entry>, finished: bool| {
+        if prompt.is_some() || !body.is_empty() {
+            let finished = finished || body.iter().any(|e| items[e.item].role == Role::Turn);
+            out.push(Turn { prompt, body, finished });
+        }
+    };
+    for e in entries {
+        if items[e.item].role == Role::User {
+            close(&mut out, prompt.take(), std::mem::take(&mut body), true);
+            prompt = Some(e);
+        } else {
+            body.push(e);
+        }
+    }
+    close(&mut out, prompt, body, false);
+    out
+}
+
+impl Turn {
+    fn first(&self) -> Entry {
+        self.prompt.unwrap_or_else(|| self.body[0])
+    }
+
+    /// Worth folding: a tool call, thinking, or more than one reply.
+    fn foldable(&self, items: &[Item]) -> bool {
+        self.body.iter().any(|e| matches!(items[e.item].role, Role::Tool | Role::Thinking))
+            || self.body.iter().filter(|e| items[e.item].role == Role::Assistant).count() > 1
+    }
+
+    /// Folded, a turn keeps its last reply, its turn line, its notices and a compaction's
+    /// summary (itself folded, under the "Conversation compacted" notice) in view.
+    fn folded(&self, items: &[Item]) -> Vec<Entry> {
+        let reply = self.body.iter().rposition(|e| items[e.item].role == Role::Assistant);
+        self.body
+            .iter()
+            .enumerate()
+            .filter(|(i, e)| Some(*i) == reply || matches!(items[e.item].role, Role::Turn | Role::System | Role::Daemon | Role::Compaction))
+            .map(|(_, e)| *e)
+            .collect()
+    }
+
+    fn summary(&self, items: &[Item]) -> TurnSummary {
+        let calls: Vec<&Entry> = self.body.iter().filter(|e| items[e.item].role == Role::Tool).collect();
+        let count = |names: &[&str]| calls.iter().filter(|e| names.contains(&items[e.item].tool.as_str())).count();
+        let edits = count(&EDIT_TOOLS);
+        let reads = count(&["Read"]);
+        let commands = count(&["Bash"]);
+        let searches = count(&["Grep", "Glob", "WebSearch", "WebFetch", "ToolSearch"]);
+        let other = calls.len() - edits - reads - commands - searches;
+        let n = |k: usize, one: &str, many: &str| (k > 0).then(|| format!("{k} {}", if k == 1 { one } else { many }));
+        let parts = [
+            n(edits, "edit", "edits"),
+            n(reads, "read", "reads"),
+            n(commands, "command", "commands"),
+            n(searches, "search", "searches"),
+            n(other, "other tool", "other tools"),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        let first = items[self.first().item].time_ms;
+        let last = self.body.iter().rev().find(|e| items[e.item].role == Role::Turn).or(self.body.last()).map_or(first, |e| items[e.item].time_ms);
+        TurnSummary {
+            finished: self.finished,
+            worked: worked_for(last - first),
+            parts,
+            failed: calls.iter().filter(|e| e.result.is_some_and(|r| items[r].error)).count() as u32,
+        }
+    }
+}
+
+/// A row by the place of its items, before they are copied out.
+struct Placed {
+    kind: RowKind,
+    key: String,
+    item: usize,
+    result: Option<usize>,
+    turn: usize,
+    open: bool,
+    caption_ms: Option<i64>,
+}
+
+struct State {
+    items: Vec<Item>,
+    /// Turns the person opened or closed, by their start; the rest are open while they run,
+    /// or always with `open_all`.
+    open: HashMap<u64, bool>,
+    open_all: bool,
+    turns: Vec<Turn>,
+    rows: Vec<Placed>,
+    prompts: Vec<PromptAt>,
+}
+
+impl State {
+    fn rebuild(&mut self) {
+        let items = &self.items;
+        self.turns = turns(items, entries(items));
+        let mut rows: Vec<Placed> = Vec::new();
+        let mut seen: HashMap<u64, u32> = HashMap::new();
+        let shown = |rows: &mut Vec<Placed>, seen: &mut HashMap<u64, u32>, e: Entry, turn: usize| {
+            let item = &items[e.item];
+            let n = seen.entry(item.seq).or_insert(0);
+            *n += 1;
+            let caption_ms = match rows.last() {
+                None => Some(item.time_ms),
+                Some(p) if p.kind == RowKind::Shown && item.time_ms - items[p.item].time_ms > CAPTION_GAP_MS => Some(item.time_ms),
+                _ => None,
+            };
+            rows.push(Placed { kind: RowKind::Shown, key: format!("{}-{n}", item.seq), item: e.item, result: e.result, turn, open: false, caption_ms });
+        };
+        for (k, t) in self.turns.iter().enumerate() {
+            if let Some(p) = t.prompt {
+                shown(&mut rows, &mut seen, p, k);
+            }
+            if !t.foldable(items) {
+                for e in &t.body {
+                    shown(&mut rows, &mut seen, *e, k);
+                }
+                continue;
+            }
+            let start = items[t.first().item].seq;
+            let open = self.open.get(&start).copied().unwrap_or(!t.finished || self.open_all);
+            rows.push(Placed { kind: RowKind::Header, key: format!("turn-{start}"), item: t.first().item, result: None, turn: k, open, caption_ms: None });
+            for e in if open { t.body.clone() } else { t.folded(items) } {
+                shown(&mut rows, &mut seen, e, k);
+            }
+        }
+        self.prompts = rows
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| r.kind == RowKind::Shown && items[r.item].role == Role::User)
+            .map(|(i, r)| PromptAt { row: i as u32, text: items[r.item].text.clone() })
+            .collect();
+        self.rows = rows;
+    }
+
+    fn row(&self, p: &Placed) -> Row {
+        let turn = &self.turns[p.turn];
+        Row {
+            kind: p.kind,
+            key: p.key.clone(),
+            item: self.items[p.item].clone(),
+            result: p.result.map(|r| self.items[r].clone()),
+            turn_start: self.items[turn.first().item].seq,
+            open: p.open,
+            summary: (p.kind == RowKind::Header).then(|| turn.summary(&self.items)),
+            caption_ms: p.caption_ms,
+        }
+    }
+}
+
+/// A session's conversation: its items in order and the turns the person opened or closed;
+/// a client asks it for the rows it shows.
+#[derive(uniffi::Object)]
+pub struct ConversationView(Mutex<State>);
+
+impl Default for ConversationView {
+    fn default() -> Self {
+        Self::new(false)
+    }
+}
+
+#[uniffi::export]
+impl ConversationView {
+    /// `open_all`: finished turns open too, not only the running one.
+    #[uniffi::constructor]
+    pub fn new(open_all: bool) -> Self {
+        Self(Mutex::new(State { items: Vec::new(), open: HashMap::new(), open_all, turns: Vec::new(), rows: Vec::new(), prompts: Vec::new() }))
+    }
+
+    /// Items that came after those it has. Returns the number of rows.
+    pub fn push(&self, items: Vec<Item>) -> u32 {
+        self.change(|s| s.items.extend(items))
+    }
+
+    /// Items that came before those it has: an older page.
+    pub fn prepend(&self, items: Vec<Item>) -> u32 {
+        self.change(|s| {
+            let mut all = items;
+            all.append(&mut s.items);
+            s.items = all;
+        })
+    }
+
+    /// Every item at once, those it had dropped.
+    pub fn replace(&self, items: Vec<Item>) -> u32 {
+        self.change(|s| s.items = items)
+    }
+
+    /// Opens or closes a turn, by its start, as a tap on its header does.
+    pub fn set_open(&self, turn_start: u64, open: bool) -> u32 {
+        self.change(|s| {
+            s.open.insert(turn_start, open);
+        })
+    }
+
+    /// Finished turns open (true) or folded (false), except those opened or closed by hand.
+    pub fn set_open_all(&self, open_all: bool) -> u32 {
+        self.change(|s| s.open_all = open_all)
+    }
+
+    /// How many rows there are.
+    pub fn len(&self) -> u32 {
+        self.0.lock().unwrap().rows.len() as u32
+    }
+
+    /// Whether it has no rows.
+    pub fn is_empty(&self) -> bool {
+        self.0.lock().unwrap().rows.is_empty()
+    }
+
+    /// How many items it holds.
+    pub fn items_len(&self) -> u32 {
+        self.0.lock().unwrap().items.len() as u32
+    }
+
+    /// The seq of its first item, where an older page ends.
+    pub fn first_seq(&self) -> Option<u64> {
+        self.0.lock().unwrap().items.first().map(|i| i.seq)
+    }
+
+    /// Up to `count` rows from `from`.
+    pub fn rows(&self, from: u32, count: u32) -> Vec<Row> {
+        let s = self.0.lock().unwrap();
+        let from = (from as usize).min(s.rows.len());
+        let to = from.saturating_add(count as usize).min(s.rows.len());
+        s.rows[from..to].iter().map(|p| s.row(p)).collect()
+    }
+
+    /// The person's prompts by row.
+    pub fn prompts(&self) -> Vec<PromptAt> {
+        self.0.lock().unwrap().prompts.clone()
+    }
+
+    /// The row of the person's last prompt.
+    pub fn last_prompt_row(&self) -> Option<u32> {
+        self.0.lock().unwrap().prompts.last().map(|p| p.row)
+    }
+
+    /// Items whose text has `query` (any case), oldest first: a prompt or anything in a turn.
+    pub fn find(&self, query: String) -> Vec<Found> {
+        let s = self.0.lock().unwrap();
+        let q = query.trim().to_lowercase();
+        if q.is_empty() {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        for t in &s.turns {
+            let start = s.items[t.first().item].seq;
+            let folds = t.foldable(&s.items);
+            let open = s.open.get(&start).copied().unwrap_or(!t.finished || s.open_all);
+            let kept: Vec<usize> = if folds && !open { t.folded(&s.items).iter().map(|e| e.item).collect() } else { Vec::new() };
+            for e in t.prompt.iter().chain(t.body.iter()) {
+                let item = &s.items[e.item];
+                if item.text.to_lowercase().contains(&q) {
+                    let in_prompt = t.prompt.is_some_and(|p| p.item == e.item);
+                    let hidden = folds && !open && !in_prompt && !kept.contains(&e.item);
+                    out.push(Found { seq: item.seq, index: e.item as u32, turn_start: start, hidden });
+                }
+            }
+        }
+        out
+    }
+
+    /// The row that shows the item at `index` (a tool call's row shows its result too).
+    pub fn row_of(&self, index: u32) -> Option<u32> {
+        let s = self.0.lock().unwrap();
+        let i = index as usize;
+        s.rows.iter().position(|r| r.kind == RowKind::Shown && (r.item == i || r.result == Some(i))).map(|p| p as u32)
+    }
+}
+
+impl ConversationView {
+    fn change(&self, f: impl FnOnce(&mut State)) -> u32 {
+        let mut s = self.0.lock().unwrap();
+        f(&mut s);
+        s.rebuild();
+        s.rows.len() as u32
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn item(seq: u64, role: Role) -> Item {
+        Item { seq, time_ms: seq as i64 * 1000, role, tool: String::new(), text: format!("text {seq}"), detail: None, diff: None, error: false }
+    }
+
+    fn tool(seq: u64, name: &str) -> Item {
+        Item { tool: name.into(), ..item(seq, Role::Tool) }
+    }
+
+    fn session() -> Vec<Item> {
+        use Role::*;
+        vec![
+            item(1, User),
+            item(2, Thinking),
+            tool(3, "Edit"),
+            item(4, System),
+            item(5, ToolResult),
+            tool(6, "Bash"),
+            Item { error: true, ..item(7, ToolResult) },
+            item(8, Assistant),
+            item(9, Assistant),
+            item(10, Turn),
+            item(11, User),
+            tool(12, "Read"),
+            item(13, ToolResult),
+        ]
+    }
+
+    fn shape(v: &ConversationView) -> Vec<(RowKind, u64, Option<u64>, bool)> {
+        v.rows(0, 100).iter().map(|r| (r.kind, r.item.seq, r.result.as_ref().map(|i| i.seq), r.open)).collect()
+    }
+
+    #[test]
+    fn a_finished_turn_folds_to_its_notices_last_reply_and_line_and_the_running_one_stays_open() {
+        use RowKind::*;
+        let v = ConversationView::new(false);
+        v.push(session());
+        assert_eq!(
+            shape(&v),
+            vec![
+                (Shown, 1, None, false),
+                (Header, 1, None, false),
+                (Shown, 4, None, false), // the notice between a call and its result
+                (Shown, 9, None, false), // the last reply
+                (Shown, 10, None, false), // the turn's line
+                (Shown, 11, None, false),
+                (Header, 11, None, true), // running: open
+                (Shown, 12, Some(13), false),
+            ]
+        );
+        let rows = v.rows(0, 100);
+        assert_eq!(rows[1].key, "turn-1");
+        assert_eq!(rows[5].key, "11-1");
+        let s = rows[1].summary.clone().unwrap();
+        assert_eq!((s.finished, s.parts.clone(), s.failed, s.worked.as_str()), (true, vec!["1 edit".to_string(), "1 command".to_string()], 1, "9s"));
+        assert_eq!(v.prompts().iter().map(|p| p.row).collect::<Vec<_>>(), vec![0, 5]);
+        assert_eq!(v.last_prompt_row(), Some(5));
+        // opened by hand, every step shows, the call with its result
+        assert_eq!(v.set_open(1, true), 12);
+        assert_eq!(v.rows(2, 2).iter().map(|r| (r.item.seq, r.result.as_ref().map(|i| i.seq))).collect::<Vec<_>>(), vec![(2, None), (3, Some(5))]);
+        assert_eq!(v.set_open_all(true), 12);
+        assert_eq!(v.set_open(1, false), 8);
+    }
+
+    #[test]
+    fn older_pages_keep_the_keys_of_the_rows_already_there_and_a_prompt_alone_is_a_turn() {
+        let v = ConversationView::new(false);
+        let all = session();
+        v.push(all[10..].to_vec());
+        let key = v.rows(0, 1)[0].key.clone();
+        v.prepend(all[..10].to_vec());
+        assert_eq!(v.rows(5, 1)[0].key, key);
+        assert_eq!(v.first_seq(), Some(1));
+        // a prompt with nothing after it yet (the experiment's run caught an eager body[0])
+        v.replace(vec![item(1, Role::User), item(2, Role::Assistant), item(3, Role::User)]);
+        assert_eq!(v.rows(0, 9).iter().map(|r| r.item.seq).collect::<Vec<_>>(), vec![1, 2, 3]);
+    }
+
+    #[test]
+    fn search_finds_folded_items_and_says_which_need_their_turn_opened() {
+        let v = ConversationView::new(false);
+        v.push(session());
+        let found = v.find("TEXT 2".into());
+        assert_eq!(found.iter().map(|f| (f.seq, f.hidden)).collect::<Vec<_>>(), vec![(2, true)]);
+        assert_eq!(v.row_of(found[0].index), None);
+        v.set_open(found[0].turn_start, true);
+        assert_eq!(v.row_of(found[0].index), Some(2));
+        // a result is found in its call's row
+        assert_eq!(v.row_of(4), Some(3));
+        assert!(!v.find("text 9".into())[0].hidden);
+    }
+
+    #[test]
+    fn a_caption_marks_the_first_row_and_a_long_pause() {
+        let v = ConversationView::new(false);
+        let mut later = item(3, Role::User);
+        later.time_ms = 3000 + 11 * 60_000;
+        v.push(vec![item(1, Role::User), item(2, Role::Assistant), later]);
+        let rows = v.rows(0, 3);
+        assert_eq!(rows.iter().map(|r| r.caption_ms.is_some()).collect::<Vec<_>>(), vec![true, false, true]);
+    }
+
+    #[test]
+    fn tools_are_said_as_what_they_did() {
+        assert_eq!(tool_verb("Edit".into()), "Edited");
+        assert_eq!(tool_verb("mcp__saarthi__ask_user_question".into()), "saarthi · ask_user_question");
+        assert_eq!(tool_verb("Frobnicate".into()), "Frobnicate");
+        assert!(is_edit_tool("Write".into()));
+        assert_eq!(worked_for(156_000), "2m 36s");
+        assert_eq!(worked_for(0), "1s");
+        assert_eq!(worked_for(3_840_000), "1h 4m");
+    }
+}

@@ -4,8 +4,7 @@
 //! streams typed, and turns events into a conversation.
 
 pub mod conversation;
-// EXP-20261209-gmkec8: the app's rows built in the core (a spike).
-pub mod fold;
+pub mod rows;
 mod tailnet;
 
 use std::collections::HashMap;

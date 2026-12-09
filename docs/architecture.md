@@ -390,7 +390,14 @@ named, not shown.
 The session screen shows this the way the terminal does, loosely: the person's prompt as
 a boxed line, Claude's text as rendered markdown, a tool call as one line with its output
 folded to a count of lines (or the error's first line) until tapped, thinking and a
-compaction's summary folded, notices as captions. The app keeps each session's items on
+compaction's summary folded, notices as captions. What rows to show is the core's
+(`rows.rs`, ADR-0083): a `ConversationView` holds a session's items and the turns opened or
+folded by hand, pairs a tool call with its result, groups a prompt and what followed as a
+turn, folds a finished turn under a header with its summary ("Worked for 2m 36s · 2 edits"),
+keys each row so it keeps its place as older pages come in above, captions a row after a
+long pause, and answers the prompt map and a search within the session; the app asks it for
+the rows on screen, a page at a time ([[EXP-20261209-gmkec8]]: about 1 ms a change at 5 000
+items), and `saarthi tui` draws from the same view. The app keeps each session's items on
 disk and streams only the events after the last one it holds, so an item it converted
 stays as it was converted; the cache carries the core's `ITEMS_VERSION`, raised whenever
 an event would become different items, and a cache written under another is dropped and

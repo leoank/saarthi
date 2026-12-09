@@ -158,7 +158,14 @@ import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import uniffi.saarthi_core.QueuedPrompt
+import uniffi.saarthi_core.ConversationView
+import uniffi.saarthi_core.Found
 import uniffi.saarthi_core.Item
+import uniffi.saarthi_core.Row
+import uniffi.saarthi_core.RowKind
+import uniffi.saarthi_core.TurnSummary
+import uniffi.saarthi_core.isEditTool
+import uniffi.saarthi_core.toolVerb
 import uniffi.saarthi_core.Role
 import uniffi.saarthi_core.SessionInfo
 
@@ -461,72 +468,22 @@ fun SessionScreen(
     }
 }
 
-/** One row of the conversation: an item, with a tool call's result attached to it. */
+/** A row's item, with a tool call's result attached to it. */
 private data class Entry(val item: Item, val result: Item?)
 
-private fun entries(items: List<Item>): List<Entry> {
-    val out = ArrayList<Entry>(items.size)
-    var i = 0
-    while (i < items.size) {
-        val it = items[i]
-        if (it.role == Role.TOOL) {
-            // The result follows its call, at most a notice or two in between.
-            var j = i + 1
-            while (j < items.size && j <= i + 3 && items[j].role == Role.SYSTEM) j++
-            if (j < items.size && items[j].role == Role.TOOL_RESULT) {
-                out += Entry(it, items[j])
-                for (k in i + 1 until j) out += Entry(items[k], null)
-                i = j + 1
-                continue
-            }
-        }
-        out += Entry(it, null); i++
-    }
-    return out
-}
+/** The rows of an open session's view, fetched a page at a time as the list asks for them;
+ *  made again whenever the view changes ([OpenSession.version]). */
+private class RowsWindow(private val view: ConversationView, val size: Int) {
+    private val pages = HashMap<Int, List<Row>>()
 
-/** One prompt and what Claude did after it, up to the next prompt. [finished] once Claude
- *  Code wrote its turn line, or another prompt followed (an interrupted turn). */
-private data class Turn(val prompt: Entry?, val body: List<Entry>, val finished: Boolean) {
-    val start: ULong = (prompt ?: body.first()).item.seq
-    /** Worth folding: a tool call, thinking, or more than one reply. */
-    val foldable = body.any { it.item.role == Role.TOOL || it.item.role == Role.THINKING } ||
-        body.count { it.item.role == Role.ASSISTANT } > 1
-}
-
-private fun turns(entries: List<Entry>): List<Turn> {
-    val out = ArrayList<Turn>()
-    var prompt: Entry? = null
-    var body = ArrayList<Entry>()
-    fun close(finished: Boolean) {
-        if (prompt != null || body.isNotEmpty()) out += Turn(prompt, body, finished || body.any { it.item.role == Role.TURN })
+    operator fun get(i: Int): Row {
+        val p = i / PAGE
+        return pages.getOrPut(p) { view.rows((p * PAGE).toUInt(), PAGE.toUInt()) }[i - p * PAGE]
     }
-    for (e in entries) {
-        if (e.item.role == Role.USER) {
-            close(true)
-            prompt = e
-            body = ArrayList()
-        } else {
-            body += e
-        }
-    }
-    close(false)
-    return out
-}
 
-/** What the list shows: an entry, or the header a turn folds under. */
-private sealed interface Line {
-    data class Shown(val entry: Entry) : Line
-    data class Header(val turn: Turn, val open: Boolean) : Line
-}
+    fun getOrNull(i: Int): Row? = if (i in 0 until size) get(i) else null
 
-/** A folded turn keeps its last reply, its turn line, its notices and a compaction's
- *  summary (itself folded, under the "Conversation compacted" notice) in view. */
-private fun folded(turn: Turn): List<Entry> {
-    val reply = turn.body.lastOrNull { it.item.role == Role.ASSISTANT }
-    return turn.body.filter {
-        it === reply || it.item.role in setOf(Role.TURN, Role.SYSTEM, Role.DAEMON, Role.COMPACTION)
-    }
+    private companion object { const val PAGE = 64 }
 }
 
 @Composable
@@ -542,31 +499,18 @@ private fun Conversation(
 ) {
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
-    val items = v.conversation
-    // Every row: the list is lazy, so only what is on screen is composed. A finished turn
-    // folds under its header unless opened (phase PHS-20261117-f22kxe item 1); the running
-    // one stays open.
-    val turns = remember(items.size) { turns(entries(items)) }
-    // Keys that stay with their rows when older pages come in above, so the list keeps its
-    // place: an item by its seq and its place among that seq's items, a header by its turn.
-    val rows: List<Line> = buildList {
-        for (t in turns) {
-            t.prompt?.let { add(Line.Shown(it)) }
-            if (!t.foldable) {
-                t.body.forEach { add(Line.Shown(it)) }
-                continue
-            }
-            val open = model.turnOpen(s, t.start) ?: (!t.finished || model.openTurns)
-            add(Line.Header(t, open))
-            (if (open) t.body else folded(t)).forEach { add(Line.Shown(it)) }
-        }
-    }
+    // Every row, from the session's view in the core (ADR-0083): a finished turn folds under
+    // its header unless opened (phase PHS-20261117-f22kxe item 1), the running one stays open,
+    // and each row's key stays with it as older pages come in above, so the list keeps its
+    // place. The list is lazy: only the rows on screen are fetched and composed.
+    val version = v.version
+    val rows = remember(version) { RowsWindow(v.view, v.rows) }
     val sent = v.sending
     val waiting = model.pendingFor(s)
     val ended = model.conn.sessions.none { it.nodeId == s.nodeId && it.id == s.id }
     val working = s.busy && !ended && waiting.isEmpty()
     // The person's last prompt: one still being sent, else the last in the transcript.
-    val lastPrompt = if (sent.isNotEmpty()) rows.size + sent.size - 1 else rows.indexOfLast { it is Line.Shown && it.entry.item.role == Role.USER }
+    val lastPrompt = if (sent.isNotEmpty()) rows.size + sent.size - 1 else remember(version) { v.view.lastPromptRow()?.toInt() ?: -1 }
     val promptShown by remember(lastPrompt) {
         derivedStateOf { lastPrompt < 0 || list.layoutInfo.visibleItemsInfo.any { it.index == lastPrompt } }
     }
@@ -595,51 +539,32 @@ private fun Conversation(
     // shown (the newest unless one was picked) opens its turn if folded, and is scrolled to
     // and marked.
     val query = find?.trim().orEmpty()
-    val matches: List<Pair<Turn, Entry>> = remember(turns, query) {
-        if (query.length < 2) emptyList()
-        else turns.flatMap { t -> (listOfNotNull(t.prompt) + t.body).filter { it.item.text.contains(query, ignoreCase = true) }.map { t to it } }
+    val matches: List<Found> = remember(version, query) {
+        if (query.length < 2) emptyList() else v.view.find(query)
     }
     LaunchedEffect(matches.size) { found(matches.size) }
     val at = findAt ?: matches.lastIndex
-    val current = matches.getOrNull(at)?.second?.item?.seq
-    val latestRows by rememberUpdatedState(rows)
+    val current = matches.getOrNull(at)?.seq
     // Again once every older page is in: pages coming in above move what was found.
     LaunchedEffect(current, query, v.olderMore) {
-        val (turn, entry) = matches.getOrNull(at) ?: return@LaunchedEffect
-        if (turn.foldable && model.turnOpen(s, turn.start) != true) model.setTurnOpen(s, turn.start, true)
+        val found = matches.getOrNull(at) ?: return@LaunchedEffect
+        if (found.hidden) model.setTurnOpen(s, found.turnStart, true)
         stick = false
-        // The opened turn's rows arrive with the next composition.
-        repeat(30) {
-            val i = latestRows.indexOfFirst { it is Line.Shown && it.entry === entry }
-            if (i >= 0) {
-                list.animateScrollToItem(i)
-                return@LaunchedEffect
-            }
-            withFrameNanos { }
-        }
-    }
-    val keys = remember(rows) {
-        val seen = HashMap<ULong, Int>()
-        rows.map { line ->
-            when (line) {
-                is Line.Shown -> { val k = seen.merge(line.entry.item.seq, 1, Int::plus)!!; "${line.entry.item.seq}-$k" }
-                is Line.Header -> "turn-${line.turn.start}"
-            }
-        }
+        v.view.rowOf(found.index)?.let { list.animateScrollToItem(it.toInt()) }
     }
     // Older pages: near the top, the next comes in; a search brings them all, so it finds
     // what was said before the session opened.
     val nearTop by remember { derivedStateOf { list.firstVisibleItemIndex <= 2 } }
-    LaunchedEffect(nearTop, v.olderMore, v.olderLoading, query.length >= 2, rows.isEmpty()) {
-        if ((nearTop || query.length >= 2) && rows.isNotEmpty() && v.olderMore && !v.olderLoading) model.loadOlder(v)
+    LaunchedEffect(nearTop, v.olderMore, v.olderLoading, query.length >= 2, rows.size == 0) {
+        if ((nearTop || query.length >= 2) && rows.size > 0 && v.olderMore && !v.olderLoading) model.loadOlder(v)
     }
     // The person's prompts, for the minimap at the edge.
-    val prompts = rows.mapIndexedNotNull { i, line -> if (line is Line.Shown && line.entry.item.role == Role.USER) i to line.entry.item.text else null }
+    val prompts = remember(version) { v.view.prompts().map { it.row.toInt() to it.text } }
     val inView by remember {
         derivedStateOf { list.layoutInfo.visibleItemsInfo.let { v -> if (v.isEmpty()) IntRange.EMPTY else v.first().index..v.last().index } }
     }
     Box(modifier.fillMaxSize()) {
-        if (rows.isEmpty() && waiting.isEmpty()) {
+        if (rows.size == 0 && waiting.isEmpty()) {
             Empty("Nothing here yet", "The conversation appears as the session's transcript is written.")
         }
         // A long press selects text to copy, as in any other app.
@@ -651,18 +576,19 @@ private fun Conversation(
             verticalArrangement = Arrangement.spacedBy(4.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
-            itemsIndexed(rows, key = { i, _ -> keys[i] }) { i, line ->
-                when (line) {
-                    is Line.Header -> TurnHeader(
-                        line.turn,
-                        line.open,
-                        working = working && !line.turn.finished,
-                    ) { model.setTurnOpen(s, line.turn.start, !line.open) }
-                    is Line.Shown -> {
-                        val e = line.entry
-                        val before = (rows.getOrNull(i - 1) as? Line.Shown)?.entry?.item
-                        if (before != null && e.item.timeMs - before.timeMs > 10 * 60_000 || i == 0) {
-                            Caption(whenLabel(e.item.timeMs), Modifier.padding(top = if (i == 0) 0.dp else 8.dp))
+            items(rows.size, key = { i -> rows[i].key }) { i ->
+                val row = rows[i]
+                when (row.kind) {
+                    RowKind.HEADER -> {
+                        val summary = row.summary!!
+                        TurnHeader(summary, row.open, working = working && !summary.finished) {
+                            model.setTurnOpen(s, row.turnStart, !row.open)
+                        }
+                    }
+                    RowKind.SHOWN -> {
+                        val e = Entry(row.item, row.result)
+                        row.captionMs?.let { ms ->
+                            Caption(whenLabel(ms), Modifier.padding(top = if (i == 0) 0.dp else 8.dp))
                         }
                         // The match shown, framed in amber; its words, and every other match's,
                         // are marked in the text.
@@ -722,7 +648,7 @@ private fun Conversation(
             }
         }
         AnimatedVisibility(
-            visible = !atBottom && rows.isNotEmpty(),
+            visible = !atBottom && rows.size > 0,
             modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
         ) {
             SmallFloatingActionButton(onClick = {
@@ -811,26 +737,10 @@ private fun PromptMap(prompts: List<Pair<Int, String>>, inView: IntRange, jump: 
  *  3 reads · 1 command", failures in red; *Working…* with a breathing dot while it runs. A
  *  tap opens or folds it. */
 @Composable
-private fun TurnHeader(turn: Turn, open: Boolean, working: Boolean, toggle: () -> Unit) {
-    val calls = turn.body.filter { it.item.role == Role.TOOL }
-    val count = { names: Set<String> -> calls.count { it.item.tool in names } }
-    val edits = count(editTools)
-    val reads = count(setOf("Read"))
-    val commands = count(setOf("Bash"))
-    val searches = count(setOf("Grep", "Glob", "WebSearch", "WebFetch", "ToolSearch"))
-    val other = calls.size - edits - reads - commands - searches
-    val failed = calls.count { it.result?.error == true }
-    fun n(k: Int, one: String, many: String) = if (k == 0) null else "$k ${if (k == 1) one else many}"
-    val parts = listOfNotNull(
-        n(edits, "edit", "edits"),
-        n(reads, "read", "reads"),
-        n(commands, "command", "commands"),
-        n(searches, "search", "searches"),
-        n(other, "other tool", "other tools"),
-    )
-    val first = turn.prompt?.item?.timeMs ?: turn.body.first().item.timeMs
-    val last = (turn.body.lastOrNull { it.item.role == Role.TURN } ?: turn.body.last()).item.timeMs
-    val label = if (working) "Working…" else "Worked for ${span(last - first)}"
+private fun TurnHeader(summary: TurnSummary, open: Boolean, working: Boolean, toggle: () -> Unit) {
+    val parts = summary.parts
+    val failed = summary.failed.toInt()
+    val label = if (working) "Working…" else "Worked for ${summary.worked}"
     val pulse by rememberInfiniteTransition(label = "pulse").animateFloat(
         initialValue = 0.3f,
         targetValue = 1f,
@@ -877,16 +787,6 @@ private fun TurnHeader(turn: Turn, open: Boolean, working: Boolean, toggle: () -
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
-    }
-}
-
-/** A duration as a turn header says it: "45s", "2m 36s", "1h 4m". */
-private fun span(ms: Long): String {
-    val s = (ms / 1000).coerceAtLeast(1)
-    return when {
-        s < 60 -> "${s}s"
-        s < 3600 -> "${s / 60}m ${s % 60}s"
-        else -> "${s / 3600}h ${(s % 3600) / 60}m"
     }
 }
 
@@ -1170,26 +1070,8 @@ private fun toolIcon(tool: String): ImageVector = when (tool) {
 }
 
 /** "Bash  cargo test" with its output folded to one line: the count of lines, or the
- *  error's first line; a tap opens the output and the call's detail. */
-private val editTools = setOf("Edit", "Write", "NotebookEdit", "MultiEdit")
-
-/** A tool call said as what it did: "Read", "Edited", "Ran"; an MCP tool as its server and
- *  tool, `mcp__saarthi__ask_user_question` as "saarthi · ask_user_question". */
-private fun verb(tool: String): String = when (tool) {
-    "Edit", "MultiEdit" -> "Edited"
-    "Write" -> "Wrote"
-    "NotebookEdit" -> "Edited notebook"
-    "Bash" -> "Ran"
-    "Grep" -> "Searched"
-    "Glob" -> "Listed"
-    "WebSearch" -> "Searched the web"
-    "WebFetch" -> "Fetched"
-    "ToolSearch" -> "Loaded tools"
-    "TodoWrite" -> "Updated todos"
-    "Task", "Agent" -> "Agent"
-    else -> if (tool.startsWith("mcp__")) tool.removePrefix("mcp__").replace("__", " · ") else tool
-}
-
+ *  error's first line; a tap opens the output and the call's detail. A tool's verb and
+ *  whether it edits come from the core, as the terminal says them too. */
 @Composable
 private fun ToolCall(call: Item, result: Item?, cwd: String) {
     // The diff Claude Code computed for the files the call changed shows at once, as the
@@ -1197,7 +1079,7 @@ private fun ToolCall(call: Item, result: Item?, cwd: String) {
     // (the file being written, usually) shows instead. Everything else folds until tapped.
     val diff = result?.diff
     val script = call.tool == "Bash" && call.detail?.contains('\n') == true
-    var open by remember(call.seq) { mutableStateOf(diff == null && (call.tool in editTools || script)) }
+    var open by remember(call.seq) { mutableStateOf(diff == null && (isEditTool(call.tool) || script)) }
     val more = result != null || call.detail != null
     // A path under the session's directory reads better without it.
     val headline = call.text.removePrefix(cwd.trimEnd('/') + "/")
@@ -1214,7 +1096,7 @@ private fun ToolCall(call: Item, result: Item?, cwd: String) {
                 modifier = Modifier.padding(top = 2.dp).size(16.dp),
             )
             Spacer(Modifier.width(8.dp))
-            Text(verb(call.tool), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.secondary)
+            Text(toolVerb(call.tool), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.secondary)
             Spacer(Modifier.width(8.dp))
             Text(
                 headline,
@@ -1235,13 +1117,13 @@ private fun ToolCall(call: Item, result: Item?, cwd: String) {
         if (diff != null) DiffBlock(diff, headline, Modifier.padding(start = 24.dp), cwd = cwd)
         if (open) call.detail?.let {
             when {
-                call.tool in editTools && diff == null -> DiffBlock(it, headline, Modifier.padding(start = 24.dp))
-                call.tool in editTools -> {}
+                isEditTool(call.tool) && diff == null -> DiffBlock(it, headline, Modifier.padding(start = 24.dp))
+                isEditTool(call.tool) -> {}
                 script -> ScriptBlock(it, headline, Modifier.padding(start = 24.dp))
                 else -> CodeBlock(it, Modifier.padding(start = 24.dp))
             }
         }
-        if (result != null) Output(result, open && call.tool !in editTools && diff == null)
+        if (result != null) Output(result, open && !isEditTool(call.tool) && diff == null)
     }
 }
 

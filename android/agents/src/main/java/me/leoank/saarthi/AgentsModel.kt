@@ -1,6 +1,7 @@
 package me.leoank.saarthi
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -15,6 +16,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import uniffi.saarthi_core.ContextUsage
+import uniffi.saarthi_core.ConversationView
 import uniffi.saarthi_core.HistoryItem
 import uniffi.saarthi_core.Hub
 import uniffi.saarthi_core.Item
@@ -126,11 +128,25 @@ private const val HISTORY_PAGE = 50
  *  and not yet echoed, its usage, and the paging of older lines. Several can be open at
  *  once, one per pane (ADR-0076); each streams while a screen shows it and a few minutes
  *  after. */
-class OpenSession(val nodeId: String, val id: String, first: SessionInfo) {
+class OpenSession(val nodeId: String, val id: String, first: SessionInfo, openAll: Boolean) {
     /** The session as last seen: from the watch while it runs, as opened once it ended. */
     var session by mutableStateOf(first)
         internal set
-    val conversation = mutableStateListOf<Item>()
+    /** Its conversation, kept in the core, which says what rows to show (ADR-0083). */
+    val view = ConversationView(openAll)
+    /** How many rows the view has, and a count of its changes: a screen asks for its rows
+     *  again when this moves. */
+    var rows by mutableIntStateOf(0)
+        private set
+    var version by mutableIntStateOf(0)
+        private set
+
+    internal fun changed(rows: UInt) {
+        this.rows = rows.toInt()
+        version++
+    }
+
+    internal fun append(items: List<Item>) = changed(view.push(items))
     /** Prompts sent from here that the transcript has not echoed yet, newest last. */
     val sending = mutableStateListOf<Sent>()
     /** Texts the transcript echoed after being sent from here: shown with two ticks. */
@@ -212,6 +228,7 @@ class AgentsModel(val conn: Connection) {
     fun toggleOpenTurns() {
         openTurns = !openTurns
         prefs.edit().putBoolean("open_turns", openTurns).apply()
+        for (v in open.values) v.changed(v.view.setOpenAll(openTurns))
     }
 
     /** Turns the person opened or folded by hand, by session and the turn's first item,
@@ -222,6 +239,7 @@ class AgentsModel(val conn: Connection) {
 
     fun setTurnOpen(s: SessionInfo, turn: ULong, open: Boolean) {
         turnsOpened["${s.nodeId}/${s.id}/$turn"] = open
+        opened(s.nodeId, s.id)?.let { v -> v.changed(v.view.setOpen(turn, open)) }
     }
 
     /** Unsent drafts by node and session, kept across screens and launches. */
@@ -498,14 +516,16 @@ class AgentsModel(val conn: Connection) {
      *  it ([shown]). Opening one already open keeps what it has. */
     fun open(s: SessionInfo): OpenSession {
         open[key(s)]?.let { v -> v.session = s; return v }
-        val v = OpenSession(s.nodeId, s.id, s)
+        val v = OpenSession(s.nodeId, s.id, s, openTurns)
+        // The turns opened or folded by hand while the app runs.
+        val prefix = "${s.nodeId}/${s.id}/"
+        for ((k, o) in turnsOpened) if (k.startsWith(prefix)) v.view.setOpen(k.removePrefix(prefix).toULong(), o)
         val cache = caches.getOrPut(key(s)) { SessionCache.load(File(cacheDir, key(s) + ".json")) }
-        v.conversation.addAll(cache.items)
+        v.append(cache.items)
         v.usage.addAll(cache.usage)
         v.lastSeq = cache.lastSeq
         conn.demo?.let { d ->
-            v.conversation.clear()
-            v.conversation.addAll(d.items)
+            v.changed(v.view.replace(d.items))
             v.usage.clear()
             v.usage.addAll(d.usage)
             v.olderMore = false
@@ -557,13 +577,13 @@ class AgentsModel(val conn: Connection) {
     /** Brings in the page before what is loaded, at the top of the conversation. */
     fun loadOlder(v: OpenSession) {
         if (v.olderLoading || !v.olderMore || v.loading) return
-        val before = v.olderBefore ?: v.conversation.firstOrNull()?.seq ?: return
+        val before = v.olderBefore ?: v.view.firstSeq() ?: return
         v.olderLoading = true
         jobs.launch {
             try {
                 val h = conn.connection ?: return@launch
                 val page = h.older(v.nodeId, v.id, before, TAIL)
-                v.conversation.addAll(0, page.items)
+                v.changed(v.view.prepend(page.items))
                 caches["${v.nodeId}_${v.id}"]?.items?.addAll(0, page.items)
                 v.olderBefore = page.firstSeq
                 v.olderMore = page.more && page.firstSeq < before
@@ -594,7 +614,7 @@ class AgentsModel(val conn: Connection) {
                     seen = v.backlog.size
                 }
                 v.loading = false
-                v.conversation.addAll(v.backlog)
+                v.append(v.backlog.toList())
                 v.backlog.clear()
             }
         }
@@ -615,7 +635,7 @@ class AgentsModel(val conn: Connection) {
                     }
                 }
                 v.lastSeq = lastSeq
-                if (v.loading) v.backlog.addAll(items) else v.conversation.addAll(items)
+                if (v.loading) v.backlog.addAll(items) else v.append(items)
             }
             override fun onContext(context: ContextUsage) = conn.onMain { contexts[k] = context }
             override fun onQueue(queued: List<QueuedPrompt>) = conn.onMain { queues[k] = queued }
