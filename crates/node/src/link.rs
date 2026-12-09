@@ -391,6 +391,28 @@ async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path::Path>) -> 
         Some(command::Action::SetModel(_)) => {
             Err("the session was started outside saarthi run, so its model can only be changed at its terminal".into())
         }
+        Some(command::Action::SetPermissionMode(m)) if !MODES.contains(&m.mode.as_str()) => {
+            Err(format!("not a permission mode Claude Code takes: {:?}", m.mode))
+        }
+        Some(command::Action::SetPermissionMode(m)) if sessions.is_spawned(id).await => {
+            spawner.set_permission_mode(id, &m.mode).await.map(|()| String::new())
+        }
+        // Shift+Tab at the terminal, as the person would, until the cycle reaches the mode
+        // (EXP-20261209-m72qhj); the next hook says where it landed.
+        Some(command::Action::SetPermissionMode(m)) if sessions.is_wrapped(id).await => {
+            let now = sessions.permission_mode(id).await;
+            match presses(&now, &m.mode) {
+                Ok(0) => Ok(String::new()),
+                Ok(times) => wrappers
+                    .command(id, ToWrapper::Keys { keys: SHIFT_TAB.into(), times })
+                    .await
+                    .map(|()| "switching at its terminal: its next prompt confirms the mode".into()),
+                Err(e) => Err(e),
+            }
+        }
+        Some(command::Action::SetPermissionMode(_)) => {
+            Err("the session was started outside saarthi run, so its mode can only be changed at its terminal".into())
+        }
         Some(command::Action::Unqueue(u)) => match queue.take(id, &u.queued_id).await {
             Some(text) if u.send => deliver(sessions, spawner, wrappers, id, &text).await,
             Some(_) => Ok(String::new()),
@@ -511,6 +533,35 @@ async fn terminate(sessions: &Sessions, id: &str) -> Result<String, String> {
         return Err(format!("SIGTERM to {pid}: {}", std::io::Error::last_os_error()));
     }
     Ok(format!("sent SIGTERM to pid {pid}; the session ends when Claude Code exits"))
+}
+
+/// The permission modes Claude Code takes (EXP-20261209-m72qhj).
+const MODES: [&str; 5] = ["default", "acceptEdits", "plan", "auto", "bypassPermissions"];
+/// What Shift+Tab cycles through at its terminal, in order; bypass is not in it unless the
+/// session was started with it.
+const CYCLE: [&str; 4] = ["acceptEdits", "plan", "auto", "default"];
+const SHIFT_TAB: &str = "\x1b[Z";
+
+/// How many Shift+Tab presses take a terminal session from mode `now` to `to`.
+fn presses(now: &str, to: &str) -> Result<u32, String> {
+    let at = |m: &str| CYCLE.iter().position(|c| *c == m);
+    match (at(now), at(to)) {
+        (_, None) => Err(format!("{to} cannot be reached at a terminal: start the session in it")),
+        (None, _) if now.is_empty() => Err("its mode is not known yet: the node learns it at its next prompt".into()),
+        (None, _) => Err(format!("from {now}, Shift+Tab does not cycle as usual: change it at its terminal")),
+        (Some(a), Some(b)) => Ok(((b + CYCLE.len() - a) % CYCLE.len()) as u32),
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn shift_tab_reaches_a_mode_by_the_cycle_and_names_what_it_cannot() {
+    assert_eq!(presses("acceptEdits", "plan"), Ok(1));
+    assert_eq!(presses("default", "acceptEdits"), Ok(1));
+    assert_eq!(presses("plan", "default"), Ok(2));
+    assert_eq!(presses("auto", "auto"), Ok(0));
+    assert!(presses("", "plan").is_err());
+    assert!(presses("plan", "bypassPermissions").is_err());
 }
 
 /// A model as `/model` and `set_model` take it: an alias or an id; nothing to type into a

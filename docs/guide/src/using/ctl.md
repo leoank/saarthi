@@ -45,8 +45,13 @@ $ saarthi ctl prompt laptop <session id> "run the tests again"
 $ saarthi ctl interrupt laptop <session id>
 $ saarthi ctl interrupt laptop <session id> --then "stop, try the other approach"
 $ saarthi ctl kill laptop <session id>
+$ saarthi ctl mode laptop <session id> plan          # default, acceptEdits, plan, auto, bypassPermissions
 $ saarthi ctl wait laptop <session id>               # until the turn ends; prints Claude's reply
 ```
+
+`mode` switches a session's permission mode: one started from a client at once, one under
+`saarthi run` by Shift+Tab at its terminal (its next prompt confirms it); bypass only for a
+session started in it.
 
 `interrupt` works on sessions under `saarthi run` and sessions started from a client;
 `kill` on any session (a plain `claude` gets SIGTERM). Each command prints `ok`, or `ok:`

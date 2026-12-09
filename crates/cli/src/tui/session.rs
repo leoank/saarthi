@@ -519,7 +519,16 @@ pub fn draw(
     } else {
         " ↑↓ or 1 2 choose · ⏎ decide · esc back · F1 keys"
     };
-    f.render_widget(Paragraph::new(hint).dim(), keys);
+    // The permission mode under the box, as Claude Code shows it.
+    let mode = session.and_then(|s| super::state::mode_label(&s.permission_mode));
+    let line = match mode {
+        Some((mark, label)) if waiting.is_empty() => Line::from(vec![
+            Span::raw(format!(" {mark} {label}")).fg(ACCENT),
+            Span::raw(" (shift+tab to cycle) · esc back · ⏎ send, or fold/open · ctrl-c interrupt · F1 keys").dim(),
+        ]),
+        _ => Line::from(hint).dim(),
+    };
+    f.render_widget(Paragraph::new(line), keys);
 
     // The title line: the session and what its stream says of it.
     let mut head = Vec::new();

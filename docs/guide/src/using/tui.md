@@ -104,6 +104,7 @@ same way.
 | | Ctrl-C | interrupt Claude's turn (a terminal session needs `saarthi run`) |
 | | Ctrl-X | end the session, after a `y` |
 | | Ctrl-O | switch the model it replies with |
+| | Shift+Tab | the next permission mode, as in Claude Code: accept edits, plan, auto, ask; shown under the box |
 | | Ctrl-U, Ctrl-K | send the first queued prompt now, or drop it |
 | | ↑↓ or 1 2, Enter | in a request's box: choose, decide (No asks what to tell Claude) |
 | | F1 | the keys |

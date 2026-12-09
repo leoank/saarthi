@@ -281,18 +281,20 @@ impl Db {
         let just_ended = s.ended_ms.is_some() && matches!(was_live, Some((None,)));
         sqlx::query(
             "INSERT INTO sessions (node_id, id, harness, cwd, transcript_path, launch, pid, account_label, status,
-                                   started_ms, ended_ms, profile, claude_token, launched_by, labels)
+                                   started_ms, ended_ms, profile, claude_token, launched_by, labels, permission_mode)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13,
                      COALESCE((SELECT launched_by FROM launches WHERE node_id = ?1 AND session_id = ?2),
                               'node:' || COALESCE((SELECT name FROM nodes WHERE id = ?1), '')),
-                     COALESCE((SELECT labels FROM launches WHERE node_id = ?1 AND session_id = ?2), '{}'))
+                     COALESCE((SELECT labels FROM launches WHERE node_id = ?1 AND session_id = ?2), '{}'), ?14)
              ON CONFLICT (node_id, id) DO UPDATE SET
                harness = excluded.harness, cwd = excluded.cwd, transcript_path = excluded.transcript_path,
                launch = excluded.launch, pid = excluded.pid, account_label = excluded.account_label,
                status = excluded.status, started_ms = excluded.started_ms, ended_ms = excluded.ended_ms,
                profile = excluded.profile,
                claude_token = CASE WHEN excluded.claude_token <> '' THEN excluded.claude_token
-                                   ELSE claude_token END",
+                                   ELSE claude_token END,
+               permission_mode = CASE WHEN excluded.permission_mode <> '' THEN excluded.permission_mode
+                                      ELSE permission_mode END",
             // claude_token is set by `set_session_claude_token` when the hub starts or resumes
             // the session, or reported by the node for one started at its terminal under a
             // token (ADR-0046); kept when a restarted node reports the session without one.
@@ -312,6 +314,7 @@ impl Db {
         .bind(s.ended_ms)
         .bind(&s.profile)
         .bind(&s.claude_token)
+        .bind(&s.permission_mode)
         .execute(&self.pool)
         .await?;
         Ok(just_ended)
@@ -1126,6 +1129,7 @@ pub(crate) fn session_from(r: &sqlx::sqlite::SqliteRow) -> Session {
         parent_id: r.get("parent_id"),
         launched_by: r.get("launched_by"),
         labels: serde_json::from_str(r.get("labels")).unwrap_or_default(),
+        permission_mode: r.get("permission_mode"),
     }
 }
 

@@ -177,6 +177,14 @@ once, through Claude Code's own controls; one under `saarthi run` gets `/model` 
 `/effort` typed at its terminal. The next reply is the new model's. A session started with
 plain `claude` shows the chip but cannot be switched from here.
 
+Beside it, a second chip shows the permission mode in force, as Claude Code's terminal says
+it under its prompt: *⏵ ask*, *⏵⏵ accept edits*, *⏸ plan*, *⏵⏵ auto*, *⏵⏵ bypass*. It is the
+mode the session's latest hook reported. Tap it to switch: a session started from the app
+switches at once; one under `saarthi run` gets Shift+Tab typed at its terminal until it
+reaches the mode, as you would, and its next prompt confirms it. Bypass is only for a
+session started in it; a session started with plain `claude` shows its mode but cannot be
+switched from here.
+
 While Claude is working, send becomes *Queue* (a clock) and the stop button turns red.
 A queued prompt waits on the node, not in Claude Code, and shows as a bubble above the
 prompt bar until the turn ends; then the node sends the oldest, one per turn. Each bubble

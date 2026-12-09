@@ -366,6 +366,9 @@ fun SessionScreen(
                             answering = asked != null,
                             outgoing = "${s.nodeId}/${s.id}" in model.outgoing,
                             modelInUse = model.modelOf(s),
+                            mode = s.permissionMode,
+                            // Switched where the node can: spawned, or under saarthi run.
+                            pickMode = if ((s.wrapped || s.spawned) && !ended) ({ m -> model.setPermissionMode(s, m) }) else null,
                             // A session started outside saarthi run: shown, not switched.
                             pickModel = if (s.wrapped || s.spawned) ({ pickModel = true }) else null,
                             reconnecting = model.conn.reconnecting,
@@ -1325,6 +1328,9 @@ private fun PromptBar(
     notSent: String? = null,
     modelInUse: ModelInUse? = null,
     pickModel: (() -> Unit)? = null,
+    /** The permission mode in force, and how to switch it; null where it cannot be. */
+    mode: String = "",
+    pickMode: ((String) -> Unit)? = null,
     /** Photos in the prompt (ADR-0071), and how more are added and one taken out; null
      *  where a prompt takes none. */
     photos: List<Attached> = emptyList(),
@@ -1533,6 +1539,10 @@ private fun PromptBar(
                         )
                     }
                 }
+                if (mode.isNotEmpty()) {
+                    ModeChip(mode, pickMode)
+                    Spacer(Modifier.width(8.dp))
+                }
                 modelInUse?.takeIf { it.label.isNotEmpty() }?.let {
                     ModelChip(it, pickModel)
                     Spacer(Modifier.width(8.dp))
@@ -1697,6 +1707,46 @@ fun DeleteDialog(dismiss: () -> Unit, delete: () -> Unit) {
         confirmButton = { TextButton(onClick = delete) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } },
     )
+}
+
+/** The modes a session can be switched to, in Claude Code's Shift+Tab order; bypass only for
+ *  a session started in it (EXP-20261209-m72qhj). */
+private val switchModes = listOf("acceptEdits", "plan", "auto", "default")
+
+/** The permission mode as Claude Code's terminal says it under its prompt, `⏵⏵ accept edits`;
+ *  a tap offers the others where the node can switch it (phase PHS-20261209-gmam6v item 18). */
+@Composable
+private fun ModeChip(mode: String, pick: ((String) -> Unit)?) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .clip(RoundedCornerShape(4.dp))
+                .background(Flame.S1)
+                .border(1.dp, Flame.LineStrong, RoundedCornerShape(4.dp))
+                .clickable(enabled = pick != null) { open = true }
+                .semantics { contentDescription = "Permission mode: ${modeLabel(mode)}" }
+                .heightIn(min = ROUND_BUTTON)
+                .padding(horizontal = 9.dp),
+        ) {
+            Text(modeMark(mode), fontFamily = Mono, fontSize = 11.sp, color = Flame.Core)
+            Spacer(Modifier.width(5.dp))
+            Text(modeLabel(mode), fontFamily = Mono, fontSize = 12.sp, color = Flame.Text)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            for (m in switchModes) {
+                DropdownMenuItem(
+                    text = { Text("${modeMark(m)}  ${modeLabel(m)}", fontFamily = Mono, fontSize = 13.sp) },
+                    enabled = m != mode,
+                    onClick = {
+                        open = false
+                        pick?.invoke(m)
+                    },
+                )
+            }
+        }
+    }
 }
 
 /** The session's model and effort as a terminal would put them, `◢ opus-5.5 ▁▃▅▆█`: the

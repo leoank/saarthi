@@ -147,6 +147,25 @@ impl Sessions {
             .is_some_and(|e| e.session.ended_ms.is_none() && e.session.status() == SessionStatus::Busy)
     }
 
+    /// The permission mode in force, as the latest hook (or a spawned session's stream) said;
+    /// empty when none has yet.
+    pub async fn permission_mode(&self, id: &str) -> String {
+        self.entries.lock().await.get(id).map(|e| e.session.permission_mode.clone()).unwrap_or_default()
+    }
+
+    /// Records the mode a spawned session's stream reports, or one just switched to; the hub
+    /// hears of a change.
+    pub async fn set_permission_mode(&self, id: &str, mode: &str) {
+        let mut entries = self.entries.lock().await;
+        let Some(entry) = entries.get_mut(id) else { return };
+        if entry.session.permission_mode == mode {
+            return;
+        }
+        entry.permission_mode = mode.to_string();
+        entry.session.permission_mode = mode.to_string();
+        self.outbox.session(entry.session.clone()).await;
+    }
+
     pub async fn is_spawned(&self, id: &str) -> bool {
         let entries = self.entries.lock().await;
         entries.get(id).is_some_and(|e| e.spawned)
@@ -323,6 +342,7 @@ impl Sessions {
         }
         if let Some(mode) = input["permission_mode"].as_str() {
             entry.permission_mode = mode.to_string();
+            entry.session.permission_mode = mode.to_string();
         }
         if input["hook_event_name"] == "SessionEnd" {
             self.end(entry).await;

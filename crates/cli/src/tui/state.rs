@@ -19,12 +19,28 @@ pub const MODELS: [(&str, &str); 5] = [
 ];
 
 /// Permission modes offered: claude's `--permission-mode` values, empty for the user's.
-pub const MODES: [(&str, &str); 4] = [
+pub const MODES: [(&str, &str); 5] = [
     ("ask", ""),
     ("accept edits", "acceptEdits"),
     ("plan", "plan"),
+    ("auto", "auto"),
     ("bypass", "bypassPermissions"),
 ];
+
+/// What Shift+Tab cycles through in Claude Code's terminal, in order (EXP-20261209-m72qhj).
+pub const MODE_CYCLE: [&str; 4] = ["acceptEdits", "plan", "auto", "default"];
+
+/// A permission mode as Claude Code's terminal says it, with its mark.
+pub fn mode_label(mode: &str) -> Option<(&'static str, &'static str)> {
+    Some(match mode {
+        "default" => ("⏵", "ask before edits"),
+        "acceptEdits" => ("⏵⏵", "accept edits on"),
+        "plan" => ("⏸", "plan mode on"),
+        "auto" => ("⏵⏵", "auto mode on"),
+        "bypassPermissions" => ("⏵⏵", "bypass permissions on"),
+        _ => return None,
+    })
+}
 
 /// The app's places, as tabs along the top: the agents (home), the history of ended
 /// sessions, the machines and the Claude accounts.
@@ -186,6 +202,7 @@ pub enum Action {
     /// A queued prompt delivered now, or dropped.
     Unqueue { node: String, session: String, id: String, send: bool },
     SetModel { node: String, session: String, model: String },
+    SetPermissionMode { node: String, session: String, mode: String },
 }
 
 #[derive(Default)]
@@ -610,6 +627,21 @@ impl State {
                     None
                 }
             },
+            // As in Claude Code: the next permission mode in its cycle.
+            Key::BackTab => {
+                let now = self.sessions.get(&(node.clone(), session.clone())).map(|s| s.permission_mode.clone()).unwrap_or_default();
+                match MODE_CYCLE.iter().position(|m| *m == now) {
+                    Some(i) => Some(Action::SetPermissionMode { node, session, mode: MODE_CYCLE[(i + 1) % MODE_CYCLE.len()].into() }),
+                    None if now.is_empty() => {
+                        self.say("its mode is not known yet: the node learns it at its next prompt", false);
+                        None
+                    }
+                    None => {
+                        self.say(format!("from {now}, Shift+Tab does not cycle; change it at its terminal"), true);
+                        None
+                    }
+                }
+            }
             Key::Ctrl('p') => Some(Action::JumpPrompt { forward: false }),
             Key::Ctrl('n') => Some(Action::JumpPrompt { forward: true }),
             Key::Ctrl('j') => {
@@ -1208,6 +1240,10 @@ mod tests {
         s.screen.as_mut().unwrap().queued = vec![("q1".into(), "later".into())];
         assert_eq!(s.key(Key::Ctrl('k')), Some(Action::Unqueue { node: "a".into(), session: "s2".into(), id: "q1".into(), send: false }));
         assert_eq!(s.key(Key::Ctrl('c')), Some(Action::Interrupt { node: "a".into(), session: "s2".into() }));
+        // Shift+Tab: the next mode in Claude Code's cycle, once the session's mode is known
+        assert_eq!(s.key(Key::BackTab), None, "not known yet");
+        s.sessions.get_mut(&("a".into(), "s2".into())).unwrap().permission_mode = "plan".into();
+        assert_eq!(s.key(Key::BackTab), Some(Action::SetPermissionMode { node: "a".into(), session: "s2".into(), mode: "auto".into() }));
         // esc clears what is typed, then goes back
         s.key(Key::Char('z'));
         assert_eq!(s.key(Key::Esc), None);

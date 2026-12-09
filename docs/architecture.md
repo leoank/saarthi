@@ -289,6 +289,13 @@ One Rust binary, tonic for gRPC, sqlx on SQLite in WAL mode.
   `saarthi-node serve`, with `saarthi-node hooks` and the shell holder `saarthi-node shells
   serve`, and carries neither the terminal app nor the core. One package has both, released
   together, since `run` and the daemon speak the same wrapper protocol.
+  A session's permission mode is the latest hook's `permission_mode` (and a spawned
+  session's `system` messages), kept on the session (`Session.permission_mode`, a column the
+  hub keeps when a restarted node does not know it yet). `SetPermissionMode` switches it: a
+  spawned session by the SDK's `set_permission_mode`, waited on so a refusal (bypass, unless
+  started so) comes back; a wrapped one by `ToWrapper::Keys`, Shift+Tab typed as often as
+  Claude Code's cycle (accept edits, plan, auto, default) needs from the mode last reported
+  (EXP-20261209-m72qhj).
 - **Live state.** Which nodes are linked now, and the commands waiting for a node's
   answer. Sessions and pending requests are tables, so a hub restart loses neither; a node
   that reconnects re-sends the requests it still holds.

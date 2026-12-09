@@ -396,7 +396,7 @@ fn overlay(f: &mut Frame, s: &State) {
                 Line::from("  PgUp PgDn  ten rows · Home the top (older lines come in) · End the end"),
                 Line::from("  ctrl-p/n   your previous or next prompt"),
                 Line::from("  ctrl-c     interrupt Claude · ctrl-x end the session (asks first)"),
-                Line::from("  ctrl-o     the model it replies with"),
+                Line::from("  ctrl-o     the model it replies with · shift+tab the next permission mode"),
                 Line::from("  ctrl-u/k   send the first queued prompt now, or drop it"),
                 Line::from("  a request  ↑↓ or 1 2 choose, ⏎ decides (No asks what to tell Claude)"),
                 Line::from("  esc        back to the dashboard · ctrl-q quit"),

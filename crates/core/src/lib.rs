@@ -248,6 +248,9 @@ pub struct SessionInfo {
     pub launched_by: String,
     /// The labels its launcher set on the spawn (`job` = `1234`).
     pub labels: HashMap<String, String>,
+    /// The permission mode in force: `default`, `acceptEdits`, `plan`, `auto` or
+    /// `bypassPermissions`; empty until the node has heard one (EXP-20261209-m72qhj).
+    pub permission_mode: String,
 }
 
 /// Which sessions the history or a search returns (phase PHS-20261126-f3e51h item 6): those
@@ -700,6 +703,14 @@ impl Hub {
 
     /// Switches a session's model and effort (phase PHS-20261117-f22kxe item 18); empty
     /// leaves one as it is.
+    /// Switches a session's permission mode (phase PHS-20261209-gmam6v item 18): a spawned
+    /// session at once, one under `saarthi run` by Shift+Tab at its terminal (the next prompt
+    /// confirms it), refused for others; bypass only for a session started in it.
+    pub async fn set_permission_mode(&self, node_id: String, session_id: String, mode: String) -> Result<String, CoreError> {
+        let req = SetPermissionModeRequest { node_id, session_id, mode };
+        outcome(self.client.clone().set_permission_mode(req).await?.into_inner())
+    }
+
     pub async fn set_model(&self, node_id: String, session_id: String, model: String, effort: String) -> Result<String, CoreError> {
         let req = SetModelRequest { node_id, session_id, model, effort };
         outcome(self.client.clone().set_model(req).await?.into_inner())
@@ -1452,6 +1463,7 @@ fn session(s: ev::Session) -> SessionInfo {
         parent_id: s.parent_id,
         launched_by: s.launched_by,
         labels: s.labels,
+        permission_mode: s.permission_mode,
     }
 }
 

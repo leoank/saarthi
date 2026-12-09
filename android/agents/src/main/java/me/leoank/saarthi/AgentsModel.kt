@@ -405,6 +405,12 @@ class AgentsModel(val conn: Connection) {
     }
     fun kill(s: SessionInfo) = conn.withHub { conn.done(it.kill(s.nodeId, s.id), "Killed") }
 
+    /** Switches a session's permission mode (phase PHS-20261209-gmam6v item 18): a spawned one
+     *  at once, one under `saarthi run` by Shift+Tab at its terminal; its next hook confirms. */
+    fun setPermissionMode(s: SessionInfo, mode: String) = conn.withHub {
+        conn.done(it.setPermissionMode(s.nodeId, s.id, mode), "Mode: ${modeLabel(mode)}")
+    }
+
     /** Loads the first page of history for a node (empty for every node), or with [more]
      *  the page after what is loaded. */
     fun loadHistory(nodeId: String, more: Boolean = false) = conn.withHub {
@@ -576,4 +582,21 @@ class AgentsModel(val conn: Connection) {
             }
         }
     }
+}
+
+/** A permission mode as Claude Code's terminal says it (EXP-20261209-m72qhj). */
+fun modeLabel(mode: String): String = when (mode) {
+    "default" -> "ask"
+    "acceptEdits" -> "accept edits"
+    "plan" -> "plan"
+    "auto" -> "auto"
+    "bypassPermissions" -> "bypass"
+    else -> mode
+}
+
+/** Its mark, as under Claude Code's prompt: ⏸ for plan, ⏵⏵ for the modes that go ahead. */
+fun modeMark(mode: String): String = when (mode) {
+    "plan" -> "⏸"
+    "default" -> "⏵"
+    else -> "⏵⏵"
 }

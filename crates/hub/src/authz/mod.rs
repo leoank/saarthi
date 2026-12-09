@@ -627,7 +627,7 @@ mod tests {
     fn the_owners_devices_may_do_what_a_client_token_could() {
         let a = authz();
         let session = Res::Session { node: "n1", id: "s1" };
-        for action in ["ViewSession", "StreamSession", "History", "SessionAbout", "Prompt", "Interrupt", "Unqueue", "Resolve", "SetModel", "Kill", "DeleteSession"] {
+        for action in ["ViewSession", "StreamSession", "History", "SessionAbout", "Prompt", "Interrupt", "Unqueue", "Resolve", "SetModel", "SetPermissionMode", "Kill", "DeleteSession"] {
             a.check("phone", action, session, json!({})).unwrap();
         }
         a.check("ctl", "Resume", session, account_context("work")).unwrap();

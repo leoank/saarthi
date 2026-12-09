@@ -51,6 +51,10 @@ message Session {
   // work; kept through a resume and carried to a fork. Not who launched it: that is
   // `launched_by`, which no caller sets.
   map<string, string> labels = 20;
+  // The permission mode in force (EXP-20261209-m72qhj): `default`, `acceptEdits`, `plan`,
+  // `auto` or `bypassPermissions`, from the latest hook (and a spawned session's stream); empty
+  // until the node has heard one.
+  string permission_mode = 21;
 }
 
 // A way a node can start a session (`--profiles`, ADR-0038), as the app offers it.

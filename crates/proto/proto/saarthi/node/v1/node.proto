@@ -199,7 +199,16 @@ message Command {
     SetModel set_model = 12;
     ListShells list_shells = 13;
     KillShell kill_shell = 14;
+    SetPermissionMode set_permission_mode = 15;
   }
+}
+
+// Switches a session's permission mode (phase PHS-20261209-gmam6v item 18, EXP-20261209-m72qhj):
+// a spawned session by the SDK's `set_permission_mode` (bypass only when it was started so), a
+// wrapped one by typing Shift+Tab until the cycle reaches it; refused for a session the node
+// cannot type into. The next hook reports the mode in force.
+message SetPermissionMode {
+  string mode = 1;              // `default`, `acceptEdits`, `plan`, `auto` or `bypassPermissions`
 }
 
 // The shells this machine's holder keeps (ADR-0078), in `CommandResult.shells`; no session.

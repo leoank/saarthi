@@ -60,6 +60,8 @@ pub struct Spawner {
     hub_api: std::sync::OnceLock<Arc<crate::claude_api::HubApi>>,
     /// The question tool its sessions are given (ADR-0061).
     questions: Arc<crate::questions::Questions>,
+    /// Control requests waiting for their `control_response`, by request id ([`Self::ask`]).
+    answers: Mutex<HashMap<String, tokio::sync::oneshot::Sender<Value>>>,
 }
 
 /// Where sessions run besides the spawn roots: what sandboxed ones need besides their
@@ -129,6 +131,7 @@ impl Spawner {
             contained,
             sessions,
             procs: Mutex::new(HashMap::new()),
+            answers: Mutex::new(HashMap::new()),
             hub_api: std::sync::OnceLock::new(),
             questions: Default::default(),
         })
@@ -590,7 +593,17 @@ impl Spawner {
                     } else if msg["type"] == "control_response" {
                         if let Some(usage) = context_usage(&msg) {
                             this.sessions.daemon_event(&sid, "context", usage.to_string()).await;
+                        } else if let Some(rid) = msg["response"]["request_id"].as_str()
+                            && let Some(waiting) = this.answers.lock().await.remove(rid)
+                        {
+                            let _ = waiting.send(msg["response"].clone());
                         }
+                    } else if msg["type"] == "system"
+                        && let Some(mode) = msg["permissionMode"].as_str()
+                    {
+                        // `init` names the mode it starts in, `status` each change
+                        // (EXP-20261209-m72qhj).
+                        this.sessions.set_permission_mode(&sid, mode).await;
                     } else if msg["type"] == "rate_limit_event" {
                         // The account's windows, from the API's response headers: the hub
                         // keeps them per Claude token (ADR-0042).
@@ -808,6 +821,37 @@ impl Spawner {
         Ok(())
     }
 
+    /// Sends a control request and waits for its answer: the response's body, or why the
+    /// session refused it (its `error`).
+    pub async fn ask(&self, id: &str, request: Value) -> Result<Value, String> {
+        let rid = format!("ask-{}", uuid::Uuid::new_v4().simple());
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        self.answers.lock().await.insert(rid.clone(), tx);
+        let line = json!({"type": "control_request", "request_id": rid, "request": request});
+        if let Err(e) = self.send(id, format!("{line}\n")).await {
+            self.answers.lock().await.remove(&rid);
+            return Err(e);
+        }
+        match tokio::time::timeout(ASK_WAIT, rx).await {
+            Ok(Ok(r)) if r["subtype"] == "success" => Ok(r["response"].clone()),
+            Ok(Ok(r)) => Err(r["error"].as_str().unwrap_or("the session refused it").to_string()),
+            Ok(Err(_)) => Err("the spawned session ended".into()),
+            Err(_) => {
+                self.answers.lock().await.remove(&rid);
+                Err("the session did not answer".into())
+            }
+        }
+    }
+
+    /// Switches the session's permission mode through the SDK's `set_permission_mode`
+    /// (EXP-20261209-m72qhj); bypass is refused unless the session was started with it.
+    pub async fn set_permission_mode(&self, id: &str, mode: &str) -> Result<(), String> {
+        let answer = self.ask(id, json!({"subtype": "set_permission_mode", "mode": mode})).await?;
+        let now = answer["mode"].as_str().unwrap_or(mode).to_string();
+        self.sessions.set_permission_mode(id, &now).await;
+        Ok(())
+    }
+
     pub async fn interrupt(&self, id: &str, then_prompt: Option<&str>) -> Result<(), String> {
         self.send(id, interrupt_line()).await?;
         if let Some(text) = then_prompt.filter(|t| !t.trim().is_empty()) {
@@ -869,6 +913,9 @@ fn context_line() -> String {
     format!("{request}\n")
 }
 
+/// How long a control request waits for the session's answer.
+const ASK_WAIT: std::time::Duration = std::time::Duration::from_secs(20);
+
 const CONTEXT_REQUEST: &str = "context-";
 
 /// The context in use, its size before auto-compaction and the share used, from the answer
@@ -924,6 +971,15 @@ while IFS= read -r line; do
   echo "$line" >> LOG
   case "$line" in
     *'"type":"user"'*) echo '{"type":"result","subtype":"success"}' ;;
+    *'"set_permission_mode"'*)
+      rid=$(echo "$line" | sed -n 's/.*"request_id":"\([^"]*\)".*/\1/p')
+      mode=$(echo "$line" | sed -n 's/.*"mode":"\([^"]*\)".*/\1/p')
+      if [ "$mode" = bypassPermissions ]; then
+        echo '{"type":"control_response","response":{"subtype":"error","request_id":"'"$rid"'","error":"Cannot set permission mode to bypassPermissions because the session was not launched with --dangerously-skip-permissions"}}'
+      else
+        echo '{"type":"control_response","response":{"subtype":"success","request_id":"'"$rid"'","response":{"mode":"'"$mode"'"}}}'
+        echo '{"type":"system","subtype":"status","permissionMode":"'"$mode"'"}'
+      fi ;;
   esac
 done
 echo closed >> LOG
@@ -1056,6 +1112,19 @@ echo closed >> LOG
         }
         assert!(status_of(&f.sessions, &id).await.1, "ended once the process exited");
         assert!(f.spawner.prompt(&id, "late").await.is_err());
+    }
+
+    #[tokio::test]
+    async fn a_spawned_sessions_mode_switches_by_control_request_and_bypass_is_refused() {
+        let f = fixture();
+        let id = uuid::Uuid::new_v4().to_string();
+        let cwd = f.root.join("repo");
+        f.spawner.spawn(&id, &cwd.to_string_lossy(), "", "", false, "", "", None).await.unwrap();
+        assert_eq!(f.spawner.set_permission_mode(&id, "plan").await, Ok(()));
+        assert_eq!(f.sessions.permission_mode(&id).await, "plan");
+        let refused = f.spawner.set_permission_mode(&id, "bypassPermissions").await.unwrap_err();
+        assert!(refused.contains("dangerously-skip-permissions"), "{refused}");
+        assert_eq!(f.sessions.permission_mode(&id).await, "plan", "unchanged");
     }
 
     #[tokio::test]
@@ -1195,6 +1264,15 @@ while IFS= read -r line; do
   echo "$line" >> LOG
   case "$line" in
     *'"type":"user"'*) echo '{"type":"result","subtype":"success"}' ;;
+    *'"set_permission_mode"'*)
+      rid=$(echo "$line" | sed -n 's/.*"request_id":"\([^"]*\)".*/\1/p')
+      mode=$(echo "$line" | sed -n 's/.*"mode":"\([^"]*\)".*/\1/p')
+      if [ "$mode" = bypassPermissions ]; then
+        echo '{"type":"control_response","response":{"subtype":"error","request_id":"'"$rid"'","error":"Cannot set permission mode to bypassPermissions because the session was not launched with --dangerously-skip-permissions"}}'
+      else
+        echo '{"type":"control_response","response":{"subtype":"success","request_id":"'"$rid"'","response":{"mode":"'"$mode"'"}}}'
+        echo '{"type":"system","subtype":"status","permissionMode":"'"$mode"'"}'
+      fi ;;
   esac
 done
 echo closed >> LOG

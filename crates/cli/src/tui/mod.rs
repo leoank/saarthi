@@ -438,6 +438,10 @@ async fn call(c: &mut Client, action: Action) -> Result<String, String> {
             let req = UnqueueRequest { node_id: node, session_id: session, queued_id: id, send };
             report(c.unqueue(req).await, if send { "sent now" } else { "dropped" })
         }
+        Action::SetPermissionMode { node, session, mode } => {
+            let req = SetPermissionModeRequest { node_id: node, session_id: session, mode: mode.clone() };
+            report(c.set_permission_mode(req).await, &format!("now {mode}"))
+        }
         Action::SetModel { node, session, model } => {
             let req = SetModelRequest { node_id: node, session_id: session, model: model.clone(), effort: String::new() };
             report(c.set_model(req).await, &format!("now {model}"))

@@ -173,6 +173,14 @@ pub enum Ctl {
         #[arg(value_parser = ["on", "off"])]
         state: String,
     },
+    /// Switch a session's permission mode (phase PHS-20261209-gmam6v item 18): a spawned one
+    /// at once, one under `saarthi run` by Shift+Tab at its terminal.
+    Mode {
+        node: String,
+        session_id: String,
+        #[arg(value_parser = ["default", "acceptEdits", "plan", "auto", "bypassPermissions"])]
+        mode: String,
+    },
     /// Interrupt a session's turn, optionally typing a prompt after it.
     Interrupt {
         node: String,
@@ -691,6 +699,14 @@ pub async fn run(hub: &str, token: &str, cmd: Ctl) -> Result<()> {
                 then_prompt: then,
             };
             let r = c.interrupt(req).await?.into_inner();
+            report(r)?;
+        }
+        Ctl::Mode { node, session_id, mode } => {
+            let node_id = c.node_id(&node).await?;
+            let r = c
+                .set_permission_mode(SetPermissionModeRequest { node_id, session_id, mode })
+                .await?
+                .into_inner();
             report(r)?;
         }
         Ctl::Pair { .. } => unreachable!("pairing is handled before connecting"),

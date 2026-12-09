@@ -52,6 +52,9 @@ pub enum ToWrapper {
     Interrupt { then_prompt: Option<String> },
     /// Typed into the terminal, text then Enter, as if the person had (ADR-0027).
     Prompt { text: String },
+    /// Keys typed `times` times with a pause between, no Enter: Shift+Tab to cycle the
+    /// permission mode (EXP-20261209-m72qhj).
+    Keys { keys: String, times: u32 },
     Kill,
 }
 
@@ -314,6 +317,8 @@ impl Wrappers {
             ToWrapper::Interrupt { .. } => Some("interrupted"),
             // A typed prompt shows in the transcript as the person's turn.
             ToWrapper::Prompt { .. } => None,
+            // The next hook reports the mode it reached.
+            ToWrapper::Keys { .. } => None,
             ToWrapper::Kill => Some("killed"),
         };
         tx.send(cmd)

@@ -43,7 +43,7 @@ namespace Saarthi {
   // a client's stream and push endpoints, or the ntfy topic as the owner (phase item 10).
   action Notify in ["read"]
     appliesTo { principal: [Person, Client, App], resource: [Session] };
-  action Prompt, Interrupt, Unqueue, Resolve, SetModel, Kill, DeleteSession in ["operate"]
+  action Prompt, Interrupt, Unqueue, Resolve, SetModel, SetPermissionMode, Kill, DeleteSession in ["operate"]
     appliesTo { principal: [Person, Client, App], resource: [Session] };
   action Resume in ["operate"]
     appliesTo { principal: [Person, Client, App], resource: [Session], context: ResumeContext };
