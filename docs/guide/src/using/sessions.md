@@ -184,9 +184,9 @@ goes at your next prompt. Sessions started from the app are asked for one after 
 session's account); a session at a terminal shows one when Claude Code suggests there, which
 it does with `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=1` set.
 
-Beside the model's chip, a second chip shows the permission mode in force, as Claude Code's terminal says
-it under its prompt: *⏵ ask*, *⏵⏵ accept edits*, *⏸ plan*, *⏵⏵ auto*, *⏵⏵ bypass*. It is the
-mode the session's latest hook reported. Tap it to switch: a session started from the app
+Under the prompt bar, beside the model's chip, a second chip shows the permission mode in
+force, as Claude Code's terminal says it under its prompt: *▶ ask*, *▶▶ accept edits*,
+*‖ plan*, *▶▶ auto*, *▶▶ bypass*. It is the mode the session's latest hook reported. Tap it to switch: a session started from the app
 switches at once; one under `saarthi run` gets Shift+Tab typed at its terminal until it
 reaches the mode, as you would, and its next prompt confirms it. Bypass is only for a
 session started in it; a session started with plain `claude` shows its mode but cannot be

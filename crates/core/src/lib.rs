@@ -1422,6 +1422,8 @@ pub fn demo(recording: String, now_ms: i64) -> Result<Demo, CoreError> {
         git_branch: text("git_branch"),
         launch: ev::Launch::Spawned.into(),
         status: ev::SessionStatus::Idle.into(),
+        // as a session started from the app would show it
+        permission_mode: "acceptEdits".into(),
         started_ms: if first == i64::MAX { now_ms } else { first },
         last_reply: items.iter().rev().find(|i| i.role == Role::Assistant).map(|i| i.text.clone()).unwrap_or_default(),
         ..Default::default()

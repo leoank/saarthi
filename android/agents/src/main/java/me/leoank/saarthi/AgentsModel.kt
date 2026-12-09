@@ -617,9 +617,10 @@ fun modeLabel(mode: String): String = when (mode) {
     else -> mode
 }
 
-/** Its mark, as under Claude Code's prompt: ⏸ for plan, ⏵⏵ for the modes that go ahead. */
+/** Its mark, after Claude Code's ⏸ and ⏵⏵, in glyphs the app's JetBrains Mono has (it has
+ *  neither of those, which drew nothing): ‖ for plan, ▶▶ for the modes that go ahead. */
 fun modeMark(mode: String): String = when (mode) {
-    "plan" -> "⏸"
-    "default" -> "⏵"
-    else -> "⏵⏵"
+    "plan" -> "‖"
+    "default" -> "▶"
+    else -> "▶▶"
 }

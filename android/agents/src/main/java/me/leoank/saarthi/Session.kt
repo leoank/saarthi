@@ -1583,14 +1583,6 @@ private fun PromptBar(
                         )
                     }
                 }
-                if (mode.isNotEmpty()) {
-                    ModeChip(mode, pickMode)
-                    Spacer(Modifier.width(8.dp))
-                }
-                modelInUse?.takeIf { it.label.isNotEmpty() }?.let {
-                    ModelChip(it, pickModel)
-                    Spacer(Modifier.width(8.dp))
-                }
                 if (stoppable) {
                     RoundButton(
                         onClick = stop,
@@ -1613,10 +1605,25 @@ private fun PromptBar(
                 }
             }
         }
+        // The mode and the model on a line under the box, as Claude Code says its mode under
+        // its prompt: on the tools' row they crowded out the stop button.
+        val model = modelInUse?.takeIf { it.label.isNotEmpty() }
+        if (mode.isNotEmpty() || model != null) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+            ) {
+                if (mode.isNotEmpty()) ModeChip(mode, pickMode)
+                model?.let { ModelChip(it, pickModel) }
+            }
+        }
     }
 }
 
 private val ROUND_BUTTON = 36.dp
+/** The mode and model chips, on their own line under the prompt box. */
+private val CHIP_HEIGHT = 32.dp
 
 /** The mic, a wide key: tapped, it listens until the next tap; held, until let go (ADR-0074).
  *  Dim at rest; listening, amber, with a ring that swells with the voice. [down] says whether
@@ -1883,17 +1890,17 @@ private fun ModeChip(mode: String, pick: ((String) -> Unit)?) {
                 .border(1.dp, Flame.LineStrong, RoundedCornerShape(4.dp))
                 .clickable(enabled = pick != null) { open = true }
                 .semantics { contentDescription = "Permission mode: ${modeLabel(mode)}" }
-                .heightIn(min = ROUND_BUTTON)
+                .heightIn(min = CHIP_HEIGHT)
                 .padding(horizontal = 9.dp),
         ) {
-            Text(modeMark(mode), fontFamily = Mono, fontSize = 11.sp, color = Flame.Core)
+            Text(modeMark(mode), fontFamily = Mono, fontSize = 13.sp, color = Flame.Core)
             Spacer(Modifier.width(5.dp))
             Text(modeLabel(mode), fontFamily = Mono, fontSize = 12.sp, color = Flame.Text)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             for (m in switchModes) {
                 DropdownMenuItem(
-                    text = { Text("${modeMark(m)}  ${modeLabel(m)}", fontFamily = Mono, fontSize = 13.sp) },
+                    text = { Text("${modeMark(m).padEnd(2)}  ${modeLabel(m)}", fontFamily = Mono, fontSize = 13.sp) },
                     enabled = m != mode,
                     onClick = {
                         open = false
@@ -1919,7 +1926,7 @@ private fun ModelChip(m: ModelInUse, pick: (() -> Unit)?) {
             .border(1.dp, Flame.LineStrong, RoundedCornerShape(4.dp))
             .clickable(enabled = pick != null) { pick?.invoke() }
             .semantics { contentDescription = listOf(m.label, effortLabel(m.effort)).filter { it.isNotEmpty() }.joinToString(", ") }
-            .heightIn(min = ROUND_BUTTON)
+            .heightIn(min = CHIP_HEIGHT)
             .padding(horizontal = 9.dp),
     ) {
         Text("◢", fontFamily = Mono, fontSize = 10.sp, color = Flame.Core)
