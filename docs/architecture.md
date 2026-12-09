@@ -277,7 +277,12 @@ One Rust binary, tonic for gRPC, sqlx on SQLite in WAL mode.
   client, which reads the hub and its token file from `~/.config/saarthi/ctl.toml` unless
   given as flags or in the environment. `saarthi tui` is a dashboard on the same client and config:
   nodes with their live sessions, the held requests and the accounts' usage, from `Watch`,
-  with keys to decide, prompt, interrupt, end and start sessions (ADR-0047).
+  with keys to decide, prompt, interrupt, end and start sessions (ADR-0047). Phase
+  PHS-20261209-gmam6v makes it a terminal app with sessions' conversations, history,
+  machines and accounts (ADR-0083, superseding ADR-0047), sharing the app's logic: what the
+  app does that is not drawing (a session's rows, its open stream and cache, Markdown, the
+  filter, history by day, pending summaries) moves into `saarthi_core`, which the node binary
+  links as a library and the app through uniffi.
 - **Live state.** Which nodes are linked now, and the commands waiting for a node's
   answer. Sessions and pending requests are tables, so a hub restart loses neither; a node
   that reconnects re-sends the requests it still holds.

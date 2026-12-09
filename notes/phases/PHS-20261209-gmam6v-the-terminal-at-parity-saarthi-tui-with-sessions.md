@@ -41,7 +41,7 @@ done ones. The project page's *Progress* lists this phase on one line.
 
 ### Design and experiments
 - [x] 1. The cost of folding in the core: [[EXP-20261209-gmkec8]], the app's turns and folded rows from `saarthi_core` over uniffi against its Kotlin today, a pure function over the list and a stateful view asked for a range of rows, on 500 and 5 000 items, on the emulator. It decides whether the folding moves into the core and the shape of its API. Done: concluded positive (draft) on [[RUN-20261209-gqgmw3]], a view kept in the core costs about 1 ms per change at 5 000 items against the Kotlin's 3 to 8 ms, a function of the whole list about 150 ms; the folding moves into the core as a view asked for rows by range, and items 3 and 4 go together.
-- [ ] 2. An ADR: a terminal app with conversations, sharing the app's logic through the core, superseding ADR-0047 (a dashboard, not a terminal app): the owner's choices of 2026-12-09 (a conversation view rather than attaching to the session's terminal, the dashboard as home with a session screen, the Kotlin logic moved into the core), the core API from item 1, and what stays out.
+- [x] 2. An ADR: a terminal app with conversations, sharing the app's logic through the core, superseding ADR-0047 (a dashboard, not a terminal app): the owner's choices of 2026-12-09 (a conversation view rather than attaching to the session's terminal, the dashboard as home with a session screen, the Kotlin logic moved into the core), the core API from item 1, and what stays out. Done: ADR-0083 (proposed), ADR-0047 marked superseded.
 
 ### The app's logic in the core
 Each item moves a piece into `saarthi_core` with its tests, switches the app to it (APK

@@ -61,7 +61,7 @@ spawns, with the owner's answers of 2026-11-07.
 | [ADR-0044](ADR-0044-a-bad-optional-setting-costs-that-setting-not-the-process.md) | A bad optional setting costs that setting, not the process | accepted |
 | [ADR-0045](ADR-0045-keep-awake-on-linux-holds-a-logind-inhibitor.md) | Keep-awake on Linux holds a logind inhibitor | accepted |
 | [ADR-0046](ADR-0046-a-terminal-session-follows-the-node-s-default-account.md) | A terminal session follows the node's default account | accepted |
-| [ADR-0047](ADR-0047-a-terminal-dashboard-not-a-terminal-app.md) | A terminal dashboard, not a terminal app | accepted |
+| [ADR-0047](ADR-0047-a-terminal-dashboard-not-a-terminal-app.md) | A terminal dashboard, not a terminal app | superseded by ADR-0083 |
 | [ADR-0048](ADR-0048-the-hub-and-the-node-embed-tsnet-beside-plain-tcp.md) | The hub and the node embed tsnet beside plain TCP | accepted |
 | [ADR-0049](ADR-0049-the-phone-holds-a-tailnet-identity-per-hub.md) | The phone holds a tailnet identity per hub | accepted |
 | [ADR-0050](ADR-0050-a-sandbox-reaches-the-claude-api-through-the-node-holding-a-dummy.md) | A sandbox reaches the Claude API through the node, holding a dummy token | accepted |
@@ -97,6 +97,7 @@ spawns, with the owner's answers of 2026-11-07.
 | [ADR-0080](ADR-0080-the-node-as-a-library.md) | The node as a library | accepted |
 | [ADR-0081](ADR-0081-authorization-with-cedar.md) | Authorization with Cedar | accepted |
 | [ADR-0082](ADR-0082-identity-and-secrets.md) | Identity and secrets | accepted |
+| [ADR-0083](ADR-0083-a-terminal-app-sharing-the-app-s-logic-through-the-core.md) | A terminal app with conversations, sharing the app's logic through the core | proposed |
 
 Each record:
 

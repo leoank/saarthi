@@ -1,6 +1,6 @@
 # ADR-0047: A terminal dashboard, not a terminal app
 
-Status: accepted
+Status: superseded by ADR-0083
 Date: 2026-11-12
 
 ## Context
