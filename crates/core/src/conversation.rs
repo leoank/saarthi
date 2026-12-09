@@ -19,13 +19,16 @@ const DETAIL_CHARS: usize = 4000;
 /// through heredocs) and the diff of the files a call changed are kept nearly whole: the
 /// app shows their first lines and the rest full screen.
 const EDIT_CHARS: usize = 200_000;
-/// The one-line input of a tool call.
-const HEADLINE_CHARS: usize = 200;
+/// The one-line input of a tool call, nearly whole: a long command is the call itself, and
+/// a client folds it to its first lines until opened (it was cut at 200 characters, which
+/// hid the rest of a long `git commit -m` for good).
+const HEADLINE_CHARS: usize = 4000;
 /// How [`items`] turns events into items. The app keeps the items it has converted on disk
 /// and streams only the events after them, so raise this whenever an event would now become
 /// different items: the app drops a session's cache written under another number and reads
-/// the session again. 2: a compaction's summary is its own item, no longer a prompt.
-pub const ITEMS_VERSION: u32 = 2;
+/// the session again. 2: a compaction's summary is its own item, no longer a prompt. 3: a tool
+/// call's headline is kept whole, no longer cut at 200 characters.
+pub const ITEMS_VERSION: u32 = 3;
 
 #[derive(Debug, Clone, PartialEq, uniffi::Enum)]
 pub enum Role {
@@ -892,6 +895,10 @@ mod tests {
         assert_eq!(write.2.unwrap().lines().count(), 2000);
         let other = tool_use(&serde_json::json!({"name": "Agent", "input": {"description": "d", "prompt": long}}));
         assert_eq!(other.2.unwrap().chars().count(), DETAIL_CHARS + 1);
+        // a long one-line command is kept whole
+        let long = format!("git commit -m \"{}\"", "x".repeat(600));
+        let (_, headline, _) = tool_use(&serde_json::json!({"name": "Bash", "input": {"command": long.clone()}}));
+        assert_eq!(headline, long);
         let result = user(serde_json::json!([{"type": "tool_result", "content": "x".repeat(5000), "is_error": true}]));
         let r = super::items(&result);
         assert_eq!(r[0].role, Role::ToolResult);

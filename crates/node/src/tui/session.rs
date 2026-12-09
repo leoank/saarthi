@@ -167,6 +167,8 @@ fn diff(text: &str, width: usize) -> Vec<Line<'static>> {
         .collect()
 }
 
+/// Lines of a tool call's own input shown before it is opened.
+const HEADLINE_LINES: usize = 3;
 /// Lines of a tool's output shown under it before it is opened, as Claude Code shows them.
 const PREVIEW_LINES: usize = 3;
 /// Lines of a diff shown at once, as Claude Code shows an edit.
@@ -267,12 +269,15 @@ fn row_lines(r: &Row, open: bool, working: bool, cwd: &str, width: usize, now_ms
             };
             let verb = tool_verb(item.tool.clone());
             let lead = Span::raw("⏺ ").fg(color);
-            out.extend(wrap(
-                &[(format!("{verb} "), Style::new().bold()), (headline, Style::new())],
-                width,
-                lead,
-                Span::raw("  "),
-            ));
+            let mut call = wrap(&[(format!("{verb} "), Style::new().bold()), (headline, Style::new())], width, lead, Span::raw("  "));
+            // A long call folds to its first lines until opened, as the app folds it.
+            if !open && call.len() > HEADLINE_LINES {
+                call.truncate(HEADLINE_LINES);
+                if let Some(l) = call.last_mut() {
+                    l.push_span(Span::raw(" …").dim());
+                }
+            }
+            out.extend(call);
             if open
                 && let Some(d) = &item.detail
             {

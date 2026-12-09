@@ -1080,9 +1080,10 @@ private fun ToolCall(call: Item, result: Item?, cwd: String) {
     val diff = result?.diff
     val script = call.tool == "Bash" && call.detail?.contains('\n') == true
     var open by remember(call.seq) { mutableStateOf(diff == null && (isEditTool(call.tool) || script)) }
-    val more = result != null || call.detail != null
     // A path under the session's directory reads better without it.
     val headline = call.text.removePrefix(cwd.trimEnd('/') + "/")
+    // A long call (a `git commit -m` with its message) shows its first lines until tapped.
+    val more = result != null || call.detail != null || headline.length > 80
     Column(
         Modifier
             .fillMaxWidth()
