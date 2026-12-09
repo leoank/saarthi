@@ -373,6 +373,12 @@ impl ConversationView {
         self.0.lock().unwrap().items.len() as u32
     }
 
+    /// Its last `count` items, oldest first: what a cache keeps.
+    pub fn last_items(&self, count: u32) -> Vec<Item> {
+        let s = self.0.lock().unwrap();
+        s.items[s.items.len().saturating_sub(count as usize)..].to_vec()
+    }
+
     /// The seq of its first item, where an older page ends.
     pub fn first_seq(&self) -> Option<u64> {
         self.0.lock().unwrap().items.first().map(|i| i.seq)

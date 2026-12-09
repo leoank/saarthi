@@ -13,13 +13,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import org.json.JSONArray
 import org.json.JSONObject
 import uniffi.saarthi_core.ContextUsage
-import uniffi.saarthi_core.ConversationView
+import uniffi.saarthi_core.OpenedListener
+import uniffi.saarthi_core.OpenedSession
+import uniffi.saarthi_core.SentPrompt
 import uniffi.saarthi_core.HistoryItem
 import uniffi.saarthi_core.Hub
-import uniffi.saarthi_core.Item
 import uniffi.saarthi_core.ModelInUse
 import uniffi.saarthi_core.ModelTotals
 import uniffi.saarthi_core.NodeInfo
@@ -31,73 +31,7 @@ import uniffi.saarthi_core.Role
 import uniffi.saarthi_core.SearchHit
 import uniffi.saarthi_core.SessionAbout
 import uniffi.saarthi_core.SessionInfo
-import uniffi.saarthi_core.SessionListener
-import uniffi.saarthi_core.itemsVersion
-import uniffi.saarthi_core.Subscription
 import java.io.File
-
-/** One session's conversation as seen so far, with the usage totals and the last seq. */
-class SessionCache(val items: ArrayList<Item>, val usage: ArrayList<ModelTotals>, var lastSeq: ULong) {
-    /** The cache as JSON; only the last [KEPT] items go to disk. */
-    fun snapshot(): String {
-        val o = JSONObject()
-        o.put("itemsVersion", itemsVersion().toLong())
-        o.put("lastSeq", lastSeq.toString())
-        o.put("items", JSONArray().apply {
-            for (i in items.takeLast(KEPT)) put(JSONObject().apply {
-                put("seq", i.seq.toString()); put("timeMs", i.timeMs); put("role", i.role.name)
-                put("tool", i.tool); put("text", i.text); put("detail", i.detail ?: JSONObject.NULL); put("error", i.error)
-                put("diff", i.diff ?: JSONObject.NULL)
-            })
-        })
-        o.put("usage", JSONArray().apply {
-            for (u in usage) put(JSONObject().apply {
-                put("model", u.model); put("messages", u.messages.toString()); put("input", u.inputTokens.toString())
-                put("output", u.outputTokens.toString()); put("cacheRead", u.cacheReadTokens.toString())
-                put("cacheWrite", u.cacheWriteTokens.toString()); put("cost", u.costUsd)
-            })
-        })
-        return o.toString()
-    }
-
-    companion object {
-        const val KEPT = 2000
-
-        fun load(file: File): SessionCache {
-            val empty = SessionCache(ArrayList(), ArrayList(), 0uL)
-            if (!file.exists()) return empty
-            return runCatching {
-                val o = JSONObject(file.readText())
-                // Converted by an older core (a cache from before the stamp has none): the
-                // session is read again from its start instead.
-                if (o.optLong("itemsVersion", 1) != itemsVersion().toLong()) return empty
-                val items = ArrayList<Item>()
-                val arr = o.getJSONArray("items")
-                for (k in 0 until arr.length()) {
-                    val i = arr.getJSONObject(k)
-                    items.add(Item(
-                        seq = i.getString("seq").toULong(), timeMs = i.getLong("timeMs"), role = Role.valueOf(i.getString("role")),
-                        tool = i.optString("tool"), text = i.optString("text"),
-                        detail = if (i.isNull("detail")) null else i.getString("detail"), error = i.optBoolean("error"),
-                        diff = if (i.isNull("diff")) null else i.getString("diff"),
-                    ))
-                }
-                val usage = ArrayList<ModelTotals>()
-                val us = o.getJSONArray("usage")
-                for (k in 0 until us.length()) {
-                    val u = us.getJSONObject(k)
-                    usage.add(ModelTotals(
-                        model = u.getString("model"), messages = u.getString("messages").toULong(),
-                        inputTokens = u.getString("input").toULong(), outputTokens = u.getString("output").toULong(),
-                        cacheReadTokens = u.getString("cacheRead").toULong(), cacheWriteTokens = u.getString("cacheWrite").toULong(),
-                        costUsd = u.getDouble("cost"),
-                    ))
-                }
-                SessionCache(items, usage, o.getString("lastSeq").toULong())
-            }.getOrDefault(empty)
-        }
-    }
-}
 
 /** A prompt the hub took from this phone, until the transcript echoes it. */
 data class Sent(
@@ -107,9 +41,6 @@ data class Sent(
     /** Photos sent with it, whose paths the node adds to the text (ADR-0071). */
     val photos: Int = 0,
 )
-
-/** How many transcript lines a session opens with, and each older page brings. */
-private const val TAIL = 300u
 
 /** How long a prompt waits in the bar for the hub to take it, the link's return included. */
 private const val SEND_WAIT_MS = 45_000L
@@ -128,50 +59,59 @@ private const val HISTORY_PAGE = 50
  *  and not yet echoed, its usage, and the paging of older lines. Several can be open at
  *  once, one per pane (ADR-0076); each streams while a screen shows it and a few minutes
  *  after. */
-class OpenSession(val nodeId: String, val id: String, first: SessionInfo, openAll: Boolean) {
+class OpenSession(val nodeId: String, val id: String, first: SessionInfo, internal val core: OpenedSession) {
     /** The session as last seen: from the watch while it runs, as opened once it ended. */
     var session by mutableStateOf(first)
         internal set
     /** Its conversation, kept in the core, which says what rows to show (ADR-0083). */
-    val view = ConversationView(openAll)
+    val view = core.view()
     /** How many rows the view has, and a count of its changes: a screen asks for its rows
      *  again when this moves. */
-    var rows by mutableIntStateOf(0)
+    var rows by mutableIntStateOf(view.len().toInt())
         private set
     var version by mutableIntStateOf(0)
         private set
+    /** Prompts sent from here that the transcript has not echoed yet, newest last. */
+    val sending = mutableStateListOf<Sent>()
+    /** Texts the transcript echoed after being sent from here: shown with two ticks. */
+    val delivered = mutableStateListOf<String>()
+    /** The token totals by model, from the daemon's count. */
+    val usage = mutableStateListOf<ModelTotals>().apply { addAll(core.usage()) }
+    /** Whether older items may come before what is loaded, and one page of them is coming
+     *  (phase PHS-20261117-f22kxe item 9): a session opens with its last lines. */
+    var olderMore by mutableStateOf(true)
+        internal set
+    var olderLoading by mutableStateOf(false)
+        internal set
+    /** Screens showing it now. */
+    internal var shown = 0
+    internal var linger: Job? = null
+    /** When a screen last let it go, for which to drop first. */
+    internal var seenMs = System.currentTimeMillis()
+    /** Which start of its stream is the latest, so an old stream's error says nothing. */
+    internal var starts = 0
 
     internal fun changed(rows: UInt) {
         this.rows = rows.toInt()
         version++
     }
 
-    internal fun append(items: List<Item>) = changed(view.push(items))
-    /** Prompts sent from here that the transcript has not echoed yet, newest last. */
-    val sending = mutableStateListOf<Sent>()
-    /** Texts the transcript echoed after being sent from here: shown with two ticks. */
-    val delivered = mutableStateListOf<String>()
-    /** The token totals by model, from the daemon's count. */
-    val usage = mutableStateListOf<ModelTotals>()
-    /** Whether older items may come before what is loaded, and one page of them is coming
-     *  (phase PHS-20261117-f22kxe item 9): a session opens with its last [TAIL] lines. */
-    var olderMore by mutableStateOf(true)
-        internal set
-    var olderLoading by mutableStateOf(false)
-        internal set
-    internal var olderBefore: ULong? = null
-    internal var lastSeq = 0uL
-    internal var stream: Subscription? = null
-    /** Screens showing it now. */
-    internal var shown = 0
-    internal var linger: Job? = null
-    /** When a screen last let it go, for which to drop first. */
-    internal var seenMs = System.currentTimeMillis()
-    /** While it opens, its stored items gather here until the stream goes quiet, then show
-     *  in one piece, so the list lands at the end instead of scrolling through the history
-     *  as it arrives. */
-    internal var loading = false
-    internal val backlog = ArrayList<Item>()
+    /** What the stream brought goes into the view, and the prompts it echoed are delivered. */
+    internal fun applied() {
+        changed(core.apply())
+        val waiting = core.sending()
+        if (waiting.size != sending.size) {
+            sending.clear()
+            sending.addAll(waiting.map { Sent(it.text, it.timeMs, it.note, it.photos.toInt()) })
+        }
+        core.delivered().drop(delivered.size).let { delivered.addAll(it) }
+    }
+
+    /** A prompt sent from here: one tick until the transcript has it. */
+    internal fun sent(x: Sent) {
+        core.expect(SentPrompt(x.text, x.timeMs, x.note, x.photos.toUInt()))
+        sending.add(x)
+    }
 }
 
 /** The Agents workspace (ADR-0077): the open sessions and their streams, prompts and photos
@@ -259,10 +199,9 @@ class AgentsModel(val conn: Connection) {
 
     /** The sessions open on this phone, by "node_session". */
     private val open = mutableStateMapOf<String, OpenSession>()
-    /** What was seen of each session, kept in memory while the app lives and on disk
-     *  between runs, so opening a session shows it at once and the stream resumes after
-     *  the last item instead of replaying everything (phase 1.5 item 14). */
-    private val caches = HashMap<String, SessionCache>()
+    /** What was seen of each session, kept on disk between runs by the core, so opening a
+     *  session shows it at once and the stream resumes after the last item instead of
+     *  replaying everything (phase 1.5 item 14). */
     private val cacheDir = File(conn.app.filesDir, "sessions").apply { mkdirs() }
 
     /** A prompt on its way to the hub, by "node/session": it stays in the bar, and the bar
@@ -403,8 +342,7 @@ class AgentsModel(val conn: Connection) {
         it.deleteSession(s.nodeId, s.id)
         history.removeAll { h -> h.session.nodeId == s.nodeId && h.session.id == s.id }
         searchHits.removeAll { h -> h.session.nodeId == s.nodeId && h.session.id == s.id }
-        caches.remove(key(s))
-        open.remove(key(s))?.let { v -> v.stream?.cancel(); v.linger?.cancel() }
+        open.remove(key(s))?.let { v -> v.core.stop(); v.linger?.cancel() }
         File(cacheDir, key(s) + ".json").delete()
         photoDir(s).deleteRecursively()
         conn.say("Deleted")
@@ -417,7 +355,7 @@ class AgentsModel(val conn: Connection) {
     fun unqueue(s: SessionInfo, q: QueuedPrompt, send: Boolean) = conn.withHub {
         val note = it.unqueue(s.nodeId, s.id, q.id, send)
         val gone = note == "it was no longer queued"
-        if (send && !gone) open[key(s)]?.sending?.add(Sent(q.text, System.currentTimeMillis(), note.ifEmpty { "Sent · Claude takes it after the step it is in" }))
+        if (send && !gone) open[key(s)]?.sent(Sent(q.text, System.currentTimeMillis(), note.ifEmpty { "Sent · Claude takes it after the step it is in" }))
         else conn.noted(note)
     }
 
@@ -458,7 +396,7 @@ class AgentsModel(val conn: Connection) {
                 else -> {
                     val r = outcome.getOrThrow()
                     // A queued prompt shows in the queue above the bar, not as sent.
-                    if (!r.queued) open[key(s)]?.sending?.add(Sent(text, System.currentTimeMillis(), r.note.ifEmpty { null }, photos))
+                    if (!r.queued) open[key(s)]?.sent(Sent(text, System.currentTimeMillis(), r.note.ifEmpty { null }, photos))
                     if (draft(s.nodeId, s.id) == text) setDraft(s.nodeId, s.id, "")
                     sent()
                 }
@@ -516,16 +454,12 @@ class AgentsModel(val conn: Connection) {
      *  it ([shown]). Opening one already open keeps what it has. */
     fun open(s: SessionInfo): OpenSession {
         open[key(s)]?.let { v -> v.session = s; return v }
-        val v = OpenSession(s.nodeId, s.id, s, openTurns)
+        val v = OpenSession(s.nodeId, s.id, s, OpenedSession(s.nodeId, s.id, openTurns, File(cacheDir, key(s) + ".json").path))
         // The turns opened or folded by hand while the app runs.
         val prefix = "${s.nodeId}/${s.id}/"
-        for ((k, o) in turnsOpened) if (k.startsWith(prefix)) v.view.setOpen(k.removePrefix(prefix).toULong(), o)
-        val cache = caches.getOrPut(key(s)) { SessionCache.load(File(cacheDir, key(s) + ".json")) }
-        v.append(cache.items)
-        v.usage.addAll(cache.usage)
-        v.lastSeq = cache.lastSeq
+        for ((k, o) in turnsOpened) if (k.startsWith(prefix)) v.changed(v.view.setOpen(k.removePrefix(prefix).toULong(), o))
         conn.demo?.let { d ->
-            v.changed(v.view.replace(d.items))
+            v.changed(v.core.show(d.items, d.usage))
             v.usage.clear()
             v.usage.addAll(d.usage)
             v.olderMore = false
@@ -541,7 +475,7 @@ class AgentsModel(val conn: Connection) {
         v.shown++
         v.linger?.cancel()
         v.linger = null
-        if (v.stream == null && conn.demo == null) conn.withHub { if (v.stream == null) startStream(it, v, v.lastSeq) }
+        if (!v.core.streaming() && conn.demo == null) conn.withHub { if (!v.core.streaming()) startStream(it, v) }
     }
 
     /** A screen no longer shows [v]: its stream stays a few minutes for a quick return. */
@@ -553,10 +487,7 @@ class AgentsModel(val conn: Connection) {
         v.linger?.cancel()
         v.linger = jobs.launch {
             delay(STREAM_LINGER_MS)
-            if (v.shown == 0) {
-                v.stream?.cancel()
-                v.stream = null
-            }
+            if (v.shown == 0) v.core.stop()
         }
     }
 
@@ -568,25 +499,20 @@ class AgentsModel(val conn: Connection) {
 
     private fun drop(v: OpenSession) {
         v.linger?.cancel()
-        v.stream?.cancel()
-        v.stream = null
+        v.core.stop()
         persist(v)
         open.remove("${v.nodeId}_${v.id}")
     }
 
     /** Brings in the page before what is loaded, at the top of the conversation. */
     fun loadOlder(v: OpenSession) {
-        if (v.olderLoading || !v.olderMore || v.loading) return
-        val before = v.olderBefore ?: v.view.firstSeq() ?: return
+        if (v.olderLoading || !v.olderMore) return
         v.olderLoading = true
         jobs.launch {
             try {
                 val h = conn.connection ?: return@launch
-                val page = h.older(v.nodeId, v.id, before, TAIL)
-                v.changed(v.view.prepend(page.items))
-                caches["${v.nodeId}_${v.id}"]?.items?.addAll(0, page.items)
-                v.olderBefore = page.firstSeq
-                v.olderMore = page.more && page.firstSeq < before
+                if (v.core.loadOlder(h)) v.applied()
+                v.olderMore = v.core.olderMore()
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -599,49 +525,15 @@ class AgentsModel(val conn: Connection) {
 
     private fun key(s: SessionInfo) = "${s.nodeId}_${s.id}"
 
-    private suspend fun startStream(h: Hub, v: OpenSession, after: ULong) {
-        v.stream?.cancel()
+    private suspend fun startStream(h: Hub, v: OpenSession) {
         val k = "${v.nodeId}_${v.id}"
-        val cache = caches[k]
-        if (after == 0uL) {
-            v.loading = true
-            v.backlog.clear()
-            jobs.launch {
-                var seen = -1
-                while (v.loading) {
-                    delay(150)
-                    if (v.backlog.size == seen) break
-                    seen = v.backlog.size
-                }
-                v.loading = false
-                v.append(v.backlog.toList())
-                v.backlog.clear()
-            }
-        }
-        // A first open brings the last TAIL lines; older ones page in as the person scrolls up.
-        val tail = if (after == 0uL) TAIL else 0u
-        var mine: Subscription? = null
-        mine = h.streamSession(v.nodeId, v.id, after, tail, cache?.usage?.toList() ?: emptyList(), object : SessionListener {
-            override fun onItems(items: List<Item>, lastSeq: ULong) = conn.onMain {
-                cache?.let { c -> c.items.addAll(items); c.lastSeq = lastSeq }
-                for (item in items) {
-                    if (item.role == Role.USER) {
-                        // With photos, the node added their paths after the text.
-                        val i = v.sending.indexOfFirst { it.text == item.text || it.photos > 0 && item.text.startsWith(it.text) }
-                        if (i >= 0) {
-                            v.sending.removeAt(i)
-                            v.delivered.add(item.text)
-                        }
-                    }
-                }
-                v.lastSeq = lastSeq
-                if (v.loading) v.backlog.addAll(items) else v.append(items)
-            }
+        val mine = ++v.starts
+        v.core.start(h, object : OpenedListener {
+            override fun onChanged() = conn.onMain { v.applied() }
             override fun onContext(context: ContextUsage) = conn.onMain { contexts[k] = context }
             override fun onQueue(queued: List<QueuedPrompt>) = conn.onMain { queues[k] = queued }
             override fun onModel(model: ModelInUse) = conn.onMain { models[k] = model }
             override fun onUsage(totals: List<ModelTotals>) = conn.onMain {
-                cache?.let { c -> c.usage.clear(); c.usage.addAll(totals) }
                 v.usage.clear()
                 v.usage.addAll(totals)
             }
@@ -651,36 +543,30 @@ class AgentsModel(val conn: Connection) {
                 // was not started again.
                 jobs.launch {
                     delay(QUIET_RECONNECT_MS)
-                    if (v.shown > 0 && conn.link == Link.Connected && v.stream === mine)
+                    if (v.shown > 0 && conn.link == Link.Connected && v.starts == mine)
                         conn.say("Conversation stream ended: $message")
                 }
             }
         })
-        v.stream = mine
     }
 
     private fun persist(v: OpenSession) {
-        val k = "${v.nodeId}_${v.id}"
-        val snapshot = caches[k]?.snapshot() ?: return
-        jobs.launch(Dispatchers.IO) {
-            runCatching { File(cacheDir, "$k.json").writeText(snapshot) }
-        }
+        jobs.launch(Dispatchers.IO) { runCatching { v.core.save() } }
     }
 
     /** Writes every open session's cache before the app's state goes. */
     fun closeAll() {
         for (v in open.values) {
-            v.stream?.cancel()
-            val k = "${v.nodeId}_${v.id}"
-            caches[k]?.let { c -> runCatching { File(cacheDir, "$k.json").writeText(c.snapshot()) } }
+            v.core.stop()
+            runCatching { v.core.save() }
         }
     }
 
     init {
         conn.waiting = { outgoing.isNotEmpty() }
-        conn.onConnected { h -> open.values.filter { it.shown > 0 || it.linger?.isActive == true }.forEach { startStream(h, it, it.lastSeq) } }
+        conn.onConnected { h -> open.values.filter { it.shown > 0 || it.linger?.isActive == true }.forEach { startStream(h, it) } }
         conn.onDropped {
-            open.values.forEach { it.stream?.cancel(); it.stream = null; persist(it) }
+            open.values.forEach { it.core.stop(); persist(it) }
             open.clear()
         }
         // The watch keeps an open session's row current while it runs.

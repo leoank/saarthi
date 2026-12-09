@@ -5,6 +5,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use saarthi_core::opened::{OpenedListener, OpenedSession, SentPrompt};
 use saarthi_core::{Change, CoreError, Hub, Item, Role, SessionListener, WatchListener};
 use saarthi_hub::db::Db;
 use saarthi_hub::live::Live;
@@ -36,6 +37,22 @@ impl SessionListener for Conversation {
     fn on_items(&self, items: Vec<Item>, _last_seq: u64) {
         self.0.lock().unwrap().extend(items);
     }
+    fn on_error(&self, message: String) {
+        panic!("stream ended: {message}");
+    }
+}
+
+/// Counts an open session's changes (ADR-0083).
+#[derive(Default)]
+struct Opened(Mutex<u32>);
+impl OpenedListener for Opened {
+    fn on_changed(&self) {
+        *self.0.lock().unwrap() += 1;
+    }
+    fn on_usage(&self, _totals: Vec<saarthi_core::ModelTotals>) {}
+    fn on_context(&self, _context: saarthi_core::ContextUsage) {}
+    fn on_queue(&self, _queued: Vec<saarthi_core::QueuedPrompt>) {}
+    fn on_model(&self, _model: saarthi_core::ModelInUse) {}
     fn on_error(&self, message: String) {
         panic!("stream ended: {message}");
     }
@@ -254,6 +271,33 @@ async fn the_core_lists_watches_answers_and_streams() {
     assert_eq!(page.first_seq, page.items.iter().find(|i| i.role == Role::User).unwrap().seq);
     let none = core.older(node_id.clone(), "s1".into(), page.first_seq, 1).await.unwrap();
     assert!(none.items.iter().all(|i| i.role != Role::User) && !none.more, "{none:?}");
+
+    // An open session, as the app and the terminal hold one (ADR-0083): a first open shows
+    // the stored lines in one piece once the stream is quiet, a prompt sent from here is
+    // delivered by its echo, and a reopen from the cache streams only what came after.
+    let dir = tempfile::tempdir().unwrap();
+    let cache = dir.path().join("s1.json").to_string_lossy().to_string();
+    let open = OpenedSession::new(node_id.clone(), "s1".into(), false, Some(cache.clone()));
+    let heard = Arc::new(Opened::default());
+    open.start(core.clone(), heard.clone()).await.unwrap();
+    until("the stored lines", || (*heard.0.lock().unwrap() > 0).then_some(())).await;
+    assert_eq!(open.apply(), 2);
+    open.expect(SentPrompt { text: "third".into(), time_ms: 0, note: None, photos: 0 });
+    outbox.line("s1", EventSource::Transcript, "user", line("third"), "third".into()).await;
+    until("the echo", || (open.apply() == 3).then_some(())).await;
+    assert!(open.sending().is_empty());
+    assert_eq!(open.delivered(), ["third"]);
+    open.stop();
+    open.save().unwrap();
+    outbox.line("s1", EventSource::Transcript, "user", line("fourth"), "fourth".into()).await;
+    let again = OpenedSession::new(node_id.clone(), "s1".into(), false, Some(cache));
+    assert_eq!(again.view().len(), 3, "the cache");
+    again.start(core.clone(), Arc::new(Opened::default())).await.unwrap();
+    until("only the new line", || (again.apply() == 4).then_some(())).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(again.apply(), 4);
+    let texts: Vec<String> = again.view().rows(0, 9).into_iter().map(|r| r.item.text).collect();
+    assert_eq!(texts, ["first", "second", "third", "fourth"]);
 
     // A command the node refuses comes back with its reason.
     let refused = core.interrupt(node_id, "s1".into(), None).await;

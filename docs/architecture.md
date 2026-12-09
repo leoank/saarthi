@@ -397,11 +397,17 @@ turn, folds a finished turn under a header with its summary ("Worked for 2m 36s 
 keys each row so it keeps its place as older pages come in above, captions a row after a
 long pause, and answers the prompt map and a search within the session; the app asks it for
 the rows on screen, a page at a time ([[EXP-20261209-gmkec8]]: about 1 ms a change at 5 000
-items), and `saarthi tui` draws from the same view. The app keeps each session's items on
-disk and streams only the events after the last one it holds, so an item it converted
-stays as it was converted; the cache carries the core's `ITEMS_VERSION`, raised whenever
-an event would become different items, and a cache written under another is dropped and
-the session read again from its start.
+items), and `saarthi tui` draws from the same view. A session a client has open is the
+core's too (`opened.rs`): an `OpenedSession` streams it after the last item it holds (a first
+open its last 300 lines, shown in one piece once the stream is quiet, and older pages on
+request), keeps the prompts sent from this client until the transcript echoes them, and the
+usage; what arrives waits in it until the client calls `apply` on the thread that draws, so
+a list paging rows never sees the view change between two pages, and the items never cross
+to the client. It keeps the items on disk, in a file the client names, and streams only the
+events after the last one it holds, so an item it converted stays as it was converted; the
+cache carries the core's `ITEMS_VERSION`, raised whenever an event would become different
+items, and a cache written under another is dropped and the session read again from its
+start. When a session streams, how long it lingers and how many stay open are the client's.
 
 The Android app (`android/`) starts on a boot log: on black, in the manner of a Linux
 boot, one line per real step of the start (the app, phone and core versions, the settings,
