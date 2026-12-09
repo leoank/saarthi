@@ -533,21 +533,28 @@ pub fn draw(
     };
     // The permission mode under the box, as Claude Code shows it.
     let mode = session.and_then(|s| super::state::mode_label(&s.permission_mode));
-    let after = usize::from(mode.is_some() && waiting.is_empty());
-    let mut line = match mode {
+    let line = match mode {
         Some((mark, label)) if waiting.is_empty() => Line::from(vec![
             Span::raw(format!(" {mark} {label}")).fg(ACCENT),
             Span::raw(" (shift+tab to cycle) · esc back · ⏎ send, or fold/open · ctrl-c interrupt · F1 keys").dim(),
         ]),
         _ => Line::from(hint).dim(),
     };
-    // Its running background shells, as Claude Code counts them under its box.
-    let running = session.map_or(0, |s| s.background_tasks.iter().filter(|t| t.status == "running").count());
+    // Its running background shells, as Claude Code counts them under its box: at the right
+    // end, where a narrow window does not cut them off.
+    let running = session.map_or(0, super::state::running_shells);
     if running > 0 {
-        let shells = if running == 1 { "1 shell".to_string() } else { format!("{running} shells") };
-        line.spans.insert(after, Span::raw(format!(" · {shells} (ctrl+b)")).fg(ACCENT));
+        let count = format!("  ◌ {} · ctrl+b ", super::state::shells(running));
+        let [left, right] = ratatui::layout::Layout::horizontal([
+            ratatui::layout::Constraint::Min(1),
+            ratatui::layout::Constraint::Length(count.chars().count() as u16),
+        ])
+        .areas(keys);
+        f.render_widget(Paragraph::new(line), left);
+        f.render_widget(Paragraph::new(Line::from(count).fg(ACCENT)), right);
+    } else {
+        f.render_widget(Paragraph::new(line), keys);
     }
-    f.render_widget(Paragraph::new(line), keys);
 
     // The title line: the session and what its stream says of it.
     let mut head = Vec::new();

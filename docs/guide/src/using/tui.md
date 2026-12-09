@@ -90,6 +90,10 @@ description and *Type your own answer* after them, as Claude Code asks it (↑�
 an option's number; type on the last line for your own words). Prompts the node holds for when Claude is next idle show
 above the box.
 
+While Claude runs shells in the background, their count stays in view, as in Claude Code:
+at the right end of the line under the box (*◌ 2 shells · ctrl+b*), on the session's card in
+Agents, and in total on the line above the list.
+
 An ended session opens the same way, read from the hub; a prompt typed in its box resumes
 it there, under the account it last ran on, and its conversation goes on live.
 
@@ -124,7 +128,7 @@ same way.
 | | Ctrl-X | end the session, after a `y` |
 | | Ctrl-O | switch the model it replies with |
 | | Shift+Tab | the next permission mode, as in Claude Code: accept edits, plan, auto, ask; shown under the box |
-| | Ctrl-B | the shells Claude runs in the background (counted under the box while they run): ↑↓ pick, Enter the end of what one wrote (↑↓ PgUp PgDn scroll it, `r` fetch it again), `s` stop it, Esc back |
+| | Ctrl-B | the shells Claude runs in the background: ↑↓ pick, Enter the end of what one wrote (↑↓ PgUp PgDn scroll it, `r` fetch it again), `s` stop it, Esc back |
 | | Ctrl-U, Ctrl-K | send the first queued prompt now, or drop it |
 | | ↑↓ or 1 2, Enter | in a request's box: choose, decide (No asks what to tell Claude) |
 | | F1 | the keys |

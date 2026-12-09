@@ -1482,6 +1482,16 @@ fn day(ms: i64) -> String {
     jiff::Timestamp::from_millisecond(ms).map(|t| t.to_zoned(jiff::tz::TimeZone::UTC).date().to_string()).unwrap_or_default()
 }
 
+/// How many shells Claude runs in the background for a session now.
+pub fn running_shells(s: &Session) -> usize {
+    s.background_tasks.iter().filter(|t| t.status == "running").count()
+}
+
+/// `1 shell`, `3 shells`.
+pub fn shells(n: usize) -> String {
+    if n == 1 { "1 shell".into() } else { format!("{n} shells") }
+}
+
 pub fn busy(s: &Session) -> bool {
     s.status() == SessionStatus::Busy
 }

@@ -111,6 +111,10 @@ fn agents(f: &mut Frame, area: Rect, s: &State, now_ms: i64) {
     if !s.pending.is_empty() {
         counts.push(Span::raw(format!(" · {} waiting for you", s.pending.len())).fg(Color::Yellow));
     }
+    let shells: usize = s.sessions.values().map(super::state::running_shells).sum();
+    if shells > 0 {
+        counts.push(Span::raw(format!(" · {} in the background", super::state::shells(shells))).fg(ACCENT));
+    }
     let phrases = {
         let name = s.nodes.get(&s.filter.node_id).map(|n| n.name.clone()).unwrap_or_else(|| "a gone machine".into());
         saarthi_core::lists::filter_phrases(&s.filter, name, s.you.clone(), true)
@@ -198,12 +202,16 @@ fn session_card(s: &State, sess: &Session, now_ms: i64, width: usize) -> ListIte
         Launch::Spawned => "headless",
         _ => "bare",
     };
-    let used = 4 + title.chars().count() + state.width();
+    // Its running background shells beside its state, as Claude Code keeps them in view.
+    let running = super::state::running_shells(sess);
+    let shells = Span::raw(if running > 0 { format!("◌ {}  ", super::state::shells(running)) } else { String::new() }).fg(ACCENT);
+    let used = 4 + title.chars().count() + shells.width() + state.width();
     let first = Line::from(vec![
         Span::raw(" "),
         mark,
         Span::raw(format!(" {title}")).bold(),
         Span::raw(" ".repeat(width.saturating_sub(used + 2).max(2))),
+        shells,
         state,
     ]);
     let (name, _) = place(&sess.cwd);
@@ -894,6 +902,11 @@ mod tests {
         ] {
             assert!(screen.contains(want), "{want:?} missing from\n{screen}");
         }
+        // a session's running background shells, on its card and in the counts
+        let shell = |status: &str| saarthi_proto::event::v1::BackgroundTask { id: "b".into(), status: status.into(), ..Default::default() };
+        s.sessions.values_mut().next().unwrap().background_tasks = vec![shell("running"), shell("running"), shell("completed")];
+        let screen = text(&s, 110, 22);
+        assert!(screen.contains("· 2 shells in the background") && screen.contains("◌ 2 shells"), "{screen}");
         s.key(Key::Char('3'));
         let screen = text(&s, 110, 22);
         for want in ["3 Machines", "● ghost001", "○ curiosity", "offline", "account work", "⏎ its health"] {
