@@ -1531,7 +1531,9 @@ private fun PromptBar(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .size(ROUND_BUTTON)
-                                .clip(RoundedCornerShape(4.dp))
+                                .clip(TOOL_SHAPE)
+                                .background(Flame.S2)
+                                .border(1.dp, Flame.LineStrong, TOOL_SHAPE)
                                 .clickable(role = androidx.compose.ui.semantics.Role.Button) { attachMenu = true },
                         ) {
                             Icon(Icons.Filled.AddPhotoAlternate, "Add a photo", tint = Flame.Soft, modifier = Modifier.size(20.dp))
@@ -1557,7 +1559,7 @@ private fun PromptBar(
                             )
                         }
                     }
-                    Spacer(Modifier.width(2.dp))
+                    Spacer(Modifier.width(6.dp))
                 }
                 if (dictation.available && !outgoing) {
                     MicButton(dictation.listening, dictation.level, ::micDown, dictation::lift)
@@ -1583,7 +1585,8 @@ private fun PromptBar(
                         )
                     }
                 }
-                if (stoppable) {
+                // Only while Claude works: idle, there is nothing to stop.
+                if (stoppable && busy && !resuming) {
                     RoundButton(
                         onClick = stop,
                         enabled = true,
@@ -1611,10 +1614,10 @@ private fun PromptBar(
         if (mode.isNotEmpty() || model != null) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                modifier = Modifier.fillMaxWidth().padding(start = 4.dp, top = 2.dp),
             ) {
                 if (mode.isNotEmpty()) ModeChip(mode, pickMode)
+                if (mode.isNotEmpty() && model != null) Text("·", fontFamily = Mono, fontSize = 12.sp, color = Flame.Dim, modifier = Modifier.padding(horizontal = 2.dp))
                 model?.let { ModelChip(it, pickModel) }
             }
         }
@@ -1622,8 +1625,10 @@ private fun PromptBar(
 }
 
 private val ROUND_BUTTON = 36.dp
-/** The mode and model chips, on their own line under the prompt box. */
-private val CHIP_HEIGHT = 32.dp
+/** Every key on the prompt's tools row: one corner, one height. */
+private val TOOL_SHAPE = RoundedCornerShape(6.dp)
+/** The status line under the prompt box: tall enough to tap, no taller. */
+private val STATUS_HEIGHT = 28.dp
 
 /** The mic, a wide key: tapped, it listens until the next tap; held, until let go (ADR-0074).
  *  Dim at rest; listening, amber, with a ring that swells with the voice. [down] says whether
@@ -1632,12 +1637,12 @@ private val CHIP_HEIGHT = 32.dp
 @Composable
 private fun MicButton(listening: Boolean, level: Float, down: () -> Boolean, up: (Long) -> Unit) {
     val haptics = LocalHapticFeedback.current
-    val shape = RoundedCornerShape(6.dp)
+    val shape = TOOL_SHAPE
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .width(64.dp)
-            .height(40.dp)
+            .width(52.dp)
+            .height(ROUND_BUTTON)
             .clip(shape)
             .background(if (listening) Flame.soft(Flame.Hot, 0.14f) else Flame.S2)
             .border(1.dp, if (listening) Flame.soft(Flame.Hot, 0.6f) else Flame.LineStrong, shape)
@@ -1847,7 +1852,7 @@ private fun RoundButton(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .size(ROUND_BUTTON)
-            .clip(RoundedCornerShape(4.dp))
+            .clip(TOOL_SHAPE)
             .background(bg)
             .clickable(enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick),
     ) {
@@ -1886,16 +1891,15 @@ private fun ModeChip(mode: String, pick: ((String) -> Unit)?) {
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .clip(RoundedCornerShape(4.dp))
-                .background(Flame.S1)
-                .border(1.dp, Flame.LineStrong, RoundedCornerShape(4.dp))
                 .clickable(enabled = pick != null) { open = true }
                 .semantics { contentDescription = "Permission mode: ${modeLabel(mode)}" }
-                .heightIn(min = CHIP_HEIGHT)
-                .padding(horizontal = 9.dp),
+                .heightIn(min = STATUS_HEIGHT)
+                .padding(horizontal = 6.dp),
         ) {
-            Text(modeMark(mode), fontFamily = Mono, fontSize = 13.sp, color = Flame.Core)
+            Text(modeMark(mode), fontFamily = Mono, fontSize = 12.sp, color = Flame.Core)
             Spacer(Modifier.width(5.dp))
-            Text(modeLabel(mode), fontFamily = Mono, fontSize = 12.sp, color = Flame.Text)
+            Text(modeLabel(mode), fontFamily = Mono, fontSize = 12.sp, color = Flame.Soft)
+            if (pick != null) Text(" ▾", fontFamily = Mono, fontSize = 11.sp, color = Flame.Dim)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             for (m in switchModes) {
@@ -1912,7 +1916,7 @@ private fun ModeChip(mode: String, pick: ((String) -> Unit)?) {
     }
 }
 
-/** The session's model and effort as a terminal would put them, `◢ opus-5.5 ▁▃▅▆█`: the
+/** The session's model and effort as a terminal would put them, `◇ opus-5.5 ▁▃▅▆█` (◇, as JetBrains Mono has no ◢): the
  *  model's name and the effort as five bars lit to its level (ADR-0069); a tap offers to
  *  switch them when the node can (phase PHS-20261117-f22kxe item 18). */
 @Composable
@@ -1922,20 +1926,19 @@ private fun ModelChip(m: ModelInUse, pick: (() -> Unit)?) {
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .clip(RoundedCornerShape(4.dp))
-            .background(Flame.S1)
-            .border(1.dp, Flame.LineStrong, RoundedCornerShape(4.dp))
             .clickable(enabled = pick != null) { pick?.invoke() }
             .semantics { contentDescription = listOf(m.label, effortLabel(m.effort)).filter { it.isNotEmpty() }.joinToString(", ") }
-            .heightIn(min = CHIP_HEIGHT)
-            .padding(horizontal = 9.dp),
+            .heightIn(min = STATUS_HEIGHT)
+            .padding(horizontal = 6.dp),
     ) {
-        Text("◢", fontFamily = Mono, fontSize = 10.sp, color = Flame.Core)
+        Text("◇", fontFamily = Mono, fontSize = 11.sp, color = Flame.Core)
         Spacer(Modifier.width(5.dp))
-        Text(m.label.lowercase().replace(' ', '-'), fontFamily = Mono, fontSize = 12.sp, color = Flame.Text)
+        Text(m.label.lowercase().replace(' ', '-'), fontFamily = Mono, fontSize = 12.sp, color = Flame.Soft, maxLines = 1)
         if (level > 0) {
             Spacer(Modifier.width(6.dp))
-            EffortBars(level, height = 10.dp)
+            EffortBars(level, height = 9.dp)
         }
+        if (pick != null) Text(" ▾", fontFamily = Mono, fontSize = 11.sp, color = Flame.Dim)
     }
 }
 

@@ -170,12 +170,16 @@ also after the app restarts. What happens when you send depends on the session:
   socket and arrives as a message from another session; Claude sees it that way. The
   prompt bar says so before you send.
 
-Above the prompt bar, on the right, a chip shows the model the session replies with and
-its reasoning effort, *Opus 5.5 · High*, from its latest reply (or a `/model` or `/effort`
-it just answered). Tap it to switch either: a session started from the app switches at
+A line under the prompt bar says, as Claude Code's terminal does under its prompt, the
+permission mode in force and the model the session replies with, its reasoning effort as
+bars: *▶▶ accept edits ▾ · ◇ opus-5.5 ▁▃▅*. A ▾ marks what a tap switches. The stop button
+on the bar shows only while Claude is working.
+
+The model and effort come from the session's latest reply (or a `/model` or `/effort` it
+just answered). Tap them to switch either: a session started from the app switches at
 once, through Claude Code's own controls; one under `saarthi run` gets `/model` and
 `/effort` typed at its terminal. The next reply is the new model's. A session started with
-plain `claude` shows the chip but cannot be switched from here.
+plain `claude` shows its model but cannot be switched from here.
 
 After a turn the empty prompt bar may show, dim, the prompt Claude Code expects next,
 *commit this*, as its own terminal does; *take* puts it in the bar to send or change. It
@@ -184,9 +188,8 @@ goes at your next prompt. Sessions started from the app are asked for one after 
 session's account); a session at a terminal shows one when Claude Code suggests there, which
 it does with `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=1` set.
 
-Under the prompt bar, beside the model's chip, a second chip shows the permission mode in
-force, as Claude Code's terminal says it under its prompt: *▶ ask*, *▶▶ accept edits*,
-*‖ plan*, *▶▶ auto*, *▶▶ bypass*. It is the mode the session's latest hook reported. Tap it to switch: a session started from the app
+The mode (*▶ ask*, *▶▶ accept edits*, *‖ plan*, *▶▶ auto*, *▶▶ bypass*) is the one the
+session's latest hook reported. Tap it to switch: a session started from the app
 switches at once; one under `saarthi run` gets Shift+Tab typed at its terminal until it
 reaches the mode, as you would, and its next prompt confirms it. Bypass is only for a
 session started in it; a session started with plain `claude` shows its mode but cannot be
