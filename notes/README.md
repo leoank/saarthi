@@ -34,7 +34,7 @@ landed and links the pages with the detail.
 - [x] [[PHS-20261117-f22kxe]] The app at a glance: lessons from ovis's design and UX
 - [x] [[PHS-20261118-kbka9b]] Workspaces and the blue flame: the app as a home for agents, notebooks, terminals and nitya
 - [ ] [[PHS-20261126-f3e51h]] Apps on the hub: Cedar RBAC, who launched a session, the node as a library and an admin UI
-- [ ] [[PHS-20261209-gmam6v]] The terminal at parity: saarthi tui with every machine's sessions, history, machines and accounts, sharing the app's logic through the core
+- [x] [[PHS-20261209-gmam6v]] The terminal at parity: saarthi tui with every machine's sessions, history, machines and accounts, sharing the app's logic through the core
 
 ## Open questions
 - Idle sessions were reported as missing from the app until the owner typed in them

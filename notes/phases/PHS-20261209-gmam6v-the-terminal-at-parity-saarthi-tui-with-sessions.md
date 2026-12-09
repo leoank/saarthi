@@ -4,9 +4,9 @@ type: phase
 schema_version: 1
 title: "The terminal at parity: saarthi tui with every machine's sessions, history, machines and accounts, sharing the app's logic through the core"
 project: PRJ-0001
-status: planned
-since: null               # the commit it started at: yajna phase start
-until: null               # the commit it finished at: yajna phase done
+status: done
+since: 3dfd35039de2e6e435375368e907debaa413c64c
+until: 47a9c45aa56fff13917b0d456340d1335c0d7510
 created: 2026-12-09
 author: agent:claude
 tags: [tui, core, android]
