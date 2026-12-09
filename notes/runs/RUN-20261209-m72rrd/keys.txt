@@ -1,0 +1,17 @@
+transcript lines read: 332135
+background calls: 874; lines with a task notification: 3243
+tools around background work:
+  822	Bash (run_in_background)
+  149	TaskStop
+  52	Agent (run_in_background)
+toolUseResult shapes that name a background id:
+  322	backgroundTaskId interrupted isImage noOutputExpected stderr stdout
+  170	backgroundCwdHint backgroundTaskId interrupted isImage noOutputExpected stderr stdout
+  88	backgroundTaskId interrupted isImage noOutputExpected stderr stdout timedOutAfterMs
+  78	command message task_id task_type
+  78	backgroundCwdHint backgroundTaskId interrupted isImage noOutputExpected stderr stdout timedOutAfterMs
+  33	backgroundOutputPath backgroundTaskId interrupted isImage noOutputExpected stderr stdout
+  20	backgroundTaskId interrupted isImage noOutputExpected stderr stdout subagentCapApplied timedOutAfterMs
+  18	backgroundTaskId backgroundedToDeliverMessage interrupted isImage noOutputExpected stderr stdout
+  16	backgroundCwdHint backgroundTaskId interrupted isImage noOutputExpected stderr stdout subagentCapApplied timedOutAfterMs
+  13	backgroundCwdHint backgroundTaskId backgroundedToDeliverMessage interrupted isImage noOutputExpected stderr stdout

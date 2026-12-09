@@ -1,0 +1,44 @@
+claude: 2.1.339 (Claude Code)
+binary: /nix/store/xhn3bba4xm0kbw99266g8mma1nbn2vbi-claude-code-2.1.339/bin/.claude-wrapped
+launchers: /nix/store/4l3qylvrh4h3cg188bpz295jrd48aay0-claude-code/bin/claude /nix/store/zb9zrqp48x68f9j567xjqq0ypklawjqr-claude/bin/claude /nix/store/xhn3bba4xm0kbw99266g8mma1nbn2vbi-claude-code-2.1.339/bin/claude
+what they export:
+  export PATH="$PATH"
+  export DISABLE_AUTOUPDATER='1'
+  export FORCE_AUTOUPDATE_PLUGINS=${FORCE_AUTOUPDATE_PLUGINS-'1'}
+  export DISABLE_NON_ESSENTIAL_MODEL_CALLS=${DISABLE_NON_ESSENTIAL_MODEL_CALLS-'1'}
+  export DISABLE_INSTALLATION_CHECKS='1'
+
+the feature's names in the binary, each with 120 characters either side:
+ an error that escapes the run), by --output-format json and text runs, or by older versions. Absent is not {}.Error: --prompt-suggestions requires --print and --output-format=stream-json (prompt_suggestion messages only appear in stream-json output).--a
+ Did you mean to retrieve the type of the property '{1}' in '{0}' with '{0}["{1}"]'?ccs_repo_listed_lateccs_start_ticketprompt_suggestion_back_off_endheadless_follow_up_ends_holdapi_referral_redemptions_fetchcli_marketplace_link_lookup_refused_sources390
+ pass the event onsec_default_changed_tool: a hook set isDeferred vcs.detect: failed: no_composerprompt.fill (not filledprompt.suggest ( was not called, because its arguments could not be copied (is no table's frontmatter is handed as {} (Pane:not this p
+ use one to bring them back[onSubmit] early return: suggestions showing (count=prompt-invisible-removedShowing fewer prompt suggestions[Pasted text #[...Truncated text # lines...]immediate-ended-by-modelcmd_local_jsx_no_dialog_resolutionClaude ended t
+,?\s+)?in \[[^\]\n]{1,200}\]\(#cmsg_[^)/\s]+\)\s*$email_human@internal Pauses (true) or un-pauses (false) the session's prompt suggestions at runtime, for a host whose composer is not on screen: while paused, no turn end starts a suggestion, and the firs
+answers `{shown}` (false while the composer holds text or a turn runs). Sent only to a client whose ui_attach named `ui_prompt_suggest`; unanswered within 5 s, or unparsable, resolves `{isShown: false}`; an error-shaped reply does not settle it. Over a r
+caldomain)\)\. Public domain names are required\.bamccr_mid_turn_nudge_read_persons_turnbrdself_hosted_governed_gh_routeprompt_suggestion_generatefleet_view_stop_sessiontask_stop_userclaude-plugin-telemetry-v1api_thread_billing_line:line_offavoidedtengu_
+ControlAtStartup: true in remote_control_at_startuptengu_rc_autostart_resolvedtengu_chomp_inflectionswarm_teammatetengu_prompt_suggestion_initFast mode unavailable: sdk_opt_in_requiredmodel_not_allowedtengu_penguins_offChecking fast mode availabilityFast
+dModelbypassRequestSourcemainToolsAndModelmcpErrorMetadataisBypassOfferedToLeadreplaceForkReplayLaunchConfigdeniedByNamepromptSuggestionswaitedMshasInteractedbypassCapabilityNotificationcloudAttachIdinheritPermissionModeClisystemPromptSnapshotHashleadVe
+dproject_or_local_falseNode_util_bindingBindTsAssertEncodingValidhttps://json-schema.org/draft/2020-12/vocab/unevaluatedpromptSuggestionEnabledawaySummaryEnabledfastModePerSessionOptIndd-api-keymaybeActivateBriefretriesLeftdeepLinkRepolaunchSessionReplr
+e_held_peer_messagetengu_message_ratedui_client_presscan_use_toolui_pane_showui_closeui_inputui_prompt_editui_selectset_prompt_suggestions_pausedui_attachdictateset_peer_deliveryupdate_settingsget_session_costget_hooks_listingui_focuslist_modelsui_panesu
+e64url-encoded working directory (deep-link shell-safe launch paths)Override the verbose settingrun_main_options_built--prompt-suggestions [value]Read system prompt from a file and append to the default system promptCreate a cloud session with the given 
+ercent_RsetHeightAutosetWidthAutosetGapicJWTValuesexistingClaudeSubscriptionsandboxDeniesOnAnotherHostCountshowAccentBarprompt_suggestions_requestedmodelRestrictedWarningmodelDeprecationWarningsetupIssuesreplBridgeAutoOnByDefaultmcpNeedsAuthNoticedchupco
+fter paused is set back to false does. The state is one boolean in this CLI process, on top of the initialize request's promptSuggestions option and the user's own setting, neither of which it changes: a respawned or resumed session starts unpaused, so 
+helper that the project names, which a parked process does not run; start this session cold@internal Agent-originated: `prompt.suggest` reached its core in a headless session (a plugin's `$.prompt.suggest`, or the engine's own guess after a turn); the ap
+ion_setting_enabledusageCreditsOnlyModelConsentSlotsccrRecapsessionCronTasksinvalid_managed_identity_id_typehookRegistrypromptSuggestionUnusedStreakbtwHistorysessionScratchsurfaceCapabilitiesautonomousLoopPreamblecostLedgersessionFlagsvalueOfprojectRoot
+NABLE_FINE_GRAINED_TOOL_STREAMINGCLAUDE_CODE_ENABLE_LAUNCH_COMPOSERCLAUDE_CODE_ENABLE_MENU_KIND_LANESCLAUDE_CODE_ENABLE_PROMPT_SUGGESTIONCLAUDE_CODE_ENABLE_REFRESH_MCP_TOOLSCLAUDE_CODE_ENABLE_REMOTE_RECAPCLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTINGCLAUDE_CO
+newest_truncatedcontainerSearchTools--directoriesfaxisCollectionTimerOffcurrentHasPlaceholdermatchersCountjack_o_lanternpromptSuggestionRuntrustedMarketplacesexpiredMstrumpetenvValue
+ool call originated inside a subagent, as on permission_denied.Predicted next user prompt, emitted after each turn when promptSuggestions is enabled.Internal Attachment discriminated union (at-mentioned files, IDE selections, pasted images, structured o
+palivetools_useddevice_code_polling_cancelledx-amz-content-sha256authorization_details_types_supportedcontent_block_stopprompt_suggestions_opt_in_appliedindicesOfanthropic-ratelimit-unified-overage-disabled-reasonmessage_startcontent_block_deltaauto_mode
+paused in bypass modereach Claude without your review, and this session runs commands without asking.Local notificationsPrompt suggestionsDiff toolShow responses in IDEGoal not set 
+Prompt suggestion back-off: could not log the end event: 
+rd), `ui_view` (which agent's transcript its page shows), `ui_prompt_read` / `ui_prompt_fill` / `ui_prompt_paint` / `ui_prompt_suggest` (its composer), `ui_read_selection` (what the person has selected in its page). The engine sends each only to a client
+repaircli_plugin_disuse_reviewplugins_sync_daemon_startusdaself_hosted_startup_reportswarm_pane_spawnorganization_bannedprompt_suggestion_back_off_noticememory_folder_checktengu_giggly_pebblesubagent_sidecar_to_streamremote_managed_settings_desktop_notic
+rkElsewherepaintingHooksisTruncatedlendTerminalendJobisRepeatedbackgroundTurnWorkfreesisSilencereadPromptfillPromptpaintPromptsuggestPromptreadSelectionhasElementnamedNowisTypingNowisBehindNowdraftProblemfeedbackHostfeedbackReviewfeedbackDiscardtakeServ
+skills] now watching skill/command directories: tengu_agent_view_leader_command_noticetengu_transcript_input_to_teammateprompt-suggestion-back-offtengu_agent_view_leader_command_confirmed 
+standing dynamic-workflow orchestration at any effort level. Advisor model for the server-side advisor tool.When false, prompt suggestions are disabled. When absent or true, prompt suggestions are enabled.When false, the :emoji: shortcode typeahead (the 
+the draft, or the layer was cleared.@internal The suggestion to show dim in the empty composer for Tab to take, as the `prompt.suggest` hooks left it.@internal Whether the composer now shows the suggestion.@internal The answer to ui_prompt_suggest.@inter
+tional category filtering (e.g., --debug=hooks,mcp or --debug='!hooks,!mcp')--cloud [description|session_id|url]Turn on prompt suggestions. In print/SDK mode, sends a prompt_suggestion message after each turn with a predicted next user promptAdmin-manage
+tureSdkMcpServerManifestscancelQueuednotices_still_queuedanswersBypassSwitchBacksetUiHostsetMcpPermissionModeOverridesetPromptSuggestionsPausednotePromptDraftActivityawaitControlResponseexpectControlResponsepending_elicitation_requestsgetHooksListingget
+uardabridge_project_files_writeqmdapi_usage_fetch_at_wallheadless_interrupt_cancelled_waiting_copiesusage_bar_noticeccs_prompt_suggestions_asked_latermcp_get_prompt_claudeai_bearer_rejectedtengu_coordinator_mode_switchedplugin_load_workflows_path_failed
+ver is accepted only on stdin, from the app that started this session" does not support OAuth authenticationInvalid set_prompt_suggestions_paused:  
+w-reversedimColorui.resolvefinishCopyThatAwaitedTheCutOffTurnplaceholderWaitedInQueueloaded_personal_cloud_configurationprompt.suggestui.cancelNotifyCommandRowisDiscardtool.judgeonDownloadProgressprocess.spawnsession.load_PROTO_mcp_tool_nameEnsure_types_
