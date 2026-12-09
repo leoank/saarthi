@@ -407,7 +407,9 @@ to the client. It keeps the items on disk, in a file the client names, and strea
 events after the last one it holds, so an item it converted stays as it was converted; the
 cache carries the core's `ITEMS_VERSION`, raised whenever an event would become different
 items, and a cache written under another is dropped and the session read again from its
-start. When a session streams, how long it lingers and how many stay open are the client's.
+start. When a session streams, how long it lingers and how many stay open are the client's. Claude's
+Markdown is parsed into blocks and styled runs by the core too (`markdown.rs`), and each
+client draws them.
 
 The Android app (`android/`) starts on a boot log: on black, in the manner of a Linux
 boot, one line per real step of the start (the app, phone and core versions, the settings,

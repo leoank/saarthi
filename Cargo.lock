@@ -3485,6 +3485,7 @@ version = "0.23.0"
 dependencies = [
  "axum",
  "jiff 0.2.38",
+ "regex",
  "saarthi-client",
  "saarthi-hub",
  "saarthi-node",

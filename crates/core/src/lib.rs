@@ -4,6 +4,7 @@
 //! streams typed, and turns events into a conversation.
 
 pub mod conversation;
+pub mod markdown;
 pub mod opened;
 pub mod rows;
 mod tailnet;
