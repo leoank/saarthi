@@ -8,7 +8,7 @@ readme = "README.md"
 keywords = ["claude", "agents", "grpc"]
 
 [dependencies]
-saarthi-proto = { version = "0.23.0", path = "../proto" }
+saarthi-proto = { version = "0.24.0", path = "../proto" }
 thiserror = "2"
 tonic = "0.14.6"
 

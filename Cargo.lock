@@ -3471,7 +3471,7 @@ checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
 
 [[package]]
 name = "saarthi"
-version = "0.23.0"
+version = "0.24.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -3496,7 +3496,7 @@ dependencies = [
 
 [[package]]
 name = "saarthi-client"
-version = "0.23.0"
+version = "0.24.0"
 dependencies = [
  "saarthi-proto",
  "thiserror 2.0.21",
@@ -3506,7 +3506,7 @@ dependencies = [
 
 [[package]]
 name = "saarthi-core"
-version = "0.23.0"
+version = "0.24.0"
 dependencies = [
  "axum",
  "jiff 0.2.38",
@@ -3527,7 +3527,7 @@ dependencies = [
 
 [[package]]
 name = "saarthi-hub"
-version = "0.23.0"
+version = "0.24.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -3566,7 +3566,7 @@ dependencies = [
 
 [[package]]
 name = "saarthi-node"
-version = "0.23.0"
+version = "0.24.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -3607,7 +3607,7 @@ dependencies = [
 
 [[package]]
 name = "saarthi-proto"
-version = "0.23.0"
+version = "0.24.0"
 dependencies = [
  "prost",
  "tokio",
@@ -3619,7 +3619,7 @@ dependencies = [
 
 [[package]]
 name = "saarthi-tailnet"
-version = "0.23.0"
+version = "0.24.0"
 dependencies = [
  "anyhow",
  "hyper-util",
@@ -4860,7 +4860,7 @@ dependencies = [
 
 [[package]]
 name = "uniffi-bindgen"
-version = "0.23.0"
+version = "0.24.0"
 dependencies = [
  "uniffi",
 ]

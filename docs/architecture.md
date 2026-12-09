@@ -275,14 +275,17 @@ One Rust binary, tonic for gRPC, sqlx on SQLite in WAL mode.
   protobuf packages from the start since the client sees the hub's view, not a node's.
   Clients present their own pre-shared tokens (ADR-0021); `saarthi ctl` is a command-line
   client, which reads the hub and its token file from `~/.config/saarthi/ctl.toml` unless
-  given as flags or in the environment. `saarthi tui` is a dashboard on the same client and config:
-  nodes with their live sessions, the held requests and the accounts' usage, from `Watch`,
-  with keys to decide, prompt, interrupt, end and start sessions (ADR-0047). Phase
-  PHS-20261209-gmam6v makes it a terminal app with sessions' conversations, history,
-  machines and accounts (ADR-0083, superseding ADR-0047), sharing the app's logic: what the
-  app does that is not drawing (a session's rows, its open stream and cache, Markdown, the
-  filter, history by day, pending summaries) moves into `saarthi_core`, which the `saarthi` binary
-  links as a library and the app through uniffi.
+  given as flags or in the environment. `saarthi tui` is a terminal app on the same client and
+  config (ADR-0083, superseding ADR-0047's dashboard): tabs for Agents (what waits, then the
+  live sessions, from `Watch`, filtered as the app's Home), History (the hub's pages by day,
+  search, resume and delete), Machines (health, keep-awake, default account) and Accounts
+  (usage, token expiry, default model), and a session's conversation full screen, with a
+  prompt box, its requests asked in place, its mode, model and background shells. It shares
+  the app's logic: what the app does that is not drawing (a session's rows, its open stream
+  and cache, Markdown, the filter, history by day, a request's questions and line) is in
+  `saarthi_core`, which the `saarthi` binary links as a library and the app through uniffi;
+  the TUI reads the hub's list and watch through its own client and everything else through
+  the core's `Hub`.
   The binaries follow who uses them (ADR-0083): `saarthi` (`crates/cli`) is what a person
   types, `saarthi tui`, `saarthi ctl` and `saarthi run`, and links the core and the node's
   library for `run`'s wrapper protocol; `saarthi-node` (`crates/node`) is the daemon,
