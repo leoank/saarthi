@@ -16,10 +16,15 @@ and you can come back to it from any phone with the app.
 
 ## In the app
 
-*machines* on the bar at the bottom lists your machines. Each one that offers a shell has
-*new shell*, and under it the shells it keeps: what each last set as its title, when it
-started, and how many phones are on it. Tapping a shell opens it with its screen as it is;
-*new shell* starts one at the size of the screen. Turning
+*machines* on the bar at the bottom has a card for each machine that is up, and a line for
+each that is off. A card shows how the machine is doing from its latest health sample (CPU,
+memory, disk and, with a battery, its charge), its sessions and how many are working, the
+account sessions started there run under (*account … ▾* to change it), and whether it is
+kept awake (*◉ kept awake* or *○ may sleep*, tapped to switch). Under that are the shells it
+keeps: what each last set as its title, when it started, and how many phones are on it,
+*open here* when this phone has it; then *new shell* and *health*, its charts over time.
+Tapping a shell opens it with its screen as it is; *new shell* starts one at the size of the
+screen. Turning
 the phone or opening the keyboard resizes it, and full-screen programs such as `top` or an
 editor redraw to fit.
 

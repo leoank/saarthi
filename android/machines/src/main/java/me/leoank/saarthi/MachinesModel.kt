@@ -86,6 +86,33 @@ class MachinesModel(val conn: Connection) {
         prefs.edit().putString("key_bar", ids.joinToString(",")).apply()
     }
 
+    /** Each connected machine's latest value of each health metric, from its samples of the
+     *  last quarter hour: the machine cards' meters and keep-awake. */
+    val latest = mutableStateMapOf<String, Map<String, Double>>()
+
+    /** Keep-awake as switched from this phone, by node, until the node's samples say so. */
+    val keepAwakeSet = mutableStateMapOf<String, Boolean>()
+
+    fun loadLatest() {
+        val h = conn.connection ?: return
+        val since = System.currentTimeMillis() - 15 * 60_000
+        for (n in conn.nodes.filter { it.connected }) {
+            conn.scope.launch {
+                runCatching { h.health(n.id, since) }.onSuccess { points ->
+                    val m = buildMap { for (p in points) for (v in p.metrics) put(v.name, v.value) }
+                    latest[n.id] = m
+                    val reported = m["node.keep_awake_enabled"]?.let { it == 1.0 }
+                    if (reported != null && keepAwakeSet[n.id] == reported) keepAwakeSet.remove(n.id)
+                }
+            }
+        }
+    }
+
+    /** Keep-awake as this phone last knew it: switched here, else as the node reported;
+     *  null when the node has not said. */
+    fun keepAwake(nodeId: String): Boolean? =
+        keepAwakeSet[nodeId] ?: latest[nodeId]?.get("node.keep_awake_enabled")?.let { it == 1.0 }
+
     val health = mutableStateListOf<HealthPoint>()
     var healthLoading by mutableStateOf(false)
 
@@ -101,6 +128,7 @@ class MachinesModel(val conn: Connection) {
     /** Switches a node's keep-awake hold (ADR-0031); health reports it from the next
      *  sample, so the health screen shows the switch as set until then. */
     fun setKeepAwake(nodeId: String, on: Boolean) = conn.withHub {
+        keepAwakeSet[nodeId] = on
         conn.done(it.setKeepAwake(nodeId, on), if (on) "Keep awake on: the machine stays awake while a session works" else "Keep awake off: the machine may sleep")
     }
 
