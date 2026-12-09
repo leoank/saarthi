@@ -141,9 +141,13 @@ pub async fn run(hub: &str, token: &str) -> Result<()> {
                             }
                         }
                         Some(a) if hub_action(&a) => {
+                            let accounts = matches!(a, Action::SetExpiry { .. } | Action::SetAccountModel { .. });
                             // A resumed session that forked opens as the fork.
                             if let Some((node, session)) = act_with_hub(hub, token, &mut open, &mut state, a).await {
                                 act_in_session(hub, token, &mut open, &mut state, Action::Open { node, session }, &session_tx).await;
+                            }
+                            if accounts && let Ok(t) = tokens(&mut c).await {
+                                state.tokens = t;
                             }
                         }
                         Some(a) if session_action(&a) => {
@@ -238,7 +242,18 @@ pub async fn run(hub: &str, token: &str) -> Result<()> {
 
 /// The actions on the history, which go through the core.
 fn hub_action(a: &Action) -> bool {
-    matches!(a, Action::HistoryLoad { .. } | Action::Search { .. } | Action::Resume { .. } | Action::DeleteSession { .. })
+    matches!(
+        a,
+        Action::HistoryLoad { .. }
+            | Action::Search { .. }
+            | Action::Resume { .. }
+            | Action::DeleteSession { .. }
+            | Action::Health { .. }
+            | Action::SetKeepAwake { .. }
+            | Action::SetDefaultAccount { .. }
+            | Action::SetExpiry { .. }
+            | Action::SetAccountModel { .. }
+    )
 }
 
 /// The core's client, made on first need.
@@ -302,6 +317,34 @@ async fn act_with_hub(address: &str, token: &str, open: &mut Open, state: &mut S
                 Err(_) => state.say("the hub did not answer in time", true),
             }
         }
+        Action::Health { node } => {
+            let since = saarthi_node::outbox::now_ms() - 3_600_000;
+            match tokio::time::timeout(CALL, hub.health(node.clone(), since)).await {
+                Ok(Ok(points)) => {
+                    state.health.insert(node, points);
+                }
+                Ok(Err(e)) => state.say(e.to_string(), true),
+                Err(_) => state.say("the hub did not answer in time", true),
+            }
+        }
+        Action::SetKeepAwake { node, on } => {
+            let r = tokio::time::timeout(CALL, hub.set_keep_awake(node.clone(), on)).await;
+            report_core(state, r, if on { "keep awake on" } else { "keep awake off" });
+            // the node reports the switch in its next sample
+            state.health.remove(&node);
+        }
+        Action::SetDefaultAccount { node, name } => {
+            let r = tokio::time::timeout(CALL, hub.set_default_claude_token(node, name.clone())).await.map(|r| r.map(|()| String::new()));
+            report_core(state, r, &if name.is_empty() { "now on its own login".to_string() } else { format!("now under {name}") });
+        }
+        Action::SetExpiry { name, expires_ms } => {
+            let r = tokio::time::timeout(CALL, hub.set_claude_token_expiry(name, expires_ms)).await.map(|r| r.map(|_| String::new()));
+            report_core(state, r, if expires_ms == 0 { "expiry estimated again" } else { "expiry set" });
+        }
+        Action::SetAccountModel { name, model } => {
+            let r = tokio::time::timeout(CALL, hub.set_claude_token_model(name, model.clone())).await.map(|r| r.map(|_| String::new()));
+            report_core(state, r, &if model.is_empty() { "Claude Code's own default".to_string() } else { format!("starts on {model}") });
+        }
         Action::DeleteSession { node, session } => {
             match tokio::time::timeout(CALL, hub.delete_session(node.clone(), session.clone())).await {
                 Ok(Ok(_)) => {
@@ -316,6 +359,16 @@ async fn act_with_hub(address: &str, token: &str, open: &mut Open, state: &mut S
         _ => {}
     }
     None
+}
+
+/// Tells the person how a core call went: `done`, with the node's note if any.
+fn report_core(state: &mut State, r: Result<Result<String, saarthi_core::CoreError>, tokio::time::error::Elapsed>, done: &str) {
+    match r {
+        Ok(Ok(note)) if note.is_empty() => state.say(done, false),
+        Ok(Ok(note)) => state.say(format!("{done}: {note}"), false),
+        Ok(Err(e)) => state.say(e.to_string(), true),
+        Err(_) => state.say("the hub did not answer in time", true),
+    }
 }
 
 fn session_action(a: &Action) -> bool {
@@ -540,7 +593,16 @@ async fn call(c: &mut Client, action: Action) -> Result<String, String> {
             report(c.unqueue(req).await, if send { "sent now" } else { "dropped" })
         }
         Action::TaskOutput { .. } => Ok(String::new()),
-        Action::HistoryLoad { .. } | Action::Search { .. } | Action::Resume { .. } | Action::DeleteSession { .. } => Ok(String::new()),
+        // These go through the core, in `act_with_hub`.
+        Action::HistoryLoad { .. }
+        | Action::Search { .. }
+        | Action::Resume { .. }
+        | Action::DeleteSession { .. }
+        | Action::Health { .. }
+        | Action::SetKeepAwake { .. }
+        | Action::SetDefaultAccount { .. }
+        | Action::SetExpiry { .. }
+        | Action::SetAccountModel { .. } => Ok(String::new()),
         Action::StopTask { node, session, task } => {
             let req = StopTaskRequest { node_id: node, session_id: session, task_id: task };
             report(c.stop_task(req).await, "stopping it")

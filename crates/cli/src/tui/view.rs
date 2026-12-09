@@ -3,6 +3,8 @@
 //! the current mode. A session opened from the agents takes the whole window
 //! (`session.rs`).
 
+use std::collections::HashMap;
+
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style, Stylize};
@@ -333,18 +335,75 @@ fn span(ms: i64) -> String {
 /// keep-awake are still to come.
 fn machines(f: &mut Frame, area: Rect, s: &State, now_ms: i64) {
     let mut lines = vec![Line::from("")];
-    for n in s.sorted_nodes() {
-        lines.extend(machine_card(s, n, now_ms));
+    let nodes = s.sorted_nodes();
+    let row = s.machine_row.min(nodes.len().saturating_sub(1));
+    for (i, n) in nodes.iter().enumerate() {
+        let mut card = machine_card(s, n, now_ms);
+        if i == row {
+            if let Some(first) = card.first_mut() {
+                first.spans.insert(0, Span::raw("▌").fg(ACCENT));
+            }
+            card.extend(health_lines(s, &n.id, now_ms));
+        } else if let Some(first) = card.first_mut() {
+            first.spans.insert(0, Span::raw(" "));
+        }
+        lines.extend(card);
         lines.push(Line::from(""));
     }
     if s.nodes.is_empty() {
         lines.push(Line::from("  No machine has linked to the hub yet.").dim());
     }
-    lines.push(Line::from(vec![
-        Span::raw("  coming: ").fg(ACCENT),
-        Span::raw("each machine's health (its node, Claude Code, disk) and switching keep-awake from here").dim(),
+    // Keep the cursor's machine in sight.
+    let above: usize = nodes.iter().take(row).map(|n| machine_card(s, n, now_ms).len() + 1).sum();
+    let scroll = above.saturating_sub(area.height as usize / 3) as u16;
+    f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }).scroll((scroll, 0)), area);
+}
+
+/// What a machine's node reported of its health over the last hour, each metric as its
+/// latest value and a line of its course (phase item 10), and its keep-awake hold.
+fn health_lines(s: &State, node: &str, now_ms: i64) -> Vec<Line<'static>> {
+    let Some(points) = s.health.get(node) else {
+        return vec![Line::from("     ⏎ its health").dim()];
+    };
+    let latest = s.latest_health(node);
+    type Pick = fn(&HashMap<String, f64>) -> Option<f64>;
+    let series: [(&str, Pick, bool); 6] = [
+        ("cpu", |m| m.get("cpu.util_pct").copied(), true),
+        ("memory", |m| match (m.get("mem.used_bytes"), m.get("mem.total_bytes")) { (Some(u), Some(t)) if *t > 0.0 => Some(100.0 * u / t), _ => None }, true),
+        ("disk", |m| match (m.get("disk.used_bytes"), m.get("disk.total_bytes")) { (Some(u), Some(t)) if *t > 0.0 => Some(100.0 * u / t), _ => None }, true),
+        ("gpu", |m| m.get("gpu.util_pct").copied(), true),
+        ("battery", |m| m.get("battery.charge_pct").copied(), true),
+        ("load 1m", |m| m.get("cpu.load_1m").copied(), false),
+    ];
+    let mut out = Vec::new();
+    for (name, pick, percent) in series {
+        let values: Vec<f64> = points
+            .iter()
+            .filter_map(|p| pick(&p.metrics.iter().map(|m| (m.name.clone(), m.value)).collect()))
+            .collect();
+        let Some(last) = values.last().copied() else { continue };
+        let max = if percent { 100.0 } else { values.iter().cloned().fold(1.0, f64::max) };
+        let marks = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
+        let spark: String = values
+            .iter()
+            .rev()
+            .take(40)
+            .rev()
+            .map(|v| marks[((v / max).clamp(0.0, 1.0) * 7.0).round() as usize])
+            .collect();
+        let value = if percent { format!("{last:>3.0}%") } else { format!("{last:>4.2}") };
+        out.push(Line::from(vec![Span::raw(format!("     {name:<8} ")).dim(), Span::raw(value), Span::raw(format!("  {spark}")).fg(ACCENT)]));
+    }
+    let on = latest.get("node.keep_awake_enabled") == Some(&1.0);
+    let holding = latest.get("node.keep_awake") == Some(&1.0);
+    out.push(Line::from(vec![
+        Span::raw("     keep awake ").dim(),
+        if on { Span::raw(if holding { "on, holding it awake" } else { "on, nothing working" }).fg(ACCENT) } else { Span::raw("off") },
     ]));
-    f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), area);
+    if let Some(at) = points.last().map(|p| p.time_ms) {
+        out.push(Line::from(format!("     reported {} · the last hour", ago(at, now_ms))).dim());
+    }
+    out
 }
 
 fn machine_card(s: &State, n: &Node, now_ms: i64) -> Vec<Line<'static>> {
@@ -388,15 +447,16 @@ fn bar(pct: f64, width: usize) -> Span<'static> {
     Span::raw(format!("{}{}", "█".repeat(full), "░".repeat(width - full))).fg(color)
 }
 
-/// The Claude accounts with their usage and expiry; changing them is still to come.
+/// The Claude accounts with their usage, expiry and default model; `e` and `m` change them.
 fn accounts(f: &mut Frame, area: Rect, s: &State, now_ms: i64) {
     let mut lines = vec![Line::from("")];
     if s.tokens.is_empty() {
         lines.push(Line::from("  No Claude accounts on the hub.").dim());
     }
-    for t in &s.tokens {
+    let row = s.account_row.min(s.tokens.len().saturating_sub(1));
+    for (i, t) in s.tokens.iter().enumerate() {
         let days = (t.expires_ms - now_ms) / 86_400_000;
-        let mut head = vec![Span::raw("  "), Span::raw(t.name.clone()).bold()];
+        let mut head = vec![if i == row { Span::raw(" ▌").fg(ACCENT) } else { Span::raw("  ") }, Span::raw(t.name.clone()).bold()];
         let left = Span::raw(format!("   token expires in {days} d{}", if t.expiry_set { "" } else { " (estimated)" }));
         head.push(if days < 30 { left.fg(Color::Red) } else { left.dim() });
         if !t.default_model.is_empty() {
@@ -421,10 +481,6 @@ fn accounts(f: &mut Frame, area: Rect, s: &State, now_ms: i64) {
         }
         lines.push(Line::from(""));
     }
-    lines.push(Line::from(vec![
-        Span::raw("  coming: ").fg(ACCENT),
-        Span::raw("setting a token's expiry, each machine's default account and each account's default model from here").dim(),
-    ]));
     f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), area);
 }
 
@@ -454,13 +510,15 @@ fn keys_line(s: &State) -> String {
         Mode::Normal => match s.tab {
             Tab::Agents => " ↑↓ move · ⏎ open · p prompt · a/d answer · i interrupt · x end · n new · 1-4 tabs · ? keys · q quit",
             Tab::History => " ↑↓ move · ⏎ open · / search · m machine · R resume · D delete · r reload · 1-4 tabs · q quit",
-            _ => " 1-4 or tab switch · n new session · r reload · ? keys · q quit",
+            Tab::Machines => " ↑↓ move · ⏎ its health · w keep awake on/off · a default account · r reload · 1-4 tabs · q quit",
+            Tab::Accounts => " ↑↓ move · e token expiry · m default model · r reload · 1-4 tabs · q quit",
         },
         Mode::Input { .. } => " type, ctrl-j new line, ⏎ send, esc cancel",
         Mode::Model { .. } => " ↑↓ pick  ⏎ switch  esc cancel",
         Mode::Tasks { .. } => " ↑↓ pick  ⏎ its output  s stop it  esc back",
         Mode::Resume { .. } => " ←→ account  type a prompt (or none: idle)  ⏎ resume  esc cancel",
         Mode::ConfirmDelete { .. } => " y delete it, anything else cancels",
+        Mode::DefaultAccount { .. } | Mode::AccountModel { .. } => " ↑↓ pick  ⏎ set  esc cancel",
         Mode::Output { .. } => " ↑↓ PgUp PgDn scroll  Home End  r again  s stop it  esc back",
         Mode::ConfirmKill { .. } => " y end it, anything else cancels",
         Mode::Answer { .. } => " ↑↓ move · a number picks · space ticks (multi) · type on the last · ⏎ next / send · esc cancel",
@@ -510,6 +568,7 @@ fn overlay(f: &mut Frame, s: &State) {
                 Purpose::Prompt { .. } => "Prompt",
                 Purpose::Deny { .. } => "Deny, with a message for Claude (optional)",
                 Purpose::Search => "Search every session",
+                Purpose::Expiry { .. } => "Token expires on (YYYY-MM-DD, or clear)",
             };
             let mut lines: Vec<Line> = text.split('\n').map(|l| Line::from(l.to_string())).collect();
             if let Some(last) = lines.last_mut() {
@@ -583,6 +642,32 @@ fn overlay(f: &mut Frame, s: &State) {
                 70,
                 8,
             );
+        }
+        Mode::DefaultAccount { node, at } => {
+            let lines: Vec<Line> = s
+                .default_choices()
+                .iter()
+                .enumerate()
+                .map(|(k, c)| {
+                    let line = Line::from(format!("{} {}", if k == *at { "▸" } else { " " }, c.0));
+                    if k == *at { line.fg(ACCENT).bold() } else { line }
+                })
+                .collect();
+            let name = s.nodes.get(node).map(|n| n.name.clone()).unwrap_or_default();
+            let h = lines.len() as u16 + 2;
+            popup(f, &format!("{name} starts sessions under"), lines, 50, h);
+        }
+        Mode::AccountModel { name, at } => {
+            let lines: Vec<Line> = std::iter::once("Claude Code's own default")
+                .chain(super::state::SESSION_MODELS)
+                .enumerate()
+                .map(|(k, m)| {
+                    let line = Line::from(format!("{} {m}", if k == *at { "▸" } else { " " }));
+                    if k == *at { line.fg(ACCENT).bold() } else { line }
+                })
+                .collect();
+            let h = lines.len() as u16 + 2;
+            popup(f, &format!("{name} starts on"), lines, 40, h);
         }
         Mode::Tasks { node, session, at } => {
             let width = 90.min(f.area().width.saturating_sub(4));
@@ -780,12 +865,12 @@ mod tests {
         }
         s.key(Key::Char('3'));
         let screen = text(&s, 110, 22);
-        for want in ["3 Machines", "● ghost001", "○ curiosity", "offline", "account work", "coming:"] {
+        for want in ["3 Machines", "● ghost001", "○ curiosity", "offline", "account work", "⏎ its health"] {
             assert!(screen.contains(want), "{want:?} missing from the machines\n{screen}");
         }
         s.key(Key::Char('4'));
         let screen = text(&s, 110, 22);
-        for want in ["work", "5 hours", "7 days", "3%", "coming:"] {
+        for want in ["work", "5 hours", "7 days", "3%", "e token expiry"] {
             assert!(screen.contains(want), "{want:?} missing from the accounts\n{screen}");
         }
         assert_eq!(s.key(Key::Char('2')), Some(Action::HistoryLoad { more: false }), "the first page, once");

@@ -43,10 +43,14 @@ Four places, along the top; `1` to `4` or Tab move between them.
   deletes an ended one from the hub for good (Claude Code's own transcript on its machine
   stays). Moving past the last loads the next 50.
 - **Machines**: each machine online or when it was last seen, its version, live sessions,
-  default account, whether it holds shells, and where it starts sessions. Its health and
-  keep-awake from here are coming.
+  default account, whether it holds shells, and where it starts sessions. The one under the
+  cursor shows its health over the last hour, each of CPU, memory, disk, GPU, battery and
+  load as its latest value and a line of its course, and whether keep-awake is on (and
+  holding the machine awake). `w` switches keep-awake, `a` picks the account the machine
+  starts sessions under, Enter fetches its health again.
 - **Accounts**: each Claude account's 5-hour and 7-day usage as bars, when its token
-  expires and its default model. Changing them from here is coming.
+  expires and its default model. `e` sets the day its token expires (`clear` goes back to a
+  year after the hub first saw it), `m` the model its sessions start on.
 
 The line above the keys says what just happened, or else each account's usage.
 
@@ -126,6 +130,11 @@ same way.
 | | `m` | one machine, the next, then all |
 | | `R` | resume an ended session: ←→ its account, type a prompt or none, Enter |
 | | `D` | delete an ended session from the hub, once you press `y` |
+| Machines | ↑↓, Enter | a machine, and its health of the last hour |
+| | `w` | keep-awake on or off |
+| | `a` | the account it starts sessions under |
+| Accounts | `e` | when the token expires: `YYYY-MM-DD`, or `clear` |
+| | `m` | the model its sessions start on |
 | anywhere | `1`–`4`, Tab | Agents, History, Machines, Accounts |
 | | `n` | start a session: machine, directory (made if missing), prompt, model, permissions and account; ←→ changes a choice |
 | | `r` | reload everything |

@@ -7,7 +7,7 @@ use std::cell::Cell;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use saarthi_proto::control::v1::{ClaudeToken, Node, update};
-use saarthi_core::{HistoryItem, SearchHit};
+use saarthi_core::{HealthPoint, HistoryItem, SearchHit};
 use saarthi_proto::event::v1::{BackgroundTask, PendingKind, PendingRequest, Session, SessionStatus};
 
 /// Models offered for a new session: claude's `--model` aliases, empty for its default.
@@ -119,6 +119,10 @@ pub enum Mode {
     /// Resume an ended session (phase item 9): under one of `resume_choices`, with a prompt or
     /// idle.
     Resume { node: String, session: String, account: usize, prompt: String },
+    /// A machine's default account, picked from `default_choices` (phase item 10).
+    DefaultAccount { node: String, at: usize },
+    /// An account's default model, from `""` (Claude Code's own) and [`SESSION_MODELS`].
+    AccountModel { name: String, at: usize },
     /// Delete an ended session from the hub, once confirmed.
     ConfirmDelete { node: String, session: String },
     /// The open session's background shells, one under the cursor (phase item 17).
@@ -175,6 +179,8 @@ pub enum Purpose {
     Deny { node: String, pending: String },
     /// Words to search every session's transcript for.
     Search,
+    /// When an account's token expires: `YYYY-MM-DD`, or `clear` for a year after first seen.
+    Expiry { name: String },
 }
 
 /// What the event loop is asked to do.
@@ -216,6 +222,14 @@ pub enum Action {
     /// `account` as the core's resume takes it: None for the one it last ran under.
     Resume { node: String, session: String, prompt: String, account: Option<String> },
     DeleteSession { node: String, session: String },
+    /// A machine's health of the last hour.
+    Health { node: String },
+    SetKeepAwake { node: String, on: bool },
+    /// `name` empty for the machine's own login.
+    SetDefaultAccount { node: String, name: String },
+    /// `expires_ms` 0 goes back to a year after the token was first seen.
+    SetExpiry { name: String, expires_ms: i64 },
+    SetAccountModel { name: String, model: String },
     /// Fetch what a background shell wrote, and show it.
     TaskOutput { node: String, session: String, task: String },
     StopTask { node: String, session: String, task: String },
@@ -237,6 +251,11 @@ pub struct State {
     pub status: Option<(String, bool)>,
     pub screen: Option<Screen>,
     pub history: History,
+    /// The machine and the account under the cursor on their tabs (phase item 10).
+    pub machine_row: usize,
+    pub account_row: usize,
+    /// Each machine's health samples of the last hour, as last fetched.
+    pub health: HashMap<String, Vec<HealthPoint>>,
     /// Where the person is, east of UTC in seconds, for the history's days.
     pub offset_s: i32,
 }
@@ -415,6 +434,75 @@ impl State {
         };
         if let Some(i) = next {
             self.row = i;
+        }
+    }
+
+    /// A machine's default account: the hub's accounts, or its own login.
+    pub fn default_choices(&self) -> Vec<(String, String)> {
+        let mut out: Vec<(String, String)> = self.tokens.iter().map(|t| (t.name.clone(), t.name.clone())).collect();
+        out.push(("its own login".into(), String::new()));
+        out
+    }
+
+    /// The latest value of each of a machine's metrics over the samples fetched: a sample
+    /// carries only some (the usage poller's, keep-awake's own).
+    pub fn latest_health(&self, node: &str) -> HashMap<String, f64> {
+        let mut out = HashMap::new();
+        for p in self.health.get(node).into_iter().flatten() {
+            for m in &p.metrics {
+                out.insert(m.name.clone(), m.value);
+            }
+        }
+        out
+    }
+
+    fn machine_key(&mut self, key: Key) -> (Mode, Option<Action>) {
+        let nodes: Vec<String> = self.sorted_nodes().iter().map(|n| n.id.clone()).collect();
+        let row = self.machine_row.min(nodes.len().saturating_sub(1));
+        let moved = match key {
+            Key::Up | Key::Char('k') => Some(row.saturating_sub(1)),
+            Key::Down | Key::Char('j') => Some((row + 1).min(nodes.len().saturating_sub(1))),
+            _ => None,
+        };
+        if let Some(to) = moved {
+            self.machine_row = to;
+            // Its health, the first time the cursor comes to it.
+            return (Mode::Normal, nodes.get(to).filter(|n| !self.health.contains_key(*n)).map(|n| Action::Health { node: n.clone() }));
+        }
+        let Some(node) = nodes.get(row).cloned() else { return (Mode::Normal, None) };
+        match key {
+            Key::Enter => (Mode::Normal, Some(Action::Health { node })),
+            Key::Char('w') => {
+                let on = self.latest_health(&node).get("node.keep_awake_enabled") != Some(&1.0);
+                (Mode::Normal, Some(Action::SetKeepAwake { node, on }))
+            }
+            Key::Char('a') => {
+                let now = self.nodes.get(&node).map(|n| n.default_claude_token.clone()).unwrap_or_default();
+                let at = self.default_choices().iter().position(|c| c.1 == now).unwrap_or(0);
+                (Mode::DefaultAccount { node, at }, None)
+            }
+            _ => (Mode::Normal, None),
+        }
+    }
+
+    fn account_key(&mut self, key: Key) -> (Mode, Option<Action>) {
+        let row = self.account_row.min(self.tokens.len().saturating_sub(1));
+        match key {
+            Key::Up | Key::Char('k') => self.account_row = row.saturating_sub(1),
+            Key::Down | Key::Char('j') => self.account_row = (row + 1).min(self.tokens.len().saturating_sub(1)),
+            _ => {}
+        }
+        let Some(t) = self.tokens.get(row) else { return (Mode::Normal, None) };
+        match key {
+            Key::Char('e') => {
+                let text = if t.expiry_set { day(t.expires_ms) } else { String::new() };
+                (Mode::Input { purpose: Purpose::Expiry { name: t.name.clone() }, text }, None)
+            }
+            Key::Char('m') => {
+                let at = SESSION_MODELS.iter().position(|m| *m == t.default_model).map_or(0, |i| i + 1);
+                (Mode::AccountModel { name: t.name.clone(), at }, None)
+            }
+            _ => (Mode::Normal, None),
         }
     }
 
@@ -614,6 +702,24 @@ impl State {
                     _ => (Mode::Resume { node, session, account, prompt }, None),
                 }
             }
+            Mode::DefaultAccount { node, at } => {
+                let choices = self.default_choices();
+                match key {
+                    Key::Up | Key::Char('k') => (Mode::DefaultAccount { node, at: at.saturating_sub(1) }, None),
+                    Key::Down | Key::Char('j') => (Mode::DefaultAccount { node, at: (at + 1).min(choices.len().saturating_sub(1)) }, None),
+                    Key::Enter => (Mode::Normal, choices.get(at).map(|c| Action::SetDefaultAccount { node, name: c.1.clone() })),
+                    _ => (Mode::Normal, None),
+                }
+            }
+            Mode::AccountModel { name, at } => match key {
+                Key::Up | Key::Char('k') => (Mode::AccountModel { name, at: at.saturating_sub(1) }, None),
+                Key::Down | Key::Char('j') => (Mode::AccountModel { name, at: (at + 1).min(SESSION_MODELS.len()) }, None),
+                Key::Enter => {
+                    let model = if at == 0 { String::new() } else { SESSION_MODELS[at - 1].to_string() };
+                    (Mode::Normal, Some(Action::SetAccountModel { name, model }))
+                }
+                _ => (Mode::Normal, None),
+            },
             Mode::ConfirmDelete { node, session } => match key {
                 Key::Char('y') => (Mode::Normal, Some(Action::DeleteSession { node, session })),
                 _ => (Mode::Normal, None),
@@ -675,8 +781,11 @@ impl State {
             }
             _ => {}
         }
-        if self.tab == Tab::History {
-            return self.history_key(key);
+        match self.tab {
+            Tab::History => return self.history_key(key),
+            Tab::Machines => return self.machine_key(key),
+            Tab::Accounts => return self.account_key(key),
+            Tab::Agents => {}
         }
         if self.tab != Tab::Agents {
             return (Mode::Normal, None);
@@ -1135,6 +1244,10 @@ fn input(purpose: Purpose, mut text: String, key: Key) -> (Mode, Option<Action>)
                     message: text.trim().to_string(),
                 },
                 Purpose::Search => Action::Search { query: text.trim().to_string() },
+                Purpose::Expiry { name } => match expiry_ms(text.trim()) {
+                    Some(expires_ms) => Action::SetExpiry { name, expires_ms },
+                    None => return (Mode::Input { purpose: Purpose::Expiry { name }, text }, None),
+                },
             };
             (Mode::Normal, Some(action))
         }
@@ -1230,6 +1343,21 @@ fn answer(
 /// A request in one line, `Bash  ls -la`, as the core puts it.
 pub fn summary(p: &PendingRequest) -> String {
     saarthi_core::lists::pending_line(&p.tool_name, &p.tool_input_json)
+}
+
+/// A day typed for a token's expiry, `YYYY-MM-DD` from its start in UTC as `saarthi ctl`
+/// takes it, or `clear` (0).
+pub fn expiry_ms(text: &str) -> Option<i64> {
+    if text == "clear" {
+        return Some(0);
+    }
+    let d: jiff::civil::Date = text.parse().ok()?;
+    Some(d.to_zoned(jiff::tz::TimeZone::UTC).ok()?.timestamp().as_millisecond())
+}
+
+/// A time as the day it falls on in UTC, `YYYY-MM-DD`.
+fn day(ms: i64) -> String {
+    jiff::Timestamp::from_millisecond(ms).map(|t| t.to_zoned(jiff::tz::TimeZone::UTC).date().to_string()).unwrap_or_default()
 }
 
 pub fn busy(s: &Session) -> bool {
@@ -1548,6 +1676,34 @@ mod tests {
             s.key(Key::Char(c));
         }
         assert_eq!(s.key(Key::Enter), Some(Action::Resume { node: "a".into(), session: "s3".into(), prompt: "more".into(), account: None }));
+    }
+
+    #[test]
+    fn machines_show_health_switch_keep_awake_and_take_a_default_account_and_accounts_change() {
+        let mut s = state();
+        s.tokens = vec![ClaudeToken { name: "work".into(), default_model: "opus".into(), ..Default::default() }];
+        s.key(Key::Char('3'));
+        assert_eq!(s.key(Key::Enter), Some(Action::Health { node: "a".into() }));
+        assert_eq!(s.key(Key::Down), Some(Action::Health { node: "b".into() }), "its health the first time");
+        s.health.insert("b".into(), vec![HealthPoint { time_ms: 1, metrics: vec![saarthi_core::MetricValue { name: "node.keep_awake_enabled".into(), value: 1.0 }] }]);
+        assert_eq!(s.key(Key::Char('w')), Some(Action::SetKeepAwake { node: "b".into(), on: false }));
+        s.key(Key::Char('a'));
+        s.key(Key::Down);
+        assert_eq!(s.key(Key::Enter), Some(Action::SetDefaultAccount { node: "b".into(), name: String::new() }));
+        s.key(Key::Char('4'));
+        s.key(Key::Char('m'));
+        assert_eq!(s.mode(), &Mode::AccountModel { name: "work".into(), at: 2 });
+        s.key(Key::Up);
+        s.key(Key::Up);
+        assert_eq!(s.key(Key::Enter), Some(Action::SetAccountModel { name: "work".into(), model: String::new() }));
+        s.key(Key::Char('e'));
+        for c in "2027-01-31".chars() {
+            s.key(Key::Char(c));
+        }
+        assert_eq!(s.key(Key::Enter), Some(Action::SetExpiry { name: "work".into(), expires_ms: 1_801_353_600_000 }));
+        s.key(Key::Char('e'));
+        s.key(Key::Char('x'));
+        assert_eq!(s.key(Key::Enter), None, "not a day: it stays open");
     }
 
     #[test]
