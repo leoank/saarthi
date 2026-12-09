@@ -36,8 +36,9 @@ enum Command {
     Ctl(CtlArgs),
     /// Run Claude Code under a PTY the node daemon can interrupt and kill.
     Run(RunArgs),
-    /// A dashboard of the hub in the terminal: sessions by node, what waits for you, the
-    /// Claude accounts; allow, deny, answer, prompt, interrupt, end and start sessions.
+    /// The hub in the terminal: sessions by node, what waits for you, the Claude accounts,
+    /// and a session's conversation full screen; allow, deny, answer, prompt, interrupt, end
+    /// and start sessions.
     Tui(TuiArgs),
     /// The shell holder (ADR-0078).
     #[command(subcommand)]

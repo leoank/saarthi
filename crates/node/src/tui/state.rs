@@ -1,7 +1,9 @@
 //! What the dashboard shows and where the cursor is: the hub's nodes, live sessions, held
-//! requests and Claude accounts, kept current from `Watch`, and the mode the keyboard is in.
-//! No I/O here; keys become [`Action`]s the event loop carries out.
+//! requests and Claude accounts, kept current from `Watch`, the session open full screen,
+//! and the mode the keyboard is in. No I/O here; keys become [`Action`]s the event loop
+//! carries out.
 
+use std::cell::Cell;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use saarthi_proto::control::v1::{ClaudeToken, Node, update};
@@ -78,6 +80,27 @@ pub enum Mode {
     New(NewForm),
 }
 
+/// A session open full screen (ADR-0083): its conversation comes from the core's view,
+/// which the event loop holds; this is where the person is in it.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct Screen {
+    pub node: String,
+    pub session: String,
+    /// How many rows the view had at its last change.
+    pub rows: usize,
+    /// The row the cursor is on.
+    pub cursor: usize,
+    /// At the end, following what arrives.
+    pub follow: bool,
+    /// Rows shown whole, by key: a tool's output and detail, thinking, a compaction's summary.
+    pub expanded: HashSet<String>,
+    /// The first row drawn, kept so the cursor stays in sight; the drawing moves it.
+    pub top: Cell<usize>,
+}
+
+/// Rows a page key moves.
+const PAGE_ROWS: usize = 10;
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Purpose {
     Prompt { node: String, session: String },
@@ -103,6 +126,16 @@ pub enum Action {
         mode: String,
         token: Option<String>,
     },
+    /// Open a session full screen, and close it.
+    Open { node: String, session: String },
+    Close,
+    /// Enter on a row of the open session: a header folds or opens its turn, another row is
+    /// shown whole or folded again.
+    Activate { row: usize },
+    /// The page before what the open session holds.
+    Older,
+    /// The open session's previous or next prompt of the person's.
+    JumpPrompt { forward: bool },
 }
 
 #[derive(Default)]
@@ -120,6 +153,7 @@ pub struct State {
     pub mode: Option<Mode>,
     /// The last outcome, and whether it was an error.
     pub status: Option<(String, bool)>,
+    pub screen: Option<Screen>,
 }
 
 impl State {
@@ -274,6 +308,7 @@ impl State {
     pub fn key(&mut self, key: Key) -> Option<Action> {
         let mode = self.mode.take().unwrap_or(Mode::Normal);
         let (mode, action) = match mode {
+            Mode::Normal if self.screen.is_some() => self.screen_key(key),
             Mode::Normal => self.normal(key),
             Mode::Help => (Mode::Normal, None),
             Mode::Input { purpose, text } => input(purpose, text, key),
@@ -345,7 +380,8 @@ impl State {
             return (Mode::Normal, None);
         };
         match key {
-            Key::Char('p') | Key::Enter => (
+            Key::Enter => (Mode::Normal, Some(Action::Open { node, session })),
+            Key::Char('p') => (
                 Mode::Input {
                     purpose: Purpose::Prompt { node, session },
                     text: String::new(),
@@ -356,6 +392,102 @@ impl State {
             Key::Char('x') => (Mode::ConfirmKill { node, session }, None),
             _ => (Mode::Normal, None),
         }
+    }
+
+    /// Opens the session's screen at its end, following what arrives.
+    pub fn open(&mut self, node: &str, session: &str, rows: usize) {
+        self.screen = Some(Screen {
+            node: node.into(),
+            session: session.into(),
+            rows,
+            cursor: rows.saturating_sub(1),
+            follow: true,
+            ..Default::default()
+        });
+    }
+
+    /// The open session's view changed to `rows` rows; `older` more came in above.
+    pub fn rows_changed(&mut self, rows: usize, older: usize) {
+        if let Some(sc) = &mut self.screen {
+            sc.rows = rows;
+            if sc.follow {
+                sc.cursor = rows.saturating_sub(1);
+            } else {
+                // Older rows above keep the cursor on the row it was on.
+                sc.cursor = (sc.cursor + older).min(rows.saturating_sub(1));
+                sc.top.set(sc.top.get() + older);
+            }
+        }
+    }
+
+    /// Puts the cursor on `row` of the open session.
+    pub fn jump(&mut self, row: usize) {
+        if let Some(sc) = &mut self.screen {
+            sc.cursor = row.min(sc.rows.saturating_sub(1));
+            sc.follow = sc.cursor + 1 >= sc.rows;
+        }
+    }
+
+    fn screen_key(&mut self, key: Key) -> (Mode, Option<Action>) {
+        let Some(sc) = self.screen.as_mut() else {
+            return (Mode::Normal, None);
+        };
+        let last = sc.rows.saturating_sub(1);
+        let (node, session) = (sc.node.clone(), sc.session.clone());
+        let at = |to: usize, sc: &mut Screen| {
+            sc.cursor = to.min(last);
+            sc.follow = sc.cursor == last;
+        };
+        let action = match key {
+            Key::Ctrl('c') => Some(Action::Quit),
+            Key::Esc | Key::Char('q') | Key::Left => Some(Action::Close),
+            Key::Char('?') => return (Mode::Help, None),
+            Key::Up | Key::Char('k') => {
+                if sc.cursor == 0 {
+                    Some(Action::Older)
+                } else {
+                    at(sc.cursor - 1, sc);
+                    None
+                }
+            }
+            Key::Down | Key::Char('j') => {
+                at(sc.cursor + 1, sc);
+                None
+            }
+            Key::PageUp => {
+                let to = sc.cursor.saturating_sub(PAGE_ROWS);
+                at(to, sc);
+                (to == 0).then_some(Action::Older)
+            }
+            Key::PageDown => {
+                at(sc.cursor + PAGE_ROWS, sc);
+                None
+            }
+            Key::Home | Key::Char('g') => {
+                at(0, sc);
+                Some(Action::Older)
+            }
+            Key::End | Key::Char('G') => {
+                at(last, sc);
+                None
+            }
+            Key::Enter | Key::Char(' ') | Key::Right => Some(Action::Activate { row: sc.cursor }),
+            Key::Char('[') => Some(Action::JumpPrompt { forward: false }),
+            Key::Char(']') => Some(Action::JumpPrompt { forward: true }),
+            Key::Char('p') => {
+                return (
+                    Mode::Input {
+                        purpose: Purpose::Prompt { node, session },
+                        text: String::new(),
+                    },
+                    None,
+                );
+            }
+            Key::Char('i') => Some(Action::Interrupt { node, session }),
+            Key::Char('x') => return (Mode::ConfirmKill { node, session }, None),
+            _ => None,
+        };
+        (Mode::Normal, action)
     }
 
     fn waiting_key(&mut self, key: Key) -> (Mode, Option<Action>) {
@@ -672,6 +804,10 @@ pub enum Key {
     Down,
     Left,
     Right,
+    PageUp,
+    PageDown,
+    Home,
+    End,
 }
 
 #[cfg(test)]
@@ -769,6 +905,7 @@ mod tests {
     fn a_session_takes_a_prompt_an_interrupt_and_a_confirmed_kill() {
         let mut s = state();
         s.key(Key::Down);
+        assert_eq!(s.key(Key::Enter), Some(Action::Open { node: "a".into(), session: "s2".into() }));
         assert_eq!(s.key(Key::Char('p')), None);
         for c in "go on".chars() {
             s.key(Key::Char(c));
@@ -799,6 +936,34 @@ mod tests {
                 session: "s2".into()
             })
         );
+    }
+
+    #[test]
+    fn an_open_session_follows_its_end_scrolls_back_and_keeps_its_row_as_older_rows_come() {
+        let mut s = state();
+        s.open("a", "s2", 30);
+        assert_eq!(s.screen.as_ref().map(|sc| (sc.cursor, sc.follow)), Some((29, true)));
+        s.rows_changed(32, 0);
+        assert_eq!(s.screen.as_ref().unwrap().cursor, 31, "following the end");
+        s.key(Key::Up);
+        s.key(Key::PageUp);
+        let sc = s.screen.as_ref().unwrap();
+        assert_eq!((sc.cursor, sc.follow), (20, false));
+        // older rows come in above: the cursor stays on its row
+        s.rows_changed(42, 10);
+        assert_eq!(s.screen.as_ref().unwrap().cursor, 30);
+        assert_eq!(s.key(Key::Enter), Some(Action::Activate { row: 30 }));
+        assert_eq!(s.key(Key::Char(']')), Some(Action::JumpPrompt { forward: true }));
+        assert_eq!(s.key(Key::Home), Some(Action::Older));
+        assert_eq!(s.key(Key::Char('p')), None);
+        s.key(Key::Char('h'));
+        assert_eq!(
+            s.key(Key::Enter),
+            Some(Action::Prompt { node: "a".into(), session: "s2".into(), text: "h".into() })
+        );
+        assert_eq!(s.key(Key::End), None);
+        assert!(s.screen.as_ref().unwrap().follow);
+        assert_eq!(s.key(Key::Esc), Some(Action::Close));
     }
 
     #[test]

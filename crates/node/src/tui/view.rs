@@ -11,9 +11,18 @@ use saarthi_proto::event::v1::{Launch, Session};
 use super::state::{FORM_FIELDS, MODELS, MODES, Mode, Pane, Purpose, Row, State, busy, summary};
 
 /// Terracotta, as in the app.
-const ACCENT: Color = Color::Rgb(0xd9, 0x77, 0x57);
+pub const ACCENT: Color = Color::Rgb(0xd9, 0x77, 0x57);
 
-pub fn draw(f: &mut Frame, s: &State, now_ms: i64) {
+pub fn draw(f: &mut Frame, s: &State, open: Option<&saarthi_core::opened::OpenedSession>, now_ms: i64) {
+    if let (Some(sc), Some(o)) = (&s.screen, open) {
+        let [top, main, keys] = Layout::vertical([Constraint::Length(1), Constraint::Min(3), Constraint::Length(1)]).areas(f.area());
+        header(f, top, s);
+        let session = s.sessions.get(&(sc.node.clone(), sc.session.clone()));
+        super::session::draw(f, main, sc, o, session, now_ms);
+        f.render_widget(Paragraph::new(keys_line(s)).dim(), keys);
+        overlay(f, s);
+        return;
+    }
     let [top, main, accounts, keys] = Layout::vertical([
         Constraint::Length(1),
         Constraint::Min(5),
@@ -184,8 +193,11 @@ fn accounts_line(s: &State, now_ms: i64) -> Line<'static> {
 
 fn keys_line(s: &State) -> String {
     let keys = match s.mode() {
+        Mode::Normal if s.screen.is_some() => {
+            " esc back  ↑↓ move  ⏎ fold/open  p prompt  [ ] prompts  g/G top/end  i interrupt  x kill  ? help"
+        }
         Mode::Normal => match s.focus() {
-            Pane::Sessions => " ↑↓ move  ⏎/space fold node  p prompt  i interrupt  x kill  n new  tab waiting  ? help  q quit",
+            Pane::Sessions => " ↑↓ move  ⏎ open  space fold node  p prompt  i interrupt  x kill  n new  tab waiting  ? help  q quit",
             Pane::Waiting => " ↑↓ move  a/⏎ allow  d deny  ⏎ answer a question  n new  tab sessions  ? help  q quit",
         },
         Mode::Input { .. } => " type, ⏎ send, esc cancel",
@@ -200,11 +212,25 @@ fn keys_line(s: &State) -> String {
 fn overlay(f: &mut Frame, s: &State) {
     match s.mode() {
         Mode::Normal => {}
+        Mode::Help if s.screen.is_some() => {
+            let text = vec![
+                Line::from("A session").bold(),
+                Line::from("  ↑↓ / j k   move a row; above the first, older lines come in"),
+                Line::from("  PgUp PgDn  ten rows; g / Home the top, G / End the end (and follow it)"),
+                Line::from("  ⏎ / space  on a turn's header fold or open the turn; on a tool call,"),
+                Line::from("             thinking or a compaction show it whole, or fold it again"),
+                Line::from("  [ ]        the previous or next prompt of yours"),
+                Line::from("  p          send a prompt · i interrupt · x end it (asks first)"),
+                Line::from("  esc / q    back to the dashboard · ctrl-c quit"),
+            ];
+            popup(f, "Keys", text, 74, 10);
+        }
         Mode::Help => {
             let text = vec![
                 Line::from("Sessions pane").bold(),
-                Line::from("  ↑↓ / j k   move; ⏎ or space on a node folds its sessions"),
-                Line::from("  p or ⏎     send a prompt to the session"),
+                Line::from("  ↑↓ / j k   move; space on a node folds its sessions"),
+                Line::from("  ⏎          open the session: its conversation, live"),
+                Line::from("  p          send a prompt to the session"),
                 Line::from("  i          interrupt its turn (a terminal session needs the wrapper)"),
                 Line::from("  x          end it (asks first)"),
                 Line::from(""),
@@ -333,7 +359,7 @@ fn home(path: &str) -> String {
     }
 }
 
-fn ago(ms: i64, now_ms: i64) -> String {
+pub fn ago(ms: i64, now_ms: i64) -> String {
     let mins = (now_ms - ms).max(0) / 60_000;
     match mins {
         0 => "just now".into(),
@@ -352,8 +378,12 @@ mod tests {
     use saarthi_proto::event::v1::{PendingKind, PendingRequest, Session, SessionStatus};
 
     fn text(s: &State, w: u16, h: u16) -> String {
+        shown(s, None, w, h)
+    }
+
+    fn shown(s: &State, open: Option<&saarthi_core::opened::OpenedSession>, w: u16, h: u16) -> String {
         let mut t = ratatui::Terminal::new(ratatui::backend::TestBackend::new(w, h)).unwrap();
-        t.draw(|f| draw(f, s, 10 * 60_000)).unwrap();
+        t.draw(|f| draw(f, s, open, 10 * 60_000)).unwrap();
         let buf = t.backend().buffer().clone();
         (0..h)
             .map(|y| (0..w).map(|x| buf[(x, y)].symbol()).collect::<String>().trim_end().to_string())
@@ -435,5 +465,42 @@ mod tests {
         assert_eq!(ago(0, 5 * 60_000), "5 min ago");
         assert_eq!(ago(0, 3 * 3_600_000), "3 h ago");
         assert_eq!(ago(0, 3 * 86_400_000), "3 d ago");
+    }
+
+    #[test]
+    fn an_open_session_shows_its_conversation_folded_with_the_cursor_on_the_last_row() {
+        use saarthi_core::{Item, Role};
+        let mut s = sample();
+        let item = |seq: u64, role: Role, tool: &str, text: &str| Item {
+            seq,
+            time_ms: 60_000 + seq as i64 * 1000,
+            role,
+            tool: tool.into(),
+            text: text.into(),
+            detail: None,
+            diff: None,
+            error: false,
+        };
+        let o = saarthi_core::opened::OpenedSession::new("a".into(), "s1".into(), false, None);
+        let rows = o.view().push(vec![
+            item(1, Role::User, "", "fix the test"),
+            item(2, Role::Tool, "Bash", "cargo test"),
+            item(3, Role::ToolResult, "", "ok\nok"),
+            item(4, Role::Assistant, "", "It **passes** now."),
+            item(5, Role::Turn, "", "4 s · $0.01"),
+        ]);
+        s.open("a", "s1", rows as usize);
+        let screen = shown(&s, Some(&o), 60, 12);
+        assert!(screen.contains("❯ fix the test"), "{screen}");
+        assert!(screen.contains("▸ Worked for 4s · 1 command"), "{screen}");
+        assert!(screen.contains("It passes now."), "{screen}");
+        assert!(!screen.contains("cargo test"), "the tool call folds with its turn: {screen}");
+        assert!(screen.contains("▌") && screen.contains("4 s · $0.01"), "{screen}");
+        assert!(screen.contains("esc back"), "{screen}");
+        // the turn opened, the call shows with its output folded to a count
+        o.view().set_open(1, true);
+        s.rows_changed(o.view().len() as usize, 0);
+        let screen = shown(&s, Some(&o), 60, 12);
+        assert!(screen.contains("Ran cargo test") && screen.contains("└ 2 lines"), "{screen}");
     }
 }

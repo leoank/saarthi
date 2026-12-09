@@ -1,17 +1,24 @@
-//! `saarthi tui`: a dashboard of the hub in the terminal (ADR-0047). It shows every node with
-//! its live sessions, the permission requests and questions waiting for a person, and the
-//! Claude accounts' usage, kept current from the control service's `Watch` stream; a key
-//! allows, denies or answers a request, prompts, interrupts or ends a session, or starts a
-//! new one. Conversations stay in Claude Code and the app.
+//! `saarthi tui`: the hub in the terminal (ADR-0047, ADR-0083). Its home is a dashboard of
+//! every node with its live sessions, the permission requests and questions waiting for a
+//! person, and the Claude accounts' usage, kept current from the control service's `Watch`
+//! stream; a key allows, denies or answers a request, prompts, interrupts or ends a session,
+//! or starts a new one. Enter opens a session full screen: its conversation as the app shows
+//! it, from the core's view of it (`saarthi_core::opened`, `rows`, `markdown`), live.
 
+mod session;
 mod state;
 mod view;
 
 use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Result;
 use ratatui::crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
+use saarthi_core::opened::{OpenedListener, OpenedSession, SentPrompt};
+use saarthi_core::rows::RowKind;
+use saarthi_core::{ContextUsage, ModelInUse, ModelTotals, QueuedPrompt};
 use saarthi_proto::control::v1::*;
 use saarthi_proto::event::v1::{AnswerValue, Answers, Deny, Resolution, resolution};
 use tokio::sync::mpsc;
@@ -21,6 +28,48 @@ use state::{Action, Key, State};
 
 /// How long one request to the hub may take before the dashboard gives up on it.
 const CALL: Duration = Duration::from_secs(30);
+
+/// What an open session's stream and its older pages report.
+enum FromSession {
+    Changed,
+    Older(Result<bool, String>),
+    Error(String),
+}
+
+/// Passes an open session's news to the event loop.
+struct Listen(mpsc::UnboundedSender<FromSession>);
+
+impl OpenedListener for Listen {
+    fn on_changed(&self) {
+        let _ = self.0.send(FromSession::Changed);
+    }
+    fn on_usage(&self, _totals: Vec<ModelTotals>) {}
+    fn on_context(&self, _context: ContextUsage) {}
+    fn on_queue(&self, _queued: Vec<QueuedPrompt>) {}
+    fn on_model(&self, _model: ModelInUse) {}
+    fn on_error(&self, message: String) {
+        let _ = self.0.send(FromSession::Error(message));
+    }
+}
+
+/// The session open full screen and how to reach the hub for it: the core's client, made on
+/// the first open.
+#[derive(Default)]
+struct Open {
+    hub: Option<Arc<saarthi_core::Hub>>,
+    session: Option<Arc<OpenedSession>>,
+}
+
+/// Where an open session's items are kept between runs: `$XDG_CACHE_HOME/saarthi/tui`, else
+/// `~/.cache/saarthi/tui`.
+fn cache_dir() -> Option<PathBuf> {
+    let base = std::env::var_os("XDG_CACHE_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))?;
+    let dir = base.join("saarthi").join("tui");
+    std::fs::create_dir_all(&dir).ok()?;
+    Some(dir)
+}
 
 /// What the watch task reports.
 enum Watched {
@@ -53,22 +102,63 @@ pub async fn run(hub: &str, token: &str) -> Result<()> {
     let (watch_tx, mut watched) = mpsc::channel::<Watched>(256);
     tokio::spawn(watch(Client::connect(hub, token).await?, watch_tx));
 
+    let (session_tx, mut from_session) = mpsc::unbounded_channel::<FromSession>();
+    let mut open = Open::default();
+
     let mut terminal = ratatui::init();
     let outcome = async {
         let mut tick = tokio::time::interval(Duration::from_secs(1));
         let mut accounts = tokio::time::interval(Duration::from_secs(60));
         loop {
-            terminal.draw(|f| view::draw(f, &state, saarthi_node::outbox::now_ms()))?;
+            let shown = open.session.clone();
+            terminal.draw(|f| view::draw(f, &state, shown.as_deref(), saarthi_node::outbox::now_ms()))?;
             tokio::select! {
                 k = keys.recv() => match k {
                     Some(Some(k)) => match state.key(k) {
                         Some(Action::Quit) => return anyhow::Ok(()),
                         Some(Action::Reload) => reload(&mut c, &mut state).await,
-                        Some(a) => perform(&mut c, &mut state, a).await,
+                        Some(a) if session_action(&a) => {
+                            act_in_session(hub, token, &mut open, &mut state, a, &session_tx).await
+                        }
+                        Some(a) => {
+                            // A prompt to the open session shows as sent until the transcript has it.
+                            let sent = match (&a, &open.session) {
+                                (Action::Prompt { node, session, text }, Some(o))
+                                    if state.screen.as_ref().is_some_and(|sc| &sc.node == node && &sc.session == session) =>
+                                {
+                                    Some((o.clone(), text.clone()))
+                                }
+                                _ => None,
+                            };
+                            perform(&mut c, &mut state, a).await;
+                            if let Some((o, text)) = sent
+                                && state.status.as_ref().is_some_and(|(_, error)| !error)
+                            {
+                                o.expect(SentPrompt { text, time_ms: saarthi_node::outbox::now_ms(), note: None, photos: 0 });
+                            }
+                        }
                         None => {}
                     },
                     Some(None) => {}
                     None => return Ok(()),
+                },
+                m = from_session.recv() => match m {
+                    Some(FromSession::Changed) => {
+                        if let Some(o) = &open.session {
+                            state.rows_changed(o.apply() as usize, 0);
+                        }
+                    }
+                    Some(FromSession::Older(r)) => match (r, &open.session) {
+                        (Ok(true), Some(o)) => {
+                            let before = o.view().len() as usize;
+                            let after = o.apply() as usize;
+                            state.rows_changed(after, after.saturating_sub(before));
+                        }
+                        (Ok(_), _) => {}
+                        (Err(e), _) => state.say(format!("older lines: {e}"), true),
+                    },
+                    Some(FromSession::Error(e)) => state.say(format!("the session's stream ended: {e}"), true),
+                    None => {}
                 },
                 w = watched.recv() => match w {
                     Some(Watched::Up) => reload(&mut c, &mut state).await,
@@ -89,8 +179,92 @@ pub async fn run(hub: &str, token: &str) -> Result<()> {
         }
     }
     .await;
+    if let Some(o) = open.session.take() {
+        o.stop();
+        let _ = o.save();
+    }
     ratatui::restore();
     outcome
+}
+
+fn session_action(a: &Action) -> bool {
+    matches!(a, Action::Open { .. } | Action::Close | Action::Activate { .. } | Action::Older | Action::JumpPrompt { .. })
+}
+
+/// The actions on the session open full screen, which go through the core.
+async fn act_in_session(
+    address: &str,
+    token: &str,
+    open: &mut Open,
+    state: &mut State,
+    action: Action,
+    tx: &mpsc::UnboundedSender<FromSession>,
+) {
+    match action {
+        Action::Open { node, session } => {
+            if open.hub.is_none() {
+                match tokio::time::timeout(CALL, saarthi_core::Hub::connect(address.to_string(), token.to_string())).await {
+                    Ok(Ok(h)) => open.hub = Some(h),
+                    Ok(Err(e)) => return state.say(format!("the hub: {e}"), true),
+                    Err(_) => return state.say("the hub did not answer", true),
+                }
+            }
+            let hub = open.hub.clone().expect("connected above");
+            if let Some(o) = open.session.take() {
+                o.stop();
+                let _ = o.save();
+            }
+            let cache = cache_dir().map(|d| d.join(format!("{node}_{session}.json")).to_string_lossy().into_owned());
+            let o = OpenedSession::new(node.clone(), session.clone(), false, cache);
+            state.open(&node, &session, o.view().len() as usize);
+            match tokio::time::timeout(CALL, o.start(hub, Arc::new(Listen(tx.clone())))).await {
+                Ok(Ok(())) => {}
+                Ok(Err(e)) => state.say(format!("the session: {e}"), true),
+                Err(_) => state.say("the hub did not answer", true),
+            }
+            open.session = Some(o);
+        }
+        Action::Close => {
+            if let Some(o) = open.session.take() {
+                o.stop();
+                let _ = o.save();
+            }
+            state.screen = None;
+        }
+        Action::Activate { row } => {
+            let (Some(o), Some(sc)) = (&open.session, state.screen.as_mut()) else { return };
+            let Some(r) = o.view().rows(row as u32, 1).pop() else { return };
+            if r.kind == RowKind::Header {
+                let rows = o.view().set_open(r.turn_start, !r.open) as usize;
+                sc.rows = rows;
+                sc.cursor = row.min(rows.saturating_sub(1));
+            } else if !sc.expanded.remove(&r.key) {
+                sc.expanded.insert(r.key);
+            }
+        }
+        Action::Older => {
+            let (Some(o), Some(hub)) = (open.session.clone(), open.hub.clone()) else { return };
+            if !o.older_more() || o.older_loading() {
+                return;
+            }
+            let tx = tx.clone();
+            tokio::spawn(async move {
+                let r = o.load_older(hub).await.map_err(|e| e.to_string());
+                let _ = tx.send(FromSession::Older(r));
+            });
+        }
+        Action::JumpPrompt { forward } => {
+            let (Some(o), Some(sc)) = (&open.session, &state.screen) else { return };
+            let rows: Vec<usize> = o.view().prompts().iter().map(|p| p.row as usize).collect();
+            let at = sc.cursor;
+            let to = if forward { rows.iter().find(|r| **r > at) } else { rows.iter().rev().find(|r| **r < at) };
+            match to {
+                Some(r) => state.jump(*r),
+                None => state.say(if forward { "no later prompt" } else { "no earlier prompt here" }, false),
+            }
+        }
+        _ => {}
+    }
 }
 
 fn key(code: KeyCode, mods: KeyModifiers) -> Option<Key> {
@@ -106,6 +280,10 @@ fn key(code: KeyCode, mods: KeyModifiers) -> Option<Key> {
         KeyCode::Down => Key::Down,
         KeyCode::Left => Key::Left,
         KeyCode::Right => Key::Right,
+        KeyCode::PageUp => Key::PageUp,
+        KeyCode::PageDown => Key::PageDown,
+        KeyCode::Home => Key::Home,
+        KeyCode::End => Key::End,
         _ => return None,
     })
 }
@@ -215,6 +393,7 @@ async fn call(c: &mut Client, action: Action) -> Result<String, String> {
     };
     match action {
         Action::Quit | Action::Reload => Ok(String::new()),
+        Action::Open { .. } | Action::Close | Action::Activate { .. } | Action::Older | Action::JumpPrompt { .. } => Ok(String::new()),
         Action::Allow { node, pending } => {
             let req = resolve(node, pending, resolution::Decision::Allow(Default::default()));
             report(c.resolve(req).await, "allowed")
