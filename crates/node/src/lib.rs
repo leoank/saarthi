@@ -22,6 +22,7 @@ pub mod shells;
 pub mod sessions;
 pub mod sink;
 pub mod spawner;
+pub mod tasks;
 pub mod terminal;
 pub mod transcript;
 pub mod usage;

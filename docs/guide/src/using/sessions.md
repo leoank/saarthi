@@ -192,6 +192,16 @@ reaches the mode, as you would, and its next prompt confirms it. Bypass is only 
 session started in it; a session started with plain `claude` shows its mode but cannot be
 switched from here.
 
+When Claude runs a command in the background (a dev server, a long build, a watch), a line
+above the prompt bar counts them: *● 1 shell running · 2 ended*. Tap it for the list, latest
+first, each with its command and state; tap one for the end of what it wrote (the last 64 KB),
+*Again* to fetch it anew, and *Stop* while it runs. A session started from the app stops it at
+once; any other is sent a prompt asking Claude to stop it, as Claude Code offers no other way
+in from outside its terminal, so it stops at Claude's next turn. The list keeps the running
+shells and the latest ten that ended; a terminal session lists one only once Claude has
+finished a turn after starting it, and one that ended shows *ended* there when its node did
+not hear how.
+
 While Claude is working, send becomes *Queue* (a clock) and the stop button turns red.
 A queued prompt waits on the node, not in Claude Code, and shows as a bubble above the
 prompt bar until the turn ends; then the node sends the oldest, one per turn. Each bubble

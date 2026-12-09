@@ -8,7 +8,7 @@ use saarthi_proto::control::v1::control_service_server::ControlService;
 use saarthi_proto::control::v1::*;
 use saarthi_proto::event::v1::{Event, resolution};
 use saarthi_proto::node::v1::{
-    self as node, CommandResult, Interrupt, Kill, KillShell, ListShells, Prompt, Resume, SetKeepAwake, SetModel, SetPermissionMode, Spawn, Unqueue,
+    self as node, CommandResult, Interrupt, Kill, KillShell, ListShells, Prompt, Resume, SetKeepAwake, SetModel, SetPermissionMode, Spawn, StopTask, TaskOutput, Unqueue,
     command,
 };
 use tokio::sync::broadcast::error::RecvError;
@@ -651,6 +651,26 @@ impl ControlService for Hub {
         let r = request.into_inner();
         self.may_session(&client, "SetPermissionMode", &r.node_id, &r.session_id, json!({})).await?;
         let action = command::Action::SetPermissionMode(SetPermissionMode { mode: r.mode });
+        Ok(response(self.live.command(&r.node_id, &r.session_id, action).await?))
+    }
+
+    async fn task_output(&self, request: Request<TaskOutputRequest>) -> Result<Response<TaskOutputResponse>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        self.may_session(&client, "TaskOutput", &r.node_id, &r.session_id, json!({})).await?;
+        let action = command::Action::TaskOutput(TaskOutput { task_id: r.task_id });
+        let result = self.live.command(&r.node_id, &r.session_id, action).await?;
+        if !result.ok {
+            return Err(Status::failed_precondition(result.error));
+        }
+        Ok(Response::new(TaskOutputResponse { output: result.output, truncated: result.truncated }))
+    }
+
+    async fn stop_task(&self, request: Request<StopTaskRequest>) -> Result<Response<CommandResponse>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        self.may_session(&client, "StopTask", &r.node_id, &r.session_id, json!({})).await?;
+        let action = command::Action::StopTask(StopTask { task_id: r.task_id });
         Ok(response(self.live.command(&r.node_id, &r.session_id, action).await?))
     }
 

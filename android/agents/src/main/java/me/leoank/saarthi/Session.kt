@@ -168,6 +168,7 @@ import uniffi.saarthi_core.isEditTool
 import uniffi.saarthi_core.toolVerb
 import uniffi.saarthi_core.Role
 import uniffi.saarthi_core.SessionInfo
+import uniffi.saarthi_core.BackgroundTask
 
 /** One session: its requests waiting at the top, the conversation live, and a prompt
  *  box; interrupt when the session runs under `saarthi run` or was spawned, kill for any. */
@@ -200,6 +201,7 @@ fun SessionScreen(
     var confirmKill by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var pickModel by remember { mutableStateOf(false) }
+    var showShells by remember { mutableStateOf(false) }
     var showUsage by remember { mutableStateOf(false) }
     // Search in this session: the words, null while not searching; which match is shown.
     var find by remember(nodeId, sessionId) { mutableStateOf(findFirst) }
@@ -358,6 +360,10 @@ fun SessionScreen(
                         for (q in model.queueOf(s)) {
                             QueuedBubble(q, sendNow = { model.unqueue(s, q, true) }, discard = { model.unqueue(s, q, false) })
                         }
+                        // The shells Claude runs in the background, as Claude Code counts them.
+                        if (s.backgroundTasks.isNotEmpty()) {
+                            ShellsStrip(s.backgroundTasks) { showShells = true }
+                        }
                         PromptBar(
                             text, { text = it },
                             stoppable = s.wrapped || s.spawned,
@@ -436,6 +442,10 @@ fun SessionScreen(
 
     if (showUsage) {
         AboutSheet(model, v, s, node, ended, dismiss = { showUsage = false }) { clipboard.setText(AnnotatedString(s.id)) }
+    }
+
+    if (showShells) {
+        ShellsSheet(model, s, dismiss = { showShells = false })
     }
 
     if (pickModel) {
@@ -1699,6 +1709,118 @@ private fun QueuedBubble(q: QueuedPrompt, sendNow: () -> Unit, discard: () -> Un
         )
         TextButton(onClick = sendNow) { Text("Send now") }
         IconButton(onClick = discard) { Icon(Icons.Filled.Close, "Discard", Modifier.size(18.dp)) }
+    }
+}
+
+/** The session's background shells in a line above the prompt bar (phase PHS-20261209-gmam6v
+ *  item 17): how many run, how many ended; a tap lists them. */
+@Composable
+private fun ShellsStrip(tasks: List<BackgroundTask>, open: () -> Unit) {
+    val running = tasks.count { it.status == "running" }
+    val ended = tasks.size - running
+    val said = listOfNotNull(
+        running.takeIf { it > 0 }?.let { if (it == 1) "1 shell running" else "$it shells running" },
+        ended.takeIf { it > 0 }?.let { "$it ended" },
+    ).joinToString(" · ")
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 3.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(Flame.S1)
+            .clickable(onClick = open)
+            .semantics { contentDescription = "Background shells: $said" }
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+    ) {
+        Text(if (running > 0) "●" else "○", fontFamily = Mono, fontSize = 11.sp, color = if (running > 0) Flame.Core else Flame.Dim)
+        Spacer(Modifier.width(8.dp))
+        Text(said, fontFamily = Mono, fontSize = 12.sp, color = Flame.Text, modifier = Modifier.weight(1f))
+        Text("show ›", fontFamily = Mono, fontSize = 12.sp, color = Flame.Dim)
+    }
+}
+
+/** The session's background shells, latest first; one opened shows the end of what it
+ *  wrote, fetched again on demand, and stops while it runs. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ShellsSheet(model: AgentsModel, s: SessionInfo, dismiss: () -> Unit) {
+    var shown by remember { mutableStateOf<String?>(null) }
+    ModalBottomSheet(
+        onDismissRequest = dismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = Flame.S0,
+        shape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 20.dp)) {
+            val task = shown?.let { id -> s.backgroundTasks.find { it.id == id } }
+            if (task == null) {
+                Text("Background shells", fontFamily = Mono, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Flame.Text)
+                Spacer(Modifier.height(8.dp))
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    for (t in s.backgroundTasks.reversed()) {
+                        val running = t.status == "running"
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(4.dp))
+                                .clickable {
+                                    shown = t.id
+                                    model.loadTaskOutput(s, t.id)
+                                }
+                                .padding(horizontal = 4.dp, vertical = 9.dp),
+                        ) {
+                            Text(if (running) "●" else "○", fontFamily = Mono, fontSize = 12.sp, color = if (running) Flame.Core else Flame.Dim)
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(t.command.ifEmpty { t.description }, fontFamily = Mono, fontSize = 12.sp, color = Flame.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    listOf(t.status, t.description.takeIf { t.command.isNotEmpty() }.orEmpty()).filter { it.isNotEmpty() }.joinToString(" · "),
+                                    style = MaterialTheme.typography.bodySmall, color = Flame.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
+                val running = task.status == "running"
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { shown = null }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to the shells", Modifier.size(18.dp)) }
+                    Text(task.command.ifEmpty { task.description }, fontFamily = Mono, fontSize = 12.sp, color = Flame.Text, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(task.status, fontFamily = Mono, fontSize = 12.sp, color = if (running) Flame.Core else Flame.Dim, modifier = Modifier.weight(1f).padding(start = 12.dp))
+                    TextButton(onClick = { model.loadTaskOutput(s, task.id) }) { Text("Again") }
+                    if (running) {
+                        TextButton(onClick = { model.stopTask(s, task.id) }) { Text("Stop", color = MaterialTheme.colorScheme.error) }
+                    }
+                }
+                val out = model.taskOutput
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 120.dp, max = 460.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Flame.S1)
+                        .padding(10.dp),
+                ) {
+                    when {
+                        out == null -> Text("…", fontFamily = Mono, fontSize = 11.sp, color = Flame.Dim)
+                        out.output.isEmpty() -> Text("(nothing yet)", fontFamily = Mono, fontSize = 11.sp, color = Flame.Dim)
+                        else -> {
+                            // From its end, as a terminal shows what is still coming.
+                            val scroll = rememberScrollState()
+                            LaunchedEffect(out) { scroll.scrollTo(scroll.maxValue) }
+                            Column(Modifier.verticalScroll(scroll).horizontalScroll(rememberScrollState())) {
+                                if (out.truncated) Text("… its end only", fontFamily = Mono, fontSize = 11.sp, color = Flame.Dim)
+                                Text(out.output, fontFamily = Mono, fontSize = 11.sp, color = Flame.Soft, softWrap = false)
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

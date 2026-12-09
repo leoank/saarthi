@@ -403,6 +403,19 @@ async fn reload(c: &mut Client, state: &mut State) {
 }
 
 async fn perform(c: &mut Client, state: &mut State, action: Action) {
+    // What a background shell wrote opens over the session, rather than as a line.
+    if let Action::TaskOutput { node, session, task } = action {
+        let req = TaskOutputRequest { node_id: node.clone(), session_id: session.clone(), task_id: task.clone() };
+        match tokio::time::timeout(CALL, c.task_output(req)).await {
+            Ok(Ok(r)) => {
+                let r = r.into_inner();
+                state.show_output(node, session, task, r.output, r.truncated);
+            }
+            Ok(Err(e)) => state.say(e.message(), true),
+            Err(_) => state.say("the hub did not answer in time", true),
+        }
+        return;
+    }
     let outcome = tokio::time::timeout(CALL, call(c, action)).await;
     match outcome {
         Ok(Ok(done)) => state.say(done, false),
@@ -437,6 +450,11 @@ async fn call(c: &mut Client, action: Action) -> Result<String, String> {
         Action::Unqueue { node, session, id, send } => {
             let req = UnqueueRequest { node_id: node, session_id: session, queued_id: id, send };
             report(c.unqueue(req).await, if send { "sent now" } else { "dropped" })
+        }
+        Action::TaskOutput { .. } => Ok(String::new()),
+        Action::StopTask { node, session, task } => {
+            let req = StopTaskRequest { node_id: node, session_id: session, task_id: task };
+            report(c.stop_task(req).await, "stopping it")
         }
         Action::SetPermissionMode { node, session, mode } => {
             let req = SetPermissionModeRequest { node_id: node, session_id: session, mode: mode.clone() };

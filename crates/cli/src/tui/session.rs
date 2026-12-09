@@ -530,13 +530,20 @@ pub fn draw(
     };
     // The permission mode under the box, as Claude Code shows it.
     let mode = session.and_then(|s| super::state::mode_label(&s.permission_mode));
-    let line = match mode {
+    let after = usize::from(mode.is_some() && waiting.is_empty());
+    let mut line = match mode {
         Some((mark, label)) if waiting.is_empty() => Line::from(vec![
             Span::raw(format!(" {mark} {label}")).fg(ACCENT),
             Span::raw(" (shift+tab to cycle) · esc back · ⏎ send, or fold/open · ctrl-c interrupt · F1 keys").dim(),
         ]),
         _ => Line::from(hint).dim(),
     };
+    // Its running background shells, as Claude Code counts them under its box.
+    let running = session.map_or(0, |s| s.background_tasks.iter().filter(|t| t.status == "running").count());
+    if running > 0 {
+        let shells = if running == 1 { "1 shell".to_string() } else { format!("{running} shells") };
+        line.spans.insert(after, Span::raw(format!(" · {shells} (ctrl+b)")).fg(ACCENT));
+    }
     f.render_widget(Paragraph::new(line), keys);
 
     // The title line: the session and what its stream says of it.

@@ -46,6 +46,9 @@ $ saarthi ctl interrupt laptop <session id>
 $ saarthi ctl interrupt laptop <session id> --then "stop, try the other approach"
 $ saarthi ctl kill laptop <session id>
 $ saarthi ctl mode laptop <session id> plan          # default, acceptEdits, plan, auto, bypassPermissions
+$ saarthi ctl bg laptop <session id>                 # its background shells: id, kind, state, command
+$ saarthi ctl bg laptop <session id> b1840y4bv        # the end of what one wrote
+$ saarthi ctl bg laptop <session id> b1840y4bv --stop
 $ saarthi ctl wait laptop <session id>               # until the turn ends; prints Claude's reply
 ```
 

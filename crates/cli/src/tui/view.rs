@@ -375,6 +375,8 @@ fn keys_line(s: &State) -> String {
         },
         Mode::Input { .. } => " type, ctrl-j new line, ⏎ send, esc cancel",
         Mode::Model { .. } => " ↑↓ pick  ⏎ switch  esc cancel",
+        Mode::Tasks { .. } => " ↑↓ pick  ⏎ its output  s stop it  esc back",
+        Mode::Output { .. } => " ↑↓ PgUp PgDn scroll  Home End  r again  s stop it  esc back",
         Mode::ConfirmKill { .. } => " y end it, anything else cancels",
         Mode::Answer { .. } => " ↑↓ move · a number picks · space ticks (multi) · type on the last · ⏎ next / send · esc cancel",
         Mode::New(_) => " tab/↑↓ field  ←→ change  type to edit  ⏎ start  esc cancel",
@@ -398,10 +400,11 @@ fn overlay(f: &mut Frame, s: &State) {
                 Line::from("  ctrl-c     interrupt Claude · ctrl-x end the session (asks first)"),
                 Line::from("  ctrl-o     the model it replies with · shift+tab the next permission mode"),
                 Line::from("  ctrl-u/k   send the first queued prompt now, or drop it"),
+                Line::from("  ctrl-b     the shells Claude runs in the background: their output, stop one"),
                 Line::from("  a request  ↑↓ or 1 2 choose, ⏎ decides (No asks what to tell Claude)"),
                 Line::from("  esc        back to the dashboard · ctrl-q quit"),
             ];
-            popup(f, "Keys", text, 84, 14);
+            popup(f, "Keys", text, 84, 15);
         }
         Mode::Help => {
             let text = vec![
@@ -462,6 +465,40 @@ fn overlay(f: &mut Frame, s: &State) {
                 .collect();
             let h = lines.len() as u16 + 2;
             popup(f, "Reply with", lines, 30, h);
+        }
+        Mode::Tasks { node, session, at } => {
+            let width = 90.min(f.area().width.saturating_sub(4));
+            let lines: Vec<Line> = s
+                .tasks(node, session)
+                .iter()
+                .enumerate()
+                .map(|(k, t)| {
+                    let what = if t.command.is_empty() { &t.description } else { &t.command };
+                    let what: String = what.lines().next().unwrap_or_default().chars().take(width.saturating_sub(18) as usize).collect();
+                    let mark = if t.status == "running" { "●" } else { "○" };
+                    let line = Line::from(vec![
+                        Span::raw(format!("{} {mark} ", if k == *at { "▸" } else { " " })),
+                        Span::raw(format!("{:<10}", t.status)).dim(),
+                        Span::raw(what),
+                    ]);
+                    if k == *at { line.fg(ACCENT).bold() } else { line }
+                })
+                .collect();
+            let h = lines.len() as u16 + 2;
+            popup(f, "Background shells", lines, width, h);
+        }
+        Mode::Output { task, text, truncated, back, .. } => {
+            let area = f.area();
+            let (w, h) = (area.width.saturating_sub(4), area.height.saturating_sub(4));
+            let all: Vec<&str> = text.lines().collect();
+            let shown = h.saturating_sub(2) as usize;
+            let end = all.len().saturating_sub(*back).max(shown.min(all.len()));
+            let mut lines: Vec<Line> = all[end.saturating_sub(shown)..end].iter().map(|l| Line::from(l.to_string())).collect();
+            if all.is_empty() {
+                lines.push(Line::from("(nothing yet)").dim());
+            }
+            let title = if *truncated { format!("{task} · its end") } else { task.clone() };
+            popup(f, &title, lines, w, h);
         }
         Mode::New(form) => {
             let nodes = s.spawnable();

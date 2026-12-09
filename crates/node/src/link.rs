@@ -318,6 +318,8 @@ async fn stream(
                                 queued: false,
                                 session_id: String::new(),
                                 shells: Vec::new(),
+                                output: String::new(),
+                                truncated: false,
                             })
                             .await;
                     });
@@ -350,6 +352,7 @@ async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path::Path>) -> 
     let mut shells = Vec::new();
     let mut queued = false;
     let mut forked = String::new();
+    let mut output = (String::new(), false);
     let Parts {
         sessions,
         pending,
@@ -412,6 +415,39 @@ async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path::Path>) -> 
         }
         Some(command::Action::SetPermissionMode(_)) => {
             Err("the session was started outside saarthi run, so its mode can only be changed at its terminal".into())
+        }
+        Some(command::Action::TaskOutput(t)) if !crate::tasks::valid_id(&t.task_id) => {
+            Err(format!("not a background shell's id: {:?}", t.task_id))
+        }
+        Some(command::Action::StopTask(t)) if !crate::tasks::valid_id(&t.task_id) => {
+            Err(format!("not a background shell's id: {:?}", t.task_id))
+        }
+        // The SDK's request for a spawned session, else the file its transcript names
+        // (EXP-20261209-m72qv9).
+        Some(command::Action::TaskOutput(t)) => {
+            let mut got = Err("no output of that background shell is known".to_string());
+            if sessions.is_spawned(id).await {
+                got = spawner.task_output(id, &t.task_id).await;
+            }
+            if got.is_err()
+                && let Some(path) = sessions.task_output_file(id, &t.task_id).await
+            {
+                got = crate::tasks::read_tail(&path);
+            }
+            got.map(|o| {
+                output = o;
+                String::new()
+            })
+        }
+        Some(command::Action::StopTask(t)) if sessions.is_spawned(id).await => {
+            spawner.stop_task(id, &t.task_id).await.map(|()| String::new())
+        }
+        // No request stops one at a terminal: Claude is asked to, with its TaskStop tool.
+        Some(command::Action::StopTask(t)) => {
+            let text = format!("Stop the background shell {} with TaskStop, and do nothing else.", t.task_id);
+            deliver(sessions, spawner, wrappers, id, &text).await.map(|note| {
+                if note.is_empty() { "asked Claude to stop it: its next turn does".to_string() } else { note }
+            })
         }
         Some(command::Action::Unqueue(u)) => match queue.take(id, &u.queued_id).await {
             Some(text) if u.send => deliver(sessions, spawner, wrappers, id, &text).await,
@@ -517,6 +553,8 @@ async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path::Path>) -> 
         queued,
         session_id: forked,
         shells,
+        output: output.0,
+        truncated: output.1,
     }
 }
 

@@ -302,6 +302,17 @@ One Rust binary, tonic for gRPC, sqlx on SQLite in WAL mode.
   started so) comes back; a wrapped one by `ToWrapper::Keys`, Shift+Tab typed as often as
   Claude Code's cycle (accept edits, plan, auto, default) needs from the mode last reported
   (EXP-20261209-m72qhj).
+  A session's background shells (`Session.background_tasks`, EXP-20261209-m72qv9; the node's
+  `tasks` module): a spawned session's from its stream (`background_tasks_changed`, the whole
+  running list, and `task_started`, `task_updated`, `task_notification` with the output file),
+  any session's from each `Stop` hook's `background_tasks`, the running list with commands; one
+  no longer listed has ended (`ended` when no end was reported). The running ones and the
+  latest ten ended are kept; the hub stores them length-delimited in a column. `TaskOutput`
+  answers the last 64 KB a shell wrote: a spawned session's by the SDK's `get_task_output`,
+  else from the output file the stream or the transcript's tool result
+  (`backgroundOutputPath`) names. `StopTask` stops one: a spawned session's by `stop_task`,
+  another's by a prompt asking Claude to use its `TaskStop`, as nothing else reaches a
+  terminal session's shells. Cedar: `TaskOutput` reads, `StopTask` operates.
 - **Live state.** Which nodes are linked now, and the commands waiting for a node's
   answer. Sessions and pending requests are tables, so a hub restart loses neither; a node
   that reconnects re-sends the requests it still holds.

@@ -37,13 +37,13 @@ namespace Saarthi {
   action "admin";
 
   // A session (list, watch, search and pending filter on ViewSession).
-  action ViewSession, StreamSession, AwaitTurn, History, SessionAbout in ["read"]
+  action ViewSession, StreamSession, AwaitTurn, History, SessionAbout, TaskOutput in ["read"]
     appliesTo { principal: [Person, Client, App], resource: [Session] };
   // A notification about the session (a held request, a finished turn, its end) reaching
   // a client's stream and push endpoints, or the ntfy topic as the owner (phase item 10).
   action Notify in ["read"]
     appliesTo { principal: [Person, Client, App], resource: [Session] };
-  action Prompt, Interrupt, Unqueue, Resolve, SetModel, SetPermissionMode, Kill, DeleteSession in ["operate"]
+  action Prompt, Interrupt, Unqueue, Resolve, SetModel, SetPermissionMode, StopTask, Kill, DeleteSession in ["operate"]
     appliesTo { principal: [Person, Client, App], resource: [Session] };
   action Resume in ["operate"]
     appliesTo { principal: [Person, Client, App], resource: [Session], context: ResumeContext };

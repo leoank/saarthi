@@ -42,6 +42,8 @@ struct Entry {
     /// registry's status of such a session stays `busy` (EXP-20261106-37f79k).
     spawned: bool,
     tail: Option<Tail>,
+    /// Each background shell's output file, as a spawned session's stream named it.
+    task_outputs: HashMap<String, String>,
 }
 
 /// Where and how to deliver a prompt to a running session.
@@ -151,6 +153,36 @@ impl Sessions {
     /// empty when none has yet.
     pub async fn permission_mode(&self, id: &str) -> String {
         self.entries.lock().await.get(id).map(|e| e.session.permission_mode.clone()).unwrap_or_default()
+    }
+
+    /// Applies a spawned session's stream message about its background shells
+    /// (EXP-20261209-m72qv9); the hub hears of a change.
+    pub async fn task_message(&self, id: &str, msg: &Value) {
+        let mut entries = self.entries.lock().await;
+        let Some(entry) = entries.get_mut(id) else { return };
+        let before = entry.session.background_tasks.clone();
+        crate::tasks::apply_stream(&mut entry.session.background_tasks, &mut entry.task_outputs, msg, now_ms());
+        if entry.session.background_tasks != before {
+            self.outbox.session(entry.session.clone()).await;
+        }
+    }
+
+    /// The output file of a background shell of the session: as its stream named it, or as
+    /// its transcript does.
+    pub async fn task_output_file(&self, id: &str, task_id: &str) -> Option<PathBuf> {
+        let transcript = {
+            let entries = self.entries.lock().await;
+            let entry = entries.get(id)?;
+            if let Some(path) = entry.task_outputs.get(task_id) {
+                return Some(PathBuf::from(path));
+            }
+            entry.session.transcript_path.clone()
+        };
+        let path = tokio::task::spawn_blocking({
+            let task_id = task_id.to_string();
+            move || crate::tasks::output_file(Path::new(&transcript), &task_id)
+        });
+        path.await.ok().flatten().map(PathBuf::from)
     }
 
     /// Records the next prompt a spawned session's stream suggests, or clears it ("").
@@ -360,6 +392,10 @@ impl Sessions {
         // as a subagent of no type whose last message it is, in a terminal session.
         match input["hook_event_name"].as_str() {
             Some("UserPromptSubmit") => entry.session.prompt_suggestion.clear(),
+            // the running background shells, with their commands (EXP-20261209-m72qv9)
+            Some("Stop") => {
+                crate::tasks::apply_hook(&mut entry.session.background_tasks, input, now_ms());
+            }
             Some("SubagentStop") => {
                 if let Some(text) = suggestion(input) {
                     entry.session.prompt_suggestion = text;
@@ -484,6 +520,7 @@ impl Entry {
             permission_mode: String::new(),
             spawned: false,
             tail: None,
+            task_outputs: HashMap::new(),
         }
     }
 }

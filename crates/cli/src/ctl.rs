@@ -181,6 +181,15 @@ pub enum Ctl {
         #[arg(value_parser = ["default", "acceptEdits", "plan", "auto", "bypassPermissions"])]
         mode: String,
     },
+    /// A session's background shells (phase PHS-20261209-gmam6v item 17): listed; with an id,
+    /// the end of what one wrote; with `--stop`, stopped.
+    Bg {
+        node: String,
+        session_id: String,
+        task_id: Option<String>,
+        #[arg(long, requires = "task_id")]
+        stop: bool,
+    },
     /// Interrupt a session's turn, optionally typing a prompt after it.
     Interrupt {
         node: String,
@@ -700,6 +709,30 @@ pub async fn run(hub: &str, token: &str, cmd: Ctl) -> Result<()> {
             };
             let r = c.interrupt(req).await?.into_inner();
             report(r)?;
+        }
+        Ctl::Bg { node, session_id, task_id: None, .. } => {
+            let node_id = c.node_id(&node).await?;
+            let req = ListSessionsRequest { node_id, include_ended: true, ..Default::default() };
+            let sessions = c.list_sessions(req).await?.into_inner().sessions;
+            let Some(s) = sessions.into_iter().find(|s| s.id == session_id) else {
+                bail!("no such session on {node}");
+            };
+            for t in s.background_tasks {
+                let what = if t.command.is_empty() { &t.description } else { &t.command };
+                println!("{}  {}  {}  {what}", t.id, t.kind, t.status);
+            }
+        }
+        Ctl::Bg { node, session_id, task_id: Some(task_id), stop: true } => {
+            let node_id = c.node_id(&node).await?;
+            report(c.stop_task(StopTaskRequest { node_id, session_id, task_id }).await?.into_inner())?;
+        }
+        Ctl::Bg { node, session_id, task_id: Some(task_id), stop: false } => {
+            let node_id = c.node_id(&node).await?;
+            let r = c.task_output(TaskOutputRequest { node_id, session_id, task_id }).await?.into_inner();
+            if r.truncated {
+                eprintln!("(its last {} bytes)", r.output.len());
+            }
+            print!("{}", r.output);
         }
         Ctl::Mode { node, session_id, mode } => {
             let node_id = c.node_id(&node).await?;

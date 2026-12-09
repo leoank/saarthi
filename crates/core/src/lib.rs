@@ -254,6 +254,42 @@ pub struct SessionInfo {
     /// The next prompt Claude Code suggests after its turn, to offer dim in the prompt box
     /// (EXP-20261209-krtvaq); empty when none.
     pub prompt_suggestion: String,
+    /// The shells Claude runs in the background for it: the running ones and the latest that
+    /// ended, oldest first (EXP-20261209-m72qv9).
+    pub background_tasks: Vec<BackgroundTask>,
+}
+
+/// A shell Claude Code runs in the background for a session (phase PHS-20261209-gmam6v item 17).
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct BackgroundTask {
+    /// Claude Code's own id for it.
+    pub id: String,
+    /// `shell`, or another kind Claude Code names.
+    pub kind: String,
+    /// `running`; `completed`, `failed`, `killed` or `stopped` once it ended, or `ended` when
+    /// its end was not reported.
+    pub status: String,
+    /// Claude's few words for it.
+    pub description: String,
+    /// What it runs; empty until the node has heard it.
+    pub command: String,
+    pub started_ms: i64,
+    /// 0 while it runs, or when its end was not reported.
+    pub ended_ms: i64,
+}
+
+impl BackgroundTask {
+    pub fn running(&self) -> bool {
+        self.status == "running"
+    }
+}
+
+/// The end of what a background shell has written.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct TaskOutput {
+    pub output: String,
+    /// More came before it.
+    pub truncated: bool,
 }
 
 /// Which sessions the history or a search returns (phase PHS-20261126-f3e51h item 6): those
@@ -704,8 +740,21 @@ impl Hub {
         Ok(SessionAbout { events: r.events, bytes: r.bytes, transcript_lines: r.transcript_lines, first_ms: r.first_ms, last_ms: r.last_ms })
     }
 
-    /// Switches a session's model and effort (phase PHS-20261117-f22kxe item 18); empty
-    /// leaves one as it is.
+    /// What a background shell of a session has written: its end (phase PHS-20261209-gmam6v
+    /// item 17).
+    pub async fn task_output(&self, node_id: String, session_id: String, task_id: String) -> Result<TaskOutput, CoreError> {
+        let req = TaskOutputRequest { node_id, session_id, task_id };
+        let r = self.client.clone().task_output(req).await?.into_inner();
+        Ok(TaskOutput { output: r.output, truncated: r.truncated })
+    }
+
+    /// Stops a background shell of a session: a spawned session's at once, another's by asking
+    /// Claude to in a prompt.
+    pub async fn stop_task(&self, node_id: String, session_id: String, task_id: String) -> Result<String, CoreError> {
+        let req = StopTaskRequest { node_id, session_id, task_id };
+        outcome(self.client.clone().stop_task(req).await?.into_inner())
+    }
+
     /// Switches a session's permission mode (phase PHS-20261209-gmam6v item 18): a spawned
     /// session at once, one under `saarthi run` by Shift+Tab at its terminal (the next prompt
     /// confirms it), refused for others; bypass only for a session started in it.
@@ -714,6 +763,8 @@ impl Hub {
         outcome(self.client.clone().set_permission_mode(req).await?.into_inner())
     }
 
+    /// Switches a session's model and effort (phase PHS-20261117-f22kxe item 18); empty
+    /// leaves one as it is.
     pub async fn set_model(&self, node_id: String, session_id: String, model: String, effort: String) -> Result<String, CoreError> {
         let req = SetModelRequest { node_id, session_id, model, effort };
         outcome(self.client.clone().set_model(req).await?.into_inner())
@@ -1468,6 +1519,19 @@ fn session(s: ev::Session) -> SessionInfo {
         labels: s.labels,
         permission_mode: s.permission_mode,
         prompt_suggestion: s.prompt_suggestion,
+        background_tasks: s
+            .background_tasks
+            .into_iter()
+            .map(|t| BackgroundTask {
+                id: t.id,
+                kind: t.kind,
+                status: t.status,
+                description: t.description,
+                command: t.command,
+                started_ms: t.started_ms,
+                ended_ms: t.ended_ms,
+            })
+            .collect(),
     }
 }
 

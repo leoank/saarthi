@@ -31,6 +31,7 @@ import uniffi.saarthi_core.Role
 import uniffi.saarthi_core.SearchHit
 import uniffi.saarthi_core.SessionAbout
 import uniffi.saarthi_core.SessionInfo
+import uniffi.saarthi_core.TaskOutput
 import java.io.File
 
 /** A prompt the hub took from this phone, until the transcript echoes it. */
@@ -409,6 +410,21 @@ class AgentsModel(val conn: Connection) {
      *  at once, one under `saarthi run` by Shift+Tab at its terminal; its next hook confirms. */
     fun setPermissionMode(s: SessionInfo, mode: String) = conn.withHub {
         conn.done(it.setPermissionMode(s.nodeId, s.id, mode), "Mode: ${modeLabel(mode)}")
+    }
+
+    /** What a background shell wrote, as last fetched for the shells' sheet; null while it
+     *  comes (phase PHS-20261209-gmam6v item 17). */
+    var taskOutput by mutableStateOf<TaskOutput?>(null)
+        private set
+
+    fun loadTaskOutput(s: SessionInfo, taskId: String) {
+        taskOutput = null
+        conn.withHub { taskOutput = it.taskOutput(s.nodeId, s.id, taskId) }
+    }
+
+    /** Stops a background shell: a spawned session's at once, another's by asking Claude to. */
+    fun stopTask(s: SessionInfo, taskId: String) = conn.withHub {
+        conn.done(it.stopTask(s.nodeId, s.id, taskId), "Stopping it")
     }
 
     /** Loads the first page of history for a node (empty for every node), or with [more]

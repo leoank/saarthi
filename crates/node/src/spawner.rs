@@ -607,6 +607,14 @@ impl Spawner {
                             let _ = waiting.send(msg["response"].clone());
                         }
                     } else if msg["type"] == "system"
+                        && matches!(
+                            msg["subtype"].as_str(),
+                            Some("background_tasks_changed" | "task_started" | "task_updated" | "task_notification")
+                        )
+                    {
+                        // Its background shells (EXP-20261209-m72qv9).
+                        this.sessions.task_message(&sid, &msg).await;
+                    } else if msg["type"] == "system"
                         && let Some(mode) = msg["permissionMode"].as_str()
                     {
                         // `init` names the mode it starts in, `status` each change
@@ -876,6 +884,19 @@ impl Spawner {
         Ok(())
     }
 
+    /// The end of what a background shell has written, by the SDK's `get_task_output`
+    /// (EXP-20261209-m72qv9), and whether more came before it.
+    pub async fn task_output(&self, id: &str, task_id: &str) -> Result<(String, bool), String> {
+        let answer = self.ask(id, json!({"subtype": "get_task_output", "task_id": task_id})).await?;
+        let (output, cut) = crate::tasks::tail(answer["output"].as_str().unwrap_or_default());
+        Ok((output, cut || answer["truncated"].as_bool().unwrap_or(false)))
+    }
+
+    /// Stops a background shell by the SDK's `stop_task`; the stream reports its end.
+    pub async fn stop_task(&self, id: &str, task_id: &str) -> Result<(), String> {
+        self.ask(id, json!({"subtype": "stop_task", "task_id": task_id})).await.map(|_| ())
+    }
+
     pub async fn interrupt(&self, id: &str, then_prompt: Option<&str>) -> Result<(), String> {
         self.send(id, interrupt_line()).await?;
         if let Some(text) = then_prompt.filter(|t| !t.trim().is_empty()) {
@@ -995,6 +1016,14 @@ while IFS= read -r line; do
   echo "$line" >> LOG
   case "$line" in
     *'please suggest'*) echo '{"type":"result","subtype":"success"}'; echo '{"type":"prompt_suggestion","suggestion":"commit this"}' ;;
+    *'start a shell'*) echo '{"type":"system","subtype":"task_started","task_id":"b1","task_type":"local_bash","description":"ticks"}'; echo '{"type":"result","subtype":"success"}' ;;
+    *'"get_task_output"'*)
+      rid=$(echo "$line" | sed -n 's/.*"request_id":"\([^"]*\)".*/\1/p')
+      echo '{"type":"control_response","response":{"subtype":"success","request_id":"'"$rid"'","response":{"output":"tick 1","total_bytes":6,"truncated":false}}}' ;;
+    *'"stop_task"'*)
+      rid=$(echo "$line" | sed -n 's/.*"request_id":"\([^"]*\)".*/\1/p')
+      echo '{"type":"control_response","response":{"subtype":"success","request_id":"'"$rid"'","response":{}}}'
+      echo '{"type":"system","subtype":"task_updated","task_id":"b1","patch":{"status":"killed","end_time":5}}' ;;
     *'"type":"user"'*) echo '{"type":"result","subtype":"success"}' ;;
     *'"set_permission_mode"'*)
       rid=$(echo "$line" | sed -n 's/.*"request_id":"\([^"]*\)".*/\1/p')
@@ -1159,6 +1188,34 @@ echo closed >> LOG
         assert_eq!(suggested().await, "commit this");
         f.spawner.prompt(&id, "commit this").await.unwrap();
         assert_eq!(suggested().await, "", "gone with the next prompt");
+    }
+
+    #[tokio::test]
+    async fn a_spawned_sessions_background_shell_is_listed_read_and_stopped_by_control_requests() {
+        let f = fixture();
+        let id = uuid::Uuid::new_v4().to_string();
+        let cwd = f.root.join("repo");
+        f.spawner.spawn(&id, &cwd.to_string_lossy(), "start a shell", "", false, "", "", None).await.unwrap();
+        let tasks = || async {
+            f.sessions.snapshot().await.into_iter().find(|s| s.id == id).map(|s| s.background_tasks).unwrap_or_default()
+        };
+        for _ in 0..100 {
+            if !tasks().await.is_empty() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let listed = tasks().await;
+        assert_eq!((listed[0].id.as_str(), listed[0].kind.as_str(), listed[0].status.as_str()), ("b1", "shell", "running"));
+        assert_eq!(f.spawner.task_output(&id, "b1").await, Ok(("tick 1".to_string(), false)));
+        assert_eq!(f.spawner.stop_task(&id, "b1").await, Ok(()));
+        for _ in 0..100 {
+            if tasks().await[0].status == "killed" {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert_eq!(tasks().await[0].status, "killed");
     }
 
     #[tokio::test]

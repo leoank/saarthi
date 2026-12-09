@@ -106,6 +106,7 @@ same way.
 | | Ctrl-X | end the session, after a `y` |
 | | Ctrl-O | switch the model it replies with |
 | | Shift+Tab | the next permission mode, as in Claude Code: accept edits, plan, auto, ask; shown under the box |
+| | Ctrl-B | the shells Claude runs in the background (counted under the box while they run): ↑↓ pick, Enter the end of what one wrote (↑↓ PgUp PgDn scroll it, `r` fetch it again), `s` stop it, Esc back |
 | | Ctrl-U, Ctrl-K | send the first queued prompt now, or drop it |
 | | ↑↓ or 1 2, Enter | in a request's box: choose, decide (No asks what to tell Claude) |
 | | F1 | the keys |

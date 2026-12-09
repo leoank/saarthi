@@ -7,7 +7,7 @@ use std::cell::Cell;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use saarthi_proto::control::v1::{ClaudeToken, Node, update};
-use saarthi_proto::event::v1::{PendingKind, PendingRequest, Session, SessionStatus};
+use saarthi_proto::event::v1::{BackgroundTask, PendingKind, PendingRequest, Session, SessionStatus};
 
 /// Models offered for a new session: claude's `--model` aliases, empty for its default.
 pub const MODELS: [(&str, &str); 5] = [
@@ -120,6 +120,10 @@ pub enum Mode {
     New(NewForm),
     /// The model an open session replies with, picked from [`SESSION_MODELS`].
     Model { node: String, session: String, at: usize },
+    /// The open session's background shells, one under the cursor (phase item 17).
+    Tasks { node: String, session: String, at: usize },
+    /// What a background shell wrote, its end; `back` lines scrolled up from the end.
+    Output { node: String, session: String, task: String, text: String, truncated: bool, back: usize },
 }
 
 /// Models an open session can be switched to: claude's `--model` aliases.
@@ -203,6 +207,9 @@ pub enum Action {
     Unqueue { node: String, session: String, id: String, send: bool },
     SetModel { node: String, session: String, model: String },
     SetPermissionMode { node: String, session: String, mode: String },
+    /// Fetch what a background shell wrote, and show it.
+    TaskOutput { node: String, session: String, task: String },
+    StopTask { node: String, session: String, task: String },
 }
 
 #[derive(Default)]
@@ -371,6 +378,16 @@ impl State {
         }
     }
 
+    /// A session's background shells, as the hub last said.
+    pub fn tasks(&self, node: &str, session: &str) -> Vec<BackgroundTask> {
+        self.sessions.get(&(node.to_string(), session.to_string())).map(|s| s.background_tasks.clone()).unwrap_or_default()
+    }
+
+    /// Shows what a background shell wrote, from its end, as the hub answered.
+    pub fn show_output(&mut self, node: String, session: String, task: String, text: String, truncated: bool) {
+        self.mode = Some(Mode::Output { node, session, task, text, truncated, back: 0 });
+    }
+
     pub fn say(&mut self, text: impl Into<String>, error: bool) {
         self.status = Some((text.into(), error));
     }
@@ -427,6 +444,34 @@ impl State {
                 Key::Down | Key::Char('j') => (Mode::Model { node, session, at: (at + 1).min(SESSION_MODELS.len() - 1) }, None),
                 Key::Enter => (Mode::Normal, Some(Action::SetModel { node, session, model: SESSION_MODELS[at].into() })),
                 _ => (Mode::Normal, None),
+            },
+            Mode::Tasks { node, session, at } => {
+                let tasks = self.tasks(&node, &session);
+                let task = tasks.get(at).map(|t| t.id.clone());
+                match (key, task) {
+                    (Key::Up | Key::Char('k'), _) => (Mode::Tasks { node, session, at: at.saturating_sub(1) }, None),
+                    (Key::Down | Key::Char('j'), _) => (Mode::Tasks { at: (at + 1).min(tasks.len().saturating_sub(1)), node, session }, None),
+                    (Key::Enter, Some(task)) => (Mode::Tasks { node: node.clone(), session: session.clone(), at }, Some(Action::TaskOutput { node, session, task })),
+                    (Key::Char('s'), Some(task)) if tasks[at].status == "running" => {
+                        (Mode::Tasks { node: node.clone(), session: session.clone(), at }, Some(Action::StopTask { node, session, task }))
+                    }
+                    (Key::Esc | Key::Ctrl('b') | Key::Char('q'), _) => (Mode::Normal, None),
+                    _ => (Mode::Tasks { node, session, at }, None),
+                }
+            }
+            Mode::Output { node, session, task, text, truncated, back } => match key {
+                Key::Up | Key::Char('k') => (Mode::Output { node, session, task, text, truncated, back: back + 1 }, None),
+                Key::PageUp => (Mode::Output { node, session, task, text, truncated, back: back + PAGE_ROWS }, None),
+                Key::Down | Key::Char('j') => (Mode::Output { node, session, task, text, truncated, back: back.saturating_sub(1) }, None),
+                Key::PageDown => (Mode::Output { node, session, task, text, truncated, back: back.saturating_sub(PAGE_ROWS) }, None),
+                Key::Home => (Mode::Output { node, session, task, back: text.lines().count(), text, truncated }, None),
+                Key::End => (Mode::Output { node, session, task, text, truncated, back: 0 }, None),
+                Key::Char('r') => (Mode::Output { node: node.clone(), session: session.clone(), task: task.clone(), text, truncated, back }, Some(Action::TaskOutput { node, session, task })),
+                Key::Char('s') => (Mode::Output { node: node.clone(), session: session.clone(), task: task.clone(), text, truncated, back }, Some(Action::StopTask { node, session, task })),
+                _ => {
+                    let at = self.tasks(&node, &session).iter().position(|t| t.id == task).unwrap_or(0);
+                    (Mode::Tasks { node, session, at }, None)
+                }
             },
         };
         self.mode = Some(mode);
@@ -624,6 +669,14 @@ impl State {
                     .and_then(|(label, _)| SESSION_MODELS.iter().position(|m| label.to_lowercase().starts_with(m)))
                     .unwrap_or(0);
                 return (Mode::Model { node, session, at }, None);
+            }
+            // Its background shells, as Claude Code lists them.
+            Key::Ctrl('b') => {
+                if self.tasks(&node, &session).is_empty() {
+                    self.say("Claude runs no shells in the background for it", false);
+                    return (Mode::Normal, None);
+                }
+                return (Mode::Tasks { node, session, at: 0 }, None);
             }
             Key::Ctrl('u') | Key::Ctrl('k') => match sc.queued.first() {
                 Some((id, _)) => Some(Action::Unqueue { node, session, id: id.clone(), send: key == Key::Ctrl('u') }),
@@ -1259,6 +1312,24 @@ mod tests {
         assert_eq!(s.key(Key::BackTab), None, "not known yet");
         s.sessions.get_mut(&("a".into(), "s2".into())).unwrap().permission_mode = "plan".into();
         assert_eq!(s.key(Key::BackTab), Some(Action::SetPermissionMode { node: "a".into(), session: "s2".into(), mode: "auto".into() }));
+        // ctrl-b: its background shells, one's output fetched and shown, a running one stopped
+        assert_eq!(s.key(Key::Ctrl('b')), None, "none");
+        assert_eq!(s.mode(), &Mode::Normal);
+        let shell = |id: &str, status: &str| BackgroundTask { id: id.into(), status: status.into(), kind: "shell".into(), ..Default::default() };
+        s.sessions.get_mut(&("a".into(), "s2".into())).unwrap().background_tasks = vec![shell("b1", "completed"), shell("b2", "running")];
+        s.key(Key::Ctrl('b'));
+        assert_eq!(s.key(Key::Char('s')), None, "an ended one is not stopped");
+        s.key(Key::Down);
+        let (a, s2, b2) = ("a".to_string(), "s2".to_string(), "b2".to_string());
+        assert_eq!(s.key(Key::Char('s')), Some(Action::StopTask { node: a.clone(), session: s2.clone(), task: b2.clone() }));
+        assert_eq!(s.key(Key::Enter), Some(Action::TaskOutput { node: a.clone(), session: s2.clone(), task: b2.clone() }));
+        s.show_output(a.clone(), s2.clone(), b2.clone(), "tick 1\ntick 2\n".into(), false);
+        s.key(Key::Up);
+        assert!(matches!(s.mode(), Mode::Output { back: 1, .. }));
+        assert_eq!(s.key(Key::Char('r')), Some(Action::TaskOutput { node: a.clone(), session: s2.clone(), task: b2.clone() }));
+        s.key(Key::Esc);
+        assert_eq!(s.mode(), &Mode::Tasks { node: a, session: s2, at: 1 });
+        s.key(Key::Esc);
         // esc clears what is typed, then goes back
         s.key(Key::Char('z'));
         assert_eq!(s.key(Key::Esc), None);

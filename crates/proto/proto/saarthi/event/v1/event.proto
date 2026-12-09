@@ -59,6 +59,23 @@ message Session {
   // empty prompt box (EXP-20261209-krtvaq); empty when there is none or a prompt has been sent
   // since.
   string prompt_suggestion = 22;
+  // The shells Claude runs in the background (EXP-20261209-m72qv9): the running ones and the
+  // latest that ended, oldest first.
+  repeated BackgroundTask background_tasks = 23;
+}
+
+// A shell Claude Code runs in the background for a session (`run_in_background`), as its
+// stream and its `Stop` hooks report it (EXP-20261209-m72qv9).
+message BackgroundTask {
+  string id = 1;                // Claude Code's own, as `TaskOutput` and `TaskStop` take it
+  string kind = 2;              // `shell`, or another kind Claude Code names
+  // `running`; `completed`, `failed`, `killed` or `stopped` as Claude Code reports an end;
+  // `ended` when a terminal session's hook stopped listing it, its end unreported
+  string status = 3;
+  string description = 4;       // Claude's few words for it
+  string command = 5;           // what it runs; empty until a `Stop` hook names it
+  int64 started_ms = 6;
+  int64 ended_ms = 7;           // 0 while it runs, or when its end was not reported
 }
 
 // A way a node can start a session (`--profiles`, ADR-0038), as the app offers it.

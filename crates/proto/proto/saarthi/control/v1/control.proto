@@ -31,6 +31,10 @@ service ControlService {
   rpc SetModel(SetModelRequest) returns (CommandResponse);
   // Switches a session's permission mode (node SetPermissionMode).
   rpc SetPermissionMode(SetPermissionModeRequest) returns (CommandResponse);
+  // What a background shell of a session has written, and stopping one (node TaskOutput,
+  // StopTask).
+  rpc TaskOutput(TaskOutputRequest) returns (TaskOutputResponse);
+  rpc StopTask(StopTaskRequest) returns (CommandResponse);
   // Deletes an ended session from the hub's record, for good (ADR-0065).
   rpc DeleteSession(DeleteSessionRequest) returns (CommandResponse);
   // Ends any session's process (ADR-0034).
@@ -235,6 +239,23 @@ message PromptRequest {
 message DeleteSessionRequest {
   string node_id = 1;
   string session_id = 2;
+}
+
+message TaskOutputRequest {
+  string node_id = 1;
+  string session_id = 2;
+  string task_id = 3;
+}
+
+message TaskOutputResponse {
+  string output = 1;            // the end of what it wrote
+  bool truncated = 2;           // more came before it
+}
+
+message StopTaskRequest {
+  string node_id = 1;
+  string session_id = 2;
+  string task_id = 3;
 }
 
 message SetPermissionModeRequest {

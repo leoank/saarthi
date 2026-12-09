@@ -200,7 +200,22 @@ message Command {
     ListShells list_shells = 13;
     KillShell kill_shell = 14;
     SetPermissionMode set_permission_mode = 15;
+    TaskOutput task_output = 16;
+    StopTask stop_task = 17;
   }
+}
+
+// What a background shell of the session has written (EXP-20261209-m72qv9): a spawned
+// session's by the SDK's `get_task_output`, any session's from the output file its transcript
+// names; the last TASK_OUTPUT_MAX bytes, in the result's `output`.
+message TaskOutput {
+  string task_id = 1;
+}
+
+// Stops a background shell of the session: a spawned session's by the SDK's `stop_task`;
+// another's by a prompt asking Claude to stop it, as there is no request for it at a terminal.
+message StopTask {
+  string task_id = 1;
 }
 
 // Switches a session's permission mode (phase PHS-20261209-gmam6v item 18, EXP-20261209-m72qhj):
@@ -334,4 +349,7 @@ message CommandResult {
   string session_id = 8;
   // ListShells only: the shells the holder keeps (ADR-0078).
   repeated saarthi.shells.v1.Shell shells = 9;
+  // TaskOutput only: the end of what the shell wrote, and whether more came before it.
+  string output = 10;
+  bool truncated = 11;
 }
