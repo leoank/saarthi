@@ -41,7 +41,8 @@ for a real deployment and the Android app.
 
 | Path | What |
 |---|---|
-| `crates/node` | `saarthi`: the node daemon, the `saarthi run` wrapper and `saarthi ctl` |
+| `crates/node` | `saarthi-node`: the node daemon and the shell holder, and the node as a library |
+| `crates/cli` | `saarthi`: what a person types, `saarthi tui`, `saarthi ctl` and the `saarthi run` wrapper |
 | `crates/hub` | `saarthi-hub`: gRPC services, SQLite, notifications |
 | `crates/proto` | The protobuf definitions of both services |
 | `crates/core` | The client core in Rust, exposed to Kotlin through UniFFI |

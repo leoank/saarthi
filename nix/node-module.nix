@@ -1,6 +1,6 @@
 # The saarthi node daemon as a home-manager module (ADR-0041).
 #
-# Runs `saarthi node serve` for the logged-in user: it observes every Claude Code
+# Runs `saarthi-node serve` for the logged-in user: it observes every Claude Code
 # session on the machine through the hook endpoint, the transcript and Claude Code's
 # session registry, holds one gRPC stream to the hub, and gates permission dialogs. A
 # launchd user agent on Darwin, a systemd user service on Linux; it runs as the user
@@ -9,7 +9,7 @@
 # The hooks block that points Claude Code at the daemon must live in the user's own
 # settings file (SessionStart fires only from there, not from a `--settings` file). With
 # `claudeHooks` (on by default) the module adds it to `programs.claude-code.settings`, the
-# block `saarthi node hooks` prints; a block merged into a home-manager-written
+# block `saarthi-node hooks` prints; a block merged into a home-manager-written
 # settings.json by hand is lost at the next switch.
 #
 # `self` is this flake, for the default package.
@@ -22,16 +22,15 @@ self:
 }:
 let
   cfg = config.services.saarthi-node;
-  # saarthi from the home profile, for the shell holder (ADR-0078).
-  holder = "${config.home.profileDirectory}/bin/${cfg.package.meta.mainProgram or "saarthi"}";
+  # saarthi-node from the home profile, for the shell holder (ADR-0078).
+  holder = "${config.home.profileDirectory}/bin/saarthi-node";
   toml = pkgs.formats.toml { };
   profilesFile = toml.generate "saarthi-profiles.toml" { profiles = cfg.profiles; };
   servicesFile = toml.generate "saarthi-services.toml" {
     services = lib.mapAttrs (_: lib.filterAttrs (_: v: v != null)) cfg.services;
   };
   args = [
-    (lib.getExe cfg.package)
-    "node"
+    "${cfg.package}/bin/saarthi-node"
     "serve"
     "--hub"
     cfg.hub
@@ -90,8 +89,9 @@ in
       default = self.packages.${pkgs.stdenv.hostPlatform.system}.saarthi;
       defaultText = lib.literalExpression "saarthi.packages.\${system}.saarthi";
       description = ''
-        The package providing the `saarthi` binary. It is also put on the user's PATH,
-        for `saarthi run`, `saarthi node hooks` and `saarthi ctl`.
+        The package providing the `saarthi-node` daemon and the `saarthi` client. It is
+        also put on the user's PATH, for `saarthi run`, `saarthi ctl`, `saarthi tui` and
+        `saarthi-node hooks`.
       '';
     };
 
@@ -276,7 +276,7 @@ in
       type = lib.types.bool;
       default = true;
       description = ''
-        Add the hooks block of `saarthi node hooks` to `programs.claude-code.settings`, so
+        Add the hooks block of `saarthi-node hooks` to `programs.claude-code.settings`, so
         every session reports to the daemon and its dialogs can be answered from a client.
         Off: merge that block into `~/.claude/settings.json` yourself.
       '';
@@ -289,7 +289,7 @@ in
         "--hold-secs"
         "60"
       ];
-      description = "Extra arguments appended to `saarthi node serve`.";
+      description = "Extra arguments appended to `saarthi-node serve`.";
     };
 
     logDir = lib.mkOption {
@@ -307,7 +307,7 @@ in
       { home.packages = [ cfg.package ]; }
 
       # Every event the daemon handles, an HTTP hook to its endpoint. The 600 s timeout is
-      # the default of `saarthi node hooks` and the one the daemon gives the sessions it
+      # the default of `saarthi-node hooks` and the one the daemon gives the sessions it
       # spawns, so Claude Code sees one hook, not two (ADR-0037).
       (lib.mkIf cfg.claudeHooks {
         programs.claude-code.settings.hooks =

@@ -15,8 +15,9 @@ $ nix profile install github:leoank/saarthi#saarthi github:leoank/saarthi#saarth
 ```
 
 Or run them without installing: `nix run github:leoank/saarthi#saarthi -- --help`.
-`saarthi` is the node daemon, the terminal wrapper and a command-line client; `saarthi-hub`
-is the hub.
+The package `saarthi` has two binaries: `saarthi`, which you type (the terminal app `saarthi
+tui`, the command-line client `saarthi ctl` and the wrapper `saarthi run`), and `saarthi-node`,
+the node daemon. `saarthi-hub` is the hub.
 
 ## 2. Make tokens
 
@@ -45,7 +46,7 @@ Leave it running and open a second terminal.
 ## 4. Start the node daemon
 
 ```console
-$ saarthi node serve --hub http://127.0.0.1:7700 \
+$ saarthi-node serve --hub http://127.0.0.1:7700 \
     --token-file ~/.config/saarthi/node-token --name laptop
 ```
 
@@ -53,13 +54,13 @@ The hub logs `node registered node=laptop`. Leave this running too.
 
 ## 5. Point Claude Code at the daemon
 
-`saarthi node hooks` prints a `hooks` block that sends every Claude Code event to the
+`saarthi-node hooks` prints a `hooks` block that sends every Claude Code event to the
 daemon. It has to live in your own `~/.claude/settings.json` (a `--settings` file misses
 the session-start event). If you have no hooks of your own yet, merge it in with `jq`:
 
 ```console
 $ cp ~/.claude/settings.json ~/.claude/settings.json.bak
-$ saarthi node hooks > /tmp/saarthi-hooks.json
+$ saarthi-node hooks > /tmp/saarthi-hooks.json
 $ jq -s '.[0] * .[1]' ~/.claude/settings.json.bak /tmp/saarthi-hooks.json > ~/.claude/settings.json
 ```
 

@@ -491,7 +491,7 @@ async fn a_terminal_session_runs_under_the_node_default_or_a_named_account() {
     let mut c = ControlServiceClient::connect(format!("http://{addr}")).await.unwrap();
     let id = connected(&mut c).await.id;
 
-    // The node's daemon, as `saarthi node serve --hub` runs it.
+    // The node's daemon, as `saarthi-node serve --hub` runs it.
     let wrappers = saarthi_node::wrapper::Wrappers::new(
         node.sessions.clone(),
         node.pending.clone(),

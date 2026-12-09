@@ -49,7 +49,7 @@ one.
 The daemon finds sessions through Claude Code's session registry and transcripts even
 without hooks, but only the hooks let it hold a dialog.
 
-- Check `~/.claude/settings.json` has the block from `saarthi node hooks`, with the same
+- Check `~/.claude/settings.json` has the block from `saarthi-node hooks`, with the same
   address as the daemon's `--hook-addr`.
 - Restart sessions that were started before the hooks were added.
 - A session whose directory matches an `--ignore-cwd` glob is not tracked at all.

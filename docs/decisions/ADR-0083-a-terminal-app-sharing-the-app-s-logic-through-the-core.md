@@ -37,8 +37,15 @@ costs about 150 ms, ruled out. The rows agreed with the Kotlin's row for row.
 ## Decision
 - `saarthi tui` becomes a terminal app (superseding ADR-0047). The dashboard is its home;
   Enter on a session opens it full screen (its conversation, a prompt box and its actions),
-  Esc goes back; history, machines and accounts are screens on keys. Same binary, same
-  `ctl.toml`, `--hub` and `--token-file`. It uses only the control service's existing calls.
+  Esc goes back; history, machines and accounts are places on tabs. Same `ctl.toml`,
+  `--hub` and `--token-file`. It uses only the control service's existing calls.
+- The binaries follow who uses them (the owner, 2026-12-09, over keeping one binary or
+  giving the client a new name): `saarthi` is what a person types, `saarthi tui`, `saarthi
+  ctl` and `saarthi run`; `saarthi-node` is what a service manager runs, `saarthi-node
+  serve`, `saarthi-node hooks` and `saarthi-node shells serve`. `saarthi run` stays with the
+  person's commands though it speaks to the local node: it links the node's library for the
+  wrapper protocol, and one package ships both binaries in step. The old `saarthi node` and
+  `saarthi shells` go at once, with neusis changed in the same release.
 - What both clients do that is not drawing lives in `saarthi_core`, which the node binary
   links as a Rust library and the app through uniffi. The app keeps drawing and its own
   lifecycle (when a session streams, how long it lingers, how many stay open); the TUI the
@@ -66,6 +73,9 @@ costs about 150 ms, ruled out. The rows agreed with the Kotlin's row for row.
 - The app gets faster per change on long sessions and stops holding a session's items in
   Kotlin; its session screen is rewritten onto rows by range, the riskiest part of the
   phase.
-- The node binary gains `saarthi_core` and uniffi's runtime, and the TUI ratatui screens
-  that a client feature now needs beside the app's (ADR-0047's consequence, larger).
+- The `saarthi` binary carries `saarthi_core`, uniffi's runtime and ratatui; the daemon,
+  `saarthi-node`, carries none of them, and is the one binary macOS's Local Network grant
+  and neusis's signing are about. A client feature now needs a screen in the terminal beside
+  the app's (ADR-0047's consequence, larger).
+- Every service definition names `saarthi-node serve` instead of `saarthi node serve`.
 - Caches written by the app's Kotlin are dropped once, when the core takes them over.

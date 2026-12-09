@@ -153,7 +153,7 @@ facts come from hooks and the transcript, and the PTY is only a channel for inpu
   the sessions it starts, which run in a Claude config dir under its state directory and
   under the hub's accounts, as a sandbox profile's do ([[EXP-20261126-f3e5v3]]).
   `saarthi_node::node` holds it: `Options` (with `Machine` for the daemon's parts),
-  `Node::start` and `Node::stop`; `saarthi node serve` is a caller with `~/.local/state/saarthi`
+  `Node::start` and `Node::stop`; `saarthi-node serve` is a caller with `~/.local/state/saarthi`
   as its state directory. A state directory is locked by its node (`node.lock`).
 
 ### saarthi-hub
@@ -281,8 +281,14 @@ One Rust binary, tonic for gRPC, sqlx on SQLite in WAL mode.
   PHS-20261209-gmam6v makes it a terminal app with sessions' conversations, history,
   machines and accounts (ADR-0083, superseding ADR-0047), sharing the app's logic: what the
   app does that is not drawing (a session's rows, its open stream and cache, Markdown, the
-  filter, history by day, pending summaries) moves into `saarthi_core`, which the node binary
+  filter, history by day, pending summaries) moves into `saarthi_core`, which the `saarthi` binary
   links as a library and the app through uniffi.
+  The binaries follow who uses them (ADR-0083): `saarthi` (`crates/cli`) is what a person
+  types, `saarthi tui`, `saarthi ctl` and `saarthi run`, and links the core and the node's
+  library for `run`'s wrapper protocol; `saarthi-node` (`crates/node`) is the daemon,
+  `saarthi-node serve`, with `saarthi-node hooks` and the shell holder `saarthi-node shells
+  serve`, and carries neither the terminal app nor the core. One package has both, released
+  together, since `run` and the daemon speak the same wrapper protocol.
 - **Live state.** Which nodes are linked now, and the commands waiting for a node's
   answer. Sessions and pending requests are tables, so a hub restart loses neither; a node
   that reconnects re-sends the requests it still holds.
@@ -856,7 +862,7 @@ its own, by linking yajna's `yajna-serve` (ADR-0067): `/s/<session id>/` is that
 the session's directory is in, the directory taken from the session or, for one the node
 has not seen, from its transcript. A node started with `--terminal` attaches a client's terminal stream to a
 shell held on its machine (ADR-0054, ADR-0078); the hub joins the client's `Terminal` stream to the
-`TerminalStream` the node dials back. The shells are kept by `saarthi shells serve`, a
+`TerminalStream` the node dials back. The shells are kept by `saarthi-node shells serve`, a
 per-user holder apart from the node (a service of its own under the node module, else
 started by the node), reached over a unix socket: each a login shell under a PTY with its
 screen in libghostty-vt and 10,000 lines of scrollback, until it exits or is killed. A
@@ -911,7 +917,7 @@ ADR-0027 to ADR-0030):
 - the app's reconnect bug ("Hub object has already been destroyed");
 - prompts typed into the PTY for wrapped sessions, the socket only for the rest
   ([[EXP-20261025-25f4bf]]);
-- `saarthi node serve --ignore-cwd <glob>`, so the live checks' throwaway sessions under
+- `saarthi-node serve --ignore-cwd <glob>`, so the live checks' throwaway sessions under
   `target/live-work-*` never reach the live hub;
 - an `ended` notification and `--no-notify <kind>` on the hub;
 - an alert when a rate-limit window is used too fast, nearly used up or used up

@@ -6,7 +6,7 @@ Code runs, and the app on your phone.
 ```text
  phone                       hub machine                  each node machine
 ┌──────────────┐  gRPC     ┌──────────────┐   gRPC      ┌───────────────────┐
-│ Android app  │◄─────────►│ saarthi-hub  │◄───────────►│ saarthi node serve│
+│ Android app  │◄─────────►│ saarthi-hub  │◄───────────►│ saarthi-node serve│
 └──────▲───────┘           │  SQLite      │  (outbound  │   ▲ hooks (HTTP)  │
        │ push              │  notifier    │   from the  │   │ transcripts   │
        └───────────────────┤              │   node)     │ claude  claude    │
@@ -15,7 +15,7 @@ Code runs, and the app on your phone.
 
 ## The node daemon
 
-`saarthi node serve` runs as you, on each machine, and learns about Claude Code sessions in
+`saarthi-node serve` runs as you, on each machine, and learns about Claude Code sessions in
 three ways, none of which involve reading the terminal:
 
 - **Hooks.** Claude Code can call an HTTP endpoint on events such as a session starting,

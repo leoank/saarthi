@@ -3470,6 +3470,31 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
 
 [[package]]
+name = "saarthi"
+version = "0.23.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "jiff 0.2.38",
+ "qrcode",
+ "ratatui",
+ "saarthi-client",
+ "saarthi-core",
+ "saarthi-node",
+ "saarthi-proto",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-stream",
+ "toml",
+ "tonic",
+ "tracing",
+ "tracing-subscriber",
+ "unicode-width 0.2.2",
+]
+
+[[package]]
 name = "saarthi-client"
 version = "0.23.0"
 dependencies = [
@@ -3560,11 +3585,8 @@ dependencies = [
  "mxc-sdk",
  "portable-pty",
  "pulldown-cmark",
- "qrcode",
- "ratatui",
  "reqwest",
  "saarthi-client",
- "saarthi-core",
  "saarthi-proto",
  "saarthi-tailnet",
  "serde",
@@ -3579,7 +3601,6 @@ dependencies = [
  "tower",
  "tracing",
  "tracing-subscriber",
- "unicode-width 0.2.2",
  "uuid",
  "yajna-serve",
 ]

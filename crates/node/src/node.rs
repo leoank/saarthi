@@ -1,4 +1,4 @@
-//! A node built and run by its owner (ADR-0080): `saarthi node serve`, which is the machine's
+//! A node built and run by its owner (ADR-0080): `saarthi-node serve`, which is the machine's
 //! node, or an app that embeds one. Everything a node binds or writes derives from its
 //! state directory unless given, and nothing it holds is the process's, so several can run
 //! in one process beside the machine's daemon.
@@ -281,7 +281,7 @@ impl Node {
             own_claude: own.then(|| claude_dir.clone()),
             api_dir,
         };
-        // The hooks block `saarthi node hooks` prints by default, so it matches the user's own
+        // The hooks block `saarthi-node hooks` prints by default, so it matches the user's own
         // and Claude Code asks each hook once (EXP-20261106-qt94y4).
         let spawner = Spawner::new(
             opts.claude.clone(),

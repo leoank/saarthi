@@ -1,4 +1,4 @@
-//! The shell holder (ADR-0078): `saarthi shells serve`, a per-user process apart from the
+//! The shell holder (ADR-0078): `saarthi-node shells serve`, a per-user process apart from the
 //! node that owns every shell a client opened, each a login shell under a PTY with its screen
 //! kept in libghostty-vt, until the shell exits or is killed. Clients attach and detach as
 //! they come and go: one attaching gets the screen as it is, then the live output; several
@@ -318,7 +318,7 @@ pub async fn connect(socket: &Path) -> anyhow::Result<ShellsClient<tonic::transp
     Ok(ShellsClient::new(channel))
 }
 
-/// The holder on `socket`, started when none answers: this program as `saarthi shells
+/// The holder on `socket`, started when none answers: this program as `saarthi-node shells
 /// serve`, in a session of its own so it outlives the node, its output in the log beside the
 /// socket. Under the node module a holder runs as a service of its own (ADR-0078); this is
 /// for a node run by hand.

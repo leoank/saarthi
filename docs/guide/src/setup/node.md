@@ -1,8 +1,10 @@
 # A node
 
 A node is any machine where you run Claude Code: a laptop, a desktop, a build server.
-Each runs `saarthi node serve` as the user who runs Claude Code, since it reads that
-user's `~/.claude`. macOS and Linux are supported.
+Each runs `saarthi-node serve` as the user who runs Claude Code, since it reads that
+user's `~/.claude`. macOS and Linux are supported. The package `saarthi` has both
+binaries: `saarthi-node`, the daemon, and `saarthi`, which you type (`saarthi run`,
+`saarthi ctl`, `saarthi tui`).
 
 ## 1. A token
 
@@ -20,7 +22,7 @@ Put the token alone in a file on the machine, readable only by you, for example
 ## 2. The daemon
 
 ```console
-$ saarthi node serve --hub http://hub:7700 --token-file ~/.config/saarthi/node-token --name laptop
+$ saarthi-node serve --hub http://hub:7700 --token-file ~/.config/saarthi/node-token --name laptop
 ```
 
 The app shows the node by its token's name (`laptop` above):
@@ -51,7 +53,7 @@ Useful flags (all of them are in the [command line reference](../reference/cli.m
 | `--profiles <file>` | Launch profiles a started session may run under, such as a sandbox. A file that does not parse is left out, with an error in the log, and sessions run on the host. See [Sandboxed sessions](#sandboxed-sessions). |
 | `--services <file>` | Local HTTP services on unix sockets, such as yajna's notebook server, that your clients reach through the hub. A file that does not parse is left out, with an error in the log. See [Local services](#local-services). |
 | `--terminal` | Let your clients open a shell on this machine: your login shell, in your home directory, through the hub, kept by the shell holder until it exits or is killed. Off by default; a shell is your whole account. See [The terminal](../using/terminal.md). |
-| `--shells-socket` | Where the shell holder listens (`saarthi shells serve`); the node starts one there when none answers. Default `$XDG_RUNTIME_DIR/saarthi/shells.sock`, else `~/.local/state/saarthi/shells.sock`. With the home-manager module the holder runs as a service of its own, `saarthi-shells`, so your shells outlive the node's restarts. |
+| `--shells-socket` | Where the shell holder listens (`saarthi-node shells serve`); the node starts one there when none answers. Default `$XDG_RUNTIME_DIR/saarthi/shells.sock`, else `~/.local/state/saarthi/shells.sock`. With the home-manager module the holder runs as a service of its own, `saarthi-shells`, so your shells outlive the node's restarts. |
 | `--state-dir <dir>` | Where the node keeps its own files and its lock (see below). Default `~/.local/state/saarthi`; the changes and hook sockets and the tailnet state default to it. |
 | `--changes-socket <path>` | Where the node serves its sessions' changes, the local service `changes` (see [What it changed](../using/sessions.md#what-it-changed)). Default `changes.sock` in the state directory. |
 | `--hook-socket <path>` | Where sandboxed sessions send their hooks. Default `hook.sock` in the state directory. |
@@ -72,7 +74,7 @@ of its own, whatever tailnet the host itself uses (ADR-0048). Make a pre-approve
 on the hub's tailnet and:
 
 ```console
-$ saarthi node serve --hub http://saarthi-hub:7700 --token-file ~/.config/saarthi/node-token \
+$ saarthi-node serve --hub http://saarthi-hub:7700 --token-file ~/.config/saarthi/node-token \
     --tailnet --tailnet-authkey-file ~/.config/saarthi/tailnet-key
 ```
 
@@ -89,15 +91,15 @@ picked up without a restart.
 
 ## 3. The hooks
 
-Claude Code has to be told to send its events to the daemon. `saarthi node hooks` prints
+Claude Code has to be told to send its events to the daemon. `saarthi-node hooks` prints
 the block to merge into `~/.claude/settings.json`; it registers one HTTP hook per event
 (`SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PermissionRequest`,
 `Notification`, `Stop`, `SubagentStop`, `SessionEnd`), all pointing at
 `http://127.0.0.1:7777/hook`.
 
 ```console
-$ saarthi node hooks                     # print the block
-$ saarthi node hooks --hook-addr 127.0.0.1:7788 --timeout 600
+$ saarthi-node hooks                     # print the block
+$ saarthi-node hooks --hook-addr 127.0.0.1:7788 --timeout 600
 ```
 
 The block must be in your user settings file. Claude Code reads hooks passed with
@@ -149,7 +151,7 @@ $ launchctl load ~/Library/LaunchAgents/me.leoank.saarthi-node.plist
 Description=saarthi node daemon
 
 [Service]
-ExecStart=%h/.nix-profile/bin/saarthi node serve --hub http://hub:7700 --token-file %h/.config/saarthi/node-token
+ExecStart=%h/.nix-profile/bin/saarthi-node serve --hub http://hub:7700 --token-file %h/.config/saarthi/node-token
 Restart=on-failure
 RestartSec=5
 
@@ -189,7 +191,8 @@ still suspends the laptop.
 ### With home-manager
 
 The flake exports a home-manager module that writes the launchd agent or the systemd
-user service, with an option per flag, and puts `saarthi` on your PATH:
+user service, with an option per flag, and puts `saarthi-node` and `saarthi` (for `saarthi
+run`, `saarthi ctl` and `saarthi tui`) on your PATH:
 
 ```nix
 { inputs, config, ... }:
@@ -264,7 +267,7 @@ To let the app start sessions on this node, give the daemon the directories they
 in:
 
 ```console
-$ saarthi node serve ... --spawn-root ~/workspace --spawn-root ~/scratch
+$ saarthi-node serve ... --spawn-root ~/workspace --spawn-root ~/scratch
 ```
 
 A session can then start in any directory at or below a root, never outside one (the

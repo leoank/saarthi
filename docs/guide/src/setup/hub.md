@@ -347,7 +347,7 @@ first.
   yourself.
 - **Add a token** for a client or a node of a person's, by name: the page shows it once, as
   `sc_…` or `sn_…`, and the hub keeps only its SHA-256. Give a client's to `ctl`
-  (`token_file` in `ctl.toml`) or the app; a node's to `saarthi node serve --token-file`. A
+  (`token_file` in `ctl.toml`) or the app; a node's to `saarthi-node serve --token-file`. A
   node's token may name an app it is embedded in. **Rotate** one for a new token under the
   same name; **revoke** one to stop it now. A member may add, rotate and revoke the tokens of
   their own clients; nodes are an admin's (`ManageTokens`).

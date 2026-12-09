@@ -508,7 +508,7 @@ function tokenActions(t) {
       if (!(await ask(`Rotate the token of ${what}?`, "It gets a new token under the same name. The one it holds stops working now.", "Rotate"))) return;
       const r = await call("POST", `/api/tokens/${encodeURIComponent(t.id)}/rotate`, {});
       await load();
-      showOnce(`The new token for ${what}`, "Copy it now: the hub keeps only its hash. The old one no longer works.", r.token, t.kind === "node" ? "Give it to saarthi node serve --token-file." : "Give it to ctl (token_file in ctl.toml) or the app.");
+      showOnce(`The new token for ${what}`, "Copy it now: the hub keeps only its hash. The old one no longer works.", r.token, t.kind === "node" ? "Give it to saarthi-node serve --token-file." : "Give it to ctl (token_file in ctl.toml) or the app.");
     }));
   }
   cell.append(button("Revoke", async () => {
@@ -571,7 +571,7 @@ function openToken(kind) {
   $("token-app").hidden = kind !== "node";
   $("token-hint").textContent =
     kind === "node"
-      ? "The node runs sessions for this person. Its token is shown once, for saarthi node serve --token-file."
+      ? "The node runs sessions for this person. Its token is shown once, for saarthi-node serve --token-file."
       : "The client acts as this person. Its token is shown once, for ctl or the app.";
 }
 
@@ -820,7 +820,7 @@ function wire() {
     const r = await call("POST", "/api/tokens", d);
     await load();
     showOnce(`The token for ${d.kind} ${d.name}`, "Copy it now: the hub keeps only its hash and will not show it again.", r.token,
-      d.kind === "node" ? "Give it to saarthi node serve --token-file." : "Give it to ctl (token_file in ctl.toml) or the app.");
+      d.kind === "node" ? "Give it to saarthi-node serve --token-file." : "Give it to ctl (token_file in ctl.toml) or the app.");
   });
   $("claude-open").onclick = () => forWhom(open("dlg-claude").querySelector("select"));
   dialogForm("dlg-claude", async (d) => {

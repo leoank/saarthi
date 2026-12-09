@@ -217,10 +217,17 @@ let
     system: extra:
     let
       p = import nixpkgs { inherit system; };
-      pkg = p.writeShellScriptBin "saarthi" "exit 0";
+      # The package's two binaries: the client and the node daemon.
+      pkg = p.symlinkJoin {
+        name = "saarthi";
+        paths = [
+          (p.writeShellScriptBin "saarthi" "exit 0")
+          (p.writeShellScriptBin "saarthi-node" "exit 0")
+        ];
+      };
     in
     {
-      bin = lib.getExe pkg;
+      bin = "${pkg}/bin/saarthi-node";
       inherit pkg;
       config =
         (lib.evalModules {
@@ -249,7 +256,7 @@ let
       lib.last c.launchd.agents.saarthi-node.config.ProgramArguments
     else
       c.systemd.user.services.saarthi-node.Service.ExecStart;
-  cmd = bin: "${bin} node serve --hub http://hub:7700 --token-file /run/agenix/t --hook-addr 127.0.0.1:7777";
+  cmd = bin: "${bin} serve --hub http://hub:7700 --token-file /run/agenix/t --hook-addr 127.0.0.1:7777";
   full = {
     name = "rogue";
     ignoreCwd = [ "*/target/live-work-*" ];
@@ -368,7 +375,7 @@ let
         off = if darwin then off.launchd.agents ? saarthi-shells else off.systemd.user.services ? saarthi-shells;
       };
       expected = {
-        cmd = "/home/u/.nix-profile/bin/saarthi shells serve";
+        cmd = "/home/u/.nix-profile/bin/saarthi-node shells serve";
         off = false;
       };
     }

@@ -1,4 +1,4 @@
-//! The node side of saarthi: everything `saarthi node serve` runs, as a library. An app
+//! The node side of saarthi: everything `saarthi-node serve` runs, as a library. An app
 //! builds and runs a node of its own with [`node::Node`] (ADR-0080); the hub's end-to-end
 //! tests drive a real node from its parts.
 

@@ -3,10 +3,10 @@
     python3 docs/guide/build.py <repo root> <out dir>
 
 Copies docs/guide/ to a temporary directory, adds what is generated so it cannot drift from
-the code (the command-line reference from `saarthi --help` and `saarthi-hub --help`, the design
+the code (the command-line reference from `saarthi --help`, `saarthi-node --help` and `saarthi-hub --help`, the design
 documents from docs/ with one sidebar entry per ADR), turns the notebook's `[[ID]]` links
 into links to the page on GitHub, checks every relative link, and runs `mdbook build` into
-<out dir>. Needs `saarthi`, `saarthi-hub` and `mdbook` on PATH; `nix build .#docs` provides
+<out dir>. Needs `saarthi`, `saarthi-node`, `saarthi-hub` and `mdbook` on PATH; `nix build .#docs` provides
 them.
 """
 
@@ -49,8 +49,9 @@ def subcommands(text):
 cli = [
     "# Command line\n",
     "Generated from `--help` at build time, so it always matches the binaries the site was",
-    "built with. `saarthi` is the node daemon, the terminal wrapper and a command-line client;",
-    "`saarthi-hub` is the hub.\n",
+    "built with. `saarthi` is what a person types: the terminal app, the command-line client and",
+    "the wrapper that runs Claude Code where the node can reach it; `saarthi-node` is the node",
+    "daemon and the shell holder; `saarthi-hub` is the hub.\n",
 ]
 
 
@@ -62,6 +63,7 @@ def walk(cmd, level):
 
 
 walk(["saarthi"], 2)
+walk(["saarthi-node"], 2)
 walk(["saarthi-hub"], 2)
 (src / "reference/cli.md").write_text("\n".join(cli))
 

@@ -195,7 +195,7 @@ impl HubProc {
     }
 }
 
-/// A node as `saarthi node serve --hub` runs it: its outbox draining into a link to the hub,
+/// A node as `saarthi-node serve --hub` runs it: its outbox draining into a link to the hub,
 /// and its hook endpoint on a free port holding PermissionRequest for `hold`.
 pub struct NodeProc {
     pub outbox: Outbox,
