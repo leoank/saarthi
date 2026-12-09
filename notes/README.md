@@ -34,6 +34,7 @@ landed and links the pages with the detail.
 - [x] [[PHS-20261117-f22kxe]] The app at a glance: lessons from ovis's design and UX
 - [x] [[PHS-20261118-kbka9b]] Workspaces and the blue flame: the app as a home for agents, notebooks, terminals and nitya
 - [ ] [[PHS-20261126-f3e51h]] Apps on the hub: Cedar RBAC, who launched a session, the node as a library and an admin UI
+- [ ] [[PHS-20261209-gmam6v]] The terminal at parity: saarthi tui with every machine's sessions, history, machines and accounts, sharing the app's logic through the core
 
 ## Open questions
 - Idle sessions were reported as missing from the app until the owner typed in them
@@ -140,3 +141,4 @@ touching the code:
 - [[EXP-20261126-f3e5v3]] Can two saarthi nodes share one machine and one process; positive, with three changes: the tailnet statics in `link.rs` become the node's, each node gets paths of its own (a second daemon on the defaults silently takes the first's wrapper socket), and an embedded node does not scan the registry and runs its sessions in a Claude dir of its own (two nodes on one dir list every session twice and upload the same transcripts twice)
 - [[EXP-20261127-1gz93p]] Can the hub serve its admin page over HTTPS under a name a browser trusts, so a passkey registers and signs in (ADR-0082); concluded positive (draft): on the owner's Mac and phone, a tailnet certificate served from files, a passkey registered and signed in with no name on each
 - [[EXP-20261128-rjdjkt]] What a compaction writes and which hooks it fires; positive (draft): a `/compact` fires PreCompact, SessionStart and PostCompact but no Stop, so it never ends a turn or becomes `AwaitTurn`'s reply, and its summary is only on the `user` line with `isCompactSummary`
+- [[EXP-20261209-gmkec8]] Can the app take a session's turns and folded rows from `saarthi_core` over uniffi as fast as its Kotlin folds them now, at 5 000 items; planned, for [[PHS-20261209-gmam6v]]: it decides whether the folding moves into the core for the TUI to share, and the core API's shape

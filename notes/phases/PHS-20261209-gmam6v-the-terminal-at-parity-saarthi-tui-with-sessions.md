@@ -1,0 +1,76 @@
+---
+id: PHS-20261209-gmam6v
+type: phase
+schema_version: 1
+title: "The terminal at parity: saarthi tui with every machine's sessions, history, machines and accounts, sharing the app's logic through the core"
+project: PRJ-0001
+status: planned
+since: null               # the commit it started at: yajna phase start
+until: null               # the commit it finished at: yajna phase done
+created: 2026-12-09
+author: agent:claude
+tags: [tui, core, android]
+---
+
+## Goal
+From a terminal on any machine (rogue first), the owner does what the app does with
+sessions: reads a session running on another machine as a conversation, folded as the app
+folds it, prompts and steers it, answers what it asks, finds an ended one by machine, day or
+search and resumes it, and looks after the machines and the Claude accounts. `saarthi tui`
+grows from the dashboard of ADR-0047 into that, the dashboard staying its home and a
+session opening full screen from it. It uses only the control service's existing calls.
+
+The app's logic is not written twice: what the app does in Kotlin that is not drawing (a
+tool call paired with its result, turns and their folding, the open session's stream and
+sent prompts, Markdown into blocks, the sessions filter, history by day, pending summaries)
+moves into `saarthi_core`, which the app already calls through uniffi; the app switches to
+it and the TUI calls it directly. Each piece moves in one item with the app switched over
+and checked on the emulator, then the TUI uses it.
+
+Done when, from rogue, `saarthi tui` opens a session running on ghost001, reads it folded as
+the app shows it, prompts it, answers its permission request, finds yesterday's session on
+curiosity by search and resumes it, switches keep-awake on a machine and sets an account's
+default model; and the app, taking those pieces from the core, works as before.
+
+Not in this phase (the owner's choice of 2026-12-09): terminals on machines, notebooks and
+workspaces, voice and photos, attaching to a session's live terminal, more than one hub.
+
+## Progress
+One item per piece of work, ticked when it lands; add items as the plan grows and keep the
+done ones. The project page's *Progress* lists this phase on one line.
+
+### Design and experiments
+- [ ] 1. The cost of folding in the core: [[EXP-20261209-gmkec8]], the app's turns and folded rows from `saarthi_core` over uniffi against its Kotlin today, a pure function over the list and a stateful view asked for a range of rows, on 500 and 5 000 items, on the emulator. It decides whether the folding moves into the core and the shape of its API.
+- [ ] 2. An ADR: a terminal app with conversations, sharing the app's logic through the core, superseding ADR-0047 (a dashboard, not a terminal app): the owner's choices of 2026-12-09 (a conversation view rather than attaching to the session's terminal, the dashboard as home with a session screen, the Kotlin logic moved into the core), the core API from item 1, and what stays out.
+
+### The app's logic in the core
+Each item moves a piece into `saarthi_core` with its tests, switches the app to it (APK
+built, checked on emulator-5590, `ITEMS_VERSION` raised if cached items change), and keeps
+the app's behaviour.
+- [ ] 3. The conversation's shape: a tool call with its result, turns, a turn's folding (its last reply, turn line, notices and a compaction's summary kept in view), the prompt map, tool verbs and labels, plain text of a reply; in the shape item 1 chose. The app's `Session.kt` draws from it.
+- [ ] 4. The open session: streaming from the last seq and reconnecting, the cached items and their stamp, prompts sent and their delivery, queued prompts and unqueue (`OpenSession`, `SessionCache` and `Sent` in `AgentsModel.kt`). The app keeps the cache's file; the core says what goes in it.
+- [ ] 5. Markdown into blocks and inline spans (`blocks` and `inline` in `Markdown.kt`), drawn by Compose and by ratatui.
+- [ ] 6. The sessions filter and launcher labels (`SessionsFilter`, `launchedBy`, `launcherLabel` in `Filter.kt`), history grouped by day with its paging (`History.kt`), and pending requests' summaries and typed answers (`Pending.kt`, and the TUI's own `questions` and `summary`, which go).
+
+### The terminal
+- [ ] 7. The session screen: Enter on a session opens it full screen, Esc returns to the dashboard; the conversation from items 3 and 5 (turns folded and opened, a tool call with its result, diffs, a compaction folded, Markdown), live as events arrive; scrolling, jumping between prompts, opening a long result or diff whole.
+- [ ] 8. Acting in a session: a prompt box (several lines), queued prompts and unqueue, interrupt, end, the model, the session's pending request answered in place, and what the app shows about it (`SessionAbout`: directory, account, context and cost).
+- [ ] 9. History, search and resume: ended sessions by machine and day, search across them, an ended session read in the session screen, resumed (under a chosen account) or deleted.
+- [ ] 10. Machines and accounts: a machine's health and keep-awake; the Claude accounts' usage, token expiry, default account per machine and default model per account.
+- [ ] 11. The dashboard filtered as the app filters (item 6): by machine, launcher and app, repository.
+- [ ] 12. The guide (a page for `saarthi tui`: its screens and keys), the architecture, and a release with the hub, node and app versions together.
+
+## Notes
+Planned on 2026-12-09 with the owner ([[AGS-20261209-ghvxnr]]): the TUI at parity with the
+app for sessions on every machine, reusing the app's code. The owner chose moving the
+Kotlin logic into the core (over porting it to the TUI alone), a conversation view (over
+attaching to a session's terminal, which would need a new node and hub API), the dashboard
+as home with a session screen (over split panes or the app's navigation), and history,
+search and resume plus machines and accounts in scope. Created from PRJ-0001's Progress by
+`yajna phase migrate`.
+
+The TUI calls 10 of the control service's 35 calls today (`ListNodes`, `ListSessions`,
+`ListPending`, `ListClaudeTokens`, `Watch`, `Resolve`, `Prompt`, `Interrupt`, `Kill`,
+`Spawn`); this phase adds `StreamSession`, `SessionAbout`, `SetModel`, `Unqueue`, `History`,
+`Search`, `Resume`, `DeleteSession`, `GetHealth`, `SetKeepAwake` and the calls that set a
+Claude token's expiry, default and model.
