@@ -7,6 +7,7 @@ use std::cell::Cell;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use saarthi_proto::control::v1::{ClaudeToken, Node, update};
+use saarthi_core::{HistoryItem, SearchHit};
 use saarthi_proto::event::v1::{BackgroundTask, PendingKind, PendingRequest, Session, SessionStatus};
 
 /// Models offered for a new session: claude's `--model` aliases, empty for its default.
@@ -115,6 +116,11 @@ pub enum Mode {
     New(NewForm),
     /// The model an open session replies with, picked from [`SESSION_MODELS`].
     Model { node: String, session: String, at: usize },
+    /// Resume an ended session (phase item 9): under one of `resume_choices`, with a prompt or
+    /// idle.
+    Resume { node: String, session: String, account: usize, prompt: String },
+    /// Delete an ended session from the hub, once confirmed.
+    ConfirmDelete { node: String, session: String },
     /// The open session's background shells, one under the cursor (phase item 17).
     Tasks { node: String, session: String, at: usize },
     /// What a background shell wrote, its end; `back` lines scrolled up from the end.
@@ -167,6 +173,8 @@ const PAGE_ROWS: usize = 10;
 pub enum Purpose {
     Prompt { node: String, session: String },
     Deny { node: String, pending: String },
+    /// Words to search every session's transcript for.
+    Search,
 }
 
 /// What the event loop is asked to do.
@@ -202,6 +210,12 @@ pub enum Action {
     Unqueue { node: String, session: String, id: String, send: bool },
     SetModel { node: String, session: String, model: String },
     SetPermissionMode { node: String, session: String, mode: String },
+    /// The history's first page (again), or with `more` the next older one.
+    HistoryLoad { more: bool },
+    Search { query: String },
+    /// `account` as the core's resume takes it: None for the one it last ran under.
+    Resume { node: String, session: String, prompt: String, account: Option<String> },
+    DeleteSession { node: String, session: String },
     /// Fetch what a background shell wrote, and show it.
     TaskOutput { node: String, session: String, task: String },
     StopTask { node: String, session: String, task: String },
@@ -222,6 +236,37 @@ pub struct State {
     /// The last outcome, and whether it was an error.
     pub status: Option<(String, bool)>,
     pub screen: Option<Screen>,
+    pub history: History,
+    /// Where the person is, east of UTC in seconds, for the history's days.
+    pub offset_s: i32,
+}
+
+/// The History tab (phase item 9): the sessions the hub pages out, newest first, by day, or a
+/// search's hits; on one machine or all.
+#[derive(Clone, Debug, Default)]
+pub struct History {
+    pub items: Vec<HistoryItem>,
+    /// A full page came back, so an older one may follow.
+    pub more: bool,
+    pub loading: bool,
+    /// Asked for at least once.
+    pub asked: bool,
+    pub error: Option<String>,
+    /// The machine shown; empty for all.
+    pub node: String,
+    /// What was searched for; empty for the pages.
+    pub query: String,
+    pub hits: Vec<SearchHit>,
+    /// The session under the cursor, among those listed.
+    pub row: usize,
+}
+
+/// A session the History tab lists, as the cursor moves over them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Listed {
+    pub node: String,
+    pub session: String,
+    pub ended: bool,
 }
 
 impl State {
@@ -373,6 +418,104 @@ impl State {
         }
     }
 
+    /// The history's first page, the first time the tab shows.
+    fn first_history(&mut self) -> Option<Action> {
+        (self.tab == Tab::History && !self.history.asked).then(|| {
+            self.history.asked = true;
+            Action::HistoryLoad { more: false }
+        })
+    }
+
+    /// The sessions the History tab lists, in its order: a search's hits, else the pages by
+    /// day with each copy under what it continues.
+    pub fn listed(&self) -> Vec<Listed> {
+        let it = |s: &saarthi_core::SessionInfo| Listed { node: s.node_id.clone(), session: s.id.clone(), ended: s.ended_ms.is_some() };
+        if !self.history.query.is_empty() {
+            return self.history.hits.iter().map(|h| it(&h.session)).collect();
+        }
+        saarthi_core::lists::history_days(self.history.items.clone(), 0, self.offset_s)
+            .iter()
+            .flat_map(|d| &d.groups)
+            .flat_map(|g| std::iter::once(&g.item).chain(&g.continued))
+            .map(|h| it(&h.session))
+            .collect()
+    }
+
+    fn history_key(&mut self, key: Key) -> (Mode, Option<Action>) {
+        let listed = self.listed();
+        let h = &mut self.history;
+        let at = listed.get(h.row.min(listed.len().saturating_sub(1))).cloned();
+        match key {
+            Key::Up | Key::Char('k') => h.row = h.row.saturating_sub(1),
+            Key::Down | Key::Char('j') => {
+                if h.row + 1 < listed.len() {
+                    h.row += 1;
+                } else if h.query.is_empty() && h.more && !h.loading {
+                    return (Mode::Normal, Some(Action::HistoryLoad { more: true }));
+                }
+            }
+            Key::PageUp => h.row = h.row.saturating_sub(PAGE_ROWS),
+            Key::PageDown => h.row = (h.row + PAGE_ROWS).min(listed.len().saturating_sub(1)),
+            Key::Char('/') => return (Mode::Input { purpose: Purpose::Search, text: h.query.clone() }, None),
+            Key::Esc if !h.query.is_empty() => {
+                h.query.clear();
+                h.hits.clear();
+                h.row = 0;
+            }
+            // The next machine, then all of them again.
+            Key::Char('m') => {
+                let nodes: Vec<String> = self.sorted_nodes().iter().map(|n| n.id.clone()).collect();
+                let h = &mut self.history;
+                let i = nodes.iter().position(|n| *n == h.node).map_or(0, |i| i + 1);
+                h.node = nodes.get(i).cloned().unwrap_or_default();
+                h.row = 0;
+                return (Mode::Normal, Some(if h.query.is_empty() { Action::HistoryLoad { more: false } } else { Action::Search { query: h.query.clone() } }));
+            }
+            Key::Enter => {
+                if let Some(l) = at {
+                    return (Mode::Normal, Some(Action::Open { node: l.node, session: l.session }));
+                }
+            }
+            Key::Char('R') => match at {
+                Some(l) if l.ended => return (Mode::Resume { node: l.node, session: l.session, account: 0, prompt: String::new() }, None),
+                Some(_) => self.say("it is running: open it to prompt it", false),
+                None => {}
+            },
+            Key::Char('D') => match at {
+                Some(l) if l.ended => return (Mode::ConfirmDelete { node: l.node, session: l.session }, None),
+                Some(_) => self.say("only an ended session is deleted: end it first", false),
+                None => {}
+            },
+            _ => {}
+        }
+        (Mode::Normal, None)
+    }
+
+    /// A page of history as the hub sent it: the first replaces what was loaded.
+    pub fn history_page(&mut self, page: Vec<HistoryItem>, more: bool) {
+        let h = &mut self.history;
+        h.loading = false;
+        h.error = None;
+        if !more {
+            h.items.clear();
+            h.row = 0;
+        }
+        h.more = saarthi_core::lists::history_has_more(page.len() as u32);
+        h.items.extend(page);
+        if more {
+            let n = self.listed().len();
+            self.history.row = (self.history.row + 1).min(n.saturating_sub(1));
+        }
+    }
+
+    /// The accounts an ended session can be resumed under: as it last ran first.
+    pub fn resume_choices(&self) -> Vec<(String, Option<String>)> {
+        let mut out = vec![("as it last ran".to_string(), None)];
+        out.extend(self.tokens.iter().map(|t| (t.name.clone(), Some(t.name.clone()))));
+        out.push(("the machine's own login".into(), Some(String::new())));
+        out
+    }
+
     /// A session's background shells, as the hub last said.
     pub fn tasks(&self, node: &str, session: &str) -> Vec<BackgroundTask> {
         self.sessions.get(&(node.to_string(), session.to_string())).map(|s| s.background_tasks.clone()).unwrap_or_default()
@@ -440,6 +583,41 @@ impl State {
                 Key::Enter => (Mode::Normal, Some(Action::SetModel { node, session, model: SESSION_MODELS[at].into() })),
                 _ => (Mode::Normal, None),
             },
+            Mode::Resume { node, session, mut account, mut prompt } => {
+                let n = self.resume_choices().len();
+                match key {
+                    Key::Esc => (Mode::Normal, None),
+                    Key::Left => {
+                        account = (account + n - 1) % n;
+                        (Mode::Resume { node, session, account, prompt }, None)
+                    }
+                    Key::Right | Key::Tab => {
+                        account = (account + 1) % n;
+                        (Mode::Resume { node, session, account, prompt }, None)
+                    }
+                    Key::Enter => {
+                        let account = self.resume_choices().get(account).and_then(|c| c.1.clone());
+                        (Mode::Normal, Some(Action::Resume { node, session, prompt: prompt.trim().to_string(), account }))
+                    }
+                    Key::Backspace => {
+                        prompt.pop();
+                        (Mode::Resume { node, session, account, prompt }, None)
+                    }
+                    Key::Ctrl('j') => {
+                        prompt.push('\n');
+                        (Mode::Resume { node, session, account, prompt }, None)
+                    }
+                    Key::Char(c) => {
+                        prompt.push(c);
+                        (Mode::Resume { node, session, account, prompt }, None)
+                    }
+                    _ => (Mode::Resume { node, session, account, prompt }, None),
+                }
+            }
+            Mode::ConfirmDelete { node, session } => match key {
+                Key::Char('y') => (Mode::Normal, Some(Action::DeleteSession { node, session })),
+                _ => (Mode::Normal, None),
+            },
             Mode::Tasks { node, session, at } => {
                 let tasks = self.tasks(&node, &session);
                 let task = tasks.get(at).map(|t| t.id.clone());
@@ -480,13 +658,13 @@ impl State {
             Key::Char('r') => return (Mode::Normal, Some(Action::Reload)),
             Key::Char(c @ '1'..='4') => {
                 self.tab = Tab::ALL[c as usize - '1' as usize];
-                return (Mode::Normal, None);
+                return (Mode::Normal, self.first_history());
             }
             Key::Tab | Key::BackTab => {
                 let i = Tab::ALL.iter().position(|t| *t == self.tab).unwrap_or(0);
                 let n = Tab::ALL.len();
                 self.tab = Tab::ALL[if key == Key::Tab { (i + 1) % n } else { (i + n - 1) % n }];
-                return (Mode::Normal, None);
+                return (Mode::Normal, self.first_history());
             }
             Key::Char('n') => {
                 if self.spawnable().is_empty() {
@@ -496,6 +674,9 @@ impl State {
                 return (Mode::New(self.form(0)), None);
             }
             _ => {}
+        }
+        if self.tab == Tab::History {
+            return self.history_key(key);
         }
         if self.tab != Tab::Agents {
             return (Mode::Normal, None);
@@ -645,6 +826,7 @@ impl State {
             .get(&(node.clone(), session.clone()))
             .map(|s| s.prompt_suggestion.clone())
             .unwrap_or_default();
+        let live = self.sessions.contains_key(&(node.clone(), session.clone()));
         let sc = self.screen.as_mut().unwrap();
         let last = sc.rows.saturating_sub(1);
         let action = match key {
@@ -713,6 +895,13 @@ impl State {
             Key::Char(c) => {
                 sc.draft.push(c);
                 None
+            }
+            // An ended session goes on where it stopped, with the prompt (phase item 9).
+            Key::Enter if !sc.draft.trim().is_empty() && !live => {
+                let prompt = std::mem::take(&mut sc.draft).trim().to_string();
+                sc.follow = true;
+                sc.cursor = last;
+                Some(Action::Resume { node, session, prompt, account: None })
             }
             Key::Enter if !sc.draft.trim().is_empty() => {
                 let text = std::mem::take(&mut sc.draft).trim().to_string();
@@ -945,6 +1134,7 @@ fn input(purpose: Purpose, mut text: String, key: Key) -> (Mode, Option<Action>)
                     pending,
                     message: text.trim().to_string(),
                 },
+                Purpose::Search => Action::Search { query: text.trim().to_string() },
             };
             (Mode::Normal, Some(action))
         }
@@ -1285,6 +1475,79 @@ mod tests {
         s.key(Key::Char('z'));
         assert_eq!(s.key(Key::Esc), None);
         assert_eq!(s.key(Key::Esc), Some(Action::Close));
+    }
+
+    #[test]
+    fn history_lists_by_day_searches_pages_and_resumes_or_deletes_an_ended_session() {
+        let mut s = state();
+        assert_eq!(s.key(Key::Char('2')), Some(Action::HistoryLoad { more: false }));
+        assert_eq!(s.key(Key::Char('1')), None);
+        assert_eq!(s.key(Key::Char('2')), None, "asked once");
+        let item = |id: &str, ended: bool, at: i64| {
+            let session = saarthi_core::SessionInfo {
+                node_id: "a".into(),
+                id: id.into(),
+                cwd: "/w/repo".into(),
+                pid: 0,
+                busy: false,
+                wrapped: false,
+                spawned: false,
+                started_ms: at,
+                ended_ms: ended.then_some(at + 1),
+                profile: String::new(),
+                claude_token: String::new(),
+                title: String::new(),
+                title_source: String::new(),
+                git_branch: String::new(),
+                last_reply: String::new(),
+                parent_id: String::new(),
+                launched_by: String::new(),
+                labels: Default::default(),
+                permission_mode: String::new(),
+                prompt_suggestion: String::new(),
+                background_tasks: Vec::new(),
+            };
+            HistoryItem { session, title: String::new(), input_tokens: 0, output_tokens: 0, cost_usd: 0.0, messages: 0 }
+        };
+        s.history_page((0..50).map(|i| item(&format!("s{i}"), i > 0, 1_000_000 - i)).collect(), false);
+        assert!(s.history.more);
+        assert_eq!(s.listed()[0], Listed { node: "a".into(), session: "s0".into(), ended: false });
+        // the running one is neither resumed nor deleted
+        assert_eq!(s.key(Key::Char('R')), None);
+        assert_eq!(s.key(Key::Char('D')), None);
+        s.key(Key::Down);
+        assert_eq!(s.key(Key::Char('R')), None);
+        assert!(matches!(s.mode(), Mode::Resume { session, .. } if session == "s1"));
+        s.key(Key::Right);
+        s.key(Key::Char('g'));
+        s.key(Key::Char('o'));
+        s.tokens = vec![ClaudeToken { name: "work".into(), ..Default::default() }];
+        assert_eq!(s.key(Key::Enter), Some(Action::Resume { node: "a".into(), session: "s1".into(), prompt: "go".into(), account: Some("work".into()) }));
+        assert_eq!(s.key(Key::Char('D')), None);
+        assert_eq!(s.key(Key::Char('y')), Some(Action::DeleteSession { node: "a".into(), session: "s1".into() }));
+        assert_eq!(s.key(Key::Enter), Some(Action::Open { node: "a".into(), session: "s1".into() }));
+        // at the end, ↓ asks for the next page
+        s.key(Key::End);
+        for _ in 0..60 {
+            s.key(Key::Down);
+        }
+        assert_eq!(s.history.row, 49);
+        assert_eq!(s.key(Key::Down), Some(Action::HistoryLoad { more: true }));
+        // a search, and esc back to the pages
+        assert_eq!(s.key(Key::Char('/')), None);
+        for c in "fix".chars() {
+            s.key(Key::Char(c));
+        }
+        assert_eq!(s.key(Key::Enter), Some(Action::Search { query: "fix".into() }));
+        s.history.query = "fix".into();
+        s.key(Key::Esc);
+        assert!(s.history.query.is_empty());
+        // a prompt typed in an open ended session resumes it
+        s.open("a", "s3", 4);
+        for c in "more".chars() {
+            s.key(Key::Char(c));
+        }
+        assert_eq!(s.key(Key::Enter), Some(Action::Resume { node: "a".into(), session: "s3".into(), prompt: "more".into(), account: None }));
     }
 
     #[test]

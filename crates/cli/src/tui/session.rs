@@ -402,7 +402,7 @@ pub fn question_lines(
 
 /// The box at the bottom: the prompt being typed, as in Claude Code, or a request of the
 /// session's waiting for an answer.
-fn input_box(sc: &Screen, waiting: &[&PendingRequest], mode: &Mode, suggestion: &str, width: usize) -> Vec<Line<'static>> {
+fn input_box(sc: &Screen, waiting: &[&PendingRequest], mode: &Mode, suggestion: &str, ended: bool, width: usize) -> Vec<Line<'static>> {
     let inner = width.saturating_sub(4);
     let edge = |l: &str, r: &str, c: Color| Line::from(Span::raw(format!("{l}{}{r}", "─".repeat(width.saturating_sub(2)))).fg(c));
     let side = |l: Line<'static>, c: Color| {
@@ -468,7 +468,8 @@ fn input_box(sc: &Screen, waiting: &[&PendingRequest], mode: &Mode, suggestion: 
             Span::raw("  (tab to take)").dim(),
         ])]
     } else if sc.draft.is_empty() {
-        vec![Line::from(vec![Span::raw("> ").bold(), Span::raw("▏").fg(ACCENT), Span::raw("type a prompt for Claude").dim()])]
+        let hint = if ended { "it ended: a prompt resumes it here" } else { "type a prompt for Claude" };
+        vec![Line::from(vec![Span::raw("> ").bold(), Span::raw("▏").fg(ACCENT), Span::raw(hint).dim()])]
     } else {
         let mut lines = wrap(&[(sc.draft.clone(), Style::new())], inner, Span::raw("> ").bold(), Span::raw("  "));
         if let Some(l) = lines.last_mut() {
@@ -499,7 +500,7 @@ pub fn draw(
 ) {
     let width = area.width.saturating_sub(2) as usize;
     let suggestion = session.map(|s| s.prompt_suggestion.as_str()).unwrap_or_default();
-    let mut bottom = input_box(sc, waiting, mode, suggestion, area.width as usize);
+    let mut bottom = input_box(sc, waiting, mode, suggestion, session.is_none(), area.width as usize);
     // the conversation keeps a few lines however tall the box
     bottom.truncate((area.height as usize).saturating_sub(6).max(3));
     let mut queued: Vec<Line<'static>> = sc
@@ -521,7 +522,9 @@ pub fn draw(
     .areas(area);
     f.render_widget(Paragraph::new(queued), held);
     f.render_widget(Paragraph::new(bottom), boxed);
-    let hint = if waiting.is_empty() {
+    let hint = if session.is_none() {
+        " ended · ⏎ resumes it with the prompt · esc back · ↑↓ scroll · F1 keys"
+    } else if waiting.is_empty() {
         " esc back · ⏎ send, or fold/open · ↑↓ scroll · ctrl-c interrupt · F1 keys"
     } else if waiting[0].kind() == saarthi_proto::event::v1::PendingKind::Question {
         " answer in the box · PgUp PgDn scroll · esc back · F1 keys"

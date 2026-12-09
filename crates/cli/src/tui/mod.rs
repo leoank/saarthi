@@ -99,6 +99,8 @@ enum Watched {
 pub async fn run(hub: &str, token: &str) -> Result<()> {
     let mut c = Client::connect(hub, token).await?;
     let mut state = State::new(hub);
+    // The history's days are the person's, as their clock says now.
+    state.offset_s = jiff::Zoned::now().offset().seconds();
 
     let (key_tx, mut keys) = mpsc::channel::<Option<Key>>(64);
     std::thread::spawn(move || {
@@ -132,7 +134,18 @@ pub async fn run(hub: &str, token: &str) -> Result<()> {
                 k = keys.recv() => match k {
                     Some(Some(k)) => match state.key(k) {
                         Some(Action::Quit) => return anyhow::Ok(()),
-                        Some(Action::Reload) => reload(&mut c, &mut state).await,
+                        Some(Action::Reload) => {
+                            reload(&mut c, &mut state).await;
+                            if state.tab == state::Tab::History && state.history.query.is_empty() {
+                                act_with_hub(hub, token, &mut open, &mut state, Action::HistoryLoad { more: false }).await;
+                            }
+                        }
+                        Some(a) if hub_action(&a) => {
+                            // A resumed session that forked opens as the fork.
+                            if let Some((node, session)) = act_with_hub(hub, token, &mut open, &mut state, a).await {
+                                act_in_session(hub, token, &mut open, &mut state, Action::Open { node, session }, &session_tx).await;
+                            }
+                        }
                         Some(a) if session_action(&a) => {
                             act_in_session(hub, token, &mut open, &mut state, a, &session_tx).await
                         }
@@ -223,6 +236,88 @@ pub async fn run(hub: &str, token: &str) -> Result<()> {
     outcome
 }
 
+/// The actions on the history, which go through the core.
+fn hub_action(a: &Action) -> bool {
+    matches!(a, Action::HistoryLoad { .. } | Action::Search { .. } | Action::Resume { .. } | Action::DeleteSession { .. })
+}
+
+/// The core's client, made on first need.
+async fn core_hub(address: &str, token: &str, open: &mut Open, state: &mut State) -> Option<Arc<saarthi_core::Hub>> {
+    if open.hub.is_none() {
+        match tokio::time::timeout(CALL, saarthi_core::Hub::connect(address.to_string(), token.to_string())).await {
+            Ok(Ok(h)) => open.hub = Some(h),
+            Ok(Err(e)) => state.say(format!("the hub: {e}"), true),
+            Err(_) => state.say("the hub did not answer", true),
+        }
+    }
+    open.hub.clone()
+}
+
+/// Loads, searches, resumes or deletes (phase item 9); a resume that forked names the fork.
+async fn act_with_hub(address: &str, token: &str, open: &mut Open, state: &mut State, action: Action) -> Option<(String, String)> {
+    let hub = core_hub(address, token, open, state).await?;
+    let filter = saarthi_core::SessionFilter { launched_by: String::new(), labels: Default::default() };
+    let node = state.history.node.clone();
+    match action {
+        Action::HistoryLoad { more } => {
+            state.history.loading = true;
+            let before = saarthi_core::lists::history_before(&state.history.items, more);
+            let page = hub.history(node, before, saarthi_core::lists::HISTORY_PAGE, filter);
+            match tokio::time::timeout(CALL, page).await {
+                Ok(Ok(page)) => state.history_page(page, more),
+                Ok(Err(e)) => {
+                    state.history.loading = false;
+                    state.history.error = Some(e.to_string());
+                }
+                Err(_) => {
+                    state.history.loading = false;
+                    state.history.error = Some("the hub did not answer in time".into());
+                }
+            }
+        }
+        Action::Search { query } => {
+            state.history.query = query.clone();
+            state.history.row = 0;
+            state.history.hits.clear();
+            if query.is_empty() {
+                return None;
+            }
+            state.history.loading = true;
+            let found = tokio::time::timeout(CALL, hub.search(query, node, filter)).await;
+            state.history.loading = false;
+            match found {
+                Ok(Ok(hits)) => state.history.hits = hits,
+                Ok(Err(e)) => state.say(e.to_string(), true),
+                Err(_) => state.say("the hub did not answer in time", true),
+            }
+        }
+        Action::Resume { node, session, prompt, account } => {
+            match tokio::time::timeout(CALL, hub.resume(node.clone(), session, prompt, String::new(), account)).await {
+                Ok(Ok(r)) if !r.session_id.is_empty() => {
+                    state.say("its copies had diverged: it went on as a fork", false);
+                    return Some((node, r.session_id));
+                }
+                Ok(Ok(r)) => state.say(if r.note.is_empty() { "resumed".to_string() } else { format!("resumed: {}", r.note) }, false),
+                Ok(Err(e)) => state.say(e.to_string(), true),
+                Err(_) => state.say("the hub did not answer in time", true),
+            }
+        }
+        Action::DeleteSession { node, session } => {
+            match tokio::time::timeout(CALL, hub.delete_session(node.clone(), session.clone())).await {
+                Ok(Ok(_)) => {
+                    state.history.items.retain(|h| !(h.session.node_id == node && h.session.id == session));
+                    state.history.hits.retain(|h| !(h.session.node_id == node && h.session.id == session));
+                    state.say("deleted", false);
+                }
+                Ok(Err(e)) => state.say(e.to_string(), true),
+                Err(_) => state.say("the hub did not answer in time", true),
+            }
+        }
+        _ => {}
+    }
+    None
+}
+
 fn session_action(a: &Action) -> bool {
     matches!(a, Action::Open { .. } | Action::Close | Action::Activate { .. } | Action::Older | Action::JumpPrompt { .. })
 }
@@ -238,14 +333,7 @@ async fn act_in_session(
 ) {
     match action {
         Action::Open { node, session } => {
-            if open.hub.is_none() {
-                match tokio::time::timeout(CALL, saarthi_core::Hub::connect(address.to_string(), token.to_string())).await {
-                    Ok(Ok(h)) => open.hub = Some(h),
-                    Ok(Err(e)) => return state.say(format!("the hub: {e}"), true),
-                    Err(_) => return state.say("the hub did not answer", true),
-                }
-            }
-            let hub = open.hub.clone().expect("connected above");
+            let Some(hub) = core_hub(address, token, open, state).await else { return };
             if let Some(o) = open.session.take() {
                 o.stop();
                 let _ = o.save();
@@ -452,6 +540,7 @@ async fn call(c: &mut Client, action: Action) -> Result<String, String> {
             report(c.unqueue(req).await, if send { "sent now" } else { "dropped" })
         }
         Action::TaskOutput { .. } => Ok(String::new()),
+        Action::HistoryLoad { .. } | Action::Search { .. } | Action::Resume { .. } | Action::DeleteSession { .. } => Ok(String::new()),
         Action::StopTask { node, session, task } => {
             let req = StopTaskRequest { node_id: node, session_id: session, task_id: task };
             report(c.stop_task(req).await, "stopping it")

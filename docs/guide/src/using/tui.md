@@ -34,8 +34,14 @@ Four places, along the top; `1` to `4` or Tab move between them.
   `saarthi run`, *headless* for one started from the app or here, *bare* for plain
   `claude`), its account and the start of Claude's last reply. Enter opens a session, or a
   request's session, where the box at the bottom asks the request.
-- **History**: coming. Ended sessions by machine and day, search and resume; until then
-  `saarthi ctl history`, `saarthi ctl search` or the app.
+- **History**: every session the hub holds, newest first under the day it started, a
+  resumed or forked copy under the session it continues, each with how long it ran and what
+  it cost. `m` shows one machine, then the next, then all again; `/` searches what was
+  typed and replied in every session, and its titles and folders (Esc goes back to the
+  list). Enter reads a session in full; `R` resumes an ended one under the account it last
+  ran on, another of the hub's or the machine's own login, with a prompt or idle; `D`
+  deletes an ended one from the hub for good (Claude Code's own transcript on its machine
+  stays). Moving past the last loads the next 50.
 - **Machines**: each machine online or when it was last seen, its version, live sessions,
   default account, whether it holds shells, and where it starts sessions. Its health and
   keep-awake from here are coming.
@@ -76,6 +82,9 @@ description and *Type your own answer* after them, as Claude Code asks it (↑�
 an option's number; type on the last line for your own words). Prompts the node holds for when Claude is next idle show
 above the box.
 
+An ended session opens the same way, read from the hub; a prompt typed in its box resumes
+it there, under the account it last ran on, and its conversation goes on live.
+
 The title line has the session's directory, the account it runs under, the model and
 effort it replies with, how full its context is and what it has cost.
 
@@ -111,6 +120,12 @@ same way.
 | | ↑↓ or 1 2, Enter | in a request's box: choose, decide (No asks what to tell Claude) |
 | | F1 | the keys |
 | | Esc | back to the dashboard; Ctrl-Q quits |
+| History | ↑↓, PgUp PgDn | move; past the last loads older sessions |
+| | Enter | read the session in full (a prompt in an ended one resumes it) |
+| | `/` | search every session; Esc back to the list |
+| | `m` | one machine, the next, then all |
+| | `R` | resume an ended session: ←→ its account, type a prompt or none, Enter |
+| | `D` | delete an ended session from the hub, once you press `y` |
 | anywhere | `1`–`4`, Tab | Agents, History, Machines, Accounts |
 | | `n` | start a session: machine, directory (made if missing), prompt, model, permissions and account; ←→ changes a choice |
 | | `r` | reload everything |

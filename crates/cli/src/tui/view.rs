@@ -40,7 +40,7 @@ pub fn draw(f: &mut Frame, s: &State, open: Option<&saarthi_core::opened::Opened
     f.render_widget(Paragraph::new("─".repeat(rule.width as usize)).dim(), rule);
     match s.tab {
         Tab::Agents => agents(f, main, s, now_ms),
-        Tab::History => history(f, main),
+        Tab::History => history(f, main, s, now_ms),
         Tab::Machines => machines(f, main, s, now_ms),
         Tab::Accounts => accounts(f, main, s, now_ms),
     }
@@ -217,19 +217,116 @@ fn session_card(s: &State, sess: &Session, now_ms: i64, width: usize) -> ListIte
     ListItem::new(lines)
 }
 
-/// Ended sessions: not in the terminal yet.
-fn history(f: &mut Frame, area: Rect) {
-    placeholder(
-        f,
-        area,
-        "History",
-        &[
-            "Ended sessions by machine and day, a search across every transcript, and",
-            "resuming one where it stopped: coming next in this phase.",
-            "",
-            "Until then: saarthi ctl history, saarthi ctl search <words>, or the app's History.",
-        ],
-    );
+/// Every session the hub has, newest first by day, or a search's hits (phase item 9).
+fn history(f: &mut Frame, area: Rect, s: &State, now_ms: i64) {
+    let h = &s.history;
+    let machine = |id: &str| s.nodes.get(id).map(|n| n.name.clone()).unwrap_or_else(|| "a gone machine".into());
+    let [head, list_area] = Layout::vertical([Constraint::Length(2), Constraint::Min(1)]).areas(area);
+    let mut said = vec![Span::raw(" ")];
+    if h.query.is_empty() {
+        said.push(Span::raw("every session").bold());
+    } else {
+        said.push(Span::raw(format!("matching \u{201c}{}\u{201d}", h.query)).bold());
+    }
+    said.push(Span::raw(format!(" · {}", if h.node.is_empty() { "all machines".to_string() } else { machine(&h.node) })).dim());
+    if h.loading {
+        said.push(Span::raw(" · loading").fg(ACCENT));
+    }
+    f.render_widget(Paragraph::new(vec![Line::from(""), Line::from(said)]), head);
+    let width = list_area.width as usize;
+    // Each listed session as a card; days as rules between them.
+    let card = |sess: &saarthi_core::SessionInfo, title: &str, extra: String, indent: &str| -> Vec<Line<'static>> {
+        let (mark, state) = match sess.ended_ms {
+            Some(end) => (Span::raw("○").dim(), Span::raw(format!("ran {}", span(end - sess.started_ms))).dim()),
+            None if sess.busy => (Span::raw("◐").fg(ACCENT), Span::raw("working").fg(ACCENT)),
+            None => (Span::raw("●").fg(Color::Green), Span::raw("live").fg(Color::Green)),
+        };
+        // What was first typed, else its own title, else its repository; cut to the line.
+        let title = [title, sess.title.as_str()].into_iter().find(|t| !t.trim().is_empty()).map(str::to_string);
+        let title = title.unwrap_or_else(|| saarthi_core::lists::session_repo(&sess.cwd, &sess.git_branch));
+        let room = width.saturating_sub(8 + indent.chars().count() + state.width());
+        let title = if title.chars().count() > room { format!("{}…", title.chars().take(room.saturating_sub(1)).collect::<String>()) } else { title };
+        let title = title.lines().next().unwrap_or_default().to_string();
+        let used = 4 + indent.chars().count() + title.chars().count() + state.width();
+        let first = Line::from(vec![
+            Span::raw(format!(" {indent}")),
+            mark,
+            Span::raw(format!(" {title}")).bold(),
+            Span::raw(" ".repeat(width.saturating_sub(used + 2).max(2))),
+            state,
+        ]);
+        let mut where_ = saarthi_core::lists::session_repo(&sess.cwd, &sess.git_branch);
+        if !sess.git_branch.is_empty() && sess.git_branch != "HEAD" {
+            where_ = format!("{where_}:{}", sess.git_branch);
+        }
+        let mut info = vec![where_, machine(&sess.node_id), ago(sess.started_ms, now_ms)];
+        let by = saarthi_core::lists::launcher_label(&sess.launched_by, "");
+        if !by.is_empty() && !sess.launched_by.starts_with("node:") {
+            info.push(format!("by {by}"));
+        }
+        if !extra.is_empty() {
+            info.push(extra);
+        }
+        vec![first, Line::from(format!("   {indent}{}", info.join(" · "))).dim()]
+    };
+    let mut items: Vec<ListItem> = Vec::new();
+    let mut picks: Vec<usize> = Vec::new();
+    if !h.query.is_empty() {
+        for hit in &h.hits {
+            picks.push(items.len());
+            let mut lines = card(&hit.session, &hit.session.title, String::new(), "");
+            let snippet: String = hit.snippet.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(width.saturating_sub(8)).collect();
+            if !snippet.is_empty() {
+                lines.push(Line::from(format!("     \u{2026}{snippet}\u{2026}")).italic());
+            }
+            items.push(ListItem::new(lines));
+        }
+    } else {
+        for day in saarthi_core::lists::history_days(h.items.clone(), now_ms, s.offset_s) {
+            let head = format!(" ── {} ", day.label);
+            let fill = width.saturating_sub(head.chars().count());
+            items.push(ListItem::new(vec![Line::from(""), Line::from(vec![Span::raw(head).dim(), Span::raw("─".repeat(fill)).dim()])]));
+            for g in &day.groups {
+                let cost = |c: f64| if c >= 0.01 { format!("${c:.2}") } else { String::new() };
+                picks.push(items.len());
+                items.push(ListItem::new(card(&g.item.session, &g.item.title, cost(g.item.cost_usd), "")));
+                for c in &g.continued {
+                    picks.push(items.len());
+                    items.push(ListItem::new(card(&c.session, &c.title, cost(c.cost_usd), "↳ ")));
+                }
+            }
+        }
+        if h.more {
+            items.push(ListItem::new(vec![Line::from(""), Line::from(if h.loading { "   loading older…" } else { "   ↓ at the end loads older" }).dim()]));
+        }
+    }
+    if picks.is_empty() {
+        let (what, hint) = if let Some(e) = &h.error {
+            ("History did not load.".to_string(), e.clone())
+        } else if h.loading {
+            ("Loading…".to_string(), String::new())
+        } else if !h.query.is_empty() {
+            ("Nothing matches.".to_string(), "Search looks at what was typed and replied, and at titles and folders.".to_string())
+        } else {
+            ("No sessions yet.".to_string(), "They appear once a node has reported them.".to_string())
+        };
+        f.render_widget(Paragraph::new(vec![Line::from(""), Line::from(what).centered(), Line::from(hint).dim().centered()]), list_area);
+        return;
+    }
+    let selected = picks.get(h.row.min(picks.len() - 1)).copied();
+    let mut state = ListState::default().with_selected(selected);
+    let list = List::new(items).highlight_style(Style::new().bg(SELECTED)).highlight_symbol(Line::from("▌").fg(ACCENT));
+    f.render_stateful_widget(list, list_area, &mut state);
+}
+
+/// How long a session ran: `40 s`, `12 min`, `3 h 5 min`.
+fn span(ms: i64) -> String {
+    let s = ms.max(0) / 1000;
+    match s {
+        s if s < 60 => format!("{s} s"),
+        s if s < 3600 => format!("{} min", s / 60),
+        s => format!("{} h {} min", s / 3600, (s % 3600) / 60),
+    }
 }
 
 /// The machines the hub knows, with what the hub says of each now; their health and
@@ -331,21 +428,6 @@ fn accounts(f: &mut Frame, area: Rect, s: &State, now_ms: i64) {
     f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), area);
 }
 
-/// A page still to be built: what it will hold, and where to find it meanwhile.
-fn placeholder(f: &mut Frame, area: Rect, title: &str, text: &[&str]) {
-    let width = text.iter().map(|l| l.chars().count()).max().unwrap_or(40) as u16 + 6;
-    let height = text.len() as u16 + 4;
-    let rect = Rect {
-        x: area.x + area.width.saturating_sub(width) / 2,
-        y: area.y + area.height.saturating_sub(height) / 3,
-        width: width.min(area.width),
-        height: height.min(area.height),
-    };
-    let mut lines = vec![Line::from("")];
-    lines.extend(text.iter().map(|l| Line::from(format!(" {l}"))));
-    f.render_widget(Paragraph::new(lines).block(block(&format!("{title} · coming"), false)), rect);
-}
-
 fn accounts_line(s: &State, now_ms: i64) -> Line<'static> {
     if s.tokens.is_empty() {
         return Line::from(Span::raw(" No Claude accounts on the hub").dim());
@@ -371,11 +453,14 @@ fn keys_line(s: &State) -> String {
     let keys = match s.mode() {
         Mode::Normal => match s.tab {
             Tab::Agents => " ↑↓ move · ⏎ open · p prompt · a/d answer · i interrupt · x end · n new · 1-4 tabs · ? keys · q quit",
+            Tab::History => " ↑↓ move · ⏎ open · / search · m machine · R resume · D delete · r reload · 1-4 tabs · q quit",
             _ => " 1-4 or tab switch · n new session · r reload · ? keys · q quit",
         },
         Mode::Input { .. } => " type, ctrl-j new line, ⏎ send, esc cancel",
         Mode::Model { .. } => " ↑↓ pick  ⏎ switch  esc cancel",
         Mode::Tasks { .. } => " ↑↓ pick  ⏎ its output  s stop it  esc back",
+        Mode::Resume { .. } => " ←→ account  type a prompt (or none: idle)  ⏎ resume  esc cancel",
+        Mode::ConfirmDelete { .. } => " y delete it, anything else cancels",
         Mode::Output { .. } => " ↑↓ PgUp PgDn scroll  Home End  r again  s stop it  esc back",
         Mode::ConfirmKill { .. } => " y end it, anything else cancels",
         Mode::Answer { .. } => " ↑↓ move · a number picks · space ticks (multi) · type on the last · ⏎ next / send · esc cancel",
@@ -424,6 +509,7 @@ fn overlay(f: &mut Frame, s: &State) {
             let title = match purpose {
                 Purpose::Prompt { .. } => "Prompt",
                 Purpose::Deny { .. } => "Deny, with a message for Claude (optional)",
+                Purpose::Search => "Search every session",
             };
             let mut lines: Vec<Line> = text.split('\n').map(|l| Line::from(l.to_string())).collect();
             if let Some(last) = lines.last_mut() {
@@ -465,6 +551,38 @@ fn overlay(f: &mut Frame, s: &State) {
                 .collect();
             let h = lines.len() as u16 + 2;
             popup(f, "Reply with", lines, 30, h);
+        }
+        Mode::Resume { account, prompt, .. } => {
+            let choices = s.resume_choices();
+            let name = choices.get(*account).map(|c| c.0.clone()).unwrap_or_default();
+            let mut lines = vec![
+                Line::from(vec![Span::raw("Account  ").dim(), Span::raw(format!("‹ {name} ›")).fg(ACCENT).bold()]),
+                Line::from(""),
+                Line::from("Prompt (none resumes it idle)").dim(),
+            ];
+            let mut typed: Vec<Line> = prompt.split('\n').map(|l| Line::from(l.to_string())).collect();
+            if let Some(last) = typed.last_mut() {
+                last.push_span(Span::raw("▏"));
+            }
+            lines.extend(typed);
+            let h = lines.len() as u16 + 2;
+            popup(f, "Resume", lines, 70, h.min(14));
+        }
+        Mode::ConfirmDelete { node, session } => {
+            let title = s
+                .history
+                .items
+                .iter()
+                .find(|h| &h.session.node_id == node && &h.session.id == session)
+                .map(|h| if h.title.is_empty() { h.session.cwd.clone() } else { h.title.clone() })
+                .unwrap_or_default();
+            popup(
+                f,
+                "Delete this session?",
+                vec![Line::from(title), Line::from(""), Line::from("The hub forgets it for good; Claude Code's own transcript on its machine stays.").dim(), Line::from("y deletes it; any other key keeps it").dim()],
+                70,
+                8,
+            );
         }
         Mode::Tasks { node, session, at } => {
             let width = 90.min(f.area().width.saturating_sub(4));
@@ -579,6 +697,7 @@ pub fn ago(ms: i64, now_ms: i64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use super::super::state::Action;
 
     use crate::tui::state::{Key, State};
     use saarthi_proto::control::v1::{ClaudeToken, Node, PendingOnNode, update};
@@ -669,8 +788,9 @@ mod tests {
         for want in ["work", "5 hours", "7 days", "3%", "coming:"] {
             assert!(screen.contains(want), "{want:?} missing from the accounts\n{screen}");
         }
-        s.key(Key::Char('2'));
-        assert!(text(&s, 110, 22).contains("History · coming"));
+        assert_eq!(s.key(Key::Char('2')), Some(Action::HistoryLoad { more: false }), "the first page, once");
+        let screen = text(&s, 110, 22);
+        assert!(screen.contains("every session · all machines") && screen.contains("No sessions yet."), "{screen}");
         s.key(Key::Char('1'));
         s.key(Key::Char('n'));
         let form = text(&s, 110, 24);
