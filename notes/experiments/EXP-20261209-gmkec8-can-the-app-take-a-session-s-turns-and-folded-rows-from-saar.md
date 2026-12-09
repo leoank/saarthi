@@ -4,8 +4,8 @@ type: experiment
 schema_version: 1
 title: Can the app take a session's turns and folded rows from saarthi_core over uniffi as fast as its Kotlin does today, on a long session on the phone?
 project: PRJ-0001
-status: planned           # planned | active | paused | concluded | abandoned
-outcome: null             # null | positive | negative | inconclusive | infra
+status: concluded           # planned | active | paused | concluded | abandoned
+outcome: positive             # null | positive | negative | inconclusive | infra
 influenced_by: []
 created: 2026-12-09
 author: agent:claude
@@ -63,6 +63,28 @@ grouping, pending summaries).
 ## Runs
 One line per run after its link, what was tried and what it showed; `yajna validate`
 rejects a bare link here. Metric runs also land in results.tsv.
+- [[RUN-20261209-gqgmw3]] the Kotlin, a function over the whole list (a) and a view in the core (b), on the emulator at 500 and 5 000 items, synthetic and real: all three agree row for row; per change at 5 000, Kotlin 3.7 / 7.8 ms (p50 / p95), (a) about 150 ms, (b) 1.0 / 1.3 ms
+- [[RUN-20261209-gqgmw3]] compute run, not yet described
 
 ## Conclusion
 Written when status becomes `concluded`; an agent's draft waits for a human to approve it.
+
+Draft (agent:claude, 2026-12-09), for the owner to approve. Positive: H1 and H2 both held
+on the emulator ([[RUN-20261209-gqgmw3]]).
+
+- A view kept in the core is cheaper per change than the app's Kotlin today: at 5 000
+  items, 1.0 / 1.3 ms p50 / p95 against 3.7 / 7.8 ms (synthetic) and 0.8 / 1.0 ms against
+  2.6 / 3.1 ms (a real session), because the core rebuilds the rows in Rust and only a
+  screen of rows and the prompt map cross. It meets the success criterion with room.
+- A function of the whole list is ruled out: the items crossing the FFI each call cost
+  about 150 ms at 5 000 items (11 to 16 ms at 500), far over a frame.
+- The port agrees with the Kotlin row for row (kind, item, open, key) on both fixtures and
+  sizes, after one porting slip (an eager `unwrap_or`) that the run caught.
+- So phase [[PHS-20261209-gmam6v]] moves the folding into the core in (b)'s shape: the
+  session's items stay in the core as they stream in (they cross to the app once today,
+  which the view's load time measured, about 117 to 150 ms for 5 000 items; in the core
+  they would not cross at all), and the app and the TUI ask it for rows by range, the
+  prompt map and turn toggles. Item 4 (the open session in the core) is then what makes it
+  pay, so items 3 and 4 belong together.
+- Not measured: a phone (the emulator only), and Compose's own cost of drawing the rows,
+  which does not change with where they are built.

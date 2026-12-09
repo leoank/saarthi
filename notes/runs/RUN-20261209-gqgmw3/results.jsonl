@@ -1,0 +1,5 @@
+{"fixture":"synthetic","items":500,"rows":133,"agree":true,"first_diff":-1,"kotlin_p50_ms":0.492,"kotlin_p95_ms":0.709,"a_p50_ms":13.389,"a_p95_ms":15.456,"b_p50_ms":0.674,"b_p95_ms":1.109,"kotlin_load_ms":0.596,"a_load_ms":15.564,"b_load_ms":15.798,"heap_mb":5}
+{"fixture":"synthetic","items":5000,"rows":1243,"agree":true,"first_diff":-1,"kotlin_p50_ms":3.670,"kotlin_p95_ms":7.814,"a_p50_ms":147.176,"a_p95_ms":151.364,"b_p50_ms":0.972,"b_p95_ms":1.266,"kotlin_load_ms":3.767,"a_load_ms":150.152,"b_load_ms":150.045,"heap_mb":6}
+{"fixture":"real","items":500,"rows":45,"agree":true,"first_diff":-1,"kotlin_p50_ms":0.203,"kotlin_p95_ms":0.314,"a_p50_ms":8.833,"a_p95_ms":11.239,"b_p50_ms":0.455,"b_p95_ms":0.685,"kotlin_load_ms":0.279,"a_load_ms":11.048,"b_load_ms":11.003,"heap_mb":8}
+{"fixture":"real","items":5000,"rows":497,"agree":true,"first_diff":-1,"kotlin_p50_ms":2.614,"kotlin_p95_ms":3.067,"a_p50_ms":115.345,"a_p95_ms":119.817,"b_p50_ms":0.775,"b_p95_ms":0.963,"kotlin_load_ms":2.828,"a_load_ms":117.821,"b_load_ms":117.212,"heap_mb":7}
+{"fixture":"real","available_items":5505}
