@@ -99,8 +99,20 @@ pub struct Screen {
     pub follow: bool,
     /// Rows shown whole, by key: a tool's output and detail, thinking, a compaction's summary.
     pub expanded: HashSet<String>,
-    /// The first row drawn, kept so the cursor stays in sight; the drawing moves it.
-    pub top: Cell<usize>,
+    /// Where the drawing starts: a row and a line within it, so a row taller than the window
+    /// scrolls line by line. The drawing keeps them, moving them to keep the cursor in sight.
+    pub top_row: Cell<usize>,
+    pub top_line: Cell<usize>,
+    /// Lines to scroll at the next drawing, through the row under the cursor.
+    pub scroll: Cell<isize>,
+    /// Whether the cursor's row goes on above the window's top, or below its bottom, as last
+    /// drawn: then ↑ or ↓ scroll through it before moving to the next row.
+    pub above: Cell<bool>,
+    pub below: Cell<bool>,
+    /// The prompt being typed, in the box at the bottom (as in Claude Code).
+    pub draft: String,
+    /// In a request's box: 0 allow (or answer), 1 deny.
+    pub choice: usize,
     /// What the session's stream last said: the model and effort it replies with, how full
     /// its context is (used, window), what it has cost, and the prompts the node holds for it.
     pub model: Option<(String, String)>,
@@ -435,7 +447,7 @@ impl State {
             } else {
                 // Older rows above keep the cursor on the row it was on.
                 sc.cursor = (sc.cursor + older).min(rows.saturating_sub(1));
-                sc.top.set(sc.top.get() + older);
+                sc.top_row.set(sc.top_row.get() + older);
             }
         }
     }
@@ -448,64 +460,50 @@ impl State {
         }
     }
 
+    /// Keys in an open session, as in Claude Code: what is typed goes into the prompt box,
+    /// Enter sends it (or, with the box empty, folds or opens the row under the cursor), the
+    /// arrows move and scroll, and the rest are control keys. While a request of the session
+    /// waits, the box asks it instead: ↑↓ or 1 and 2 choose, Enter decides.
     fn screen_key(&mut self, key: Key) -> (Mode, Option<Action>) {
-        let Some(sc) = self.screen.as_mut() else {
+        let Some(sc) = self.screen.as_ref() else {
             return (Mode::Normal, None);
         };
-        let last = sc.rows.saturating_sub(1);
         let (node, session) = (sc.node.clone(), sc.session.clone());
-        let at = |to: usize, sc: &mut Screen| {
-            sc.cursor = to.min(last);
-            sc.follow = sc.cursor == last;
-        };
-        let action = match key {
-            Key::Ctrl('c') => Some(Action::Quit),
-            Key::Esc | Key::Char('q') | Key::Left => Some(Action::Close),
-            Key::Char('?') => return (Mode::Help, None),
-            Key::Up | Key::Char('k') => {
-                if sc.cursor == 0 {
-                    Some(Action::Older)
-                } else {
-                    at(sc.cursor - 1, sc);
-                    None
+        let asked = self
+            .waiting()
+            .into_iter()
+            .find(|(n, p)| n == &node && p.session_id == session)
+            .map(|(_, p)| p.id.clone());
+        if let Some(id) = asked
+            && matches!(key, Key::Up | Key::Down | Key::Enter | Key::Char('1' | '2' | 'y' | 'n'))
+        {
+            let sc = self.screen.as_mut().unwrap();
+            let choice = match key {
+                Key::Up | Key::Down => {
+                    sc.choice = 1 - sc.choice.min(1);
+                    return (Mode::Normal, None);
                 }
-            }
-            Key::Down | Key::Char('j') => {
-                at(sc.cursor + 1, sc);
+                Key::Char('1' | 'y') => 0,
+                Key::Char('2' | 'n') => 1,
+                _ => sc.choice.min(1),
+            };
+            sc.choice = 0;
+            self.waiting = self.waiting().iter().position(|(_, p)| p.id == id).unwrap_or(0);
+            return self.waiting_key(if choice == 0 { Key::Enter } else { Key::Char('d') });
+        }
+        let sc = self.screen.as_mut().unwrap();
+        let last = sc.rows.saturating_sub(1);
+        let action = match key {
+            Key::Ctrl('q') => Some(Action::Quit),
+            Key::Esc if !sc.draft.is_empty() => {
+                sc.draft.clear();
                 None
             }
-            Key::PageUp => {
-                let to = sc.cursor.saturating_sub(PAGE_ROWS);
-                at(to, sc);
-                (to == 0).then_some(Action::Older)
-            }
-            Key::PageDown => {
-                at(sc.cursor + PAGE_ROWS, sc);
-                None
-            }
-            Key::Home | Key::Char('g') => {
-                at(0, sc);
-                Some(Action::Older)
-            }
-            Key::End | Key::Char('G') => {
-                at(last, sc);
-                None
-            }
-            Key::Enter | Key::Char(' ') | Key::Right => Some(Action::Activate { row: sc.cursor }),
-            Key::Char('[') => Some(Action::JumpPrompt { forward: false }),
-            Key::Char(']') => Some(Action::JumpPrompt { forward: true }),
-            Key::Char('p') => {
-                return (
-                    Mode::Input {
-                        purpose: Purpose::Prompt { node, session },
-                        text: String::new(),
-                    },
-                    None,
-                );
-            }
-            Key::Char('i') => Some(Action::Interrupt { node, session }),
-            Key::Char('x') => return (Mode::ConfirmKill { node, session }, None),
-            Key::Char('m') => {
+            Key::Esc => Some(Action::Close),
+            Key::F1 => return (Mode::Help, None),
+            Key::Ctrl('c') => Some(Action::Interrupt { node, session }),
+            Key::Ctrl('x') => return (Mode::ConfirmKill { node, session }, None),
+            Key::Ctrl('o') => {
                 let at = sc
                     .model
                     .as_ref()
@@ -513,26 +511,81 @@ impl State {
                     .unwrap_or(0);
                 return (Mode::Model { node, session, at }, None);
             }
-            Key::Char('u') | Key::Char('U') => match sc.queued.first() {
-                Some((id, _)) => Some(Action::Unqueue { node, session, id: id.clone(), send: key == Key::Char('u') }),
+            Key::Ctrl('u') | Key::Ctrl('k') => match sc.queued.first() {
+                Some((id, _)) => Some(Action::Unqueue { node, session, id: id.clone(), send: key == Key::Ctrl('u') }),
                 None => {
                     self.say("nothing is queued", false);
                     None
                 }
             },
-            // The session's own requests, answered here as in the waiting pane.
-            Key::Char('a') | Key::Char('d') => {
-                let first = self
-                    .waiting()
-                    .into_iter()
-                    .find(|(n, p)| n == &node && p.session_id == session)
-                    .map(|(_, p)| p.id.clone());
-                let Some(id) = first else {
-                    self.say("nothing of this session's waits for you", false);
-                    return (Mode::Normal, None);
-                };
-                self.waiting = self.waiting().iter().position(|(_, p)| p.id == id).unwrap_or(0);
-                return self.waiting_key(if key == Key::Char('a') { Key::Enter } else { Key::Char('d') });
+            Key::Ctrl('p') => Some(Action::JumpPrompt { forward: false }),
+            Key::Ctrl('n') => Some(Action::JumpPrompt { forward: true }),
+            Key::Ctrl('j') => {
+                sc.draft.push('\n');
+                None
+            }
+            Key::Backspace => {
+                sc.draft.pop();
+                None
+            }
+            Key::Ctrl('w') => {
+                let keep = sc.draft.trim_end().rfind(char::is_whitespace).map_or(0, |i| i + 1);
+                sc.draft.truncate(keep);
+                None
+            }
+            Key::Char(c) => {
+                sc.draft.push(c);
+                None
+            }
+            Key::Enter if !sc.draft.trim().is_empty() => {
+                let text = std::mem::take(&mut sc.draft).trim().to_string();
+                sc.follow = true;
+                sc.cursor = last;
+                Some(Action::Prompt { node, session, text })
+            }
+            Key::Enter | Key::Tab => Some(Action::Activate { row: sc.cursor }),
+            Key::Up => {
+                if sc.above.get() {
+                    sc.follow = false;
+                    sc.scroll.set(sc.scroll.get() - 1);
+                    None
+                } else if sc.cursor == 0 {
+                    Some(Action::Older)
+                } else {
+                    sc.cursor -= 1;
+                    sc.follow = false;
+                    None
+                }
+            }
+            Key::Down => {
+                if sc.below.get() {
+                    sc.scroll.set(sc.scroll.get() + 1);
+                } else if sc.cursor < last {
+                    sc.cursor += 1;
+                } else {
+                    sc.follow = true;
+                }
+                None
+            }
+            Key::PageUp => {
+                sc.cursor = sc.cursor.saturating_sub(PAGE_ROWS);
+                sc.follow = false;
+                (sc.cursor == 0).then_some(Action::Older)
+            }
+            Key::PageDown => {
+                sc.cursor = (sc.cursor + PAGE_ROWS).min(last);
+                sc.follow = sc.cursor == last;
+                None
+            }
+            Key::Home => {
+                sc.cursor = 0;
+                sc.follow = false;
+                Some(Action::Older)
+            }
+            Key::End => {
+                sc.cursor = last;
+                sc.follow = true;
+                None
             }
             _ => None,
         };
@@ -861,6 +914,7 @@ pub enum Key {
     PageDown,
     Home,
     End,
+    F1,
 }
 
 #[cfg(test)]
@@ -1002,36 +1056,43 @@ mod tests {
         s.key(Key::PageUp);
         let sc = s.screen.as_ref().unwrap();
         assert_eq!((sc.cursor, sc.follow), (20, false));
+        // a row taller than the window scrolls line by line before the cursor moves on
+        sc.below.set(true);
+        s.key(Key::Down);
+        let sc = s.screen.as_ref().unwrap();
+        assert_eq!((sc.cursor, sc.scroll.get()), (20, 1));
+        sc.below.set(false);
+        sc.above.set(true);
+        s.key(Key::Up);
+        assert_eq!(s.screen.as_ref().unwrap().scroll.get(), 0);
+        s.screen.as_ref().unwrap().above.set(false);
         // older rows come in above: the cursor stays on its row
         s.rows_changed(42, 10);
         assert_eq!(s.screen.as_ref().unwrap().cursor, 30);
+        // with the box empty Enter folds or opens the row; typed, it sends
         assert_eq!(s.key(Key::Enter), Some(Action::Activate { row: 30 }));
-        assert_eq!(s.key(Key::Char(']')), Some(Action::JumpPrompt { forward: true }));
+        assert_eq!(s.key(Key::Ctrl('n')), Some(Action::JumpPrompt { forward: true }));
         assert_eq!(s.key(Key::Home), Some(Action::Older));
-        assert_eq!(s.key(Key::Char('p')), None);
-        s.key(Key::Char('h'));
-        assert_eq!(
-            s.key(Key::Enter),
-            Some(Action::Prompt { node: "a".into(), session: "s2".into(), text: "h".into() })
-        );
-        assert_eq!(s.key(Key::End), None);
-        assert!(s.screen.as_ref().unwrap().follow);
+        for k in [Key::Char('h'), Key::Char('i'), Key::Ctrl('j'), Key::Char('x')] {
+            assert_eq!(s.key(k), None, "typing");
+        }
+        assert_eq!(s.screen.as_ref().unwrap().draft, "hi\nx");
+        assert_eq!(s.key(Key::Enter), Some(Action::Prompt { node: "a".into(), session: "s2".into(), text: "hi\nx".into() }));
+        assert!(s.screen.as_ref().unwrap().follow, "sending goes back to the end");
         // the model, picked from a list starting at the one in use
         s.screen.as_mut().unwrap().model = Some(("Sonnet 5.5".into(), "high".into()));
-        s.key(Key::Char('m'));
+        s.key(Key::Ctrl('o'));
         assert_eq!(s.mode(), &Mode::Model { node: "a".into(), session: "s2".into(), at: 2 });
         s.key(Key::Up);
         assert_eq!(s.key(Key::Enter), Some(Action::SetModel { node: "a".into(), session: "s2".into(), model: "opus".into() }));
         // a queued prompt sent now or dropped
-        assert_eq!(s.key(Key::Char('u')), None, "nothing queued");
+        assert_eq!(s.key(Key::Ctrl('u')), None, "nothing queued");
         s.screen.as_mut().unwrap().queued = vec![("q1".into(), "later".into())];
-        assert_eq!(s.key(Key::Char('U')), Some(Action::Unqueue { node: "a".into(), session: "s2".into(), id: "q1".into(), send: false }));
-        // a prompt of two lines
-        s.key(Key::Char('p'));
-        for k in [Key::Char('a'), Key::Ctrl('j'), Key::Char('b')] {
-            s.key(k);
-        }
-        assert_eq!(s.key(Key::Enter), Some(Action::Prompt { node: "a".into(), session: "s2".into(), text: "a\nb".into() }));
+        assert_eq!(s.key(Key::Ctrl('k')), Some(Action::Unqueue { node: "a".into(), session: "s2".into(), id: "q1".into(), send: false }));
+        assert_eq!(s.key(Key::Ctrl('c')), Some(Action::Interrupt { node: "a".into(), session: "s2".into() }));
+        // esc clears what is typed, then goes back
+        s.key(Key::Char('z'));
+        assert_eq!(s.key(Key::Esc), None);
         assert_eq!(s.key(Key::Esc), Some(Action::Close));
     }
 

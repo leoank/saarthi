@@ -323,6 +323,7 @@ fn key(code: KeyCode, mods: KeyModifiers) -> Option<Key> {
         KeyCode::PageDown => Key::PageDown,
         KeyCode::Home => Key::Home,
         KeyCode::End => Key::End,
+        KeyCode::F(1) => Key::F1,
         _ => return None,
     })
 }

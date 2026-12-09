@@ -15,12 +15,11 @@ pub const ACCENT: Color = Color::Rgb(0xd9, 0x77, 0x57);
 
 pub fn draw(f: &mut Frame, s: &State, open: Option<&saarthi_core::opened::OpenedSession>, now_ms: i64) {
     if let (Some(sc), Some(o)) = (&s.screen, open) {
-        let [top, main, keys] = Layout::vertical([Constraint::Length(1), Constraint::Min(3), Constraint::Length(1)]).areas(f.area());
+        let [top, main] = Layout::vertical([Constraint::Length(1), Constraint::Min(6)]).areas(f.area());
         header(f, top, s);
         let session = s.sessions.get(&(sc.node.clone(), sc.session.clone()));
         let waiting: Vec<_> = s.waiting().into_iter().filter(|(n, p)| n == &sc.node && p.session_id == sc.session).map(|(_, p)| p).collect();
         super::session::draw(f, main, sc, o, session, &waiting, now_ms);
-        f.render_widget(Paragraph::new(keys_line(s)).dim(), keys);
         overlay(f, s);
         return;
     }
@@ -194,9 +193,6 @@ fn accounts_line(s: &State, now_ms: i64) -> Line<'static> {
 
 fn keys_line(s: &State) -> String {
     let keys = match s.mode() {
-        Mode::Normal if s.screen.is_some() => {
-            " esc back  ↑↓ move  ⏎ fold/open  p prompt  [ ] prompts  a/d answer  m model  i interrupt  x kill  ? help"
-        }
         Mode::Normal => match s.focus() {
             Pane::Sessions => " ↑↓ move  ⏎ open  space fold node  p prompt  i interrupt  x kill  n new  tab waiting  ? help  q quit",
             Pane::Waiting => " ↑↓ move  a/⏎ allow  d deny  ⏎ answer a question  n new  tab sessions  ? help  q quit",
@@ -216,19 +212,20 @@ fn overlay(f: &mut Frame, s: &State) {
         Mode::Normal => {}
         Mode::Help if s.screen.is_some() => {
             let text = vec![
-                Line::from("A session").bold(),
-                Line::from("  ↑↓ / j k   move a row; above the first, older lines come in"),
-                Line::from("  PgUp PgDn  ten rows; g / Home the top, G / End the end (and follow it)"),
-                Line::from("  ⏎ / space  on a turn's header fold or open the turn; on a tool call,"),
-                Line::from("             thinking or a compaction show it whole, or fold it again"),
-                Line::from("  [ ]        the previous or next prompt of yours"),
-                Line::from("  p          send a prompt (ctrl-j for a new line) · i interrupt · x end it"),
-                Line::from("  a / d      answer or allow, or deny, what of the session waits for you"),
-                Line::from("  u / U      send the first queued prompt now, or drop it"),
-                Line::from("  m          switch the model it replies with"),
-                Line::from("  esc / q    back to the dashboard · ctrl-c quit"),
+                Line::from("A session, as in Claude Code: type a prompt in the box").bold(),
+                Line::from("  ⏎          send it; with the box empty, fold or open the row under the cursor"),
+                Line::from("             (a turn's every step; a tool's whole output, thinking, a summary)"),
+                Line::from("  ctrl-j     a new line · ctrl-w delete a word · esc clear what is typed"),
+                Line::from("  ↑↓         a row; through a row taller than the window, a line"),
+                Line::from("  PgUp PgDn  ten rows · Home the top (older lines come in) · End the end"),
+                Line::from("  ctrl-p/n   your previous or next prompt"),
+                Line::from("  ctrl-c     interrupt Claude · ctrl-x end the session (asks first)"),
+                Line::from("  ctrl-o     the model it replies with"),
+                Line::from("  ctrl-u/k   send the first queued prompt now, or drop it"),
+                Line::from("  a request  ↑↓ or 1 2 choose, ⏎ decides (No asks what to tell Claude)"),
+                Line::from("  esc        back to the dashboard · ctrl-q quit"),
             ];
-            popup(f, "Keys", text, 78, 13);
+            popup(f, "Keys", text, 84, 14);
         }
         Mode::Help => {
             let text = vec![
@@ -519,20 +516,23 @@ mod tests {
             sc.cost = 1.5;
             sc.queued = vec![("q1".into(), "and then the docs".into())];
         }
-        let screen = shown(&s, Some(&o), 100, 14);
+        let screen = shown(&s, Some(&o), 100, 30);
         assert!(screen.contains("Opus 5.5 high · 42% context · $1.50"), "{screen}");
-        assert!(screen.contains("! Bash  nix flake check") || screen.contains("! Bash nix flake check"), "{screen}");
-        assert!(screen.contains("⏳") && screen.contains("and then the docs  u send now"), "{screen}");
+        assert!(screen.contains("Bash  nix flake check") && screen.contains("❯ 1. Yes"), "the request's box: {screen}");
+        assert!(screen.contains("⏳") && screen.contains("and then the docs"), "{screen}");
         assert!(screen.contains("❯ fix the test"), "{screen}");
-        assert!(screen.contains("▸ Worked for 4s · 1 command"), "{screen}");
-        assert!(screen.contains("It passes now."), "{screen}");
+        assert!(screen.contains("✻ Worked for 4s · 1 command  (⏎ for every step)"), "{screen}");
+        assert!(screen.contains("⏺ It passes now."), "{screen}");
         assert!(!screen.contains("cargo test"), "the tool call folds with its turn: {screen}");
         assert!(screen.contains("▌") && screen.contains("4 s · $0.01"), "{screen}");
-        assert!(screen.contains("esc back"), "{screen}");
-        // the turn opened, the call shows with its output folded to a count
+        // without the request the prompt box is there
+        s.pending.clear();
+        let screen = shown(&s, Some(&o), 100, 30);
+        assert!(screen.contains("> ▏type a prompt for Claude"), "{screen}");
+        // the turn opened, the call shows with the first lines of its output
         o.view().set_open(1, true);
         s.rows_changed(o.view().len() as usize, 0);
-        let screen = shown(&s, Some(&o), 100, 14);
-        assert!(screen.contains("Ran cargo test") && screen.contains("└ 2 lines"), "{screen}");
+        let screen = shown(&s, Some(&o), 100, 30);
+        assert!(screen.contains("⏺ Ran cargo test") && screen.contains("⎿  ok"), "{screen}");
     }
 }

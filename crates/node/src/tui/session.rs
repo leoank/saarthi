@@ -1,8 +1,10 @@
-//! Drawing a session open full screen (ADR-0083): its conversation as the app shows it, row by
-//! row from the core's view, with the person's prompts, Claude's replies as Markdown, a tool
-//! call on one line with its output folded to a count, a finished turn folded under its
-//! header, and a row's whole output on Enter. Text is wrapped here, so each row's height is
-//! known and the cursor's row is always in sight.
+//! Drawing a session open full screen (ADR-0083), the way Claude Code's terminal shows a
+//! conversation and the app follows it: the person's prompts as `❯` on a band, Claude's
+//! replies after `⏺` as Markdown, a tool call as `⏺` and what it did with `⎿` and the first
+//! lines of its output under it, thinking as `✻`, a finished turn folded under its line, and
+//! the prompt box at the bottom (or, while a request waits, the request's box). Rows come
+//! from the core's view; text is wrapped here, so each row's height is known and the window
+//! scrolls by lines, through a row taller than itself too.
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -144,10 +146,6 @@ fn markdown(text: &str, width: usize) -> Vec<Line<'static>> {
     out
 }
 
-fn line_count(text: &str) -> usize {
-    text.lines().count().max(1)
-}
-
 /// A diff as Claude Code computed it: `=== path` headers, `@@` hunks, `+` and `-` lines.
 fn diff(text: &str, width: usize) -> Vec<Line<'static>> {
     text.lines()
@@ -169,51 +167,51 @@ fn diff(text: &str, width: usize) -> Vec<Line<'static>> {
         .collect()
 }
 
-/// A result folded to one line: its count of lines, or an error's first line.
-fn folded_result(r: &Item, width: usize) -> Vec<Line<'static>> {
-    if r.error {
-        let first = r.text.lines().next().unwrap_or("failed");
-        plain(first, Style::new().fg(Color::Red), width, "  └ ")
-    } else {
-        let n = line_count(&r.text);
-        let diff = r.diff.as_deref().map(|d| {
-            let (add, del) = d.lines().fold((0, 0), |(a, m), l| {
-                if l.starts_with('+') && !l.starts_with("+++") {
-                    (a + 1, m)
-                } else if l.starts_with('-') && !l.starts_with("---") {
-                    (a, m + 1)
-                } else {
-                    (a, m)
-                }
-            });
-            format!(" · +{add} −{del}")
-        });
-        plain(&format!("{n} line{}{}", if n == 1 { "" } else { "s" }, diff.unwrap_or_default()), Style::new().dim(), width, "  └ ")
+/// Lines of a tool's output shown under it before it is opened, as Claude Code shows them.
+const PREVIEW_LINES: usize = 3;
+/// Lines of a diff shown at once, as Claude Code shows an edit.
+const DIFF_LINES: usize = 12;
+/// The band a prompt of the person's sits on.
+const BAND: Color = Color::Indexed(236);
+
+/// `n` more lines, as Claude Code says it.
+fn more(n: usize, width: usize) -> Vec<Line<'static>> {
+    plain(&format!("… +{n} line{} (⏎ to expand)", if n == 1 { "" } else { "s" }), Style::new().dim(), width, "     ")
+}
+
+/// What a tool returned, under its call: `⎿` and its first lines, or an error's in red.
+fn output(r: &Item, open: bool, width: usize) -> Vec<Line<'static>> {
+    let text = r.text.trim_end();
+    let style = if r.error { Style::new().fg(Color::Red) } else { Style::new().dim() };
+    let mut out = Vec::new();
+    let mut lines = text.lines();
+    let first = lines.next().unwrap_or(if r.error { "failed" } else { "(no output)" });
+    out.extend(wrap(&[(first.to_string(), style)], width, Span::raw("  ⎿  ").dim(), Span::raw("     ")));
+    let rest: Vec<&str> = lines.collect();
+    let shown = if open { WHOLE_LINES } else { PREVIEW_LINES.saturating_sub(1) };
+    for l in rest.iter().take(shown) {
+        out.extend(plain(l, style, width, "     "));
     }
+    if rest.len() > shown {
+        out.extend(more(rest.len() - shown, width));
+    }
+    out
 }
 
-fn whole(text: &str, style: Style, width: usize) -> Vec<Line<'static>> {
-    text.lines().take(WHOLE_LINES).flat_map(|l| plain(l, style, width, "    ")).collect()
-}
-
-/// A row's lines, without the gutter.
+/// A row's lines, without the cursor's gutter.
 fn row_lines(r: &Row, open: bool, working: bool, cwd: &str, width: usize, now_ms: i64) -> Vec<Line<'static>> {
     let mut out = Vec::new();
     if let Some(ms) = r.caption_ms {
         out.push(Line::from(format!("── {} ──", ago(ms, now_ms))).dim().centered());
     }
+    let dot = |c: Color| Span::raw("⏺ ").fg(c);
     if r.kind == RowKind::Header {
-        let s = r.summary.clone().unwrap_or_else(|| saarthi_core::rows::TurnSummary {
-            finished: true,
-            worked: String::new(),
-            parts: Vec::new(),
-            failed: 0,
-        });
-        let mut spans = vec![Span::raw(if r.open { "▾ " } else { "▸ " }).dim()];
+        let s = r.summary.clone().unwrap_or(saarthi_core::rows::TurnSummary { finished: true, worked: String::new(), parts: Vec::new(), failed: 0 });
+        let mut spans = vec![Span::raw("✻ ").fg(ACCENT)];
         if working && !s.finished {
-            spans.push(Span::raw("Working…").fg(ACCENT));
+            spans.push(Span::raw("Working…").fg(ACCENT).italic());
         } else {
-            spans.push(Span::raw(format!("Worked for {}", s.worked)));
+            spans.push(Span::raw(format!("Worked for {}", s.worked)).dim());
         }
         for p in &s.parts {
             spans.push(Span::raw(format!(" · {p}")).dim());
@@ -221,103 +219,225 @@ fn row_lines(r: &Row, open: bool, working: bool, cwd: &str, width: usize, now_ms
         if s.failed > 0 {
             spans.push(Span::raw(format!(" · {} failed", s.failed)).fg(Color::Red));
         }
+        if !r.open {
+            spans.push(Span::raw("  (⏎ for every step)").dim());
+        }
+        out.push(Line::from(""));
         out.push(Line::from(spans));
         return out;
     }
     let item = &r.item;
     match item.role {
         Role::User => {
-            if r.caption_ms.is_none() {
-                out.push(Line::from(""));
-            }
-            out.extend(wrap(&[(item.text.clone(), Style::new().bold())], width, Span::raw("❯ ").fg(ACCENT).bold(), Span::raw("  ")));
+            out.push(Line::from(""));
+            let lines = wrap(&[(item.text.clone(), Style::new().fg(Color::White).bg(BAND))], width, Span::raw("❯ ").fg(ACCENT).bold().bg(BAND), Span::raw("  ").bg(BAND));
+            // the band runs the window's width
+            out.extend(lines.into_iter().map(|mut l| {
+                let pad = width.saturating_sub(l.width());
+                l.push_span(Span::raw(" ".repeat(pad)).bg(BAND));
+                l
+            }));
         }
-        Role::Assistant => out.extend(markdown(&item.text, width)),
+        Role::Assistant => {
+            out.push(Line::from(""));
+            let md = markdown(&item.text, width.saturating_sub(2));
+            for (k, l) in md.into_iter().enumerate() {
+                let mut spans = vec![if k == 0 { dot(Color::White) } else { Span::raw("  ") }];
+                spans.extend(l.spans);
+                out.push(Line::from(spans));
+            }
+        }
         Role::Thinking => {
-            out.push(Line::from(vec![Span::raw("∴ Thinking").dim().italic()]));
+            out.push(Line::from(""));
+            out.push(Line::from(vec![Span::raw("✻ ").dim(), Span::raw("Thinking…").dim().italic()]));
             if open {
                 out.extend(whole(&item.text, Style::new().dim().italic(), width));
             }
         }
         Role::Tool => {
-            let verb = Span::styled(format!("{} ", tool_verb(item.tool.clone())), Style::new().fg(Color::Blue).bold());
-            let pad = Span::raw(" ".repeat(verb.width()));
+            out.push(Line::from(""));
             let headline = match item.text.strip_prefix(&format!("{}/", cwd.trim_end_matches('/'))) {
                 Some(rel) if !cwd.is_empty() => rel.to_string(),
                 _ => item.text.clone(),
             };
-            out.extend(wrap(&[(headline, Style::new())], width, verb, pad));
-            if open {
-                if let Some(d) = &item.detail {
-                    out.extend(whole(d, Style::new().dim(), width));
-                }
-                if let Some(res) = &r.result {
-                    if let Some(d) = &res.diff {
-                        out.extend(diff(d, width));
+            let color = match &r.result {
+                Some(res) if res.error => Color::Red,
+                Some(_) => Color::Green,
+                None => Color::DarkGray,
+            };
+            let verb = tool_verb(item.tool.clone());
+            let lead = Span::raw("⏺ ").fg(color);
+            out.extend(wrap(
+                &[(format!("{verb} "), Style::new().bold()), (headline, Style::new())],
+                width,
+                lead,
+                Span::raw("  "),
+            ));
+            if open
+                && let Some(d) = &item.detail
+            {
+                out.extend(whole(d, Style::new().dim(), width));
+            }
+            if let Some(res) = &r.result {
+                match &res.diff {
+                    // An edit shows its diff at once, as Claude Code shows it.
+                    Some(d) => {
+                        out.extend(plain(&diff_summary(d), Style::new().dim(), width, "  ⎿  "));
+                        let lines: Vec<&str> = d.lines().collect();
+                        let shown = if open { WHOLE_LINES } else { DIFF_LINES };
+                        out.extend(diff(&lines.iter().take(shown).copied().collect::<Vec<_>>().join("\n"), width));
+                        if lines.len() > shown {
+                            out.extend(more(lines.len() - shown, width));
+                        }
                     }
-                    out.extend(whole(&res.text, if res.error { Style::new().fg(Color::Red) } else { Style::new() }, width));
+                    None => out.extend(output(res, open, width)),
                 }
-            } else if let Some(res) = &r.result {
-                out.extend(folded_result(res, width));
             }
         }
-        Role::ToolResult => {
-            if open {
-                out.extend(whole(&item.text, Style::new(), width));
-            } else {
-                out.extend(folded_result(item, width));
-            }
-        }
+        Role::ToolResult => out.extend(output(item, open, width)),
         Role::Compaction => {
-            out.push(Line::from("Compaction summary").dim().italic());
+            out.push(Line::from(""));
+            out.push(Line::from(vec![Span::raw("✻ ").dim(), Span::raw("Conversation compacted").dim(), Span::raw("  (⏎ for its summary)").dim()]));
             if open {
-                out.extend(markdown(&item.text, width.saturating_sub(2)));
+                out.extend(markdown(&item.text, width.saturating_sub(4)).into_iter().map(|l| {
+                    let mut spans = vec![Span::raw("    ")];
+                    spans.extend(l.spans);
+                    Line::from(spans)
+                }));
             }
         }
-        Role::System => out.extend(plain(&item.text, Style::new().dim(), width, "")),
-        Role::Daemon => out.extend(plain(&item.text.to_uppercase(), Style::new().fg(Color::Red), width, "")),
+        Role::System => out.extend(plain(&item.text, Style::new().dim(), width, "  ⎿  ")),
+        Role::Daemon => {
+            out.push(Line::from(""));
+            out.extend(wrap(&[(item.text.to_uppercase(), Style::new().fg(Color::Red))], width, dot(Color::Red), Span::raw("  ")));
+        }
         Role::Turn => out.push(Line::from(item.text.clone()).dim().right_aligned()),
     }
     out
 }
 
-/// The open session: its title line, its conversation and what was sent from here, and under
-/// it what of it waits for the person and the prompts the node holds for it.
-pub fn draw(f: &mut Frame, area: Rect, sc: &Screen, o: &OpenedSession, session: Option<&Session>, waiting: &[&PendingRequest], now_ms: i64) {
-    let mut bar: Vec<Line<'static>> = waiting
-        .iter()
-        .map(|p| {
-            Line::from(vec![
-                Span::raw(" ! ").fg(Color::Yellow).bold(),
-                Span::raw(super::state::summary(p)),
-                Span::raw("  a answer/allow · d deny").dim(),
-            ])
-        })
-        .collect();
-    bar.extend(sc.queued.iter().enumerate().map(|(k, (_, text))| {
-        let mut spans = vec![Span::raw(" ⏳ ").dim(), Span::raw(text.lines().next().unwrap_or_default().to_string()).dim()];
-        if k == 0 {
-            spans.push(Span::raw("  u send now · U drop").dim());
+/// "Updated · +2 −1", from a diff's lines.
+fn diff_summary(d: &str) -> String {
+    let (add, del) = d.lines().fold((0, 0), |(a, m), l| {
+        if l.starts_with('+') && !l.starts_with("+++") {
+            (a + 1, m)
+        } else if l.starts_with('-') && !l.starts_with("---") {
+            (a, m + 1)
+        } else {
+            (a, m)
         }
+    });
+    format!("Updated · +{add} −{del}")
+}
+
+fn whole(text: &str, style: Style, width: usize) -> Vec<Line<'static>> {
+    text.lines().take(WHOLE_LINES).flat_map(|l| plain(l, style, width, "     ")).collect()
+}
+
+/// Pads a centered or right-aligned line itself, so the gutter stays at the left edge.
+fn placed(l: Line<'static>, width: usize, gutter: Span<'static>) -> Line<'static> {
+    let room = width.saturating_sub(l.width());
+    let pad = match l.alignment {
+        Some(ratatui::layout::Alignment::Right) => room,
+        Some(ratatui::layout::Alignment::Center) => room / 2,
+        _ => 0,
+    };
+    let mut spans = vec![gutter, Span::raw(" ".repeat(pad))];
+    spans.extend(l.spans);
+    Line::from(spans)
+}
+
+/// The box at the bottom: the prompt being typed, as in Claude Code, or a request of the
+/// session's waiting for an answer.
+fn input_box(sc: &Screen, waiting: &[&PendingRequest], width: usize) -> Vec<Line<'static>> {
+    let inner = width.saturating_sub(4);
+    let edge = |l: &str, r: &str, c: Color| Line::from(Span::raw(format!("{l}{}{r}", "─".repeat(width.saturating_sub(2)))).fg(c));
+    let side = |l: Line<'static>, c: Color| {
+        let pad = inner.saturating_sub(l.width());
+        let mut spans = vec![Span::raw("│ ").fg(c)];
+        spans.extend(l.spans);
+        spans.push(Span::raw(" ".repeat(pad)));
+        spans.push(Span::raw(" │").fg(c));
         Line::from(spans)
-    }));
-    bar.truncate(4);
-    let [title, body, under] = ratatui::layout::Layout::vertical([
+    };
+    let mut out = Vec::new();
+    if let Some(p) = waiting.first() {
+        let c = Color::Yellow;
+        out.push(edge("╭", "╮", c));
+        let question = p.kind() == saarthi_proto::event::v1::PendingKind::Question;
+        for l in wrap(&[(super::state::summary(p), Style::new().bold())], inner, Span::raw(""), Span::raw("")) {
+            out.push(side(l, c));
+        }
+        out.push(side(Line::from(if question { "Claude has a question." } else { "Do you want to proceed?" }), c));
+        let choices = if question { ["Answer it", "Decline, and tell Claude what to do instead"] } else { ["Yes", "No, and tell Claude what to do differently"] };
+        for (k, text) in choices.iter().enumerate() {
+            let on = sc.choice.min(1) == k;
+            let l = Line::from(vec![
+                Span::raw(if on { "❯ " } else { "  " }).fg(ACCENT),
+                Span::raw(format!("{}. {text}", k + 1)),
+            ]);
+            out.push(side(if on { l.fg(ACCENT) } else { l }, c));
+        }
+        out.push(edge("╰", "╯", c));
+        return out;
+    }
+    let c = Color::DarkGray;
+    out.push(edge("╭", "╮", c));
+    let typed = if sc.draft.is_empty() {
+        vec![Line::from(vec![Span::raw("> ").bold(), Span::raw("▏").fg(ACCENT), Span::raw("type a prompt for Claude").dim()])]
+    } else {
+        let mut lines = wrap(&[(sc.draft.clone(), Style::new())], inner, Span::raw("> ").bold(), Span::raw("  "));
+        if let Some(l) = lines.last_mut() {
+            l.push_span(Span::raw("▏").fg(ACCENT));
+        }
+        let skip = lines.len().saturating_sub(6);
+        lines.into_iter().skip(skip).collect()
+    };
+    for l in typed {
+        out.push(side(l, c));
+    }
+    out.push(edge("╰", "╯", c));
+    out
+}
+
+/// The open session: its title line, its conversation, the prompts the node holds and those
+/// sent from here, the box at the bottom and the keys under it.
+pub fn draw(f: &mut Frame, area: Rect, sc: &Screen, o: &OpenedSession, session: Option<&Session>, waiting: &[&PendingRequest], now_ms: i64) {
+    let width = area.width.saturating_sub(2) as usize;
+    let bottom = input_box(sc, waiting, area.width as usize);
+    let mut queued: Vec<Line<'static>> = sc
+        .queued
+        .iter()
+        .map(|(_, text)| Line::from(vec![Span::raw("  ⏳ ").dim(), Span::raw(text.lines().next().unwrap_or_default().to_string()).dim()]))
+        .collect();
+    if !queued.is_empty() {
+        queued.insert(0, Line::from("  queued, for when Claude is next idle (ctrl-u sends the first now, ctrl-k drops it)").dim());
+    }
+    queued.truncate(4);
+    let [title, body, held, boxed, keys] = ratatui::layout::Layout::vertical([
         ratatui::layout::Constraint::Length(1),
         ratatui::layout::Constraint::Min(1),
-        ratatui::layout::Constraint::Length(bar.len() as u16),
+        ratatui::layout::Constraint::Length(queued.len() as u16),
+        ratatui::layout::Constraint::Length(bottom.len() as u16),
+        ratatui::layout::Constraint::Length(1),
     ])
     .areas(area);
-    f.render_widget(Paragraph::new(bar), under);
+    f.render_widget(Paragraph::new(queued), held);
+    f.render_widget(Paragraph::new(bottom), boxed);
+    let hint = if waiting.is_empty() {
+        " esc back · ⏎ send, or fold/open · ↑↓ scroll · ctrl-c interrupt · F1 keys"
+    } else {
+        " ↑↓ or 1 2 choose · ⏎ decide · esc back · F1 keys"
+    };
+    f.render_widget(Paragraph::new(hint).dim(), keys);
+
+    // The title line: the session and what its stream says of it.
     let mut head = Vec::new();
     if let Some(s) = session {
         if !s.title.is_empty() {
             head.push(Span::raw(format!(" {} ", s.title)).bold());
         }
         head.push(Span::raw(format!(" {} ", s.cwd)).dim());
-        if super::state::busy(s) {
-            head.push(Span::raw(" working").fg(ACCENT));
-        }
     } else {
         head.push(Span::raw(format!(" {} ", sc.session)).bold());
         head.push(Span::raw(" ended").dim());
@@ -347,66 +467,157 @@ pub fn draw(f: &mut Frame, area: Rect, sc: &Screen, o: &OpenedSession, session: 
     }
     f.render_widget(Paragraph::new(Line::from(head)), title);
 
-    let view = o.view();
-    let width = body.width.saturating_sub(2) as usize;
-    let height = body.height as usize;
     let working = session.is_some_and(super::state::busy);
-    let cwd = session.map(|s| s.cwd.clone()).unwrap_or_default();
-    let lines_of = |r: &Row| -> Vec<Line<'static>> { row_lines(r, sc.expanded.contains(&r.key), working, &cwd, width, now_ms) };
-    let mut out: Vec<Line<'static>> = Vec::new();
+    let height = body.height as usize;
+    // What follows the rows: prompts sent from here not yet in the transcript, and Claude at
+    // work.
+    let mut tail: Vec<Line<'static>> = Vec::new();
+    for p in o.sending() {
+        tail.push(Line::from(""));
+        tail.extend(wrap(&[(p.text, Style::new().dim())], width, Span::raw("❯ ").dim(), Span::raw("  ")));
+        tail.push(Line::from("sent, not yet in the transcript").dim().right_aligned());
+    }
+    if working && waiting.is_empty() {
+        let frames = ['·', '✢', '✳', '✶', '✻', '✽'];
+        let frame = frames[((now_ms / 1000) as usize) % frames.len()];
+        tail.push(Line::from(""));
+        tail.push(Line::from(vec![Span::raw(format!("{frame} ")).fg(ACCENT), Span::raw("Working…").fg(ACCENT).italic(), Span::raw("  (ctrl-c to interrupt)").dim()]));
+    }
+    let tail: Vec<Line<'static>> = tail.into_iter().map(|l| placed(l, width, Span::raw("  "))).collect();
+
     if sc.rows == 0 {
-        out.push(Line::from("Nothing here yet: the conversation appears as the session's transcript is written.").dim());
-    } else {
-        let cursor = sc.cursor.min(sc.rows - 1);
-        // From the top row kept, or, following the end, as many rows above the cursor as fit.
-        let mut top = sc.top.get().min(cursor);
-        let heights = |from: usize, to: usize| -> usize {
-            view.rows(from as u32, (to + 1 - from) as u32).iter().map(|r| lines_of(r).len()).sum()
-        };
-        while top < cursor && heights(top, cursor) > height {
-            top += 1;
-        }
-        if sc.follow {
-            while top > 0 && heights(top - 1, cursor) <= height {
-                top -= 1;
-            }
-        }
-        sc.top.set(top);
-        let mut at = top;
-        'fill: while at < sc.rows {
-            for r in view.rows(at as u32, 40) {
-                let gutter = if at == cursor { Span::raw("▌ ").fg(ACCENT) } else { Span::raw("  ") };
-                for l in lines_of(&r) {
-                    // Centered and right-aligned lines are padded here, so the gutter stays
-                    // at the left edge.
-                    let room = width.saturating_sub(l.width());
-                    let pad = match l.alignment {
-                        Some(ratatui::layout::Alignment::Right) => room,
-                        Some(ratatui::layout::Alignment::Center) => room / 2,
-                        _ => 0,
-                    };
-                    let mut spans = vec![gutter.clone(), Span::raw(" ".repeat(pad))];
-                    spans.extend(l.spans);
-                    out.push(Line::from(spans));
-                }
-                at += 1;
-                if out.len() >= height {
-                    break 'fill;
-                }
-            }
-        }
+        let mut lines = vec![Line::from("  Nothing here yet: the conversation appears as the session's transcript is written.").dim()];
+        lines.extend(tail);
+        f.render_widget(Paragraph::new(lines), body);
+        return;
     }
-    // Prompts sent from here, until the transcript has them.
+    let view = o.view();
+    let cwd = session.map(|s| s.cwd.clone()).unwrap_or_default();
+    let n = sc.rows;
+    let cursor = sc.cursor.min(n - 1);
+    let mut memo: std::collections::HashMap<usize, Vec<Line<'static>>> = std::collections::HashMap::new();
+    let mut lines_of = |i: usize| -> Vec<Line<'static>> {
+        memo.entry(i)
+            .or_insert_with(|| {
+                view.rows(i as u32, 1)
+                    .first()
+                    .map(|r| row_lines(r, sc.expanded.contains(&r.key), working, &cwd, width, now_ms))
+                    .unwrap_or_default()
+            })
+            .clone()
+    };
+    let (mut tr, mut tl) = (sc.top_row.get().min(n - 1), sc.top_line.get());
     if sc.follow {
-        for p in o.sending() {
-            out.extend(wrap(&[(p.text, Style::new().dim())], width, Span::raw("  ❯ ").dim(), Span::raw("    ")));
-            out.push(Line::from(format!("{}sent ✓", " ".repeat(width.saturating_sub(4)))).dim());
+        // From the end, as many lines as fit above the tail.
+        let mut need = height as isize - tail.len() as isize;
+        let mut i = n;
+        while i > 0 && need > 0 {
+            i -= 1;
+            need -= lines_of(i).len() as isize;
+        }
+        tr = i;
+        tl = if need < 0 { (-need) as usize } else { 0 };
+    } else {
+        // Scroll by the lines asked for, across rows.
+        let mut s = sc.scroll.replace(0);
+        while s > 0 {
+            if tl + 1 < lines_of(tr).len() {
+                tl += 1;
+            } else if tr + 1 < n {
+                tr += 1;
+                tl = 0;
+            } else {
+                break;
+            }
+            s -= 1;
+        }
+        while s < 0 {
+            if tl > 0 {
+                tl -= 1;
+            } else if tr > 0 {
+                tr -= 1;
+                tl = lines_of(tr).len().saturating_sub(1);
+            } else {
+                break;
+            }
+            s += 1;
+        }
+        tl = tl.min(lines_of(tr).len().saturating_sub(1));
+        // The cursor's row in sight: above the top, it starts the window; below the bottom,
+        // it ends it, or starts it when it is taller.
+        if cursor < tr {
+            (tr, tl) = (cursor, 0);
+        } else {
+            let mut before = lines_of(tr).len().saturating_sub(tl);
+            for i in tr + 1..cursor {
+                before += lines_of(i).len();
+                if before >= height {
+                    break;
+                }
+            }
+            let own = lines_of(cursor).len();
+            if cursor > tr && before + 1 > height.saturating_sub(1) {
+                if own >= height {
+                    (tr, tl) = (cursor, 0);
+                } else {
+                    // back from the cursor's end by a window's lines
+                    let mut need = height as isize - own as isize;
+                    let mut i = cursor;
+                    while i > 0 && need > 0 {
+                        i -= 1;
+                        need -= lines_of(i).len() as isize;
+                    }
+                    tr = i;
+                    tl = if need < 0 { (-need) as usize } else { 0 };
+                }
+            }
         }
     }
-    // Following the end, the last lines show; otherwise the first.
-    let skip = if sc.follow { out.len().saturating_sub(height) } else { 0 };
-    let shown: Vec<Line<'static>> = out.into_iter().skip(skip).take(height).collect();
-    f.render_widget(Paragraph::new(shown), body);
+    sc.scroll.set(0);
+    sc.top_row.set(tr);
+    sc.top_line.set(tl);
+    // The window's lines, the cursor's row marked in the gutter.
+    let mut out: Vec<Line<'static>> = Vec::new();
+    let mut cursor_first = None;
+    let mut cursor_last = None;
+    let mut i = tr;
+    let mut skip = tl;
+    while i < n && out.len() < height {
+        let gutter = if i == cursor { Span::raw("▌ ").fg(ACCENT) } else { Span::raw("  ") };
+        let rows = lines_of(i);
+        let total = rows.len();
+        for (k, l) in rows.into_iter().enumerate().skip(skip) {
+            if out.len() >= height {
+                break;
+            }
+            if i == cursor {
+                cursor_first.get_or_insert(k);
+                cursor_last = Some(k);
+            }
+            out.push(placed(l, width, gutter.clone()));
+        }
+        if i == cursor && cursor_last.is_some_and(|k| k + 1 < total) {
+            cursor_last = Some(cursor_last.unwrap());
+            sc.below.set(true);
+        } else if i == cursor {
+            sc.below.set(false);
+        }
+        skip = 0;
+        i += 1;
+    }
+    sc.above.set(cursor == tr && tl > 0 && cursor_first.is_some());
+    if cursor_first.is_none() {
+        sc.below.set(false);
+    }
+    if i >= n {
+        for l in tail {
+            if out.len() >= height {
+                break;
+            }
+            out.push(l);
+        }
+    }
+    f.render_widget(Paragraph::new(out), body);
 }
 
 #[cfg(test)]
@@ -428,7 +639,7 @@ mod tests {
     }
 
     #[test]
-    fn markdown_becomes_lines_and_a_tool_folds_to_its_count() {
+    fn markdown_becomes_lines_and_a_tool_shows_the_first_lines_of_its_output() {
         let md = markdown("# Head\n- one\n```\ncode\n```", 40);
         assert_eq!(text(&md), vec!["Head", "", "• one", "", "│ code"]);
         let item = |role, text: &str| Item { seq: 1, time_ms: 0, role, tool: "Bash".into(), text: text.into(), detail: None, diff: None, error: false };
@@ -436,13 +647,16 @@ mod tests {
             kind: RowKind::Shown,
             key: "1-1".into(),
             item: item(Role::Tool, "cargo test"),
-            result: Some(item(Role::ToolResult, "a\nb\nc")),
+            result: Some(item(Role::ToolResult, "a\nb\nc\nd\ne")),
             turn_start: 1,
             open: false,
             summary: None,
             caption_ms: None,
         };
-        assert_eq!(text(&row_lines(&row, false, false, "", 40, 0)), vec!["Ran cargo test", "  └ 3 lines"]);
-        assert_eq!(text(&row_lines(&row, true, false, "", 40, 0)), vec!["Ran cargo test", "    a", "    b", "    c"]);
+        assert_eq!(
+            text(&row_lines(&row, false, false, "", 40, 0)),
+            vec!["", "⏺ Ran cargo test", "  ⎿  a", "     b", "     c", "     … +2 lines (⏎ to expand)"]
+        );
+        assert_eq!(text(&row_lines(&row, true, false, "", 40, 0)).len(), 7);
     }
 }
