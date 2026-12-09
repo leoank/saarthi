@@ -18,7 +18,7 @@ use saarthi_core::{Item, Role};
 use saarthi_proto::event::v1::{PendingRequest, Session};
 use unicode_width::UnicodeWidthChar;
 
-use super::state::Screen;
+use super::state::{Mode, Question, Screen};
 use super::view::{ACCENT, ago};
 
 /// Lines of a tool's output or a diff shown when a row is opened whole, at most.
@@ -347,9 +347,57 @@ fn placed(l: Line<'static>, width: usize, gutter: Span<'static>) -> Line<'static
     Line::from(spans)
 }
 
+/// A question as Claude Code asks it: the question, each option numbered with its
+/// description under it, and the person's own answer after them; ↑↓ move, a number picks.
+pub fn question_lines(
+    questions: &[Question],
+    at: usize,
+    cursor: usize,
+    picks: &[std::collections::BTreeSet<usize>],
+    own: &[String],
+    width: usize,
+) -> Vec<Line<'static>> {
+    let Some(q) = questions.get(at) else { return Vec::new() };
+    let mut out = Vec::new();
+    let count = if questions.len() > 1 { format!("  ({} of {})", at + 1, questions.len()) } else { String::new() };
+    out.extend(wrap(&[(q.text.clone(), Style::new().bold()), (count, Style::new().dim())], width, Span::raw(""), Span::raw("")));
+    out.push(Line::from(""));
+    for (i, (label, desc)) in q.options.iter().enumerate() {
+        let on = i == cursor;
+        let tick = if q.multi { if picks.get(at).is_some_and(|p| p.contains(&i)) { "[x] " } else { "[ ] " } } else { "" };
+        let style = if on { Style::new().fg(ACCENT).bold() } else { Style::new() };
+        out.extend(wrap(
+            &[(format!("{}. {tick}{label}", i + 1), style)],
+            width,
+            Span::styled(if on { "❯ " } else { "  " }, style),
+            Span::raw("     "),
+        ));
+        if !desc.is_empty() {
+            out.extend(plain(desc, Style::new().dim(), width, "     "));
+        }
+    }
+    let typing = cursor == q.options.len();
+    let typed = own.get(at).cloned().unwrap_or_default();
+    let style = if typing { Style::new().fg(ACCENT).bold() } else { Style::new().dim() };
+    let mut pieces = vec![(format!("{}. ", q.options.len() + 1), style)];
+    if typed.is_empty() && !typing {
+        pieces.push(("Type your own answer".into(), Style::new().dim()));
+    } else {
+        pieces.push((typed, Style::new()));
+        if typing {
+            pieces.push(("▏".into(), Style::new().fg(ACCENT)));
+        }
+    }
+    out.extend(wrap(&pieces, width, Span::styled(if typing { "❯ " } else { "  " }, style), Span::raw("     ")));
+    out.push(Line::from(""));
+    let keys = if q.multi { "↑↓ move · space or a number ticks · ⏎ next · esc back" } else { "↑↓ move · a number or ⏎ picks · esc back" };
+    out.push(Line::from(keys).dim());
+    out
+}
+
 /// The box at the bottom: the prompt being typed, as in Claude Code, or a request of the
 /// session's waiting for an answer.
-fn input_box(sc: &Screen, waiting: &[&PendingRequest], width: usize) -> Vec<Line<'static>> {
+fn input_box(sc: &Screen, waiting: &[&PendingRequest], mode: &Mode, width: usize) -> Vec<Line<'static>> {
     let inner = width.saturating_sub(4);
     let edge = |l: &str, r: &str, c: Color| Line::from(Span::raw(format!("{l}{}{r}", "─".repeat(width.saturating_sub(2)))).fg(c));
     let side = |l: Line<'static>, c: Color| {
@@ -361,6 +409,29 @@ fn input_box(sc: &Screen, waiting: &[&PendingRequest], width: usize) -> Vec<Line
         Line::from(spans)
     };
     let mut out = Vec::new();
+    // A question: answered in the box, as it is asked, or shown there before the first key.
+    let question = waiting.first().filter(|p| p.kind() == saarthi_proto::event::v1::PendingKind::Question);
+    let answering = match mode {
+        Mode::Answer { pending, questions, at, cursor, picks, own, .. } if question.is_some_and(|p| &p.id == pending) => {
+            Some(question_lines(questions, *at, *cursor, picks, own, inner))
+        }
+        _ => None,
+    };
+    if let Some(p) = question {
+        let lines = answering.unwrap_or_else(|| {
+            let qs = super::state::questions(&p.tool_input_json);
+            let picks = vec![Default::default(); qs.len()];
+            let own = vec![String::new(); qs.len()];
+            question_lines(&qs, 0, 0, &picks, &own, inner)
+        });
+        let c = Color::Yellow;
+        out.push(edge("╭", "╮", c));
+        for l in lines {
+            out.push(side(l, c));
+        }
+        out.push(edge("╰", "╯", c));
+        return out;
+    }
     if let Some(p) = waiting.first() {
         let c = Color::Yellow;
         out.push(edge("╭", "╮", c));
@@ -402,9 +473,21 @@ fn input_box(sc: &Screen, waiting: &[&PendingRequest], width: usize) -> Vec<Line
 
 /// The open session: its title line, its conversation, the prompts the node holds and those
 /// sent from here, the box at the bottom and the keys under it.
-pub fn draw(f: &mut Frame, area: Rect, sc: &Screen, o: &OpenedSession, session: Option<&Session>, waiting: &[&PendingRequest], now_ms: i64) {
+#[allow(clippy::too_many_arguments)]
+pub fn draw(
+    f: &mut Frame,
+    area: Rect,
+    sc: &Screen,
+    mode: &Mode,
+    o: &OpenedSession,
+    session: Option<&Session>,
+    waiting: &[&PendingRequest],
+    now_ms: i64,
+) {
     let width = area.width.saturating_sub(2) as usize;
-    let bottom = input_box(sc, waiting, area.width as usize);
+    let mut bottom = input_box(sc, waiting, mode, area.width as usize);
+    // the conversation keeps a few lines however tall the box
+    bottom.truncate((area.height as usize).saturating_sub(6).max(3));
     let mut queued: Vec<Line<'static>> = sc
         .queued
         .iter()
@@ -426,6 +509,8 @@ pub fn draw(f: &mut Frame, area: Rect, sc: &Screen, o: &OpenedSession, session: 
     f.render_widget(Paragraph::new(bottom), boxed);
     let hint = if waiting.is_empty() {
         " esc back · ⏎ send, or fold/open · ↑↓ scroll · ctrl-c interrupt · F1 keys"
+    } else if waiting[0].kind() == saarthi_proto::event::v1::PendingKind::Question {
+        " answer in the box · PgUp PgDn scroll · esc back · F1 keys"
     } else {
         " ↑↓ or 1 2 choose · ⏎ decide · esc back · F1 keys"
     };

@@ -1,37 +1,48 @@
 # The terminal app
 
-`saarthi tui` shows the hub in a terminal: every node with its live sessions, what waits
-for you, your Claude accounts, and any session's conversation, on whichever machine it
-runs. It reads the same `~/.config/saarthi/ctl.toml` as [saarthi ctl](ctl.md), and takes
-`--hub` and `--token-file` the same way.
+`saarthi tui` is the hub as an app in the terminal: the sessions on every machine and what
+waits for you, any session's conversation full screen, your machines and your Claude
+accounts. It reads the same `~/.config/saarthi/ctl.toml` as [saarthi ctl](ctl.md), and
+takes `--hub` and `--token-file` the same way.
 
 ```console
 $ saarthi tui
 ```
 
 ```text
- saarthi ghost001:7700
-╭ Sessions ──────────────────────────────────╮╭ Waiting (1) ─────────────────────╮
-│▾ ● ghost001  online · 1 live · account work││Bash  nix flake check             │
-│    ◐ saarthi  ~/workspace                  ││  rogue / neusis · 10 min ago     │
-│      working · terminal · 10 min ago · work││                                  │
-│▾ ● rogue  online · 1 live · account work   ││                                  │
-│    ! neusis  ~/workspace/hub/leoank        ││                                  │
-│      waiting for you · terminal · 10 min ago││                                 │
-│▸ ○ curiosity  offline                      ││                                  │
-╰────────────────────────────────────────────╯╰──────────────────────────────────╯
+ ◆ saarthi   1 Agents   2 History   3 Machines   4 Accounts                  ● ghost001:7700
+───────────────────────────────────────────────────────────────────────────────────────────
+ ● 2/3 machines up · 2 live sessions · 1 waiting for you      filter: all sessions (coming)
+
+  ── waiting for you ───────────────────────────────────────────────────────────────── 1
+▌  ! Bash  nix flake check
+     neusis · rogue · 10 min ago   ⏎ open · a allow · d deny
+
+  ── working ───────────────────────────────────────────────────────────────────────── 1
+  ◐ Fix the word count test                                                     working
+    tally:main · ghost001 · headless · 10 min ago · work
+    The test now passes. python3 -m unittest runs 1 test with no failures.
  work 5h 3% · 7d 37% · 399d left
- ↑↓ move  ⏎ open  space fold node  p prompt  i interrupt  x kill  n new  tab waiting  ? help  q quit
+ ↑↓ move · ⏎ open · p prompt · a/d answer · i interrupt · x end · n new · 1-4 tabs · ? keys
 ```
 
-On the left, each node with its default account, and under it its live sessions: `◐`
-working, `!` waiting for you, `·` idle, then how it was started (*terminal* for `saarthi
-run`, *headless* for one started from the app or here, *bare* for plain `claude`) and the
-account it runs under. Space on a node folds its sessions away.
+Four places, along the top; `1` to `4` or Tab move between them.
 
-On the right, the permission requests and questions waiting, the oldest first. Tab moves
-between the two. The line under them is each Claude account's 5-hour and 7-day usage and
-the days until its token expires, red in the last month.
+- **Agents**, the home: what waits for you first (permission requests and Claude's
+  questions), then the live sessions at work and those ready for a prompt, each a card with
+  its title, its directory and branch, the machine, how it was started (*terminal* for
+  `saarthi run`, *headless* for one started from the app or here, *bare* for plain
+  `claude`), its account and the start of Claude's last reply. Enter opens a session, or a
+  request's session, where the box at the bottom asks the request.
+- **History**: coming. Ended sessions by machine and day, search and resume; until then
+  `saarthi ctl history`, `saarthi ctl search` or the app.
+- **Machines**: each machine online or when it was last seen, its version, live sessions,
+  default account, whether it holds shells, and where it starts sessions. Its health and
+  keep-awake from here are coming.
+- **Accounts**: each Claude account's 5-hour and 7-day usage as bars, when its token
+  expires and its default model. Changing them from here is coming.
+
+The line above the keys says what just happened, or else each account's usage.
 
 ## A session's conversation
 
@@ -60,7 +71,9 @@ do; move up and it stays where you are. A reply taller than the window scrolls l
 As in Claude Code you type straight into the box at the bottom and Enter sends; with the
 box empty, Enter folds or opens the row under the cursor. While a request of the session's
 waits, the box asks it instead: *Do you want to proceed?* with *1. Yes* and *2. No, and tell
-Claude what to do differently*. Prompts the node holds for when Claude is next idle show
+Claude what to do differently*; a question of Claude's shows every option with its
+description and *Type your own answer* after them, as Claude Code asks it (↑↓ and Enter, or
+an option's number; type on the last line for your own words). Prompts the node holds for when Claude is next idle show
 above the box.
 
 The title line has the session's directory, the account it runs under, the model and
@@ -76,13 +89,13 @@ same way.
 
 | Where | Key | Does |
 |---|---|---|
-| a session | Enter | open it |
-| | `p` | send it a prompt |
+| Agents | ↑↓ | move between requests and sessions |
+| | Enter | open the session (a request: its session, where the box asks it) |
+| | `a`, `d` | allow or answer, or deny, the request (on a session, its first) |
+| | `p` | send the session a prompt |
 | | `i` | interrupt its turn (a terminal session needs `saarthi run`) |
 | | `x` | end it, after a `y` |
-| a request | `a` or Enter | allow it |
-| | `d` | deny it, with a message Claude sees (optional) |
-| a question | Enter | answer it: ↑↓ picks, space ticks for a multi-select, Enter moves on and sends after the last |
+| a question | ↑↓, a number, Enter | pick, or type on *Type your own answer*; Enter moves on and sends after the last; space ticks for a multi-select |
 | an open session | typing | goes into the prompt box; Enter sends it, Ctrl-J starts a new line, Ctrl-W deletes a word, Esc clears it |
 | | Enter (box empty) | on a turn's line, fold or open the turn; on a tool call, thinking or a compaction, show it whole or fold it again |
 | | ↑↓ | a row; through a row taller than the window, a line; above the first row, older lines come in |
@@ -95,7 +108,8 @@ same way.
 | | ↑↓ or 1 2, Enter | in a request's box: choose, decide (No asks what to tell Claude) |
 | | F1 | the keys |
 | | Esc | back to the dashboard; Ctrl-Q quits |
-| anywhere | `n` | start a session: node, directory (made if missing), prompt, model, permissions and account; ←→ changes a choice |
+| anywhere | `1`–`4`, Tab | Agents, History, Machines, Accounts |
+| | `n` | start a session: machine, directory (made if missing), prompt, model, permissions and account; ←→ changes a choice |
 | | `r` | reload everything |
 | | `?` | the keys |
 | | `q` | quit (Ctrl-C from a session) |

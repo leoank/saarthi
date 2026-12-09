@@ -26,16 +26,37 @@ pub const MODES: [(&str, &str); 4] = [
     ("bypass", "bypassPermissions"),
 ];
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Pane {
-    Sessions,
-    Waiting,
+/// The app's places, as tabs along the top: the agents (home), the history of ended
+/// sessions, the machines and the Claude accounts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Tab {
+    #[default]
+    Agents,
+    History,
+    Machines,
+    Accounts,
 }
 
-/// A line of the sessions pane.
+impl Tab {
+    pub const ALL: [Tab; 4] = [Tab::Agents, Tab::History, Tab::Machines, Tab::Accounts];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Tab::Agents => "Agents",
+            Tab::History => "History",
+            Tab::Machines => "Machines",
+            Tab::Accounts => "Accounts",
+        }
+    }
+}
+
+/// A line of the agents list: a section's heading, a request waiting for the person, or a
+/// live session.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Row {
-    Node(String),
+    /// "waiting for you", "working", "ready", and how many are under it.
+    Section(&'static str, usize),
+    Waiting(String, String),
     Session(String, String),
 }
 
@@ -74,8 +95,11 @@ pub enum Mode {
         pending: String,
         questions: Vec<Question>,
         at: usize,
+        /// On an option, or one past the last: the person's own answer.
         cursor: usize,
         picks: Vec<BTreeSet<usize>>,
+        /// What the person typed as their own answer to each question.
+        own: Vec<String>,
     },
     New(NewForm),
     /// The model an open session replies with, picked from [`SESSION_MODELS`].
@@ -172,8 +196,7 @@ pub struct State {
     pub sessions: HashMap<(String, String), Session>,
     pub pending: Vec<(String, PendingRequest)>,
     pub tokens: Vec<ClaudeToken>,
-    pub folded: HashSet<String>,
-    pub focus: Option<Pane>,
+    pub tab: Tab,
     pub row: usize,
     pub waiting: usize,
     pub mode: Option<Mode>,
@@ -186,14 +209,9 @@ impl State {
     pub fn new(hub: &str) -> Self {
         Self {
             hub: hub.to_string(),
-            focus: Some(Pane::Sessions),
             mode: Some(Mode::Normal),
             ..Default::default()
         }
-    }
-
-    pub fn focus(&self) -> Pane {
-        self.focus.unwrap_or(Pane::Sessions)
     }
 
     pub fn mode(&self) -> &Mode {
@@ -275,14 +293,22 @@ impl State {
         s
     }
 
+    /// The agents list, as the app's home: what waits for the person first, then the live
+    /// sessions at work, then those ready for a prompt, each newest first.
     pub fn rows(&self) -> Vec<Row> {
         let mut rows = Vec::new();
-        for n in self.sorted_nodes() {
-            rows.push(Row::Node(n.id.clone()));
-            if !self.folded.contains(&n.id) {
-                for s in self.sessions_of(&n.id) {
-                    rows.push(Row::Session(n.id.clone(), s.id.clone()));
-                }
+        let waiting = self.waiting();
+        if !waiting.is_empty() {
+            rows.push(Row::Section("waiting for you", waiting.len()));
+            rows.extend(waiting.iter().map(|(n, p)| Row::Waiting(n.clone(), p.id.clone())));
+        }
+        let mut live: Vec<&Session> = self.sessions.values().collect();
+        live.sort_by(|a, b| b.started_ms.cmp(&a.started_ms).then(a.id.cmp(&b.id)));
+        for (label, working) in [("working", true), ("ready", false)] {
+            let these: Vec<&&Session> = live.iter().filter(|s| busy(s) == working).collect();
+            if !these.is_empty() {
+                rows.push(Row::Section(label, these.len()));
+                rows.extend(these.iter().map(|s| Row::Session(s.node_id.clone(), s.id.clone())));
             }
         }
         rows
@@ -302,19 +328,46 @@ impl State {
             .count()
     }
 
+    /// Keeps the cursor on a row it can be on: not a section's heading.
     fn clamp(&mut self) {
-        self.row = self.row.min(self.rows().len().saturating_sub(1));
+        let rows = self.rows();
+        self.row = self.row.min(rows.len().saturating_sub(1));
+        if matches!(rows.get(self.row), Some(Row::Section(..))) {
+            self.row = (self.row + 1..rows.len())
+                .find(|i| !matches!(rows[*i], Row::Section(..)))
+                .or_else(|| (0..self.row).rev().find(|i| !matches!(rows[*i], Row::Section(..))))
+                .unwrap_or(0);
+        }
         self.waiting = self.waiting.min(self.pending.len().saturating_sub(1));
+    }
+
+    /// Moves the cursor a row, over sections' headings.
+    fn step(&mut self, down: bool) {
+        let rows = self.rows();
+        let next = if down {
+            (self.row + 1..rows.len()).find(|i| !matches!(rows[*i], Row::Section(..)))
+        } else {
+            (0..self.row).rev().find(|i| !matches!(rows[*i], Row::Section(..)))
+        };
+        if let Some(i) = next {
+            self.row = i;
+        }
     }
 
     pub fn say(&mut self, text: impl Into<String>, error: bool) {
         self.status = Some((text.into(), error));
     }
 
+    /// The session under the cursor: a session's row, or the session a request is from.
     fn selected_session(&self) -> Option<(String, String)> {
         match self.rows().get(self.row)? {
             Row::Session(n, s) => Some((n.clone(), s.clone())),
-            Row::Node(_) => None,
+            Row::Waiting(n, id) => self
+                .pending
+                .iter()
+                .find(|(pn, p)| pn == n && &p.id == id)
+                .map(|(n, p)| (n.clone(), p.session_id.clone())),
+            Row::Section(..) => None,
         }
     }
 
@@ -349,7 +402,8 @@ impl State {
                 at,
                 cursor,
                 picks,
-            } => answer(node, pending, questions, at, cursor, picks, key),
+                own,
+            } => answer(node, pending, questions, at, cursor, picks, own, key),
             Mode::New(form) => self.new_form(form, key),
             Mode::Model { node, session, at } => match key {
                 Key::Up | Key::Char('k') => (Mode::Model { node, session, at: at.saturating_sub(1) }, None),
@@ -363,54 +417,64 @@ impl State {
     }
 
     fn normal(&mut self, key: Key) -> (Mode, Option<Action>) {
-        let pane = self.focus();
         match key {
-            Key::Char('q') | Key::Ctrl('c') => return (Mode::Normal, Some(Action::Quit)),
-            Key::Char('?') => return (Mode::Help, None),
+            Key::Char('q') | Key::Ctrl('c') | Key::Ctrl('q') => return (Mode::Normal, Some(Action::Quit)),
+            Key::Char('?') | Key::F1 => return (Mode::Help, None),
             Key::Char('r') => return (Mode::Normal, Some(Action::Reload)),
-            Key::Tab => {
-                self.focus = Some(match pane {
-                    Pane::Sessions => Pane::Waiting,
-                    Pane::Waiting => Pane::Sessions,
-                });
+            Key::Char(c @ '1'..='4') => {
+                self.tab = Tab::ALL[c as usize - '1' as usize];
+                return (Mode::Normal, None);
             }
-            Key::Up | Key::Char('k') => match pane {
-                Pane::Sessions => self.row = self.row.saturating_sub(1),
-                Pane::Waiting => self.waiting = self.waiting.saturating_sub(1),
-            },
-            Key::Down | Key::Char('j') => match pane {
-                Pane::Sessions => self.row += 1,
-                Pane::Waiting => self.waiting += 1,
-            },
+            Key::Tab | Key::BackTab => {
+                let i = Tab::ALL.iter().position(|t| *t == self.tab).unwrap_or(0);
+                let n = Tab::ALL.len();
+                self.tab = Tab::ALL[if key == Key::Tab { (i + 1) % n } else { (i + n - 1) % n }];
+                return (Mode::Normal, None);
+            }
             Key::Char('n') => {
                 if self.spawnable().is_empty() {
-                    self.say("no connected node allows starting sessions", true);
-                } else {
-                    return (Mode::New(self.form(0)), None);
+                    self.say("no connected machine allows starting sessions", true);
+                    return (Mode::Normal, None);
                 }
+                return (Mode::New(self.form(0)), None);
             }
             _ => {}
         }
-        let action = match pane {
-            Pane::Sessions => self.session_key(key),
-            Pane::Waiting => self.waiting_key(key),
+        if self.tab != Tab::Agents {
+            return (Mode::Normal, None);
+        }
+        match key {
+            Key::Up | Key::Char('k') => self.step(false),
+            Key::Down | Key::Char('j') => self.step(true),
+            _ => {}
+        }
+        let action = match self.rows().get(self.row).cloned() {
+            Some(Row::Waiting(node, id)) => self.request_key(node, id, key),
+            Some(Row::Session(node, session)) => self.session_key(node, session, key),
+            _ => (Mode::Normal, None),
         };
         self.clamp();
         action
     }
 
-    fn session_key(&mut self, key: Key) -> (Mode, Option<Action>) {
-        if let Some(Row::Node(id)) = self.rows().get(self.row).cloned()
-            && matches!(key, Key::Enter | Key::Char(' '))
-        {
-            if !self.folded.remove(&id) {
-                self.folded.insert(id);
-            }
-            return (Mode::Normal, None);
+    /// A request under the cursor: Enter opens its session, where the box asks it (or asks
+    /// it here when its session is not listed); `a` allows or answers it, `d` denies it.
+    fn request_key(&mut self, node: String, id: String, key: Key) -> (Mode, Option<Action>) {
+        self.waiting = self.waiting().iter().position(|(n, p)| n == &node && p.id == id).unwrap_or(0);
+        match key {
+            Key::Enter => match self.selected_session() {
+                Some((node, session)) if self.sessions.contains_key(&(node.clone(), session.clone())) => {
+                    (Mode::Normal, Some(Action::Open { node, session }))
+                }
+                _ => self.waiting_key(Key::Enter),
+            },
+            Key::Char('a') => self.waiting_key(Key::Enter),
+            Key::Char('d') => self.waiting_key(Key::Char('d')),
+            _ => (Mode::Normal, None),
         }
-        let Some((node, session)) = self.selected_session() else {
-            return (Mode::Normal, None);
-        };
+    }
+
+    fn session_key(&mut self, node: String, session: String, key: Key) -> (Mode, Option<Action>) {
         match key {
             Key::Enter => (Mode::Normal, Some(Action::Open { node, session })),
             Key::Char('p') => (
@@ -422,6 +486,17 @@ impl State {
             ),
             Key::Char('i') => (Mode::Normal, Some(Action::Interrupt { node, session })),
             Key::Char('x') => (Mode::ConfirmKill { node, session }, None),
+            Key::Char('a') | Key::Char('d') => {
+                let first = self
+                    .waiting()
+                    .iter()
+                    .find(|(n, p)| n == &node && p.session_id == session)
+                    .map(|(_, p)| p.id.clone());
+                match first {
+                    Some(id) => self.request_key(node, id, key),
+                    None => (Mode::Normal, None),
+                }
+            }
             _ => (Mode::Normal, None),
         }
     }
@@ -474,6 +549,23 @@ impl State {
             .into_iter()
             .find(|(n, p)| n == &node && p.session_id == session)
             .map(|(_, p)| p.id.clone());
+        let question = asked.as_ref().is_some_and(|id| {
+            self.pending.iter().any(|(_, p)| &p.id == id && p.kind() == PendingKind::Question)
+        });
+        if let Some(id) = asked.clone()
+            && question
+            && !matches!(key, Key::Esc | Key::F1 | Key::Ctrl(_) | Key::PageUp | Key::PageDown | Key::Home | Key::End)
+        {
+            // The question in the box, as Claude Code asks it: the key goes to its answer.
+            self.waiting = self.waiting().iter().position(|(_, p)| p.id == id).unwrap_or(0);
+            let (mode, _) = self.waiting_key(Key::Enter);
+            return match mode {
+                Mode::Answer { node, pending, questions, at, cursor, picks, own } => {
+                    answer(node, pending, questions, at, cursor, picks, own, key)
+                }
+                other => (other, None),
+            };
+        }
         if let Some(id) = asked
             && matches!(key, Key::Up | Key::Down | Key::Enter | Key::Char('1' | '2' | 'y' | 'n'))
         {
@@ -622,6 +714,7 @@ impl State {
                     return (Mode::Normal, None);
                 }
                 let picks = vec![BTreeSet::new(); questions.len()];
+                let own = vec![String::new(); questions.len()];
                 (
                     Mode::Answer {
                         node,
@@ -630,6 +723,7 @@ impl State {
                         at: 0,
                         cursor: 0,
                         picks,
+                        own,
                     },
                     None,
                 )
@@ -780,9 +874,11 @@ fn input(purpose: Purpose, mut text: String, key: Key) -> (Mode, Option<Action>)
     }
 }
 
-/// Up and down pick an option, space ticks one of a multi-select, Enter takes the
-/// highlighted option of a single-select (or the ticked ones) and moves to the next
-/// question; after the last it sends every answer.
+/// As Claude Code asks: ↑↓ move over the options and, after them, the person's own answer;
+/// a number picks its option; space ticks one of a multi-select; on the own answer, typing
+/// writes it. Enter takes the option under the cursor (or the ticked ones, or what was
+/// typed) and moves to the next question; after the last it sends every answer.
+#[allow(clippy::too_many_arguments)]
 fn answer(
     node: String,
     pending: String,
@@ -790,57 +886,65 @@ fn answer(
     mut at: usize,
     mut cursor: usize,
     mut picks: Vec<BTreeSet<usize>>,
+    mut own: Vec<String>,
     key: Key,
 ) -> (Mode, Option<Action>) {
     let q = &questions[at];
+    let typing = cursor == q.options.len();
+    let mut take = false;
     match key {
         Key::Esc => return (Mode::Normal, None),
-        Key::Up | Key::Char('k') => cursor = cursor.saturating_sub(1),
-        Key::Down | Key::Char('j') => cursor = (cursor + 1).min(q.options.len().saturating_sub(1)),
+        Key::Up => cursor = cursor.saturating_sub(1),
+        Key::Down => cursor = (cursor + 1).min(q.options.len()),
+        Key::Backspace if typing => drop(own[at].pop()),
+        Key::Char(c) if typing => own[at].push(c),
         Key::Char(' ') if q.multi => {
             if !picks[at].remove(&cursor) {
                 picks[at].insert(cursor);
             }
         }
-        Key::Enter => {
-            if !q.multi || picks[at].is_empty() {
-                picks[at] = BTreeSet::from([cursor]);
-            }
-            if at + 1 < questions.len() {
-                at += 1;
-                cursor = 0;
-            } else {
-                let answers = questions
-                    .iter()
-                    .zip(&picks)
-                    .map(|(q, p)| {
-                        let labels = p.iter().filter_map(|i| q.options.get(*i)).map(|o| o.0.clone()).collect();
-                        (q.text.clone(), labels)
-                    })
-                    .collect();
-                return (
-                    Mode::Normal,
-                    Some(Action::Answer {
-                        node,
-                        pending,
-                        answers,
-                    }),
-                );
+        Key::Char(c @ '1'..='9') => {
+            let i = c as usize - '1' as usize;
+            if i < q.options.len() {
+                cursor = i;
+                if q.multi {
+                    if !picks[at].remove(&i) {
+                        picks[at].insert(i);
+                    }
+                } else {
+                    take = true;
+                }
             }
         }
+        Key::Enter => take = !typing || !own[at].trim().is_empty(),
         _ => {}
     }
-    (
-        Mode::Answer {
-            node,
-            pending,
-            questions,
-            at,
-            cursor,
-            picks,
-        },
-        None,
-    )
+    if take {
+        if typing {
+            picks[at].clear();
+        } else if !q.multi || picks[at].is_empty() {
+            picks[at] = BTreeSet::from([cursor]);
+        }
+        if at + 1 < questions.len() {
+            at += 1;
+            cursor = 0;
+        } else {
+            let answers = questions
+                .iter()
+                .zip(picks.iter().zip(&own))
+                .map(|(q, (p, own))| {
+                    let labels = if own.trim().is_empty() {
+                        p.iter().filter_map(|i| q.options.get(*i)).map(|o| o.0.clone()).collect()
+                    } else {
+                        vec![own.trim().to_string()]
+                    };
+                    (q.text.clone(), labels)
+                })
+                .collect();
+            return (Mode::Normal, Some(Action::Answer { node, pending, answers }));
+        }
+    }
+    (Mode::Answer { node, pending, questions, at, cursor, picks, own }, None)
 }
 
 /// The questions of an AskUserQuestion input: `{"questions": [{"question", "options":
@@ -966,23 +1070,37 @@ mod tests {
     }
 
     #[test]
-    fn rows_list_connected_nodes_first_with_newest_sessions_and_fold() {
+    fn the_agents_list_has_what_waits_first_then_working_then_ready_and_tabs_switch() {
         let mut s = state();
-        let rows = s.rows();
+        let mut working = session("a", "s1", 1);
+        working.status = SessionStatus::Busy.into();
+        s.apply(update::Body::Session(working));
         assert_eq!(
-            rows,
+            s.rows(),
             [
-                Row::Node("a".into()),
-                Row::Session("a".into(), "s2".into()),
+                Row::Section("working", 1),
                 Row::Session("a".into(), "s1".into()),
-                Row::Node("b".into()),
+                Row::Section("ready", 2),
                 Row::Session("b".into(), "s3".into()),
+                Row::Session("a".into(), "s2".into()),
             ]
         );
-        assert_eq!(s.key(Key::Enter), None);
-        assert_eq!(s.rows().len(), 3, "a folded");
-        s.key(Key::Char(' '));
-        assert_eq!(s.rows().len(), 5, "a unfolded");
+        assert_eq!(s.row, 1, "never on a heading");
+        s.key(Key::Down);
+        assert_eq!(s.row, 3, "over the heading");
+        s.apply(update::Body::Pending(PendingOnNode {
+            node_id: "a".into(),
+            request: Some(pending("p1", PendingKind::Permission, r#"{"command":"ls"}"#)),
+        }));
+        assert_eq!(s.rows()[..2], [Row::Section("waiting for you", 1), Row::Waiting("a".into(), "p1".into())]);
+        s.row = 1;
+        assert_eq!(s.key(Key::Enter), Some(Action::Open { node: "a".into(), session: "s1".into() }), "a request opens its session");
+        s.key(Key::Char('3'));
+        assert_eq!(s.tab, Tab::Machines);
+        s.key(Key::Tab);
+        assert_eq!(s.tab, Tab::Accounts);
+        s.key(Key::Tab);
+        assert_eq!(s.tab, Tab::Agents);
     }
 
     #[test]
@@ -1105,7 +1223,7 @@ mod tests {
             node_id: "a".into(),
             request: Some(pending("p1", PendingKind::Permission, r#"{"command":"ls"}"#)),
         }));
-        s.key(Key::Tab);
+        s.row = 1;
         assert_eq!(
             s.key(Key::Char('a')),
             Some(Action::Allow {
@@ -1132,9 +1250,9 @@ mod tests {
             node_id: "a".into(),
             request: Some(question),
         }));
-        s.waiting = 0;
+        s.row = 1;
         assert_eq!(s.key(Key::Char('a')), None, "a question is answered, not allowed");
-        s.key(Key::Enter);
+        assert!(matches!(s.mode(), Mode::Answer { .. }));
         s.key(Key::Down);
         s.key(Key::Enter); // B
         s.key(Key::Char(' ')); // X
@@ -1150,6 +1268,33 @@ mod tests {
                     ("Which?".into(), vec!["B".into()]),
                     ("Also?".into(), vec!["X".into(), "Z".into()]),
                 ]
+            })
+        );
+    }
+
+    #[test]
+    fn a_question_takes_a_number_or_the_persons_own_answer_and_is_asked_in_an_open_sessions_box() {
+        let mut s = state();
+        let q = r#"{"questions":[{"question":"Which?","multiSelect":false,"options":[{"label":"A","description":"the first"},{"label":"B"}]},
+                                 {"question":"Why?","multiSelect":false,"options":[{"label":"X"}]}]}"#;
+        s.apply(update::Body::Pending(PendingOnNode {
+            node_id: "a".into(),
+            request: Some(pending("p3", PendingKind::Question, q)),
+        }));
+        s.open("a", "s1", 3);
+        // in the session's box: a number picks, then the own answer is typed
+        assert_eq!(s.key(Key::Char('2')), None);
+        assert!(matches!(s.mode(), Mode::Answer { at: 1, .. }), "{:?}", s.mode());
+        s.key(Key::Down);
+        for c in "because".chars() {
+            s.key(Key::Char(c));
+        }
+        assert_eq!(
+            s.key(Key::Enter),
+            Some(Action::Answer {
+                node: "a".into(),
+                pending: "p3".into(),
+                answers: vec![("Which?".into(), vec!["B".into()]), ("Why?".into(), vec!["because".into()])],
             })
         );
     }
