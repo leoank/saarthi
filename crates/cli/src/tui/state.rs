@@ -76,13 +76,8 @@ pub enum Row {
     Session(String, String),
 }
 
-/// One question of an AskUserQuestion, as the person answers it.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Question {
-    pub text: String,
-    pub options: Vec<(String, String)>,
-    pub multi: bool,
-}
+/// One question of an AskUserQuestion, as the core reads it (phase item 6).
+pub use saarthi_core::Question;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct NewForm {
@@ -803,7 +798,7 @@ impl State {
                 None,
             ),
             Key::Enter if question => {
-                let questions = questions(&p.tool_input_json);
+                let questions = saarthi_core::lists::questions_of(&p.tool_input_json);
                 if questions.is_empty() {
                     self.say("the question could not be read; deny it with d", true);
                     return (Mode::Normal, None);
@@ -993,7 +988,7 @@ fn answer(
         Key::Down => cursor = (cursor + 1).min(q.options.len()),
         Key::Backspace if typing => drop(own[at].pop()),
         Key::Char(c) if typing => own[at].push(c),
-        Key::Char(' ') if q.multi => {
+        Key::Char(' ') if q.multi_select => {
             if !picks[at].remove(&cursor) {
                 picks[at].insert(cursor);
             }
@@ -1002,7 +997,7 @@ fn answer(
             let i = c as usize - '1' as usize;
             if i < q.options.len() {
                 cursor = i;
-                if q.multi {
+                if q.multi_select {
                     if !picks[at].remove(&i) {
                         picks[at].insert(i);
                     }
@@ -1017,7 +1012,7 @@ fn answer(
     if take {
         if typing {
             picks[at].clear();
-        } else if !q.multi || picks[at].is_empty() {
+        } else if !q.multi_select || picks[at].is_empty() {
             picks[at] = BTreeSet::from([cursor]);
         }
         if at + 1 < questions.len() {
@@ -1029,11 +1024,11 @@ fn answer(
                 .zip(picks.iter().zip(&own))
                 .map(|(q, (p, own))| {
                     let labels = if own.trim().is_empty() {
-                        p.iter().filter_map(|i| q.options.get(*i)).map(|o| o.0.clone()).collect()
+                        p.iter().filter_map(|i| q.options.get(*i)).cloned().collect()
                     } else {
                         vec![own.trim().to_string()]
                     };
-                    (q.text.clone(), labels)
+                    (q.question.clone(), labels)
                 })
                 .collect();
             return (Mode::Normal, Some(Action::Answer { node, pending, answers }));
@@ -1042,53 +1037,9 @@ fn answer(
     (Mode::Answer { node, pending, questions, at, cursor, picks, own }, None)
 }
 
-/// The questions of an AskUserQuestion input: `{"questions": [{"question", "options":
-/// [{"label", "description"}], "multiSelect"}]}`.
-pub fn questions(input_json: &str) -> Vec<Question> {
-    let Ok(v) = serde_json::from_str::<serde_json::Value>(input_json) else {
-        return Vec::new();
-    };
-    v["questions"]
-        .as_array()
-        .map(|qs| {
-            qs.iter()
-                .filter_map(|q| {
-                    let options: Vec<(String, String)> = q["options"]
-                        .as_array()?
-                        .iter()
-                        .filter_map(|o| {
-                            Some((
-                                o["label"].as_str()?.to_string(),
-                                o["description"].as_str().unwrap_or_default().to_string(),
-                            ))
-                        })
-                        .collect();
-                    (!options.is_empty()).then(|| Question {
-                        text: q["question"].as_str().unwrap_or_default().to_string(),
-                        options,
-                        multi: q["multiSelect"].as_bool().unwrap_or(false),
-                    })
-                })
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
-/// One line for a held request: the tool and what it would act on.
+/// A request in one line, `Bash  ls -la`, as the core puts it.
 pub fn summary(p: &PendingRequest) -> String {
-    let v: serde_json::Value = serde_json::from_str(&p.tool_input_json).unwrap_or_default();
-    let what = ["command", "file_path", "url", "pattern", "path", "description"]
-        .iter()
-        .find_map(|k| v[*k].as_str().map(str::to_string))
-        .or_else(|| v["questions"][0]["question"].as_str().map(str::to_string))
-        .unwrap_or_else(|| p.tool_input_json.clone());
-    let what = what.lines().next().unwrap_or_default().to_string();
-    let tool = if p.kind() == PendingKind::Question {
-        "Question"
-    } else {
-        p.tool_name.as_str()
-    };
-    format!("{tool}  {what}")
+    saarthi_core::lists::pending_line(&p.tool_name, &p.tool_input_json)
 }
 
 pub fn busy(s: &Session) -> bool {

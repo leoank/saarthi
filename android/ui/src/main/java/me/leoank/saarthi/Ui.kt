@@ -58,12 +58,7 @@ fun SessionInfo.place(): String {
 
 /** The repository it works in, by its folder's name: a worktree's folder is often named after
  *  its branch (or is `main`), and then the repository is the folder above. */
-fun SessionInfo.repo(): String {
-    val parts = cwd.trimEnd('/').split('/').filter { it.isNotEmpty() }
-    val folder = parts.lastOrNull().orEmpty()
-    val branchy = gitBranch.isNotBlank() && (folder == gitBranch || folder == gitBranch.substringAfterLast('/'))
-    return if (branchy || folder in setOf("main", "master")) parts.getOrNull(parts.size - 2) ?: folder else folder
-}
+fun SessionInfo.repo(): String = uniffi.saarthi_core.sessionRepo(cwd, gitBranch)
 
 /** The state of a session at a glance: needs the person, Claude working, ready for a
  *  prompt, or done. */

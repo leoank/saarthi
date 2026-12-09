@@ -56,6 +56,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import uniffi.saarthi_core.SessionInfo
+import uniffi.saarthi_core.launcherLabel
 
 /** Everything waiting on the person first, then each node with its live sessions. */
 @OptIn(ExperimentalMaterial3Api::class)

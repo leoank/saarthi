@@ -439,7 +439,12 @@ cache carries the core's `ITEMS_VERSION`, raised whenever an event would become 
 items, and a cache written under another is dropped and the session read again from its
 start. When a session streams, how long it lingers and how many stay open are the client's. Claude's
 Markdown is parsed into blocks and styled runs by the core too (`markdown.rs`), and each
-client draws them.
+client draws them. So are the session lists' rules (`lists.rs`): the sessions filter (machine,
+repository, launcher, labels; its saved form and its phrases), who launched a session and its
+repository, the history by the client's day with a continuing copy under the session it
+continues and where its next page starts, and a request's questions, its one-line summary and
+an answer typed in the prompt box by its number. The day comes from the offset the client
+gives, as the core has no time zone of its own.
 
 The Android app (`android/`) starts on a boot log: on black, in the manner of a Linux
 boot, one line per real step of the start (the app, phone and core versions, the settings,

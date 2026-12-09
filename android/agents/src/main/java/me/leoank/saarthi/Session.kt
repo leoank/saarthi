@@ -168,6 +168,7 @@ import uniffi.saarthi_core.isEditTool
 import uniffi.saarthi_core.toolVerb
 import uniffi.saarthi_core.Role
 import uniffi.saarthi_core.SessionInfo
+import uniffi.saarthi_core.typedAnswer
 import uniffi.saarthi_core.BackgroundTask
 
 /** One session: its requests waiting at the top, the conversation live, and a prompt

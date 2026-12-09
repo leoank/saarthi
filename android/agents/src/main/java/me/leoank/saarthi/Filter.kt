@@ -45,75 +45,19 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import org.json.JSONObject
 import uniffi.saarthi_core.SessionInfo
+import uniffi.saarthi_core.SessionsFilter
+import uniffi.saarthi_core.filterCount
+import uniffi.saarthi_core.filterMatches
+import uniffi.saarthi_core.filterPhrases
+import uniffi.saarthi_core.launcherLabel
 
-/** Which sessions Home and History show (phase PHS-20261126-f3e51h item 6): one machine, one
- *  repository (Home only: History pages through the hub, which knows no repositories), who
- *  launched them, and labels their launcher set. Empty fields keep everything. */
-data class SessionsFilter(
-    val nodeId: String = "",
-    val repo: String = "",
-    /** [YOU] for this phone, `node:` for every session started at a machine, `client:` for
-     *  every one a client or app started, or one launcher exactly (`client:ctl`). */
-    val launcher: String = "",
-    val labels: Map<String, String> = emptyMap(),
-) {
-    /** How many parts are set; History leaves the repository out. */
-    fun count(withRepo: Boolean = true): Int =
-        listOf(nodeId, if (withRepo) repo else "", launcher).count { it.isNotEmpty() } + labels.size
+/** This phone, as the filter's launcher; the hub's name for it comes with the first node list. */
+const val FILTER_YOU = "you"
 
-    /** Whether `s` passes all but the machine, which the caller knows from the session's node. */
-    fun matches(s: SessionInfo, you: String, withRepo: Boolean = true): Boolean {
-        if (nodeId.isNotEmpty() && s.nodeId != nodeId) return false
-        if (withRepo && repo.isNotEmpty() && s.repo() != repo) return false
-        val by = if (launcher == YOU) you else launcher
-        if (launcher.isNotEmpty() && !launchedBy(s.launchedBy, by)) return false
-        return labels.all { (k, v) -> s.labels[k] == v }
-    }
-
-    fun toJson(): String = JSONObject()
-        .put("node", nodeId)
-        .put("repo", repo)
-        .put("launcher", launcher)
-        .put("labels", JSONObject(labels))
-        .toString()
-
-    companion object {
-        const val YOU = "you"
-
-        fun fromJson(text: String): SessionsFilter? = runCatching {
-            val o = JSONObject(text)
-            val l = o.optJSONObject("labels")
-            SessionsFilter(
-                o.optString("node"),
-                o.optString("repo"),
-                o.optString("launcher"),
-                l?.keys()?.asSequence()?.associateWith { l.getString(it) }.orEmpty(),
-            )
-        }.getOrNull()
-
-        /** Home's scope before the filter: `node:<id>` or `repo:<name>`. */
-        fun fromScope(scope: String) = SessionsFilter(
-            nodeId = scope.removePrefix("node:").takeIf { scope.startsWith("node:") }.orEmpty(),
-            repo = scope.removePrefix("repo:").takeIf { scope.startsWith("repo:") }.orEmpty(),
-        )
-    }
-}
-
-/** Whether a session launched by `launcher` is one `by` names: exactly, or every launcher of a
- *  kind when `by` ends in `:`, as the hub matches them. An empty `by` (this phone, before the
- *  hub has said its name) matches nothing. */
-fun launchedBy(launcher: String, by: String): Boolean =
-    by.isNotEmpty() && if (by.endsWith(":")) launcher.startsWith(by) else launcher == by
-
-/** A launcher in a few characters, for a row and the filter: `you`, `ctl`, `at machine`. */
-fun launcherLabel(launcher: String, you: String): String = when {
-    launcher.isEmpty() -> ""
-    launcher == you -> "you"
-    launcher.startsWith("node:") -> "at ${launcher.removePrefix("node:")}"
-    else -> launcher.substringAfter(':')
-}
+/** The core's filter (phase PHS-20261209-gmam6v item 6), as the screens ask it. */
+fun SessionsFilter.count(withRepo: Boolean = true): Int = filterCount(this, withRepo).toInt()
+fun SessionsFilter.matches(s: SessionInfo, you: String, withRepo: Boolean = true): Boolean = filterMatches(this, s, you, withRepo)
 
 /** The filter as one line under a list's title: what it keeps, in mono, and a way to clear
  *  it; a tap opens [FilterSheet]. `live` counts the sessions it keeps on Home; History has
@@ -162,17 +106,8 @@ fun FilterBar(model: AgentsModel, withRepo: Boolean, live: Pair<Int, Int>?, modi
 /** The filter's parts as short phrases: `ghost001`, `app`, `by you`, `job=1234`. */
 private fun summary(model: AgentsModel, withRepo: Boolean): List<String> {
     val f = model.filter
-    return listOfNotNull(
-        f.nodeId.ifEmpty { null }?.let { model.conn.node(it)?.name ?: "a gone machine" },
-        f.repo.takeIf { withRepo && it.isNotEmpty() },
-        when (f.launcher) {
-            "" -> null
-            SessionsFilter.YOU -> "by you"
-            "node:" -> "by hand"
-            "client:" -> "by clients"
-            else -> "by " + launcherLabel(f.launcher, model.conn.you)
-        },
-    ) + f.labels.map { (k, v) -> "$k=$v" }
+    val node = f.nodeId.ifEmpty { null }?.let { model.conn.node(it)?.name } ?: "a gone machine"
+    return filterPhrases(f, node, model.conn.you, withRepo)
 }
 
 /** Every part of the filter, each a section of choices with how many sessions it keeps:
@@ -209,8 +144,8 @@ fun FilterSheet(model: AgentsModel, withRepo: Boolean, dismiss: () -> Unit) {
             SectionTitle("launched by")
             val seen = known.map { it.launchedBy }.filter { it.isNotEmpty() && it != you && !it.startsWith("node:") }.distinct().sorted()
             Option("anyone", null, f.launcher.isEmpty(), keeps(f.copy(launcher = ""))) { set(f.copy(launcher = "")) }
-            Option("this phone", you.ifEmpty { null }, f.launcher == SessionsFilter.YOU, keeps(f.copy(launcher = SessionsFilter.YOU))) {
-                set(f.copy(launcher = SessionsFilter.YOU))
+            Option("this phone", you.ifEmpty { null }, f.launcher == FILTER_YOU, keeps(f.copy(launcher = FILTER_YOU))) {
+                set(f.copy(launcher = FILTER_YOU))
             }
             Option("by hand at a machine", "in a terminal or under saarthi run", f.launcher == "node:", keeps(f.copy(launcher = "node:"))) {
                 set(f.copy(launcher = "node:"))

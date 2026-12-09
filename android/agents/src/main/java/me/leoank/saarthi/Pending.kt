@@ -250,13 +250,3 @@ private fun OptionRow(number: Int, option: String, description: String, picked: 
         }
     }
 }
-
-/** An option chosen by its number, as typed in the prompt bar: the single question of [p]
- *  answered with option [text], or in the person's own words when [text] is not a number of
- *  one. Null when [p] is not one question with a single answer. */
-fun typedAnswer(p: PendingInfo, text: String): Map<String, List<String>>? {
-    val q = p.questions.singleOrNull()?.takeIf { !it.multiSelect } ?: return null
-    val n = text.trim().removeSuffix(".").toIntOrNull()
-    val option = n?.let { q.options.getOrNull(it - 1) }
-    return mapOf(q.question to listOf(option ?: text.trim()))
-}

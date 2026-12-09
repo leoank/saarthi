@@ -365,11 +365,11 @@ pub fn question_lines(
     let Some(q) = questions.get(at) else { return Vec::new() };
     let mut out = Vec::new();
     let count = if questions.len() > 1 { format!("  ({} of {})", at + 1, questions.len()) } else { String::new() };
-    out.extend(wrap(&[(q.text.clone(), Style::new().bold()), (count, Style::new().dim())], width, Span::raw(""), Span::raw("")));
+    out.extend(wrap(&[(q.question.clone(), Style::new().bold()), (count, Style::new().dim())], width, Span::raw(""), Span::raw("")));
     out.push(Line::from(""));
-    for (i, (label, desc)) in q.options.iter().enumerate() {
+    for (i, (label, desc)) in q.options.iter().zip(&q.descriptions).enumerate() {
         let on = i == cursor;
-        let tick = if q.multi { if picks.get(at).is_some_and(|p| p.contains(&i)) { "[x] " } else { "[ ] " } } else { "" };
+        let tick = if q.multi_select { if picks.get(at).is_some_and(|p| p.contains(&i)) { "[x] " } else { "[ ] " } } else { "" };
         let style = if on { Style::new().fg(ACCENT).bold() } else { Style::new() };
         out.extend(wrap(
             &[(format!("{}. {tick}{label}", i + 1), style)],
@@ -395,7 +395,7 @@ pub fn question_lines(
     }
     out.extend(wrap(&pieces, width, Span::styled(if typing { "❯ " } else { "  " }, style), Span::raw("     ")));
     out.push(Line::from(""));
-    let keys = if q.multi { "↑↓ move · space or a number ticks · ⏎ next · esc back" } else { "↑↓ move · a number or ⏎ picks · esc back" };
+    let keys = if q.multi_select { "↑↓ move · space or a number ticks · ⏎ next · esc back" } else { "↑↓ move · a number or ⏎ picks · esc back" };
     out.push(Line::from(keys).dim());
     out
 }
@@ -424,7 +424,7 @@ fn input_box(sc: &Screen, waiting: &[&PendingRequest], mode: &Mode, suggestion: 
     };
     if let Some(p) = question {
         let lines = answering.unwrap_or_else(|| {
-            let qs = super::state::questions(&p.tool_input_json);
+            let qs = saarthi_core::lists::questions_of(&p.tool_input_json);
             let picks = vec![Default::default(); qs.len()];
             let own = vec![String::new(); qs.len()];
             question_lines(&qs, 0, 0, &picks, &own, inner)

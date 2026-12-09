@@ -51,13 +51,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.time.Instant
-import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import uniffi.saarthi_core.HistoryItem
 import uniffi.saarthi_core.SessionInfo
+import uniffi.saarthi_core.historyDays
+import uniffi.saarthi_core.launcherLabel
+import uniffi.saarthi_core.dayLabel
 
-private val dayFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("EEEE d MMMM")
 
 /** Past and live sessions from every node, newest first and grouped by day, under the
  *  filter Home shares (phase PHS-20261126-f3e51h item 6; its repository is Home's alone). A
@@ -122,18 +123,9 @@ fun HistoryScreen(model: AgentsModel, snackbar: SnackbarHostState, back: () -> U
                 return@Column
             }
             if (model.historyLoading && model.history.isEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth())
-            // A resumed or forked copy goes under the session it continues, when that is
-            // loaded too, and its own copies with it (phase PHS-20261117-f22kxe item 15).
-            fun key(nodeId: String, id: String) = "$nodeId/$id"
-            val loaded = model.history.map { key(it.session.nodeId, it.session.id) }.toSet()
-            val nested = model.history.filter { it.session.parentId.isNotEmpty() && key(it.session.nodeId, it.session.parentId) in loaded }
-            val children = nested.groupBy { key(it.session.nodeId, it.session.parentId) }
-            fun descendants(h: HistoryItem, seen: MutableSet<String> = mutableSetOf()): List<HistoryItem> =
-                children[key(h.session.nodeId, h.session.id)].orEmpty()
-                    .filter { seen.add(key(it.session.nodeId, it.session.id)) }
-                    .flatMap { listOf(it) + descendants(it, seen) }
-                    .sortedBy { it.session.startedMs }
-            val days = (model.history - nested.toSet()).groupBy { day(it.session.startedMs) }
+            // By day where the phone is, a resumed or forked copy under the session it
+            // continues (phase PHS-20261117-f22kxe item 15), as the core groups them.
+            val days = historyDays(model.history, System.currentTimeMillis(), offsetSeconds())
             LazyColumn(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -148,9 +140,10 @@ fun HistoryScreen(model: AgentsModel, snackbar: SnackbarHostState, back: () -> U
                         else Empty("No sessions yet", "Sessions appear here once a node has reported them.")
                     }
                 }
-                for ((d, rows) in days) {
-                    item(key = "d$d") { SectionTitle(dayLabel(d)) }
-                    items(rows, key = { "h" + it.session.nodeId + it.session.id }) { h ->
+                for (d in days) {
+                    item(key = "d" + d.date) { SectionTitle(d.label) }
+                    items(d.groups, key = { "h" + it.item.session.nodeId + it.item.session.id }) { g ->
+                        val h = g.item
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             HistoryRow(
                                 h,
@@ -158,7 +151,7 @@ fun HistoryScreen(model: AgentsModel, snackbar: SnackbarHostState, back: () -> U
                                 you = model.conn.you,
                                 onDelete = if (h.session.endedMs != null) ({ deleting = h }) else null,
                             ) { openSession(h.session, null) }
-                            for (c in descendants(h)) ContinuedRow(c) { openSession(c.session, null) }
+                            for (c in g.continued) ContinuedRow(c) { openSession(c.session, null) }
                         }
                     }
                 }
@@ -286,7 +279,7 @@ private fun SearchRow(hit: SearchHit, node: String, onOpen: () -> Unit) {
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                listOfNotNull(node, s.place().ifEmpty { null }, dayLabel(day(s.startedMs))).joinToString(" · "),
+                listOfNotNull(node, s.place().ifEmpty { null }, dayLabel(s.startedMs, System.currentTimeMillis(), offsetSeconds())).joinToString(" · "),
                 style = MonoMeta,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -305,16 +298,8 @@ private fun SearchRow(hit: SearchHit, node: String, onOpen: () -> Unit) {
     }
 }
 
-private fun day(ms: Long): LocalDate = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).toLocalDate()
-
-private fun dayLabel(d: LocalDate): String {
-    val today = LocalDate.now()
-    return when (d) {
-        today -> "Today"
-        today.minusDays(1) -> "Yesterday"
-        else -> dayFormat.format(d)
-    }
-}
+/** How far east of UTC the phone's clock is now, for the core's days. */
+private fun offsetSeconds(): Int = ZoneId.systemDefault().rules.getOffset(Instant.now()).totalSeconds
 
 /** How long ago, short: "just now", "12m ago", "2h ago", "3d ago", else the date. */
 private fun ago(ms: Long): String {

@@ -4,6 +4,7 @@
 //! streams typed, and turns events into a conversation.
 
 pub mod conversation;
+pub mod lists;
 pub mod markdown;
 pub mod opened;
 pub mod rows;
@@ -1537,29 +1538,7 @@ fn session(s: ev::Session) -> SessionInfo {
 
 fn pending(node_id: String, p: ev::PendingRequest) -> PendingInfo {
     let input: Value = serde_json::from_str(&p.tool_input_json).unwrap_or_default();
-    let questions = input["questions"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .map(|q| Question {
-            question: q["question"].as_str().unwrap_or_default().into(),
-            header: q["header"].as_str().unwrap_or_default().into(),
-            multi_select: q["multiSelect"].as_bool().unwrap_or(false),
-            options: q["options"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|o| o["label"].as_str().map(str::to_string))
-                .collect(),
-            descriptions: q["options"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter(|o| o["label"].is_string())
-                .map(|o| o["description"].as_str().unwrap_or_default().to_string())
-                .collect(),
-        })
-        .collect();
+    let questions = lists::questions(&input);
     PendingInfo {
         summary: conversation::key_input(&input).unwrap_or_default(),
         node_id,

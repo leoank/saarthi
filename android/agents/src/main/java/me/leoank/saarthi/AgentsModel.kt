@@ -31,6 +31,14 @@ import uniffi.saarthi_core.Role
 import uniffi.saarthi_core.SearchHit
 import uniffi.saarthi_core.SessionAbout
 import uniffi.saarthi_core.SessionInfo
+import uniffi.saarthi_core.SessionsFilter
+import uniffi.saarthi_core.filterFromJson
+import uniffi.saarthi_core.filterFromScope
+import uniffi.saarthi_core.filterLauncher
+import uniffi.saarthi_core.filterToJson
+import uniffi.saarthi_core.historyBefore
+import uniffi.saarthi_core.historyHasMore
+import uniffi.saarthi_core.historyPage
 import uniffi.saarthi_core.TaskOutput
 import java.io.File
 
@@ -54,7 +62,6 @@ private const val STREAM_LINGER_MS = 3 * 60_000L
 private const val OPEN_MOST = 8
 
 /** Sessions per history page. */
-private const val HISTORY_PAGE = 50
 
 /** A session opened on this phone: its conversation as streamed, what was sent from here
  *  and not yet echoed, its usage, and the paging of older lines. Several can be open at
@@ -134,18 +141,18 @@ class AgentsModel(val conn: Connection) {
     /** What Home and History show, remembered across launches (phase PHS-20261126-f3e51h
      *  item 6; Home's old machine-or-repository scope carries over). */
     var filter by mutableStateOf(
-        prefs.getString("filter", null)?.let(SessionsFilter::fromJson)
-            ?: SessionsFilter.fromScope(prefs.getString("scope", "")!!),
+        prefs.getString("filter", null)?.let { filterFromJson(it) }
+            ?: filterFromScope(prefs.getString("scope", "")!!),
     )
         private set
 
     fun changeFilter(to: SessionsFilter) {
         filter = to
-        prefs.edit().putString("filter", to.toJson()).apply()
+        prefs.edit().putString("filter", filterToJson(to)).apply()
     }
 
     /** The filter's launcher as the hub names it: `you` is this phone's own name. */
-    fun launchedBy(): String = if (filter.launcher == SessionsFilter.YOU) conn.you else filter.launcher
+    fun launchedBy(): String = filterLauncher(filter, conn.you)
 
     /** Whether Home shows a session (null: a request whose session this phone does not
      *  know, kept unless the filter needs the session to say). */
@@ -433,11 +440,11 @@ class AgentsModel(val conn: Connection) {
         if (historyLoading) return@withHub
         historyLoading = true
         try {
-            val before = if (more) history.lastOrNull()?.session?.startedMs ?: 0L else 0L
-            val page = hubFilter()?.let { f -> it.history(nodeId, before, HISTORY_PAGE.toUInt(), f) }.orEmpty()
+            val before = historyBefore(history, more)
+            val page = hubFilter()?.let { f -> it.history(nodeId, before, historyPage(), f) }.orEmpty()
             if (!more) history.clear()
             history.addAll(page)
-            historyMore = page.size == HISTORY_PAGE
+            historyMore = historyHasMore(page.size.toUInt())
             historyError = null
         } catch (e: Exception) {
             // Shown on the screen itself, not as a toast that leaves "No sessions yet" behind.
