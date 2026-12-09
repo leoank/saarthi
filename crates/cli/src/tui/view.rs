@@ -111,7 +111,15 @@ fn agents(f: &mut Frame, area: Rect, s: &State, now_ms: i64) {
     if !s.pending.is_empty() {
         counts.push(Span::raw(format!(" · {} waiting for you", s.pending.len())).fg(Color::Yellow));
     }
-    let filter = Span::raw("filter: all sessions (coming) ").dim();
+    let phrases = {
+        let name = s.nodes.get(&s.filter.node_id).map(|n| n.name.clone()).unwrap_or_else(|| "a gone machine".into());
+        saarthi_core::lists::filter_phrases(&s.filter, name, s.you.clone(), true)
+    };
+    let filter = if phrases.is_empty() {
+        Span::raw("f filter: all sessions ").dim()
+    } else {
+        Span::raw(format!("f filter: {} ", phrases.join(" · "))).fg(ACCENT)
+    };
     let used: usize = counts.iter().map(|c| c.width()).sum::<usize>() + filter.width();
     counts.push(Span::raw(" ".repeat((area.width as usize).saturating_sub(used))));
     counts.push(filter);
@@ -508,7 +516,7 @@ fn accounts_line(s: &State, now_ms: i64) -> Line<'static> {
 fn keys_line(s: &State) -> String {
     let keys = match s.mode() {
         Mode::Normal => match s.tab {
-            Tab::Agents => " ↑↓ move · ⏎ open · p prompt · a/d answer · i interrupt · x end · n new · 1-4 tabs · ? keys · q quit",
+            Tab::Agents => " ↑↓ move · ⏎ open · p prompt · a/d answer · i interrupt · x end · n new · f filter · ? keys · q quit",
             Tab::History => " ↑↓ move · ⏎ open · / search · m machine · R resume · D delete · r reload · 1-4 tabs · q quit",
             Tab::Machines => " ↑↓ move · ⏎ its health · w keep awake on/off · a default account · r reload · 1-4 tabs · q quit",
             Tab::Accounts => " ↑↓ move · e token expiry · m default model · r reload · 1-4 tabs · q quit",
@@ -519,6 +527,7 @@ fn keys_line(s: &State) -> String {
         Mode::Resume { .. } => " ←→ account  type a prompt (or none: idle)  ⏎ resume  esc cancel",
         Mode::ConfirmDelete { .. } => " y delete it, anything else cancels",
         Mode::DefaultAccount { .. } | Mode::AccountModel { .. } => " ↑↓ pick  ⏎ set  esc cancel",
+        Mode::Filter { .. } => " ↑↓ field  ←→ change (applies at once)  ⌫ any  c clear all  esc done",
         Mode::Output { .. } => " ↑↓ PgUp PgDn scroll  Home End  r again  s stop it  esc back",
         Mode::ConfirmKill { .. } => " y end it, anything else cancels",
         Mode::Answer { .. } => " ↑↓ move · a number picks · space ticks (multi) · type on the last · ⏎ next / send · esc cancel",
@@ -642,6 +651,28 @@ fn overlay(f: &mut Frame, s: &State) {
                 70,
                 8,
             );
+        }
+        Mode::Filter { field } => {
+            let mut lines = Vec::new();
+            for (i, name) in super::state::FILTER_FIELDS.iter().enumerate() {
+                let now = s.filter_value(i);
+                let choices = s.filter_choices(i);
+                let (label, kept) = choices
+                    .iter()
+                    .find(|c| c.0 == now)
+                    .map(|c| (c.1.clone(), c.2))
+                    .unwrap_or_else(|| (now.clone(), 0));
+                let line = Line::from(vec![
+                    Span::raw(format!("{} {name:<12}", if i == *field { "▸" } else { " " })),
+                    Span::raw(format!("‹ {label} ›")),
+                    Span::raw(format!("  keeps {kept}")).dim(),
+                ]);
+                lines.push(if i == *field { line.fg(ACCENT).bold() } else { line });
+            }
+            lines.push(Line::from(""));
+            lines.push(Line::from("Requests of sessions it leaves out are left out too.").dim());
+            let h = lines.len() as u16 + 2;
+            popup(f, "Show sessions", lines, 60, h);
         }
         Mode::DefaultAccount { node, at } => {
             let lines: Vec<Line> = s

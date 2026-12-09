@@ -7,6 +7,7 @@ use std::cell::Cell;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use saarthi_proto::control::v1::{ClaudeToken, Node, update};
+use saarthi_core::lists::SessionsFilter;
 use saarthi_core::{HealthPoint, HistoryItem, SearchHit};
 use saarthi_proto::event::v1::{BackgroundTask, PendingKind, PendingRequest, Session, SessionStatus};
 
@@ -119,6 +120,9 @@ pub enum Mode {
     /// Resume an ended session (phase item 9): under one of `resume_choices`, with a prompt or
     /// idle.
     Resume { node: String, session: String, account: usize, prompt: String },
+    /// The Agents tab's filter, a field of [`FILTER_FIELDS`] under the cursor; each change
+    /// applies at once.
+    Filter { field: usize },
     /// A machine's default account, picked from `default_choices` (phase item 10).
     DefaultAccount { node: String, at: usize },
     /// An account's default model, from `""` (Claude Code's own) and [`SESSION_MODELS`].
@@ -222,6 +226,8 @@ pub enum Action {
     /// `account` as the core's resume takes it: None for the one it last ran under.
     Resume { node: String, session: String, prompt: String, account: Option<String> },
     DeleteSession { node: String, session: String },
+    /// The filter changed: kept for the next run.
+    FilterChanged,
     /// A machine's health of the last hour.
     Health { node: String },
     SetKeepAwake { node: String, on: bool },
@@ -253,6 +259,10 @@ pub struct State {
     pub history: History,
     /// The machine and the account under the cursor on their tabs (phase item 10).
     pub machine_row: usize,
+    /// What the Agents tab shows (phase item 11), as the app's Home filters; this client's
+    /// own launcher name, as the hub said it, for "by you".
+    pub filter: SessionsFilter,
+    pub you: String,
     pub account_row: usize,
     /// Each machine's health samples of the last hour, as last fetched.
     pub health: HashMap<String, Vec<HealthPoint>>,
@@ -380,12 +390,16 @@ impl State {
     /// sessions at work, then those ready for a prompt, each newest first.
     pub fn rows(&self) -> Vec<Row> {
         let mut rows = Vec::new();
-        let waiting = self.waiting();
+        let waiting: Vec<_> = self
+            .waiting()
+            .into_iter()
+            .filter(|(n, p)| self.shown(n, self.sessions.get(&(n.clone(), p.session_id.clone()))))
+            .collect();
         if !waiting.is_empty() {
             rows.push(Row::Section("waiting for you", waiting.len()));
             rows.extend(waiting.iter().map(|(n, p)| Row::Waiting(n.clone(), p.id.clone())));
         }
-        let mut live: Vec<&Session> = self.sessions.values().collect();
+        let mut live: Vec<&Session> = self.sessions.values().filter(|s| self.shown(&s.node_id, Some(s))).collect();
         live.sort_by(|a, b| b.started_ms.cmp(&a.started_ms).then(a.id.cmp(&b.id)));
         for (label, working) in [("working", true), ("ready", false)] {
             let these: Vec<&&Session> = live.iter().filter(|s| busy(s) == working).collect();
@@ -395,6 +409,68 @@ impl State {
             }
         }
         rows
+    }
+
+    /// Whether the filter keeps a session, or a request whose session this client does not
+    /// know (None: kept unless the filter needs the session to say), as the app's Home does.
+    pub fn shown(&self, node: &str, s: Option<&Session>) -> bool {
+        let f = &self.filter;
+        if !f.node_id.is_empty() && node != f.node_id {
+            return false;
+        }
+        match s {
+            None => f.repo.is_empty() && f.launcher.is_empty() && f.labels.is_empty(),
+            Some(s) => saarthi_core::lists::filter_matches(f, &saarthi_core::session_info(s.clone()), self.you.clone(), true),
+        }
+    }
+
+    /// Each filter field's values, with how many live sessions each would keep: `(value,
+    /// label, kept)`; the first of each is "any".
+    pub fn filter_choices(&self, field: usize) -> Vec<(String, String, usize)> {
+        let live: Vec<&Session> = self.sessions.values().collect();
+        let infos: Vec<saarthi_core::SessionInfo> = live.iter().map(|s| saarthi_core::session_info((*s).clone())).collect();
+        let mut values: Vec<(String, String)> = vec![(String::new(), "any".into())];
+        match field {
+            0 => values.extend(self.sorted_nodes().iter().map(|n| (n.id.clone(), n.name.clone()))),
+            1 => {
+                values.extend([(saarthi_core::lists::YOU.to_string(), "you".to_string()), ("node:".into(), "by hand".into()), ("client:".into(), "clients".into())]);
+                let mut by: Vec<String> = infos.iter().map(|s| s.launched_by.clone()).filter(|l| !l.is_empty()).collect();
+                by.sort();
+                by.dedup();
+                values.extend(by.into_iter().map(|l| (l.clone(), saarthi_core::lists::launcher_label(&l, &self.you))));
+            }
+            2 => {
+                let mut repos: Vec<String> = infos.iter().map(|s| saarthi_core::lists::session_repo(&s.cwd, &s.git_branch)).filter(|r| !r.is_empty()).collect();
+                repos.sort();
+                repos.dedup();
+                values.extend(repos.into_iter().map(|r| (r.clone(), r)));
+            }
+            _ => {
+                let mut labels: Vec<String> = infos.iter().flat_map(|s| s.labels.iter().map(|(k, v)| format!("{k}={v}"))).collect();
+                labels.sort();
+                labels.dedup();
+                values.extend(labels.into_iter().map(|l| (l.clone(), l)));
+            }
+        }
+        values
+            .into_iter()
+            .map(|(value, label)| {
+                let f = with_field(&self.filter, field, &value);
+                let kept = infos.iter().filter(|s| saarthi_core::lists::filter_matches(&f, s, self.you.clone(), true)).count();
+                (value, label, kept)
+            })
+            .collect()
+    }
+
+    /// The value a filter field has now.
+    pub fn filter_value(&self, field: usize) -> String {
+        let f = &self.filter;
+        match field {
+            0 => f.node_id.clone(),
+            1 => f.launcher.clone(),
+            2 => f.repo.clone(),
+            _ => f.labels.iter().next().map(|(k, v)| format!("{k}={v}")).unwrap_or_default(),
+        }
     }
 
     /// Held requests, oldest first: the one waiting longest is on top.
@@ -702,6 +778,31 @@ impl State {
                     _ => (Mode::Resume { node, session, account, prompt }, None),
                 }
             }
+            Mode::Filter { field } => match key {
+                Key::Up | Key::BackTab => (Mode::Filter { field: field.saturating_sub(1) }, None),
+                Key::Down | Key::Tab => (Mode::Filter { field: (field + 1).min(FILTER_FIELDS.len() - 1) }, None),
+                Key::Left | Key::Right | Key::Backspace => {
+                    let choices = self.filter_choices(field);
+                    let now = self.filter_value(field);
+                    let i = choices.iter().position(|c| c.0 == now).unwrap_or(0);
+                    let n = choices.len();
+                    let to = match key {
+                        Key::Right => (i + 1) % n,
+                        Key::Left => (i + n - 1) % n,
+                        _ => 0,
+                    };
+                    self.filter = with_field(&self.filter, field, &choices[to].0);
+                    self.row = 0;
+                    self.clamp();
+                    (Mode::Filter { field }, Some(Action::FilterChanged))
+                }
+                Key::Char('c') => {
+                    self.filter = SessionsFilter::default();
+                    self.clamp();
+                    (Mode::Filter { field }, Some(Action::FilterChanged))
+                }
+                _ => (Mode::Normal, None),
+            },
             Mode::DefaultAccount { node, at } => {
                 let choices = self.default_choices();
                 match key {
@@ -793,6 +894,7 @@ impl State {
         match key {
             Key::Up | Key::Char('k') => self.step(false),
             Key::Down | Key::Char('j') => self.step(true),
+            Key::Char('f') => return (Mode::Filter { field: 0 }, None),
             _ => {}
         }
         let action = match self.rows().get(self.row).cloned() {
@@ -1345,6 +1447,26 @@ pub fn summary(p: &PendingRequest) -> String {
     saarthi_core::lists::pending_line(&p.tool_name, &p.tool_input_json)
 }
 
+/// The Agents tab's filter fields, in the form's order.
+pub const FILTER_FIELDS: [&str; 4] = ["Machine", "Launched by", "Repository", "Label"];
+
+/// The filter with one field set to `value` (a label as `key=value`; empty clears it).
+fn with_field(f: &SessionsFilter, field: usize, value: &str) -> SessionsFilter {
+    let mut f = f.clone();
+    match field {
+        0 => f.node_id = value.to_string(),
+        1 => f.launcher = value.to_string(),
+        2 => f.repo = value.to_string(),
+        _ => {
+            f.labels.clear();
+            if let Some((k, v)) = value.split_once('=') {
+                f.labels.insert(k.to_string(), v.to_string());
+            }
+        }
+    }
+    f
+}
+
 /// A day typed for a token's expiry, `YYYY-MM-DD` from its start in UTC as `saarthi ctl`
 /// takes it, or `clear` (0).
 pub fn expiry_ms(text: &str) -> Option<i64> {
@@ -1704,6 +1826,35 @@ mod tests {
         s.key(Key::Char('e'));
         s.key(Key::Char('x'));
         assert_eq!(s.key(Key::Enter), None, "not a day: it stays open");
+    }
+
+    #[test]
+    fn the_agents_tab_is_filtered_by_machine_launcher_repository_and_label() {
+        let mut s = state();
+        s.you = "client:ctl".into();
+        s.sessions.get_mut(&("a".into(), "s1".into())).unwrap().launched_by = "client:ctl".into();
+        s.sessions.get_mut(&("a".into(), "s2".into())).unwrap().labels.insert("job".into(), "7".into());
+        let shown = |s: &State| s.rows().iter().filter_map(|r| if let Row::Session(_, id) = r { Some(id.clone()) } else { None }).collect::<Vec<_>>();
+        assert_eq!(shown(&s).len(), 3);
+        assert_eq!(s.key(Key::Char('f')), None);
+        // the machine: a, then b
+        assert_eq!(s.key(Key::Right), Some(Action::FilterChanged));
+        assert_eq!(shown(&s), ["s2", "s1"]);
+        assert_eq!(s.filter_choices(0)[1].2, 2, "a keeps two");
+        s.key(Key::Backspace);
+        // launched by you
+        s.key(Key::Down);
+        s.key(Key::Right);
+        assert_eq!(s.filter.launcher, "you");
+        assert_eq!(shown(&s), ["s1"]);
+        s.key(Key::Char('c'));
+        // a label
+        s.key(Key::Down);
+        s.key(Key::Down);
+        s.key(Key::Right);
+        assert_eq!(shown(&s), ["s2"]);
+        assert_eq!(s.key(Key::Esc), None);
+        assert_eq!(s.mode(), &Mode::Normal);
     }
 
     #[test]

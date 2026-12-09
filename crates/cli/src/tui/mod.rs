@@ -87,6 +87,11 @@ fn cache_dir() -> Option<PathBuf> {
     Some(dir)
 }
 
+/// Where the Agents tab's filter is kept between runs, beside the sessions' cache.
+fn filter_file() -> Option<PathBuf> {
+    cache_dir().map(|d| d.join("filter.json"))
+}
+
 /// What the watch task reports.
 enum Watched {
     /// The stream is open: reload everything, then follow updates.
@@ -101,6 +106,10 @@ pub async fn run(hub: &str, token: &str) -> Result<()> {
     let mut state = State::new(hub);
     // The history's days are the person's, as their clock says now.
     state.offset_s = jiff::Zoned::now().offset().seconds();
+    // The Agents tab's filter, as it was left.
+    if let Some(f) = filter_file().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| saarthi_core::lists::filter_from_json(&t)) {
+        state.filter = f;
+    }
 
     let (key_tx, mut keys) = mpsc::channel::<Option<Key>>(64);
     std::thread::spawn(move || {
@@ -138,6 +147,11 @@ pub async fn run(hub: &str, token: &str) -> Result<()> {
                             reload(&mut c, &mut state).await;
                             if state.tab == state::Tab::History && state.history.query.is_empty() {
                                 act_with_hub(hub, token, &mut open, &mut state, Action::HistoryLoad { more: false }).await;
+                            }
+                        }
+                        Some(Action::FilterChanged) => {
+                            if let Some(p) = filter_file() {
+                                let _ = std::fs::write(p, saarthi_core::lists::filter_to_json(&state.filter));
                             }
                         }
                         Some(a) if hub_action(&a) => {
@@ -512,7 +526,8 @@ async fn tokens(c: &mut Client) -> Result<Vec<ClaudeToken>> {
 /// Everything at once: after connecting, after a reconnect, and on `r`.
 async fn reload(c: &mut Client, state: &mut State) {
     let all = async {
-        let nodes = c.list_nodes(ListNodesRequest {}).await?.into_inner().nodes;
+        let listed = c.list_nodes(ListNodesRequest {}).await?.into_inner();
+        let (nodes, you) = (listed.nodes, listed.you);
         let sessions = c
             .list_sessions(ListSessionsRequest {
                 node_id: String::new(),
@@ -530,12 +545,13 @@ async fn reload(c: &mut Client, state: &mut State) {
             .into_iter()
             .filter_map(|p| Some((p.node_id, p.request?)))
             .collect();
-        anyhow::Ok((nodes, sessions, pending))
+        anyhow::Ok((nodes, sessions, pending, you))
     };
     match tokio::time::timeout(CALL, all).await {
-        Ok(Ok((nodes, sessions, pending))) => {
+        Ok(Ok((nodes, sessions, pending, you))) => {
             // A hub without Claude tokens answers with none; an older one may not answer.
             let accounts = tokens(c).await.unwrap_or_default();
+            state.you = you;
             state.load(nodes, sessions, pending, accounts);
         }
         Ok(Err(e)) => state.say(format!("{e:#}"), true),
@@ -586,7 +602,7 @@ async fn call(c: &mut Client, action: Action) -> Result<String, String> {
         }),
     };
     match action {
-        Action::Quit | Action::Reload => Ok(String::new()),
+        Action::Quit | Action::Reload | Action::FilterChanged => Ok(String::new()),
         Action::Open { .. } | Action::Close | Action::Activate { .. } | Action::Older | Action::JumpPrompt { .. } => Ok(String::new()),
         Action::Unqueue { node, session, id, send } => {
             let req = UnqueueRequest { node_id: node, session_id: session, queued_id: id, send };

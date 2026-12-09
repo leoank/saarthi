@@ -1498,6 +1498,11 @@ fn history_item(h: SessionHistory) -> HistoryItem {
     }
 }
 
+/// A session as the hub sends it, as the clients' lists take it (the TUI holds the hub's).
+pub fn session_info(s: ev::Session) -> SessionInfo {
+    session(s)
+}
+
 fn session(s: ev::Session) -> SessionInfo {
     SessionInfo {
         busy: s.status() == ev::SessionStatus::Busy,

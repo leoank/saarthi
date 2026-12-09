@@ -12,7 +12,7 @@ $ saarthi tui
 ```text
  ◆ saarthi   1 Agents   2 History   3 Machines   4 Accounts                  ● ghost001:7700
 ───────────────────────────────────────────────────────────────────────────────────────────
- ● 2/3 machines up · 2 live sessions · 1 waiting for you      filter: all sessions (coming)
+ ● 2/3 machines up · 2 live sessions · 1 waiting for you    f filter: all sessions
 
   ── waiting for you ───────────────────────────────────────────────────────────────── 1
 ▌  ! Bash  nix flake check
@@ -23,7 +23,7 @@ $ saarthi tui
     tally:main · ghost001 · headless · 10 min ago · work
     The test now passes. python3 -m unittest runs 1 test with no failures.
  work 5h 3% · 7d 37% · 399d left
- ↑↓ move · ⏎ open · p prompt · a/d answer · i interrupt · x end · n new · 1-4 tabs · ? keys
+ ↑↓ move · ⏎ open · p prompt · a/d answer · i interrupt · x end · n new · f filter · ? keys
 ```
 
 Four places, along the top; `1` to `4` or Tab move between them.
@@ -33,7 +33,11 @@ Four places, along the top; `1` to `4` or Tab move between them.
   its title, its directory and branch, the machine, how it was started (*terminal* for
   `saarthi run`, *headless* for one started from the app or here, *bare* for plain
   `claude`), its account and the start of Claude's last reply. Enter opens a session, or a
-  request's session, where the box at the bottom asks the request.
+  request's session, where the box at the bottom asks the request. `f` filters it as the
+  app's Home does: one machine, who launched the sessions (you, by hand at a machine, any
+  client, or one launcher), one repository, one label; each change applies at once, with
+  how many sessions each choice keeps, and a request goes with its session. The filter is
+  named on the line above the list and kept for the next run (in `~/.cache/saarthi/tui`).
 - **History**: every session the hub holds, newest first under the day it started, a
   resumed or forked copy under the session it continues, each with how long it ran and what
   it cost. `m` shows one machine, then the next, then all again; `/` searches what was
@@ -108,6 +112,7 @@ same way.
 | | `p` | send the session a prompt |
 | | `i` | interrupt its turn (a terminal session needs `saarthi run`) |
 | | `x` | end it, after a `y` |
+| | `f` | filter the list: ↑↓ a field, ←→ its value, Backspace any, `c` clear all |
 | a question | ↑↓, a number, Enter | pick, or type on *Type your own answer*; Enter moves on and sends after the last; space ticks for a multi-select |
 | an open session | typing | goes into the prompt box; Enter sends it, Ctrl-J starts a new line, Ctrl-W deletes a word, Esc clears it |
 | | Tab (box empty) | takes the next prompt Claude Code suggests, shown dim in the box, as in its own terminal |
