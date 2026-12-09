@@ -34,6 +34,10 @@ enum FromSession {
     Changed,
     Older(Result<bool, String>),
     Error(String),
+    Model(ModelInUse),
+    Context(ContextUsage),
+    Usage(Vec<ModelTotals>),
+    Queue(Vec<QueuedPrompt>),
 }
 
 /// Passes an open session's news to the event loop.
@@ -43,13 +47,25 @@ impl OpenedListener for Listen {
     fn on_changed(&self) {
         let _ = self.0.send(FromSession::Changed);
     }
-    fn on_usage(&self, _totals: Vec<ModelTotals>) {}
-    fn on_context(&self, _context: ContextUsage) {}
-    fn on_queue(&self, _queued: Vec<QueuedPrompt>) {}
-    fn on_model(&self, _model: ModelInUse) {}
+    fn on_usage(&self, totals: Vec<ModelTotals>) {
+        let _ = self.0.send(FromSession::Usage(totals));
+    }
+    fn on_context(&self, context: ContextUsage) {
+        let _ = self.0.send(FromSession::Context(context));
+    }
+    fn on_queue(&self, queued: Vec<QueuedPrompt>) {
+        let _ = self.0.send(FromSession::Queue(queued));
+    }
+    fn on_model(&self, model: ModelInUse) {
+        let _ = self.0.send(FromSession::Model(model));
+    }
     fn on_error(&self, message: String) {
         let _ = self.0.send(FromSession::Error(message));
     }
+}
+
+fn cost(totals: &[ModelTotals]) -> f64 {
+    totals.iter().map(|t| t.cost_usd).sum()
 }
 
 /// The session open full screen and how to reach the hub for it: the core's client, made on
@@ -158,6 +174,26 @@ pub async fn run(hub: &str, token: &str) -> Result<()> {
                         (Err(e), _) => state.say(format!("older lines: {e}"), true),
                     },
                     Some(FromSession::Error(e)) => state.say(format!("the session's stream ended: {e}"), true),
+                    Some(FromSession::Model(m)) => {
+                        if let Some(sc) = &mut state.screen {
+                            sc.model = Some((m.label, m.effort));
+                        }
+                    }
+                    Some(FromSession::Context(c)) => {
+                        if let Some(sc) = &mut state.screen {
+                            sc.context = Some((c.used_tokens, c.max_tokens));
+                        }
+                    }
+                    Some(FromSession::Usage(t)) => {
+                        if let Some(sc) = &mut state.screen {
+                            sc.cost = cost(&t);
+                        }
+                    }
+                    Some(FromSession::Queue(q)) => {
+                        if let Some(sc) = &mut state.screen {
+                            sc.queued = q.into_iter().map(|p| (p.id, p.text)).collect();
+                        }
+                    }
                     None => {}
                 },
                 w = watched.recv() => match w {
@@ -217,6 +253,9 @@ async fn act_in_session(
             let cache = cache_dir().map(|d| d.join(format!("{node}_{session}.json")).to_string_lossy().into_owned());
             let o = OpenedSession::new(node.clone(), session.clone(), false, cache);
             state.open(&node, &session, o.view().len() as usize);
+            if let Some(sc) = &mut state.screen {
+                sc.cost = cost(&o.usage());
+            }
             match tokio::time::timeout(CALL, o.start(hub, Arc::new(Listen(tx.clone())))).await {
                 Ok(Ok(())) => {}
                 Ok(Err(e)) => state.say(format!("the session: {e}"), true),
@@ -394,6 +433,14 @@ async fn call(c: &mut Client, action: Action) -> Result<String, String> {
     match action {
         Action::Quit | Action::Reload => Ok(String::new()),
         Action::Open { .. } | Action::Close | Action::Activate { .. } | Action::Older | Action::JumpPrompt { .. } => Ok(String::new()),
+        Action::Unqueue { node, session, id, send } => {
+            let req = UnqueueRequest { node_id: node, session_id: session, queued_id: id, send };
+            report(c.unqueue(req).await, if send { "sent now" } else { "dropped" })
+        }
+        Action::SetModel { node, session, model } => {
+            let req = SetModelRequest { node_id: node, session_id: session, model: model.clone(), effort: String::new() };
+            report(c.set_model(req).await, &format!("now {model}"))
+        }
         Action::Allow { node, pending } => {
             let req = resolve(node, pending, resolution::Decision::Allow(Default::default()));
             report(c.resolve(req).await, "allowed")

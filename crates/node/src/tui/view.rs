@@ -18,7 +18,8 @@ pub fn draw(f: &mut Frame, s: &State, open: Option<&saarthi_core::opened::Opened
         let [top, main, keys] = Layout::vertical([Constraint::Length(1), Constraint::Min(3), Constraint::Length(1)]).areas(f.area());
         header(f, top, s);
         let session = s.sessions.get(&(sc.node.clone(), sc.session.clone()));
-        super::session::draw(f, main, sc, o, session, now_ms);
+        let waiting: Vec<_> = s.waiting().into_iter().filter(|(n, p)| n == &sc.node && p.session_id == sc.session).map(|(_, p)| p).collect();
+        super::session::draw(f, main, sc, o, session, &waiting, now_ms);
         f.render_widget(Paragraph::new(keys_line(s)).dim(), keys);
         overlay(f, s);
         return;
@@ -194,13 +195,14 @@ fn accounts_line(s: &State, now_ms: i64) -> Line<'static> {
 fn keys_line(s: &State) -> String {
     let keys = match s.mode() {
         Mode::Normal if s.screen.is_some() => {
-            " esc back  ↑↓ move  ⏎ fold/open  p prompt  [ ] prompts  g/G top/end  i interrupt  x kill  ? help"
+            " esc back  ↑↓ move  ⏎ fold/open  p prompt  [ ] prompts  a/d answer  m model  i interrupt  x kill  ? help"
         }
         Mode::Normal => match s.focus() {
             Pane::Sessions => " ↑↓ move  ⏎ open  space fold node  p prompt  i interrupt  x kill  n new  tab waiting  ? help  q quit",
             Pane::Waiting => " ↑↓ move  a/⏎ allow  d deny  ⏎ answer a question  n new  tab sessions  ? help  q quit",
         },
-        Mode::Input { .. } => " type, ⏎ send, esc cancel",
+        Mode::Input { .. } => " type, ctrl-j new line, ⏎ send, esc cancel",
+        Mode::Model { .. } => " ↑↓ pick  ⏎ switch  esc cancel",
         Mode::ConfirmKill { .. } => " y kill, anything else cancels",
         Mode::Answer { .. } => " ↑↓ pick  space tick (multi)  ⏎ next / send  esc cancel",
         Mode::New(_) => " tab/↑↓ field  ←→ change  type to edit  ⏎ start  esc cancel",
@@ -220,10 +222,13 @@ fn overlay(f: &mut Frame, s: &State) {
                 Line::from("  ⏎ / space  on a turn's header fold or open the turn; on a tool call,"),
                 Line::from("             thinking or a compaction show it whole, or fold it again"),
                 Line::from("  [ ]        the previous or next prompt of yours"),
-                Line::from("  p          send a prompt · i interrupt · x end it (asks first)"),
+                Line::from("  p          send a prompt (ctrl-j for a new line) · i interrupt · x end it"),
+                Line::from("  a / d      answer or allow, or deny, what of the session waits for you"),
+                Line::from("  u / U      send the first queued prompt now, or drop it"),
+                Line::from("  m          switch the model it replies with"),
                 Line::from("  esc / q    back to the dashboard · ctrl-c quit"),
             ];
-            popup(f, "Keys", text, 74, 10);
+            popup(f, "Keys", text, 78, 13);
         }
         Mode::Help => {
             let text = vec![
@@ -249,7 +254,12 @@ fn overlay(f: &mut Frame, s: &State) {
                 Purpose::Prompt { .. } => "Prompt",
                 Purpose::Deny { .. } => "Deny, with a message for Claude (optional)",
             };
-            popup(f, title, vec![Line::from(format!("{text}▏"))], 70, 3);
+            let mut lines: Vec<Line> = text.split('\n').map(|l| Line::from(l.to_string())).collect();
+            if let Some(last) = lines.last_mut() {
+                last.push_span(Span::raw("▏"));
+            }
+            let h = lines.len() as u16 + 2;
+            popup(f, title, lines, 70, h.min(14));
         }
         Mode::ConfirmKill { node, session } => {
             let name = s
@@ -292,6 +302,18 @@ fn overlay(f: &mut Frame, s: &State) {
             }
             let height = lines.len() as u16 + 2;
             popup(f, "Question", lines, 80, height);
+        }
+        Mode::Model { at, .. } => {
+            let lines: Vec<Line> = super::state::SESSION_MODELS
+                .iter()
+                .enumerate()
+                .map(|(k, m)| {
+                    let line = Line::from(format!("{} {m}", if k == *at { "▸" } else { " " }));
+                    if k == *at { line.fg(ACCENT).bold() } else { line }
+                })
+                .collect();
+            let h = lines.len() as u16 + 2;
+            popup(f, "Reply with", lines, 30, h);
         }
         Mode::New(form) => {
             let nodes = s.spawnable();
@@ -489,8 +511,18 @@ mod tests {
             item(4, Role::Assistant, "", "It **passes** now."),
             item(5, Role::Turn, "", "4 s · $0.01"),
         ]);
-        s.open("a", "s1", rows as usize);
-        let screen = shown(&s, Some(&o), 60, 12);
+        s.open("r", "s2", rows as usize);
+        {
+            let sc = s.screen.as_mut().unwrap();
+            sc.model = Some(("Opus 5.5".into(), "high".into()));
+            sc.context = Some((42_000, 100_000));
+            sc.cost = 1.5;
+            sc.queued = vec![("q1".into(), "and then the docs".into())];
+        }
+        let screen = shown(&s, Some(&o), 100, 14);
+        assert!(screen.contains("Opus 5.5 high · 42% context · $1.50"), "{screen}");
+        assert!(screen.contains("! Bash  nix flake check") || screen.contains("! Bash nix flake check"), "{screen}");
+        assert!(screen.contains("⏳") && screen.contains("and then the docs  u send now"), "{screen}");
         assert!(screen.contains("❯ fix the test"), "{screen}");
         assert!(screen.contains("▸ Worked for 4s · 1 command"), "{screen}");
         assert!(screen.contains("It passes now."), "{screen}");
@@ -500,7 +532,7 @@ mod tests {
         // the turn opened, the call shows with its output folded to a count
         o.view().set_open(1, true);
         s.rows_changed(o.view().len() as usize, 0);
-        let screen = shown(&s, Some(&o), 60, 12);
+        let screen = shown(&s, Some(&o), 100, 14);
         assert!(screen.contains("Ran cargo test") && screen.contains("└ 2 lines"), "{screen}");
     }
 }

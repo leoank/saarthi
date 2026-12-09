@@ -78,7 +78,12 @@ pub enum Mode {
         picks: Vec<BTreeSet<usize>>,
     },
     New(NewForm),
+    /// The model an open session replies with, picked from [`SESSION_MODELS`].
+    Model { node: String, session: String, at: usize },
 }
+
+/// Models an open session can be switched to: claude's `--model` aliases.
+pub const SESSION_MODELS: [&str; 4] = ["fable", "opus", "sonnet", "haiku"];
 
 /// A session open full screen (ADR-0083): its conversation comes from the core's view,
 /// which the event loop holds; this is where the person is in it.
@@ -96,6 +101,12 @@ pub struct Screen {
     pub expanded: HashSet<String>,
     /// The first row drawn, kept so the cursor stays in sight; the drawing moves it.
     pub top: Cell<usize>,
+    /// What the session's stream last said: the model and effort it replies with, how full
+    /// its context is (used, window), what it has cost, and the prompts the node holds for it.
+    pub model: Option<(String, String)>,
+    pub context: Option<(u64, u64)>,
+    pub cost: f64,
+    pub queued: Vec<(String, String)>,
 }
 
 /// Rows a page key moves.
@@ -136,6 +147,9 @@ pub enum Action {
     Older,
     /// The open session's previous or next prompt of the person's.
     JumpPrompt { forward: bool },
+    /// A queued prompt delivered now, or dropped.
+    Unqueue { node: String, session: String, id: String, send: bool },
+    SetModel { node: String, session: String, model: String },
 }
 
 #[derive(Default)]
@@ -325,6 +339,12 @@ impl State {
                 picks,
             } => answer(node, pending, questions, at, cursor, picks, key),
             Mode::New(form) => self.new_form(form, key),
+            Mode::Model { node, session, at } => match key {
+                Key::Up | Key::Char('k') => (Mode::Model { node, session, at: at.saturating_sub(1) }, None),
+                Key::Down | Key::Char('j') => (Mode::Model { node, session, at: (at + 1).min(SESSION_MODELS.len() - 1) }, None),
+                Key::Enter => (Mode::Normal, Some(Action::SetModel { node, session, model: SESSION_MODELS[at].into() })),
+                _ => (Mode::Normal, None),
+            },
         };
         self.mode = Some(mode);
         action
@@ -485,6 +505,35 @@ impl State {
             }
             Key::Char('i') => Some(Action::Interrupt { node, session }),
             Key::Char('x') => return (Mode::ConfirmKill { node, session }, None),
+            Key::Char('m') => {
+                let at = sc
+                    .model
+                    .as_ref()
+                    .and_then(|(label, _)| SESSION_MODELS.iter().position(|m| label.to_lowercase().starts_with(m)))
+                    .unwrap_or(0);
+                return (Mode::Model { node, session, at }, None);
+            }
+            Key::Char('u') | Key::Char('U') => match sc.queued.first() {
+                Some((id, _)) => Some(Action::Unqueue { node, session, id: id.clone(), send: key == Key::Char('u') }),
+                None => {
+                    self.say("nothing is queued", false);
+                    None
+                }
+            },
+            // The session's own requests, answered here as in the waiting pane.
+            Key::Char('a') | Key::Char('d') => {
+                let first = self
+                    .waiting()
+                    .into_iter()
+                    .find(|(n, p)| n == &node && p.session_id == session)
+                    .map(|(_, p)| p.id.clone());
+                let Some(id) = first else {
+                    self.say("nothing of this session's waits for you", false);
+                    return (Mode::Normal, None);
+                };
+                self.waiting = self.waiting().iter().position(|(_, p)| p.id == id).unwrap_or(0);
+                return self.waiting_key(if key == Key::Char('a') { Key::Enter } else { Key::Char('d') });
+            }
             _ => None,
         };
         (Mode::Normal, action)
@@ -664,6 +713,10 @@ fn input(purpose: Purpose, mut text: String, key: Key) -> (Mode, Option<Action>)
         }
         Key::Backspace => {
             text.pop();
+            (Mode::Input { purpose, text }, None)
+        }
+        Key::Ctrl('j') => {
+            text.push('\n');
             (Mode::Input { purpose, text }, None)
         }
         Key::Char(c) => {
@@ -963,6 +1016,22 @@ mod tests {
         );
         assert_eq!(s.key(Key::End), None);
         assert!(s.screen.as_ref().unwrap().follow);
+        // the model, picked from a list starting at the one in use
+        s.screen.as_mut().unwrap().model = Some(("Sonnet 5.5".into(), "high".into()));
+        s.key(Key::Char('m'));
+        assert_eq!(s.mode(), &Mode::Model { node: "a".into(), session: "s2".into(), at: 2 });
+        s.key(Key::Up);
+        assert_eq!(s.key(Key::Enter), Some(Action::SetModel { node: "a".into(), session: "s2".into(), model: "opus".into() }));
+        // a queued prompt sent now or dropped
+        assert_eq!(s.key(Key::Char('u')), None, "nothing queued");
+        s.screen.as_mut().unwrap().queued = vec![("q1".into(), "later".into())];
+        assert_eq!(s.key(Key::Char('U')), Some(Action::Unqueue { node: "a".into(), session: "s2".into(), id: "q1".into(), send: false }));
+        // a prompt of two lines
+        s.key(Key::Char('p'));
+        for k in [Key::Char('a'), Key::Ctrl('j'), Key::Char('b')] {
+            s.key(k);
+        }
+        assert_eq!(s.key(Key::Enter), Some(Action::Prompt { node: "a".into(), session: "s2".into(), text: "a\nb".into() }));
         assert_eq!(s.key(Key::Esc), Some(Action::Close));
     }
 

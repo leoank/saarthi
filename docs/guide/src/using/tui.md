@@ -51,6 +51,10 @@ session live and stays at the end while you do; move up and it stays where you a
  esc back  ↑↓ move  ⏎ fold/open  p prompt  [ ] prompts  g/G top/end  i interrupt  x kill  ? help
 ```
 
+Its title line has its directory, the account it runs under, the model and effort it
+replies with, how full its context is and what it has cost; under the conversation, what of
+it waits for you and the prompts the node holds for it.
+
 A session opens with its last few hundred lines; moving above the first brings the page
 before it. What it has read is kept in `~/.cache/saarthi/tui` (or `$XDG_CACHE_HOME`), so
 opening it again shows it at once and reads only what is new. The folding, the Markdown
@@ -73,7 +77,11 @@ same way.
 | | `g` / Home, `G` / End | the top; the end, following it again |
 | | Enter or space | on a turn's line, fold or open the turn; on a tool call, thinking or a compaction's summary, show it whole or fold it again |
 | | `[` `]` | your previous or next prompt |
-| | `p`, `i`, `x` | prompt, interrupt or end it, as on the dashboard |
+| | `p` | send it a prompt; Ctrl-J starts a new line. It shows as sent until the transcript has it |
+| | `a`, `d` | answer or allow, or deny, a request of this session's (shown under the conversation) |
+| | `u`, `U` | send the first queued prompt now, or drop it |
+| | `m` | switch the model it replies with |
+| | `i`, `x` | interrupt or end it, as on the dashboard |
 | | Esc or `q` | back to the dashboard |
 | anywhere | `n` | start a session: node, directory (made if missing), prompt, model, permissions and account; ←→ changes a choice |
 | | `r` | reload everything |

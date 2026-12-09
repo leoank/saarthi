@@ -13,7 +13,7 @@ use saarthi_core::markdown::{BlockKind, markdown_blocks, markdown_spans};
 use saarthi_core::opened::OpenedSession;
 use saarthi_core::rows::{Row, RowKind, tool_verb};
 use saarthi_core::{Item, Role};
-use saarthi_proto::event::v1::Session;
+use saarthi_proto::event::v1::{PendingRequest, Session};
 use unicode_width::UnicodeWidthChar;
 
 use super::state::Screen;
@@ -281,9 +281,34 @@ fn row_lines(r: &Row, open: bool, working: bool, cwd: &str, width: usize, now_ms
     out
 }
 
-/// The open session: its title line, its conversation and what was sent from here.
-pub fn draw(f: &mut Frame, area: Rect, sc: &Screen, o: &OpenedSession, session: Option<&Session>, now_ms: i64) {
-    let [title, body] = ratatui::layout::Layout::vertical([ratatui::layout::Constraint::Length(1), ratatui::layout::Constraint::Min(1)]).areas(area);
+/// The open session: its title line, its conversation and what was sent from here, and under
+/// it what of it waits for the person and the prompts the node holds for it.
+pub fn draw(f: &mut Frame, area: Rect, sc: &Screen, o: &OpenedSession, session: Option<&Session>, waiting: &[&PendingRequest], now_ms: i64) {
+    let mut bar: Vec<Line<'static>> = waiting
+        .iter()
+        .map(|p| {
+            Line::from(vec![
+                Span::raw(" ! ").fg(Color::Yellow).bold(),
+                Span::raw(super::state::summary(p)),
+                Span::raw("  a answer/allow · d deny").dim(),
+            ])
+        })
+        .collect();
+    bar.extend(sc.queued.iter().enumerate().map(|(k, (_, text))| {
+        let mut spans = vec![Span::raw(" ⏳ ").dim(), Span::raw(text.lines().next().unwrap_or_default().to_string()).dim()];
+        if k == 0 {
+            spans.push(Span::raw("  u send now · U drop").dim());
+        }
+        Line::from(spans)
+    }));
+    bar.truncate(4);
+    let [title, body, under] = ratatui::layout::Layout::vertical([
+        ratatui::layout::Constraint::Length(1),
+        ratatui::layout::Constraint::Min(1),
+        ratatui::layout::Constraint::Length(bar.len() as u16),
+    ])
+    .areas(area);
+    f.render_widget(Paragraph::new(bar), under);
     let mut head = Vec::new();
     if let Some(s) = session {
         if !s.title.is_empty() {
@@ -296,6 +321,26 @@ pub fn draw(f: &mut Frame, area: Rect, sc: &Screen, o: &OpenedSession, session: 
     } else {
         head.push(Span::raw(format!(" {} ", sc.session)).bold());
         head.push(Span::raw(" ended").dim());
+    }
+    let mut facts = Vec::new();
+    if let Some(s) = session
+        && !s.claude_token.is_empty()
+    {
+        facts.push(format!("account {}", s.claude_token));
+    }
+    if let Some((label, effort)) = &sc.model {
+        facts.push(if effort.is_empty() { label.clone() } else { format!("{label} {effort}") });
+    }
+    if let Some((used, max)) = sc.context
+        && max > 0
+    {
+        facts.push(format!("{}% context", used * 100 / max));
+    }
+    if sc.cost > 0.0 {
+        facts.push(saarthi_core::conversation::dollars(sc.cost));
+    }
+    if !facts.is_empty() {
+        head.push(Span::raw(format!(" {}", facts.join(" · "))).dim());
     }
     if o.older_loading() {
         head.push(Span::raw("  loading older lines…").fg(Color::Yellow));
