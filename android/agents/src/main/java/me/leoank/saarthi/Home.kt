@@ -56,6 +56,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import uniffi.saarthi_core.SessionInfo
+import uniffi.saarthi_core.sessionWorking
 import uniffi.saarthi_core.launcherLabel
 
 /** Everything waiting on the person first, then each node with its live sessions. */
@@ -130,8 +131,8 @@ fun HomeScreen(
                 model.inScope(p.nodeId, model.conn.sessions.firstOrNull { it.id == p.sessionId && it.nodeId == p.nodeId })
             }
             val asking = live.filter { model.pendingFor(it).isNotEmpty() }
-            val working = live.filter { it.busy && it !in asking }.sortedByDescending { it.startedMs }
-            val ready = live.filter { !it.busy && it !in asking }.sortedByDescending { it.startedMs }
+            val working = live.filter { sessionWorking(it) && it !in asking }.sortedByDescending { it.startedMs }
+            val ready = live.filter { !sessionWorking(it) && it !in asking }.sortedByDescending { it.startedMs }
             val oneNode = model.filter.nodeId.isNotEmpty() || model.conn.nodes.size == 1
             val you = model.conn.you
             LazyColumn(

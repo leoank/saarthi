@@ -156,6 +156,141 @@ pub fn apply_hook(tasks: &mut Vec<BackgroundTask>, input: &Value, now: i64) -> b
     true
 }
 
+/// What a session's transcript says of its background shells as it is written, so a shell
+/// started mid-turn is known at once, not at the turn's `Stop`: started (the tool call with
+/// `run_in_background`, then its result naming the shell), or ended (Claude Code's
+/// `<task-notification>`).
+#[derive(Debug, Clone, PartialEq)]
+pub enum Seen {
+    Started { id: String, command: String, description: String, output: String, at_ms: i64 },
+    Ended { id: String, status: String },
+}
+
+/// Reads a transcript line for [`Seen`]; `uses` keeps the Bash calls by their tool-use id
+/// until their results come, as one that runs past its timeout is moved to the background
+/// without having asked to be. Lines that do not mention background work are not parsed.
+pub fn seen_in(raw: &str, uses: &mut HashMap<String, (String, String)>) -> Vec<Seen> {
+    let mut out = Vec::new();
+    if raw.contains("\"name\":\"Bash\"")
+        && let Ok(v) = serde_json::from_str::<Value>(raw)
+    {
+        // Calls whose results never named a shell are not kept forever.
+        if uses.len() > 512 {
+            uses.clear();
+        }
+        for b in v["message"]["content"].as_array().into_iter().flatten() {
+            if b["type"] == "tool_use" && b["name"] == "Bash" {
+                let s = |k: &str| b["input"][k].as_str().unwrap_or_default().to_string();
+                uses.insert(b["id"].as_str().unwrap_or_default().to_string(), (s("command"), s("description")));
+            }
+        }
+    }
+    if raw.contains("backgroundTaskId")
+        && let Ok(v) = serde_json::from_str::<Value>(raw)
+        && let Some(id) = v["toolUseResult"]["backgroundTaskId"].as_str()
+    {
+        let use_id = v["message"]["content"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find_map(|b| b["tool_use_id"].as_str())
+            .unwrap_or_default();
+        let (command, description) = uses.remove(use_id).unwrap_or_default();
+        let at_ms = v["timestamp"].as_str().and_then(|t| t.parse::<jiff::Timestamp>().ok()).map_or(0, |t| t.as_millisecond());
+        let output = v["toolUseResult"]["backgroundOutputPath"].as_str().unwrap_or_default().to_string();
+        out.push(Seen::Started { id: id.to_string(), command, description, output, at_ms });
+    }
+    // Stopped by Claude's TaskStop: its result says which.
+    if let Some(at) = raw.find("Successfully stopped task: ") {
+        let id: String = raw[at + 27..].chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
+        if !id.is_empty() {
+            out.push(Seen::Ended { id, status: "stopped".into() });
+        }
+    }
+    if raw.contains("task-notification") {
+        let text = serde_json::from_str::<Value>(raw).ok().map(|v| v.to_string()).unwrap_or_else(|| raw.to_string());
+        let tag = |t: &str, from: &str| -> Option<String> {
+            let open = format!("<{t}>");
+            let start = from.find(&open)? + open.len();
+            let end = from[start..].find(&format!("</{t}>"))?;
+            Some(from[start..start + end].to_string())
+        };
+        let mut rest = text.as_str();
+        while let Some(at) = rest.find("<task-notification>") {
+            let block = &rest[at..];
+            let end = block.find("</task-notification>").map_or(block.len(), |e| e + 20);
+            if let (Some(id), Some(status)) = (tag("task-id", &block[..end]), tag("status", &block[..end])) {
+                out.push(Seen::Ended { id, status });
+            }
+            rest = &block[end..];
+        }
+    }
+    out
+}
+
+/// Applies what a transcript said of a shell; whether the list changed. A shell started
+/// before the session's current process (`since_ms`) was ended with it, unreported.
+pub fn apply_seen(tasks: &mut Vec<BackgroundTask>, outputs: &mut HashMap<String, String>, seen: Seen, since_ms: i64) -> bool {
+    let before = tasks.clone();
+    match seen {
+        Seen::Started { at_ms, .. } if at_ms > 0 && at_ms < since_ms => return false,
+        Seen::Started { id, command, description, output, at_ms } => {
+            if !output.is_empty() {
+                outputs.insert(id.clone(), output);
+            }
+            let t = find(tasks, &id);
+            fill(t, "shell", &description, &command, if t.started_ms == 0 { at_ms } else { 0 });
+        }
+        Seen::Ended { id, status } => {
+            if let Some(t) = tasks.iter_mut().find(|t| t.id == id)
+                && t.status == RUNNING
+            {
+                end(t, &status, crate::outbox::now_ms());
+            }
+        }
+    }
+    trim(tasks);
+    *tasks != before
+}
+
+/// Whether a process still holds a shell's output file open: Claude Code's shell keeps it
+/// open while it runs, and some ends leave no line in the transcript. None when it cannot be
+/// told (no `lsof` on macOS, no `/proc` elsewhere).
+pub fn held_open(path: &Path) -> Option<bool> {
+    if cfg!(target_os = "linux") {
+        let want = std::fs::canonicalize(path).ok()?;
+        let procs = std::fs::read_dir("/proc").ok()?;
+        for p in procs.flatten() {
+            let Ok(fds) = std::fs::read_dir(p.path().join("fd")) else { continue };
+            if fds.flatten().any(|fd| std::fs::read_link(fd.path()).is_ok_and(|l| l == want)) {
+                return Some(true);
+            }
+        }
+        Some(false)
+    } else {
+        let out = std::process::Command::new("lsof").arg("-t").arg("--").arg(path).output().ok()?;
+        // lsof exits 1 when no process has it open, and for an error; an error says nothing.
+        match out.status.code() {
+            Some(0) => Some(!out.stdout.is_empty()),
+            Some(1) if out.stderr.is_empty() => Some(false),
+            _ => None,
+        }
+    }
+}
+
+/// Ends the running shells whose output files no process holds open any more, as `ended`;
+/// whether any did. `checks` is what [`held_open`] said of each, by id.
+pub fn end_unheld(tasks: &mut [BackgroundTask], checks: &HashMap<String, Option<bool>>, now: i64) -> bool {
+    let mut changed = false;
+    for t in tasks.iter_mut().filter(|t| t.status == RUNNING) {
+        if checks.get(&t.id) == Some(&Some(false)) {
+            end(t, ENDED, now);
+            changed = true;
+        }
+    }
+    changed
+}
+
 /// The output file of a background shell, as the tool result that started it names it in
 /// the session's transcript (`toolUseResult.backgroundOutputPath`).
 pub fn output_file(transcript: &Path, task_id: &str) -> Option<String> {
@@ -243,6 +378,66 @@ mod tests {
         }
         assert_eq!(tasks.iter().filter(|t| t.status == "ended").count(), 10);
         assert_eq!(tasks.last().unwrap().id, "x14");
+    }
+
+    #[test]
+    fn a_terminal_sessions_shell_is_known_from_its_transcript_as_it_starts_and_ends() {
+        let mut uses = HashMap::new();
+        let call = json!({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "toolu_1", "name": "Bash",
+            "input": {"command": "nix run .#test", "description": "Run the tests", "run_in_background": true}}]}});
+        assert!(seen_in(&call.to_string(), &mut uses).is_empty());
+        let result = json!({"type": "user", "timestamp": "2026-12-09T23:57:01.818Z",
+            "message": {"content": [{"type": "tool_result", "tool_use_id": "toolu_1", "content": "Command running in background with ID: b1"}]},
+            "toolUseResult": {"backgroundTaskId": "b1", "backgroundOutputPath": "/tmp/t/b1.output"}});
+        let started = seen_in(&result.to_string(), &mut uses);
+        assert_eq!(started, [Seen::Started { id: "b1".into(), command: "nix run .#test".into(), description: "Run the tests".into(), output: "/tmp/t/b1.output".into(), at_ms: 1_796_860_621_818 }]);
+        let note = json!({"type": "queue-operation", "operation": "enqueue",
+            "content": "<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n</task-notification>"});
+        let ended = seen_in(&note.to_string(), &mut uses);
+        assert_eq!(ended, [Seen::Ended { id: "b1".into(), status: "completed".into() }]);
+        assert!(seen_in(r#"{"type":"user","message":{"content":"hi"}}"#, &mut uses).is_empty());
+        // a call moved to the background at its timeout, and a stop by TaskStop
+        let call = json!({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "toolu_2", "name": "Bash",
+            "input": {"command": "nix build", "description": "Build"}}]}});
+        seen_in(&call.to_string(), &mut uses);
+        let moved = json!({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "toolu_2",
+            "content": "Command did not complete within its 120s timeout and was moved to the background (ID: b2)."}]},
+            "toolUseResult": {"backgroundTaskId": "b2"}});
+        assert!(matches!(&seen_in(&moved.to_string(), &mut uses)[0], Seen::Started { command, .. } if command == "nix build"));
+        let stop = json!({"type": "user", "message": {"content": [{"type": "tool_result",
+            "content": "{\"message\":\"Successfully stopped task: b2 (nix build)\"}"}]}});
+        assert_eq!(seen_in(&stop.to_string(), &mut uses), [Seen::Ended { id: "b2".into(), status: "stopped".into() }]);
+
+        let (mut tasks, mut outputs) = (Vec::new(), HashMap::new());
+        assert!(apply_seen(&mut tasks, &mut outputs, started[0].clone(), 1_796_860_000_000));
+        assert_eq!((tasks[0].command.as_str(), tasks[0].status.as_str()), ("nix run .#test", "running"));
+        assert_eq!(outputs["b1"], "/tmp/t/b1.output");
+        assert!(apply_seen(&mut tasks, &mut outputs, ended[0].clone(), 0));
+        assert_eq!(tasks[0].status, "completed");
+        // a shell from before the session's process: ended with it
+        let old = Seen::Started { id: "b0".into(), command: String::new(), description: String::new(), output: String::new(), at_ms: 5 };
+        assert!(!apply_seen(&mut tasks, &mut outputs, old, 1_000));
+    }
+
+    #[test]
+    fn a_shell_whose_output_file_no_process_holds_has_ended() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("b1.output");
+        let mut child = std::process::Command::new("sh")
+            .arg("-c")
+            .arg(format!("exec 3>{}; sleep 5", file.display()))
+            .spawn()
+            .unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert_eq!(held_open(&file), Some(true));
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert_eq!(held_open(&file), Some(false));
+        let mut tasks = vec![BackgroundTask { id: "b1".into(), status: RUNNING.into(), ..Default::default() }];
+        assert!(end_unheld(&mut tasks, &HashMap::from([("b1".to_string(), Some(false))]), 9));
+        assert_eq!((tasks[0].status.as_str(), tasks[0].ended_ms), ("ended", 9));
+        tasks[0].status = RUNNING.into();
+        assert!(!end_unheld(&mut tasks, &HashMap::from([("b1".to_string(), None)]), 9), "unknown is not an end");
     }
 
     #[test]

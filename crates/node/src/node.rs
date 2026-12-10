@@ -228,6 +228,8 @@ impl Node {
             opts.transcript_poll,
             opts.ignore_cwd.clone(),
         ));
+        // Background shells as the transcripts show them, applied to their sessions.
+        tokio::spawn(sessions.clone().follow_seen());
         let pending = Pending::new(outbox.clone());
         let wrappers = Wrappers::new(sessions.clone(), pending.clone(), outbox.clone());
         let mut tasks = Vec::new();

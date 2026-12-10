@@ -309,7 +309,14 @@ One Rust binary, tonic for gRPC, sqlx on SQLite in WAL mode.
   `tasks` module): a spawned session's from its stream (`background_tasks_changed`, the whole
   running list, and `task_started`, `task_updated`, `task_notification` with the output file),
   any session's from each `Stop` hook's `background_tasks`, the running list with commands; one
-  no longer listed has ended (`ended` when no end was reported). The running ones and the
+  no longer listed has ended (`ended` when no end was reported). A turn can run long, so a
+  terminal session's shells are also read from its transcript as the node tails it: a Bash
+  call's result naming `backgroundTaskId` (asked for with `run_in_background`, or moved to the
+  background at its timeout) starts one, with its command and output file; a
+  `<task-notification>` or a `TaskStop` result ends one; a start older than the session's
+  process is ignored. Some ends leave no line, so every 30 s a running shell whose output file
+  no process holds open any more (`lsof` on macOS, `/proc` on Linux) has ended. A session with
+  a shell running counts as working (the core's `session_working`). The running ones and the
   latest ten ended are kept; the hub stores them length-delimited in a column. `TaskOutput`
   answers the last 64 KB a shell wrote: a spawned session's by the SDK's `get_task_output`,
   else from the output file the stream or the transcript's tool result

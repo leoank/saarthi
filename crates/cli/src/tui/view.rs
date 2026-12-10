@@ -13,7 +13,7 @@ use ratatui::widgets::{Block, BorderType, Clear, List, ListItem, ListState, Para
 use saarthi_proto::control::v1::Node;
 use saarthi_proto::event::v1::{Launch, Session};
 
-use super::state::{FORM_FIELDS, MODELS, MODES, Mode, Purpose, Row, State, Tab, busy, summary};
+use super::state::{FORM_FIELDS, MODELS, MODES, Mode, Purpose, Row, State, Tab, summary};
 
 /// Terracotta, as in the app.
 pub const ACCENT: Color = Color::Rgb(0xd9, 0x77, 0x57);
@@ -191,7 +191,7 @@ fn session_card(s: &State, sess: &Session, now_ms: i64, width: usize) -> ListIte
     let waiting = s.waiting_for(&sess.node_id, &sess.id);
     let (mark, state) = if waiting > 0 {
         (Span::raw("!").fg(Color::Yellow).bold(), Span::raw("needs you").fg(Color::Yellow))
-    } else if busy(sess) {
+    } else if super::state::at_work(sess) {
         (Span::raw("◐").fg(ACCENT), Span::raw("working").fg(ACCENT))
     } else {
         (Span::raw("●").fg(Color::Green), Span::raw("ready").fg(Color::Green))

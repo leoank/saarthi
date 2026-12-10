@@ -67,7 +67,8 @@ enum class SessionState(val label: String) { INPUT("INPUT"), RUN("RUN"), READY("
 fun SessionInfo.state(waiting: Int): SessionState = when {
     endedMs != null -> SessionState.DONE
     waiting > 0 -> SessionState.INPUT
-    busy -> SessionState.RUN
+    // On a turn, or with shells still running in the background (the core's rule).
+    uniffi.saarthi_core.sessionWorking(this) -> SessionState.RUN
     else -> SessionState.READY
 }
 

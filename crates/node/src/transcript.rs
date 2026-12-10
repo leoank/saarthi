@@ -163,6 +163,8 @@ pub struct TailState {
     usage: Usage,
     files: HashMap<PathBuf, Follow>,
     meta: Meta,
+    /// Background tool calls whose results have not come yet (EXP-20261209-m72qv9).
+    uses: HashMap<String, (String, String)>,
 }
 
 /// What a session is about and where, from its main transcript: its titles by where they came
@@ -333,11 +335,13 @@ pub async fn tail(
     poll: Duration,
     mut stop: watch::Receiver<bool>,
     state: TailState,
+    seen: tokio::sync::mpsc::UnboundedSender<(String, crate::tasks::Seen)>,
 ) -> TailState {
     let TailState {
         mut usage,
         mut files,
         mut meta,
+        mut uses,
     } = state;
     meta.own.clone_from(&session_id);
     loop {
@@ -360,6 +364,10 @@ pub async fn tail(
             for raw in read_new_lines(&path, follow).await {
                 if main {
                     meta.observe(&raw);
+                    // Its background shells as they start and end, mid-turn too.
+                    for s in crate::tasks::seen_in(&raw, &mut uses) {
+                        let _ = seen.send((session_id.clone(), s));
+                    }
                 }
                 match classify(&raw, &mut usage) {
                     Line::Dropped => {}
@@ -401,7 +409,7 @@ pub async fn tail(
             outbox.line(&session_id, EventSource::Daemon, "meta", payload, id).await;
         }
         if stopping {
-            return TailState { usage, files, meta };
+            return TailState { usage, files, meta, uses };
         }
         tokio::select! {
             _ = tokio::time::sleep(poll) => {}
@@ -611,6 +619,7 @@ mod tests {
             Duration::from_millis(20),
             stop_rx,
             TailState::default(),
+            tokio::sync::mpsc::unbounded_channel().0,
         ));
         tokio::time::sleep(Duration::from_millis(60)).await;
         writeln!(main, "{}", &line[20..]).unwrap();

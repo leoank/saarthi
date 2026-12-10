@@ -402,7 +402,7 @@ impl State {
         let mut live: Vec<&Session> = self.sessions.values().filter(|s| self.shown(&s.node_id, Some(s))).collect();
         live.sort_by(|a, b| b.started_ms.cmp(&a.started_ms).then(a.id.cmp(&b.id)));
         for (label, working) in [("working", true), ("ready", false)] {
-            let these: Vec<&&Session> = live.iter().filter(|s| busy(s) == working).collect();
+            let these: Vec<&&Session> = live.iter().filter(|s| at_work(s) == working).collect();
             if !these.is_empty() {
                 rows.push(Row::Section(label, these.len()));
                 rows.extend(these.iter().map(|s| Row::Session(s.node_id.clone(), s.id.clone())));
@@ -1480,6 +1480,11 @@ pub fn expiry_ms(text: &str) -> Option<i64> {
 /// A time as the day it falls on in UTC, `YYYY-MM-DD`.
 fn day(ms: i64) -> String {
     jiff::Timestamp::from_millisecond(ms).map(|t| t.to_zoned(jiff::tz::TimeZone::UTC).date().to_string()).unwrap_or_default()
+}
+
+/// Working, as the core counts it: on a turn, or with shells running in the background.
+pub fn at_work(s: &Session) -> bool {
+    saarthi_core::lists::session_working(&saarthi_core::session_info(s.clone()))
 }
 
 /// How many shells Claude runs in the background for a session now.

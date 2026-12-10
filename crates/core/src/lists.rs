@@ -143,6 +143,13 @@ pub fn launcher_label(launcher: &str, you: &str) -> String {
     }
 }
 
+/// Whether a session is at work: Claude on a turn, or shells it started still running in the
+/// background (as Claude Code keeps it busy with them); listed with the working ones.
+#[uniffi::export]
+pub fn session_working(session: &SessionInfo) -> bool {
+    session.ended_ms.is_none() && (session.busy || session.background_tasks.iter().any(|t| t.running()))
+}
+
 /// The repository a session works in, by its folder's name: a worktree's folder is often
 /// named after its branch (or is `main`), and then the repository is the folder above.
 #[uniffi::export]
@@ -366,6 +373,21 @@ mod tests {
         assert_eq!(filter_from_json(&filter_to_json(&f)), Some(f.clone()));
         assert_eq!(filter_from_scope("node:n2").node_id, "n2");
         assert_eq!(filter_phrases(&f, "ghost".into(), String::new(), true), ["ghost", "saarthi", "by clients", "job=13"]);
+    }
+
+    #[test]
+    fn a_session_with_a_shell_running_is_at_work() {
+        let mut s = session("n", "s", 0);
+        assert!(!session_working(&s));
+        let shell = |status: &str| crate::BackgroundTask {
+            id: "b".into(), kind: "shell".into(), status: status.into(), description: String::new(), command: String::new(), started_ms: 0, ended_ms: 0,
+        };
+        s.background_tasks = vec![shell("completed")];
+        assert!(!session_working(&s));
+        s.background_tasks.push(shell("running"));
+        assert!(session_working(&s));
+        s.ended_ms = Some(1);
+        assert!(!session_working(&s), "an ended one is not");
     }
 
     #[test]

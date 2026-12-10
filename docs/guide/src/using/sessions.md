@@ -195,8 +195,9 @@ reaches the mode, as you would, and its next prompt confirms it. Bypass is only 
 session started in it; a session started with plain `claude` shows its mode but cannot be
 switched from here.
 
-When Claude runs a command in the background (a dev server, a long build, a watch), a line
-above the prompt bar counts them: *● 1 shell running · 2 ended*. Tap it for the list, latest
+When Claude runs a command in the background (a dev server, a long build, a watch, or a
+command moved there after its two minutes), the session counts as working on Home while it
+runs, and a line above the prompt bar counts them: *● 1 shell running · 2 ended*. Tap it for the list, latest
 first, each with its command and state; tap one for the end of what it wrote (the last 64 KB),
 *Again* to fetch it anew, and *Stop* while it runs. A session started from the app stops it at
 once; any other is sent a prompt asking Claude to stop it, as Claude Code offers no other way

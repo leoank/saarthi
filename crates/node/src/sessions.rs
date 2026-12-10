@@ -8,11 +8,12 @@ use std::time::Duration;
 
 use saarthi_proto::event::v1::{Launch, Session, SessionStatus};
 use serde_json::Value;
-use tokio::sync::{Mutex, watch};
+use tokio::sync::{Mutex, mpsc, watch};
 use tokio::task::JoinHandle;
 
 use crate::outbox::{Outbox, now_ms};
 use crate::registry::Record;
+use crate::tasks::Seen;
 use crate::transcript::{self, TailState};
 
 const HARNESS: &str = "claude-code";
@@ -28,6 +29,9 @@ pub struct Sessions {
     wrapped: Mutex<HashSet<u32>>,
     /// The named Claude token each wrapped pid runs under (ADR-0046); absent for its own login.
     wrapped_tokens: Mutex<HashMap<u32, String>>,
+    /// What the transcripts' tailers see of background shells, applied by `follow_seen`.
+    seen: mpsc::UnboundedSender<(String, Seen)>,
+    seen_rx: std::sync::Mutex<Option<mpsc::UnboundedReceiver<(String, Seen)>>>,
 }
 
 struct Entry {
@@ -59,9 +63,16 @@ struct Tail {
     task: JoinHandle<TailState>,
 }
 
+/// How often the running shells of terminal sessions are checked for an end the transcript
+/// did not record.
+const SHELL_SWEEP: Duration = Duration::from_secs(30);
+
 impl Sessions {
     pub fn new(claude_dir: PathBuf, outbox: Outbox, poll: Duration, ignore: Vec<glob::Pattern>) -> Self {
+        let (seen, seen_rx) = mpsc::unbounded_channel();
         Self {
+            seen,
+            seen_rx: std::sync::Mutex::new(Some(seen_rx)),
             ignore,
             claude_dir,
             outbox,
@@ -164,6 +175,67 @@ impl Sessions {
         crate::tasks::apply_stream(&mut entry.session.background_tasks, &mut entry.task_outputs, msg, now_ms());
         if entry.session.background_tasks != before {
             self.outbox.session(entry.session.clone()).await;
+        }
+    }
+
+    /// Applies what the transcripts' tailers see of background shells, for as long as the node
+    /// runs: a terminal session's shell is known as it starts, not at the turn's `Stop`
+    /// (EXP-20261209-m72qv9). Spawned once, by the node.
+    pub async fn follow_seen(self: std::sync::Arc<Self>) {
+        let Some(mut rx) = self.seen_rx.lock().unwrap().take() else { return };
+        // Some ends leave no line: every so often, a running shell whose output file no
+        // process holds open any more has ended.
+        let mut sweep = tokio::time::interval(SHELL_SWEEP);
+        loop {
+            tokio::select! {
+                got = rx.recv() => {
+                    let Some((id, seen)) = got else { return };
+                    let mut entries = self.entries.lock().await;
+                    let Some(entry) = entries.get_mut(&id) else { continue };
+                    let since = entry.session.started_ms;
+                    if crate::tasks::apply_seen(&mut entry.session.background_tasks, &mut entry.task_outputs, seen, since) {
+                        self.outbox.session(entry.session.clone()).await;
+                    }
+                }
+                _ = sweep.tick() => self.sweep_shells().await,
+            }
+        }
+    }
+
+    /// Ends the running shells of sessions not spawned here (whose stream says when theirs
+    /// end) that no process holds the output file of.
+    async fn sweep_shells(&self) {
+        let files: Vec<(String, String, PathBuf)> = {
+            let entries = self.entries.lock().await;
+            entries
+                .values()
+                .filter(|e| !e.spawned && e.session.ended_ms.is_none())
+                .flat_map(|e| {
+                    e.session.background_tasks.iter().filter(|t| t.status == "running").filter_map(|t| {
+                        e.task_outputs.get(&t.id).map(|p| (e.session.id.clone(), t.id.clone(), PathBuf::from(p)))
+                    })
+                })
+                .collect()
+        };
+        if files.is_empty() {
+            return;
+        }
+        let checked = tokio::task::spawn_blocking(move || {
+            files.into_iter().map(|(s, t, p)| (s, t, crate::tasks::held_open(&p))).collect::<Vec<_>>()
+        })
+        .await
+        .unwrap_or_default();
+        let mut entries = self.entries.lock().await;
+        let mut by_session: HashMap<String, HashMap<String, Option<bool>>> = HashMap::new();
+        for (s, t, held) in checked {
+            by_session.entry(s).or_default().insert(t, held);
+        }
+        for (s, checks) in by_session {
+            if let Some(entry) = entries.get_mut(&s)
+                && crate::tasks::end_unheld(&mut entry.session.background_tasks, &checks, now_ms())
+            {
+                self.outbox.session(entry.session.clone()).await;
+            }
         }
     }
 
@@ -489,6 +561,7 @@ impl Sessions {
             self.poll,
             stop_rx,
             state,
+            self.seen.clone(),
         ));
         entry.tail = Some(Tail { stop, task });
     }
@@ -657,6 +730,38 @@ mod tests {
         assert_eq!(drain_sessions(&mut rx).last().unwrap().prompt_suggestion, "commit this");
         sessions.apply_hook(&serde_json::json!({"hook_event_name": "UserPromptSubmit", "session_id": "s", "cwd": "/w"})).await;
         assert_eq!(drain_sessions(&mut rx).last().unwrap().prompt_suggestion, "", "gone at the next prompt");
+    }
+
+    #[tokio::test]
+    async fn a_terminal_sessions_background_shell_shows_mid_turn_from_its_transcript() {
+        let dir = tempfile::tempdir().unwrap();
+        let (outbox, mut rx) = Outbox::new(1000);
+        let sessions = std::sync::Arc::new(Sessions::new(dir.path().to_path_buf(), outbox, Duration::from_millis(10), Vec::new()));
+        tokio::spawn(sessions.clone().follow_seen());
+        let transcript = dir.path().join("s.jsonl");
+        std::fs::write(&transcript, "").unwrap();
+        let hook = |event: &str| serde_json::json!({"hook_event_name": event, "session_id": "s", "cwd": "/w",
+            "transcript_path": transcript.to_string_lossy()});
+        sessions.apply_hook(&hook("UserPromptSubmit")).await;
+        // the turn goes on: a shell started, no Stop yet
+        let now = jiff::Timestamp::now().to_string();
+        let lines = [
+            serde_json::json!({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "toolu_1", "name": "Bash",
+                "input": {"command": "sleep 600", "description": "wait", "run_in_background": true}}]}}),
+            serde_json::json!({"type": "user", "timestamp": now, "message": {"content": [{"type": "tool_result", "tool_use_id": "toolu_1"}]},
+                "toolUseResult": {"backgroundTaskId": "b1", "backgroundOutputPath": "/tmp/b1.output"}}),
+        ];
+        std::fs::write(&transcript, lines.iter().map(|l| format!("{l}\n")).collect::<String>()).unwrap();
+        let mut running = Vec::new();
+        for _ in 0..200 {
+            running = drain_sessions(&mut rx).last().map(|s| s.background_tasks.clone()).unwrap_or(running);
+            if !running.is_empty() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(running.first().map(|t| (t.command.as_str(), t.status.as_str())), Some(("sleep 600", "running")));
+        assert_eq!(sessions.task_output_file("s", "b1").await, Some(PathBuf::from("/tmp/b1.output")));
     }
 
     #[test]

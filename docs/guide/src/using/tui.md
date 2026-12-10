@@ -90,7 +90,8 @@ description and *Type your own answer* after them, as Claude Code asks it (↑�
 an option's number; type on the last line for your own words). Prompts the node holds for when Claude is next idle show
 above the box.
 
-While Claude runs shells in the background, their count stays in view, as in Claude Code:
+While Claude runs shells in the background, the session is listed with the working ones and
+their count stays in view, as in Claude Code:
 at the right end of the line under the box (*◌ 2 shells · ctrl+b*), on the session's card in
 Agents, and in total on the line above the list.
 
