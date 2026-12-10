@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/proto", "crates/client", "crates/tailnet", "crates/node", "crates/cli", "crates/hub", "crates/core", "crates/uniffi-bindgen"]
 
 [workspace.package]
-version = "0.24.0"
+version = "0.25.0"
 edition = "2024"
 
 # Smaller dev builds: line numbers (for backtraces) but no full debug info in our own

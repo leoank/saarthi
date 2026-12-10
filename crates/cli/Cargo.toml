@@ -17,11 +17,11 @@ qrcode = { version = "0.14.1", default-features = false }
 libc = "0.2.191"
 ratatui = { version = "0.30.2", default-features = false, features = ["crossterm", "layout-cache"] }
 # `saarthi tui` draws sessions from the core the app uses (ADR-0083).
-saarthi-core = { version = "0.24.0", path = "../core" }
+saarthi-core = { version = "0.25.0", path = "../core" }
 # `saarthi run`'s PTY wrapper and the node's wrapper protocol, which must match the node's.
-saarthi-node = { version = "0.24.0", path = "../node" }
-saarthi-proto = { version = "0.24.0", path = "../proto" }
-saarthi-client = { version = "0.24.0", path = "../client" }
+saarthi-node = { version = "0.25.0", path = "../node" }
+saarthi-proto = { version = "0.25.0", path = "../proto" }
+saarthi-client = { version = "0.25.0", path = "../client" }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 tokio = { version = "1.53.3", features = ["macros", "rt-multi-thread", "net", "sync", "time", "signal", "fs", "io-util", "io-std", "process"] }
