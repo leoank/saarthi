@@ -15,6 +15,7 @@ pub mod people;
 pub mod notify;
 pub mod search;
 pub mod services;
+pub mod exec;
 pub mod terminal;
 pub mod tokens;
 

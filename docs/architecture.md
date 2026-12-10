@@ -908,7 +908,15 @@ screen in libghostty-vt and 10,000 lines of scrollback, until it exits or is kil
 client attaching gets the screen as VT from libghostty-vt's formatter, then the live output;
 several may be attached at once; hanging up only detaches. A client's `Terminal` stream
 names the shell to attach to (`TerminalUp.shell_id`, empty for a new one) and learns the
-shell's id first; `ListShells` and `KillShell` reach the node's holder as node commands. The app keeps the screen in libghostty-vt behind a
+shell's id first; `ListShells` and `KillShell` reach the node's holder as node commands.
+The same node runs a client's command with no terminal (ADR-0084), as `ssh host command`
+does: the hub joins the client's `Exec` stream to the `ExecStream` the node dials back after
+`OpenExec`; the node runs it with `$SHELL -c` in the owner's home, in a process group of its
+own, stdin down, stdout and stderr up apart, then its exit status; the client leaving hangs
+the group up. `saarthi connect host` is a shell over `Terminal` in this terminal (raw mode,
+resizes, `~.`); `saarthi connect host command` and `saarthi cp` (`cat` for a file, `tar` for
+folders) are commands over `Exec`, so rsync and git take `saarthi connect` as their ssh. Cedar
+puts `Exec` beside `Terminal` in the `shell` group. The app keeps the screen in libghostty-vt behind a
 JNI shim, statically linked, and draws its cells on a canvas each frame it changed
 ([[EXP-20261114-raqjf0]]); the soft keyboard types into a view whose input connection
 keeps no text, so each key and commit goes to the shell as it comes. Push to talk and spoken replies work in every

@@ -4,6 +4,7 @@
 
 pub mod awake;
 pub mod changes;
+pub mod exec;
 pub mod claude_api;
 pub mod containment;
 pub mod health;

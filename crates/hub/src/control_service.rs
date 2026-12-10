@@ -1045,6 +1045,13 @@ impl ControlService for Hub {
             .map(Response::new)
     }
 
+    type ExecStream = crate::exec::ToClientStream;
+
+    async fn exec(&self, request: Request<tonic::Streaming<ExecUp>>) -> Result<Response<Self::ExecStream>, Status> {
+        let client = self.client(&request)?;
+        crate::exec::open(self, &client, request.into_inner()).await.map(Response::new)
+    }
+
     type ServiceRequestStream = crate::services::ToClientStream;
 
     async fn service_request(

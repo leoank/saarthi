@@ -123,7 +123,7 @@ permit (principal is Saarthi::App, action == Saarthi::Action::"ViewAccount", res
 when { principal.grant.accounts.contains(resource) };
 
 @id("app-terminal")
-permit (principal is Saarthi::App, action in [Saarthi::Action::"Terminal", Saarthi::Action::"ListShells"], resource is Saarthi::Node)
+permit (principal is Saarthi::App, action in [Saarthi::Action::"Terminal", Saarthi::Action::"ListShells", Saarthi::Action::"Exec"], resource is Saarthi::Node)
 when { principal.grant.terminal && principal.grant.nodes.contains(resource) };
 
 @id("app-kill-shell")

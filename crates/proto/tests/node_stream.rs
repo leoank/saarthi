@@ -54,6 +54,15 @@ impl NodeService for Hub {
         Err(Status::unimplemented("not part of this test"))
     }
 
+    type ExecStreamStream = Pin<Box<dyn Stream<Item = Result<saarthi_proto::node::v1::ExecIn, Status>> + Send>>;
+
+    async fn exec_stream(
+        &self,
+        _: Request<Streaming<saarthi_proto::node::v1::ExecOut>>,
+    ) -> Result<Response<Self::ExecStreamStream>, Status> {
+        Err(Status::unimplemented("not part of this test"))
+    }
+
     type SessionTranscriptStream =
         Pin<Box<dyn Stream<Item = Result<saarthi_proto::node::v1::SessionTranscriptPart, Status>> + Send>>;
 

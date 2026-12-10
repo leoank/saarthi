@@ -11,6 +11,7 @@ use clap::{Args, Parser, Subcommand};
 
 use saarthi_node::wrapper;
 
+mod connect;
 mod ctl;
 mod tui;
 
@@ -35,6 +36,65 @@ enum Command {
     Ctl(CtlArgs),
     /// Run Claude Code under a PTY the node daemon can interrupt and kill.
     Run(RunArgs),
+    /// A shell on a machine, or a command run there, through the hub, as ssh would
+    /// (ADR-0084): for a machine whose node is linked when ssh cannot reach it. Its exit
+    /// status is the command's. Works as rsync's `-e` and git's `GIT_SSH_COMMAND`.
+    Connect(ConnectArgs),
+    /// Copy files to or from a machine through the hub, as scp does: `saarthi cp a.txt
+    /// lgspark1:dir/`, `saarthi cp -r lgspark1:results .`.
+    Cp(CpArgs),
+}
+
+#[derive(Args)]
+struct ConnectArgs {
+    #[command(flatten)]
+    hub: HubArgs,
+    /// Rejoin a shell the machine keeps: the latest no one is on, or the one named.
+    #[arg(long, num_args = 0..=1, default_missing_value = "")]
+    attach: Option<String>,
+    /// List the shells the machine keeps.
+    #[arg(long)]
+    list: bool,
+    /// ssh's login name, as rsync and git pass it: taken and not used, as the shell is the
+    /// node's owner's.
+    #[arg(short = 'l', hide = true)]
+    login: Option<String>,
+    /// The machine, by its node's name: `lgspark1` (`user@lgspark1` is taken as well).
+    host: String,
+    /// A command to run there, with no terminal; none for a shell.
+    #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+    command: Vec<String>,
+}
+
+#[derive(Args)]
+struct CpArgs {
+    #[command(flatten)]
+    hub: HubArgs,
+    /// Copy folders, and what is in them.
+    #[arg(short = 'r')]
+    recursive: bool,
+    /// Sources, then the destination; `host:path` for a path on a machine.
+    #[arg(required = true, num_args = 2..)]
+    paths: Vec<String>,
+}
+
+#[derive(Args)]
+struct HubArgs {
+    /// The hub, `http://host:port`. Defaults to `hub` in `~/.config/saarthi/ctl.toml`.
+    #[arg(long, env = "SAARTHI_HUB")]
+    hub: Option<String>,
+    /// A file holding this client's hub token. Defaults to `token_file` in
+    /// `~/.config/saarthi/ctl.toml`.
+    #[arg(long, env = "SAARTHI_TOKEN_FILE")]
+    token_file: Option<PathBuf>,
+}
+
+/// A client of the hub that `--hub` and `--token-file` name, else `ctl.toml`.
+async fn hub_client(args: HubArgs) -> Result<saarthi_client::Client> {
+    let path = ctl::config_path().context("HOME is not set")?;
+    let (hub, token_file) = ctl::Config::load(&path)?.resolve(args.hub, args.token_file, &path)?;
+    let token = std::fs::read_to_string(&token_file).with_context(|| format!("reading {}", token_file.display()))?;
+    Ok(saarthi_client::Client::connect(&hub, token.trim()).await?)
 }
 
 #[derive(Args)]
@@ -102,6 +162,15 @@ async fn main() -> Result<()> {
                 },
             };
             let code = tokio::task::spawn_blocking(move || saarthi_node::run::run(opts)).await??;
+            std::process::exit(code)
+        }
+        Command::Connect(args) => {
+            let c = connect::Connect { host: args.host, command: args.command, attach: args.attach, list: args.list };
+            let code = connect::connect(hub_client(args.hub).await?, c).await?;
+            std::process::exit(code)
+        }
+        Command::Cp(args) => {
+            let code = connect::cp(hub_client(args.hub).await?, args.recursive, args.paths).await?;
             std::process::exit(code)
         }
         Command::Tui(args) => {

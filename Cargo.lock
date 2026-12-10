@@ -3476,6 +3476,7 @@ dependencies = [
  "anyhow",
  "clap",
  "jiff 0.2.38",
+ "libc",
  "qrcode",
  "ratatui",
  "saarthi-client",

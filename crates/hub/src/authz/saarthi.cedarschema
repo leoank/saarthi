@@ -54,7 +54,7 @@ namespace Saarthi {
     appliesTo { principal: [Person, Client, App], resource: [Node], context: SpawnContext };
   action SetKeepAwake, ServiceRequest in ["operate"]
     appliesTo { principal: [Person, Client, App], resource: [Node] };
-  action Terminal, ListShells in ["shell"]
+  action Terminal, ListShells, Exec in ["shell"]
     appliesTo { principal: [Person, Client, App], resource: [Node] };
   action KillShell in ["shell"]
     appliesTo { principal: [Person, Client, App], resource: [Shell] };

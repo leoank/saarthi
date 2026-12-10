@@ -338,6 +338,10 @@ async fn stream(
                 Some(hub_message::Body::OpenTerminal(open)) => {
                     tokio::spawn(crate::terminal::open(api.clone(), open, cfg.terminal.clone(), cfg.shells.clone()));
                 }
+                // A client's command, as `ssh host command` runs one (ADR-0084).
+                Some(hub_message::Body::OpenExec(open)) => {
+                    tokio::spawn(crate::exec::open(api.clone(), open, cfg.terminal.is_some()));
+                }
                 Some(hub_message::Body::Registered(_)) => bail!("registered twice on one stream"),
                 None => bail!("the hub closed the link"),
             },

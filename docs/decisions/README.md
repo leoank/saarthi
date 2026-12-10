@@ -98,6 +98,7 @@ spawns, with the owner's answers of 2026-11-07.
 | [ADR-0081](ADR-0081-authorization-with-cedar.md) | Authorization with Cedar | accepted |
 | [ADR-0082](ADR-0082-identity-and-secrets.md) | Identity and secrets | accepted |
 | [ADR-0083](ADR-0083-a-terminal-app-sharing-the-app-s-logic-through-the-core.md) | A terminal app with conversations, sharing the app's logic through the core | proposed |
+| [ADR-0084](ADR-0084-ssh-and-scp-through-the-hub.md) | ssh and scp through the hub: `saarthi connect` and `saarthi cp`, over the terminal relay and a new `Exec` relay | proposed |
 
 Each record:
 

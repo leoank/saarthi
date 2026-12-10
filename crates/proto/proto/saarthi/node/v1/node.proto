@@ -22,6 +22,9 @@ service NodeService {
   // A client's terminal (ADR-0054), dialled back by the node after `OpenTerminal`: its first
   // message names it; down comes what the client types and resizes, up the shell's output.
   rpc TerminalStream(stream TerminalOut) returns (stream TerminalIn);
+  // A client's command (ADR-0084), dialled back by the node after `OpenExec`: its first
+  // message names it; down comes the command's stdin, up its stdout, stderr and exit.
+  rpc ExecStream(stream ExecOut) returns (stream ExecIn);
   // A session's transcript as the hub stored it, for a node that resumes a session whose
   // transcript it no longer has: the node's own session's transcript lines, in the order
   // they were read, in parts.
@@ -110,7 +113,32 @@ message HubMessage {
     Command command = 3;
     OpenService open_service = 4;
     OpenTerminal open_terminal = 5;
+    OpenExec open_exec = 6;
   }
+}
+
+// A client's command on the node, with no terminal (ADR-0084), as `ssh host command` runs
+// one: run by the owner's shell with `-c`, in their home; the node dials `ExecStream` back
+// with `id`. Only with `--terminal`, as a shell.
+message OpenExec {
+  string id = 1;
+  string command = 2;
+}
+
+// Down a command: what goes to its stdin, as it comes; `eof` closes its stdin.
+message ExecIn {
+  bytes stdin = 1;
+  bool eof = 2;
+}
+
+// Up a command: its output as it comes, then once how it ended.
+message ExecOut {
+  string id = 1;                // the first message only
+  bytes stdout = 2;
+  bytes stderr = 3;
+  bool exited = 4;              // it ended: `code`, or `error` when it could not run
+  int32 code = 5;               // its exit status; 128 + the signal that killed it
+  string error = 6;             // why it could not run, or the node refused it
 }
 
 // A client's terminal on the node (ADR-0054): the node attaches it to a shell its holder

@@ -209,6 +209,31 @@ impl NodeService for Hub {
             .map(Response::new)
     }
 
+    type ExecStreamStream = crate::exec::ToNodeStream;
+
+    async fn exec_stream(
+        &self,
+        request: Request<Streaming<saarthi_proto::node::v1::ExecOut>>,
+    ) -> Result<Response<Self::ExecStreamStream>, Status> {
+        let auth = request
+            .metadata()
+            .get("authorization")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or_default();
+        let Some(node) = self.tokens_name(auth) else {
+            return Err(Status::unauthenticated("unknown node token"));
+        };
+        let node_id = self
+            .db
+            .node_id(&node)
+            .await
+            .map_err(|e| Status::internal(format!("{e:#}")))?
+            .ok_or_else(|| Status::failed_precondition("the node has not registered"))?;
+        crate::exec::stream(self, &node_id, request.into_inner())
+            .await
+            .map(Response::new)
+    }
+
     type SessionTranscriptStream = ReceiverStream<Result<SessionTranscriptPart, Status>>;
 
     async fn session_transcript(

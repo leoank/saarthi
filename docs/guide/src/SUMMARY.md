@@ -21,6 +21,7 @@
 - [Node health and rate limits](using/health.md)
 - [Notebooks](using/notebooks.md)
 - [The terminal](using/terminal.md)
+- [ssh and scp through the hub](using/connect.md)
 - [saarthi ctl](using/ctl.md)
 - [The terminal app](using/tui.md)
 - [Troubleshooting](using/troubleshooting.md)

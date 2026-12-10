@@ -632,7 +632,7 @@ mod tests {
         }
         a.check("ctl", "Resume", session, account_context("work")).unwrap();
         a.check("ctl", "Resume", session, account_context("")).unwrap();
-        for action in ["ViewNode", "GetHealth", "SetKeepAwake", "ServiceRequest", "Terminal", "ListShells"] {
+        for action in ["ViewNode", "GetHealth", "SetKeepAwake", "ServiceRequest", "Terminal", "ListShells", "Exec"] {
             a.check("phone", action, Res::Node("n1"), json!({})).unwrap();
         }
         a.check("phone", "Spawn", Res::Node("n1"), spawn_context("n1", "", "work", "")).unwrap();

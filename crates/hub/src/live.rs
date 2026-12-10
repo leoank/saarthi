@@ -9,7 +9,7 @@ use std::time::Duration;
 use saarthi_proto::control::v1::{ServiceResponsePart, Update};
 use saarthi_proto::event::v1::{Event, LaunchProfile};
 use saarthi_proto::node::v1::{
-    Command, CommandResult, HubMessage, OpenService, OpenTerminal, ServiceDown, ServiceRequestHead, TerminalIn,
+    Command, CommandResult, ExecIn, ExecOut, HubMessage, OpenExec, OpenService, OpenTerminal, ServiceDown, ServiceRequestHead, TerminalIn,
     TerminalOut, command, hub_message,
 };
 use tokio::sync::{Mutex, broadcast, mpsc, oneshot};
@@ -42,6 +42,19 @@ pub struct PendingTerminal {
     pub to_client: ToTerminalClient,
 }
 
+/// What a client's command is answered through: its output, then how it ended (ADR-0084).
+pub type ToExecClient = mpsc::Sender<Result<ExecOut, Status>>;
+
+/// The command's stdin, for the node's stream.
+pub type ExecInput = mpsc::Receiver<Result<ExecIn, Status>>;
+
+/// A command waiting for the node to dial its stream back (ADR-0084).
+pub struct PendingExec {
+    pub node_id: String,
+    pub input: ExecInput,
+    pub to_client: ToExecClient,
+}
+
 /// A service request waiting for the node to dial its stream back.
 pub struct PendingService {
     pub node_id: String,
@@ -54,6 +67,7 @@ pub struct Live {
     waiting: Mutex<HashMap<String, oneshot::Sender<CommandResult>>>,
     services: Mutex<HashMap<String, PendingService>>,
     terminals: Mutex<HashMap<String, PendingTerminal>>,
+    execs: Mutex<HashMap<String, PendingExec>>,
     links: AtomicU64,
     updates: broadcast::Sender<Update>,
     /// Newly stored events with their node id, for session streams.
@@ -80,6 +94,7 @@ impl Live {
             waiting: Mutex::new(HashMap::new()),
             services: Mutex::new(HashMap::new()),
             terminals: Mutex::new(HashMap::new()),
+            execs: Mutex::new(HashMap::new()),
             links: AtomicU64::new(0),
             updates: broadcast::channel(1024).0,
             events: broadcast::channel(4096).0,
@@ -237,6 +252,40 @@ impl Live {
             }
         });
         Ok(())
+    }
+
+    /// Asks a node to run a client's command and dial its stream back (ADR-0084); only a node
+    /// that offers a terminal, as a command is as much as a shell.
+    pub async fn open_exec(self: &Arc<Self>, node_id: &str, command: String, input: ExecInput, to_client: ToExecClient) -> Result<(), Status> {
+        let tx = match self.nodes.lock().await.get(node_id) {
+            Some(n) if n.terminal => n.tx.clone(),
+            Some(_) => return Err(Status::failed_precondition("the node runs no commands for clients: it runs without --terminal")),
+            None => return Err(Status::unavailable("the node is not connected")),
+        };
+        let id = uuid::Uuid::new_v4().simple().to_string();
+        self.execs.lock().await.insert(id.clone(), PendingExec { node_id: node_id.to_string(), input, to_client });
+        let open = OpenExec { id: id.clone(), command };
+        if tx.send(Ok(HubMessage { body: Some(hub_message::Body::OpenExec(open)) })).await.is_err() {
+            self.execs.lock().await.remove(&id);
+            return Err(Status::unavailable("the node went away"));
+        }
+        let live = self.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(SERVICE_DIAL_TIMEOUT).await;
+            if let Some(p) = live.execs.lock().await.remove(&id) {
+                let _ = p.to_client.send(Err(Status::deadline_exceeded("the node did not start the command in time"))).await;
+            }
+        });
+        Ok(())
+    }
+
+    /// The command a node's `ExecStream` names, if it is waiting and is that node's.
+    pub async fn take_exec(&self, id: &str, node_id: &str) -> Option<PendingExec> {
+        let mut execs = self.execs.lock().await;
+        if execs.get(id).is_some_and(|p| p.node_id == node_id) {
+            return execs.remove(id);
+        }
+        None
     }
 
     /// The terminal a node's `TerminalStream` names, if it is waiting and is that node's.
