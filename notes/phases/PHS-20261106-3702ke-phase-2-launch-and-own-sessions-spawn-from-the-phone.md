@@ -4,9 +4,9 @@ type: phase
 schema_version: 1
 title: "Phase 2: launch and own sessions"
 project: PRJ-0001
-status: active
+status: done
 since: a1296bf15083131872845ddf305e2c9337a90051
-until: null               # the commit it finished at: yajna phase done
+until: 656e0a9fb71db3b89e37268843a31d4945f24f77
 created: 2026-11-06
 author: agent:claude
 tags: []
@@ -53,10 +53,10 @@ done ones. The project page's *Progress* lists this phase on one line.
   across two resumes) and on the emulator (History, resume from an ended session's
   screen); takes effect on rogue and ghost001 with the next bump (2026-11-06;
   [[AGS-20261106-62ss4t]])
-- [ ] 3. Named `claude setup-token` tokens the hub holds, chosen per session, with a
+- [x] 3. Named `claude setup-token` tokens the hub holds, chosen per session, with a
   default per node (ADR-0039, superseding the leased slots of ADR-0018, so
   [[EXP-20261016-rq1408]]'s refresh run no longer gates it)
-  - [ ] 3.1 Check the assumptions first: one token used from two machines at once
+  - [x] 3.1 Check the assumptions first: one token used from two machines at once
     ([[EXP-20261110-g5mh7g]]), the usage endpoint with a token ([[EXP-20261110-g5mht5]]),
     revoking one token alone ([[EXP-20261110-g5mh2z]])
     - [x] 3.1.1 The usage endpoint refuses a setup-token; any turn under it streams the
@@ -64,10 +64,16 @@ done ones. The project page's *Progress* lists this phase on one line.
       [[RUN-20261111-q60gf1]], [[RUN-20261111-q6afjv]]); and a token in the environment
       wins over the keychain login on the host ([[EXP-20261111-q6sgt8]]) (2026-11-11;
       [[AGS-20261111-q5z55t]])
-    - [ ] 3.1.2 One token shared by several sessions for hours: rogue's half done, 72
-      turns over four hours, none failed, resumes worked ([[RUN-20261111-q7np8h]]); a
-      second machine's half to come
-    - [ ] 3.1.3 Revoking one token alone: needs the owner to revoke a throwaway token
+    - [x] 3.1.2 One token shared by several sessions for hours: rogue's half done, 72
+      turns over four hours, none failed, resumes worked ([[RUN-20261111-q7np8h]]); the
+      second machine's half from the hub's record of real use, each token on rogue and
+      curiosity at once for up to 55 h, none failing ([[RUN-20261211-gsvqdy]]); since
+      ADR-0051 a token is only used from the hub (2026-12-11; draft conclusion on
+      [[EXP-20261110-g5mh7g]])
+    - [x] 3.1.3 Revoking one token alone: needs the owner to revoke a throwaway token.
+      Dropped, not run (the owner, 2026-12-11): since ADR-0051 no token leaves the hub, so
+      a machine lost or cut off needs no token revoked; it would matter only to retire one
+      token, and [[EXP-20261110-g5mh2z]] stays there, abandoned, for then
   - [x] 3.2 The hub reads `--claude-tokens` and keeps each name's fingerprint and dates;
     a default token per node; a spawn or resume names a token or takes the default, and
     the node takes it from the command; `rc2s2 ctl` and the app list tokens, pick one on

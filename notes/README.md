@@ -27,7 +27,7 @@ landed and links the pages with the detail.
 - [x] [[PHS-20261106-3701mw]] Phase 0: spikes
 - [x] [[PHS-20261106-3701r1]] Phase 1: watch and intervene
 - [x] [[PHS-20261106-3701nh]] Phase 1.5: fit for daily use
-- [ ] [[PHS-20261106-3702ke]] Phase 2: launch and own sessions
+- [x] [[PHS-20261106-3702ke]] Phase 2: launch and own sessions
 - [ ] [[PHS-20261106-3702q3]] Phase 3: confinement and many networks
 - [ ] [[PHS-20261106-37024q]] Phase 4: autonomous starts and more clients
 - [ ] [[PHS-20261114-rbv2fs]] Notebooks, a terminal and voice: yajna through a service relay, a node terminal, push to talk

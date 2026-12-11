@@ -4,7 +4,7 @@ type: experiment
 schema_version: 1
 title: Can one claude setup-token token be revoked on its own, where, and how fast does a running session holding it stop
 project: PRJ-0001
-status: planned           # planned | active | paused | concluded | abandoned
+status: abandoned         # planned | active | paused | concluded | abandoned
 outcome: null             # null | positive | negative | inconclusive | infra
 influenced_by: []
 created: 2026-11-10
@@ -49,3 +49,7 @@ rejects a bare link here. Metric runs also land in results.tsv.
 
 ## Conclusion
 Written once, by a human, when status becomes `concluded`.
+
+Abandoned without a run (the owner, 2026-12-11): since ADR-0051 the hub adds its tokens to
+the requests nodes relay and no token leaves it, so cutting a machine off needs no token
+revoked. The question returns only if one token is to be retired while the others go on.
