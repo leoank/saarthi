@@ -4,9 +4,9 @@ type: phase
 schema_version: 1
 title: "Phase 3: confinement and many networks"
 project: PRJ-0001
-status: active
+status: done
 since: 0428145cdafdefac83d1097e06c45ea55d6ff536
-until: null               # the commit it finished at: yajna phase done
+until: 8ec974efd60a18474c2dd555d2c9be789d1d3a0a
 created: 2026-11-06
 author: agent:claude
 tags: []
@@ -18,7 +18,11 @@ mxc sandbox profiles, embedded tsnet in hub, node and phone, PreToolUse policy r
 ## Progress
 One item per piece of work, ticked when it lands; add items as the plan grows and keep the
 done ones. The project page's *Progress* lists this phase on one line.
-- [ ] Phase 3: confinement and many networks: mxc sandbox profiles, embedded tsnet in hub, node and phone, PreToolUse policy rules, a terminal-level adapter, Postgres
+- [x] Phase 3: confinement and many networks: mxc sandbox profiles, embedded tsnet in hub, node and phone, PreToolUse policy rules, a terminal-level adapter, Postgres.
+  Closed as built (the owner, 2026-12-11): seatbelt profiles on macOS (item 1), the hub's,
+  node's and phone's tailnets and the token proxy (item 2); health monitoring is anvesana's
+  separate stack. Not built, moved to [[PHS-20261211-h3gamq]]: bubblewrap on Linux, policy
+  rules on PreToolUse, a terminal-level adapter, Postgres
 - [x] 1. Confined spawned sessions on seatbelt (the owner's choices of 2026-11-07, [[AGS-20261107-413qp0]]):
   a `claude setup-token` token instead of leases, all egress, launch profiles in the node's
   config picked at spawn, and inside the nix daemon, git identity, the SSH agent, the
