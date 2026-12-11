@@ -2,7 +2,8 @@
 
 `saarthi tui` is the hub as an app in the terminal: the sessions on every machine and what
 waits for you, any session's conversation full screen, your machines and your Claude
-accounts. It reads the same `~/.config/saarthi/ctl.toml` as [saarthi ctl](ctl.md), and
+accounts. It reads the same `~/.config/saarthi/ctl.toml` as [saarthi ctl](ctl.md), reaches
+the hub the same way (through the CLI's own identity on its tailnet unless `--direct`), and
 takes `--hub` and `--token-file` the same way.
 
 ```console

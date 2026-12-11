@@ -81,7 +81,7 @@ look at it from the command line in a fourth terminal. `ctl.toml` tells `saarthi
 where the hub and the token are; see [saarthi ctl](using/ctl.md):
 
 ```console
-$ printf 'hub = "http://127.0.0.1:7700"\ntoken_file = "~/.config/saarthi/client-token"\n' \
+$ printf 'hub = "http://127.0.0.1:7700"\ndirect = true\ntoken_file = "~/.config/saarthi/client-token"\n' \
     > ~/.config/saarthi/ctl.toml
 $ saarthi ctl sessions
 34c8448e45f342e285d99386e9882fb5  5b0c2f1e-8a1d-4c3e-9f00-1234567890ab  pid 81234  …  /Users/you/src/app

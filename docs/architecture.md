@@ -275,7 +275,11 @@ One Rust binary, tonic for gRPC, sqlx on SQLite in WAL mode.
   protobuf packages from the start since the client sees the hub's view, not a node's.
   Clients present their own pre-shared tokens (ADR-0021); `saarthi ctl` is a command-line
   client, which reads the hub and its token file from `~/.config/saarthi/ctl.toml` unless
-  given as flags or in the environment. `saarthi tui` is a terminal app on the same client and
+  given as flags or in the environment. By default every `saarthi` command reaches the hub
+  through the CLI's own identity on its tailnet (ADR-0085): `saarthi agent`, one process per
+  user started on demand and gone when idle, holds it and carries each command's connection
+  byte for byte from a private unix socket to `tailnet_hub`; `--direct` (or `direct = true`)
+  uses `hub` over the machine's own network. `saarthi tui` is a terminal app on the same client and
   config (ADR-0083, superseding ADR-0047's dashboard): tabs for Agents (what waits, then the
   live sessions, from `Watch`, filtered as the app's Home), History (the hub's pages by day,
   search, resume and delete), Machines (health, keep-awake, default account) and Accounts

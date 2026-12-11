@@ -3475,6 +3475,7 @@ version = "0.25.0"
 dependencies = [
  "anyhow",
  "clap",
+ "hyper-util",
  "jiff 0.2.38",
  "libc",
  "qrcode",
@@ -3483,6 +3484,7 @@ dependencies = [
  "saarthi-core",
  "saarthi-node",
  "saarthi-proto",
+ "saarthi-tailnet",
  "serde",
  "serde_json",
  "tempfile",
@@ -3490,6 +3492,7 @@ dependencies = [
  "tokio-stream",
  "toml",
  "tonic",
+ "tower",
  "tracing",
  "tracing-subscriber",
  "unicode-width 0.2.2",

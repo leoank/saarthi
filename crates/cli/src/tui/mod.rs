@@ -101,9 +101,10 @@ enum Watched {
     Down(String),
 }
 
-pub async fn run(hub: &str, token: &str) -> Result<()> {
-    let mut c = Client::connect(hub, token).await?;
-    let mut state = State::new(hub);
+pub async fn run(route: &crate::route::Route, token: &str) -> Result<()> {
+    let hub = route;
+    let mut c = route.client(token).await?;
+    let mut state = State::new(&route.address);
     // The history's days are the person's, as their clock says now.
     state.offset_s = jiff::Zoned::now().offset().seconds();
     // The Agents tab's filter, as it was left.
@@ -127,7 +128,7 @@ pub async fn run(hub: &str, token: &str) -> Result<()> {
     });
 
     let (watch_tx, mut watched) = mpsc::channel::<Watched>(256);
-    tokio::spawn(watch(Client::connect(hub, token).await?, watch_tx));
+    tokio::spawn(watch(route.client(token).await?, watch_tx));
 
     let (session_tx, mut from_session) = mpsc::unbounded_channel::<FromSession>();
     let mut open = Open::default();
@@ -271,11 +272,11 @@ fn hub_action(a: &Action) -> bool {
 }
 
 /// The core's client, made on first need.
-async fn core_hub(address: &str, token: &str, open: &mut Open, state: &mut State) -> Option<Arc<saarthi_core::Hub>> {
+async fn core_hub(address: &crate::route::Route, token: &str, open: &mut Open, state: &mut State) -> Option<Arc<saarthi_core::Hub>> {
     if open.hub.is_none() {
-        match tokio::time::timeout(CALL, saarthi_core::Hub::connect(address.to_string(), token.to_string())).await {
+        match tokio::time::timeout(CALL, address.core_hub(token)).await {
             Ok(Ok(h)) => open.hub = Some(h),
-            Ok(Err(e)) => state.say(format!("the hub: {e}"), true),
+            Ok(Err(e)) => state.say(format!("the hub: {e:#}"), true),
             Err(_) => state.say("the hub did not answer", true),
         }
     }
@@ -283,7 +284,7 @@ async fn core_hub(address: &str, token: &str, open: &mut Open, state: &mut State
 }
 
 /// Loads, searches, resumes or deletes (phase item 9); a resume that forked names the fork.
-async fn act_with_hub(address: &str, token: &str, open: &mut Open, state: &mut State, action: Action) -> Option<(String, String)> {
+async fn act_with_hub(address: &crate::route::Route, token: &str, open: &mut Open, state: &mut State, action: Action) -> Option<(String, String)> {
     let hub = core_hub(address, token, open, state).await?;
     let filter = saarthi_core::SessionFilter { launched_by: String::new(), labels: Default::default() };
     let node = state.history.node.clone();
@@ -391,7 +392,7 @@ fn session_action(a: &Action) -> bool {
 
 /// The actions on the session open full screen, which go through the core.
 async fn act_in_session(
-    address: &str,
+    address: &crate::route::Route,
     token: &str,
     open: &mut Open,
     state: &mut State,

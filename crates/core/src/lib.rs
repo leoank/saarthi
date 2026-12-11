@@ -542,6 +542,12 @@ pub struct Hub {
 }
 
 impl Hub {
+    /// A hub over a channel made otherwise, as `saarthi`'s commands reach it through their
+    /// agent's tailnet identity (ADR-0085); the token is checked at once, as `connect` does.
+    pub async fn over(channel: tonic::transport::Channel, token: String) -> Result<Arc<Self>, CoreError> {
+        Self::ready(channel, token).await
+    }
+
     async fn open(
         address: String,
         token: String,
@@ -564,6 +570,11 @@ impl Hub {
         .map_err(|e| CoreError::Connection {
             reason: format!("{address}: {}", error_chain(&e)),
         })?;
+        Self::ready(channel, token).await
+    }
+
+    /// The hub over `channel`, its token checked.
+    async fn ready(channel: tonic::transport::Channel, token: String) -> Result<Arc<Self>, CoreError> {
         let client = saarthi_client::Client::with_channel(channel, &token).map_err(|e| CoreError::Hub {
             reason: e.to_string(),
         })?;

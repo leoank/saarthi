@@ -11,8 +11,10 @@ use clap::{Args, Parser, Subcommand};
 
 use saarthi_node::wrapper;
 
+mod agent;
 mod connect;
 mod ctl;
+mod route;
 mod tui;
 
 #[derive(Parser)]
@@ -43,6 +45,21 @@ enum Command {
     /// Copy files to or from a machine through the hub, as scp does: `saarthi cp a.txt
     /// lgspark1:dir/`, `saarthi cp -r lgspark1:results .`.
     Cp(CpArgs),
+    /// The CLI's own identity on the hub's tailnet, held for every `saarthi` command of this
+    /// user (ADR-0085). Started on demand by the first command that needs it, and gone after
+    /// ten idle minutes; run by hand only to watch it, or to stop it.
+    Agent(AgentArgs),
+}
+
+#[derive(Args)]
+struct AgentArgs {
+    /// The auth key for the identity's first join; the agent started by a command is given
+    /// `tailnet_authkey_file` from ctl.toml.
+    #[arg(long)]
+    authkey_file: Option<PathBuf>,
+    /// Stop the running agent.
+    #[arg(long)]
+    stop: bool,
 }
 
 #[derive(Args)]
@@ -87,14 +104,25 @@ struct HubArgs {
     /// `~/.config/saarthi/ctl.toml`.
     #[arg(long, env = "SAARTHI_TOKEN_FILE")]
     token_file: Option<PathBuf>,
+    /// Reach the hub over this machine's own network (`hub` in ctl.toml) instead of through
+    /// the CLI's own identity on its tailnet (`tailnet_hub`), the default (ADR-0085).
+    #[arg(long, env = "SAARTHI_DIRECT")]
+    direct: bool,
 }
 
-/// A client of the hub that `--hub` and `--token-file` name, else `ctl.toml`.
-async fn hub_client(args: HubArgs) -> Result<saarthi_client::Client> {
+/// The way to the hub and this client's token: `--hub`, `--token-file` and `--direct`, else
+/// `ctl.toml`.
+fn hub_route(hub: Option<String>, token_file: Option<PathBuf>, direct: bool) -> Result<(route::Route, String)> {
     let path = ctl::config_path().context("HOME is not set")?;
-    let (hub, token_file) = ctl::Config::load(&path)?.resolve(args.hub, args.token_file, &path)?;
+    let (route, token_file) = ctl::Config::load(&path)?.resolve(hub, token_file, direct, &path)?;
     let token = std::fs::read_to_string(&token_file).with_context(|| format!("reading {}", token_file.display()))?;
-    Ok(saarthi_client::Client::connect(&hub, token.trim()).await?)
+    Ok((route, token.trim().to_string()))
+}
+
+/// A client of the hub that `--hub`, `--token-file` and `--direct` name, else `ctl.toml`.
+async fn hub_client(args: HubArgs) -> Result<saarthi_client::Client> {
+    let (route, token) = hub_route(args.hub, args.token_file, args.direct)?;
+    route.client(&token).await
 }
 
 #[derive(Args)]
@@ -106,6 +134,10 @@ struct TuiArgs {
     /// `~/.config/saarthi/ctl.toml`.
     #[arg(long, env = "SAARTHI_TOKEN_FILE")]
     token_file: Option<PathBuf>,
+    /// Reach the hub over this machine's own network (`hub` in ctl.toml) instead of through
+    /// the CLI's own identity on its tailnet (`tailnet_hub`), the default (ADR-0085).
+    #[arg(long, env = "SAARTHI_DIRECT")]
+    direct: bool,
 }
 
 #[derive(Args)]
@@ -138,6 +170,10 @@ struct CtlArgs {
     /// `~/.config/saarthi/ctl.toml`.
     #[arg(long, env = "SAARTHI_TOKEN_FILE")]
     token_file: Option<PathBuf>,
+    /// Reach the hub over this machine's own network (`hub` in ctl.toml) instead of through
+    /// the CLI's own identity on its tailnet (`tailnet_hub`), the default (ADR-0085).
+    #[arg(long, env = "SAARTHI_DIRECT")]
+    direct: bool,
     #[command(subcommand)]
     cmd: ctl::Ctl,
 }
@@ -174,18 +210,21 @@ async fn main() -> Result<()> {
             std::process::exit(code)
         }
         Command::Tui(args) => {
-            let path = ctl::config_path().context("HOME is not set")?;
-            let (hub, token_file) = ctl::Config::load(&path)?.resolve(args.hub, args.token_file, &path)?;
-            let token = std::fs::read_to_string(&token_file)
-                .with_context(|| format!("reading {}", token_file.display()))?;
-            tui::run(&hub, token.trim()).await
+            let (route, token) = hub_route(args.hub, args.token_file, args.direct)?;
+            tui::run(&route, &token).await
         }
         Command::Ctl(args) => {
-            let path = ctl::config_path().context("HOME is not set")?;
-            let (hub, token_file) = ctl::Config::load(&path)?.resolve(args.hub, args.token_file, &path)?;
-            let token = std::fs::read_to_string(&token_file)
-                .with_context(|| format!("reading {}", token_file.display()))?;
-            ctl::run(&hub, token.trim(), args.cmd).await
+            let (route, token) = hub_route(args.hub, args.token_file, args.direct)?;
+            ctl::run(&route, &token, args.cmd).await
+        }
+        Command::Agent(args) => {
+            if args.stop {
+                if !agent::stop().await? {
+                    eprintln!("no agent is running");
+                }
+                return Ok(());
+            }
+            agent::serve(args.authkey_file).await
         }
     }
 }

@@ -262,13 +262,14 @@ pub fn pair_link(name: &str, address: &str, token: &str, tailnet_key: Option<&st
 }
 
 /// `saarthi ctl pair`: checks the phone's token against the hub, then prints the QR code.
-async fn pair(hub: &str, token_file: &Path, address: Option<String>, name: &str, key_file: Option<&Path>, show: bool) -> Result<()> {
+async fn pair(route: &crate::route::Route, token_file: &Path, address: Option<String>, name: &str, key_file: Option<&Path>, show: bool) -> Result<()> {
     let token = read_secret(token_file)?;
     let key = key_file.map(read_secret).transpose()?;
+    let hub = route.address.as_str();
     let address = address.unwrap_or_else(|| hub.to_string());
     // The phone's token, tried from here: a wrong one is better found now than on the phone.
     let check = async {
-        let mut c = Client::connect(hub, &token).await?;
+        let mut c = route.client(&token).await?;
         c.list_nodes(ListNodesRequest {}).await?;
         anyhow::Ok(())
     };
@@ -335,9 +336,22 @@ pub(crate) use saarthi_client::Client;
 #[derive(Debug, Default, PartialEq, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
+    /// The hub on this machine's own network, for `--direct`.
     pub hub: Option<String>,
     pub token_file: Option<PathBuf>,
+    /// The hub on its tailnet, reached through the CLI's own identity (ADR-0085); the hub's
+    /// own default name and port when unset.
+    pub tailnet_hub: Option<String>,
+    /// The auth key the CLI's identity joins the tailnet with, the first time.
+    pub tailnet_authkey_file: Option<PathBuf>,
+    /// Always over this machine's own network, as `--direct`: for a hub with no tailnet.
+    #[serde(default)]
+    pub direct: bool,
 }
+
+/// The hub's address on its tailnet when `tailnet_hub` is not set: the name and port the hub
+/// serves its tailnets under by default.
+pub const TAILNET_HUB: &str = "http://saarthi-hub:7700";
 
 /// `$XDG_CONFIG_HOME/saarthi/ctl.toml`, else `~/.config/saarthi/ctl.toml`, on macOS too, beside
 /// the token files the guide puts in `~/.config/saarthi`.
@@ -359,29 +373,40 @@ impl Config {
         }
     }
 
-    /// The hub and token file from the flags (or their environment variables), else from
-    /// this file; `~/` in the token file is the home directory.
-    pub fn resolve(self, hub: Option<String>, token_file: Option<PathBuf>, path: &Path) -> Result<(String, PathBuf)> {
+    /// The way to the hub and the token file from the flags (or their environment
+    /// variables), else from this file; `~/` in a file's path is the home directory. By
+    /// default through the tailnet (`tailnet_hub`), with `direct` over this machine's network
+    /// (`hub`); `--hub` names the address either way.
+    pub fn resolve(self, hub: Option<String>, token_file: Option<PathBuf>, direct: bool, path: &Path) -> Result<(crate::route::Route, PathBuf)> {
         let missing = |what: &str, key: &str| {
             anyhow::anyhow!("no {what}: pass --{what}, or set `{key}` in {}", path.display())
         };
-        let hub = hub.or(self.hub).ok_or_else(|| missing("hub", "hub"))?;
-        let token_file = token_file
-            .or(self.token_file)
-            .ok_or_else(|| missing("token-file", "token_file"))?;
-        let token_file = match (token_file.strip_prefix("~"), std::env::var_os("HOME")) {
+        let home = |p: PathBuf| match (p.strip_prefix("~"), std::env::var_os("HOME")) {
             (Ok(rest), Some(home)) => PathBuf::from(home).join(rest),
-            _ => token_file,
+            _ => p,
         };
-        Ok((hub, token_file))
+        let route = if direct || self.direct {
+            let address = hub.or(self.hub).ok_or_else(|| missing("hub", "hub"))?;
+            crate::route::Route { address, via: crate::route::Via::Direct }
+        } else {
+            let address = hub.or(self.tailnet_hub).unwrap_or_else(|| TAILNET_HUB.to_string());
+            // The node's key on this machine, as the guide puts it, when none is named.
+            let key = self
+                .tailnet_authkey_file
+                .map(home)
+                .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config/saarthi/tailnet-authkey")));
+            crate::route::Route { address, via: crate::route::Via::Agent(key) }
+        };
+        let token_file = home(token_file.or(self.token_file).ok_or_else(|| missing("token-file", "token_file"))?);
+        Ok((route, token_file))
     }
 }
 
-pub async fn run(hub: &str, token: &str, cmd: Ctl) -> Result<()> {
+pub async fn run(route: &crate::route::Route, token: &str, cmd: Ctl) -> Result<()> {
     if let Ctl::Pair { phone_token_file, address, name, tailnet_key_file, link } = cmd {
-        return pair(hub, &phone_token_file, address, &name, tailnet_key_file.as_deref(), link).await;
+        return pair(route, &phone_token_file, address, &name, tailnet_key_file.as_deref(), link).await;
     }
-    let mut c = Client::connect(hub, token).await?;
+    let mut c = route.client(token).await?;
     match cmd {
         Ctl::Nodes => {
             let r = c.list_nodes(ListNodesRequest {}).await?;
@@ -901,20 +926,37 @@ mod tests {
 
     #[test]
     fn config_fills_what_the_flags_leave_out() {
+        use crate::route::Via;
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("ctl.toml");
         std::fs::write(&path, "hub = \"http://hub:7700\"\ntoken_file = \"~/.config/saarthi/client-token\"\n").unwrap();
         let home = PathBuf::from(std::env::var_os("HOME").unwrap());
 
-        let (hub, token) = Config::load(&path).unwrap().resolve(None, None, &path).unwrap();
-        assert_eq!(hub, "http://hub:7700");
+        // directly: `hub`
+        let (route, token) = Config::load(&path).unwrap().resolve(None, None, true, &path).unwrap();
+        assert!(matches!(route.via, Via::Direct));
+        assert_eq!(route.address, "http://hub:7700");
         assert_eq!(token, home.join(".config/saarthi/client-token"));
 
-        let (hub, token) = Config::load(&path)
+        // by default through the tailnet: the hub's own name there, and the node's key
+        let (route, _) = Config::load(&path).unwrap().resolve(None, None, false, &path).unwrap();
+        assert_eq!(route.address, TAILNET_HUB);
+        assert!(matches!(&route.via, Via::Agent(Some(k)) if *k == home.join(".config/saarthi/tailnet-authkey")));
+
+        // `tailnet_hub` and `tailnet_authkey_file` when set, and `--hub` over either
+        std::fs::write(&path, "hub = \"http://hub:7700\"\ntoken_file = \"/t\"\ntailnet_hub = \"http://hub.ts:7700\"\ntailnet_authkey_file = \"~/k\"\n").unwrap();
+        let (route, _) = Config::load(&path).unwrap().resolve(None, None, false, &path).unwrap();
+        assert_eq!(route.address, "http://hub.ts:7700");
+        assert!(matches!(&route.via, Via::Agent(Some(k)) if *k == home.join("k")));
+        // `direct = true` in the file, as `--direct`
+        std::fs::write(&path, "hub = \"http://hub:7700\"\ntoken_file = \"/t\"\ndirect = true\n").unwrap();
+        let (route, _) = Config::load(&path).unwrap().resolve(None, None, false, &path).unwrap();
+        assert!(matches!(route.via, Via::Direct));
+        let (route, token) = Config::load(&path)
             .unwrap()
-            .resolve(Some("http://other:7700".into()), Some("/tmp/t".into()), &path)
+            .resolve(Some("http://other:7700".into()), Some("/tmp/t".into()), true, &path)
             .unwrap();
-        assert_eq!((hub.as_str(), token), ("http://other:7700", PathBuf::from("/tmp/t")));
+        assert_eq!((route.address.as_str(), token), ("http://other:7700", PathBuf::from("/tmp/t")));
     }
 
     #[test]
@@ -922,7 +964,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("ctl.toml");
         assert_eq!(Config::load(&path).unwrap(), Config::default());
-        let err = Config::default().resolve(None, Some("/t".into()), &path).unwrap_err().to_string();
+        let err = Config::default().resolve(None, Some("/t".into()), true, &path).unwrap_err().to_string();
         assert!(err.contains("--hub") && err.contains("ctl.toml"), "{err}");
         std::fs::write(&path, "hubb = \"x\"\n").unwrap();
         assert!(Config::load(&path).is_err());

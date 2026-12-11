@@ -1,17 +1,33 @@
 # saarthi ctl
 
 `saarthi ctl` is a command-line client of the hub: everything the app does, from a
-terminal or a script. It needs the hub's address and a file holding a client token. Put
+terminal or a script. It needs a file holding a client token and the way to the hub. Put
 them in `~/.config/saarthi/ctl.toml` (or `$XDG_CONFIG_HOME/saarthi/ctl.toml`) once:
 
 ```toml
-hub = "http://hub:7700"
 token_file = "~/.config/saarthi/client-token"
+# Through the hub's tailnet, the default: its address there (the hub's own default
+# below), and the auth key this machine's saarthi joins with the first time.
+tailnet_hub = "http://saarthi-hub:7700"
+tailnet_authkey_file = "~/.config/saarthi/tailnet-authkey"
+# Over this machine's own network, with --direct (or always, with `direct = true`).
+hub = "http://ghost001:7700"
 ```
 
-The token stays in its own file, so the config holds no secret. `--hub` and
-`--token-file`, or the environment variables `SAARTHI_HUB` and `SAARTHI_TOKEN_FILE`, override
-the file for one call: a flag wins over its variable, and both win over the file.
+By default `saarthi ctl`, `saarthi tui`, `saarthi connect` and `saarthi cp` reach the hub
+through a tailnet identity of their own, as the app does, whatever network this machine is
+on and whether or not a node runs here. One background process per user, `saarthi agent`,
+holds that identity for all of them: the first command starts it (a second or two; the
+first time it joins the tailnet as `saarthi-cli-<this machine>` with the auth key, which a
+reusable key such as the node's serves), every later one goes through it at once, and it
+leaves after ten idle minutes. Its log is `~/.local/state/saarthi/cli/agent.log`; `saarthi
+agent --stop` stops it. `--direct` (or `SAARTHI_DIRECT=1`) skips it and uses `hub` over this
+machine's own network; `direct = true` makes that the default, for a hub with no tailnet.
+
+The token stays in its own file, so the config holds no secret. `--hub` (the address,
+whichever way) and `--token-file`, or the environment variables `SAARTHI_HUB` and
+`SAARTHI_TOKEN_FILE`, override the file for one call: a flag wins over its variable, and both
+win over the file.
 
 Commands that act on something take the node by name or by id, and the request or
 session by its id, as the listings print them.
