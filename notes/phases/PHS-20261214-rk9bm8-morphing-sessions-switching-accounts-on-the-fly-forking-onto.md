@@ -1,0 +1,42 @@
+---
+id: PHS-20261214-rk9bm8
+type: phase
+schema_version: 1
+title: "Morphing sessions: switching accounts on the fly, forking onto another machine, and tags with per-project statistics"
+project: PRJ-0001
+status: active
+since: 76f27e253676fe3d8fa8407a5d069a5c103dc907
+until: null               # the commit it finished at: yajna phase done
+commits: []               # its work besides commits that change this page: yajna phase claim
+created: 2026-12-14
+author: agent:claude
+tags: []
+---
+
+## Goal
+A session stops being bound to the account, the machine and the bookkeeping it started
+with. The owner's three loose todos of 2026-12-14, moved here from `notes/tasks.md`: move a
+running session to another Claude account, fork a session onto another machine with its
+paths and memory carried over, and tag sessions so the hub can say what a project cost and
+how its agents worked. Each item rests on an experiment run first, with its pros and cons
+weighed before the design is fixed.
+
+## Progress
+One item per piece of work, ticked when it lands; add items as the plan grows and keep the
+done ones. The project page's *Progress* lists this phase on one line.
+- [ ] 1. Switch a session's Claude account on the fly: its API requests already go through
+  the hub's relay under a token name (ADR-0051), so the name can change between requests
+  without restarting claude; the experiment first, with the pros and cons (the prompt cache
+  per account, what Claude Code itself holds of the account, usage attribution)
+- [ ] 2. Fork a session onto another machine: a new session on the target node, in a
+  directory there, from the hub's copy of the transcript (ADR-0066), with the paths in it
+  and the project's Claude memory carried across; the owner then tells the model what
+  changed. The experiments first, to settle which paths must change and what Claude Code
+  replays on a resume (its recorded system prompt)
+- [ ] 3. Tags on sessions, a general infrastructure, and per-project statistics from them:
+  tokens by project, split by Claude account and model; time spent in sessions; turn
+  lengths (how long the agent worked on its own, with how many tokens, which agent, at what
+  settings), and other statistics worth having. The experiments first, on what the hub's
+  record holds and what it needs
+
+## Notes
