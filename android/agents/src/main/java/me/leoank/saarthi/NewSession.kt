@@ -57,6 +57,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import uniffi.saarthi_core.ClaudeTokenInfo
 import uniffi.saarthi_core.NodeInfo
+import uniffi.saarthi_core.SessionInfo
 
 /** Permission modes offered: claude's `--permission-mode` values, empty for the user's
  *  default, each with a line saying what it means. */
@@ -81,12 +82,20 @@ fun NewSessionDialog(
     nodes: List<NodeInfo>,
     tokens: List<ClaudeTokenInfo>,
     dismiss: () -> Unit,
+    /** The session this forks onto a node (ADR-0087); null for a new session. */
+    forkOf: SessionInfo? = null,
     start: (nodeId: String, cwd: String, prompt: String, model: String, create: Boolean, mode: String, profile: String, token: String?) -> Unit,
 ) {
-    var nodeId by remember { mutableStateOf(nodes.first().id) }
+    var nodeId by remember { mutableStateOf(forkOf?.nodeId?.takeIf { id -> nodes.any { it.id == id } } ?: nodes.first().id) }
     val node = nodes.firstOrNull { it.id == nodeId } ?: nodes.first()
+    // A fork goes to its own directory on its own node, else to one of the same name under
+    // the node's first root.
+    val forkDir = forkOf?.let { f ->
+        if (f.nodeId == node.id) f.cwd
+        else node.spawnRoots.firstOrNull()?.trimEnd('/')?.let { "$it/${f.cwd.trimEnd('/').substringAfterLast('/')}" }
+    }
     val dirs = model.spawnDirs(node)
-    var cwd by remember(nodeId) { mutableStateOf(dirs.firstOrNull() ?: "") }
+    var cwd by remember(nodeId) { mutableStateOf(forkDir ?: dirs.firstOrNull() ?: "") }
     var prompt by remember { mutableStateOf("") }
     var chosen by remember { mutableStateOf("") }
     var create by remember { mutableStateOf(true) }
@@ -94,7 +103,7 @@ fun NewSessionDialog(
     var profileName by remember(nodeId) { mutableStateOf("") }
     val profile = node.profiles.firstOrNull { it.name == profileName }
     var token by remember(nodeId) { mutableStateOf<String?>(null) }
-    val effective = token ?: node.defaultClaudeToken
+    val effective = token ?: forkOf?.claudeToken ?: node.defaultClaudeToken
     val bypass = mode == "bypassPermissions"
 
     Dialog(
@@ -104,7 +113,7 @@ fun NewSessionDialog(
         Scaffold(
             topBar = {
                 TopAppBar(
-                    title = { Text("New session") },
+                    title = { Text(if (forkOf != null) "Fork session" else "New session") },
                     navigationIcon = { IconButton(onClick = dismiss) { Icon(Icons.Filled.Close, "Cancel") } },
                 )
             },
@@ -122,7 +131,15 @@ fun NewSessionDialog(
                         onClick = { start(node.id, cwd, prompt, chosen, create, mode, profile?.name ?: "", token) },
                         contentPadding = PaddingValues(vertical = 14.dp),
                         modifier = Modifier.fillMaxWidth(),
-                    ) { Text(if (prompt.isBlank()) "Start idle" else "Start session") }
+                    ) {
+                        Text(
+                            when {
+                                forkOf != null -> if (prompt.isBlank()) "Fork idle" else "Fork with this prompt"
+                                prompt.isBlank() -> "Start idle"
+                                else -> "Start session"
+                            },
+                        )
+                    }
                 }
             },
         ) { padding ->
@@ -138,8 +155,13 @@ fun NewSessionDialog(
                     onValueChange = { prompt = it },
                     minLines = 4,
                     maxLines = 10,
-                    placeholder = { Text("What should Claude work on?") },
-                    supportingText = { Text("Optional. Without it the session waits for your first message.") },
+                    placeholder = { Text(if (forkOf != null) "Tell Claude it is on another machine, and what changed" else "What should Claude work on?") },
+                    supportingText = {
+                        Text(
+                            if (forkOf != null) "Optional. The conversation comes with its paths moved here and its project's memory; anything else that differs is yours to say."
+                            else "Optional. Without it the session waits for your first message.",
+                        )
+                    },
                     shape = RoundedCornerShape(16.dp),
                     colors = OutlinedTextFieldDefaults.colors(
                         unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -195,15 +217,29 @@ fun NewSessionDialog(
                 Heading("Options")
                 Group {
                     Choice("Model", models.first { it.second == chosen }.first, models, chosen) { chosen = it }
-                    Divider()
-                    Choice(
+                    if (forkOf == null) Divider()
+                    if (forkOf == null) Choice(
                         "Permissions",
                         modes.first { it.second == mode }.first,
                         modes.map { it.first to it.second },
                         mode,
                         details = modes.associate { it.second to it.third },
                     ) { mode = it }
-                    if (tokens.isNotEmpty()) {
+                    if (tokens.isNotEmpty() && forkOf != null) {
+                        Divider()
+                        // As a resume: the account it last ran under unless another is picked.
+                        val last = "As it ran (${forkOf.claudeToken.ifEmpty { "own login" }})"
+                        Choice(
+                            "Claude account",
+                            when (token) {
+                                null -> forkOf.claudeToken.ifEmpty { "Node's login" }
+                                "" -> "Node's login"
+                                else -> token!!
+                            },
+                            listOf(last to "\u0000") + tokens.map { it.name to it.name } + listOf("Node's own login" to ""),
+                            token ?: "\u0000",
+                        ) { token = if (it == "\u0000") null else it }
+                    } else if (tokens.isNotEmpty()) {
                         Divider()
                         val default = "Node default (${node.defaultClaudeToken.ifEmpty { "own login" }})"
                         val options = listOf(default to "\u0000") + tokens.map { it.name to it.name } +
@@ -220,7 +256,7 @@ fun NewSessionDialog(
                             token ?: "\u0000",
                         ) { token = if (it == "\u0000") null else it }
                     }
-                    if (node.profiles.isNotEmpty()) {
+                    if (node.profiles.isNotEmpty() && forkOf == null) {
                         Divider()
                         Choice(
                             "Runs as",

@@ -130,6 +130,7 @@ same way.
 | | Ctrl-X | end the session, after a `y` |
 | | Ctrl-O | switch the model it replies with |
 | | Ctrl-T | move it to another of the hub's accounts, from its next request, without a restart |
+| | Ctrl-F | fork it onto a machine, this or another, in a directory there, with its paths moved and its project memory |
 | | Shift+Tab | the next permission mode, as in Claude Code: accept edits, plan, auto, ask; shown under the box |
 | | Ctrl-B | the shells Claude runs in the background: ↑↓ pick, Enter the end of what one wrote (↑↓ PgUp PgDn scroll it, `r` fetch it again), `s` stop it, Esc back |
 | | Ctrl-U, Ctrl-K | send the first queued prompt now, or drop it |
@@ -141,6 +142,7 @@ same way.
 | | `/` | search every session; Esc back to the list |
 | | `m` | one machine, the next, then all |
 | | `R` | resume an ended session: ←→ its account, type a prompt or none, Enter |
+| | `F` | fork the session onto a machine, this or another: the new-session form, its directory there prefilled |
 | | `D` | delete an ended session from the hub, once you press `y` |
 | Machines | ↑↓, Enter | a machine, and its health of the last hour |
 | | `w` | keep-awake on or off |

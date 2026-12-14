@@ -101,6 +101,7 @@ spawns, with the owner's answers of 2026-11-07.
 | [ADR-0084](ADR-0084-ssh-and-scp-through-the-hub.md) | ssh and scp through the hub: `saarthi connect` and `saarthi cp`, over the terminal relay and a new `Exec` relay | proposed |
 | [ADR-0085](ADR-0085-the-cli-through-an-agent-on-the-tailnet.md) | The CLI reaches the hub through an agent holding its own tailnet identity, by default; `--direct` for the local network | proposed |
 | [ADR-0086](ADR-0086-a-session-switches-account-between-requests.md) | A session switches Claude account between two requests, through the hub's relay; the hub records each account's span | proposed |
+| [ADR-0087](ADR-0087-a-session-forks-onto-another-machine.md) | A session forks onto another machine from the hub's copy, its directory and home moved in every line and its project memory carried | proposed |
 
 Each record:
 

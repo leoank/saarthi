@@ -187,6 +187,8 @@ fun SessionScreen(
     openChanges: () -> Unit = {},
     /** Opens another session of the same node, by id: one a resume forked into. */
     openSession: (String) -> Unit = {},
+    /** Opens a session on any node: one this session was forked into (ADR-0087). */
+    openForked: (nodeId: String, sessionId: String) -> Unit = { _, _ -> },
 ) {
     // Opened by whoever came here (ADR-0076); it streams while this screen shows it.
     val v = model.opened(nodeId, sessionId) ?: return
@@ -201,6 +203,7 @@ fun SessionScreen(
     var menu by remember { mutableStateOf(false) }
     var confirmKill by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var forking by remember { mutableStateOf(false) }
     var pickModel by remember { mutableStateOf(false) }
     var showShells by remember { mutableStateOf(false) }
     var showUsage by remember { mutableStateOf(false) }
@@ -321,6 +324,10 @@ fun SessionScreen(
                                         text = { Text("Interrupt") },
                                         onClick = { menu = false; model.interrupt(s, null) },
                                     )
+                                }
+                                // Onto a machine, this or another, in a directory there (ADR-0087).
+                                if (model.conn.nodes.any { it.connected && it.spawnRoots.isNotEmpty() }) {
+                                    DropdownMenuItem(text = { Text("Fork to…") }, onClick = { menu = false; forking = true })
                                 }
                                 if (ended && model.resumable(s)) {
                                     DropdownMenuItem(
@@ -453,6 +460,15 @@ fun SessionScreen(
         ModelPicker(model.modelOf(s), dismiss = { pickModel = false }) { m, e ->
             pickModel = false
             model.setModel(s, m, e)
+        }
+    }
+
+    if (forking) {
+        val spawnable = model.conn.nodes.filter { it.connected && it.spawnRoots.isNotEmpty() }
+        if (spawnable.isEmpty()) forking = false
+        else NewSessionDialog(model, spawnable, model.conn.claudeTokens, dismiss = { forking = false }, forkOf = s) { to, cwd, prompt, m, create, _, _, token ->
+            forking = false
+            model.fork(s, to, cwd, prompt, m, create, token) { id -> openForked(to, id) }
         }
     }
 

@@ -401,6 +401,7 @@ fun App(
                 openHealth = { showHealth(s.nodeId) },
                 openChanges = { set(Screen.Changes(s.nodeId, s.sessionId, s)) },
                 openSession = { id -> spawnedFrom = s.from; spawned = s.nodeId to id },
+                openForked = { node, id -> spawnedFrom = s.from; spawned = node to id },
             )
             is Screen.Health -> HealthScreen(model.machines, snackbar, s.nodeId, back = { set(s.from) })
             is Screen.Terminal -> model.machines.shell(s.shellId)?.let { shell ->

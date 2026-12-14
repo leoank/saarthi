@@ -293,6 +293,21 @@ ways (the node's copy has lines the hub never got, and the hub's lines the node 
 hub's copy resumes as a new session, listed under the old one, and the app opens it; the
 node's copy is left as it was, so nothing is merged or lost (ADR-0066).
 
+## Forking a session onto another machine
+
+*Fork to…* in a session's menu starts a copy of it on any machine, the same or another, in
+a directory there: the dialog of a new session, with the machine, the directory (made if it
+is missing), a first prompt, the model and the account. The new session has the whole
+conversation, with every path under the old directory, and under the old home, moved to the
+new ones, so Claude works in the new place; the old project's memory (what Claude Code
+remembers of the project) is added to the project's memory there, keeping what the new
+place already had. Anything else that differs (tools, the operating system, files not in
+the repository) is for you to say, in the first prompt. The old session is left as it was,
+and the new one lists under it (ADR-0087).
+
+The memory comes from the old machine, so it must be online for it; without it the fork
+goes ahead and says the memory stayed behind.
+
 A session started from the app can be continued at a terminal on its machine too: end it
 here (*Kill session*), take its id with *Copy session id* in the menu, then run
 `claude --resume <id>` in its directory. Killing a session whose process is already gone

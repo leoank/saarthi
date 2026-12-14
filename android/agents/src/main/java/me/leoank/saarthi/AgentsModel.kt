@@ -476,6 +476,16 @@ class AgentsModel(val conn: Connection) {
         if (r.sessionId.isNotEmpty()) forked(r.sessionId)
     }
 
+    /** Forks a session onto a node, this or another, in a directory there (ADR-0087): a new
+     *  session from the hub's copy of its conversation, with its paths moved and its project
+     *  memory carried; `token` null for the account it last ran under. */
+    fun fork(s: SessionInfo, toNodeId: String, cwd: String, prompt: String, model: String, create: Boolean, token: String?, opened: (String) -> Unit) =
+        conn.withHub {
+            val r = it.fork(s.nodeId, s.id, toNodeId, cwd.trim(), create, prompt.trim(), model, token)
+            conn.done(r.note, "Forked")
+            opened(r.sessionId)
+        }
+
     /** Directories to offer for a new session on a node: its spawn roots, then where its
      *  live sessions under them run. */
     fun spawnDirs(node: NodeInfo): List<String> =

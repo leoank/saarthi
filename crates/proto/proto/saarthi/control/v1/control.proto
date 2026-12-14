@@ -47,6 +47,10 @@ service ControlService {
   rpc Spawn(SpawnRequest) returns (CommandResponse);
   // Continues a finished session headless, in place (ADR-0036).
   rpc Resume(ResumeRequest) returns (CommandResponse);
+  // Forks a session onto a node, the same or another, in a directory there (ADR-0087): a new
+  // session from the hub's copy of its conversation, its paths moved to the new place and its
+  // project memory carried over; the response names the new session.
+  rpc Fork(ForkRequest) returns (CommandResponse);
   // Sessions newest first, live and ended, with what a list of them shows: the opening
   // user lines and the latest usage totals, as stored (ADR-0036).
   rpc History(HistoryRequest) returns (HistoryResponse);
@@ -339,6 +343,19 @@ message ResumeRequest {
   string model = 4;             // empty for claude's default
   // As for Spawn, except that absent means the token the session last ran under.
   optional string claude_token = 5;
+}
+
+message ForkRequest {
+  string node_id = 1;           // the session's node
+  string session_id = 2;
+  string to_node_id = 3;        // where the fork runs; may be the same node
+  string cwd = 4;               // its directory there, under one of that node's spawn roots
+  bool create = 5;              // make cwd if it does not exist
+  string prompt = 6;            // its first turn; empty to start idle
+  string model = 7;             // empty for the account's default, else claude's
+  // As for Resume: absent for the account the session last ran under, empty for the target
+  // node's own login.
+  optional string claude_token = 8;
 }
 
 message HistoryRequest {

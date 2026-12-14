@@ -628,6 +628,21 @@ async fn call(c: &mut Client, action: Action) -> Result<String, String> {
             let req = SetPermissionModeRequest { node_id: node, session_id: session, mode: mode.clone() };
             report(c.set_permission_mode(req).await, &format!("now {mode}"))
         }
+        Action::Fork { node, session, to, cwd, prompt, model, token } => {
+            let req = ForkRequest { node_id: node, session_id: session, to_node_id: to, cwd, create: true, prompt, model, claude_token: token };
+            match c.fork(req).await {
+                Ok(r) => {
+                    let r = r.into_inner();
+                    if r.ok {
+                        let id = &r.session_id[..r.session_id.len().min(8)];
+                        Ok(if r.note.is_empty() { format!("forked as {id}") } else { format!("forked as {id}: {}", r.note) })
+                    } else {
+                        Err(r.error)
+                    }
+                }
+                Err(s) => Err(s.message().to_string()),
+            }
+        }
         Action::SwitchAccount { node, session, account } => {
             let req = SwitchAccountRequest { node_id: node, session_id: session, claude_token: account.clone() };
             report(c.switch_account(req).await, &format!("now under {account}"))

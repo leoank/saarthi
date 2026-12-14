@@ -894,6 +894,28 @@ impl Hub {
         Ok(Resumed { note: outcome(r)?, session_id: forked })
     }
 
+    /// Forks a session onto `to_node_id`, the same node or another, in `cwd` there (ADR-0087):
+    /// a new session from the hub's copy of its conversation, with its paths moved and its
+    /// project memory carried, starting with `prompt` (empty: idle). `claude_token` as for
+    /// `resume`. The new session's id, and the note of what was carried.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn fork(
+        &self,
+        node_id: String,
+        session_id: String,
+        to_node_id: String,
+        cwd: String,
+        create: bool,
+        prompt: String,
+        model: String,
+        claude_token: Option<String>,
+    ) -> Result<Resumed, CoreError> {
+        let req = ForkRequest { node_id, session_id, to_node_id, cwd, create, prompt, model, claude_token };
+        let r = self.client.clone().fork(req).await?.into_inner();
+        let id = r.session_id.clone();
+        Ok(Resumed { note: outcome(r)?, session_id: id })
+    }
+
     /// Sessions newest first, live and ended, started before `before_ms` (0 for now), at
     /// most `limit`, that `filter` keeps; `node_id` empty for every node.
     pub async fn history(

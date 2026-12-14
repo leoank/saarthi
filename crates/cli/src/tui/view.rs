@@ -561,6 +561,7 @@ fn overlay(f: &mut Frame, s: &State) {
                 Line::from("  ctrl-c     interrupt Claude · ctrl-x end the session (asks first)"),
                 Line::from("  ctrl-o     the model it replies with · shift+tab the next permission mode"),
                 Line::from("  ctrl-t     the hub's account it runs under, from its next request"),
+                Line::from("  ctrl-f     fork it onto a machine, this or another, in a directory there"),
                 Line::from("  ctrl-u/k   send the first queued prompt now, or drop it"),
                 Line::from("  ctrl-b     the shells Claude runs in the background: their output, stop one"),
                 Line::from("  a request  ↑↓ or 1 2 choose, ⏎ decides (No asks what to tell Claude)"),
@@ -762,14 +763,14 @@ fn overlay(f: &mut Frame, s: &State) {
             let Some(node) = nodes.get(form.node.min(nodes.len().saturating_sub(1))) else {
                 return;
             };
-            let accounts = s.account_choices(node);
+            let accounts = if form.fork.is_some() { s.resume_choices() } else { s.account_choices(node) };
             let account = accounts.get(form.account).map(|a| a.0.clone()).unwrap_or_default();
             let fields: [(&str, String, bool); FORM_FIELDS] = [
                 ("Node", node.name.clone(), true),
                 ("Directory", form.cwd.clone(), false),
                 ("Prompt", if form.prompt.is_empty() && form.field != 2 { "(none: starts idle)".into() } else { form.prompt.clone() }, false),
                 ("Model", MODELS[form.model].0.to_string(), true),
-                ("Permissions", MODES[form.mode].0.to_string(), true),
+                ("Permissions", if form.fork.is_some() { "as it ran".into() } else { MODES[form.mode].0.to_string() }, form.fork.is_none()),
                 ("Account", account, true),
             ];
             let mut lines = Vec::new();
@@ -791,8 +792,11 @@ fn overlay(f: &mut Frame, s: &State) {
             if MODES[form.mode].1 == "bypassPermissions" {
                 lines.push(Line::from("Every tool runs without asking.").fg(Color::Red));
             }
+            if form.fork.is_some() {
+                lines.push(Line::from("Its conversation, with its paths moved here and its project memory; tell Claude what else changed.").dim());
+            }
             let height = lines.len() as u16 + 2;
-            popup(f, "New session", lines, 80, height);
+            popup(f, if form.fork.is_some() { "Fork session" } else { "New session" }, lines, 80, height);
         }
     }
 }

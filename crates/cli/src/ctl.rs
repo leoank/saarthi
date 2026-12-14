@@ -113,6 +113,26 @@ pub enum Ctl {
         #[command(flatten)]
         token: TokenChoice,
     },
+    /// Fork a session onto a machine, the same or another, in a directory under one of its
+    /// spawn roots (ADR-0087): a new session from the hub's copy of the conversation, its
+    /// paths moved to the new place and its project memory carried; prints the new id. Tell
+    /// Claude what else changed in its first prompt.
+    Fork {
+        node: String,
+        session_id: String,
+        to_node: String,
+        cwd: String,
+        #[arg(default_value = "")]
+        prompt: String,
+        /// Create the directory, and its missing parents, if it does not exist.
+        #[arg(long)]
+        create: bool,
+        /// The model, as claude's `--model` takes it; the account's default when omitted.
+        #[arg(long, default_value = "")]
+        model: String,
+        #[command(flatten)]
+        token: TokenChoice,
+    },
     /// The named Claude tokens the hub holds (ADR-0039): expiry and the account's latest
     /// usage seen under each.
     Tokens,
@@ -622,6 +642,19 @@ pub async fn run(route: &crate::route::Route, token: &str, cmd: Ctl) -> Result<(
                 claude_token: token.pick(),
             };
             report(c.resume(req).await?.into_inner())?;
+        }
+        Ctl::Fork { node, session_id, to_node, cwd, prompt, create, model, token } => {
+            let node_id = c.node_id(&node).await?;
+            let to_node_id = c.node_id(&to_node).await?;
+            let req = ForkRequest { node_id, session_id, to_node_id, cwd, create, prompt, model, claude_token: token.pick() };
+            let r = c.fork(req).await?.into_inner();
+            if !r.ok {
+                bail!("the node refused: {}", r.error);
+            }
+            if !r.note.is_empty() {
+                eprintln!("{}", r.note);
+            }
+            println!("{}", r.session_id);
         }
         Ctl::Tokens => {
             let r = c

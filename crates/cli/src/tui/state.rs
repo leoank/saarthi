@@ -88,9 +88,20 @@ pub struct NewForm {
     pub prompt: String,
     pub model: usize,
     pub mode: usize,
-    /// 0 the node's default, then each account, then the node's own login.
+    /// 0 the node's default, then each account, then the node's own login; for a fork,
+    /// [`State::resume_choices`].
     pub account: usize,
     pub field: usize,
+    /// The session this forks (ADR-0087); None for a new session.
+    pub fork: Option<ForkOf>,
+}
+
+/// The session a form forks: its node, id and directory.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ForkOf {
+    pub node: String,
+    pub session: String,
+    pub cwd: String,
 }
 
 pub const FORM_FIELDS: usize = 6;
@@ -224,6 +235,8 @@ pub enum Action {
     SetPermissionMode { node: String, session: String, mode: String },
     /// Moves a session to another of the hub's accounts (ADR-0086).
     SwitchAccount { node: String, session: String, account: String },
+    /// Forks a session onto node `to`, in `cwd` there (ADR-0087).
+    Fork { node: String, session: String, to: String, cwd: String, prompt: String, model: String, token: Option<String> },
     /// The history's first page (again), or with `more` the next older one.
     HistoryLoad { more: bool },
     Search { query: String },
@@ -300,6 +313,7 @@ pub struct Listed {
     pub node: String,
     pub session: String,
     pub ended: bool,
+    pub cwd: String,
 }
 
 impl State {
@@ -597,7 +611,7 @@ impl State {
     /// The sessions the History tab lists, in its order: a search's hits, else the pages by
     /// day with each copy under what it continues.
     pub fn listed(&self) -> Vec<Listed> {
-        let it = |s: &saarthi_core::SessionInfo| Listed { node: s.node_id.clone(), session: s.id.clone(), ended: s.ended_ms.is_some() };
+        let it = |s: &saarthi_core::SessionInfo| Listed { node: s.node_id.clone(), session: s.id.clone(), ended: s.ended_ms.is_some(), cwd: s.cwd.clone() };
         if !self.history.query.is_empty() {
             return self.history.hits.iter().map(|h| it(&h.session)).collect();
         }
@@ -649,6 +663,12 @@ impl State {
                 Some(_) => self.say("it is running: open it to prompt it", false),
                 None => {}
             },
+            // Onto a machine, this or another (ADR-0087).
+            Key::Char('F') => {
+                if let Some(l) = at {
+                    return (self.open_fork(l.node, l.session, l.cwd), None);
+                }
+            }
             Key::Char('D') => match at {
                 Some(l) if l.ended => return (Mode::ConfirmDelete { node: l.node, session: l.session }, None),
                 Some(_) => self.say("only an ended session is deleted: end it first", false),
@@ -1071,6 +1091,11 @@ impl State {
                     .unwrap_or(0);
                 return (Mode::Model { node, session, at }, None);
             }
+            // Onto a machine, this or another (ADR-0087).
+            Key::Ctrl('f') => {
+                let cwd = self.sessions.get(&(node.clone(), session.clone())).map(|s| s.cwd.clone()).unwrap_or_default();
+                return (self.open_fork(node, session, cwd), None);
+            }
             // Another of the hub's accounts, from its next API request (ADR-0086).
             Key::Ctrl('t') => {
                 let now = self.sessions.get(&(node.clone(), session.clone())).map(|s| s.claude_token.clone());
@@ -1276,7 +1301,35 @@ impl State {
             mode: 0,
             account: 0,
             field: 1,
+            fork: None,
         }
+    }
+
+    /// The form forking `of` onto the spawnable node at `index`: in the session's own
+    /// directory on its own node, else in a directory of the same name under the node's first
+    /// spawn root.
+    fn fork_form(&self, index: usize, of: ForkOf) -> NewForm {
+        let nodes = self.spawnable();
+        let node = nodes[index.min(nodes.len() - 1)];
+        let cwd = if node.id == of.node {
+            of.cwd.clone()
+        } else {
+            let name = of.cwd.trim_end_matches('/').rsplit('/').next().unwrap_or_default();
+            let root = node.spawn_roots.first().cloned().unwrap_or_default();
+            format!("{}/{name}", root.trim_end_matches('/'))
+        };
+        NewForm { node: index, cwd, prompt: String::new(), model: 0, mode: 0, account: 0, field: 0, fork: Some(of) }
+    }
+
+    /// Opens the fork form for a session, onto its own node when that one can start sessions.
+    fn open_fork(&mut self, node: String, session: String, cwd: String) -> Mode {
+        let nodes = self.spawnable();
+        if nodes.is_empty() {
+            self.say("no machine here starts sessions", true);
+            return Mode::Normal;
+        }
+        let index = nodes.iter().position(|n| n.id == node).unwrap_or(0);
+        Mode::New(self.fork_form(index, ForkOf { node, session, cwd }))
     }
 
     /// The account choices on the form: the node's default, each account, its own login.
@@ -1301,7 +1354,7 @@ impl State {
             return (Mode::Normal, None);
         }
         let node = nodes[f.node.min(nodes.len() - 1)].clone();
-        let accounts = self.account_choices(&node);
+        let accounts = if f.fork.is_some() { self.resume_choices() } else { self.account_choices(&node) };
         let cycle = |i: usize, n: usize, forward: bool| {
             if forward { (i + 1) % n } else { (i + n - 1) % n }
         };
@@ -1315,10 +1368,15 @@ impl State {
                     0 => {
                         let i = cycle(f.node, nodes.len(), fwd);
                         let field = f.field;
-                        f = self.form(i);
+                        f = match f.fork.take() {
+                            Some(of) => self.fork_form(i, of),
+                            None => self.form(i),
+                        };
                         f.field = field;
                     }
                     3 => f.model = cycle(f.model, MODELS.len(), fwd),
+                    // A fork runs as its session ran.
+                    4 if f.fork.is_some() => {}
                     4 => f.mode = cycle(f.mode, MODES.len(), fwd),
                     5 => f.account = cycle(f.account, accounts.len(), fwd),
                     _ => {}
@@ -1342,6 +1400,20 @@ impl State {
                 let token = accounts
                     .get(f.account)
                     .and_then(|(_, t)| t.clone());
+                if let Some(of) = f.fork {
+                    return (
+                        Mode::Normal,
+                        Some(Action::Fork {
+                            node: of.node,
+                            session: of.session,
+                            to: node.id.clone(),
+                            cwd: f.cwd.trim().to_string(),
+                            prompt: f.prompt.trim().to_string(),
+                            model: MODELS[f.model].1.to_string(),
+                            token,
+                        }),
+                    );
+                }
                 return (
                     Mode::Normal,
                     Some(Action::Spawn {
@@ -1820,7 +1892,7 @@ mod tests {
         };
         s.history_page((0..50).map(|i| item(&format!("s{i}"), i > 0, 1_000_000 - i)).collect(), false);
         assert!(s.history.more);
-        assert_eq!(s.listed()[0], Listed { node: "a".into(), session: "s0".into(), ended: false });
+        assert_eq!(s.listed()[0], Listed { node: "a".into(), session: "s0".into(), ended: false, cwd: "/w/repo".into() });
         // the running one is neither resumed nor deleted
         assert_eq!(s.key(Key::Char('R')), None);
         assert_eq!(s.key(Key::Char('D')), None);
@@ -1835,6 +1907,23 @@ mod tests {
         assert_eq!(s.key(Key::Char('D')), None);
         assert_eq!(s.key(Key::Char('y')), Some(Action::DeleteSession { node: "a".into(), session: "s1".into() }));
         assert_eq!(s.key(Key::Enter), Some(Action::Open { node: "a".into(), session: "s1".into() }));
+        // F forks it (ADR-0087): onto its own machine in its own directory, or onto another in a
+        // directory of the same name under that machine's root; it runs as it ran
+        s.nodes.insert("a".into(), node("a", true));
+        s.nodes.insert("b".into(), Node { spawn_roots: vec!["/home/b".into()], ..node("b", true) });
+        assert_eq!(s.key(Key::Char('F')), None);
+        let Mode::New(f) = s.mode() else { panic!("{:?}", s.mode()) };
+        assert_eq!((f.cwd.as_str(), f.fork.as_ref().map(|o| o.session.as_str())), ("/w/repo", Some("s1")));
+        s.key(Key::Right);
+        let Mode::New(f) = s.mode() else { panic!("{:?}", s.mode()) };
+        assert_eq!(f.cwd, "/home/b/repo");
+        for k in [Key::Tab, Key::Tab, Key::Char('h'), Key::Char('i')] {
+            s.key(k);
+        }
+        assert_eq!(
+            s.key(Key::Enter),
+            Some(Action::Fork { node: "a".into(), session: "s1".into(), to: "b".into(), cwd: "/home/b/repo".into(), prompt: "hi".into(), model: String::new(), token: None })
+        );
         // at the end, ↓ asks for the next page
         s.key(Key::End);
         for _ in 0..60 {

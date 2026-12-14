@@ -206,10 +206,17 @@ impl HubApi {
     /// A session's transcript lines as the hub kept them, in order, for a session this node
     /// no longer has a transcript of.
     pub async fn session_transcript(&self, session_id: &str) -> Result<Vec<String>, String> {
+        self.transcript_of("", session_id).await
+    }
+
+    /// The hub's copy of another node's session, for a fork the hub sent this node
+    /// (ADR-0087); `node_id` empty for this node's own.
+    pub async fn transcript_of(&self, node_id: &str, session_id: &str) -> Result<Vec<String>, String> {
         // A transcript line can be large (a screenshot, a whole file): no part limit here.
         let mut client = self.client().await?.max_decoding_message_size(usize::MAX);
         let mut request = tonic::Request::new(saarthi_proto::node::v1::SessionTranscriptRequest {
             session_id: session_id.to_string(),
+            node_id: node_id.to_string(),
         });
         let bearer = format!("Bearer {}", self.token)
             .parse()

@@ -320,6 +320,7 @@ async fn stream(
                                 shells: Vec::new(),
                                 output: String::new(),
                                 truncated: false,
+                                memory: Vec::new(),
                             })
                             .await;
                     });
@@ -357,6 +358,7 @@ async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path::Path>) -> 
     let mut queued = false;
     let mut forked = String::new();
     let mut output = (String::new(), false);
+    let mut memory = Vec::new();
     let Parts {
         sessions,
         pending,
@@ -398,6 +400,11 @@ async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path::Path>) -> 
         Some(command::Action::SetModel(_)) => {
             Err("the session was started outside saarthi run, so its model can only be changed at its terminal".into())
         }
+        Some(command::Action::ReadMemory(m)) => {
+            memory = spawner.read_memory(&m.cwd);
+            Ok(String::new())
+        }
+        Some(command::Action::Fork(f)) => spawner.fork(id, f).await,
         Some(command::Action::SwitchAccount(a)) if a.claude_token.is_empty() => {
             Err("name one of the hub's Claude tokens to move the session to".into())
         }
@@ -571,6 +578,7 @@ async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path::Path>) -> 
         shells,
         output: output.0,
         truncated: output.1,
+        memory,
     }
 }
 

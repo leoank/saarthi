@@ -386,6 +386,12 @@ One Rust binary, tonic for gRPC, sqlx on SQLite in WAL mode.
   copied lines keep the old session's id, and a fork's first message has the uuid of its
   origin's first message. Clients list a session under its parent; search credits a
   copied line to the session that wrote it.
+- **Forks onto another machine** (ADR-0087, [[EXP-20261214-rkr5d2]]). `Fork` makes a new
+  session on any node from the hub's copy of a session's conversation: the hub asks the
+  session's node for the project's memory files (`ReadMemory`), lets the target node read
+  the session's transcript for five minutes, and sends it `Fork`; the target rewrites the old
+  directory and home to its own in every line (left, they make claude take the old place for
+  the session's), adds the memory to the project's there without overwriting, and resumes it.
 - **Secrets.** Named Claude tokens and the tokens nodes and clients present, read from
   agenix files at start; the database holds only the Claude tokens' fingerprints, dates and
   the nodes' defaults. Tailnet auth keys later. See "Credentials".

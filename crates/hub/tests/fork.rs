@@ -1,0 +1,174 @@
+//! A session forked onto another node (ADR-0087, EXP-20261214-rkr5d2), end to end on loopback
+//! with two nodes: the new session's transcript on the target is the hub's copy of the
+//! conversation with the old directory and home moved to the new ones, the old project's
+//! memory is added to the project's memory there (what is there kept), and it resumes there
+//! with the prompt; a node may read another node's session only for a fork under way.
+
+mod common;
+
+use std::os::unix::fs::PermissionsExt;
+use std::time::Duration;
+
+use common::{HubProc, start_spawning_node};
+use saarthi_proto::control::v1::control_service_client::ControlServiceClient;
+use saarthi_proto::control::v1::*;
+use tonic::transport::Channel;
+
+const HOLD: Duration = Duration::from_secs(30);
+
+/// Logs its arguments, then every input line; answers each `user` line with a `result`.
+const FAKE: &str = r#"#!/bin/sh
+echo "args=$*" >> LOG
+while IFS= read -r line; do
+  echo "$line" >> LOG
+  case "$line" in
+    *'"type":"user"'*) echo '{"type":"result","subtype":"success"}' ;;
+  esac
+done
+"#;
+
+fn req<T>(body: T) -> tonic::Request<T> {
+    let mut r = tonic::Request::new(body);
+    r.metadata_mut().insert("authorization", "Bearer t-client".parse().unwrap());
+    r
+}
+
+async fn node_ids(c: &mut ControlServiceClient<Channel>) -> (String, String) {
+    for _ in 0..250 {
+        let nodes = c.list_nodes(req(ListNodesRequest {})).await.unwrap().into_inner().nodes;
+        let id = |name: &str| nodes.iter().find(|n| n.name == name && n.connected).map(|n| n.id.clone());
+        if let (Some(a), Some(b)) = (id("test-node"), id("other-node")) {
+            return (a, b);
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("the two nodes never both connected");
+}
+
+async fn log_has(log: &std::path::Path, text: &str) -> String {
+    for _ in 0..250 {
+        let all = std::fs::read_to_string(log).unwrap_or_default();
+        if all.contains(text) {
+            return all;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("{text:?} never reached the fake claude");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_forks_onto_another_node_with_its_paths_moved_and_its_memory() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir_path = dir.path().canonicalize().unwrap();
+    let (home_a, root_b) = (dir_path.join("home-a"), dir_path.join("b-work"));
+    let root_a = home_a.join("work");
+    std::fs::create_dir_all(root_a.join("repo")).unwrap();
+    std::fs::create_dir_all(&root_b).unwrap();
+    let (log_a, log_b) = (dir_path.join("a.log"), dir_path.join("b.log"));
+    let fake = |log: &std::path::Path, name: &str| {
+        let path = dir_path.join(name);
+        std::fs::write(&path, FAKE.replace("LOG", &format!("'{}'", log.display()))).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        path.to_string_lossy().into_owned()
+    };
+    let (claude_a, claude_b) = (home_a.join(".claude"), dir_path.join("home-b/.claude"));
+
+    let (hub, addr) = HubProc::start(&dir_path.join("hub.db"), "127.0.0.1:0");
+    let _a = start_spawning_node(&addr, "t-node", &claude_a, HOLD, &fake(&log_a, "claude-a"), std::slice::from_ref(&root_a), Default::default()).await;
+    let _b = start_spawning_node(&addr, "t-node-2", &claude_b, HOLD, &fake(&log_b, "claude-b"), std::slice::from_ref(&root_b), Default::default()).await;
+    let mut c = ControlServiceClient::connect(format!("http://{addr}")).await.unwrap();
+    let (a, b) = node_ids(&mut c).await;
+
+    // A session on a, with a conversation naming its directory and a file in its home, and a
+    // project memory.
+    let cwd_a = root_a.join("repo").to_string_lossy().into_owned();
+    let spawn = SpawnRequest {
+        node_id: a.clone(),
+        cwd: cwd_a.clone(),
+        labels: [("job".to_string(), "7".to_string())].into(),
+        ..Default::default()
+    };
+    let id = c.spawn(req(spawn)).await.unwrap().into_inner().session_id;
+    let transcript_a = saarthi_node::sessions::transcript_path(&claude_a, &cwd_a, &id);
+    std::fs::create_dir_all(transcript_a.parent().unwrap()).unwrap();
+    let home = home_a.to_string_lossy();
+    let lines = [
+        serde_json::json!({"type": "user", "uuid": "u1", "parentUuid": null, "cwd": cwd_a, "sessionId": id,
+            "message": {"role": "user", "content": format!("read {cwd_a}/src/main.rs and {home}/notes.txt")}}),
+        serde_json::json!({"type": "assistant", "uuid": "a1", "parentUuid": "u1", "cwd": cwd_a, "sessionId": id,
+            "message": {"id": "msg_1", "model": "claude-haiku-4-5", "role": "assistant",
+            "content": [{"type": "text", "text": "done"}], "usage": {"input_tokens": 100, "output_tokens": 20}}}),
+    ];
+    std::fs::write(&transcript_a, lines.iter().map(|l| format!("{l}\n")).collect::<String>()).unwrap();
+    let memory_a = transcript_a.with_file_name("memory");
+    std::fs::create_dir_all(&memory_a).unwrap();
+    std::fs::write(memory_a.join("MEMORY.md"), "- [Codeword](codeword.md)\n").unwrap();
+    std::fs::write(memory_a.join("codeword.md"), format!("LANTERN, in {cwd_a}\n")).unwrap();
+    // The hub has the conversation once the reply's usage is in.
+    for _ in 0..250 {
+        let h = c.history(req(HistoryRequest { limit: 10, ..Default::default() })).await.unwrap().into_inner().sessions;
+        if h.iter().any(|h| h.session.as_ref().is_some_and(|s| s.id == id) && !h.usage_json.is_empty()) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+
+    // b may not read a's session on its own.
+    let b_api = saarthi_node::claude_api::HubApi::new(format!("http://{addr}").into(), "t-node-2".into());
+    let refused = b_api.transcript_of(&a, &id).await.unwrap_err();
+    assert!(refused.contains("not allowed"), "{refused}");
+
+    // Forked onto b, into a directory made for it, with a prompt.
+    let cwd_b = root_b.join("proj").to_string_lossy().into_owned();
+    let fork = |session_id: &str| ForkRequest {
+        node_id: a.clone(),
+        session_id: session_id.to_string(),
+        to_node_id: b.clone(),
+        cwd: cwd_b.clone(),
+        create: true,
+        prompt: "we are on another machine now".into(),
+        ..Default::default()
+    };
+    let r = c.fork(req(fork(&id))).await.unwrap().into_inner();
+    assert!(r.ok, "{}", r.error);
+    assert!(r.note.contains("2 of the old project's 2 memory files"), "{}", r.note);
+    let new = r.session_id.clone();
+    assert!(!new.is_empty() && new != id);
+
+    let transcript_b = saarthi_node::sessions::transcript_path(&claude_b, &cwd_b, &new);
+    let moved = std::fs::read_to_string(&transcript_b).unwrap();
+    let target_home = std::env::var("HOME").unwrap();
+    assert!(!moved.contains(&cwd_a) && !moved.contains(&*home), "{moved}");
+    let first: serde_json::Value = serde_json::from_str(moved.lines().next().unwrap()).unwrap();
+    assert_eq!(first["cwd"], cwd_b);
+    assert_eq!(first["message"]["content"], format!("read {cwd_b}/src/main.rs and {target_home}/notes.txt"));
+    let memory_b = transcript_b.with_file_name("memory");
+    assert_eq!(std::fs::read_to_string(memory_b.join("codeword.md")).unwrap(), format!("LANTERN, in {cwd_b}\n"));
+    // It resumes there, with the prompt.
+    let log = log_has(&log_b, "we are on another machine now").await;
+    assert!(log.contains(&format!("--resume {new}")), "{log}");
+    // The fork is the forker's, under the session's labels.
+    let mut forked = None;
+    for _ in 0..250 {
+        let all = c.list_sessions(req(ListSessionsRequest { include_ended: true, ..Default::default() })).await.unwrap().into_inner().sessions;
+        if let Some(s) = all.into_iter().find(|s| s.id == new) {
+            forked = Some(s);
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let forked = forked.expect("the fork listed");
+    assert_eq!((forked.node_id.as_str(), forked.cwd.as_str(), forked.launched_by.as_str()), (b.as_str(), cwd_b.as_str(), "client:test-client"));
+    assert_eq!(forked.labels.get("job").map(String::as_str), Some("7"));
+
+    // Forked again onto the same place: what the project there has is kept.
+    std::fs::write(memory_b.join("codeword.md"), "BEACON\n").unwrap();
+    let again = c.fork(req(fork(&id))).await.unwrap().into_inner();
+    assert!(again.ok, "{}", again.error);
+    assert!(again.note.contains("the project here already had the 2 memory files"), "{}", again.note);
+    assert_eq!(std::fs::read_to_string(memory_b.join("codeword.md")).unwrap(), "BEACON\n");
+
+    let missing = c.fork(req(fork("00000000-0000-4000-8000-000000000000"))).await.unwrap_err();
+    assert_eq!(missing.code(), tonic::Code::NotFound);
+    hub.stop();
+}

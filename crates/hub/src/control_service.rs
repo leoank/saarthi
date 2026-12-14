@@ -8,7 +8,7 @@ use saarthi_proto::control::v1::control_service_server::ControlService;
 use saarthi_proto::control::v1::*;
 use saarthi_proto::event::v1::{Event, resolution};
 use saarthi_proto::node::v1::{
-    self as node, CommandResult, Interrupt, Kill, KillShell, ListShells, Prompt, Resume, SetKeepAwake, SetModel, SetPermissionMode, SwitchAccount, Spawn, StopTask, TaskOutput, Unqueue,
+    self as node, CommandResult, Interrupt, Kill, KillShell, ListShells, Prompt, Resume, SetKeepAwake, ReadMemory, SetModel, SetPermissionMode, SwitchAccount, Spawn, StopTask, TaskOutput, Unqueue,
     command,
 };
 use tokio::sync::broadcast::error::RecvError;
@@ -209,6 +209,12 @@ fn valid_model(m: &str) -> bool {
 fn internal(e: anyhow::Error) -> Status {
     tracing::warn!(error = %format!("{e:#}"), "control request failed");
     Status::internal("the hub could not read its record")
+}
+
+/// The home of the machine a session ran on, from where its transcript was (`<home>/.claude/
+/// projects/…`); empty when its config directory is elsewhere, and its home not rewritten.
+fn home_of(transcript_path: &str) -> String {
+    transcript_path.find("/.claude/projects/").map(|i| transcript_path[..i].to_string()).unwrap_or_default()
 }
 
 fn response(r: CommandResult) -> Response<CommandResponse> {
@@ -817,6 +823,72 @@ impl ControlService for Hub {
                 .await
                 .map_err(internal)?;
             response.get_mut().session_id = session_id;
+        }
+        Ok(response)
+    }
+
+    async fn fork(&self, request: Request<ForkRequest>) -> Result<Response<CommandResponse>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        let Some(source) = self.db.session(&r.node_id, &r.session_id).await.map_err(internal)? else {
+            return Err(Status::not_found("no such session on this node"));
+        };
+        // Reading the session, and starting one on the target as a spawn there would.
+        self.may_session(&client, "ViewSession", &r.node_id, &r.session_id, json!({})).await?;
+        let (name, why) = match r.claude_token {
+            Some(name) => (name, "picked"),
+            None => (source.claude_token.clone(), "the session's last; pick another"),
+        };
+        let claude_token = self.claude_token(&name, why)?;
+        let model = self.model(r.model, &name).await?;
+        self.authz.check(&client, "Spawn", Res::Node(&r.to_node_id), spawn_context(&r.to_node_id, "", &name, &model))?;
+        // The project's memory, from the session's own node if it is there to ask.
+        let mut notes = Vec::new();
+        let memory = match self
+            .live
+            .command(&r.node_id, &r.session_id, command::Action::ReadMemory(ReadMemory { cwd: source.cwd.clone() }))
+            .await
+        {
+            Ok(m) if m.ok => m.memory,
+            Ok(m) => {
+                notes.push(format!("its memory stayed behind: {}", m.error));
+                Vec::new()
+            }
+            Err(e) => {
+                notes.push(format!("its memory stayed behind: {}", e.message()));
+                Vec::new()
+            }
+        };
+        let session_id = uuid::Uuid::new_v4().to_string();
+        // A fork carries on the session's work, under its labels; the forker launched it.
+        self.db
+            .record_launch(&r.to_node_id, &session_id, &format!("client:{client}"), &source.labels)
+            .await
+            .map_err(internal)?;
+        self.live.grant_fork(&r.to_node_id, &r.node_id, &r.session_id, crate::node_service::now_ms());
+        let action = command::Action::Fork(node::Fork {
+            from_session_id: r.session_id.clone(),
+            from_node_id: r.node_id.clone(),
+            from_cwd: source.cwd.clone(),
+            from_home: home_of(&source.transcript_path),
+            cwd: r.cwd,
+            create: r.create,
+            prompt: r.prompt,
+            model,
+            claude_token,
+            memory,
+        });
+        let result = self.live.command(&r.to_node_id, &session_id, action).await?;
+        let mut response = response(result);
+        if response.get_ref().ok {
+            self.db
+                .set_session_claude_token(&r.to_node_id, &session_id, &name)
+                .await
+                .map_err(internal)?;
+            let r = response.get_mut();
+            r.session_id = session_id;
+            notes.insert(0, std::mem::take(&mut r.note));
+            r.note = notes.into_iter().filter(|n| !n.is_empty()).collect::<Vec<_>>().join("; ");
         }
         Ok(response)
     }

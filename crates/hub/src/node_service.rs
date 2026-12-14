@@ -259,10 +259,19 @@ impl NodeService for Hub {
             .await
             .map_err(internal)?
             .ok_or_else(|| Status::failed_precondition("the node has not registered"))?;
-        let session_id = request.into_inner().session_id;
-        // Its own sessions' transcripts only (phase item 9).
-        self.know_session(&node_id, &session_id).await?;
-        self.authz.check_node(&node_id, "GetTranscript", crate::authz::Res::Session { node: &node_id, id: &session_id }, serde_json::json!({}))?;
+        let r = request.into_inner();
+        let session_id = r.session_id;
+        let node_id = if r.node_id.is_empty() || r.node_id == node_id {
+            // Its own sessions' transcripts (phase item 9).
+            self.know_session(&node_id, &session_id).await?;
+            self.authz.check_node(&node_id, "GetTranscript", crate::authz::Res::Session { node: &node_id, id: &session_id }, serde_json::json!({}))?;
+            node_id
+        } else if self.live.may_fork(&node_id, &r.node_id, &session_id, now_ms()) {
+            // Another node's, for a fork the hub sent it (ADR-0087).
+            r.node_id
+        } else {
+            return Err(Status::permission_denied("not allowed: another node's session, with no fork of it under way"));
+        };
         let (tx, rx) = mpsc::channel(4);
         let db = self.db.clone();
         tokio::spawn(async move {

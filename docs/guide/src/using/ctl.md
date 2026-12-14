@@ -133,6 +133,17 @@ $ saarthi ctl token-expiry work 2027-10-01        # or clear, for a year after f
 $ saarthi ctl switch-account laptop <session id> personal   # move a session to another account
 ```
 
+```console
+$ saarthi ctl fork laptop <session id> ghost001 '~/src/app' "we are on ghost001 now" --create
+3f6c…                                            # the new session, on ghost001
+```
+
+`fork` starts a copy of a session on any machine, in a directory there (`--create` makes
+it): the conversation with its paths moved to the new place and the project's memory
+carried, running under the account the session last ran under unless `--claude-token` or
+`--own-login` picks another. What else changed is yours to say in the prompt. Quote a `~`
+meant for the other machine, or give the whole path, so your own shell does not expand it.
+
 `switch-account` moves a running session to another account from its next request, without
 restarting it: its requests go through the hub, which adds the account's token. The new
 account writes the conversation to its cache once, which counts against its limits. Only a
