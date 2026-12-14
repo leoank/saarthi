@@ -7,7 +7,7 @@ project: PRJ-0001
 status: active
 since: 76f27e253676fe3d8fa8407a5d069a5c103dc907
 until: null               # the commit it finished at: yajna phase done
-commits: [9f4335efba2677b8d45af235e45344c25338496e, 7807c51428d350b5f98d327c257f433de291366d]
+commits: [9f4335efba2677b8d45af235e45344c25338496e, 7807c51428d350b5f98d327c257f433de291366d, 28ccbab8222accdd69f7134f4421dc134d637312]
 created: 2026-12-14
 author: agent:claude
 tags: []
@@ -31,11 +31,14 @@ done ones. The project page's *Progress* lists this phase on one line.
   7807c51 on [[EXP-20261214-rkr4j5]]: ADR-0086, `SwitchAccount` with the hub's
   `session_accounts`, from `ctl switch-account`, the TUI's Ctrl-T and the app's *About this
   session*
-- [ ] 2. Fork a session onto another machine: a new session on the target node, in a
+- [x] 2. Fork a session onto another machine: a new session on the target node, in a
   directory there, from the hub's copy of the transcript (ADR-0066), with the paths in it
   and the project's Claude memory carried across; the owner then tells the model what
   changed. The experiments first, to settle which paths must change and what Claude Code
-  replays on a resume (its recorded system prompt)
+  replays on a resume (its recorded system prompt). Built in 28ccbab on
+  [[EXP-20261214-rkr5d2]]: ADR-0087, `Fork` with `ReadMemory`, from `ctl fork`, the TUI's `F`
+  and Ctrl-F and the app's *Fork to…*; checked end to end between two nodes on loopback, not
+  yet between rogue and a Linux machine, which needs the fleet on this version
 - [ ] 3. Tags on sessions, a general infrastructure, and per-project statistics from them:
   tokens by project, split by Claude account and model; time spent in sessions; turn
   lengths (how long the agent worked on its own, with how many tokens, which agent, at what
