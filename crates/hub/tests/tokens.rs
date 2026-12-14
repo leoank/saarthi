@@ -367,6 +367,94 @@ async fn sessions_run_under_named_tokens_chosen_or_by_default_and_report_their_u
     hub.stop();
 }
 
+/// A running session moves to another account between two of its API requests, through the
+/// same socket, with no restart (ADR-0086, EXP-20261214-rkr4j5); an ended one resumes under
+/// the account it was moved to; one under the machine's own login, and an unknown token, are
+/// refused.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_switches_account_between_requests_without_a_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("work");
+    std::fs::create_dir_all(root.join("repo")).unwrap();
+    let log = dir.path().join("starts.log");
+    let fake = dir.path().join("claude");
+    std::fs::write(&fake, FAKE.replace("LOG", &format!("'{}'", log.display()))).unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let claude_dir = dir.path().join(".claude");
+    let (hub, addr) =
+        HubProc::start_relaying(&dir.path().join("hub.db"), "127.0.0.1:0", TOKENS, &fake_claude_api().await);
+    let _node = start_spawning_node(
+        &addr,
+        "t-node",
+        &claude_dir,
+        HOLD,
+        &fake.to_string_lossy(),
+        std::slice::from_ref(&root),
+        Default::default(),
+    )
+    .await;
+    let mut c = ControlServiceClient::connect(format!("http://{addr}")).await.unwrap();
+    let node = connected(&mut c).await;
+    let cwd = root.canonicalize().unwrap().join("repo").to_string_lossy().into_owned();
+    let spawn = |claude_token: &str| SpawnRequest {
+        node_id: node.id.clone(),
+        cwd: cwd.clone(),
+        prompt: "hello".into(),
+        claude_token: Some(claude_token.to_string()),
+        ..Default::default()
+    };
+    let switch = |id: &str, to: &str| SwitchAccountRequest {
+        node_id: node.id.clone(),
+        session_id: id.to_string(),
+        claude_token: to.to_string(),
+    };
+
+    let r = c.spawn(req(spawn("work"))).await.unwrap().into_inner();
+    assert!(r.ok, "{}", r.error);
+    let id = r.session_id.clone();
+    let start = nth_start(&log, 0).await;
+    under_hub_token(&start, "tok-work").await;
+    session(&mut c, &id, false).await;
+
+    // Moved: the next request through the same socket goes under personal; one process.
+    let moved = c.switch_account(req(switch(&id, "personal"))).await.unwrap().into_inner();
+    assert!(moved.ok, "{}", moved.error);
+    under_hub_token(&start, "tok-personal").await;
+    assert_eq!(starts(&log).len(), 1);
+    assert_eq!(session(&mut c, &id, false).await.claude_token, "personal");
+
+    // An unknown token, and an empty name, are the hub's to refuse.
+    let unknown = c.switch_account(req(switch(&id, "nope"))).await.unwrap_err();
+    assert_eq!(unknown.code(), tonic::Code::FailedPrecondition);
+    let empty = c.switch_account(req(switch(&id, ""))).await.unwrap_err();
+    assert_eq!(empty.code(), tonic::Code::InvalidArgument);
+
+    // A session under the machine's own login has its credential inside claude.
+    let own = c.spawn(req(spawn(""))).await.unwrap().into_inner();
+    assert!(own.ok, "{}", own.error);
+    session(&mut c, &own.session_id, false).await;
+    let refused = c.switch_account(req(switch(&own.session_id, "work"))).await.unwrap().into_inner();
+    assert!(!refused.ok);
+    assert!(refused.error.contains("own login"), "{}", refused.error);
+
+    // Ended: it resumes under the account it was moved to.
+    let transcript = saarthi_node::sessions::transcript_path(&claude_dir, &cwd, &id);
+    std::fs::create_dir_all(transcript.parent().unwrap()).unwrap();
+    std::fs::write(&transcript, "").unwrap();
+    assert!(c.kill(req(KillRequest { node_id: node.id.clone(), session_id: id.clone() })).await.unwrap().into_inner().ok);
+    session(&mut c, &id, true).await;
+    let later = c.switch_account(req(switch(&id, "work"))).await.unwrap().into_inner();
+    assert!(later.ok && later.note.contains("resumes under work"), "{later:?}");
+    let r = c
+        .resume(req(ResumeRequest { node_id: node.id.clone(), session_id: id.clone(), prompt: "go on".into(), ..Default::default() }))
+        .await
+        .unwrap()
+        .into_inner();
+    assert!(r.ok, "{}", r.error);
+    under_hub_token(&nth_start(&log, 2).await, "tok-work").await;
+    hub.stop();
+}
+
 /// Answers a `-p` probe at once: records the token and whether it has an API socket,
 /// streams the windows and a result.
 const PROBE_FAKE: &str = r#"#!/bin/sh
@@ -555,6 +643,40 @@ async fn a_terminal_session_runs_under_the_node_default_or_a_named_account() {
         let (status, json) = through_socket(&api, "/v1/messages").await;
         assert!(status.contains("200"), "{status}");
         assert_eq!(json["auth"], "Bearer tok-personal");
+
+        // Moved to work (ADR-0086): the next request through the same socket goes under it,
+        // and the wrapper is told, to name it in its next hello.
+        let record = saarthi_node::registry::Record {
+            pid: 4243,
+            session_id: "s-wrapped".into(),
+            cwd: "/w".into(),
+            started_at: 1,
+            status: "idle".into(),
+            messaging_socket_path: String::new(),
+            claude_dir: None,
+            profile: String::new(),
+        };
+        node.sessions.apply_registry(std::slice::from_ref(&record)).await;
+        wrappers.switch_account("s-wrapped", "work").await.unwrap();
+        let (_, json) = through_socket(&api, "/v1/messages").await;
+        assert_eq!(json["auth"], "Bearer tok-work");
+        let mut told = String::new();
+        {
+            use tokio::io::AsyncBufReadExt;
+            let mut lines = tokio::io::BufReader::new(&mut wrapper);
+            tokio::time::timeout(Duration::from_secs(5), lines.read_line(&mut told)).await.unwrap().unwrap();
+        }
+        assert_eq!(told.trim(), r#"{"type":"account","name":"work"}"#);
+        // The node reports the session under its new account.
+        let mut recorded = String::new();
+        for _ in 0..250 {
+            recorded = session(&mut c, "s-wrapped", false).await.claude_token;
+            if recorded == "work" {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert_eq!(recorded, "work");
         drop(wrapper);
         for _ in 0..250 {
             if !api.exists() {

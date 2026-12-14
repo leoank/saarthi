@@ -117,6 +117,8 @@ pub enum Mode {
     New(NewForm),
     /// The model an open session replies with, picked from [`SESSION_MODELS`].
     Model { node: String, session: String, at: usize },
+    /// The hub's account an open session runs under, picked from its tokens (ADR-0086).
+    Account { node: String, session: String, at: usize },
     /// Resume an ended session (phase item 9): under one of `resume_choices`, with a prompt or
     /// idle.
     Resume { node: String, session: String, account: usize, prompt: String },
@@ -220,6 +222,8 @@ pub enum Action {
     Unqueue { node: String, session: String, id: String, send: bool },
     SetModel { node: String, session: String, model: String },
     SetPermissionMode { node: String, session: String, mode: String },
+    /// Moves a session to another of the hub's accounts (ADR-0086).
+    SwitchAccount { node: String, session: String, account: String },
     /// The history's first page (again), or with `more` the next older one.
     HistoryLoad { more: bool },
     Search { query: String },
@@ -747,6 +751,15 @@ impl State {
                 Key::Enter => (Mode::Normal, Some(Action::SetModel { node, session, model: SESSION_MODELS[at].into() })),
                 _ => (Mode::Normal, None),
             },
+            Mode::Account { node, session, at } => match key {
+                Key::Up | Key::Char('k') => (Mode::Account { node, session, at: at.saturating_sub(1) }, None),
+                Key::Down | Key::Char('j') => (Mode::Account { node, session, at: (at + 1).min(self.tokens.len().saturating_sub(1)) }, None),
+                Key::Enter => match self.tokens.get(at) {
+                    Some(t) => (Mode::Normal, Some(Action::SwitchAccount { node, session, account: t.name.clone() })),
+                    None => (Mode::Normal, None),
+                },
+                _ => (Mode::Normal, None),
+            },
             Mode::Resume { node, session, mut account, mut prompt } => {
                 let n = self.resume_choices().len();
                 match key {
@@ -1057,6 +1070,28 @@ impl State {
                     .and_then(|(label, _)| SESSION_MODELS.iter().position(|m| label.to_lowercase().starts_with(m)))
                     .unwrap_or(0);
                 return (Mode::Model { node, session, at }, None);
+            }
+            // Another of the hub's accounts, from its next API request (ADR-0086).
+            Key::Ctrl('t') => {
+                let now = self.sessions.get(&(node.clone(), session.clone())).map(|s| s.claude_token.clone());
+                match now {
+                    None => {
+                        self.say("it has ended: resume it under another account", false);
+                        return (Mode::Normal, None);
+                    }
+                    Some(now) if now.is_empty() => {
+                        self.say("it runs under the machine's own login, which cannot be switched: resume it under an account", true);
+                        return (Mode::Normal, None);
+                    }
+                    Some(_) if self.tokens.is_empty() => {
+                        self.say("the hub holds no accounts", true);
+                        return (Mode::Normal, None);
+                    }
+                    Some(now) => {
+                        let at = self.tokens.iter().position(|t| t.name == now).unwrap_or(0);
+                        return (Mode::Account { node, session, at }, None);
+                    }
+                }
             }
             // Its background shells, as Claude Code lists them.
             Key::Ctrl('b') => {
@@ -1704,6 +1739,15 @@ mod tests {
         assert_eq!(s.mode(), &Mode::Model { node: "a".into(), session: "s2".into(), at: 2 });
         s.key(Key::Up);
         assert_eq!(s.key(Key::Enter), Some(Action::SetModel { node: "a".into(), session: "s2".into(), model: "opus".into() }));
+        // another of the hub's accounts, starting at the one it runs under (ADR-0086)
+        assert_eq!(s.key(Key::Ctrl('t')), None);
+        assert!(s.status.as_ref().unwrap().0.contains("own login"), "{:?}", s.status);
+        s.sessions.get_mut(&("a".to_string(), "s2".to_string())).unwrap().claude_token = "work".into();
+        s.tokens = ["personal", "work"].map(|n| ClaudeToken { name: n.into(), ..Default::default() }).to_vec();
+        s.key(Key::Ctrl('t'));
+        assert_eq!(s.mode(), &Mode::Account { node: "a".into(), session: "s2".into(), at: 1 });
+        s.key(Key::Up);
+        assert_eq!(s.key(Key::Enter), Some(Action::SwitchAccount { node: "a".into(), session: "s2".into(), account: "personal".into() }));
         // a queued prompt sent now or dropped
         assert_eq!(s.key(Key::Ctrl('u')), None, "nothing queued");
         s.screen.as_mut().unwrap().queued = vec![("q1".into(), "later".into())];

@@ -130,7 +130,15 @@ $ saarthi ctl spawn laptop ~/workspace/app "go" --claude-token personal
 $ saarthi ctl spawn laptop ~/workspace/app "go" --own-login
 $ saarthi ctl resume laptop <session id> "go on" --claude-token work
 $ saarthi ctl token-expiry work 2027-10-01        # or clear, for a year after first seen
+$ saarthi ctl switch-account laptop <session id> personal   # move a session to another account
 ```
+
+`switch-account` moves a running session to another account from its next request, without
+restarting it: its requests go through the hub, which adds the account's token. The new
+account writes the conversation to its cache once, which counts against its limits. Only a
+session started from saarthi under one of the hub's accounts can move while it runs (one
+under the machine's own login has its credential inside Claude Code); an ended session
+resumes under the account it was moved to.
 
 Without `--claude-token` or `--own-login`, `spawn` runs under the node's default account
 and `resume` under the one the session last ran under. See

@@ -31,6 +31,10 @@ service ControlService {
   rpc SetModel(SetModelRequest) returns (CommandResponse);
   // Switches a session's permission mode (node SetPermissionMode).
   rpc SetPermissionMode(SetPermissionModeRequest) returns (CommandResponse);
+  // Moves a session to another of the hub's Claude tokens (ADR-0086): a running one from its
+  // next API request, without a restart (node SwitchAccount); an ended one from its next
+  // resume.
+  rpc SwitchAccount(SwitchAccountRequest) returns (CommandResponse);
   // What a background shell of a session has written, and stopping one (node TaskOutput,
   // StopTask).
   rpc TaskOutput(TaskOutputRequest) returns (TaskOutputResponse);
@@ -266,6 +270,12 @@ message SetPermissionModeRequest {
   string node_id = 1;
   string session_id = 2;
   string mode = 3;
+}
+
+message SwitchAccountRequest {
+  string node_id = 1;
+  string session_id = 2;
+  string claude_token = 3;      // the name of one of the hub's tokens
 }
 
 message SetModelRequest {

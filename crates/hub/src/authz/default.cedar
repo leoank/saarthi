@@ -57,6 +57,17 @@ when {
    else principal in resource.node.owner)
 };
 
+// A session moves only to an account its mover may run under (ADR-0086): their own or one
+// shared with them; an app's, one of its grant. `operate` on the session is not enough.
+@id("switch-account-member")
+forbid (principal, action == Saarthi::Action::"SwitchAccount", resource)
+unless {
+  principal is Saarthi::App ||
+  principal in Saarthi::Role::"admin" ||
+  (context has account &&
+   (principal in context.account.owner || principal in context.account.shared_with))
+};
+
 @id("member-accounts")
 permit (principal, action == Saarthi::Action::"ViewAccount", resource is Saarthi::ClaudeAccount)
 when { principal in resource.owner || principal in resource.shared_with };
@@ -99,6 +110,10 @@ when { resource has app && resource.app == principal };
 
 @id("app-resume-account")
 forbid (principal is Saarthi::App, action == Saarthi::Action::"Resume", resource)
+unless { context has account && principal.grant.accounts.contains(context.account) };
+
+@id("app-switch-account")
+forbid (principal is Saarthi::App, action == Saarthi::Action::"SwitchAccount", resource)
 unless { context has account && principal.grant.accounts.contains(context.account) };
 
 @id("app-nodes")

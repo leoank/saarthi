@@ -2083,6 +2083,35 @@ private fun ModelPicker(now: ModelInUse?, dismiss: () -> Unit, pick: (String, St
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AboutSheet(model: AgentsModel, v: OpenSession, s: SessionInfo, node: String, ended: Boolean, dismiss: () -> Unit, copyId: () -> Unit) {
+    var pickAccount by remember { mutableStateOf(false) }
+    if (pickAccount) {
+        AlertDialog(
+            onDismissRequest = { pickAccount = false },
+            title = { Text("Run under") },
+            text = {
+                Column {
+                    Text(
+                        if (ended) "It resumes under the account you pick."
+                        else "Its next request goes under the account you pick, with no restart. That account writes the conversation to its cache once.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    )
+                    for (t in model.conn.claudeTokens) {
+                        val now = t.name == s.claudeToken
+                        TextButton(
+                            onClick = { pickAccount = false; if (!now) model.switchAccount(s, t.name) },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(t.name + if (now) "  · now" else "", modifier = Modifier.fillMaxWidth())
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { pickAccount = false }) { Text("Cancel") } },
+        )
+    }
     ModalBottomSheet(onDismissRequest = dismiss) {
         Column(
             Modifier
@@ -2128,7 +2157,14 @@ private fun AboutSheet(model: AgentsModel, v: OpenSession, s: SessionInfo, node:
                     else -> "a terminal, plain claude"
                 },
             )
-            row("Account", s.claudeToken.ifEmpty { "the machine's own login" })
+            // Moved to another of the hub's accounts (ADR-0086): a running session under one
+            // from its next request, an ended one from its next resume.
+            val movable = model.conn.claudeTokens.isNotEmpty() && (ended || s.claudeToken.isNotEmpty())
+            row(
+                "Account",
+                s.claudeToken.ifEmpty { "the machine's own login" } + if (movable) "  (tap to move)" else "",
+                onClick = if (movable) ({ pickAccount = true }) else null,
+            )
             row("Continues", s.parentId)
             row("Started", at(s.startedMs))
             s.endedMs?.let { row("Ended", at(it)) } ?: row("Status", if (ended) "ended" else "running")

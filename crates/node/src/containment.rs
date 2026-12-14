@@ -280,6 +280,16 @@ pub enum Proc {
 }
 
 impl Proc {
+    /// The token name its Claude API proxy sends under, for a session under one of the hub's
+    /// tokens; `None` for the machine's own login or a token the node holds.
+    pub fn account(&self) -> Option<crate::claude_api::AccountName> {
+        match self {
+            Proc::Host(_, proxy) => proxy.as_ref().and_then(|p| p.account()),
+            #[cfg(target_os = "macos")]
+            Proc::Seatbelt(_, proxy) => proxy.account(),
+        }
+    }
+
     /// Waits for the process to exit, and says how it ended.
     pub async fn wait(&mut self) -> String {
         match self {

@@ -636,7 +636,12 @@ settings or read the account's default permission mode, so these sessions start 
 unless one is picked. Nor can the hub read them for it ([[EXP-20261124-1pg2cq]]), so each
 token has a default model, set from the app, which the hub sends with a spawn or resume
 that names none and `saarthi run` gives as `ANTHROPIC_MODEL` (ADR-0079). Any node may use any token for now; a list of nodes per token comes
-later. Clients see names and dates, never a value. A launch profile's `token_file`
+later. A running session under a token moves to another between two requests (ADR-0086,
+[[EXP-20261214-rkr4j5]]): its proxy reads the token's name per request, and `SwitchAccount`
+changes it, with no restart; an ended session's next resume takes the new one. The first
+request under the other account writes the conversation to that account's cache once. The
+hub keeps each session's accounts with the time each took over (`session_accounts`), since
+the transcript names none. Clients see names and dates, never a value. A launch profile's `token_file`
 (ADR-0038) is the one token a node holds: for a sandbox under no hub token, its proxy adds
 it there (ADR-0050).
 

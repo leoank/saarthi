@@ -55,6 +55,9 @@ pub struct Spawner {
     /// Running spawned sessions by id: the line writer for each one's stdin. Dropping the
     /// sender closes the input, which ends the session.
     procs: Mutex<HashMap<String, mpsc::Sender<String>>>,
+    /// The token name each running session under one of the hub's tokens sends its API
+    /// requests under, by id, which a switch changes (ADR-0086).
+    accounts: Mutex<HashMap<String, crate::claude_api::AccountName>>,
     /// The hub, through which a session under one of its tokens reaches the Claude API
     /// (ADR-0051); set when the node links to a hub.
     hub_api: std::sync::OnceLock<Arc<crate::claude_api::HubApi>>,
@@ -133,6 +136,7 @@ impl Spawner {
             contained,
             sessions,
             procs: Mutex::new(HashMap::new()),
+            accounts: Mutex::new(HashMap::new()),
             answers: Mutex::new(HashMap::new()),
             suggest: std::sync::atomic::AtomicBool::new(true),
             hub_api: std::sync::OnceLock::new(),
@@ -550,6 +554,9 @@ impl Spawner {
         // Weak, so the input still closes when every other sender is gone.
         let control = tx.downgrade();
         self.procs.lock().await.insert(id.to_string(), tx);
+        if let Some(account) = child.account() {
+            self.accounts.lock().await.insert(id.to_string(), account);
+        }
         self.sessions
             .add_spawned(
                 id,
@@ -649,6 +656,7 @@ impl Spawner {
             let status = child.wait().await;
             tracing::info!(session = %sid, ?status, "spawned session exited");
             this.procs.lock().await.remove(&sid);
+            this.accounts.lock().await.remove(&sid);
             this.questions.forget(&sid).await;
             this.sessions.finish(&sid).await;
         });
@@ -873,6 +881,20 @@ impl Spawner {
                 Err("the session did not answer".into())
             }
         }
+    }
+
+    /// Moves a running session to the hub's token `name` (ADR-0086): its proxy sends the next
+    /// API request under it; claude, holding only the dummy, neither knows nor needs to
+    /// ([[EXP-20261214-rkr4j5]]). Refused for a session under the machine's own login or a
+    /// token the node holds.
+    pub async fn switch_account(&self, id: &str, name: &str) -> Result<(), String> {
+        let Some(account) = self.accounts.lock().await.get(id).cloned() else {
+            return Err("the session runs under the machine's own login (or a token the node holds), which is inside claude: resume it under one of the hub's Claude tokens to move it".into());
+        };
+        *account.write().expect("not poisoned") = name.to_string();
+        self.sessions.set_claude_token(id, name).await;
+        tracing::info!(session = %id, claude_token = %name, "moved a session to another Claude account");
+        Ok(())
     }
 
     /// Switches the session's permission mode through the SDK's `set_permission_mode`

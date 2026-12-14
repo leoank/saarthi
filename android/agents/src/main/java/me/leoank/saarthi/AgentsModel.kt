@@ -419,6 +419,12 @@ class AgentsModel(val conn: Connection) {
         conn.done(it.setPermissionMode(s.nodeId, s.id, mode), "Mode: ${modeLabel(mode)}")
     }
 
+    /** Moves a session to another of the hub's Claude accounts (ADR-0086): a running one from
+     *  its next request, an ended one from its next resume. */
+    fun switchAccount(s: SessionInfo, name: String) = conn.withHub {
+        conn.done(it.switchAccount(s.nodeId, s.id, name), "Account: $name")
+    }
+
     /** What a background shell wrote, as last fetched for the shells' sheet; null while it
      *  comes (phase PHS-20261209-gmam6v item 17). */
     var taskOutput by mutableStateOf<TaskOutput?>(null)

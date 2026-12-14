@@ -398,6 +398,18 @@ async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path::Path>) -> 
         Some(command::Action::SetModel(_)) => {
             Err("the session was started outside saarthi run, so its model can only be changed at its terminal".into())
         }
+        Some(command::Action::SwitchAccount(a)) if a.claude_token.is_empty() => {
+            Err("name one of the hub's Claude tokens to move the session to".into())
+        }
+        Some(command::Action::SwitchAccount(a)) if sessions.is_spawned(id).await => {
+            spawner.switch_account(id, &a.claude_token).await.map(|()| String::new())
+        }
+        Some(command::Action::SwitchAccount(a)) if sessions.is_wrapped(id).await => {
+            wrappers.switch_account(id, &a.claude_token).await.map(|()| String::new())
+        }
+        Some(command::Action::SwitchAccount(_)) => {
+            Err("the session was started outside saarthi, under the machine's own login, so its account cannot be switched".into())
+        }
         Some(command::Action::SetPermissionMode(m)) if !MODES.contains(&m.mode.as_str()) => {
             Err(format!("not a permission mode Claude Code takes: {:?}", m.mode))
         }

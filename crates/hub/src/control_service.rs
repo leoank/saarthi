@@ -8,7 +8,7 @@ use saarthi_proto::control::v1::control_service_server::ControlService;
 use saarthi_proto::control::v1::*;
 use saarthi_proto::event::v1::{Event, resolution};
 use saarthi_proto::node::v1::{
-    self as node, CommandResult, Interrupt, Kill, KillShell, ListShells, Prompt, Resume, SetKeepAwake, SetModel, SetPermissionMode, Spawn, StopTask, TaskOutput, Unqueue,
+    self as node, CommandResult, Interrupt, Kill, KillShell, ListShells, Prompt, Resume, SetKeepAwake, SetModel, SetPermissionMode, SwitchAccount, Spawn, StopTask, TaskOutput, Unqueue,
     command,
 };
 use tokio::sync::broadcast::error::RecvError;
@@ -652,6 +652,39 @@ impl ControlService for Hub {
         self.may_session(&client, "SetPermissionMode", &r.node_id, &r.session_id, json!({})).await?;
         let action = command::Action::SetPermissionMode(SetPermissionMode { mode: r.mode });
         Ok(response(self.live.command(&r.node_id, &r.session_id, action).await?))
+    }
+
+    async fn switch_account(&self, request: Request<SwitchAccountRequest>) -> Result<Response<CommandResponse>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        if r.claude_token.is_empty() {
+            return Err(Status::invalid_argument("name one of the hub's Claude tokens to move the session to"));
+        }
+        let Some(session) = self.db.session(&r.node_id, &r.session_id).await.map_err(internal)? else {
+            return Err(Status::not_found("no such session on this node"));
+        };
+        self.may_session(&client, "SwitchAccount", &r.node_id, &r.session_id, account_context(&r.claude_token)).await?;
+        self.claude_token(&r.claude_token, "picked")?;
+        if session.claude_token == r.claude_token {
+            return Ok(Response::new(CommandResponse { ok: true, note: format!("already under {}", r.claude_token), ..Default::default() }));
+        }
+        // An ended session runs under it from its next resume, which takes the last token.
+        if session.ended_ms.is_some() {
+            self.db.set_session_claude_token(&r.node_id, &r.session_id, &r.claude_token).await.map_err(internal)?;
+            return Ok(Response::new(CommandResponse {
+                ok: true,
+                note: format!("it resumes under {}", r.claude_token),
+                ..Default::default()
+            }));
+        }
+        // A running one from its next API request ([[EXP-20261214-rkr4j5]]); the node refuses
+        // one under the machine's own login.
+        let action = command::Action::SwitchAccount(SwitchAccount { claude_token: r.claude_token.clone() });
+        let result = self.live.command(&r.node_id, &r.session_id, action).await?;
+        if result.ok {
+            self.db.set_session_claude_token(&r.node_id, &r.session_id, &r.claude_token).await.map_err(internal)?;
+        }
+        Ok(response(result))
     }
 
     async fn task_output(&self, request: Request<TaskOutputRequest>) -> Result<Response<TaskOutputResponse>, Status> {

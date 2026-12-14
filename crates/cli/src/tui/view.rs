@@ -531,6 +531,7 @@ fn keys_line(s: &State) -> String {
         },
         Mode::Input { .. } => " type, ctrl-j new line, ⏎ send, esc cancel",
         Mode::Model { .. } => " ↑↓ pick  ⏎ switch  esc cancel",
+        Mode::Account { .. } => " ↑↓ pick  ⏎ move it there, from its next request  esc cancel",
         Mode::Tasks { .. } => " ↑↓ pick  ⏎ its output  s stop it  esc back",
         Mode::Resume { .. } => " ←→ account  type a prompt (or none: idle)  ⏎ resume  esc cancel",
         Mode::ConfirmDelete { .. } => " y delete it, anything else cancels",
@@ -559,6 +560,7 @@ fn overlay(f: &mut Frame, s: &State) {
                 Line::from("  ctrl-p/n   your previous or next prompt"),
                 Line::from("  ctrl-c     interrupt Claude · ctrl-x end the session (asks first)"),
                 Line::from("  ctrl-o     the model it replies with · shift+tab the next permission mode"),
+                Line::from("  ctrl-t     the hub's account it runs under, from its next request"),
                 Line::from("  ctrl-u/k   send the first queued prompt now, or drop it"),
                 Line::from("  ctrl-b     the shells Claude runs in the background: their output, stop one"),
                 Line::from("  a request  ↑↓ or 1 2 choose, ⏎ decides (No asks what to tell Claude)"),
@@ -627,6 +629,19 @@ fn overlay(f: &mut Frame, s: &State) {
                 .collect();
             let h = lines.len() as u16 + 2;
             popup(f, "Reply with", lines, 30, h);
+        }
+        Mode::Account { at, .. } => {
+            let lines: Vec<Line> = s
+                .tokens
+                .iter()
+                .enumerate()
+                .map(|(k, t)| {
+                    let line = Line::from(format!("{} {}", if k == *at { "▸" } else { " " }, t.name));
+                    if k == *at { line.fg(ACCENT).bold() } else { line }
+                })
+                .collect();
+            let h = lines.len() as u16 + 2;
+            popup(f, "Run under", lines, 34, h);
         }
         Mode::Resume { account, prompt, .. } => {
             let choices = s.resume_choices();

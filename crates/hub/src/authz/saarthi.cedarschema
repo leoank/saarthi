@@ -47,6 +47,9 @@ namespace Saarthi {
     appliesTo { principal: [Person, Client, App], resource: [Session] };
   action Resume in ["operate"]
     appliesTo { principal: [Person, Client, App], resource: [Session], context: ResumeContext };
+  // Moving a session to another Claude account (ADR-0086), the account it moves to.
+  action SwitchAccount in ["operate"]
+    appliesTo { principal: [Person, Client, App], resource: [Session], context: ResumeContext };
   // A node.
   action ViewNode, GetHealth in ["read"]
     appliesTo { principal: [Person, Client, App], resource: [Node] };

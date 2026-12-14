@@ -125,7 +125,10 @@ The header shows the session's tokens in and out and its estimated cost. *About 
 session* in the menu puts everything known about it on one sheet: its model and effort,
 machine, folder, repository and branch, how it was started, the Claude account, the session
 it continues, when it started and ended, its id (tap to copy), its context, its usage per
-model with the cost, and how much of it the hub holds. Time and tokens also appear under each turn.
+model with the cost, and how much of it the hub holds. Tap the account to move the session
+to another of the hub's accounts: a running one from its next request, without a restart
+(the new account writes the conversation to its cache once); an ended one when it is next
+resumed. A session under the machine's own login cannot move while it runs. Time and tokens also appear under each turn.
 Costs are estimates from list prices, counted once per message, subagents included.
 
 ### Finding your way

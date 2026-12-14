@@ -632,6 +632,7 @@ mod tests {
         }
         a.check("ctl", "Resume", session, account_context("work")).unwrap();
         a.check("ctl", "Resume", session, account_context("")).unwrap();
+        a.check("ctl", "SwitchAccount", session, account_context("work")).unwrap();
         for action in ["ViewNode", "GetHealth", "SetKeepAwake", "ServiceRequest", "Terminal", "ListShells", "Exec"] {
             a.check("phone", action, Res::Node("n1"), json!({})).unwrap();
         }
@@ -752,6 +753,8 @@ mod tests {
         // Her own node's login is hers to spawn under; the owner's Claude account is not.
         assert!(a.allows("ana-phone", "Spawn", Res::Node("n2"), spawn_context("n2", "", "", "")));
         assert!(!a.allows("ana-phone", "Spawn", Res::Node("n2"), spawn_context("n2", "", "work", "")));
+        // Nor may she move her session onto it (ADR-0086).
+        assert!(!a.allows("ana-phone", "SwitchAccount", hers, account_context("work")));
         assert!(a.allows("mo-tv", "ViewSession", owners, json!({})));
         assert!(a.allows("mo-tv", "StreamSession", hers, json!({})));
         assert!(!a.allows("mo-tv", "Kill", owners, json!({})));

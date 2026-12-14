@@ -230,6 +230,7 @@ message Command {
     SetPermissionMode set_permission_mode = 15;
     TaskOutput task_output = 16;
     StopTask stop_task = 17;
+    SwitchAccount switch_account = 18;
   }
 }
 
@@ -252,6 +253,15 @@ message StopTask {
 // cannot type into. The next hook reports the mode in force.
 message SetPermissionMode {
   string mode = 1;              // `default`, `acceptEdits`, `plan`, `auto` or `bypassPermissions`
+}
+
+// Moves a running session under one of the hub's tokens to another (ADR-0086): its relay
+// sends the next API request under `claude_token`, with no restart. A spawned session's
+// relay, or a wrapped one's, whose wrapper is told so it names the new token when it
+// reconnects; refused for a session under the machine's own login, whose credential is
+// inside claude.
+message SwitchAccount {
+  string claude_token = 1;
 }
 
 // The shells this machine's holder keeps (ADR-0078), in `CommandResult.shells`; no session.

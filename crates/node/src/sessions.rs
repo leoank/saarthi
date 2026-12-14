@@ -132,6 +132,24 @@ impl Sessions {
         }
     }
 
+    /// The hub's token a session now runs under, after a switch (ADR-0086); reported.
+    pub async fn set_claude_token(&self, id: &str, name: &str) {
+        let pid = {
+            let mut entries = self.entries.lock().await;
+            let Some(entry) = entries.get_mut(id) else { return };
+            if entry.session.claude_token == name {
+                return;
+            }
+            entry.session.claude_token = name.to_string();
+            self.outbox.session(entry.session.clone()).await;
+            entry.session.pid
+        };
+        // A wrapped session's name is kept by pid too, for the registry's next read.
+        if let Some(t) = self.wrapped_tokens.lock().await.get_mut(&pid) {
+            *t = name.to_string();
+        }
+    }
+
     pub async fn is_wrapped(&self, id: &str) -> bool {
         match self.pid(id).await {
             Some(pid) => self.wrapped.lock().await.contains(&pid),

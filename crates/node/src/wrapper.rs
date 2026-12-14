@@ -56,6 +56,9 @@ pub enum ToWrapper {
     /// permission mode (EXP-20261209-m72qhj).
     Keys { keys: String, times: u32 },
     Kill,
+    /// The session now runs under the hub's token `name` (ADR-0086): the wrapper names it in
+    /// its hello from then on, so a restarted daemon relays under it.
+    Account { name: String },
 }
 
 /// The daemon's answer to [`FromWrapper::ClaudeToken`]: the name of one of the hub's tokens
@@ -117,6 +120,9 @@ pub struct Wrappers {
     pending: Arc<Pending>,
     outbox: Outbox,
     by_pid: Mutex<HashMap<u32, mpsc::Sender<ToWrapper>>>,
+    /// The token name each wrapped program under one of the hub's tokens sends its API
+    /// requests under, by pid, which a switch changes (ADR-0086).
+    accounts: Mutex<HashMap<u32, crate::claude_api::AccountName>>,
     /// The hub's address and this node's token, once the node links to a hub: where a
     /// wrapper's Claude token comes from.
     hub: std::sync::OnceLock<(crate::link::HubAddr, String)>,
@@ -131,6 +137,7 @@ impl Wrappers {
             pending,
             outbox,
             by_pid: Mutex::new(HashMap::new()),
+            accounts: Mutex::new(HashMap::new()),
             hub: std::sync::OnceLock::new(),
             hub_api: std::sync::OnceLock::new(),
         })
@@ -238,6 +245,9 @@ impl Wrappers {
         // Held for as long as the wrapper is connected, and started again when it says hello
         // to a restarted daemon.
         let _proxy = self.proxy(&claude_token, &api_socket);
+        if let Some(account) = _proxy.as_ref().and_then(|p| p.account()) {
+            self.accounts.lock().await.insert(pid, account);
+        }
         let (tx, mut rx) = mpsc::channel::<ToWrapper>(8);
         self.by_pid.lock().await.insert(pid, tx);
         self.sessions.set_wrapped(pid, true, &claude_token).await;
@@ -265,6 +275,7 @@ impl Wrappers {
         }
         .await;
         self.by_pid.lock().await.remove(&pid);
+        self.accounts.lock().await.remove(&pid);
         self.sessions.set_wrapped(pid, false, "").await;
         tracing::info!(pid, "wrapper disconnected");
         outcome
@@ -306,6 +317,21 @@ impl Wrappers {
         }
     }
 
+    /// Moves a wrapped session under one of the hub's tokens to the token `name` (ADR-0086):
+    /// its proxy sends the next API request under it, and its wrapper is told, for its next
+    /// hello. Refused for a program under the machine's own login.
+    pub async fn switch_account(&self, session_id: &str, name: &str) -> Result<(), String> {
+        let pid = self.sessions.pid(session_id).await.unwrap_or(0);
+        let Some(account) = self.accounts.lock().await.get(&pid).cloned() else {
+            return Err("the session runs under the machine's own login, which is inside claude: start it with saarthi run under one of the hub's Claude tokens to move it".into());
+        };
+        *account.write().expect("not poisoned") = name.to_string();
+        self.command(session_id, ToWrapper::Account { name: name.to_string() }).await?;
+        self.sessions.set_claude_token(session_id, name).await;
+        tracing::info!(session = %session_id, claude_token = %name, "moved a wrapped session to another Claude account");
+        Ok(())
+    }
+
     /// Sends an interrupt or a kill to the wrapper of a session.
     pub async fn command(&self, session_id: &str, cmd: ToWrapper) -> Result<(), String> {
         let pid = self.sessions.pid(session_id).await.unwrap_or(0);
@@ -319,6 +345,7 @@ impl Wrappers {
             ToWrapper::Prompt { .. } => None,
             // The next hook reports the mode it reached.
             ToWrapper::Keys { .. } => None,
+            ToWrapper::Account { .. } => None,
             ToWrapper::Kill => Some("killed"),
         };
         tx.send(cmd)

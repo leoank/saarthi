@@ -181,6 +181,14 @@ pub enum Ctl {
         #[arg(value_parser = ["default", "acceptEdits", "plan", "auto", "bypassPermissions"])]
         mode: String,
     },
+    /// Move a session to another of the hub's Claude tokens (ADR-0086): a running one from its
+    /// next API request, with no restart; an ended one from its next resume. Only a session
+    /// under one of the hub's tokens can move while it runs.
+    SwitchAccount {
+        node: String,
+        session_id: String,
+        claude_token: String,
+    },
     /// A session's background shells (phase PHS-20261209-gmam6v item 17): listed; with an id,
     /// the end of what one wrote; with `--stop`, stopped.
     Bg {
@@ -763,6 +771,14 @@ pub async fn run(route: &crate::route::Route, token: &str, cmd: Ctl) -> Result<(
             let node_id = c.node_id(&node).await?;
             let r = c
                 .set_permission_mode(SetPermissionModeRequest { node_id, session_id, mode })
+                .await?
+                .into_inner();
+            report(r)?;
+        }
+        Ctl::SwitchAccount { node, session_id, claude_token } => {
+            let node_id = c.node_id(&node).await?;
+            let r = c
+                .switch_account(SwitchAccountRequest { node_id, session_id, claude_token })
                 .await?
                 .into_inner();
             report(r)?;

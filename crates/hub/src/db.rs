@@ -321,6 +321,11 @@ impl Db {
         .bind(encode_tasks(&s.background_tasks))
         .execute(&self.pool)
         .await?;
+        // A token the node reports (started at its terminal, or switched there): from the
+        // session's start when it is the first the hub knows, else from now.
+        let first = was_live.is_none();
+        let at = if first { s.started_ms } else { crate::node_service::now_ms() };
+        self.note_account(node_id, &s.id, &s.claude_token, at).await?;
         Ok(just_ended)
     }
 
@@ -621,7 +626,8 @@ impl Db {
         Ok(done.rows_affected() > 0)
     }
 
-    /// Records the token the hub started or resumed a session under.
+    /// Records the token the hub started, resumed or switched a session under, and when
+    /// (ADR-0086).
     pub async fn set_session_claude_token(
         &self,
         node_id: &str,
@@ -634,7 +640,47 @@ impl Db {
             .bind(name)
             .execute(&self.pool)
             .await?;
+        self.note_account(node_id, id, name, crate::node_service::now_ms()).await
+    }
+
+    /// Adds a row to the session's account history when `name` is not the token it last ran
+    /// under; its first row dates from `at_ms`. The machine's own login (empty) has none.
+    async fn note_account(&self, node_id: &str, id: &str, name: &str, at_ms: i64) -> Result<()> {
+        if name.is_empty() {
+            return Ok(());
+        }
+        let last: Option<(String,)> = sqlx::query_as(
+            "SELECT claude_token FROM session_accounts WHERE node_id = ?1 AND session_id = ?2
+             ORDER BY from_ms DESC, rowid DESC LIMIT 1",
+        )
+        .bind(node_id)
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?;
+        if last.as_ref().is_some_and(|(t,)| t == name) {
+            return Ok(());
+        }
+        sqlx::query("INSERT INTO session_accounts (node_id, session_id, claude_token, from_ms) VALUES (?1, ?2, ?3, ?4)")
+            .bind(node_id)
+            .bind(id)
+            .bind(name)
+            .bind(at_ms)
+            .execute(&self.pool)
+            .await?;
         Ok(())
+    }
+
+    /// A session's accounts over its life, oldest first: each token and the time it took
+    /// over (ADR-0086).
+    pub async fn session_accounts(&self, node_id: &str, id: &str) -> Result<Vec<(String, i64)>> {
+        Ok(sqlx::query_as(
+            "SELECT claude_token, from_ms FROM session_accounts WHERE node_id = ?1 AND session_id = ?2
+             ORDER BY from_ms, rowid",
+        )
+        .bind(node_id)
+        .bind(id)
+        .fetch_all(&self.pool)
+        .await?)
     }
 
     /// Brings the token record up to the file the hub read at start: a new name is first
@@ -1243,6 +1289,30 @@ mod tests {
         let opening = db.opening(&node, "s1", 8, 150).await.unwrap();
         let seqs: Vec<u64> = opening.iter().map(|e| e.seq).collect();
         assert_eq!(seqs, [5, 6], "only the typed prompts that fit");
+    }
+
+    #[tokio::test]
+    async fn a_sessions_accounts_are_kept_from_its_start_through_each_switch() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(&dir.path().join("hub.db")).await.unwrap();
+        let (node, _) = db.register_node("mac", "0.1.0", 1).await.unwrap();
+        let s = Session { id: "s1".into(), cwd: "/w".into(), started_ms: 100, claude_token: "work".into(), ..Default::default() };
+        // The hub names the token as it spawns, before the node reports the session.
+        db.set_session_claude_token(&node, "s1", "work").await.unwrap();
+        db.store_session(&node, &s).await.unwrap();
+        db.store_session(&node, &s).await.unwrap();
+        db.set_session_claude_token(&node, "s1", "personal").await.unwrap();
+        // A report that still names it, and a switch back.
+        db.store_session(&node, &Session { claude_token: "personal".into(), ..s.clone() }).await.unwrap();
+        db.set_session_claude_token(&node, "s1", "work").await.unwrap();
+        let names: Vec<String> = db.session_accounts(&node, "s1").await.unwrap().into_iter().map(|(n, _)| n).collect();
+        assert_eq!(names, ["work", "personal", "work"]);
+        // Reported first by the node (started at its terminal): from the session's start.
+        db.store_session(&node, &Session { id: "s2".into(), ..s.clone() }).await.unwrap();
+        assert_eq!(db.session_accounts(&node, "s2").await.unwrap(), [("work".to_string(), 100)]);
+        // The machine's own login has none.
+        db.store_session(&node, &Session { id: "s3".into(), claude_token: String::new(), ..s }).await.unwrap();
+        assert!(db.session_accounts(&node, "s3").await.unwrap().is_empty());
     }
 
     #[tokio::test]

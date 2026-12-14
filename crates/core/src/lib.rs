@@ -775,6 +775,14 @@ impl Hub {
         outcome(self.client.clone().set_permission_mode(req).await?.into_inner())
     }
 
+    /// Moves a session to another of the hub's Claude tokens (ADR-0086): a running one from its
+    /// next API request, with no restart; an ended one from its next resume. The note says
+    /// which.
+    pub async fn switch_account(&self, node_id: String, session_id: String, claude_token: String) -> Result<String, CoreError> {
+        let req = SwitchAccountRequest { node_id, session_id, claude_token };
+        outcome(self.client.clone().switch_account(req).await?.into_inner())
+    }
+
     /// Switches a session's model and effort (phase PHS-20261117-f22kxe item 18); empty
     /// leaves one as it is.
     pub async fn set_model(&self, node_id: String, session_id: String, model: String, effort: String) -> Result<String, CoreError> {

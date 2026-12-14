@@ -189,6 +189,7 @@ pub fn run(opts: Options) -> Result<i32> {
     let link: Link = Arc::new(Mutex::new(None));
     {
         let (socket, writer, link) = (opts.socket.clone(), writer.clone(), link.clone());
+        let token_name = Arc::new(Mutex::new(token_name));
         std::thread::spawn(move || follow_daemon(&socket, pid, &token_name, &api_socket, &writer, &link));
     }
 
@@ -281,7 +282,8 @@ fn skip_first_run(config: &std::path::Path) {
 fn follow_daemon(
     socket: &std::path::Path,
     pid: u32,
-    claude_token: &str,
+    // The hub's token it runs under, which a switch changes (ADR-0086).
+    claude_token: &Mutex<String>,
     api_socket: &str,
     writer: &Writer,
     link: &Link,
@@ -293,7 +295,7 @@ fn follow_daemon(
                 &mut s,
                 &FromWrapper::Hello {
                     pid,
-                    claude_token: claude_token.to_string(),
+                    claude_token: claude_token.lock().unwrap().clone(),
                     api_socket: api_socket.to_string(),
                 },
             )?;
@@ -302,7 +304,7 @@ fn follow_daemon(
         match attempt {
             Ok((commands, notices)) => {
                 *link.lock().unwrap() = Some(notices);
-                follow_commands(commands, writer, pid);
+                follow_commands(commands, writer, pid, claude_token);
                 *link.lock().unwrap() = None;
             }
             Err(e) if !warned => {
@@ -338,7 +340,7 @@ fn send(stream: &mut UnixStream, msg: &FromWrapper) -> std::io::Result<()> {
 }
 
 /// Carries out the daemon's commands until it closes the link.
-fn follow_commands(stream: UnixStream, writer: &Writer, pid: u32) {
+fn follow_commands(stream: UnixStream, writer: &Writer, pid: u32, claude_token: &Mutex<String>) {
     for line in BufReader::new(stream).lines() {
         let Ok(line) = line else { return };
         match serde_json::from_str::<ToWrapper>(&line) {
@@ -371,6 +373,7 @@ fn follow_commands(stream: UnixStream, writer: &Writer, pid: u32) {
                     std::thread::sleep(BETWEEN_KEYS);
                 }
             }
+            Ok(ToWrapper::Account { name }) => *claude_token.lock().unwrap() = name,
             Ok(ToWrapper::Kill) => {
                 let pid = pid as libc::pid_t;
                 unsafe { libc::kill(pid, libc::SIGTERM) };

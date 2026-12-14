@@ -240,17 +240,23 @@ pub enum Upstream {
     Direct { base: String, token: String },
 }
 
+/// The name of the hub's token a proxy sends its requests under, which a switch of the
+/// session's account changes between two requests (phase PHS-20261214-rk9bm8 item 1).
+pub type AccountName = Arc<std::sync::RwLock<String>>;
+
 /// One proxy, serving until dropped; the socket file goes with it.
 pub struct Proxy {
     path: PathBuf,
     task: tokio::task::JoinHandle<()>,
+    /// The token's name, for a proxy to the hub.
+    account: Option<AccountName>,
 }
 
 #[derive(Clone)]
 enum Route {
     Hub {
         api: Arc<HubApi>,
-        name: String,
+        name: AccountName,
     },
     Direct {
         base: String,
@@ -271,7 +277,7 @@ impl Proxy {
             )));
         }
         let route = match upstream {
-            Upstream::Hub { api, name } => Route::Hub { api, name },
+            Upstream::Hub { api, name } => Route::Hub { api, name: Arc::new(std::sync::RwLock::new(name)) },
             Upstream::Direct { base, token } => Route::Direct {
                 base: base.trim_end_matches('/').to_string(),
                 bearer: format!("Bearer {}", token.trim()),
@@ -281,17 +287,27 @@ impl Proxy {
                     .map_err(std::io::Error::other)?,
             },
         };
+        let account = match &route {
+            Route::Hub { name, .. } => Some(name.clone()),
+            Route::Direct { .. } => None,
+        };
         let _ = std::fs::remove_file(path);
         let listener = tokio::net::UnixListener::bind(path)?;
         let app = axum::Router::new().fallback(forward).with_state(route);
         let task = tokio::spawn(async move {
             let _ = axum::serve(listener, app).await;
         });
-        Ok(Proxy { path: path.to_path_buf(), task })
+        Ok(Proxy { path: path.to_path_buf(), task, account })
     }
 
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// The name of the hub's token its requests go under; `None` for a proxy that adds a
+    /// token the node holds, which cannot switch.
+    pub fn account(&self) -> Option<AccountName> {
+        self.account.clone()
     }
 }
 
@@ -344,7 +360,11 @@ async fn forward(State(route): State<Route>, req: Request) -> Response {
     let mut headers = HeaderMap::new();
     copy(&parts.headers, &mut headers);
     match route {
-        Route::Hub { api, name } => via_hub(&api, &name, method, path, headers, body).await,
+        Route::Hub { api, name } => {
+            // Read per request: a switch takes effect from the next one.
+            let name = name.read().expect("not poisoned").clone();
+            via_hub(&api, &name, method, path, headers, body).await
+        }
         Route::Direct { base, bearer, client } => {
             headers.insert(header::AUTHORIZATION, bearer.parse().expect("checked when the token was read"));
             let sent = client.request(method.clone(), format!("{base}{path}")).headers(headers).body(body).send().await;
