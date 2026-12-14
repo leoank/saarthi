@@ -7,7 +7,7 @@ project: PRJ-0001
 status: active
 since: 76f27e253676fe3d8fa8407a5d069a5c103dc907
 until: null               # the commit it finished at: yajna phase done
-commits: []               # its work besides commits that change this page: yajna phase claim
+commits: [9f4335efba2677b8d45af235e45344c25338496e, 7807c51428d350b5f98d327c257f433de291366d]
 created: 2026-12-14
 author: agent:claude
 tags: []
@@ -24,10 +24,13 @@ weighed before the design is fixed.
 ## Progress
 One item per piece of work, ticked when it lands; add items as the plan grows and keep the
 done ones. The project page's *Progress* lists this phase on one line.
-- [ ] 1. Switch a session's Claude account on the fly: its API requests already go through
+- [x] 1. Switch a session's Claude account on the fly: its API requests already go through
   the hub's relay under a token name (ADR-0051), so the name can change between requests
   without restarting claude; the experiment first, with the pros and cons (the prompt cache
-  per account, what Claude Code itself holds of the account, usage attribution)
+  per account, what Claude Code itself holds of the account, usage attribution). Built in
+  7807c51 on [[EXP-20261214-rkr4j5]]: ADR-0086, `SwitchAccount` with the hub's
+  `session_accounts`, from `ctl switch-account`, the TUI's Ctrl-T and the app's *About this
+  session*
 - [ ] 2. Fork a session onto another machine: a new session on the target node, in a
   directory there, from the hub's copy of the transcript (ADR-0066), with the paths in it
   and the project's Claude memory carried across; the owner then tells the model what
