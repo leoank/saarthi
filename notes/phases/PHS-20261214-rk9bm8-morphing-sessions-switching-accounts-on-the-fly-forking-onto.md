@@ -7,7 +7,7 @@ project: PRJ-0001
 status: active
 since: 76f27e253676fe3d8fa8407a5d069a5c103dc907
 until: null               # the commit it finished at: yajna phase done
-commits: [9f4335efba2677b8d45af235e45344c25338496e, 7807c51428d350b5f98d327c257f433de291366d, 28ccbab8222accdd69f7134f4421dc134d637312]
+commits: [9f4335efba2677b8d45af235e45344c25338496e, 7807c51428d350b5f98d327c257f433de291366d, 28ccbab8222accdd69f7134f4421dc134d637312, 9fad5fe3e3e0ea3e77b108097286f45f7f2a013e]
 created: 2026-12-14
 author: agent:claude
 tags: []
@@ -39,10 +39,20 @@ done ones. The project page's *Progress* lists this phase on one line.
   [[EXP-20261214-rkr5d2]]: ADR-0087, `Fork` with `ReadMemory`, from `ctl fork`, the TUI's `F`
   and Ctrl-F and the app's *Fork to…*; checked end to end between two nodes on loopback, not
   yet between rogue and a Linux machine, which needs the fleet on this version
-- [ ] 3. Tags on sessions, a general infrastructure, and per-project statistics from them:
+- [x] 3. Tags on sessions, a general infrastructure, and per-project statistics from them:
   tokens by project, split by Claude account and model; time spent in sessions; turn
   lengths (how long the agent worked on its own, with how many tokens, which agent, at what
   settings), and other statistics worth having. The experiments first, on what the hub's
-  record holds and what it needs
+  record holds and what it needs. Built in 9fad5fe on [[EXP-20261214-rkr6pb]]: ADR-0088,
+  labels as the tags (`SetLabels`, directory rules), `usage_messages` and `session_prompts`
+  kept by triggers and backfilled, `Stats` by project, account, model, machine, folder or
+  launcher, from `ctl label`/`label-rule`/`stats`, the TUI's Stats tab and the app's
+  *Statistics*
 
 ## Notes
+- 2026-12-14: what only a person can check is left to the owner: a fork from rogue to a
+  Linux machine once the fleet runs this version (checked between two nodes on loopback);
+  the app's new screens on the phone; `ctl stats` against the real hub after its migration
+  (the migration was checked on rogue's own 30 days of transcripts: the triggers and the
+  backfill agree, in about a second for 177 k lines, and 5.6 % of answers were copies a
+  fork or resume made, now counted once).
