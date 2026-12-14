@@ -648,11 +648,9 @@ impl Db {
     }
 
     /// Adds a row to the session's account history when `name` is not the token it last ran
-    /// under; its first row dates from `at_ms`. The machine's own login (empty) has none.
+    /// under; its first row dates from `at_ms`. The machine's own login (empty) gets a row only
+    /// after a hub token, so a session that never ran under one has none.
     async fn note_account(&self, node_id: &str, id: &str, name: &str, at_ms: i64) -> Result<()> {
-        if name.is_empty() {
-            return Ok(());
-        }
         let last: Option<(String,)> = sqlx::query_as(
             "SELECT claude_token FROM session_accounts WHERE node_id = ?1 AND session_id = ?2
              ORDER BY from_ms DESC, rowid DESC LIMIT 1",
@@ -661,8 +659,10 @@ impl Db {
         .bind(id)
         .fetch_optional(&self.pool)
         .await?;
-        if last.as_ref().is_some_and(|(t,)| t == name) {
-            return Ok(());
+        match &last {
+            Some((t,)) if t == name => return Ok(()),
+            None if name.is_empty() => return Ok(()),
+            _ => {}
         }
         sqlx::query("INSERT INTO session_accounts (node_id, session_id, claude_token, from_ms) VALUES (?1, ?2, ?3, ?4)")
             .bind(node_id)
@@ -1309,8 +1309,10 @@ mod tests {
         // A report that still names it, and a switch back.
         db.store_session(&node, &Session { claude_token: "personal".into(), ..s.clone() }).await.unwrap();
         db.set_session_claude_token(&node, "s1", "work").await.unwrap();
+        // Resumed under the machine's own login, a span of its own.
+        db.set_session_claude_token(&node, "s1", "").await.unwrap();
         let names: Vec<String> = db.session_accounts(&node, "s1").await.unwrap().into_iter().map(|(n, _)| n).collect();
-        assert_eq!(names, ["work", "personal", "work"]);
+        assert_eq!(names, ["work", "personal", "work", ""]);
         // Reported first by the node (started at its terminal): from the session's start.
         db.store_session(&node, &Session { id: "s2".into(), ..s.clone() }).await.unwrap();
         assert_eq!(db.session_accounts(&node, "s2").await.unwrap(), [("work".to_string(), 100)]);

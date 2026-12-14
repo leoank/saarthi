@@ -12,6 +12,35 @@ use sqlx::Row;
 
 use crate::db::Db;
 
+/// The most labels a session carries, as on a spawn.
+pub const MAX_LABELS: usize = 16;
+
+/// A change that would leave a session more than [`MAX_LABELS`].
+#[derive(Debug)]
+pub struct TooMany;
+
+impl std::fmt::Display for TooMany {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "at most {MAX_LABELS} labels on a session")
+    }
+}
+
+impl std::error::Error for TooMany {}
+
+/// Gives `labels` the keys of `given` it lacks, while it has room; whether it changed.
+fn fill(labels: &mut HashMap<String, String>, given: &HashMap<String, String>) -> bool {
+    let before = labels.len();
+    let mut keys: Vec<&String> = given.keys().collect();
+    keys.sort();
+    for k in keys {
+        if labels.len() >= MAX_LABELS {
+            break;
+        }
+        labels.entry(k.clone()).or_insert_with(|| given[k].clone());
+    }
+    labels.len() != before
+}
+
 /// Whether `cwd` is `prefix` or under it.
 pub fn under(cwd: &str, prefix: &str) -> bool {
     let prefix = prefix.trim_end_matches('/');
@@ -65,11 +94,7 @@ impl Db {
         let mut changed = 0;
         for r in rows {
             let mut labels: HashMap<String, String> = serde_json::from_str(r.get("labels")).unwrap_or_default();
-            let before = labels.len();
-            for (k, v) in &rule.labels {
-                labels.entry(k.clone()).or_insert_with(|| v.clone());
-            }
-            if labels.len() != before {
+            if fill(&mut labels, &rule.labels) {
                 self.write_labels(r.get("node_id"), r.get("id"), &labels).await?;
                 changed += 1;
             }
@@ -91,11 +116,7 @@ impl Db {
         }
         let Some(s) = self.session(node_id, id).await? else { return Ok(()) };
         let mut labels = s.labels;
-        let before = labels.len();
-        for (k, v) in given {
-            labels.entry(k).or_insert(v);
-        }
-        if labels.len() != before {
+        if fill(&mut labels, &given) {
             self.write_labels(node_id, id, &labels).await?;
         }
         Ok(())
@@ -116,6 +137,9 @@ impl Db {
             labels.remove(k);
         }
         labels.extend(set.iter().map(|(k, v)| (k.clone(), v.clone())));
+        if labels.len() > MAX_LABELS {
+            anyhow::bail!(TooMany);
+        }
         self.write_labels(node_id, id, &labels).await?;
         Ok(Some(labels))
     }
@@ -189,7 +213,17 @@ mod tests {
         let after = db.set_labels(&node, "new", &[("job".into(), "7".into())].into(), &["project".into()]).await.unwrap().unwrap();
         assert_eq!(after, [("job".to_string(), "7".to_string())].into());
         assert!(db.set_labels(&node, "nope", &HashMap::new(), &[]).await.unwrap().is_none());
-        assert_eq!(db.label_rules().await.unwrap()[0].cwd_prefix, "/w/app");
+        // Over the limit: refused, and nothing written; a rule fills only what room is left.
+        let many: HashMap<String, String> = (0..16).map(|i| (format!("k{i:02}"), "v".to_string())).collect();
+        let err = db.set_labels(&node, "new", &many, &[]).await.unwrap_err();
+        assert!(err.downcast_ref::<TooMany>().is_some());
+        assert_eq!(labels("new").await.len(), 1);
+        let fifteen: HashMap<String, String> = (0..15).map(|i| (format!("k{i:02}"), "v".to_string())).collect();
+        db.set_labels(&node, "new", &fifteen, &[]).await.unwrap();
+        db.set_label_rule(&rule("wide", "/w", &[("a", "1"), ("b", "2")])).await.unwrap();
+        assert_eq!(labels("new").await.len(), 16);
+        let prefixes: Vec<String> = db.label_rules().await.unwrap().into_iter().map(|r| r.cwd_prefix).collect();
+        assert_eq!(prefixes, ["/w", "/w/app"]);
         assert!(db.delete_label_rule("app").await.unwrap());
     }
 }

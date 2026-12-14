@@ -325,8 +325,9 @@ impl Wrappers {
         let Some(account) = self.accounts.lock().await.get(&pid).cloned() else {
             return Err("the session runs under the machine's own login, which is inside claude: start it with saarthi run under one of the hub's Claude tokens to move it".into());
         };
-        *account.write().expect("not poisoned") = name.to_string();
+        // The wrapper first: if it is gone, nothing has moved.
         self.command(session_id, ToWrapper::Account { name: name.to_string() }).await?;
+        *account.write().expect("not poisoned") = name.to_string();
         self.sessions.set_claude_token(session_id, name).await;
         tracing::info!(session = %session_id, claude_token = %name, "moved a wrapped session to another Claude account");
         Ok(())

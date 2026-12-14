@@ -176,7 +176,8 @@ pub fn compute(rows: &Rows, by: &GroupBy) -> StatsResponse {
         let spans = rows.accounts.get(&k).map(Vec::as_slice).unwrap_or(&[]);
         let account = |t: i64| -> String {
             let name = spans.iter().rev().find(|(_, from)| *from <= t).or(spans.first()).map(|(n, _)| n.clone());
-            name.unwrap_or_else(|| if s.claude_token.is_empty() { "own login".into() } else { s.claude_token.clone() })
+            let name = name.unwrap_or_else(|| s.claude_token.clone());
+            if name.is_empty() { "own login".into() } else { name }
         };
         let key_of = |m: &Message| -> String {
             match by {

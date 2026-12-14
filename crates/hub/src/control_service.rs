@@ -833,12 +833,13 @@ impl ControlService for Hub {
         let Some(source) = self.db.session(&r.node_id, &r.session_id).await.map_err(internal)? else {
             return Err(Status::not_found("no such session on this node"));
         };
-        // Reading the session, and starting one on the target as a spawn there would.
-        self.may_session(&client, "ViewSession", &r.node_id, &r.session_id, json!({})).await?;
         let (name, why) = match r.claude_token {
             Some(name) => (name, "picked"),
             None => (source.claude_token.clone(), "the session's last; pick another"),
         };
+        // Carrying the session on, as a resume would (reading is not enough: the fork takes
+        // its project's memory along), and starting one on the target as a spawn there would.
+        self.may_session(&client, "Resume", &r.node_id, &r.session_id, account_context(&name)).await?;
         let claude_token = self.claude_token(&name, why)?;
         let model = self.model(r.model, &name).await?;
         self.authz.check(&client, "Spawn", Res::Node(&r.to_node_id), spawn_context(&r.to_node_id, "", &name, &model))?;
@@ -898,13 +899,12 @@ impl ControlService for Hub {
         let r = request.into_inner();
         check_labels(&r.set)?;
         self.may_session(&client, "SetLabels", &r.node_id, &r.session_id, json!({})).await?;
-        let Some(labels) = self.db.set_labels(&r.node_id, &r.session_id, &r.set, &r.remove).await.map_err(internal)? else {
-            return Err(Status::not_found("no such session on this node"));
+        let labels = match self.db.set_labels(&r.node_id, &r.session_id, &r.set, &r.remove).await {
+            Ok(Some(labels)) => labels,
+            Ok(None) => return Err(Status::not_found("no such session on this node")),
+            Err(e) if e.downcast_ref::<crate::labels::TooMany>().is_some() => return Err(Status::invalid_argument(e.to_string())),
+            Err(e) => return Err(internal(e)),
         };
-        if labels.len() > 16 {
-            // Too many now: back as they were is not possible to tell apart, so the extra go.
-            return Err(Status::invalid_argument("at most 16 labels on a session"));
-        }
         // Everyone watching sees them at once.
         if let Some(mut session) = self.db.session(&r.node_id, &r.session_id).await.map_err(internal)? {
             session.node_id = r.node_id.clone();

@@ -757,6 +757,9 @@ mod tests {
         assert!(!a.allows("ana-phone", "SwitchAccount", hers, account_context("work")));
         assert!(a.allows("mo-tv", "ViewSession", owners, json!({})));
         assert!(a.allows("mo-tv", "StreamSession", hers, json!({})));
+        // Reading is not carrying on: a monitor may not resume, so not fork (ADR-0087).
+        assert!(!a.allows("mo-tv", "Resume", owners, account_context("work")));
+        assert!(!a.allows("ana-phone", "Resume", owners, account_context("")));
         assert!(!a.allows("mo-tv", "Kill", owners, json!({})));
         assert!(!a.allows("mo-tv", "Terminal", Res::Node("n1"), json!({})));
     }
