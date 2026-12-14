@@ -36,7 +36,7 @@ landed and links the pages with the detail.
 - [ ] [[PHS-20261126-f3e51h]] Apps on the hub: Cedar RBAC, who launched a session, the node as a library and an admin UI
 - [x] [[PHS-20261209-gmam6v]] The terminal at parity: saarthi tui with every machine's sessions, history, machines and accounts, sharing the app's logic through the core
 - [ ] [[PHS-20261211-h3gamq]] Confinement on Linux, tool policy rules, a second adapter and Postgres: phase 3's unbuilt scope
-- [ ] [[PHS-20261214-rk9bm8]] Morphing sessions: switching accounts on the fly, forking onto another machine, and tags with per-project statistics
+- [x] [[PHS-20261214-rk9bm8]] Morphing sessions: switching accounts on the fly, forking onto another machine, and tags with per-project statistics
 
 ## Open questions
 - Idle sessions were reported as missing from the app until the owner typed in them
