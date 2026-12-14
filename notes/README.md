@@ -148,3 +148,6 @@ touching the code:
 - [[EXP-20261209-m72qv9]] What Claude Code's background shells are and what a node can do with them; positive (draft): listed in a headless session's stream and every session's `Stop` hook, output in a file and by the SDK's `get_task_output`, stopped by the SDK's `stop_task` (a terminal session only by asking Claude)
 - [[EXP-20261209-m72qhj]] How a session's permission mode is known and changed; positive (draft): every hook names it; a headless session switches by the SDK's `set_permission_mode` (not to bypass unless started so), a terminal one by Shift+Tab, which cycles accept edits, plan, auto and default
 - [[EXP-20261211-j444nn]] How long the CLI's own tailnet identity takes to reach the hub, and whether two processes can share it; positive (draft): about a second from saved state, and two processes on one identity knock each other off, so one per-user agent carries every command (ADR-0085)
+- [[EXP-20261214-rkr4j5]] Can one conversation move between two Claude accounts between turns, and what does the move cost?
+- [[EXP-20261214-rkr5d2]] What must change for a session to resume in another directory on another machine: its paths, its memory, its recorded system prompt?
+- [[EXP-20261214-rkr6pb]] What do the hub's transcript lines give for per-project statistics: tokens by account and model, session time, turn lengths?
