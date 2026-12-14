@@ -19,6 +19,7 @@
 - [Sessions](using/sessions.md)
 - [Permissions and questions](using/requests.md)
 - [Node health and rate limits](using/health.md)
+- [Labels and statistics](using/statistics.md)
 - [Notebooks](using/notebooks.md)
 - [The terminal](using/terminal.md)
 - [ssh and scp through the hub](using/connect.md)

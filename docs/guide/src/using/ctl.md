@@ -144,6 +144,9 @@ carried, running under the account the session last ran under unless `--claude-t
 `--own-login` picks another. What else changed is yours to say in the prompt. Quote a `~`
 meant for the other machine, or give the whole path, so your own shell does not expand it.
 
+`label`, `label-rule` and `stats` tag sessions and report on them; see
+[Labels and statistics](statistics.md).
+
 `switch-account` moves a running session to another account from its next request, without
 restarting it: its requests go through the hub, which adds the account's token. The new
 account writes the conversation to its cache once, which counts against its limits. Only a

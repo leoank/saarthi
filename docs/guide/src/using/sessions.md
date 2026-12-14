@@ -28,7 +28,8 @@ it for the filter, where each choice shows how many sessions it keeps and applie
 - **Launched by**: anyone; this phone; *by hand at a machine* (in a terminal, or under
   `saarthi run`); any client or app; or one client or app by name. A session a client or
   app started says so on its row, *by ctl*, in place of *spawn*.
-- **Labels**: the `key = value` labels an app sets on the sessions it starts. Type one, or
+- **Labels**: the `key = value` labels on sessions: an app's, a directory rule's, or set by
+  hand on *About this session* (see [Labels and statistics](statistics.md)). Type one, or
   pick one the sessions carry.
 - **Machine** and **repository**, when there is more than one.
 

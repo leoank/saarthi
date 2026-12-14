@@ -11,7 +11,7 @@ $ saarthi tui
 ```
 
 ```text
- ◆ saarthi   1 Agents   2 History   3 Machines   4 Accounts                  ● ghost001:7700
+ ◆ saarthi   1 Agents   2 History   3 Machines   4 Accounts   5 Stats       ● ghost001:7700
 ───────────────────────────────────────────────────────────────────────────────────────────
  ● 2/3 machines up · 2 live sessions · 1 waiting for you    f filter: all sessions
 
@@ -56,6 +56,12 @@ Four places, along the top; `1` to `4` or Tab move between them.
 - **Accounts**: each Claude account's 5-hour and 7-day usage as bars, when its token
   expires and its default model. `e` sets the day its token expires (`clear` goes back to a
   year after the hub first saw it), `m` the model its sessions start on.
+- **Stats**: usage and time over the last 30 days, a line per project (the sessions'
+  `project` label): sessions, turns, the time they took, the median and 90th-percentile
+  turn, tokens out and in. `g` groups by account, model, machine, folder or launcher
+  instead, `t` changes the period (7, 30, 90 days, all), `r` asks again; the group under the
+  cursor shows its accounts, models and effort, and how far the agent went on its own. See
+  [Labels and statistics](statistics.md).
 
 The line above the keys says what just happened, or else each account's usage.
 
@@ -143,6 +149,7 @@ same way.
 | | `m` | one machine, the next, then all |
 | | `R` | resume an ended session: ←→ its account, type a prompt or none, Enter |
 | | `F` | fork the session onto a machine, this or another: the new-session form, its directory there prefilled |
+| | `L` | label the session: `key=value` sets one, `-key` takes it off (on the Agents tab too) |
 | | `D` | delete an ended session from the hub, once you press `y` |
 | Machines | ↑↓, Enter | a machine, and its health of the last hour |
 | | `w` | keep-awake on or off |

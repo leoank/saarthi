@@ -51,6 +51,17 @@ service ControlService {
   // session from the hub's copy of its conversation, its paths moved to the new place and its
   // project memory carried over; the response names the new session.
   rpc Fork(ForkRequest) returns (CommandResponse);
+  // Sets and removes labels on any session, live or ended, wherever it was started
+  // (ADR-0088); a spawn's labels and these are one set.
+  rpc SetLabels(SetLabelsRequest) returns (CommandResponse);
+  // Rules that label every session under a directory (ADR-0088): listed, set (applied at once
+  // to the sessions already stored under it), removed.
+  rpc ListLabelRules(ListLabelRulesRequest) returns (ListLabelRulesResponse);
+  rpc SetLabelRule(SetLabelRuleRequest) returns (ListLabelRulesResponse);
+  rpc DeleteLabelRule(DeleteLabelRuleRequest) returns (ListLabelRulesResponse);
+  // Usage and time over a period, grouped by a label (a project), a machine, an account, a
+  // model, a directory or a launcher (ADR-0088), from the sessions the caller may see.
+  rpc Stats(StatsRequest) returns (StatsResponse);
   // Sessions newest first, live and ended, with what a list of them shows: the opening
   // user lines and the latest usage totals, as stored (ADR-0036).
   rpc History(HistoryRequest) returns (HistoryResponse);
@@ -356,6 +367,93 @@ message ForkRequest {
   // As for Resume: absent for the account the session last ran under, empty for the target
   // node's own login.
   optional string claude_token = 8;
+}
+
+message SetLabelsRequest {
+  string node_id = 1;
+  string session_id = 2;
+  map<string, string> set = 3;    // added, or changed
+  repeated string remove = 4;     // keys taken off
+}
+
+message LabelRule {
+  string id = 1;
+  string cwd_prefix = 2;          // the directory, and everything under it
+  map<string, string> labels = 3;
+  string set_by = 4;
+  int64 set_ms = 5;
+}
+
+message ListLabelRulesRequest {}
+
+message ListLabelRulesResponse {
+  repeated LabelRule rules = 1;
+  uint32 applied = 2;             // SetLabelRule only: sessions it labelled now
+}
+
+message SetLabelRuleRequest {
+  string id = 1;
+  string cwd_prefix = 2;
+  map<string, string> labels = 3;
+}
+
+message DeleteLabelRuleRequest {
+  string id = 1;
+}
+
+message StatsRequest {
+  int64 since_ms = 1;             // 0: from the start
+  int64 until_ms = 2;             // 0: now
+  // `label:<key>` (`label:project` when empty), `node`, `account`, `model`, `directory` or
+  // `launcher`.
+  string group_by = 3;
+  map<string, string> labels = 4; // only sessions with every one of these
+  string node_id = 5;             // only this node's; empty for all
+}
+
+message TokenCounts {
+  uint64 input = 1;
+  uint64 output = 2;
+  uint64 cache_read = 3;
+  uint64 cache_write = 4;
+}
+
+// One slice of a group's usage: an account, a model or an effort.
+message StatsSplit {
+  string key = 1;
+  uint64 messages = 2;
+  TokenCounts tokens = 3;
+}
+
+message StatsGroup {
+  string key = 1;                 // the label's value, the machine's name, ...; empty for none
+  uint32 sessions = 2;
+  uint64 messages = 3;            // API answers, a subagent's included
+  TokenCounts tokens = 4;
+  TokenCounts subagents = 5;      // the part of `tokens` subagents used
+  repeated StatsSplit by_account = 6;
+  repeated StatsSplit by_model = 7;
+  repeated StatsSplit by_effort = 8;
+  // Turns: from a person's prompt to the last answer before the next, how long the agent
+  // worked on its own (EXP-20261214-rkr6pb).
+  uint32 turns = 9;
+  int64 active_ms = 10;           // the turns' time together: time spent
+  int64 wall_ms = 11;             // first to last answer of each session, together; mostly idle
+  int64 turn_ms_p50 = 12;
+  int64 turn_ms_p90 = 13;
+  int64 turn_ms_max = 14;
+  uint32 turn_messages_p90 = 15;
+  uint32 turn_tool_uses_p90 = 16;
+  uint64 turn_output_p90 = 17;
+  uint64 tool_uses = 18;
+  int64 first_ms = 19;
+  int64 last_ms = 20;
+}
+
+message StatsResponse {
+  repeated StatsGroup groups = 1; // most output first
+  StatsGroup total = 2;
+  string group_by = 3;            // as applied
 }
 
 message HistoryRequest {

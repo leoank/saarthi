@@ -206,6 +206,86 @@ pub struct ClaudeTokenInfo {
     pub default_model: String,
 }
 
+/// One slice of a group's usage (ADR-0088): an account, a model or an effort.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct StatsSplitInfo {
+    pub key: String,
+    pub messages: u64,
+    pub input: u64,
+    pub output: u64,
+}
+
+/// Usage and time of one group over a period (ADR-0088): a project's, a machine's, ...
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct StatsGroupInfo {
+    /// The label's value, the machine's name, ...; empty for sessions without one.
+    pub key: String,
+    pub sessions: u32,
+    pub messages: u64,
+    pub input: u64,
+    pub output: u64,
+    pub cache_read: u64,
+    pub cache_write: u64,
+    pub subagent_output: u64,
+    pub by_account: Vec<StatsSplitInfo>,
+    pub by_model: Vec<StatsSplitInfo>,
+    pub by_effort: Vec<StatsSplitInfo>,
+    /// Prompt to last answer: how long the agent worked on its own.
+    pub turns: u32,
+    pub active_ms: i64,
+    pub wall_ms: i64,
+    pub turn_ms_p50: i64,
+    pub turn_ms_p90: i64,
+    pub turn_ms_max: i64,
+    pub turn_messages_p90: u32,
+    pub turn_tool_uses_p90: u32,
+    pub turn_output_p90: u64,
+    pub tool_uses: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct StatsInfo {
+    /// Most output first.
+    pub groups: Vec<StatsGroupInfo>,
+    pub total: StatsGroupInfo,
+    pub group_by: String,
+}
+
+fn stats_group(g: StatsGroup) -> StatsGroupInfo {
+    let t = g.tokens.unwrap_or_default();
+    let splits = |v: Vec<StatsSplit>| -> Vec<StatsSplitInfo> {
+        v.into_iter()
+            .map(|s| {
+                let t = s.tokens.unwrap_or_default();
+                StatsSplitInfo { key: s.key, messages: s.messages, input: t.input + t.cache_write, output: t.output }
+            })
+            .collect()
+    };
+    StatsGroupInfo {
+        key: g.key,
+        sessions: g.sessions,
+        messages: g.messages,
+        input: t.input,
+        output: t.output,
+        cache_read: t.cache_read,
+        cache_write: t.cache_write,
+        subagent_output: g.subagents.map(|s| s.output).unwrap_or(0),
+        by_account: splits(g.by_account),
+        by_model: splits(g.by_model),
+        by_effort: splits(g.by_effort),
+        turns: g.turns,
+        active_ms: g.active_ms,
+        wall_ms: g.wall_ms,
+        turn_ms_p50: g.turn_ms_p50,
+        turn_ms_p90: g.turn_ms_p90,
+        turn_ms_max: g.turn_ms_max,
+        turn_messages_p90: g.turn_messages_p90,
+        turn_tool_uses_p90: g.turn_tool_uses_p90,
+        turn_output_p90: g.turn_output_p90,
+        tool_uses: g.tool_uses,
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct ProfileInfo {
     pub name: String,
@@ -247,7 +327,7 @@ pub struct SessionInfo {
     /// Who launched it, as the hub stamped it (ADR-0082): `client:<name>` for a client's
     /// spawn, `node:<name>` for one started at its machine.
     pub launched_by: String,
-    /// The labels its launcher set on the spawn (`job` = `1234`).
+    /// Its labels (`job` = `1234`, `project` = `saarthi`): a launcher's, a directory rule's or set later (ADR-0088).
     pub labels: HashMap<String, String>,
     /// The permission mode in force: `default`, `acceptEdits`, `plan`, `auto` or
     /// `bypassPermissions`; empty until the node has heard one (EXP-20261209-m72qhj).
@@ -788,6 +868,26 @@ impl Hub {
     pub async fn set_model(&self, node_id: String, session_id: String, model: String, effort: String) -> Result<String, CoreError> {
         let req = SetModelRequest { node_id, session_id, model, effort };
         outcome(self.client.clone().set_model(req).await?.into_inner())
+    }
+
+    /// Sets and removes labels on a session, any session (ADR-0088); its labels after, as
+    /// `key=value` words.
+    pub async fn set_labels(&self, node_id: String, session_id: String, set: HashMap<String, String>, remove: Vec<String>) -> Result<String, CoreError> {
+        let req = SetLabelsRequest { node_id, session_id, set, remove };
+        outcome(self.client.clone().set_labels(req).await?.into_inner())
+    }
+
+    /// Usage and time since `since_ms` (0: all), grouped by `group_by` (`label:project`,
+    /// `node`, `account`, `model`, `directory`, `launcher`), of the sessions with every one of
+    /// `labels` (ADR-0088).
+    pub async fn stats(&self, since_ms: i64, group_by: String, labels: HashMap<String, String>) -> Result<StatsInfo, CoreError> {
+        let req = StatsRequest { since_ms, until_ms: 0, group_by, labels, node_id: String::new() };
+        let r = self.client.clone().stats(req).await?.into_inner();
+        Ok(StatsInfo {
+            groups: r.groups.into_iter().map(stats_group).collect(),
+            total: stats_group(r.total.unwrap_or_default()),
+            group_by: r.group_by,
+        })
     }
 
     /// Deletes an ended session from the hub, for good (ADR-0065).

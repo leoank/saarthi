@@ -96,6 +96,8 @@ sealed interface Screen {
     data class Session(val nodeId: String, val sessionId: String, val from: Screen = Home, val find: String? = null) : Screen
     data object History : Screen
     data object Tokens : Screen
+    /** Usage and time by project, account, model, machine or folder (ADR-0088). */
+    data object Stats : Screen
     data class Health(val nodeId: String, val from: Screen) : Screen
     /** An open shell (ADR-0054), by its id in the model. */
     data class Terminal(val shellId: Int, val from: Screen) : Screen
@@ -409,6 +411,7 @@ fun App(
             } ?: LaunchedEffect(s) { set(s.from) }
             is Screen.Changes -> ChangesScreen(agents, s.nodeId, s.sessionId, back = { set(s.from) })
             Screen.Tokens -> TokensScreen(conn, snackbar, back = { set(root(w)) })
+            Screen.Stats -> StatsScreen(agents, snackbar, back = { set(root(w)) })
         }
     }
 
@@ -427,6 +430,7 @@ fun App(
                 tryDemo = { conn.startDemo(); tab = Workspace.Agents; screen = Screen.Home; settings = false },
                 start = settingsFrom,
                 openAccounts = { settings = false; tab = Workspace.Agents; screen = Screen.Tokens },
+                openStats = { settings = false; tab = Workspace.Agents; screen = Screen.Stats },
             ) else if (wide && full) androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.fillMaxSize()) {
                 PaneHeader(slots[focus].w, focused = true, swap = null, whole = { full = false })
                 androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.weight(1f).consumeWindowInsets(androidx.compose.foundation.layout.WindowInsets.statusBars)) { Pane(focus) }

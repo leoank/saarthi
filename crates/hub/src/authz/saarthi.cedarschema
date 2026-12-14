@@ -43,7 +43,7 @@ namespace Saarthi {
   // a client's stream and push endpoints, or the ntfy topic as the owner (phase item 10).
   action Notify in ["read"]
     appliesTo { principal: [Person, Client, App], resource: [Session] };
-  action Prompt, Interrupt, Unqueue, Resolve, SetModel, SetPermissionMode, StopTask, Kill, DeleteSession in ["operate"]
+  action Prompt, Interrupt, Unqueue, Resolve, SetModel, SetPermissionMode, StopTask, Kill, DeleteSession, SetLabels in ["operate"]
     appliesTo { principal: [Person, Client, App], resource: [Session] };
   action Resume in ["operate"]
     appliesTo { principal: [Person, Client, App], resource: [Session], context: ResumeContext };
@@ -74,6 +74,12 @@ namespace Saarthi {
     appliesTo { principal: [Person, Client], resource: [Person] };
   // A client's own push registration and notification stream; what reaches it is Notify's.
   action RegisterPush, Notifications
+    appliesTo { principal: [Person, Client, App], resource: [Hub] };
+  // Rules labelling sessions by directory (ADR-0088): read by anyone who reads, set by an
+  // admin, as they label everyone's sessions.
+  action ViewLabelRules in ["read"]
+    appliesTo { principal: [Person, Client, App], resource: [Hub] };
+  action ManageLabelRules in ["admin"]
     appliesTo { principal: [Person, Client, App], resource: [Hub] };
   // The hub: people, tokens, policies, the audit of refusals.
   action ManagePeople, ManageTokens, ManagePolicies, ViewAudit in ["admin"]

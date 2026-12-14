@@ -53,10 +53,11 @@ pub enum Tab {
     History,
     Machines,
     Accounts,
+    Stats,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 4] = [Tab::Agents, Tab::History, Tab::Machines, Tab::Accounts];
+    pub const ALL: [Tab; 5] = [Tab::Agents, Tab::History, Tab::Machines, Tab::Accounts, Tab::Stats];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -64,6 +65,7 @@ impl Tab {
             Tab::History => "History",
             Tab::Machines => "Machines",
             Tab::Accounts => "Accounts",
+            Tab::Stats => "Stats",
         }
     }
 }
@@ -198,6 +200,44 @@ pub enum Purpose {
     Search,
     /// When an account's token expires: `YYYY-MM-DD`, or `clear` for a year after first seen.
     Expiry { name: String },
+    /// A session's labels (ADR-0088): `key=value` to set, `-key` to take off.
+    Labels { node: String, session: String },
+}
+
+/// What the Stats tab groups by, and over how long (ADR-0088).
+pub const STATS_BY: [&str; 6] = ["label:project", "account", "model", "node", "directory", "launcher"];
+pub const STATS_RANGE: [(&str, i64); 4] = [("7 days", 7), ("30 days", 30), ("90 days", 90), ("all time", 0)];
+
+/// The Stats tab: the hub's answer, and the grouping and period it was asked for.
+#[derive(Clone, Debug, Default)]
+pub struct StatsView {
+    pub data: Option<saarthi_core::StatsInfo>,
+    pub by: usize,
+    /// Into [`STATS_RANGE`]; 30 days at first.
+    pub range: usize,
+    pub loading: bool,
+    pub error: Option<String>,
+    pub asked: bool,
+    pub row: usize,
+}
+
+/// Labels to set, and keys to remove.
+pub type LabelChanges = (Vec<(String, String)>, Vec<String>);
+
+/// `key=value` words to set and `-key` words to remove; an error names a word that is
+/// neither.
+pub fn parse_labels(text: &str) -> Result<LabelChanges, String> {
+    let (mut set, mut remove) = (Vec::new(), Vec::new());
+    for w in text.split_whitespace() {
+        if let Some(k) = w.strip_prefix('-') {
+            remove.push(k.to_string());
+        } else if let Some((k, v)) = w.split_once('=') {
+            set.push((k.to_string(), v.to_string()));
+        } else {
+            return Err(format!("{w:?}: key=value to set, -key to remove"));
+        }
+    }
+    Ok((set, remove))
 }
 
 /// What the event loop is asked to do.
@@ -235,6 +275,10 @@ pub enum Action {
     SetPermissionMode { node: String, session: String, mode: String },
     /// Moves a session to another of the hub's accounts (ADR-0086).
     SwitchAccount { node: String, session: String, account: String },
+    /// Sets and removes a session's labels (ADR-0088).
+    SetLabels { node: String, session: String, set: Vec<(String, String)>, remove: Vec<String> },
+    /// The Stats tab's numbers, as it is set.
+    StatsLoad,
     /// Forks a session onto node `to`, in `cwd` there (ADR-0087).
     Fork { node: String, session: String, to: String, cwd: String, prompt: String, model: String, token: Option<String> },
     /// The history's first page (again), or with `more` the next older one.
@@ -285,6 +329,7 @@ pub struct State {
     pub health: HashMap<String, Vec<HealthPoint>>,
     /// Where the person is, east of UTC in seconds, for the history's days.
     pub offset_s: i32,
+    pub stats: StatsView,
 }
 
 /// The History tab (phase item 9): the sessions the hub pages out, newest first, by day, or a
@@ -600,12 +645,57 @@ impl State {
         }
     }
 
-    /// The history's first page, the first time the tab shows.
+    /// The history's first page, or the statistics, the first time their tab shows.
     fn first_history(&mut self) -> Option<Action> {
+        if self.tab == Tab::Stats && !self.stats.asked {
+            self.stats.asked = true;
+            if self.stats.range == 0 && self.stats.by == 0 {
+                self.stats.range = 1;
+            }
+            return Some(Action::StatsLoad);
+        }
         (self.tab == Tab::History && !self.history.asked).then(|| {
             self.history.asked = true;
             Action::HistoryLoad { more: false }
         })
+    }
+
+    /// The Stats tab: `g` the next grouping, `t` the next period, ↑↓ a group.
+    fn stats_key(&mut self, key: Key) -> (Mode, Option<Action>) {
+        let st = &mut self.stats;
+        let n = st.data.as_ref().map(|d| d.groups.len()).unwrap_or(0);
+        match key {
+            Key::Up | Key::Char('k') => st.row = st.row.saturating_sub(1),
+            Key::Down | Key::Char('j') => st.row = (st.row + 1).min(n.saturating_sub(1)),
+            Key::Char('g') => {
+                st.by = (st.by + 1) % STATS_BY.len();
+                st.row = 0;
+                return (Mode::Normal, Some(Action::StatsLoad));
+            }
+            Key::Char('t') => {
+                st.range = (st.range + 1) % STATS_RANGE.len();
+                st.row = 0;
+                return (Mode::Normal, Some(Action::StatsLoad));
+            }
+            _ => {}
+        }
+        (Mode::Normal, None)
+    }
+
+    /// A session's labels, as `key=value` words, from the live list or the history.
+    pub fn labels_of(&self, node: &str, session: &str) -> String {
+        let from_history = || {
+            let listed = self.history.items.iter().map(|h| &h.session).chain(self.history.hits.iter().map(|h| &h.session));
+            listed.into_iter().find(|s| s.node_id == node && s.id == session).map(|s| s.labels.clone())
+        };
+        let labels = self.sessions.get(&(node.to_string(), session.to_string())).map(|s| s.labels.clone()).or_else(from_history).unwrap_or_default();
+        let sorted: std::collections::BTreeMap<_, _> = labels.into_iter().collect();
+        sorted.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(" ")
+    }
+
+    /// Asks for a session's labels to change; the box shows what it has.
+    fn labels_input(&self, node: String, session: String) -> Mode {
+        Mode::Input { purpose: Purpose::Labels { node, session }, text: String::new() }
     }
 
     /// The sessions the History tab lists, in its order: a search's hits, else the pages by
@@ -667,6 +757,11 @@ impl State {
             Key::Char('F') => {
                 if let Some(l) = at {
                     return (self.open_fork(l.node, l.session, l.cwd), None);
+                }
+            }
+            Key::Char('L') => {
+                if let Some(l) = at {
+                    return (self.labels_input(l.node, l.session), None);
                 }
             }
             Key::Char('D') => match at {
@@ -895,8 +990,9 @@ impl State {
         match key {
             Key::Char('q') | Key::Ctrl('c') | Key::Ctrl('q') => return (Mode::Normal, Some(Action::Quit)),
             Key::Char('?') | Key::F1 => return (Mode::Help, None),
+            Key::Char('r') if self.tab == Tab::Stats => return (Mode::Normal, Some(Action::StatsLoad)),
             Key::Char('r') => return (Mode::Normal, Some(Action::Reload)),
-            Key::Char(c @ '1'..='4') => {
+            Key::Char(c @ '1'..='5') => {
                 self.tab = Tab::ALL[c as usize - '1' as usize];
                 return (Mode::Normal, self.first_history());
             }
@@ -919,6 +1015,7 @@ impl State {
             Tab::History => return self.history_key(key),
             Tab::Machines => return self.machine_key(key),
             Tab::Accounts => return self.account_key(key),
+            Tab::Stats => return self.stats_key(key),
             Tab::Agents => {}
         }
         if self.tab != Tab::Agents {
@@ -968,6 +1065,7 @@ impl State {
             ),
             Key::Char('i') => (Mode::Normal, Some(Action::Interrupt { node, session })),
             Key::Char('x') => (Mode::ConfirmKill { node, session }, None),
+            Key::Char('L') => (self.labels_input(node, session), None),
             Key::Char('a') | Key::Char('d') => {
                 let first = self
                     .waiting()
@@ -1457,6 +1555,11 @@ fn input(purpose: Purpose, mut text: String, key: Key) -> (Mode, Option<Action>)
                     Some(expires_ms) => Action::SetExpiry { name, expires_ms },
                     None => return (Mode::Input { purpose: Purpose::Expiry { name }, text }, None),
                 },
+                Purpose::Labels { node, session } => match parse_labels(&text) {
+                    Ok((set, remove)) if !set.is_empty() || !remove.is_empty() => Action::SetLabels { node, session, set, remove },
+                    Ok(_) => return (Mode::Normal, None),
+                    Err(_) => return (Mode::Input { purpose: Purpose::Labels { node, session }, text }, None),
+                },
             };
             (Mode::Normal, Some(action))
         }
@@ -1708,6 +1811,8 @@ mod tests {
         s.key(Key::Tab);
         assert_eq!(s.tab, Tab::Accounts);
         s.key(Key::Tab);
+        assert_eq!(s.tab, Tab::Stats);
+        s.key(Key::Tab);
         assert_eq!(s.tab, Tab::Agents);
     }
 
@@ -1856,6 +1961,31 @@ mod tests {
         s.key(Key::Char('z'));
         assert_eq!(s.key(Key::Esc), None);
         assert_eq!(s.key(Key::Esc), Some(Action::Close));
+    }
+
+    #[test]
+    fn stats_load_on_first_showing_and_change_grouping_and_period_and_labels_are_typed() {
+        let mut s = state();
+        assert_eq!(s.key(Key::Char('5')), Some(Action::StatsLoad));
+        assert_eq!((s.stats.by, s.stats.range), (0, 1), "by project over 30 days");
+        assert_eq!(s.key(Key::Char('4')), None);
+        assert_eq!(s.key(Key::Char('5')), None, "asked once");
+        assert_eq!(s.key(Key::Char('g')), Some(Action::StatsLoad));
+        assert_eq!(s.key(Key::Char('t')), Some(Action::StatsLoad));
+        assert_eq!((STATS_BY[s.stats.by], STATS_RANGE[s.stats.range].0), ("account", "90 days"));
+        assert_eq!(s.key(Key::Char('r')), Some(Action::StatsLoad));
+        // labels on a session of the Agents tab
+        s.key(Key::Char('1'));
+        let (node, session) = s.selected_session().unwrap();
+        assert_eq!(s.key(Key::Char('L')), None);
+        for c in "project=app -job".chars() {
+            s.key(Key::Char(c));
+        }
+        assert_eq!(
+            s.key(Key::Enter),
+            Some(Action::SetLabels { node, session, set: vec![("project".into(), "app".into())], remove: vec!["job".into()] })
+        );
+        assert!(parse_labels("oops").is_err());
     }
 
     #[test]

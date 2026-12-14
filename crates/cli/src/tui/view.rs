@@ -45,6 +45,7 @@ pub fn draw(f: &mut Frame, s: &State, open: Option<&saarthi_core::opened::Opened
         Tab::History => history(f, main, s, now_ms),
         Tab::Machines => machines(f, main, s, now_ms),
         Tab::Accounts => accounts(f, main, s, now_ms),
+        Tab::Stats => stats(f, main, s),
     }
     f.render_widget(Paragraph::new(status_line(s, now_ms)), status);
     f.render_widget(Paragraph::new(keys_line(s)).dim(), keys);
@@ -500,6 +501,114 @@ fn accounts(f: &mut Frame, area: Rect, s: &State, now_ms: i64) {
     f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), area);
 }
 
+/// Usage and time by project, account, model, machine, directory or launcher (ADR-0088): a
+/// table of the groups, and under it the one under the cursor in full.
+fn stats(f: &mut Frame, area: Rect, s: &State) {
+    use crate::ctl::{amount, span};
+    let st = &s.stats;
+    let (by, (range, _)) = (super::state::STATS_BY[st.by], super::state::STATS_RANGE[st.range]);
+    let mut lines = vec![Line::from(vec![
+        Span::raw(" by ").dim(),
+        Span::raw(by).fg(ACCENT).bold(),
+        Span::raw(" over the last ").dim(),
+        Span::raw(range).fg(ACCENT).bold(),
+        Span::raw(if st.loading { "  loading…" } else { "" }).dim(),
+    ])];
+    if let Some(e) = &st.error {
+        lines.push(Line::from(format!(" {e}")).fg(Color::Red));
+    }
+    let Some(d) = &st.data else {
+        f.render_widget(Paragraph::new(lines), area);
+        return;
+    };
+    lines.push(Line::from(""));
+    lines.push(
+        Line::from(format!("   {:<26} {:>5} {:>6} {:>9} {:>11} {:>7} {:>7}", "", "sess", "turns", "active", "turn p50/90", "output", "in")).dim(),
+    );
+    let row = st.row.min(d.groups.len().saturating_sub(1));
+    let line = |g: &saarthi_core::StatsGroupInfo, name: &str| {
+        let mut name = name.to_string();
+        if name.chars().count() > 26 {
+            name = format!("…{}", name.chars().rev().take(25).collect::<Vec<_>>().into_iter().rev().collect::<String>());
+        }
+        format!(
+            "{:<26} {:>5} {:>6} {:>9} {:>11} {:>7} {:>7}",
+            name,
+            g.sessions,
+            g.turns,
+            span(g.active_ms),
+            format!("{}/{}", span(g.turn_ms_p50), span(g.turn_ms_p90)),
+            amount(g.output),
+            amount(g.input + g.cache_write),
+        )
+    };
+    for (i, g) in d.groups.iter().enumerate() {
+        let name = if g.key.is_empty() { "(none)" } else { g.key.as_str() };
+        let text = line(g, name);
+        lines.push(if i == row {
+            Line::from(vec![Span::raw(" ▌ ").fg(ACCENT), Span::raw(text).bold()])
+        } else {
+            Line::from(format!("   {text}"))
+        });
+    }
+    if d.groups.is_empty() {
+        lines.push(Line::from("   Nothing used in this period.").dim());
+    }
+    lines.push(Line::from(format!("   {}", line(&d.total, "total"))).dim());
+    if let Some(g) = d.groups.get(row) {
+        let pct = |part: u64| (part * 100).checked_div(g.output).unwrap_or(0);
+        let split = |v: &[saarthi_core::StatsSplitInfo]| {
+            v.iter()
+                .map(|x| format!("{} {}% ({})", if x.key.is_empty() { "?" } else { x.key.trim_start_matches("claude-") }, pct(x.output), amount(x.output)))
+                .collect::<Vec<_>>()
+                .join(" · ")
+        };
+        lines.push(Line::from(""));
+        lines.push(Line::from(format!(" {}", if g.key.is_empty() { "(none)" } else { &g.key })).bold());
+        for (label, text) in [
+            ("accounts", split(&g.by_account)),
+            ("models", split(&g.by_model)),
+            ("effort", split(&g.by_effort)),
+            (
+                "tokens",
+                format!(
+                    "{} out · {} in · {} written to the cache · {} read from it · subagents {}% of the output",
+                    amount(g.output),
+                    amount(g.input),
+                    amount(g.cache_write),
+                    amount(g.cache_read),
+                    pct(g.subagent_output)
+                ),
+            ),
+            (
+                "turns",
+                format!(
+                    "{} in {} of work ({} first to last answer) · {} at the median, {} at the 90th, {} the longest",
+                    g.turns,
+                    span(g.active_ms),
+                    span(g.wall_ms),
+                    span(g.turn_ms_p50),
+                    span(g.turn_ms_p90),
+                    span(g.turn_ms_max)
+                ),
+            ),
+            (
+                "on its own",
+                format!(
+                    "at the 90th percentile a turn ran {} API calls and {} tool calls and wrote {} · {} tool calls in all",
+                    g.turn_messages_p90,
+                    g.turn_tool_uses_p90,
+                    amount(g.turn_output_p90),
+                    g.tool_uses
+                ),
+            ),
+        ] {
+            lines.push(Line::from(vec![Span::raw(format!("   {label:>10}  ")).dim(), Span::raw(text)]));
+        }
+    }
+    f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), area);
+}
+
 fn accounts_line(s: &State, now_ms: i64) -> Line<'static> {
     if s.tokens.is_empty() {
         return Line::from(Span::raw(" No Claude accounts on the hub").dim());
@@ -527,7 +636,8 @@ fn keys_line(s: &State) -> String {
             Tab::Agents => " ↑↓ move · ⏎ open · p prompt · a/d answer · i interrupt · x end · n new · f filter · ? keys · q quit",
             Tab::History => " ↑↓ move · ⏎ open · / search · m machine · R resume · D delete · r reload · 1-4 tabs · q quit",
             Tab::Machines => " ↑↓ move · ⏎ its health · w keep awake on/off · a default account · r reload · 1-4 tabs · q quit",
-            Tab::Accounts => " ↑↓ move · e token expiry · m default model · r reload · 1-4 tabs · q quit",
+            Tab::Accounts => " ↑↓ move · e token expiry · m default model · r reload · 1-5 tabs · q quit",
+            Tab::Stats => " ↑↓ a group · g group by · t period · r reload · 1-5 tabs · q quit",
         },
         Mode::Input { .. } => " type, ctrl-j new line, ⏎ send, esc cancel",
         Mode::Model { .. } => " ↑↓ pick  ⏎ switch  esc cancel",
@@ -576,6 +686,7 @@ fn overlay(f: &mut Frame, s: &State) {
                 Line::from("  ⏎          open the session (a request: its session, where the box asks it)"),
                 Line::from("  a / d      allow or answer, or deny, the request (or the session's first)"),
                 Line::from("  p          send the session a prompt · i interrupt it · x end it"),
+                Line::from("  L          label it: key=value sets one, -key takes it off (History too)"),
                 Line::from(""),
                 Line::from("Anywhere").bold(),
                 Line::from("  1-4, tab   Agents, History, Machines, Accounts"),
@@ -589,10 +700,15 @@ fn overlay(f: &mut Frame, s: &State) {
                 Purpose::Deny { .. } => "Deny, with a message for Claude (optional)",
                 Purpose::Search => "Search every session",
                 Purpose::Expiry { .. } => "Token expires on (YYYY-MM-DD, or clear)",
+                Purpose::Labels { .. } => "Labels: key=value sets one, -key takes it off",
             };
             let mut lines: Vec<Line> = text.split('\n').map(|l| Line::from(l.to_string())).collect();
             if let Some(last) = lines.last_mut() {
                 last.push_span(Span::raw("▏"));
+            }
+            if let Purpose::Labels { node, session } = purpose {
+                let have = s.labels_of(node, session);
+                lines.push(Line::from(if have.is_empty() { "none yet".to_string() } else { format!("now: {have}") }).dim());
             }
             let h = lines.len() as u16 + 2;
             popup(f, title, lines, 70, h.min(14));

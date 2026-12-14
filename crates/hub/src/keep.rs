@@ -61,6 +61,9 @@ impl Db {
             "DELETE FROM pending WHERE node_id = ?1 AND session_id = ?2",
             "DELETE FROM sessions WHERE node_id = ?1 AND id = ?2",
             "DELETE FROM launches WHERE node_id = ?1 AND session_id = ?2",
+            "DELETE FROM usage_messages WHERE node_id = ?1 AND session_id = ?2",
+            "DELETE FROM session_prompts WHERE node_id = ?1 AND session_id = ?2",
+            "DELETE FROM session_accounts WHERE node_id = ?1 AND session_id = ?2",
         ] {
             sqlx::query(sql).bind(node_id).bind(session_id).execute(&mut *tx).await?;
         }

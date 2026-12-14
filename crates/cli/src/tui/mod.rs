@@ -260,6 +260,7 @@ fn hub_action(a: &Action) -> bool {
     matches!(
         a,
         Action::HistoryLoad { .. }
+            | Action::StatsLoad
             | Action::Search { .. }
             | Action::Resume { .. }
             | Action::DeleteSession { .. }
@@ -303,6 +304,23 @@ async fn act_with_hub(address: &crate::route::Route, token: &str, open: &mut Ope
                     state.history.loading = false;
                     state.history.error = Some("the hub did not answer in time".into());
                 }
+            }
+        }
+        Action::StatsLoad => {
+            let st = &mut state.stats;
+            st.loading = true;
+            let (by, (_, days)) = (super::tui::state::STATS_BY[st.by], super::tui::state::STATS_RANGE[st.range]);
+            let since = if days == 0 { 0 } else { saarthi_node::outbox::now_ms() - days * 86_400_000 };
+            let got = tokio::time::timeout(CALL, hub.stats(since, by.to_string(), Default::default())).await;
+            let st = &mut state.stats;
+            st.loading = false;
+            match got {
+                Ok(Ok(d)) => {
+                    st.error = None;
+                    st.data = Some(d);
+                }
+                Ok(Err(e)) => st.error = Some(e.to_string()),
+                Err(_) => st.error = Some("the hub did not answer in time".into()),
             }
         }
         Action::Search { query } => {
@@ -610,8 +628,13 @@ async fn call(c: &mut Client, action: Action) -> Result<String, String> {
             report(c.unqueue(req).await, if send { "sent now" } else { "dropped" })
         }
         Action::TaskOutput { .. } => Ok(String::new()),
+        Action::SetLabels { node, session, set, remove } => {
+            let req = SetLabelsRequest { node_id: node, session_id: session, set: set.into_iter().collect(), remove };
+            report(c.set_labels(req).await, "labels")
+        }
         // These go through the core, in `act_with_hub`.
         Action::HistoryLoad { .. }
+        | Action::StatsLoad
         | Action::Search { .. }
         | Action::Resume { .. }
         | Action::DeleteSession { .. }

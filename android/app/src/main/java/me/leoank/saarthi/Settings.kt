@@ -76,6 +76,8 @@ fun SettingsScreen(
     tryDemo: () -> Unit = {},
     start: Workspace? = null,
     openAccounts: () -> Unit = {},
+    /** Usage and time by project, account, model or machine (ADR-0088). */
+    openStats: () -> Unit = {},
 ) {
     var tab by remember(start) { mutableStateOf(start) }
     var keys by remember { mutableStateOf(false) }
@@ -208,6 +210,25 @@ fun SettingsScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
+                    }
+                }
+            }
+            Heading("Statistics")
+            Group {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = openStats)
+                        .padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Statistics", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "Tokens, turns and time by project, account, model or machine",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
             }

@@ -326,6 +326,10 @@ impl Db {
         let first = was_live.is_none();
         let at = if first { s.started_ms } else { crate::node_service::now_ms() };
         self.note_account(node_id, &s.id, &s.claude_token, at).await?;
+        // Labelled by the rules for its directory (ADR-0088), once, when first stored.
+        if first {
+            self.label_by_rules(node_id, &s.id, &s.cwd).await?;
+        }
         Ok(just_ended)
     }
 

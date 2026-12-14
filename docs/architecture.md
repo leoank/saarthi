@@ -348,6 +348,13 @@ One Rust binary, tonic for gRPC, sqlx on SQLite in WAL mode.
   the node's reply, takes them (phase PHS-20261126-f3e51h items 4 and 5). `ListSessions`,
   `History`, `Search` and `Watch` take one filter: a launcher, exactly or every launcher of
   a kind (`node:`), and labels; `ListNodes` tells a client its own launcher name (item 6).
+- **Labels as tags, and statistics** (ADR-0088, [[EXP-20261214-rkr6pb]]). `SetLabels` changes
+  any session's labels; label rules give every session under a directory their labels for
+  the keys it lacks, as it is first stored and when the rule is set. Triggers on `events`
+  keep `usage_messages` (one row per API message, usage counted once, tool calls summed over
+  its lines) and `session_prompts`; `Stats` groups them over a period by a label
+  (`project`), node, account (from `session_accounts`), model, directory or launcher, with
+  turns from prompt to last answer, their time, and how far the agent went on its own.
 - **An app's node (phase PHS-20261126-f3e51h item 16).** A node-token line may end in
   `app=<client>`: the node is embedded in that app, as the hub's file says and never as
   the node claims. It is recorded on the node at each registration (`nodes.app`, migration

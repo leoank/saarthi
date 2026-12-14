@@ -133,6 +133,46 @@ pub enum Ctl {
         #[command(flatten)]
         token: TokenChoice,
     },
+    /// Label a session, any session, live or ended (ADR-0088): `key=value` to set, `--remove
+    /// key` to take one off; prints its labels after.
+    Label {
+        node: String,
+        session_id: String,
+        #[arg(value_parser = label)]
+        set: Vec<(String, String)>,
+        #[arg(long)]
+        remove: Vec<String>,
+    },
+    /// The rules that label every session under a directory (ADR-0088).
+    LabelRules,
+    /// Set a rule: every session in `dir` or under it gets these labels, unless it has the key
+    /// already; the sessions the hub holds there now too. An admin's.
+    LabelRule {
+        id: String,
+        dir: String,
+        #[arg(value_parser = label, required = true)]
+        labels: Vec<(String, String)>,
+    },
+    /// Remove a rule; the labels it gave stay.
+    DeleteLabelRule { id: String },
+    /// Usage and time over a period, grouped (ADR-0088): tokens by kind with the accounts and
+    /// models that used them, sessions, turns (prompt to last answer), the time they took,
+    /// and how long the agent worked on its own.
+    Stats {
+        /// `label:<key>` (`label:project`), `node`, `account`, `model`, `directory` or
+        /// `launcher`.
+        #[arg(long, default_value = "label:project")]
+        by: String,
+        /// How far back: `7d`, `12h`, a date `YYYY-MM-DD`, or `all`.
+        #[arg(long, default_value = "30d")]
+        since: String,
+        /// Only sessions with this label, `key=value`; repeatable.
+        #[arg(long = "label", value_parser = label)]
+        labels: Vec<(String, String)>,
+        /// Only this machine's sessions.
+        #[arg(long)]
+        node: Option<String>,
+    },
     /// The named Claude tokens the hub holds (ADR-0039): expiry and the account's latest
     /// usage seen under each.
     Tokens,
@@ -656,6 +696,42 @@ pub async fn run(route: &crate::route::Route, token: &str, cmd: Ctl) -> Result<(
             }
             println!("{}", r.session_id);
         }
+        Ctl::Label { node, session_id, set, remove } => {
+            let node_id = c.node_id(&node).await?;
+            let r = c.set_labels(SetLabelsRequest { node_id, session_id, set: set.into_iter().collect(), remove }).await?.into_inner();
+            println!("{}", if r.note.is_empty() { "(no labels)" } else { &r.note });
+        }
+        Ctl::LabelRules => {
+            for r in c.list_label_rules(ListLabelRulesRequest {}).await?.into_inner().rules {
+                println!("{}", rule_line(&r));
+            }
+        }
+        Ctl::LabelRule { id, dir, labels } => {
+            let r = c
+                .set_label_rule(SetLabelRuleRequest { id, cwd_prefix: dir, labels: labels.into_iter().collect() })
+                .await?
+                .into_inner();
+            eprintln!("labelled {} sessions already there", r.applied);
+            for r in r.rules {
+                println!("{}", rule_line(&r));
+            }
+        }
+        Ctl::DeleteLabelRule { id } => {
+            for r in c.delete_label_rule(DeleteLabelRuleRequest { id }).await?.into_inner().rules {
+                println!("{}", rule_line(&r));
+            }
+        }
+        Ctl::Stats { by, since, labels, node } => {
+            let now = saarthi_node::outbox::now_ms();
+            let since_ms = since_ms(&since, now)?;
+            let node_id = match node {
+                Some(n) => c.node_id(&n).await?,
+                None => String::new(),
+            };
+            let req = StatsRequest { since_ms, until_ms: 0, group_by: by, labels: labels.into_iter().collect(), node_id };
+            let r = c.stats(req).await?.into_inner();
+            print!("{}", stats_table(&r, &since));
+        }
         Ctl::Tokens => {
             let r = c
                 .list_claude_tokens(ListClaudeTokensRequest {})
@@ -957,6 +1033,97 @@ fn refusal_line(f: &Refusal) -> String {
 }
 
 /// A `key=value` label.
+/// A label rule on one line: its id, directory and labels.
+fn rule_line(r: &LabelRule) -> String {
+    let labels: std::collections::BTreeMap<_, _> = r.labels.iter().collect();
+    let labels: Vec<String> = labels.iter().map(|(k, v)| format!("{k}={v}")).collect();
+    format!("{}  {}  {}", r.id, r.cwd_prefix, labels.join(" "))
+}
+
+/// The start of a period: `7d`, `12h`, `YYYY-MM-DD` (UTC), or `all` (0).
+pub fn since_ms(s: &str, now_ms: i64) -> Result<i64> {
+    if s == "all" {
+        return Ok(0);
+    }
+    let unit = |suffix: char, ms: i64| s.strip_suffix(suffix).and_then(|n| n.parse::<i64>().ok()).map(|n| now_ms - n * ms);
+    if let Some(at) = unit('d', 86_400_000).or_else(|| unit('h', 3_600_000)) {
+        return Ok(at);
+    }
+    let d: jiff::civil::Date = s.parse().with_context(|| format!("{s:?}: give 7d, 12h, a date YYYY-MM-DD or all"))?;
+    Ok(d.to_zoned(jiff::tz::TimeZone::UTC)?.timestamp().as_millisecond())
+}
+
+/// Tokens as people read them: 950, 12k, 4.2M, 1.8G.
+pub fn amount(n: u64) -> String {
+    match n {
+        0..1_000 => n.to_string(),
+        1_000..1_000_000 => format!("{:.0}k", n as f64 / 1e3),
+        1_000_000..1_000_000_000 => format!("{:.1}M", n as f64 / 1e6),
+        _ => format!("{:.1}G", n as f64 / 1e9),
+    }
+}
+
+/// A span as people read it: 45s, 12m, 3h 05m.
+pub fn span(ms: i64) -> String {
+    let s = ms.max(0) / 1000;
+    match s {
+        0..60 => format!("{s}s"),
+        60..3600 => format!("{}m", s / 60),
+        _ => format!("{}h {:02}m", s / 3600, s % 3600 / 60),
+    }
+}
+
+/// Each share of a split by output, the largest first: `mrclmb 80% · bodygram 20%`.
+pub fn shares(splits: &[StatsSplit], total_output: u64) -> String {
+    splits
+        .iter()
+        .take(3)
+        .map(|s| {
+            let out = s.tokens.as_ref().map(|t| t.output).unwrap_or(0);
+            let pct = (out * 100).checked_div(total_output).unwrap_or(0);
+            format!("{} {pct}%", if s.key.is_empty() { "?" } else { s.key.trim_start_matches("claude-") })
+        })
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+
+/// The statistics as a table, a group a line and the total under them.
+pub fn stats_table(r: &StatsResponse, since: &str) -> String {
+    let mut out = format!("by {}, since {since}\n", r.group_by);
+    let head = format!(
+        "{:<28} {:>5} {:>6} {:>9} {:>10} {:>7} {:>7} {:>7}  {}\n",
+        "", "sess", "turns", "active", "turn p50/90", "output", "in", "cached", "accounts · models"
+    );
+    out.push_str(&head);
+    let line = |g: &StatsGroup, name: &str| {
+        let t = g.tokens.unwrap_or_default();
+        let mut name = name.to_string();
+        if name.chars().count() > 28 {
+            name = format!("…{}", name.chars().rev().take(27).collect::<Vec<_>>().into_iter().rev().collect::<String>());
+        }
+        format!(
+            "{:<28} {:>5} {:>6} {:>9} {:>10} {:>7} {:>7} {:>7}  {} · {}\n",
+            name,
+            g.sessions,
+            g.turns,
+            span(g.active_ms),
+            format!("{}/{}", span(g.turn_ms_p50), span(g.turn_ms_p90)),
+            amount(t.output),
+            amount(t.input + t.cache_write),
+            amount(t.cache_read),
+            shares(&g.by_account, t.output),
+            shares(&g.by_model, t.output),
+        )
+    };
+    for g in &r.groups {
+        out.push_str(&line(g, if g.key.is_empty() { "(none)" } else { &g.key }));
+    }
+    if let Some(t) = &r.total {
+        out.push_str(&line(t, "total"));
+    }
+    out
+}
+
 fn label(s: &str) -> Result<(String, String), String> {
     let (k, v) = s.split_once('=').ok_or("a label is key=value")?;
     Ok((k.to_string(), v.to_string()))
@@ -965,6 +1132,38 @@ fn label(s: &str) -> Result<(String, String), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn periods_amounts_and_the_stats_table_read_as_people_write_them() {
+        let now = 1_800_000_000_000;
+        assert_eq!(since_ms("7d", now).unwrap(), now - 7 * 86_400_000);
+        assert_eq!(since_ms("12h", now).unwrap(), now - 12 * 3_600_000);
+        assert_eq!(since_ms("all", now).unwrap(), 0);
+        assert_eq!(since_ms("2026-12-01", now).unwrap(), 1_796_083_200_000);
+        assert!(since_ms("soon", now).is_err());
+        assert_eq!([amount(950), amount(12_345), amount(4_200_000), amount(1_800_000_000)], ["950", "12k", "4.2M", "1.8G"]);
+        assert_eq!([span(45_000), span(720_000), span(11_100_000)], ["45s", "12m", "3h 05m"]);
+        let split = |k: &str, out: u64| StatsSplit { key: k.into(), messages: 1, tokens: Some(TokenCounts { output: out, ..Default::default() }) };
+        let g = StatsGroup {
+            key: "saarthi".into(),
+            sessions: 2,
+            turns: 5,
+            active_ms: 3_900_000,
+            turn_ms_p50: 120_000,
+            turn_ms_p90: 600_000,
+            tokens: Some(TokenCounts { input: 1_000, output: 40_000, cache_read: 2_000_000, cache_write: 9_000 }),
+            by_account: vec![split("mrclmb", 30_000), split("bodygram", 10_000)],
+            by_model: vec![split("claude-opus-5-5", 40_000)],
+            ..Default::default()
+        };
+        let r = StatsResponse { groups: vec![g.clone()], total: Some(g), group_by: "label:project".into() };
+        let table = stats_table(&r, "30d");
+        let lines: Vec<&str> = table.lines().collect();
+        assert_eq!(lines[0], "by label:project, since 30d");
+        assert!(lines[2].starts_with("saarthi ") && lines[2].ends_with("mrclmb 75% · bodygram 25% · opus-5-5 100%"), "{table}");
+        assert!(lines[2].contains(" 1h 05m ") && lines[2].contains(" 2m/10m ") && lines[2].contains(" 40k "), "{table}");
+        assert!(lines[3].starts_with("total "));
+    }
 
     #[test]
     fn a_pairing_link_carries_every_value_encoded() {

@@ -893,6 +893,89 @@ impl ControlService for Hub {
         Ok(response)
     }
 
+    async fn set_labels(&self, request: Request<SetLabelsRequest>) -> Result<Response<CommandResponse>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        check_labels(&r.set)?;
+        self.may_session(&client, "SetLabels", &r.node_id, &r.session_id, json!({})).await?;
+        let Some(labels) = self.db.set_labels(&r.node_id, &r.session_id, &r.set, &r.remove).await.map_err(internal)? else {
+            return Err(Status::not_found("no such session on this node"));
+        };
+        if labels.len() > 16 {
+            // Too many now: back as they were is not possible to tell apart, so the extra go.
+            return Err(Status::invalid_argument("at most 16 labels on a session"));
+        }
+        // Everyone watching sees them at once.
+        if let Some(mut session) = self.db.session(&r.node_id, &r.session_id).await.map_err(internal)? {
+            session.node_id = r.node_id.clone();
+            session.last_reply = self.db.last_reply(&r.node_id, &r.session_id).await.map_err(internal)?;
+            let _ = self.authz.set_session(&r.node_id, &session);
+            self.live.publish(Update { body: Some(update::Body::Session(session)) });
+        }
+        let shown: std::collections::BTreeMap<_, _> = labels.iter().collect();
+        let note = shown.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(" ");
+        Ok(Response::new(CommandResponse { ok: true, note, ..Default::default() }))
+    }
+
+    async fn list_label_rules(&self, request: Request<ListLabelRulesRequest>) -> Result<Response<ListLabelRulesResponse>, Status> {
+        let client = self.client(&request)?;
+        self.authz.check(&client, "ViewLabelRules", Res::Hub, json!({}))?;
+        let rules = self.db.label_rules().await.map_err(internal)?;
+        Ok(Response::new(ListLabelRulesResponse { rules, applied: 0 }))
+    }
+
+    async fn set_label_rule(&self, request: Request<SetLabelRuleRequest>) -> Result<Response<ListLabelRulesResponse>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        self.authz.check(&client, "ManageLabelRules", Res::Hub, json!({}))?;
+        check_labels(&r.labels)?;
+        if r.labels.is_empty() || r.id.is_empty() || !r.cwd_prefix.starts_with('/') {
+            return Err(Status::invalid_argument("a rule needs an id, an absolute directory and at least one label"));
+        }
+        let rule = LabelRule {
+            id: r.id,
+            cwd_prefix: r.cwd_prefix,
+            labels: r.labels,
+            set_by: client.clone(),
+            set_ms: crate::node_service::now_ms(),
+        };
+        let applied = self.db.set_label_rule(&rule).await.map_err(internal)?;
+        let rules = self.db.label_rules().await.map_err(internal)?;
+        Ok(Response::new(ListLabelRulesResponse { rules, applied }))
+    }
+
+    async fn delete_label_rule(&self, request: Request<DeleteLabelRuleRequest>) -> Result<Response<ListLabelRulesResponse>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        self.authz.check(&client, "ManageLabelRules", Res::Hub, json!({}))?;
+        if !self.db.delete_label_rule(&r.id).await.map_err(internal)? {
+            return Err(Status::not_found(format!("no label rule {}", r.id)));
+        }
+        let rules = self.db.label_rules().await.map_err(internal)?;
+        Ok(Response::new(ListLabelRulesResponse { rules, applied: 0 }))
+    }
+
+    async fn stats(&self, request: Request<StatsRequest>) -> Result<Response<StatsResponse>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        check_labels(&r.labels)?;
+        let Some(by) = crate::stats::GroupBy::parse(&r.group_by) else {
+            return Err(Status::invalid_argument(
+                "group by label:<key>, node, account, model, directory or launcher",
+            ));
+        };
+        let scope = crate::stats::Scope {
+            since_ms: r.since_ms,
+            until_ms: if r.until_ms > 0 { r.until_ms } else { i64::MAX },
+            node_id: r.node_id,
+            labels: r.labels,
+        };
+        let mut rows = self.db.stats_rows(&scope).await.map_err(internal)?;
+        // Only what the caller may see.
+        rows.sessions.retain(|s| self.sees(&client, s));
+        Ok(Response::new(crate::stats::compute(&rows, &by)))
+    }
+
     async fn resume(
         &self,
         request: Request<ResumeRequest>,

@@ -30,6 +30,7 @@ import uniffi.saarthi_core.QueuedPrompt
 import uniffi.saarthi_core.Role
 import uniffi.saarthi_core.SearchHit
 import uniffi.saarthi_core.SessionAbout
+import uniffi.saarthi_core.StatsInfo
 import uniffi.saarthi_core.SessionInfo
 import uniffi.saarthi_core.SessionsFilter
 import uniffi.saarthi_core.filterFromJson
@@ -230,6 +231,46 @@ class AgentsModel(val conn: Connection) {
     fun loadAbout(s: SessionInfo) {
         about = null
         conn.withHub { about = it.sessionAbout(s.nodeId, s.id) }
+    }
+
+    /** The Statistics screen's numbers (ADR-0088), as last asked for. */
+    var stats by mutableStateOf<StatsInfo?>(null)
+        private set
+    var statsLoading by mutableStateOf(false)
+        private set
+
+    /** Usage and time over the last `days` (0: all), grouped `by` (`label:project`, `account`,
+     *  `model`, `node`, `directory`). */
+    fun loadStats(by: String, days: Long) {
+        statsLoading = true
+        conn.withHub {
+            try {
+                val since = if (days == 0L) 0L else System.currentTimeMillis() - days * 86_400_000L
+                stats = it.stats(since, by, emptyMap())
+            } finally {
+                statsLoading = false
+            }
+        }
+    }
+
+    /** Sets and removes a session's labels (ADR-0088): `key=value` words set, `-key` words
+     *  remove; false, said, for a word that is neither. */
+    fun setLabels(s: SessionInfo, text: String): Boolean {
+        val set = mutableMapOf<String, String>()
+        val remove = mutableListOf<String>()
+        for (w in text.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }) {
+            when {
+                w.startsWith("-") -> remove += w.drop(1)
+                '=' in w -> set[w.substringBefore('=')] = w.substringAfter('=')
+                else -> {
+                    conn.say("\"$w\": key=value sets a label, -key takes it off")
+                    return false
+                }
+            }
+        }
+        if (set.isEmpty() && remove.isEmpty()) return true
+        conn.withHub { conn.done(it.setLabels(s.nodeId, s.id, set, remove), "Labels set") }
+        return true
     }
 
     /** Each session's model and effort as its transcript last said, or as just switched to. */

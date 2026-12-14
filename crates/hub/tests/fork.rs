@@ -170,5 +170,31 @@ async fn a_session_forks_onto_another_node_with_its_paths_moved_and_its_memory()
 
     let missing = c.fork(req(fork("00000000-0000-4000-8000-000000000000"))).await.unwrap_err();
     assert_eq!(missing.code(), tonic::Code::NotFound);
+
+    // ADR-0088: a rule labels the session by its directory; its answer counts under the
+    // label; a label set by hand wins and moves it.
+    let rule = SetLabelRuleRequest { id: "a".into(), cwd_prefix: root_a.to_string_lossy().into_owned(), labels: [("project".to_string(), "alpha".to_string())].into() };
+    let set = c.set_label_rule(req(rule)).await.unwrap().into_inner();
+    assert_eq!((set.applied, set.rules.len()), (1, 1));
+    let stats = |c: &mut ControlServiceClient<Channel>| {
+        let mut c = c.clone();
+        async move { c.stats(req(StatsRequest::default())).await.unwrap().into_inner() }
+    };
+    let r = stats(&mut c).await;
+    assert_eq!(r.group_by, "label:project");
+    let alpha = r.groups.iter().find(|g| g.key == "alpha").expect("alpha");
+    assert_eq!((alpha.sessions, alpha.messages, alpha.tokens.unwrap().output, alpha.turns), (1, 1, 20, 1));
+    // The forks' copies of its answer count under it alone.
+    assert_eq!(r.total.unwrap().messages, 1);
+    let labelled = c
+        .set_labels(req(SetLabelsRequest { node_id: a.clone(), session_id: id.clone(), set: [("project".to_string(), "beta".to_string())].into(), remove: vec!["job".into()] }))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(labelled.note, "project=beta");
+    let r = stats(&mut c).await;
+    assert!(r.groups.iter().any(|g| g.key == "beta") && !r.groups.iter().any(|g| g.key == "alpha"), "{r:?}");
+    let bad = c.stats(req(StatsRequest { group_by: "colour".into(), ..Default::default() })).await.unwrap_err();
+    assert_eq!(bad.code(), tonic::Code::InvalidArgument);
     hub.stop();
 }

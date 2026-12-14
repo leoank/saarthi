@@ -107,6 +107,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -2100,6 +2101,28 @@ private fun ModelPicker(now: ModelInUse?, dismiss: () -> Unit, pick: (String, St
 @Composable
 private fun AboutSheet(model: AgentsModel, v: OpenSession, s: SessionInfo, node: String, ended: Boolean, dismiss: () -> Unit, copyId: () -> Unit) {
     var pickAccount by remember { mutableStateOf(false) }
+    var editLabels by remember { mutableStateOf(false) }
+    if (editLabels) {
+        var text by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { editLabels = false },
+            title = { Text("Labels") },
+            text = {
+                Column {
+                    Text(
+                        "key=value sets a label, -key takes one off; project=… groups it in Statistics. " +
+                            "Now: " + s.labels.toSortedMap().entries.joinToString(" ") { "${it.key}=${it.value}" }.ifEmpty { "none" },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    )
+                    OutlinedTextField(value = text, onValueChange = { text = it }, singleLine = true, placeholder = { Text("project=saarthi") })
+                }
+            },
+            confirmButton = { TextButton(onClick = { if (model.setLabels(s, text)) editLabels = false }) { Text("Set") } },
+            dismissButton = { TextButton(onClick = { editLabels = false }) { Text("Cancel") } },
+        )
+    }
     if (pickAccount) {
         AlertDialog(
             onDismissRequest = { pickAccount = false },
@@ -2180,6 +2203,13 @@ private fun AboutSheet(model: AgentsModel, v: OpenSession, s: SessionInfo, node:
                 "Account",
                 s.claudeToken.ifEmpty { "the machine's own login" } + if (movable) "  (tap to move)" else "",
                 onClick = if (movable) ({ pickAccount = true }) else null,
+            )
+            // Labels (ADR-0088): an app's, a rule's for its folder, or set here; `project`
+            // groups it in Statistics.
+            row(
+                "Labels",
+                s.labels.toSortedMap().entries.joinToString(" · ") { "${it.key}=${it.value}" }.ifEmpty { "none" } + "  (tap to change)",
+                onClick = { editLabels = true },
             )
             row("Continues", s.parentId)
             row("Started", at(s.startedMs))
