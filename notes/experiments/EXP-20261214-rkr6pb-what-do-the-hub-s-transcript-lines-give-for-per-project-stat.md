@@ -57,7 +57,11 @@ rejects a bare link here. Metric runs also land in results.tsv.
   (counted once per message id), subagents 2.5 % of tokens overall but all of some projects',
   turns of 2 minutes at the median and 21 at the 90th percentile, active time 317 h against
   8 332 h first to last, and no account named under a hub token
+- [[RUN-20261214-tb96qm]] the built migration over rogue's last 30 days: its triggers and its
+  backfill agree exactly, in about a second for 176 k lines, and 5.6 % of answers are copies
+  a fork or resume made, now counted once
 - [[RUN-20261214-rm2tp5]] compute run, not yet described
+- [[RUN-20261214-tb96qm]] compute run, not yet described
 
 ## Conclusion
 Written when status becomes `concluded`; an agent's draft waits for a human to approve it.

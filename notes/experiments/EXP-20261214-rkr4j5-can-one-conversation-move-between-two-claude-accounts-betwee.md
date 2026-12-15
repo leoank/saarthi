@@ -63,8 +63,12 @@ rejects a bare link here. Metric runs also land in results.tsv.
 ## Conclusion
 Written when status becomes `concluded`; an agent's draft waits for a human to approve it.
 
-Draft (agent:claude, 2026-12-14), for the owner to approve. H1 true: the conversation goes on
-whole under the other account, and claude, holding only the dummy, neither knows nor minds.
+Draft (agent:claude, 2026-12-14), for the owner to approve. H1 true for what the run did: the
+conversation went on whole under the other account across a restart and resume, which
+stood in for a switch in one process. That a running claude, holding only the dummy, takes
+the next request's account without noticing is likely (the API sees the same thing) but
+was checked only against the hub tests' fake claude; a switch in a real running session
+is left for the owner to see once the fleet runs ADR-0086.
 H2 nearly: a switch costs one write of the conversation-specific part of the prompt to the
 new account's cache (Claude Code's static head, identical across sessions, is usually cached
 there already); switching back within the cache's life costs nothing more. On a long

@@ -4,9 +4,9 @@ type: phase
 schema_version: 1
 title: "Morphing sessions: switching accounts on the fly, forking onto another machine, and tags with per-project statistics"
 project: PRJ-0001
-status: done
+status: active           # planned | active | done | abandoned
 since: 76f27e253676fe3d8fa8407a5d069a5c103dc907
-until: 805ba711392e1da7bdfc886d85b1e44d71ffb0f5
+until: null
 commits: [9f4335efba2677b8d45af235e45344c25338496e, 7807c51428d350b5f98d327c257f433de291366d, 28ccbab8222accdd69f7134f4421dc134d637312, 9fad5fe3e3e0ea3e77b108097286f45f7f2a013e]
 created: 2026-12-14
 author: agent:claude
@@ -48,11 +48,12 @@ done ones. The project page's *Progress* lists this phase on one line.
   kept by triggers and backfilled, `Stats` by project, account, model, machine, folder or
   launcher, from `ctl label`/`label-rule`/`stats`, the TUI's Stats tab and the app's
   *Statistics*
+- [ ] 4. Verified by the owner, once the fleet runs this version: an account switch in a
+  running session; a fork from rogue to a Linux machine; the app's Statistics, Fork to…
+  and account and label rows on the phone; `ctl stats` on the real hub after its migration
 
 ## Notes
-- 2026-12-14: what only a person can check is left to the owner: a fork from rogue to a
-  Linux machine once the fleet runs this version (checked between two nodes on loopback);
-  the app's new screens on the phone; `ctl stats` against the real hub after its migration
-  (the migration was checked on rogue's own 30 days of transcripts: the triggers and the
-  backfill agree, in about a second for 177 k lines, and 5.6 % of answers were copies a
-  fork or resume made, now counted once).
+- 2026-12-14: closed with only build items ticked, then opened again on the pre-review
+  (REV-20261214-rkgzms T6): what only the owner can check is item 4. The migration was
+  checked on rogue's own transcripts ([[RUN-20261214-tb96qm]]); the fork between two nodes on
+  loopback only. The pre-review's fixes are c6a5733.

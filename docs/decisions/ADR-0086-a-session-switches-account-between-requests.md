@@ -12,7 +12,10 @@ token's name; the hub adds the token. Until now the name was fixed when the prox
 so moving a session meant ending it and resuming it under another token.
 
 [[EXP-20261214-rkr4j5]] carried one conversation across two of the owner's accounts and back:
-it went on whole, and claude neither knew nor minded. The first request under the other
+it went on whole, across a restart and resume that stood in for a switch
+in one process (the API sees the same thing: the next request of one conversation under
+another token). The switch inside a running claude is exercised by the hub's tests against
+a fake claude only, so far. The first request under the other
 account wrote the conversation-specific part of the prompt to that account's cache again
 (12.6 k of 24.6 k tokens there; Claude Code's static head was already cached under it);
 switching back found the first account's cache warm. The transcript names no account under
