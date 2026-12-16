@@ -125,6 +125,25 @@ opening it again shows it at once and reads only what is new. The folding, the M
 and the cache are the app's own (ADR-0083): the terminal and the phone show a session the
 same way.
 
+## Copying
+
+The terminal's own selection works, since the TUI leaves the mouse alone, but it takes whole
+screen rows: the list beside the preview comes along. The keys copy without it, through the
+terminal's clipboard (OSC 52), which reaches the clipboard of the machine you sit at over
+ssh too:
+
+- In the preview (after Tab), `y` copies Claude's latest reply; over a shell's output
+  (Ctrl-B, Enter), `y` copies all of it. In an open session, where letters go into the
+  prompt box, Ctrl-Y copies the row under the cursor: a prompt, a reply as Claude wrote it
+  (Markdown), or a tool call with what it returned.
+- `V` in the preview or over a shell's output, Ctrl-V in an open session, shows its text
+  to select from: ↑↓ PgUp PgDn Home End extend the selection from where it started, `y`
+  or Enter copies it, Esc cancels. Long lines are cut on the screen and copied whole.
+
+Inside tmux, the copy needs `set -g set-clipboard on`, or `allow-passthrough on` for tmux to
+hand it to the terminal outside. A terminal that does not take OSC 52 copies nothing; the
+status line still says what was sent.
+
 ## Keys
 
 | Where | Key | Does |
@@ -137,10 +156,11 @@ same way.
 | | `x` | end it, after a `y` |
 | | `f` | filter the list: ↑↓ a field, Enter its values (type to narrow, ↑↓ pick, Enter set, Esc back), Backspace any, `c` clear all |
 | | `v` | hide or show the preview of the session under the cursor |
-| | Tab | the preview has the keys: ↑↓ PgUp PgDn Home End scroll its conversation; Tab or Esc back to the list (1-5 still change tabs) |
+| | Tab | the preview has the keys: ↑↓ PgUp PgDn Home End scroll its conversation, `y` copies Claude's latest reply, `V` selects lines to copy; Tab or Esc back to the list (1-5 still change tabs) |
 | a question | ↑↓, a number, Enter | pick, or type on *Type your own answer*; Enter moves on and sends after the last; space ticks for a multi-select |
 | an open session | typing | goes into the prompt box; Enter sends it, Ctrl-J starts a new line, Ctrl-W deletes a word, Ctrl-L clears it; Esc goes back with it kept as the draft |
 | | Ctrl-E | edit the prompt in `$VISUAL` or `$EDITOR` (`vi` without either); what you save is the box's |
+| | Ctrl-Y, Ctrl-V | copy the row under the cursor; select lines to copy from it (see *Copying*) |
 | | (drafts) | what is in the box is kept on the hub as the session's draft, shown in the app and every other `saarthi tui`; a change made there replaces the box unless you typed in the last two seconds |
 | | Tab (box empty) | takes the next prompt Claude Code suggests, shown dim in the box, as in its own terminal |
 | | Enter (box empty) | on a turn's line, fold or open the turn; on a tool call, thinking or a compaction, show it whole or fold it again |
@@ -153,7 +173,7 @@ same way.
 | | Ctrl-T | move it to another of the hub's accounts, from its next request, without a restart |
 | | Ctrl-F | fork it onto a machine, this or another, in a directory there, with its paths moved and its project memory |
 | | Shift+Tab | the next permission mode, as in Claude Code: accept edits, plan, auto, ask; shown under the box |
-| | Ctrl-B | the shells Claude runs in the background, running first, the one under the cursor shown beside them (what Claude said it does, its command folded to two lines, its state and how long it ran): ↑↓ pick, Enter what it wrote (followed every three seconds while it runs, fetched in the background so keys keep working; ↑↓ PgUp PgDn scroll it, `r` fetch it again), `e` the whole command, here and over its output, `s` stop it, Esc back |
+| | Ctrl-B | the shells Claude runs in the background, running first, the one under the cursor shown beside them (what Claude said it does, its command folded to two lines, its state and how long it ran): ↑↓ pick, Enter what it wrote (followed every three seconds while it runs, fetched in the background so keys keep working; ↑↓ PgUp PgDn scroll it, `r` fetch it again), `e` the whole command, here and over its output, `y` copy the output, `V` select lines of it, `s` stop it, Esc back |
 | | Ctrl-U, Ctrl-K | send the first queued prompt now, or drop it |
 | | ↑↓ or 1 2, Enter | in a request's box: choose, decide (No asks what to tell Claude) |
 | | `?` (box empty) | the keys; typed into the box when it has text |

@@ -350,6 +350,47 @@ pub fn tail_lines(o: &OpenedSession, session: Option<&Session>, width: usize, wa
     out
 }
 
+/// A row as plain text, to copy (item 13): a prompt after `❯`, Claude's Markdown as written,
+/// a tool call with what it returned (an edit's diff), a turn's header as its summary.
+pub fn row_text(r: &Row) -> String {
+    if r.kind == RowKind::Header {
+        return r.summary.as_ref().map(|s| format!("✻ Worked for {}", s.worked)).unwrap_or_default();
+    }
+    let i = &r.item;
+    match i.role {
+        Role::User => format!("❯ {}", i.text),
+        Role::Tool => {
+            let mut t = format!("⏺ {} {}", tool_verb(i.tool.clone()), i.text);
+            if let Some(res) = &r.result {
+                t.push('\n');
+                t.push_str(res.diff.as_deref().unwrap_or(&res.text));
+            }
+            t
+        }
+        _ => i.text.clone(),
+    }
+}
+
+/// A conversation's rows as plain lines, to select from (item 13), with the line each row
+/// starts on.
+pub fn conversation_text(o: &OpenedSession) -> (Vec<String>, Vec<usize>) {
+    let view = o.view();
+    let mut lines = Vec::new();
+    let mut starts = Vec::new();
+    for r in view.rows(0, view.len()) {
+        starts.push(lines.len());
+        let t = row_text(&r);
+        if t.trim().is_empty() {
+            continue;
+        }
+        if !lines.is_empty() {
+            lines.push(String::new());
+        }
+        lines.extend(t.lines().map(str::to_string));
+    }
+    (lines, starts)
+}
+
 /// "Updated · +2 −1", from a diff's lines.
 fn diff_summary(d: &str) -> String {
     let (add, del) = d.lines().fold((0, 0), |(a, m), l| {

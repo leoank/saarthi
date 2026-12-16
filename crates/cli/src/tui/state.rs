@@ -151,6 +151,9 @@ pub enum Mode {
     Tasks { node: String, session: String, at: usize },
     /// What a background shell wrote, its end; `back` lines scrolled up from the end.
     Output { node: String, session: String, task: String, text: String, truncated: bool, back: usize },
+    /// Lines being selected to copy (item 13): a snapshot of what was in view as plain text,
+    /// from `anchor` to the cursor `at`; `back` is where Esc or the copy returns.
+    Select { title: String, lines: Vec<String>, anchor: usize, at: usize, back: Box<Mode> },
 }
 
 /// A filter field's values, narrowed by what is typed (item 14): stepping through them with
@@ -327,6 +330,14 @@ pub enum Action {
     SetAccountModel { name: String, model: String },
     /// Fetch what a background shell wrote, and show it.
     TaskOutput { node: String, session: String, task: String },
+    /// Text to the clipboard, by OSC 52 (item 13); `what` says what it was.
+    Copy { text: String, what: String },
+    /// The previewed session's latest reply copied, or its conversation selected from.
+    CopyPreview,
+    SelectPreview,
+    /// The open session's row copied, or its conversation selected from that row.
+    CopyRow { row: usize },
+    SelectFrom { row: usize },
     StopTask { node: String, session: String, task: String },
 }
 
@@ -971,6 +982,16 @@ impl State {
 
     /// Shows what a background shell wrote, from its end, as the hub answered; fetched again
     /// for the shell already shown, where it was scrolled to stays.
+    /// Lines to select from over what is shown now (item 13), the cursor on `at`.
+    pub fn select(&mut self, title: &str, lines: Vec<String>, at: usize) {
+        if lines.is_empty() {
+            return self.say("nothing to select yet", true);
+        }
+        let at = at.min(lines.len() - 1);
+        let back = Box::new(self.mode.take().unwrap_or(Mode::Normal));
+        self.mode = Some(Mode::Select { title: title.to_string(), lines, anchor: at, at, back });
+    }
+
     /// A shell's output is being fetched in the background.
     pub fn asked_output(&mut self, node: &str, session: &str, task: &str) {
         self.output_asked = Some((node.to_string(), session.to_string(), task.to_string()));
@@ -1321,6 +1342,30 @@ impl State {
                     _ => (Mode::Tasks { node, session, at }, None),
                 }
             }
+            Mode::Select { title, lines, anchor, at, back } => {
+                let last = lines.len().saturating_sub(1);
+                let moved = match key {
+                    Key::Up | Key::Char('k') => Some(at.saturating_sub(1)),
+                    Key::Down | Key::Char('j') => Some((at + 1).min(last)),
+                    Key::PageUp => Some(at.saturating_sub(PAGE_ROWS)),
+                    Key::PageDown => Some((at + PAGE_ROWS).min(last)),
+                    Key::Home | Key::Char('g') => Some(0),
+                    Key::End | Key::Char('G') => Some(last),
+                    Key::Char('y') | Key::Enter | Key::Esc | Key::Char('q') => None,
+                    _ => Some(at),
+                };
+                match moved {
+                    Some(at) => (Mode::Select { title, lines, anchor, at, back }, None),
+                    None if matches!(key, Key::Esc | Key::Char('q')) => (*back, None),
+                    None => {
+                        let (from, end) = (anchor.min(at), anchor.max(at));
+                        let text = lines.get(from..=end).map(|l| l.join("\n")).unwrap_or_default();
+                        let n = end + 1 - from;
+                        let what = if n == 1 { "a line".to_string() } else { format!("{n} lines") };
+                        (*back, Some(Action::Copy { text, what }))
+                    }
+                }
+            }
             Mode::Output { node, session, task, text, truncated, back } => match key {
                 Key::Up | Key::Char('k') => (Mode::Output { node, session, task, text, truncated, back: back + 1 }, None),
                 Key::PageUp => (Mode::Output { node, session, task, text, truncated, back: back + PAGE_ROWS }, None),
@@ -1333,6 +1378,16 @@ impl State {
                 Key::Char('e') => {
                     self.shell_whole = !self.shell_whole;
                     (Mode::Output { node, session, task, text, truncated, back }, None)
+                }
+                Key::Char('y') => {
+                    let copy = Action::Copy { text: text.clone(), what: "its output".into() };
+                    (Mode::Output { node, session, task, text, truncated, back }, Some(copy))
+                }
+                Key::Char('V') => {
+                    let lines: Vec<String> = text.lines().map(str::to_string).collect();
+                    let at = lines.len().saturating_sub(1 + back);
+                    let back_to = Box::new(Mode::Output { node, session, task, text, truncated, back });
+                    (Mode::Select { title: "its output".into(), lines, anchor: at, at, back: back_to }, None)
                 }
                 _ => {
                     let at = self.tasks(&node, &session).iter().position(|t| t.id == task).unwrap_or(0);
@@ -1365,6 +1420,8 @@ impl State {
             // its very top, however far that is; the drawing stops it there
             Key::Home | Key::Char('g') => self.preview_back = usize::MAX,
             Key::End | Key::Char('G') => self.preview_back = 0,
+            Key::Char('y') => return Some((Mode::Normal, Some(Action::CopyPreview))),
+            Key::Char('V') => return Some((Mode::Normal, Some(Action::SelectPreview))),
             _ => return None,
         }
         Some((Mode::Normal, None))
@@ -1599,6 +1656,9 @@ impl State {
             }
             // The prompt in $EDITOR (item 7).
             Key::Ctrl('e') => Some(Action::EditDraft),
+            // Letters go into the box, so copying takes Ctrl (item 13).
+            Key::Ctrl('y') => Some(Action::CopyRow { row: sc.cursor }),
+            Key::Ctrl('v') => Some(Action::SelectFrom { row: sc.cursor }),
             // Onto a machine, this or another (ADR-0087).
             Key::Ctrl('f') => {
                 let cwd = self.sessions.get(&(node.clone(), session.clone())).map(|s| s.cwd.clone()).unwrap_or_default();
@@ -2348,6 +2408,10 @@ mod tests {
         assert_eq!(s.screen.as_ref().unwrap().draft, "from the phone");
         assert_eq!(s.draft_to_save(edited + 10_000), None, "what the hub has");
         assert_eq!(s.key(Key::Ctrl('e')), Some(Action::EditDraft));
+        // copying takes ctrl here: letters go into the box (item 13)
+        let row = s.screen.as_ref().unwrap().cursor;
+        assert_eq!(s.key(Key::Ctrl('y')), Some(Action::CopyRow { row }));
+        assert_eq!(s.key(Key::Ctrl('v')), Some(Action::SelectFrom { row }));
         s.key(Key::Ctrl('l'));
         assert!(s.screen.as_ref().unwrap().draft.is_empty());
         let cleared = s.screen.as_ref().unwrap().draft_edited_ms;
@@ -2427,6 +2491,19 @@ mod tests {
         assert!(matches!(s.mode(), Mode::Output { back: 1, text, .. } if text.ends_with("tick 3\n")));
         s.key(Key::Esc);
         assert_eq!(s.mode(), &Mode::Tasks { node: a.clone(), session: s2.clone(), at: 0 });
+        // copied (item 13): all of it with y; V selects lines, ↑ extends, y copies them
+        assert_eq!(s.key(Key::Enter), Some(Action::TaskOutput { node: a.clone(), session: s2.clone(), task: b2.clone() }));
+        s.show_output(a.clone(), s2.clone(), b2.clone(), "one\ntwo\nthree".into(), false);
+        assert_eq!(s.key(Key::Char('y')), Some(Action::Copy { text: "one\ntwo\nthree".into(), what: "its output".into() }));
+        assert_eq!(s.key(Key::Char('V')), None);
+        assert!(matches!(s.mode(), Mode::Select { at: 2, anchor: 2, .. }), "{:?}", s.mode());
+        s.key(Key::Up);
+        assert_eq!(s.key(Key::Char('y')), Some(Action::Copy { text: "two\nthree".into(), what: "2 lines".into() }));
+        assert!(matches!(s.mode(), Mode::Output { .. }), "back over the output");
+        s.key(Key::Char('V'));
+        s.key(Key::Esc);
+        assert!(matches!(s.mode(), Mode::Output { .. }), "esc cancels the selection");
+        s.key(Key::Esc);
         // an answer that comes after esc left the sheet opens nothing
         s.asked_output(&a, &s2, &b2);
         s.key(Key::Esc);

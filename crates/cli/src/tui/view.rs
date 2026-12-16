@@ -202,10 +202,10 @@ fn agents(f: &mut Frame, area: Rect, s: &State, previewed: Option<&saarthi_core:
 /// The session under the cursor (phase PHS-20261214-rk9bm8 items 5 and 12): its state and
 /// where and how it runs in a few lines, what waits on the person on top, its running
 /// shells, then the end of its conversation, live as it is written. With the keys (Tab) it
-/// scrolls.
+/// scrolls, `y` copies Claude's latest reply and `V` selects lines to copy.
 fn preview(f: &mut Frame, area: Rect, s: &State, previewed: Option<&saarthi_core::opened::OpenedSession>, now_ms: i64) {
     let title = if s.preview_focus {
-        Span::raw(" preview · ↑↓ PgUp PgDn scroll · tab back ").fg(ACCENT)
+        Span::raw(" preview · y copy · V select · tab back ").fg(ACCENT)
     } else {
         Span::raw(" preview · tab scrolls · v hides ").dim()
     };
@@ -760,7 +760,7 @@ fn accounts_line(s: &State, now_ms: i64) -> Line<'static> {
 fn keys_line(s: &State) -> String {
     let keys = match s.mode() {
         Mode::Normal => match s.tab {
-            Tab::Agents if s.preview_focus => " ↑↓ PgUp PgDn scroll the preview · Home End · ⏎ open · tab or esc back to the list · ? keys",
+            Tab::Agents if s.preview_focus => " ↑↓ PgUp PgDn scroll the preview · Home End · y copy the latest reply · V select · ⏎ open · tab or esc back · ? keys",
             Tab::Agents => " ↑↓ move · ⏎ open · tab preview · p prompt · a/d answer · i interrupt · x end · n new · f filter · ? keys · q quit",
             Tab::History => " ↑↓ move · ⏎ open · / search · m machine · R resume · D delete · r reload · 1-4 tabs · q quit",
             Tab::Machines => " ↑↓ move · ⏎ its health · w keep awake on/off · a default account · r reload · 1-4 tabs · q quit",
@@ -776,7 +776,8 @@ fn keys_line(s: &State) -> String {
         Mode::DefaultAccount { .. } | Mode::AccountModel { .. } => " ↑↓ pick  ⏎ set  esc cancel",
         Mode::Filter { pick: Some(_), .. } => " type to narrow  ↑↓ PgUp PgDn pick  ⏎ set it  ctrl-l clear  esc back",
         Mode::Filter { .. } => " ↑↓ field  ⏎ its values  ⌫ any  c clear all  esc done",
-        Mode::Output { .. } => " ↑↓ PgUp PgDn scroll  Home End  r again  s stop it  e whole command  esc back",
+        Mode::Output { .. } => " ↑↓ PgUp PgDn scroll  Home End  r again  s stop it  e whole command  y copy  V select  esc back",
+        Mode::Select { .. } => " ↑↓ PgUp PgDn Home End extend the selection  y or ⏎ copy it  esc cancel",
         Mode::ConfirmKill { .. } => " y end it, anything else cancels",
         Mode::Answer { .. } => " ↑↓ move · a number picks · space ticks (multi) · type on the last · ⏎ next / send · esc cancel",
         Mode::New(_) => " tab/↑↓ field  ←→ change  type to edit  ⏎ start  esc cancel",
@@ -803,7 +804,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
         ("L", "label it: key=value sets one, -key takes it off"),
         ("f", "filter: machine, launcher, repository, label; ⏎ on one lists its values, typing narrows them"),
         ("v", "hide or show the preview of the session under the cursor"),
-        ("tab", "the preview has the keys: ↑↓ PgUp PgDn Home End scroll its conversation, tab or esc back"),
+        ("tab", "the preview has the keys: ↑↓ PgUp PgDn Home End scroll its conversation, y copies Claude's latest reply, V selects lines to copy, tab or esc back"),
     ]),
     ("History", &[
         ("↑↓, PgUp PgDn", "move; past the last loads older sessions"),
@@ -844,6 +845,8 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
         ("ctrl-c", "interrupt Claude (a terminal session needs saarthi run)"),
         ("ctrl-x", "end the session, after a y"),
         ("ctrl-e", "edit the prompt in $VISUAL or $EDITOR; the box is kept on the hub as the session's draft"),
+        ("ctrl-y", "copy the row under the cursor: a prompt, a reply as written, a tool call with what it returned"),
+        ("ctrl-v", "select lines to copy, from the row under the cursor"),
         ("ctrl-o", "the model it replies with"),
         ("shift+tab", "the next permission mode: accept edits, plan, auto, ask"),
         ("ctrl-t", "the hub's account it runs under, from its next request"),
@@ -856,9 +859,16 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
         ("a number", "pick an answer; space ticks one of a multi-select"),
         ("typing", "on Type your own answer: the answer; ⏎ moves on and sends after the last"),
     ]),
+    ("Copying", &[
+        ("y", "in the preview: Claude's latest reply; over a shell's output: all of it"),
+        ("V", "select lines from the preview or a shell's output (ctrl-v in an open session)"),
+        ("↑↓ PgUp PgDn", "in a selection: extend it; y or ⏎ copies, esc cancels"),
+        ("", "copied by the terminal's clipboard (OSC 52), through ssh and tmux; tmux needs set-clipboard on"),
+    ]),
     ("Forms and filters", &[
         ("tab, ↑↓", "the next or previous field"),
-        ("←→", "change a choice (a filter applies at once)"),
+        ("←→", "change a choice in a form"),
+        ("⏎", "on a filter's field: its values; typing narrows them, ↑↓ picks, ⏎ sets"),
         ("backspace", "a filter's field back to any; in text, delete"),
         ("c", "in a filter: clear it all"),
         ("⏎ / esc", "start or send / cancel"),
@@ -1193,6 +1203,29 @@ fn overlay(f: &mut Frame, s: &State, now_ms: i64) {
                 f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }).block(detail), detail_area);
             }
         }
+        Mode::Select { title, lines, anchor, at, .. } => {
+            // The snapshot, the selected lines marked; long lines cut here, copied whole.
+            let area = f.area();
+            let (w, h) = (area.width.saturating_sub(4), area.height.saturating_sub(4));
+            let rows = h.saturating_sub(2) as usize;
+            let start = at.saturating_sub(rows / 2).min(lines.len().saturating_sub(rows));
+            let (from, to) = (*anchor.min(at), *anchor.max(at));
+            let room = w.saturating_sub(4) as usize;
+            let shown: Vec<Line> = lines
+                .iter()
+                .enumerate()
+                .skip(start)
+                .take(rows)
+                .map(|(k, l)| {
+                    let cut = l.chars().count() > room;
+                    let text: String = if cut { format!("{}…", l.chars().take(room.saturating_sub(1)).collect::<String>()) } else { l.clone() };
+                    let line = Line::from(vec![Span::raw(if k == *at { "▸ " } else { "  " }).fg(ACCENT), Span::raw(text)]);
+                    if (from..=to).contains(&k) { line.bg(SELECTED).bold() } else { line }
+                })
+                .collect();
+            let n = to + 1 - from;
+            popup(f, &format!("Select from {title} · {n} line{}", if n == 1 { "" } else { "s" }), shown, w, h);
+        }
         Mode::Output { node, session, task, text, truncated, back } => {
             let area = f.area();
             let (w, h) = (area.width.saturating_sub(4), area.height.saturating_sub(4));
@@ -1474,6 +1507,21 @@ mod tests {
         let screen = draw_it(&mut t, &s);
         assert!(screen.contains("first prompt") && !screen.contains("reply 59"), "its top\n{screen}");
         assert!(screen.contains("tab back"), "{screen}");
+        assert_eq!(s.key(Key::Char('y')), Some(Action::CopyPreview), "item 13");
+        assert_eq!(s.key(Key::Char('V')), Some(Action::SelectPreview));
+        let (lines, starts) = crate::tui::session::conversation_text(&o);
+        assert_eq!(lines.first().map(String::as_str), Some("❯ first prompt"));
+        assert_eq!(lines.last().map(String::as_str), Some("reply 59"));
+        assert_eq!(starts.len(), o.view().len() as usize);
+        s.select("the conversation", lines, usize::MAX);
+        let screen = draw_it(&mut t, &s);
+        assert!(screen.contains("Select from the conversation · 1 line") && screen.contains("▸ reply 59"), "{screen}");
+        s.key(Key::Up);
+        s.key(Key::Up);
+        let screen = draw_it(&mut t, &s);
+        assert!(screen.contains("· 3 lines"), "{screen}");
+        assert!(matches!(s.key(Key::Char('y')), Some(Action::Copy { ref what, .. }) if what == "3 lines"));
+        assert_eq!(s.mode(), &Mode::Normal);
         s.key(Key::End);
         s.key(Key::Esc);
         assert!(!s.preview_focus && s.mode() == &Mode::Normal);
