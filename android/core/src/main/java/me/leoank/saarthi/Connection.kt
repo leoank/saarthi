@@ -412,6 +412,20 @@ class Connection(val app: Application, val scope: CoroutineScope) {
         }
     }
 
+    /** As [withHub], but silent: nothing is said when there is no hub (the demo, a
+     *  reconnect) or the call fails, for work done in the background as the person types,
+     *  such as keeping a draft on the hub (item 7). */
+    fun withHubQuietly(block: suspend (Hub) -> Unit) {
+        val h = hub ?: return
+        scope.launch {
+            try {
+                block(h)
+            } catch (e: Exception) {
+                // A hub without drafts, or a moment without a link: the phone's copy stands.
+            }
+        }
+    }
+
     fun describe(e: Exception): String = when (e) {
         is CoreException.Connection -> "Cannot reach the hub: ${e.reason}"
         is CoreException.Hub -> e.reason

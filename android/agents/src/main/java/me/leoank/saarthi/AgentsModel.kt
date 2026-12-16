@@ -212,18 +212,25 @@ class AgentsModel(val conn: Connection) {
         if (text.isEmpty()) drafts.remove(key) else drafts[key] = text
         prefs.edit().putString("drafts", JSONObject(drafts.toMap()).toString()).apply()
         draftEdited[key] = System.currentTimeMillis()
+        // A save still waiting is overtaken, even when the hub already has this text.
+        draftSaves.remove(key)?.cancel()
         // What the hub has already, its own change coming back, needs no saving.
         if (conn.drafts[key]?.text.orEmpty() == text) return
-        draftSaves[key]?.cancel()
         draftSaves[key] = conn.scope.launch {
             delay(600)
-            conn.withHub { conn.drafts[key] = it.setDraft(nodeId, sessionId, text) }
+            conn.withHubQuietly { conn.drafts[key] = it.setDraft(nodeId, sessionId, text) }
         }
     }
 
     /** The hub's draft for a session or the new-session form ("", ""), into [Connection.drafts]. */
-    fun loadDraft(nodeId: String, sessionId: String) = conn.withHub {
+    fun loadDraft(nodeId: String, sessionId: String) = conn.withHubQuietly {
         conn.drafts["$nodeId/$sessionId"] = it.getDraft(nodeId, sessionId)
+    }
+
+    /** A prompt going out: a save of the box still waiting must not write it back as the
+     *  draft after the hub emptied it (item 7). */
+    private fun dropDraftSave(nodeId: String, sessionId: String) {
+        draftSaves.remove("$nodeId/$sessionId")?.cancel()
     }
 
     /** Whether the hub's draft should replace what this box holds. */
@@ -365,8 +372,10 @@ class AgentsModel(val conn: Connection) {
     // The card leaving is the confirmation; only the node's note, if any, is worth a toast.
     fun allow(p: PendingInfo) = conn.withHub { conn.noted(it.allow(p.nodeId, p.id)) }
     fun deny(p: PendingInfo, message: String) = conn.withHub { conn.noted(it.deny(p.nodeId, p.id, message)) }
-    fun answer(p: PendingInfo, answers: Map<String, List<String>>) =
+    fun answer(p: PendingInfo, answers: Map<String, List<String>>) {
+        dropDraftSave(p.nodeId, p.sessionId)
         conn.withHub { conn.noted(it.answer(p.nodeId, p.id, answers)) }
+    }
 
     /** [sent]: the hub took it, so the bar may let it go. */
     /** While Claude works the node holds the prompt until the turn ends, in the session's
@@ -440,6 +449,7 @@ class AgentsModel(val conn: Connection) {
     private fun send(s: SessionInfo, text: String, sent: () -> Unit, photos: Int = 0, call: suspend (Hub) -> PromptSent) {
         val key = "${s.nodeId}/${s.id}"
         if (key in outgoing) return
+        dropDraftSave(s.nodeId, s.id)
         if (conn.demo != null) {
             notSent[key] = "The demo sends nothing · add a hub in Settings to prompt real sessions"
             return
@@ -537,6 +547,7 @@ class AgentsModel(val conn: Connection) {
     /** [forked]: the new session's id, when the node's copy and the hub's had diverged and
      *  the hub's resumed as a new session (ADR-0066). */
     fun resume(s: SessionInfo, prompt: String, forked: (String) -> Unit = {}) = conn.withHub {
+        dropDraftSave(s.nodeId, s.id)
         // Under the token the session last ran under.
         val r = it.resume(s.nodeId, s.id, prompt.trim(), "", null)
         conn.done(r.note, "Resumed")

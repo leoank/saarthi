@@ -348,6 +348,9 @@ pub struct State {
     pub no_preview: bool,
     /// When a shell's output shown in full was last fetched.
     pub output_fetched_ms: i64,
+    /// The furthest the keys window scrolls, as last drawn: a scroll is kept within it, so
+    /// ↑ answers at once after End or PgDn past the bottom (pre-review T11).
+    pub help_max: Cell<u16>,
     /// The new-session form's draft prompt as the hub keeps it for this person (item 7), what
     /// it was last told, and when the form's prompt was last typed in here.
     pub new_draft: String,
@@ -985,6 +988,15 @@ impl State {
         action
     }
 
+    /// A scroll of the keys window kept within what was last drawn; as asked before any
+    /// drawing, which then keeps it within the window.
+    fn help_within(&self, scroll: u16) -> u16 {
+        match self.help_max.get() {
+            0 => scroll,
+            max => scroll.min(max),
+        }
+    }
+
     /// A draft to keep on the hub now (item 7): the open session's box, or the new-session
     /// form's prompt, once typing in it paused for a moment; (node, session, text).
     pub fn draft_to_save(&mut self, now_ms: i64) -> Option<(String, String, String)> {
@@ -1035,11 +1047,11 @@ impl State {
             Mode::Normal => self.normal(key),
             Mode::Help { scroll } => match key {
                 Key::Up | Key::Char('k') => (Mode::Help { scroll: scroll.saturating_sub(1) }, None),
-                Key::Down | Key::Char('j') => (Mode::Help { scroll: scroll.saturating_add(1) }, None),
+                Key::Down | Key::Char('j') => (Mode::Help { scroll: self.help_within(scroll.saturating_add(1)) }, None),
                 Key::PageUp => (Mode::Help { scroll: scroll.saturating_sub(PAGE_ROWS as u16) }, None),
-                Key::PageDown | Key::Char(' ') => (Mode::Help { scroll: scroll.saturating_add(PAGE_ROWS as u16) }, None),
+                Key::PageDown | Key::Char(' ') => (Mode::Help { scroll: self.help_within(scroll.saturating_add(PAGE_ROWS as u16)) }, None),
                 Key::Home => (Mode::Help { scroll: 0 }, None),
-                Key::End => (Mode::Help { scroll: u16::MAX }, None),
+                Key::End => (Mode::Help { scroll: self.help_within(u16::MAX) }, None),
                 Key::Esc | Key::Enter | Key::Char('q' | '?') => (Mode::Normal, None),
                 _ => (Mode::Help { scroll }, None),
             },

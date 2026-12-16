@@ -228,6 +228,15 @@ impl Hub {
     }
 }
 
+/// A draft names a session by both its ids, or the new-session form by neither; one id
+/// alone would skip the session's check (pre-review T8).
+fn draft_ids(node_id: &str, session_id: &str) -> Result<(), Status> {
+    if node_id.is_empty() != session_id.is_empty() {
+        return Err(Status::invalid_argument("a draft names a session by its node and id, or the new-session form by neither"));
+    }
+    Ok(())
+}
+
 /// The home of the machine a session ran on, from where its transcript was (`<home>/.claude/
 /// projects/…`); empty when its config directory is elsewhere, and its home not rewritten.
 fn home_of(transcript_path: &str) -> String {
@@ -946,6 +955,7 @@ impl ControlService for Hub {
     async fn get_draft(&self, request: Request<GetDraftRequest>) -> Result<Response<Draft>, Status> {
         let client = self.client(&request)?;
         let r = request.into_inner();
+        draft_ids(&r.node_id, &r.session_id)?;
         if !r.session_id.is_empty() {
             self.may_session(&client, "ViewSession", &r.node_id, &r.session_id, json!({})).await?;
         }
@@ -959,6 +969,7 @@ impl ControlService for Hub {
         if r.text.len() > crate::drafts::MAX_BYTES {
             return Err(Status::invalid_argument("a draft holds at most 256 KB"));
         }
+        draft_ids(&r.node_id, &r.session_id)?;
         if !r.session_id.is_empty() {
             self.may_session(&client, "Prompt", &r.node_id, &r.session_id, json!({})).await?;
         }

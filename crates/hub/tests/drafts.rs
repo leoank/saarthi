@@ -88,6 +88,13 @@ async fn a_draft_is_shared_by_every_client_and_a_sent_prompt_empties_it() {
     assert_eq!((form.node_id.as_str(), form.session_id.as_str(), form.text.as_str()), ("", "", "plan the release"));
     assert_eq!(c.get_draft(req(GetDraftRequest::default())).await.unwrap().into_inner().text, "plan the release");
 
+    // One id alone is neither a session nor the form: refused, not left unchecked.
+    for (node_id, session_id) in [(node.id.clone(), String::new()), (String::new(), id.clone())] {
+        let half = c.set_draft(req(SetDraftRequest { node_id: node_id.clone(), session_id: session_id.clone(), text: "x".into() })).await.unwrap_err();
+        assert_eq!(half.code(), tonic::Code::InvalidArgument);
+        let half = c.get_draft(req(GetDraftRequest { node_id, session_id })).await.unwrap_err();
+        assert_eq!(half.code(), tonic::Code::InvalidArgument);
+    }
     let big = c.set_draft(req(set(&"x".repeat(300 * 1024)))).await.unwrap_err();
     assert_eq!(big.code(), tonic::Code::InvalidArgument);
     hub.stop();

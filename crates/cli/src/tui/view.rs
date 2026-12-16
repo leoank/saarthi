@@ -857,13 +857,37 @@ fn help(f: &mut Frame, s: &State, scroll: u16) {
     let area = Rect { x: area.x + 2, y: area.y + 1, width: area.width.saturating_sub(4), height: area.height.saturating_sub(3) };
     let block = Block::bordered().border_type(BorderType::Rounded).title(" Keys ").title_bottom(Line::from(" ↑↓ PgUp PgDn scroll · esc, ? or q close ").dim());
     let inner = block.inner(area);
-    // Rows the lines take once wrapped, so the last stays reachable and no further.
+    // Rows the lines take once wrapped at words, as the paragraph wraps them, so the last
+    // stays reachable and no further.
     let w = inner.width.max(1) as usize;
-    let total = lines.iter().map(|l| l.width().max(1).div_ceil(w)).sum::<usize>() as u16;
+    let total = lines.iter().map(|l| wrapped_rows(&l.to_string(), w)).sum::<usize>() as u16;
     let text = Paragraph::new(lines).wrap(Wrap { trim: false });
-    let scroll = scroll.min(total.saturating_sub(inner.height));
+    let max = total.saturating_sub(inner.height);
+    s.help_max.set(max);
+    let scroll = scroll.min(max);
     f.render_widget(Clear, area);
     f.render_widget(text.block(block).scroll((scroll, 0)), area);
+}
+
+/// How many rows `text` takes wrapped at words in `width` columns, a word longer than a
+/// row broken across rows.
+fn wrapped_rows(text: &str, width: usize) -> usize {
+    use unicode_width::UnicodeWidthStr;
+    let (mut rows, mut used) = (1, 0);
+    for word in text.split_inclusive(' ') {
+        let w = word.width();
+        if used + w.min(width) > width && used > 0 {
+            rows += 1;
+            used = 0;
+        }
+        if w > width {
+            rows += (used + w) / width;
+            used = (used + w) % width;
+        } else {
+            used += w;
+        }
+    }
+    rows
 }
 
 /// A shell's status as a mark and its colour.
@@ -1281,6 +1305,16 @@ mod tests {
     }
 
     #[test]
+    fn rows_are_counted_as_words_wrap() {
+        assert_eq!(wrapped_rows("", 10), 1);
+        assert_eq!(wrapped_rows("one two three", 20), 1);
+        // "aaaa bbbb " fills a row of 10; "cccc" goes to the next
+        assert_eq!(wrapped_rows("aaaa bbbb cccc", 10), 2);
+        assert_eq!(wrapped_rows("aaaaaa bbbbbb", 10), 2, "a word that does not fit moves down whole");
+        assert_eq!(wrapped_rows(&"x".repeat(25), 10), 3, "a word longer than a row is broken");
+    }
+
+    #[test]
     fn the_dashboard_shows_nodes_sessions_requests_and_accounts() {
         let mut s = sample();
         // the preview of the session under the cursor, beside the list (item 5)
@@ -1295,6 +1329,17 @@ mod tests {
         s.key(Key::End);
         let screen = text(&s, 110, 22);
         assert!(screen.contains("Forms and filters") && !screen.contains("Agents  (here)"), "the end of the list\n{screen}");
+        // kept within the list: ↑ answers at once after End (pre-review T11)
+        let max = s.help_max.get();
+        assert!(max > 0 && s.mode() == &Mode::Help { scroll: max }, "{:?} {max}", s.mode());
+        s.key(Key::PageDown);
+        s.key(Key::Up);
+        assert_eq!(s.mode(), &Mode::Help { scroll: max - 1 });
+        // in a narrow window too, the last key is reachable
+        text(&s, 50, 22);
+        s.key(Key::End);
+        let narrow = text(&s, 50, 22);
+        assert!(narrow.contains("cancel"), "the last key\n{narrow}");
         s.key(Key::Esc);
         s.no_preview = true;
         let screen = text(&s, 110, 22);
