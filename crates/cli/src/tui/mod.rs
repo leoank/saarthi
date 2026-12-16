@@ -168,6 +168,7 @@ pub async fn run(route: &crate::route::Route, token: &str) -> Result<()> {
                                 let _ = std::fs::write(p, saarthi_core::lists::filter_to_json(&state.filter));
                             }
                         }
+                        Some(Action::TaskOutput { node, session, task }) => fetch_output(&c, &mut state, node, session, task, &loaded_tx),
                         Some(a) if hub_action(&a) => {
                             let accounts = matches!(a, Action::SetExpiry { .. } | Action::SetAccountModel { .. });
                             // A resumed session that forked opens as the fork.
@@ -300,8 +301,8 @@ pub async fn run(route: &crate::route::Route, token: &str) -> Result<()> {
                         }
                     }
                     // A running shell's output, shown in full, moves on by itself.
-                    if let Some(a) = state.due_output(saarthi_node::outbox::now_ms()) {
-                        perform(&mut c, &mut state, a).await;
+                    if let Some(Action::TaskOutput { node, session, task }) = state.due_output(saarthi_node::outbox::now_ms()) {
+                        fetch_output(&c, &mut state, node, session, task, &loaded_tx);
                     }
                 }
             }
@@ -353,6 +354,7 @@ enum Loaded {
     History { asked_gen: u64, more: bool, page: Result<Vec<saarthi_core::HistoryItem>, String> },
     Search { asked_gen: u64, hits: Result<Vec<saarthi_core::SearchHit>, String> },
     Stats { asked_gen: u64, data: Result<Box<saarthi_core::StatsInfo>, String> },
+    Output { node: String, session: String, task: String, got: Result<(String, bool), String> },
 }
 
 /// Applies a background load's answer, unless a newer question overtook it.
@@ -383,6 +385,7 @@ fn apply_loaded(state: &mut State, l: Loaded) {
                 Err(e) => st.error = Some(e),
             }
         }
+        Loaded::Output { node, session, task, got } => state.output_arrived(node, session, task, got),
         _ => {}
     }
 }
@@ -694,20 +697,31 @@ async fn reload(c: &mut Client, state: &mut State) {
     }
 }
 
-async fn perform(c: &mut Client, state: &mut State, action: Action) {
-    // What a background shell wrote opens over the session, rather than as a line.
-    if let Action::TaskOutput { node, session, task } = action {
-        let req = TaskOutputRequest { node_id: node.clone(), session_id: session.clone(), task_id: task.clone() };
-        match tokio::time::timeout(CALL, c.task_output(req)).await {
-            Ok(Ok(r)) => {
-                let r = r.into_inner();
-                state.show_output(node, session, task, r.output, r.truncated);
-            }
-            Ok(Err(e)) => state.say(e.message(), true),
-            Err(_) => state.say("the hub did not answer in time", true),
-        }
+/// What a background shell wrote, fetched off the event loop (item 10): a slow node, or a
+/// session that is slow to answer, never stops keys being read. Its answer opens over the
+/// session, rather than as a line, if the person still waits for it.
+fn fetch_output(c: &Client, state: &mut State, node: String, session: String, task: String, tx: &mpsc::UnboundedSender<Loaded>) {
+    if state.output_asked.is_some() {
         return;
     }
+    state.asked_output(&node, &session, &task);
+    let mut c = c.clone();
+    let tx = tx.clone();
+    tokio::spawn(async move {
+        let req = TaskOutputRequest { node_id: node.clone(), session_id: session.clone(), task_id: task.clone() };
+        let got = match tokio::time::timeout(CALL, c.task_output(req)).await {
+            Ok(Ok(r)) => {
+                let r = r.into_inner();
+                Ok((r.output, r.truncated))
+            }
+            Ok(Err(e)) => Err(e.message().to_string()),
+            Err(_) => Err("the hub did not answer in time".to_string()),
+        };
+        let _ = tx.send(Loaded::Output { node, session, task, got });
+    });
+}
+
+async fn perform(c: &mut Client, state: &mut State, action: Action) {
     let outcome = tokio::time::timeout(CALL, call(c, action)).await;
     match outcome {
         Ok(Ok(done)) => state.say(done, false),

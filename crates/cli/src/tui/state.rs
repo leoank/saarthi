@@ -348,6 +348,9 @@ pub struct State {
     pub no_preview: bool,
     /// When a shell's output shown in full was last fetched.
     pub output_fetched_ms: i64,
+    /// The shell whose output is being fetched, off the event loop (item 10): its answer opens
+    /// or moves the output only while the person still waits for it; one fetch at a time.
+    pub output_asked: Option<(String, String, String)>,
     /// The furthest the keys window scrolls, as last drawn: a scroll is kept within it, so
     /// ↑ answers at once after End or PgDn past the bottom (pre-review T11).
     pub help_max: Cell<u16>,
@@ -913,6 +916,33 @@ impl State {
 
     /// Shows what a background shell wrote, from its end, as the hub answered; fetched again
     /// for the shell already shown, where it was scrolled to stays.
+    /// A shell's output is being fetched in the background.
+    pub fn asked_output(&mut self, node: &str, session: &str, task: &str) {
+        self.output_asked = Some((node.to_string(), session.to_string(), task.to_string()));
+        self.output_fetched_ms = now_ms();
+    }
+
+    /// A background fetch's answer: shown when its output is still open, or when its sheet is
+    /// still where it was asked from; otherwise dropped, so Esc before it arrives stays put.
+    pub fn output_arrived(&mut self, node: String, session: String, task: String, got: Result<(String, bool), String>) {
+        if self.output_asked.as_ref() != Some(&(node.clone(), session.clone(), task.clone())) {
+            return;
+        }
+        self.output_asked = None;
+        let waiting = match self.mode() {
+            Mode::Output { node: n, session: s, task: t, .. } => n == &node && s == &session && t == &task,
+            Mode::Tasks { node: n, session: s, .. } => n == &node && s == &session,
+            _ => false,
+        };
+        if !waiting {
+            return;
+        }
+        match got {
+            Ok((text, truncated)) => self.show_output(node, session, task, text, truncated),
+            Err(e) => self.say(e, true),
+        }
+    }
+
     pub fn show_output(&mut self, node: String, session: String, task: String, text: String, truncated: bool) {
         let back = match self.mode() {
             Mode::Output { task: shown, back, .. } if *shown == task => *back,
@@ -928,7 +958,7 @@ impl State {
         let Mode::Output { node, session, task, .. } = self.mode() else { return None };
         let (node, session, task) = (node.clone(), session.clone(), task.clone());
         let running = self.tasks(&node, &session).iter().any(|t| t.id == task && t.status == "running");
-        if !running || now_ms - self.output_fetched_ms < 3_000 {
+        if !running || self.output_asked.is_some() || now_ms - self.output_fetched_ms < 3_000 {
             return None;
         }
         self.output_fetched_ms = now_ms;
@@ -2247,9 +2277,20 @@ mod tests {
         let fetched = s.output_fetched_ms;
         assert_eq!(s.due_output(fetched + 1_000), None);
         assert_eq!(s.due_output(fetched + 3_000), Some(Action::TaskOutput { node: a.clone(), session: s2.clone(), task: b2.clone() }));
-        s.show_output(a.clone(), s2.clone(), b2.clone(), "tick 1\ntick 2\ntick 3\n".into(), false);
-        assert!(matches!(s.mode(), Mode::Output { back: 1, .. }));
+        // fetched in the background (item 10): one at a time, its answer moving the output
+        s.asked_output(&a, &s2, &b2);
+        assert_eq!(s.due_output(s.output_fetched_ms + 10_000), None, "one in flight");
+        s.output_arrived(a.clone(), s2.clone(), b2.clone(), Ok(("tick 1\ntick 2\ntick 3\n".into(), false)));
+        assert!(matches!(s.mode(), Mode::Output { back: 1, text, .. } if text.ends_with("tick 3\n")));
         s.key(Key::Esc);
+        assert_eq!(s.mode(), &Mode::Tasks { node: a.clone(), session: s2.clone(), at: 0 });
+        // an answer that comes after esc left the sheet opens nothing
+        s.asked_output(&a, &s2, &b2);
+        s.key(Key::Esc);
+        s.output_arrived(a.clone(), s2.clone(), b2.clone(), Ok(("late".into(), false)));
+        assert_eq!(s.mode(), &Mode::Normal);
+        assert_eq!(s.output_asked, None);
+        s.key(Key::Ctrl('b'));
         assert_eq!(s.mode(), &Mode::Tasks { node: a, session: s2, at: 0 });
         s.key(Key::Esc);
         // ctrl-l clears what is typed; esc goes back with it kept, sent to the hub at once
