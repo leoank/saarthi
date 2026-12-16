@@ -733,12 +733,12 @@ fn keys_line(s: &State) -> String {
         Mode::Input { .. } => " type, ctrl-j new line, ⏎ send, esc cancel",
         Mode::Model { .. } => " ↑↓ pick  ⏎ switch  esc cancel",
         Mode::Account { .. } => " ↑↓ pick  ⏎ move it there, from its next request  esc cancel",
-        Mode::Tasks { .. } => " ↑↓ pick  ⏎ its output  s stop it  esc back",
+        Mode::Tasks { .. } => " ↑↓ pick  ⏎ its output  s stop it  e whole command  esc back",
         Mode::Resume { .. } => " ←→ account  type a prompt (or none: idle)  ⏎ resume  esc cancel",
         Mode::ConfirmDelete { .. } => " y delete it, anything else cancels",
         Mode::DefaultAccount { .. } | Mode::AccountModel { .. } => " ↑↓ pick  ⏎ set  esc cancel",
         Mode::Filter { .. } => " ↑↓ field  ←→ change (applies at once)  ⌫ any  c clear all  esc done",
-        Mode::Output { .. } => " ↑↓ PgUp PgDn scroll  Home End  r again  s stop it  esc back",
+        Mode::Output { .. } => " ↑↓ PgUp PgDn scroll  Home End  r again  s stop it  e whole command  esc back",
         Mode::ConfirmKill { .. } => " y end it, anything else cancels",
         Mode::Answer { .. } => " ↑↓ move · a number picks · space ticks (multi) · type on the last · ⏎ next / send · esc cancel",
         Mode::New(_) => " tab/↑↓ field  ←→ change  type to edit  ⏎ start  esc cancel",
@@ -809,7 +809,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
         ("shift+tab", "the next permission mode: accept edits, plan, auto, ask"),
         ("ctrl-t", "the hub's account it runs under, from its next request"),
         ("ctrl-f", "fork it onto a machine, this or another"),
-        ("ctrl-b", "its background shells: ↑↓ pick, ⏎ what one wrote (r again, s stop), esc back"),
+        ("ctrl-b", "its background shells: ↑↓ pick, ⏎ what one wrote (r again, s stop), e the whole command, esc back"),
         ("ctrl-u / ctrl-k", "send the first queued prompt now / drop it"),
     ]),
     ("A request or a question", &[
@@ -1095,7 +1095,7 @@ fn overlay(f: &mut Frame, s: &State, now_ms: i64) {
                 .iter()
                 .enumerate()
                 .map(|(k, t)| {
-                    let what = if t.description.is_empty() { t.command.lines().next().unwrap_or_default().to_string() } else { t.description.clone() };
+                    let what = own_description(t).map(str::to_string).unwrap_or_else(|| t.command.lines().next().unwrap_or(&t.description).to_string());
                     let (mark, color) = task_mark(&t.status);
                     let took = task_took(t, now_ms);
                     let room = row_w.saturating_sub(took.chars().count() + 4);
@@ -1115,14 +1115,20 @@ fn overlay(f: &mut Frame, s: &State, now_ms: i64) {
                 let mut lines = vec![
                     Line::from(vec![Span::raw(format!("{mark} {}", t.status)).fg(color).bold(), Span::raw(format!(" · {}", task_took(t, now_ms))).dim()]),
                 ];
-                if !t.description.is_empty() {
-                    lines.push(Line::from(t.description.clone()));
+                if let Some(d) = own_description(t) {
+                    lines.push(Line::from(d.to_string()));
                 }
                 lines.push(Line::from(""));
                 if t.command.is_empty() {
                     lines.push(Line::from("its command is not known yet: the node learns it at the turn's end").dim());
                 } else {
-                    lines.extend(t.command.lines().map(|l| Line::from(l.to_string()).fg(ACCENT)));
+                    // Folded to its first lines until `e` shows it whole (item 11).
+                    let room = detail_area.width.saturating_sub(3) as usize;
+                    let (cmd, cut) = fold(&t.command, room, if s.shell_whole { usize::MAX } else { COMMAND_LINES });
+                    lines.extend(cmd.into_iter().map(|l| Line::from(l).fg(ACCENT)));
+                    if cut {
+                        lines.push(Line::from("… e shows the whole command").dim());
+                    }
                 }
                 lines.push(Line::from(""));
                 lines.push(Line::from(format!("started {} · {} {}", ago(t.started_ms, now_ms), t.kind, t.id)).dim());
@@ -1135,21 +1141,40 @@ fn overlay(f: &mut Frame, s: &State, now_ms: i64) {
             let area = f.area();
             let (w, h) = (area.width.saturating_sub(4), area.height.saturating_sub(4));
             let all: Vec<&str> = text.lines().collect();
-            let shown = h.saturating_sub(3) as usize;
-            let end = all.len().saturating_sub(*back).max(shown.min(all.len()));
             let t = s.tasks(node, session).into_iter().find(|t| &t.id == task);
+            let head = match &t {
+                Some(t) if s.shell_whole => 1 + fold(if t.command.is_empty() { &t.description } else { &t.command }, w.saturating_sub(2) as usize, usize::MAX).0.len(),
+                Some(_) => 2,
+                None => 0,
+            };
+            let shown = (h as usize).saturating_sub(2 + head);
+            let end = all.len().saturating_sub(*back).max(shown.min(all.len()));
             let mut lines = Vec::new();
             if let Some(t) = &t {
                 let (mark, color) = task_mark(&t.status);
-                let cmd = t.command.lines().next().unwrap_or(&t.description).to_string();
                 let live = if t.status == "running" { " · following" } else { "" };
-                lines.push(Line::from(vec![Span::raw(format!("{mark} {} · {}{live}  ", t.status, task_took(t, now_ms))).fg(color), Span::raw(cmd).fg(ACCENT)]));
+                lines.push(Line::from(Span::raw(format!("{mark} {} · {}{live}", t.status, task_took(t, now_ms)))).fg(color));
+                // The command on a line, whole with `e` (item 11).
+                let cmd = if t.command.is_empty() { &t.description } else { &t.command };
+                // room kept on a folded line for the hint after it
+                let room = w.saturating_sub(2) as usize;
+                let (cmd, cut) = if s.shell_whole { fold(cmd, room, usize::MAX) } else { fold(cmd, room.saturating_sub(10), 1) };
+                let n = cmd.len();
+                for (k, l) in cmd.into_iter().enumerate() {
+                    let mut spans = vec![Span::raw(l).fg(ACCENT)];
+                    if cut && k + 1 == n {
+                        spans.push(Span::raw(" (e whole)").dim());
+                    }
+                    lines.push(Line::from(spans));
+                }
             }
             lines.extend(all[end.saturating_sub(shown)..end].iter().map(|l| Line::from(l.to_string())));
             if all.is_empty() {
                 lines.push(Line::from("(nothing yet)").dim());
             }
-            let name = t.as_ref().map(|t| if t.description.is_empty() { task.clone() } else { t.description.clone() }).unwrap_or_else(|| task.clone());
+            let name = t.as_ref().and_then(|t| own_description(t)).map(str::to_string).unwrap_or_else(|| task.clone());
+            let room = w.saturating_sub(16) as usize;
+            let name = if name.chars().count() > room { format!("{}…", name.chars().take(room.saturating_sub(1)).collect::<String>()) } else { name };
             let title = if *truncated { format!("{name} · its end") } else { name };
             popup(f, &title, lines, w, h);
         }
@@ -1194,6 +1219,42 @@ fn overlay(f: &mut Frame, s: &State, now_ms: i64) {
             popup(f, if form.fork.is_some() { "Fork session" } else { "New session" }, lines, 80, height);
         }
     }
+}
+
+/// Lines of a background shell's command shown in its sheet before `e` shows it whole.
+const COMMAND_LINES: usize = 2;
+
+/// What Claude said a background shell does, when it said more than the command: Claude
+/// Code gives the command itself, or its start, as the description when it was told none.
+fn own_description(t: &saarthi_proto::event::v1::BackgroundTask) -> Option<&str> {
+    let d = t.description.trim();
+    let start = d.trim_end_matches('…').trim_end();
+    (!d.is_empty() && !t.command.trim_start().starts_with(start)).then_some(d)
+}
+
+/// A text cut into lines of `width` columns, at most `max` of them, and whether it was cut
+/// short: a command has few spaces to wrap at, so it is cut anywhere.
+fn fold(text: &str, width: usize, max: usize) -> (Vec<String>, bool) {
+    let width = width.max(8);
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let chars: Vec<char> = line.chars().collect();
+        if chars.is_empty() {
+            out.push(String::new());
+        }
+        for chunk in chars.chunks(width) {
+            out.push(chunk.iter().collect());
+        }
+    }
+    if out.len() <= max {
+        return (out, false);
+    }
+    out.truncate(max);
+    if let Some(l) = out.last_mut() {
+        let keep = l.chars().count().min(width.saturating_sub(1));
+        *l = format!("{}…", l.chars().take(keep).collect::<String>());
+    }
+    (out, true)
 }
 
 fn popup(f: &mut Frame, title: &str, lines: Vec<Line>, width: u16, height: u16) {
@@ -1243,6 +1304,19 @@ mod tests {
 
     fn text(s: &State, w: u16, h: u16) -> String {
         shown(s, None, w, h)
+    }
+
+    #[test]
+    fn a_long_command_folds_and_a_description_that_is_only_the_command_is_not_shown() {
+        let (lines, cut) = fold(&"x".repeat(25), 10, 2);
+        assert_eq!(lines, vec!["x".repeat(10), format!("{}…", "x".repeat(9))]);
+        assert!(cut);
+        assert_eq!(fold("a\nb", 10, usize::MAX), (vec!["a".to_string(), "b".to_string()], false));
+        let t = |description: &str| saarthi_proto::event::v1::BackgroundTask { description: description.into(), command: "S=/tmp/x && cd y && make".into(), ..Default::default() };
+        assert_eq!(own_description(&t("S=/tmp/x && cd y && make")), None, "the command again");
+        assert_eq!(own_description(&t("S=/tmp/x && cd…")), None, "its start");
+        assert_eq!(own_description(&t("")), None);
+        assert_eq!(own_description(&t("Build it")), Some("Build it"));
     }
 
     fn shown(s: &State, open: Option<&saarthi_core::opened::OpenedSession>, w: u16, h: u16) -> String {

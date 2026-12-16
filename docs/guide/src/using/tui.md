@@ -148,7 +148,7 @@ same way.
 | | Ctrl-T | move it to another of the hub's accounts, from its next request, without a restart |
 | | Ctrl-F | fork it onto a machine, this or another, in a directory there, with its paths moved and its project memory |
 | | Shift+Tab | the next permission mode, as in Claude Code: accept edits, plan, auto, ask; shown under the box |
-| | Ctrl-B | the shells Claude runs in the background, running first, the one under the cursor shown beside them in full (what Claude said it does, its whole command, its state and how long it ran): ↑↓ pick, Enter what it wrote (followed every three seconds while it runs; ↑↓ PgUp PgDn scroll it, `r` fetch it again), `s` stop it, Esc back |
+| | Ctrl-B | the shells Claude runs in the background, running first, the one under the cursor shown beside them (what Claude said it does, its command folded to two lines, its state and how long it ran): ↑↓ pick, Enter what it wrote (followed every three seconds while it runs, fetched in the background so keys keep working; ↑↓ PgUp PgDn scroll it, `r` fetch it again), `e` the whole command, here and over its output, `s` stop it, Esc back |
 | | Ctrl-U, Ctrl-K | send the first queued prompt now, or drop it |
 | | ↑↓ or 1 2, Enter | in a request's box: choose, decide (No asks what to tell Claude) |
 | | `?` (box empty) | the keys; typed into the box when it has text |

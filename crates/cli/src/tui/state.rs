@@ -351,6 +351,8 @@ pub struct State {
     /// The shell whose output is being fetched, off the event loop (item 10): its answer opens
     /// or moves the output only while the person still waits for it; one fetch at a time.
     pub output_asked: Option<(String, String, String)>,
+    /// Background shells' commands shown whole rather than folded (`e`, item 11).
+    pub shell_whole: bool,
     /// The furthest the keys window scrolls, as last drawn: a scroll is kept within it, so
     /// ↑ answers at once after End or PgDn past the bottom (pre-review T11).
     pub help_max: Cell<u16>,
@@ -1237,6 +1239,10 @@ impl State {
                         (Mode::Tasks { node: node.clone(), session: session.clone(), at }, Some(Action::StopTask { node, session, task }))
                     }
                     (Key::Esc | Key::Ctrl('b') | Key::Char('q'), _) => (Mode::Normal, None),
+                    (Key::Char('e'), _) => {
+                        self.shell_whole = !self.shell_whole;
+                        (Mode::Tasks { node, session, at }, None)
+                    }
                     _ => (Mode::Tasks { node, session, at }, None),
                 }
             }
@@ -1249,6 +1255,10 @@ impl State {
                 Key::End => (Mode::Output { node, session, task, text, truncated, back: 0 }, None),
                 Key::Char('r') => (Mode::Output { node: node.clone(), session: session.clone(), task: task.clone(), text, truncated, back }, Some(Action::TaskOutput { node, session, task })),
                 Key::Char('s') => (Mode::Output { node: node.clone(), session: session.clone(), task: task.clone(), text, truncated, back }, Some(Action::StopTask { node, session, task })),
+                Key::Char('e') => {
+                    self.shell_whole = !self.shell_whole;
+                    (Mode::Output { node, session, task, text, truncated, back }, None)
+                }
                 _ => {
                     let at = self.tasks(&node, &session).iter().position(|t| t.id == task).unwrap_or(0);
                     (Mode::Tasks { node, session, at }, None)
