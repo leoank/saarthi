@@ -54,6 +54,12 @@ service ControlService {
   // Sets and removes labels on any session, live or ended, wherever it was started
   // (ADR-0088); a spawn's labels and these are one set.
   rpc SetLabels(SetLabelsRequest) returns (CommandResponse);
+  // A session's draft prompt, kept on the hub so every client shows the same box (phase
+  // PHS-20261214-rk9bm8 item 7): read, and written as it is typed; each change goes to every
+  // watcher as an `Update.draft`. Last write wins. The empty node and session name the
+  // caller's person's new-session form.
+  rpc GetDraft(GetDraftRequest) returns (Draft);
+  rpc SetDraft(SetDraftRequest) returns (Draft);
   // Rules that label every session under a directory (ADR-0088): listed, set (applied at once
   // to the sessions already stored under it), removed.
   rpc ListLabelRules(ListLabelRulesRequest) returns (ListLabelRulesResponse);
@@ -197,7 +203,28 @@ message Update {
     saarthi.event.v1.Session session = 2;
     PendingOnNode pending = 3;
     PendingClosedOnNode pending_closed = 4;
+    Draft draft = 5;
   }
+}
+
+// What is typed in a session's prompt box and not sent yet (item 7).
+message Draft {
+  string node_id = 1;           // empty, with session_id, for the new-session form
+  string session_id = 2;
+  string text = 3;              // empty: none
+  int64 updated_ms = 4;
+  string by = 5;                // the client that wrote it, so a client knows its own echo
+}
+
+message GetDraftRequest {
+  string node_id = 1;
+  string session_id = 2;
+}
+
+message SetDraftRequest {
+  string node_id = 1;
+  string session_id = 2;
+  string text = 3;
 }
 
 message PendingClosedOnNode {

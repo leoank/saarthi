@@ -199,12 +199,36 @@ class AgentsModel(val conn: Connection) {
 
     fun draft(nodeId: String, sessionId: String): String = drafts["$nodeId/$sessionId"].orEmpty()
 
+    /** When each draft was last typed in here, by key: a change from the hub does not
+     *  replace typing of the last two seconds (item 7). */
+    private val draftEdited = HashMap<String, Long>()
+    private val draftSaves = HashMap<String, Job>()
+
+    /** Keeps what is typed: on the phone at once, on the hub once typing pauses, for every
+     *  other client of the session (phase PHS-20261214-rk9bm8 item 7). */
     fun setDraft(nodeId: String, sessionId: String, text: String) {
         val key = "$nodeId/$sessionId"
         if (drafts[key].orEmpty() == text) return
         if (text.isEmpty()) drafts.remove(key) else drafts[key] = text
         prefs.edit().putString("drafts", JSONObject(drafts.toMap()).toString()).apply()
+        draftEdited[key] = System.currentTimeMillis()
+        // What the hub has already, its own change coming back, needs no saving.
+        if (conn.drafts[key]?.text.orEmpty() == text) return
+        draftSaves[key]?.cancel()
+        draftSaves[key] = conn.scope.launch {
+            delay(600)
+            conn.withHub { conn.drafts[key] = it.setDraft(nodeId, sessionId, text) }
+        }
     }
+
+    /** The hub's draft for a session or the new-session form ("", ""), into [Connection.drafts]. */
+    fun loadDraft(nodeId: String, sessionId: String) = conn.withHub {
+        conn.drafts["$nodeId/$sessionId"] = it.getDraft(nodeId, sessionId)
+    }
+
+    /** Whether the hub's draft should replace what this box holds. */
+    fun draftReplaces(nodeId: String, sessionId: String, incoming: String, local: String): Boolean =
+        uniffi.saarthi_core.draftReplaces(incoming, local, draftEdited["$nodeId/$sessionId"] ?: 0L, System.currentTimeMillis())
 
     /** The sessions open on this phone, by "node_session". */
     private val open = mutableStateMapOf<String, OpenSession>()

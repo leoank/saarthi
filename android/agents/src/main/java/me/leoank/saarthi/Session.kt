@@ -218,6 +218,13 @@ fun SessionScreen(
     // The session's unsent draft, kept by the model so it outlives this screen.
     var text by remember(nodeId, sessionId) { mutableStateOf(model.draft(nodeId, sessionId)) }
     LaunchedEffect(nodeId, sessionId, text) { model.setDraft(nodeId, sessionId, text) }
+    // The draft the hub keeps, typed here or on another client (item 7): it replaces the box
+    // unless this one was typed in just now.
+    LaunchedEffect(nodeId, sessionId) { model.loadDraft(nodeId, sessionId) }
+    val remote = model.conn.drafts["$nodeId/$sessionId"]
+    LaunchedEffect(remote) {
+        if (remote != null && model.draftReplaces(nodeId, sessionId, remote.text, text)) text = remote.text
+    }
     val tokensIn = v.usage.sumOf { it.inputTokens }
     val tokensOut = v.usage.sumOf { it.outputTokens }
     val cost = v.usage.sumOf { it.costUsd }

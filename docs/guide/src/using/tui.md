@@ -135,6 +135,8 @@ same way.
 | | `v` | hide or show the preview of the session under the cursor |
 | a question | ↑↓, a number, Enter | pick, or type on *Type your own answer*; Enter moves on and sends after the last; space ticks for a multi-select |
 | an open session | typing | goes into the prompt box; Enter sends it, Ctrl-J starts a new line, Ctrl-W deletes a word, Esc clears it |
+| | Ctrl-E | edit the prompt in `$VISUAL` or `$EDITOR` (`vi` without either); what you save is the box's |
+| | (drafts) | what is in the box is kept on the hub as the session's draft, shown in the app and every other `saarthi tui`; a change made there replaces the box unless you typed in the last two seconds |
 | | Tab (box empty) | takes the next prompt Claude Code suggests, shown dim in the box, as in its own terminal |
 | | Enter (box empty) | on a turn's line, fold or open the turn; on a tool call, thinking or a compaction, show it whole or fold it again |
 | | ↑↓ | a row; through a row taller than the window, a line; above the first row, older lines come in |

@@ -113,8 +113,20 @@ pub async fn run(route: &crate::route::Route, token: &str) -> Result<()> {
     }
 
     let (key_tx, mut keys) = mpsc::channel::<Option<Key>>(64);
+    // Off while `$EDITOR` has the terminal (item 7): its keys are its own.
+    let reading = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let reader = reading.clone();
     std::thread::spawn(move || {
         loop {
+            if !reader.load(std::sync::atomic::Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(50));
+                continue;
+            }
+            match event::poll(Duration::from_millis(100)) {
+                Ok(true) => {}
+                Ok(false) => continue,
+                Err(_) => return,
+            }
             let key = match event::read() {
                 Ok(Event::Key(k)) if k.kind != KeyEventKind::Release => key(k.code, k.modifiers),
                 Ok(Event::Resize(..)) => None,
@@ -166,8 +178,36 @@ pub async fn run(route: &crate::route::Route, token: &str) -> Result<()> {
                                 state.tokens = t;
                             }
                         }
+                        Some(Action::EditDraft) => {
+                            reading.store(false, std::sync::atomic::Ordering::SeqCst);
+                            tokio::time::sleep(Duration::from_millis(150)).await;
+                            ratatui::restore();
+                            let draft = state.screen.as_ref().map(|sc| sc.draft.clone()).unwrap_or_default();
+                            let edited = tokio::task::spawn_blocking(move || edit_in_editor(&draft)).await;
+                            terminal = ratatui::init();
+                            terminal.clear()?;
+                            reading.store(true, std::sync::atomic::Ordering::SeqCst);
+                            match edited {
+                                Ok(Ok(text)) => {
+                                    if let Some(sc) = state.screen.as_mut() {
+                                        sc.draft = text;
+                                        sc.draft_edited_ms = saarthi_node::outbox::now_ms();
+                                    }
+                                }
+                                Ok(Err(e)) => state.say(format!("the editor: {e:#}"), true),
+                                Err(e) => state.say(format!("the editor: {e}"), true),
+                            }
+                        }
                         Some(a) if session_action(&a) => {
-                            act_in_session(hub, token, &mut open, &mut state, a, &session_tx).await
+                            let opening = matches!(a, Action::Open { .. });
+                            act_in_session(hub, token, &mut open, &mut state, a, &session_tx).await;
+                            // The draft the hub keeps for it, typed here or on another client.
+                            if opening && let Some((node, session)) = state.screen.as_ref().map(|sc| (sc.node.clone(), sc.session.clone())) {
+                                let req = GetDraftRequest { node_id: node, session_id: session };
+                                if let Ok(Ok(d)) = tokio::time::timeout(CALL, c.get_draft(req)).await {
+                                    state.apply_draft(d.into_inner(), saarthi_node::outbox::now_ms());
+                                }
+                            }
                         }
                         Some(a) => {
                             // A prompt to the open session shows as sent until the transcript has it.
@@ -245,6 +285,13 @@ pub async fn run(route: &crate::route::Route, token: &str) -> Result<()> {
                     }
                 }
                 _ = tick.tick() => {
+                    // What was typed, kept on the hub once typing pauses (item 7).
+                    if let Some((node_id, session_id, text)) = state.draft_to_save(saarthi_node::outbox::now_ms()) {
+                        let req = SetDraftRequest { node_id, session_id, text };
+                        if let Ok(Err(e)) = tokio::time::timeout(CALL, c.set_draft(req)).await {
+                            state.say(format!("the draft was not kept: {}", e.message()), true);
+                        }
+                    }
                     // A running shell's output, shown in full, moves on by itself.
                     if let Some(a) = state.due_output(saarthi_node::outbox::now_ms()) {
                         perform(&mut c, &mut state, a).await;
@@ -630,6 +677,10 @@ async fn reload(c: &mut Client, state: &mut State) {
             let accounts = tokens(c).await.unwrap_or_default();
             state.you = you;
             state.load(nodes, sessions, pending, accounts);
+            // This person's new-session draft (item 7).
+            if let Ok(d) = c.get_draft(GetDraftRequest::default()).await {
+                state.apply_draft(d.into_inner(), saarthi_node::outbox::now_ms());
+            }
         }
         Ok(Err(e)) => state.say(format!("{e:#}"), true),
         Err(_) => state.say("the hub did not answer", true),
@@ -685,7 +736,7 @@ async fn call(c: &mut Client, action: Action) -> Result<String, String> {
             let req = UnqueueRequest { node_id: node, session_id: session, queued_id: id, send };
             report(c.unqueue(req).await, if send { "sent now" } else { "dropped" })
         }
-        Action::TaskOutput { .. } => Ok(String::new()),
+        Action::TaskOutput { .. } | Action::EditDraft => Ok(String::new()),
         Action::SetLabels { node, session, set, remove } => {
             let req = SetLabelsRequest { node_id: node, session_id: session, set: set.into_iter().collect(), remove };
             report(c.set_labels(req).await, "labels")
@@ -805,4 +856,39 @@ async fn call(c: &mut Client, action: Action) -> Result<String, String> {
             }
         }
     }
+}
+
+/// Edits `text` in `$VISUAL`, `$EDITOR` or `vi`, as git does, in a temporary file; the text
+/// as saved, without the newline editors add at the end (item 7).
+fn edit_in_editor(text: &str) -> anyhow::Result<String> {
+    use anyhow::Context;
+    let editor = std::env::var("VISUAL").ok().filter(|e| !e.trim().is_empty())
+        .or_else(|| std::env::var("EDITOR").ok().filter(|e| !e.trim().is_empty()))
+        .unwrap_or_else(|| "vi".into());
+    // A file only this user can read, removed afterwards.
+    let path = std::env::temp_dir().join(format!("saarthi-prompt-{}-{}.md", std::process::id(), saarthi_node::outbox::now_ms()));
+    {
+        use std::io::Write;
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut f = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path)?;
+        f.write_all(text.as_bytes())?;
+    }
+    struct Gone(std::path::PathBuf);
+    impl Drop for Gone {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.0);
+        }
+    }
+    let file = Gone(path);
+    // Through the shell, so an editor with arguments (`code --wait`) works.
+    let status = std::process::Command::new("sh")
+        .arg("-c")
+        .arg(format!("{editor} \"$1\""))
+        .arg("sh")
+        .arg(&file.0)
+        .status()
+        .with_context(|| format!("starting {editor}"))?;
+    anyhow::ensure!(status.success(), "{editor} exited with {status}");
+    let out = std::fs::read_to_string(&file.0)?;
+    Ok(out.strip_suffix('\n').unwrap_or(&out).to_string())
 }

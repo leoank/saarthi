@@ -486,6 +486,34 @@ pub enum Change {
         pending_id: String,
         reason: String,
     },
+    /// A session's draft prompt changed, here or on another client (phase PHS-20261214-rk9bm8
+    /// item 7); empty node and session for the new-session form.
+    Draft {
+        draft: DraftInfo,
+    },
+}
+
+/// What is typed in a session's prompt box and not sent yet, as the hub keeps it (item 7).
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct DraftInfo {
+    pub node_id: String,
+    pub session_id: String,
+    pub text: String,
+    pub updated_ms: i64,
+    /// The client that wrote it.
+    pub by: String,
+}
+
+fn draft(d: Draft) -> DraftInfo {
+    DraftInfo { node_id: d.node_id, session_id: d.session_id, text: d.text, updated_ms: d.updated_ms, by: d.by }
+}
+
+/// Whether a draft that came from the hub replaces what this client's box holds (item 7):
+/// the last write wins, but not over typing of the last two seconds here, and not when it
+/// is what the box holds already (this client's own write coming back).
+#[uniffi::export]
+pub fn draft_replaces(incoming: &str, local: &str, local_edited_ms: i64, now_ms: i64) -> bool {
+    incoming != local && now_ms - local_edited_ms >= 2_000
 }
 
 /// This library's version, the workspace's: the app shows it at start.
@@ -868,6 +896,17 @@ impl Hub {
     pub async fn set_model(&self, node_id: String, session_id: String, model: String, effort: String) -> Result<String, CoreError> {
         let req = SetModelRequest { node_id, session_id, model, effort };
         outcome(self.client.clone().set_model(req).await?.into_inner())
+    }
+
+    /// A session's draft prompt as the hub keeps it; empty ids for the new-session form
+    /// (item 7).
+    pub async fn get_draft(&self, node_id: String, session_id: String) -> Result<DraftInfo, CoreError> {
+        Ok(draft(self.client.clone().get_draft(GetDraftRequest { node_id, session_id }).await?.into_inner()))
+    }
+
+    /// Keeps what is typed in a session's box on the hub, for every client; empty forgets it.
+    pub async fn set_draft(&self, node_id: String, session_id: String, text: String) -> Result<DraftInfo, CoreError> {
+        Ok(draft(self.client.clone().set_draft(SetDraftRequest { node_id, session_id, text }).await?.into_inner()))
     }
 
     /// Sets and removes labels on a session, any session (ADR-0088); its labels after, as
@@ -1708,6 +1747,7 @@ fn change(body: update::Body) -> Option<Change> {
         update::Body::Pending(p) => Change::PendingOpened {
             pending: pending(p.node_id, p.request?),
         },
+        update::Body::Draft(d) => Change::Draft { draft: draft(d) },
         update::Body::PendingClosed(c) => {
             let closed = c.closed?;
             Change::PendingClosed {

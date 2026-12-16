@@ -3,6 +3,7 @@ package me.leoank.saarthi
 import android.app.Application
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
@@ -14,6 +15,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import uniffi.saarthi_core.Change
+import uniffi.saarthi_core.DraftInfo
 import uniffi.saarthi_core.ClaudeTokenInfo
 import uniffi.saarthi_core.CoreException
 import uniffi.saarthi_core.Demo
@@ -74,6 +76,9 @@ class Connection(val app: Application, val scope: CoroutineScope) {
     /** The named Claude tokens the hub holds (ADR-0039), with their expiry and the usage
      *  last seen under each; empty when it holds none or is older than this app. */
     val claudeTokens = mutableStateListOf<ClaudeTokenInfo>()
+    /** Draft prompts as the hub last said (phase PHS-20261214-rk9bm8 item 7), by
+     *  "node/session"; "/" is this person's new-session form. */
+    val drafts = mutableStateMapOf<String, DraftInfo>()
 
     /** A reconnect that has gone on long enough to mention. */
     private var reconnectLong by mutableStateOf(false)
@@ -336,6 +341,7 @@ class Connection(val app: Application, val scope: CoroutineScope) {
             }
             is Change.PendingOpened -> pending.upsert(change.pending) { it.id == change.pending.id }
             is Change.PendingClosed -> pending.removeAll { it.id == change.pendingId }
+            is Change.Draft -> drafts["${change.draft.nodeId}/${change.draft.sessionId}"] = change.draft
         }
     }
 

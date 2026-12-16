@@ -211,6 +211,23 @@ fn internal(e: anyhow::Error) -> Status {
     Status::internal("the hub could not read its record")
 }
 
+impl Hub {
+    /// The person a client is a device of, else the client itself.
+    fn person(&self, client: &str) -> String {
+        self.client_tokens.person_of(client).unwrap_or_else(|| client.to_string())
+    }
+
+    /// Keeps a draft and tells every watcher (item 7).
+    async fn write_draft(&self, client: &str, node_id: &str, session_id: &str, text: &str) -> Result<Draft, Status> {
+        let key = crate::drafts::key(node_id, session_id, &self.person(client));
+        let now = crate::node_service::now_ms();
+        self.db.set_draft(&key, text, client, now).await.map_err(internal)?;
+        let draft = Draft { node_id: node_id.into(), session_id: session_id.into(), text: text.into(), updated_ms: now, by: client.into() };
+        self.live.publish(Update { body: Some(update::Body::Draft(draft.clone())) });
+        Ok(draft)
+    }
+}
+
 /// The home of the machine a session ran on, from where its transcript was (`<home>/.claude/
 /// projects/…`); empty when its config directory is elsewhere, and its home not rewritten.
 fn home_of(transcript_path: &str) -> String {
@@ -293,6 +310,8 @@ impl ControlService for Hub {
         let filter = filter(r.launched_by, r.labels)?;
         let mut updates = self.live.subscribe();
         let authz = self.authz.clone();
+        let tokens = self.client_tokens.clone();
+        let person_of = move |client: &str| tokens.person_of(client).unwrap_or_else(|| client.to_string());
         let stream = async_stream(move |tx| async move {
             // Only what the client may see (ADR-0081): a node it may view, a session or a
             // request on a session it may view.
@@ -304,6 +323,10 @@ impl ControlService for Hub {
                     Ok(Update { body: Some(update::Body::Node(n)) }) if !authz.allows(&client, "ViewNode", Res::Node(&n.id), json!({})) => {}
                     Ok(Update { body: Some(update::Body::Pending(p)) })
                         if !sees(&p.node_id, p.request.as_ref().map(|r| r.session_id.as_str()).unwrap_or_default()) => {}
+                    // A session's draft to those who see it; a new-session form's to its person's clients.
+                    Ok(Update { body: Some(update::Body::Draft(d)) })
+                        if (d.node_id.is_empty() && d.session_id.is_empty() && person_of(&d.by) != person_of(&client))
+                            || (!d.session_id.is_empty() && !sees(&d.node_id, &d.session_id)) => {}
                     Ok(u) => {
                         if tx.send(Ok(u)).await.is_err() {
                             return;
@@ -596,9 +619,12 @@ impl ControlService for Hub {
             queue: r.queue,
             attachments: r.attachments,
         });
-        Ok(response(
-            self.live.command(&r.node_id, &r.session_id, action).await?,
-        ))
+        let result = self.live.command(&r.node_id, &r.session_id, action).await?;
+        // Sent: the box is empty everywhere (item 7).
+        if result.ok {
+            self.write_draft(&client, &r.node_id, &r.session_id, "").await?;
+        }
+        Ok(response(result))
     }
 
     async fn interrupt(
@@ -915,6 +941,28 @@ impl ControlService for Hub {
         let shown: std::collections::BTreeMap<_, _> = labels.iter().collect();
         let note = shown.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(" ");
         Ok(Response::new(CommandResponse { ok: true, note, ..Default::default() }))
+    }
+
+    async fn get_draft(&self, request: Request<GetDraftRequest>) -> Result<Response<Draft>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        if !r.session_id.is_empty() {
+            self.may_session(&client, "ViewSession", &r.node_id, &r.session_id, json!({})).await?;
+        }
+        let key = crate::drafts::key(&r.node_id, &r.session_id, &self.person(&client));
+        Ok(Response::new(self.db.draft(&key, &r.node_id, &r.session_id).await.map_err(internal)?))
+    }
+
+    async fn set_draft(&self, request: Request<SetDraftRequest>) -> Result<Response<Draft>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        if r.text.len() > crate::drafts::MAX_BYTES {
+            return Err(Status::invalid_argument("a draft holds at most 256 KB"));
+        }
+        if !r.session_id.is_empty() {
+            self.may_session(&client, "Prompt", &r.node_id, &r.session_id, json!({})).await?;
+        }
+        Ok(Response::new(self.write_draft(&client, &r.node_id, &r.session_id, &r.text).await?))
     }
 
     async fn list_label_rules(&self, request: Request<ListLabelRulesRequest>) -> Result<Response<ListLabelRulesResponse>, Status> {

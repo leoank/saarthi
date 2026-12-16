@@ -803,6 +803,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
         ("ctrl-p / ctrl-n", "your previous or next prompt"),
         ("ctrl-c", "interrupt Claude (a terminal session needs saarthi run)"),
         ("ctrl-x", "end the session, after a y"),
+        ("ctrl-e", "edit the prompt in $VISUAL or $EDITOR; the box is kept on the hub as the session's draft"),
         ("ctrl-o", "the model it replies with"),
         ("shift+tab", "the next permission mode: accept edits, plan, auto, ask"),
         ("ctrl-t", "the hub's account it runs under, from its next request"),

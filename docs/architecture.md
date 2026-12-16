@@ -393,6 +393,10 @@ One Rust binary, tonic for gRPC, sqlx on SQLite in WAL mode.
   copied lines keep the old session's id, and a fork's first message has the uuid of its
   origin's first message. Clients list a session under its parent; search credits a
   copied line to the session that wrote it.
+- **Drafts** (ADR-0089). The hub keeps each session's draft prompt, and each person's
+  new-session draft, in `drafts`; `SetDraft` writes one and sends it to every watcher as
+  `Update.draft`, a sent prompt empties it, and clients take a change from elsewhere unless
+  their box was typed in during the last two seconds.
 - **Forks onto another machine** (ADR-0087, [[EXP-20261214-rkr5d2]]). `Fork` makes a new
   session on any node from the hub's copy of a session's conversation: the hub asks the
   session's node for the project's memory files (`ReadMemory`), lets the target node read

@@ -181,6 +181,9 @@ pub struct Screen {
     pub below: Cell<bool>,
     /// The prompt being typed, in the box at the bottom (as in Claude Code).
     pub draft: String,
+    /// When the box was last typed in here, and what the hub was last told it holds (item 7).
+    pub draft_edited_ms: i64,
+    pub draft_saved: String,
     /// In a request's box: 0 allow (or answer), 1 deny.
     pub choice: usize,
     /// What the session's stream last said: the model and effort it replies with, how full
@@ -288,6 +291,8 @@ pub enum Action {
     SetLabels { node: String, session: String, set: Vec<(String, String)>, remove: Vec<String> },
     /// The Stats tab's numbers, as it is set.
     StatsLoad,
+    /// The open session's prompt, edited in `$EDITOR` (item 7).
+    EditDraft,
     /// Forks a session onto node `to`, in `cwd` there (ADR-0087).
     Fork { node: String, session: String, to: String, cwd: String, prompt: String, model: String, token: Option<String> },
     /// The history's first page (again), or with `more` the next older one.
@@ -343,6 +348,11 @@ pub struct State {
     pub no_preview: bool,
     /// When a shell's output shown in full was last fetched.
     pub output_fetched_ms: i64,
+    /// The new-session form's draft prompt as the hub keeps it for this person (item 7), what
+    /// it was last told, and when the form's prompt was last typed in here.
+    pub new_draft: String,
+    pub new_draft_saved: String,
+    pub new_draft_edited_ms: i64,
 }
 
 /// The History tab (phase item 9): the sessions the hub pages out, newest first, by day, or a
@@ -417,6 +427,7 @@ impl State {
             update::Body::Node(n) => {
                 self.nodes.insert(n.id.clone(), n);
             }
+            update::Body::Draft(d) => self.apply_draft(d, now_ms()),
             update::Body::Session(s) => {
                 let key = (s.node_id.clone(), s.id.clone());
                 if s.ended_ms.is_some() {
@@ -952,6 +963,72 @@ impl State {
 
     /// A key in the current mode; Some when the event loop has work to do.
     pub fn key(&mut self, key: Key) -> Option<Action> {
+        // What is typed is remembered as typed, for the drafts the hub keeps (item 7).
+        let box_before = self.screen.as_ref().map(|sc| sc.draft.clone());
+        let form_before = match self.mode() {
+            Mode::New(f) if f.fork.is_none() => Some(f.prompt.clone()),
+            _ => None,
+        };
+        let action = self.key_inner(key);
+        let now = now_ms();
+        if let (Some(before), Some(sc)) = (box_before, self.screen.as_mut())
+            && sc.draft != before
+        {
+            sc.draft_edited_ms = now;
+        }
+        if let (Some(before), Mode::New(f)) = (form_before, self.mode())
+            && f.prompt != before
+        {
+            self.new_draft = f.prompt.clone();
+            self.new_draft_edited_ms = now;
+        }
+        action
+    }
+
+    /// A draft to keep on the hub now (item 7): the open session's box, or the new-session
+    /// form's prompt, once typing in it paused for a moment; (node, session, text).
+    pub fn draft_to_save(&mut self, now_ms: i64) -> Option<(String, String, String)> {
+        if let Some(sc) = self.screen.as_mut()
+            && sc.draft != sc.draft_saved
+            && now_ms - sc.draft_edited_ms >= 600
+        {
+            sc.draft_saved = sc.draft.clone();
+            return Some((sc.node.clone(), sc.session.clone(), sc.draft.clone()));
+        }
+        if self.new_draft != self.new_draft_saved && now_ms - self.new_draft_edited_ms >= 600 {
+            self.new_draft_saved = self.new_draft.clone();
+            return Some((String::new(), String::new(), self.new_draft.clone()));
+        }
+        None
+    }
+
+    /// A draft as the hub has it: a change made elsewhere, or the one the hub kept when a
+    /// session opens (item 7). It replaces the box unless this one was typed in just now.
+    pub fn apply_draft(&mut self, d: saarthi_proto::control::v1::Draft, now_ms: i64) {
+        if d.node_id.is_empty() && d.session_id.is_empty() {
+            if saarthi_core::draft_replaces(&d.text, &self.new_draft, self.new_draft_edited_ms, now_ms) {
+                self.new_draft = d.text.clone();
+                if let Some(Mode::New(f)) = self.mode.as_mut()
+                    && f.fork.is_none()
+                {
+                    f.prompt = d.text.clone();
+                }
+            }
+            self.new_draft_saved = d.text;
+            return;
+        }
+        if let Some(sc) = self.screen.as_mut()
+            && sc.node == d.node_id
+            && sc.session == d.session_id
+        {
+            if saarthi_core::draft_replaces(&d.text, &sc.draft, sc.draft_edited_ms, now_ms) {
+                sc.draft = d.text.clone();
+            }
+            sc.draft_saved = d.text;
+        }
+    }
+
+    fn key_inner(&mut self, key: Key) -> Option<Action> {
         let mode = self.mode.take().unwrap_or(Mode::Normal);
         let (mode, action) = match mode {
             Mode::Normal if self.screen.is_some() => self.screen_key(key),
@@ -1337,6 +1414,8 @@ impl State {
                     .unwrap_or(0);
                 return (Mode::Model { node, session, at }, None);
             }
+            // The prompt in $EDITOR (item 7).
+            Key::Ctrl('e') => Some(Action::EditDraft),
             // Onto a machine, this or another (ADR-0087).
             Key::Ctrl('f') => {
                 let cwd = self.sessions.get(&(node.clone(), session.clone())).map(|s| s.cwd.clone()).unwrap_or_default();
@@ -1542,7 +1621,8 @@ impl State {
         NewForm {
             node: index,
             cwd: node.spawn_roots.first().cloned().unwrap_or_default(),
-            prompt: String::new(),
+            // What was typed here or on another client and not sent (item 7).
+            prompt: self.new_draft.clone(),
             model: 0,
             mode: 0,
             account: 0,
@@ -1646,6 +1726,11 @@ impl State {
                 let token = accounts
                     .get(f.account)
                     .and_then(|(_, t)| t.clone());
+                // Started: the new-session draft is used up (item 7).
+                if f.fork.is_none() {
+                    self.new_draft.clear();
+                    self.new_draft_edited_ms = now_ms();
+                }
                 if let Some(of) = f.fork {
                     return (
                         Mode::Normal,
@@ -2051,6 +2136,25 @@ mod tests {
         assert_eq!(s.key(Key::Enter), Some(Action::Activate { row: 30 }));
         assert_eq!(s.key(Key::Ctrl('n')), Some(Action::JumpPrompt { forward: true }));
         assert_eq!(s.key(Key::Home), Some(Action::Older));
+        // drafts (item 7): what is typed is kept on the hub once typing pauses; a change made
+        // elsewhere replaces the box, but not just after typing here; ctrl-e edits in $EDITOR
+        s.key(Key::Char('d'));
+        let edited = s.screen.as_ref().unwrap().draft_edited_ms;
+        assert!(edited > 0);
+        assert_eq!(s.draft_to_save(edited + 100), None, "still typing");
+        assert_eq!(s.draft_to_save(edited + 600), Some(("a".into(), "s2".into(), "d".into())));
+        assert_eq!(s.draft_to_save(edited + 5_000), None, "kept already");
+        let elsewhere = |text: &str| saarthi_proto::control::v1::Draft { node_id: "a".into(), session_id: "s2".into(), text: text.into(), updated_ms: 1, by: "phone".into() };
+        s.apply_draft(elsewhere("from the phone"), edited + 500);
+        assert_eq!(s.screen.as_ref().unwrap().draft, "d", "typed here just now");
+        s.apply_draft(elsewhere("from the phone"), edited + 3_000);
+        assert_eq!(s.screen.as_ref().unwrap().draft, "from the phone");
+        assert_eq!(s.draft_to_save(edited + 10_000), None, "what the hub has");
+        assert_eq!(s.key(Key::Ctrl('e')), Some(Action::EditDraft));
+        s.key(Key::Esc);
+        assert!(s.screen.as_ref().unwrap().draft.is_empty());
+        let cleared = s.screen.as_ref().unwrap().draft_edited_ms;
+        assert_eq!(s.draft_to_save(cleared + 600), Some(("a".into(), "s2".into(), String::new())));
         // ? with the box empty shows the keys (item 6); scrolls; esc closes
         assert_eq!(s.key(Key::Char('?')), None);
         assert_eq!(s.mode(), &Mode::Help { scroll: 0 });
@@ -2143,16 +2247,28 @@ mod tests {
         assert_eq!(s.key(Key::Char('r')), Some(Action::StatsLoad));
         // labels on a session of the Agents tab
         s.key(Key::Char('1'));
-        let (node, session) = s.selected_session().unwrap();
+        let (at, session) = s.selected_session().unwrap();
         assert_eq!(s.key(Key::Char('L')), None);
         for c in "project=app -job".chars() {
             s.key(Key::Char(c));
         }
         assert_eq!(
             s.key(Key::Enter),
-            Some(Action::SetLabels { node, session, set: vec![("project".into(), "app".into())], remove: vec!["job".into()] })
+            Some(Action::SetLabels { node: at, session, set: vec![("project".into(), "app".into())], remove: vec!["job".into()] })
         );
         assert!(parse_labels("oops").is_err());
+        // the new-session form starts from this person's draft, and keeps what is typed
+        s.nodes.insert("a".into(), node("a", true));
+        s.apply_draft(saarthi_proto::control::v1::Draft { text: "plan the release".into(), ..Default::default() }, now_ms());
+        s.key(Key::Char('n'));
+        let Mode::New(f) = s.mode() else { panic!("{:?}", s.mode()) };
+        assert_eq!(f.prompt, "plan the release");
+        s.key(Key::Down);
+        s.key(Key::Char('!'));
+        assert_eq!(s.new_draft, "plan the release!");
+        let t = s.new_draft_edited_ms;
+        assert_eq!(s.draft_to_save(t + 600), Some((String::new(), String::new(), "plan the release!".into())));
+        s.key(Key::Esc);
         // v hides the preview pane, and shows it again (item 5)
         assert!(!s.no_preview);
         assert_eq!(s.key(Key::Char('v')), None);

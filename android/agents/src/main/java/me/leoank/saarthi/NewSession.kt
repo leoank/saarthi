@@ -43,6 +43,7 @@ import androidx.compose.material3.SuggestionChipDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -96,7 +97,16 @@ fun NewSessionDialog(
     }
     val dirs = model.spawnDirs(node)
     var cwd by remember(nodeId) { mutableStateOf(forkDir ?: dirs.firstOrNull() ?: "") }
-    var prompt by remember { mutableStateOf("") }
+    var prompt by remember { mutableStateOf(if (forkOf == null) model.draft("", "") else "") }
+    // A new session's prompt is this person's draft on the hub too (item 7); a fork's is not.
+    if (forkOf == null) {
+        LaunchedEffect(Unit) { model.loadDraft("", "") }
+        LaunchedEffect(prompt) { model.setDraft("", "", prompt) }
+        val remote = model.conn.drafts["/"]
+        LaunchedEffect(remote) {
+            if (remote != null && model.draftReplaces("", "", remote.text, prompt)) prompt = remote.text
+        }
+    }
     var chosen by remember { mutableStateOf("") }
     var create by remember { mutableStateOf(true) }
     var mode by remember { mutableStateOf("") }
