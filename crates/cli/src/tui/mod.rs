@@ -293,7 +293,7 @@ async fn core_hub(address: &crate::route::Route, token: &str, open: &mut Open, s
 enum Loaded {
     History { asked_gen: u64, more: bool, page: Result<Vec<saarthi_core::HistoryItem>, String> },
     Search { asked_gen: u64, hits: Result<Vec<saarthi_core::SearchHit>, String> },
-    Stats { asked_gen: u64, data: Result<saarthi_core::StatsInfo, String> },
+    Stats { asked_gen: u64, data: Result<Box<saarthi_core::StatsInfo>, String> },
 }
 
 /// Applies a background load's answer, unless a newer question overtook it.
@@ -319,7 +319,7 @@ fn apply_loaded(state: &mut State, l: Loaded) {
             match data {
                 Ok(d) => {
                     st.error = None;
-                    st.data = Some(d);
+                    st.data = Some(*d);
                 }
                 Err(e) => st.error = Some(e),
             }
@@ -372,7 +372,7 @@ async fn act_with_hub(
             let since = if days == 0 { 0 } else { saarthi_node::outbox::now_ms() - days * 86_400_000 };
             let tx = loaded.clone();
             tokio::spawn(async move {
-                let data = in_time(tokio::time::timeout(CALL, hub.stats(since, by.to_string(), Default::default())).await);
+                let data = in_time(tokio::time::timeout(CALL, hub.stats(since, by.to_string(), Default::default())).await).map(Box::new);
                 let _ = tx.send(Loaded::Stats { asked_gen, data });
             });
         }
