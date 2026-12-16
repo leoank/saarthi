@@ -374,8 +374,11 @@ pub struct State {
     /// The preview has the keys (Tab, item 12): ↑↓ scroll it; lines scrolled up from its
     /// end, 0 following it; and the furthest it scrolls, as last drawn.
     pub preview_focus: bool,
-    pub preview_back: usize,
+    pub preview_back: Cell<usize>,
     pub preview_max: Cell<usize>,
+    /// Whether the window had room for the preview, as last drawn: none is followed, and Tab
+    /// gives it no keys, when it is not shown (pre-review T13).
+    pub preview_shown: Cell<bool>,
     /// When a shell's output shown in full was last fetched.
     pub output_fetched_ms: i64,
     /// The shell whose output is being fetched, off the event loop (item 10): its answer opens
@@ -1402,7 +1405,7 @@ impl State {
     /// The session the Agents tab previews, when the preview shows: its conversation is
     /// followed while the cursor rests on it (item 12).
     pub fn preview_wanted(&self) -> Option<(String, String)> {
-        if self.tab != Tab::Agents || self.screen.is_some() || self.no_preview {
+        if self.tab != Tab::Agents || self.screen.is_some() || self.no_preview || !self.preview_shown.get() {
             return None;
         }
         self.selected_session()
@@ -1411,19 +1414,25 @@ impl State {
     /// Keys while the preview has them (item 12); None leaves the key to the dashboard.
     fn preview_key(&mut self, key: Key) -> Option<(Mode, Option<Action>)> {
         let max = self.preview_max.get();
-        match key {
-            Key::Tab | Key::Esc | Key::Left | Key::Char('h') => self.preview_focus = false,
-            Key::Up | Key::Char('k') => self.preview_back = (self.preview_back.min(max) + 1).min(max),
-            Key::Down | Key::Char('j') => self.preview_back = self.preview_back.min(max).saturating_sub(1),
-            Key::PageUp => self.preview_back = (self.preview_back + PAGE_ROWS).min(max),
-            Key::PageDown => self.preview_back = self.preview_back.min(max).saturating_sub(PAGE_ROWS),
+        // kept within what was last drawn before any step, so nothing overflows (T12)
+        let back = self.preview_back.get().min(max);
+        let to = match key {
+            Key::Tab | Key::Esc | Key::Left | Key::Char('h') => {
+                self.preview_focus = false;
+                back
+            }
+            Key::Up | Key::Char('k') => (back + 1).min(max),
+            Key::Down | Key::Char('j') => back.saturating_sub(1),
+            Key::PageUp => (back + PAGE_ROWS).min(max),
+            Key::PageDown => back.saturating_sub(PAGE_ROWS),
             // its very top, however far that is; the drawing stops it there
-            Key::Home | Key::Char('g') => self.preview_back = usize::MAX,
-            Key::End | Key::Char('G') => self.preview_back = 0,
+            Key::Home | Key::Char('g') => usize::MAX,
+            Key::End | Key::Char('G') => 0,
             Key::Char('y') => return Some((Mode::Normal, Some(Action::CopyPreview))),
             Key::Char('V') => return Some((Mode::Normal, Some(Action::SelectPreview))),
             _ => return None,
-        }
+        };
+        self.preview_back.set(to);
         Some((Mode::Normal, None))
     }
 
@@ -1447,9 +1456,11 @@ impl State {
             Key::Char('r') => return (Mode::Normal, Some(Action::Reload)),
             Key::Char(c @ '1'..='5') => {
                 self.tab = Tab::ALL[c as usize - '1' as usize];
+                self.preview_focus = false;
                 return (Mode::Normal, self.first_history());
             }
             Key::Tab | Key::BackTab => {
+                self.preview_focus = false;
                 let i = Tab::ALL.iter().position(|t| *t == self.tab).unwrap_or(0);
                 let n = Tab::ALL.len();
                 self.tab = Tab::ALL[if key == Key::Tab { (i + 1) % n } else { (i + n - 1) % n }];
@@ -1477,11 +1488,11 @@ impl State {
         match key {
             Key::Up | Key::Char('k') => {
                 self.step(false);
-                self.preview_back = 0;
+                self.preview_back.set(0);
             }
             Key::Down | Key::Char('j') => {
                 self.step(true);
-                self.preview_back = 0;
+                self.preview_back.set(0);
             }
             Key::Char('f') => return (Mode::Filter { field: 0, history: false, pick: None }, None),
             Key::Char('v') => {
@@ -2503,6 +2514,14 @@ mod tests {
         s.key(Key::Char('V'));
         s.key(Key::Esc);
         assert!(matches!(s.mode(), Mode::Output { .. }), "esc cancels the selection");
+        s.key(Key::Esc);
+        // the latest asked for wins: an earlier answer still on its way is dropped (T15)
+        s.asked_output(&a, &s2, "b1");
+        s.asked_output(&a, &s2, &b2);
+        s.output_arrived(a.clone(), s2.clone(), "b1".into(), Ok(("old".into(), false)));
+        assert!(matches!(s.mode(), Mode::Tasks { .. }), "not b1's");
+        s.output_arrived(a.clone(), s2.clone(), b2.clone(), Ok(("new".into(), false)));
+        assert!(matches!(s.mode(), Mode::Output { task, .. } if task == &b2));
         s.key(Key::Esc);
         // an answer that comes after esc left the sheet opens nothing
         s.asked_output(&a, &s2, &b2);

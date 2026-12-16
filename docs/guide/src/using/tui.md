@@ -27,7 +27,8 @@ $ saarthi tui
  ↑↓ move · ⏎ open · p prompt · a/d answer · i interrupt · x end · n new · f filter · ? keys
 ```
 
-Four places, along the top; `1` to `4` or Tab move between them.
+Five places, along the top; `1` to `5`, Tab and Shift-Tab move between them (on Agents,
+Tab moves to the preview instead, while one is shown).
 
 - **Agents**, the home: what waits for you first (permission requests and Claude's
   questions), then the live sessions at work and those ready for a prompt, each a card with

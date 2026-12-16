@@ -378,14 +378,16 @@ pub fn conversation_text(o: &OpenedSession) -> (Vec<String>, Vec<usize>) {
     let mut lines = Vec::new();
     let mut starts = Vec::new();
     for r in view.rows(0, view.len()) {
-        starts.push(lines.len());
         let t = row_text(&r);
         if t.trim().is_empty() {
+            starts.push(lines.len());
             continue;
         }
         if !lines.is_empty() {
             lines.push(String::new());
         }
+        // where its text starts, past the blank line between rows (T16)
+        starts.push(lines.len());
         lines.extend(t.lines().map(str::to_string));
     }
     (lines, starts)

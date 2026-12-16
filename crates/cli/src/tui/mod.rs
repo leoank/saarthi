@@ -74,50 +74,109 @@ fn cost(totals: &[ModelTotals]) -> f64 {
 struct Open {
     hub: Option<Arc<saarthi_core::Hub>>,
     session: Option<Arc<OpenedSession>>,
-    /// The session the Agents tab previews, its conversation followed (item 12), and a count
-    /// that moves each time the preview changes, so a start overtaken by the cursor is dropped.
+    /// The session the Agents tab previews, once its conversation is followed (item 12); the
+    /// one the cursor rests on, being started; and a count that moves each time the preview
+    /// changes, so a start overtaken by the cursor is dropped.
     preview: Option<((String, String), Arc<OpenedSession>)>,
+    preview_want: Option<(String, String)>,
     preview_gen: Arc<std::sync::atomic::AtomicU64>,
 }
 
 /// How long the cursor rests on a session before its conversation is followed.
 const PREVIEW_REST: Duration = Duration::from_millis(200);
 
+/// A preview's start, finished in the background: the conversation followed, or why not.
+struct PreviewReady {
+    at: u64,
+    key: (String, String),
+    hub: Option<Arc<saarthi_core::Hub>>,
+    got: Result<Arc<OpenedSession>, String>,
+}
+
 /// Follows the conversation of the session the Agents tab previews, and stops following the
-/// last one (item 12). The stream starts in the background once the cursor has rested, so
-/// moving through the list stays quick; the core keeps each in the cache an open keeps.
-async fn sync_preview(address: &crate::route::Route, token: &str, open: &mut Open, state: &mut State, tx: &mpsc::UnboundedSender<FromSession>) {
-    let want = state.preview_wanted();
-    if want == open.preview.as_ref().map(|(k, _)| k.clone()) {
+/// last one (item 12). Nothing here waits: once the cursor has rested, a task reaches the
+/// hub if it must, reads the session's cache and starts its stream, and hands the result
+/// back (pre-review T17); a session the cursor only passes over is never read or written.
+fn sync_preview(
+    address: &crate::route::Route,
+    token: &str,
+    open: &mut Open,
+    preview_tx: &mpsc::UnboundedSender<FromSession>,
+    ready_tx: &mpsc::UnboundedSender<PreviewReady>,
+    want: Option<(String, String)>,
+) {
+    if want == open.preview_want {
         return;
     }
-    end_preview(open);
-    let Some((node, session)) = want else { return };
-    let Some(hub) = core_hub(address, token, open, state).await else { return };
-    let cache = cache_dir().map(|d| d.join(format!("{node}_{session}.json")).to_string_lossy().into_owned());
-    let o = OpenedSession::new(node.clone(), session.clone(), false, cache);
-    open.preview = Some(((node, session), o.clone()));
+    end_preview(open, false);
+    open.preview_want = want.clone();
+    let Some(key) = want else { return };
     let at = open.preview_gen.load(std::sync::atomic::Ordering::SeqCst);
-    let (moves, tx) = (open.preview_gen.clone(), tx.clone());
+    let (moves, preview_tx, ready_tx) = (open.preview_gen.clone(), preview_tx.clone(), ready_tx.clone());
+    let (hub, address, token) = (open.hub.clone(), address.clone(), token.to_string());
     tokio::spawn(async move {
         tokio::time::sleep(PREVIEW_REST).await;
         let current = || moves.load(std::sync::atomic::Ordering::SeqCst) == at;
         if !current() {
             return;
         }
-        let _ = tokio::time::timeout(CALL, o.start(hub, Arc::new(Listen(tx)))).await;
+        let made = hub.is_none();
+        let hub = match hub {
+            Some(h) => h,
+            None => match tokio::time::timeout(CALL, address.core_hub(&token)).await {
+                Ok(Ok(h)) => h,
+                Ok(Err(e)) => return drop(ready_tx.send(PreviewReady { at, key, hub: None, got: Err(format!("the hub: {e:#}")) })),
+                Err(_) => return drop(ready_tx.send(PreviewReady { at, key, hub: None, got: Err("the hub did not answer".into()) })),
+            },
+        };
+        let (node, session) = key.clone();
+        let cache = cache_dir().map(|d| d.join(format!("{node}_{session}.json")).to_string_lossy().into_owned());
+        let Ok(o) = tokio::task::spawn_blocking(move || OpenedSession::new(node, session, false, cache)).await else { return };
+        // A failed start is said, not left as "coming…" for ever (T18).
+        let got = match tokio::time::timeout(CALL, o.start(hub.clone(), Arc::new(Listen(preview_tx)))).await {
+            Ok(Ok(())) => Ok(o.clone()),
+            Ok(Err(e)) => Err(format!("its conversation: {e}")),
+            Err(_) => Err("its conversation: the hub did not answer".into()),
+        };
         if !current() {
             o.stop();
+            return;
         }
+        let _ = ready_tx.send(PreviewReady { at, key, hub: made.then_some(hub), got });
     });
 }
 
-/// Stops following the previewed session, keeping what it holds in the cache.
-fn end_preview(open: &mut Open) {
+/// A preview's start come back: followed if the cursor still rests on it.
+fn preview_ready(open: &mut Open, state: &mut State, r: PreviewReady) {
+    if let Some(h) = r.hub {
+        open.hub.get_or_insert(h);
+    }
+    let current = r.at == open.preview_gen.load(std::sync::atomic::Ordering::SeqCst) && open.preview_want.as_ref() == Some(&r.key);
+    match (r.got, current) {
+        (Ok(o), true) => {
+            o.apply();
+            open.preview = Some((r.key, o));
+        }
+        (Ok(o), false) => o.stop(),
+        (Err(e), true) => state.say(format!("the preview: {e}"), true),
+        (Err(_), false) => {}
+    }
+}
+
+/// Stops following the previewed session; what it holds goes to the cache off the loop, or
+/// at once with `now` (before the same session opens full screen, or the TUI quits).
+fn end_preview(open: &mut Open, now: bool) {
     open.preview_gen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    open.preview_want = None;
     if let Some((_, p)) = open.preview.take() {
         p.stop();
-        let _ = p.save();
+        if now {
+            let _ = p.save();
+        } else {
+            tokio::task::spawn_blocking(move || {
+                let _ = p.save();
+            });
+        }
     }
 }
 
@@ -189,6 +248,7 @@ pub async fn run(route: &crate::route::Route, token: &str) -> Result<()> {
 
     let (session_tx, mut from_session) = mpsc::unbounded_channel::<FromSession>();
     let (preview_tx, mut from_preview) = mpsc::unbounded_channel::<FromSession>();
+    let (ready_tx, mut preview_started) = mpsc::unbounded_channel::<PreviewReady>();
     let (loaded_tx, mut loaded) = mpsc::unbounded_channel::<Loaded>();
     let mut open = Open::default();
 
@@ -197,7 +257,7 @@ pub async fn run(route: &crate::route::Route, token: &str) -> Result<()> {
         let mut tick = tokio::time::interval(Duration::from_secs(1));
         let mut accounts = tokio::time::interval(Duration::from_secs(60));
         loop {
-            sync_preview(hub, token, &mut open, &mut state, &preview_tx).await;
+            sync_preview(hub, token, &mut open, &preview_tx, &ready_tx, state.preview_wanted());
             let shown = open.session.clone();
             let previewed = open.preview.as_ref().map(|(_, o)| o.clone());
             terminal.draw(|f| view::draw(f, &state, shown.as_deref(), previewed.as_deref(), saarthi_node::outbox::now_ms()))?;
@@ -290,6 +350,7 @@ pub async fn run(route: &crate::route::Route, token: &str) -> Result<()> {
                     None => return Ok(()),
                 },
                 Some(l) = loaded.recv() => apply_loaded(&mut state, l),
+                Some(r) = preview_started.recv() => preview_ready(&mut open, &mut state, r),
                 // The previewed conversation moved on; the next drawing shows it.
                 Some(m) = from_preview.recv() => {
                     if let (FromSession::Changed | FromSession::Older(_), Some((_, o))) = (m, &open.preview) {
@@ -369,7 +430,7 @@ pub async fn run(route: &crate::route::Route, token: &str) -> Result<()> {
         o.stop();
         let _ = o.save();
     }
-    end_preview(&mut open);
+    end_preview(&mut open, true);
     ratatui::restore();
     outcome
 }
@@ -593,7 +654,8 @@ async fn act_in_session(
     match action {
         Action::Open { node, session } => {
             // The preview's cache first, so the open starts from what it already holds.
-            end_preview(open);
+            let same = open.preview.as_ref().is_some_and(|(k, _)| k == &(node.clone(), session.clone()));
+            end_preview(open, same);
             let Some(hub) = core_hub(address, token, open, state).await else { return };
             if let Some(o) = open.session.take() {
                 o.stop();
@@ -836,9 +898,8 @@ fn copy_from(open: &Open, state: &mut State, action: Action) {
 /// session that is slow to answer, never stops keys being read. Its answer opens over the
 /// session, rather than as a line, if the person still waits for it.
 fn fetch_output(c: &Client, state: &mut State, node: String, session: String, task: String, tx: &mpsc::UnboundedSender<Loaded>) {
-    if state.output_asked.is_some() {
-        return;
-    }
+    // The latest asked for wins: an earlier one still on its way is dropped when it comes
+    // (pre-review T15). Following asks again only once the last has come (`due_output`).
     state.asked_output(&node, &session, &task);
     let mut c = c.clone();
     let tx = tx.clone();

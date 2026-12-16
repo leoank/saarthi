@@ -191,6 +191,7 @@ fn agents(f: &mut Frame, area: Rect, s: &State, previewed: Option<&saarthi_core:
     } else {
         (list_area, None)
     };
+    s.preview_shown.set(preview_area.is_some());
     let mut state = ListState::default().with_selected(Some(s.row));
     let list = List::new(items).highlight_style(Style::new().bg(SELECTED)).highlight_symbol(Line::from("▌").fg(ACCENT));
     f.render_stateful_widget(list, list_area, &mut state);
@@ -272,13 +273,16 @@ fn preview(f: &mut Frame, area: Rect, s: &State, previewed: Option<&saarthi_core
     let height = body.height as usize;
     let lines = match previewed {
         Some(o) if !o.view().is_empty() => {
-            let back = s.preview_back;
+            let back = s.preview_back.get();
             let want = height.saturating_add(back).saturating_add(PAGE_ROWS);
             let all = super::session::tail_lines(o, Some(sess), width, want, now_ms);
             // all it has came back: the scroll stops at its top
             let max = if all.len() < want { all.len().saturating_sub(height) } else { back.saturating_add(PAGE_ROWS) };
             s.preview_max.set(max);
+            // Home's "all the way" becomes where the top is, so later frames lay out no more
+            // than they show (T12).
             let back = back.min(max);
+            s.preview_back.set(back);
             let end = all.len().saturating_sub(back);
             all[end.saturating_sub(height)..end].to_vec()
         }
@@ -291,7 +295,7 @@ fn preview(f: &mut Frame, area: Rect, s: &State, previewed: Option<&saarthi_core
         }
     };
     f.render_widget(Paragraph::new(lines), body);
-    if !sess.prompt_suggestion.is_empty() && s.preview_back == 0 && height > 4 {
+    if !sess.prompt_suggestion.is_empty() && s.preview_back.get() == 0 && height > 4 {
         let at = Rect { y: body.y + body.height.saturating_sub(1), height: 1, ..body };
         f.render_widget(Clear, at);
         f.render_widget(Paragraph::new(Line::from(vec![Span::raw("suggests  ").dim(), Span::raw(sess.prompt_suggestion.clone()).italic()])), at);
@@ -1507,10 +1511,15 @@ mod tests {
         let screen = draw_it(&mut t, &s);
         assert!(screen.contains("first prompt") && !screen.contains("reply 59"), "its top\n{screen}");
         assert!(screen.contains("tab back"), "{screen}");
+        // Home then PgUp stays at the top, no overflow (T12); the top is kept as drawn
+        s.key(Key::PageUp);
+        draw_it(&mut t, &s);
+        assert_eq!(s.preview_back.get(), s.preview_max.get());
         assert_eq!(s.key(Key::Char('y')), Some(Action::CopyPreview), "item 13");
         assert_eq!(s.key(Key::Char('V')), Some(Action::SelectPreview));
         let (lines, starts) = crate::tui::session::conversation_text(&o);
         assert_eq!(lines.first().map(String::as_str), Some("❯ first prompt"));
+        assert!(starts.iter().all(|&k| k >= lines.len() || !lines[k].is_empty()), "a row starts on its text, not the blank before it (T16)");
         assert_eq!(lines.last().map(String::as_str), Some("reply 59"));
         assert_eq!(starts.len(), o.view().len() as usize);
         s.select("the conversation", lines, usize::MAX);
@@ -1525,7 +1534,18 @@ mod tests {
         s.key(Key::End);
         s.key(Key::Esc);
         assert!(!s.preview_focus && s.mode() == &Mode::Normal);
-        assert_eq!(s.preview_back, 0);
+        assert_eq!(s.preview_back.get(), 0);
+        // another tab takes the focus away (T14)
+        s.key(Key::Tab);
+        assert!(s.preview_focus);
+        s.key(Key::Char('3'));
+        s.key(Key::Char('1'));
+        assert!(!s.preview_focus);
+        // a window too small for the preview follows none, and Tab is not given to it (T13)
+        text(&s, 80, 20);
+        assert_eq!(s.preview_wanted(), None);
+        text(&s, 140, 30);
+        assert!(s.preview_wanted().is_some());
         // every key, where the person is first, scrolling (item 6)
         s.key(Key::Char('?'));
         let screen = text(&s, 110, 22);
