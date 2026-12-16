@@ -128,7 +128,9 @@ facts come from hooks and the transcript, and the PTY is only a channel for inpu
 - **Hub link.** One outbound gRPC bidirectional stream, reconnecting with backoff. The
   daemon buffers events until the hub acks them, so a hub restart loses nothing, and
   numbers them from the clock so a node restart never reuses a seq (ADR-0019). The
-  registration carries the live sessions and the requests still held.
+  registration carries the live sessions and the requests still held. Everything that is
+  not an event (a command's answer, a session's state, a request) goes ahead of the events
+  still queued, so a backlog never keeps the hub waiting for an answer.
 - **Spawner (phase 2, ADR-0034).** Starts headless sessions (`claude -p` with stream-json
   input and output, through the user's login shell for a terminal's PATH) in a directory
   under one of the node's `--spawn-root`s (created first when the spawn asks, ADR-0035),

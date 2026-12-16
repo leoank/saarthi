@@ -16,7 +16,7 @@ use saarthi_node::outbox::Outbox;
 use saarthi_node::pending::Pending;
 use saarthi_node::sessions::Sessions;
 use saarthi_proto::control::v1::control_service_client::ControlServiceClient;
-use saarthi_proto::control::v1::{ListNodesRequest, WatchRequest, update};
+use saarthi_proto::control::v1::{ListNodesRequest, ListSessionsRequest, WatchRequest, update};
 use saarthi_proto::event::v1::EventSource;
 
 const EVENTS: usize = 30_000;
@@ -156,4 +156,53 @@ async fn resend_rate() {
         println!("{phase}: {N} events in {s:.2} s = {:.0}/s", N as f64 / s);
     }
     hub.stop();
+}
+
+/// What is not an event goes ahead of a backlog of them: a session's state queued behind
+/// thirty thousand events reaches the hub while most of them have still to come, as a
+/// command's answer must (an account switch's answer once came after the hub stopped waiting).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_overtakes_a_backlog_of_events() {
+    let dir = tempfile::tempdir().unwrap();
+    let addr = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().to_string();
+    let (outbox, rx) = Outbox::new(1024);
+    let sessions = Arc::new(Sessions::new(dir.path().join(".claude"), outbox.clone(), Duration::from_millis(20), Vec::new()));
+    let pending = Pending::new(outbox.clone());
+    let parts = link::Parts {
+        sessions: sessions.clone(),
+        pending: pending.clone(),
+        wrappers: saarthi_node::wrapper::Wrappers::new(sessions.clone(), pending.clone(), outbox.clone()),
+        spawner: saarthi_node::spawner::Spawner::new("claude".into(), "/bin/sh".into(), &[], None, Default::default(), sessions.clone()),
+        keep_awake: Default::default(),
+        services: Default::default(),
+        queue: saarthi_node::queue::Queue::new(sessions.clone()),
+        uploads: std::env::temp_dir().join("saarthi-test-uploads"),
+    };
+    let cfg = link::Config { hub: format!("http://{addr}").into(), token: "t-node".into(), name: "test-node".into(), buffer_cap: 100_000, terminal: None, shells: Default::default() };
+    tokio::spawn(link::run(cfg, rx, parts));
+    let pad = "x".repeat(1_000);
+    for i in 0..EVENTS {
+        outbox.line("s1", EventSource::Transcript, "user", format!(r#"{{"type":"user","uuid":"u{i}","pad":"{pad}"}}"#), format!("u{i}")).await;
+    }
+
+    let db_path = dir.path().join("hub.db");
+    let (hub, _) = HubProc::start(&db_path, &addr);
+    let mut c = ControlServiceClient::connect(format!("http://{addr}")).await.unwrap();
+    // Once linked, with the backlog on its way: a session's state, which is not buffered.
+    while !c.list_nodes(req(ListNodesRequest {})).await.unwrap().into_inner().nodes.iter().any(|n| n.connected) {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    outbox.session(saarthi_proto::event::v1::Session { id: "late".into(), cwd: "/tmp".into(), ..Default::default() }).await;
+    let pool = sqlx::SqlitePool::connect(&format!("sqlite://{}", db_path.display())).await.unwrap();
+    for _ in 0..600 {
+        let listed = c.list_sessions(req(ListSessionsRequest::default())).await.unwrap().into_inner().sessions;
+        if listed.iter().any(|s| s.id == "late") {
+            let stored: i64 = sqlx::query_scalar("SELECT count(*) FROM events").fetch_one(&pool).await.unwrap();
+            assert!((stored as usize) < EVENTS / 2, "the session came after {stored} of {EVENTS} events");
+            hub.stop();
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("the session never reached the hub");
 }

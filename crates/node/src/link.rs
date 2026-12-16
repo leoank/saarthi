@@ -290,18 +290,28 @@ async fn stream(
             body: Some(Body::Event(e.clone())),
         })
         .collect();
+    // Everything but events goes ahead of them: a command's answer, a session's state, a
+    // request waiting on the person. Behind a backlog of transcript lines (55,850 after an
+    // upgrade) an account switch's answer came after the hub had stopped waiting for it.
+    let mut urgent: VecDeque<NodeMessage> = VecDeque::new();
     loop {
         tokio::select! {
-            permit = tx.reserve(), if !queue.is_empty() => {
+            permit = tx.reserve(), if !urgent.is_empty() || !queue.is_empty() => {
                 let permit = permit.map_err(|_| anyhow!("the link closed"))?;
-                permit.send(queue.pop_front().expect("not empty"));
+                let next = urgent.pop_front().or_else(|| queue.pop_front()).expect("not empty");
+                permit.send(next);
             }
             msg = rx.recv() => {
                 let Some(msg) = msg else {
                     outbox.save();
                     return Ok(());
                 };
-                queue.push_back(buffer.keep(msg));
+                let msg = buffer.keep(msg);
+                if matches!(msg.body, Some(Body::Event(_))) {
+                    queue.push_back(msg);
+                } else {
+                    urgent.push_back(msg);
+                }
             }
             _ = keep.tick() => outbox.save(),
             reply = inbound.message() => match reply?.and_then(|m| m.body) {
