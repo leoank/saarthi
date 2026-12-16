@@ -235,6 +235,8 @@ impl Node {
         tokio::spawn(sessions.clone().follow_seen());
         let pending = Pending::new(outbox.clone());
         let wrappers = Wrappers::new(sessions.clone(), pending.clone(), outbox.clone());
+        // Account switches of wrapped sessions, kept across a restart of this node.
+        wrappers.remember_switches_in(state.join("switched-accounts.json")).await;
         let mut tasks = Vec::new();
         if let Some(m) = &opts.machine {
             let listener = Wrappers::bind(&m.wrapper_socket)?;

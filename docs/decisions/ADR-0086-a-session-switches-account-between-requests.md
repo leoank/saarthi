@@ -59,3 +59,8 @@ a hub token, so only the hub can say which account served a session when.
   `saarthi run`), can switch while running.
 - An older node does not know `SwitchAccount` and refuses it; a node and its hub are
   upgraded together, as for ADR-0051.
+- A switch outlives a restart of the node (found 2026-12-16): a wrapper from before this
+  decision is not told of it and says its first account again at its next hello, so the
+  node keeps each wrapped session's switch in `switched-accounts.json` in its state
+  directory and puts the session back on the account it was moved to when it says the one
+  it was moved from. A session started again under a third account keeps that one.

@@ -123,6 +123,14 @@ pub struct Wrappers {
     /// The token name each wrapped program under one of the hub's tokens sends its API
     /// requests under, by pid, which a switch changes (ADR-0086).
     accounts: Mutex<HashMap<u32, crate::claude_api::AccountName>>,
+    /// Switches that must outlive a restart of this node (phase PHS-20261214-rk9bm8): by pid,
+    /// the account the wrapper says at its hello and the one it was moved to. A wrapper from
+    /// before ADR-0086 is not told of a switch and says its first account again to a
+    /// restarted node; this puts it back. Kept in `switch_file`.
+    switched: Mutex<HashMap<u32, (String, String)>>,
+    switch_file: std::sync::OnceLock<std::path::PathBuf>,
+    /// What each connected wrapper said at its hello, by pid.
+    said: Mutex<HashMap<u32, String>>,
     /// The hub's address and this node's token, once the node links to a hub: where a
     /// wrapper's Claude token comes from.
     hub: std::sync::OnceLock<(crate::link::HubAddr, String)>,
@@ -138,9 +146,49 @@ impl Wrappers {
             outbox,
             by_pid: Mutex::new(HashMap::new()),
             accounts: Mutex::new(HashMap::new()),
+            switched: Mutex::new(HashMap::new()),
+            switch_file: std::sync::OnceLock::new(),
+            said: Mutex::new(HashMap::new()),
             hub: std::sync::OnceLock::new(),
             hub_api: std::sync::OnceLock::new(),
         })
+    }
+
+    /// Keeps account switches in `file`, reading those an earlier run kept for programs still
+    /// running.
+    pub async fn remember_switches_in(&self, file: std::path::PathBuf) {
+        let kept: HashMap<u32, (String, String)> = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        // SAFETY: kill with signal 0 only asks whether the process exists.
+        let alive = |pid: u32| unsafe { libc::kill(pid as i32, 0) == 0 };
+        *self.switched.lock().await = kept.into_iter().filter(|(pid, _)| alive(*pid)).collect();
+        let _ = self.switch_file.set(file);
+        self.save_switches().await;
+    }
+
+    async fn save_switches(&self) {
+        let Some(file) = self.switch_file.get() else { return };
+        let json = serde_json::to_vec(&*self.switched.lock().await).unwrap_or_default();
+        let tmp = file.with_extension("json.tmp");
+        if std::fs::write(&tmp, json).is_ok() {
+            let _ = std::fs::rename(&tmp, file);
+        }
+    }
+
+    /// The account a wrapper that said `said` at its hello runs under: the one it was moved to,
+    /// when it says the one it was moved from; a switch it no longer matches (it was started
+    /// again under another account) is forgotten.
+    async fn after_switch(&self, pid: u32, said: &str) -> String {
+        let mut switched = self.switched.lock().await;
+        let Some((from, to)) = switched.get(&pid).cloned() else { return said.to_string() };
+        if said == from {
+            return to;
+        }
+        if said != to {
+            switched.remove(&pid);
+            drop(switched);
+            self.save_switches().await;
+        }
+        said.to_string()
     }
 
     /// Where to ask for a wrapper's Claude token: the hub this node links to.
@@ -242,6 +290,13 @@ impl Wrappers {
             }
             FromWrapper::Keystroke => anyhow::bail!("a wrapper must say hello first"),
         };
+        // A switch made before this node restarted holds (the wrapper may not know of it).
+        let said = claude_token;
+        let claude_token = self.after_switch(pid, &said).await;
+        if claude_token != said {
+            tracing::info!(pid, said = %said, claude_token = %claude_token, "a wrapped session keeps the account it was moved to");
+        }
+        self.said.lock().await.insert(pid, said);
         // Held for as long as the wrapper is connected, and started again when it says hello
         // to a restarted daemon.
         let _proxy = self.proxy(&claude_token, &api_socket);
@@ -276,6 +331,11 @@ impl Wrappers {
         .await;
         self.by_pid.lock().await.remove(&pid);
         self.accounts.lock().await.remove(&pid);
+        self.said.lock().await.remove(&pid);
+        // Its program ended: no switch of it to keep.
+        if self.switched.lock().await.remove(&pid).is_some() {
+            self.save_switches().await;
+        }
         self.sessions.set_wrapped(pid, false, "").await;
         tracing::info!(pid, "wrapper disconnected");
         outcome
@@ -328,6 +388,17 @@ impl Wrappers {
         // The wrapper first: if it is gone, nothing has moved.
         self.command(session_id, ToWrapper::Account { name: name.to_string() }).await?;
         *account.write().expect("not poisoned") = name.to_string();
+        // Kept for a restart of this node, against what the wrapper says at its hello.
+        let said = self.said.lock().await.get(&pid).cloned().unwrap_or_default();
+        {
+            let mut switched = self.switched.lock().await;
+            if said == name {
+                switched.remove(&pid);
+            } else {
+                switched.insert(pid, (said, name.to_string()));
+            }
+        }
+        self.save_switches().await;
         self.sessions.set_claude_token(session_id, name).await;
         tracing::info!(session = %session_id, claude_token = %name, "moved a wrapped session to another Claude account");
         Ok(())
@@ -368,6 +439,29 @@ mod tests {
     use super::*;
     use crate::registry::Record;
     use std::time::Duration;
+
+    /// A switch outlives a restart of the node: a wrapper that says the account it was moved
+    /// from at its hello is put back on the one it was moved to; one started again under a
+    /// third account keeps that, and the switch is forgotten; a gone program's is dropped.
+    #[tokio::test]
+    async fn an_account_switch_is_kept_across_a_restart_of_the_node() {
+        let dir = tempfile::tempdir().unwrap();
+        let (outbox, _rx) = Outbox::new(16);
+        let sessions = Arc::new(Sessions::new(dir.path().join(".claude"), outbox.clone(), Duration::from_millis(50), Vec::new()));
+        let pending = Pending::new(outbox.clone());
+        let me = std::process::id();
+        let file = dir.path().join("switched.json");
+        std::fs::write(&file, serde_json::json!({ me.to_string(): ["bodygram", "mrclmb"], "999999": ["a", "b"] }).to_string()).unwrap();
+        let w = Wrappers::new(sessions, pending, outbox);
+        w.remember_switches_in(file.clone()).await;
+        assert_eq!(w.switched.lock().await.len(), 1, "a gone program's switch is dropped");
+        assert_eq!(w.after_switch(me, "bodygram").await, "mrclmb", "an old wrapper says its first account");
+        assert_eq!(w.after_switch(me, "mrclmb").await, "mrclmb", "a new one says the account it was moved to");
+        assert_eq!(w.after_switch(me, "personal").await, "personal", "started again under another");
+        assert!(w.switched.lock().await.is_empty());
+        let kept: HashMap<u32, (String, String)> = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        assert!(kept.is_empty(), "forgotten on disk too");
+    }
 
     /// A second node on the same socket is refused and the first keeps it; a stale socket,
     /// left by a node that is gone, is replaced.
