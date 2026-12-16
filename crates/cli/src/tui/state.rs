@@ -332,6 +332,8 @@ pub struct State {
     /// Where the person is, east of UTC in seconds, for the history's days.
     pub offset_s: i32,
     pub stats: StatsView,
+    /// The Agents tab's preview pane hidden (`v`, phase PHS-20261214-rk9bm8 item 5).
+    pub no_preview: bool,
 }
 
 /// The History tab (phase item 9): the sessions the hub pages out, newest first, by day, or a
@@ -893,7 +895,7 @@ impl State {
     }
 
     /// The session under the cursor: a session's row, or the session a request is from.
-    fn selected_session(&self) -> Option<(String, String)> {
+    pub fn selected_session(&self) -> Option<(String, String)> {
         match self.rows().get(self.row)? {
             Row::Session(n, s) => Some((n.clone(), s.clone())),
             Row::Waiting(n, id) => self
@@ -1126,6 +1128,10 @@ impl State {
             Key::Up | Key::Char('k') => self.step(false),
             Key::Down | Key::Char('j') => self.step(true),
             Key::Char('f') => return (Mode::Filter { field: 0, history: false }, None),
+            Key::Char('v') => {
+                self.no_preview = !self.no_preview;
+                return (Mode::Normal, None);
+            }
             _ => {}
         }
         let action = match self.rows().get(self.row).cloned() {
@@ -2087,6 +2093,12 @@ mod tests {
             Some(Action::SetLabels { node, session, set: vec![("project".into(), "app".into())], remove: vec!["job".into()] })
         );
         assert!(parse_labels("oops").is_err());
+        // v hides the preview pane, and shows it again (item 5)
+        assert!(!s.no_preview);
+        assert_eq!(s.key(Key::Char('v')), None);
+        assert!(s.no_preview);
+        s.key(Key::Char('v'));
+        assert!(!s.no_preview);
     }
 
     #[test]

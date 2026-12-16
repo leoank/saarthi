@@ -9,7 +9,7 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style, Stylize};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Clear, List, ListItem, ListState, Paragraph, Wrap};
+use ratatui::widgets::{Block, BorderType, Borders, Clear, List, ListItem, ListState, Padding, Paragraph, Wrap};
 use saarthi_proto::control::v1::Node;
 use saarthi_proto::event::v1::{Launch, Session};
 
@@ -176,9 +176,94 @@ fn agents(f: &mut Frame, area: Rect, s: &State, now_ms: i64) {
             },
         })
         .collect();
+    // The preview of the session under the cursor: beside the list when there is room,
+    // under it otherwise, none when the window is small or `v` hid it.
+    let (list_area, preview_area) = if s.no_preview {
+        (list_area, None)
+    } else if list_area.width >= 110 {
+        let [l, p] = Layout::horizontal([Constraint::Min(60), Constraint::Percentage(40)]).areas(list_area);
+        (l, Some(p))
+    } else if list_area.height >= 26 {
+        let [l, p] = Layout::vertical([Constraint::Min(10), Constraint::Length(12)]).areas(list_area);
+        (l, Some(p))
+    } else {
+        (list_area, None)
+    };
     let mut state = ListState::default().with_selected(Some(s.row));
     let list = List::new(items).highlight_style(Style::new().bg(SELECTED)).highlight_symbol(Line::from("▌").fg(ACCENT));
     f.render_stateful_widget(list, list_area, &mut state);
+    if let Some(area) = preview_area {
+        preview(f, area, s, now_ms);
+    }
+}
+
+/// What is known of the session under the cursor (phase PHS-20261214-rk9bm8 item 5): where
+/// and how it runs, under which account and mode, its labels, what waits for the person,
+/// its background shells, and Claude's latest reply and suggestion in full.
+fn preview(f: &mut Frame, area: Rect, s: &State, now_ms: i64) {
+    let block = Block::default().borders(Borders::LEFT | Borders::TOP).title(Span::raw(" preview · v hides ").dim()).border_style(Style::new().dim()).padding(Padding::horizontal(1));
+    let inner = block.inner(area);
+    f.render_widget(block, area);
+    let Some((node, id)) = s.selected_session() else {
+        f.render_widget(Paragraph::new(Line::from("Nothing under the cursor.").dim()), inner);
+        return;
+    };
+    let Some(sess) = s.sessions.get(&(node.clone(), id.clone())) else {
+        f.render_widget(Paragraph::new(Line::from("Its session is not listed.").dim()), inner);
+        return;
+    };
+    let field = |label: &str, value: String| Line::from(vec![Span::raw(format!("{label:<9} ")).dim(), Span::raw(value)]);
+    let waiting = s.waiting_for(&node, &id);
+    let state = if waiting > 0 {
+        Span::raw("needs you").fg(Color::Yellow)
+    } else if super::state::at_work(sess) {
+        Span::raw("working").fg(ACCENT)
+    } else {
+        Span::raw("ready").fg(Color::Green)
+    };
+    let mut lines = vec![Line::from(vec![Span::raw(format!("{}  ", card_title(sess))).bold(), state])];
+    let machine = s.nodes.get(&node).map(|n| n.name.clone()).unwrap_or_else(|| "a gone machine".into());
+    let how = match sess.launch() {
+        Launch::Wrapper => "at a terminal, under saarthi run",
+        Launch::Spawned => "headless, started from saarthi",
+        _ => "at a terminal, plain claude",
+    };
+    lines.push(field("machine", format!("{machine} · {how}")));
+    lines.push(field("folder", sess.cwd.clone()));
+    if !sess.git_branch.is_empty() {
+        lines.push(field("branch", sess.git_branch.clone()));
+    }
+    lines.push(field("started", format!("{} · {}", ago(sess.started_ms, now_ms), saarthi_core::lists::launcher_label(&sess.launched_by, &s.you))));
+    lines.push(field("account", if sess.claude_token.is_empty() { "the machine's own login".into() } else { sess.claude_token.clone() }));
+    if !sess.permission_mode.is_empty() {
+        lines.push(field("mode", sess.permission_mode.clone()));
+    }
+    if !sess.labels.is_empty() {
+        let labels: std::collections::BTreeMap<_, _> = sess.labels.iter().collect();
+        lines.push(field("labels", labels.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(" ")));
+    }
+    for (_, p) in s.pending.iter().filter(|(n, p)| n == &node && p.session_id == id) {
+        lines.push(Line::from(vec![Span::raw("! ").fg(Color::Yellow).bold(), Span::raw(summary(p)).fg(Color::Yellow)]));
+    }
+    let running: Vec<_> = sess.background_tasks.iter().filter(|t| t.status == "running").collect();
+    if !running.is_empty() {
+        lines.push(Line::from(""));
+        lines.push(Line::from(format!("◌ {} in the background", super::state::shells(running.len()))).fg(ACCENT));
+        for t in running {
+            let what = if t.command.is_empty() { t.description.clone() } else { t.command.clone() };
+            lines.push(Line::from(format!("  {what}  ({})", ago(t.started_ms, now_ms))));
+        }
+    }
+    if !sess.last_reply.trim().is_empty() {
+        lines.push(Line::from(""));
+        lines.push(Line::from("Claude's latest reply").dim());
+        lines.extend(sess.last_reply.lines().map(|l| Line::from(l.to_string())));
+    }
+    if !sess.prompt_suggestion.is_empty() {
+        lines.push(Line::from(""));
+        lines.push(Line::from(vec![Span::raw("suggests  ").dim(), Span::raw(sess.prompt_suggestion.clone()).italic()]));
+    }
+    f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
 }
 
 /// A session's title: its own, else its directory's name.

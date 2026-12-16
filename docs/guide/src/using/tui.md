@@ -39,6 +39,11 @@ Four places, along the top; `1` to `4` or Tab move between them.
   client, or one launcher), one repository, one label; each change applies at once, with
   how many sessions each choice keeps, and a request goes with its session. The filter is
   named on the line above the list and kept for the next run (in `~/.cache/saarthi/tui`).
+  Beside the list, or under it in a narrow window, a preview shows the session under the
+  cursor in full: its machine and how it was started, its folder and branch, who started it
+  and when, its account, permission mode and labels, the requests it is waiting on, its
+  background shells with their whole commands, Claude's latest reply and the prompt it
+  suggests next. `v` hides the preview and shows it again.
 - **History**: every session the hub holds, newest first under the day it started, a
   resumed or forked copy under the session it continues, each with how long it ran and what
   it cost. `f` filters it as the Agents tab is filtered, by machine, launcher, repository
@@ -127,6 +132,7 @@ same way.
 | | `i` | interrupt its turn (a terminal session needs `saarthi run`) |
 | | `x` | end it, after a `y` |
 | | `f` | filter the list: ↑↓ a field, ←→ its value, Backspace any, `c` clear all |
+| | `v` | hide or show the preview of the session under the cursor |
 | a question | ↑↓, a number, Enter | pick, or type on *Type your own answer*; Enter moves on and sends after the last; space ticks for a multi-select |
 | an open session | typing | goes into the prompt box; Enter sends it, Ctrl-J starts a new line, Ctrl-W deletes a word, Esc clears it |
 | | Tab (box empty) | takes the next prompt Claude Code suggests, shown dim in the box, as in its own terminal |
