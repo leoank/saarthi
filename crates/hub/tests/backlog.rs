@@ -100,3 +100,60 @@ async fn a_large_backlog_is_resent_on_one_link() {
     assert_eq!(dropped.load(std::sync::atomic::Ordering::SeqCst), 0, "the link broke while resending");
     hub.stop();
 }
+
+/// How fast a link drains over loopback, new lines and then the same lines again (what a
+/// restarted node resends), each phase timed to a last event stored behind it
+/// (EXP-20261216-jbnhg2). A probe, not a check: `cargo test -p saarthi-hub --test backlog
+/// -- --ignored --nocapture resend_rate`.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn resend_rate() {
+    const N: usize = 20_000;
+    let dir = tempfile::tempdir().unwrap();
+    let addr = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().to_string();
+    let db_path = dir.path().join("hub.db");
+    let (hub, _) = HubProc::start(&db_path, &addr);
+    let (outbox, rx) = Outbox::new(1024);
+    let sessions = Arc::new(Sessions::new(dir.path().join(".claude"), outbox.clone(), Duration::from_millis(20), Vec::new()));
+    let pending = Pending::new(outbox.clone());
+    let parts = link::Parts {
+        sessions: sessions.clone(),
+        pending: pending.clone(),
+        wrappers: saarthi_node::wrapper::Wrappers::new(sessions.clone(), pending.clone(), outbox.clone()),
+        spawner: saarthi_node::spawner::Spawner::new("claude".into(), "/bin/sh".into(), &[], None, Default::default(), sessions.clone()),
+        keep_awake: Default::default(),
+        services: Default::default(),
+        queue: saarthi_node::queue::Queue::new(sessions.clone()),
+        uploads: std::env::temp_dir().join("saarthi-test-uploads"),
+    };
+    let cfg = link::Config { hub: format!("http://{addr}").into(), token: "t-node".into(), name: "test-node".into(), buffer_cap: 100_000, terminal: None, shells: Default::default() };
+    tokio::spawn(link::run(cfg, rx, parts));
+    let pool = sqlx::SqlitePool::connect(&format!("sqlite://{}", db_path.display())).await.unwrap();
+    // about the average transcript line on rogue (3.1 KB)
+    let pad = "x".repeat(3_000);
+    let stored = |id: &'static str| {
+        let pool = pool.clone();
+        async move {
+            let deadline = std::time::Instant::now() + Duration::from_secs(600);
+            while std::time::Instant::now() < deadline {
+                let n: i64 = sqlx::query_scalar("SELECT count(*) FROM events WHERE line_id = ?1").bind(id).fetch_one(&pool).await.unwrap();
+                if n > 0 {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            panic!("{id} never stored");
+        }
+    };
+    for (phase, end) in [("new", "end-new"), ("duplicate", "end-dup")] {
+        let t = std::time::Instant::now();
+        for i in 0..N {
+            outbox.line("s1", EventSource::Transcript, "user", format!(r#"{{"type":"user","uuid":"u{i}","pad":"{pad}"}}"#), format!("u{i}")).await;
+        }
+        outbox.line("s1", EventSource::Transcript, "user", format!(r#"{{"type":"user","uuid":"{end}"}}"#), end.to_string()).await;
+        stored(end).await;
+        let s = t.elapsed().as_secs_f64();
+        println!("{phase}: {N} events in {s:.2} s = {:.0}/s", N as f64 / s);
+    }
+    hub.stop();
+}
