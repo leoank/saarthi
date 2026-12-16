@@ -12,8 +12,8 @@ android {
         applicationId = "me.leoank.saarthi"
         minSdk = 26
         targetSdk = 35
-        versionCode = 36
-        versionName = "0.28.2"
+        versionCode = 37
+        versionName = "0.28.3"
         ndk { abiFilters += "arm64-v8a" }
     }
     buildFeatures { compose = true }
