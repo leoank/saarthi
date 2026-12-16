@@ -827,7 +827,7 @@ fn keys_line(s: &State) -> String {
             Tab::Stats => " ↑↓ a group · g group by · t period · r reload · 1-5 tabs · q quit",
         },
         Mode::Input { .. } => " type, ctrl-j new line, ⏎ send, esc cancel",
-        Mode::Model { .. } => " ↑↓ pick  ⏎ switch  esc cancel",
+        Mode::Model { .. } => " ↑↓ model  ←→ effort  ⏎ switch  esc cancel",
         Mode::Account { .. } => " ↑↓ pick  ⏎ move it there, from its next request  esc cancel",
         Mode::Tasks { .. } if s.sheet_focus => " ↑↓ PgUp PgDn scroll the detail  y copy the command  V select  ← h esc back to the list",
         Mode::Tasks { .. } => " ↑↓ pick  ⏎ its output  → its detail  y copy the command  V select  s stop it  e whole command  esc back",
@@ -908,7 +908,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
         ("ctrl-e", "edit the prompt in $VISUAL or $EDITOR; the box is kept on the hub as the session's draft"),
         ("ctrl-y", "copy the row under the cursor: a prompt, a reply as written, a tool call with what it returned"),
         ("ctrl-v", "select lines to copy, from the row under the cursor"),
-        ("ctrl-o", "the model it replies with"),
+        ("ctrl-o", "the model it replies with, ↑↓, and its thinking effort, ←→"),
         ("shift+tab", "the next permission mode: accept edits, plan, auto, ask"),
         ("ctrl-t", "the hub's account it runs under, from its next request"),
         ("ctrl-f", "fork it onto a machine, this or another"),
@@ -1067,8 +1067,8 @@ fn overlay(f: &mut Frame, s: &State, now_ms: i64) {
             let height = lines.len() as u16 + 2;
             popup(f, "Claude asks", lines, width, height);
         }
-        Mode::Model { at, .. } => {
-            let lines: Vec<Line> = super::state::SESSION_MODELS
+        Mode::Model { at, effort, .. } => {
+            let mut lines: Vec<Line> = super::state::SESSION_MODELS
                 .iter()
                 .enumerate()
                 .map(|(k, m)| {
@@ -1076,8 +1076,16 @@ fn overlay(f: &mut Frame, s: &State, now_ms: i64) {
                     if k == *at { line.fg(ACCENT).bold() } else { line }
                 })
                 .collect();
+            // the thinking effort, as Claude Code's /effort sets it (item 29)
+            lines.push(Line::from(""));
+            let mut spans = vec![Span::raw("effort ").dim()];
+            for (k, e) in super::state::SESSION_EFFORTS.iter().enumerate() {
+                let s = Span::raw(format!(" {e} "));
+                spans.push(if k == *effort { s.fg(ACCENT).bold().reversed() } else { s.dim() });
+            }
+            lines.push(Line::from(spans));
             let h = lines.len() as u16 + 2;
-            popup(f, "Reply with", lines, 30, h);
+            popup(f, "Reply with", lines, 48, h);
         }
         Mode::Account { at, .. } => {
             let lines: Vec<Line> = s

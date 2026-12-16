@@ -180,7 +180,7 @@ status line still says what was sent.
 | | Ctrl-P, Ctrl-N | your previous or next prompt |
 | | Ctrl-C | interrupt Claude's turn (a terminal session needs `saarthi run`) |
 | | Ctrl-X | end the session, after a `y` |
-| | Ctrl-O | switch the model it replies with |
+| | Ctrl-O | switch the model it replies with (↑↓) and its thinking effort (←→: low, medium, high, xhigh, max) |
 | | Ctrl-T | move it to another of the hub's accounts, from its next request, without a restart |
 | | Ctrl-F | fork it onto a machine, this or another, in a directory there, with its paths moved and its project memory |
 | | Shift+Tab | the next permission mode, as in Claude Code: accept edits, plan, auto, ask; shown under the box |

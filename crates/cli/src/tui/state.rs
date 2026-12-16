@@ -130,8 +130,9 @@ pub enum Mode {
         own: Vec<String>,
     },
     New(NewForm),
-    /// The model an open session replies with, picked from [`SESSION_MODELS`].
-    Model { node: String, session: String, at: usize },
+    /// The model an open session replies with, picked from [`SESSION_MODELS`], and its
+    /// thinking effort from [`SESSION_EFFORTS`] (item 29).
+    Model { node: String, session: String, at: usize, effort: usize },
     /// The hub's account an open session runs under, picked from its tokens (ADR-0086).
     Account { node: String, session: String, at: usize },
     /// Resume an ended session (phase item 9): under one of `resume_choices`, with a prompt or
@@ -175,6 +176,9 @@ pub type AccountUsage = Vec<(String, u64, u64)>;
 
 /// Models an open session can be switched to: claude's `--model` aliases.
 pub const SESSION_MODELS: [&str; 4] = ["fable", "opus", "sonnet", "haiku"];
+
+/// Thinking efforts an open session can be switched to, as Claude Code's `/effort` names them.
+pub const SESSION_EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 
 /// A session open full screen (ADR-0083): its conversation comes from the core's view,
 /// which the event loop holds; this is where the person is in it.
@@ -308,7 +312,7 @@ pub enum Action {
     JumpPrompt { forward: bool },
     /// A queued prompt delivered now, or dropped.
     Unqueue { node: String, session: String, id: String, send: bool },
-    SetModel { node: String, session: String, model: String },
+    SetModel { node: String, session: String, model: String, effort: String },
     SetPermissionMode { node: String, session: String, mode: String },
     /// Moves a session to another of the hub's accounts (ADR-0086).
     SwitchAccount { node: String, session: String, account: String },
@@ -1229,10 +1233,12 @@ impl State {
                 own,
             } => answer(node, pending, questions, at, cursor, picks, own, key),
             Mode::New(form) => self.new_form(form, key),
-            Mode::Model { node, session, at } => match key {
-                Key::Up | Key::Char('k') => (Mode::Model { node, session, at: at.saturating_sub(1) }, None),
-                Key::Down | Key::Char('j') => (Mode::Model { node, session, at: (at + 1).min(SESSION_MODELS.len() - 1) }, None),
-                Key::Enter => (Mode::Normal, Some(Action::SetModel { node, session, model: SESSION_MODELS[at].into() })),
+            Mode::Model { node, session, at, effort } => match key {
+                Key::Up | Key::Char('k') => (Mode::Model { node, session, at: at.saturating_sub(1), effort }, None),
+                Key::Down | Key::Char('j') => (Mode::Model { node, session, at: (at + 1).min(SESSION_MODELS.len() - 1), effort }, None),
+                Key::Left | Key::Char('h') => (Mode::Model { node, session, at, effort: effort.saturating_sub(1) }, None),
+                Key::Right | Key::Char('l') => (Mode::Model { node, session, at, effort: (effort + 1).min(SESSION_EFFORTS.len() - 1) }, None),
+                Key::Enter => (Mode::Normal, Some(Action::SetModel { node, session, model: SESSION_MODELS[at].into(), effort: SESSION_EFFORTS[effort].into() })),
                 _ => (Mode::Normal, None),
             },
             Mode::Account { node, session, at } => match key {
@@ -1796,7 +1802,9 @@ impl State {
                     .as_ref()
                     .and_then(|(label, _)| SESSION_MODELS.iter().position(|m| label.to_lowercase().starts_with(m)))
                     .unwrap_or(0);
-                return (Mode::Model { node, session, at }, None);
+                // the effort it replies with, else Claude Code's default, medium
+                let effort = sc.model.as_ref().and_then(|(_, e)| SESSION_EFFORTS.iter().position(|x| x == e)).unwrap_or(1);
+                return (Mode::Model { node, session, at, effort }, None);
             }
             // The prompt in $EDITOR (item 7).
             Key::Ctrl('e') => Some(Action::EditDraft),
@@ -2563,9 +2571,11 @@ mod tests {
         // the model, picked from a list starting at the one in use
         s.screen.as_mut().unwrap().model = Some(("Sonnet 5.5".into(), "high".into()));
         s.key(Key::Ctrl('o'));
-        assert_eq!(s.mode(), &Mode::Model { node: "a".into(), session: "s2".into(), at: 2 });
+        assert_eq!(s.mode(), &Mode::Model { node: "a".into(), session: "s2".into(), at: 2, effort: 2 });
         s.key(Key::Up);
-        assert_eq!(s.key(Key::Enter), Some(Action::SetModel { node: "a".into(), session: "s2".into(), model: "opus".into() }));
+        // and its effort, ←→ (item 29)
+        s.key(Key::Right);
+        assert_eq!(s.key(Key::Enter), Some(Action::SetModel { node: "a".into(), session: "s2".into(), model: "opus".into(), effort: "xhigh".into() }));
         // another of the hub's accounts, starting at the one it runs under (ADR-0086)
         assert_eq!(s.key(Key::Ctrl('t')), None);
         assert!(s.status.as_ref().unwrap().0.contains("own login"), "{:?}", s.status);

@@ -1062,8 +1062,8 @@ async fn call(c: &mut Client, action: Action) -> Result<String, String> {
             let req = SwitchAccountRequest { node_id: node, session_id: session, claude_token: account.clone() };
             report(c.switch_account(req).await, &format!("now under {account}"))
         }
-        Action::SetModel { node, session, model } => {
-            let req = SetModelRequest { node_id: node, session_id: session, model: model.clone(), effort: String::new() };
+        Action::SetModel { node, session, model, effort } => {
+            let req = SetModelRequest { node_id: node, session_id: session, model: model.clone(), effort };
             report(c.set_model(req).await, &format!("now {model}"))
         }
         Action::Allow { node, pending } => {
