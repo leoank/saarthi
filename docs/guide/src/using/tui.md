@@ -36,8 +36,10 @@ Four places, along the top; `1` to `4` or Tab move between them.
   `claude`), its account and the start of Claude's last reply. Enter opens a session, or a
   request's session, where the box at the bottom asks the request. `f` filters it as the
   app's Home does: one machine, who launched the sessions (you, by hand at a machine, any
-  client, or one launcher), one repository, one label; each change applies at once, with
-  how many sessions each choice keeps, and a request goes with its session. The filter is
+  client, or one launcher), one repository, one label. Enter on a field lists its values,
+  with how many sessions each keeps; typing narrows the list (every word, in any case), ↑↓
+  and PgUp PgDn pick, Enter sets it at once. A repository or a `key=value` label nothing
+  listed has can be set as typed. A request goes with its session. The filter is
   named on the line above the list and kept for the next run (in `~/.cache/saarthi/tui`).
   Beside the list, or under it in a narrow window, a preview shows the session under the
   cursor in full: its machine and how it was started, its folder and branch, who started it
@@ -131,7 +133,7 @@ same way.
 | | `p` | send the session a prompt |
 | | `i` | interrupt its turn (a terminal session needs `saarthi run`) |
 | | `x` | end it, after a `y` |
-| | `f` | filter the list: ↑↓ a field, ←→ its value, Backspace any, `c` clear all |
+| | `f` | filter the list: ↑↓ a field, Enter its values (type to narrow, ↑↓ pick, Enter set, Esc back), Backspace any, `c` clear all |
 | | `v` | hide or show the preview of the session under the cursor |
 | a question | ↑↓, a number, Enter | pick, or type on *Type your own answer*; Enter moves on and sends after the last; space ticks for a multi-select |
 | an open session | typing | goes into the prompt box; Enter sends it, Ctrl-J starts a new line, Ctrl-W deletes a word, Ctrl-L clears it; Esc goes back with it kept as the draft |
@@ -156,7 +158,7 @@ same way.
 | History | ↑↓, PgUp PgDn | move; past the last loads older sessions |
 | | Enter | read the session in full (a prompt in an ended one resumes it) |
 | | `/` | search every session; Esc back to the list |
-| | `f` | filter by machine, launcher, repository and label: ↑↓ a field, ←→ its value, Backspace any, `c` clear all |
+| | `f` | filter by machine, launcher, repository and label: ↑↓ a field, Enter its values (type to narrow, ↑↓ pick, Enter set, Esc back), Backspace any, `c` clear all |
 | | `m` | one machine, the next, then all |
 | | `R` | resume an ended session: ←→ its account, type a prompt or none, Enter |
 | | `F` | fork the session onto a machine, this or another: the new-session form, its directory there prefilled |

@@ -138,8 +138,9 @@ pub enum Mode {
     /// idle.
     Resume { node: String, session: String, account: usize, prompt: String },
     /// The Agents tab's filter, or with `history` the History tab's, a field of
-    /// [`FILTER_FIELDS`] under the cursor; each change applies at once.
-    Filter { field: usize, history: bool },
+    /// [`FILTER_FIELDS`] under the cursor; with `pick`, its values listed to pick one from
+    /// (item 14). Each change applies at once.
+    Filter { field: usize, history: bool, pick: Option<Pick> },
     /// A machine's default account, picked from `default_choices` (phase item 10).
     DefaultAccount { node: String, at: usize },
     /// An account's default model, from `""` (Claude Code's own) and [`SESSION_MODELS`].
@@ -151,6 +152,19 @@ pub enum Mode {
     /// What a background shell wrote, its end; `back` lines scrolled up from the end.
     Output { node: String, session: String, task: String, text: String, truncated: bool, back: usize },
 }
+
+/// A filter field's values, narrowed by what is typed (item 14): stepping through them with
+/// ←→ was fine for three machines and hopeless for forty repositories.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct Pick {
+    pub query: String,
+    /// Among the values the query keeps.
+    pub at: usize,
+}
+
+/// A filter value as the picker lists it: what it sets, what it shows, and on the Agents tab
+/// how many sessions it keeps.
+pub type FilterChoice = (String, String, Option<usize>);
 
 /// Models an open session can be switched to: claude's `--model` aliases.
 pub const SESSION_MODELS: [&str; 4] = ["fable", "opus", "sonnet", "haiku"];
@@ -779,7 +793,7 @@ impl State {
                 let to = with_field(&self.history.filter, 0, nodes.get(i).map(String::as_str).unwrap_or_default());
                 return (Mode::Normal, self.set_history_filter(to));
             }
-            Key::Char('f') => return (Mode::Filter { field: 0, history: true }, None),
+            Key::Char('f') => return (Mode::Filter { field: 0, history: true, pick: None }, None),
             Key::Enter => {
                 if let Some(l) = at {
                     return (Mode::Normal, Some(Action::Open { node: l.node, session: l.session }));
@@ -898,6 +912,40 @@ impl State {
             2 => f.repo.clone(),
             _ => f.labels.iter().next().map(|(k, v)| format!("{k}={v}")).unwrap_or_default(),
         }
+    }
+
+    /// A filter field's value now, on the Agents tab or with `history` the History tab.
+    pub fn filter_field(&self, field: usize, history: bool) -> String {
+        if history { self.history_filter_value(field) } else { self.filter_value(field) }
+    }
+
+    /// A field's values the query keeps (item 14): "any" first, then those whose name or value
+    /// holds every word typed, in any case.
+    pub fn picked(&self, field: usize, history: bool, query: &str) -> Vec<FilterChoice> {
+        let all: Vec<FilterChoice> = if history {
+            self.history_filter_choices(field).into_iter().map(|(v, l)| (v, l, None)).collect()
+        } else {
+            self.filter_choices(field).into_iter().map(|(v, l, n)| (v, l, Some(n))).collect()
+        };
+        let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+        all.into_iter()
+            .filter(|(v, l, _)| {
+                let hay = format!("{} {}", l.to_lowercase(), v.to_lowercase());
+                words.iter().all(|w| hay.contains(w.as_str()))
+            })
+            .collect()
+    }
+
+    /// Sets one field of a tab's filter; what to do next, as the tab needs it.
+    fn set_filter_field(&mut self, field: usize, history: bool, value: &str) -> Option<Action> {
+        if history {
+            let to = with_field(&self.history.filter, field, value);
+            return self.set_history_filter(to);
+        }
+        self.filter = with_field(&self.filter, field, value);
+        self.row = 0;
+        self.clamp();
+        Some(Action::FilterChanged)
     }
 
     /// The accounts an ended session can be resumed under: as it last ran first.
@@ -1159,50 +1207,72 @@ impl State {
                     _ => (Mode::Resume { node, session, account, prompt }, None),
                 }
             }
-            Mode::Filter { field, history: true } => match key {
-                Key::Up | Key::BackTab => (Mode::Filter { field: field.saturating_sub(1), history: true }, None),
-                Key::Down | Key::Tab => (Mode::Filter { field: (field + 1).min(FILTER_FIELDS.len() - 1), history: true }, None),
-                Key::Left | Key::Right | Key::Backspace | Key::Char('c') => {
-                    let to = if key == Key::Char('c') {
-                        SessionsFilter::default()
-                    } else {
-                        let choices = self.history_filter_choices(field);
-                        let now = self.history_filter_value(field);
-                        let i = choices.iter().position(|c| c.0 == now).unwrap_or(0);
-                        let n = choices.len();
-                        let to = match key {
-                            Key::Right => (i + 1) % n,
-                            Key::Left => (i + n - 1) % n,
-                            _ => 0,
+            Mode::Filter { field, history, pick: Some(mut pick) } => {
+                let choices = self.picked(field, history, &pick.query);
+                match key {
+                    Key::Esc => (Mode::Filter { field, history, pick: None }, None),
+                    Key::Up => {
+                        pick.at = pick.at.saturating_sub(1);
+                        (Mode::Filter { field, history, pick: Some(pick) }, None)
+                    }
+                    Key::Down => {
+                        pick.at = (pick.at + 1).min(choices.len().saturating_sub(1));
+                        (Mode::Filter { field, history, pick: Some(pick) }, None)
+                    }
+                    Key::PageUp => {
+                        pick.at = pick.at.saturating_sub(PICK_ROWS);
+                        (Mode::Filter { field, history, pick: Some(pick) }, None)
+                    }
+                    Key::PageDown => {
+                        pick.at = (pick.at + PICK_ROWS).min(choices.len().saturating_sub(1));
+                        (Mode::Filter { field, history, pick: Some(pick) }, None)
+                    }
+                    Key::Enter => {
+                        let value = match choices.get(pick.at) {
+                            Some(c) => Some(c.0.clone()),
+                            // A repository or label nothing loaded has yet, as typed.
+                            None if typed_value_fits(field, &pick.query) => Some(pick.query.trim().to_string()),
+                            None => None,
                         };
-                        with_field(&self.history.filter, field, &choices[to].0)
-                    };
-                    (Mode::Filter { field, history: true }, self.set_history_filter(to))
+                        match value {
+                            Some(v) => (Mode::Filter { field, history, pick: None }, self.set_filter_field(field, history, &v)),
+                            None => (Mode::Filter { field, history, pick: Some(pick) }, None),
+                        }
+                    }
+                    Key::Backspace => {
+                        pick.query.pop();
+                        pick.at = 0;
+                        (Mode::Filter { field, history, pick: Some(pick) }, None)
+                    }
+                    Key::Ctrl('w') | Key::Ctrl('l') => (Mode::Filter { field, history, pick: Some(Pick::default()) }, None),
+                    Key::Char(c) => {
+                        pick.query.push(c);
+                        pick.at = 0;
+                        (Mode::Filter { field, history, pick: Some(pick) }, None)
+                    }
+                    _ => (Mode::Filter { field, history, pick: Some(pick) }, None),
                 }
-                _ => (Mode::Normal, None),
-            },
-            Mode::Filter { field, history: false } => match key {
-                Key::Up | Key::BackTab => (Mode::Filter { field: field.saturating_sub(1), history: false }, None),
-                Key::Down | Key::Tab => (Mode::Filter { field: (field + 1).min(FILTER_FIELDS.len() - 1), history: false }, None),
-                Key::Left | Key::Right | Key::Backspace => {
-                    let choices = self.filter_choices(field);
-                    let now = self.filter_value(field);
-                    let i = choices.iter().position(|c| c.0 == now).unwrap_or(0);
-                    let n = choices.len();
-                    let to = match key {
-                        Key::Right => (i + 1) % n,
-                        Key::Left => (i + n - 1) % n,
-                        _ => 0,
-                    };
-                    self.filter = with_field(&self.filter, field, &choices[to].0);
-                    self.row = 0;
-                    self.clamp();
-                    (Mode::Filter { field, history: false }, Some(Action::FilterChanged))
+            }
+            Mode::Filter { field, history, pick: None } => match key {
+                Key::Up | Key::BackTab | Key::Char('k') => (Mode::Filter { field: field.saturating_sub(1), history, pick: None }, None),
+                Key::Down | Key::Tab | Key::Char('j') => (Mode::Filter { field: (field + 1).min(FILTER_FIELDS.len() - 1), history, pick: None }, None),
+                // Its values, the one set under the cursor.
+                Key::Enter | Key::Right | Key::Char(' ') => {
+                    let now = self.filter_field(field, history);
+                    let at = self.picked(field, history, "").iter().position(|c| c.0 == now).unwrap_or(0);
+                    (Mode::Filter { field, history, pick: Some(Pick { query: String::new(), at }) }, None)
                 }
+                Key::Backspace | Key::Left => (Mode::Filter { field, history, pick: None }, self.set_filter_field(field, history, "")),
                 Key::Char('c') => {
-                    self.filter = SessionsFilter::default();
-                    self.clamp();
-                    (Mode::Filter { field, history: false }, Some(Action::FilterChanged))
+                    let action = if history {
+                        self.set_history_filter(SessionsFilter::default())
+                    } else {
+                        self.filter = SessionsFilter::default();
+                        self.row = 0;
+                        self.clamp();
+                        Some(Action::FilterChanged)
+                    };
+                    (Mode::Filter { field, history, pick: None }, action)
                 }
                 _ => (Mode::Normal, None),
             },
@@ -1307,7 +1377,7 @@ impl State {
         match key {
             Key::Up | Key::Char('k') => self.step(false),
             Key::Down | Key::Char('j') => self.step(true),
-            Key::Char('f') => return (Mode::Filter { field: 0, history: false }, None),
+            Key::Char('f') => return (Mode::Filter { field: 0, history: false, pick: None }, None),
             Key::Char('v') => {
                 self.no_preview = !self.no_preview;
                 return (Mode::Normal, None);
@@ -1954,6 +2024,20 @@ pub fn summary(p: &PendingRequest) -> String {
     saarthi_core::lists::pending_line(&p.tool_name, &p.tool_input_json)
 }
 
+/// Values a filter's picker shows at once; PgUp and PgDn move by as many.
+pub const PICK_ROWS: usize = 12;
+
+/// Whether a value typed in a picker can be set though nothing listed has it: a repository,
+/// or a label as `key=value` (the hub may hold sessions the client has not loaded).
+fn typed_value_fits(field: usize, typed: &str) -> bool {
+    let t = typed.trim();
+    match field {
+        2 => !t.is_empty(),
+        3 => t.split_once('=').is_some_and(|(k, v)| !k.trim().is_empty() && !v.trim().is_empty()),
+        _ => false,
+    }
+}
+
 /// The Agents tab's filter fields, in the form's order.
 pub const FILTER_FIELDS: [&str; 4] = ["Machine", "Launched by", "Repository", "Label"];
 
@@ -2427,13 +2511,17 @@ mod tests {
         // the History filter (item 9): a machine asks the hub again; a repository keeps to
         // what is loaded, at once
         assert_eq!(s.key(Key::Char('f')), None);
-        assert_eq!(s.mode(), &Mode::Filter { field: 0, history: true });
-        assert_eq!(s.key(Key::Right), Some(Action::HistoryLoad { more: false }));
+        assert_eq!(s.mode(), &Mode::Filter { field: 0, history: true, pick: None });
+        s.key(Key::Enter);
+        s.key(Key::Down);
+        assert_eq!(s.key(Key::Enter), Some(Action::HistoryLoad { more: false }));
         assert_eq!(s.history.filter.node_id, "a");
         let before = s.listed().len();
         s.key(Key::Down);
         s.key(Key::Down);
-        assert_eq!(s.key(Key::Right), None, "the repository asks nothing");
+        s.key(Key::Enter);
+        s.key(Key::Down);
+        assert_eq!(s.key(Key::Enter), None, "the repository asks nothing");
         assert!(!s.history.filter.repo.is_empty());
         assert!(s.listed().len() <= before);
         assert_eq!(s.key(Key::Char('c')), Some(Action::HistoryLoad { more: false }));
@@ -2501,21 +2589,41 @@ mod tests {
         let shown = |s: &State| s.rows().iter().filter_map(|r| if let Row::Session(_, id) = r { Some(id.clone()) } else { None }).collect::<Vec<_>>();
         assert_eq!(shown(&s).len(), 3);
         assert_eq!(s.key(Key::Char('f')), None);
-        // the machine: a, then b
-        assert_eq!(s.key(Key::Right), Some(Action::FilterChanged));
+        // the machine, picked from its list (item 14): "any" first, then a and b
+        s.key(Key::Enter);
+        assert!(matches!(s.mode(), Mode::Filter { pick: Some(_), .. }));
+        s.key(Key::Down);
+        assert_eq!(s.key(Key::Enter), Some(Action::FilterChanged));
         assert_eq!(shown(&s), ["s2", "s1"]);
         assert_eq!(s.filter_choices(0)[1].2, 2, "a keeps two");
+        assert_eq!(s.mode(), &Mode::Filter { field: 0, history: false, pick: None });
         s.key(Key::Backspace);
-        // launched by you
+        assert_eq!(s.filter.node_id, "");
+        // launched by you, found by typing
         s.key(Key::Down);
-        s.key(Key::Right);
+        s.key(Key::Enter);
+        for c in "YO".chars() {
+            s.key(Key::Char(c));
+        }
+        assert_eq!(s.picked(1, false, "YO")[0].0, saarthi_core::lists::YOU, "you first, then this client's own launcher");
+        s.key(Key::Enter);
         assert_eq!(s.filter.launcher, "you");
         assert_eq!(shown(&s), ["s1"]);
         s.key(Key::Char('c'));
-        // a label
+        // a label: a typed one nothing has keeps nothing; a listed one keeps s2
         s.key(Key::Down);
         s.key(Key::Down);
-        s.key(Key::Right);
+        s.key(Key::Enter);
+        for c in "nope".chars() {
+            s.key(Key::Char(c));
+        }
+        assert_eq!(s.key(Key::Enter), None, "not key=value: stays open");
+        assert!(matches!(s.mode(), Mode::Filter { pick: Some(_), .. }));
+        s.key(Key::Ctrl('l'));
+        for c in "job".chars() {
+            s.key(Key::Char(c));
+        }
+        s.key(Key::Enter);
         assert_eq!(shown(&s), ["s2"]);
         assert_eq!(s.key(Key::Esc), None);
         assert_eq!(s.mode(), &Mode::Normal);

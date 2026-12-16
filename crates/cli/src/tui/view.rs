@@ -737,7 +737,8 @@ fn keys_line(s: &State) -> String {
         Mode::Resume { .. } => " ←→ account  type a prompt (or none: idle)  ⏎ resume  esc cancel",
         Mode::ConfirmDelete { .. } => " y delete it, anything else cancels",
         Mode::DefaultAccount { .. } | Mode::AccountModel { .. } => " ↑↓ pick  ⏎ set  esc cancel",
-        Mode::Filter { .. } => " ↑↓ field  ←→ change (applies at once)  ⌫ any  c clear all  esc done",
+        Mode::Filter { pick: Some(_), .. } => " type to narrow  ↑↓ PgUp PgDn pick  ⏎ set it  ctrl-l clear  esc back",
+        Mode::Filter { .. } => " ↑↓ field  ⏎ its values  ⌫ any  c clear all  esc done",
         Mode::Output { .. } => " ↑↓ PgUp PgDn scroll  Home End  r again  s stop it  e whole command  esc back",
         Mode::ConfirmKill { .. } => " y end it, anything else cancels",
         Mode::Answer { .. } => " ↑↓ move · a number picks · space ticks (multi) · type on the last · ⏎ next / send · esc cancel",
@@ -763,14 +764,14 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
         ("p", "send the session a prompt"),
         ("i / x", "interrupt it / end it (asks first)"),
         ("L", "label it: key=value sets one, -key takes it off"),
-        ("f", "filter: machine, launcher, repository, label"),
+        ("f", "filter: machine, launcher, repository, label; ⏎ on one lists its values, typing narrows them"),
         ("v", "hide or show the preview of the session under the cursor"),
     ]),
     ("History", &[
         ("↑↓, PgUp PgDn", "move; past the last loads older sessions"),
         ("⏎", "read the session in full (a prompt in an ended one resumes it)"),
         ("/", "search every session; esc back to the list"),
-        ("f", "filter: machine, launcher, repository, label"),
+        ("f", "filter: machine, launcher, repository, label; ⏎ on one lists its values, typing narrows them"),
         ("m", "one machine, the next, then all"),
         ("R", "resume an ended session: ←→ its account, a prompt or none, ⏎"),
         ("F", "fork the session onto a machine, this or another"),
@@ -1014,41 +1015,58 @@ fn overlay(f: &mut Frame, s: &State, now_ms: i64) {
                 8,
             );
         }
-        Mode::Filter { field, history: true } => {
+        Mode::Filter { field, history, pick } => {
             let mut lines = Vec::new();
             for (i, name) in super::state::FILTER_FIELDS.iter().enumerate() {
-                let now = s.history_filter_value(i);
-                let label = s.history_filter_choices(i).into_iter().find(|c| c.0 == now).map(|c| c.1).unwrap_or(now);
-                let line = Line::from(vec![Span::raw(format!("{} {name:<12}", if i == *field { "▸" } else { " " })), Span::raw(format!("‹ {label} ›"))]);
+                let now = s.filter_field(i, *history);
+                let set = s.picked(i, *history, "").into_iter().find(|c| c.0 == now);
+                let label = set.as_ref().map(|c| c.1.clone()).unwrap_or_else(|| now.clone());
+                let mut spans = vec![Span::raw(format!("{} {name:<12}", if i == *field { "▸" } else { " " })), Span::raw(label)];
+                if let Some(Some(n)) = set.map(|c| c.2) {
+                    spans.push(Span::raw(format!("  keeps {n}")).dim());
+                }
+                let line = Line::from(spans);
                 lines.push(if i == *field { line.fg(ACCENT).bold() } else { line });
             }
             lines.push(Line::from(""));
-            lines.push(Line::from("The machine, launcher and label ask the hub again;").dim());
-            lines.push(Line::from("the repository keeps to what is loaded.").dim());
-            let h = lines.len() as u16 + 2;
-            popup(f, "Show past sessions", lines, 60, h);
-        }
-        Mode::Filter { field, history: false } => {
-            let mut lines = Vec::new();
-            for (i, name) in super::state::FILTER_FIELDS.iter().enumerate() {
-                let now = s.filter_value(i);
-                let choices = s.filter_choices(i);
-                let (label, kept) = choices
-                    .iter()
-                    .find(|c| c.0 == now)
-                    .map(|c| (c.1.clone(), c.2))
-                    .unwrap_or_else(|| (now.clone(), 0));
-                let line = Line::from(vec![
-                    Span::raw(format!("{} {name:<12}", if i == *field { "▸" } else { " " })),
-                    Span::raw(format!("‹ {label} ›")),
-                    Span::raw(format!("  keeps {kept}")).dim(),
-                ]);
-                lines.push(if i == *field { line.fg(ACCENT).bold() } else { line });
+            match pick {
+                // The field's values, narrowed by what is typed (item 14).
+                Some(p) => {
+                    let choices = s.picked(*field, *history, &p.query);
+                    lines.push(Line::from(vec![Span::raw("  find ").dim(), Span::raw(format!("{}▏", p.query))]));
+                    let start = p.at.saturating_sub(super::state::PICK_ROWS - 1);
+                    for (k, c) in choices.iter().enumerate().skip(start).take(super::state::PICK_ROWS) {
+                        let mut spans = vec![Span::raw(if k == p.at { "  ▸ " } else { "    " }), Span::raw(c.1.clone())];
+                        if c.1 != c.0 && !c.0.is_empty() && c.0 != saarthi_core::lists::YOU {
+                            spans.push(Span::raw(format!("  {}", c.0)).dim());
+                        }
+                        if let Some(n) = c.2 {
+                            spans.push(Span::raw(format!("  {n}")).dim());
+                        }
+                        let line = Line::from(spans);
+                        lines.push(if k == p.at { line.fg(ACCENT).bold() } else { line });
+                    }
+                    let after = choices.len().saturating_sub(start + super::state::PICK_ROWS);
+                    if after > 0 {
+                        lines.push(Line::from(format!("    … {after} more: type to narrow")).dim());
+                    }
+                    if choices.is_empty() {
+                        lines.push(Line::from(match *field {
+                            2 if !p.query.trim().is_empty() => "    nothing listed has it: ⏎ sets it as typed",
+                            3 if p.query.contains('=') => "    nothing listed has it: ⏎ sets it as typed",
+                            3 => "    nothing listed: a label is typed as key=value",
+                            _ => "    nothing listed has it",
+                        }).dim());
+                    }
+                }
+                None if *history => {
+                    lines.push(Line::from("The machine, launcher and label ask the hub again;").dim());
+                    lines.push(Line::from("the repository keeps to what is loaded.").dim());
+                }
+                None => lines.push(Line::from("Requests of sessions it leaves out are left out too.").dim()),
             }
-            lines.push(Line::from(""));
-            lines.push(Line::from("Requests of sessions it leaves out are left out too.").dim());
             let h = lines.len() as u16 + 2;
-            popup(f, "Show sessions", lines, 60, h);
+            popup(f, if *history { "Show past sessions" } else { "Show sessions" }, lines, 72, h);
         }
         Mode::DefaultAccount { node, at } => {
             let lines: Vec<Line> = s
