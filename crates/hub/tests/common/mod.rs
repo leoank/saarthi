@@ -357,13 +357,17 @@ pub async fn fake_claude_api() -> String {
         let json = serde_json::json!({
             "auth": auth, "x_api_key": key, "path": path, "body": String::from_utf8_lossy(&body),
         });
+        // each answer's id, as the API names it in a header and Claude Code in the transcript
+        static ANSWERS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let request_id = format!("req_{}", ANSWERS.fetch_add(1, std::sync::atomic::Ordering::SeqCst));
         (
             [
-                ("anthropic-ratelimit-unified-5h-utilization", "0.57"),
-                ("anthropic-ratelimit-unified-5h-reset", "1794670200"),
-                ("anthropic-ratelimit-unified-7d-utilization", "0.13"),
-                ("anthropic-ratelimit-unified-7d-reset", "1795172400"),
-                ("content-type", "application/json"),
+                ("anthropic-ratelimit-unified-5h-utilization", "0.57".to_string()),
+                ("anthropic-ratelimit-unified-5h-reset", "1794670200".to_string()),
+                ("anthropic-ratelimit-unified-7d-utilization", "0.13".to_string()),
+                ("anthropic-ratelimit-unified-7d-reset", "1795172400".to_string()),
+                ("content-type", "application/json".to_string()),
+                ("request-id", request_id),
             ],
             json.to_string(),
         )

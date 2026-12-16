@@ -118,6 +118,18 @@ impl Db {
         Ok(())
     }
 
+    /// Which of the hub's Claude tokens served the API answer `request_id` (item 22).
+    pub async fn record_answer_account(&self, request_id: &str, node_id: &str, claude_token: &str, time_ms: i64) -> Result<()> {
+        sqlx::query("INSERT OR IGNORE INTO answer_accounts (request_id, node_id, claude_token, time_ms) VALUES (?1, ?2, ?3, ?4)")
+            .bind(request_id)
+            .bind(node_id)
+            .bind(claude_token)
+            .bind(time_ms)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
     /// Stores an event unless the node sent it before: the same seq, or the same line of
     /// the session under another seq. True when it was new.
     pub async fn store_event(&self, node_id: &str, e: &Event) -> Result<bool> {

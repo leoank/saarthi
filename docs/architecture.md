@@ -357,7 +357,8 @@ One Rust binary, tonic for gRPC, sqlx on SQLite in WAL mode.
   the keys it lacks, as it is first stored and when the rule is set. Triggers on `events`
   keep `usage_messages` (one row per API message, usage counted once, tool calls summed over
   its lines) and `session_prompts`; `Stats` groups them over a period by a label
-  (`project`), node, account (from `session_accounts`), model, directory or launcher, with
+  (`project`), node, account (the one the relay saw serve each answer, by its request id, in
+  `answer_accounts`, else from `session_accounts`, ADR-0092), model, directory or launcher, with
   turns from prompt to last answer, their time, and how far the agent went on its own.
 - **An app's node (phase PHS-20261126-f3e51h item 16).** A node-token line may end in
   `app=<client>`: the node is embedded in that app, as the hub's file says and never as
@@ -662,7 +663,8 @@ later. A running session under a token moves to another between two requests (AD
 changes it, with no restart; an ended session's next resume takes the new one. The first
 request under the other account writes the conversation to that account's cache once. The
 hub keeps each session's accounts with the time each took over (`session_accounts`), since
-the transcript names none. Clients see names and dates, never a value. A launch profile's `token_file`
+the transcript names none, and its relay records the account that served each answer by the
+answer's request id (`answer_accounts`, ADR-0092). Clients see names and dates, never a value. A launch profile's `token_file`
 (ADR-0038) is the one token a node holds: for a sandbox under no hub token, its proxy adds
 it there (ADR-0050).
 

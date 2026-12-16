@@ -166,6 +166,16 @@ pub async fn relay(
     {
         record_usage(hub, node, &head.claude_token, w);
     }
+    // Which account served this answer, by its request id, which the transcript names too
+    // (phase PHS-20261214-rk9bm8 item 22, EXP-20261216-jz81e0): off the answer's path.
+    if let Some(rid) = resp.headers().get("request-id").and_then(|v| v.to_str().ok()).filter(|r| !r.is_empty()) {
+        let (hub, rid, node_id, name) = (hub.clone(), rid.to_string(), node_id.clone(), head.claude_token.clone());
+        tokio::spawn(async move {
+            if let Err(e) = hub.db.record_answer_account(&rid, &node_id, &name, now_ms()).await {
+                tracing::warn!(error = %format!("{e:#}"), "recording which account served an answer failed");
+            }
+        });
+    }
     let out = ClaudeApiStatus {
         status: status.as_u16() as u32,
         headers: resp

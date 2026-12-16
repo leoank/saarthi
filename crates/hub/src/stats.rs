@@ -72,6 +72,8 @@ pub struct Message {
     pub sidechain: bool,
     pub tokens: [u64; 4],
     pub tool_uses: u64,
+    /// The API's id of the request it answered, from its transcript lines; empty if none.
+    pub request_id: String,
 }
 
 /// What a statistics query reads, per session `(node, id)`.
@@ -81,6 +83,8 @@ pub struct Rows {
     pub messages: HashMap<(String, String), Vec<Message>>,
     pub prompts: HashMap<(String, String), Vec<i64>>,
     pub accounts: HashMap<(String, String), Vec<(String, i64)>>,
+    /// The account the hub's relay recorded serving each answer, by request id (item 22).
+    pub served: HashMap<String, String>,
     pub node_names: HashMap<String, String>,
 }
 
@@ -113,7 +117,7 @@ impl Db {
         let kept: HashSet<(String, String)> = rows.sessions.iter().map(|s| (s.node_id.clone(), s.id.clone())).collect();
         let key = |r: &sqlx::sqlite::SqliteRow| (r.get::<String, _>("node_id"), r.get::<String, _>("session_id"));
         for r in sqlx::query(
-            "SELECT node_id, session_id, time_ms, model, effort, sidechain, input, output, cache_read, cache_write, tool_uses
+            "SELECT node_id, session_id, time_ms, model, effort, sidechain, input, output, cache_read, cache_write, tool_uses, request_id
              FROM usage_messages WHERE time_ms >= ?1 AND time_ms < ?2 AND (?3 = '' OR node_id = ?3) AND (?4 = '' OR session_id = ?4) ORDER BY time_ms",
         )
         .bind(scope.since_ms)
@@ -135,6 +139,7 @@ impl Db {
                 sidechain: r.get::<i64, _>("sidechain") != 0,
                 tokens: [n("input"), n("output"), n("cache_read"), n("cache_write")],
                 tool_uses: n("tool_uses"),
+                request_id: r.get("request_id"),
             });
         }
         for r in sqlx::query(concat!(
@@ -165,6 +170,20 @@ impl Db {
         {
             rows.accounts.entry(key(&r)).or_default().push((r.get("claude_token"), r.get("from_ms")));
         }
+        // The account the relay saw serve each answer (item 22), for the answers in scope.
+        for r in sqlx::query(
+            "SELECT a.request_id, a.claude_token FROM answer_accounts a JOIN usage_messages u ON u.request_id = a.request_id
+             WHERE u.time_ms >= ?1 AND u.time_ms < ?2 AND (?3 = '' OR u.node_id = ?3) AND (?4 = '' OR u.session_id = ?4)",
+        )
+        .bind(scope.since_ms)
+        .bind(scope.until_ms)
+        .bind(&scope.node_id)
+        .bind(&scope.session_id)
+        .fetch_all(&self.pool)
+        .await?
+        {
+            rows.served.insert(r.get("request_id"), r.get("claude_token"));
+        }
         for r in sqlx::query("SELECT id, name FROM nodes").fetch_all(&self.pool).await? {
             rows.node_names.insert(r.get("id"), r.get("name"));
         }
@@ -180,7 +199,12 @@ pub fn compute(rows: &Rows, by: &GroupBy) -> StatsResponse {
         let k = (s.node_id.clone(), s.id.clone());
         let Some(messages) = rows.messages.get(&k) else { continue };
         let spans = rows.accounts.get(&k).map(Vec::as_slice).unwrap_or(&[]);
-        let account = |t: i64| -> String {
+        // The account the relay saw serve it, else the one the session was on at its time.
+        let account = |m: &Message| -> String {
+            if let Some(name) = rows.served.get(&m.request_id).filter(|_| !m.request_id.is_empty()) {
+                return name.clone();
+            }
+            let t = m.time_ms;
             let name = spans.iter().rev().find(|(_, from)| *from <= t).or(spans.first()).map(|(n, _)| n.clone());
             let name = name.unwrap_or_else(|| s.claude_token.clone());
             if name.is_empty() { "own login".into() } else { name }
@@ -189,7 +213,7 @@ pub fn compute(rows: &Rows, by: &GroupBy) -> StatsResponse {
             match by {
                 GroupBy::Label(l) => s.labels.get(l).cloned().unwrap_or_default(),
                 GroupBy::Node => rows.node_names.get(&s.node_id).cloned().unwrap_or_else(|| s.node_id.clone()),
-                GroupBy::Account => account(m.time_ms),
+                GroupBy::Account => account(m),
                 GroupBy::Model => m.model.clone(),
                 GroupBy::Directory => s.cwd.clone(),
                 GroupBy::Launcher => s.launched_by.clone(),
@@ -197,7 +221,7 @@ pub fn compute(rows: &Rows, by: &GroupBy) -> StatsResponse {
         };
         // The answers, each to its group.
         for m in messages {
-            let acc = [account(m.time_ms)];
+            let acc = [account(m)];
             for g in [groups.entry(key_of(m)).or_default(), &mut total] {
                 g.add(&k, m, &acc[0]);
             }
@@ -384,6 +408,35 @@ mod tests {
     /// Two sessions of project `app` and one of `web`; one moves account midway; a message
     /// spread over two lines counts once with both lines' tool calls; meta lines and tool
     /// results start no turn.
+    #[tokio::test]
+    async fn an_answer_is_charged_to_the_account_the_relay_saw_serve_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(&dir.path().join("hub.db")).await.unwrap();
+        let (node, _) = db.register_node("mac", "0.1.0", 1).await.unwrap();
+        let s = Session { id: "s1".into(), cwd: "/w/app".into(), started_ms: 1_800_000_000_000, claude_token: "work".into(), ..Default::default() };
+        db.store_session(&node, &s).await.unwrap();
+        // two answers in the session's time under work; the relay saw `personal` serve the second
+        let with_request = |mut v: serde_json::Value, rid: &str| {
+            v["requestId"] = rid.into();
+            v
+        };
+        for (seq, (line_id, v)) in [
+            ("l1", with_request(assistant("m1", 10, "claude-opus-5-5", 100, 0, false), "req_a")),
+            ("l2", with_request(assistant("m2", 20, "claude-opus-5-5", 50, 0, false), "req_b")),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let (n, e) = line(&node, seq as u64 + 1, "s1", "assistant", line_id, v);
+            db.store_event(&n, &e).await.unwrap();
+        }
+        db.record_answer_account("req_b", &node, "personal", 0).await.unwrap();
+        let scope = Scope { until_ms: i64::MAX, node_id: node.clone(), session_id: "s1".into(), ..Default::default() };
+        let r = compute(&db.stats_rows(&scope).await.unwrap(), &GroupBy::Account);
+        let by: Vec<(&str, u64)> = r.groups.iter().map(|g| (g.key.as_str(), g.messages)).collect();
+        assert_eq!(by, [("work", 1), ("personal", 1)], "req_a by the switch times, req_b as the relay saw");
+    }
+
     #[tokio::test]
     async fn usage_and_turns_are_counted_once_per_message_by_project_and_account() {
         let dir = tempfile::tempdir().unwrap();

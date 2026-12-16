@@ -452,6 +452,15 @@ async fn a_session_switches_account_between_requests_without_a_restart() {
         .into_inner();
     assert!(r.ok, "{}", r.error);
     under_hub_token(&nth_start(&log, 2).await, "tok-work").await;
+    // The relay recorded which account served each answer, by its request id (item 22):
+    // work, then personal after the switch, then work again after the resume.
+    let pool = sqlx::SqlitePool::connect(&format!("sqlite://{}", dir.path().join("hub.db").display())).await.unwrap();
+    let served: Vec<String> = sqlx::query_scalar("SELECT claude_token FROM answer_accounts WHERE node_id = ?1 ORDER BY time_ms, rowid")
+        .bind(&node.id)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(served, ["work", "personal", "work"], "one per answer, under the account that served it");
     hub.stop();
 }
 

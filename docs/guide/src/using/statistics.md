@@ -56,8 +56,9 @@ total                           53   1065  168h 25m    2m/21m   14.0M    63.2M  
 - **output**, **in**, **cached**: tokens Claude wrote, tokens sent to it (new and written
   to the cache), and tokens read from the cache. Each answer counts once, its subagents'
   included.
-- **accounts**: each answer counts under the account its session ran under at the time,
-  switches included. **models**: the model of each answer.
+- **accounts**: each answer counts under the account that served it, as the hub saw it pass;
+  an answer from before 0.28.7, or under a machine's own login, under the account its session
+  was on at the time. **models**: the model of each answer.
 
 `--by` groups by `account`, `model`, `node`, `directory`, `launcher`, or another label
 (`--by label:job`); `--since` takes `7d`, `12h`, a date or `all`; `--label key=value` and
