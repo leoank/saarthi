@@ -233,7 +233,8 @@ fn preview(f: &mut Frame, area: Rect, s: &State, now_ms: i64) {
     if !sess.git_branch.is_empty() {
         lines.push(field("branch", sess.git_branch.clone()));
     }
-    lines.push(field("started", format!("{} · {}", ago(sess.started_ms, now_ms), saarthi_core::lists::launcher_label(&sess.launched_by, &s.you))));
+    let by = saarthi_core::lists::launcher_label(&sess.launched_by, &s.you);
+    lines.push(field("started", if by.is_empty() { ago(sess.started_ms, now_ms) } else { format!("{} · {by}", ago(sess.started_ms, now_ms)) }));
     lines.push(field("account", if sess.claude_token.is_empty() { "the machine's own login".into() } else { sess.claude_token.clone() }));
     if !sess.permission_mode.is_empty() {
         lines.push(field("mode", sess.permission_mode.clone()));
@@ -1133,6 +1134,12 @@ mod tests {
     #[test]
     fn the_dashboard_shows_nodes_sessions_requests_and_accounts() {
         let mut s = sample();
+        // the preview of the session under the cursor, beside the list (item 5)
+        let screen = text(&s, 140, 30);
+        for want in ["preview · v hides", "machine   rogue · at a terminal", "! Bash  nix flake check"] {
+            assert!(screen.contains(want), "{want:?} missing from the preview\n{screen}");
+        }
+        s.no_preview = true;
         let screen = text(&s, 110, 22);
         for want in [
             "◆ saarthi", "1 Agents", "4 Accounts", "2/3 machines up · 2 live sessions · 1 waiting for you",
