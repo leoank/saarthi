@@ -1271,13 +1271,31 @@ fn overlay(f: &mut Frame, s: &State, now_ms: i64) {
                 lines.push(Line::from(if s.sheet_focus { "↑↓ scroll · y copy the command · V select · ← back" } else { "→ into this pane · y copy the command · V select" }).dim());
                 let border = if s.sheet_focus { Style::new().fg(ACCENT) } else { Style::new().dim() };
                 let detail = Block::default().borders(Borders::LEFT).border_style(border).padding(Padding::horizontal(1));
-                // scrolled no further than its last line shows
-                let w = detail_area.width.saturating_sub(3) as usize;
-                let rows: usize = lines.iter().map(|l| wrapped_rows(&line_text(l), w).max(1)).sum();
-                let max = rows.saturating_sub(detail_area.height as usize);
-                let p = Paragraph::new(lines).wrap(Wrap { trim: false }).block(detail);
+                let inner = detail.inner(detail_area);
+                f.render_widget(detail, detail_area);
+                // The shell's details on top, at most half the pane; what it wrote below them,
+                // its end in sight (item 28), → and ↑↓ scrolling back through it.
+                let w = inner.width as usize;
+                let head_rows: usize = lines.iter().map(|l| wrapped_rows(&line_text(l), w).max(1)).sum();
+                let head_h = (head_rows as u16).min(inner.height / 2).max(1);
+                let [head, body] = Layout::vertical([Constraint::Length(head_h), Constraint::Min(1)]).areas(inner);
+                f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), head);
+                let key = (node.clone(), session.clone(), t.id.clone());
+                let mut out: Vec<Line> = vec![Line::from("")];
+                match s.sheet_output.as_ref().filter(|(k, _)| *k == key) {
+                    Some((_, text)) if text.trim().is_empty() => out.push(Line::from("it has written nothing yet").dim()),
+                    Some((_, text)) => {
+                        out.push(Line::from(if t.status == "running" { "what it writes" } else { "what it wrote" }).dim());
+                        // long lines cut to the pane, so its end is where the drawing ends
+                        out.extend(text.lines().map(|l| Line::from(fold(l, w, 1).0.concat())));
+                    }
+                    None => out.push(Line::from("its output, coming…").dim()),
+                }
+                let h = body.height as usize;
+                let max = out.len().saturating_sub(h);
                 s.sheet_scroll.set(s.sheet_scroll.get().min(max));
-                f.render_widget(p.scroll((s.sheet_scroll.get() as u16, 0)), detail_area);
+                let end = out.len() - s.sheet_scroll.get();
+                f.render_widget(Paragraph::new(out[end.saturating_sub(h)..end].to_vec()), body);
             }
         }
         Mode::Select { title, lines, anchor, at, .. } => {

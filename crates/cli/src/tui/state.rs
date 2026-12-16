@@ -405,6 +405,11 @@ pub struct State {
     pub shell_whole: bool,
     /// When `r` asked for everything again, until it came (a spinner on the status line).
     pub reloading_since: Option<i64>,
+    /// What the shell under the sheet's cursor wrote, shown in its detail pane (item 28): the
+    /// shell, its output's end, when it was fetched, and the shell being fetched now.
+    pub sheet_output: Option<((String, String, String), String)>,
+    pub sheet_fetched_ms: i64,
+    pub sheet_asked: Option<(String, String, String)>,
     /// The shells sheet's detail pane has the keys (→ or l), scrolled this many lines.
     pub sheet_focus: bool,
     pub sheet_scroll: Cell<usize>,
@@ -1017,6 +1022,35 @@ impl State {
         self.mode = Some(Mode::Select { title: title.to_string(), lines, anchor: at, at, back });
     }
 
+    /// The shell under the sheet's cursor, when its output is to be fetched for the detail pane
+    /// (item 28): it is not the one shown, or it runs and three seconds have passed; one fetch
+    /// at a time. Taken as asked.
+    pub fn due_sheet(&mut self, now_ms: i64) -> Option<(String, String, String)> {
+        let Mode::Tasks { node, session, at } = self.mode() else { return None };
+        let (node, session, at) = (node.clone(), session.clone(), *at);
+        let t = self.tasks(&node, &session).into_iter().nth(at)?;
+        let key = (node, session, t.id.clone());
+        if self.sheet_asked.is_some() {
+            return None;
+        }
+        let shown = self.sheet_output.as_ref().is_some_and(|(k, _)| *k == key);
+        if shown && (t.status != "running" || now_ms - self.sheet_fetched_ms < 3_000) {
+            return None;
+        }
+        self.sheet_asked = Some(key.clone());
+        self.sheet_fetched_ms = now_ms;
+        Some(key)
+    }
+
+    /// A detail fetch's answer: kept for the pane, an error said in its place.
+    pub fn sheet_arrived(&mut self, key: (String, String, String), got: Result<(String, bool), String>) {
+        if self.sheet_asked.as_ref() == Some(&key) {
+            self.sheet_asked = None;
+        }
+        let text = got.map(|(t, _)| t).unwrap_or_else(|e| format!("its output could not be read: {e}"));
+        self.sheet_output = Some((key, text));
+    }
+
     /// A shell's output is being fetched in the background.
     pub fn asked_output(&mut self, node: &str, session: &str, task: &str) {
         self.output_asked = Some((node.to_string(), session.to_string(), task.to_string()));
@@ -1378,11 +1412,12 @@ impl State {
                 // The detail pane, with the keys: ↑↓ PgUp PgDn scroll it, ← h Esc back to the list.
                 let in_detail = self.sheet_focus && matches!(key, Key::Up | Key::Down | Key::Char('k' | 'j' | 'h') | Key::PageUp | Key::PageDown | Key::Left | Key::Esc);
                 if in_detail {
+                    // lines up from the output's end, which the drawing keeps within it
                     match key {
-                        Key::Up | Key::Char('k') => self.sheet_scroll.set(self.sheet_scroll.get().saturating_sub(1)),
-                        Key::Down | Key::Char('j') => self.sheet_scroll.set(self.sheet_scroll.get() + 1),
-                        Key::PageUp => self.sheet_scroll.set(self.sheet_scroll.get().saturating_sub(PAGE_ROWS)),
-                        Key::PageDown => self.sheet_scroll.set(self.sheet_scroll.get() + PAGE_ROWS),
+                        Key::Up | Key::Char('k') => self.sheet_scroll.set(self.sheet_scroll.get() + 1),
+                        Key::Down | Key::Char('j') => self.sheet_scroll.set(self.sheet_scroll.get().saturating_sub(1)),
+                        Key::PageUp => self.sheet_scroll.set(self.sheet_scroll.get() + PAGE_ROWS),
+                        Key::PageDown => self.sheet_scroll.set(self.sheet_scroll.get().saturating_sub(PAGE_ROWS)),
                         _ => self.sheet_focus = false,
                     }
                     (Mode::Tasks { node, session, at }, None)
@@ -2611,6 +2646,15 @@ mod tests {
         s.key(Key::Down);
         assert_eq!(s.key(Key::Char('s')), None, "an ended one is not stopped");
         s.key(Key::Up);
+        // what the shell under the cursor wrote, for the detail pane (item 28): asked once it
+        // is reached, one at a time, again after three seconds while it runs
+        let key = (a.clone(), s2.clone(), b2.clone());
+        assert_eq!(s.due_sheet(1_000), Some(key.clone()));
+        assert_eq!(s.due_sheet(9_000), None, "one in flight");
+        s.sheet_arrived(key.clone(), Ok(("tick 1".into(), false)));
+        assert_eq!(s.due_sheet(2_000), None, "just fetched");
+        assert_eq!(s.due_sheet(4_000), Some(key), "it runs: followed");
+        s.sheet_arrived((a.clone(), s2.clone(), b2.clone()), Ok(("tick 2".into(), false)));
         // its detail pane: → gives it the keys, ← takes them back; y copies the command and V
         // selects from the detail, anywhere in the sheet
         s.sessions.get_mut(&("a".into(), "s2".into())).unwrap().background_tasks[1].command = "make all".into();

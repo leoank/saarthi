@@ -270,6 +270,22 @@ pub async fn run(route: &crate::route::Route, token: &str) -> Result<()> {
         let mut accounts = tokio::time::interval(Duration::from_secs(60));
         loop {
             sync_preview(hub, token, &mut open, &preview_tx, &ready_tx, state.preview_wanted());
+            // The shells sheet's detail: what the shell under its cursor wrote (item 28).
+            if let Some(key) = state.due_sheet(saarthi_node::outbox::now_ms()) {
+                let (mut c, tx) = (c.clone(), loaded_tx.clone());
+                tokio::spawn(async move {
+                    let req = TaskOutputRequest { node_id: key.0.clone(), session_id: key.1.clone(), task_id: key.2.clone() };
+                    let got = match tokio::time::timeout(CALL, c.task_output(req)).await {
+                        Ok(Ok(r)) => {
+                            let r = r.into_inner();
+                            Ok((r.output, r.truncated))
+                        }
+                        Ok(Err(e)) => Err(e.message().to_string()),
+                        Err(_) => Err("the hub did not answer in time".to_string()),
+                    };
+                    let _ = tx.send(Loaded::Sheet { key, got });
+                });
+            }
             let shown = open.session.clone();
             let previewed = open.preview.as_ref().map(|(_, o)| o.clone());
             terminal.draw(|f| view::draw(f, &state, shown.as_deref(), previewed.as_deref(), saarthi_node::outbox::now_ms()))?;
@@ -491,6 +507,8 @@ enum Loaded {
     Stats { asked_gen: u64, data: Result<Box<saarthi_core::StatsInfo>, String> },
     Output { node: String, session: String, task: String, got: Result<(String, bool), String> },
     Reloaded(Box<Result<Snapshot, String>>),
+    /// The output of the shell under the sheet's cursor, for its detail pane (item 28).
+    Sheet { key: (String, String, String), got: Result<(String, bool), String> },
 }
 
 /// Applies a background load's answer, unless a newer question overtook it.
@@ -522,6 +540,7 @@ fn apply_loaded(state: &mut State, l: Loaded) {
             }
         }
         Loaded::Output { node, session, task, got } => state.output_arrived(node, session, task, got),
+        Loaded::Sheet { key, got } => state.sheet_arrived(key, got),
         Loaded::Reloaded(got) => {
             state.reloading_since = None;
             let ok = got.is_ok();
