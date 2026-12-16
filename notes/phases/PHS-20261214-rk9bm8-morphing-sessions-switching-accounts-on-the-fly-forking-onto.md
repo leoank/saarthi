@@ -7,7 +7,7 @@ project: PRJ-0001
 status: active           # planned | active | done | abandoned
 since: 76f27e253676fe3d8fa8407a5d069a5c103dc907
 until: null
-commits: [9f4335efba2677b8d45af235e45344c25338496e, 7807c51428d350b5f98d327c257f433de291366d, 28ccbab8222accdd69f7134f4421dc134d637312, 9fad5fe3e3e0ea3e77b108097286f45f7f2a013e, c6a57337bca6dabbf9a1c1b4c68a6602d883c23f, 48dc5c8e124a65e431061f6d4dd95feba0733f83, 9d6496ad3b81f230f83b1ed0bc779be4f5333965, 3565b3449b68812990cf3371713d414d57a3f653, cf3e15c185e8d03bfc8c61273452b63d77002069, 4c46d21040e5b7911e0ad460e05ff3a2ee332da0, 2016a9e7b7605ff3c1b4b1c79f334d62ebb4f669, 15a76f1ceb6d229ea49b850317f483ba8a7485f5, 8d2a828d4c7ac149389682b03af661a747434b96, 392970ba25a39e2ce8c9b19dfcfb539141bac9b1, 651065adb0c39b0b444545156e5737e941d3aed6, 64d8a62ed5717baf965d20761b3806da42d2ff84, 58f51e333adfcd7d49bfdb5a565a0f38194bdd5e, dd45b29b8b538f66a944c3a064ce8057bb4fef55, 7a3fe6dfbac866db293687ae3a1cb264812da889, d1297eb6828b9be372bb004db3f21a367a44c637]
+commits: [9f4335efba2677b8d45af235e45344c25338496e, 7807c51428d350b5f98d327c257f433de291366d, 28ccbab8222accdd69f7134f4421dc134d637312, 9fad5fe3e3e0ea3e77b108097286f45f7f2a013e, c6a57337bca6dabbf9a1c1b4c68a6602d883c23f, 48dc5c8e124a65e431061f6d4dd95feba0733f83, 9d6496ad3b81f230f83b1ed0bc779be4f5333965, 3565b3449b68812990cf3371713d414d57a3f653, cf3e15c185e8d03bfc8c61273452b63d77002069, 4c46d21040e5b7911e0ad460e05ff3a2ee332da0, 2016a9e7b7605ff3c1b4b1c79f334d62ebb4f669, 15a76f1ceb6d229ea49b850317f483ba8a7485f5, 8d2a828d4c7ac149389682b03af661a747434b96, 392970ba25a39e2ce8c9b19dfcfb539141bac9b1, 651065adb0c39b0b444545156e5737e941d3aed6, 64d8a62ed5717baf965d20761b3806da42d2ff84, 58f51e333adfcd7d49bfdb5a565a0f38194bdd5e, dd45b29b8b538f66a944c3a064ce8057bb4fef55, 7a3fe6dfbac866db293687ae3a1cb264812da889, d1297eb6828b9be372bb004db3f21a367a44c637, 96b3495af5afe952c452666008e28bf850905297, bb62e424140fcaf7af9a8f9ca8c7289875ce4029]
 created: 2026-12-14
 author: agent:claude
 tags: []
@@ -98,6 +98,19 @@ done ones. The project page's *Progress* lists this phase on one line.
   unknown in number
   Built in 58f51e3: Enter on a field lists its values, typing narrows them; a repository
   or `key=value` label nothing loaded has can be set as typed.
+- [x] 15. The Agents tab's session cards visible whole beside the preview, and the
+  preview's details as item 5 had them, above the conversation (the owner, 2026-12-16)
+  Built in 96b3495: the cards were laid out at the full width before the preview's split.
+- [x] 16. Tab changes tabs again; → or `l` moves into the preview and the shells sheet's
+  detail pane, ← `h` Esc back (the owner's choice, 2026-12-16); the sheet's detail scrolls,
+  copies its command and selects from it; the open session's hint names Ctrl-Y and Ctrl-V
+  Built in 96b3495.
+- [x] 17. A session moved to another account from the Agents list, not only from inside it
+  Built in 96b3495: `t`, the same picker as Ctrl-T.
+- [x] 18. A reload shown while it runs (`r`)
+  Built in 96b3495: fetched in the background, a spinner on the status line, "reloaded".
+- [x] 19. The app's home screen names the account each session runs under
+  Built in bb62e42; not yet seen on the phone.
 ## Notes
 - 2026-12-14: closed with only build items ticked, then opened again on the pre-review
   (REV-20261214-rkgzms T6): what only the owner can check is item 4. The migration was
