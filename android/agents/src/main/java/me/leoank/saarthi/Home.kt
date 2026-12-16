@@ -251,7 +251,11 @@ private fun SessionRow(s: SessionInfo, waiting: Int, machine: String?, tailnet: 
                     } else append(s.parentPath())
                     // The machine, and the tailnet its link came over (ADR-0076).
                     val where = listOfNotNull(machine, tailnet?.let(::netLabel)).joinToString(" ").ifEmpty { null }
-                    for (part in listOfNotNull(where, relative(s.startedMs), s.profile.ifEmpty { null })) append(" · $part")
+                    for (part in listOfNotNull(where, relative(s.startedMs))) append(" · $part")
+                    // The account it runs under (ADR-0086), as the TUI's cards show it.
+                    append(" · ")
+                    withStyle(SpanStyle(color = Flame.Soft)) { append(s.claudeToken.ifEmpty { "own login" }) }
+                    s.profile.ifEmpty { null }?.let { append(" · $it") }
                 },
                 style = MonoMeta,
                 color = Flame.Dim,

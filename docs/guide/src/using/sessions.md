@@ -16,7 +16,8 @@ The home screen is one list of live sessions across your machines, under the
 - **Working**, then **Ready**: the rest, busy or idle, newest first.
 
 A row shows the session's title, its state, `repository:branch` (or its folder), the
-machine and how long ago it started, and Claude's latest reply. On the right it says
+machine and how long ago it started, the Claude account it runs under (`own login` for the
+machine's own), and Claude's latest reply. On the right it says
 `run` for a session under `saarthi run`, `by you` for one this phone started, and `by`
 another client's or app's name (`by ctl`) for one it started through the hub.
 
