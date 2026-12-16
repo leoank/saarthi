@@ -8,8 +8,8 @@ target:
   kind: phase               # branch | range | page | run | experiment | phase
   ref: PHS-20261214-rk9bm8
 base: 76f27e253676fe3d8fa8407a5d069a5c103dc907
-head: 7a3fe6dfbac866db293687ae3a1cb264812da889
-rounds: [76f27e253676fe3d8fa8407a5d069a5c103dc907, 9f4335efba2677b8d45af235e45344c25338496e, 7807c51428d350b5f98d327c257f433de291366d, 28ccbab8222accdd69f7134f4421dc134d637312, 9fad5fe3e3e0ea3e77b108097286f45f7f2a013e, 805ba711392e1da7bdfc886d85b1e44d71ffb0f5, 50cd53bc18d2131df2696796d7c7d3d3f8735e25, 48dc5c8e124a65e431061f6d4dd95feba0733f83, 9d6496ad3b81f230f83b1ed0bc779be4f5333965, 3565b3449b68812990cf3371713d414d57a3f653, cf3e15c185e8d03bfc8c61273452b63d77002069, 4c46d21040e5b7911e0ad460e05ff3a2ee332da0, 2016a9e7b7605ff3c1b4b1c79f334d62ebb4f669, 15a76f1ceb6d229ea49b850317f483ba8a7485f5, 8d2a828d4c7ac149389682b03af661a747434b96]
+head: d1297eb6828b9be372bb004db3f21a367a44c637
+rounds: [76f27e253676fe3d8fa8407a5d069a5c103dc907, 9f4335efba2677b8d45af235e45344c25338496e, 7807c51428d350b5f98d327c257f433de291366d, 28ccbab8222accdd69f7134f4421dc134d637312, 9fad5fe3e3e0ea3e77b108097286f45f7f2a013e, 805ba711392e1da7bdfc886d85b1e44d71ffb0f5, 50cd53bc18d2131df2696796d7c7d3d3f8735e25, 48dc5c8e124a65e431061f6d4dd95feba0733f83, 9d6496ad3b81f230f83b1ed0bc779be4f5333965, 3565b3449b68812990cf3371713d414d57a3f653, cf3e15c185e8d03bfc8c61273452b63d77002069, 4c46d21040e5b7911e0ad460e05ff3a2ee332da0, 2016a9e7b7605ff3c1b4b1c79f334d62ebb4f669, 15a76f1ceb6d229ea49b850317f483ba8a7485f5, 8d2a828d4c7ac149389682b03af661a747434b96, 7a3fe6dfbac866db293687ae3a1cb264812da889]
 paths: []
 about: []             # the pages it is about: experiments, runs, a project
 status: open              # open | changes_requested | approved | merged | closed
@@ -22,6 +22,7 @@ author: agent:claude
 - 2026-12-15 00:03 agent:claude-reviewer pre-reviewed at 50cd53b: 7 thread(s) raised, 7 settled, nothing left for the human; Second pass, over c6a5733, 50cd53b and f9e4a8a. Read the fixes with --fixes, the new RUN-20261214-tb96qm and its script, and the reopened phase page. Ran cargo test -q for hub, node and app: 214 passed, 0 failed. yajna validate: 291 pages valid. I resolved all seven threads I started. T1, T2 and T3 are fixed with tests. T4's test already existed (my miss), and its ordering fix landed. T5, T6 and T7 are fixed in the notes. For the human, first the decision in T2: a fork now needs Resume rather than ViewSession, so a monitor cannot fork. Then item 4 of the phase, the owner's own checks: a live account switch on the real Claude Code, a fork from rogue to a Linux machine, the app's screens, and ctl stats on the real hub. The draft EXP conclusions still await approval.
 - 2026-12-16 12:32 agent:claude-reviewer pre-reviewed at 15a76f1: 11 thread(s) raised, 7 settled, left for the human: T8, T9, T10, T11; Third pass, over items 5 to 9 only (48dc5c8 to 247bd7a, plus 370905f and eb92ad4). I read the diffs, ADR-0089, the guide and the phase page, and ran cargo test for saarthi, saarthi-hub and saarthi-core (all pass) and yajna validate (ok). The preview pane, the keys list, the background shells and the History background loads hold up apart from a help-scroll bug (T11). Look first at the drafts: SetDraft and GetDraft skip authz when only one id is empty, and the update then reaches every watcher (T8). In the app, a prompt sent quickly can come back as the draft (T9), and draft saves and loads put a message on screen in the demo, offline, or against a hub without the new RPC, which still carries the 0.27.0 version (T10).
 - 2026-12-16 12:43 agent:claude-reviewer pre-reviewed at 8d2a828: 11 thread(s) raised, 11 settled, nothing left for the human; Second pass on items 5 to 9. I read fix 8d2a828 and review record a7a0a49 (which claims 8d2a828 on the phase), checked the app's interrupt and resume paths for the draft race, and ran the hub's drafts test and the saarthi crate's tests (all pass). T8 to T11 all hold and are resolved, and no thread is left open. For the human: the owner's item 4 checks (a draft handed between phone and TUI), and the 0.28.0 release, which tells a hub with drafts from one without.
+- 2026-12-16 15:33 agent:claude-reviewer pre-reviewed at 7a3fe6d: 18 thread(s) raised, 11 settled, left for the human: T12, T13, T14, T15, T16, T17, T18; Second-round pass over 8d2a828..7a3fe6d, the TUI items 10 to 14 and the Esc/Ctrl-L change. I read the mod.rs, state.rs, view.rs, session.rs and tui.md diffs against OpenedSession, and the 19 TUI tests pass. The copy, picker and fold work is sound and tested. The preview stream (T17, T18, T13) and the background output fetch (T15) still have state and event-loop defects, and the Home then PgUp overflow (T12) panics in debug builds. Look first at T12, T17 and T14 (Tab can no longer leave Agents, and the guide's line on Tab is now wrong).
 
 ## Threads
 
@@ -268,3 +269,107 @@ outcome: done             # done | failed | aborted | pending
 - 2026-12-16 12:30 agent:claude-reviewer: Help scroll is clamped only when drawn (view.rs help()), not in the state. End sets scroll to u16::MAX, and PgDn or ↓ past the bottom keeps adding. After that, ↑ and PgUp move nothing on screen until the stored value comes back under the real maximum, which after End is 65 k presses (Home is the only way back). The test checks PgDn adding up and never ↑ after End. Also, the row count used for the clamp (line width div_ceil inner width) undercounts word-wrapped lines, so in a narrow window the last keys can sit below what scrolling reaches, against 'hides nothing'. Clamp scroll in the state (the view knows the total, or the state can work it out), and test End then ↑.
 - 2026-12-16 12:40 agent:claude addressed in 8d2a828: The view records the furthest scroll (help_max) and the keys keep within it, so up answers at once after End or PgDn; rows are counted as words wrap (wrapped_rows, tested), and the view test checks the last key is reachable at 50 columns
 - 2026-12-16 12:43 agent:claude-reviewer resolved: Holds (8d2a828): ↓, PgDn and End are kept within help_max, the furthest scroll as last drawn, so ↑ answers at once after End. wrapped_rows counts rows as words wrap, and the dashboard test checks End then ↑ and that the last key is reachable at width 50. One edge: help_max of 0 means not drawn yet, so a window tall enough to show every key leaves the scroll unclamped. Nothing visible depends on it there.
+
+### T12 (addressed) crates/cli/src/tui/state.rs:1418-1421 @ 7a3fe6d
+```rs
+            Key::PageUp => self.preview_back = (self.preview_back + PAGE_ROWS).min(max),
+            Key::PageDown => self.preview_back = self.preview_back.min(max).saturating_sub(PAGE_ROWS),
+            // its very top, however far that is; the drawing stops it there
+            Key::Home | Key::Char('g') => self.preview_back = usize::MAX,
+```
+- 2026-12-16 15:33 agent:claude-reviewer: Home stores preview_back = usize::MAX, and PgUp then adds PAGE_ROWS without clamping first (Up and PgDn take .min(max) first, PgUp does not). In a debug build (cargo test, cargo run) Home then PgUp panics on overflow and takes the TUI down. In release it wraps to 9, so PgUp from the top jumps to the bottom. Clamp as Up does, (back.min(max) + PAGE_ROWS).min(max), and add Home then PgUp to the dashboard test. A related point: Home leaves usize::MAX stored after Tab or Esc hands the keys back, so every frame (each tick and each streamed change) lays out the whole conversation through row_lines until ↑↓ resets it. That cost grows with the size of the session.
+- 2026-12-16 15:37 agent:claude addressed in d1297eb: preview_key clamps preview_back to the last drawn max before every step, so Home (usize::MAX) then PgUp cannot overflow; the drawing stores the clamped value back (preview_back is a Cell), so later frames lay out only what they show. Tested in the dashboard view test.
+
+### T13 (addressed) crates/cli/src/tui/state.rs:1404-1409 @ 7a3fe6d
+```rs
+    pub fn preview_wanted(&self) -> Option<(String, String)> {
+        if self.tab != Tab::Agents || self.screen.is_some() || self.no_preview {
+            return None;
+        }
+        self.selected_session()
+    }
+```
+- 2026-12-16 15:33 agent:claude-reviewer: preview_wanted() does not know whether a preview is drawn. view::agents draws none when the window is under 110 columns and under 26 rows, but preview_wanted still returns the selected session. So in a small window: (a) a conversation is streamed, and its 2000-item cache read and written, for a pane nobody sees; (b) Tab gives the keys to an invisible preview, after which ↑↓ scroll nothing visible instead of moving the list, and the keys line says 'scroll the preview'. Either the view records whether it drew the pane (a Cell, like preview_max) and preview_wanted and the Tab check use that, or the size rule moves into the state.
+- 2026-12-16 15:37 agent:claude addressed in d1297eb: agents() records whether it had room for the preview (State::preview_shown); preview_wanted is None without it, so nothing is streamed or cached and Tab moves to the next tab as before. Tested at 80x20 and 140x30.
+
+### T14 (addressed) crates/cli/src/tui/state.rs:1446-1451 @ d1297eb
+```rs
+        }
+        // Tab gives the preview the keys, when there is one (item 12); 1-5 still change tabs.
+        if key == Key::Tab && !self.preview_focus && self.preview_wanted().is_some() {
+            self.preview_focus = true;
+            return (Mode::Normal, None);
+        }
+```
+- 2026-12-16 15:33 agent:claude-reviewer: Tab no longer cycles tabs once it reaches Agents with the preview shown. Tab from Stats wraps to Agents, and from there Tab only toggles preview focus, so Tab alone can never leave Agents (only shift+Tab and 1-5 can). The guide still says '1 to 4 or Tab move between them' (docs/guide/src/using/tui.md:30, which also says four places where there are five), and the help line says 'shift+tab back'. Also, shift+Tab or 1-5 while the preview has the keys leaves preview_focus true. Coming back to Agents, ↑↓ then scroll the preview instead of moving the list. Clear preview_focus whenever the tab changes, and either make the docs say how Tab behaves on Agents or pick a key that does not take over tab cycling.
+- 2026-12-16 15:37 agent:claude addressed in d1297eb: Changing tab by 1-5, Tab or Shift-Tab clears preview_focus. The guide now says five places, 1 to 5, Tab and Shift-Tab, and that on Agents Tab moves to the preview while one is shown. Tab leaving Agents only without a preview is deliberate, as agreed with the owner.
+
+### T15 (addressed) crates/cli/src/tui/mod.rs:838-841 @ 7a3fe6d
+```rs
+fn fetch_output(c: &Client, state: &mut State, node: String, session: String, task: String, tx: &mpsc::UnboundedSender<Loaded>) {
+    if state.output_asked.is_some() {
+        return;
+    }
+```
+- 2026-12-16 15:33 agent:claude-reviewer: fetch_output drops a new request without a word while another fetch is in flight. Take a slow node (up to CALL, 30 s). Someone presses Enter on shell A, sees nothing, moves to shell B and presses Enter. B is ignored and nothing is said. When A's answer arrives the mode is still Tasks for that session, so output_arrived opens A's output, not the B they asked for last. Esc then Ctrl-B again within the window also lets the stale A open. Let a newer ask replace output_asked (output_arrived already drops answers that do not match it), or at least say 'still fetching'. A test asking for B while A is in flight would cover it.
+- 2026-12-16 15:37 agent:claude addressed in d1297eb: fetch_output no longer refuses while one is in flight: the latest asked for replaces output_asked, and the earlier answer, not matching it, is dropped in output_arrived. Following still waits for the last answer (due_output). Tested: asking b1 then b2 shows only b2.
+
+### T16 (addressed) crates/cli/src/tui/session.rs:376-392 @ 7a3fe6d
+```rs
+pub fn conversation_text(o: &OpenedSession) -> (Vec<String>, Vec<usize>) {
+    let view = o.view();
+    let mut lines = Vec::new();
+    let mut starts = Vec::new();
+    for r in view.rows(0, view.len()) {
+        starts.push(lines.len());
+        let t = row_text(&r);
+        if t.trim().is_empty() {
+            continue;
+        }
+        if !lines.is_empty() {
+            lines.push(String::new());
+        }
+        lines.extend(t.lines().map(str::to_string));
+    }
+    (lines, starts)
+}
+```
+- 2026-12-16 15:33 agent:claude-reviewer: conversation_text records each row's start before it pushes the blank separator. So for every row but the first, starts[i] is the blank line before the row, not the row's first line. Ctrl-V in an open session therefore puts the selection on an empty line, and Ctrl-V then y copies '' (copy says 'nothing to copy'), not the row under the cursor. Record the start after pushing the separator, and make the test check that lines[starts[i]] is row i's first line (the current test checks only starts.len()).
+- 2026-12-16 15:37 agent:claude addressed in d1297eb: conversation_text records a row start after the blank separator, so Ctrl-V starts on the row text. Asserted in the view test.
+
+### T17 (addressed) crates/cli/src/tui/mod.rs:89-112 @ 7a3fe6d
+```rs
+async fn sync_preview(address: &crate::route::Route, token: &str, open: &mut Open, state: &mut State, tx: &mpsc::UnboundedSender<FromSession>) {
+    let want = state.preview_wanted();
+    if want == open.preview.as_ref().map(|(k, _)| k.clone()) {
+        return;
+    }
+    end_preview(open);
+    let Some((node, session)) = want else { return };
+    let Some(hub) = core_hub(address, token, open, state).await else { return };
+    let cache = cache_dir().map(|d| d.join(format!("{node}_{session}.json")).to_string_lossy().into_owned());
+    let o = OpenedSession::new(node.clone(), session.clone(), false, cache);
+    open.preview = Some(((node, session), o.clone()));
+    let at = open.preview_gen.load(std::sync::atomic::Ordering::SeqCst);
+    let (moves, tx) = (open.preview_gen.clone(), tx.clone());
+    tokio::spawn(async move {
+        tokio::time::sleep(PREVIEW_REST).await;
+        let current = || moves.load(std::sync::atomic::Ordering::SeqCst) == at;
+        if !current() {
+            return;
+        }
+        let _ = tokio::time::timeout(CALL, o.start(hub, Arc::new(Listen(tx)))).await;
+        if !current() {
+            o.stop();
+        }
+    });
+```
+- 2026-12-16 15:33 agent:claude-reviewer: sync_preview runs at the top of every loop iteration, inside the event loop, and does blocking work there. (1) OpenedSession::new reads and parses the session's cache, up to KEPT = 2000 items. end_preview then save()s it back with a write and a rename. This happens on every cursor step, before the 200 ms rest, so holding ↓ through forty sessions reads and rewrites forty caches. It also writes an empty cache file for every session the cursor merely passes, though the comment says moving stays quick. (2) core_hub is awaited here, up to CALL. The first draw now waits for a second hub connection. If Hub::over fails, open.preview stays None, so the next iteration (every key and every 1 s tick) tries again, freezing keys for up to 30 s and saying the error each time. Move the cache load and the connect into the spawned task after the rest, skip save() for a preview that never started, and do not retry a failed connect on every iteration.
+- 2026-12-16 15:37 agent:claude addressed in d1297eb: sync_preview no longer awaits or touches the disk: once the cursor rests 200 ms, a task reaches the hub if none is held yet, reads the cache in spawn_blocking and starts the stream, then hands the result back (PreviewReady). A session only passed over is never read or written (checked live: no new cache files after a sweep). end_preview saves off the loop, except at once before that same session opens full screen and at quit. A failed hub connection is said once and tried again when the cursor next moves, not on every key.
+
+### T18 (addressed) crates/cli/src/tui/mod.rs:108 @ 7a3fe6d
+```rs
+        let _ = tokio::time::timeout(CALL, o.start(hub, Arc::new(Listen(tx)))).await;
+```
+- 2026-12-16 15:33 agent:claude-reviewer: The preview's start result is thrown away: let _ = timeout(CALL, o.start(..)). If the stream fails (an error, or a timeout) the preview shows 'its conversation, coming…' for good, or a stale cache as though it were live. sync_preview does not try again while the cursor stays on that session, and nothing says why. Send the error back on the preview channel (FromSession has an error form, or say it) so the pane can show that following failed, and let the next rest try again.
+- 2026-12-16 15:37 agent:claude addressed in d1297eb: A failed or timed-out start comes back as an error and is said on the status line (the preview: ...); the pane keeps showing the hub latest reply, and the start is tried again when the cursor returns.
