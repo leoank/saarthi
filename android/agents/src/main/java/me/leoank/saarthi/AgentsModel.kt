@@ -471,8 +471,10 @@ class AgentsModel(val conn: Connection) {
     var taskOutput by mutableStateOf<TaskOutput?>(null)
         private set
 
-    fun loadTaskOutput(s: SessionInfo, taskId: String) {
-        taskOutput = null
+    /** What a background shell wrote; `again` keeps what is shown until the new answer comes,
+     *  for a running shell followed as it writes. */
+    fun loadTaskOutput(s: SessionInfo, taskId: String, again: Boolean = false) {
+        if (!again) taskOutput = null
         conn.withHub { taskOutput = it.taskOutput(s.nodeId, s.id, taskId) }
     }
 

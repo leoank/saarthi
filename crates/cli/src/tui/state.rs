@@ -228,6 +228,11 @@ pub struct StatsView {
 /// Labels to set, and keys to remove.
 pub type LabelChanges = (Vec<(String, String)>, Vec<String>);
 
+/// Now, in milliseconds since the epoch.
+fn now_ms() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
+}
+
 /// `key=value` words to set and `-key` words to remove; an error names a word that is
 /// neither.
 pub fn parse_labels(text: &str) -> Result<LabelChanges, String> {
@@ -336,6 +341,8 @@ pub struct State {
     pub stats: StatsView,
     /// The Agents tab's preview pane hidden (`v`, phase PHS-20261214-rk9bm8 item 5).
     pub no_preview: bool,
+    /// When a shell's output shown in full was last fetched.
+    pub output_fetched_ms: i64,
 }
 
 /// The History tab (phase item 9): the sessions the hub pages out, newest first, by day, or a
@@ -883,13 +890,35 @@ impl State {
     }
 
     /// A session's background shells, as the hub last said.
+    /// A session's background shells: the running first, then the latest started (item 8).
     pub fn tasks(&self, node: &str, session: &str) -> Vec<BackgroundTask> {
-        self.sessions.get(&(node.to_string(), session.to_string())).map(|s| s.background_tasks.clone()).unwrap_or_default()
+        let mut tasks = self.sessions.get(&(node.to_string(), session.to_string())).map(|s| s.background_tasks.clone()).unwrap_or_default();
+        tasks.sort_by_key(|t| (t.status != "running", std::cmp::Reverse(t.started_ms)));
+        tasks
     }
 
-    /// Shows what a background shell wrote, from its end, as the hub answered.
+    /// Shows what a background shell wrote, from its end, as the hub answered; fetched again
+    /// for the shell already shown, where it was scrolled to stays.
     pub fn show_output(&mut self, node: String, session: String, task: String, text: String, truncated: bool) {
-        self.mode = Some(Mode::Output { node, session, task, text, truncated, back: 0 });
+        let back = match self.mode() {
+            Mode::Output { task: shown, back, .. } if *shown == task => *back,
+            _ => 0,
+        };
+        self.mode = Some(Mode::Output { node, session, task, text, truncated, back });
+        self.output_fetched_ms = now_ms();
+    }
+
+    /// What a running shell shown in full wrote, asked again every few seconds, so its
+    /// output moves as a terminal's would (item 8).
+    pub fn due_output(&mut self, now_ms: i64) -> Option<Action> {
+        let Mode::Output { node, session, task, .. } = self.mode() else { return None };
+        let (node, session, task) = (node.clone(), session.clone(), task.clone());
+        let running = self.tasks(&node, &session).iter().any(|t| t.id == task && t.status == "running");
+        if !running || now_ms - self.output_fetched_ms < 3_000 {
+            return None;
+        }
+        self.output_fetched_ms = now_ms;
+        Some(Action::TaskOutput { node, session, task })
     }
 
     pub fn say(&mut self, text: impl Into<String>, error: bool) {
@@ -2075,17 +2104,25 @@ mod tests {
         let shell = |id: &str, status: &str| BackgroundTask { id: id.into(), status: status.into(), kind: "shell".into(), ..Default::default() };
         s.sessions.get_mut(&("a".into(), "s2".into())).unwrap().background_tasks = vec![shell("b1", "completed"), shell("b2", "running")];
         s.key(Key::Ctrl('b'));
-        assert_eq!(s.key(Key::Char('s')), None, "an ended one is not stopped");
-        s.key(Key::Down);
+        // the running one first (item 8)
         let (a, s2, b2) = ("a".to_string(), "s2".to_string(), "b2".to_string());
         assert_eq!(s.key(Key::Char('s')), Some(Action::StopTask { node: a.clone(), session: s2.clone(), task: b2.clone() }));
+        s.key(Key::Down);
+        assert_eq!(s.key(Key::Char('s')), None, "an ended one is not stopped");
+        s.key(Key::Up);
         assert_eq!(s.key(Key::Enter), Some(Action::TaskOutput { node: a.clone(), session: s2.clone(), task: b2.clone() }));
         s.show_output(a.clone(), s2.clone(), b2.clone(), "tick 1\ntick 2\n".into(), false);
         s.key(Key::Up);
         assert!(matches!(s.mode(), Mode::Output { back: 1, .. }));
         assert_eq!(s.key(Key::Char('r')), Some(Action::TaskOutput { node: a.clone(), session: s2.clone(), task: b2.clone() }));
+        // it follows a running shell: asked again after three seconds, its scroll kept
+        let fetched = s.output_fetched_ms;
+        assert_eq!(s.due_output(fetched + 1_000), None);
+        assert_eq!(s.due_output(fetched + 3_000), Some(Action::TaskOutput { node: a.clone(), session: s2.clone(), task: b2.clone() }));
+        s.show_output(a.clone(), s2.clone(), b2.clone(), "tick 1\ntick 2\ntick 3\n".into(), false);
+        assert!(matches!(s.mode(), Mode::Output { back: 1, .. }));
         s.key(Key::Esc);
-        assert_eq!(s.mode(), &Mode::Tasks { node: a, session: s2, at: 1 });
+        assert_eq!(s.mode(), &Mode::Tasks { node: a, session: s2, at: 0 });
         s.key(Key::Esc);
         // esc clears what is typed, then goes back
         s.key(Key::Char('z'));

@@ -244,7 +244,12 @@ pub async fn run(route: &crate::route::Route, token: &str) -> Result<()> {
                         state.tokens = t;
                     }
                 }
-                _ = tick.tick() => {}
+                _ = tick.tick() => {
+                    // A running shell's output, shown in full, moves on by itself.
+                    if let Some(a) = state.due_output(saarthi_node::outbox::now_ms()) {
+                        perform(&mut c, &mut state, a).await;
+                    }
+                }
             }
         }
     }

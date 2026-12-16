@@ -201,9 +201,13 @@ switched from here.
 
 When Claude runs a command in the background (a dev server, a long build, a watch, or a
 command moved there after its two minutes), the session counts as working on Home while it
-runs, and a line above the prompt bar counts them: *● 1 shell running · 2 ended*. Tap it for the list, latest
-first, each with its command and state; tap one for the end of what it wrote (the last 64 KB),
-*Again* to fetch it anew, and *Stop* while it runs. A session started from the app stops it at
+runs, and a line above the prompt bar names the one running longest, what it does and for
+how long, and how many more run: *● Run the test suite · running 4m · +1 running*. Tap it
+for the list, running shells first: each with what Claude said it does, its whole command,
+whether it is running, done (✓), failed (✗) or stopped (■), and how long it ran, with *Stop*
+beside a running one. Tap one for its command, which you can select and copy, and the end
+of what it wrote (the last 64 KB), followed every three seconds while it runs; *No wrap*
+shows long lines as a terminal does, *Again* fetches it anew, and *Stop* stops it. A session started from the app stops it at
 once; any other is sent a prompt asking Claude to stop it, as Claude Code offers no other way
 in from outside its terminal, so it stops at Claude's next turn. The list keeps the running
 shells and the latest ten that ended; a terminal session lists one only once Claude has

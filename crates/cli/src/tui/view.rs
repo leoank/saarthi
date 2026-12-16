@@ -27,7 +27,7 @@ pub fn draw(f: &mut Frame, s: &State, open: Option<&saarthi_core::opened::Opened
         let session = s.sessions.get(&(sc.node.clone(), sc.session.clone()));
         let waiting: Vec<_> = s.waiting().into_iter().filter(|(n, p)| n == &sc.node && p.session_id == sc.session).map(|(_, p)| p).collect();
         super::session::draw(f, main, sc, s.mode(), o, session, &waiting, now_ms);
-        overlay(f, s);
+        overlay(f, s, now_ms);
         return;
     }
     let [top, rule, main, status, keys] = Layout::vertical([
@@ -49,7 +49,7 @@ pub fn draw(f: &mut Frame, s: &State, open: Option<&saarthi_core::opened::Opened
     }
     f.render_widget(Paragraph::new(status_line(s, now_ms)), status);
     f.render_widget(Paragraph::new(keys_line(s)).dim(), keys);
-    overlay(f, s);
+    overlay(f, s, now_ms);
 }
 
 /// The brand, the tabs and, at the right, the hub and its link.
@@ -865,7 +865,28 @@ fn help(f: &mut Frame, s: &State, scroll: u16) {
     f.render_widget(text.block(block).scroll((scroll, 0)), area);
 }
 
-fn overlay(f: &mut Frame, s: &State) {
+/// A shell's status as a mark and its colour.
+fn task_mark(status: &str) -> (&'static str, Color) {
+    match status {
+        "running" => ("●", ACCENT),
+        "completed" => ("✓", Color::Green),
+        "failed" => ("✗", Color::Red),
+        "killed" | "stopped" => ("■", Color::Yellow),
+        _ => ("○", Color::DarkGray),
+    }
+}
+
+/// How long a shell has run, or ran: `running 4m`, `ran 12s`, or when it started.
+fn task_took(t: &saarthi_proto::event::v1::BackgroundTask, now_ms: i64) -> String {
+    match (t.status.as_str(), t.ended_ms) {
+        ("running", _) if t.started_ms > 0 => format!("running {}", span(now_ms - t.started_ms)),
+        (_, end) if end > 0 && t.started_ms > 0 => format!("ran {}", span(end - t.started_ms)),
+        _ if t.started_ms > 0 => format!("from {}", ago(t.started_ms, now_ms)),
+        _ => String::new(),
+    }
+}
+
+fn overlay(f: &mut Frame, s: &State, now_ms: i64) {
     match s.mode() {
         Mode::Normal => {}
         Mode::Help { scroll } => help(f, s, *scroll),
@@ -1030,37 +1051,80 @@ fn overlay(f: &mut Frame, s: &State) {
             popup(f, &format!("{name} starts on"), lines, 40, h);
         }
         Mode::Tasks { node, session, at } => {
-            let width = 90.min(f.area().width.saturating_sub(4));
-            let lines: Vec<Line> = s
-                .tasks(node, session)
+            // The shells, running first, and the one under the cursor in full beside them.
+            let tasks = s.tasks(node, session);
+            let area = f.area();
+            let area = Rect { x: area.x + 2, y: area.y + 1, width: area.width.saturating_sub(4), height: area.height.saturating_sub(3) };
+            let block = Block::bordered().border_type(BorderType::Rounded).title(format!(" Background shells · {} running ", tasks.iter().filter(|t| t.status == "running").count()));
+            let inner = block.inner(area);
+            f.render_widget(Clear, area);
+            f.render_widget(block, area);
+            let [list_area, detail_area] = if inner.width >= 100 {
+                Layout::horizontal([Constraint::Percentage(45), Constraint::Percentage(55)]).areas(inner)
+            } else {
+                Layout::vertical([Constraint::Percentage(45), Constraint::Percentage(55)]).areas(inner)
+            };
+            let row_w = list_area.width.saturating_sub(4) as usize;
+            let rows: Vec<Line> = tasks
                 .iter()
                 .enumerate()
                 .map(|(k, t)| {
-                    let what = if t.command.is_empty() { &t.description } else { &t.command };
-                    let what: String = what.lines().next().unwrap_or_default().chars().take(width.saturating_sub(18) as usize).collect();
-                    let mark = if t.status == "running" { "●" } else { "○" };
+                    let what = if t.description.is_empty() { t.command.lines().next().unwrap_or_default().to_string() } else { t.description.clone() };
+                    let (mark, color) = task_mark(&t.status);
+                    let took = task_took(t, now_ms);
+                    let room = row_w.saturating_sub(took.chars().count() + 4);
+                    let what: String = if what.chars().count() > room { format!("{}…", what.chars().take(room.saturating_sub(1)).collect::<String>()) } else { what };
                     let line = Line::from(vec![
-                        Span::raw(format!("{} {mark} ", if k == *at { "▸" } else { " " })),
-                        Span::raw(format!("{:<10}", t.status)).dim(),
-                        Span::raw(what),
+                        Span::raw(if k == *at { "▸ " } else { "  " }),
+                        Span::raw(format!("{mark} ")).fg(color),
+                        Span::raw(format!("{what:<room$}  ")),
+                        Span::raw(took).dim(),
                     ]);
-                    if k == *at { line.fg(ACCENT).bold() } else { line }
+                    if k == *at { line.bold() } else { line }
                 })
                 .collect();
-            let h = lines.len() as u16 + 2;
-            popup(f, "Background shells", lines, width, h);
+            f.render_widget(Paragraph::new(rows), list_area);
+            if let Some(t) = tasks.get((*at).min(tasks.len().saturating_sub(1))) {
+                let (mark, color) = task_mark(&t.status);
+                let mut lines = vec![
+                    Line::from(vec![Span::raw(format!("{mark} {}", t.status)).fg(color).bold(), Span::raw(format!(" · {}", task_took(t, now_ms))).dim()]),
+                ];
+                if !t.description.is_empty() {
+                    lines.push(Line::from(t.description.clone()));
+                }
+                lines.push(Line::from(""));
+                if t.command.is_empty() {
+                    lines.push(Line::from("its command is not known yet: the node learns it at the turn's end").dim());
+                } else {
+                    lines.extend(t.command.lines().map(|l| Line::from(l.to_string()).fg(ACCENT)));
+                }
+                lines.push(Line::from(""));
+                lines.push(Line::from(format!("started {} · {} {}", ago(t.started_ms, now_ms), t.kind, t.id)).dim());
+                lines.push(Line::from(if t.status == "running" { "⏎ what it writes, as it writes · s stop it" } else { "⏎ what it wrote" }).dim());
+                let detail = Block::default().borders(Borders::LEFT).border_style(Style::new().dim()).padding(Padding::horizontal(1));
+                f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }).block(detail), detail_area);
+            }
         }
-        Mode::Output { task, text, truncated, back, .. } => {
+        Mode::Output { node, session, task, text, truncated, back } => {
             let area = f.area();
             let (w, h) = (area.width.saturating_sub(4), area.height.saturating_sub(4));
             let all: Vec<&str> = text.lines().collect();
-            let shown = h.saturating_sub(2) as usize;
+            let shown = h.saturating_sub(3) as usize;
             let end = all.len().saturating_sub(*back).max(shown.min(all.len()));
-            let mut lines: Vec<Line> = all[end.saturating_sub(shown)..end].iter().map(|l| Line::from(l.to_string())).collect();
+            let t = s.tasks(node, session).into_iter().find(|t| &t.id == task);
+            let mut lines = Vec::new();
+            if let Some(t) = &t {
+                let (mark, color) = task_mark(&t.status);
+                let cmd = t.command.lines().next().unwrap_or(&t.description).to_string();
+                let live = if t.status == "running" { " · following" } else { "" };
+                lines.push(Line::from(vec![Span::raw(format!("{mark} {} · {}{live}  ", t.status, task_took(t, now_ms))).fg(color), Span::raw(cmd).fg(ACCENT)]));
+            }
+            lines.extend(all[end.saturating_sub(shown)..end].iter().map(|l| Line::from(l.to_string())));
             if all.is_empty() {
                 lines.push(Line::from("(nothing yet)").dim());
             }
-            let title = if *truncated { format!("{task} · its end") } else { task.clone() };
+            let name = t.as_ref().map(|t| if t.description.is_empty() { task.clone() } else { t.description.clone() }).unwrap_or_else(|| task.clone());
+            let title = if *truncated { format!("{name} · its end") } else { name };
             popup(f, &title, lines, w, h);
         }
         Mode::New(form) => {
