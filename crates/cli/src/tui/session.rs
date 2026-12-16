@@ -278,10 +278,31 @@ fn row_lines(r: &Row, open: bool, working: bool, cwd: &str, width: usize, now_ms
                 }
             }
             out.extend(call);
+            // Three tools drawn as Claude Code draws them (item 25); their results are in the
+            // drawing, not under it.
+            match item.tool.as_str() {
+                "AskUserQuestion" => {
+                    out.extend(questions(item.detail.as_deref().unwrap_or_default(), r.result.as_ref().map(|res| res.text.as_str()), width));
+                    return out;
+                }
+                "TodoWrite" => {
+                    out.extend(todos(item.detail.as_deref().unwrap_or_default(), width));
+                    return out;
+                }
+                _ => {}
+            }
             if open
                 && let Some(d) = &item.detail
             {
                 out.extend(whole(d, Style::new().dim(), width));
+            }
+            // A subagent's report, longer folded than a tool's output: it is what it found.
+            if item.tool == "Agent"
+                && let Some(res) = &r.result
+                && !open
+            {
+                out.extend(report(res, width));
+                return out;
             }
             if let Some(res) = &r.result {
                 match &res.diff {
@@ -346,6 +367,90 @@ pub fn tail_lines(o: &OpenedSession, session: Option<&Session>, width: usize, wa
     // a row's leading blank line at the very top only wastes a line
     while out.first().is_some_and(|l| l.width() == 0) {
         out.remove(0);
+    }
+    out
+}
+
+/// An AskUserQuestion's questions and options (the core's detail), the option picked for
+/// each marked ✔ once `result` has the answers, or a note that it waits for one.
+fn questions(detail: &str, result: Option<&str>, width: usize) -> Vec<Line<'static>> {
+    let answers = result.map(saarthi_core::conversation::question_answers).unwrap_or_default();
+    let mut out = Vec::new();
+    let mut picked: Vec<String> = Vec::new();
+    for line in detail.lines() {
+        if line.is_empty() {
+            out.push(Line::from(""));
+            continue;
+        }
+        match line.strip_prefix("  ") {
+            // an option: `1. label — description`
+            Some(opt) => {
+                let label = opt.split_once(". ").map(|(_, l)| l).unwrap_or(opt);
+                let label = label.split(" — ").next().unwrap_or(label);
+                let chosen = picked.iter().any(|a| a == label);
+                let (mark, style) = if chosen { ("✔ ", Style::new().fg(Color::Green).bold()) } else { ("  ", Style::new().dim()) };
+                out.extend(wrap(&[(opt.to_string(), style)], width, Span::styled(format!("     {mark}"), style), Span::raw("       ")));
+            }
+            // a question: what was answered to it, split into its picks
+            None => {
+                let q = line.split_once(": ").map(|(_, q)| q).unwrap_or(line).trim_end_matches(" (any of them)");
+                picked = answers.iter().filter(|(aq, _)| aq == q).flat_map(|(_, a)| a.split(", ").map(str::to_string)).collect();
+                out.extend(wrap(&[(line.to_string(), Style::new().bold())], width, Span::raw("  ⎿  ").dim(), Span::raw("     ")));
+                // an answer in the person's own words, not one of the options
+                let own: Vec<&String> = picked.iter().filter(|p| !detail.contains(&format!(". {p}"))).collect();
+                for a in own {
+                    out.extend(wrap(&[(a.clone(), Style::new().fg(Color::Green).bold())], width, Span::raw("     ✔ ").fg(Color::Green), Span::raw("       ")));
+                }
+            }
+        }
+    }
+    if result.is_none() {
+        out.push(Line::from(vec![Span::raw("     "), Span::raw("waiting for an answer").fg(Color::Yellow).italic()]));
+    }
+    out
+}
+
+/// TodoWrite's list as Claude Code shows it: ☒ done, ◼ under way, ☐ to do.
+fn todos(detail: &str, width: usize) -> Vec<Line<'static>> {
+    detail
+        .lines()
+        .enumerate()
+        .flat_map(|(k, l)| {
+            let (mark, text, style) = if let Some(t) = l.strip_prefix("[x] ") {
+                ("☒ ", t, Style::new().dim().add_modifier(Modifier::CROSSED_OUT))
+            } else if let Some(t) = l.strip_prefix("[~] ") {
+                ("◼ ", t, Style::new().bold())
+            } else {
+                ("☐ ", l.strip_prefix("[ ] ").unwrap_or(l), Style::new())
+            };
+            let lead = if k == 0 { "  ⎿  " } else { "     " };
+            wrap(&[(text.to_string(), style)], width, Span::styled(format!("{lead}{mark}"), style), Span::raw("       "))
+        })
+        .collect()
+}
+
+/// Lines of a subagent's report shown before it is opened.
+const REPORT_LINES: usize = 8;
+
+/// A subagent's report under its call, its first lines as Markdown.
+fn report(res: &Item, width: usize) -> Vec<Line<'static>> {
+    if res.error {
+        return output(res, false, width);
+    }
+    let md = markdown(res.text.trim(), width.saturating_sub(5));
+    let n = md.len();
+    let mut out: Vec<Line<'static>> = md
+        .into_iter()
+        .take(REPORT_LINES)
+        .enumerate()
+        .map(|(k, l)| {
+            let mut spans = vec![Span::raw(if k == 0 { "  ⎿  " } else { "     " }).dim()];
+            spans.extend(l.spans);
+            Line::from(spans)
+        })
+        .collect();
+    if n > REPORT_LINES {
+        out.extend(more(n - REPORT_LINES, width));
     }
     out
 }
@@ -855,5 +960,23 @@ mod tests {
             vec!["", "⏺ Ran cargo test", "  ⎿  a", "     b", "     c", "     … +2 lines (⏎ to expand)"]
         );
         assert_eq!(text(&row_lines(&row, true, false, "", 40, 0)).len(), 7);
+    }
+
+    /// AskUserQuestion, TodoWrite and Agent as Claude Code draws them (item 25).
+    #[test]
+    fn a_question_a_todo_list_and_a_subagent_are_drawn_as_claude_code_draws_them() {
+        let call = |tool: &str, text: &str, detail: &str| Item { seq: 1, time_ms: 0, role: Role::Tool, tool: tool.into(), text: text.into(), detail: Some(detail.into()), diff: None, error: false };
+        let result = |text: &str| Item { seq: 2, time_ms: 0, role: Role::ToolResult, tool: String::new(), text: text.into(), detail: None, diff: None, error: false };
+        let row = |item: Item, result: Option<Item>| Row { kind: RowKind::Shown, key: "1-1".into(), item, result, turn_start: 1, open: false, summary: None, caption_ms: None };
+        let ask = call("AskUserQuestion", "Who?", "Principal: Who?\n  1. Machine — per backend\n  2. User");
+        let open = text(&row_lines(&row(ask.clone(), None), false, false, "", 60, 0));
+        assert_eq!(open[2..], ["  ⎿  Principal: Who?", "       1. Machine — per backend", "       2. User", "     waiting for an answer"]);
+        let done = text(&row_lines(&row(ask, Some(result(r#"User has answered your questions: "Who?"="User". You can now continue."#))), false, false, "", 60, 0));
+        assert_eq!(done[2..], ["  ⎿  Principal: Who?", "       1. Machine — per backend", "     ✔ 2. User"]);
+        let todo = text(&row_lines(&row(call("TodoWrite", "2 todos", "[x] read\n[~] write\n[ ] test"), Some(result("ok"))), false, false, "", 60, 0));
+        assert_eq!(todo[2..], ["  ⎿  ☒ read", "     ◼ write", "     ☐ test"]);
+        let report = (1..=12).map(|k| format!("line {k}")).collect::<Vec<_>>().join("\n\n");
+        let agent = text(&row_lines(&row(call("Agent", "Find it", "the prompt"), Some(result(&report))), false, false, "", 60, 0));
+        assert!(agent.contains(&"  ⎿  line 1".to_string()) && agent.last().unwrap().contains("(⏎ to expand)"), "{agent:?}");
     }
 }

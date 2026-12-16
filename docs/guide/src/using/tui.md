@@ -79,14 +79,15 @@ next, then all again. The list stays while the hub answers, and keys work meanwh
   cursor shows its accounts, models and effort, and how far the agent went on its own. See
   [Labels and statistics](statistics.md).
 
-The line above the keys says what just happened, or else each account's usage.
-
 ## A session's conversation
 
 Enter on a session opens it full screen, the way Claude Code's own terminal shows a
 conversation (and the app follows it): your prompts after `❯` on a band, Claude's replies
 after `⏺` with their Markdown, each tool call as `⏺` and what it did, with `⎿` and the first
-lines of its output under it (an edit's diff at once), thinking as `✻ Thinking…`, and each
+lines of its output under it (an edit's diff at once), a question Claude asked
+(AskUserQuestion) with every question and its options, the one picked marked ✔ or *waiting
+for an answer*, a task list (TodoWrite) as ☒ done, ◼ under way and ☐ to do, a subagent's
+task with the first lines of its report, thinking as `✻ Thinking…`, and each
 finished turn folded under a line such as *✻ Worked for 2m 36s · 2 edits · 3 reads*,
 keeping its last reply in view. It follows the session live and stays at the end while you
 do; move up and it stays where you are. A reply taller than the window scrolls line by line.

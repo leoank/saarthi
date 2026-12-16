@@ -27,8 +27,9 @@ const HEADLINE_CHARS: usize = 4000;
 /// and streams only the events after them, so raise this whenever an event would now become
 /// different items: the app drops a session's cache written under another number and reads
 /// the session again. 2: a compaction's summary is its own item, no longer a prompt. 3: a tool
-/// call's headline is kept whole, no longer cut at 200 characters.
-pub const ITEMS_VERSION: u32 = 3;
+/// call's headline is kept whole, no longer cut at 200 characters. 4: an AskUserQuestion's
+/// detail lists every question with its options.
+pub const ITEMS_VERSION: u32 = 4;
 
 #[derive(Debug, Clone, PartialEq, uniffi::Enum)]
 pub enum Role {
@@ -648,6 +649,32 @@ fn strip_ansi(s: &str) -> String {
 }
 
 /// A tool call as (short name, the one input a person cares about, the rest worth a look).
+/// The answers in an AskUserQuestion's result, as Claude Code writes them: `User has
+/// answered your questions: "question"="answer", "question"="answer". ...`; (question,
+/// answer) pairs, an answer of several picks joined by ", ".
+pub fn question_answers(result: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let mut rest = result;
+    while let Some(start) = rest.find('"') {
+        let after = &rest[start + 1..];
+        let Some(mid) = after.find("\"=\"") else { break };
+        let question = &after[..mid];
+        let tail = &after[mid + 3..];
+        // the answer ends at the quote before `, "`, `. ` or the end
+        let end = tail
+            .match_indices('"')
+            .map(|(i, _)| i)
+            .find(|&i| {
+                let next = &tail[i + 1..];
+                next.is_empty() || next.starts_with(", \"") || next.starts_with('.') || next.starts_with(' ')
+            })
+            .unwrap_or(tail.len());
+        out.push((question.to_string(), tail[..end].to_string()));
+        rest = &tail[(end + 1).min(tail.len())..];
+    }
+    out
+}
+
 pub fn tool_use(block: &Value) -> (String, String, Option<String>) {
     let full = block["name"].as_str().unwrap_or("tool");
     // MCP tools are `mcp__<server>__<tool>`; the tool's own name is enough.
@@ -685,7 +712,32 @@ pub fn tool_use(block: &Value) -> (String, String, Option<String>) {
         "WebFetch" => (s("url"), s("prompt")),
         "WebSearch" => (s("query"), None),
         "Agent" => (s("description"), s("prompt")),
-        "AskUserQuestion" => (input["questions"][0]["question"].as_str().map(str::to_string), None),
+        // Every question with its options, as Claude Code lists them (phase PHS-20261214-rk9bm8
+        // item 25): `header: question`, then `  1. label — description`, a blank line between.
+        "AskUserQuestion" => {
+            let qs = input["questions"].as_array().cloned().unwrap_or_default();
+            let text = qs
+                .iter()
+                .map(|q| {
+                    let mut out = match q["header"].as_str().filter(|h| !h.is_empty()) {
+                        Some(h) => format!("{h}: {}", q["question"].as_str().unwrap_or_default()),
+                        None => q["question"].as_str().unwrap_or_default().to_string(),
+                    };
+                    if q["multiSelect"].as_bool() == Some(true) {
+                        out.push_str(" (any of them)");
+                    }
+                    for (k, o) in q["options"].as_array().into_iter().flatten().enumerate() {
+                        out.push_str(&format!("\n  {}. {}", k + 1, o["label"].as_str().unwrap_or_default()));
+                        if let Some(d) = o["description"].as_str().filter(|d| !d.is_empty()) {
+                            out.push_str(&format!(" — {d}"));
+                        }
+                    }
+                    out
+                })
+                .collect::<Vec<_>>()
+                .join("\n\n");
+            (input["questions"][0]["question"].as_str().map(str::to_string), (!text.is_empty()).then_some(text))
+        }
         "Skill" => (s("skill"), s("args")),
         "SendMessage" => (s("summary").or_else(|| s("message")), s("message")),
         "TodoWrite" => {
@@ -938,6 +990,16 @@ mod tests {
     #[test]
     fn tool_calls_name_what_matters() {
         let call = |name: &str, input: Value| tool_use(&serde_json::json!({"name": name, "input": input}));
+        // every question with its options (item 25), and the answers read back
+        let (_, headline, detail) = call("AskUserQuestion", serde_json::json!({"questions": [
+            {"header": "Principal", "question": "Who decides?", "multiSelect": false, "options": [{"label": "This machine", "description": "per backend"}, {"label": "Machine + user"}]},
+            {"question": "Which backends?", "multiSelect": true, "options": [{"label": "tailnet"}, {"label": "iroh"}]}]}));
+        assert_eq!(headline, "Who decides?");
+        assert_eq!(detail.as_deref(), Some("Principal: Who decides?\n  1. This machine — per backend\n  2. Machine + user\n\nWhich backends? (any of them)\n  1. tailnet\n  2. iroh"));
+        assert_eq!(
+            question_answers(r#"User has answered your questions: "Who decides?"="This machine", "Which backends?"="tailnet, iroh". You can now continue."#),
+            vec![("Who decides?".to_string(), "This machine".to_string()), ("Which backends?".to_string(), "tailnet, iroh".to_string())]
+        );
         assert_eq!(
             call("Edit", serde_json::json!({"file_path": "a.rs", "old_string": "x\nz", "new_string": "y"})),
             ("Edit".into(), "a.rs".into(), Some("- x\n- z\n+ y".into()))
