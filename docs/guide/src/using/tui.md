@@ -27,8 +27,7 @@ $ saarthi tui
  ↑↓ move · ⏎ open · p prompt · a/d answer · i interrupt · x end · n new · f filter · ? keys
 ```
 
-Five places, along the top; `1` to `5`, Tab and Shift-Tab move between them (on Agents,
-Tab moves to the preview instead, while one is shown).
+Five places, along the top; `1` to `5`, Tab and Shift-Tab move between them.
 
 - **Agents**, the home: what waits for you first (permission requests and Claude's
   questions), then the live sessions at work and those ready for a prompt, each a card with
@@ -43,12 +42,12 @@ Tab moves to the preview instead, while one is shown).
   listed has can be set as typed. A request goes with its session. The filter is
   named on the line above the list and kept for the next run (in `~/.cache/saarthi/tui`).
   Beside the list, or under it in a narrow window, a preview shows the session under the
-  cursor: a few lines on where and how it runs (machine, how it was started, branch,
-  account, permission mode, who started it and when, folder, labels), the requests it is
-  waiting on and its running shells on top, then the end of its conversation as the open
+  cursor: its machine and how it was started, its folder and branch, who started it and
+  when, its account, permission mode and labels, the requests it is waiting on, its running
+  shells with their whole commands, then the end of its conversation as the open
   session draws it, followed live while the cursor rests on it, and the prompt Claude
-  suggests next. Tab gives the preview the keys: ↑↓, PgUp PgDn, Home and End scroll the
-  conversation, Tab or Esc go back to the list. `v` hides the preview and shows it again.
+  suggests next. → or `l` gives the preview the keys: ↑↓, PgUp PgDn, Home and End scroll the
+  conversation, ← `h` or Esc go back to the list. The list keeps its own width beside it. `v` hides the preview and shows it again.
 - **History**: every session the hub holds, newest first under the day it started, a
   resumed or forked copy under the session it continues, each with how long it ran and what
   it cost. `f` filters it as the Agents tab is filtered, by machine, launcher, repository
@@ -133,7 +132,7 @@ screen rows: the list beside the preview comes along. The keys copy without it, 
 terminal's clipboard (OSC 52), which reaches the clipboard of the machine you sit at over
 ssh too:
 
-- In the preview (after Tab), `y` copies Claude's latest reply; over a shell's output
+- In the preview (after →), `y` copies Claude's latest reply; over a shell's output
   (Ctrl-B, Enter), `y` copies all of it. In an open session, where letters go into the
   prompt box, Ctrl-Y copies the row under the cursor: a prompt, a reply as Claude wrote it
   (Markdown), or a tool call with what it returned.
@@ -157,7 +156,8 @@ status line still says what was sent.
 | | `x` | end it, after a `y` |
 | | `f` | filter the list: ↑↓ a field, Enter its values (type to narrow, ↑↓ pick, Enter set, Esc back), Backspace any, `c` clear all |
 | | `v` | hide or show the preview of the session under the cursor |
-| | Tab | the preview has the keys: ↑↓ PgUp PgDn Home End scroll its conversation, `y` copies Claude's latest reply, `V` selects lines to copy; Tab or Esc back to the list (1-5 still change tabs) |
+| | → or `l` | the preview has the keys: ↑↓ PgUp PgDn Home End scroll its conversation, `y` copies Claude's latest reply, `V` selects lines to copy; ← `h` or Esc back to the list |
+| | `t` | move the session to another of the hub's accounts, from its next request (Ctrl-T in it) |
 | a question | ↑↓, a number, Enter | pick, or type on *Type your own answer*; Enter moves on and sends after the last; space ticks for a multi-select |
 | an open session | typing | goes into the prompt box; Enter sends it, Ctrl-J starts a new line, Ctrl-W deletes a word, Ctrl-L clears it; Esc goes back with it kept as the draft |
 | | Ctrl-E | edit the prompt in `$VISUAL` or `$EDITOR` (`vi` without either); what you save is the box's |
@@ -174,7 +174,7 @@ status line still says what was sent.
 | | Ctrl-T | move it to another of the hub's accounts, from its next request, without a restart |
 | | Ctrl-F | fork it onto a machine, this or another, in a directory there, with its paths moved and its project memory |
 | | Shift+Tab | the next permission mode, as in Claude Code: accept edits, plan, auto, ask; shown under the box |
-| | Ctrl-B | the shells Claude runs in the background, running first, the one under the cursor shown beside them (what Claude said it does, its command folded to two lines, its state and how long it ran): ↑↓ pick, Enter what it wrote (followed every three seconds while it runs, fetched in the background so keys keep working; ↑↓ PgUp PgDn scroll it, `r` fetch it again), `e` the whole command, here and over its output, `y` copy the output, `V` select lines of it, `s` stop it, Esc back |
+| | Ctrl-B | the shells Claude runs in the background, running first, the one under the cursor shown beside them (what Claude said it does, its command folded to two lines, its state and how long it ran): ↑↓ pick, Enter what it wrote (followed every three seconds while it runs, fetched in the background so keys keep working; ↑↓ PgUp PgDn scroll it, `r` fetch it again), → or `l` its detail, to scroll a long command (← back), `y` copy the command and `V` select from it (over its output, the output's), `e` the whole command, here and over its output, `s` stop it, Esc back |
 | | Ctrl-U, Ctrl-K | send the first queued prompt now, or drop it |
 | | ↑↓ or 1 2, Enter | in a request's box: choose, decide (No asks what to tell Claude) |
 | | `?` (box empty) | the keys; typed into the box when it has text |
@@ -193,9 +193,9 @@ status line still says what was sent.
 | | `a` | the account it starts sessions under |
 | Accounts | `e` | when the token expires: `YYYY-MM-DD`, or `clear` |
 | | `m` | the model its sessions start on |
-| anywhere | `1`–`4`, Tab | Agents, History, Machines, Accounts |
+| anywhere | `1`–`5`, Tab, Shift-Tab | Agents, History, Machines, Accounts, Stats |
 | | `n` | start a session: machine, directory (made if missing), prompt, model, permissions and account; ←→ changes a choice |
-| | `r` | reload everything |
+| | `r` | reload everything, in the background, a spinner on the status line until it comes |
 | | `?` | every key, for every screen, the one you are on first; ↑↓ PgUp PgDn scroll it, Esc closes it |
 | | `q` | quit (Ctrl-C from a session) |
 

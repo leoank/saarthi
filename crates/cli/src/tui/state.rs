@@ -386,6 +386,11 @@ pub struct State {
     pub output_asked: Option<(String, String, String)>,
     /// Background shells' commands shown whole rather than folded (`e`, item 11).
     pub shell_whole: bool,
+    /// When `r` asked for everything again, until it came (a spinner on the status line).
+    pub reloading_since: Option<i64>,
+    /// The shells sheet's detail pane has the keys (→ or l), scrolled this many lines.
+    pub sheet_focus: bool,
+    pub sheet_scroll: Cell<usize>,
     /// The furthest the keys window scrolls, as last drawn: a scroll is kept within it, so
     /// ↑ answers at once after End or PgDn past the bottom (pre-review T11).
     pub help_max: Cell<u16>,
@@ -1044,6 +1049,11 @@ impl State {
         Some(Action::TaskOutput { node, session, task })
     }
 
+    /// Something asked of the hub is on its way: a reload, a page of history, the numbers.
+    pub fn loading(&self) -> bool {
+        self.reloading_since.is_some() || self.history.loading || self.stats.loading
+    }
+
     pub fn say(&mut self, text: impl Into<String>, error: bool) {
         self.status = Some((text.into(), error));
     }
@@ -1330,19 +1340,66 @@ impl State {
             Mode::Tasks { node, session, at } => {
                 let tasks = self.tasks(&node, &session);
                 let task = tasks.get(at).map(|t| t.id.clone());
-                match (key, task) {
-                    (Key::Up | Key::Char('k'), _) => (Mode::Tasks { node, session, at: at.saturating_sub(1) }, None),
-                    (Key::Down | Key::Char('j'), _) => (Mode::Tasks { at: (at + 1).min(tasks.len().saturating_sub(1)), node, session }, None),
-                    (Key::Enter, Some(task)) => (Mode::Tasks { node: node.clone(), session: session.clone(), at }, Some(Action::TaskOutput { node, session, task })),
-                    (Key::Char('s'), Some(task)) if tasks[at].status == "running" => {
-                        (Mode::Tasks { node: node.clone(), session: session.clone(), at }, Some(Action::StopTask { node, session, task }))
+                // The detail pane, with the keys: ↑↓ PgUp PgDn scroll it, ← h Esc back to the list.
+                let in_detail = self.sheet_focus && matches!(key, Key::Up | Key::Down | Key::Char('k' | 'j' | 'h') | Key::PageUp | Key::PageDown | Key::Left | Key::Esc);
+                if in_detail {
+                    match key {
+                        Key::Up | Key::Char('k') => self.sheet_scroll.set(self.sheet_scroll.get().saturating_sub(1)),
+                        Key::Down | Key::Char('j') => self.sheet_scroll.set(self.sheet_scroll.get() + 1),
+                        Key::PageUp => self.sheet_scroll.set(self.sheet_scroll.get().saturating_sub(PAGE_ROWS)),
+                        Key::PageDown => self.sheet_scroll.set(self.sheet_scroll.get() + PAGE_ROWS),
+                        _ => self.sheet_focus = false,
                     }
-                    (Key::Esc | Key::Ctrl('b') | Key::Char('q'), _) => (Mode::Normal, None),
-                    (Key::Char('e'), _) => {
-                        self.shell_whole = !self.shell_whole;
-                        (Mode::Tasks { node, session, at }, None)
+                    (Mode::Tasks { node, session, at }, None)
+                } else {
+                    match (key, task) {
+                        (Key::Right | Key::Char('l'), Some(_)) => {
+                            self.sheet_focus = true;
+                            (Mode::Tasks { node, session, at }, None)
+                        }
+                        (Key::Char('y'), Some(_)) => {
+                            let t = &tasks[at];
+                            let text = if t.command.is_empty() { t.description.clone() } else { t.command.clone() };
+                            (Mode::Tasks { node: node.clone(), session: session.clone(), at }, Some(Action::Copy { text, what: "its command".into() }))
+                        }
+                        (Key::Char('V'), Some(_)) => {
+                            let t = &tasks[at];
+                            let mut lines: Vec<String> = Vec::new();
+                            if !t.description.is_empty() && t.description != t.command {
+                                lines.push(t.description.clone());
+                                lines.push(String::new());
+                            }
+                            lines.extend(t.command.lines().map(str::to_string));
+                            lines.push(String::new());
+                            lines.push(format!("{} {}", t.kind, t.id));
+                            // on the command's first line
+                            let first = if !t.description.is_empty() && t.description != t.command { 2 } else { 0 };
+                            let back = Box::new(Mode::Tasks { node, session, at });
+                            (Mode::Select { title: "the shell".into(), lines, anchor: first, at: first, back }, None)
+                        }
+                        (Key::Up | Key::Char('k'), _) => {
+                            self.sheet_scroll.set(0);
+                            (Mode::Tasks { node, session, at: at.saturating_sub(1) }, None)
+                        }
+                        (Key::Down | Key::Char('j'), _) => {
+                            self.sheet_scroll.set(0);
+                            (Mode::Tasks { at: (at + 1).min(tasks.len().saturating_sub(1)), node, session }, None)
+                        }
+                        (Key::Enter, Some(task)) => (Mode::Tasks { node: node.clone(), session: session.clone(), at }, Some(Action::TaskOutput { node, session, task })),
+                        (Key::Char('s'), Some(task)) if tasks[at].status == "running" => {
+                            (Mode::Tasks { node: node.clone(), session: session.clone(), at }, Some(Action::StopTask { node, session, task }))
+                        }
+                        (Key::Esc | Key::Ctrl('b') | Key::Char('q'), _) => {
+                            self.sheet_scroll.set(0);
+                            self.sheet_focus = false;
+                            (Mode::Normal, None)
+                        }
+                        (Key::Char('e'), _) => {
+                            self.shell_whole = !self.shell_whole;
+                            (Mode::Tasks { node, session, at }, None)
+                        }
+                        _ => (Mode::Tasks { node, session, at }, None),
                     }
-                    _ => (Mode::Tasks { node, session, at }, None),
                 }
             }
             Mode::Select { title, lines, anchor, at, back } => {
@@ -1402,6 +1459,30 @@ impl State {
         action
     }
 
+    /// The hub's accounts to move a running session to (ADR-0086), the one it runs under on
+    /// the cursor; or why it cannot be moved. Ctrl-T in an open session, `t` on the Agents tab.
+    fn account_mode(&mut self, node: String, session: String) -> (Mode, Option<Action>) {
+        let now = self.sessions.get(&(node.clone(), session.clone())).map(|s| s.claude_token.clone());
+        match now {
+            None => {
+                self.say("it has ended: resume it under another account", false);
+                (Mode::Normal, None)
+            }
+            Some(now) if now.is_empty() => {
+                self.say("it runs under the machine's own login, which cannot be switched: resume it under an account", true);
+                (Mode::Normal, None)
+            }
+            Some(_) if self.tokens.is_empty() => {
+                self.say("the hub holds no accounts", true);
+                (Mode::Normal, None)
+            }
+            Some(now) => {
+                let at = self.tokens.iter().position(|t| t.name == now).unwrap_or(0);
+                (Mode::Account { node, session, at }, None)
+            }
+        }
+    }
+
     /// The session the Agents tab previews, when the preview shows: its conversation is
     /// followed while the cursor rests on it (item 12).
     pub fn preview_wanted(&self) -> Option<(String, String)> {
@@ -1417,7 +1498,7 @@ impl State {
         // kept within what was last drawn before any step, so nothing overflows (T12)
         let back = self.preview_back.get().min(max);
         let to = match key {
-            Key::Tab | Key::Esc | Key::Left | Key::Char('h') => {
+            Key::Esc | Key::Left | Key::Char('h') => {
                 self.preview_focus = false;
                 back
             }
@@ -1444,8 +1525,9 @@ impl State {
                 return done;
             }
         }
-        // Tab gives the preview the keys, when there is one (item 12); 1-5 still change tabs.
-        if key == Key::Tab && !self.preview_focus && self.preview_wanted().is_some() {
+        // → or l gives the preview the keys, when there is one (item 12; the owner's choice of
+        // 2026-12-16, so Tab changes tabs again).
+        if self.tab == Tab::Agents && matches!(key, Key::Right | Key::Char('l')) && !self.preview_focus && self.preview_wanted().is_some() {
             self.preview_focus = true;
             return (Mode::Normal, None);
         }
@@ -1530,6 +1612,7 @@ impl State {
     fn session_key(&mut self, node: String, session: String, key: Key) -> (Mode, Option<Action>) {
         match key {
             Key::Enter => (Mode::Normal, Some(Action::Open { node, session })),
+            Key::Char('t') => self.account_mode(node, session),
             Key::Char('p') => (
                 Mode::Input {
                     purpose: Purpose::Prompt { node, session },
@@ -1676,33 +1759,15 @@ impl State {
                 return (self.open_fork(node, session, cwd), None);
             }
             // Another of the hub's accounts, from its next API request (ADR-0086).
-            Key::Ctrl('t') => {
-                let now = self.sessions.get(&(node.clone(), session.clone())).map(|s| s.claude_token.clone());
-                match now {
-                    None => {
-                        self.say("it has ended: resume it under another account", false);
-                        return (Mode::Normal, None);
-                    }
-                    Some(now) if now.is_empty() => {
-                        self.say("it runs under the machine's own login, which cannot be switched: resume it under an account", true);
-                        return (Mode::Normal, None);
-                    }
-                    Some(_) if self.tokens.is_empty() => {
-                        self.say("the hub holds no accounts", true);
-                        return (Mode::Normal, None);
-                    }
-                    Some(now) => {
-                        let at = self.tokens.iter().position(|t| t.name == now).unwrap_or(0);
-                        return (Mode::Account { node, session, at }, None);
-                    }
-                }
-            }
+            Key::Ctrl('t') => return self.account_mode(node, session),
             // Its background shells, as Claude Code lists them.
             Key::Ctrl('b') => {
                 if self.tasks(&node, &session).is_empty() {
                     self.say("Claude runs no shells in the background for it", false);
                     return (Mode::Normal, None);
                 }
+                self.sheet_focus = false;
+                self.sheet_scroll.set(0);
                 return (Mode::Tasks { node, session, at: 0 }, None);
             }
             Key::Ctrl('u') | Key::Ctrl('k') => match sc.queued.first() {
@@ -2486,6 +2551,20 @@ mod tests {
         s.key(Key::Down);
         assert_eq!(s.key(Key::Char('s')), None, "an ended one is not stopped");
         s.key(Key::Up);
+        // its detail pane: → gives it the keys, ← takes them back; y copies the command and V
+        // selects from the detail, anywhere in the sheet
+        s.sessions.get_mut(&("a".into(), "s2".into())).unwrap().background_tasks[1].command = "make all".into();
+        s.key(Key::Right);
+        assert!(s.sheet_focus);
+        s.key(Key::Down);
+        assert!(matches!(s.mode(), Mode::Tasks { at: 0, .. }), "↓ scrolls the detail, not the list");
+        assert_eq!(s.key(Key::Char('y')), Some(Action::Copy { text: "make all".into(), what: "its command".into() }));
+        s.key(Key::Left);
+        assert!(!s.sheet_focus);
+        assert_eq!(s.key(Key::Char('V')), None);
+        assert!(matches!(s.mode(), Mode::Select { lines, at: 0, .. } if lines[0] == "make all"), "{:?}", s.mode());
+        s.key(Key::Esc);
+        assert!(matches!(s.mode(), Mode::Tasks { .. }));
         assert_eq!(s.key(Key::Enter), Some(Action::TaskOutput { node: a.clone(), session: s2.clone(), task: b2.clone() }));
         s.show_output(a.clone(), s2.clone(), b2.clone(), "tick 1\ntick 2\n".into(), false);
         s.key(Key::Up);

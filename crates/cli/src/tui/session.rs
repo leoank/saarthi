@@ -597,7 +597,7 @@ pub fn draw(
     let hint = if session.is_none() {
         " ended · ⏎ resumes it with the prompt · esc back · ↑↓ scroll · ? keys"
     } else if waiting.is_empty() {
-        " esc back · ⏎ send, or fold/open · ↑↓ scroll · ctrl-c interrupt · ? keys"
+        " esc back · ⏎ send, or fold/open · ↑↓ scroll · ctrl-y copy · ctrl-v select · ctrl-c interrupt · ? keys"
     } else if waiting[0].kind() == saarthi_proto::event::v1::PendingKind::Question {
         " answer in the box · PgUp PgDn scroll · esc back · ? keys"
     } else {
@@ -608,7 +608,7 @@ pub fn draw(
     let line = match mode {
         Some((mark, label)) if waiting.is_empty() => Line::from(vec![
             Span::raw(format!(" {mark} {label}")).fg(ACCENT),
-            Span::raw(" (shift+tab to cycle) · esc back · ⏎ send, or fold/open · ctrl-c interrupt · ? keys").dim(),
+            Span::raw(" (shift+tab to cycle) · esc back · ⏎ send · ctrl-y copy · ctrl-v select · ctrl-c interrupt · ? keys").dim(),
         ]),
         _ => Line::from(hint).dim(),
     };

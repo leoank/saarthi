@@ -255,6 +255,8 @@ pub async fn run(route: &crate::route::Route, token: &str) -> Result<()> {
     let mut terminal = ratatui::init();
     let outcome = async {
         let mut tick = tokio::time::interval(Duration::from_secs(1));
+        // Redraws a spinner while something loads; idle otherwise.
+        let mut frame = tokio::time::interval(Duration::from_millis(120));
         let mut accounts = tokio::time::interval(Duration::from_secs(60));
         loop {
             sync_preview(hub, token, &mut open, &preview_tx, &ready_tx, state.preview_wanted());
@@ -266,7 +268,7 @@ pub async fn run(route: &crate::route::Route, token: &str) -> Result<()> {
                     Some(Some(k)) => match state.key(k) {
                         Some(Action::Quit) => return anyhow::Ok(()),
                         Some(Action::Reload) => {
-                            reload(&mut c, &mut state).await;
+                            reload_in_background(&c, &mut state, &loaded_tx);
                             if state.tab == state::Tab::History && state.history.query.is_empty() {
                                 act_with_hub(hub, token, &mut open, &mut state, Action::HistoryLoad { more: false }, &loaded_tx).await;
                             }
@@ -409,6 +411,7 @@ pub async fn run(route: &crate::route::Route, token: &str) -> Result<()> {
                         state.tokens = t;
                     }
                 }
+                _ = frame.tick(), if state.loading() => {}
                 _ = tick.tick() => {
                     // What was typed, kept on the hub once typing pauses (item 7).
                     if let Some((node_id, session_id, text)) = state.draft_to_save(saarthi_node::outbox::now_ms()) {
@@ -473,6 +476,7 @@ enum Loaded {
     Search { asked_gen: u64, hits: Result<Vec<saarthi_core::SearchHit>, String> },
     Stats { asked_gen: u64, data: Result<Box<saarthi_core::StatsInfo>, String> },
     Output { node: String, session: String, task: String, got: Result<(String, bool), String> },
+    Reloaded(Box<Result<Snapshot, String>>),
 }
 
 /// Applies a background load's answer, unless a newer question overtook it.
@@ -504,6 +508,14 @@ fn apply_loaded(state: &mut State, l: Loaded) {
             }
         }
         Loaded::Output { node, session, task, got } => state.output_arrived(node, session, task, got),
+        Loaded::Reloaded(got) => {
+            state.reloading_since = None;
+            let ok = got.is_ok();
+            apply_all(state, *got);
+            if ok {
+                state.say("reloaded", false);
+            }
+        }
         _ => {}
     }
 }
@@ -778,8 +790,17 @@ async fn tokens(c: &mut Client) -> Result<Vec<ClaudeToken>> {
         .tokens)
 }
 
-/// Everything at once: after connecting, after a reconnect, and on `r`.
-async fn reload(c: &mut Client, state: &mut State) {
+/// Everything the dashboard shows, as the hub has it now.
+struct Snapshot {
+    nodes: Vec<Node>,
+    sessions: Vec<saarthi_proto::event::v1::Session>,
+    pending: Vec<(String, saarthi_proto::event::v1::PendingRequest)>,
+    you: String,
+    accounts: Vec<ClaudeToken>,
+    draft: Option<saarthi_proto::control::v1::Draft>,
+}
+
+async fn fetch_all(c: &mut Client) -> Result<Snapshot, String> {
     let all = async {
         let listed = c.list_nodes(ListNodesRequest {}).await?.into_inner();
         let (nodes, you) = (listed.nodes, listed.you);
@@ -806,16 +827,46 @@ async fn reload(c: &mut Client, state: &mut State) {
         Ok(Ok((nodes, sessions, pending, you))) => {
             // A hub without Claude tokens answers with none; an older one may not answer.
             let accounts = tokens(c).await.unwrap_or_default();
-            state.you = you;
-            state.load(nodes, sessions, pending, accounts);
             // This person's new-session draft (item 7).
-            if let Ok(d) = c.get_draft(GetDraftRequest::default()).await {
-                state.apply_draft(d.into_inner(), saarthi_node::outbox::now_ms());
+            let draft = c.get_draft(GetDraftRequest::default()).await.ok().map(|d| d.into_inner());
+            Ok(Snapshot { nodes, sessions, pending, you, accounts, draft })
+        }
+        Ok(Err(e)) => Err(format!("{e:#}")),
+        Err(_) => Err("the hub did not answer".into()),
+    }
+}
+
+fn apply_all(state: &mut State, got: Result<Snapshot, String>) {
+    match got {
+        Ok(snap) => {
+            state.you = snap.you;
+            state.load(snap.nodes, snap.sessions, snap.pending, snap.accounts);
+            if let Some(d) = snap.draft {
+                state.apply_draft(d, saarthi_node::outbox::now_ms());
             }
         }
-        Ok(Err(e)) => state.say(format!("{e:#}"), true),
-        Err(_) => state.say("the hub did not answer", true),
+        Err(e) => state.say(e, true),
     }
+}
+
+/// Everything at once: after connecting and after a reconnect.
+async fn reload(c: &mut Client, state: &mut State) {
+    let got = fetch_all(c).await;
+    apply_all(state, got);
+}
+
+/// Everything again on `r`, in the background, the status line turning while it comes.
+fn reload_in_background(c: &Client, state: &mut State, tx: &mpsc::UnboundedSender<Loaded>) {
+    if state.reloading_since.is_some() {
+        return;
+    }
+    state.reloading_since = Some(saarthi_node::outbox::now_ms());
+    let mut c = c.clone();
+    let tx = tx.clone();
+    tokio::spawn(async move {
+        let got = fetch_all(&mut c).await;
+        let _ = tx.send(Loaded::Reloaded(Box::new(got)));
+    });
 }
 
 /// Text to the clipboard by the terminal (item 13): OSC 52, which a terminal over ssh honours
