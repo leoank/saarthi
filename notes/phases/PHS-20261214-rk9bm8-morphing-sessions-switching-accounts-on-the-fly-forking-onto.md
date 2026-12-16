@@ -148,11 +148,14 @@ done ones. The project page's *Progress* lists this phase on one line.
   owner, 2026-12-16): an experiment first on how the dialog takes keys
   Built in 1ceecce (ADR-0091) after [[EXP-20261216-qbhtsh]]: `AnswerQuestion`, the node's
   `dialog` module typing through the wrapper. Not yet tried end to end on the fleet.
-- [ ] 28. The TUI's shells sheet shows what the shell under the cursor wrote in its detail
+- [x] 28. The TUI's shells sheet shows what the shell under the cursor wrote in its detail
   pane, followed while it runs, not only after Enter (the owner, 2026-12-16)
-- [ ] 29. The TUI's model picker in a session sets the thinking effort too, not only the model
-- [ ] 30. The working line, in the TUI and the app, says how long the turn has run and how many
+  Built in 721becc: fetched as the cursor reaches a shell, again every 3 s while it runs.
+- [x] 29. The TUI's model picker in a session sets the thinking effort too, not only the model
+  Built in c1165f6: ←→ for the effort; the node already took one.
+- [x] 30. The working line, in the TUI and the app, says how long the turn has run and how many
   tokens it has used since it began; the app's no longer starts over on a scroll
+  Built in 329f498: the core's `working()`, from the prompt's time and the output count then.
 ## Notes
 - 2026-12-14: closed with only build items ticked, then opened again on the pre-review
   (REV-20261214-rkgzms T6): what only the owner can check is item 4. The migration was
