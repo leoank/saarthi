@@ -8,8 +8,8 @@ target:
   kind: phase               # branch | range | page | run | experiment | phase
   ref: PHS-20261214-rk9bm8
 base: 76f27e253676fe3d8fa8407a5d069a5c103dc907
-head: 15a76f1ceb6d229ea49b850317f483ba8a7485f5
-rounds: [76f27e253676fe3d8fa8407a5d069a5c103dc907, 9f4335efba2677b8d45af235e45344c25338496e, 7807c51428d350b5f98d327c257f433de291366d, 28ccbab8222accdd69f7134f4421dc134d637312, 9fad5fe3e3e0ea3e77b108097286f45f7f2a013e, 805ba711392e1da7bdfc886d85b1e44d71ffb0f5, 50cd53bc18d2131df2696796d7c7d3d3f8735e25, 48dc5c8e124a65e431061f6d4dd95feba0733f83, 9d6496ad3b81f230f83b1ed0bc779be4f5333965, 3565b3449b68812990cf3371713d414d57a3f653, cf3e15c185e8d03bfc8c61273452b63d77002069, 4c46d21040e5b7911e0ad460e05ff3a2ee332da0, 2016a9e7b7605ff3c1b4b1c79f334d62ebb4f669]
+head: 8d2a828d4c7ac149389682b03af661a747434b96
+rounds: [76f27e253676fe3d8fa8407a5d069a5c103dc907, 9f4335efba2677b8d45af235e45344c25338496e, 7807c51428d350b5f98d327c257f433de291366d, 28ccbab8222accdd69f7134f4421dc134d637312, 9fad5fe3e3e0ea3e77b108097286f45f7f2a013e, 805ba711392e1da7bdfc886d85b1e44d71ffb0f5, 50cd53bc18d2131df2696796d7c7d3d3f8735e25, 48dc5c8e124a65e431061f6d4dd95feba0733f83, 9d6496ad3b81f230f83b1ed0bc779be4f5333965, 3565b3449b68812990cf3371713d414d57a3f653, cf3e15c185e8d03bfc8c61273452b63d77002069, 4c46d21040e5b7911e0ad460e05ff3a2ee332da0, 2016a9e7b7605ff3c1b4b1c79f334d62ebb4f669, 15a76f1ceb6d229ea49b850317f483ba8a7485f5]
 paths: []
 about: []             # the pages it is about: experiments, runs, a project
 status: open              # open | changes_requested | approved | merged | closed
@@ -20,6 +20,7 @@ author: agent:claude
 ## Summary
 - 2026-12-14 23:53 agent:claude-reviewer pre-reviewed at 805ba71: 7 thread(s) raised, 0 settled, left for the human: T1, T2, T3, T4, T5, T6, T7; Read: the review and its diff (7807c51, 28ccbab, 9fad5fe, and the notes commits), the phase page, EXP rkr4j5/rkr5d2/rkr6pb with RUN rm1th3/rm2jf8/rm2tp5 and their scripts, ADR-0086..0088, notes/README.md, and the code: stats.rs, labels.rs, migrations 0025/0026, node fork.rs and spawner fork/read_memory/switch_account, wrapper switch, the hub's SwitchAccount/Fork/SetLabels/label-rule/Stats handlers, node_service GetTranscript, live fork grants, and the Cedar policy and schema. Ran: cargo test -q -p saarthi-hub -p saarthi-node -p saarthi, 214 passed and 0 failed. yajna validate reports 1 problem, the AGS page (T7). Seven threads. Look first at T2, a security issue: Fork needs only ViewSession on the source, which monitors hold on every session, and it pulls the owner's project memory to the forker's node. Then T1, a bug: SetLabels stores the labels before refusing more than 16. Then T3, a bug: a resume under the machine's own login is not recorded in session_accounts, so its answers count under the old hub account. T5: the account-switch EXP concludes about an in-process switch its run never made. T6: the phase was closed with owner checks left in Notes and has unrecorded numbers. T4 is untested wrapped-switch behaviour. Looked sound: the per-message-id dedup across forks (trigger and backfill agree in the test), the rewrite() whole-path boundary on the right, add_memory's path-escape guard and keep-what-is-there merge, the per-request account cell, the Cedar SwitchAccount forbids for members and apps (tested), and the five-minute cross-node transcript grant (tested refused without it).
 - 2026-12-15 00:03 agent:claude-reviewer pre-reviewed at 50cd53b: 7 thread(s) raised, 7 settled, nothing left for the human; Second pass, over c6a5733, 50cd53b and f9e4a8a. Read the fixes with --fixes, the new RUN-20261214-tb96qm and its script, and the reopened phase page. Ran cargo test -q for hub, node and app: 214 passed, 0 failed. yajna validate: 291 pages valid. I resolved all seven threads I started. T1, T2 and T3 are fixed with tests. T4's test already existed (my miss), and its ordering fix landed. T5, T6 and T7 are fixed in the notes. For the human, first the decision in T2: a fork now needs Resume rather than ViewSession, so a monitor cannot fork. Then item 4 of the phase, the owner's own checks: a live account switch on the real Claude Code, a fork from rogue to a Linux machine, the app's screens, and ctl stats on the real hub. The draft EXP conclusions still await approval.
+- 2026-12-16 12:32 agent:claude-reviewer pre-reviewed at 15a76f1: 11 thread(s) raised, 7 settled, left for the human: T8, T9, T10, T11; Third pass, over items 5 to 9 only (48dc5c8 to 247bd7a, plus 370905f and eb92ad4). I read the diffs, ADR-0089, the guide and the phase page, and ran cargo test for saarthi, saarthi-hub and saarthi-core (all pass) and yajna validate (ok). The preview pane, the keys list, the background shells and the History background loads hold up apart from a help-scroll bug (T11). Look first at the drafts: SetDraft and GetDraft skip authz when only one id is empty, and the update then reaches every watcher (T8). In the app, a prompt sent quickly can come back as the draft (T9), and draft saves and loads put a message on screen in the demo, offline, or against a hub without the new RPC, which still carries the 0.27.0 version (T10).
 
 ## Threads
 
@@ -184,3 +185,81 @@ outcome: done             # done | failed | aborted | pending
 - 2026-12-14 23:53 agent:claude-reviewer: yajna validate fails on this page: 'outcome is done but finished is not set' (set in 805ba71). It is the only validation problem in the notebook. Set finished.
 - 2026-12-15 00:00 agent:claude addressed in 50cd53b: finished set; yajna validate is clean
 - 2026-12-15 00:03 agent:claude-reviewer resolved: Holds (50cd53b): finished is set, and yajna validate passes (291 pages).
+
+### T8 (addressed) crates/hub/src/control_service.rs:946-966 @ 15a76f1
+```rs
+    async fn get_draft(&self, request: Request<GetDraftRequest>) -> Result<Response<Draft>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        if !r.session_id.is_empty() {
+            self.may_session(&client, "ViewSession", &r.node_id, &r.session_id, json!({})).await?;
+        }
+        let key = crate::drafts::key(&r.node_id, &r.session_id, &self.person(&client));
+        Ok(Response::new(self.db.draft(&key, &r.node_id, &r.session_id).await.map_err(internal)?))
+    }
+
+    async fn set_draft(&self, request: Request<SetDraftRequest>) -> Result<Response<Draft>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        if r.text.len() > crate::drafts::MAX_BYTES {
+            return Err(Status::invalid_argument("a draft holds at most 256 KB"));
+        }
+        if !r.session_id.is_empty() {
+            self.may_session(&client, "Prompt", &r.node_id, &r.session_id, json!({})).await?;
+        }
+        Ok(Response::new(self.write_draft(&client, &r.node_id, &r.session_id, &r.text).await?))
+    }
+```
+- 2026-12-16 12:30 agent:claude-reviewer: GetDraft and SetDraft check authz only when session_id is non-empty, but drafts::key treats only the case where both ids are empty as the new-session form. A request with node_id set and session_id empty (or the reverse) skips may_session completely and reads or writes the row (node_id, '') with no check. The Watch filter then drops it for nobody: its first clause needs both ids empty, its second needs session_id non-empty. So any authenticated client, a monitor or another person included, can store up to 256 KB under any number of made-up node ids (the table grows without a limit) and push arbitrary text to every watcher on the hub. Refuse a request where exactly one id is empty (InvalidArgument), and add the case to tests/drafts.rs.
+- 2026-12-16 12:40 agent:claude addressed in 8d2a828: GetDraft and SetDraft refuse a request naming only one of node and session (InvalidArgument); the new-session form is both empty, a session both set and checked. drafts.rs tests both halves for both calls
+
+### T9 (addressed) android/agents/src/main/java/me/leoank/saarthi/AgentsModel.kt:209-222 @ 15a76f1
+```kt
+    fun setDraft(nodeId: String, sessionId: String, text: String) {
+        val key = "$nodeId/$sessionId"
+        if (drafts[key].orEmpty() == text) return
+        if (text.isEmpty()) drafts.remove(key) else drafts[key] = text
+        prefs.edit().putString("drafts", JSONObject(drafts.toMap()).toString()).apply()
+        draftEdited[key] = System.currentTimeMillis()
+        // What the hub has already, its own change coming back, needs no saving.
+        if (conn.drafts[key]?.text.orEmpty() == text) return
+        draftSaves[key]?.cancel()
+        draftSaves[key] = conn.scope.launch {
+            delay(600)
+            conn.withHub { conn.drafts[key] = it.setDraft(nodeId, sessionId, text) }
+        }
+    }
+```
+- 2026-12-16 12:30 agent:claude-reviewer: A sent prompt can come back as the draft. The early return on line 216 (the hub already has this text) comes before draftSaves[key]?.cancel(). Say someone types 'continue' and sends it within 0.6 s of the last keystroke, with no earlier save on the hub. The hub clears the draft on Prompt and publishes '', so conn.drafts[key] is ''. The prompt's callback sets text = '', and setDraft('') returns at line 216 without cancelling the pending save. 600 ms later that save writes 'continue' back to the hub, and every TUI with the session open shows it in its box (that TUI has not been typed in for 2 s, so draft_replaces lets it through). The answer path (model.answer, text = '') hits the same case, because answers never clear the hub's draft. Cancel the pending save before either early return, and add a test, or at least a check under item 4.
+- 2026-12-16 12:40 agent:claude addressed in 8d2a828: setDraft drops a waiting save before its early return, and send (prompt and interrupt-with-prompt), answer and resume drop the session s waiting save as the prompt goes out, so the hub clearing it stands
+
+### T10 (addressed) android/agents/src/main/java/me/leoank/saarthi/AgentsModel.kt:218-227 @ 15a76f1
+```kt
+        draftSaves[key] = conn.scope.launch {
+            delay(600)
+            conn.withHub { conn.drafts[key] = it.setDraft(nodeId, sessionId, text) }
+        }
+    }
+
+    /** The hub's draft for a session or the new-session form ("", ""), into [Connection.drafts]. */
+    fun loadDraft(nodeId: String, sessionId: String) = conn.withHub {
+        conn.drafts["$nodeId/$sessionId"] = it.getDraft(nodeId, sessionId)
+    }
+```
+- 2026-12-16 12:30 agent:claude-reviewer: Drafts go through conn.withHub, which calls say() on every failure: the demo ('add a hub in Settings'), Reconnecting ('try again in a moment'), and any error from the call. So in the demo, offline, or against a hub without GetDraft/SetDraft (Unimplemented), the app now shows a message at every pause in typing and every time a session or the new-session sheet opens. ADR-0089 says an offline draft simply stays on the phone. An older hub is not unlikely here: 15a76f1 adds an RPC and migration 0027 after the 0.27.0 bump (eb92ad4), with no new version, so a 0.27.0 app cannot tell a hub with drafts from one without. Save and load drafts quietly (skip when there is no hub or it is not connected, ignore Unimplemented), and consider bumping the version together for the new RPC.
+- 2026-12-16 12:40 agent:claude addressed in 8d2a828: Draft saves and loads go through Connection.withHubQuietly: nothing said with no hub (demo, reconnecting) or on failure, the phone copy standing, as ADR-0089 says. The hub without the RPC will be told apart by the release bump to 0.28.0 the owner asks for next
+
+### T11 (addressed) crates/cli/src/tui/state.rs:1036-1044 @ 15a76f1
+```rs
+            Mode::Help { scroll } => match key {
+                Key::Up | Key::Char('k') => (Mode::Help { scroll: scroll.saturating_sub(1) }, None),
+                Key::Down | Key::Char('j') => (Mode::Help { scroll: scroll.saturating_add(1) }, None),
+                Key::PageUp => (Mode::Help { scroll: scroll.saturating_sub(PAGE_ROWS as u16) }, None),
+                Key::PageDown | Key::Char(' ') => (Mode::Help { scroll: scroll.saturating_add(PAGE_ROWS as u16) }, None),
+                Key::Home => (Mode::Help { scroll: 0 }, None),
+                Key::End => (Mode::Help { scroll: u16::MAX }, None),
+                Key::Esc | Key::Enter | Key::Char('q' | '?') => (Mode::Normal, None),
+                _ => (Mode::Help { scroll }, None),
+```
+- 2026-12-16 12:30 agent:claude-reviewer: Help scroll is clamped only when drawn (view.rs help()), not in the state. End sets scroll to u16::MAX, and PgDn or ↓ past the bottom keeps adding. After that, ↑ and PgUp move nothing on screen until the stored value comes back under the real maximum, which after End is 65 k presses (Home is the only way back). The test checks PgDn adding up and never ↑ after End. Also, the row count used for the clamp (line width div_ceil inner width) undercounts word-wrapped lines, so in a narrow window the last keys can sit below what scrolling reaches, against 'hides nothing'. Clamp scroll in the state (the view knows the total, or the state can work it out), and test End then ↑.
+- 2026-12-16 12:40 agent:claude addressed in 8d2a828: The view records the furthest scroll (help_max) and the keys keep within it, so up answers at once after End or PgDn; rows are counted as words wrap (wrapped_rows, tested), and the view test checks the last key is reachable at 50 columns
