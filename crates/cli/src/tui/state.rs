@@ -135,9 +135,9 @@ pub enum Mode {
     /// Resume an ended session (phase item 9): under one of `resume_choices`, with a prompt or
     /// idle.
     Resume { node: String, session: String, account: usize, prompt: String },
-    /// The Agents tab's filter, a field of [`FILTER_FIELDS`] under the cursor; each change
-    /// applies at once.
-    Filter { field: usize },
+    /// The Agents tab's filter, or with `history` the History tab's, a field of
+    /// [`FILTER_FIELDS`] under the cursor; each change applies at once.
+    Filter { field: usize, history: bool },
     /// A machine's default account, picked from `default_choices` (phase item 10).
     DefaultAccount { node: String, at: usize },
     /// An account's default model, from `""` (Claude Code's own) and [`SESSION_MODELS`].
@@ -219,6 +219,8 @@ pub struct StatsView {
     pub error: Option<String>,
     pub asked: bool,
     pub row: usize,
+    /// The latest load asked for; an older answer is dropped.
+    pub asked_gen: u64,
 }
 
 /// Labels to set, and keys to remove.
@@ -343,8 +345,13 @@ pub struct History {
     /// Asked for at least once.
     pub asked: bool,
     pub error: Option<String>,
-    /// The machine shown; empty for all.
-    pub node: String,
+    /// What it shows (phase PHS-20261214-rk9bm8 item 9): the machine, launcher and label go
+    /// to the hub with each page, the repository is kept here.
+    pub filter: SessionsFilter,
+    /// The pages by day as listed, worked out when they change, not at each key and frame.
+    pub days: Vec<saarthi_core::lists::HistoryDay>,
+    /// The latest load or search asked for; an answer to an older one is dropped.
+    pub asked_gen: u64,
     /// What was searched for; empty for the pages.
     pub query: String,
     pub hits: Vec<SearchHit>,
@@ -705,7 +712,8 @@ impl State {
         if !self.history.query.is_empty() {
             return self.history.hits.iter().map(|h| it(&h.session)).collect();
         }
-        saarthi_core::lists::history_days(self.history.items.clone(), 0, self.offset_s)
+        self.history
+            .days
             .iter()
             .flat_map(|d| &d.groups)
             .flat_map(|g| std::iter::once(&g.item).chain(&g.continued))
@@ -737,12 +745,11 @@ impl State {
             // The next machine, then all of them again.
             Key::Char('m') => {
                 let nodes: Vec<String> = self.sorted_nodes().iter().map(|n| n.id.clone()).collect();
-                let h = &mut self.history;
-                let i = nodes.iter().position(|n| *n == h.node).map_or(0, |i| i + 1);
-                h.node = nodes.get(i).cloned().unwrap_or_default();
-                h.row = 0;
-                return (Mode::Normal, Some(if h.query.is_empty() { Action::HistoryLoad { more: false } } else { Action::Search { query: h.query.clone() } }));
+                let i = nodes.iter().position(|n| *n == self.history.filter.node_id).map_or(0, |i| i + 1);
+                let to = with_field(&self.history.filter, 0, nodes.get(i).map(String::as_str).unwrap_or_default());
+                return (Mode::Normal, self.set_history_filter(to));
             }
+            Key::Char('f') => return (Mode::Filter { field: 0, history: true }, None),
             Key::Enter => {
                 if let Some(l) = at {
                     return (Mode::Normal, Some(Action::Open { node: l.node, session: l.session }));
@@ -785,9 +792,81 @@ impl State {
         }
         h.more = saarthi_core::lists::history_has_more(page.len() as u32);
         h.items.extend(page);
+        self.refresh_days();
         if more {
             let n = self.listed().len();
             self.history.row = (self.history.row + 1).min(n.saturating_sub(1));
+        }
+    }
+
+    /// The History tab's days, from its pages and the repository it keeps to.
+    pub fn refresh_days(&mut self) {
+        let h = &self.history;
+        let items: Vec<HistoryItem> = h
+            .items
+            .iter()
+            .filter(|i| h.filter.repo.is_empty() || saarthi_core::lists::session_repo(&i.session.cwd, &i.session.git_branch) == h.filter.repo)
+            .cloned()
+            .collect();
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
+        self.history.days = saarthi_core::lists::history_days(items, now, self.offset_s);
+        let n = self.listed().len();
+        self.history.row = self.history.row.min(n.saturating_sub(1));
+    }
+
+    /// Sets the History tab's filter: the repository applies at once to what is loaded, the
+    /// rest asks the hub again (or searches again).
+    fn set_history_filter(&mut self, to: SessionsFilter) -> Option<Action> {
+        let h = &mut self.history;
+        let asks = (to.node_id.as_str(), to.launcher.as_str(), &to.labels) != (h.filter.node_id.as_str(), h.filter.launcher.as_str(), &h.filter.labels);
+        h.filter = to;
+        h.row = 0;
+        self.refresh_days();
+        let h = &self.history;
+        match (asks, h.query.is_empty()) {
+            (false, _) => None,
+            (true, true) => Some(Action::HistoryLoad { more: false }),
+            (true, false) => Some(Action::Search { query: h.query.clone() }),
+        }
+    }
+
+    /// The History filter's choices for a field: every machine; the launchers, repositories
+    /// and labels of what is loaded and live, with the usual launcher kinds.
+    pub fn history_filter_choices(&self, field: usize) -> Vec<(String, String)> {
+        let mut infos: Vec<saarthi_core::SessionInfo> = self.history.items.iter().map(|i| i.session.clone()).collect();
+        infos.extend(self.sessions.values().map(|s| saarthi_core::session_info(s.clone())));
+        let mut values: Vec<(String, String)> = vec![(String::new(), "any".into())];
+        let uniq = |mut v: Vec<String>| {
+            v.retain(|x| !x.is_empty());
+            v.sort();
+            v.dedup();
+            v
+        };
+        match field {
+            0 => values.extend(self.sorted_nodes().iter().map(|n| (n.id.clone(), n.name.clone()))),
+            1 => {
+                values.extend([(saarthi_core::lists::YOU.to_string(), "you".to_string()), ("node:".into(), "by hand".into()), ("client:".into(), "clients".into())]);
+                let by = uniq(infos.iter().map(|s| s.launched_by.clone()).collect());
+                values.extend(by.into_iter().map(|l| (l.clone(), saarthi_core::lists::launcher_label(&l, &self.you))));
+            }
+            2 => values.extend(uniq(infos.iter().map(|s| saarthi_core::lists::session_repo(&s.cwd, &s.git_branch)).collect()).into_iter().map(|r| (r.clone(), r))),
+            _ => values.extend(uniq(infos.iter().flat_map(|s| s.labels.iter().map(|(k, v)| format!("{k}={v}"))).collect()).into_iter().map(|l| (l.clone(), l))),
+        }
+        // What is set stays a choice even when nothing loaded has it.
+        let now = self.history_filter_value(field);
+        if !values.iter().any(|v| v.0 == now) {
+            values.push((now.clone(), now));
+        }
+        values
+    }
+
+    pub fn history_filter_value(&self, field: usize) -> String {
+        let f = &self.history.filter;
+        match field {
+            0 => f.node_id.clone(),
+            1 => f.launcher.clone(),
+            2 => f.repo.clone(),
+            _ => f.labels.iter().next().map(|(k, v)| format!("{k}={v}")).unwrap_or_default(),
         }
     }
 
@@ -906,9 +985,31 @@ impl State {
                     _ => (Mode::Resume { node, session, account, prompt }, None),
                 }
             }
-            Mode::Filter { field } => match key {
-                Key::Up | Key::BackTab => (Mode::Filter { field: field.saturating_sub(1) }, None),
-                Key::Down | Key::Tab => (Mode::Filter { field: (field + 1).min(FILTER_FIELDS.len() - 1) }, None),
+            Mode::Filter { field, history: true } => match key {
+                Key::Up | Key::BackTab => (Mode::Filter { field: field.saturating_sub(1), history: true }, None),
+                Key::Down | Key::Tab => (Mode::Filter { field: (field + 1).min(FILTER_FIELDS.len() - 1), history: true }, None),
+                Key::Left | Key::Right | Key::Backspace | Key::Char('c') => {
+                    let to = if key == Key::Char('c') {
+                        SessionsFilter::default()
+                    } else {
+                        let choices = self.history_filter_choices(field);
+                        let now = self.history_filter_value(field);
+                        let i = choices.iter().position(|c| c.0 == now).unwrap_or(0);
+                        let n = choices.len();
+                        let to = match key {
+                            Key::Right => (i + 1) % n,
+                            Key::Left => (i + n - 1) % n,
+                            _ => 0,
+                        };
+                        with_field(&self.history.filter, field, &choices[to].0)
+                    };
+                    (Mode::Filter { field, history: true }, self.set_history_filter(to))
+                }
+                _ => (Mode::Normal, None),
+            },
+            Mode::Filter { field, history: false } => match key {
+                Key::Up | Key::BackTab => (Mode::Filter { field: field.saturating_sub(1), history: false }, None),
+                Key::Down | Key::Tab => (Mode::Filter { field: (field + 1).min(FILTER_FIELDS.len() - 1), history: false }, None),
                 Key::Left | Key::Right | Key::Backspace => {
                     let choices = self.filter_choices(field);
                     let now = self.filter_value(field);
@@ -922,12 +1023,12 @@ impl State {
                     self.filter = with_field(&self.filter, field, &choices[to].0);
                     self.row = 0;
                     self.clamp();
-                    (Mode::Filter { field }, Some(Action::FilterChanged))
+                    (Mode::Filter { field, history: false }, Some(Action::FilterChanged))
                 }
                 Key::Char('c') => {
                     self.filter = SessionsFilter::default();
                     self.clamp();
-                    (Mode::Filter { field }, Some(Action::FilterChanged))
+                    (Mode::Filter { field, history: false }, Some(Action::FilterChanged))
                 }
                 _ => (Mode::Normal, None),
             },
@@ -1024,7 +1125,7 @@ impl State {
         match key {
             Key::Up | Key::Char('k') => self.step(false),
             Key::Down | Key::Char('j') => self.step(true),
-            Key::Char('f') => return (Mode::Filter { field: 0 }, None),
+            Key::Char('f') => return (Mode::Filter { field: 0, history: false }, None),
             _ => {}
         }
         let action = match self.rows().get(self.row).cloned() {
@@ -2054,6 +2155,22 @@ mod tests {
             s.key(Key::Enter),
             Some(Action::Fork { node: "a".into(), session: "s1".into(), to: "b".into(), cwd: "/home/b/repo".into(), prompt: "hi".into(), model: String::new(), token: None })
         );
+        // the History filter (item 9): a machine asks the hub again; a repository keeps to
+        // what is loaded, at once
+        assert_eq!(s.key(Key::Char('f')), None);
+        assert_eq!(s.mode(), &Mode::Filter { field: 0, history: true });
+        assert_eq!(s.key(Key::Right), Some(Action::HistoryLoad { more: false }));
+        assert_eq!(s.history.filter.node_id, "a");
+        let before = s.listed().len();
+        s.key(Key::Down);
+        s.key(Key::Down);
+        assert_eq!(s.key(Key::Right), None, "the repository asks nothing");
+        assert!(!s.history.filter.repo.is_empty());
+        assert!(s.listed().len() <= before);
+        assert_eq!(s.key(Key::Char('c')), Some(Action::HistoryLoad { more: false }));
+        assert_eq!(s.history.filter, SessionsFilter::default());
+        assert_eq!(s.listed().len(), before);
+        s.key(Key::Esc);
         // at the end, ↓ asks for the next page
         s.key(Key::End);
         for _ in 0..60 {

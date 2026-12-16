@@ -41,7 +41,9 @@ Four places, along the top; `1` to `4` or Tab move between them.
   named on the line above the list and kept for the next run (in `~/.cache/saarthi/tui`).
 - **History**: every session the hub holds, newest first under the day it started, a
   resumed or forked copy under the session it continues, each with how long it ran and what
-  it cost. `m` shows one machine, then the next, then all again; `/` searches what was
+  it cost. `f` filters it as the Agents tab is filtered, by machine, launcher, repository
+and label (the line above the list says what is shown); `m` shows one machine, then the
+next, then all again. The list stays while the hub answers, and keys work meanwhile; `/` searches what was
   typed and replied in every session, and its titles and folders (Esc goes back to the
   list). Enter reads a session in full; `R` resumes an ended one under the account it last
   ran on, another of the hub's or the machine's own login, with a prompt or idle; `D`
@@ -146,6 +148,7 @@ same way.
 | History | ↑↓, PgUp PgDn | move; past the last loads older sessions |
 | | Enter | read the session in full (a prompt in an ended one resumes it) |
 | | `/` | search every session; Esc back to the list |
+| | `f` | filter by machine, launcher, repository and label: ↑↓ a field, ←→ its value, Backspace any, `c` clear all |
 | | `m` | one machine, the next, then all |
 | | `R` | resume an ended session: ←→ its account, type a prompt or none, Enter |
 | | `F` | fork the session onto a machine, this or another: the new-session form, its directory there prefilled |

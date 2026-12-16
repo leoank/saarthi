@@ -131,6 +131,7 @@ pub async fn run(route: &crate::route::Route, token: &str) -> Result<()> {
     tokio::spawn(watch(route.client(token).await?, watch_tx));
 
     let (session_tx, mut from_session) = mpsc::unbounded_channel::<FromSession>();
+    let (loaded_tx, mut loaded) = mpsc::unbounded_channel::<Loaded>();
     let mut open = Open::default();
 
     let mut terminal = ratatui::init();
@@ -147,7 +148,7 @@ pub async fn run(route: &crate::route::Route, token: &str) -> Result<()> {
                         Some(Action::Reload) => {
                             reload(&mut c, &mut state).await;
                             if state.tab == state::Tab::History && state.history.query.is_empty() {
-                                act_with_hub(hub, token, &mut open, &mut state, Action::HistoryLoad { more: false }).await;
+                                act_with_hub(hub, token, &mut open, &mut state, Action::HistoryLoad { more: false }, &loaded_tx).await;
                             }
                         }
                         Some(Action::FilterChanged) => {
@@ -158,7 +159,7 @@ pub async fn run(route: &crate::route::Route, token: &str) -> Result<()> {
                         Some(a) if hub_action(&a) => {
                             let accounts = matches!(a, Action::SetExpiry { .. } | Action::SetAccountModel { .. });
                             // A resumed session that forked opens as the fork.
-                            if let Some((node, session)) = act_with_hub(hub, token, &mut open, &mut state, a).await {
+                            if let Some((node, session)) = act_with_hub(hub, token, &mut open, &mut state, a, &loaded_tx).await {
                                 act_in_session(hub, token, &mut open, &mut state, Action::Open { node, session }, &session_tx).await;
                             }
                             if accounts && let Ok(t) = tokens(&mut c).await {
@@ -190,6 +191,7 @@ pub async fn run(route: &crate::route::Route, token: &str) -> Result<()> {
                     Some(None) => {}
                     None => return Ok(()),
                 },
+                Some(l) = loaded.recv() => apply_loaded(&mut state, l),
                 m = from_session.recv() => match m {
                     Some(FromSession::Changed) => {
                         if let Some(o) = &open.session {
@@ -284,60 +286,112 @@ async fn core_hub(address: &crate::route::Route, token: &str, open: &mut Open, s
     open.hub.clone()
 }
 
+/// What a load run in the background brought back, for the loop to apply: the history's
+/// pages and searches, and the statistics, so the screen keeps answering keys while the hub
+/// works (phase PHS-20261214-rk9bm8 item 9). `asked_gen` drops an answer overtaken by a newer
+/// question.
+enum Loaded {
+    History { asked_gen: u64, more: bool, page: Result<Vec<saarthi_core::HistoryItem>, String> },
+    Search { asked_gen: u64, hits: Result<Vec<saarthi_core::SearchHit>, String> },
+    Stats { asked_gen: u64, data: Result<saarthi_core::StatsInfo, String> },
+}
+
+/// Applies a background load's answer, unless a newer question overtook it.
+fn apply_loaded(state: &mut State, l: Loaded) {
+    match l {
+        Loaded::History { asked_gen, more, page } if asked_gen == state.history.asked_gen => match page {
+            Ok(page) => state.history_page(page, more),
+            Err(e) => {
+                state.history.loading = false;
+                state.history.error = Some(e);
+            }
+        },
+        Loaded::Search { asked_gen, hits } if asked_gen == state.history.asked_gen => {
+            state.history.loading = false;
+            match hits {
+                Ok(hits) => state.history.hits = hits,
+                Err(e) => state.say(e, true),
+            }
+        }
+        Loaded::Stats { asked_gen, data } if asked_gen == state.stats.asked_gen => {
+            let st = &mut state.stats;
+            st.loading = false;
+            match data {
+                Ok(d) => {
+                    st.error = None;
+                    st.data = Some(d);
+                }
+                Err(e) => st.error = Some(e),
+            }
+        }
+        _ => {}
+    }
+}
+
+/// A call's outcome as the loop shows it, in time or not.
+fn in_time<T, E: std::fmt::Display>(r: Result<Result<T, E>, tokio::time::error::Elapsed>) -> Result<T, String> {
+    match r {
+        Ok(Ok(v)) => Ok(v),
+        Ok(Err(e)) => Err(e.to_string()),
+        Err(_) => Err("the hub did not answer in time".into()),
+    }
+}
+
 /// Loads, searches, resumes or deletes (phase item 9); a resume that forked names the fork.
-async fn act_with_hub(address: &crate::route::Route, token: &str, open: &mut Open, state: &mut State, action: Action) -> Option<(String, String)> {
+/// Loads and searches run in the background and come back as [`Loaded`].
+async fn act_with_hub(
+    address: &crate::route::Route,
+    token: &str,
+    open: &mut Open,
+    state: &mut State,
+    action: Action,
+    loaded: &mpsc::UnboundedSender<Loaded>,
+) -> Option<(String, String)> {
     let hub = core_hub(address, token, open, state).await?;
-    let filter = saarthi_core::SessionFilter { launched_by: String::new(), labels: Default::default() };
-    let node = state.history.node.clone();
+    let hf = &state.history.filter;
+    let filter = saarthi_core::SessionFilter { launched_by: saarthi_core::lists::filter_launcher(hf, state.you.clone()), labels: hf.labels.clone() };
+    let node = hf.node_id.clone();
     match action {
         Action::HistoryLoad { more } => {
             state.history.loading = true;
+            state.history.asked_gen += 1;
+            let asked_gen = state.history.asked_gen;
             let before = saarthi_core::lists::history_before(&state.history.items, more);
-            let page = hub.history(node, before, saarthi_core::lists::HISTORY_PAGE, filter);
-            match tokio::time::timeout(CALL, page).await {
-                Ok(Ok(page)) => state.history_page(page, more),
-                Ok(Err(e)) => {
-                    state.history.loading = false;
-                    state.history.error = Some(e.to_string());
-                }
-                Err(_) => {
-                    state.history.loading = false;
-                    state.history.error = Some("the hub did not answer in time".into());
-                }
-            }
+            let tx = loaded.clone();
+            tokio::spawn(async move {
+                let page = in_time(tokio::time::timeout(CALL, hub.history(node, before, saarthi_core::lists::HISTORY_PAGE, filter)).await);
+                let _ = tx.send(Loaded::History { asked_gen, more, page });
+            });
         }
         Action::StatsLoad => {
             let st = &mut state.stats;
             st.loading = true;
+            st.asked_gen += 1;
+            let asked_gen = st.asked_gen;
             let (by, (_, days)) = (super::tui::state::STATS_BY[st.by], super::tui::state::STATS_RANGE[st.range]);
             let since = if days == 0 { 0 } else { saarthi_node::outbox::now_ms() - days * 86_400_000 };
-            let got = tokio::time::timeout(CALL, hub.stats(since, by.to_string(), Default::default())).await;
-            let st = &mut state.stats;
-            st.loading = false;
-            match got {
-                Ok(Ok(d)) => {
-                    st.error = None;
-                    st.data = Some(d);
-                }
-                Ok(Err(e)) => st.error = Some(e.to_string()),
-                Err(_) => st.error = Some("the hub did not answer in time".into()),
-            }
+            let tx = loaded.clone();
+            tokio::spawn(async move {
+                let data = in_time(tokio::time::timeout(CALL, hub.stats(since, by.to_string(), Default::default())).await);
+                let _ = tx.send(Loaded::Stats { asked_gen, data });
+            });
         }
         Action::Search { query } => {
             state.history.query = query.clone();
             state.history.row = 0;
             state.history.hits.clear();
+            state.history.asked_gen += 1;
             if query.is_empty() {
+                state.history.loading = false;
                 return None;
             }
             state.history.loading = true;
-            let found = tokio::time::timeout(CALL, hub.search(query, node, filter)).await;
-            state.history.loading = false;
-            match found {
-                Ok(Ok(hits)) => state.history.hits = hits,
-                Ok(Err(e)) => state.say(e.to_string(), true),
-                Err(_) => state.say("the hub did not answer in time", true),
-            }
+            let asked_gen = state.history.asked_gen;
+            let tx = loaded.clone();
+            tokio::spawn(async move {
+                let hits = in_time(tokio::time::timeout(CALL, hub.search(query, node, filter)).await);
+                let _ = tx.send(Loaded::Search { asked_gen, hits });
+            });
         }
         Action::Resume { node, session, prompt, account } => {
             match tokio::time::timeout(CALL, hub.resume(node.clone(), session, prompt, String::new(), account)).await {

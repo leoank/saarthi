@@ -247,7 +247,12 @@ fn history(f: &mut Frame, area: Rect, s: &State, now_ms: i64) {
     } else {
         said.push(Span::raw(format!("matching \u{201c}{}\u{201d}", h.query)).bold());
     }
-    said.push(Span::raw(format!(" · {}", if h.node.is_empty() { "all machines".to_string() } else { machine(&h.node) })).dim());
+    let phrases = saarthi_core::lists::filter_phrases(&h.filter, machine(&h.filter.node_id), s.you.clone(), true);
+    if phrases.is_empty() {
+        said.push(Span::raw(" · all machines · f filter").dim());
+    } else {
+        said.push(Span::raw(format!(" · {} · f filter", phrases.join(" · "))).fg(ACCENT));
+    }
     if h.loading {
         said.push(Span::raw(" · loading").fg(ACCENT));
     }
@@ -301,7 +306,7 @@ fn history(f: &mut Frame, area: Rect, s: &State, now_ms: i64) {
             items.push(ListItem::new(lines));
         }
     } else {
-        for day in saarthi_core::lists::history_days(h.items.clone(), now_ms, s.offset_s) {
+        for day in &h.days {
             let head = format!(" ── {} ", day.label);
             let fill = width.saturating_sub(head.chars().count());
             items.push(ListItem::new(vec![Line::from(""), Line::from(vec![Span::raw(head).dim(), Span::raw("─".repeat(fill)).dim()])]));
@@ -792,7 +797,21 @@ fn overlay(f: &mut Frame, s: &State) {
                 8,
             );
         }
-        Mode::Filter { field } => {
+        Mode::Filter { field, history: true } => {
+            let mut lines = Vec::new();
+            for (i, name) in super::state::FILTER_FIELDS.iter().enumerate() {
+                let now = s.history_filter_value(i);
+                let label = s.history_filter_choices(i).into_iter().find(|c| c.0 == now).map(|c| c.1).unwrap_or(now);
+                let line = Line::from(vec![Span::raw(format!("{} {name:<12}", if i == *field { "▸" } else { " " })), Span::raw(format!("‹ {label} ›"))]);
+                lines.push(if i == *field { line.fg(ACCENT).bold() } else { line });
+            }
+            lines.push(Line::from(""));
+            lines.push(Line::from("The machine, launcher and label ask the hub again;").dim());
+            lines.push(Line::from("the repository keeps to what is loaded.").dim());
+            let h = lines.len() as u16 + 2;
+            popup(f, "Show past sessions", lines, 60, h);
+        }
+        Mode::Filter { field, history: false } => {
             let mut lines = Vec::new();
             for (i, name) in super::state::FILTER_FIELDS.iter().enumerate() {
                 let now = s.filter_value(i);
