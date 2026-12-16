@@ -27,21 +27,25 @@ pub fn socket(home: &Path) -> PathBuf {
     home.join(".local/state/saarthi/changes.sock")
 }
 
-/// Serves the session changes on `socket` for the node's life. Its directory is made for
-/// this user only and a stale socket replaced; one another server still answers on is left
-/// to it, as an error.
-pub async fn serve(socket: PathBuf, sessions: Arc<Sessions>) -> Result<()> {
+/// Binds the session changes' socket. Its directory is made for this user only and a stale
+/// socket replaced; one another server still answers on is left to it, as an error.
+pub async fn bind(socket: &Path) -> Result<tokio::net::UnixListener> {
     use std::os::unix::fs::PermissionsExt;
     if let Some(dir) = socket.parent() {
         std::fs::create_dir_all(dir).with_context(|| dir.display().to_string())?;
         std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
     }
-    if tokio::net::UnixStream::connect(&socket).await.is_ok() {
+    if tokio::net::UnixStream::connect(socket).await.is_ok() {
         anyhow::bail!("{}: another server answers there (a second node?)", socket.display());
     }
-    let _ = std::fs::remove_file(&socket);
-    let listener = tokio::net::UnixListener::bind(&socket).with_context(|| format!("binding {}", socket.display()))?;
-    std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600))?;
+    let _ = std::fs::remove_file(socket);
+    let listener = tokio::net::UnixListener::bind(socket).with_context(|| format!("binding {}", socket.display()))?;
+    std::fs::set_permissions(socket, std::fs::Permissions::from_mode(0o600))?;
+    Ok(listener)
+}
+
+/// Serves the session changes on a socket from [`bind`] for the node's life.
+pub async fn serve(listener: tokio::net::UnixListener, sessions: Arc<Sessions>) -> Result<()> {
     axum::serve(listener, router(sessions)).await?;
     Ok(())
 }

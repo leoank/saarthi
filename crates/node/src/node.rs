@@ -202,7 +202,7 @@ impl Node {
     pub async fn start(opts: Options) -> Result<Node> {
         let state = &opts.state_dir;
         std::fs::create_dir_all(state).with_context(|| format!("creating {}", state.display()))?;
-        let lock = lock(state)?;
+        let lock = lock(state).await?;
         let own = opts.machine.is_none();
         let changes_socket = opts.changes_socket.clone().unwrap_or_else(|| state.join("changes.sock"));
         let hook_socket = opts.hook_socket.clone().unwrap_or_else(|| state.join("hook.sock"));
@@ -242,12 +242,18 @@ impl Node {
         // A session's changes, served by the node itself (ADR-0067).
         let mut services = opts.services;
         if services.add_builtin(crate::changes::NAME, changes_socket.clone()) {
-            let sessions = sessions.clone();
-            tasks.push(tokio::spawn(async move {
-                if let Err(e) = crate::changes::serve(changes_socket, sessions).await {
-                    tracing::error!(error = %format!("{e:#}"), "a session's changes cannot be served");
+            // Bound here, so the socket is there once the node has started.
+            match crate::changes::bind(&changes_socket).await {
+                Ok(listener) => {
+                    let sessions = sessions.clone();
+                    tasks.push(tokio::spawn(async move {
+                        if let Err(e) = crate::changes::serve(listener, sessions).await {
+                            tracing::error!(error = %format!("{e:#}"), "a session's changes cannot be served");
+                        }
+                    }));
                 }
-            }));
+                Err(e) => tracing::error!(error = %format!("{e:#}"), "a session's changes cannot be served"),
+            }
         } else {
             tracing::warn!("the services file names a service changes; it is served instead of the sessions' changes");
         }
@@ -460,7 +466,11 @@ impl Node {
 }
 
 /// Takes the state directory's lock, held for as long as the returned file is open.
-fn lock(state: &Path) -> Result<std::fs::File> {
+///
+/// A lock still held is retried for a moment before it is refused: a child this process
+/// forks gets a copy of the descriptor, and with it the lock, until it execs, so a node
+/// stopped and started again in one process can find its own old lock held briefly.
+async fn lock(state: &Path) -> Result<std::fs::File> {
     use std::os::fd::AsRawFd;
     let path = state.join("node.lock");
     let file = std::fs::OpenOptions::new()
@@ -469,9 +479,13 @@ fn lock(state: &Path) -> Result<std::fs::File> {
         .write(true)
         .open(&path)
         .with_context(|| format!("opening {}", path.display()))?;
+    let deadline = tokio::time::Instant::now() + Duration::from_millis(500);
     // SAFETY: flock only reads the descriptor, which the file keeps open.
-    if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
-        bail!("{}: another node runs on this state directory; give this one its own", state.display());
+    while unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+        if tokio::time::Instant::now() >= deadline {
+            bail!("{}: another node runs on this state directory; give this one its own", state.display());
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
     }
     Ok(file)
 }
