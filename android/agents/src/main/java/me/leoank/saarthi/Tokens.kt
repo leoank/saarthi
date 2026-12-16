@@ -132,9 +132,20 @@ private fun TokenCard(
                 color = if (due) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
             )
             if (t.usageMs > 0) {
+                // Each window's use, and how long until it resets, as the headers say.
+                fun resets(s: Long?): String {
+                    val ms = (s ?: return "") * 1000 - System.currentTimeMillis()
+                    if (ms <= 0) return ""
+                    val m = (ms + 59_999) / 60_000
+                    return " (resets in " + when {
+                        m < 60 -> "${m}m"
+                        m < 1440 -> "${m / 60}h ${"%02d".format(m % 60)}m"
+                        else -> "${m / 1440}d ${(m % 1440) / 60}h"
+                    } + ")"
+                }
                 val parts = listOfNotNull(
-                    t.fiveHourPct?.let { "5-hour ${"%.0f".format(it)}%" },
-                    t.sevenDayPct?.let { "7-day ${"%.0f".format(it)}%" },
+                    t.fiveHourPct?.let { "5-hour ${"%.0f".format(it)}%${resets(t.fiveHourResetsS)}" },
+                    t.sevenDayPct?.let { "7-day ${"%.0f".format(it)}%${resets(t.sevenDayResetsS)}" },
                 )
                 Text(
                     "${parts.joinToString(" · ")} · ${relative(t.usageMs)}",
