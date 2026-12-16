@@ -51,7 +51,18 @@ done ones. The project page's *Progress* lists this phase on one line.
 - [ ] 4. Verified by the owner, once the fleet runs this version: an account switch in a
   running session; a fork from rogue to a Linux machine; the app's Statistics, Fork to…
   and account and label rows on the phone; `ctl stats` on the real hub after its migration
-
+- [ ] 5. A preview pane on the TUI's Agents tab: what is known of the session under the
+  cursor (the owner's notes of 2026-12-16)
+- [ ] 6. The TUI's shortcuts list complete for every screen, scrolling, and hiding nothing;
+  no F1 or similar keys: `?` everywhere, in an open session when its box is empty (the
+  owner's choice, 2026-12-16)
+- [ ] 7. A session's draft prompt kept on the hub, one per session, shared live by the app
+  and every TUI, last write winning (the owner's choice, 2026-12-16); in the TUI, the
+  prompt edited in `$EDITOR`
+- [ ] 8. Background shells shown whole and usefully, in the app and the TUI: their
+  commands no longer cut off, and the view rethought to say more
+- [ ] 9. The TUI's History tab quick when filtered by machine, and filtered as the Agents
+  tab is
 ## Notes
 - 2026-12-14: closed with only build items ticked, then opened again on the pre-review
   (REV-20261214-rkgzms T6): what only the owner can check is item 4. The migration was
