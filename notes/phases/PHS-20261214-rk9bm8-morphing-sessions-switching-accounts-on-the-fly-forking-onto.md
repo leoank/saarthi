@@ -7,7 +7,7 @@ project: PRJ-0001
 status: active           # planned | active | done | abandoned
 since: 76f27e253676fe3d8fa8407a5d069a5c103dc907
 until: null
-commits: [9f4335efba2677b8d45af235e45344c25338496e, 7807c51428d350b5f98d327c257f433de291366d, 28ccbab8222accdd69f7134f4421dc134d637312, 9fad5fe3e3e0ea3e77b108097286f45f7f2a013e, c6a57337bca6dabbf9a1c1b4c68a6602d883c23f, 48dc5c8e124a65e431061f6d4dd95feba0733f83, 9d6496ad3b81f230f83b1ed0bc779be4f5333965, 3565b3449b68812990cf3371713d414d57a3f653, cf3e15c185e8d03bfc8c61273452b63d77002069, 4c46d21040e5b7911e0ad460e05ff3a2ee332da0, 2016a9e7b7605ff3c1b4b1c79f334d62ebb4f669, 15a76f1ceb6d229ea49b850317f483ba8a7485f5, 8d2a828d4c7ac149389682b03af661a747434b96]
+commits: [9f4335efba2677b8d45af235e45344c25338496e, 7807c51428d350b5f98d327c257f433de291366d, 28ccbab8222accdd69f7134f4421dc134d637312, 9fad5fe3e3e0ea3e77b108097286f45f7f2a013e, c6a57337bca6dabbf9a1c1b4c68a6602d883c23f, 48dc5c8e124a65e431061f6d4dd95feba0733f83, 9d6496ad3b81f230f83b1ed0bc779be4f5333965, 3565b3449b68812990cf3371713d414d57a3f653, cf3e15c185e8d03bfc8c61273452b63d77002069, 4c46d21040e5b7911e0ad460e05ff3a2ee332da0, 2016a9e7b7605ff3c1b4b1c79f334d62ebb4f669, 15a76f1ceb6d229ea49b850317f483ba8a7485f5, 8d2a828d4c7ac149389682b03af661a747434b96, 392970ba25a39e2ce8c9b19dfcfb539141bac9b1, 651065adb0c39b0b444545156e5737e941d3aed6, 64d8a62ed5717baf965d20761b3806da42d2ff84, 58f51e333adfcd7d49bfdb5a565a0f38194bdd5e, dd45b29b8b538f66a944c3a064ce8057bb4fef55, 7a3fe6dfbac866db293687ae3a1cb264812da889]
 created: 2026-12-14
 author: agent:claude
 tags: []
@@ -51,7 +51,9 @@ done ones. The project page's *Progress* lists this phase on one line.
 - [ ] 4. Verified by the owner, once the fleet runs this version: an account switch in a
   running session; a fork from rogue to a Linux machine; the app's Statistics, Fork to…
   and account and label rows on the phone; `ctl stats` on the real hub after its migration;
-  the app's background-shells sheet and a draft handed between the phone and the TUI
+  the app's background-shells sheet and a draft handed between the phone and the TUI;
+  in the TUI, a copy (`y` in the preview) landing in the clipboard through the owner's
+  terminal and tmux, and the live preview over a slow link
 - [x] 5. A preview pane on the TUI's Agents tab: what is known of the session under the
   cursor (the owner's notes of 2026-12-16)
   Built in 3565b34 and cf3e15c: beside the list or under it, `v` hides it.
@@ -71,6 +73,31 @@ done ones. The project page's *Progress* lists this phase on one line.
   tab is
   Built in 48dc5c8 and 9d6496a: the History filter, and loads in the background (the
   jank was each load awaited in the event loop).
+- [x] 10. A background shell's output fetched off the TUI's event loop, the first time and
+  each time it is followed, so a slow node never stops keys being read (the owner, 2026-12-16,
+  after a hang seen once on a session in the yajna repo and not reproduced)
+  Built in 651065a: one fetch at a time in a spawned task, answering through the loop's
+  channel; an answer arriving after Esc opens nothing. Not reproduced live: fetches took
+  0.4 s from an idle and a busy headless session, and opened at once from terminal ones.
+- [x] 11. A long background-shell command folded to a line or two by default in the TUI's
+  shells sheet and output view, with a key to show it whole; the command no longer shown
+  twice when Claude gave no description
+  Built in 64d8a62: two lines in the sheet, one over the output, `e` shows it whole.
+- [x] 12. The Agents tab's preview pane shows the end of the session's conversation, live
+  as it streams, with what waits on the person on top; Tab moves focus between the list and
+  the preview, which then scrolls
+  Built in dd45b29: a second core session follows the one under the cursor once it rests
+  200 ms, drawn as the open session draws it; Tab focus (1-5 still change tabs).
+- [x] 13. Copying from the TUI without the mouse: `y` copies what is in view (the previewed
+  conversation, a shell's output, the row under the cursor) to the clipboard by OSC 52, and
+  `V` starts a line selection that ↑↓ extend and `y` copies
+  Built in 7a3fe6d: in an open session Ctrl-Y and Ctrl-V, since letters go into the box;
+  the escape's bytes are tested, the clipboard itself not reached from a detached tmux.
+- [x] 14. Filters that scale on the Agents and History tabs: a value picked from a list
+  narrowed by typing, not stepped through with ←→, for fields whose values are many or
+  unknown in number
+  Built in 58f51e3: Enter on a field lists its values, typing narrows them; a repository
+  or `key=value` label nothing loaded has can be set as typed.
 ## Notes
 - 2026-12-14: closed with only build items ticked, then opened again on the pre-review
   (REV-20261214-rkgzms T6): what only the owner can check is item 4. The migration was
