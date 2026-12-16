@@ -49,8 +49,13 @@ pub fn draw(f: &mut Frame, s: &State, open: Option<&saarthi_core::opened::Opened
         Tab::Accounts => accounts(f, main, s, now_ms),
         Tab::Stats => stats(f, main, s),
     }
-    f.render_widget(Paragraph::new(status_line(s, now_ms)), status);
-    f.render_widget(Paragraph::new(keys_line(s)).dim(), keys);
+    // The accounts keep their line; what just happened, or what is loading, takes the keys'
+    // line for a moment instead.
+    f.render_widget(Paragraph::new(accounts_line(s, now_ms)), status);
+    match status_line(s, now_ms) {
+        Some(line) => f.render_widget(Paragraph::new(line), keys),
+        None => f.render_widget(Paragraph::new(keys_line(s)).dim(), keys),
+    }
     overlay(f, s, now_ms);
 }
 
@@ -74,19 +79,18 @@ fn header(f: &mut Frame, area: Rect, s: &State, tabs: bool) {
 }
 
 /// What just happened, or else the accounts' usage at a glance.
-fn status_line(s: &State, now_ms: i64) -> Line<'static> {
-    // A spinner while the hub is asked for something.
+/// A spinner while the hub is asked for something, else the last outcome while it is fresh;
+/// None leaves the line to the keys.
+fn status_line(s: &State, now_ms: i64) -> Option<Line<'static>> {
     if s.loading() {
         const FRAMES: [char; 10] = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
         let frame = FRAMES[((now_ms / 120).rem_euclid(FRAMES.len() as i64)) as usize];
         let what = if s.reloading_since.is_some() { "reloading…" } else if s.stats.loading { "asking for the numbers…" } else { "loading sessions…" };
-        return Line::from(vec![Span::raw(format!(" {frame} ")).fg(ACCENT), Span::raw(what).fg(ACCENT)]);
+        return Some(Line::from(vec![Span::raw(format!(" {frame} ")).fg(ACCENT), Span::raw(what).fg(ACCENT)]));
     }
-    if let Some((text, error)) = &s.status {
-        let style = if *error { Style::new().fg(Color::Red) } else { Style::new().fg(Color::Green) };
-        return Line::from(vec![Span::raw(" "), Span::styled(text.clone(), style)]);
-    }
-    accounts_line(s, now_ms)
+    let (text, error) = s.fresh_status(now_ms)?;
+    let style = if error { Style::new().fg(Color::Red) } else { Style::new().fg(Color::Green) };
+    Some(Line::from(vec![Span::raw(" "), Span::styled(text.to_string(), style)]))
 }
 
 fn block(title: &str, focused: bool) -> Block<'static> {
@@ -643,7 +647,7 @@ fn accounts(f: &mut Frame, area: Rect, s: &State, now_ms: i64) {
         }
         lines.push(Line::from(head));
         if t.usage_ms > 0 {
-            for (label, pct) in [("5 hours", t.five_hour_pct), ("7 days ", t.seven_day_pct)] {
+            for (label, pct, resets) in [("5 hours", t.five_hour_pct, t.five_hour_resets_s), ("7 days ", t.seven_day_pct, t.seven_day_resets_s)] {
                 let mut l = vec![Span::raw(format!("    {label}  "))];
                 match pct {
                     Some(p) => {
@@ -651,6 +655,9 @@ fn accounts(f: &mut Frame, area: Rect, s: &State, now_ms: i64) {
                         l.push(Span::raw(format!(" {p:.0}%")));
                     }
                     None => l.push(Span::raw("–").dim()),
+                }
+                if let Some(ms) = resets.map(|r| r * 1000 - now_ms).filter(|ms| *ms > 0) {
+                    l.push(Span::raw(format!("  resets in {}", until(ms))).dim());
                 }
                 lines.push(Line::from(l));
             }
@@ -781,15 +788,32 @@ fn accounts_line(s: &State, now_ms: i64) -> Line<'static> {
             spans.push(Span::raw("   "));
         }
         spans.push(Span::raw(t.name.clone()).bold());
-        let pct = |p: Option<f64>| p.map(|p| format!("{p:.0}%")).unwrap_or_else(|| "–".into());
+        // Each window's use and, after ↻, how long until it resets.
+        let window = |p: Option<f64>, resets: Option<i64>| {
+            let pct = p.map(|p| format!("{p:.0}%")).unwrap_or_else(|| "–".into());
+            match resets.map(|r| r * 1000 - now_ms).filter(|ms| *ms > 0) {
+                Some(ms) => format!("{pct} ↻{}", until(ms)),
+                None => pct,
+            }
+        };
         if t.usage_ms > 0 {
-            spans.push(Span::raw(format!(" 5h {} · 7d {}", pct(t.five_hour_pct), pct(t.seven_day_pct))).dim());
+            spans.push(Span::raw(format!(" 5h {} · 7d {}", window(t.five_hour_pct, t.five_hour_resets_s), window(t.seven_day_pct, t.seven_day_resets_s))).dim());
         }
         let days = (t.expires_ms - now_ms) / 86_400_000;
         let left = Span::raw(format!(" · {days}d left"));
         spans.push(if days < 30 { left.fg(Color::Red) } else { left.dim() });
     }
     Line::from(spans)
+}
+
+/// How long until a time, as short as it reads: 45m, 3h10m, 4d2h.
+fn until(ms: i64) -> String {
+    let m = (ms + 59_999) / 60_000;
+    match m {
+        0..60 => format!("{m}m"),
+        60..1440 => format!("{}h{:02}m", m / 60, m % 60),
+        _ => format!("{}d{}h", m / 1440, (m % 1440) / 60),
+    }
 }
 
 fn keys_line(s: &State) -> String {
@@ -1620,6 +1644,17 @@ mod tests {
         ] {
             assert!(screen.contains(want), "{want:?} missing from\n{screen}");
         }
+        // the accounts keep their line while something is said, with when each window resets;
+        // what was said gives the keys their line back once it is old
+        s.tokens[0].five_hour_resets_s = Some((10 * 60_000 + 2 * 3_600_000) / 1000);
+        s.say("labelled", false);
+        s.status_ms = 10 * 60_000;
+        let screen = text(&s, 110, 22);
+        assert!(screen.contains("labelled") && screen.contains("work 5h 3% ↻2h00m · 7d 37%"), "{screen}");
+        s.status_ms = 0;
+        let screen = text(&s, 110, 22);
+        assert!(!screen.contains("labelled") && screen.contains("→ preview"), "{screen}");
+        assert_eq!((until(45 * 60_000), until(26 * 3_600_000 + 60_000)), ("45m".to_string(), "1d2h".to_string()));
         // a session's running background shells, on its card and in the counts
         let shell = |status: &str| saarthi_proto::event::v1::BackgroundTask { id: "b".into(), status: status.into(), ..Default::default() };
         s.sessions.values_mut().next().unwrap().background_tasks = vec![shell("running"), shell("running"), shell("completed")];

@@ -23,11 +23,15 @@ $ saarthi tui
   ◐ Fix the word count test                                                     working
     tally:main · ghost001 · headless · 10 min ago · work
     The test now passes. python3 -m unittest runs 1 test with no failures.
- work 5h 3% · 7d 37% · 399d left
- ↑↓ move · ⏎ open · p prompt · a/d answer · i interrupt · x end · n new · f filter · ? keys
+ work 5h 3% ↻2h10m · 7d 37% ↻4d6h · 399d left
+ ↑↓ move · ⏎ open · → preview · p prompt · t account · a/d answer · i interrupt · x end · n new · f filter · ? keys
 ```
 
-Five places, along the top; `1` to `5`, Tab and Shift-Tab move between them.
+Five places, along the top; `1` to `5`, Tab and Shift-Tab move between them. The line
+above the keys is the hub's Claude accounts: each window's use and, after ↻, how long
+until it resets, and how long the token has left. What just happened (a label set, a
+reload) and the spinner while the hub is asked for something take the keys' line for a few
+seconds, so the accounts stay in sight.
 
 - **Agents**, the home: what waits for you first (permission requests and Claude's
   questions), then the live sessions at work and those ready for a prompt, each a card with
@@ -65,7 +69,7 @@ next, then all again. The list stays while the hub answers, and keys work meanwh
   load as its latest value and a line of its course, and whether keep-awake is on (and
   holding the machine awake). `w` switches keep-awake, `a` picks the account the machine
   starts sessions under, Enter fetches its health again.
-- **Accounts**: each Claude account's 5-hour and 7-day usage as bars, when its token
+- **Accounts**: each Claude account's 5-hour and 7-day usage as bars with when each resets, when its token
   expires and its default model. `e` sets the day its token expires (`clear` goes back to a
   year after the hub first saw it), `m` the model its sessions start on.
 - **Stats**: usage and time over the last 30 days, a line per project (the sessions'

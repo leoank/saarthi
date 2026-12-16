@@ -357,8 +357,9 @@ pub struct State {
     pub row: usize,
     pub waiting: usize,
     pub mode: Option<Mode>,
-    /// The last outcome, and whether it was an error.
+    /// The last outcome, and whether it was an error, and when it was said.
     pub status: Option<(String, bool)>,
+    pub status_ms: i64,
     pub screen: Option<Screen>,
     pub history: History,
     /// The machine and the account under the cursor on their tabs (phase item 10).
@@ -1055,6 +1056,14 @@ impl State {
         Some(Action::TaskOutput { node, session, task })
     }
 
+    /// The last outcome while it is fresh: six seconds, an error twelve; then the keys show
+    /// again in its place.
+    pub fn fresh_status(&self, now_ms: i64) -> Option<(&str, bool)> {
+        let (text, error) = self.status.as_ref()?;
+        let keep = if *error { 12_000 } else { 6_000 };
+        (now_ms - self.status_ms < keep).then_some((text.as_str(), *error))
+    }
+
     /// Something asked of the hub is on its way: a reload, a page of history, the numbers.
     pub fn loading(&self) -> bool {
         self.reloading_since.is_some() || self.history.loading || self.stats.loading
@@ -1062,6 +1071,7 @@ impl State {
 
     pub fn say(&mut self, text: impl Into<String>, error: bool) {
         self.status = Some((text.into(), error));
+        self.status_ms = now_ms();
     }
 
     /// The session under the cursor: a session's row, or the session a request is from.
