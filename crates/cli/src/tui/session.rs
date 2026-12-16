@@ -321,6 +321,35 @@ fn row_lines(r: &Row, open: bool, working: bool, cwd: &str, width: usize, now_ms
     out
 }
 
+/// The end of a conversation, as many lines as `want` (or all it has), oldest first, drawn
+/// as the open session draws it with every row folded: the Agents tab's preview (phase
+/// PHS-20261214-rk9bm8 item 12). Claude at work shows after the last row.
+pub fn tail_lines(o: &OpenedSession, session: Option<&Session>, width: usize, want: usize, now_ms: i64) -> Vec<Line<'static>> {
+    let view = o.view();
+    let working = session.is_some_and(super::state::busy);
+    let cwd = session.map(|s| s.cwd.clone()).unwrap_or_default();
+    let mut tail: Vec<Line<'static>> = Vec::new();
+    if working {
+        tail.push(Line::from(""));
+        tail.push(Line::from(vec![Span::raw("✻ ").fg(ACCENT), Span::raw("Working…").fg(ACCENT).italic()]));
+    }
+    let mut out: Vec<Line<'static>> = Vec::new();
+    let mut i = view.len() as usize;
+    while i > 0 && out.len() + tail.len() < want {
+        i -= 1;
+        let Some(r) = view.rows(i as u32, 1).pop() else { break };
+        let mut lines = row_lines(&r, false, working, &cwd, width, now_ms);
+        lines.append(&mut out);
+        out = lines;
+    }
+    out.extend(tail);
+    // a row's leading blank line at the very top only wastes a line
+    while out.first().is_some_and(|l| l.width() == 0) {
+        out.remove(0);
+    }
+    out
+}
+
 /// "Updated · +2 −1", from a diff's lines.
 fn diff_summary(d: &str) -> String {
     let (add, del) = d.lines().fold((0, 0), |(a, m), l| {

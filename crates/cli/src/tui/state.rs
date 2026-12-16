@@ -209,7 +209,7 @@ pub struct Screen {
 }
 
 /// Rows a page key moves.
-const PAGE_ROWS: usize = 10;
+pub const PAGE_ROWS: usize = 10;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Purpose {
@@ -360,6 +360,11 @@ pub struct State {
     pub stats: StatsView,
     /// The Agents tab's preview pane hidden (`v`, phase PHS-20261214-rk9bm8 item 5).
     pub no_preview: bool,
+    /// The preview has the keys (Tab, item 12): ↑↓ scroll it; lines scrolled up from its
+    /// end, 0 following it; and the furthest it scrolls, as last drawn.
+    pub preview_focus: bool,
+    pub preview_back: usize,
+    pub preview_max: Cell<usize>,
     /// When a shell's output shown in full was last fetched.
     pub output_fetched_ms: i64,
     /// The shell whose output is being fetched, off the event loop (item 10): its answer opens
@@ -1339,7 +1344,45 @@ impl State {
         action
     }
 
+    /// The session the Agents tab previews, when the preview shows: its conversation is
+    /// followed while the cursor rests on it (item 12).
+    pub fn preview_wanted(&self) -> Option<(String, String)> {
+        if self.tab != Tab::Agents || self.screen.is_some() || self.no_preview {
+            return None;
+        }
+        self.selected_session()
+    }
+
+    /// Keys while the preview has them (item 12); None leaves the key to the dashboard.
+    fn preview_key(&mut self, key: Key) -> Option<(Mode, Option<Action>)> {
+        let max = self.preview_max.get();
+        match key {
+            Key::Tab | Key::Esc | Key::Left | Key::Char('h') => self.preview_focus = false,
+            Key::Up | Key::Char('k') => self.preview_back = (self.preview_back.min(max) + 1).min(max),
+            Key::Down | Key::Char('j') => self.preview_back = self.preview_back.min(max).saturating_sub(1),
+            Key::PageUp => self.preview_back = (self.preview_back + PAGE_ROWS).min(max),
+            Key::PageDown => self.preview_back = self.preview_back.min(max).saturating_sub(PAGE_ROWS),
+            // its very top, however far that is; the drawing stops it there
+            Key::Home | Key::Char('g') => self.preview_back = usize::MAX,
+            Key::End | Key::Char('G') => self.preview_back = 0,
+            _ => return None,
+        }
+        Some((Mode::Normal, None))
+    }
+
     fn normal(&mut self, key: Key) -> (Mode, Option<Action>) {
+        if self.tab == Tab::Agents && self.preview_focus {
+            if self.preview_wanted().is_none() {
+                self.preview_focus = false;
+            } else if let Some(done) = self.preview_key(key) {
+                return done;
+            }
+        }
+        // Tab gives the preview the keys, when there is one (item 12); 1-5 still change tabs.
+        if key == Key::Tab && !self.preview_focus && self.preview_wanted().is_some() {
+            self.preview_focus = true;
+            return (Mode::Normal, None);
+        }
         match key {
             Key::Char('q') | Key::Ctrl('c') | Key::Ctrl('q') => return (Mode::Normal, Some(Action::Quit)),
             Key::Char('?') => return (Mode::Help { scroll: 0 }, None),
@@ -1375,8 +1418,14 @@ impl State {
             return (Mode::Normal, None);
         }
         match key {
-            Key::Up | Key::Char('k') => self.step(false),
-            Key::Down | Key::Char('j') => self.step(true),
+            Key::Up | Key::Char('k') => {
+                self.step(false);
+                self.preview_back = 0;
+            }
+            Key::Down | Key::Char('j') => {
+                self.step(true);
+                self.preview_back = 0;
+            }
             Key::Char('f') => return (Mode::Filter { field: 0, history: false, pick: None }, None),
             Key::Char('v') => {
                 self.no_preview = !self.no_preview;

@@ -74,6 +74,51 @@ fn cost(totals: &[ModelTotals]) -> f64 {
 struct Open {
     hub: Option<Arc<saarthi_core::Hub>>,
     session: Option<Arc<OpenedSession>>,
+    /// The session the Agents tab previews, its conversation followed (item 12), and a count
+    /// that moves each time the preview changes, so a start overtaken by the cursor is dropped.
+    preview: Option<((String, String), Arc<OpenedSession>)>,
+    preview_gen: Arc<std::sync::atomic::AtomicU64>,
+}
+
+/// How long the cursor rests on a session before its conversation is followed.
+const PREVIEW_REST: Duration = Duration::from_millis(200);
+
+/// Follows the conversation of the session the Agents tab previews, and stops following the
+/// last one (item 12). The stream starts in the background once the cursor has rested, so
+/// moving through the list stays quick; the core keeps each in the cache an open keeps.
+async fn sync_preview(address: &crate::route::Route, token: &str, open: &mut Open, state: &mut State, tx: &mpsc::UnboundedSender<FromSession>) {
+    let want = state.preview_wanted();
+    if want == open.preview.as_ref().map(|(k, _)| k.clone()) {
+        return;
+    }
+    end_preview(open);
+    let Some((node, session)) = want else { return };
+    let Some(hub) = core_hub(address, token, open, state).await else { return };
+    let cache = cache_dir().map(|d| d.join(format!("{node}_{session}.json")).to_string_lossy().into_owned());
+    let o = OpenedSession::new(node.clone(), session.clone(), false, cache);
+    open.preview = Some(((node, session), o.clone()));
+    let at = open.preview_gen.load(std::sync::atomic::Ordering::SeqCst);
+    let (moves, tx) = (open.preview_gen.clone(), tx.clone());
+    tokio::spawn(async move {
+        tokio::time::sleep(PREVIEW_REST).await;
+        let current = || moves.load(std::sync::atomic::Ordering::SeqCst) == at;
+        if !current() {
+            return;
+        }
+        let _ = tokio::time::timeout(CALL, o.start(hub, Arc::new(Listen(tx)))).await;
+        if !current() {
+            o.stop();
+        }
+    });
+}
+
+/// Stops following the previewed session, keeping what it holds in the cache.
+fn end_preview(open: &mut Open) {
+    open.preview_gen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    if let Some((_, p)) = open.preview.take() {
+        p.stop();
+        let _ = p.save();
+    }
 }
 
 /// Where an open session's items are kept between runs: `$XDG_CACHE_HOME/saarthi/tui`, else
@@ -143,6 +188,7 @@ pub async fn run(route: &crate::route::Route, token: &str) -> Result<()> {
     tokio::spawn(watch(route.client(token).await?, watch_tx));
 
     let (session_tx, mut from_session) = mpsc::unbounded_channel::<FromSession>();
+    let (preview_tx, mut from_preview) = mpsc::unbounded_channel::<FromSession>();
     let (loaded_tx, mut loaded) = mpsc::unbounded_channel::<Loaded>();
     let mut open = Open::default();
 
@@ -151,8 +197,10 @@ pub async fn run(route: &crate::route::Route, token: &str) -> Result<()> {
         let mut tick = tokio::time::interval(Duration::from_secs(1));
         let mut accounts = tokio::time::interval(Duration::from_secs(60));
         loop {
+            sync_preview(hub, token, &mut open, &mut state, &preview_tx).await;
             let shown = open.session.clone();
-            terminal.draw(|f| view::draw(f, &state, shown.as_deref(), saarthi_node::outbox::now_ms()))?;
+            let previewed = open.preview.as_ref().map(|(_, o)| o.clone());
+            terminal.draw(|f| view::draw(f, &state, shown.as_deref(), previewed.as_deref(), saarthi_node::outbox::now_ms()))?;
             tokio::select! {
                 k = keys.recv() => match k {
                     Some(Some(k)) => match state.key(k) {
@@ -240,6 +288,12 @@ pub async fn run(route: &crate::route::Route, token: &str) -> Result<()> {
                     None => return Ok(()),
                 },
                 Some(l) = loaded.recv() => apply_loaded(&mut state, l),
+                // The previewed conversation moved on; the next drawing shows it.
+                Some(m) = from_preview.recv() => {
+                    if let (FromSession::Changed | FromSession::Older(_), Some((_, o))) = (m, &open.preview) {
+                        o.apply();
+                    }
+                }
                 m = from_session.recv() => match m {
                     Some(FromSession::Changed) => {
                         if let Some(o) = &open.session {
@@ -313,6 +367,7 @@ pub async fn run(route: &crate::route::Route, token: &str) -> Result<()> {
         o.stop();
         let _ = o.save();
     }
+    end_preview(&mut open);
     ratatui::restore();
     outcome
 }
@@ -535,6 +590,8 @@ async fn act_in_session(
 ) {
     match action {
         Action::Open { node, session } => {
+            // The preview's cache first, so the open starts from what it already holds.
+            end_preview(open);
             let Some(hub) = core_hub(address, token, open, state).await else { return };
             if let Some(o) = open.session.take() {
                 o.stop();

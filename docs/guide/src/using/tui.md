@@ -42,10 +42,12 @@ Four places, along the top; `1` to `4` or Tab move between them.
   listed has can be set as typed. A request goes with its session. The filter is
   named on the line above the list and kept for the next run (in `~/.cache/saarthi/tui`).
   Beside the list, or under it in a narrow window, a preview shows the session under the
-  cursor in full: its machine and how it was started, its folder and branch, who started it
-  and when, its account, permission mode and labels, the requests it is waiting on, its
-  background shells with their whole commands, Claude's latest reply and the prompt it
-  suggests next. `v` hides the preview and shows it again.
+  cursor: a few lines on where and how it runs (machine, how it was started, branch,
+  account, permission mode, who started it and when, folder, labels), the requests it is
+  waiting on and its running shells on top, then the end of its conversation as the open
+  session draws it, followed live while the cursor rests on it, and the prompt Claude
+  suggests next. Tab gives the preview the keys: ↑↓, PgUp PgDn, Home and End scroll the
+  conversation, Tab or Esc go back to the list. `v` hides the preview and shows it again.
 - **History**: every session the hub holds, newest first under the day it started, a
   resumed or forked copy under the session it continues, each with how long it ran and what
   it cost. `f` filters it as the Agents tab is filtered, by machine, launcher, repository
@@ -135,6 +137,7 @@ same way.
 | | `x` | end it, after a `y` |
 | | `f` | filter the list: ↑↓ a field, Enter its values (type to narrow, ↑↓ pick, Enter set, Esc back), Backspace any, `c` clear all |
 | | `v` | hide or show the preview of the session under the cursor |
+| | Tab | the preview has the keys: ↑↓ PgUp PgDn Home End scroll its conversation; Tab or Esc back to the list (1-5 still change tabs) |
 | a question | ↑↓, a number, Enter | pick, or type on *Type your own answer*; Enter moves on and sends after the last; space ticks for a multi-select |
 | an open session | typing | goes into the prompt box; Enter sends it, Ctrl-J starts a new line, Ctrl-W deletes a word, Ctrl-L clears it; Esc goes back with it kept as the draft |
 | | Ctrl-E | edit the prompt in `$VISUAL` or `$EDITOR` (`vi` without either); what you save is the box's |

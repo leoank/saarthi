@@ -13,14 +13,16 @@ use ratatui::widgets::{Block, BorderType, Borders, Clear, List, ListItem, ListSt
 use saarthi_proto::control::v1::Node;
 use saarthi_proto::event::v1::{Launch, Session};
 
-use super::state::{FORM_FIELDS, MODELS, MODES, Mode, Purpose, Row, State, Tab, summary};
+use super::state::{FORM_FIELDS, MODELS, MODES, Mode, PAGE_ROWS, Purpose, Row, State, Tab, summary};
 
 /// Terracotta, as in the app.
 pub const ACCENT: Color = Color::Rgb(0xd9, 0x77, 0x57);
 /// The selected card's background.
 const SELECTED: Color = Color::Indexed(236);
 
-pub fn draw(f: &mut Frame, s: &State, open: Option<&saarthi_core::opened::OpenedSession>, now_ms: i64) {
+/// Draws the dashboard, or the session `open` full screen; `previewed` is the conversation of
+/// the session the Agents tab previews, when it is being followed (item 12).
+pub fn draw(f: &mut Frame, s: &State, open: Option<&saarthi_core::opened::OpenedSession>, previewed: Option<&saarthi_core::opened::OpenedSession>, now_ms: i64) {
     if let (Some(sc), Some(o)) = (&s.screen, open) {
         let [top, main] = Layout::vertical([Constraint::Length(1), Constraint::Min(6)]).areas(f.area());
         header(f, top, s, false);
@@ -41,7 +43,7 @@ pub fn draw(f: &mut Frame, s: &State, open: Option<&saarthi_core::opened::Opened
     header(f, top, s, true);
     f.render_widget(Paragraph::new("─".repeat(rule.width as usize)).dim(), rule);
     match s.tab {
-        Tab::Agents => agents(f, main, s, now_ms),
+        Tab::Agents => agents(f, main, s, previewed, now_ms),
         Tab::History => history(f, main, s, now_ms),
         Tab::Machines => machines(f, main, s, now_ms),
         Tab::Accounts => accounts(f, main, s, now_ms),
@@ -97,7 +99,7 @@ fn place(cwd: &str) -> (String, String) {
 
 /// The agents, as the app's home: a line of counts, then what waits for you, then the
 /// sessions at work and those ready, each a card.
-fn agents(f: &mut Frame, area: Rect, s: &State, now_ms: i64) {
+fn agents(f: &mut Frame, area: Rect, s: &State, previewed: Option<&saarthi_core::opened::OpenedSession>, now_ms: i64) {
     let [summary_area, list_area] = Layout::vertical([Constraint::Length(2), Constraint::Min(1)]).areas(area);
     let up = s.nodes.values().filter(|n| n.connected).count();
     let mut counts = vec![
@@ -193,15 +195,22 @@ fn agents(f: &mut Frame, area: Rect, s: &State, now_ms: i64) {
     let list = List::new(items).highlight_style(Style::new().bg(SELECTED)).highlight_symbol(Line::from("▌").fg(ACCENT));
     f.render_stateful_widget(list, list_area, &mut state);
     if let Some(area) = preview_area {
-        preview(f, area, s, now_ms);
+        preview(f, area, s, previewed, now_ms);
     }
 }
 
-/// What is known of the session under the cursor (phase PHS-20261214-rk9bm8 item 5): where
-/// and how it runs, under which account and mode, its labels, what waits for the person,
-/// its background shells, and Claude's latest reply and suggestion in full.
-fn preview(f: &mut Frame, area: Rect, s: &State, now_ms: i64) {
-    let block = Block::default().borders(Borders::LEFT | Borders::TOP).title(Span::raw(" preview · v hides ").dim()).border_style(Style::new().dim()).padding(Padding::horizontal(1));
+/// The session under the cursor (phase PHS-20261214-rk9bm8 items 5 and 12): its state and
+/// where and how it runs in a few lines, what waits on the person on top, its running
+/// shells, then the end of its conversation, live as it is written. With the keys (Tab) it
+/// scrolls.
+fn preview(f: &mut Frame, area: Rect, s: &State, previewed: Option<&saarthi_core::opened::OpenedSession>, now_ms: i64) {
+    let title = if s.preview_focus {
+        Span::raw(" preview · ↑↓ PgUp PgDn scroll · tab back ").fg(ACCENT)
+    } else {
+        Span::raw(" preview · tab scrolls · v hides ").dim()
+    };
+    let border = if s.preview_focus { Style::new().fg(ACCENT) } else { Style::new().dim() };
+    let block = Block::default().borders(Borders::LEFT | Borders::TOP).title(title).border_style(border).padding(Padding::horizontal(1));
     let inner = block.inner(area);
     f.render_widget(block, area);
     let Some((node, id)) = s.selected_session() else {
@@ -212,7 +221,7 @@ fn preview(f: &mut Frame, area: Rect, s: &State, now_ms: i64) {
         f.render_widget(Paragraph::new(Line::from("Its session is not listed.").dim()), inner);
         return;
     };
-    let field = |label: &str, value: String| Line::from(vec![Span::raw(format!("{label:<9} ")).dim(), Span::raw(value)]);
+    let width = inner.width as usize;
     let waiting = s.waiting_for(&node, &id);
     let state = if waiting > 0 {
         Span::raw("needs you").fg(Color::Yellow)
@@ -221,50 +230,77 @@ fn preview(f: &mut Frame, area: Rect, s: &State, now_ms: i64) {
     } else {
         Span::raw("ready").fg(Color::Green)
     };
-    let mut lines = vec![Line::from(vec![Span::raw(format!("{}  ", card_title(sess))).bold(), state])];
+    let mut head = vec![Line::from(vec![Span::raw(format!("{}  ", card_title(sess))).bold(), state])];
     let machine = s.nodes.get(&node).map(|n| n.name.clone()).unwrap_or_else(|| "a gone machine".into());
     let how = match sess.launch() {
-        Launch::Wrapper => "at a terminal, under saarthi run",
-        Launch::Spawned => "headless, started from saarthi",
-        _ => "at a terminal, plain claude",
+        Launch::Wrapper => "terminal",
+        Launch::Spawned => "headless",
+        _ => "plain claude",
     };
-    lines.push(field("machine", format!("{machine} · {how}")));
-    lines.push(field("folder", sess.cwd.clone()));
+    let mut facts = vec![machine, how.to_string()];
     if !sess.git_branch.is_empty() {
-        lines.push(field("branch", sess.git_branch.clone()));
+        facts.push(sess.git_branch.clone());
+    }
+    facts.push(if sess.claude_token.is_empty() { "own login".into() } else { sess.claude_token.clone() });
+    if !sess.permission_mode.is_empty() {
+        facts.push(sess.permission_mode.clone());
     }
     let by = saarthi_core::lists::launcher_label(&sess.launched_by, &s.you);
-    lines.push(field("started", if by.is_empty() { ago(sess.started_ms, now_ms) } else { format!("{} · {by}", ago(sess.started_ms, now_ms)) }));
-    lines.push(field("account", if sess.claude_token.is_empty() { "the machine's own login".into() } else { sess.claude_token.clone() }));
-    if !sess.permission_mode.is_empty() {
-        lines.push(field("mode", sess.permission_mode.clone()));
-    }
+    facts.push(if by.is_empty() { ago(sess.started_ms, now_ms) } else { format!("{} · {by}", ago(sess.started_ms, now_ms)) });
+    head.push(Line::from(facts.join(" · ")).dim());
+    head.push(Line::from(home(&sess.cwd)).dim());
     if !sess.labels.is_empty() {
         let labels: std::collections::BTreeMap<_, _> = sess.labels.iter().collect();
-        lines.push(field("labels", labels.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(" ")));
+        head.push(Line::from(labels.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(" ")).dim());
     }
+    // What waits on the person, on top.
     for (_, p) in s.pending.iter().filter(|(n, p)| n == &node && p.session_id == id) {
-        lines.push(Line::from(vec![Span::raw("! ").fg(Color::Yellow).bold(), Span::raw(summary(p)).fg(Color::Yellow)]));
+        head.push(Line::from(vec![Span::raw("! ").fg(Color::Yellow).bold(), Span::raw(summary(p)).fg(Color::Yellow)]));
     }
-    let running: Vec<_> = sess.background_tasks.iter().filter(|t| t.status == "running").collect();
-    if !running.is_empty() {
-        lines.push(Line::from(""));
-        lines.push(Line::from(format!("◌ {} in the background", super::state::shells(running.len()))).fg(ACCENT));
-        for t in running {
-            let what = if t.command.is_empty() { t.description.clone() } else { t.command.clone() };
-            lines.push(Line::from(format!("  {what}  ({})", ago(t.started_ms, now_ms))));
+    for t in sess.background_tasks.iter().filter(|t| t.status == "running") {
+        let what = own_description(t).map(str::to_string).unwrap_or_else(|| t.command.clone());
+        let (what, _) = fold(&what, width.saturating_sub(14), 1);
+        head.push(Line::from(format!("◌ {}  {}", what.concat(), ago(t.started_ms, now_ms))).fg(ACCENT));
+    }
+    let head: Vec<Line> = head.into_iter().map(|l| {
+        let w = l.width();
+        if w > width { Line::from(fold(&line_text(&l), width, 1).0.concat()).style(l.style) } else { l }
+    }).collect();
+    let [top, body] = Layout::vertical([Constraint::Length(head.len() as u16 + 1), Constraint::Min(1)]).areas(inner);
+    f.render_widget(Paragraph::new(head), top);
+
+    let height = body.height as usize;
+    let lines = match previewed {
+        Some(o) if !o.view().is_empty() => {
+            let back = s.preview_back;
+            let want = height.saturating_add(back).saturating_add(PAGE_ROWS);
+            let all = super::session::tail_lines(o, Some(sess), width, want, now_ms);
+            // all it has came back: the scroll stops at its top
+            let max = if all.len() < want { all.len().saturating_sub(height) } else { back.saturating_add(PAGE_ROWS) };
+            s.preview_max.set(max);
+            let back = back.min(max);
+            let end = all.len().saturating_sub(back);
+            all[end.saturating_sub(height)..end].to_vec()
         }
+        _ => {
+            s.preview_max.set(0);
+            // Until its conversation comes: the latest reply the hub knows.
+            let mut lines = vec![Line::from(if previewed.is_some() { "its conversation, coming…" } else { "Claude's latest reply" }).dim()];
+            lines.extend(sess.last_reply.lines().map(|l| Line::from(l.to_string())));
+            lines
+        }
+    };
+    f.render_widget(Paragraph::new(lines), body);
+    if !sess.prompt_suggestion.is_empty() && s.preview_back == 0 && height > 4 {
+        let at = Rect { y: body.y + body.height.saturating_sub(1), height: 1, ..body };
+        f.render_widget(Clear, at);
+        f.render_widget(Paragraph::new(Line::from(vec![Span::raw("suggests  ").dim(), Span::raw(sess.prompt_suggestion.clone()).italic()])), at);
     }
-    if !sess.last_reply.trim().is_empty() {
-        lines.push(Line::from(""));
-        lines.push(Line::from("Claude's latest reply").dim());
-        lines.extend(sess.last_reply.lines().map(|l| Line::from(l.to_string())));
-    }
-    if !sess.prompt_suggestion.is_empty() {
-        lines.push(Line::from(""));
-        lines.push(Line::from(vec![Span::raw("suggests  ").dim(), Span::raw(sess.prompt_suggestion.clone()).italic()]));
-    }
-    f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
+}
+
+/// A drawn line's text, without its styles.
+pub fn line_text(l: &Line) -> String {
+    l.spans.iter().map(|s| s.content.as_ref()).collect()
 }
 
 /// A session's title: its own, else its directory's name.
@@ -724,7 +760,8 @@ fn accounts_line(s: &State, now_ms: i64) -> Line<'static> {
 fn keys_line(s: &State) -> String {
     let keys = match s.mode() {
         Mode::Normal => match s.tab {
-            Tab::Agents => " ↑↓ move · ⏎ open · p prompt · a/d answer · i interrupt · x end · n new · f filter · ? keys · q quit",
+            Tab::Agents if s.preview_focus => " ↑↓ PgUp PgDn scroll the preview · Home End · ⏎ open · tab or esc back to the list · ? keys",
+            Tab::Agents => " ↑↓ move · ⏎ open · tab preview · p prompt · a/d answer · i interrupt · x end · n new · f filter · ? keys · q quit",
             Tab::History => " ↑↓ move · ⏎ open · / search · m machine · R resume · D delete · r reload · 1-4 tabs · q quit",
             Tab::Machines => " ↑↓ move · ⏎ its health · w keep awake on/off · a default account · r reload · 1-4 tabs · q quit",
             Tab::Accounts => " ↑↓ move · e token expiry · m default model · r reload · 1-5 tabs · q quit",
@@ -751,7 +788,7 @@ fn keys_line(s: &State) -> String {
 /// Every key the terminal app takes, by where it takes it (phase PHS-20261214-rk9bm8 item 6).
 const HELP: &[(&str, &[(&str, &str)])] = &[
     ("Anywhere", &[
-        ("1-5, tab", "Agents, History, Machines, Accounts, Stats; shift+tab back"),
+        ("1-5, tab", "Agents, History, Machines, Accounts, Stats; shift+tab back (on Agents, tab moves to the preview)"),
         ("n", "start a session: machine, folder (made if missing), prompt, model, permissions, account"),
         ("r", "reload (on Stats: ask for the numbers again)"),
         ("?", "these keys; in an open session, with its box empty"),
@@ -766,6 +803,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
         ("L", "label it: key=value sets one, -key takes it off"),
         ("f", "filter: machine, launcher, repository, label; ⏎ on one lists its values, typing narrows them"),
         ("v", "hide or show the preview of the session under the cursor"),
+        ("tab", "the preview has the keys: ↑↓ PgUp PgDn Home End scroll its conversation, tab or esc back"),
     ]),
     ("History", &[
         ("↑↓, PgUp PgDn", "move; past the last loads older sessions"),
@@ -1339,7 +1377,7 @@ mod tests {
 
     fn shown(s: &State, open: Option<&saarthi_core::opened::OpenedSession>, w: u16, h: u16) -> String {
         let mut t = ratatui::Terminal::new(ratatui::backend::TestBackend::new(w, h)).unwrap();
-        t.draw(|f| draw(f, s, open, 10 * 60_000)).unwrap();
+        t.draw(|f| draw(f, s, open, None, 10 * 60_000)).unwrap();
         let buf = t.backend().buffer().clone();
         (0..h)
             .map(|y| (0..w).map(|x| buf[(x, y)].symbol()).collect::<String>().trim_end().to_string())
@@ -1412,9 +1450,34 @@ mod tests {
         let mut s = sample();
         // the preview of the session under the cursor, beside the list (item 5)
         let screen = text(&s, 140, 30);
-        for want in ["preview · v hides", "machine   rogue · at a terminal", "! Bash  nix flake check"] {
+        for want in ["preview · tab scrolls · v hides", "rogue · terminal", "! Bash  nix flake check"] {
             assert!(screen.contains(want), "{want:?} missing from the preview\n{screen}");
         }
+        // its conversation, the end of it, once followed (item 12); tab gives it the keys
+        let (node, id) = s.selected_session().unwrap();
+        let o = saarthi_core::opened::OpenedSession::new(node, id, false, None);
+        let line = |seq: u64, role: saarthi_core::Role, text: &str| saarthi_core::Item { seq, time_ms: seq as i64, role, tool: String::new(), text: text.into(), detail: None, diff: None, error: false };
+        let mut items = vec![line(1, saarthi_core::Role::User, "first prompt")];
+        items.extend((2..60).map(|k| line(k, saarthi_core::Role::Assistant, &format!("reply {k}"))));
+        o.view().push(items);
+        let mut t = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 30)).unwrap();
+        let draw_it = |t: &mut ratatui::Terminal<ratatui::backend::TestBackend>, s: &State| {
+            t.draw(|f| draw(f, s, None, Some(&o), 10 * 60_000)).unwrap();
+            let buf = t.backend().buffer().clone();
+            (0..30u16).map(|y| (0..140u16).map(|x| buf[(x, y)].symbol()).collect::<String>()).collect::<Vec<_>>().join("\n")
+        };
+        let screen = draw_it(&mut t, &s);
+        assert!(screen.contains("reply 59") && !screen.contains("first prompt"), "the end\n{screen}");
+        assert_eq!(s.key(Key::Tab), None);
+        assert!(s.preview_focus && s.tab == Tab::Agents, "tab moved to the preview, not the next tab");
+        s.key(Key::Home);
+        let screen = draw_it(&mut t, &s);
+        assert!(screen.contains("first prompt") && !screen.contains("reply 59"), "its top\n{screen}");
+        assert!(screen.contains("tab back"), "{screen}");
+        s.key(Key::End);
+        s.key(Key::Esc);
+        assert!(!s.preview_focus && s.mode() == &Mode::Normal);
+        assert_eq!(s.preview_back, 0);
         // every key, where the person is first, scrolling (item 6)
         s.key(Key::Char('?'));
         let screen = text(&s, 110, 22);
