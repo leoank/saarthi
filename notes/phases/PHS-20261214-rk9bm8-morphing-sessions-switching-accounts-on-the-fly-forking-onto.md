@@ -7,7 +7,7 @@ project: PRJ-0001
 status: active           # planned | active | done | abandoned
 since: 76f27e253676fe3d8fa8407a5d069a5c103dc907
 until: null
-commits: [9f4335efba2677b8d45af235e45344c25338496e, 7807c51428d350b5f98d327c257f433de291366d, 28ccbab8222accdd69f7134f4421dc134d637312, 9fad5fe3e3e0ea3e77b108097286f45f7f2a013e, c6a57337bca6dabbf9a1c1b4c68a6602d883c23f, 48dc5c8e124a65e431061f6d4dd95feba0733f83, 9d6496ad3b81f230f83b1ed0bc779be4f5333965, 3565b3449b68812990cf3371713d414d57a3f653, cf3e15c185e8d03bfc8c61273452b63d77002069, 4c46d21040e5b7911e0ad460e05ff3a2ee332da0, 2016a9e7b7605ff3c1b4b1c79f334d62ebb4f669, 15a76f1ceb6d229ea49b850317f483ba8a7485f5, 8d2a828d4c7ac149389682b03af661a747434b96, 392970ba25a39e2ce8c9b19dfcfb539141bac9b1, 651065adb0c39b0b444545156e5737e941d3aed6, 64d8a62ed5717baf965d20761b3806da42d2ff84, 58f51e333adfcd7d49bfdb5a565a0f38194bdd5e, dd45b29b8b538f66a944c3a064ce8057bb4fef55, 7a3fe6dfbac866db293687ae3a1cb264812da889, d1297eb6828b9be372bb004db3f21a367a44c637, 96b3495af5afe952c452666008e28bf850905297, bb62e424140fcaf7af9a8f9ca8c7289875ce4029]
+commits: [9f4335efba2677b8d45af235e45344c25338496e, 7807c51428d350b5f98d327c257f433de291366d, 28ccbab8222accdd69f7134f4421dc134d637312, 9fad5fe3e3e0ea3e77b108097286f45f7f2a013e, c6a57337bca6dabbf9a1c1b4c68a6602d883c23f, 48dc5c8e124a65e431061f6d4dd95feba0733f83, 9d6496ad3b81f230f83b1ed0bc779be4f5333965, 3565b3449b68812990cf3371713d414d57a3f653, cf3e15c185e8d03bfc8c61273452b63d77002069, 4c46d21040e5b7911e0ad460e05ff3a2ee332da0, 2016a9e7b7605ff3c1b4b1c79f334d62ebb4f669, 15a76f1ceb6d229ea49b850317f483ba8a7485f5, 8d2a828d4c7ac149389682b03af661a747434b96, 392970ba25a39e2ce8c9b19dfcfb539141bac9b1, 651065adb0c39b0b444545156e5737e941d3aed6, 64d8a62ed5717baf965d20761b3806da42d2ff84, 58f51e333adfcd7d49bfdb5a565a0f38194bdd5e, dd45b29b8b538f66a944c3a064ce8057bb4fef55, 7a3fe6dfbac866db293687ae3a1cb264812da889, d1297eb6828b9be372bb004db3f21a367a44c637, 96b3495af5afe952c452666008e28bf850905297, bb62e424140fcaf7af9a8f9ca8c7289875ce4029, 8245f2a2a52798832d18f31ffcead2de3d088a2b, 4871f5ce56cd398f1cdec42271c2baad15490c16, a4fe09d2816847b154d971a3d48590474df9102a, 8a22cdc40ce4b4f4319331e97eab876d456ca40d]
 created: 2026-12-14
 author: agent:claude
 tags: []
@@ -111,6 +111,25 @@ done ones. The project page's *Progress* lists this phase on one line.
   Built in 96b3495: fetched in the background, a spinner on the status line, "reloaded".
 - [x] 19. The app's home screen names the account each session runs under
   Built in bb62e42; not yet seen on the phone.
+- [x] 20. A node's reconnect resends only what the hub lacks: after a 3 s restart rogue's
+  node resent 55,117 messages (130,556 after another), which makes every reconnect slow
+  (the owner, 2026-12-16, from another agent's reading of rogue's logs)
+  Built in 4871f5c (ADR-0090) after [[EXP-20261216-jbnhg2]]: the node remembers how far the
+  hub acked each transcript and resends only past it. The slow path to ghost001 (~120 KB/s)
+  is not explained yet.
+- [x] 21. A session's usage split by the account that served it, in its details (app and
+  TUI) and in `ctl stats` filtered to one session
+  Built in 8a22cdc: `StatsRequest.session_id`, `ctl stats --session`, the preview's `used`
+  line, the About sheet's rows; still charged by switch times until item 22.
+- [ ] 22. Usage charged to the account that served each request, from the node's API proxy,
+  not by when the switch was recorded: an experiment first, on whether the proxy can read
+  each streamed response's message id and usage
+  The experiment ran ([[EXP-20261216-jz81e0]], draft positive): it can, from the hub's relay
+  rather than the node's proxy, if it decompresses a copy (answers come gzip-compressed).
+  Building it waits for the owner.
+- [x] 23. An account switch survives a restart of the node: wrappers from before ADR-0086 say
+  their first account again (the owner saw sessions go back after the 16:44 update)
+  Built in a4fe09d: the node keeps each wrapped session's switch in its state directory.
 ## Notes
 - 2026-12-14: closed with only build items ticked, then opened again on the pre-review
   (REV-20261214-rkgzms T6): what only the owner can check is item 4. The migration was
