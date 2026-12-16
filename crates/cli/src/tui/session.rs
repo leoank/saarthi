@@ -371,37 +371,28 @@ pub fn tail_lines(o: &OpenedSession, session: Option<&Session>, width: usize, wa
     out
 }
 
-/// An AskUserQuestion's questions and options (the core's detail), the option picked for
-/// each marked ✔ once `result` has the answers, or a note that it waits for one.
+/// An AskUserQuestion's questions and options (its input, the core's detail), the options
+/// picked for each marked ✔ once `result` has the answers, or a note that it waits for one.
 fn questions(detail: &str, result: Option<&str>, width: usize) -> Vec<Line<'static>> {
     let answers = result.map(saarthi_core::conversation::question_answers).unwrap_or_default();
     let mut out = Vec::new();
-    let mut picked: Vec<String> = Vec::new();
-    for line in detail.lines() {
-        if line.is_empty() {
+    for (k, q) in saarthi_core::lists::questions_of(detail).into_iter().enumerate() {
+        if k > 0 {
             out.push(Line::from(""));
-            continue;
         }
-        match line.strip_prefix("  ") {
-            // an option: `1. label — description`
-            Some(opt) => {
-                let label = opt.split_once(". ").map(|(_, l)| l).unwrap_or(opt);
-                let label = label.split(" — ").next().unwrap_or(label);
-                let chosen = picked.iter().any(|a| a == label);
-                let (mark, style) = if chosen { ("✔ ", Style::new().fg(Color::Green).bold()) } else { ("  ", Style::new().dim()) };
-                out.extend(wrap(&[(opt.to_string(), style)], width, Span::styled(format!("     {mark}"), style), Span::raw("       ")));
-            }
-            // a question: what was answered to it, split into its picks
-            None => {
-                let q = line.split_once(": ").map(|(_, q)| q).unwrap_or(line).trim_end_matches(" (any of them)");
-                picked = answers.iter().filter(|(aq, _)| aq == q).flat_map(|(_, a)| a.split(", ").map(str::to_string)).collect();
-                out.extend(wrap(&[(line.to_string(), Style::new().bold())], width, Span::raw("  ⎿  ").dim(), Span::raw("     ")));
-                // an answer in the person's own words, not one of the options
-                let own: Vec<&String> = picked.iter().filter(|p| !detail.contains(&format!(". {p}"))).collect();
-                for a in own {
-                    out.extend(wrap(&[(a.clone(), Style::new().fg(Color::Green).bold())], width, Span::raw("     ✔ ").fg(Color::Green), Span::raw("       ")));
-                }
-            }
+        let picked: Vec<String> = answers.iter().filter(|(aq, _)| *aq == q.question).flat_map(|(_, a)| a.split(", ").map(str::to_string)).collect();
+        let head = if q.header.is_empty() { q.question.clone() } else { format!("{}: {}", q.header, q.question) };
+        let head = if q.multi_select { format!("{head} (any of them)") } else { head };
+        out.extend(wrap(&[(head, Style::new().bold())], width, Span::raw("  ⎿  ").dim(), Span::raw("     ")));
+        for (i, (label, desc)) in q.options.iter().zip(&q.descriptions).enumerate() {
+            let chosen = picked.iter().any(|p| p == label);
+            let (mark, style) = if chosen { ("✔ ", Style::new().fg(Color::Green).bold()) } else { ("  ", Style::new().dim()) };
+            let text = if desc.is_empty() || desc == label { format!("{}. {label}", i + 1) } else { format!("{}. {label} — {desc}", i + 1) };
+            out.extend(wrap(&[(text, style)], width, Span::styled(format!("     {mark}"), style), Span::raw("       ")));
+        }
+        // an answer in the person's own words, not one of the options
+        for own in picked.iter().filter(|p| !q.options.contains(p)) {
+            out.extend(wrap(&[(own.clone(), Style::new().fg(Color::Green).bold())], width, Span::raw("     ✔ ").fg(Color::Green), Span::raw("       ")));
         }
     }
     if result.is_none() {
@@ -453,6 +444,13 @@ fn report(res: &Item, width: usize) -> Vec<Line<'static>> {
         out.extend(more(n - REPORT_LINES, width));
     }
     out
+}
+
+/// The question at the end of a conversation that has no answer yet (item 26), as the core
+/// finds it.
+pub fn open_question(o: &OpenedSession) -> Option<Vec<Question>> {
+    let qs = saarthi_core::lists::questions_of(&o.view().open_question()?);
+    (!qs.is_empty()).then_some(qs)
 }
 
 /// A row as plain text, to copy (item 13): a prompt after `❯`, Claude's Markdown as written,
@@ -579,7 +577,7 @@ pub fn question_lines(
 
 /// The box at the bottom: the prompt being typed, as in Claude Code, or a request of the
 /// session's waiting for an answer.
-fn input_box(sc: &Screen, waiting: &[&PendingRequest], mode: &Mode, suggestion: &str, ended: bool, width: usize) -> Vec<Line<'static>> {
+fn input_box(sc: &Screen, waiting: &[&PendingRequest], mode: &Mode, suggestion: &str, ended: bool, here: bool, width: usize) -> Vec<Line<'static>> {
     let inner = width.saturating_sub(4);
     let edge = |l: &str, r: &str, c: Color| Line::from(Span::raw(format!("{l}{}{r}", "─".repeat(width.saturating_sub(2)))).fg(c));
     let side = |l: Line<'static>, c: Color| {
@@ -610,6 +608,30 @@ fn input_box(sc: &Screen, waiting: &[&PendingRequest], mode: &Mode, suggestion: 
         out.push(edge("╭", "╮", c));
         for l in lines {
             out.push(side(l, c));
+        }
+        out.push(edge("╰", "╯", c));
+        return out;
+    }
+    // A question the transcript shows open, the hub holding none (item 26): in the box as it is
+    // answered, else as it was asked; said to be the terminal's when keys cannot reach it.
+    if waiting.is_empty()
+        && let Some(qs) = &sc.open_question
+    {
+        let lines = match mode {
+            Mode::Answer { pending, questions, at, cursor, picks, own, .. } if pending.is_empty() => question_lines(questions, *at, *cursor, picks, own, inner),
+            _ => {
+                let picks = vec![Default::default(); qs.len()];
+                let own = vec![String::new(); qs.len()];
+                question_lines(qs, 0, 0, &picks, &own, inner)
+            }
+        };
+        let c = Color::Yellow;
+        out.push(edge("╭", "╮", c));
+        for l in lines {
+            out.push(side(l, c));
+        }
+        if !here {
+            out.push(side(Line::from("Answer it at its terminal: this session is not under saarthi run.").fg(Color::Yellow), c));
         }
         out.push(edge("╰", "╯", c));
         return out;
@@ -677,7 +699,8 @@ pub fn draw(
 ) {
     let width = area.width.saturating_sub(2) as usize;
     let suggestion = session.map(|s| s.prompt_suggestion.as_str()).unwrap_or_default();
-    let mut bottom = input_box(sc, waiting, mode, suggestion, session.is_none(), area.width as usize);
+    let here = session.is_some_and(|s| s.launch() == saarthi_proto::event::v1::Launch::Wrapper);
+    let mut bottom = input_box(sc, waiting, mode, suggestion, session.is_none(), here, area.width as usize);
     // the conversation keeps a few lines however tall the box
     bottom.truncate((area.height as usize).saturating_sub(6).max(3));
     let mut queued: Vec<Line<'static>> = sc
@@ -968,7 +991,7 @@ mod tests {
         let call = |tool: &str, text: &str, detail: &str| Item { seq: 1, time_ms: 0, role: Role::Tool, tool: tool.into(), text: text.into(), detail: Some(detail.into()), diff: None, error: false };
         let result = |text: &str| Item { seq: 2, time_ms: 0, role: Role::ToolResult, tool: String::new(), text: text.into(), detail: None, diff: None, error: false };
         let row = |item: Item, result: Option<Item>| Row { kind: RowKind::Shown, key: "1-1".into(), item, result, turn_start: 1, open: false, summary: None, caption_ms: None };
-        let ask = call("AskUserQuestion", "Who?", "Principal: Who?\n  1. Machine — per backend\n  2. User");
+        let ask = call("AskUserQuestion", "Who?", r#"{"questions":[{"header":"Principal","question":"Who?","options":[{"label":"Machine","description":"per backend"},{"label":"User"}]}]}"#);
         let open = text(&row_lines(&row(ask.clone(), None), false, false, "", 60, 0));
         assert_eq!(open[2..], ["  ⎿  Principal: Who?", "       1. Machine — per backend", "       2. User", "     waiting for an answer"]);
         let done = text(&row_lines(&row(ask, Some(result(r#"User has answered your questions: "Who?"="User". You can now continue."#))), false, false, "", 60, 0));

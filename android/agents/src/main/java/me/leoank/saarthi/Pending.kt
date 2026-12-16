@@ -41,6 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import uniffi.saarthi_core.PendingInfo
 import uniffi.saarthi_core.Question
+import uniffi.saarthi_core.SessionInfo
 
 /** A request waiting on the person: a permission to allow or deny, or questions to answer.
  *  [where] names the session when the card is shown away from it. Its body scrolls within
@@ -82,6 +83,46 @@ fun PendingCard(
             Text(sub, style = MonoMeta, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (question) QuestionForm(p.questions, maxBody) { answers -> model.answer(p, answers) }
             else PermissionForm(p, maxBody, allow = { model.allow(p) }, deny = { model.deny(p, it) })
+        }
+    }
+}
+
+/** A question the transcript shows open while the hub holds none (phase item 26): answered
+ *  here for a session under saarthi run, by the node typing into Claude Code's dialog at its
+ *  terminal (item 27); another's is answered at its terminal. */
+@Composable
+fun OpenQuestionCard(model: AgentsModel, s: SessionInfo, questionsJson: String, modifier: Modifier = Modifier, maxBody: Dp = Dp.Unspecified) {
+    val questions = remember(questionsJson) { uniffi.saarthi_core.questionsOf(questionsJson) }
+    if (questions.isEmpty()) return
+    Surface(
+        modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(6.dp),
+        color = Flame.S0,
+        border = BorderStroke(1.dp, Flame.Hot.copy(alpha = 0.45f)),
+    ) {
+        Column(
+            Modifier
+                .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Flame.soft(Flame.Hot, 0.07f), Flame.S0)))
+                .padding(14.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 6.dp)) {
+                Text("── ", fontFamily = Mono, fontSize = 11.sp, color = Flame.Hot.copy(alpha = 0.6f))
+                Text("claude asks", fontFamily = Mono, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Flame.Hot)
+                Text(" ──", fontFamily = Mono, fontSize = 11.sp, color = Flame.Hot.copy(alpha = 0.6f))
+            }
+            Text("Claude asks", style = MaterialTheme.typography.titleMedium)
+            if (s.wrapped) {
+                Text("at its terminal; your answer is typed there", style = MonoMeta, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                QuestionForm(questions, maxBody) { answers -> model.answerQuestion(s, answers) }
+            } else {
+                for (q in questions) Text(q.question, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp))
+                Text(
+                    "Answer it at its terminal: only a session under saarthi run is answered from here.",
+                    style = MonoMeta,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+            }
         }
     }
 }

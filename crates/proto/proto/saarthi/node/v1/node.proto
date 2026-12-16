@@ -236,7 +236,15 @@ message Command {
     SwitchAccount switch_account = 18;
     ReadMemory read_memory = 19;
     Fork fork = 20;
+    AnswerQuestion answer_question = 21;
   }
+}
+
+// Answers a session's open AskUserQuestion (phase PHS-20261214-rk9bm8 item 27): through the
+// node's hold on its hook while it has one, else, for a session under `saarthi run`, by typing
+// into Claude Code's dialog at its terminal (EXP-20261216-qbhtsh).
+message AnswerQuestion {
+  saarthi.event.v1.Answers answers = 1;
 }
 
 // What a background shell of the session has written (EXP-20261209-m72qv9): a spawned

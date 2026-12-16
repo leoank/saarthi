@@ -811,6 +811,15 @@ impl Hub {
 
     /// Answers a held question: for each question text, the chosen labels or one free-text
     /// answer.
+    /// Answers a session's open question, whether the node still holds it or not (phase
+    /// PHS-20261214-rk9bm8 item 27): through the hold, else by typing into Claude Code's dialog
+    /// for a session under `saarthi run`; refused for another.
+    pub async fn answer_question(&self, node_id: String, session_id: String, answers: HashMap<String, Vec<String>>) -> Result<String, CoreError> {
+        let answers = ev::Answers { answers: answers.into_iter().map(|(q, values)| (q, ev::AnswerValue { values })).collect() };
+        let req = AnswerQuestionRequest { node_id, session_id, answers: Some(answers) };
+        outcome(self.client.clone().answer_question(req).await?.into_inner())
+    }
+
     pub async fn answer(
         &self,
         node_id: String,

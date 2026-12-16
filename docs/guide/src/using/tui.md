@@ -111,7 +111,11 @@ box empty, Enter folds or opens the row under the cursor. While a request of the
 waits, the box asks it instead: *Do you want to proceed?* with *1. Yes* and *2. No, and tell
 Claude what to do differently*; a question of Claude's shows every option with its
 description and *Type your own answer* after them, as Claude Code asks it (↑↓ and Enter, or
-an option's number; type on the last line for your own words). Prompts the node holds for when Claude is next idle show
+an option's number; type on the last line for your own words). A question still open after
+the node stopped holding it (nine minutes, a keystroke at its terminal, a restart) shows in
+the box too, from the transcript: for a session under `saarthi run` you answer it the same
+way and the node types your answer into Claude Code's dialog at its terminal; another
+session's says to answer it there. Prompts the node holds for when Claude is next idle show
 above the box.
 
 While Claude runs shells in the background, the session is listed with the working ones and

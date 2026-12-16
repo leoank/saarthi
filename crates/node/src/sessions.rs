@@ -264,6 +264,13 @@ impl Sessions {
 
     /// The output file of a background shell of the session: as its stream named it, or as
     /// its transcript does.
+    /// A session's main transcript, as the node knows it.
+    pub async fn transcript_path(&self, id: &str) -> Option<PathBuf> {
+        let entries = self.entries.lock().await;
+        let path = &entries.get(id)?.session.transcript_path;
+        (!path.is_empty()).then(|| PathBuf::from(path))
+    }
+
     pub async fn task_output_file(&self, id: &str, task_id: &str) -> Option<PathBuf> {
         let transcript = {
             let entries = self.entries.lock().await;

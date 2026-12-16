@@ -22,6 +22,8 @@ service ControlService {
   rpc GetHealth(GetHealthRequest) returns (GetHealthResponse);
 
   rpc Resolve(ResolveRequest) returns (CommandResponse);
+  // A session's open question answered, held or not (phase PHS-20261214-rk9bm8 item 27).
+  rpc AnswerQuestion(AnswerQuestionRequest) returns (CommandResponse);
   rpc Prompt(PromptRequest) returns (CommandResponse);
   rpc Interrupt(InterruptRequest) returns (CommandResponse);
   rpc Unqueue(UnqueueRequest) returns (CommandResponse);
@@ -276,6 +278,12 @@ message GetHealthResponse {
 message ResolveRequest {
   string node_id = 1;
   saarthi.event.v1.Resolution resolution = 2;
+}
+
+message AnswerQuestionRequest {
+  string node_id = 1;
+  string session_id = 2;
+  saarthi.event.v1.Answers answers = 3;
 }
 
 message PromptRequest {

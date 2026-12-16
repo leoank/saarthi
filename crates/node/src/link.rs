@@ -397,6 +397,9 @@ async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path::Path>) -> 
     let id = &cmd.session_id;
     let outcome = match &cmd.action {
         Some(command::Action::Resolve(r)) => pending.resolve(r).await.map(|()| String::new()),
+        // A question the node still holds is answered through its hook; one whose hold ended
+        // waits in Claude Code's dialog, answered by keys at a wrapped terminal (item 27).
+        Some(command::Action::AnswerQuestion(a)) => answer_question(sessions, pending, wrappers, id, a).await,
         Some(command::Action::Prompt(p)) => match with_photos(sessions, spawner, &parts.uploads, id, p).await {
             Err(e) => Err(e),
             Ok(text) if p.queue && sessions.busy(id).await => {
@@ -719,6 +722,46 @@ async fn prompt(sessions: &Sessions, session_id: &str, text: &str) -> Result<Str
             Code holds the prompt until it is approved at the terminal"
             .to_string()),
     }
+}
+
+/// Answers a session's open AskUserQuestion: the node's hold on it if it has one, else by
+/// typing into Claude Code's dialog through the session's wrapper (EXP-20261216-qbhtsh).
+async fn answer_question(
+    sessions: &Sessions,
+    pending: &Pending,
+    wrappers: &Wrappers,
+    id: &str,
+    a: &saarthi_proto::node::v1::AnswerQuestion,
+) -> Result<String, String> {
+    let answers = a.answers.clone().unwrap_or_default();
+    let held = pending
+        .snapshot()
+        .await
+        .into_iter()
+        .find(|p| p.session_id == id && p.tool_name == crate::pending::QUESTION_TOOL);
+    if let Some(p) = held {
+        let r = saarthi_proto::event::v1::Resolution {
+            pending_id: p.id,
+            decision: Some(saarthi_proto::event::v1::resolution::Decision::Answers(answers)),
+        };
+        return pending.resolve(&r).await.map(|()| String::new());
+    }
+    if !sessions.is_wrapped(id).await {
+        return Err("its question waits at its terminal: only a session under saarthi run can be answered from here once the node no longer holds it".into());
+    }
+    let path = sessions.transcript_path(id).await.ok_or("its transcript is not known")?;
+    let questions = tokio::task::spawn_blocking(move || crate::dialog::open_question(&path))
+        .await
+        .ok()
+        .flatten()
+        .ok_or("it has no question waiting")?;
+    let picks = answers.answers.into_iter().map(|(q, v)| (q, v.values)).collect();
+    let keys = crate::dialog::keys(&questions, &picks)?;
+    // One step at a time: the wrapper pauses after each, so the dialog draws between them.
+    for k in keys {
+        wrappers.command(id, ToWrapper::Keys { keys: k, times: 1 }).await?;
+    }
+    Ok("typed into its terminal's dialog".into())
 }
 
 #[cfg(test)]

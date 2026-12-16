@@ -384,6 +384,16 @@ impl ConversationView {
         self.0.lock().unwrap().items.first().map(|i| i.seq)
     }
 
+    /// The questions, as AskUserQuestion's input JSON (for `lists::questions_of`), of a
+    /// question at the end of the conversation with no answer yet: its last tool call is an
+    /// AskUserQuestion without a result (phase PHS-20261214-rk9bm8 item 26).
+    pub fn open_question(&self) -> Option<String> {
+        let n = self.len();
+        let rows = self.rows(n.saturating_sub(30), 30);
+        let last = rows.iter().rev().find(|r| r.kind != RowKind::Header && r.item.role == Role::Tool)?;
+        (last.item.tool == "AskUserQuestion" && last.result.is_none()).then(|| last.item.detail.clone()).flatten()
+    }
+
     /// Up to `count` rows from `from`.
     pub fn rows(&self, from: u32, count: u32) -> Vec<Row> {
         let s = self.0.lock().unwrap();
@@ -454,6 +464,19 @@ mod tests {
 
     fn tool(seq: u64, name: &str) -> Item {
         Item { tool: name.into(), ..item(seq, Role::Tool) }
+    }
+
+    /// A question with no answer yet is the open one; answered, or followed by another tool
+    /// call, it is not (phase PHS-20261214-rk9bm8 item 26).
+    #[test]
+    fn the_open_question_is_an_unanswered_last_ask() {
+        let v = ConversationView::new(false);
+        let mut ask = tool(2, "AskUserQuestion");
+        ask.detail = Some(r#"{"questions":[{"question":"Which?"}]}"#.into());
+        v.push(vec![item(1, Role::User), ask.clone()]);
+        assert_eq!(v.open_question().as_deref(), ask.detail.as_deref());
+        v.push(vec![Item { role: Role::ToolResult, ..item(3, Role::ToolResult) }]);
+        assert_eq!(v.open_question(), None, "answered");
     }
 
     fn session() -> Vec<Item> {

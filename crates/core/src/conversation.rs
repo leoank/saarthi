@@ -28,7 +28,7 @@ const HEADLINE_CHARS: usize = 4000;
 /// different items: the app drops a session's cache written under another number and reads
 /// the session again. 2: a compaction's summary is its own item, no longer a prompt. 3: a tool
 /// call's headline is kept whole, no longer cut at 200 characters. 4: an AskUserQuestion's
-/// detail lists every question with its options.
+/// detail is its questions with their options, as JSON.
 pub const ITEMS_VERSION: u32 = 4;
 
 #[derive(Debug, Clone, PartialEq, uniffi::Enum)]
@@ -712,32 +712,13 @@ pub fn tool_use(block: &Value) -> (String, String, Option<String>) {
         "WebFetch" => (s("url"), s("prompt")),
         "WebSearch" => (s("query"), None),
         "Agent" => (s("description"), s("prompt")),
-        // Every question with its options, as Claude Code lists them (phase PHS-20261214-rk9bm8
-        // item 25): `header: question`, then `  1. label — description`, a blank line between.
-        "AskUserQuestion" => {
-            let qs = input["questions"].as_array().cloned().unwrap_or_default();
-            let text = qs
-                .iter()
-                .map(|q| {
-                    let mut out = match q["header"].as_str().filter(|h| !h.is_empty()) {
-                        Some(h) => format!("{h}: {}", q["question"].as_str().unwrap_or_default()),
-                        None => q["question"].as_str().unwrap_or_default().to_string(),
-                    };
-                    if q["multiSelect"].as_bool() == Some(true) {
-                        out.push_str(" (any of them)");
-                    }
-                    for (k, o) in q["options"].as_array().into_iter().flatten().enumerate() {
-                        out.push_str(&format!("\n  {}. {}", k + 1, o["label"].as_str().unwrap_or_default()));
-                        if let Some(d) = o["description"].as_str().filter(|d| !d.is_empty()) {
-                            out.push_str(&format!(" — {d}"));
-                        }
-                    }
-                    out
-                })
-                .collect::<Vec<_>>()
-                .join("\n\n");
-            (input["questions"][0]["question"].as_str().map(str::to_string), (!text.is_empty()).then_some(text))
-        }
+        // Its questions as asked (phase PHS-20261214-rk9bm8 items 25 and 26), `{"questions":
+        // [...]}` for `lists::questions_of`: clients draw them with their options, and the TUI
+        // answers one still open from them.
+        "AskUserQuestion" => (
+            input["questions"][0]["question"].as_str().map(str::to_string),
+            input["questions"].is_array().then(|| serde_json::json!({ "questions": input["questions"] }).to_string()),
+        ),
         "Skill" => (s("skill"), s("args")),
         "SendMessage" => (s("summary").or_else(|| s("message")), s("message")),
         "TodoWrite" => {
@@ -995,7 +976,8 @@ mod tests {
             {"header": "Principal", "question": "Who decides?", "multiSelect": false, "options": [{"label": "This machine", "description": "per backend"}, {"label": "Machine + user"}]},
             {"question": "Which backends?", "multiSelect": true, "options": [{"label": "tailnet"}, {"label": "iroh"}]}]}));
         assert_eq!(headline, "Who decides?");
-        assert_eq!(detail.as_deref(), Some("Principal: Who decides?\n  1. This machine — per backend\n  2. Machine + user\n\nWhich backends? (any of them)\n  1. tailnet\n  2. iroh"));
+        let qs = crate::lists::questions_of(detail.as_deref().unwrap());
+        assert_eq!((qs.len(), qs[0].header.as_str(), qs[0].options.len(), qs[1].multi_select), (2, "Principal", 2, true));
         assert_eq!(
             question_answers(r#"User has answered your questions: "Who decides?"="This machine", "Which backends?"="tailnet, iroh". You can now continue."#),
             vec![("Who decides?".to_string(), "This machine".to_string()), ("Which backends?".to_string(), "tailnet, iroh".to_string())]

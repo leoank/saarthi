@@ -31,7 +31,10 @@ When Claude asks a question with options (its AskUserQuestion tool), the phone s
 question with its options as buttons, *Pick any that apply* for a multi-select question,
 and a field to **answer in your own words**. Tap **Answer** and Claude continues with your
 answer; the terminal never shows the question dialog. Questions are held and fall
-through to the terminal exactly like permission dialogs.
+through to the terminal exactly like permission dialogs. A question that fell through stays
+answerable from the phone and the TUI for a session under `saarthi run`: its card says *at
+its terminal; your answer is typed there*, and the node types your answer into Claude Code's
+dialog. For another session the card says to answer it at its terminal.
 
 ## From the command line
 

@@ -730,7 +730,10 @@ array of labels for a multi-select question, or any free text when the person ty
 own answer ([[RUN-20261017-e1d84z]], [[RUN-20261017-e35g6f]]). The tool returns at once and no
 dialog is shown. saarthi uses the PermissionRequest path so the
 request is held and released exactly like a permission. The tool does not exist in `-p` mode,
-so spawned sessions never block on it.
+so spawned sessions never block on it. Once the hold has ended, Claude Code waits on its own dialog; clients
+find the question still open in the transcript and send `AnswerQuestion`, and for a session
+under `saarthi run` the node types the answer into the dialog through the wrapper (ADR-0091,
+[[EXP-20261216-qbhtsh]]).
 
 ### Prompt and interrupt
 A prompt goes hub to daemon to the session's messaging socket ([[RUN-20261017-dp90a6]]):

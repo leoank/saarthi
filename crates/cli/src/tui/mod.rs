@@ -373,6 +373,10 @@ pub async fn run(route: &crate::route::Route, token: &str) -> Result<()> {
                     Some(FromSession::Changed) => {
                         if let Some(o) = &open.session {
                             state.rows_changed(o.apply() as usize, 0);
+                            // a question left open in it (item 26)
+                            if let Some(sc) = state.screen.as_mut() {
+                                sc.open_question = session::open_question(o);
+                            }
                         }
                     }
                     Some(FromSession::Older(r)) => match (r, &open.session) {
@@ -688,6 +692,7 @@ async fn act_in_session(
             state.open(&node, &session, o.view().len() as usize);
             if let Some(sc) = &mut state.screen {
                 sc.cost = cost(&o.usage());
+                sc.open_question = session::open_question(&o);
             }
             match tokio::time::timeout(CALL, o.start(hub, Arc::new(Listen(tx.clone())))).await {
                 Ok(Ok(())) => {}
@@ -1068,6 +1073,11 @@ async fn call(c: &mut Client, action: Action) -> Result<String, String> {
         Action::Deny { node, pending, message } => {
             let req = resolve(node, pending, resolution::Decision::Deny(Deny { message }));
             report(c.resolve(req).await, "denied")
+        }
+        Action::AnswerQuestion { node, session, answers } => {
+            let map: HashMap<String, AnswerValue> = answers.into_iter().map(|(q, values)| (q, AnswerValue { values })).collect();
+            let req = AnswerQuestionRequest { node_id: node, session_id: session, answers: Some(Answers { answers: map }) };
+            report(c.answer_question(req).await, "answered")
         }
         Action::Answer { node, pending, answers } => {
             let map: HashMap<String, AnswerValue> = answers

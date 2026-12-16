@@ -200,6 +200,10 @@ pub struct Screen {
     /// drawn: then ↑ or ↓ scroll through it before moving to the next row.
     pub above: Cell<bool>,
     pub below: Cell<bool>,
+    /// A question Claude asked that its transcript shows unanswered (item 26), whether or not
+    /// the hub holds its hook: shown in the box, and answered from here for a session under
+    /// `saarthi run` by typing into Claude Code's dialog (item 27).
+    pub open_question: Option<Vec<Question>>,
     /// The prompt being typed, in the box at the bottom (as in Claude Code).
     pub draft: String,
     /// When the box was last typed in here, and what the hub was last told it holds (item 7).
@@ -334,6 +338,8 @@ pub enum Action {
     SetAccountModel { name: String, model: String },
     /// Fetch what a background shell wrote, and show it.
     TaskOutput { node: String, session: String, task: String },
+    /// The open session's question answered, held or not (item 27).
+    AnswerQuestion { node: String, session: String, answers: Vec<(String, Vec<String>)> },
     /// Text to the clipboard, by OSC 52 (item 13); `what` says what it was.
     Copy { text: String, what: String },
     /// The previewed session's latest reply copied, or its conversation selected from.
@@ -1107,7 +1113,14 @@ impl State {
             Mode::New(f) if f.fork.is_none() => Some(f.prompt.clone()),
             _ => None,
         };
-        let action = self.key_inner(key);
+        let action = match self.key_inner(key) {
+            // An answer to the question the transcript shows open, not one the hub holds.
+            Some(Action::Answer { node, pending, answers }) if pending.is_empty() => {
+                let session = self.screen.as_ref().map(|sc| sc.session.clone()).unwrap_or_default();
+                Some(Action::AnswerQuestion { node, session, answers })
+            }
+            a => a,
+        };
         let now = now_ms();
         if let (Some(before), Some(sc)) = (box_before, self.screen.as_mut())
             && sc.draft != before
@@ -1499,6 +1512,12 @@ impl State {
         }
     }
 
+    /// Whether a session's open question can be answered from here once its hold has ended:
+    /// it runs under `saarthi run`, whose wrapper types into Claude Code's dialog.
+    pub fn answered_here(&self, node: &str, session: &str) -> bool {
+        self.sessions.get(&(node.to_string(), session.to_string())).is_some_and(|s| s.launch() == saarthi_proto::event::v1::Launch::Wrapper)
+    }
+
     /// The session the Agents tab previews, when the preview shows: its conversation is
     /// followed while the cursor rests on it (item 12).
     pub fn preview_wanted(&self) -> Option<(String, String)> {
@@ -1718,6 +1737,21 @@ impl State {
                 }
                 other => (other, None),
             };
+        }
+        // A question the transcript shows open and the hub does not hold (item 26): the key
+        // goes to its answer too, typed into the terminal's dialog (item 27); a session not
+        // under saarthi run is answered at its terminal.
+        let open = self.screen.as_ref().and_then(|sc| sc.open_question.clone());
+        if asked.is_none()
+            && let Some(questions) = open
+            && !matches!(key, Key::Esc | Key::Ctrl(_) | Key::PageUp | Key::PageDown | Key::Home | Key::End)
+        {
+            if !self.answered_here(&node, &session) {
+                self.say("its question waits at its terminal: only a session under saarthi run is answered from here", true);
+                return (Mode::Normal, None);
+            }
+            let n = questions.len();
+            return answer(node, String::new(), questions, 0, 0, vec![BTreeSet::new(); n], vec![String::new(); n], key);
         }
         if let Some(id) = asked
             && matches!(key, Key::Up | Key::Down | Key::Enter | Key::Char('1' | '2' | 'y' | 'n'))
@@ -2867,6 +2901,27 @@ mod tests {
         assert_eq!(shown(&s), ["s2"]);
         assert_eq!(s.key(Key::Esc), None);
         assert_eq!(s.mode(), &Mode::Normal);
+    }
+
+    /// A question the transcript shows open and the hub does not hold (items 26 and 27): its
+    /// keys answer it in the box, the answer going as `AnswerQuestion` for a session under
+    /// saarthi run; one not under it is the terminal's.
+    #[test]
+    fn an_open_question_without_a_hold_is_answered_from_the_box() {
+        let mut s = state();
+        s.open("a", "s2", 5);
+        let qs = saarthi_core::lists::questions_of(r#"{"questions":[{"question":"Fruit?","options":[{"label":"Apple"},{"label":"Banana"}]}]}"#);
+        s.screen.as_mut().unwrap().open_question = Some(qs.clone());
+        // not under saarthi run: said, nothing typed
+        assert_eq!(s.key(Key::Char('2')), None);
+        assert!(s.status.as_ref().is_some_and(|(t, e)| *e && t.contains("at its terminal")), "{:?}", s.status);
+        assert_eq!(s.screen.as_ref().unwrap().draft, "", "not typed into the box either");
+        // under saarthi run: 2 picks Banana and sends it
+        s.sessions.get_mut(&("a".into(), "s2".into())).unwrap().launch = saarthi_proto::event::v1::Launch::Wrapper.into();
+        assert_eq!(
+            s.key(Key::Char('2')),
+            Some(Action::AnswerQuestion { node: "a".into(), session: "s2".into(), answers: vec![("Fruit?".into(), vec!["Banana".into()])] })
+        );
     }
 
     #[test]

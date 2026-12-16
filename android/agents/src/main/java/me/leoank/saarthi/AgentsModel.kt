@@ -387,6 +387,13 @@ class AgentsModel(val conn: Connection) {
         conn.withHub { conn.noted(it.answer(p.nodeId, p.id, answers)) }
     }
 
+    /** Answers a session's open question that the hub does not hold (phase item 27): the node
+     *  types it into Claude Code's dialog at a saarthi run terminal. */
+    fun answerQuestion(s: SessionInfo, answers: Map<String, List<String>>) {
+        dropDraftSave(s.nodeId, s.id)
+        conn.withHub { conn.noted(it.answerQuestion(s.nodeId, s.id, answers)) }
+    }
+
     /** [sent]: the hub took it, so the bar may let it go. */
     /** While Claude works the node holds the prompt until the turn ends, in the session's
      *  queue (phase PHS-20261117-f22kxe item 7); an older node delivers it at once. */

@@ -372,6 +372,12 @@ fun SessionScreen(
                         for (p in waiting) {
                             PendingCard(model, p, null, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), maxBody = maxBody)
                         }
+                        // A question its transcript shows open that the hub no longer holds
+                        // (phase items 26 and 27).
+                        val open = remember(v.version, v.rows) { v.view.openQuestion() }
+                        if (waiting.isEmpty() && open != null) {
+                            OpenQuestionCard(model, s, open, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), maxBody = maxBody)
+                        }
                         // Prompts the node holds until this turn ends, oldest first.
                         for (q in model.queueOf(s)) {
                             QueuedBubble(q, sendNow = { model.unqueue(s, q, true) }, discard = { model.unqueue(s, q, false) })
@@ -1160,6 +1166,14 @@ private fun ToolCall(call: Item, result: Item?, cwd: String) {
                 isEditTool(call.tool) && diff == null -> DiffBlock(it, headline, Modifier.padding(start = 24.dp))
                 isEditTool(call.tool) -> {}
                 script -> ScriptBlock(it, headline, Modifier.padding(start = 24.dp))
+                // Its questions as asked, as JSON in the core's detail: listed with their options.
+                call.tool == "AskUserQuestion" -> CodeBlock(
+                    uniffi.saarthi_core.questionsOf(it).joinToString("\n\n") { q ->
+                        (if (q.header.isEmpty()) q.question else "${q.header}: ${q.question}") +
+                            q.options.mapIndexed { i, o -> "\n  ${i + 1}. $o" }.joinToString("")
+                    },
+                    Modifier.padding(start = 24.dp),
+                )
                 else -> CodeBlock(it, Modifier.padding(start = 24.dp))
             }
         }

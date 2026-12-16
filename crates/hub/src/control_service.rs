@@ -636,6 +636,17 @@ impl ControlService for Hub {
         Ok(response(result))
     }
 
+    /// A session's open question answered (item 27): the node answers through its hold on
+    /// the question's hook, or types into the dialog of a session under `saarthi run`. Allowed
+    /// as resolving the session's requests is.
+    async fn answer_question(&self, request: Request<AnswerQuestionRequest>) -> Result<Response<CommandResponse>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        self.may_session(&client, "Resolve", &r.node_id, &r.session_id, json!({})).await?;
+        let action = command::Action::AnswerQuestion(saarthi_proto::node::v1::AnswerQuestion { answers: r.answers });
+        Ok(response(self.live.command(&r.node_id, &r.session_id, action).await?))
+    }
+
     async fn interrupt(
         &self,
         request: Request<InterruptRequest>,
