@@ -200,7 +200,7 @@
           # already builds and tests everything.
           mkBin = pname: bins: pkgs.rustPlatform.buildRustPackage {
             inherit pname;
-            version = "0.28.1";
+            version = "0.28.2";
             src = saarthiSrc;
             inherit cargoLock;
             nativeBuildInputs = [ pkgs.protobuf pkgs.pkg-config ];
@@ -322,7 +322,7 @@
           # The cargo workspace, built and tested; spikes/ and docs/ stay out of the source.
           checks.workspace = pkgs.rustPlatform.buildRustPackage {
             pname = "saarthi";
-            version = "0.28.1";
+            version = "0.28.2";
             src = lib.fileset.toSource {
               root = ./.;
               fileset = lib.fileset.unions [ ./Cargo.toml ./Cargo.lock ./crates ./android/app/src/main/assets/demo.json ];
