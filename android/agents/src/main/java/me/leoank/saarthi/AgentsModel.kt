@@ -75,6 +75,9 @@ class OpenSession(val nodeId: String, val id: String, first: SessionInfo, intern
         internal set
     /** Its conversation, kept in the core, which says what rows to show (ADR-0083). */
     val view = core.view()
+    /** The turn under way: since its prompt, and the output tokens since, when known (phase
+     *  item 30). */
+    fun working(): uniffi.saarthi_core.TurnProgress? = core.working()
     /** How many rows the view has, and a count of its changes: a screen asks for its rows
      *  again when this moves. */
     var rows by mutableIntStateOf(view.len().toInt())

@@ -67,6 +67,21 @@ struct Inner {
     sending: Vec<SentPrompt>,
     delivered: Vec<String>,
     stream: Option<Arc<Subscription>>,
+    /// The turn under way as this saw it start (phase PHS-20261214-rk9bm8 item 30): when the
+    /// person's last prompt was written, and the output tokens counted before it.
+    turn: Option<(i64, u64)>,
+}
+
+/// How far the turn under way has gone: since when, and the output tokens it has used, when
+/// known (a session opened mid-turn does not know what came before it was opened).
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct TurnProgress {
+    pub since_ms: i64,
+    pub output_tokens: Option<u64>,
+}
+
+fn output_tokens(usage: &[ModelTotals]) -> u64 {
+    usage.iter().map(|m| m.output_tokens).sum()
 }
 
 impl Inner {
@@ -106,6 +121,10 @@ impl SessionListener for Feed {
             let mut i = self.inner.lock().unwrap();
             i.echo(&items);
             i.last_seq = last_seq;
+            // a prompt of the person's starts a turn: from here its tokens are counted
+            if let Some(p) = items.iter().rev().find(|it| it.role == Role::User) {
+                i.turn = Some((p.time_ms, output_tokens(&i.usage)));
+            }
             i.pending.extend(items);
             i.loading
         };
@@ -277,6 +296,20 @@ impl OpenedSession {
         self.inner.lock().unwrap().usage.clone()
     }
 
+    /// The turn under way: since the person's last prompt, and the output tokens used since,
+    /// when this saw it arrive; else since the last prompt it holds, the tokens unknown. A
+    /// client shows it while the session works.
+    pub fn working(&self) -> Option<TurnProgress> {
+        let i = self.inner.lock().unwrap();
+        if let Some((since_ms, base)) = i.turn {
+            return Some(TurnProgress { since_ms, output_tokens: Some(output_tokens(&i.usage).saturating_sub(base)) });
+        }
+        drop(i);
+        let row = self.view.last_prompt_row()?;
+        let r = self.view.rows(row, 1).pop()?;
+        Some(TurnProgress { since_ms: r.item.time_ms, output_tokens: None })
+    }
+
     /// Shows a recorded session instead (the app's demo): no stream, no older pages.
     pub fn show(&self, items: Vec<Item>, usage: Vec<ModelTotals>) -> u32 {
         let mut i = self.inner.lock().unwrap();
@@ -410,6 +443,23 @@ mod tests {
         fn on_queue(&self, _: Vec<QueuedPrompt>) {}
         fn on_model(&self, _: ModelInUse) {}
         fn on_error(&self, _: String) {}
+    }
+
+    /// The turn under way (item 30): since the prompt that began it, with the output tokens
+    /// used after it; a session opened mid-turn knows the time, not the tokens.
+    #[test]
+    fn a_turn_runs_from_its_prompt_and_counts_the_tokens_after_it() {
+        let totals = |out: u64| vec![ModelTotals { model: "m".into(), messages: 1, input_tokens: 0, output_tokens: out, cache_read_tokens: 0, cache_write_tokens: 0, cost_usd: 0.0 }];
+        let s = OpenedSession::new("n".into(), "s".into(), false, None);
+        let feed = Feed { inner: s.inner.clone(), listener: Arc::new(Quiet) };
+        feed.on_usage(totals(500));
+        feed.on_items(vec![item(7, Role::User, "go")], 7);
+        feed.on_usage(totals(1_700));
+        assert_eq!(s.working(), Some(TurnProgress { since_ms: 7, output_tokens: Some(1_200) }));
+        // opened with the prompt already held: its time only
+        let late = OpenedSession::new("n".into(), "s".into(), false, None);
+        late.view().push(vec![item(9, Role::User, "go on")]);
+        assert_eq!(late.working(), Some(TurnProgress { since_ms: 9, output_tokens: None }));
     }
 
     #[test]

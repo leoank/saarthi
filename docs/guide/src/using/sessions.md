@@ -101,8 +101,9 @@ Tap a session to open it. The conversation reads loosely like the terminal:
   turn before them is folded. It is not one of your prompts: it does not
   start a turn, count as your last prompt, title a session in History or turn up in search.
 
-While Claude is on a turn, a turning star and *Working…* with the seconds so far sit
-under the last line. The view follows new output while you are at the bottom; scroll up
+While Claude is on a turn, a turning star and *Working…* sit under the last line, with how
+long since the prompt that began the turn and the tokens Claude has written since (*Working…
+2m 14s · ↓ 3.4k tokens*); opened in the middle of a turn, it shows the time only. The view follows new output while you are at the bottom; scroll up
 to read and a *Jump to latest* button brings you back. When your last prompt is off
 screen, *Your last prompt* at the top scrolls to it. Long-press any text to select and
 copy it.

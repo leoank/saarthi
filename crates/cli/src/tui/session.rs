@@ -806,7 +806,21 @@ pub fn draw(
         let frames = ['·', '✢', '✳', '✶', '✻', '✽'];
         let frame = frames[((now_ms / 1000) as usize) % frames.len()];
         tail.push(Line::from(""));
-        tail.push(Line::from(vec![Span::raw(format!("{frame} ")).fg(ACCENT), Span::raw("Working…").fg(ACCENT).italic(), Span::raw("  (ctrl-c to interrupt)").dim()]));
+        // How long the turn has run and the tokens it has written, as Claude Code counts them
+        // under its box (item 30).
+        let progress = o.working().map(|p| {
+            let took = saarthi_core::conversation::elapsed((now_ms - p.since_ms).max(0) as u64);
+            match p.output_tokens {
+                Some(t) => format!(" ({took} · ↓ {} tokens)", crate::ctl::amount(t)),
+                None => format!(" ({took})"),
+            }
+        });
+        tail.push(Line::from(vec![
+            Span::raw(format!("{frame} ")).fg(ACCENT),
+            Span::raw("Working…").fg(ACCENT).italic(),
+            Span::raw(progress.unwrap_or_default()).fg(ACCENT),
+            Span::raw("  (ctrl-c to interrupt)").dim(),
+        ]));
     }
     let tail: Vec<Line<'static>> = tail.into_iter().map(|l| placed(l, width, Span::raw("  "))).collect();
 

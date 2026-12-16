@@ -89,7 +89,8 @@ lines of its output under it (an edit's diff at once), a question Claude asked
 for an answer*, a task list (TodoWrite) as ☒ done, ◼ under way and ☐ to do, a subagent's
 task with the first lines of its report, thinking as `✻ Thinking…`, and each
 finished turn folded under a line such as *✻ Worked for 2m 36s · 2 edits · 3 reads*,
-keeping its last reply in view. It follows the session live and stays at the end while you
+keeping its last reply in view. While Claude works, *✻ Working… (2m 14s · ↓ 3.4k tokens)*
+under the last row says how long the turn has run and the tokens it has written. It follows the session live and stays at the end while you
 do; move up and it stays where you are. A reply taller than the window scrolls line by line.
 
 ```text

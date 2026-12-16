@@ -391,6 +391,18 @@ pub fn duration(ms: u64) -> String {
     }
 }
 
+/// A turn's time so far, in whole seconds as Claude Code counts it under its box: "45s",
+/// "2m 36s", "1h 4m" (phase PHS-20261214-rk9bm8 item 30).
+#[uniffi::export]
+pub fn elapsed(ms: u64) -> String {
+    let s = ms / 1000;
+    match s {
+        0..60 => format!("{s}s"),
+        60..3600 => format!("{}m {}s", s / 60, s % 60),
+        _ => format!("{}h {}m", s / 3600, (s % 3600) / 60),
+    }
+}
+
 pub fn thousands(n: u64) -> String {
     match n {
         0..=999 => n.to_string(),

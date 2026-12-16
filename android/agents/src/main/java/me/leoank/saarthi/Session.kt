@@ -653,7 +653,7 @@ private fun Conversation(
             itemsIndexed(sent, key = { _, x -> "sent" + x.timeMs }) { _, x ->
                 SentTurn(x)
             }
-            if (working) item(key = "working") { Working() }
+            if (working) item(key = "working") { Working(v) }
         }
         }
         }
@@ -914,23 +914,30 @@ private fun ConversationRow(e: Entry, cwd: String, delivered: Boolean = false, e
     }
 }
 
-/** Claude is on a turn: a turning star and the seconds since this was shown, so a long
- *  turn never looks like a frozen screen. */
+/** Claude is on a turn: a turning star, how long since the prompt that began it and the
+ *  tokens it has written since, as Claude Code counts them (phase item 30). Taken from the
+ *  turn, not from when this was drawn, so scrolling it away and back does not start it over. */
 @Composable
-private fun Working() {
+private fun Working(v: OpenSession) {
     val turn by rememberInfiniteTransition(label = "working").animateFloat(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(tween(2400, easing = LinearEasing)),
         label = "turn",
     )
-    var seconds by remember { mutableStateOf(0) }
-    LaunchedEffect(Unit) {
+    var progress by remember { mutableStateOf(v.working()) }
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(v) {
         while (true) {
+            progress = v.working()
+            now = System.currentTimeMillis()
             delay(1000)
-            seconds++
         }
     }
+    val label = progress?.let { p ->
+        val took = uniffi.saarthi_core.elapsed((now - p.sinceMs).coerceAtLeast(0L).toULong())
+        p.outputTokens?.let { "Working… $took · ↓ ${thousands(it)} tokens" } ?: "Working… $took"
+    } ?: "Working…"
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 8.dp)) {
         Text(
             "✻",
@@ -940,7 +947,7 @@ private fun Working() {
         )
         Spacer(Modifier.width(8.dp))
         Text(
-            if (seconds < 2) "Working…" else "Working… ${seconds}s",
+            label,
             style = MaterialTheme.typography.bodyMedium,
             fontStyle = FontStyle.Italic,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
