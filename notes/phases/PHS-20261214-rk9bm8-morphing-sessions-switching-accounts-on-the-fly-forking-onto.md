@@ -130,6 +130,17 @@ done ones. The project page's *Progress* lists this phase on one line.
 - [x] 23. An account switch survives a restart of the node: wrappers from before ADR-0086 say
   their first account again (the owner saw sessions go back after the 16:44 update)
   Built in a4fe09d: the node keeps each wrapped session's switch in its state directory.
+- [ ] 24. An open session lands on its last row: one opened with a tall row above its end
+  showed that row and left the end below the window (the owner's AskUserQuestion, 2026-12-16)
+- [ ] 25. AskUserQuestion, TodoWrite and Agent calls drawn as Claude Code draws them: every
+  question with its options and the answer; the task list as checkboxes; a subagent's task
+  and its report, folded (the owner's choice, 2026-12-16)
+- [ ] 26. A question still open in the transcript (an AskUserQuestion with no result) shown in
+  the box with its options, whether or not the hub holds its hook; answered through the hub
+  while held, else the box says it is the terminal's until item 27
+- [ ] 27. A question whose hold has ended answered from the TUI and the app by typing into
+  Claude Code's dialog through the wrapper, for sessions under `saarthi run` only (the
+  owner, 2026-12-16): an experiment first on how the dialog takes keys
 ## Notes
 - 2026-12-14: closed with only build items ticked, then opened again on the pre-review
   (REV-20261214-rkgzms T6): what only the owner can check is item 4. The migration was
