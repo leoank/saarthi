@@ -91,6 +91,8 @@ struct PreviewReady {
     key: (String, String),
     hub: Option<Arc<saarthi_core::Hub>>,
     got: Result<Arc<OpenedSession>, String>,
+    /// Its usage by the accounts that served it (item 21), when the hub answered.
+    usage: Option<state::AccountUsage>,
 }
 
 /// Follows the conversation of the session the Agents tab previews, and stops following the
@@ -125,8 +127,8 @@ fn sync_preview(
             Some(h) => h,
             None => match tokio::time::timeout(CALL, address.core_hub(&token)).await {
                 Ok(Ok(h)) => h,
-                Ok(Err(e)) => return drop(ready_tx.send(PreviewReady { at, key, hub: None, got: Err(format!("the hub: {e:#}")) })),
-                Err(_) => return drop(ready_tx.send(PreviewReady { at, key, hub: None, got: Err("the hub did not answer".into()) })),
+                Ok(Err(e)) => return drop(ready_tx.send(PreviewReady { at, key, hub: None, got: Err(format!("the hub: {e:#}")), usage: None })),
+                Err(_) => return drop(ready_tx.send(PreviewReady { at, key, hub: None, got: Err("the hub did not answer".into()), usage: None })),
             },
         };
         let (node, session) = key.clone();
@@ -142,7 +144,12 @@ fn sync_preview(
             o.stop();
             return;
         }
-        let _ = ready_tx.send(PreviewReady { at, key, hub: made.then_some(hub), got });
+        // Its tokens by account: in (with the cache) and out.
+        let usage = match tokio::time::timeout(CALL, hub.session_usage(key.0.clone(), key.1.clone())).await {
+            Ok(Ok(st)) => Some(st.groups.into_iter().map(|g| (g.key, g.input + g.cache_read + g.cache_write, g.output)).collect()),
+            _ => None,
+        };
+        let _ = ready_tx.send(PreviewReady { at, key, hub: made.then_some(hub), got, usage });
     });
 }
 
@@ -152,6 +159,9 @@ fn preview_ready(open: &mut Open, state: &mut State, r: PreviewReady) {
         open.hub.get_or_insert(h);
     }
     let current = r.at == open.preview_gen.load(std::sync::atomic::Ordering::SeqCst) && open.preview_want.as_ref() == Some(&r.key);
+    if current && let Some(u) = r.usage {
+        state.preview_usage = Some((r.key.clone(), u));
+    }
     match (r.got, current) {
         (Ok(o), true) => {
             o.apply();

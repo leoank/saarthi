@@ -1028,7 +1028,11 @@ impl ControlService for Hub {
             until_ms: if r.until_ms > 0 { r.until_ms } else { i64::MAX },
             node_id: r.node_id,
             labels: r.labels,
+            session_id: r.session_id,
         };
+        if !scope.session_id.is_empty() && scope.node_id.is_empty() {
+            return Err(Status::invalid_argument("a session is named with its node"));
+        }
         let mut rows = self.db.stats_rows(&scope).await.map_err(internal)?;
         // Only what the caller may see.
         rows.sessions.retain(|s| self.sees(&client, s));

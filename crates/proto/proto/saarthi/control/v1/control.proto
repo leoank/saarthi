@@ -436,6 +436,9 @@ message StatsRequest {
   string group_by = 3;
   map<string, string> labels = 4; // only sessions with every one of these
   string node_id = 5;             // only this node's; empty for all
+  // Only this session of `node_id`'s, grouped by account for its split (phase
+  // PHS-20261214-rk9bm8 item 21); empty for all.
+  string session_id = 6;
 }
 
 message TokenCounts {

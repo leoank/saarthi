@@ -169,6 +169,10 @@ pub struct Pick {
 /// how many sessions it keeps.
 pub type FilterChoice = (String, String, Option<usize>);
 
+/// A session's tokens by the accounts that served it: the account, tokens in (the cache
+/// included) and out.
+pub type AccountUsage = Vec<(String, u64, u64)>;
+
 /// Models an open session can be switched to: claude's `--model` aliases.
 pub const SESSION_MODELS: [&str; 4] = ["fable", "opus", "sonnet", "haiku"];
 
@@ -379,6 +383,8 @@ pub struct State {
     /// Whether the window had room for the preview, as last drawn: none is followed, and Tab
     /// gives it no keys, when it is not shown (pre-review T13).
     pub preview_shown: Cell<bool>,
+    /// The previewed session's tokens by the accounts that served it, in and out (item 21).
+    pub preview_usage: Option<((String, String), AccountUsage)>,
     /// When a shell's output shown in full was last fetched.
     pub output_fetched_ms: i64,
     /// The shell whose output is being fetched, off the event loop (item 10): its answer opens

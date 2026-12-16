@@ -172,6 +172,10 @@ pub enum Ctl {
         /// Only this machine's sessions.
         #[arg(long)]
         node: Option<String>,
+        /// Only this session (with `--node`); `--by account` splits it by the accounts that
+        /// served it.
+        #[arg(long, requires = "node")]
+        session: Option<String>,
     },
     /// The named Claude tokens the hub holds (ADR-0039): expiry and the account's latest
     /// usage seen under each.
@@ -721,14 +725,14 @@ pub async fn run(route: &crate::route::Route, token: &str, cmd: Ctl) -> Result<(
                 println!("{}", rule_line(&r));
             }
         }
-        Ctl::Stats { by, since, labels, node } => {
+        Ctl::Stats { by, since, labels, node, session } => {
             let now = saarthi_node::outbox::now_ms();
             let since_ms = since_ms(&since, now)?;
             let node_id = match node {
                 Some(n) => c.node_id(&n).await?,
                 None => String::new(),
             };
-            let req = StatsRequest { since_ms, until_ms: 0, group_by: by, labels: labels.into_iter().collect(), node_id };
+            let req = StatsRequest { since_ms, until_ms: 0, group_by: by, labels: labels.into_iter().collect(), node_id, session_id: session.unwrap_or_default() };
             let r = c.stats(req).await?.into_inner();
             print!("{}", stats_table(&r, &since));
         }

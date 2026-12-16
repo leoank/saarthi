@@ -19,6 +19,7 @@ import uniffi.saarthi_core.OpenedListener
 import uniffi.saarthi_core.OpenedSession
 import uniffi.saarthi_core.SentPrompt
 import uniffi.saarthi_core.HistoryItem
+import uniffi.saarthi_core.StatsGroupInfo
 import uniffi.saarthi_core.Hub
 import uniffi.saarthi_core.ModelInUse
 import uniffi.saarthi_core.ModelTotals
@@ -282,6 +283,15 @@ class AgentsModel(val conn: Connection) {
                 statsLoading = false
             }
         }
+    }
+
+    /** Each session's tokens by the accounts that served it (phase item 21), keyed
+     *  `node/session`, as last asked for. */
+    val usageByAccount = androidx.compose.runtime.mutableStateMapOf<String, List<StatsGroupInfo>>()
+
+    /** Asks the hub for a session's usage by account; an older hub, or none, leaves it out. */
+    fun loadUsageByAccount(nodeId: String, sessionId: String) {
+        conn.withHubQuietly { usageByAccount["$nodeId/$sessionId"] = it.sessionUsage(nodeId, sessionId).groups }
     }
 
     /** Sets and removes a session's labels (ADR-0088): `key=value` words set, `-key` words

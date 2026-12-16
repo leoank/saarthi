@@ -256,6 +256,13 @@ fn preview(f: &mut Frame, area: Rect, s: &State, previewed: Option<&saarthi_core
     let by = saarthi_core::lists::launcher_label(&sess.launched_by, &s.you);
     head.push(field("started", if by.is_empty() { ago(sess.started_ms, now_ms) } else { format!("{} · {by}", ago(sess.started_ms, now_ms)) }));
     head.push(field("account", if sess.claude_token.is_empty() { "the machine's own login".into() } else { sess.claude_token.clone() }));
+    // Its tokens so far, by the accounts that served it (item 21): a switch shows as two.
+    if let Some((_, usage)) = s.preview_usage.as_ref().filter(|(k, _)| k == &(node.clone(), id.clone()))
+        && !usage.is_empty()
+    {
+        let parts: Vec<String> = usage.iter().map(|(a, i, o)| format!("{a} {} in · {} out", crate::ctl::amount(*i), crate::ctl::amount(*o))).collect();
+        head.push(field("used", parts.join("; ")));
+    }
     if !sess.permission_mode.is_empty() {
         head.push(field("mode", sess.permission_mode.clone()));
     }

@@ -920,8 +920,24 @@ impl Hub {
     /// `node`, `account`, `model`, `directory`, `launcher`), of the sessions with every one of
     /// `labels` (ADR-0088).
     pub async fn stats(&self, since_ms: i64, group_by: String, labels: HashMap<String, String>) -> Result<StatsInfo, CoreError> {
-        let req = StatsRequest { since_ms, until_ms: 0, group_by, labels, node_id: String::new() };
+        let req = StatsRequest { since_ms, until_ms: 0, group_by, labels, node_id: String::new(), session_id: String::new() };
         let r = self.client.clone().stats(req).await?.into_inner();
+        Ok(StatsInfo {
+            groups: r.groups.into_iter().map(stats_group).collect(),
+            total: stats_group(r.total.unwrap_or_default()),
+            group_by: r.group_by,
+        })
+    }
+
+    /// One session's usage over its whole life, a group per account that served it (phase
+    /// PHS-20261214-rk9bm8 item 21): a switch midway shows as two.
+    pub async fn session_usage(&self, node_id: String, session_id: String) -> Result<StatsInfo, CoreError> {
+        let req = StatsRequest { since_ms: 0, until_ms: 0, group_by: "account".into(), labels: HashMap::new(), node_id, session_id };
+        let r = self.client.clone().stats(req).await?.into_inner();
+        // A hub from before the session filter answers for every session of the node.
+        if r.total.as_ref().is_some_and(|t| t.sessions > 1) {
+            return Err(CoreError::Hub { reason: "the hub is too old to count one session".into() });
+        }
         Ok(StatsInfo {
             groups: r.groups.into_iter().map(stats_group).collect(),
             total: stats_group(r.total.unwrap_or_default()),

@@ -61,7 +61,9 @@ total                           53   1065  168h 25m    2m/21m   14.0M    63.2M  
 
 `--by` groups by `account`, `model`, `node`, `directory`, `launcher`, or another label
 (`--by label:job`); `--since` takes `7d`, `12h`, a date or `all`; `--label key=value` and
-`--node` narrow it. The app and the terminal app show the same, and for the group you
+`--node` narrow it, and `--session <id>` with `--node` to one session (`--by account
+--since all` splits it by the accounts that served it, a switch midway showing as two).
+The app and the terminal app show the same, and for the group you
 pick: its accounts, models and effort levels, its longest turn, and how far the agent went
 on its own: at the 90th percentile, how many API calls and tool calls a turn made and how
 much it wrote.

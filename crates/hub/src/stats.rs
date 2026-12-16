@@ -23,6 +23,8 @@ pub struct Scope {
     pub until_ms: i64,
     pub node_id: String,
     pub labels: HashMap<String, String>,
+    /// One session of `node_id`'s; empty for all.
+    pub session_id: String,
 }
 
 /// How answers are grouped.
@@ -89,13 +91,14 @@ impl Db {
         // The sessions with an answer in the scope, its bounds bound to ?1, ?2 and ?3.
         macro_rules! in_scope {
             () => {
-                "SELECT DISTINCT node_id, session_id FROM usage_messages WHERE time_ms >= ?1 AND time_ms < ?2 AND (?3 = '' OR node_id = ?3)"
+                "SELECT DISTINCT node_id, session_id FROM usage_messages WHERE time_ms >= ?1 AND time_ms < ?2 AND (?3 = '' OR node_id = ?3) AND (?4 = '' OR session_id = ?4)"
             };
         }
         let sessions: Vec<Session> = sqlx::query(concat!("SELECT * FROM sessions WHERE (node_id, id) IN (", in_scope!(), ")"))
             .bind(scope.since_ms)
             .bind(scope.until_ms)
             .bind(&scope.node_id)
+        .bind(&scope.session_id)
             .fetch_all(&self.pool)
             .await?
             .iter()
@@ -111,11 +114,12 @@ impl Db {
         let key = |r: &sqlx::sqlite::SqliteRow| (r.get::<String, _>("node_id"), r.get::<String, _>("session_id"));
         for r in sqlx::query(
             "SELECT node_id, session_id, time_ms, model, effort, sidechain, input, output, cache_read, cache_write, tool_uses
-             FROM usage_messages WHERE time_ms >= ?1 AND time_ms < ?2 AND (?3 = '' OR node_id = ?3) ORDER BY time_ms",
+             FROM usage_messages WHERE time_ms >= ?1 AND time_ms < ?2 AND (?3 = '' OR node_id = ?3) AND (?4 = '' OR session_id = ?4) ORDER BY time_ms",
         )
         .bind(scope.since_ms)
         .bind(scope.until_ms)
         .bind(&scope.node_id)
+        .bind(&scope.session_id)
         .fetch_all(&self.pool)
         .await?
         {
@@ -141,6 +145,7 @@ impl Db {
         .bind(scope.since_ms)
         .bind(scope.until_ms)
         .bind(&scope.node_id)
+        .bind(&scope.session_id)
         .fetch_all(&self.pool)
         .await?
         {
@@ -154,6 +159,7 @@ impl Db {
         .bind(scope.since_ms)
         .bind(scope.until_ms)
         .bind(&scope.node_id)
+        .bind(&scope.session_id)
         .fetch_all(&self.pool)
         .await?
         {
@@ -454,6 +460,11 @@ mod tests {
         assert_eq!(r.groups.iter().map(|g| (g.key.as_str(), g.messages)).collect::<Vec<_>>(), [("work", 4), ("personal", 1), ("own login", 1)]);
         let web = Scope { labels: [("project".to_string(), "web".to_string())].into(), ..scope.clone() };
         assert_eq!(compute(&db.stats_rows(&web).await.unwrap(), &GroupBy::Node).groups[0].key, "mac");
+        // One session, by account (item 21): a1 moved from work to personal midway.
+        let one = Scope { node_id: node.clone(), session_id: "a1".into(), ..scope.clone() };
+        let r = compute(&db.stats_rows(&one).await.unwrap(), &GroupBy::Account);
+        assert_eq!(r.total.as_ref().unwrap().sessions, 1);
+        assert_eq!(r.groups.iter().map(|g| (g.key.as_str(), g.messages)).collect::<Vec<_>>(), [("work", 3), ("personal", 1)]);
         let late = Scope { since_ms: 1_800_000_000_000 + 500_000, ..scope };
         let r = compute(&db.stats_rows(&late).await.unwrap(), &GroupBy::parse("").unwrap());
         assert_eq!((r.groups.len(), r.groups[0].messages, r.groups[0].turns), (1, 1, 1));

@@ -2199,6 +2199,8 @@ private fun ModelPicker(now: ModelInUse?, dismiss: () -> Unit, pick: (String, St
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AboutSheet(model: AgentsModel, v: OpenSession, s: SessionInfo, node: String, ended: Boolean, dismiss: () -> Unit, copyId: () -> Unit) {
+    // Its usage by account, asked for each time the sheet opens (phase item 21).
+    LaunchedEffect(s.nodeId, s.id) { model.loadUsageByAccount(s.nodeId, s.id) }
     var pickAccount by remember { mutableStateOf(false) }
     var editLabels by remember { mutableStateOf(false) }
     if (editLabels) {
@@ -2318,6 +2320,13 @@ private fun AboutSheet(model: AgentsModel, v: OpenSession, s: SessionInfo, node:
             section("Usage")
             model.contextOf(s)?.takeIf { it.maxTokens > 0uL }?.let {
                 row("Context", "${(it.usedTokens.toDouble() * 100 / it.maxTokens.toDouble()).roundToInt()}% · ${thousands(it.usedTokens)} of ${thousands(it.maxTokens)} tokens")
+            }
+            // By the accounts that served it (phase item 21): a switch midway shows as two.
+            for (g in model.usageByAccount["${s.nodeId}/${s.id}"].orEmpty()) {
+                row(
+                    "Under ${g.key}",
+                    "${thousands(g.input + g.cacheRead + g.cacheWrite)} in · ${thousands(g.output)} out · ${g.messages} messages",
+                )
             }
             // A `<synthetic>` entry (Claude Code's own error notices) used nothing.
             val usage = v.usage.filterNot { it.model.startsWith("<") }

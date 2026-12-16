@@ -43,7 +43,8 @@ Five places, along the top; `1` to `5`, Tab and Shift-Tab move between them.
   named on the line above the list and kept for the next run (in `~/.cache/saarthi/tui`).
   Beside the list, or under it in a narrow window, a preview shows the session under the
   cursor: its machine and how it was started, its folder and branch, who started it and
-  when, its account, permission mode and labels, the requests it is waiting on, its running
+  when, its account and the tokens it used under each account that served it, permission
+  mode and labels, the requests it is waiting on, its running
   shells with their whole commands, then the end of its conversation as the open
   session draws it, followed live while the cursor rests on it, and the prompt Claude
   suggests next. → or `l` gives the preview the keys: ↑↓, PgUp PgDn, Home and End scroll the
