@@ -7,7 +7,7 @@ project: PRJ-0001
 status: active           # planned | active | done | abandoned
 since: 76f27e253676fe3d8fa8407a5d069a5c103dc907
 until: null
-commits: [9f4335efba2677b8d45af235e45344c25338496e, 7807c51428d350b5f98d327c257f433de291366d, 28ccbab8222accdd69f7134f4421dc134d637312, 9fad5fe3e3e0ea3e77b108097286f45f7f2a013e, c6a57337bca6dabbf9a1c1b4c68a6602d883c23f, 48dc5c8e124a65e431061f6d4dd95feba0733f83, 9d6496ad3b81f230f83b1ed0bc779be4f5333965, 3565b3449b68812990cf3371713d414d57a3f653, cf3e15c185e8d03bfc8c61273452b63d77002069, 4c46d21040e5b7911e0ad460e05ff3a2ee332da0, 2016a9e7b7605ff3c1b4b1c79f334d62ebb4f669, 15a76f1ceb6d229ea49b850317f483ba8a7485f5, 8d2a828d4c7ac149389682b03af661a747434b96, 392970ba25a39e2ce8c9b19dfcfb539141bac9b1, 651065adb0c39b0b444545156e5737e941d3aed6, 64d8a62ed5717baf965d20761b3806da42d2ff84, 58f51e333adfcd7d49bfdb5a565a0f38194bdd5e, dd45b29b8b538f66a944c3a064ce8057bb4fef55, 7a3fe6dfbac866db293687ae3a1cb264812da889, d1297eb6828b9be372bb004db3f21a367a44c637, 96b3495af5afe952c452666008e28bf850905297, bb62e424140fcaf7af9a8f9ca8c7289875ce4029, 8245f2a2a52798832d18f31ffcead2de3d088a2b, 4871f5ce56cd398f1cdec42271c2baad15490c16, a4fe09d2816847b154d971a3d48590474df9102a, 8a22cdc40ce4b4f4319331e97eab876d456ca40d]
+commits: [9f4335efba2677b8d45af235e45344c25338496e, 7807c51428d350b5f98d327c257f433de291366d, 28ccbab8222accdd69f7134f4421dc134d637312, 9fad5fe3e3e0ea3e77b108097286f45f7f2a013e, c6a57337bca6dabbf9a1c1b4c68a6602d883c23f, 48dc5c8e124a65e431061f6d4dd95feba0733f83, 9d6496ad3b81f230f83b1ed0bc779be4f5333965, 3565b3449b68812990cf3371713d414d57a3f653, cf3e15c185e8d03bfc8c61273452b63d77002069, 4c46d21040e5b7911e0ad460e05ff3a2ee332da0, 2016a9e7b7605ff3c1b4b1c79f334d62ebb4f669, 15a76f1ceb6d229ea49b850317f483ba8a7485f5, 8d2a828d4c7ac149389682b03af661a747434b96, 392970ba25a39e2ce8c9b19dfcfb539141bac9b1, 651065adb0c39b0b444545156e5737e941d3aed6, 64d8a62ed5717baf965d20761b3806da42d2ff84, 58f51e333adfcd7d49bfdb5a565a0f38194bdd5e, dd45b29b8b538f66a944c3a064ce8057bb4fef55, 7a3fe6dfbac866db293687ae3a1cb264812da889, d1297eb6828b9be372bb004db3f21a367a44c637, 96b3495af5afe952c452666008e28bf850905297, bb62e424140fcaf7af9a8f9ca8c7289875ce4029, 8245f2a2a52798832d18f31ffcead2de3d088a2b, 4871f5ce56cd398f1cdec42271c2baad15490c16, a4fe09d2816847b154d971a3d48590474df9102a, 8a22cdc40ce4b4f4319331e97eab876d456ca40d, 4da3fd6faa26a96e5388a3f861b093dcb12ffc48, 1ceecce1964fb782e777e71834d12e2cc41781dc]
 created: 2026-12-14
 author: agent:claude
 tags: []
@@ -53,7 +53,8 @@ done ones. The project page's *Progress* lists this phase on one line.
   and account and label rows on the phone; `ctl stats` on the real hub after its migration;
   the app's background-shells sheet and a draft handed between the phone and the TUI;
   in the TUI, a copy (`y` in the preview) landing in the clipboard through the owner's
-  terminal and tmux, and the live preview over a slow link
+  terminal and tmux, and the live preview over a slow link; a question whose hold ended,
+  answered from the TUI and from the phone for a session under saarthi run
 - [x] 5. A preview pane on the TUI's Agents tab: what is known of the session under the
   cursor (the owner's notes of 2026-12-16)
   Built in 3565b34 and cf3e15c: beside the list or under it, `v` hides it.
@@ -132,15 +133,21 @@ done ones. The project page's *Progress* lists this phase on one line.
   Built in a4fe09d: the node keeps each wrapped session's switch in its state directory.
 - [ ] 24. An open session lands on its last row: one opened with a tall row above its end
   showed that row and left the end below the window (the owner's AskUserQuestion, 2026-12-16)
-- [ ] 25. AskUserQuestion, TodoWrite and Agent calls drawn as Claude Code draws them: every
+  Not reproduced: two sessions with a question open landed on their last row when opened
+  again; no path in the code turns following off without a key. Left open to watch.
+- [x] 25. AskUserQuestion, TodoWrite and Agent calls drawn as Claude Code draws them: every
   question with its options and the answer; the task list as checkboxes; a subagent's task
   and its report, folded (the owner's choice, 2026-12-16)
-- [ ] 26. A question still open in the transcript (an AskUserQuestion with no result) shown in
+  Built in 4da3fd6 and 1ceecce: the row keeps the questions as JSON (ITEMS_VERSION 4).
+- [x] 26. A question still open in the transcript (an AskUserQuestion with no result) shown in
   the box with its options, whether or not the hub holds its hook; answered through the hub
   while held, else the box says it is the terminal's until item 27
-- [ ] 27. A question whose hold has ended answered from the TUI and the app by typing into
+  Built in 1ceecce: `ConversationView::open_question`, the TUI's box and the app's card.
+- [x] 27. A question whose hold has ended answered from the TUI and the app by typing into
   Claude Code's dialog through the wrapper, for sessions under `saarthi run` only (the
   owner, 2026-12-16): an experiment first on how the dialog takes keys
+  Built in 1ceecce (ADR-0091) after [[EXP-20261216-qbhtsh]]: `AnswerQuestion`, the node's
+  `dialog` module typing through the wrapper. Not yet tried end to end on the fleet.
 ## Notes
 - 2026-12-14: closed with only build items ticked, then opened again on the pre-review
   (REV-20261214-rkgzms T6): what only the owner can check is item 4. The migration was
