@@ -268,6 +268,15 @@ async fn stream(
         bail!("the hub did not answer the registration");
     };
     buffer.ack(registered.last_seq);
+    // How far the hub has each transcript (item 20): nothing at all of this node, a new or
+    // emptied hub, means every line goes again.
+    let outbox = parts.sessions.outbox().clone();
+    if registered.last_seq == 0 {
+        outbox.forget_all();
+    } else {
+        outbox.acked(registered.last_seq);
+    }
+    let mut keep = tokio::time::interval(Duration::from_secs(3));
     tracing::info!(node_id = %registered.node_id, resending = buffer.events.len(), "registered with the hub");
     *backoff = MIN_BACKOFF;
 
@@ -288,11 +297,18 @@ async fn stream(
                 permit.send(queue.pop_front().expect("not empty"));
             }
             msg = rx.recv() => {
-                let Some(msg) = msg else { return Ok(()) };
+                let Some(msg) = msg else {
+                    outbox.save();
+                    return Ok(());
+                };
                 queue.push_back(buffer.keep(msg));
             }
+            _ = keep.tick() => outbox.save(),
             reply = inbound.message() => match reply?.and_then(|m| m.body) {
-                Some(hub_message::Body::Ack(ack)) => buffer.ack(ack.seq),
+                Some(hub_message::Body::Ack(ack)) => {
+                    buffer.ack(ack.seq);
+                    outbox.acked(ack.seq);
+                }
                 // A usage probe takes a model turn: it runs on its own task and answers
                 // through the outbox, so the link keeps flowing meanwhile.
                 Some(hub_message::Body::Command(cmd)) if matches!(cmd.action, Some(command::Action::Probe(_))) => {

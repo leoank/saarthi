@@ -68,6 +68,11 @@ struct Tail {
 const SHELL_SWEEP: Duration = Duration::from_secs(30);
 
 impl Sessions {
+    /// What the sessions tell the hub through.
+    pub fn outbox(&self) -> &Outbox {
+        &self.outbox
+    }
+
     pub fn new(claude_dir: PathBuf, outbox: Outbox, poll: Duration, ignore: Vec<glob::Pattern>) -> Self {
         let (seen, seen_rx) = mpsc::unbounded_channel();
         Self {

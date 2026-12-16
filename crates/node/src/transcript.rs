@@ -361,7 +361,17 @@ pub async fn tail(
                 partial: Vec::new(),
             });
             let main = path == transcript;
-            for raw in read_new_lines(&path, follow).await {
+            // What the hub already has of this file is read, for its usage and title, and not
+            // sent again (item 20); a file shorter than that was replaced, and goes whole.
+            if follow.offset == 0 {
+                let len = tokio::fs::metadata(&path).await.map(|m| m.len()).unwrap_or(0);
+                if len < outbox.acked_to(&path) {
+                    outbox.forget(&path);
+                }
+            }
+            let has = outbox.acked_to(&path);
+            for (raw, end) in read_new_lines(&path, follow).await {
+                let known = end <= has;
                 if main {
                     meta.observe(&raw);
                     // Its background shells as they start and end, mid-turn too.
@@ -371,10 +381,9 @@ pub async fn tail(
                 }
                 match classify(&raw, &mut usage) {
                     Line::Dropped => {}
+                    Line::Kept { .. } | Line::KeptWithUsage { .. } if known => {}
                     Line::Kept { kind, line, uuid } => {
-                        outbox
-                            .line(&session_id, EventSource::Transcript, &kind, line, uuid)
-                            .await;
+                        outbox.transcript_line(&session_id, &kind, line, uuid, &path, end).await;
                     }
                     Line::KeptWithUsage {
                         kind,
@@ -382,9 +391,7 @@ pub async fn tail(
                         uuid,
                         message_id,
                     } => {
-                        outbox
-                            .line(&session_id, EventSource::Transcript, &kind, line, uuid)
-                            .await;
+                        outbox.transcript_line(&session_id, &kind, line, uuid, &path, end).await;
                         let totals = serde_json::to_string(&usage.by_model).unwrap_or_default();
                         let id = format!("usage:{message_id}");
                         outbox
@@ -418,8 +425,9 @@ pub async fn tail(
     }
 }
 
-/// Complete lines appended since the last read. A file that shrank is read from the start.
-async fn read_new_lines(path: &Path, follow: &mut Follow) -> Vec<String> {
+/// Complete lines appended since the last read, each with where it ends in the file. A file
+/// that shrank is read from the start.
+async fn read_new_lines(path: &Path, follow: &mut Follow) -> Vec<(String, u64)> {
     let Ok(mut file) = tokio::fs::File::open(path).await else {
         return Vec::new();
     };
@@ -437,6 +445,8 @@ async fn read_new_lines(path: &Path, follow: &mut Follow) -> Vec<String> {
     if file.read_to_end(&mut bytes).await.is_err() {
         return Vec::new();
     }
+    // where the held partial line starts in the file
+    let start = follow.offset - follow.partial.len() as u64;
     follow.offset += bytes.len() as u64;
     follow.partial.extend_from_slice(&bytes);
     // Only complete lines are decoded, so a character split across two reads stays whole.
@@ -444,11 +454,17 @@ async fn read_new_lines(path: &Path, follow: &mut Follow) -> Vec<String> {
         return Vec::new();
     };
     let complete: Vec<u8> = follow.partial.drain(..=end).collect();
-    String::from_utf8_lossy(&complete)
-        .lines()
-        .filter(|l| !l.trim().is_empty())
-        .map(str::to_string)
-        .collect()
+    let mut out = Vec::new();
+    let mut from = 0;
+    for (i, _) in complete.iter().enumerate().filter(|(_, b)| **b == b'\n') {
+        let line = String::from_utf8_lossy(&complete[from..i]);
+        let line = line.trim_end_matches('\r');
+        if !line.trim().is_empty() {
+            out.push((line.to_string(), start + i as u64 + 1));
+        }
+        from = i + 1;
+    }
+    out
 }
 
 #[cfg(test)]
@@ -635,5 +651,66 @@ mod tests {
             }
         }
         assert_eq!(kinds, ["assistant", "usage", "assistant", "usage"]);
+    }
+
+    /// A restarted node reads the whole transcript (its usage still counts every message) but
+    /// sends only the lines past what the hub acked (item 20); an ack moves that on, kept on
+    /// disk; a file shorter than what was acked goes whole again.
+    #[tokio::test]
+    async fn a_restart_sends_only_the_lines_the_hub_has_not_acked() {
+        let dir = tempfile::tempdir().unwrap();
+        let transcript = dir.path().join("s1.jsonl");
+        let (a, b, c) = (assistant("msg_1", "text"), assistant("msg_2", "text"), assistant("msg_3", "text"));
+        std::fs::write(&transcript, format!("{a}\n{b}\n{c}\n")).unwrap();
+        let marks = dir.path().join("acked.json");
+        // what an earlier run kept: the hub has the first two lines
+        let two = (a.len() + b.len() + 2) as u64;
+        std::fs::write(&marks, serde_json::json!({ transcript.to_string_lossy(): two }).to_string()).unwrap();
+
+        let run = |marks: std::path::PathBuf| {
+            let transcript = transcript.clone();
+            async move {
+                let (outbox, mut rx) = Outbox::new(64);
+                outbox.remember_in(marks);
+                let (stop_tx, stop_rx) = watch::channel(false);
+                let task = tokio::spawn(tail("s1".into(), transcript, outbox.clone(), Duration::from_millis(20), stop_rx, TailState::default(), tokio::sync::mpsc::unbounded_channel().0));
+                tokio::time::sleep(Duration::from_millis(80)).await;
+                stop_tx.send(true).unwrap();
+                let state = task.await.unwrap();
+                let mut sent = Vec::new();
+                while let Ok(msg) = rx.try_recv() {
+                    if let Some(saarthi_proto::node::v1::node_message::Body::Event(e)) = msg.body {
+                        sent.push((e.seq, e.kind, e.line_id));
+                    }
+                }
+                (outbox, sent, state)
+            }
+        };
+        let (outbox, sent, state) = run(marks.clone()).await;
+        let lines: Vec<&str> = sent.iter().filter(|e| e.1 == "assistant").map(|e| e.2.as_str()).collect();
+        assert_eq!(lines, ["u-msg_3-text"], "only the line the hub lacks");
+        assert_eq!(state.usage.by_model["claude-opus-5-5"].messages, 3, "every message still counted");
+        // the hub acks it: all three are its, and the next start sends nothing
+        outbox.acked(sent.last().unwrap().0);
+        outbox.save();
+        let (_, sent, _) = run(marks.clone()).await;
+        assert!(sent.iter().all(|e| e.1 != "assistant"), "{sent:?}");
+        // replaced by something shorter: sent whole
+        std::fs::write(&transcript, format!("{a}\n")).unwrap();
+        let (_, sent, _) = run(marks).await;
+        assert_eq!(sent.iter().filter(|e| e.1 == "assistant").count(), 1);
+    }
+
+    #[tokio::test]
+    async fn each_line_comes_with_where_it_ends_across_partial_reads() {
+        use std::io::Write;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("t.jsonl");
+        let mut f = std::fs::File::create(&path).unwrap();
+        write!(f, "ab\ncd").unwrap();
+        let mut follow = Follow { offset: 0, partial: Vec::new() };
+        assert_eq!(read_new_lines(&path, &mut follow).await, vec![("ab".to_string(), 3)]);
+        write!(f, "e\n\nfg\n").unwrap();
+        assert_eq!(read_new_lines(&path, &mut follow).await, vec![("cde".to_string(), 7), ("fg".to_string(), 11)]);
     }
 }

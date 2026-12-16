@@ -191,6 +191,7 @@ pub struct Node {
     spawner: Arc<Spawner>,
     link: JoinHandle<()>,
     tasks: Vec<JoinHandle<()>>,
+    outbox: Outbox,
     _lock: std::fs::File,
 }
 
@@ -222,6 +223,8 @@ impl Node {
         let uploads = state.join("uploads");
 
         let (outbox, rx) = Outbox::new(1024);
+        // How far the hub has each transcript, so a restart resends only what it lacks (item 20).
+        outbox.remember_in(state.join("transcripts-acked.json"));
         let sessions = Arc::new(Sessions::new(
             claude_dir.clone(),
             outbox.clone(),
@@ -431,6 +434,7 @@ impl Node {
             spawner,
             link,
             tasks,
+            outbox: outbox.clone(),
             _lock: lock,
         })
     }
@@ -462,6 +466,8 @@ impl Node {
         for t in self.tasks {
             t.abort();
         }
+        // What the hub acked of each transcript, for the next start.
+        self.outbox.save();
     }
 }
 

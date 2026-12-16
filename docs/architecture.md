@@ -334,7 +334,9 @@ One Rust binary, tonic for gRPC, sqlx on SQLite in WAL mode.
   all runs. Tool inputs and outputs, diffs, usage and cost, and git state at start and
   end are all events. An event is stored once by its node and seq, and a transcript line
   once per session by its uuid, so a restarted node re-reading its transcripts adds
-  nothing (ADR-0020).
+  nothing (ADR-0020). A node also remembers how far the hub has acknowledged each
+  transcript file (`transcripts-acked.json` in its state directory) and, restarted, sends
+  only the lines past it, so a restart does not resend what the hub has (ADR-0090).
 - **Search index.** Contentless FTS5 indexes over the words of prompts and replies and over
   session titles and folders, filled and kept current by one background task; `Search`
   ranks sessions by their best match, titles first and older sessions lower. A session's
