@@ -523,20 +523,20 @@ pub fn draw(
     f.render_widget(Paragraph::new(queued), held);
     f.render_widget(Paragraph::new(bottom), boxed);
     let hint = if session.is_none() {
-        " ended · ⏎ resumes it with the prompt · esc back · ↑↓ scroll · F1 keys"
+        " ended · ⏎ resumes it with the prompt · esc back · ↑↓ scroll · ? keys"
     } else if waiting.is_empty() {
-        " esc back · ⏎ send, or fold/open · ↑↓ scroll · ctrl-c interrupt · F1 keys"
+        " esc back · ⏎ send, or fold/open · ↑↓ scroll · ctrl-c interrupt · ? keys"
     } else if waiting[0].kind() == saarthi_proto::event::v1::PendingKind::Question {
-        " answer in the box · PgUp PgDn scroll · esc back · F1 keys"
+        " answer in the box · PgUp PgDn scroll · esc back · ? keys"
     } else {
-        " ↑↓ or 1 2 choose · ⏎ decide · esc back · F1 keys"
+        " ↑↓ or 1 2 choose · ⏎ decide · esc back · ? keys"
     };
     // The permission mode under the box, as Claude Code shows it.
     let mode = session.and_then(|s| super::state::mode_label(&s.permission_mode));
     let line = match mode {
         Some((mark, label)) if waiting.is_empty() => Line::from(vec![
             Span::raw(format!(" {mark} {label}")).fg(ACCENT),
-            Span::raw(" (shift+tab to cycle) · esc back · ⏎ send, or fold/open · ctrl-c interrupt · F1 keys").dim(),
+            Span::raw(" (shift+tab to cycle) · esc back · ⏎ send, or fold/open · ctrl-c interrupt · ? keys").dim(),
         ]),
         _ => Line::from(hint).dim(),
     };

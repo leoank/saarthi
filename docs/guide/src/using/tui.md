@@ -93,7 +93,7 @@ do; move up and it stays where you are. A reply taller than the window scrolls l
 ╭──────────────────────────────────────────────────────────────────────────────╮
 │ > ▏type a prompt for Claude                                                  │
 ╰──────────────────────────────────────────────────────────────────────────────╯
- esc back · ⏎ send, or fold/open · ↑↓ scroll · ctrl-c interrupt · F1 keys
+ esc back · ⏎ send, or fold/open · ↑↓ scroll · ctrl-c interrupt · ? keys
 ```
 
 As in Claude Code you type straight into the box at the bottom and Enter sends; with the
@@ -149,7 +149,7 @@ same way.
 | | Ctrl-B | the shells Claude runs in the background: ↑↓ pick, Enter the end of what one wrote (↑↓ PgUp PgDn scroll it, `r` fetch it again), `s` stop it, Esc back |
 | | Ctrl-U, Ctrl-K | send the first queued prompt now, or drop it |
 | | ↑↓ or 1 2, Enter | in a request's box: choose, decide (No asks what to tell Claude) |
-| | F1 | the keys |
+| | `?` (box empty) | the keys; typed into the box when it has text |
 | | Esc | back to the dashboard; Ctrl-Q quits |
 | History | ↑↓, PgUp PgDn | move; past the last loads older sessions |
 | | Enter | read the session in full (a prompt in an ended one resumes it) |
@@ -168,7 +168,7 @@ same way.
 | anywhere | `1`–`4`, Tab | Agents, History, Machines, Accounts |
 | | `n` | start a session: machine, directory (made if missing), prompt, model, permissions and account; ←→ changes a choice |
 | | `r` | reload everything |
-| | `?` | the keys |
+| | `?` | every key, for every screen, the one you are on first; ↑↓ PgUp PgDn scroll it, Esc closes it |
 | | `q` | quit (Ctrl-C from a session) |
 
 Everything updates as it happens, from the hub's watch stream. If the hub goes away the

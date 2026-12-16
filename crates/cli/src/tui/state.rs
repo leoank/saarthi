@@ -111,7 +111,9 @@ pub const FORM_FIELDS: usize = 6;
 #[derive(Clone, Debug, PartialEq)]
 pub enum Mode {
     Normal,
-    Help,
+    /// Every key, the screen's first (phase PHS-20261214-rk9bm8 item 6), scrolled `scroll`
+    /// lines down.
+    Help { scroll: u16 },
     /// A line of text for `purpose`.
     Input { purpose: Purpose, text: String },
     /// Kill a session, once confirmed.
@@ -925,7 +927,16 @@ impl State {
         let (mode, action) = match mode {
             Mode::Normal if self.screen.is_some() => self.screen_key(key),
             Mode::Normal => self.normal(key),
-            Mode::Help => (Mode::Normal, None),
+            Mode::Help { scroll } => match key {
+                Key::Up | Key::Char('k') => (Mode::Help { scroll: scroll.saturating_sub(1) }, None),
+                Key::Down | Key::Char('j') => (Mode::Help { scroll: scroll.saturating_add(1) }, None),
+                Key::PageUp => (Mode::Help { scroll: scroll.saturating_sub(PAGE_ROWS as u16) }, None),
+                Key::PageDown | Key::Char(' ') => (Mode::Help { scroll: scroll.saturating_add(PAGE_ROWS as u16) }, None),
+                Key::Home => (Mode::Help { scroll: 0 }, None),
+                Key::End => (Mode::Help { scroll: u16::MAX }, None),
+                Key::Esc | Key::Enter | Key::Char('q' | '?') => (Mode::Normal, None),
+                _ => (Mode::Help { scroll }, None),
+            },
             Mode::Input { purpose, text } => input(purpose, text, key),
             Mode::ConfirmKill { node, session } => match key {
                 Key::Char('y') => (Mode::Normal, Some(Action::Kill { node, session })),
@@ -1092,7 +1103,7 @@ impl State {
     fn normal(&mut self, key: Key) -> (Mode, Option<Action>) {
         match key {
             Key::Char('q') | Key::Ctrl('c') | Key::Ctrl('q') => return (Mode::Normal, Some(Action::Quit)),
-            Key::Char('?') | Key::F1 => return (Mode::Help, None),
+            Key::Char('?') => return (Mode::Help { scroll: 0 }, None),
             Key::Char('r') if self.tab == Tab::Stats => return (Mode::Normal, Some(Action::StatsLoad)),
             Key::Char('r') => return (Mode::Normal, Some(Action::Reload)),
             Key::Char(c @ '1'..='5') => {
@@ -1241,7 +1252,7 @@ impl State {
         });
         if let Some(id) = asked.clone()
             && question
-            && !matches!(key, Key::Esc | Key::F1 | Key::Ctrl(_) | Key::PageUp | Key::PageDown | Key::Home | Key::End)
+            && !matches!(key, Key::Esc | Key::Ctrl(_) | Key::PageUp | Key::PageDown | Key::Home | Key::End)
         {
             // The question in the box, as Claude Code asks it: the key goes to its answer.
             self.waiting = self.waiting().iter().position(|(_, p)| p.id == id).unwrap_or(0);
@@ -1285,7 +1296,8 @@ impl State {
                 None
             }
             Key::Esc => Some(Action::Close),
-            Key::F1 => return (Mode::Help, None),
+            // The keys, as Claude Code shows them, when the box is empty.
+            Key::Char('?') if sc.draft.is_empty() => return (Mode::Help { scroll: 0 }, None),
             Key::Ctrl('c') => Some(Action::Interrupt { node, session }),
             Key::Ctrl('x') => return (Mode::ConfirmKill { node, session }, None),
             Key::Ctrl('o') => {
@@ -1836,7 +1848,6 @@ pub enum Key {
     PageDown,
     Home,
     End,
-    F1,
 }
 
 #[cfg(test)]
@@ -2011,9 +2022,21 @@ mod tests {
         assert_eq!(s.key(Key::Enter), Some(Action::Activate { row: 30 }));
         assert_eq!(s.key(Key::Ctrl('n')), Some(Action::JumpPrompt { forward: true }));
         assert_eq!(s.key(Key::Home), Some(Action::Older));
+        // ? with the box empty shows the keys (item 6); scrolls; esc closes
+        assert_eq!(s.key(Key::Char('?')), None);
+        assert_eq!(s.mode(), &Mode::Help { scroll: 0 });
+        s.key(Key::Down);
+        s.key(Key::PageDown);
+        assert_eq!(s.mode(), &Mode::Help { scroll: 1 + PAGE_ROWS as u16 });
+        s.key(Key::Esc);
+        assert_eq!(s.mode(), &Mode::Normal);
         for k in [Key::Char('h'), Key::Char('i'), Key::Ctrl('j'), Key::Char('x')] {
             assert_eq!(s.key(k), None, "typing");
         }
+        // with text in the box, ? is typed
+        s.key(Key::Char('?'));
+        assert_eq!(s.mode(), &Mode::Normal);
+        s.key(Key::Backspace);
         assert_eq!(s.screen.as_ref().unwrap().draft, "hi\nx");
         assert_eq!(s.key(Key::Enter), Some(Action::Prompt { node: "a".into(), session: "s2".into(), text: "hi\nx".into() }));
         assert!(s.screen.as_ref().unwrap().follow, "sending goes back to the end");

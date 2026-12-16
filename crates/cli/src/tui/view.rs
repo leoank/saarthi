@@ -742,49 +742,133 @@ fn keys_line(s: &State) -> String {
         Mode::ConfirmKill { .. } => " y end it, anything else cancels",
         Mode::Answer { .. } => " ↑↓ move · a number picks · space ticks (multi) · type on the last · ⏎ next / send · esc cancel",
         Mode::New(_) => " tab/↑↓ field  ←→ change  type to edit  ⏎ start  esc cancel",
-        Mode::Help => " any key closes",
+        Mode::Help { .. } => " ↑↓ PgUp PgDn Home End scroll · esc, ? or q close",
     };
     keys.to_string()
+}
+
+/// Every key the terminal app takes, by where it takes it (phase PHS-20261214-rk9bm8 item 6).
+const HELP: &[(&str, &[(&str, &str)])] = &[
+    ("Anywhere", &[
+        ("1-5, tab", "Agents, History, Machines, Accounts, Stats; shift+tab back"),
+        ("n", "start a session: machine, folder (made if missing), prompt, model, permissions, account"),
+        ("r", "reload (on Stats: ask for the numbers again)"),
+        ("?", "these keys; in an open session, with its box empty"),
+        ("q, ctrl-c, ctrl-q", "quit"),
+    ]),
+    ("Agents", &[
+        ("↑↓, j k", "move between requests and sessions"),
+        ("⏎", "open the session (a request: its session, where the box asks it)"),
+        ("a / d", "allow or answer, or deny, the request (or the session's first)"),
+        ("p", "send the session a prompt"),
+        ("i / x", "interrupt it / end it (asks first)"),
+        ("L", "label it: key=value sets one, -key takes it off"),
+        ("f", "filter: machine, launcher, repository, label"),
+        ("v", "hide or show the preview of the session under the cursor"),
+    ]),
+    ("History", &[
+        ("↑↓, PgUp PgDn", "move; past the last loads older sessions"),
+        ("⏎", "read the session in full (a prompt in an ended one resumes it)"),
+        ("/", "search every session; esc back to the list"),
+        ("f", "filter: machine, launcher, repository, label"),
+        ("m", "one machine, the next, then all"),
+        ("R", "resume an ended session: ←→ its account, a prompt or none, ⏎"),
+        ("F", "fork the session onto a machine, this or another"),
+        ("L", "label the session"),
+        ("D", "delete an ended session from the hub, after a y"),
+    ]),
+    ("Machines", &[
+        ("↑↓, j k", "a machine"),
+        ("⏎", "fetch its health again"),
+        ("w", "keep-awake on or off"),
+        ("a", "the account its sessions start under"),
+    ]),
+    ("Accounts", &[
+        ("↑↓, j k", "an account"),
+        ("e", "the day its token expires (YYYY-MM-DD, or clear)"),
+        ("m", "the model its sessions start on"),
+    ]),
+    ("Stats", &[
+        ("↑↓, j k", "a group, shown in full under the table"),
+        ("g", "group by project, account, model, machine, folder, launcher"),
+        ("t", "the period: 7, 30, 90 days, all time"),
+    ]),
+    ("An open session", &[
+        ("typing", "goes into the prompt box; ⏎ sends it, ctrl-j a new line, ctrl-w deletes a word"),
+        ("esc", "clear what is typed; with the box empty, back to the dashboard"),
+        ("tab", "with the box empty, take the prompt Claude Code suggests"),
+        ("⏎", "with the box empty, fold or open the row under the cursor"),
+        ("↑↓", "a row; through a row taller than the window, a line"),
+        ("PgUp PgDn", "ten rows · Home the top (older lines come in) · End the end"),
+        ("ctrl-p / ctrl-n", "your previous or next prompt"),
+        ("ctrl-c", "interrupt Claude (a terminal session needs saarthi run)"),
+        ("ctrl-x", "end the session, after a y"),
+        ("ctrl-o", "the model it replies with"),
+        ("shift+tab", "the next permission mode: accept edits, plan, auto, ask"),
+        ("ctrl-t", "the hub's account it runs under, from its next request"),
+        ("ctrl-f", "fork it onto a machine, this or another"),
+        ("ctrl-b", "its background shells: ↑↓ pick, ⏎ what one wrote (r again, s stop), esc back"),
+        ("ctrl-u / ctrl-k", "send the first queued prompt now / drop it"),
+    ]),
+    ("A request or a question", &[
+        ("↑↓, 1 2, y n", "choose; ⏎ decides (No asks what to tell Claude)"),
+        ("a number", "pick an answer; space ticks one of a multi-select"),
+        ("typing", "on Type your own answer: the answer; ⏎ moves on and sends after the last"),
+    ]),
+    ("Forms and filters", &[
+        ("tab, ↑↓", "the next or previous field"),
+        ("←→", "change a choice (a filter applies at once)"),
+        ("backspace", "a filter's field back to any; in text, delete"),
+        ("c", "in a filter: clear it all"),
+        ("⏎ / esc", "start or send / cancel"),
+    ]),
+];
+
+/// The keys, the section for where the person is first, the rest after, scrolled.
+fn help(f: &mut Frame, s: &State, scroll: u16) {
+    let here = if s.screen.is_some() {
+        "An open session"
+    } else {
+        match s.tab {
+            Tab::Agents => "Agents",
+            Tab::History => "History",
+            Tab::Machines => "Machines",
+            Tab::Accounts => "Accounts",
+            Tab::Stats => "Stats",
+        }
+    };
+    let mut order: Vec<&(&str, &[(&str, &str)])> = HELP.iter().filter(|(name, _)| *name == here).collect();
+    order.extend(HELP.iter().filter(|(name, _)| *name != here));
+    let width = HELP.iter().flat_map(|(_, keys)| keys.iter().map(|(k, _)| k.chars().count())).max().unwrap_or(10);
+    let mut lines = Vec::new();
+    for (name, keys) in order {
+        let mut head = vec![Span::raw((*name).to_string()).bold()];
+        if *name == here {
+            head.push(Span::raw("  (here)").fg(ACCENT));
+        }
+        lines.push(Line::from(head));
+        for (key, what) in keys.iter() {
+            lines.push(Line::from(vec![Span::raw(format!("  {key:<width$}  ")).fg(ACCENT), Span::raw((*what).to_string())]));
+        }
+        lines.push(Line::from(""));
+    }
+    let area = f.area();
+    let area = Rect { x: area.x + 2, y: area.y + 1, width: area.width.saturating_sub(4), height: area.height.saturating_sub(3) };
+    let block = Block::bordered().border_type(BorderType::Rounded).title(" Keys ").title_bottom(Line::from(" ↑↓ PgUp PgDn scroll · esc, ? or q close ").dim());
+    let inner = block.inner(area);
+    // Rows the lines take once wrapped, so the last stays reachable and no further.
+    let w = inner.width.max(1) as usize;
+    let total = lines.iter().map(|l| l.width().max(1).div_ceil(w)).sum::<usize>() as u16;
+    let text = Paragraph::new(lines).wrap(Wrap { trim: false });
+    let scroll = scroll.min(total.saturating_sub(inner.height));
+    f.render_widget(Clear, area);
+    f.render_widget(text.block(block).scroll((scroll, 0)), area);
 }
 
 fn overlay(f: &mut Frame, s: &State) {
     match s.mode() {
         Mode::Normal => {}
-        Mode::Help if s.screen.is_some() => {
-            let text = vec![
-                Line::from("A session, as in Claude Code: type a prompt in the box").bold(),
-                Line::from("  ⏎          send it; with the box empty, fold or open the row under the cursor"),
-                Line::from("             (a turn's every step; a tool's whole output, thinking, a summary)"),
-                Line::from("  ctrl-j     a new line · ctrl-w delete a word · esc clear what is typed"),
-                Line::from("  ↑↓         a row; through a row taller than the window, a line"),
-                Line::from("  PgUp PgDn  ten rows · Home the top (older lines come in) · End the end"),
-                Line::from("  ctrl-p/n   your previous or next prompt"),
-                Line::from("  ctrl-c     interrupt Claude · ctrl-x end the session (asks first)"),
-                Line::from("  ctrl-o     the model it replies with · shift+tab the next permission mode"),
-                Line::from("  ctrl-t     the hub's account it runs under, from its next request"),
-                Line::from("  ctrl-f     fork it onto a machine, this or another, in a directory there"),
-                Line::from("  ctrl-u/k   send the first queued prompt now, or drop it"),
-                Line::from("  ctrl-b     the shells Claude runs in the background: their output, stop one"),
-                Line::from("  a request  ↑↓ or 1 2 choose, ⏎ decides (No asks what to tell Claude)"),
-                Line::from("  esc        back to the dashboard · ctrl-q quit"),
-            ];
-            popup(f, "Keys", text, 84, 15);
-        }
-        Mode::Help => {
-            let text = vec![
-                Line::from("Agents").bold(),
-                Line::from("  ↑↓ / j k   move between requests and sessions"),
-                Line::from("  ⏎          open the session (a request: its session, where the box asks it)"),
-                Line::from("  a / d      allow or answer, or deny, the request (or the session's first)"),
-                Line::from("  p          send the session a prompt · i interrupt it · x end it"),
-                Line::from("  L          label it: key=value sets one, -key takes it off (History too)"),
-                Line::from(""),
-                Line::from("Anywhere").bold(),
-                Line::from("  1-4, tab   Agents, History, Machines, Accounts"),
-                Line::from("  n          start a session · r reload · q quit"),
-            ];
-            popup(f, "Keys", text, 84, 11);
-        }
+        Mode::Help { scroll } => help(f, s, *scroll),
         Mode::Input { purpose, text } => {
             let title = match purpose {
                 Purpose::Prompt { .. } => "Prompt",
@@ -1139,6 +1223,14 @@ mod tests {
         for want in ["preview · v hides", "machine   rogue · at a terminal", "! Bash  nix flake check"] {
             assert!(screen.contains(want), "{want:?} missing from the preview\n{screen}");
         }
+        // every key, where the person is first, scrolling (item 6)
+        s.key(Key::Char('?'));
+        let screen = text(&s, 110, 22);
+        assert!(screen.contains("Agents  (here)") && screen.contains("v  "), "{screen}");
+        s.key(Key::End);
+        let screen = text(&s, 110, 22);
+        assert!(screen.contains("Forms and filters") && !screen.contains("Agents  (here)"), "the end of the list\n{screen}");
+        s.key(Key::Esc);
         s.no_preview = true;
         let screen = text(&s, 110, 22);
         for want in [
