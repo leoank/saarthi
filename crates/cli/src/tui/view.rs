@@ -795,7 +795,8 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
     ]),
     ("An open session", &[
         ("typing", "goes into the prompt box; ⏎ sends it, ctrl-j a new line, ctrl-w deletes a word"),
-        ("esc", "clear what is typed; with the box empty, back to the dashboard"),
+        ("esc", "back to the dashboard, what is typed kept as the draft"),
+        ("ctrl-l", "clear what is typed"),
         ("tab", "with the box empty, take the prompt Claude Code suggests"),
         ("⏎", "with the box empty, fold or open the row under the cursor"),
         ("↑↓", "a row; through a row taller than the window, a line"),

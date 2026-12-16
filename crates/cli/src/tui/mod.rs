@@ -200,6 +200,13 @@ pub async fn run(route: &crate::route::Route, token: &str) -> Result<()> {
                         }
                         Some(a) if session_action(&a) => {
                             let opening = matches!(a, Action::Open { .. });
+                            // What is typed stays the session's draft when it closes.
+                            if matches!(a, Action::Close) && let Some((node_id, session_id, text)) = state.draft_on_leaving() {
+                                let req = SetDraftRequest { node_id, session_id, text };
+                                if let Ok(Err(e)) = tokio::time::timeout(CALL, c.set_draft(req)).await {
+                                    state.say(format!("the draft was not kept: {}", e.message()), true);
+                                }
+                            }
                             act_in_session(hub, token, &mut open, &mut state, a, &session_tx).await;
                             // The draft the hub keeps for it, typed here or on another client.
                             if opening && let Some((node, session)) = state.screen.as_ref().map(|sc| (sc.node.clone(), sc.session.clone())) {

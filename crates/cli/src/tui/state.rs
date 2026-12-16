@@ -1014,6 +1014,17 @@ impl State {
         None
     }
 
+    /// The open session's draft when it is not yet on the hub, taken as kept: the session
+    /// is closing, so it cannot wait for typing to pause.
+    pub fn draft_on_leaving(&mut self) -> Option<(String, String, String)> {
+        let sc = self.screen.as_mut()?;
+        if sc.draft == sc.draft_saved {
+            return None;
+        }
+        sc.draft_saved = sc.draft.clone();
+        Some((sc.node.clone(), sc.session.clone(), sc.draft.clone()))
+    }
+
     /// A draft as the hub has it: a change made elsewhere, or the one the hub kept when a
     /// session opens (item 7). It replaces the box unless this one was typed in just now.
     pub fn apply_draft(&mut self, d: saarthi_proto::control::v1::Draft, now_ms: i64) {
@@ -1409,11 +1420,12 @@ impl State {
         let last = sc.rows.saturating_sub(1);
         let action = match key {
             Key::Ctrl('q') => Some(Action::Quit),
-            Key::Esc if !sc.draft.is_empty() => {
+            // Back to the dashboard, what is typed kept as the session's draft; Ctrl-L clears it.
+            Key::Esc => Some(Action::Close),
+            Key::Ctrl('l') => {
                 sc.draft.clear();
                 None
             }
-            Key::Esc => Some(Action::Close),
             // The keys, as Claude Code shows them, when the box is empty.
             Key::Char('?') if sc.draft.is_empty() => return (Mode::Help { scroll: 0 }, None),
             Key::Ctrl('c') => Some(Action::Interrupt { node, session }),
@@ -2163,7 +2175,7 @@ mod tests {
         assert_eq!(s.screen.as_ref().unwrap().draft, "from the phone");
         assert_eq!(s.draft_to_save(edited + 10_000), None, "what the hub has");
         assert_eq!(s.key(Key::Ctrl('e')), Some(Action::EditDraft));
-        s.key(Key::Esc);
+        s.key(Key::Ctrl('l'));
         assert!(s.screen.as_ref().unwrap().draft.is_empty());
         let cleared = s.screen.as_ref().unwrap().draft_edited_ms;
         assert_eq!(s.draft_to_save(cleared + 600), Some(("a".into(), "s2".into(), String::new())));
@@ -2240,10 +2252,16 @@ mod tests {
         s.key(Key::Esc);
         assert_eq!(s.mode(), &Mode::Tasks { node: a, session: s2, at: 0 });
         s.key(Key::Esc);
-        // esc clears what is typed, then goes back
+        // ctrl-l clears what is typed; esc goes back with it kept, sent to the hub at once
         s.key(Key::Char('z'));
-        assert_eq!(s.key(Key::Esc), None);
+        assert_eq!(s.key(Key::Ctrl('l')), None);
+        assert!(s.screen.as_ref().unwrap().draft.is_empty());
+        s.key(Key::Char('y'));
         assert_eq!(s.key(Key::Esc), Some(Action::Close));
+        assert_eq!(s.screen.as_ref().unwrap().draft, "y");
+        let (_, _, kept) = s.draft_on_leaving().expect("not yet on the hub");
+        assert_eq!(kept, "y");
+        assert_eq!(s.draft_on_leaving(), None, "once");
     }
 
     #[test]
