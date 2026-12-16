@@ -7,7 +7,7 @@ project: PRJ-0001
 status: active           # planned | active | done | abandoned
 since: 76f27e253676fe3d8fa8407a5d069a5c103dc907
 until: null
-commits: [9f4335efba2677b8d45af235e45344c25338496e, 7807c51428d350b5f98d327c257f433de291366d, 28ccbab8222accdd69f7134f4421dc134d637312, 9fad5fe3e3e0ea3e77b108097286f45f7f2a013e, c6a57337bca6dabbf9a1c1b4c68a6602d883c23f]
+commits: [9f4335efba2677b8d45af235e45344c25338496e, 7807c51428d350b5f98d327c257f433de291366d, 28ccbab8222accdd69f7134f4421dc134d637312, 9fad5fe3e3e0ea3e77b108097286f45f7f2a013e, c6a57337bca6dabbf9a1c1b4c68a6602d883c23f, 48dc5c8e124a65e431061f6d4dd95feba0733f83, 9d6496ad3b81f230f83b1ed0bc779be4f5333965, 3565b3449b68812990cf3371713d414d57a3f653, cf3e15c185e8d03bfc8c61273452b63d77002069, 4c46d21040e5b7911e0ad460e05ff3a2ee332da0, 2016a9e7b7605ff3c1b4b1c79f334d62ebb4f669, 15a76f1ceb6d229ea49b850317f483ba8a7485f5]
 created: 2026-12-14
 author: agent:claude
 tags: []
@@ -50,19 +50,27 @@ done ones. The project page's *Progress* lists this phase on one line.
   *Statistics*
 - [ ] 4. Verified by the owner, once the fleet runs this version: an account switch in a
   running session; a fork from rogue to a Linux machine; the app's Statistics, Fork to…
-  and account and label rows on the phone; `ctl stats` on the real hub after its migration
-- [ ] 5. A preview pane on the TUI's Agents tab: what is known of the session under the
+  and account and label rows on the phone; `ctl stats` on the real hub after its migration;
+  the app's background-shells sheet and a draft handed between the phone and the TUI
+- [x] 5. A preview pane on the TUI's Agents tab: what is known of the session under the
   cursor (the owner's notes of 2026-12-16)
-- [ ] 6. The TUI's shortcuts list complete for every screen, scrolling, and hiding nothing;
+  Built in 3565b34 and cf3e15c: beside the list or under it, `v` hides it.
+- [x] 6. The TUI's shortcuts list complete for every screen, scrolling, and hiding nothing;
   no F1 or similar keys: `?` everywhere, in an open session when its box is empty (the
   owner's choice, 2026-12-16)
-- [ ] 7. A session's draft prompt kept on the hub, one per session, shared live by the app
+  Built in 4c46d21: one scrolling list, the screen's section first; F1 gone.
+- [x] 7. A session's draft prompt kept on the hub, one per session, shared live by the app
   and every TUI, last write winning (the owner's choice, 2026-12-16); in the TUI, the
   prompt edited in `$EDITOR`
-- [ ] 8. Background shells shown whole and usefully, in the app and the TUI: their
+  Built in 15a76f1 (ADR-0089): `drafts` on the hub, `Update.draft`, Ctrl-E.
+- [x] 8. Background shells shown whole and usefully, in the app and the TUI: their
   commands no longer cut off, and the view rethought to say more
-- [ ] 9. The TUI's History tab quick when filtered by machine, and filtered as the Agents
+  Built in 2016a9e: running first, whole commands, status and duration, output
+  followed every three seconds.
+- [x] 9. The TUI's History tab quick when filtered by machine, and filtered as the Agents
   tab is
+  Built in 48dc5c8 and 9d6496a: the History filter, and loads in the background (the
+  jank was each load awaited in the event loop).
 ## Notes
 - 2026-12-14: closed with only build items ticked, then opened again on the pre-review
   (REV-20261214-rkgzms T6): what only the owner can check is item 4. The migration was
