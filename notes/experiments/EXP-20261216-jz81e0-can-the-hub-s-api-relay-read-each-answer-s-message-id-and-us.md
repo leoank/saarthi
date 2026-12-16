@@ -50,6 +50,8 @@ say what the relay must do to read them.
 One line per run after its link, what was tried and what it showed; `yajna validate`
 rejects a bare link here. Metric runs also land in results.tsv.
 - [[RUN-20261216-jzaz7e]] one haiku turn through the hub's relay: a gzip-compressed event stream whose message_start names the transcript's message id and usage
+- [[RUN-20261216-sc6nqa]] the same turn again, the answer's request-id header logged: it is the transcript's requestId for that answer, so no body need be read
+- [[RUN-20261216-sc6nqa]] compute run, not yet described
 
 ## Conclusion
 Written when status becomes `concluded`; an agent's draft waits for a human to approve it.
@@ -66,3 +68,9 @@ recorded for its id, and fall back to the switch times for answers from before, 
 machine's own login, or whose answer could not be read. Seen on one `-p` turn only: the
 side requests of an interactive session (titles, suggestions) were not, and non-streamed
 answers would need their JSON body read the same way.
+
+Added (agent:claude, 2026-12-16, after [[RUN-20261216-sc6nqa]]), for the owner to approve: no
+body need be read at all. Each answer's `request-id` response header is the `requestId` Claude
+Code writes on that answer's transcript lines, so the relay records (request id, account) from
+the headers it already reads for the rate-limit windows, and statistics join it to the
+transcript's `requestId`. Nothing is decompressed, and the answer passes as before.
