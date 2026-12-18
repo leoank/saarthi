@@ -12,6 +12,8 @@ author: agent:claude
 script: notes/runs/RUN-20261124-gftzzx/run.sh          # executable that re-creates this run, relative to the repo root
 commit: 4775f058e75aa8596b1bf31be43870ef71efa514
 host: rogue
+asks: 'five `-p` cases and one terminal, under the node''s environment for a hub token: `ANTHROPIC_MODEL=opus` gives Opus in both modes, `--model sonnet` beats it, and it beats `model: haiku` in settings'
+found: null
 ---
 
 ## Notes

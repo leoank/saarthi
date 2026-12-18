@@ -13,6 +13,8 @@ protocols: []
 materials: []
 tags: []
 review: pending
+asks: How does Claude Code's AskUserQuestion dialog take keys, so a wrapper can answer it by typing
+found: 'positive (draft): numbers pick and tick, → moves on from a multi-select, the last option takes typed words, Enter on Submit'
 ---
 
 ## Question
@@ -44,9 +46,8 @@ own words) every time, read back from the transcript; and what the dialog shows 
 waits, so the wrapper can tell it is there.
 
 ## Runs
-One line per run after its link, what was tried and what it showed; `yajna validate`
-rejects a bare link here. Metric runs also land in results.tsv.
-- [[RUN-20261216-qbjfq6]] three rounds on haiku under saarthi run: number keys pick and tick, → moves on, Enter submits, the last option takes typed words; both answers read back exactly
+Listed from each run's `asks:` and `found:` (ADR-0056); metric runs also land in
+results.tsv.
 
 ## Conclusion
 Written when status becomes `concluded`; an agent's draft waits for a human to approve it.

@@ -13,6 +13,8 @@ protocols: []
 materials: []
 tags: [tailnet, phase-3, android]
 review: pending
+asks: libtailscale cross-built for arm64 Android under Nix, carrying the app's gRPC to a hub with no Tailscale app
+found: positive once built as a c-shared library with a getifaddrs netmon getter and TS_LOGS_DIR set from Go (ADR-0049)
 ---
 
 ## Question
@@ -74,10 +76,9 @@ emulator ([[RUN-20261113-1v2rh6]]).
   key file was read only on the first join (ADR-0048); now it is read on every start.
 
 ## Runs
-One line per run after its link, what was tried and what it showed; `yajna validate`
-rejects a bare link here. Metric runs also land in results.tsv.
+Listed from each run's `asks:` and `found:` (ADR-0056); metric runs also land in
+results.tsv.
 
-- [[RUN-20261113-1v2rh6]] the Android build, the two fixes it needed, and the app reaching a hub through its own identity on the emulator; positive
 
 ## Conclusion
 Draft by agent:claude, for the owner to approve.

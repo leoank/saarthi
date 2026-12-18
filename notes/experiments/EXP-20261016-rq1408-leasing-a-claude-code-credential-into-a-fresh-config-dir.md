@@ -14,6 +14,8 @@ protocols: []
 materials: []
 tags: [credentials, phase-0, leasing]
 review: pending
+asks: Can a Claude Code credential be leased into a fresh config dir, and does a refresh rotate it
+found: 'yes: the file is used and the keychain ignored, but a refresh rotates and revokes the old pair, so each concurrent store needs its own login (ADR-0018, later ADR-0039)'
 ---
 
 ## Question
@@ -80,10 +82,6 @@ token and invalidate the copy or the original.
   accounts that have one; it was not tested here.
 
 ## Runs
-- [[RUN-20261016-rq14w7]] lease of the keychain credential into a temp config dir
-- [[RUN-20261017-dssg3d]] forced refresh inside a lease: rotation, revocation, keychain write-back
-- [[RUN-20261017-ebc0qq]] control: refresh on the lease's own grant, logout revokes
-- [[RUN-20261017-m3gg0y]] planned, deferred: do many sessions on one credential store survive a refresh
 
 ## Conclusion
 Draft by agent:claude, for the owner to approve.

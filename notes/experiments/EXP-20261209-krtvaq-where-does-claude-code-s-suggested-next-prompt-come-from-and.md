@@ -13,6 +13,8 @@ protocols: []
 materials: []
 tags: [tui, android, claude-code, prompt-suggestion]
 review: pending
+asks: Where Claude Code's suggested next prompt comes from, and whether a node can read it
+found: 'positive (draft): a request of its own after each turn, on only with `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=1` here; a headless session with `--prompt-suggestions` writes a `prompt_suggestion` message, a terminal one fires a `SubagentStop` hook with the suggestion as its last message'
 ---
 
 ## Question
@@ -59,10 +61,8 @@ event and the clients show it, the simplest outcome.
   with what the app and the TUI would show.
 
 ## Runs
-One line per run after its link, what was tried and what it showed; `yajna validate`
-rejects a bare link here. Metric runs also land in results.tsv.
-- [[RUN-20261209-ks25n2]] the binary read, the transcripts searched, headless and terminal turns: a suggestion only with `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=1`, then a `prompt_suggestion` message headless and a `SubagentStop` hook in a terminal
-- [[RUN-20261209-ks25n2]] compute run, not yet described
+Listed from each run's `asks:` and `found:` (ADR-0056); metric runs also land in
+results.tsv.
 
 ## Conclusion
 Written when status becomes `concluded`; an agent's draft waits for a human to approve it.

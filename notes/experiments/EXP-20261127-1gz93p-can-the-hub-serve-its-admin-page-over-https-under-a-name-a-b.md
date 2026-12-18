@@ -13,6 +13,8 @@ protocols: []
 materials: []
 tags: []
 review: pending
+asks: Can the hub serve its admin page over HTTPS under a name a browser trusts, so a passkey registers and signs in (ADR-0082)
+found: 'concluded positive (draft): on the owner''s Mac and phone, a tailnet certificate served from files, a passkey registered and signed in with no name on each'
 ---
 
 ## Question
@@ -47,11 +49,8 @@ A passkey registers and signs in from both devices over one of the two origins w
 certificate warning. If neither works, ADR-0082's sign-in is revisited before item 18.
 
 ## Runs
-One line per run after its link, what was tried and what it showed; `yajna validate`
-rejects a bare link here. Metric runs also land in results.tsv.
-- [[RUN-20261129-2s063a]] on one machine, without the tailnet: webauthn-rs registers a discoverable passkey with user verification and signs in with it, with no name, in Chromium on `http://localhost`; the spike serves HTTPS from certificate files, which curl verifies against their CA, and the browser refuses that origin when it does not trust the CA. H1 and the devices of H2 wait on a run on the owner's tailnet
-- [[RUN-20261207-mn5nt2]] the owner's hub, Mac and phone: a `tailscale cert` certificate for the hub machine's tailnet name, served from files, trusted by Safari on the Mac and by the phone; a passkey registered and signed in with no name on each, and the phone's signed in on the Mac through its QR code. `curl -I` got 403 from the page's origin check, since fixed
-- [[RUN-20261207-mn5nt2]] compute run, not yet described
+Listed from each run's `asks:` and `found:` (ADR-0056); metric runs also land in
+results.tsv.
 
 ## Conclusion
 Written when status becomes `concluded`; an agent's draft waits for a human to approve it.

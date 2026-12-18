@@ -13,6 +13,8 @@ protocols: []
 materials: []
 tags: [confinement, phase-3, credentials]
 review: pending
+asks: A claude setup-token token alone, with an empty config dir, runs turns and resumes, reports rate limits and leaves the keychain and the owner's login alone
+found: positive (ADR-0038, ADR-0039)
 ---
 
 ## Question
@@ -45,10 +47,8 @@ needs a refresh or a keychain item, the sandbox design needs the lease route
 - The owner's login is still logged in afterwards.
 
 ## Runs
-One line per run after its link, what was tried and what it showed; `yajna validate`
-rejects a bare link here. Metric runs also land in results.tsv.
-- [[RUN-20261107-44gt73]] placeholder made before `yajna result`; its script is the one the result run records
-- [[RUN-20261107-4dxwmx]] the token alone with an empty config dir: a turn and a resume under one id kept the code word, two `rate_limit_event`s (five_hour, allowed), `apiKeySource` none, no credential file written, keychain item names unchanged, the owner still logged in
+Listed from each run's `asks:` and `found:` (ADR-0056); metric runs also land in
+results.tsv.
 
 ## Findings
 Every prediction held ([[RUN-20261107-4dxwmx]], Claude Code 2.1.318): `CLAUDE_CODE_OAUTH_TOKEN`

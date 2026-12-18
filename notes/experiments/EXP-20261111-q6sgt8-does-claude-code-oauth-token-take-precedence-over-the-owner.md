@@ -13,6 +13,8 @@ protocols: []
 materials: []
 tags: [credentials, phase-2]
 review: pending
+asks: With CLAUDE_CODE_OAUTH_TOKEN set in the default config dir, claude auth status moves from the keychain's claude.ai to oauth_token
+found: positive, though a second account's windows were never seen to move
 ---
 
 ## Question
@@ -39,9 +41,8 @@ config directory to run under a token.
   token's account's.
 
 ## Runs
-One line per run after its link, what was tried and what it showed; `yajna validate`
-rejects a bare link here. Metric runs also land in results.tsv.
-- [[RUN-20261111-q6t69j]] same account's token: auth status moves from `claude.ai` (team)
+Listed from each run's `asks:` and `found:` (ADR-0056); metric runs also land in
+results.tsv.
   to `oauth_token` with the variable set; windows equal, as expected for one account
 
 ## Conclusion

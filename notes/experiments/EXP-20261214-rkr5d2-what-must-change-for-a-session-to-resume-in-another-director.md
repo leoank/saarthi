@@ -13,6 +13,8 @@ author: agent:claude
 protocols: []
 materials: []
 tags: []
+asks: What must change for a session to resume in another directory on another machine
+found: 'positive (draft): its old directory rewritten in every line and its project memory copied; the recorded system prompt is rendered afresh (ADR-0087)'
 ---
 
 ## Question
@@ -56,13 +58,11 @@ resume (`--system-prompt-snapshot`, on by default), which names the old director
 - Which lines the hub's copy lacks that matter.
 
 ## Runs
-One line per run after its link, what was tried and what it showed; `yajna validate`
-rejects a bare link here. Metric runs also land in results.tsv.
-- [[RUN-20261214-rm2jf8]] ten ways of moving a session from directory A to B, resumed under
+Listed from each run's `asks:` and `found:` (ADR-0056); metric runs also land in
+results.tsv.
   B: every one kept the conversation; with A's path rewritten the model was always in B with
   B's memory; with it left, it sometimes took A for its place; the memory is read afresh at
   each resume from a project's memory directory, and is not in the transcript
-- [[RUN-20261214-rm2jf8]] compute run, not yet described
 
 ## Conclusion
 Written when status becomes `concluded`; an agent's draft waits for a human to approve it.

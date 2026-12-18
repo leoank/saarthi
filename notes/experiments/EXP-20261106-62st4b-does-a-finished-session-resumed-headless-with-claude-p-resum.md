@@ -13,6 +13,8 @@ protocols: []
 materials: []
 tags: []
 review: pending
+asks: A headless claude -p --resume over stream-json keeps the session id, transcript file and context, and registers under the same id
+found: positive, a resume is the old session running again (ADR-0036)
 ---
 
 ## Question
@@ -36,9 +38,8 @@ the new session to the old one and the app show them as one.
   original transcript grows with no new file.
 
 ## Runs
-One line per run after its link, what was tried and what it showed; `yajna validate`
-rejects a bare link here. Metric runs also land in results.tsv.
-- [[RUN-20261106-632b3d]] a code word kept across a headless resume on 2.1.318: same id in init and registry, transcript 31 to 41 lines, no new file; H1 holds
+Listed from each run's `asks:` and `found:` (ADR-0056); metric runs also land in
+results.tsv.
 
 ## Conclusion
 Draft by agent:claude, for the owner to approve.

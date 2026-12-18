@@ -15,6 +15,8 @@ finished: 2026-10-17T13:52:00+01:00
 commit: unknown
 origin_commit: yajna@cc33196d88cbe0315cc890a78d2645028ca0b304
 script: notes/runs/RUN-20261017-dssgwx/run.sh  # executable that re-creates this run, relative to the repo root
+asks: unix-socket hook with loopback TCP denied
+found: null
 ---
 
 ## Notes

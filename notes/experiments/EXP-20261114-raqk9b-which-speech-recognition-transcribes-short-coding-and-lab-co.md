@@ -13,6 +13,8 @@ protocols: []
 materials: []
 tags: [voice, app]
 review: pending
+asks: Which speech recognition transcribes short coding and lab commands well enough, on the phone or on the node, in a quiet room and at the bench
+found: planned, for ADR-0055
 ---
 
 ## Question

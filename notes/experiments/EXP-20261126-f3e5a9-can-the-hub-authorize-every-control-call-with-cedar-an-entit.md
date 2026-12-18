@@ -13,6 +13,8 @@ protocols: []
 materials: []
 tags: []
 review: pending
+asks: Can the hub authorize every control call with Cedar
+found: 'positive: one schema holds people, device clients, apps held to a grant, shared and embedded nodes and labels as tags, 59 cases decide as intended, a decision takes about 14 µs, entities kept live (lists narrow by query first at large sizes)'
 ---
 
 ## Question
@@ -52,11 +54,8 @@ schema; the benchmark's numbers recorded; the crate builds on all three targets.
 case Cedar cannot express is named, with what the design does about it.
 
 ## Runs
-One line per run after its link, what was tried and what it showed; `yajna validate`
-rejects a bare link here. Metric runs also land in results.tsv.
-- [[RUN-20261126-fjh58z]] the schema and 22 policies validate strictly; all 59 cases decide as intended; a policy set swapped at run time applies on the next call
-- [[RUN-20261126-fjh6wk]] one decision about 14 µs at any size; a list filtered session by session 15 ms at 1 000 sessions, 144 ms at 10 000; entities kept live and upserted, never rebuilt per call
-- [[RUN-20261126-fjh6d5]] builds and passes the table on aarch64-darwin, aarch64-linux and x86_64-linux
+Listed from each run's `asks:` and `found:` (ADR-0056); metric runs also land in
+results.tsv.
 
 ## Conclusion
 Draft by agent:claude, for the owner to approve.

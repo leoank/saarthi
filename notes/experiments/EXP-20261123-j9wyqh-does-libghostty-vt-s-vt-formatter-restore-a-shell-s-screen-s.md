@@ -13,6 +13,8 @@ protocols: []
 materials: []
 tags: []
 review: pending
+asks: libghostty-vt's VT formatter restoring a shell's screen in a fresh terminal
+found: 'positive: screen, scrollback and cursor restore exactly, and the alternate screen too once the holder keeps the primary screen from when a program entered it (ADR-0078)'
 ---
 
 ## Question
@@ -54,10 +56,9 @@ is a partial success that names the extra step the holder needs. Anything else, 
 fallback.
 
 ## Runs
-One line per run after its link, what was tried and what it showed; `yajna validate`
-rejects a bare link here. Metric runs also land in results.tsv.
+Listed from each run's `asks:` and `found:` (ADR-0056); metric runs also land in
+results.tsv.
 
-- [[RUN-20261123-mqgb4x]] the probe on aarch64-darwin: screen, 10,000-line scrollback and cursor restored exactly from one formatted snapshot; the alternate screen too, once the holder keeps the primary screen as it was when a program entered the alternate one (the formatter reaches the active screen only); the library also builds for x86_64-linux
 
 ## Conclusion
 Draft by agent:claude, for the owner to approve.

@@ -13,6 +13,8 @@ protocols: []
 materials: []
 tags: []
 review: pending
+asks: A spawned stream-json claude -p is in the registry at once (status stuck busy, so idle/busy come from the stream), stops a turn on an interrupt control request and exits 0 on closed stdin
+found: positive (ADR-0034)
 ---
 
 ## Question
@@ -43,9 +45,8 @@ interrupted without a PTY, and does the process end cleanly when the daemon clos
 - Exit 0 within a few seconds of closing stdin.
 
 ## Runs
-One line per run after its link, what was tried and what it showed; `yajna validate`
-rejects a bare link here. Metric runs also land in results.tsv.
-- [[RUN-20261106-37krk4]] one spawned session on 2.1.318: in the registry at once (its status stuck at busy), interrupted in 10 ms over stdin with the tool killed, exit 0 in 0.8 s on closing stdin; H1 to H3 hold
+Listed from each run's `asks:` and `found:` (ADR-0056); metric runs also land in
+results.tsv.
 
 ## Conclusion
 Draft by agent:claude, for the owner to approve.

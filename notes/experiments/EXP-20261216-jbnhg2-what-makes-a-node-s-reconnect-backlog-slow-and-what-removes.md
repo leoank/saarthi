@@ -13,6 +13,8 @@ protocols: []
 materials: []
 tags: []
 review: pending
+asks: What makes a node's reconnect backlog slow, and what removes it
+found: 'positive (draft): a restart resends 831 MB the hub has, while the node and hub drain 6,000+ events/s locally, so the node must not resend; the slow path to ghost001 is open'
 ---
 
 ## Question
@@ -45,9 +47,8 @@ The step that dominates is named with numbers: either the bytes and a local stor
 above 38/s (H1), or a per-commit store rate near 38/s (H2). The fix follows from it.
 
 ## Runs
-One line per run after its link, what was tried and what it showed; `yajna validate`
-rejects a bare link here. Metric runs also land in results.tsv.
-- [[RUN-20261216-jbp8fd]] a restart resends 264k lines (831 MB); the hub's schema and a real link over loopback store 6,000–17,000 events/s, so neither is the bottleneck
+Listed from each run's `asks:` and `found:` (ADR-0056); metric runs also land in
+results.tsv.
 
 ## Conclusion
 Written when status becomes `concluded`; an agent's draft waits for a human to approve it.

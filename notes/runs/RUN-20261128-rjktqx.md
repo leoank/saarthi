@@ -12,6 +12,8 @@ author: agent:claude
 script: notes/runs/RUN-20261128-rjktqx/run.sh           # executable that re-creates this run, relative to the repo root
 commit: a1f41282cd21ee2263f263f6759cb37aea0f47f6
 host: rogue
+asks: 'ALPHA, `/compact`, BETA with logging hooks: no Stop for the compaction, Stop''s message ALPHA then BETA'
+found: the summary only on an `isCompactSummary` user line
 ---
 
 ## Notes

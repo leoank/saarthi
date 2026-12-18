@@ -15,6 +15,8 @@ materials: []
 tags: [intervention, phase-0, hooks, questions]
 review: approved
 approval: {by: ank, on: 2026-10-17}
+asks: answering AskUserQuestion from a hook
+found: positive, multi-select and free text covered
 ---
 
 ## Question
@@ -62,12 +64,6 @@ answers; otherwise the terminal prompt still appears and the fallback is the PTY
 - `AskUserQuestion` does not exist in `-p` mode, so spawned sessions never block on it.
 
 ## Runs
-- [[RUN-20261017-e1d84z]] multi-select answered from the hook
-- [[RUN-20261017-e35g6f]] free-text answer not among the options
-- [[RUN-20261017-e4b03e]] two questions answered in one call
-- [[RUN-20261016-rq146r]] headless: tool unavailable
-- [[RUN-20261016-rq14nn]] interactive: PreToolUse answers, no dialog
-- [[RUN-20261016-rq14x4]] interactive: PermissionRequest answers
 
 ## Conclusion
 - A hook can answer `AskUserQuestion`.

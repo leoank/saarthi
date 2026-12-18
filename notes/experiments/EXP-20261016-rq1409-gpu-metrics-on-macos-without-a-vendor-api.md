@@ -15,6 +15,8 @@ materials: []
 tags: [observation, phase-0, health, gpu, macos]
 review: approved
 approval: {by: ank, on: 2026-10-17}
+asks: GPU metrics on macOS without a vendor API
+found: positive, IOKit PerformanceStatistics without sudo
 ---
 
 ## Question
@@ -90,7 +92,6 @@ NVIDIA (`utilization_rates`, `memory_info`), sysfs `gpu_busy_percent` /
 `mem_info_vram_used` / `mem_info_vram_total` for amdgpu, both unprivileged.
 
 ## Runs
-- [[RUN-20261016-rq14r0]] idle vs Metal load, ioreg and Rust IOKit timings
 
 ## Conclusion
 - use iokit

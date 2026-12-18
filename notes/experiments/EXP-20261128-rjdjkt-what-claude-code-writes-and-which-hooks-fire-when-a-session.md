@@ -13,6 +13,8 @@ protocols: []
 materials: []
 tags: [compaction, hooks, await-turn]
 review: pending
+asks: What a compaction writes and which hooks it fires
+found: 'positive (draft): a `/compact` fires PreCompact, SessionStart and PostCompact but no Stop, so it never ends a turn or becomes `AwaitTurn`''s reply, and its summary is only on the `user` line with `isCompactSummary`'
 ---
 
 ## Question
@@ -55,11 +57,9 @@ is; for turn 3, that Stop's message is BETA; the transcript shows the compaction
 with their markers. Any of these missing (a run that fails to compact) is `infra`.
 
 ## Runs
-One line per run after its link, what was tried and what it showed; `yajna validate`
-rejects a bare link here. Metric runs also land in results.tsv.
+Listed from each run's `asks:` and `found:` (ADR-0056); metric runs also land in
+results.tsv.
 
-- [[RUN-20261128-rjktqx]] ALPHA, `/compact`, BETA with logging hooks: no Stop for the compaction, Stop's message ALPHA then BETA; the summary only on an `isCompactSummary` user line
-- [[RUN-20261128-rjktqx]] compute run, not yet described
 
 ## Conclusion
 Written when status becomes `concluded`; an agent's draft waits for a human to approve it.

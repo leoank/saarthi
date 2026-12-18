@@ -13,6 +13,8 @@ protocols: []
 materials: []
 tags: [questions, bypass, hooks, phase-1.5]
 review: pending
+asks: Does PermissionRequest fire for AskUserQuestion in a bypass-permissions session
+found: it does, so the hypothesis failed and no PreToolUse hold is needed; the missed question was the node not forwarding that evening
 ---
 
 ## Question
@@ -51,7 +53,6 @@ false the question must be shown as a notice only, with the answer typed at the 
   keystroke releases the hold to the terminal's dialog.
 
 ## Runs
-- [[RUN-20261025-36bknd]] a question in a bypass-permissions session: PreToolUse and PermissionRequest both fire, the node holds it; H1 is false, the missed question was the node not forwarding that evening
 
 ## Findings
 - In a `--dangerously-skip-permissions` session the PermissionRequest hook fires for

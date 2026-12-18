@@ -13,6 +13,8 @@ protocols: []
 materials: []
 tags: [confinement, phase-3, sandbox, macos]
 review: pending
+asks: A stream-json session spawned through mxc seatbelt keeps stdin control, gets hooks over a unix socket, runs nix, git and SSH, refuses keys and home, and resumes from its own config dir
+found: positive, though a kill leaves the tool's process group running (ADR-0038)
 ---
 
 ## Question
@@ -53,10 +55,8 @@ it read-write.
 - Registry entry and transcript are in the sandbox config dir; the resume keeps the code word.
 
 ## Runs
-One line per run after its link, what was tried and what it showed; `yajna validate`
-rejects a bare link here. Metric runs also land in results.tsv.
-- [[RUN-20261107-438rq0]] placeholder made before `yajna result`; holds the script, driver and outputs of the result run
-- [[RUN-20261107-4dxw07]] the full session through mxc: probes as predicted, 13 PermissionRequests held and allowed over the unix socket, interrupt stopped a running tool in 0.2 s, resume kept the code word, registry and transcript in the sandbox config dir; a kill through mxc left the Bash tool's process group running
+Listed from each run's `asks:` and `found:` (ADR-0056); metric runs also land in
+results.tsv.
 
 ## Findings
 From [[RUN-20261107-4dxw07]] (outputs in `notes/runs/RUN-20261107-438rq0/out/`), Claude Code

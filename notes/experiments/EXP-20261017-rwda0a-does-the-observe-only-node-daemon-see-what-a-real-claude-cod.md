@@ -15,6 +15,8 @@ materials: []
 tags: [observation, phase-1, node, hooks, transcript, health]
 review: approved
 approval: {by: ank, on: 2026-10-17}
+asks: does the observe-only node daemon see what a real Claude Code session does
+found: positive within its scope
 ---
 
 ## Question
@@ -56,8 +58,6 @@ backfilled. If not, the mismatch names the finding that did not carry over.
   the GPU on macOS.
 
 ## Runs
-- [[RUN-20261017-rv3rjk]]: live machine state, read only (plan 1).
-- [[RUN-20261017-q4m07f]]: hooks from a throwaway `claude -p` turn (plan 2).
 
 ## Findings
 - All five hook events of a `-p` turn with a Bash call (UserPromptSubmit, PreToolUse,

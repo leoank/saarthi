@@ -13,6 +13,8 @@ protocols: []
 materials: []
 tags: [tui, android, core, uniffi]
 review: pending
+asks: Can the app take a session's turns and folded rows from `saarthi_core` over uniffi as fast as its Kotlin folds them now
+found: 'positive (draft): a view kept in the core and asked for rows by range costs about 1 ms per change at 5 000 items on the emulator, under the Kotlin''s 3 to 8 ms, while passing the whole list costs about 150 ms; the rows agree with the Kotlin''s'
 ---
 
 ## Question
@@ -61,10 +63,8 @@ grouping, pending summaries).
   listed and decided.
 
 ## Runs
-One line per run after its link, what was tried and what it showed; `yajna validate`
-rejects a bare link here. Metric runs also land in results.tsv.
-- [[RUN-20261209-gqgmw3]] the Kotlin, a function over the whole list (a) and a view in the core (b), on the emulator at 500 and 5 000 items, synthetic and real: all three agree row for row; per change at 5 000, Kotlin 3.7 / 7.8 ms (p50 / p95), (a) about 150 ms, (b) 1.0 / 1.3 ms
-- [[RUN-20261209-gqgmw3]] compute run, not yet described
+Listed from each run's `asks:` and `found:` (ADR-0056); metric runs also land in
+results.tsv.
 
 ## Conclusion
 Written when status becomes `concluded`; an agent's draft waits for a human to approve it.

@@ -15,6 +15,8 @@ materials: []
 tags: [intervention, phase-0, pty, interrupt]
 review: approved
 approval: {by: ank, on: 2026-10-17}
+asks: PTY injection for prompt, interrupt and keyboard-activity detection
+found: positive, works with caveats
 ---
 
 ## Question
@@ -64,8 +66,6 @@ Spike code: `spikes/01-hooks/pty_driver.py` (a `pty.fork` driver with scripted s
   the daemon must not parse the terminal for state, only use hooks and the transcript.
 
 ## Runs
-- [[RUN-20261016-rq141j]] interrupt while thinking; restored prompt merges with the next
-- [[RUN-20261016-rq14xq]] interrupt, Ctrl-U, fresh prompt answered
 
 ## Conclusion
 - A pty can inject a prompt and an Escape without breaking the terminal.

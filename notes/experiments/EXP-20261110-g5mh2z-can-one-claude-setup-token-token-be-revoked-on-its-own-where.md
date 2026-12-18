@@ -13,6 +13,8 @@ protocols: []
 materials: []
 tags: [credentials, phase-2]
 review: pending
+asks: Can one claude setup-token token be revoked on its own, where, and how fast does a running session holding it stop
+found: planned, for ADR-0039
 ---
 
 

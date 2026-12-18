@@ -13,6 +13,8 @@ protocols: []
 materials: []
 tags: [tui, android, claude-code, permission-modes]
 review: pending
+asks: How a session's permission mode is known and changed
+found: 'positive (draft): every hook names it; a headless session switches by the SDK''s `set_permission_mode` (not to bypass unless started so), a terminal one by Shift+Tab, which cycles accept edits, plan, auto and default'
 ---
 
 ## Question
@@ -54,10 +56,8 @@ client can only show it.
 - A recommendation for the phase: what the clients show and switch, and how the node does it.
 
 ## Runs
-One line per run after its link, what was tried and what it showed; `yajna validate`
-rejects a bare link here. Metric runs also land in results.tsv.
-- [[RUN-20261209-m73stm]] a headless session switched by `set_permission_mode` and a terminal one by Shift+Tab, the hooks' `permission_mode` after each
-- [[RUN-20261209-m73stm]] compute run, not yet described
+Listed from each run's `asks:` and `found:` (ADR-0056); metric runs also land in
+results.tsv.
 
 ## Conclusion
 Written when status becomes `concluded`; an agent's draft waits for a human to approve it.

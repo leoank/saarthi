@@ -13,6 +13,8 @@ protocols: []
 materials: []
 tags: []
 review: pending
+asks: Can two saarthi nodes share one machine and one process
+found: 'positive, with three changes: the tailnet statics in `link.rs` become the node''s, each node gets paths of its own (a second daemon on the defaults silently takes the first''s wrapper socket), and an embedded node does not scan the registry and runs its sessions in a Claude dir of its own (two nodes on one dir list every session twice and upload the same transcripts twice)'
 ---
 
 ## Question
@@ -55,11 +57,8 @@ fix in the library's shape or a rule for an embedded node ("does not scan the re
 Both nodes in one process spawn and finish a session each.
 
 ## Runs
-One line per run after its link, what was tried and what it showed; `yajna validate`
-rejects a bare link here. Metric runs also land in results.tsv.
-- [[RUN-20261126-hsed5n]] the node crate read for process- and machine-wide state: two statics, both the tailnet's (`link.rs`); no environment written; every default path overridable; signals, the log subscriber and the registry scan only in `main.rs`
-- [[RUN-20261126-hsee10]] two daemons on one machine: with default paths the second silently takes the first's wrapper socket (and leaves it dead when it stops or fails), and its changes service will not start; with paths apart both run, but both list all 9 sessions and upload the same ~114,700 events, and a session spawned on one is listed by the other
-- [[RUN-20261126-hseepp]] two library nodes in one process: each spawns and steers its own session and both survive a hub restart; once one node is set to dial through a tailnet, the other loses its plain link too (`not on the tailnet yet`)
+Listed from each run's `asks:` and `found:` (ADR-0056); metric runs also land in
+results.tsv.
 
 ## Conclusion
 Draft by agent:claude, for the owner to approve.

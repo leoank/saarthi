@@ -13,6 +13,8 @@ protocols: []
 materials: []
 tags: [credentials, phase-2]
 review: pending
+asks: A seatbelt-sandboxed claude reaches a token-adding proxy on the node through ANTHROPIC_UNIX_SOCKET with an http:// base URL, holding only a dummy, with no TLS interception
+found: positive, but only /v1/messages goes through it (ADR-0050)
 ---
 
 
@@ -70,11 +72,9 @@ The node's proxy built on this (ADR-0050) ran a real sandboxed session spawned t
 hub end to end ([[AGS-20261113-28sfr0]]).
 
 ## Runs
-One line per run after its link, what was tried and what it showed; `yajna validate`
-rejects a bare link here. Metric runs also land in results.tsv.
+Listed from each run's `asks:` and `found:` (ADR-0056); metric runs also land in
+results.tsv.
 
-- [[RUN-20261113-2s2fpy]] on the host: plain HTTP over the socket with an http:// base URL, a turn and a resume with a dummy, what still goes direct; positive
-- [[RUN-20261113-2s4d8h]] inside seatbelt under the node's policy: loopback refused, token unreadable, a turn and a resume through the socket; positive
 
 ## Conclusion
 Draft by agent:claude, for the owner to approve.

@@ -13,6 +13,8 @@ protocols: []
 materials: []
 tags: [credentials, phase-2]
 review: pending
+asks: GET /api/oauth/usage refuses a setup-token (403, it lacks the user:profile scope)
+found: negative, so an account's windows come from the rate_limit_events of sessions under its token (ADR-0042)
 ---
 
 
@@ -42,11 +44,9 @@ minimal Haiku turn (or `claude -p "/usage"` with the token) as a probe.
   login), or it refuses it and a named alternative gives the figures, or none does.
 
 ## Runs
-One line per run after its link, what was tried and what it showed; `yajna validate`
-rejects a bare link here. Metric runs also land in results.tsv.
-- [[RUN-20261111-q60gf1]] the endpoint with a setup-token: 403, "OAuth token does not meet
+Listed from each run's `asks:` and `found:` (ADR-0056); metric runs also land in
+results.tsv.
   scope requirement user:profile"; the hub cannot poll an account through it
-- [[RUN-20261111-q6afjv]] the alternatives: `/usage` gives only its own session's totals;
   `count_tokens` carries no windows; any inference request carries every window in its
   headers, which Claude Code streams as `rate_limit_event` (the design uses those, ADR-0042)
 

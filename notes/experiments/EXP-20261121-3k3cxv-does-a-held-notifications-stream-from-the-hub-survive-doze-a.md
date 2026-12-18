@@ -13,6 +13,8 @@ protocols: []
 materials: []
 tags: [push, app, tailnet]
 review: pending
+asks: Does the notifications stream the app holds to the hub (ADR-0075) survive Doze and network changes, how fast, at what battery cost
+found: on the emulator it came through forced deep idle in 14 s and back by itself after airplane mode, the phone's day still to run
 ---
 
 ## Question

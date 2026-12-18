@@ -13,6 +13,8 @@ protocols: []
 materials: []
 tags: []
 review: pending
+asks: Can the hub's API relay read each answer's message id and usage, for exact per-account accounting
+found: 'positive (draft): a gzip event stream whose message_start names the transcript''s id, so the relay can record the account per answer if it decompresses a copy'
 ---
 
 ## Question
@@ -47,11 +49,8 @@ transcript `message.id`: then exact accounting at the relay is sound, and the en
 say what the relay must do to read them.
 
 ## Runs
-One line per run after its link, what was tried and what it showed; `yajna validate`
-rejects a bare link here. Metric runs also land in results.tsv.
-- [[RUN-20261216-jzaz7e]] one haiku turn through the hub's relay: a gzip-compressed event stream whose message_start names the transcript's message id and usage
-- [[RUN-20261216-sc6nqa]] the same turn again, the answer's request-id header logged: it is the transcript's requestId for that answer, so no body need be read
-- [[RUN-20261216-sc6nqa]] compute run, not yet described
+Listed from each run's `asks:` and `found:` (ADR-0056); metric runs also land in
+results.tsv.
 
 ## Conclusion
 Written when status becomes `concluded`; an agent's draft waits for a human to approve it.

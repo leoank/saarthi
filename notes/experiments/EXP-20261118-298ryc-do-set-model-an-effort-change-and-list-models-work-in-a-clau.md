@@ -13,6 +13,8 @@ protocols: []
 materials: []
 tags: []
 review: pending
+asks: set_model, an effort change and list_models in a claude -p stream-json session
+found: 'positive: all work, effort through apply_flag_settings, each reply''s transcript line records model and effort (phase item 18)'
 ---
 
 ## Question
@@ -37,10 +39,9 @@ Both changes answered `success`, the second reply from the new model, and the tr
 saying so.
 
 ## Runs
-One line per run after its link, what was tried and what it showed; `yajna validate`
-rejects a bare link here. Metric runs also land in results.tsv.
+Listed from each run's `asks:` and `found:` (ADR-0056); metric runs also land in
+results.tsv.
 
-- [[RUN-20261118-29b3r2]] `list_models`, `set_model` and `apply_flag_settings` with `effortLevel` all work in a `-p` session; each reply's transcript line has its model and `effort`.
 
 ## Conclusion
 Draft by agent:claude, for the owner to approve.

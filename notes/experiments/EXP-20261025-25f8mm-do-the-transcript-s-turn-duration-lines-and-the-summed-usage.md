@@ -13,6 +13,8 @@ protocols: []
 materials: []
 tags: [usage, turn-time, cost, phase-1.5]
 review: pending
+asks: Do turn_duration lines and summed usage match /cost
+found: one turn_duration per completed turn (within 40 ms of the hooks), none for an interrupted one; totals match the transcript, while /cost adds tokens of interrupted requests
 ---
 
 ## Question
@@ -45,7 +47,6 @@ which messages the daemon double counts or misses (subagent transcripts are a ca
 - Summed tokens by model equal `/cost`'s, or the difference is explained by a named line.
 
 ## Runs
-- [[RUN-20261025-2g2812]] six turns with a tool call, an interrupt and a subagent, then /cost: one turn_duration per completed turn within 40 ms of the hooks; the daemon's totals equal the transcript's, and /cost is higher by the interrupted request
 
 ## Findings
 - Every completed turn writes one `turn_duration` line, within 40 ms of Stop minus

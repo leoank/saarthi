@@ -11,6 +11,8 @@ created: 2026-11-17
 author: agent:claude
 commit: 82914b3
 script: notes/runs/RUN-20261117-e42048/run.sh
+asks: 'the same spawn with the node''s question tool (ADR-0061): the interview''s'
+found: null
 ---
 
 ## Notes

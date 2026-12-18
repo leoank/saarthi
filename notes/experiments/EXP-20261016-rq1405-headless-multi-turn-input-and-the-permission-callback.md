@@ -15,6 +15,8 @@ materials: []
 tags: [intervention, phase-0, headless, prompts, messaging-socket]
 review: approved
 approval: {by: ank, on: 2026-10-17}
+asks: headless multi-turn input and the permission callback
+found: positive, resumable
 ---
 
 ## Question
@@ -78,10 +80,6 @@ target. `--resume <id>` works on any session id regardless of how it started.
   give fresh rate-limit state for free ([[EXP-20261016-rq1402]]).
 
 ## Runs
-- [[RUN-20261017-dp90a6]] messaging socket: protocol, auth, delivery in default and bypass mode
-- [[RUN-20261016-rq14ag]] two turns over stdin
-- [[RUN-20261016-rq14gq]] headless resume of a terminal session
-- [[RUN-20261016-rq14x8]] background sessions and the registry
 
 ## Conclusion
 - For spawned sessions `--input-format stream-json` keep one process alive across

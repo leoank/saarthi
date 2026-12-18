@@ -13,6 +13,8 @@ protocols: []
 materials: []
 tags: []
 review: pending
+asks: Every hub-token session reaching the Claude API through the hub
+found: 'positive: the TUI works with a dummy token, a hub away up to 90 s costs one retry, a request is the whole context (0.6 MB median) (ADR-0051)'
 ---
 
 ## Question
@@ -89,12 +91,9 @@ All three held, with two differences for interactive sessions
   answer, the windows ADR-0042 reads from the sessions today.
 
 ## Runs
-One line per run after its link, what was tried and what it showed; `yajna validate`
-rejects a bare link here. Metric runs also land in results.tsv.
+Listed from each run's `asks:` and `found:` (ADR-0056); metric runs also land in
+results.tsv.
 
-- [[RUN-20261114-gd7jeb]] the interactive TUI and headless auto mode with a dummy through a two-hop rig, against the real token as a baseline; works, starts in manual mode with a remote-settings warning
-- [[RUN-20261114-gd816v]] the hub hop gone mid-stream for 2, 15 and 90 s, and down at a turn's start; every turn finished whole and resumed, about 145 s of outage ends a turn
-- [[RUN-20261114-gd8fn2]] bytes per request in a session with tools, and an estimate for this machine's real sessions; 0.6 MB median, 2.4 MB max per request, about 11 GB in 30 days
 
 ## Conclusion
 Draft by agent:claude, for the owner to approve.

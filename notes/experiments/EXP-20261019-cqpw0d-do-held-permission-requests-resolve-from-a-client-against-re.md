@@ -14,6 +14,8 @@ protocols: []
 materials: []
 tags: [intervention, phase-1, node, hub, permissions]
 review: pending
+asks: Do held permission requests resolve from a client against real Claude Code
+found: 'yes in -p turns: allow runs the tool, deny stops it and the model quotes the message, an ignored request times out to a refusal (ADR-0013)'
 ---
 
 ## Question
@@ -54,7 +56,6 @@ despite a deny, the message never reaches the model, or the fall-through hangs.
   file.
 
 ## Runs
-- [[RUN-20261019-c958hw]] allow, deny and fall-through from three `claude -p` turns (plan 1)
 
 ## Findings
 - Against real Claude Code, a request held by the node reaches a client through the hub

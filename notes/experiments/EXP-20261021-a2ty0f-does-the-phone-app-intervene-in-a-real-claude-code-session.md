@@ -14,6 +14,8 @@ protocols: []
 materials: []
 tags: [intervention, phase-1, android, app, questions, prompts, interrupt]
 review: pending
+asks: Does the phone app intervene in a real Claude Code session
+found: 'yes on the emulator: answer, deny with message, prompt, interrupt with follow-up and kill all landed, in the first app and the rebuilt one'
 ---
 
 ## Question
@@ -52,8 +54,6 @@ that fails shows which layer: the app's form, the core's call, or the hub.
 - Kill from the app ends the session and its wrapper.
 
 ## Runs
-- [[RUN-20261019-mvz0r3]] question, deny, prompt, interrupt and kill from the app in one wrapped session: all five landed
-- [[RUN-20261025-166zqd]] the same five from the rebuilt app's screens (cards, dialogs, the stop button, the kill menu): all five landed, the conversation follows and shows prompts as typed
 
 ## Findings
 - The app on the emulator intervenes in a real interactive session through the hub, as

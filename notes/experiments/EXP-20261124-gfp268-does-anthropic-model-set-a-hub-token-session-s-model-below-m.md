@@ -13,6 +13,8 @@ protocols: []
 materials: []
 tags: []
 review: pending
+asks: 'Does ANTHROPIC_MODEL set a hub-token session''s model, below --model and above the user''s settings?'
+found: '`ANTHROPIC_MODEL` sets a hub-token session''s main model in `-p` mode and at a terminal, below `--model` and above a `model` in settings: `saarthi run` can give an account''s default model that way'
 ---
 
 ## Question
@@ -51,10 +53,9 @@ Each case's log names the model of every `/v1/messages` request; the main turn's
 the one not a small/fast model (Haiku), and decides H1 to H3.
 
 ## Runs
-One line per run after its link, what was tried and what it showed; `yajna validate`
-rejects a bare link here. Metric runs also land in results.tsv.
+Listed from each run's `asks:` and `found:` (ADR-0056); metric runs also land in
+results.tsv.
 
-- [[RUN-20261124-gftzzx]] five `-p` cases and one terminal, under the node's environment for a hub token: `ANTHROPIC_MODEL=opus` gives Opus in both modes, `--model sonnet` beats it, and it beats `model: haiku` in settings
 
 ## Conclusion
 Draft by agent:claude, for the owner to approve.

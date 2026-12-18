@@ -15,6 +15,8 @@ host: rogue
 outputs:
   - path: notes/runs/RUN-20261126-hseepp/run.log
     sha256: 0dfb7f38e29df193ce7649f662b2de00278339d62115c7dfdedffcf4ec386a9b
+asks: 'two library nodes in one process: each spawns and steers its own session and both survive a hub restart'
+found: once one node is set to dial through a tailnet, the other loses its plain link too (`not on the tailnet yet`)
 ---
 
 ## Notes

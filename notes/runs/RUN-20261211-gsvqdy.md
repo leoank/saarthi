@@ -11,6 +11,8 @@ created: 2026-12-11
 author: agent:claude
 script: notes/runs/RUN-20261211-gsvqdy/run.sh
 commit: "9d28d38"
+asks: 'the second machine''s half from real use: the hub''s two tokens'
+found: null
 ---
 
 ## Notes

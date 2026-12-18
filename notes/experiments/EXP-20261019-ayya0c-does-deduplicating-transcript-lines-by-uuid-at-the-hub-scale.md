@@ -15,6 +15,8 @@ materials: []
 tags: [record, phase-1, hub, storage, benchmark]
 review: approved
 approval: {by: ank, on: 2026-10-19}
+asks: does deduplicating transcript lines by uuid at the hub scale
+found: positive, adopted
 ---
 
 ## Question
@@ -55,8 +57,6 @@ near the arrival rate, or the index is a large part of the database.
 nodes at its peak day.
 
 ## Runs
-- [[RUN-20261019-an0gmm]] transcript volume and uuid uniqueness on this machine (plan 1)
-- [[RUN-20261019-ank8b1]] the uuid index in SQLite grown to 10 million rows (plan 2)
 
 ## Findings
 - A transcript line's `uuid` never repeats within a session's files, main and subagents

@@ -11,6 +11,8 @@ created: 2026-11-17
 author: agent:claude
 commit: 82914b3
 script: notes/runs/RUN-20261117-de5vqw/run.sh
+asks: 'spawned on loopback: the command runs and reads the notebook first,'
+found: null
 ---
 
 ## Notes

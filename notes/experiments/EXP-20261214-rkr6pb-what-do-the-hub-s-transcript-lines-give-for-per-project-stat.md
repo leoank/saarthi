@@ -13,6 +13,8 @@ author: agent:claude
 protocols: []
 materials: []
 tags: []
+asks: What the hub's transcript lines give for per-project statistics
+found: 'positive (draft): usage counted once per message id, subagents included, time as the sum of turns, the account from the hub''s record (ADR-0088)'
 ---
 
 ## Question
@@ -51,17 +53,13 @@ known only to the hub.
   hub's record as it is, and those that need something recorded first.
 
 ## Runs
-One line per run after its link, what was tried and what it showed; `yajna validate`
-rejects a bare link here. Metric runs also land in results.tsv.
-- [[RUN-20261214-rm2tp5]] rogue's last 30 days: usage repeated on every line of a message
+Listed from each run's `asks:` and `found:` (ADR-0056); metric runs also land in
+results.tsv.
   (counted once per message id), subagents 2.5 % of tokens overall but all of some projects',
   turns of 2 minutes at the median and 21 at the 90th percentile, active time 317 h against
   8 332 h first to last, and no account named under a hub token
-- [[RUN-20261214-tb96qm]] the built migration over rogue's last 30 days: its triggers and its
   backfill agree exactly, in about a second for 176 k lines, and 5.6 % of answers are copies
   a fork or resume made, now counted once
-- [[RUN-20261214-rm2tp5]] compute run, not yet described
-- [[RUN-20261214-tb96qm]] compute run, not yet described
 
 ## Conclusion
 Written when status becomes `concluded`; an agent's draft waits for a human to approve it.

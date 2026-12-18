@@ -13,6 +13,8 @@ protocols: []
 materials: []
 tags: []
 review: pending
+asks: A PermissionRequest hook given only through --settings is asked once per request and decides, even with a project copy, and both the skip flag and --permission-mode bypassPermissions run unasked
+found: positive (ADR-0037)
 ---
 
 ## Question
@@ -46,9 +48,8 @@ The `--settings` hook is asked exactly once per request and its answer decides; 
 flags run the command without a hook call.
 
 ## Runs
-One line per run after its link, what was tried and what it showed; `yajna validate`
-rejects a bare link here. Metric runs also land in results.tsv.
-- [[RUN-20261106-qtaf57]] eight cases on Claude Code 2.1.318: no hook refused at once; the `--settings` hook asked once and obeyed (twice for a deny, when the model retried), once also with a project copy; both bypass flags ran unasked; plan ran nothing
+Listed from each run's `asks:` and `found:` (ADR-0056); metric runs also land in
+results.tsv.
 
 ## Conclusion
 Draft by agent:claude, for the owner to approve.

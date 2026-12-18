@@ -13,6 +13,8 @@ protocols: []
 materials: []
 tags: [bench, app, android, yajna]
 review: pending
+asks: Do the app's bench timers fire on time with the screen off for hours, and do checklist ticks made out of reach arrive once each when back in reach
+found: planned, for ADR-0053
 ---
 
 ## Question

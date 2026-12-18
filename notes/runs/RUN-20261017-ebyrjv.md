@@ -15,6 +15,8 @@ origin_commit: yajna@cc33196d88cbe0315cc890a78d2645028ca0b304
 created: 2026-10-17
 author: agent:claude
 script: notes/runs/RUN-20261017-ebyrjv/run.sh  # executable that re-creates this run, relative to the repo root
+asks: the usage endpoint called directly with a leased token
+found: null
 ---
 
 ## Notes

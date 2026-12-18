@@ -13,6 +13,8 @@ protocols: []
 materials: []
 tags: [credentials, phase-2]
 review: pending
+asks: 'One setup-token shared by three sessions on rogue for four hours: 72 turns, none failed'
+found: active, the second machine's half still to run
 ---
 
 
@@ -46,12 +48,10 @@ auth error, and ADR-0039 falls back to one token per session or to leases.
 - No credential file or keychain item appears; the owner is still logged in.
 
 ## Runs
-One line per run after its link, what was tried and what it showed; `yajna validate`
-rejects a bare link here. Metric runs also land in results.tsv.
-- [[RUN-20261111-q7np8h]] rogue's half: three Haiku sessions on one token, a turn each
+Listed from each run's `asks:` and `found:` (ADR-0056); metric runs also land in
+results.tsv.
   every ten minutes for four hours, then a resume: 72 turns, none failed, every resume
   worked, no credential file written (the second machine's half waits for one)
-- [[RUN-20261211-gsvqdy]] the second machine's half from real use: the hub's two tokens
   each ran sessions on rogue and curiosity at once, overlapping up to 15.6 h and 55.5 h, 62
   sessions since 2026-11-12, none failing on its token; and since ADR-0051 the API sees a
   token from the hub alone

@@ -15,6 +15,8 @@ materials: []
 tags: [intervention, phase-0, hooks, permissions]
 review: approved
 approval: {by: ank, on: 2026-10-17}
+asks: hold a PermissionRequest in a hook and answer it from another process
+found: positive, works
 ---
 
 ## Question
@@ -82,12 +84,6 @@ Spike code: `spikes/01-hooks/`
   event to surface, not an error.
 
 ## Runs
-- [[RUN-20261016-rq143v]] interactive, allow after a 10 s hold
-- [[RUN-20261016-rq14fv]] interactive, hook timeout 20 s, unanswered
-- [[RUN-20261016-rq14gh]] headless, timeout cancel measured at 20.00 s
-- [[RUN-20261016-rq1443]] headless, empty response leads to denial
-- [[RUN-20261016-rq148j]] interactive, terminal answer queued behind the hook
-- [[RUN-20261016-rq14zf]] headless, allow after 8 s
 
 ## Conclusion
 - It is possible to hold the calude code permission dialog using the PermissionRequest hook and asnwer it using a different process.

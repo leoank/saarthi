@@ -13,6 +13,8 @@ author: agent:claude
 protocols: []
 materials: []
 tags: []
+asks: Can one conversation move between two Claude accounts between turns, and at what cost
+found: 'positive (draft): it goes on whole, the new account writes the conversation to its cache once, and no line names the account, so the hub records it (ADR-0086)'
 ---
 
 ## Question
@@ -51,14 +53,12 @@ kept per organization), and does anything in Claude Code's own record name the a
 - Whether the transcript names an account.
 
 ## Runs
-One line per run after its link, what was tried and what it showed; `yajna validate`
-rejects a bare link here. Metric runs also land in results.tsv.
-- [[RUN-20261214-rm1th3]] one Haiku conversation through the hub, mrclmb, then bodygram,
+Listed from each run's `asks:` and `found:` (ADR-0056); metric runs also land in
+results.tsv.
   then mrclmb: answered whole across both switches; the first request under the other
   account wrote the conversation's part of the prompt to its cache again (12.6 k of 24.6 k
   here) and read the shared static head; switching back found the first account's cache warm;
   the transcript names no account
-- [[RUN-20261214-rm1th3]] compute run, not yet described
 
 ## Conclusion
 Written when status becomes `concluded`; an agent's draft waits for a human to approve it.

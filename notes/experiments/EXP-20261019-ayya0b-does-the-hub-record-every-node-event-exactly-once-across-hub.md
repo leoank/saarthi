@@ -15,6 +15,8 @@ materials: []
 tags: [record, phase-1, hub, node]
 review: approved
 approval: {by: ank, on: 2026-10-19}
+asks: does the hub record every node event exactly once across hub and node restarts
+found: positive, with line_id dedup
 ---
 
 ## Question
@@ -53,9 +55,6 @@ payload under two seqs (a resend renumbered), or a seq lower than an earlier one
 - The repeated test run has no failure; an unknown token stores nothing.
 
 ## Runs
-- [[RUN-20261019-73b0sc]]: the record test, 20 repeats (plan 1).
-- [[RUN-20261019-72r8bn]]: hub and node end to end on this machine (plan 2).
-- [[RUN-20261019-aver79]]: plan 2 again after the hub ignores re-read lines ([[EXP-20261019-ayya0c]]).
 
 ## Findings
 - Events the node emits while the hub is down are buffered and stored once after it comes

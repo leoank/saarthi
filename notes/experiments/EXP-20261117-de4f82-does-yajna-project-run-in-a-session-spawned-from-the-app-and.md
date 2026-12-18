@@ -13,6 +13,8 @@ protocols: []
 materials: []
 tags: []
 review: pending
+asks: /yajna:project spawned from the app
+found: 'positive: it runs, its interview first as plain-text messages since -p lacks AskUserQuestion (ADR-0060), then as held questions through the node''s question tool (ADR-0061)'
 ---
 
 ## Question
@@ -39,13 +41,11 @@ The command runs and its first interview question reaches the hub in a form the 
 answer: a held question (H1), or a turn the person answers with a prompt.
 
 ## Runs
-One line per run after its link, what was tried and what it showed; `yajna validate`
-rejects a bare link here. Metric runs also land in results.tsv.
+Listed from each run's `asks:` and `found:` (ADR-0056); metric runs also land in
+results.tsv.
 
-- [[RUN-20261117-de5vqw]] spawned on loopback: the command runs and reads the notebook first,
   but `AskUserQuestion` is not in a `-p` session's tools, so it asks in plain text, one
   topic at a time with numbered options, and waits idle for a prompt
-- [[RUN-20261117-e42048]] the same spawn with the node's question tool (ADR-0061): the interview's
   questions are held at the hub as question cards and their answers come back as the
   tool's result, the turn going on
 

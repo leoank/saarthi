@@ -13,6 +13,8 @@ author: agent:claude
 protocols: []
 materials: []
 tags: []
+asks: How long the CLI's own tailnet identity takes to reach the hub, and whether two processes can share it
+found: 'positive (draft): about a second from saved state, and two processes on one identity knock each other off, so one per-user agent carries every command (ADR-0085)'
 ---
 
 ## Question
@@ -50,13 +52,11 @@ connect` would pay it), and what happens when two processes run one identity's s
   each over the minute.
 
 ## Runs
-One line per run after its link, what was tried and what it showed; `yajna validate`
-rejects a bare link here. Metric runs also land in results.tsv.
-- [[RUN-20261211-j47j61]] from rogue to the owner's hub: about 1.0 to 1.15 s from a start
+Listed from each run's `asks:` and `found:` (ADR-0056); metric runs also land in
+results.tsv.
   on saved state to the first answer (1.2 s cold); two processes on one identity at once
   stall each other (one 21 s, the other never), and a second started mid-run knocks the
   first off the tailnet
-- [[RUN-20261211-j47j61]] compute run, not yet described
 
 ## Conclusion
 Written when status becomes `concluded`; an agent's draft waits for a human to approve it.

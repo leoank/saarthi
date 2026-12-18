@@ -15,6 +15,8 @@ materials: []
 tags: [confinement, phase-0, sandbox, macos, nix]
 review: approved
 approval: {by: ank, on: 2026-10-17}
+asks: mxc seatbelt sandbox around claude under Nix
+found: positive, policy settled
 ---
 
 ## Question
@@ -116,10 +118,6 @@ machine is a stale June copy; the keychain holds the live one.
 - Audit and learning modes exist for Windows only; macOS policy tuning is by hand.
 
 ## Runs
-- [[RUN-20261017-dssgwx]] unix-socket hook with loopback TCP denied
-- [[RUN-20261016-rq14nq]] build: dev shell and nix build
-- [[RUN-20261016-rq14sa]] echo and curl under seatbelt
-- [[RUN-20261016-rq143k]] claude -p under seatbelt, eleven attempts
 
 ## Conclusion
 - `mxc-sdk` builds under Nix on macOS

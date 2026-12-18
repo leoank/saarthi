@@ -13,6 +13,8 @@ protocols: []
 materials: []
 tags: []
 review: pending
+asks: Under the node's proxy, Claude Code sends only `/v1/messages` through it
+found: 'its account, settings and start-up calls go straight to Anthropic with the dummy token, so letting `/api/` paths through the proxy (or faking them there) would change nothing; and a hub token is refused the profile (scope) and managed settings (404), answered only on policy limits, which carry no default model: a hub-token session gets Claude Code''s default model unless saarthi names one'
 ---
 
 ## Question
@@ -54,14 +56,9 @@ The socket and proxy logs name every path and host Claude Code tried, in both mo
 decided by whether any `/api/` path reached the socket.
 
 ## Runs
-One line per run after its link, what was tried and what it showed; `yajna validate`
-rejects a bare link here. Metric runs also land in results.tsv.
+Listed from each run's `asks:` and `found:` (ADR-0056); metric runs also land in
+results.tsv.
 
-- [[RUN-20261124-1qtntf]] the node's environment, both modes: only `POST /v1/messages` reached the proxy's socket; 21 (`-p`) and 21 (terminal) other connections went straight to Anthropic, so H1 is false and widening the proxy would change nothing
-- [[RUN-20261124-1sae23]] the same with `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`: 14 and 16 direct connections, still none through the proxy
-- [[RUN-20261124-1ypdgw]] H2 on the hub, both hub tokens: `policy_limits` 200, `oauth/profile` 403, `claude_code/settings` 404, the control 200; the bodies were not read (no python3 on the hub)
-- [[RUN-20261124-fbreex]] H2 again, reading the bodies: profile 403 for want of the `user:profile` scope, policy limits 200 with `restrictions` and the rest, settings a bare `not_found_error` that does not say whether the organizations simply have none
-- [[RUN-20261124-fr2ybd]] the shape of the policy-limits answer a hub token gets, model and effort values shown: no: `defaults` holds only `remote_control_at_startup`, `restrictions` seven on/off switches; no model anywhere
 
 ## Conclusion
 Draft by agent:claude, for the owner to approve.

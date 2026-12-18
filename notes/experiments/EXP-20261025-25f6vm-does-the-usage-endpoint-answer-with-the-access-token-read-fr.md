@@ -13,6 +13,8 @@ protocols: []
 materials: []
 tags: [usage, credentials, keychain, phase-1.5]
 review: pending
+asks: Does the usage endpoint answer with the keychain token read only, without disturbing the login
+found: yes, with no prompt and the login intact across a refresh, but it returns 429 to once-a-minute polls, so the poller runs every five minutes and backs off (ADR-0030)
 ---
 
 ## Question
@@ -52,9 +54,6 @@ Claude Code's cached value (refreshed by `/usage` only).
 - Across a refresh, at most one failed call, recovered by the next read.
 
 ## Runs
-- [[RUN-20261025-9fytgj]] step 1, a scratch item and a fake endpoint: the daemon's poller reads the item silently with no terminal, calls the endpoint with the bearer and beta header, the windows reach the hub, the item is unchanged, the token in no log
-- [[RUN-20261025-c35jpc]] step 2, the real item and the real endpoint, with the owner present: read with no prompt and no terminal, 40% and 40% as `/usage` showed, item and login unchanged
-- [[RUN-20261025-c5xjbh]] step 3, the same polling across the token's expiry: Claude Code's refresh at 12:55Z left the login intact and the daemon reads the new token, but the endpoint answered 429 for half an hour after about 30 calls in 30 minutes
 
 ## Findings
 - The mechanics hold: with no controlling terminal the daemon reads a keychain item

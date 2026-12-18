@@ -13,6 +13,8 @@ protocols: []
 materials: []
 tags: [tui, android, claude-code, background-shells]
 review: pending
+asks: What Claude Code's background shells are and what a node can do with them
+found: 'positive (draft): listed in a headless session''s stream and every session''s `Stop` hook, output in a file and by the SDK''s `get_task_output`, stopped by the SDK''s `stop_task` (a terminal session only by asking Claude)'
 ---
 
 ## Question
@@ -57,10 +59,8 @@ to ask Claude Code (a control request) or read its files.
 - A recommendation for the phase: what the clients can list and do, and from where.
 
 ## Runs
-One line per run after its link, what was tried and what it showed; `yajna validate`
-rejects a bare link here. Metric runs also land in results.tsv.
-- [[RUN-20261209-m72rrd]] the binary read, the transcripts surveyed, a headless background shell listed from the stream, read and stopped by SDK control requests, and the `Stop` hook's `background_tasks`
-- [[RUN-20261209-m72rrd]] compute run, not yet described
+Listed from each run's `asks:` and `found:` (ADR-0056); metric runs also land in
+results.tsv.
 
 ## Conclusion
 Written when status becomes `concluded`; an agent's draft waits for a human to approve it.

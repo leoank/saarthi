@@ -13,6 +13,8 @@ protocols: []
 materials: []
 tags: [tailnet, phase-3]
 review: pending
+asks: tonic gRPC over libtailscale's listen and dial, two identities in one process, peers named from status_json, no fds leaking into children
+found: positive on darwin and aarch64-linux, the first dial after a keyless restart needing one retry (ADR-0048)
 ---
 
 ## Question
@@ -86,10 +88,8 @@ thread, the `Connected` wrapper carrying the caller's address and a dial connect
 enough; the peer's identity can be looked up per connection from `status_json`.
 
 ## Runs
-One line per run after its link, what was tried and what it showed; `yajna validate`
-rejects a bare link here. Metric runs also land in results.tsv.
-- [[RUN-20261112-s5yqfc]] aarch64-darwin: all checks pass; after a keyless restart the first dial cannot resolve the hub's name, the retry connects
-- [[RUN-20261112-s5z9yk]] aarch64-linux on ghost001: the same
+Listed from each run's `asks:` and `found:` (ADR-0056); metric runs also land in
+results.tsv.
 
 ## Conclusion
 Draft by agent:claude, for the owner to approve.

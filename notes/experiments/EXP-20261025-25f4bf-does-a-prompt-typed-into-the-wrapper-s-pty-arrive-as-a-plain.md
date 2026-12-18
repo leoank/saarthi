@@ -13,6 +13,8 @@ protocols: []
 materials: []
 tags: [prompts, pty, wrapper, phase-1.5]
 review: pending
+asks: Does a prompt typed into the wrapper's PTY arrive as a plain user turn and queue when busy
+found: yes to both, and it is not held in bypass mode, so ADR-0027 needs no wait-for-Stop fallback
 ---
 
 ## Question
@@ -53,7 +55,6 @@ content, and the daemon must then wait for Stop before typing (ADR-0027, consequ
 - The bypass-mode prompt is answered without a hold.
 
 ## Runs
-- [[RUN-20261025-2aymst]] idle, busy and bypass-mode prompts typed through the wrapper: plain user turns, queued when busy with the hook at submission, never held
 
 ## Findings
 - A prompt typed into the PTY of an idle wrapped session reaches the model as exactly the

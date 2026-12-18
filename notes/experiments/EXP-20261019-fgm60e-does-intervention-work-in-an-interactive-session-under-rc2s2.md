@@ -14,6 +14,8 @@ protocols: []
 materials: []
 tags: [intervention, phase-1, wrapper, questions, prompts, interrupt]
 review: pending
+asks: Does intervention work in an interactive session under rc2s2 run
+found: 'yes: question answers, keystroke release (Enter, Escape, 2), socket prompts, interrupt with follow-up and kill all land, though interrupts and terminal refusals fire no Stop'
 ---
 
 ## Question
@@ -61,10 +63,6 @@ interrupted prompt.
   refuses the command and `2` runs it.
 
 ## Runs
-- [[RUN-20261019-e63842]] question, keystroke release, socket prompt and kill in one wrapped session all worked; its interrupt reached an idle session
-- [[RUN-20261019-e78rne]] interrupt of a running turn with a follow-up, then kill: stopped at 470 of 3000, follow-up answered alone
-- [[RUN-20261019-fyy0e4]] a prompt to a bypass-mode session: the client was told it is held, and the terminal held it undelivered
-- [[RUN-20261019-fzgrw0]] held requests answered at the terminal with Escape (refused) and 2 (allowed), each released in 2 ms
 
 ## Findings
 - A wrapped session is recognised: the registry's pid is the wrapper's child, and the hub

@@ -15,6 +15,8 @@ materials: []
 tags: [observation, phase-0, transcript, usage]
 review: approved
 approval: {by: ank, on: 2026-10-17}
+asks: transcript JSONL shapes and where usage and rate-limit state live
+found: positive, mapped
 ---
 
 ## Question
@@ -167,9 +169,6 @@ accounts, `~/.claude.json` as the fallback with an age (absent means unknown), a
 from `stats-cache.json` or `policy-limits.json`.
 
 ## Runs
-- [[RUN-20261016-r0r0j9]] shapes survey, cost-state cross-check, `~/.claude` state files
-- [[RUN-20261017-dqeg0a]] what refreshes `cachedUsageUtilization`: code read and a timed session
-- [[RUN-20261017-ebyrjv]] the usage endpoint called directly with a leased token
 
 ## Conclusion
 - We found the shape of the transcripts.

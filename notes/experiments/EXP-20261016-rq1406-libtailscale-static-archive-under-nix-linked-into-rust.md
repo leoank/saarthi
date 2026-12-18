@@ -15,6 +15,8 @@ materials: []
 tags: [networking, phase-0, tsnet, nix]
 review: approved
 approval: {by: ank, on: 2026-10-17}
+asks: libtailscale as a static archive under Nix linked into Rust
+found: positive, builds on both platforms
 ---
 
 ## Question
@@ -100,8 +102,6 @@ Recommended derivation shape for the real hub and node crates:
    would need `GOOS=android` with the NDK `CC`, which is a separate spike.
 
 ## Runs
-- [[RUN-20261016-qqc0qw]] aarch64-darwin: build, link, run; all green
-- [[RUN-20261016-qt9rk9]] x86_64-linux via remote builder spirit: build, link, run; all green
 
 ## Conclusion
 - libtailscale's static archive can be built with `buildGoModule` and linked into a Rust

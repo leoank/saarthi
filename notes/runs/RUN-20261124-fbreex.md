@@ -12,6 +12,8 @@ author: agent:claude
 script: notes/runs/RUN-20261124-fbreex/run.sh           # executable that re-creates this run, relative to the repo root
 commit: dcf6e36e806893419fa5e86a9b6985b519b12ddd
 host: ghost001
+asks: 'H2 again, reading the bodies: profile 403 for want of the `user:profile` scope, policy limits 200 with `restrictions` and the rest, settings a bare `not_found_error` that does not say whether the organizations simply have none'
+found: null
 ---
 
 ## Notes
