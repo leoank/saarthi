@@ -298,13 +298,14 @@
             '';
           };
 
-          # The notebook passes yajna validate.
+          # The notebook passes yajna validate; the spikes are there because runs name their
+          # scripts in them, and validate checks that a run's script exists.
           checks.notebook = pkgs.runCommand "saarthi-notebook" {
             nativeBuildInputs = [ inputs.yajna.packages.${system}.yajna ];
           } ''
             cd ${lib.fileset.toSource {
               root = ./.;
-              fileset = lib.fileset.unions [ ./yajna.toml ./notes ];
+              fileset = lib.fileset.unions [ ./yajna.toml ./notes ./spikes ];
             }}
             yajna --root . validate
             touch $out
