@@ -190,7 +190,7 @@
           # (ADR-0067); bump it with that pin in crates/node/Cargo.toml.
           cargoLock = {
             lockFile = ./Cargo.lock;
-            outputHashes."yajna-serve-0.1.0" = "sha256-nPnbtPEAaRo8yrNzHcbTEVQHgrtL2z96E8SVCVQDQkE=";
+            outputHashes."yajna-serve-0.64.4" = "sha256-nI2i44eu/Y0OhyDmKR5jfnXc/diCJMNJTTTlWNGFLVo=";
           };
           # Release binaries of the workspace: `bins`, the first the package's main program.
           # The hub's `saarthi-hub` is built on its own so its closure holds only its

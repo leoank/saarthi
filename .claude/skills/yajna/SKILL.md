@@ -97,11 +97,13 @@ one-line instructions under headings such as *Runs*.
   plus a row in its README; never rewrite an accepted one, supersede it. A decision you
   record is `Status: proposed` (its row `proposed` too) unless the human made it in this
   conversation; only a human accepts one (`yajna adr accept <path>`, or the app's inbox).
-- **List children with one line each.** On a project page `- [[EXP-20261021-0k3m9x]] what it asks
-  and what came of it`; on an experiment page `- [[RUN-20261016-k7f3x1]] what was tried and
-  what it showed`. A bare `- [[ID]]` fails validation; the line is what the site shows
-  next to the ID. `yajna new` and `yajna result` add the line (a run's says "not yet
-  described"); rewrite it when the outcome is known.
+- **An experiment and a run say their own line**, in their frontmatter: `asks:` (what it
+  asks; a run: what was tried) and `found:` (what came of it; a run: what it showed). The
+  site, the app and `yajna tree` list them from there; do not list them by hand on the
+  project or experiment page. `yajna new experiment` writes `asks:` from the question and
+  `yajna result` a run's `found:`; write an experiment's `found:` when you conclude it
+  (`validate` asks for it). A notebook from before this keeps its lines on the parent
+  pages until `yajna migrate-lines` moves them, which is the human's to run.
 - **Log, do not narrate in pages.** `yajna log` appends `- HH:MM text` to
   `notes/log/<year>/<date>.<author>.md`. Lines are appended, never reordered or edited.
   Log when you start, when something surprises you, and when you finish, linking the pages
@@ -117,7 +119,7 @@ one-line instructions under headings such as *Runs*.
   record. Rewrite *Current belief*; append everywhere else.
 - **Conclude the experiments you finish.** When the runs answer the question, write the
   *Conclusion* (what was found, resting on which runs, and what it means for the project),
-  set `status: concluded` and `outcome`, rewrite the experiment's line on the project page,
+  set `status: concluded`, `outcome` and `found:` (what came of it, one line),
   and keep `review: pending`: it is a draft until a human approves it (`yajna approve`, or
   approving the review of the phase it was concluded in).
   Do not leave finished work `active` waiting for a human. Never rewrite a conclusion a
