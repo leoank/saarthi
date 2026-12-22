@@ -1,0 +1,15 @@
+== 470c528: warming
+  /nix/store/p8r5b8s960ss4pn1k2ywf3vha09lrwyy-saarthi-0.28.8.drv
+building '/nix/store/p8r5b8s960ss4pn1k2ywf3vha09lrwyy-saarthi-0.28.8.drv'...
+== 470c528 saarthi: 143 s
+  /nix/store/adfkwlwpk6drli42n2xarryxsclqf7jc-saarthi-hub-0.28.8.drv
+building '/nix/store/adfkwlwpk6drli42n2xarryxsclqf7jc-saarthi-hub-0.28.8.drv'...
+== 470c528 saarthi-hub: 119 s
+== worktree: warming
+  /nix/store/wf8mjj7mci0b6pdp10v24kf9ldj8yjms-saarthi-0.28.8.drv
+building '/nix/store/wf8mjj7mci0b6pdp10v24kf9ldj8yjms-saarthi-0.28.8.drv'...
+== worktree saarthi: 58 s
+  /nix/store/zj93d6m5grya37fni94baramy997bwxp-saarthi-hub-0.28.8.drv
+building '/nix/store/zj93d6m5grya37fni94baramy997bwxp-saarthi-hub-0.28.8.drv'...
+== worktree saarthi-hub: 43 s
+===RESULT=== {"470c528/saarthi": 143, "470c528/saarthi-hub": 119, "worktree/saarthi": 58, "worktree/saarthi-hub": 43}
