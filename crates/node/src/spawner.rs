@@ -1440,7 +1440,7 @@ echo closed >> LOG
 
     /// A stand-in for claude inside a sandbox: logs its arguments, what it can see, and every
     /// input line, as FAKE does.
-    #[cfg(target_os = "macos")]
+    #[cfg(all(target_os = "macos", feature = "sandbox"))]
     const FAKE_INSIDE: &str = r#"#!/bin/sh
 { echo "$@"; echo "token=$CLAUDE_CODE_OAUTH_TOKEN config=$CLAUDE_CONFIG_DIR home=$HOME";
   cat SECRET 2>&1 || true
@@ -1464,7 +1464,7 @@ done
 echo closed >> LOG
 "#;
 
-    #[cfg(target_os = "macos")]
+    #[cfg(all(target_os = "macos", feature = "sandbox"))]
     #[tokio::test]
     async fn a_sandboxed_profile_runs_confined_with_its_token_hooks_and_config_dir_and_resumes_in_it() {
         use std::os::unix::fs::PermissionsExt;

@@ -6,11 +6,28 @@ edition.workspace = true
 [[bin]]
 name = "saarthi-node"
 path = "src/main.rs"
+required-features = ["daemon"]
+
+# An app that embeds a node (ADR-0080) takes the crate with `default-features = false` and
+# only the parts it wants (ADR-0094); the daemon is all of them.
+[features]
+default = ["daemon"]
+# `saarthi-node` itself, with every part below, the account's usage polled (ADR-0030) and
+# `saarthi run`'s terminal wrapper.
+daemon = ["changes", "sandbox", "shells", "tailnet", "dep:clap", "dep:portable-pty", "dep:reqwest", "dep:tracing-subscriber"]
+# A session's changes in a web view (ADR-0067): yajna-serve.
+changes = ["dep:pulldown-cmark", "dep:yajna-serve"]
+# Sandboxed launch profiles (ADR-0038), and the TLS client for a profile's own token.
+sandbox = ["dep:mxc-sdk", "dep:reqwest"]
+# The shell holder (ADR-0078): libghostty-vt, from `$LIBGHOSTTY_VT`.
+shells = ["dep:cc", "dep:portable-pty"]
+# A tailnet identity of the node's own (ADR-0048): libtailscale, from `$LIBTAILSCALE_LIB_DIR`.
+tailnet = ["dep:saarthi-tailnet"]
 
 [dependencies]
 anyhow = "1.0.104"
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio", "json"] }
-clap = { version = "4.6.7", features = ["derive", "env"] }
+clap = { version = "4.6.7", features = ["derive", "env"], optional = true }
 glob = "0.3.1"
 bytes = "1"
 http-body-util = "0.1.5"
@@ -18,14 +35,13 @@ hyper = { version = "1.12.0", features = ["client", "http1"] }
 hyper-util = { version = "0.1.21", features = ["tokio"] }
 hex = "0.4.3"
 jiff = { version = "0.2.38", default-features = false, features = ["std"] }
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream"], optional = true }
 sha2 = "0.10.9"
 libc = "0.2.191"
-portable-pty = "0.9"
-pulldown-cmark = { version = "0.13.4", default-features = false, features = ["html"] }
-saarthi-client = { version = "0.28.9", path = "../client" }
+portable-pty = { version = "0.9", optional = true }
+pulldown-cmark = { version = "0.13.4", default-features = false, features = ["html"], optional = true }
 saarthi-proto = { version = "0.28.9", path = "../proto" }
-saarthi-tailnet = { version = "0.28.9", path = "../tailnet" }
+saarthi-tailnet = { version = "0.28.9", path = "../tailnet", optional = true }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 sysinfo = "0.39.6"
@@ -35,20 +51,30 @@ toml = "1.1.8"
 tonic = "0.14.6"
 tower = { version = "0.5", features = ["util"] }
 tracing = "0.1.44"
-tracing-subscriber = "0.3.23"
+tracing-subscriber = { version = "0.3.23", optional = true }
 # The files viewer and changes view a session's changes are served with (ADR-0067),
 # pinned with yajna's commit; its routes change only with this in step.
-yajna-serve = { git = "https://github.com/leoank/yajna", rev = "260f1daf83148129ae92dc3abd8d341e04e947b0" }
+yajna-serve = { git = "https://github.com/leoank/yajna", rev = "260f1daf83148129ae92dc3abd8d341e04e947b0", optional = true }
 uuid = { version = "1.28.0", features = ["v4"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 core-foundation = "0.10.1"
 io-kit-sys = "0.5.0"
-mxc-sdk = "1.0.0"
+mxc-sdk = { version = "1.0.0", optional = true }
 
 [build-dependencies]
 # The shell holder's screen, a little C over libghostty-vt (ADR-0078).
-cc = "1.8.0"
+cc = { version = "1.8.0", optional = true }
 
 [dev-dependencies]
+# The example app is a client of the hub too.
+saarthi-client = { version = "0.28.9", path = "../client" }
 tempfile = "3.27.0"
+
+[[test]]
+name = "shells"
+required-features = ["shells"]
+
+[[test]]
+name = "start"
+required-features = ["daemon"]

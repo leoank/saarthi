@@ -108,6 +108,7 @@ spawns, with the owner's answers of 2026-11-07.
 | [ADR-0091](ADR-0091-an-open-question-is-answered-by-keys-at-a-wrapped-terminal.md) | A question whose hold has ended is found in the transcript and answered from the TUI and the app by the node typing into Claude Code's dialog at a `saarthi run` terminal | proposed |
 | [ADR-0092](ADR-0092-each-answer-is-charged-to-the-account-the-relay-saw-serve-it.md) | The hub's relay records the account that served each answer by its request id, which the transcript names too; statistics charge answers by it, switch times as the fallback | proposed |
 | [ADR-0093](ADR-0093-the-model-pickers-follow-each-account-s-models-api-list.md) | The hub serves each account's models from the Models API; the pickers offer the aliases and every active model with its efforts; a typed switch is confirmed and leaves the user's default alone | proposed |
+| [ADR-0094](ADR-0094-the-node-s-heavy-parts-are-cargo-features.md) | libtailscale, yajna-serve, the sandbox and libghostty-vt are features of `saarthi-node`, all on for the daemon; an app embeds the node with `default-features = false` and names what it wants | proposed |
 
 Each record:
 

@@ -1,7 +1,13 @@
 //! Builds the shell holder's screen (ADR-0078): `src/shells/vt.c` over libghostty-vt, linked
-//! statically from `$LIBGHOSTTY_VT`, the flake's build of it for this machine.
+//! statically from `$LIBGHOSTTY_VT`, the flake's build of it for this machine. Only with the feature `shells` (ADR-0094).
 
 fn main() {
+    #[cfg(feature = "shells")]
+    shells();
+}
+
+#[cfg(feature = "shells")]
+fn shells() {
     println!("cargo:rerun-if-changed=src/shells/vt.c");
     println!("cargo:rerun-if-env-changed=LIBGHOSTTY_VT");
     let lib = std::env::var("LIBGHOSTTY_VT")

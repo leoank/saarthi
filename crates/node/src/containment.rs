@@ -274,7 +274,7 @@ pub enum Proc {
     /// A process on the host, and the Claude API proxy of a session under one of the hub's
     /// tokens, which stops when this is dropped.
     Host(tokio::process::Child, Option<crate::claude_api::Proxy>),
-    #[cfg(target_os = "macos")]
+    #[cfg(all(target_os = "macos", feature = "sandbox"))]
     /// The sandboxed process and its Claude API proxy, which stops when this is dropped.
     Seatbelt(mxc_sdk::v1::MxcProcess, crate::claude_api::Proxy),
 }
@@ -285,7 +285,7 @@ impl Proc {
     pub fn account(&self) -> Option<crate::claude_api::AccountName> {
         match self {
             Proc::Host(_, proxy) => proxy.as_ref().and_then(|p| p.account()),
-            #[cfg(target_os = "macos")]
+            #[cfg(all(target_os = "macos", feature = "sandbox"))]
             Proc::Seatbelt(_, proxy) => proxy.account(),
         }
     }
@@ -294,7 +294,7 @@ impl Proc {
     pub async fn wait(&mut self) -> String {
         match self {
             Proc::Host(c, _) => format!("{:?}", c.wait().await),
-            #[cfg(target_os = "macos")]
+            #[cfg(all(target_os = "macos", feature = "sandbox"))]
             Proc::Seatbelt(p, _) => loop {
                 // mxc's wait blocks; polling keeps the handle free for a kill.
                 match p.try_wait() {
@@ -314,7 +314,7 @@ impl Proc {
             Proc::Host(c, _) => {
                 let _ = c.start_kill();
             }
-            #[cfg(target_os = "macos")]
+            #[cfg(all(target_os = "macos", feature = "sandbox"))]
             Proc::Seatbelt(p, _) => {
                 let _ = p.kill();
             }
@@ -359,7 +359,7 @@ pub fn tool_groups(pid: u32) -> Vec<libc::pid_t> {
 /// backend. `hub` is the hub's upstream when the session runs under one of its tokens;
 /// without it, the profile's token file. `deny` adds paths the node keeps to itself, such
 /// as the wrappers' socket.
-#[cfg(target_os = "macos")]
+#[cfg(all(target_os = "macos", feature = "sandbox"))]
 pub fn spawn_seatbelt(
     profile: &Profile,
     hub: Option<crate::claude_api::Upstream>,
@@ -451,7 +451,7 @@ pub fn spawn_seatbelt(
     })
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(all(target_os = "macos", feature = "sandbox")))]
 pub fn spawn_seatbelt(
     _profile: &Profile,
     _hub: Option<crate::claude_api::Upstream>,
@@ -461,6 +461,9 @@ pub fn spawn_seatbelt(
     _user_claude: &Path,
     _deny: &[PathBuf],
 ) -> Result<Child, String> {
+    if cfg!(target_os = "macos") {
+        return Err("this node is built without sandboxes (saarthi-node's feature `sandbox`)".into());
+    }
     Err("seatbelt runs only on macOS".into())
 }
 
@@ -578,7 +581,7 @@ backend = "host"
 
     /// Whether a seatbelt sandbox can start here: not inside another one, such as the
     /// profile Nix runs builders under on macOS even without its own sandbox.
-    #[cfg(target_os = "macos")]
+    #[cfg(all(target_os = "macos", feature = "sandbox"))]
     pub fn seatbelt_available() -> bool {
         use mxc_sdk::v1::{self, ContainerRequest, Containment};
         let request = ContainerRequest {

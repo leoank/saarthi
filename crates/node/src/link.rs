@@ -136,22 +136,29 @@ impl Buffer {
 pub struct HubAddr {
     url: String,
     /// `Some` when the hub is reached through a tailnet; the identity arrives when it has joined.
+    #[cfg(feature = "tailnet")]
     tailnet: Option<Arc<std::sync::OnceLock<Arc<saarthi_tailnet::Tailnet>>>>,
 }
 
 impl HubAddr {
     /// The hub at `url`, `http://host:port`, over the host's network.
     pub fn direct(url: impl Into<String>) -> Self {
-        Self { url: url.into(), tailnet: None }
+        Self {
+            url: url.into(),
+            #[cfg(feature = "tailnet")]
+            tailnet: None,
+        }
     }
 
     /// The hub at `url` as named on the node's tailnet; until [`HubAddr::tailnet_up`] hands
     /// the identity over, connecting fails and the link retries.
+    #[cfg(feature = "tailnet")]
     pub fn via_tailnet(url: impl Into<String>) -> Self {
         Self { url: url.into(), tailnet: Some(Default::default()) }
     }
 
     /// The node's tailnet identity has joined; ignored for a hub reached directly.
+    #[cfg(feature = "tailnet")]
     pub fn tailnet_up(&self, tailnet: Arc<saarthi_tailnet::Tailnet>) {
         if let Some(slot) = &self.tailnet {
             let _ = slot.set(tailnet);
@@ -159,6 +166,7 @@ impl HubAddr {
     }
 
     /// Whether the hub is reached through a tailnet identity of the node's own.
+    #[cfg(feature = "tailnet")]
     pub fn is_via_tailnet(&self) -> bool {
         self.tailnet.is_some()
     }
@@ -181,6 +189,7 @@ impl HubAddr {
             .http2_keep_alive_interval(std::time::Duration::from_secs(15))
             .keep_alive_timeout(std::time::Duration::from_secs(10))
             .keep_alive_while_idle(true);
+        #[cfg(feature = "tailnet")]
         if let Some(slot) = &self.tailnet {
             let Some(tailnet) = slot.get() else {
                 bail!("not on the tailnet yet");
@@ -808,6 +817,7 @@ mod tests {
 
     /// One node set to reach its hub through a tailnet leaves another in the same process on
     /// the host's network, which a process-wide setting did not (EXP-20261126-f3e5v3).
+    #[cfg(feature = "tailnet")]
     #[tokio::test]
     async fn each_node_reaches_its_hub_its_own_way() {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

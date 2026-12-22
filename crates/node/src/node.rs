@@ -37,24 +37,33 @@ use crate::services::Services;
 use crate::sessions::Sessions;
 use crate::spawner::{self, Contained, Spawner};
 use crate::wrapper::Wrappers;
-use crate::{awake, health, hooks, registry, sink, usage};
+use crate::{awake, health, hooks, registry, sink};
+#[cfg(feature = "daemon")]
+use crate::usage;
+
+/// A tailnet auth key, for [`Tailnet::authkey`].
+#[cfg(feature = "tailnet")]
+pub use saarthi_tailnet::AuthKey;
 
 /// Seconds Claude Code waits for a hook of the node's before giving up on it.
 pub const HOOK_TIMEOUT_SECS: u32 = 600;
 
 /// How often joining the hub's tailnet is tried again after it failed.
+#[cfg(feature = "tailnet")]
 const TAILNET_RETRY: Duration = Duration::from_secs(30);
 
 /// The most bytes a unix socket's path may have, its NUL not counted: 104 bytes of
 /// `sun_path` on macOS, 108 on Linux.
 const SOCKET_PATH_MAX: usize = if cfg!(target_os = "macos") { 103 } else { 107 };
 
-/// The hub a node links to.
+/// The hub a node links to: [`Hub::direct`], then its fields as wanted.
+#[non_exhaustive]
 pub struct Hub {
     pub addr: HubAddr,
     /// The node's token at the hub, its identity there.
     pub token: String,
     /// How to join the tailnet when `addr` is reached through one (`HubAddr::via_tailnet`).
+    #[cfg(feature = "tailnet")]
     pub tailnet: Tailnet,
 }
 
@@ -64,12 +73,14 @@ impl Hub {
         Self {
             addr: HubAddr::direct(url.into()),
             token: token.into(),
+            #[cfg(feature = "tailnet")]
             tailnet: Tailnet::default(),
         }
     }
 }
 
 /// A tailnet identity of the node's own (ADR-0048).
+#[cfg(feature = "tailnet")]
 #[derive(Default)]
 pub struct Tailnet {
     /// The auth key for the first join, and again if the tailnet logs the node out.
@@ -96,9 +107,11 @@ pub struct Machine {
     pub terminal: bool,
     pub shells_socket: PathBuf,
     /// Poll the account's usage endpoint (ADR-0030).
+    #[cfg(feature = "daemon")]
     pub usage: Option<Usage>,
 }
 
+#[cfg(feature = "daemon")]
 pub struct Usage {
     pub store: usage::Store,
     pub url: String,
@@ -144,7 +157,7 @@ pub struct Options {
     /// Ask the sessions the node starts for a suggested next prompt after each turn, as
     /// Claude Code's terminal suggests one (EXP-20261209-krtvaq): one more request per turn.
     pub prompt_suggestions: bool,
-    /// `<state>/changes.sock` when `None`.
+    /// `<state>/changes.sock` when `None`; bound only with the feature `changes`.
     pub changes_socket: Option<PathBuf>,
     /// The hooks of sandboxed sessions; `<state>/hook.sock` when `None`.
     pub hook_socket: Option<PathBuf>,
@@ -245,7 +258,9 @@ impl Node {
         }
 
         // A session's changes, served by the node itself (ADR-0067).
+        #[cfg_attr(not(feature = "changes"), expect(unused_mut))]
         let mut services = opts.services;
+        #[cfg(feature = "changes")]
         if services.add_builtin(crate::changes::NAME, changes_socket.clone()) {
             // Bound here, so the socket is there once the node has started.
             match crate::changes::bind(&changes_socket).await {
@@ -330,6 +345,7 @@ impl Node {
         let link = match opts.hub {
             Some(hub) => {
                 wrappers.set_hub(hub.addr.clone(), hub.token.clone());
+                #[cfg(feature = "tailnet")]
                 if hub.addr.is_via_tailnet() {
                     let t = hub.tailnet;
                     let opts = saarthi_tailnet::Options {
@@ -419,12 +435,14 @@ impl Node {
                     scan.apply_registry(&scan_registry(&registry_dir, &profile_dirs).await).await;
                 }
             }));
-            match m.usage {
-                Some(u) => tasks.push(tokio::spawn(poll_usage(u, outbox.clone()))),
-                // With the usage polled the poller reports the same metrics live; Claude
-                // Code's cached value, written only by /usage, would interleave hours-old
-                // numbers with them.
-                None => cached_usage = Some(m.claude_json),
+            // With the usage polled the poller reports the same metrics live; Claude
+            // Code's cached value, written only by /usage, would interleave hours-old
+            // numbers with them.
+            cached_usage = Some(m.claude_json);
+            #[cfg(feature = "daemon")]
+            if let Some(u) = m.usage {
+                cached_usage = None;
+                tasks.push(tokio::spawn(poll_usage(u, outbox.clone())));
             }
         }
         let awake = keep_awake_parts(&sessions, &keep_awake, awake_every, &outbox, &mut tasks).await;
@@ -533,6 +551,7 @@ fn prepare_claude_dir(dir: &Path, user_claude: &Path, files: &[String], hooks: &
 /// the node starts (on macOS nothing orders the node's launchd agent after agenix's). Until
 /// then the link retries; a tailnet that cannot be joined costs the link, not the node
 /// (ADR-0044).
+#[cfg(feature = "tailnet")]
 async fn join_tailnet(hub: HubAddr, opts: saarthi_tailnet::Options) {
     let mut last = None::<String>;
     loop {
@@ -571,6 +590,7 @@ async fn scan_registry(dir: &Path, profile_dirs: &[(String, PathBuf)]) -> Vec<re
     .unwrap_or_default()
 }
 
+#[cfg(feature = "daemon")]
 async fn poll_usage(u: Usage, outbox: Outbox) {
     let client = reqwest::Client::new();
     let mut wait = u.every;
@@ -691,6 +711,7 @@ mod tests {
         let settings = std::fs::read_to_string(state.join("claude/settings.json")).unwrap();
         assert!(settings.contains(&format!("http://{}/hook", node.hook_addr())), "{settings}");
         // The changes service is the node's own.
+        #[cfg(feature = "changes")]
         assert!(state.join("changes.sock").exists());
         node.stop().await;
     }

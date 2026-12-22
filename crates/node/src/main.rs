@@ -245,15 +245,16 @@ async fn serve(args: Serve) -> Result<()> {
                 .with_context(|| format!("reading {}", token_file.display()))?
                 .trim()
                 .to_string();
-            Some(node::Hub {
-                addr: if args.tailnet { HubAddr::via_tailnet(hub) } else { HubAddr::direct(hub) },
-                token,
-                tailnet: node::Tailnet {
-                    authkey: args.tailnet_authkey_file.map(saarthi_tailnet::AuthKey::File),
+            let mut link = node::Hub::direct(hub.clone(), token);
+            if args.tailnet {
+                link.addr = HubAddr::via_tailnet(hub);
+                link.tailnet = node::Tailnet {
+                    authkey: args.tailnet_authkey_file.map(node::AuthKey::File),
                     hostname: args.tailnet_hostname,
                     state: args.tailnet_state,
-                },
-            })
+                };
+            }
+            Some(link)
         }
         _ => None,
     };

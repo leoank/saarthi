@@ -156,7 +156,10 @@ facts come from hooks and the transcript, and the PTY is only a channel for inpu
   under the hub's accounts, as a sandbox profile's do ([[EXP-20261126-f3e5v3]]).
   `saarthi_node::node` holds it: `Options` (with `Machine` for the daemon's parts),
   `Node::start` and `Node::stop`; `saarthi-node serve` is a caller with `~/.local/state/saarthi`
-  as its state directory. A state directory is locked by its node (`node.lock`).
+  as its state directory. A state directory is locked by its node (`node.lock`). The heavy
+  parts are cargo features (ADR-0094): `tailnet` (libtailscale), `changes` (yajna-serve),
+  `sandbox` (mxc) and `shells` (libghostty-vt), all in the default `daemon`; an app takes
+  the crate without them and links neither native library ([[EXP-20261222-rr5m5s]]).
 
 ### saarthi-hub
 

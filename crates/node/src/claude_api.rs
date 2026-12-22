@@ -18,7 +18,7 @@ use std::sync::Arc;
 
 use axum::body::Body;
 use axum::extract::{Request, State};
-use axum::http::{HeaderMap, HeaderName, StatusCode, header};
+use axum::http::{HeaderMap, HeaderName, StatusCode};
 use axum::response::{IntoResponse, Response};
 use saarthi_proto::node::v1::node_service_client::NodeServiceClient;
 use saarthi_proto::node::v1::{ClaudeApiHead, ClaudeApiRequest, HttpHeader};
@@ -26,6 +26,7 @@ use tokio_stream::StreamExt;
 use tonic::transport::Channel;
 
 /// Where a node-held token's requests go.
+#[cfg(feature = "sandbox")]
 pub const UPSTREAM: &str = "https://api.anthropic.com";
 
 /// What `CLAUDE_CODE_OAUTH_TOKEN` holds in a proxied session: never a credential.
@@ -244,6 +245,7 @@ pub enum Upstream {
     /// To the hub, under the token it holds by this name (ADR-0051).
     Hub { api: Arc<HubApi>, name: String },
     /// To `base` with a token the node holds, a sandboxed profile's `token_file` (ADR-0050).
+    #[cfg(feature = "sandbox")]
     Direct { base: String, token: String },
 }
 
@@ -265,6 +267,7 @@ enum Route {
         api: Arc<HubApi>,
         name: AccountName,
     },
+    #[cfg(feature = "sandbox")]
     Direct {
         base: String,
         bearer: String,
@@ -285,6 +288,7 @@ impl Proxy {
         }
         let route = match upstream {
             Upstream::Hub { api, name } => Route::Hub { api, name: Arc::new(std::sync::RwLock::new(name)) },
+            #[cfg(feature = "sandbox")]
             Upstream::Direct { base, token } => Route::Direct {
                 base: base.trim_end_matches('/').to_string(),
                 bearer: format!("Bearer {}", token.trim()),
@@ -296,6 +300,7 @@ impl Proxy {
         };
         let account = match &route {
             Route::Hub { name, .. } => Some(name.clone()),
+            #[cfg(feature = "sandbox")]
             Route::Direct { .. } => None,
         };
         let _ = std::fs::remove_file(path);
@@ -372,8 +377,9 @@ async fn forward(State(route): State<Route>, req: Request) -> Response {
             let name = name.read().expect("not poisoned").clone();
             via_hub(&api, &name, method, path, headers, body).await
         }
+        #[cfg(feature = "sandbox")]
         Route::Direct { base, bearer, client } => {
-            headers.insert(header::AUTHORIZATION, bearer.parse().expect("checked when the token was read"));
+            headers.insert(axum::http::header::AUTHORIZATION, bearer.parse().expect("checked when the token was read"));
             let sent = client.request(method.clone(), format!("{base}{path}")).headers(headers).body(body).send().await;
             let resp = match sent {
                 Ok(r) => r,
@@ -486,7 +492,8 @@ async fn via_hub(
         .unwrap_or_else(|e| (StatusCode::BAD_GATEWAY, e.to_string()).into_response())
 }
 
-#[cfg(test)]
+// Against the direct upstream.
+#[cfg(all(test, feature = "sandbox"))]
 mod tests {
     use super::*;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};

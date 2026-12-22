@@ -354,6 +354,22 @@
             # sandbox's HOME (/homeless-shelter) does not exist.
             preCheck = ''export HOME="$(mktemp -d)"'';
           });
+
+          # The node as an app embeds it, with none of its features (ADR-0094): it builds and
+          # passes its tests with neither libghostty-vt nor libtailscale to be found.
+          checks.embedded = let
+            light = removeAttrs common [ "LIBTAILSCALE_LIB_DIR" "LIBGHOSTTY_VT" "buildInputs" ] // {
+              pname = "saarthi-embedded";
+              doCheck = true;
+              CARGO_PROFILE = "dev";
+              cargoExtraArgs = "--locked -p saarthi-node --no-default-features";
+            };
+          in craneLib.cargoTest (light // {
+            cargoArtifacts = craneLib.buildDepsOnly light;
+            nativeBuildInputs = common.nativeBuildInputs
+              ++ lib.optionals pkgs.stdenv.hostPlatform.isDarwin [ pkgs.lsof ];
+            preCheck = ''export HOME="$(mktemp -d)"'';
+          });
         };
     };
 }

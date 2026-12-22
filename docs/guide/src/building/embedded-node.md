@@ -7,7 +7,7 @@ serve` on the machine, and runs beside one if there is.
 
 ```toml
 [dependencies]
-saarthi-node = { git = "https://github.com/leoank/saarthi", rev = "<the hub's commit>" }
+saarthi-node = { git = "https://github.com/leoank/saarthi", rev = "<the hub's commit>", default-features = false }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal"] }
 ```
 
@@ -27,6 +27,24 @@ async fn main() -> anyhow::Result<()> {
     Ok(())
 }
 ```
+
+## What it brings
+
+With `default-features = false` the node brings no native library, and an app needs only
+`protoc` to build it. It can do everything below but the parts that are cargo features,
+which the daemon has all of (ADR-0094). Name the ones you want in `features`:
+
+| Feature | What it adds | What it costs |
+|---|---|---|
+| `tailnet` | Reaching the hub through [a tailnet identity of its own](#over-a-tailnet) | libtailscale, about 22 MB in the app; `LIBTAILSCALE_LIB_DIR` set to build |
+| `changes` | *Changes* on the phone for the node's sessions | yajna-serve, about 10 MB |
+| `sandbox` | Sandboxed launch profiles, on macOS; without it a spawn under one is refused | about 70 crates, 4 MB |
+| `shells` | The holder of a terminal's shells, which an embedded node does not use | libghostty-vt; `LIBGHOSTTY_VT` set to build |
+
+An app with an embedded node and a client of the hub is about 10 MB without any of them (7 MB
+stripped), against 46 MB with all, which is what you get if you leave
+`default-features = false` out. `nix build` of this repo's `libtailscale` package gives the
+library `tailnet` needs: `LIBTAILSCALE_LIB_DIR` is its `lib` directory.
 
 ## The app's node
 
@@ -71,6 +89,17 @@ puts an embedded node and a client together in one app; see [Apps](apps.md#an-ex
   in one process; it installs no signal handler or log subscriber of its own (its log
   lines are `tracing` events, under a span with the node's name if you add one).
 
-A node can reach the hub through a tailnet identity of its own instead of the host's
-network: `HubAddr::via_tailnet` in `Hub::addr`, with `Hub::tailnet` giving the auth key; its
-state goes in `<state>/tailnet`.
+## Over a tailnet
+
+With the feature `tailnet`, a node can reach the hub through a tailnet identity of its own
+instead of the host's network. Its state goes in `<state>/tailnet`:
+
+```rust
+use saarthi_node::link::HubAddr;
+use saarthi_node::node::AuthKey;
+
+let mut hub = Hub::direct("http://saarthi-hub:7700", token);
+hub.addr = HubAddr::via_tailnet("http://saarthi-hub:7700"); // named as on the tailnet
+hub.tailnet.authkey = Some(AuthKey::File("/run/secrets/reports-tailnet-key".into()));
+opts.hub = Some(hub);
+```
