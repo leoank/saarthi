@@ -474,7 +474,12 @@ mod tests {
         assert!(e.to_string().contains("another node answers there"), "{e}");
         assert!(tokio::net::UnixStream::connect(&socket).await.is_ok());
         drop(first);
-        assert!(Wrappers::bind(&socket).is_ok());
+        // A child another test forks holds a copy of the descriptor until it execs.
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        while let Err(e) = Wrappers::bind(&socket) {
+            assert!(tokio::time::Instant::now() < deadline, "{e}");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
     }
 
     /// The test runs under `nix develop`, whose `$TMPDIR` is a `/tmp/nix-shell.*`

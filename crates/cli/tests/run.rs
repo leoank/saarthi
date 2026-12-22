@@ -215,7 +215,14 @@ async fn a_wrapper_says_hello_again_to_a_restarted_daemon() {
     ));
     let pending = Pending::new(outbox.clone());
     let wrappers = Wrappers::new(sessions.clone(), pending, outbox);
-    tokio::spawn(wrappers.clone().serve(Wrappers::bind(&socket).unwrap()));
+    // A child another test forks holds a copy of the first's descriptor until it execs.
+    let mut second = None;
+    until("the socket was free", async || {
+        second = Wrappers::bind(&socket).ok();
+        second.is_some()
+    })
+    .await;
+    tokio::spawn(wrappers.clone().serve(second.unwrap()));
     let pid = || {
         std::fs::read_to_string(&pid_file)
             .ok()
