@@ -54,7 +54,7 @@ tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", optional = true }
 # The files viewer and changes view a session's changes are served with (ADR-0067),
 # pinned with yajna's commit; its routes change only with this in step.
-yajna-serve = { git = "https://github.com/leoank/yajna", rev = "260f1daf83148129ae92dc3abd8d341e04e947b0", optional = true }
+yajna-serve = { git = "https://github.com/leoank/yajna", rev = "24052752363992512d045dfb7811dc4c20fc7f78", optional = true }
 uuid = { version = "1.28.0", features = ["v4"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
