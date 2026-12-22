@@ -207,7 +207,7 @@
           common = {
             inherit cargoVendorDir;
             pname = "saarthi";
-            version = "0.28.9";
+            version = "0.28.10";
             src = saarthiSrc;
             strictDeps = true;
             nativeBuildInputs = [ pkgs.protobuf pkgs.pkg-config ];

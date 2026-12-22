@@ -40,8 +40,8 @@ sha2 = "0.10.9"
 libc = "0.2.191"
 portable-pty = { version = "0.9", optional = true }
 pulldown-cmark = { version = "0.13.4", default-features = false, features = ["html"], optional = true }
-saarthi-proto = { version = "0.28.9", path = "../proto" }
-saarthi-tailnet = { version = "0.28.9", path = "../tailnet", optional = true }
+saarthi-proto = { version = "0.28.10", path = "../proto" }
+saarthi-tailnet = { version = "0.28.10", path = "../tailnet", optional = true }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 sysinfo = "0.39.6"
@@ -68,7 +68,7 @@ cc = { version = "1.8.0", optional = true }
 
 [dev-dependencies]
 # The example app is a client of the hub too.
-saarthi-client = { version = "0.28.9", path = "../client" }
+saarthi-client = { version = "0.28.10", path = "../client" }
 tempfile = "3.27.0"
 
 [[test]]
