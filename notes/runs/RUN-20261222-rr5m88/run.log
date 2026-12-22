@@ -1,0 +1,4 @@
+== default-bare: does not build: error: failed to run custom build command for `saarthi-tailnet v0.28.9 (file:///private/tmp/nix-shell.I6LhsZ/tmp.Wa64dTU8yb/saarthi#92140c52)`  
+== default: 244 crates in 34 s, 46396384 bytes, 39732432 stripped; yajna fetched: true
+   its job's reply: done in 1234
+===RESULT=== {"default-bare": {"builds": false, "fetches_yajna": true, "crates": 0, "seconds": 0, "bytes": 0, "stripped": 0}, "default": {"builds": true, "fetches_yajna": true, "crates": 244, "seconds": 34, "bytes": 46396384, "stripped": 39732432}}

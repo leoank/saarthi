@@ -1,0 +1,14 @@
+warning: Git tree '/Users/ank/workspace/repos/leoank/saarthi/main' is dirty
+== none: 131 crates in 25 s, 9968352 bytes, 7242576 stripped; yajna fetched: false
+   its job's reply: done in 1234
+== default: 244 crates in 38 s, 46396512 bytes, 39732400 stripped; yajna fetched: true
+   its job's reply: done in 1234
+===RESULT=== {"none": {"builds": true, "fetches_yajna": false, "crates": 131, "seconds": 25, "bytes": 9968352, "stripped": 7242576}, "default": {"builds": true, "fetches_yajna": true, "crates": 244, "seconds": 38, "bytes": 46396512, "stripped": 39732400}}
+== tailnet: 132 crates in 56 s, 32447872 bytes, 27598112 stripped; yajna fetched: false
+===RESULT=== {"tailnet": {"builds": true, "fetches_yajna": false, "crates": 132, "seconds": 56, "bytes": 32447872, "stripped": 27598112}}
+== shells: 143 crates in 58 s, 9979456 bytes, 7259376 stripped; yajna fetched: false
+===RESULT=== {"shells": {"builds": true, "fetches_yajna": false, "crates": 143, "seconds": 58, "bytes": 9979456, "stripped": 7259376}}
+== changes: 155 crates in 65 s, 19920032 bytes, 16291856 stripped; yajna fetched: true
+===RESULT=== {"changes": {"builds": true, "fetches_yajna": true, "crates": 155, "seconds": 65, "bytes": 19920032, "stripped": 16291856}}
+== sandbox: 203 crates in 75 s, 13810048 bytes, 10229184 stripped; yajna fetched: false
+===RESULT=== {"sandbox": {"builds": true, "fetches_yajna": false, "crates": 203, "seconds": 75, "bytes": 13810048, "stripped": 10229184}}
