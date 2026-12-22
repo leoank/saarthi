@@ -258,7 +258,16 @@ private fun NewProjectDialog(
                 }
                 Heading("Options")
                 Group {
-                    Choice("Model", models.first { it.second == chosen }.first, models, chosen) { chosen = it }
+                    // The account's models from the hub, newest first (ADR-0093).
+                    LaunchedEffect(Unit) { model.conn.loadModels() }
+                    val choices = model.conn.modelChoices(effective)
+                    Choice(
+                        "Model",
+                        choices.firstOrNull { it.value == chosen }?.label ?: chosen.ifEmpty { "Default" },
+                        choices.map { it.label to it.value },
+                        chosen,
+                        details = choices.associate { it.value to it.detail },
+                    ) { chosen = it }
                     if (model.conn.claudeTokens.isNotEmpty() && node != null) {
                         Divider()
                         val default = "Node default (${node.defaultClaudeToken.ifEmpty { "own login" }})"

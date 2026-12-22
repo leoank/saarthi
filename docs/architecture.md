@@ -657,7 +657,12 @@ minutes ends the turns of the moment. Without the token Claude Code cannot load 
 settings or read the account's default permission mode, so these sessions start in auto
 unless one is picked. Nor can the hub read them for it ([[EXP-20261124-1pg2cq]]), so each
 token has a default model, set from the app, which the hub sends with a spawn or resume
-that names none and `saarthi run` gives as `ANTHROPIC_MODEL` (ADR-0079). Any node may use any token for now; a list of nodes per token comes
+that names none and `saarthi run` gives as `ANTHROPIC_MODEL` (ADR-0079). The model pickers
+in the TUI and the app offer Claude Code's aliases and every active model of the session's
+account, each with the efforts it takes, which the hub lists with `ListModels`: the
+account's `GET /v1/models` through the relay's client, kept an hour (ADR-0093,
+[[EXP-20261222-e14df0]]). A switch typed at a `saarthi run` terminal confirms Claude
+Code's *Switch model?* and puts back the defaults Claude Code saves with it. Any node may use any token for now; a list of nodes per token comes
 later. A running session under a token moves to another between two requests (ADR-0086,
 [[EXP-20261214-rkr4j5]]): its proxy reads the token's name per request, and `SwitchAccount`
 changes it, with no restart; an ended session's next resume takes the new one. The first

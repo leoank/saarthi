@@ -8,17 +8,9 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use saarthi_proto::control::v1::{ClaudeToken, Node, update};
 use saarthi_core::lists::SessionsFilter;
+use saarthi_core::models::{ModelChoice, ModelInfo};
 use saarthi_core::{HealthPoint, HistoryItem, SearchHit};
 use saarthi_proto::event::v1::{BackgroundTask, PendingKind, PendingRequest, Session, SessionStatus};
-
-/// Models offered for a new session: claude's `--model` aliases, empty for its default.
-pub const MODELS: [(&str, &str); 5] = [
-    ("default", ""),
-    ("fable", "fable"),
-    ("opus", "opus"),
-    ("sonnet", "sonnet"),
-    ("haiku", "haiku"),
-];
 
 /// Permission modes offered: claude's `--permission-mode` values, empty for the user's.
 pub const MODES: [(&str, &str); 5] = [
@@ -130,8 +122,8 @@ pub enum Mode {
         own: Vec<String>,
     },
     New(NewForm),
-    /// The model an open session replies with, picked from [`SESSION_MODELS`], and its
-    /// thinking effort from [`SESSION_EFFORTS`] (item 29).
+    /// The model an open session replies with, picked from [`State::session_choices`], and
+    /// its thinking effort from the efforts that model takes (item 29, ADR-0093).
     Model { node: String, session: String, at: usize, effort: usize },
     /// The hub's account an open session runs under, picked from its tokens (ADR-0086).
     Account { node: String, session: String, at: usize },
@@ -144,7 +136,7 @@ pub enum Mode {
     Filter { field: usize, history: bool, pick: Option<Pick> },
     /// A machine's default account, picked from `default_choices` (phase item 10).
     DefaultAccount { node: String, at: usize },
-    /// An account's default model, from `""` (Claude Code's own) and [`SESSION_MODELS`].
+    /// An account's default model, from [`State::model_choices`] (ADR-0093).
     AccountModel { name: String, at: usize },
     /// Delete an ended session from the hub, once confirmed.
     ConfirmDelete { node: String, session: String },
@@ -174,11 +166,6 @@ pub type FilterChoice = (String, String, Option<usize>);
 /// included) and out.
 pub type AccountUsage = Vec<(String, u64, u64)>;
 
-/// Models an open session can be switched to: claude's `--model` aliases.
-pub const SESSION_MODELS: [&str; 4] = ["fable", "opus", "sonnet", "haiku"];
-
-/// Thinking efforts an open session can be switched to, as Claude Code's `/effort` names them.
-pub const SESSION_EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 
 /// A session open full screen (ADR-0083): its conversation comes from the core's view,
 /// which the event loop holds; this is where the person is in it.
@@ -357,6 +344,9 @@ pub enum Action {
 
 #[derive(Default)]
 pub struct State {
+    /// Each account's models as the hub lists them (ADR-0093), by account; empty until they
+    /// come, and then the pickers offer the aliases only.
+    pub models: std::collections::BTreeMap<String, Vec<ModelInfo>>,
     pub hub: String,
     pub linked: bool,
     pub nodes: HashMap<String, Node>,
@@ -735,7 +725,7 @@ impl State {
                 (Mode::Input { purpose: Purpose::Expiry { name: t.name.clone() }, text }, None)
             }
             Key::Char('m') => {
-                let at = SESSION_MODELS.iter().position(|m| *m == t.default_model).map_or(0, |i| i + 1);
+                let at = self.model_choices(&t.name).iter().position(|c| c.value == t.default_model).unwrap_or(0);
                 (Mode::AccountModel { name: t.name.clone(), at }, None)
             }
             _ => (Mode::Normal, None),
@@ -1267,14 +1257,32 @@ impl State {
                 own,
             } => answer(node, pending, questions, at, cursor, picks, own, key),
             Mode::New(form) => self.new_form(form, key),
-            Mode::Model { node, session, at, effort } => match key {
-                Key::Up | Key::Char('k') => (Mode::Model { node, session, at: at.saturating_sub(1), effort }, None),
-                Key::Down | Key::Char('j') => (Mode::Model { node, session, at: (at + 1).min(SESSION_MODELS.len() - 1), effort }, None),
-                Key::Left | Key::Char('h') => (Mode::Model { node, session, at, effort: effort.saturating_sub(1) }, None),
-                Key::Right | Key::Char('l') => (Mode::Model { node, session, at, effort: (effort + 1).min(SESSION_EFFORTS.len() - 1) }, None),
-                Key::Enter => (Mode::Normal, Some(Action::SetModel { node, session, model: SESSION_MODELS[at].into(), effort: SESSION_EFFORTS[effort].into() })),
-                _ => (Mode::Normal, None),
-            },
+            Mode::Model { node, session, at, effort } => {
+                let choices = self.session_choices(&node, &session);
+                let efforts = |at: usize| choices.get(at).map_or(0, |c| c.efforts.len());
+                match key {
+                    Key::Up | Key::Char('k') => {
+                        let at = at.saturating_sub(1);
+                        (Mode::Model { node, session, at, effort: effort.min(efforts(at).saturating_sub(1)) }, None)
+                    }
+                    Key::Down | Key::Char('j') => {
+                        let at = (at + 1).min(choices.len().saturating_sub(1));
+                        (Mode::Model { node, session, at, effort: effort.min(efforts(at).saturating_sub(1)) }, None)
+                    }
+                    Key::Left | Key::Char('h') => (Mode::Model { node, session, at, effort: effort.saturating_sub(1) }, None),
+                    Key::Right | Key::Char('l') => {
+                        (Mode::Model { node, session, at, effort: (effort + 1).min(efforts(at).saturating_sub(1)) }, None)
+                    }
+                    Key::Enter => match choices.get(at) {
+                        Some(c) => {
+                            let effort = c.efforts.get(effort).cloned().unwrap_or_default();
+                            (Mode::Normal, Some(Action::SetModel { node, session, model: c.value.clone(), effort }))
+                        }
+                        None => (Mode::Normal, None),
+                    },
+                    _ => (Mode::Normal, None),
+                }
+            }
             Mode::Account { node, session, at } => match key {
                 Key::Up | Key::Char('k') => (Mode::Account { node, session, at: at.saturating_sub(1) }, None),
                 Key::Down | Key::Char('j') => (Mode::Account { node, session, at: (at + 1).min(self.tokens.len().saturating_sub(1)) }, None),
@@ -1393,15 +1401,18 @@ impl State {
                     _ => (Mode::Normal, None),
                 }
             }
-            Mode::AccountModel { name, at } => match key {
-                Key::Up | Key::Char('k') => (Mode::AccountModel { name, at: at.saturating_sub(1) }, None),
-                Key::Down | Key::Char('j') => (Mode::AccountModel { name, at: (at + 1).min(SESSION_MODELS.len()) }, None),
-                Key::Enter => {
-                    let model = if at == 0 { String::new() } else { SESSION_MODELS[at - 1].to_string() };
-                    (Mode::Normal, Some(Action::SetAccountModel { name, model }))
+            Mode::AccountModel { name, at } => {
+                let choices = self.model_choices(&name);
+                match key {
+                    Key::Up | Key::Char('k') => (Mode::AccountModel { name, at: at.saturating_sub(1) }, None),
+                    Key::Down | Key::Char('j') => (Mode::AccountModel { name, at: (at + 1).min(choices.len().saturating_sub(1)) }, None),
+                    Key::Enter => {
+                        let model = choices.get(at).map(|c| c.value.clone()).unwrap_or_default();
+                        (Mode::Normal, Some(Action::SetAccountModel { name, model }))
+                    }
+                    _ => (Mode::Normal, None),
                 }
-                _ => (Mode::Normal, None),
-            },
+            }
             Mode::ConfirmDelete { node, session } => match key {
                 Key::Char('y') => (Mode::Normal, Some(Action::DeleteSession { node, session })),
                 _ => (Mode::Normal, None),
@@ -1832,13 +1843,22 @@ impl State {
             Key::Ctrl('c') => Some(Action::Interrupt { node, session }),
             Key::Ctrl('x') => return (Mode::ConfirmKill { node, session }, None),
             Key::Ctrl('o') => {
-                let at = sc
-                    .model
-                    .as_ref()
-                    .and_then(|(label, _)| SESSION_MODELS.iter().position(|m| label.to_lowercase().starts_with(m)))
+                // the model it replies with ("Opus 5.6"), else its line's alias
+                let current = sc.model.clone();
+                let choices = self.session_choices(&node, &session);
+                let label = current.as_ref().map(|(l, _)| l.clone()).unwrap_or_default();
+                let at = choices
+                    .iter()
+                    .position(|c| c.label == label)
+                    .or_else(|| choices.iter().position(|c| !label.is_empty() && label.to_lowercase().starts_with(&c.value)))
                     .unwrap_or(0);
                 // the effort it replies with, else Claude Code's default, medium
-                let effort = sc.model.as_ref().and_then(|(_, e)| SESSION_EFFORTS.iter().position(|x| x == e)).unwrap_or(1);
+                let efforts = choices.get(at).map(|c| c.efforts.clone()).unwrap_or_default();
+                let effort = current
+                    .as_ref()
+                    .and_then(|(_, e)| efforts.iter().position(|x| x == e))
+                    .or_else(|| efforts.iter().position(|x| x == "medium"))
+                    .unwrap_or(0);
                 return (Mode::Model { node, session, at, effort }, None);
             }
             // The prompt in $EDITOR (item 7).
@@ -2071,6 +2091,26 @@ impl State {
     }
 
     /// The account choices on the form: the node's default, each account, its own login.
+    /// A model picker's lines for sessions under `account` (ADR-0093): Claude Code's default,
+    /// the aliases and that account's models, else any account's, else the aliases alone.
+    pub fn model_choices(&self, account: &str) -> Vec<ModelChoice> {
+        let list = self
+            .models
+            .get(account)
+            .filter(|l| !l.is_empty())
+            .or_else(|| self.models.values().find(|l| !l.is_empty()));
+        saarthi_core::models::model_choices(list.cloned().unwrap_or_default())
+    }
+
+    /// The models an open session can be switched to: its account's, without Claude Code's
+    /// default, which a running session cannot be sent back to.
+    pub fn session_choices(&self, node: &str, session: &str) -> Vec<ModelChoice> {
+        let account = self.sessions.get(&(node.to_string(), session.to_string())).map(|s| s.claude_token.clone());
+        let mut c = self.model_choices(&account.unwrap_or_default());
+        c.remove(0);
+        c
+    }
+
     pub fn account_choices(&self, node: &Node) -> Vec<(String, Option<String>)> {
         let default = if node.default_claude_token.is_empty() {
             "node default (own login)".to_string()
@@ -2112,7 +2152,7 @@ impl State {
                         };
                         f.field = field;
                     }
-                    3 => f.model = cycle(f.model, MODELS.len(), fwd),
+                    3 => f.model = cycle(f.model, self.model_choices(&form_account(&node, &accounts, f.account)).len(), fwd),
                     // A fork runs as its session ran.
                     4 if f.fork.is_some() => {}
                     4 => f.mode = cycle(f.mode, MODES.len(), fwd),
@@ -2138,6 +2178,8 @@ impl State {
                 let token = accounts
                     .get(f.account)
                     .and_then(|(_, t)| t.clone());
+                let model =
+                    self.model_choices(&form_account(&node, &accounts, f.account)).get(f.model).map(|c| c.value.clone()).unwrap_or_default();
                 // Started: the new-session draft is used up (item 7).
                 if f.fork.is_none() {
                     self.new_draft.clear();
@@ -2152,7 +2194,7 @@ impl State {
                             to: node.id.clone(),
                             cwd: f.cwd.trim().to_string(),
                             prompt: f.prompt.trim().to_string(),
-                            model: MODELS[f.model].1.to_string(),
+                            model: model.clone(),
                             token,
                         }),
                     );
@@ -2163,7 +2205,7 @@ impl State {
                         node: node.id.clone(),
                         cwd: f.cwd.trim().to_string(),
                         prompt: f.prompt.trim().to_string(),
-                        model: MODELS[f.model].1.to_string(),
+                        model: model.clone(),
                         mode: MODES[f.mode].1.to_string(),
                         token,
                     }),
@@ -2390,6 +2432,16 @@ pub enum Key {
     End,
 }
 
+/// The account a new session's form starts it under, for its model list: the picked
+/// token, the node's default for "node default", none for the machine's own login.
+pub fn form_account(node: &Node, accounts: &[(String, Option<String>)], at: usize) -> String {
+    match accounts.get(at) {
+        Some((_, Some(name))) => name.clone(),
+        Some((_, None)) => node.default_claude_token.clone(),
+        None => String::new(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2611,6 +2663,31 @@ mod tests {
         // and its effort, ←→ (item 29)
         s.key(Key::Right);
         assert_eq!(s.key(Key::Enter), Some(Action::SetModel { node: "a".into(), session: "s2".into(), model: "opus".into(), effort: "xhigh".into() }));
+        // with the account's list from the hub (ADR-0093): the aliases, then each model,
+        // starting at the one in use, and only the efforts it takes
+        let m = |id: &str, name: &str, line: &str, efforts: &[&str]| saarthi_core::models::ModelInfo {
+            id: id.into(),
+            display_name: name.into(),
+            line: line.into(),
+            efforts: efforts.iter().map(|e| e.to_string()).collect(),
+        };
+        let all = ["low", "medium", "high", "xhigh", "max"];
+        s.models.insert(String::new(), vec![
+            m("claude-opus-5-6", "Claude Opus 5.6", "opus", &all),
+            m("claude-sonnet-5-6", "Claude Sonnet 5.6", "sonnet", &all),
+            m("claude-sonnet-4-6", "Claude Sonnet 4.6", "sonnet", &["low", "medium", "high", "max"]),
+        ]);
+        s.screen.as_mut().unwrap().model = Some(("Sonnet 5.6".into(), "max".into()));
+        s.key(Key::Ctrl('o'));
+        // opus, sonnet, then Opus 5.6, Sonnet 5.6, Sonnet 4.6
+        assert_eq!(s.mode(), &Mode::Model { node: "a".into(), session: "s2".into(), at: 3, effort: 4 });
+        s.key(Key::Down);
+        assert_eq!(s.mode(), &Mode::Model { node: "a".into(), session: "s2".into(), at: 4, effort: 3 }, "the effort within those it takes");
+        assert_eq!(
+            s.key(Key::Enter),
+            Some(Action::SetModel { node: "a".into(), session: "s2".into(), model: "claude-sonnet-4-6".into(), effort: "max".into() })
+        );
+        s.models.clear();
         // another of the hub's accounts, starting at the one it runs under (ADR-0086)
         assert_eq!(s.key(Key::Ctrl('t')), None);
         assert!(s.status.as_ref().unwrap().0.contains("own login"), "{:?}", s.status);

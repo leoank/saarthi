@@ -20,6 +20,8 @@ import uniffi.saarthi_core.ClaudeTokenInfo
 import uniffi.saarthi_core.CoreException
 import uniffi.saarthi_core.Demo
 import uniffi.saarthi_core.Hub
+import uniffi.saarthi_core.ModelChoice
+import uniffi.saarthi_core.ModelInfo
 import uniffi.saarthi_core.NodeInfo
 import uniffi.saarthi_core.PendingInfo
 import uniffi.saarthi_core.SessionInfo
@@ -76,6 +78,10 @@ class Connection(val app: Application, val scope: CoroutineScope) {
     /** The named Claude tokens the hub holds (ADR-0039), with their expiry and the usage
      *  last seen under each; empty when it holds none or is older than this app. */
     val claudeTokens = mutableStateListOf<ClaudeTokenInfo>()
+    /** Each account's models as the hub lists them from the Models API (ADR-0093), by
+     *  account; empty until loaded, and then the pickers offer the aliases only. */
+    val models = mutableStateMapOf<String, List<ModelInfo>>()
+    private var modelsAt = 0L
     /** Draft prompts as the hub last said (phase PHS-20261214-rk9bm8 item 7), by
      *  "node/session"; "/" is this person's new-session form. */
     val drafts = mutableStateMapOf<String, DraftInfo>()
@@ -366,6 +372,30 @@ class Connection(val app: Application, val scope: CoroutineScope) {
     fun setClaudeTokenExpiry(name: String, expiresMs: Long) = withHub {
         claudeTokens.replaceAll(it.setClaudeTokenExpiry(name, expiresMs))
     }
+
+    /** The accounts' model lists again, once they are ten minutes old: quietly, as a
+     *  picker opens; without them the pickers offer the aliases (ADR-0093). */
+    fun loadModels() {
+        val now = System.currentTimeMillis()
+        if (now - modelsAt < 600_000) return
+        modelsAt = now
+        withHubQuietly { h ->
+            for (name in claudeTokens.map { it.name }.ifEmpty { listOf("") }) {
+                try {
+                    models[name] = h.listModels(name)
+                } catch (e: CoreException) {
+                    // An older hub, or the API out of reach: the aliases stand.
+                }
+            }
+        }
+    }
+
+    /** A picker's lines for sessions under [account] (ADR-0093): Claude Code's default, the
+     *  aliases with the model each names, then the account's models, else any account's. */
+    fun modelChoices(account: String): List<ModelChoice> =
+        uniffi.saarthi_core.modelChoices(
+            (models[account]?.takeIf { it.isNotEmpty() } ?: models.values.firstOrNull { it.isNotEmpty() }).orEmpty()
+        )
 
     /** The model a session under a token starts on when none is picked (ADR-0079); empty
      *  for Claude Code's own default. */

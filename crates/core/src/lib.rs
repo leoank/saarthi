@@ -6,6 +6,7 @@
 pub mod conversation;
 pub mod lists;
 pub mod markdown;
+pub mod models;
 pub mod opened;
 pub mod rows;
 mod tailnet;
@@ -1180,6 +1181,13 @@ impl Hub {
         let req = SetClaudeTokenModelRequest { name, model };
         let r = self.client.clone().set_claude_token_model(req).await?;
         Ok(r.into_inner().tokens.into_iter().map(claude_token).collect())
+    }
+
+    /// The models a Claude token's account can use (ADR-0093), newest first; an empty name
+    /// for the first account this client may see. Build a picker with [`models::model_choices`].
+    pub async fn list_models(&self, claude_token: String) -> Result<Vec<models::ModelInfo>, CoreError> {
+        let r = self.client.clone().list_models(ListModelsRequest { claude_token }).await?;
+        Ok(r.into_inner().models.into_iter().map(Into::into).collect())
     }
 
     /// Sets the token a node's spawned sessions run under when none is picked; empty for

@@ -354,9 +354,20 @@ pub async fn fake_claude_api() -> String {
         let key = req.headers().contains_key("x-api-key");
         let path = req.uri().to_string();
         let body = axum::body::to_bytes(req.into_body(), 1 << 20).await.unwrap();
-        let json = serde_json::json!({
+        let mut json = serde_json::json!({
             "auth": auth, "x_api_key": key, "path": path, "body": String::from_utf8_lossy(&body),
         });
+        // The Models API (ADR-0093): one model named for the credential it was asked with,
+        // one retired; the echo stays in `data`'s sibling.
+        if path.starts_with("/v1/models") {
+            json = serde_json::json!({"data": [
+                {"id": "claude-opus-5-6", "display_name": auth, "line": "opus", "lifecycle": "active",
+                 "created_at": "2026-12-21T00:00:00Z",
+                 "capabilities": {"effort": {"supported": true, "low": {"supported": true}, "max": {"supported": true}}}},
+                {"id": "claude-opus-4-5", "display_name": "Claude Opus 4.5", "line": "opus", "lifecycle": "deprecated",
+                 "created_at": "2025-11-24T00:00:00Z", "capabilities": {}},
+            ], "has_more": false, "echo": json});
+        }
         // each answer's id, as the API names it in a header and Claude Code in the transcript
         static ANSWERS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let request_id = format!("req_{}", ANSWERS.fetch_add(1, std::sync::atomic::Ordering::SeqCst));

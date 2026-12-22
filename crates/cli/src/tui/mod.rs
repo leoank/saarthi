@@ -268,6 +268,7 @@ pub async fn run(route: &crate::route::Route, token: &str) -> Result<()> {
         // Redraws a spinner while something loads; idle otherwise.
         let mut frame = tokio::time::interval(Duration::from_millis(120));
         let mut accounts = tokio::time::interval(Duration::from_secs(60));
+        let mut models_at = 0i64;
         loop {
             sync_preview(hub, token, &mut open, &preview_tx, &ready_tx, state.preview_wanted());
             // The shells sheet's detail: what the shell under its cursor wrote (item 28).
@@ -440,6 +441,11 @@ pub async fn run(route: &crate::route::Route, token: &str) -> Result<()> {
                     if let Ok(t) = tokens(&mut c).await {
                         state.tokens = t;
                     }
+                    let now = saarthi_node::outbox::now_ms();
+                    if now - models_at >= MODELS_EVERY_MS {
+                        models_at = now;
+                        fetch_models(&c, &state, &loaded_tx);
+                    }
                 }
                 _ = frame.tick(), if state.loading() => {}
                 _ = tick.tick() => {
@@ -509,6 +515,9 @@ enum Loaded {
     Reloaded(Box<Result<Snapshot, String>>),
     /// The output of the shell under the sheet's cursor, for its detail pane (item 28).
     Sheet { key: (String, String, String), got: Result<(String, bool), String> },
+    /// Each account's models, for the pickers (ADR-0093); an account the hub could not list
+    /// is left out.
+    Models(std::collections::BTreeMap<String, Vec<saarthi_core::models::ModelInfo>>),
 }
 
 /// Applies a background load's answer, unless a newer question overtook it.
@@ -541,6 +550,7 @@ fn apply_loaded(state: &mut State, l: Loaded) {
         }
         Loaded::Output { node, session, task, got } => state.output_arrived(node, session, task, got),
         Loaded::Sheet { key, got } => state.sheet_arrived(key, got),
+        Loaded::Models(m) if !m.is_empty() => state.models = m,
         Loaded::Reloaded(got) => {
             state.reloading_since = None;
             let ok = got.is_ok();
@@ -814,6 +824,30 @@ async fn watch(mut c: Client, tx: mpsc::Sender<Watched>) {
         }
         tokio::time::sleep(Duration::from_secs(3)).await;
     }
+}
+
+/// How often the pickers' model lists are asked for again; the hub keeps each an hour.
+const MODELS_EVERY_MS: i64 = 600_000;
+
+/// Each account's models (ADR-0093), in the background: the accounts the hub showed, else the
+/// first it lets this client see.
+fn fetch_models(c: &Client, state: &State, tx: &mpsc::UnboundedSender<Loaded>) {
+    let mut names: Vec<String> = state.tokens.iter().map(|t| t.name.clone()).collect();
+    if names.is_empty() {
+        names.push(String::new());
+    }
+    let (mut c, tx) = (c.clone(), tx.clone());
+    tokio::spawn(async move {
+        let mut got = std::collections::BTreeMap::new();
+        for name in names {
+            let req = ListModelsRequest { claude_token: name };
+            if let Ok(Ok(r)) = tokio::time::timeout(CALL, c.list_models(req)).await {
+                let r = r.into_inner();
+                got.insert(r.claude_token, r.models.into_iter().map(Into::into).collect());
+            }
+        }
+        let _ = tx.send(Loaded::Models(got));
+    });
 }
 
 async fn tokens(c: &mut Client) -> Result<Vec<ClaudeToken>> {

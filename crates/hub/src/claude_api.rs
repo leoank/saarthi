@@ -6,6 +6,7 @@
 use std::collections::HashMap;
 use std::pin::Pin;
 
+use saarthi_proto::control::v1::Model;
 use saarthi_proto::node::v1::{ClaudeApiRequest, ClaudeApiResponse, ClaudeApiStatus, HttpHeader};
 use tokio_stream::{Stream, StreamExt};
 use tonic::{Status, Streaming};
@@ -29,7 +30,12 @@ pub struct ClaudeApi {
     client: reqwest::Client,
     /// The windows last recorded per token, and when.
     recorded: std::sync::Mutex<HashMap<String, Windows>>,
+    /// Each token's models as last listed (ADR-0093), and when.
+    models: tokio::sync::Mutex<HashMap<String, (i64, Vec<Model>)>>,
 }
+
+/// How long an account's model list is kept before it is asked for again.
+const MODELS_EVERY_MS: i64 = 3_600_000;
 
 impl ClaudeApi {
     /// Relays to `upstream`, Anthropic's API but in tests.
@@ -42,9 +48,97 @@ impl ClaudeApi {
             upstream: upstream.trim_end_matches('/').to_string(),
             client,
             recorded: Default::default(),
+            models: Default::default(),
         }
     }
 
+    /// The models the account behind `name` can use (ADR-0093, EXP-20261222-e14df0): its
+    /// `GET /v1/models` with `token`, active models only, newest first; kept an hour, and the
+    /// last list answered when the API cannot be reached.
+    pub async fn models(&self, name: &str, token: &str) -> anyhow::Result<Vec<Model>> {
+        let mut kept = self.models.lock().await;
+        let now = now_ms();
+        if let Some((at, list)) = kept.get(name)
+            && now - at < MODELS_EVERY_MS
+        {
+            return Ok(list.clone());
+        }
+        match self.fetch_models(token).await {
+            Ok(list) => {
+                kept.insert(name.to_string(), (now, list.clone()));
+                Ok(list)
+            }
+            Err(e) => match kept.get(name) {
+                Some((_, list)) => {
+                    tracing::warn!(token = %name, error = %format!("{e:#}"), "the Models API failed; answering the last list");
+                    Ok(list.clone())
+                }
+                None => Err(e),
+            },
+        }
+    }
+
+    async fn fetch_models(&self, token: &str) -> anyhow::Result<Vec<Model>> {
+        use anyhow::Context;
+        let resp = self
+            .client
+            .get(format!("{}/v1/models?limit=1000", self.upstream))
+            .bearer_auth(token)
+            .header("anthropic-version", "2023-06-01")
+            .header("anthropic-beta", "oauth-2025-04-20")
+            .timeout(std::time::Duration::from_secs(20))
+            .send()
+            .await
+            .context("asking the Models API")?;
+        let status = resp.status();
+        anyhow::ensure!(status.is_success(), "the Models API answered {status}");
+        let bytes = resp.bytes().await.context("reading the Models API's answer")?;
+        let body: serde_json::Value = serde_json::from_slice(&bytes).context("the Models API's answer is not JSON")?;
+        Ok(models_of(&body))
+    }
+}
+
+/// The active models in a Models API page, newest first, each with the efforts it takes.
+pub fn models_of(body: &serde_json::Value) -> Vec<Model> {
+    const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
+    let mut models: Vec<Model> = body["data"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|m| m["lifecycle"].as_str().is_none_or(|l| l == "active"))
+        .filter_map(|m| {
+            let id = m["id"].as_str()?.to_string();
+            let effort = &m["capabilities"]["effort"];
+            Some(Model {
+                display_name: m["display_name"].as_str().unwrap_or(&id).to_string(),
+                line: m["line"].as_str().unwrap_or_default().to_string(),
+                efforts: EFFORTS.iter().filter(|e| effort[**e]["supported"] == true).map(|e| e.to_string()).collect(),
+                created_ms: m["created_at"].as_str().map_or(0, day_ms),
+                id,
+            })
+        })
+        .collect();
+    models.sort_by_key(|m| std::cmp::Reverse(m.created_ms));
+    models
+}
+
+/// The day of an RFC 3339 time (`2026-12-21T00:00:00Z`) in Unix milliseconds, 0 when it
+/// is not one; days are all the order of models needs.
+fn day_ms(t: &str) -> i64 {
+    let mut parts = t.get(..10).unwrap_or_default().split('-').map(|p| p.parse::<i64>());
+    let (Some(Ok(y)), Some(Ok(m)), Some(Ok(d))) = (parts.next(), parts.next(), parts.next()) else {
+        return 0;
+    };
+    // Days from the civil date (Howard Hinnant's algorithm).
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let doy = (153 * (m + if m > 2 { -3 } else { 9 }) + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    (era * 146_097 + doe - 719_468) * 86_400_000
+}
+
+impl ClaudeApi {
     /// Whether `w` for `name` should be recorded now: changed, or not recorded lately.
     fn due(&self, name: &str, w: &Windows) -> bool {
         let mut recorded = self.recorded.lock().expect("not poisoned");
@@ -226,6 +320,7 @@ fn record_usage(hub: &Hub, node: &str, name: &str, w: Windows) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn reads_the_windows_from_the_unified_headers() {
@@ -271,5 +366,35 @@ mod tests {
             assert!(!passes(h), "{h}");
         }
         assert!(passes("anthropic-beta"));
+    }
+
+    #[test]
+    fn reads_the_active_models_newest_first_with_their_efforts() {
+        // As the Models API answered on 2026-12-22 (RUN-20261222-e1g04a), trimmed.
+        let level = |on: bool| json!({"supported": on});
+        let body = json!({"data": [
+            {"id": "claude-opus-4-5-20251101", "display_name": "Claude Opus 4.5", "line": "opus",
+             "lifecycle": "deprecated", "created_at": "2025-11-24T00:00:00Z", "capabilities": {}},
+            {"id": "claude-haiku-4-5-20251001", "display_name": "Claude Haiku 4.5", "line": "haiku",
+             "lifecycle": "active", "created_at": "2025-10-15T00:00:00Z",
+             "capabilities": {"effort": {"supported": false}}},
+            {"id": "claude-opus-5-6", "display_name": "Claude Opus 5.6", "line": "opus",
+             "lifecycle": "active", "created_at": "2026-12-21T00:00:00Z",
+             "capabilities": {"effort": {"supported": true, "low": level(true), "medium": level(true),
+                                         "high": level(true), "xhigh": level(true), "max": level(true)}}},
+            {"id": "claude-sonnet-4-6", "display_name": "Claude Sonnet 4.6", "line": "sonnet",
+             "lifecycle": "active", "created_at": "2026-02-17T00:00:00Z",
+             "capabilities": {"effort": {"supported": true, "low": level(true), "medium": level(true),
+                                         "high": level(true), "xhigh": level(false), "max": level(true)}}},
+        ]});
+        let m = models_of(&body);
+        let ids: Vec<&str> = m.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(ids, ["claude-opus-5-6", "claude-sonnet-4-6", "claude-haiku-4-5-20251001"], "active only, newest first");
+        assert_eq!((m[0].display_name.as_str(), m[0].line.as_str()), ("Claude Opus 5.6", "opus"));
+        assert_eq!(m[0].efforts, ["low", "medium", "high", "xhigh", "max"]);
+        assert_eq!(m[1].efforts, ["low", "medium", "high", "max"], "only the levels it takes");
+        assert!(m[2].efforts.is_empty());
+        assert_eq!(day_ms("2026-12-21T00:00:00Z"), 1_797_811_200_000);
+        assert_eq!(day_ms("1970-01-01T00:00:00Z"), 0);
     }
 }

@@ -13,7 +13,7 @@ use ratatui::widgets::{Block, BorderType, Borders, Clear, List, ListItem, ListSt
 use saarthi_proto::control::v1::Node;
 use saarthi_proto::event::v1::{Launch, Session};
 
-use super::state::{FORM_FIELDS, MODELS, MODES, Mode, PAGE_ROWS, Purpose, Row, State, Tab, summary};
+use super::state::{FORM_FIELDS, MODES, Mode, PAGE_ROWS, Purpose, Row, State, Tab, summary};
 
 /// Terracotta, as in the app.
 pub const ACCENT: Color = Color::Rgb(0xd9, 0x77, 0x57);
@@ -1067,25 +1067,25 @@ fn overlay(f: &mut Frame, s: &State, now_ms: i64) {
             let height = lines.len() as u16 + 2;
             popup(f, "Claude asks", lines, width, height);
         }
-        Mode::Model { at, effort, .. } => {
-            let mut lines: Vec<Line> = super::state::SESSION_MODELS
-                .iter()
-                .enumerate()
-                .map(|(k, m)| {
-                    let line = Line::from(format!("{} {m}", if k == *at { "▸" } else { " " }));
-                    if k == *at { line.fg(ACCENT).bold() } else { line }
-                })
-                .collect();
-            // the thinking effort, as Claude Code's /effort sets it (item 29)
+        Mode::Model { node, session, at, effort } => {
+            let choices = s.session_choices(node, session);
+            let room = f.area().height.saturating_sub(8) as usize;
+            let mut lines = model_lines(&choices, *at, room);
+            // the thinking effort, as Claude Code's /effort sets it (item 29), of those the
+            // model takes (ADR-0093)
             lines.push(Line::from(""));
             let mut spans = vec![Span::raw("effort ").dim()];
-            for (k, e) in super::state::SESSION_EFFORTS.iter().enumerate() {
+            let efforts = choices.get(*at).map(|c| c.efforts.clone()).unwrap_or_default();
+            if efforts.is_empty() {
+                spans.push(Span::raw(" none: this model does not think ").dim());
+            }
+            for (k, e) in efforts.iter().enumerate() {
                 let s = Span::raw(format!(" {e} "));
                 spans.push(if k == *effort { s.fg(ACCENT).bold().reversed() } else { s.dim() });
             }
             lines.push(Line::from(spans));
             let h = lines.len() as u16 + 2;
-            popup(f, "Reply with", lines, 48, h);
+            popup(f, "Reply with", lines, 56, h);
         }
         Mode::Account { at, .. } => {
             let lines: Vec<Line> = s
@@ -1200,16 +1200,10 @@ fn overlay(f: &mut Frame, s: &State, now_ms: i64) {
             popup(f, &format!("{name} starts sessions under"), lines, 50, h);
         }
         Mode::AccountModel { name, at } => {
-            let lines: Vec<Line> = std::iter::once("Claude Code's own default")
-                .chain(super::state::SESSION_MODELS)
-                .enumerate()
-                .map(|(k, m)| {
-                    let line = Line::from(format!("{} {m}", if k == *at { "▸" } else { " " }));
-                    if k == *at { line.fg(ACCENT).bold() } else { line }
-                })
-                .collect();
+            let room = f.area().height.saturating_sub(6) as usize;
+            let lines = model_lines(&s.model_choices(name), *at, room);
             let h = lines.len() as u16 + 2;
-            popup(f, &format!("{name} starts on"), lines, 40, h);
+            popup(f, &format!("{name} starts on"), lines, 56, h);
         }
         Mode::Tasks { node, session, at } => {
             // The shells, running first, and the one under the cursor in full beside them.
@@ -1373,7 +1367,7 @@ fn overlay(f: &mut Frame, s: &State, now_ms: i64) {
                 ("Node", node.name.clone(), true),
                 ("Directory", form.cwd.clone(), false),
                 ("Prompt", if form.prompt.is_empty() && form.field != 2 { "(none: starts idle)".into() } else { form.prompt.clone() }, false),
-                ("Model", MODELS[form.model].0.to_string(), true),
+                ("Model", model_label(&s.model_choices(&super::state::form_account(node, &accounts, form.account)), form.model), true),
                 ("Permissions", if form.fork.is_some() { "as it ran".into() } else { MODES[form.mode].0.to_string() }, form.fork.is_none()),
                 ("Account", account, true),
             ];
@@ -1474,6 +1468,34 @@ pub fn ago(ms: i64, now_ms: i64) -> String {
         m if m < 60 => format!("{m} min ago"),
         m if m < 48 * 60 => format!("{} h ago", m / 60),
         m => format!("{} d ago", m / (24 * 60)),
+    }
+}
+
+/// A model picker's lines (ADR-0093), the one under the cursor marked, each with what it
+/// names; at most `room`, a window around the cursor when there are more.
+fn model_lines(choices: &[saarthi_core::models::ModelChoice], at: usize, room: usize) -> Vec<Line<'static>> {
+    let room = room.max(3);
+    let start = at.saturating_sub(room / 2).min(choices.len().saturating_sub(room));
+    choices
+        .iter()
+        .enumerate()
+        .skip(start)
+        .take(room)
+        .map(|(k, c)| {
+            let mark = if k == at { "▸" } else { " " };
+            let line = Line::from(vec![Span::raw(format!("{mark} {:<18}", c.label)), Span::raw(c.detail.clone()).dim()]);
+            if k == at { line.fg(ACCENT).bold() } else { line }
+        })
+        .collect()
+}
+
+/// The new-session form's model: the picked line's label and what it names.
+fn model_label(choices: &[saarthi_core::models::ModelChoice], at: usize) -> String {
+    match choices.get(at) {
+        Some(c) if c.detail.is_empty() || c.value.is_empty() => c.label.clone(),
+        Some(c) if c.value.starts_with("claude-") => c.label.clone(),
+        Some(c) => format!("{} · {}", c.label, c.detail),
+        None => "Default".into(),
     }
 }
 

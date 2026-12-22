@@ -8,6 +8,7 @@ pub mod exec;
 pub mod fork;
 pub mod claude_api;
 pub mod containment;
+pub mod defaults;
 pub mod dialog;
 pub mod health;
 pub mod hooks;

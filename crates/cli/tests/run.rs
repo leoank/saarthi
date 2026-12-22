@@ -119,6 +119,65 @@ async fn the_wrapper_types_interrupts_reports_keystrokes_and_kills() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_model_switch_is_typed_confirmed_and_leaves_the_users_default_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let (outbox, _rx) = Outbox::new(1024);
+    let sessions = Arc::new(Sessions::new(dir.path().to_path_buf(), outbox.clone(), Duration::from_millis(10), Vec::new()));
+    let pending = Pending::new(outbox.clone());
+    let wrappers = Wrappers::new(sessions.clone(), pending.clone(), outbox);
+    let socket = dir.path().join("w/node.sock");
+    tokio::spawn(wrappers.clone().serve(Wrappers::bind(&socket).unwrap()));
+
+    // `/model claude-opus-5-6` and Enter, an Enter for "Switch model?", `/effort low` and Enter.
+    let want: &[u8] = b"/model claude-opus-5-6\r\r/effort low\r";
+    let (pid_file, got) = (dir.path().join("pid"), dir.path().join("got"));
+    let script = format!(
+        "echo $$ > {pid}; stty raw -echo; dd bs=1 count={n} of={got} 2>/dev/null; exec sleep 60",
+        pid = pid_file.display(),
+        n = want.len(),
+        got = got.display()
+    );
+    let mut wrapper = Command::new(env!("CARGO_BIN_EXE_saarthi"))
+        .env_remove("SAARTHI_RUN")
+        .args(["run", "--command", "sh", "--wrapper-socket"])
+        .arg(&socket)
+        .args(["--", "-c", &script])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap();
+    let pid = || std::fs::read_to_string(&pid_file).ok().and_then(|s| s.trim().parse::<u32>().ok());
+    until("the program started", async || pid().is_some()).await;
+    let record = Record {
+        pid: pid().unwrap(),
+        session_id: "s1".into(),
+        cwd: "/w".into(),
+        started_at: 1,
+        status: "idle".into(),
+        messaging_socket_path: String::new(),
+        claude_dir: None,
+        profile: String::new(),
+    };
+    sessions.apply_registry(&[record]).await;
+    until("the wrapper said hello", async || sessions.is_wrapped("s1").await).await;
+
+    let settings = dir.path().join("settings.json");
+    std::fs::write(&settings, "{\n  \"model\": \"opus\",\n  \"theme\": \"dark\"\n}\n").unwrap();
+    let switch = saarthi_node::link::type_switch(wrappers.clone(), settings.clone(), "s1".into(), "claude-opus-5-6".into(), "low".into());
+    assert_eq!(switch.await, Ok(String::new()));
+    // What Claude Code saves on the typed commands, "as your default for new sessions".
+    std::fs::write(&settings, "{\n  \"model\": \"claude-opus-5-6\",\n  \"theme\": \"dark\",\n  \"effortLevel\": \"low\"\n}\n").unwrap();
+    until("the program got the switch", async || std::fs::metadata(&got).is_ok_and(|m| m.len() == want.len() as u64)).await;
+    assert_eq!(std::fs::read(&got).unwrap(), want);
+    until("the defaults were put back", async || {
+        std::fs::read_to_string(&settings).unwrap() == "{\n  \"model\": \"opus\",\n  \"theme\": \"dark\"\n}\n"
+    })
+    .await;
+    wrapper.kill().unwrap();
+    wrapper.wait().unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_wrapper_says_hello_again_to_a_restarted_daemon() {
     let dir = tempfile::tempdir().unwrap();
     let socket = dir.path().join("w/node.sock");

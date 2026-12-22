@@ -415,16 +415,10 @@ async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path::Path>) -> 
         Some(command::Action::SetModel(m)) if sessions.is_spawned(id).await => {
             spawner.set_model(id, &m.model, &m.effort).await.map(|()| String::new())
         }
-        // Typed at the terminal, as the person would (ADR-0027).
+        // Typed at the terminal, as the person would (ADR-0027, ADR-0093).
         Some(command::Action::SetModel(m)) if sessions.is_wrapped(id).await => {
-            let mut typed = Ok(String::new());
-            for (command, value) in [("/model", &m.model), ("/effort", &m.effort)] {
-                if !value.is_empty() && typed.is_ok() {
-                    let text = ToWrapper::Prompt { text: format!("{command} {value}") };
-                    typed = wrappers.command(id, text).await.map(|()| String::new());
-                }
-            }
-            typed
+            let settings = sessions.claude_dir().join("settings.json");
+            type_switch(wrappers.clone(), settings, id.clone(), m.model.clone(), m.effort.clone()).await
         }
         Some(command::Action::SetModel(_)) => {
             Err("the session was started outside saarthi run, so its model can only be changed at its terminal".into())
@@ -674,6 +668,50 @@ async fn with_photos(sessions: &Sessions, spawner: &Spawner, uploads: &std::path
     tokio::task::spawn_blocking(move || crate::uploads::save(&dir, &text, &photos, now))
         .await
         .map_err(|e| e.to_string())?
+}
+
+/// After a typed `/model`, the wait before the Enter that confirms Claude Code's "Switch
+/// model?", and before the next command; Claude Code saves its defaults by then.
+const TYPED_SWITCH_PAUSE: std::time::Duration = std::time::Duration::from_millis(1500);
+
+/// Switches a wrapped session's model and effort as a person would at its terminal
+/// (EXP-20261222-e14df0, RUN-20261222-ebmn40): `/model`, an Enter after a pause, which takes
+/// "Switch model?" when Claude Code asks (after a first turn) and does nothing when it does
+/// not, then `/effort`. Claude Code saves both as the user's default for new sessions; the
+/// defaults found before are put back, so the switch is this session's only. The first
+/// command answers; the rest is typed after the answer.
+pub async fn type_switch(
+    wrappers: Arc<crate::wrapper::Wrappers>,
+    settings: std::path::PathBuf,
+    id: String,
+    model: String,
+    effort: String,
+) -> Result<String, String> {
+    let kept = crate::defaults::read(&settings);
+    let first = if model.is_empty() { format!("/effort {effort}") } else { format!("/model {model}") };
+    if model.is_empty() && effort.is_empty() {
+        return Ok(String::new());
+    }
+    wrappers.command(&id, ToWrapper::Prompt { text: first }).await?;
+    tokio::spawn(async move {
+        let mut typed = Ok(());
+        if !model.is_empty() {
+            tokio::time::sleep(TYPED_SWITCH_PAUSE).await;
+            typed = wrappers.command(&id, ToWrapper::Keys { keys: "\r".into(), times: 1 }).await;
+            if typed.is_ok() && !effort.is_empty() {
+                tokio::time::sleep(TYPED_SWITCH_PAUSE).await;
+                typed = wrappers.command(&id, ToWrapper::Prompt { text: format!("/effort {effort}") }).await;
+            }
+        }
+        tokio::time::sleep(TYPED_SWITCH_PAUSE).await;
+        if let Err(e) = typed {
+            tracing::warn!(session = %id, error = %e, "a typed model switch stopped short");
+        }
+        if let Err(e) = crate::defaults::restore(&settings, &kept) {
+            tracing::warn!(session = %id, error = %e, "could not put Claude Code's defaults back after a switch");
+        }
+    });
+    Ok(String::new())
 }
 
 fn valid_model(m: &str) -> bool {

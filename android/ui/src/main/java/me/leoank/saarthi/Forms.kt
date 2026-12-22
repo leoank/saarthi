@@ -58,8 +58,6 @@ import androidx.compose.ui.window.DialogProperties
 import uniffi.saarthi_core.ClaudeTokenInfo
 import uniffi.saarthi_core.NodeInfo
 
-/** Models offered for a new session: claude's `--model` aliases, empty for its default. */
-val models = listOf("Default" to "", "Fable" to "fable", "Opus" to "opus", "Sonnet" to "sonnet", "Haiku" to "haiku")
 
 /** A path with the home directory as `~`. */
 fun short(path: String): String = path.replace(Regex("^/(Users|home)/[^/]+"), "~")

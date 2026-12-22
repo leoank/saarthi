@@ -23,6 +23,7 @@ import androidx.core.content.ContextCompat
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicNone
 import kotlin.math.roundToInt
+import uniffi.saarthi_core.ModelChoice
 import uniffi.saarthi_core.ModelInUse
 import uniffi.saarthi_core.modelName
 import androidx.compose.foundation.layout.wrapContentHeight
@@ -471,7 +472,8 @@ fun SessionScreen(
     }
 
     if (pickModel) {
-        ModelPicker(model.modelOf(s), dismiss = { pickModel = false }) { m, e ->
+        LaunchedEffect(Unit) { model.conn.loadModels() }
+        ModelPicker(model.modelOf(s), model.conn.modelChoices(s.claudeToken), dismiss = { pickModel = false }) { m, e ->
             pickModel = false
             model.setModel(s, m, e)
         }
@@ -2097,24 +2099,23 @@ private fun EffortBars(level: Int, height: androidx.compose.ui.unit.Dp) {
 /** An effort level as people say it: "Extra high" for `xhigh`. */
 private fun effortLabel(e: String): String = if (e == "xhigh") "Extra high" else e.replaceFirstChar { it.uppercase() }
 
-/** The models a session can switch to, and what each is for. */
-private val MODELS = listOf(
-    Triple("fable", "fable", "The most capable, for the hardest work"),
-    Triple("opus", "opus", "Deep reasoning, for long careful work"),
-    Triple("sonnet", "sonnet", "Fast and capable, for most work"),
-    Triple("haiku", "haiku", "Quickest, for small edits"),
-    Triple("default", "default", "What the account picks"),
-)
 private val EFFORTS = listOf("low", "medium", "high", "xhigh", "max")
 
 /** Picks a model and an effort for the session, as a sheet that echoes the commands it will
- *  send (ADR-0069); what is not changed is left as it is. */
+ *  send (ADR-0069); what is not changed is left as it is. The models are the aliases and the
+ *  session's account's list ([choices], ADR-0093), then Claude Code's default; the efforts
+ *  those the model takes. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ModelPicker(now: ModelInUse?, dismiss: () -> Unit, pick: (String, String) -> Unit) {
+private fun ModelPicker(now: ModelInUse?, choices: List<ModelChoice>, dismiss: () -> Unit, pick: (String, String) -> Unit) {
     var model by remember { mutableStateOf("") }
     var effort by remember { mutableStateOf("") }
-    val nowModel = now?.label?.substringBefore(' ')?.lowercase().orEmpty()
+    val rows = choices.drop(1) + ModelChoice("default", "Default", "what the account picks", EFFORTS)
+    // What runs now: its model's line ("Opus 5.6"), else its alias.
+    val nowLabel = now?.label.orEmpty()
+    val nowValue = rows.firstOrNull { it.label == nowLabel }?.value
+        ?: nowLabel.substringBefore(' ').lowercase().takeIf { a -> rows.any { it.value == a } }.orEmpty()
+    val efforts = rows.firstOrNull { it.value == model.ifEmpty { nowValue } }?.efforts ?: EFFORTS
     // Fully open: half-open, its buttons would sit below the screen's edge.
     ModalBottomSheet(
         onDismissRequest = dismiss,
@@ -2146,27 +2147,36 @@ private fun ModelPicker(now: ModelInUse?, dismiss: () -> Unit, pick: (String, St
                 Text(if (echo.isEmpty()) "  # now" else "", fontFamily = Mono, fontSize = 12.sp, color = Flame.Dim)
             }
             Spacer(Modifier.height(10.dp))
-            for ((value, name, what) in MODELS) {
-                val on = model == value || model.isEmpty() && value == nowModel
+            for (c in rows) {
+                val (value, name, what) = Triple(c.value, c.label, c.detail)
+                val on = model == value || model.isEmpty() && value == nowValue
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(4.dp))
                         .then(if (on) Modifier.background(Flame.soft(Flame.Blue, 0.12f)).border(1.dp, Flame.soft(Flame.Blue, 0.5f), RoundedCornerShape(4.dp)) else Modifier)
-                        .clickable { model = if (model == value) "" else value }
+                        .clickable {
+                            model = if (model == value) "" else value
+                            // an effort the new model does not take is dropped
+                            val takes = rows.firstOrNull { it.value == model.ifEmpty { nowValue } }?.efforts ?: EFFORTS
+                            if (effort !in takes) effort = ""
+                        }
                         .padding(horizontal = 8.dp, vertical = 9.dp),
                 ) {
                     Text(if (on) "●" else "○", fontFamily = Mono, fontSize = 12.sp, color = if (on) Flame.Blue else Flame.Dim)
                     Spacer(Modifier.width(10.dp))
-                    Text(name, fontFamily = Mono, fontSize = 13.sp, color = Flame.Text, modifier = Modifier.width(72.dp))
+                    Text(name, fontFamily = Mono, fontSize = 13.sp, color = Flame.Text, modifier = Modifier.width(132.dp))
                     Text(what, style = MaterialTheme.typography.bodySmall, color = Flame.Dim)
                 }
             }
             rule("effort")
-            val chosen = EFFORTS.indexOf(effort.ifEmpty { now?.effort.orEmpty() }) + 1
+            val chosen = efforts.indexOf(effort.ifEmpty { now?.effort.orEmpty() }) + 1
+            if (efforts.isEmpty()) {
+                Text("This model does not think: it takes no effort.", style = MaterialTheme.typography.bodySmall, color = Flame.Dim)
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                EFFORTS.forEachIndexed { i, e ->
+                efforts.forEachIndexed { i, e ->
                     val lit = i + 1 <= chosen
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -2179,7 +2189,7 @@ private fun ModelPicker(now: ModelInUse?, dismiss: () -> Unit, pick: (String, St
                             Box(
                                 Modifier
                                     .fillMaxWidth()
-                                    .fillMaxHeight((i + 1) / EFFORTS.size.toFloat())
+                                    .fillMaxHeight((i + 1) / efforts.size.toFloat())
                                     .background(
                                         if (lit) Brush.verticalGradient(listOf(Flame.Core, Flame.Blue)) else Brush.verticalGradient(listOf(Flame.S2, Flame.S2)),
                                         RoundedCornerShape(2.dp),

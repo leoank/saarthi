@@ -1235,6 +1235,30 @@ impl ControlService for Hub {
         self.token_list(&client).await
     }
 
+    async fn list_models(&self, request: Request<ListModelsRequest>) -> Result<Response<ListModelsResponse>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        let name = if r.claude_token.is_empty() {
+            self.claude_tokens
+                .names()
+                .into_iter()
+                .find(|n| self.authz.allows(&client, "ViewAccount", Res::Account(n), json!({})))
+                .ok_or_else(|| Status::not_found("the hub holds no Claude token this client may see"))?
+        } else {
+            self.authz.check(&client, "ViewAccount", Res::Account(&r.claude_token), json!({}))?;
+            r.claude_token
+        };
+        let token = self
+            .claude_tokens
+            .get(&name)
+            .ok_or_else(|| Status::not_found(format!("the hub holds no Claude token named {name}")))?;
+        let models = self.claude_api.models(&name, &token).await.map_err(|e| {
+            tracing::warn!(token = %name, error = %format!("{e:#}"), "could not list an account's models");
+            Status::unavailable(format!("the Models API could not be asked: {e:#}"))
+        })?;
+        Ok(Response::new(ListModelsResponse { claude_token: name, models }))
+    }
+
     async fn set_default_claude_token(
         &self,
         request: Request<SetDefaultClaudeTokenRequest>,

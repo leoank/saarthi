@@ -38,6 +38,7 @@ import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import uniffi.saarthi_core.ClaudeTokenInfo
+import uniffi.saarthi_core.ModelChoice
 
 /** Within this many days of expiring, a token is shown as due (the hub reminds then too). */
 private const val DUE_DAYS = 30L
@@ -53,6 +54,7 @@ private val date: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM yyyy")
 @Composable
 fun TokensScreen(model: Connection, snackbar: SnackbarHostState, back: () -> Unit) {
     LaunchedEffect(Unit) { model.loadClaudeTokens() }
+    LaunchedEffect(model.claudeTokens.size) { model.loadModels() }
     var editing by remember { mutableStateOf<ClaudeTokenInfo?>(null) }
     Scaffold(
         topBar = {
@@ -78,6 +80,7 @@ fun TokensScreen(model: Connection, snackbar: SnackbarHostState, back: () -> Uni
                     defaultOn,
                     edit = { editing = t },
                     clear = { model.setClaudeTokenExpiry(t.name, 0) },
+                    choices = model.modelChoices(t.name),
                     pickModel = { model.setClaudeTokenModel(t.name, it) },
                 )
             }
@@ -109,6 +112,7 @@ private fun TokenCard(
     defaultOn: List<String>,
     edit: () -> Unit,
     clear: () -> Unit,
+    choices: List<ModelChoice>,
     pickModel: (String) -> Unit,
 ) {
     val now = System.currentTimeMillis()
@@ -169,12 +173,14 @@ private fun TokenCard(
         }
         // What a session under it starts on when none is picked (ADR-0079): Claude Code
         // cannot read the organization's default under a hub token.
-        val options = listOf("Claude's default" to "") + models.drop(1)
+        // The aliases and the account's models (ADR-0093).
+        val options = choices.map { (if (it.value.isEmpty()) "Claude's default" else it.label) to it.value }
         Choice(
             "Default model",
             options.firstOrNull { it.second == t.defaultModel }?.first ?: t.defaultModel,
             options,
             t.defaultModel,
+            details = choices.associate { it.value to it.detail },
             pick = pickModel,
         )
         Row(Modifier.fillMaxWidth().padding(end = 8.dp, bottom = 4.dp), horizontalArrangement = Arrangement.End) {

@@ -56,7 +56,10 @@ Pick:
   default), a path that does not exist yet is made first;
 - the **first prompt**, optional: left empty, the session starts idle and you type the
   first prompt in its screen;
-- the **model**: Claude Code's default, or Fable, Opus, Sonnet or Haiku;
+- the **model**: Claude Code's default, the newest of a line (*Opus (latest)*, with the
+  model it names now beside it), or any model the session's account can use, newest first,
+  as the hub lists them from Anthropic's Models API: a new model shows up within the hour
+  it is released, with no update to saarthi;
 - **runs as**, when the node has launch profiles: *This node's user*, or a profile such
   as a sandbox (see [Sandboxed sessions](../setup/node.md#sandboxed-sessions)). A session
   under a profile shows its name beside it;
@@ -187,10 +190,14 @@ bars: *▶▶ accept edits ▾ · ◇ opus-5.5 ▁▃▅*. A ▾ marks what a ta
 on the bar shows only while Claude is working.
 
 The model and effort come from the session's latest reply (or a `/model` or `/effort` it
-just answered). Tap them to switch either: a session started from the app switches at
-once, through Claude Code's own controls; one under `saarthi run` gets `/model` and
-`/effort` typed at its terminal. The next reply is the new model's. A session started with
-plain `claude` shows its model but cannot be switched from here.
+just answered). Tap them to switch either, to a line's newest or to any model the account
+can use; the efforts offered are those the picked model takes. A session started from the
+app switches at once, through Claude Code's own controls; one under `saarthi run` gets
+`/model`, the Enter that confirms Claude Code's *Switch model?*, and `/effort` typed at its
+terminal. Claude Code saves a typed `/model` and `/effort` as your default for new
+sessions; saarthi puts the `model` and `effortLevel` in `~/.claude/settings.json` back as
+they were, so the switch changes that session only. The next reply is the new model's. A
+session started with plain `claude` shows its model but cannot be switched from here.
 
 After a turn the empty prompt bar may show, dim, the prompt Claude Code expects next,
 *commit this*, as its own terminal does; *take* puts it in the bar to send or change. It

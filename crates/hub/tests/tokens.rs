@@ -728,3 +728,27 @@ async fn a_terminal_session_runs_under_the_node_default_or_a_named_account() {
     assert_eq!(session(&mut c, "s-term", false).await.claude_token, "personal");
     hub.stop();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn each_account_lists_its_models_from_the_models_api() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_hub, addr) =
+        HubProc::start_relaying(&dir.path().join("hub.db"), "127.0.0.1:0", TOKENS, &fake_claude_api().await);
+    let mut c = ControlServiceClient::connect(format!("http://{addr}")).await.unwrap();
+
+    let list = |name: &str| req(ListModelsRequest { claude_token: name.into() });
+    let personal = c.list_models(list("personal")).await.unwrap().into_inner();
+    assert_eq!(personal.claude_token, "personal");
+    let ids: Vec<&str> = personal.models.iter().map(|m| m.id.as_str()).collect();
+    assert_eq!(ids, ["claude-opus-5-6"], "active models only");
+    let m = &personal.models[0];
+    assert_eq!(m.display_name, "Bearer tok-personal", "asked with that account's token");
+    assert_eq!((m.line.as_str(), m.efforts.clone()), ("opus", vec!["low".to_string(), "max".to_string()]));
+
+    // None named: the first account the client may see.
+    let first = c.list_models(list("")).await.unwrap().into_inner();
+    assert_eq!(first.claude_token, "personal");
+    let err = c.list_models(list("nobody")).await.unwrap_err();
+    assert!(matches!(err.code(), tonic::Code::NotFound | tonic::Code::PermissionDenied), "{err:?}");
+}
+
