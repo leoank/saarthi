@@ -337,12 +337,14 @@
           # The guide builds and every relative link in it resolves.
           checks.docs = config.packages.docs;
 
-          # The cargo workspace's tests, on the packages' dependencies (crane); spikes/ and
-          # docs/ stay out of the source.
+          # The cargo workspace's tests, in the dev profile on dependencies of their own
+          # (crane): after a change 211 s instead of 404 in release, every test passing
+          # (EXP-20261222-hanze7); spikes/ and docs/ stay out of the source.
           checks.workspace = craneLib.cargoTest (common // {
             # The shared arguments keep the packages free of tests; this one runs them.
             doCheck = true;
-            cargoArtifacts = deps;
+            CARGO_PROFILE = "dev";
+            cargoArtifacts = craneLib.buildDepsOnly (common // { doCheck = true; CARGO_PROFILE = "dev"; });
             cargoTestExtraArgs = "--workspace";
             # The node's changes tests make a repository (ADR-0067); on macOS its background
             # shells are seen to end by lsof, which the sandbox's PATH lacks.
