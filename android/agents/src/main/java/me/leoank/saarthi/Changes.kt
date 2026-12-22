@@ -42,7 +42,7 @@ fun ChangesScreen(model: AgentsModel, nodeId: String, sessionId: String, back: (
             context,
             onHistory = { canGoBack = it },
             onLoading = { loading = it },
-        ).apply { loadUrl("${relay.origin}/s/$sessionId/files/changes") }
+        ).apply { loadUrl("${relay.origin}/s/$sessionId/changes") }
     }
     DisposableEffect(view) {
         onDispose {

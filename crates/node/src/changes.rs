@@ -3,7 +3,7 @@
 //! node itself as the local service `changes`, on a socket of its own, so the hub relays it
 //! like any other (ADR-0052). `/s/<session id>/<rest>` is `/<rest>` of a server over the
 //! git worktree the session's directory is in, or the directory itself outside git; the
-//! app opens `/s/<id>/files/changes`.
+//! app opens `/s/<id>/changes`.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -72,6 +72,11 @@ async fn dispatch(sessions: &Sessions, mut req: Request<Body>) -> Response {
         // the slash form, which the viewer's relative addresses need
         None => return Redirect::permanent(&format!("{path}/")).into_response(),
     };
+    // The view's address before yajna 0.38, which apps up to 0.28.9 open: the viewer now takes
+    // it for a directory named changes.
+    if inner == "/files/changes" {
+        return Redirect::temporary("../changes").into_response();
+    }
     let Some(dir) = sessions.directory(id).await else {
         return not_found(format!("this node knows no session {id}"));
     };
@@ -192,8 +197,12 @@ mod tests {
         assert!(s == StatusCode::OK && body.contains("+# two"), "{body}");
         let (s, body) = get(&r, "/s/s-1/api/files/render?path=my-repo/README.md").await;
         assert!(s == StatusCode::OK && body.contains("<h1>two</h1>"), "{body}");
-        let (s, body) = get(&r, "/s/s-1/files/changes").await;
+        let (s, body) = get(&r, "/s/s-1/changes").await;
         assert!(s == StatusCode::OK && body.to_lowercase().contains("<!doctype"), "{body}");
+        // where the view was, for the apps that still open it there
+        let old = Request::builder().uri("/s/s-1/files/changes").body(Body::empty()).unwrap();
+        let res = r.clone().oneshot(old).await.unwrap();
+        assert_eq!((res.status(), res.headers()["location"].to_str().unwrap()), (StatusCode::TEMPORARY_REDIRECT, "../changes"));
 
         // the bare prefix goes to its slash form; unknown sessions and other paths are refused
         assert_eq!(get(&r, "/s/s-1").await.0, StatusCode::PERMANENT_REDIRECT);
