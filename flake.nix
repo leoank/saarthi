@@ -12,6 +12,10 @@
     # The yajna CLI for the notebook under notes/ (github:leoank/yajna).
     yajna.url = "github:leoank/yajna";
     yajna.inputs.nixpkgs.follows = "nixpkgs";
+    # Builds the workspace's dependencies in a derivation of their own, shared by the
+    # packages and the tests, so a change to saarthi rebuilds saarthi alone (yajna's
+    # EXP-20261218-crmb4p).
+    crane.url = "github:ipetkov/crane";
   };
 
   outputs = inputs@{ flake-parts, ... }:
@@ -186,23 +190,26 @@
             root = ./.;
             fileset = lib.fileset.unions [ ./Cargo.toml ./Cargo.lock ./crates ./android/app/src/main/assets/demo.json ];
           };
-          # A git dependency needs its hash: the node links yajna-serve at a yajna commit
-          # (ADR-0067); bump it with that pin in crates/node/Cargo.toml.
-          cargoLock = {
-            lockFile = ./Cargo.lock;
-            outputHashes."yajna-serve-0.64.4" = "sha256-nI2i44eu/Y0OhyDmKR5jfnXc/diCJMNJTTTlWNGFLVo=";
-          };
-          # Release binaries of the workspace: `bins`, the first the package's main program.
-          # The hub's `saarthi-hub` is built on its own so its closure holds only its
-          # dependency graph; `saarthi` (what a person types) and `saarthi-node` (the daemon)
-          # come together, as a machine running sessions needs both. Tests are skipped: the
-          # hub's suite spins up a node and the node's needs a PTY; the workspace check
-          # already builds and tests everything.
-          mkBin = pname: bins: pkgs.rustPlatform.buildRustPackage {
-            inherit pname;
+          # The workspace's build with crane: what everything shares, then the dependencies
+          # alone, built once for both packages and the tests. crane fetches the git
+          # dependency (yajna-serve at a yajna commit, ADR-0067) by the rev in Cargo.lock,
+          # so it needs no hash of its own.
+          craneLib = inputs.crane.mkLib pkgs;
+          # crane vendors each crate as a symlink into the store; uniffi_bindgen's askama
+          # templates find their config through `..` from a canonical path, which a symlink
+          # breaks, so the vendored sources are copied with the links resolved.
+          vendor = craneLib.vendorCargoDeps { src = saarthiSrc; };
+          cargoVendorDir = pkgs.runCommand "saarthi-vendor" { } ''
+            cp -rL ${vendor} $out
+            chmod -R u+w $out
+            substituteInPlace $out/config.toml --replace-fail ${vendor} $out
+          '';
+          common = {
+            inherit cargoVendorDir;
+            pname = "saarthi";
             version = "0.28.8";
             src = saarthiSrc;
-            inherit cargoLock;
+            strictDeps = true;
             nativeBuildInputs = [ pkgs.protobuf pkgs.pkg-config ];
             # sqlx's query macros link the system sqlite on the build host (the hub's
             # own copy is bundled); the macOS SDK stopped providing it in nixpkgs. The
@@ -212,10 +219,20 @@
             LIBTAILSCALE_LIB_DIR = "${libtailscale}/lib";
             # The shell holder's screen (ADR-0078), linked into the node.
             LIBGHOSTTY_VT = "${libghostty-vt}";
-            cargoBuildFlags = lib.concatMap (b: [ "--bin" b ]) bins;
+            # Tests run in checks.workspace, not in the packages.
             doCheck = false;
-            meta.mainProgram = builtins.head bins;
           };
+          deps = craneLib.buildDepsOnly common;
+          # Release binaries of the workspace: `bins`, the first the package's main program.
+          # The hub's `saarthi-hub` is built on its own so its closure holds only its
+          # dependency graph; `saarthi` (what a person types) and `saarthi-node` (the daemon)
+          # come together, as a machine running sessions needs both.
+          mkBin = pname: bins: craneLib.buildPackage (common // {
+            inherit pname;
+            cargoArtifacts = deps;
+            cargoExtraArgs = "--locked " + lib.concatMapStringsSep " " (b: "--bin ${b}") bins;
+            meta.mainProgram = builtins.head bins;
+          });
         in
         {
           _module.args.pkgs = pkgs;
@@ -320,23 +337,21 @@
           # The guide builds and every relative link in it resolves.
           checks.docs = config.packages.docs;
 
-          # The cargo workspace, built and tested; spikes/ and docs/ stay out of the source.
-          checks.workspace = pkgs.rustPlatform.buildRustPackage {
-            pname = "saarthi";
-            version = "0.28.8";
-            src = lib.fileset.toSource {
-              root = ./.;
-              fileset = lib.fileset.unions [ ./Cargo.toml ./Cargo.lock ./crates ./android/app/src/main/assets/demo.json ];
-            };
-            inherit cargoLock;
-            nativeBuildInputs = [ pkgs.protobuf pkgs.pkg-config ];
-            # The node's changes tests make a repository (ADR-0067).
-            nativeCheckInputs = [ pkgs.git ];
-            buildInputs = [ pkgs.sqlite pkgs.openssl ];
-            PROTOC = "${pkgs.protobuf}/bin/protoc";
-            LIBTAILSCALE_LIB_DIR = "${libtailscale}/lib";
-            LIBGHOSTTY_VT = "${libghostty-vt}";
-          };
+          # The cargo workspace's tests, on the packages' dependencies (crane); spikes/ and
+          # docs/ stay out of the source.
+          checks.workspace = craneLib.cargoTest (common // {
+            # The shared arguments keep the packages free of tests; this one runs them.
+            doCheck = true;
+            cargoArtifacts = deps;
+            cargoTestExtraArgs = "--workspace";
+            # The node's changes tests make a repository (ADR-0067); on macOS its background
+            # shells are seen to end by lsof, which the sandbox's PATH lacks.
+            nativeBuildInputs = common.nativeBuildInputs ++ [ pkgs.git ]
+              ++ lib.optionals pkgs.stdenv.hostPlatform.isDarwin [ pkgs.lsof ];
+            # A command run through the hub starts in its user's home (exec.rs); the
+            # sandbox's HOME (/homeless-shelter) does not exist.
+            preCheck = ''export HOME="$(mktemp -d)"'';
+          });
         };
     };
 }
