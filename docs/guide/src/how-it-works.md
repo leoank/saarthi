@@ -29,12 +29,13 @@ three ways, none of which involve reading the terminal:
 - **The session registry.** Claude Code lists its running sessions under
   `~/.claude/sessions/`; the daemon reads it to find sessions that started before it did.
 
-When a permission dialog opens, the hook *waits* for the daemon's answer. The daemon
-holds it while the hub asks you. If you answer on the phone, Claude proceeds. If you
-press a key in the terminal, or nobody answers in time, the daemon lets go and the dialog
-in the terminal works as normal. While the hub cannot be reached nobody could answer, so the
-daemon lets go of what it holds after ten seconds and holds nothing more until the hub is
-back; only a session started from a client, which has no terminal, waits for it.
+When a permission dialog opens, the hook *waits* for the daemon's answer. The daemon holds
+it while the hub asks you. If you answer on the phone, Claude proceeds. If you press a key
+in the terminal, or nobody answers in time, the daemon lets go and the dialog in the
+terminal works as normal. While the hub cannot be reached nobody could answer, so the daemon
+lets go of what it holds ten seconds after it finds the hub gone (which can take it up to 25
+seconds when the network just drops) and holds nothing more until the hub is back; only a
+session started from a client, which has no terminal, waits for it.
 
 The daemon also starts sessions for you, in directories you allow, samples the machine's
 health every 30 seconds and, if you turn it on, reads your Claude rate-limit usage every five
