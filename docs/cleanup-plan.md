@@ -551,6 +551,22 @@ its own by replacing text in every line, writes the file, adds the memory, and r
   and tool payloads over 64 KiB.
 - Who may: `Resume` there and `Spawn` here, with a grant that expires.
 
+**What EXP-A2 found** ([[EXP-20261224-g67txn]], run 2026-12-24; where the text below or phase
+A's item 9 says otherwise, this holds):
+- A fork cut anywhere in a turn resumes cleanly; claude marks the open call as interrupted. A
+  working session's fork carries a warning and is not refused. The point at a turn's end is
+  still the better default, for the reader's sake.
+- Changed thinking text is not refused. The API drops, without an error, any thinking block with
+  something changed before it, so a fork that moves a path loses the old thinking; one in the same
+  directory on the same machine, its lines verbatim, keeps it and the prompt cache.
+- claude records its system prompt in the transcript (`prompt_snapshot`) and replays it on a
+  resume. When the place changes, that line and `environment` are left out and rendered afresh.
+- `forkedFrom` shows nothing in claude's own list and claude's own fork does not write it, so it is
+  not written: lineage is the hub's record alone.
+- The largest transcript on rogue is 422 MB, 1.8 GB at the peak of today's code and 14 MB line by
+  line: `Harness::restore` works line by line, so its signature is an iterator over records and not
+  a slice.
+
 **What does not hold.** Defects 15 to 18 of section 1.4, and:
 
 1. **Three code paths for one act.** Restoring a lost transcript (ADR-0059), catching one up
@@ -597,9 +613,7 @@ its own by replacing text in every line, writes the file, adds the memory, and r
   which is also what makes a fork of a running session safe. `at` names an earlier item; the
   hub cuts the records at that item's `from_record`. The clients offer *fork from here* on a turn.
 - **Lineage is recorded.** The hub stores the parent, the point, who forked and from which
-  node when it starts the session, and the node also writes the harness's own link where it
-  has one (Claude Code's `forkedFrom`), so claude's own picker shows it. Inference stays for
-  forks made at a terminal.
+  node when it starts the session. Inference stays for forks made at a terminal.
 - **A fork inherits, it does not copy.** The node marks the copied lines as held by the hub
   before it starts the session (the acked marks of ADR-0090, seeded at the fork), so they
   are never sent; the hub serves a session's events as its parent's up to the point, then

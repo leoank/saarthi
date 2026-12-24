@@ -7,7 +7,7 @@ project: PRJ-0001
 status: active
 since: ee5c77c04973fdc823a27b0510dc87467f52011a
 until: null               # the commit it finished at: yajna phase done
-commits: [1d8a27ec8fc6267a19f662da455984d8ca849643, ded0abcf22752811376f0f837bc15f57658909ff, 7faa5b0cfc8d6776a8a7e7e7d5ca4e29ae86c25e, 8b3eada68024cf9b68beab060df9c73a4fdb290f, 5b064f4bfb9b422659a7ad1664d173b584d32d47, cc6634faa2cb8ed4d5106bd7b0e37fcdad686f9d, dd8c582ef2ec4c612740575030c81e3e99b2b9e4, fb5017f60d5422790802725130e1c6b931d238e7, ba4b11a2e911abbc8965302f4367fb98f2db28cc]
+commits: [1d8a27ec8fc6267a19f662da455984d8ca849643, ded0abcf22752811376f0f837bc15f57658909ff, 7faa5b0cfc8d6776a8a7e7e7d5ca4e29ae86c25e, 8b3eada68024cf9b68beab060df9c73a4fdb290f, 5b064f4bfb9b422659a7ad1664d173b584d32d47, cc6634faa2cb8ed4d5106bd7b0e37fcdad686f9d, dd8c582ef2ec4c612740575030c81e3e99b2b9e4, fb5017f60d5422790802725130e1c6b931d238e7, ba4b11a2e911abbc8965302f4367fb98f2db28cc, d5d485e504059d8c7ae0deed60fc7d1b5af265c8, 9e1ab73c3bcb590352bde90495d143f07592cdb5, 2deff944006e6ae340f45c1f390cc020fa0bcd8e, e9116d236109eaf8f146bce6eeb56256e77cb1d3, 8a7d8d448018ede3459c770c16d757484b1dec96, e4c71834b52d61bd67bdbbdf011b07f0700d496f, a0108652b51405d8cd29ebdaceddf849d7dc234c]
 created: 2026-12-24
 author: agent:claude
 tags: []
@@ -28,16 +28,22 @@ plan's.
   Built in 1d8a27e, ded0abc, 7faa5b0, 8b3eada, 5b064f4 and cc6634f, each but 11 with a test seen
   to fail first. The hub counts as away after 10 s without a link, so a request held through a
   short drop stays answerable on the phone. The owner still looks at a quote on the phone (11).
-- [ ] A2. The deletions of 1.5 that need no decision
+- [x] A2. The deletions of 1.5 that need no decision
+  Built in d5d485e, 9e1ab73 and 2deff94. The app policies wait for D4, the unused proto fields
+  and UniFFI exports for B and C.
 - [x] A3. `changes` leaves saarthi, with its ADR (supersedes 0067) and the note to yajna
   Built in dd8c582 with ADR-0095: the app shows Changes where a node lists a service of that
   name; the note to yajna is docs/handoffs/yajna-changes.md.
-- [ ] A4. The version from one place: `xtask bump`, with a flake check
+- [x] A4. The version from one place: `xtask bump`, with a flake check
+  Built in e9116d2.
 - [ ] A5. CI on every push, `fmt` and `clippy` in the check, waits on events in place of fixed sleeps
 - [ ] A6. `.envrc`, `.gitignore`, the generated proto code committed, every crate `publish = false`
 - [ ] A7. EXP-A1, the shared tailnet crate; defect 12; its ADR and the note to sandhi
 - [ ] A8. The record: `docs/architecture.md` rewritten, the guide, the ADR index, the experiment ids in comments, the list for the owner
-- [ ] A9. EXP-A2, the fork on real machines; defects 15, 16 and 17; its ADR
+- [x] A9. EXP-A2, the fork on real machines; defects 15, 16 and 17; its ADR
+  [[EXP-20261224-g67txn]] and ADR-0096, built in e4c7183; its output resumed with the real
+  claude on ghost001 and back ([[RUN-20261224-gqg1ce]]). Beyond the three defects, claude's
+  recorded system prompt is left out when the place changes.
 
 ### B: events v2 and the harness seam
 - [ ] B1. EXP-B1, the migration reproduces the record
@@ -120,7 +126,8 @@ plan's.
 ### The cut-over (plan section 13)
 - [ ] X1. The live hub's database, on a copy, through every migration of B to D
 - [ ] X2. A rehearsal with one scratch node
-- [ ] X3. Verified by the owner: the release deployed, machines joined, the phone paired, a day of use
+- [ ] X3. Verified by the owner, for phase A: a quote's bar on the phone, and a fork between rogue and ghost001 with the deployed build
+- [ ] X4. Verified by the owner: the release deployed, machines joined, the phone paired, a day of use
 
 ## Notes
 - Built by an orchestrating session ([[AGS-20261224-fy1fj1]]) that hands items to at most two
