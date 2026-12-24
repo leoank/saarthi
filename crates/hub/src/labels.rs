@@ -152,13 +152,6 @@ impl Db {
             .bind(&text)
             .execute(&self.pool)
             .await?;
-        // A resume takes them again from the launch, where there is one.
-        sqlx::query("UPDATE launches SET labels = ?3 WHERE node_id = ?1 AND session_id = ?2")
-            .bind(node_id)
-            .bind(id)
-            .bind(&text)
-            .execute(&self.pool)
-            .await?;
         Ok(())
     }
 }

@@ -193,10 +193,6 @@ impl HubAddr {
         self.tailnet.is_some()
     }
 
-    pub fn url(&self) -> &str {
-        &self.url
-    }
-
     /// A connection to the hub. Over a tailnet, the hub's name may not resolve for a moment
     /// after a start ([[EXP-20261112-rq8kgc]]) and the caller's retry covers it.
     pub(crate) async fn dial(&self) -> Result<Channel> {

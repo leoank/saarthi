@@ -1069,14 +1069,6 @@ impl Db {
         Ok(done.rows_affected() == 1)
     }
 
-    pub async fn push_endpoints(&self) -> Result<Vec<String>> {
-        Ok(
-            sqlx::query_scalar("SELECT endpoint FROM push_endpoints ORDER BY created_ms")
-                .fetch_all(&self.pool)
-                .await?,
-        )
-    }
-
     /// Every push endpoint with the client that registered it.
     pub async fn push_endpoints_by_client(&self) -> Result<Vec<(String, String)>> {
         Ok(
