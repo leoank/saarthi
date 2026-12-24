@@ -154,6 +154,10 @@ the host, from the hub's copy of a conversation.
    system prompt and the environment claude recorded, which name the old place.
 4. It adds the memory to the project's there, overwriting nothing, and resumes.
 
+The hub waits four minutes for a fork or a resume, as the node may have the whole conversation
+to fetch; the node gives the fetch up after three, before it starts anything, so the hub's
+answer is what happened.
+
 Into the session's own directory on its own machine the lines go as they are. A working
 session can be forked; the answer's note says that the turn is cut, and what stayed behind
 when the source's node was away.
@@ -191,13 +195,14 @@ JSON as its source wrote it.
   state, a request.
 - **Commands run beside the link** (`commands.rs`), those of one session one at a time and in
   order, and no session's behind another's; a usage probe runs apart. The hub waits 15 s for an
-  answer. A command that waits 9 s for something outside the node, such as a session that
-  answers nothing or a silent shell holder, is given up, and one whose turn comes 13 s after it
-  did is not started, since the person is told that it failed. One of several steps is finished
-  once begun: starting a session, a question's keys, a model or account switch, an interrupt with
-  a prompt, a queued prompt sent. An answer of the last minute goes again on a new link. What stays possible: a command delayed on its way to the node, whose time
-  there starts late, and an answer that comes back after the 15 s. Both are carried out though
-  the hub could not say so.
+  answer, longer for a fork or a resume. A command that waits 9 s for something outside the
+  node, such as a session that answers nothing or a silent shell holder, is given up, and one
+  whose turn comes 13 s after it did is not started, since the person is told that it failed.
+  One of several steps is finished once begun: starting a session, a question's keys, a model or
+  account switch, an interrupt with a prompt, a queued prompt sent. An answer of the last minute
+  goes again on a new link. What stays possible: a command delayed on its way to the node, whose
+  time there starts late, and an answer that comes back after the 15 s. Both are carried out
+  though the hub could not say so.
 - **State is not an event.** A `Session` message carries what changes: status, permission mode,
   account, background shells, the suggested next prompt. The hub fills in the rest: who
   launched it, labels and the last reply, and the title, branch and parent from `meta`.

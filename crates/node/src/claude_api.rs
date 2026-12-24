@@ -104,6 +104,10 @@ pub fn socket_name() -> String {
     format!("claude-api-{}.sock", &id[..8])
 }
 
+/// How long a session's transcript may take to come from the hub, which waits a minute longer for
+/// what the node does with it (`CARRY_TIMEOUT` in its `live.rs`).
+const FETCH_WAIT: std::time::Duration = std::time::Duration::from_secs(3 * 60);
+
 /// The hub, for sessions under its tokens: its address and this node's token, with one
 /// connection kept for every session's requests and made again after a failure.
 pub struct HubApi {
@@ -209,6 +213,11 @@ impl HubApi {
     /// The hub's copy of another node's session, for a fork the hub sent this node
     /// (ADR-0087); `node_id` empty for this node's own.
     pub async fn transcript_of(&self, node_id: &str, session_id: &str) -> Result<Vec<String>, String> {
+        let fetched = tokio::time::timeout(FETCH_WAIT, self.fetch_transcript(node_id, session_id)).await;
+        fetched.unwrap_or_else(|_| Err(format!("it was not all here after {} s", FETCH_WAIT.as_secs())))
+    }
+
+    async fn fetch_transcript(&self, node_id: &str, session_id: &str) -> Result<Vec<String>, String> {
         // A transcript line can be large (a screenshot, a whole file): no part limit here.
         let mut client = self.client().await?.max_decoding_message_size(usize::MAX);
         let mut request = tonic::Request::new(saarthi_proto::node::v1::SessionTranscriptRequest {

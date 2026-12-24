@@ -338,6 +338,11 @@ ahead and says the memory stayed behind, and that the newest lines of the conver
 missing if they had not reached the hub. With the machine online, the fork waits up to five
 seconds for them, and says if they did not come.
 
+The new machine fetches the whole conversation from the hub first, which takes a while when it
+is long and the network slow. After three minutes it gives up and says so, and nothing was
+started. If the machine itself does not answer, the message says that the fork may still have
+been made: look for it in the list before you fork again.
+
 A session started from the app can be continued at a terminal on its machine too: end it
 here (*Kill session*), take its id with *Copy session id* in the menu, then run
 `claude --resume <id>` in its directory. Killing a session whose process is already gone

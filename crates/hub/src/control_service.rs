@@ -17,6 +17,7 @@ use tokio_stream::Stream;
 use tonic::{Request, Response, Status};
 
 use crate::authz::{Res, account_context, spawn_context};
+use crate::live::CARRY_TIMEOUT;
 use crate::node_service::Hub;
 use serde_json::json;
 
@@ -919,7 +920,7 @@ impl ControlService for Hub {
             claude_token,
             memory,
         });
-        let result = self.live.command(&r.to_node_id, &session_id, action).await?;
+        let result = self.live.command_within(&r.to_node_id, &session_id, action, CARRY_TIMEOUT).await?;
         let mut response = response(result);
         if response.get_ref().ok {
             self.db.set_session_claude_token(&r.to_node_id, &session_id, &name).await.map_err(internal)?;
@@ -1079,7 +1080,7 @@ impl ControlService for Hub {
             profile: session.profile,
             last_line_id,
         });
-        let result = self.live.command(&r.node_id, &r.session_id, action).await?;
+        let result = self.live.command_within(&r.node_id, &r.session_id, action, CARRY_TIMEOUT).await?;
         let forked = result.session_id.clone();
         // A resume keeps its session's launcher; a fork is a new session, the resumer's.
         if result.ok && !forked.is_empty() {

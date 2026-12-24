@@ -330,6 +330,14 @@ pub async fn run(route: &crate::route::Route, token: &str) -> Result<()> {
                             }
                         }
                         Some(Action::TaskOutput { node, session, task }) => fetch_output(&c, &mut state, node, session, task, &loaded_tx),
+                        // It may fetch a long conversation, for minutes: the hub says when it gives up.
+                        Some(a @ Action::Fork { .. }) => {
+                            state.say("forking…", false);
+                            let (mut c, tx) = (c.clone(), loaded_tx.clone());
+                            tokio::spawn(async move {
+                                let _ = tx.send(Loaded::Forked(call(&mut c, a).await));
+                            });
+                        }
                         Some(Action::Copy { text, what }) => copy(&mut state, &text, &what),
                         Some(a @ (Action::CopyPreview | Action::SelectPreview | Action::CopyRow { .. } | Action::SelectFrom { .. })) => copy_from(&open, &mut state, a),
                         Some(a) if hub_action(&a) => {
@@ -562,6 +570,8 @@ enum Loaded {
         key: (String, String, String),
         got: Result<(String, bool), String>,
     },
+    /// How a fork went: what to tell the person.
+    Forked(Result<String, String>),
     /// Each account's models, for the pickers (ADR-0093); an account the hub could not list
     /// is left out.
     Models(std::collections::BTreeMap<String, Vec<saarthi_core::models::ModelInfo>>),
@@ -598,6 +608,8 @@ fn apply_loaded(state: &mut State, l: Loaded) {
         Loaded::Output { node, session, task, got } => state.output_arrived(node, session, task, got),
         Loaded::Sheet { key, got } => state.sheet_arrived(key, got),
         Loaded::Models(m) if !m.is_empty() => state.models = m,
+        Loaded::Forked(Ok(done)) => state.say(done, false),
+        Loaded::Forked(Err(e)) => state.say(e, true),
         Loaded::Reloaded(got) => {
             state.reloading_since = None;
             let ok = got.is_ok();
@@ -692,7 +704,7 @@ async fn act_with_hub(
                 Ok(Ok(r)) => state
                     .say(if r.note.is_empty() { "resumed".to_string() } else { format!("resumed: {}", r.note) }, false),
                 Ok(Err(e)) => state.say(e.to_string(), true),
-                Err(_) => state.say("the hub did not answer in time", true),
+                Err(_) => state.say("no answer yet: it may still resume, so look before you ask again", true),
             }
         }
         Action::Health { node } => {
