@@ -188,7 +188,9 @@ impl Wrappers {
 
     async fn save_switches(&self) {
         let Some(file) = self.switch_file.get() else { return };
-        let json = serde_json::to_vec(&*self.switched.lock().await).unwrap_or_default();
+        // Held until the file is there: two sessions may be moved at once.
+        let switched = self.switched.lock().await;
+        let json = serde_json::to_vec(&*switched).unwrap_or_default();
         let tmp = file.with_extension("json.tmp");
         if std::fs::write(&tmp, json).is_ok() {
             let _ = std::fs::rename(&tmp, file);

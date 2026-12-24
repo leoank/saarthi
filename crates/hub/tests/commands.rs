@@ -1,0 +1,157 @@
+//! What becomes of the hub's commands at a node when one of them waits for something that never
+//! answers, and when the link goes: the hub waits so long for each (`live.rs`), and what it tells
+//! the person has to be what happened.
+
+mod common;
+
+use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use common::{HubProc, NodeProc, req, start_node, start_spawning_node};
+use saarthi_proto::control::v1::control_service_client::ControlServiceClient;
+use saarthi_proto::control::v1::*;
+use tonic::transport::Channel;
+
+const HOLD: Duration = Duration::from_secs(60);
+
+type Client = ControlServiceClient<Channel>;
+
+/// The hub's id of its one node, once linked.
+async fn linked(c: &mut Client) -> String {
+    loop {
+        let nodes = c.list_nodes(req(ListNodesRequest {})).await.unwrap().into_inner().nodes;
+        if let Some(n) = nodes.into_iter().find(|n| n.connected) {
+            return n.id;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+/// A shell holder that takes a call and says nothing, in the place of the node's.
+async fn silent_holder(node: &NodeProc) -> tokio::net::UnixListener {
+    while !node.shells.exists() {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    std::fs::remove_file(&node.shells).unwrap();
+    tokio::net::UnixListener::bind(&node.shells).unwrap()
+}
+
+/// Behind a shell holder that says nothing, a command is still answered while the hub waits for
+/// it, and one of a session does not wait at all.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_silent_shell_holder_does_not_keep_the_commands_behind_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let (hub, addr) = HubProc::start(&dir.path().join("hub.db"), "127.0.0.1:0");
+    let node = start_node(&addr, "t-node", &dir.path().join(".claude"), HOLD).await;
+    let mut c = ControlServiceClient::connect(format!("http://{addr}")).await.unwrap();
+    let node_id = linked(&mut c).await;
+    let silent = silent_holder(&node).await;
+
+    let shells = tokio::spawn({
+        let (mut c, node_id) = (c.clone(), node_id.clone());
+        async move { c.list_shells(req(ListShellsRequest { node_id })).await }
+    });
+    let _held = silent.accept().await.unwrap();
+    // Of the node, as the shells are: it keeps its turn behind them.
+    let next = tokio::spawn({
+        let (mut c, node_id) = (c.clone(), node_id.clone());
+        async move { c.set_keep_awake(req(SetKeepAwakeRequest { node_id, on: false })).await }
+    });
+    // Of a session: a permission dialog's answer.
+    let hook = serde_json::json!({"session_id": "s1", "hook_event_name": "PermissionRequest", "cwd": "/tmp",
+        "tool_name": "Bash", "tool_input": {"command": "ls"}});
+    let hooks = node.hooks;
+    let dialog = tokio::spawn(async move {
+        let r = reqwest::Client::new().post(format!("http://{hooks}/hook")).json(&hook).send().await.unwrap();
+        r.json::<serde_json::Value>().await.unwrap()
+    });
+    let held = loop {
+        if let Some(p) = node.pending.snapshot().await.pop() {
+            break p.id;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    };
+    let allow = ResolveRequest {
+        node_id,
+        resolution: Some(saarthi_proto::event::v1::Resolution {
+            pending_id: held,
+            decision: Some(saarthi_proto::event::v1::resolution::Decision::Allow(Default::default())),
+        }),
+    };
+    let asked = Instant::now();
+    let r = loop {
+        // Until the hub has the request from the node.
+        match c.resolve(req(allow.clone())).await {
+            Err(e) if e.code() == tonic::Code::NotFound => tokio::time::sleep(Duration::from_millis(10)).await,
+            r => break r.expect("the permission's answer waited for the shells").into_inner(),
+        }
+    };
+    assert!(r.ok, "{}", r.error);
+    assert!(asked.elapsed() < Duration::from_secs(5), "{:?}", asked.elapsed());
+    assert_eq!(dialog.await.unwrap()["hookSpecificOutput"]["decision"]["behavior"], "allow");
+
+    assert!(next.await.unwrap().expect("the command behind the shells").into_inner().ok);
+    // The node itself says that the holder did not answer.
+    let e = shells.await.unwrap().unwrap_err();
+    assert_eq!(e.code(), tonic::Code::FailedPrecondition, "{e:?}");
+    hub.stop();
+}
+
+/// Logs every input line, and answers a prompt but no control request.
+const NO_ANSWERS: &str = r#"#!/bin/sh
+while IFS= read -r line; do
+  echo "$line" >> LOG
+  case "$line" in
+    *'"type":"user"'*) echo '{"type":"result","subtype":"success"}' ;;
+  esac
+done
+"#;
+
+/// A prompt behind commands their session does not answer: what the hub says of it is what
+/// became of it, so that sending again what it says failed does not make two.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_prompt_said_to_have_failed_is_not_delivered_later() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let (log, fake): (PathBuf, PathBuf) = (root.join("log"), root.join("claude"));
+    std::fs::write(&fake, NO_ANSWERS.replace("LOG", &format!("'{}'", log.display()))).unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let work = root.join("work");
+    std::fs::create_dir_all(&work).unwrap();
+    let (hub, addr) = HubProc::start(&root.join("hub.db"), "127.0.0.1:0");
+    let _node = start_spawning_node(
+        &addr,
+        "t-node",
+        &root.join(".claude"),
+        HOLD,
+        &fake.to_string_lossy(),
+        std::slice::from_ref(&work),
+        Default::default(),
+    )
+    .await;
+    let mut c = ControlServiceClient::connect(format!("http://{addr}")).await.unwrap();
+    let node_id = linked(&mut c).await;
+    let spawn = SpawnRequest { node_id: node_id.clone(), cwd: work.to_string_lossy().into(), ..Default::default() };
+    let session_id = c.spawn(req(spawn)).await.unwrap().into_inner().session_id;
+
+    let mode = tokio::spawn({
+        let (mut c, node_id, session_id) = (c.clone(), node_id.clone(), session_id.clone());
+        async move {
+            c.set_permission_mode(req(SetPermissionModeRequest { node_id, session_id, mode: "plan".into() })).await
+        }
+    });
+    let log_has = |text: &str| std::fs::read_to_string(&log).unwrap_or_default().contains(text);
+    while !log_has("set_permission_mode") {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let prompt = PromptRequest { node_id, session_id, text: "PROMPT-ONE".into(), ..Default::default() };
+    let r = c.prompt(req(prompt)).await;
+    let said = r.as_ref().is_ok_and(|r| r.get_ref().ok);
+    // The hub gives up after 15 s; a node that does not know it delivered this at 20.
+    tokio::time::sleep(Duration::from_secs(if said { 1 } else { 8 })).await;
+    assert_eq!(log_has("PROMPT-ONE"), said, "the hub said: {r:?}");
+    assert!(said, "{r:?}");
+    assert!(!mode.await.unwrap().unwrap().into_inner().ok);
+    hub.stop();
+}
