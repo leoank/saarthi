@@ -12,7 +12,8 @@ author: agent:claude
 protocols: []
 materials: []
 tags: []
-review: pending
+review: approved
+approval: {by: ank, on: 2026-12-24, in: REV-20261214-rkgzms}
 asks: Can the hub's API relay read each answer's message id and usage, for exact per-account accounting
 found: 'positive (draft): a gzip event stream whose message_start names the transcript''s id, so the relay can record the account per answer if it decompresses a copy'
 ---

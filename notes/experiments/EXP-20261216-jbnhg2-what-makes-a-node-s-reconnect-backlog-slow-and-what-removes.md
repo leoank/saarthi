@@ -12,7 +12,8 @@ author: agent:claude
 protocols: []
 materials: []
 tags: []
-review: pending
+review: approved
+approval: {by: ank, on: 2026-12-24, in: REV-20261214-rkgzms}
 asks: What makes a node's reconnect backlog slow, and what removes it
 found: 'positive (draft): a restart resends 831 MB the hub has, while the node and hub drain 6,000+ events/s locally, so the node must not resend; the slow path to ghost001 is open'
 ---

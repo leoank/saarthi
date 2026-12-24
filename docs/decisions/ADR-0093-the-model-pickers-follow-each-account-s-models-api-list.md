@@ -1,6 +1,6 @@
 # ADR-0093: The model pickers follow each account's Models API list
 
-Status: proposed
+Status: accepted (ank, 2026-12-24)
 Date: 2026-12-22
 
 ## Context

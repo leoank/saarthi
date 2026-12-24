@@ -12,7 +12,8 @@ author: agent:claude
 protocols: []
 materials: []
 tags: []
-review: pending
+review: approved
+approval: {by: ank, on: 2026-12-24}
 asks: A PermissionRequest hook given only through --settings is asked once per request and decides, even with a project copy, and both the skip flag and --permission-mode bypassPermissions run unasked
 found: positive (ADR-0037)
 ---

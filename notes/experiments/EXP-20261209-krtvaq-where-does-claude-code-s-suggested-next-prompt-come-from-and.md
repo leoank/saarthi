@@ -12,7 +12,8 @@ author: agent:claude
 protocols: []
 materials: []
 tags: [tui, android, claude-code, prompt-suggestion]
-review: pending
+review: approved
+approval: {by: ank, on: 2026-12-24}
 asks: Where Claude Code's suggested next prompt comes from, and whether a node can read it
 found: 'positive (draft): a request of its own after each turn, on only with `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=1` here; a headless session with `--prompt-suggestions` writes a `prompt_suggestion` message, a terminal one fires a `SubagentStop` hook with the suggestion as its last message'
 ---

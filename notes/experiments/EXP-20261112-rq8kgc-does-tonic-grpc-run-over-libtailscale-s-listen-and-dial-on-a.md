@@ -12,7 +12,8 @@ author: agent:claude
 protocols: []
 materials: []
 tags: [tailnet, phase-3]
-review: pending
+review: approved
+approval: {by: ank, on: 2026-12-24}
 asks: tonic gRPC over libtailscale's listen and dial, two identities in one process, peers named from status_json, no fds leaking into children
 found: positive on darwin and aarch64-linux, the first dial after a keyless restart needing one retry (ADR-0048)
 ---

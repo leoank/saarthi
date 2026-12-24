@@ -12,7 +12,8 @@ author: agent:claude
 protocols: []
 materials: []
 tags: []
-review: pending
+review: approved
+approval: {by: ank, on: 2026-12-24}
 asks: Can the hub authorize every control call with Cedar
 found: 'positive: one schema holds people, device clients, apps held to a grant, shared and embedded nodes and labels as tags, 59 cases decide as intended, a decision takes about 14 µs, entities kept live (lists narrow by query first at large sizes)'
 ---

@@ -1,6 +1,6 @@
 # ADR-0090: A node resends only the transcript lines the hub has not acknowledged
 
-Status: proposed
+Status: accepted (ank, 2026-12-24)
 Date: 2026-12-16
 
 ## Context

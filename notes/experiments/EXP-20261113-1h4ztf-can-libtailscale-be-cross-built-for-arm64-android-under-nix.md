@@ -12,7 +12,8 @@ author: agent:claude
 protocols: []
 materials: []
 tags: [tailnet, phase-3, android]
-review: pending
+review: approved
+approval: {by: ank, on: 2026-12-24}
 asks: libtailscale cross-built for arm64 Android under Nix, carrying the app's gRPC to a hub with no Tailscale app
 found: positive once built as a c-shared library with a getifaddrs netmon getter and TS_LOGS_DIR set from Go (ADR-0049)
 ---

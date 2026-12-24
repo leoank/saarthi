@@ -12,7 +12,8 @@ author: agent:claude
 protocols: []
 materials: []
 tags: [prompts, pty, wrapper, phase-1.5]
-review: pending
+review: approved
+approval: {by: ank, on: 2026-12-24}
 asks: Does a prompt typed into the wrapper's PTY arrive as a plain user turn and queue when busy
 found: yes to both, and it is not held in bypass mode, so ADR-0027 needs no wait-for-Stop fallback
 ---

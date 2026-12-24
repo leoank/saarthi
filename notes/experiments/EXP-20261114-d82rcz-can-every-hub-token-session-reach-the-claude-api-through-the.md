@@ -12,7 +12,8 @@ author: agent:claude
 protocols: []
 materials: []
 tags: []
-review: pending
+review: approved
+approval: {by: ank, on: 2026-12-24}
 asks: Every hub-token session reaching the Claude API through the hub
 found: 'positive: the TUI works with a dummy token, a hub away up to 90 s costs one retry, a request is the whole context (0.6 MB median) (ADR-0051)'
 ---

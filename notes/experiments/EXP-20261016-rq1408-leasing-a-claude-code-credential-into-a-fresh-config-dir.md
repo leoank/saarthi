@@ -13,7 +13,8 @@ author: ank
 protocols: []
 materials: []
 tags: [credentials, phase-0, leasing]
-review: pending
+review: approved
+approval: {by: ank, on: 2026-12-24}
 asks: Can a Claude Code credential be leased into a fresh config dir, and does a refresh rotate it
 found: 'yes: the file is used and the keychain ignored, but a refresh rotates and revokes the old pair, so each concurrent store needs its own login (ADR-0018, later ADR-0039)'
 ---

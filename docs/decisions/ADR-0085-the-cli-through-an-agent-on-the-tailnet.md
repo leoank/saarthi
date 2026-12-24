@@ -1,6 +1,6 @@
 # ADR-0085: The CLI reaches the hub through an agent on its tailnet
 
-Status: proposed
+Status: accepted (ank, 2026-12-24)
 Date: 2026-12-11
 
 ## Context

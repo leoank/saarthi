@@ -97,18 +97,18 @@ spawns, with the owner's answers of 2026-11-07.
 | [ADR-0080](ADR-0080-the-node-as-a-library.md) | The node as a library | accepted |
 | [ADR-0081](ADR-0081-authorization-with-cedar.md) | Authorization with Cedar | accepted |
 | [ADR-0082](ADR-0082-identity-and-secrets.md) | Identity and secrets | accepted |
-| [ADR-0083](ADR-0083-a-terminal-app-sharing-the-app-s-logic-through-the-core.md) | A terminal app with conversations, sharing the app's logic through the core | proposed |
-| [ADR-0084](ADR-0084-ssh-and-scp-through-the-hub.md) | ssh and scp through the hub: `saarthi connect` and `saarthi cp`, over the terminal relay and a new `Exec` relay | proposed |
-| [ADR-0085](ADR-0085-the-cli-through-an-agent-on-the-tailnet.md) | The CLI reaches the hub through an agent holding its own tailnet identity, by default; `--direct` for the local network | proposed |
-| [ADR-0086](ADR-0086-a-session-switches-account-between-requests.md) | A session switches Claude account between two requests, through the hub's relay; the hub records each account's span | proposed |
-| [ADR-0087](ADR-0087-a-session-forks-onto-another-machine.md) | A session forks onto another machine from the hub's copy, its directory and home moved in every line and its project memory carried | proposed |
-| [ADR-0088](ADR-0088-labels-as-tags-and-statistics-from-the-hubs-record.md) | Labels are the tags, set on any session and given by directory rules; statistics by project, account, model and more from per-message rows the hub keeps | proposed |
+| [ADR-0083](ADR-0083-a-terminal-app-sharing-the-app-s-logic-through-the-core.md) | A terminal app with conversations, sharing the app's logic through the core | accepted |
+| [ADR-0084](ADR-0084-ssh-and-scp-through-the-hub.md) | ssh and scp through the hub: `saarthi connect` and `saarthi cp`, over the terminal relay and a new `Exec` relay | accepted |
+| [ADR-0085](ADR-0085-the-cli-through-an-agent-on-the-tailnet.md) | The CLI reaches the hub through an agent holding its own tailnet identity, by default; `--direct` for the local network | accepted |
+| [ADR-0086](ADR-0086-a-session-switches-account-between-requests.md) | A session switches Claude account between two requests, through the hub's relay; the hub records each account's span | accepted |
+| [ADR-0087](ADR-0087-a-session-forks-onto-another-machine.md) | A session forks onto another machine from the hub's copy, its directory and home moved in every line and its project memory carried | accepted |
+| [ADR-0088](ADR-0088-labels-as-tags-and-statistics-from-the-hubs-record.md) | Labels are the tags, set on any session and given by directory rules; statistics by project, account, model and more from per-message rows the hub keeps | accepted |
 | [ADR-0089](ADR-0089-drafts-kept-on-the-hub.md) | A session's draft prompt is kept on the hub, one per session, shared live by every client, the last write winning; Ctrl-E edits it in `$EDITOR` in the TUI | accepted |
-| [ADR-0090](ADR-0090-a-node-resends-only-the-transcript-lines-the-hub-lacks.md) | A node remembers how far the hub has acknowledged each transcript and, restarted, resends only the lines past it | proposed |
-| [ADR-0091](ADR-0091-an-open-question-is-answered-by-keys-at-a-wrapped-terminal.md) | A question whose hold has ended is found in the transcript and answered from the TUI and the app by the node typing into Claude Code's dialog at a `saarthi run` terminal | proposed |
-| [ADR-0092](ADR-0092-each-answer-is-charged-to-the-account-the-relay-saw-serve-it.md) | The hub's relay records the account that served each answer by its request id, which the transcript names too; statistics charge answers by it, switch times as the fallback | proposed |
-| [ADR-0093](ADR-0093-the-model-pickers-follow-each-account-s-models-api-list.md) | The hub serves each account's models from the Models API; the pickers offer the aliases and every active model with its efforts; a typed switch is confirmed and leaves the user's default alone | proposed |
-| [ADR-0094](ADR-0094-the-node-s-heavy-parts-are-cargo-features.md) | libtailscale, yajna-serve, the sandbox and libghostty-vt are features of `saarthi-node`, all on for the daemon; an app embeds the node with `default-features = false` and names what it wants | proposed |
+| [ADR-0090](ADR-0090-a-node-resends-only-the-transcript-lines-the-hub-lacks.md) | A node remembers how far the hub has acknowledged each transcript and, restarted, resends only the lines past it | accepted |
+| [ADR-0091](ADR-0091-an-open-question-is-answered-by-keys-at-a-wrapped-terminal.md) | A question whose hold has ended is found in the transcript and answered from the TUI and the app by the node typing into Claude Code's dialog at a `saarthi run` terminal | accepted |
+| [ADR-0092](ADR-0092-each-answer-is-charged-to-the-account-the-relay-saw-serve-it.md) | The hub's relay records the account that served each answer by its request id, which the transcript names too; statistics charge answers by it, switch times as the fallback | accepted |
+| [ADR-0093](ADR-0093-the-model-pickers-follow-each-account-s-models-api-list.md) | The hub serves each account's models from the Models API; the pickers offer the aliases and every active model with its efforts; a typed switch is confirmed and leaves the user's default alone | accepted |
+| [ADR-0094](ADR-0094-the-node-s-heavy-parts-are-cargo-features.md) | libtailscale, yajna-serve, the sandbox and libghostty-vt are features of `saarthi-node`, all on for the daemon; an app embeds the node with `default-features = false` and names what it wants | accepted |
 
 Each record:
 

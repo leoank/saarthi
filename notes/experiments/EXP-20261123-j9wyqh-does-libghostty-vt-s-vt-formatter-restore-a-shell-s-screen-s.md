@@ -12,7 +12,8 @@ author: agent:claude
 protocols: []
 materials: []
 tags: []
-review: pending
+review: approved
+approval: {by: ank, on: 2026-12-24}
 asks: libghostty-vt's VT formatter restoring a shell's screen in a fresh terminal
 found: 'positive: screen, scrollback and cursor restore exactly, and the alternate screen too once the holder keeps the primary screen from when a program entered it (ADR-0078)'
 ---

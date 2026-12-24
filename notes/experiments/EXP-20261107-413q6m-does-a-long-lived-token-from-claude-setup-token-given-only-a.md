@@ -12,7 +12,8 @@ author: agent:claude
 protocols: []
 materials: []
 tags: [confinement, phase-3, credentials]
-review: pending
+review: approved
+approval: {by: ank, on: 2026-12-24}
 asks: A claude setup-token token alone, with an empty config dir, runs turns and resumes, reports rate limits and leaves the keychain and the owner's login alone
 found: positive (ADR-0038, ADR-0039)
 ---

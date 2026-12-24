@@ -13,7 +13,8 @@ author: agent:claude
 protocols: []
 materials: []
 tags: [intervention, phase-1, wrapper, questions, prompts, interrupt]
-review: pending
+review: approved
+approval: {by: ank, on: 2026-12-24}
 asks: Does intervention work in an interactive session under rc2s2 run
 found: 'yes: question answers, keystroke release (Enter, Escape, 2), socket prompts, interrupt with follow-up and kill all land, though interrupts and terminal refusals fire no Stop'
 ---

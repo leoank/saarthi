@@ -1,6 +1,6 @@
 # ADR-0083: A terminal app with conversations, sharing the app's logic through the core
 
-Status: proposed
+Status: accepted (ank, 2026-12-24)
 Date: 2026-12-09
 
 ## Context

@@ -12,7 +12,8 @@ author: agent:claude
 protocols: []
 materials: []
 tags: []
-review: pending
+review: approved
+approval: {by: ank, on: 2026-12-24}
 asks: 'Does ANTHROPIC_MODEL set a hub-token session''s model, below --model and above the user''s settings?'
 found: '`ANTHROPIC_MODEL` sets a hub-token session''s main model in `-p` mode and at a terminal, below `--model` and above a `model` in settings: `saarthi run` can give an account''s default model that way'
 ---

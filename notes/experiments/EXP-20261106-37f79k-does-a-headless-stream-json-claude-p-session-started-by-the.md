@@ -12,7 +12,8 @@ author: agent:claude
 protocols: []
 materials: []
 tags: []
-review: pending
+review: approved
+approval: {by: ank, on: 2026-12-24}
 asks: A spawned stream-json claude -p is in the registry at once (status stuck busy, so idle/busy come from the stream), stops a turn on an interrupt control request and exits 0 on closed stdin
 found: positive (ADR-0034)
 ---

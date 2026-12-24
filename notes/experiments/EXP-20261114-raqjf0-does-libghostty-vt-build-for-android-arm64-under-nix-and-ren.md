@@ -12,7 +12,8 @@ author: agent:claude
 protocols: []
 materials: []
 tags: [terminal, app, android]
-review: pending
+review: approved
+approval: {by: ank, on: 2026-12-24}
 asks: libghostty-vt built for Android arm64 under Nix, drawing a shell on the phone
 found: 'positive: builds unpatched, takes output in at 91 MB/s and draws a flood at 60 fps where Termux''s library manages 0.5 MB/s (ADR-0054)'
 ---

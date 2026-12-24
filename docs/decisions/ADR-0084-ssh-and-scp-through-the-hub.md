@@ -1,6 +1,6 @@
 # ADR-0084: ssh and scp through the hub
 
-Status: proposed
+Status: accepted (ank, 2026-12-24)
 Date: 2026-12-10
 
 ## Context

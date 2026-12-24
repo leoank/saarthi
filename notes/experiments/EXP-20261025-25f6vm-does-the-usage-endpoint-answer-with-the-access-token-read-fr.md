@@ -12,7 +12,8 @@ author: agent:claude
 protocols: []
 materials: []
 tags: [usage, credentials, keychain, phase-1.5]
-review: pending
+review: approved
+approval: {by: ank, on: 2026-12-24}
 asks: Does the usage endpoint answer with the keychain token read only, without disturbing the login
 found: yes, with no prompt and the login intact across a refresh, but it returns 429 to once-a-minute polls, so the poller runs every five minutes and backs off (ADR-0030)
 ---

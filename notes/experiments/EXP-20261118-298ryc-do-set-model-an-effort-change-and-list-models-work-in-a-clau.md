@@ -12,7 +12,8 @@ author: agent:claude
 protocols: []
 materials: []
 tags: []
-review: pending
+review: approved
+approval: {by: ank, on: 2026-12-24}
 asks: set_model, an effort change and list_models in a claude -p stream-json session
 found: 'positive: all work, effort through apply_flag_settings, each reply''s transcript line records model and effort (phase item 18)'
 ---

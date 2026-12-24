@@ -12,7 +12,8 @@ author: agent:claude
 protocols: []
 materials: []
 tags: [questions, bypass, hooks, phase-1.5]
-review: pending
+review: approved
+approval: {by: ank, on: 2026-12-24}
 asks: Does PermissionRequest fire for AskUserQuestion in a bypass-permissions session
 found: it does, so the hypothesis failed and no PreToolUse hold is needed; the missed question was the node not forwarding that evening
 ---

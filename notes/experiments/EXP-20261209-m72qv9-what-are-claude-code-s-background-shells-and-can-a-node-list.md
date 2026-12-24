@@ -12,7 +12,8 @@ author: agent:claude
 protocols: []
 materials: []
 tags: [tui, android, claude-code, background-shells]
-review: pending
+review: approved
+approval: {by: ank, on: 2026-12-24}
 asks: What Claude Code's background shells are and what a node can do with them
 found: 'positive (draft): listed in a headless session''s stream and every session''s `Stop` hook, output in a file and by the SDK''s `get_task_output`, stopped by the SDK''s `stop_task` (a terminal session only by asking Claude)'
 ---

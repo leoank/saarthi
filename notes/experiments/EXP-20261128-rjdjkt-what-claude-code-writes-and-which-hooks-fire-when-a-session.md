@@ -12,7 +12,8 @@ author: agent:claude
 protocols: []
 materials: []
 tags: [compaction, hooks, await-turn]
-review: pending
+review: approved
+approval: {by: ank, on: 2026-12-24}
 asks: What a compaction writes and which hooks it fires
 found: 'positive (draft): a `/compact` fires PreCompact, SessionStart and PostCompact but no Stop, so it never ends a turn or becomes `AwaitTurn`''s reply, and its summary is only on the `user` line with `isCompactSummary`'
 ---

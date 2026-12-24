@@ -13,7 +13,8 @@ author: agent:claude
 protocols: []
 materials: []
 tags: [intervention, phase-1, node, hub, permissions]
-review: pending
+review: approved
+approval: {by: ank, on: 2026-12-24}
 asks: Do held permission requests resolve from a client against real Claude Code
 found: 'yes in -p turns: allow runs the tool, deny stops it and the model quotes the message, an ignored request times out to a refusal (ADR-0013)'
 ---

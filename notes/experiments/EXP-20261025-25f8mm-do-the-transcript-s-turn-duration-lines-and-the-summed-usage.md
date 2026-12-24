@@ -12,7 +12,8 @@ author: agent:claude
 protocols: []
 materials: []
 tags: [usage, turn-time, cost, phase-1.5]
-review: pending
+review: approved
+approval: {by: ank, on: 2026-12-24}
 asks: Do turn_duration lines and summed usage match /cost
 found: one turn_duration per completed turn (within 40 ms of the hooks), none for an interrupted one; totals match the transcript, while /cost adds tokens of interrupted requests
 ---

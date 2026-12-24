@@ -12,7 +12,7 @@ head: 5c4388019f7029e1ab1087c83556cdeed87b4dce
 rounds: [76f27e253676fe3d8fa8407a5d069a5c103dc907, 9f4335efba2677b8d45af235e45344c25338496e, 7807c51428d350b5f98d327c257f433de291366d, 28ccbab8222accdd69f7134f4421dc134d637312, 9fad5fe3e3e0ea3e77b108097286f45f7f2a013e, 805ba711392e1da7bdfc886d85b1e44d71ffb0f5, 50cd53bc18d2131df2696796d7c7d3d3f8735e25, 48dc5c8e124a65e431061f6d4dd95feba0733f83, 9d6496ad3b81f230f83b1ed0bc779be4f5333965, 3565b3449b68812990cf3371713d414d57a3f653, cf3e15c185e8d03bfc8c61273452b63d77002069, 4c46d21040e5b7911e0ad460e05ff3a2ee332da0, 2016a9e7b7605ff3c1b4b1c79f334d62ebb4f669, 15a76f1ceb6d229ea49b850317f483ba8a7485f5, 8d2a828d4c7ac149389682b03af661a747434b96, 7a3fe6dfbac866db293687ae3a1cb264812da889, d1297eb6828b9be372bb004db3f21a367a44c637, bb62e424140fcaf7af9a8f9ca8c7289875ce4029, 8a22cdc40ce4b4f4319331e97eab876d456ca40d, 1ceecce1964fb782e777e71834d12e2cc41781dc, 329f498784125c5dc8213c682bfe8120ae7f2902]
 paths: []
 about: []             # the pages it is about: experiments, runs, a project
-status: open              # open | changes_requested | approved | merged | closed
+status: approved          # open | changes_requested | approved | merged | closed
 created: 2026-12-14
 author: agent:claude
 ---
@@ -24,6 +24,7 @@ author: agent:claude
 - 2026-12-16 12:43 agent:claude-reviewer pre-reviewed at 8d2a828: 11 thread(s) raised, 11 settled, nothing left for the human; Second pass on items 5 to 9. I read fix 8d2a828 and review record a7a0a49 (which claims 8d2a828 on the phase), checked the app's interrupt and resume paths for the draft race, and ran the hub's drafts test and the saarthi crate's tests (all pass). T8 to T11 all hold and are resolved, and no thread is left open. For the human: the owner's item 4 checks (a draft handed between phone and TUI), and the 0.28.0 release, which tells a hub with drafts from one without.
 - 2026-12-16 15:33 agent:claude-reviewer pre-reviewed at 7a3fe6d: 18 thread(s) raised, 11 settled, left for the human: T12, T13, T14, T15, T16, T17, T18; Second-round pass over 8d2a828..7a3fe6d, the TUI items 10 to 14 and the Esc/Ctrl-L change. I read the mod.rs, state.rs, view.rs, session.rs and tui.md diffs against OpenedSession, and the 19 TUI tests pass. The copy, picker and fold work is sound and tested. The preview stream (T17, T18, T13) and the background output fetch (T15) still have state and event-loop defects, and the Home then PgUp overflow (T12) panics in debug builds. Look first at T12, T17 and T14 (Tab can no longer leave Agents, and the guide's line on Tab is now wrong).
 - 2026-12-16 15:39 agent:claude-reviewer pre-reviewed at d1297eb: 18 thread(s) raised, 18 settled, nothing left for the human; Second pass on d1297eb: I read the fix for each of T12 to T18 in mod.rs, state.rs, view.rs, session.rs and tui.md. The 19 TUI tests pass. All seven fixes hold and are resolved. Every thread is now settled, so the human's attention belongs on the live checks: the preview following a busy session, and OSC 52 through ssh and tmux under phase item 4.
+- 2026-12-24 14:26 ank approved
 
 ## Threads
 

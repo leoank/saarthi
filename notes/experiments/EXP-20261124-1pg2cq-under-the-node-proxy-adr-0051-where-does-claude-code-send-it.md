@@ -12,7 +12,8 @@ author: agent:claude
 protocols: []
 materials: []
 tags: []
-review: pending
+review: approved
+approval: {by: ank, on: 2026-12-24}
 asks: Under the node's proxy, Claude Code sends only `/v1/messages` through it
 found: 'its account, settings and start-up calls go straight to Anthropic with the dummy token, so letting `/api/` paths through the proxy (or faking them there) would change nothing; and a hub token is refused the profile (scope) and managed settings (404), answered only on policy limits, which carry no default model: a hub-token session gets Claude Code''s default model unless saarthi names one'
 ---

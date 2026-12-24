@@ -12,7 +12,8 @@ author: agent:claude
 protocols: []
 materials: []
 tags: [credentials, phase-2]
-review: pending
+review: approved
+approval: {by: ank, on: 2026-12-24}
 asks: 'One setup-token shared by three sessions on rogue for four hours: 72 turns, none failed'
 found: active, the second machine's half still to run
 ---

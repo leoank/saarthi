@@ -1,6 +1,6 @@
 # ADR-0091: A question whose hold has ended is answered by keys at a `saarthi run` terminal
 
-Status: proposed
+Status: accepted (ank, 2026-12-24)
 Date: 2026-12-16
 
 ## Context

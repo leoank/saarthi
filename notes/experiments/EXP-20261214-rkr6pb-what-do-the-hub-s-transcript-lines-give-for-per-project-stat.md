@@ -8,7 +8,8 @@ status: concluded         # planned | active | paused | concluded | abandoned
 outcome: positive         # null | positive | negative | inconclusive | infra
 influenced_by: []
 created: 2026-12-14
-review: pending
+review: approved
+approval: {by: ank, on: 2026-12-24, in: REV-20261214-rkgzms}
 author: agent:claude
 protocols: []
 materials: []

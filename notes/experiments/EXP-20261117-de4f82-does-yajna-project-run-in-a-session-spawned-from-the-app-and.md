@@ -12,7 +12,8 @@ author: agent:claude
 protocols: []
 materials: []
 tags: []
-review: pending
+review: approved
+approval: {by: ank, on: 2026-12-24}
 asks: /yajna:project spawned from the app
 found: 'positive: it runs, its interview first as plain-text messages since -p lacks AskUserQuestion (ADR-0060), then as held questions through the node''s question tool (ADR-0061)'
 ---

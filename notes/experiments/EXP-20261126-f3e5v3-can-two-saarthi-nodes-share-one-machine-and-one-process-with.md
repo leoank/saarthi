@@ -12,7 +12,8 @@ author: agent:claude
 protocols: []
 materials: []
 tags: []
-review: pending
+review: approved
+approval: {by: ank, on: 2026-12-24}
 asks: Can two saarthi nodes share one machine and one process
 found: 'positive, with three changes: the tailnet statics in `link.rs` become the node''s, each node gets paths of its own (a second daemon on the defaults silently takes the first''s wrapper socket), and an embedded node does not scan the registry and runs its sessions in a Claude dir of its own (two nodes on one dir list every session twice and upload the same transcripts twice)'
 ---

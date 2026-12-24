@@ -12,7 +12,8 @@ author: agent:claude
 protocols: []
 materials: []
 tags: []
-review: pending
+review: approved
+approval: {by: ank, on: 2026-12-24}
 asks: Can the hub serve its admin page over HTTPS under a name a browser trusts, so a passkey registers and signs in (ADR-0082)
 found: 'concluded positive (draft): on the owner''s Mac and phone, a tailnet certificate served from files, a passkey registered and signed in with no name on each'
 ---

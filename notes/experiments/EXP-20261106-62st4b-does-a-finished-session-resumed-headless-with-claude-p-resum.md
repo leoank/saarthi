@@ -12,7 +12,8 @@ author: agent:claude
 protocols: []
 materials: []
 tags: []
-review: pending
+review: approved
+approval: {by: ank, on: 2026-12-24}
 asks: A headless claude -p --resume over stream-json keeps the session id, transcript file and context, and registers under the same id
 found: positive, a resume is the old session running again (ADR-0036)
 ---

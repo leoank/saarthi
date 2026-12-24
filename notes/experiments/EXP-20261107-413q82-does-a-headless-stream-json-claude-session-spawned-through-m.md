@@ -12,7 +12,8 @@ author: agent:claude
 protocols: []
 materials: []
 tags: [confinement, phase-3, sandbox, macos]
-review: pending
+review: approved
+approval: {by: ank, on: 2026-12-24}
 asks: A stream-json session spawned through mxc seatbelt keeps stdin control, gets hooks over a unix socket, runs nix, git and SSH, refuses keys and home, and resumes from its own config dir
 found: positive, though a kill leaves the tool's process group running (ADR-0038)
 ---

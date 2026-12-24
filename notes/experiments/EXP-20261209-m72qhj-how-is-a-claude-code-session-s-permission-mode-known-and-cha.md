@@ -12,7 +12,8 @@ author: agent:claude
 protocols: []
 materials: []
 tags: [tui, android, claude-code, permission-modes]
-review: pending
+review: approved
+approval: {by: ank, on: 2026-12-24}
 asks: How a session's permission mode is known and changed
 found: 'positive (draft): every hook names it; a headless session switches by the SDK''s `set_permission_mode` (not to bypass unless started so), a terminal one by Shift+Tab, which cycles accept edits, plan, auto and default'
 ---

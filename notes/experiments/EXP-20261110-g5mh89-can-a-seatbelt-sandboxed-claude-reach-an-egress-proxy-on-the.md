@@ -12,7 +12,8 @@ author: agent:claude
 protocols: []
 materials: []
 tags: [credentials, phase-2]
-review: pending
+review: approved
+approval: {by: ank, on: 2026-12-24}
 asks: A seatbelt-sandboxed claude reaches a token-adding proxy on the node through ANTHROPIC_UNIX_SOCKET with an http:// base URL, holding only a dummy, with no TLS interception
 found: positive, but only /v1/messages goes through it (ADR-0050)
 ---

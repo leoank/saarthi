@@ -13,7 +13,8 @@ author: agent:claude
 protocols: []
 materials: []
 tags: [intervention, phase-1, android, app, questions, prompts, interrupt]
-review: pending
+review: approved
+approval: {by: ank, on: 2026-12-24}
 asks: Does the phone app intervene in a real Claude Code session
 found: 'yes on the emulator: answer, deny with message, prompt, interrupt with follow-up and kill all landed, in the first app and the rebuilt one'
 ---

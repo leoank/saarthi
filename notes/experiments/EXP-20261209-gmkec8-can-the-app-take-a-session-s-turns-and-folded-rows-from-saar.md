@@ -12,7 +12,8 @@ author: agent:claude
 protocols: []
 materials: []
 tags: [tui, android, core, uniffi]
-review: pending
+review: approved
+approval: {by: ank, on: 2026-12-24}
 asks: Can the app take a session's turns and folded rows from `saarthi_core` over uniffi as fast as its Kotlin folds them now
 found: 'positive (draft): a view kept in the core and asked for rows by range costs about 1 ms per change at 5 000 items on the emulator, under the Kotlin''s 3 to 8 ms, while passing the whole list costs about 150 ms; the rows agree with the Kotlin''s'
 ---

@@ -12,7 +12,8 @@ author: agent:claude
 protocols: []
 materials: []
 tags: [relay, yajna, app]
-review: pending
+review: approved
+approval: {by: ank, on: 2026-12-24}
 asks: A streamed request from the app to a node's unix-socket service through the hub, in a WebView
 found: 'positive: pages, ranges and events arrive whole, events in one round trip, and an EventSource bridge over a WebMessagePort replaced shouldInterceptRequest, which buffers (ADR-0052, ADR-0056)'
 ---

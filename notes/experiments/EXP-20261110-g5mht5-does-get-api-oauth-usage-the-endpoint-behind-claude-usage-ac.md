@@ -12,7 +12,8 @@ author: agent:claude
 protocols: []
 materials: []
 tags: [credentials, phase-2]
-review: pending
+review: approved
+approval: {by: ank, on: 2026-12-24}
 asks: GET /api/oauth/usage refuses a setup-token (403, it lacks the user:profile scope)
 found: negative, so an account's windows come from the rate_limit_events of sessions under its token (ADR-0042)
 ---

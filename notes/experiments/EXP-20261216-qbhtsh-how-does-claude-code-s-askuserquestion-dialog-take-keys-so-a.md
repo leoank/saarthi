@@ -12,7 +12,8 @@ author: agent:claude
 protocols: []
 materials: []
 tags: []
-review: pending
+review: approved
+approval: {by: ank, on: 2026-12-24, in: REV-20261214-rkgzms}
 asks: How does Claude Code's AskUserQuestion dialog take keys, so a wrapper can answer it by typing
 found: 'positive (draft): numbers pick and tick, → moves on from a multi-select, the last option takes typed words, Enter on Submit'
 ---

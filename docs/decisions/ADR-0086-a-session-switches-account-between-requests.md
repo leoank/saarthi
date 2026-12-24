@@ -1,6 +1,6 @@
 # ADR-0086: A session switches Claude account between two requests, through the hub's relay
 
-Status: proposed
+Status: accepted (ank, 2026-12-24)
 Date: 2026-12-14
 
 ## Context

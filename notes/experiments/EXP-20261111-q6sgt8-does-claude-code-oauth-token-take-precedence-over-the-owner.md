@@ -12,7 +12,8 @@ author: agent:claude
 protocols: []
 materials: []
 tags: [credentials, phase-2]
-review: pending
+review: approved
+approval: {by: ank, on: 2026-12-24}
 asks: With CLAUDE_CODE_OAUTH_TOKEN set in the default config dir, claude auth status moves from the keychain's claude.ai to oauth_token
 found: positive, though a second account's windows were never seen to move
 ---
