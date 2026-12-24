@@ -2,9 +2,12 @@ package me.leoank.saarthi
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -71,8 +74,9 @@ fun Markdown(text: String, modifier: Modifier = Modifier, style: TextStyle = Mat
                 Spacer(Modifier.width(8.dp))
                 Text(inline(block.text), style = style)
             }
-            BlockKind.QUOTE -> Row(Modifier.padding(vertical = 2.dp)) {
-                Spacer(Modifier.width(3.dp).padding(0.dp).background(MaterialTheme.colorScheme.outlineVariant))
+            // The row is as tall as the text, and the bar as tall as the row.
+            BlockKind.QUOTE -> Row(Modifier.padding(vertical = 2.dp).height(IntrinsicSize.Min)) {
+                Spacer(Modifier.width(3.dp).fillMaxHeight().background(MaterialTheme.colorScheme.outlineVariant))
                 Text(
                     inline(block.text),
                     style = style,
