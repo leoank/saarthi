@@ -67,8 +67,12 @@ fn chain(e: &dyn std::error::Error) -> String {
     let mut s = e.to_string();
     let mut cause = e.source();
     while let Some(c) = cause {
-        s.push_str(": ");
-        s.push_str(&c.to_string());
+        // A wrapper that only repeats what it wraps, as the agent's error in an io::Error.
+        let why = c.to_string();
+        if !s.ends_with(&why) {
+            s.push_str(": ");
+            s.push_str(&why);
+        }
         cause = c.source();
     }
     s

@@ -174,8 +174,8 @@ pub async fn dial(addr: &str, authkey_file: Option<&Path>) -> std::io::Result<Un
     let conn = match UnixStream::connect(&socket).await {
         Ok(c) => c,
         Err(_) => {
-            start(authkey_file).map_err(std::io::Error::other)?;
-            wait_for(&socket).await.map_err(std::io::Error::other)?
+            let agent = start(authkey_file).map_err(std::io::Error::other)?;
+            wait_for(&socket, agent).await.map_err(std::io::Error::other)?
         }
     };
     let mut conn = BufReader::new(conn);
@@ -189,11 +189,35 @@ pub async fn dial(addr: &str, authkey_file: Option<&Path>) -> std::io::Result<Un
     }
 }
 
+/// An agent this command started, and where its output begins in the log.
+struct Started {
+    process: std::process::Child,
+    log: PathBuf,
+    from: u64,
+}
+
+impl Started {
+    /// Why it left, once it has, in its own words. One that found another agent holding the
+    /// identity left in good order: that one answers.
+    fn failed(&mut self) -> Option<String> {
+        if self.process.try_wait().ok()??.success() {
+            return None;
+        }
+        let log = std::fs::read(&self.log).unwrap_or_default();
+        let said = String::from_utf8_lossy(log.get(self.from as usize..).unwrap_or_default()).into_owned();
+        Some(match said.rsplit_once("Error: ") {
+            Some((_, why)) => why.trim().to_string(),
+            None => format!("see {}", self.log.display()),
+        })
+    }
+}
+
 /// Starts `saarthi agent` in the background, in a session of its own so it outlives this
 /// terminal, its output to `agent.log`.
-fn start(authkey_file: Option<&Path>) -> Result<()> {
-    let dir = state_dir()?;
-    let log = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("agent.log"))?;
+fn start(authkey_file: Option<&Path>) -> Result<Started> {
+    let path = state_dir()?.join("agent.log");
+    let log = std::fs::OpenOptions::new().create(true).append(true).open(&path)?;
+    let from = log.metadata()?.len();
     let mut cmd = std::process::Command::new(std::env::current_exe()?);
     cmd.arg("agent");
     if let Some(f) = authkey_file {
@@ -211,21 +235,24 @@ fn start(authkey_file: Option<&Path>) -> Result<()> {
             });
         }
     }
-    cmd.spawn().context("starting saarthi agent")?;
-    Ok(())
+    let process = cmd.spawn().context("starting saarthi agent")?;
+    Ok(Started { process, log: path, from })
 }
 
-/// Waits for the agent's socket to answer: a first join can take many seconds.
-async fn wait_for(socket: &Path) -> Result<UnixStream> {
+/// Waits for the agent's socket to answer, a first join taking many seconds, or for the agent
+/// to give up.
+async fn wait_for(socket: &Path, mut agent: Started) -> Result<UnixStream> {
     let until = Instant::now() + JOIN + Duration::from_secs(5);
     while Instant::now() < until {
         if let Ok(c) = UnixStream::connect(socket).await {
             return Ok(c);
         }
+        if let Some(why) = agent.failed() {
+            bail!("the agent did not start: {why}");
+        }
         tokio::time::sleep(Duration::from_millis(150)).await;
     }
-    let log = state_dir().map(|d| d.join("agent.log").display().to_string()).unwrap_or_default();
-    Err(anyhow!("the agent did not come up: see {log}, or use --direct"))
+    Err(anyhow!("the agent did not come up: see {}, or use --direct", agent.log.display()))
 }
 
 /// Stops a running agent; whether one was running.
