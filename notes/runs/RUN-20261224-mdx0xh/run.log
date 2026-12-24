@@ -1,0 +1,62 @@
+== bytes by key
+  PostToolUse, tool_response: 35379, 431.0 MB
+  PreToolUse, tool_input: 36084, 40.6 MB
+  PostToolUse, tool_input: 35379, 40.0 MB
+  PreToolUse, transcript_path: 36084, 4.2 MB
+  PreToolUse, scratchpad_dir: 35439, 4.1 MB
+  PostToolUse, transcript_path: 35379, 4.1 MB
+  PostToolUse, scratchpad_dir: 34763, 4.1 MB
+  PreToolUse, cwd: 36084, 1.7 MB
+  PostToolUse, cwd: 35379, 1.7 MB
+  PreToolUse, session_id: 36084, 1.4 MB
+  PreToolUse, prompt_id: 36084, 1.4 MB
+  PostToolUse, session_id: 35379, 1.3 MB
+  PostToolUse, prompt_id: 35379, 1.3 MB
+  PreToolUse, tool_use_id: 36084, 1.2 MB
+  PostToolUse, tool_use_id: 35379, 1.1 MB
+  PreToolUse, effort: 36084, 0.7 MB
+  PostToolUse, effort: 35379, 0.7 MB
+  PreToolUse, permission_mode: 36084, 0.5 MB
+  PostToolUse, hook_event_name: 35379, 0.5 MB
+  PostToolUse, permission_mode: 35379, 0.5 MB
+  PreToolUse, hook_event_name: 36084, 0.4 MB
+  PreToolUse, context_window: 10595, 0.3 MB
+  PostToolUse, context_window: 10403, 0.3 MB
+  PreToolUse, tool_name: 36084, 0.3 MB
+  PostToolUse, tool_name: 35379, 0.2 MB
+  PreToolUse, model: 10595, 0.2 MB
+  PostToolUse, model: 10403, 0.2 MB
+  PreToolUse, agent_id: 5946, 0.1 MB
+  PostToolUse, agent_id: 5834, 0.1 MB
+  PostToolUse, duration_ms: 35379, 0.1 MB
+  PreToolUse, agent_type: 5943, 0.1 MB
+  PostToolUse, agent_type: 5834, 0.1 MB
+  PreToolUse, mcp_server: 448, 0.0 MB
+  PostToolUse, mcp_server: 399, 0.0 MB
+== tool_input against the call's line
+  PreToolUse, the line's input: 35965, 40.5 MB
+  PostToolUse, the line's input: 35092, 39.5 MB
+  PostToolUse, another input than the line's: 287, 0.5 MB
+  PreToolUse, another input than the line's: 116, 0.1 MB
+  PreToolUse, no line of the call: 3, 0.0 MB
+== tool_response against the result's line
+  the line's toolUseResult: 31430, 389.3 MB
+  another toolUseResult: 3948, 41.8 MB
+  the line has only the result's text: 1, 0.0 MB
+== the responses the lines do not hold as they are, by tool
+  another toolUseResult, Bash: 3583, 24.6 MB
+  another toolUseResult, Edit: 352, 15.9 MB
+  another toolUseResult, Write: 13, 1.3 MB
+  the line has only the result's text, Agent: 1, 0.0 MB
+== the keys in which they differ
+  Bash, bashEditDiff, both, unlike: 3581, 17.2 MB
+  Edit, originalFile, both, unlike: 352, 14.9 MB
+  Write, originalFile, both, unlike: 13, 0.3 MB
+== health rows kept, of 7016181
+  the last 1 days: 335190, 5%
+  the last 2 days: 672416, 10%
+  the last 7 days: 2059310, 29%
+  the last 14 days: 3897915, 56%
+  the last 30 days: 5399219, 77%
+  samples a day by node: [2871, 2871, 2871, 2871, 2872, 2872, 2872, 2875, 2881, 2883]
+nice -n 19 $(cat py | awk "{print \$NF}") -I bodies.py hub.db  20.21s user 2.32s system 74% cpu 30.409 total

@@ -4,13 +4,14 @@ type: experiment
 schema_version: 1
 title: "Does migrate-v1 reproduce the hub's record as events v2: the items, turns, usage, prompts and requests of every session of the live hub, and how long does it take?"
 asks: 'does `migrate-v1`, over a copy of the live hub''s database, give every session the items, turn ends, usage, prompts, requests and History rows of today, in how long and in how many bytes'
-found: null               # what came of it, written when it is concluded
+found: 'positive but for one gated prediction (draft): every session''s items, usage, prompts, requests and History come out the same, in 145 s and 0.83 times the size; turn ends differ for 161 of 3,505 prompts, where today''s AwaitTurn answers with a later turn''s end'
 project: PRJ-0001
-status: active           # planned | active | paused | concluded | abandoned
-outcome: null             # null | positive | negative | inconclusive | infra
+status: concluded           # planned | active | paused | concluded | abandoned
+outcome: positive             # null | positive | negative | inconclusive | infra
 influenced_by: [EXP-20261224-j0e9jr, EXP-20261224-j0eeyq, EXP-20261019-ayya0c, EXP-20261216-jbnhg2]
 created: 2026-12-24
 author: agent:claude
+review: pending
 protocols: []
 materials: []
 tags: []
@@ -70,5 +71,45 @@ records are stored or how the migration reads v1: stop and report.
 Listed from each run's `asks:` and `found:`; metric runs also land in
 results.tsv. Notes on the runs as a whole go here.
 
+[[RUN-20261224-mdwc2c]]: the migration and the comparisons. [[RUN-20261224-mdx0xh]]: the hooks' bodies and the health. All on ghost001, on the owner's copy.
+
 ## Conclusion
 Written when status becomes `concluded`; an agent's draft waits for a human to approve it.
+
+Draft (agent:claude, 2026-12-24), for the owner to approve.
+
+**One gated prediction failed: turn ends are not equal for every session.** 54 of 306 differ, 161 of 3,505 prompts. In each the
+lines show that today's hub is wrong and the facts right: it answers a prompt whose turn was refused, interrupted at the terminal or
+taken back with the end of a later turn. No end the hub holds is lost. Whether that counts as passing is the owner's to say.
+
+| | predicted | found |
+|---|---|---|
+| P1 | identical items for 99.9% of sessions | all 306, 115,447 items |
+| P2 | turn ends, usage, prompts, requests equal for every session | usage, prompts, requests yes; **turn ends no** |
+| P3 | a thinned session's rows untouched | yes, once the daemon's last usage report is carried to the session's row |
+| P4 | under ten minutes, under 1.5 times the size | 145 s cold, 64 s warm; 0.83 times, or 1.00 with all of the health |
+| P5 | the turn ends that differ are those stopped at the terminal or refused | 160 of 161; one finished and its Stop never came |
+| P6 | tokens on a turn's line differ in under 5% | 0.6% (13 of 2,063) |
+| P7 | over 90% of the tool hooks' bodies in the lines, and nothing reads them | about 97%; nothing |
+| P8 | seven days of health under half of the rows, no chart changed | 29%; no client asks for more than 24 hours |
+| P9 | under four minutes, most of it writing the records | yes; cold, reading v1 takes as long as writing |
+
+**What it means for the build**
+1. *The cut-over* stops the hub for about two and a half minutes on ghost001, or for one if the file is read into the page cache first
+   (`cat hub.db >/dev/null` while the hub still runs). Nothing has to be migrated beforehand. It writes a new file, so the old one is the way back,
+   and needs 3 GB free.
+2. *Records* need no body of PreToolUse or PostToolUse: that is 600 MB of 2,756, and as much less over the link. A call's
+   duration and permission mode go on its item. Kept: the lines, and the bodies of Stop, UserPromptSubmit, SessionEnd and
+   Notification, which facts are read from.
+3. *Health* can be deleted past seven days, at full resolution: the network charts divide each sample by the time since the one
+   before, so thinning would change them.
+4. *History's usage* must be a column on the session, carried over, not only the sum of facts.
+5. *Turns.* Besides the rule of [[EXP-20261224-j0e9jr]]: a prompt can join a running turn as a line of its own, under another id than its
+   hook's, so a new prompt's line ends a turn only after a closing line or with the same parent; the marker can share a line with a tool's
+   result; and claude begins turns by itself, from a line marked `isMeta` or after a `!` command.
+6. *What a prompt is* must be decided: today's statistics count 161 compactions' summaries among 3,123 prompts, and 115 copies
+   made by forks (defect 18). By the facts there are 3,040, copies included.
+
+Not covered: the order of facts from two nodes; `answer_accounts` against requests; the search index beyond its size (18,126
+lines by the facts, 18,959 today); a reader of v2 in the real clients. The helpers of `facts.rs` are `conversation.rs`'s own, copied, so
+the comparison tests the facts' shape and the migration, not that parsing.
