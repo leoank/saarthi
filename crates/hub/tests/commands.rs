@@ -272,3 +272,58 @@ async fn a_fork_that_fetches_for_long_is_waited_for() {
     assert!(asked.elapsed() >= FETCH, "the fetch was not slow: {:?}", asked.elapsed());
     hub.stop();
 }
+
+/// A node whose outbox is full when its link comes up links all the same: it reads its sessions
+/// before it takes from the outbox, and what is said of a session waits for room there. A dial
+/// takes seconds over a tailnet, and a node that starts has a day's transcripts to send.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_node_whose_outbox_is_full_links_all_the_same() {
+    use saarthi_node::{link, outbox::Outbox, pending::Pending, sessions::Sessions};
+    let dir = tempfile::tempdir().unwrap();
+    let (hub, addr) = HubProc::start(&dir.path().join("hub.db"), "127.0.0.1:0");
+    let (outbox, rx) = Outbox::new(1);
+    let sessions = std::sync::Arc::new(Sessions::new(dir.path().into(), outbox.clone(), HOLD, Vec::new()));
+    let pending = Pending::new(outbox.clone());
+    let parts = link::Parts {
+        sessions: sessions.clone(),
+        pending: pending.clone(),
+        wrappers: saarthi_node::wrapper::Wrappers::new(sessions.clone(), pending, outbox),
+        spawner: saarthi_node::spawner::Spawner::new(
+            "claude".into(),
+            "/bin/sh".into(),
+            &[],
+            None,
+            Default::default(),
+            sessions.clone(),
+        ),
+        keep_awake: Default::default(),
+        services: Default::default(),
+        queue: saarthi_node::queue::Queue::new(sessions.clone()),
+        uploads: dir.path().into(),
+    };
+    let said: Vec<_> = (0..4)
+        .map(|n| {
+            let hook =
+                serde_json::json!({"session_id": format!("s{n}"), "hook_event_name": "PreToolUse", "cwd": "/tmp"});
+            let sessions = sessions.clone();
+            tokio::spawn(async move { sessions.apply_hook(&hook).await })
+        })
+        .collect();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(said.iter().any(|h| !h.is_finished()), "the outbox is not full");
+    let cfg = link::Config {
+        hub: format!("http://{addr}").into(),
+        token: "t-node".into(),
+        name: "test-node".into(),
+        buffer_cap: 100,
+        terminal: None,
+        shells: Default::default(),
+    };
+    tokio::spawn(link::run(cfg, rx, parts));
+    for s in said {
+        tokio::time::timeout(Duration::from_secs(10), s).await.expect("the node stands still for good").unwrap();
+    }
+    let mut c = ControlServiceClient::connect(format!("http://{addr}")).await.unwrap();
+    linked(&mut c).await;
+    hub.stop();
+}
