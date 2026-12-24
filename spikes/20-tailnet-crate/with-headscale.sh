@@ -4,7 +4,8 @@
 # this directory's alone and no key of anybody's is needed:
 #   with-headscale.sh <scratch directory> <command>...
 # The command finds the control server in TS_CONTROL_URL and the key's file in
-# SAARTHI_TAILNET_AUTHKEY_FILE. Everything ends with it.
+# SAARTHI_TAILNET_AUTHKEY_FILE, and headscale's own command line in HEADSCALE. Everything ends
+# with it.
 set -euo pipefail
 dir=$1; shift
 rm -rf "$dir"; mkdir -p "$dir"; dir=$(cd "$dir" && pwd)
@@ -49,4 +50,5 @@ done
 "$hs" -c "$dir/config.yaml" preauthkeys create -u 1 --reusable --ephemeral -e 1h 2>/dev/null | tail -1 > "$dir/key"
 chmod 600 "$dir/key"
 # tsnet sends its logs to Tailscale unless told not to.
-TS_CONTROL_URL=http://127.0.0.1:$port TS_NO_LOGS_NO_SUPPORT=true SAARTHI_TAILNET_AUTHKEY_FILE=$dir/key "$@"
+HEADSCALE="$hs -c $dir/config.yaml" \
+  TS_CONTROL_URL=http://127.0.0.1:$port TS_NO_LOGS_NO_SUPPORT=true SAARTHI_TAILNET_AUTHKEY_FILE=$dir/key "$@"
