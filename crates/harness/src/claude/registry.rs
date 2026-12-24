@@ -30,6 +30,8 @@ pub fn status(said: &str) -> Status {
     match said {
         "idle" => Status::Idle,
         "busy" => Status::Busy,
+        // A permission dialog's or a question's, for as long as it is open ([[EXP-20261224-n6p7bs]]).
+        "waiting" => Status::Waiting,
         _ => Status::Unknown,
     }
 }

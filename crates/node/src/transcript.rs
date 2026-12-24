@@ -1,6 +1,8 @@
 //! Tails the records a harness writes of a session, its subagents' beside them, and turns them into
 //! facts ([`Records::facts`]). The lines a conversation is continued from go to the hub, so its copy can
-//! rebuild a transcript a node no longer has; the rest are state.
+//! rebuild a transcript a node no longer has; the rest are state. The tailer is also where a session's
+//! turns are made ([`Turns`]): what the hooks, the registry and the stream say of them is told to it, so
+//! that it falls in order with the lines it may outrun.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::SeekFrom;
@@ -8,7 +10,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use saarthi_harness::fact::{Body, TaskNews};
+use saarthi_harness::fact::{Body, Mark, Reason, TaskNews, Turn};
+use saarthi_harness::turns::Turns;
 use saarthi_harness::{Harness, ParseState, Records};
 use saarthi_proto::event::v1::EventSource;
 use serde::Serialize;
@@ -16,7 +19,7 @@ use sha2::Digest;
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use tokio::sync::{mpsc, watch};
 
-use crate::outbox::Outbox;
+use crate::outbox::{Outbox, now_ms};
 
 /// Token totals for one model, as `message.usage` names them.
 #[derive(Debug, Default, Clone, PartialEq, Serialize)]
@@ -65,6 +68,9 @@ pub struct TailState {
     files: HashMap<PathBuf, Follow>,
     meta: Meta,
     parse: ParseState,
+    turns: Turns,
+    /// When it was first followed: turns that ended before are history, a fork's copies among them.
+    since: i64,
 }
 
 impl TailState {
@@ -75,8 +81,33 @@ impl TailState {
             files: HashMap::new(),
             meta: Meta::default(),
             parse: ParseState::default(),
+            turns: Turns::default(),
+            since: now_ms(),
         }
     }
+
+    /// The node drives the session from now on.
+    pub fn drive(&mut self) {
+        self.turns.drive(now_ms());
+    }
+}
+
+/// What a hook, the registry or the stream says that concerns a session's turns.
+#[derive(Debug)]
+pub struct Told {
+    pub facts: Vec<Body>,
+    pub read: Read,
+}
+
+/// When the lines are read that go with what is told.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Read {
+    /// At once, and first: a stream says a turn's end when all of its lines are written.
+    Before,
+    /// At once, but after: a hook says it while the last are still to come.
+    After,
+    /// At the next poll.
+    Later,
 }
 
 /// What a session is about and where, from its main transcript: its titles by where they came
@@ -218,27 +249,43 @@ async fn fork_origin(records: &dyn Records, transcript: &Path, first: &str) -> O
 
 /// Follows a session's transcripts until `stop` turns true, then reads once more and returns
 /// its state. A fresh state starts at the beginning of each file, so a session that predates
-/// the node is backfilled. What they say of the session's background shells goes to `tasks`.
+/// the node is backfilled. What other sources say of its turns comes in over `told`; what the lines
+/// say of its background shells goes to `tasks`.
+#[allow(clippy::too_many_arguments)]
 pub async fn tail(
     session_id: String,
     transcript: PathBuf,
     outbox: Outbox,
     poll: Duration,
     mut stop: watch::Receiver<bool>,
+    mut told: mpsc::UnboundedReceiver<Told>,
     mut state: TailState,
     tasks: mpsc::UnboundedSender<(String, TaskNews)>,
 ) -> TailState {
     state.parse.own.clone_from(&session_id);
     let mut t = Tailer { session_id, transcript, outbox, state, tasks };
+    let mut next_read = tokio::time::Instant::now();
     loop {
         let stopping = *stop.borrow();
-        t.read().await;
+        if stopping || next_read <= tokio::time::Instant::now() {
+            t.read().await;
+            next_read = tokio::time::Instant::now() + poll;
+        }
+        let over = t.state.turns.tick(now_ms());
+        t.turns(over).await;
         if stopping {
+            while let Ok(what) = told.try_recv() {
+                t.told(what).await;
+            }
+            t.see(&Body::Mark(Mark::Gone), now_ms()).await;
             return t.state;
         }
+        let due = t.state.turns.due().map(|due| Duration::from_millis((due - now_ms()).max(0) as u64));
+        let wake = due.map_or(next_read, |due| next_read.min(tokio::time::Instant::now() + due));
         tokio::select! {
-            _ = tokio::time::sleep(poll) => {}
+            _ = tokio::time::sleep_until(wake) => {}
             _ = stop.changed() => {}
+            Some(what) = told.recv() => t.told(what).await,
         }
     }
 }
@@ -252,6 +299,36 @@ struct Tailer {
 }
 
 impl Tailer {
+    async fn told(&mut self, told: Told) {
+        if told.read == Read::Before {
+            self.read().await;
+        }
+        for fact in &told.facts {
+            self.see(fact, now_ms()).await;
+        }
+        if told.read == Read::After {
+            self.read().await;
+        }
+    }
+
+    /// Takes a fact for the turns, said at `at`.
+    async fn see(&mut self, fact: &Body, at: i64) {
+        let said = self.state.turns.see(fact, at, now_ms());
+        self.turns(said).await;
+    }
+
+    /// Says what a turn came to, as far as v1 has a word for it: an interrupt, which no hook tells. Once,
+    /// by the turn's id.
+    async fn turns(&self, said: Vec<Turn>) {
+        for t in said.into_iter().filter(|t| t.at_ms >= self.state.since) {
+            if t.ended.is_some_and(|e| e.reason == Reason::Interrupted) {
+                let id = if t.id.is_empty() { t.id } else { format!("interrupted:{}", t.id) };
+                let (session, daemon) = (&self.session_id, EventSource::Daemon);
+                self.outbox.line(session, daemon, "interrupted", "{}".into(), id).await;
+            }
+        }
+    }
+
     /// Reads what was written since the last time.
     async fn read(&mut self) {
         let harness = self.state.harness.clone();
@@ -309,6 +386,7 @@ impl Tailer {
                 Body::Task(news) => {
                     let _ = self.tasks.send((self.session_id.clone(), news));
                 }
+                Body::Mark(_) => self.see(&fact.body, fact.time_ms.unwrap_or_else(now_ms)).await,
                 _ => {}
             }
         }
@@ -540,6 +618,7 @@ mod tests {
             outbox,
             Duration::from_millis(20),
             stop_rx,
+            mpsc::unbounded_channel().1,
             TailState::new(Arc::new(Claude)),
             tokio::sync::mpsc::unbounded_channel().0,
         ));
@@ -585,6 +664,7 @@ mod tests {
                     outbox.clone(),
                     Duration::from_millis(20),
                     stop_rx,
+                    mpsc::unbounded_channel().1,
                     TailState::new(Arc::new(Claude)),
                     tokio::sync::mpsc::unbounded_channel().0,
                 ));

@@ -61,6 +61,8 @@ pub enum Status {
     Unknown,
     Idle,
     Busy,
+    /// In a turn that waits for a person at its terminal.
+    Waiting,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]

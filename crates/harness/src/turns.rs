@@ -11,10 +11,10 @@ use crate::fact::{Body, Ended, Mark, Reason, Status, Turn};
 
 /// How long the sure word is waited for: it came within 125 ms where there was one.
 const WAIT_MS: i64 = 2_000;
-/// How long a harness's own word that it is idle must hold with nothing else said: longer than the
-/// registry's scan every two seconds, so that a second look agrees. Give it at every scan and not only
-/// when it changes: a turn taken back within one leaves it idle at both.
-const IDLE_MS: i64 = 2_500;
+/// How long a harness's own word that it is idle must hold, with nothing else said, before it is said
+/// again: only that second word ends a turn, as the first may be from just before the turn began. Give it
+/// at every look and not only when it changes, as a turn can be taken back between two.
+const IDLE_MS: i64 = 1_500;
 
 #[derive(Debug, Default)]
 pub struct Turns {
@@ -63,13 +63,13 @@ impl Turns {
 
     /// When to ask again if nothing else comes.
     pub fn due(&self) -> Option<i64> {
-        self.soon.as_ref().map(|s| s.until)
+        self.soon.as_ref().filter(|s| !s.idle).map(|s| s.until)
     }
 
     /// The time passed.
     pub fn tick(&mut self, now: i64) -> Vec<Turn> {
         let mut out = Vec::new();
-        if let Some(s) = self.soon.take_if(|s| s.until <= now) {
+        if let Some(s) = self.soon.take_if(|s| !s.idle && s.until <= now) {
             self.end(s.reason, s.reply, None, now, true, &mut out);
         }
         out
@@ -80,10 +80,24 @@ impl Turns {
         let mut out = self.tick(now);
         let driven = self.driven_from.is_some_and(|from| at >= from);
         match fact {
-            Body::Status(Status::Idle) if !driven && self.open.is_some() && self.soon.is_none() => {
-                self.soon = Some(Soon { reason: Reason::Interrupted, reply: None, until: now + IDLE_MS, idle: true });
-            }
-            Body::Status(Status::Busy) => {
+            Body::Status(Status::Idle) if !driven && self.open.is_some() => match &self.soon {
+                None => {
+                    self.soon =
+                        Some(Soon { reason: Reason::Interrupted, reply: None, until: now + IDLE_MS, idle: true });
+                }
+                Some(s) if s.idle && s.until <= now => {
+                    // Without its hooks, its lines may have said how it went.
+                    let finished = self.open.as_ref().is_some_and(|o| o.finished);
+                    let (reason, reply) = match self.failed.take() {
+                        Some(error) => (Reason::Error, Some(error)),
+                        None if finished => (Reason::Done, None),
+                        None => (Reason::Interrupted, None),
+                    };
+                    self.end(reason, reply, None, now, true, &mut out);
+                }
+                Some(_) => {}
+            },
+            Body::Status(Status::Busy | Status::Waiting) => {
                 self.soon.take_if(|s| s.idle);
             }
             Body::Mark(mark) => self.mark(mark, at, now, driven, &mut out),
@@ -112,7 +126,12 @@ impl Turns {
                 match &mut self.open {
                     None if self.guessed.as_ref().is_some_and(|t| t.id == *id) => {}
                     None => self.start(new, at, out),
-                    Some(open) if open.after.is_none() => open.after = new.after,
+                    Some(open) if open.after.is_none() => {
+                        open.after = new.after;
+                        if open.id.is_empty() {
+                            open.id = new.id;
+                        }
+                    }
                     Some(open) if !after.is_empty() && open.after.as_ref() == Some(after) => {
                         self.end(Reason::Interrupted, None, None, at, false, out);
                         self.next = None;
@@ -144,7 +163,9 @@ impl Turns {
             }
             Mark::End { reason, reply, duration_ms } => {
                 if self.open.is_some() {
-                    self.end(*reason, reply.clone(), *duration_ms, at, false, out);
+                    let killed = self.soon.as_ref().is_some_and(|s| s.reason == Reason::Killed);
+                    let reason = if killed { Reason::Killed } else { *reason };
+                    self.end(reason, reply.clone(), *duration_ms, at, false, out);
                 } else if let Some(mut t) = self.guessed.take_if(|_| *reason == Reason::Done) {
                     if let Some(e) = &mut t.ended {
                         (e.reason, e.maybe_early, e.duration_ms) = (Reason::Done, false, *duration_ms);
@@ -269,29 +290,64 @@ mod tests {
 
     #[test]
     fn a_prompt_taken_back_ends_by_the_registry_or_by_the_next_one_after_the_same_record() {
-        let idle = Body::Status(Status::Idle);
+        let is = |s| Body::Status(s);
         let mut t = Turns::default();
         let got = said(
             &mut t,
             &[
+                // The first may be a look from before the prompt.
                 (0, asked("a")),
-                (100, idle.clone()),
-                (2601, asked("b")),
-                (2602, prompt("b", "x")),
+                (100, is(Status::Idle)),
+                (2100, is(Status::Idle)),
+                (2101, asked("b")),
+                (2102, prompt("b", "x")),
                 // Joined: typed while it worked, a line of its own under another id.
-                (2650, asked("c")),
-                (2660, answer("", false)),
-                (2670, prompt("d", "y")),
-                (2700, asked("e")),
-                (2701, prompt("e", "x")),
-                // Busy again takes the word back.
-                (2800, idle),
-                (2900, Body::Status(Status::Busy)),
-                (9000, answer("fine", true)),
-                (9001, end(1)),
+                (2150, asked("c")),
+                (2160, answer("", false)),
+                (2170, prompt("d", "y")),
+                (2200, asked("e")),
+                (2201, prompt("e", "x")),
+                // Busy again takes the word back, and so does a dialog, however long it waits.
+                (2300, is(Status::Idle)),
+                (4300, is(Status::Busy)),
+                (6300, is(Status::Idle)),
+                (8300, is(Status::Waiting)),
+                (90_000, is(Status::Waiting)),
+                (92_000, answer("fine", true)),
+                (92_001, end(1)),
             ],
         );
         assert_eq!(got, ["a", "a Interrupted ", "b", "b Interrupted ", "e", "e Done fine"]);
+    }
+
+    /// Where the node's hooks are not all registered: the lines say how it went, the registry that it is over.
+    #[test]
+    fn without_hooks_an_idle_harness_ends_a_turn_as_its_lines_went() {
+        let idle = |t| (t, Body::Status(Status::Idle));
+        let mut t = Turns::default();
+        let got = said(
+            &mut t,
+            &[
+                (0, prompt("a", "x")),
+                (1, Body::Mark(Mark::Failed { error: "no such model".into() })),
+                idle(100),
+                idle(2100),
+                (3000, prompt("b", "y")),
+                (3001, answer("ok", true)),
+                idle(3100),
+                idle(5100),
+            ],
+        );
+        assert_eq!(got, ["a", "a Error no such model", "b", "b Done ok ?"]);
+    }
+
+    #[test]
+    fn a_kill_is_what_ended_it_whatever_is_said_after() {
+        let mut t = Turns::new(Some(0));
+        let cut = Mark::End { reason: Reason::Interrupted, reply: None, duration_ms: None };
+        // An id its hook did not say is its line's.
+        let facts = [(1, asked("")), (2, prompt("a", "x")), (3, soon(Reason::Killed, "")), (4, Body::Mark(cut))];
+        assert_eq!(said(&mut t, &facts), ["", "a Killed "]);
     }
 
     #[test]

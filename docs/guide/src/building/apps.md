@@ -138,8 +138,8 @@ An app that starts work and comes back for the answer need not follow the sessio
 stream. `AwaitTurn` waits for a turn to end and answers with how it ended and Claude's last
 reply, whole:
 
-- `end`: `stopped` (Claude finished; `reply` is its last message), `interrupted`, `killed`,
-  or `ended` (the session itself ended).
+- `end`: `stopped` (Claude finished; `reply` is its last message), `interrupted` (by a client, or
+  by the person at its terminal), `killed`, or `ended` (the session itself ended).
 - `seq`: pass it as `after_seq` to collect the next turn, after a `Prompt`.
 - `after_seq` 0 is the turn after the session's latest prompt: for a new spawn its first
   turn, answered at once if that has already ended.

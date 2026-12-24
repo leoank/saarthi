@@ -71,9 +71,13 @@ they say falls in order with the lines they outrun. One machine does it for ever
    `isApiErrorMessage` line, in either order, error, with a failure followed by an answer being no end;
    two seconds after a Stop, a StopFailure or the node's own interrupt with none of these, as each says,
    and a Stop's marked as possibly early.
-3. *At a terminal with no line at all* (a prompt taken back before any answer): the registry's `idle`
-   with nothing else said for 2.5 seconds. The registry is given to the machine at every scan and not
-   when it changes: a turn taken back within one scan leaves it idle at both.
+3. *At a terminal, with nothing more to come* (a prompt taken back before any answer, or hooks that are
+   not registered): the registry's `idle` at two scans in a row, at least 1.5 seconds apart, with nothing
+   else said between. It ends as its lines went: an API error's, error; a finished answer's, done, possibly
+   early; else interrupted. The registry is told to the machine at every scan and not when it changes, as a
+   turn taken back within one leaves it idle at both. At a dialog it says `waiting`, for as long as that is
+   open and whoever holds it, and never `idle` ([[EXP-20261224-n6p7bs]]), so a turn that waits for a person
+   is not ended by this.
 4. *Driven by the node*: its `result`, after the transcript is read to its end. Nothing in the lines
    ends it. A prompt's line read in the same go, after the last answer, is the next turn's. The turns of
    an earlier run in the same file have no `result` and end as in 5.
@@ -86,7 +90,7 @@ they say falls in order with the lines they outrun. One machine does it for ever
    finished.
 
 A guess that proves early is said again under the same id when the closing line comes. Claude Code's
-hooks gain `StopFailure`, without which a refused turn never ends.
+hooks gain `StopFailure`, which ends a refused turn at once; where it is not registered yet, rule 3 does.
 
 **Reading again.** `reindex` re-reads records and replaces the facts of the event each gave, at its
 `seq`. Events with no `from_record` stay as they are: turns, requests, state, titles (their lines are
@@ -131,8 +135,7 @@ back.
 - The database is 0.83 times its size, and the link carries 600 MB less of the record's 2,756.
 - A turn at a terminal is said to have ended up to 0.6 s later than its Stop, and two seconds later in
   the 0.3% with no closing line.
-- **A prompt sent from a client to a session started by hand arrives as another session's message**, as
-  claude knows no other way (ADR-0014), so it is counted apart too, unless the hub sets it right by what
-  it sent.
-- Not tried: what the registry says while a dialog waits at the terminal. If it is `idle`, rule 3 would
-  end a turn that is waiting for a person; it has to be looked at before rule 3 is built.
+- A prompt sent from a client to a session started by hand arrives as another session's message, as claude
+  knows no other way (ADR-0014). The hub knows what it sent and sets its origin right, so it counts as
+  asked (the owner, 2026-12-24).
+- Not tried: what the registry says at the trust dialog, plan mode's, or one of a background subagent's.

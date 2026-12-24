@@ -31,6 +31,7 @@ use tokio::sync::{Mutex, mpsc, oneshot};
 use crate::containment::{self, Child, Proc, Profile, Profiles};
 use crate::pending::Pending;
 use crate::sessions::Sessions;
+use crate::transcript::Read;
 
 /// A usage probe's one turn (ADR-0043): as short as a model turn gets.
 const PROBE_PROMPT: &str = "Reply with the single word ok.";
@@ -971,6 +972,8 @@ impl Spawner {
     /// process is killed if it lingers. Without the interrupt, claude finishes the turn
     /// before it reads the end of its input.
     pub async fn kill(&self, id: &str) -> Result<(), String> {
+        let killed = Mark::Soon { reason: Reason::Killed, reply: None };
+        self.sessions.tell(id, vec![Body::Mark(killed)], Read::Later).await;
         let sent = self.say(id, Control::Interrupt).await;
         self.procs.lock().await.remove(id);
         sent.map(|_| ())

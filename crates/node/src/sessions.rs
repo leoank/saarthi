@@ -19,7 +19,7 @@ use tokio::task::JoinHandle;
 use crate::disk::Disk;
 use crate::outbox::{Outbox, now_ms};
 use crate::registry::Record;
-use crate::transcript::{self, TailState};
+use crate::transcript::{self, Read, TailState, Told};
 
 pub struct Sessions {
     /// Working directories whose sessions are not tracked at all (ADR-0028).
@@ -63,6 +63,7 @@ pub struct PromptTarget {
 }
 
 struct Tail {
+    tell: mpsc::UnboundedSender<Told>,
     stop: watch::Sender<bool>,
     task: JoinHandle<TailState>,
 }
@@ -114,9 +115,18 @@ impl Sessions {
         }
     }
 
-    /// Takes what a spawned session's stream says of it: its state is kept and reported.
+    /// Tells a session's tailer what another source says of its turns.
+    pub async fn tell(&self, id: &str, facts: Vec<Body>, read: Read) {
+        if let Some(entry) = self.entries.lock().await.get(id) {
+            entry.tell(facts, read);
+        }
+    }
+
+    /// Takes what a spawned session's stream says of it: its state is kept and reported, and what
+    /// concerns its turn goes to its tailer.
     pub async fn take(&self, id: &str, fact: Body) {
         match fact {
+            Body::Mark(_) => self.tell(id, vec![fact], Read::Before).await,
             Body::Status(s) => self.set_status(id, status(s)).await,
             Body::Mode(m) => self.set_permission_mode(id, &m).await,
             Body::Suggestion(text) => self.set_suggestion(id, &text).await,
@@ -482,8 +492,10 @@ impl Sessions {
         if let Some(file) = &event.file {
             entry.session.transcript_path = file.to_string_lossy().into_owned();
         }
+        let mut marks = Vec::new();
         for fact in &event.facts {
             match &fact.body {
+                Body::Mark(_) => marks.push(fact.body.clone()),
                 Body::Mode(mode) => {
                     entry.permission_mode.clone_from(mode);
                     entry.session.permission_mode.clone_from(mode);
@@ -501,6 +513,9 @@ impl Sessions {
         } else {
             entry.session.ended_ms = None;
             self.ensure_tail(entry).await;
+            if !marks.is_empty() || event.read_now {
+                entry.tell(marks, if event.read_now { Read::After } else { Read::Later });
+            }
         }
         if entry.session != before {
             self.outbox.session(entry.session.clone()).await;
@@ -546,6 +561,10 @@ impl Sessions {
             }
             s.ended_ms = None;
             self.ensure_tail(entry).await;
+            // At every scan, as a turn may start and be taken back between two.
+            if !entry.spawned {
+                entry.tell(vec![Body::Status(said)], Read::Later);
+            }
             if entry.session != before {
                 self.outbox.session(entry.session.clone()).await;
             }
@@ -560,10 +579,10 @@ impl Sessions {
     }
 
     async fn ensure_tail(&self, entry: &mut Entry) {
-        if entry.session.transcript_path.is_empty() {
+        if entry.session.transcript_path.is_empty() && self.harness.records().is_some() {
             return;
         }
-        let state = match entry.tail.take() {
+        let mut state = match entry.tail.take() {
             Some(tail) if !*tail.stop.borrow() => {
                 entry.tail = Some(tail);
                 return;
@@ -571,17 +590,22 @@ impl Sessions {
             Some(tail) => tail.task.await.unwrap_or_else(|_| TailState::new(self.harness.clone())),
             None => TailState::new(self.harness.clone()),
         };
+        if entry.spawned {
+            state.drive();
+        }
         let (stop, stop_rx) = watch::channel(false);
+        let (tell, told) = mpsc::unbounded_channel();
         let task = tokio::spawn(transcript::tail(
             entry.session.id.clone(),
             PathBuf::from(&entry.session.transcript_path),
             self.outbox.clone(),
             self.poll,
             stop_rx,
+            told,
             state,
             self.seen.clone(),
         ));
-        entry.tail = Some(Tail { stop, task });
+        entry.tail = Some(Tail { tell, stop, task });
     }
 
     async fn end(&self, entry: &mut Entry) {
@@ -596,6 +620,12 @@ impl Sessions {
 }
 
 impl Entry {
+    fn tell(&self, facts: Vec<Body>, read: Read) {
+        if let Some(tail) = &self.tail {
+            let _ = tail.tell.send(Told { facts, read });
+        }
+    }
+
     fn new(id: &str, harness: &str) -> Self {
         let session = Session {
             id: id.to_string(),
@@ -620,7 +650,7 @@ fn status(said: Status) -> SessionStatus {
     match said {
         Status::Idle => SessionStatus::Idle,
         Status::Busy => SessionStatus::Busy,
-        Status::Unknown => SessionStatus::Unspecified,
+        Status::Unknown | Status::Waiting => SessionStatus::Unspecified,
     }
 }
 

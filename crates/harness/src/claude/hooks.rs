@@ -9,8 +9,9 @@ use super::{registry, tasks};
 use crate::fact::{Body, Fact, Item, Made, Mark, Reason, Role, Tool};
 use crate::{Decision, Files, Found, Gate, HookEndpoint, HookEvent, Letter, Observer, Question};
 
-/// The events asked for, in the order Claude Code documents them.
-pub const EVENTS: [&str; 9] = [
+/// The events asked for, in the order Claude Code documents them. `StopFailure` is the only hook of a turn
+/// the API refused ([[EXP-20261224-j0e9jr]]).
+pub const EVENTS: [&str; 10] = [
     "SessionStart",
     "UserPromptSubmit",
     "PreToolUse",
@@ -18,6 +19,7 @@ pub const EVENTS: [&str; 9] = [
     "PostToolUse",
     "Notification",
     "Stop",
+    "StopFailure",
     "SubagentStop",
     "SessionEnd",
 ];

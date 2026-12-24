@@ -35,6 +35,7 @@ impl Record {
             status: match found.status {
                 Status::Idle => "idle",
                 Status::Busy => "busy",
+                Status::Waiting => "waiting",
                 Status::Unknown => "",
             }
             .into(),

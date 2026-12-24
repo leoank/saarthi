@@ -95,8 +95,9 @@ picked up without a restart.
 Claude Code has to be told to send its events to the daemon. `saarthi-node hooks` prints
 the block to merge into `~/.claude/settings.json`; it registers one HTTP hook per event
 (`SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PermissionRequest`,
-`Notification`, `Stop`, `SubagentStop`, `SessionEnd`), all pointing at
-`http://127.0.0.1:7777/hook`.
+`Notification`, `Stop`, `StopFailure`, `SubagentStop`, `SessionEnd`), all pointing at
+`http://127.0.0.1:7777/hook`. A block from before `StopFailure` was added goes on
+working.
 
 ```console
 $ saarthi-node hooks                     # print the block

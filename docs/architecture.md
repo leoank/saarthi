@@ -183,7 +183,8 @@ JSON as its source wrote it.
 | | `meta` | title and where it came from, git branch, parent session |
 | | `context`, `rate_limit` | a spawned session's context in use, and its account's windows |
 | | `queue` | the prompts waiting |
-| | `interrupted`, `killed` | the node did so to a wrapped session |
+| | `interrupted` | a turn was cut short, by a client or at its terminal, after its last line |
+| | `killed` | the node killed a wrapped session |
 
 - **Once, in order.** A node numbers its events from the clock in microseconds, so a restart
   never reuses a number (ADR-0019). The hub stores an event once by `(node, seq)`, and a line
@@ -196,18 +197,21 @@ JSON as its source wrote it.
 - **State is not an event.** A `Session` message carries what changes: status, permission mode,
   account, background shells, the suggested next prompt. The hub fills in the rest: who
   launched it, labels and the last reply, and the title, branch and parent from `meta`.
-- **A turn's end**, for `AwaitTurn`, is the first of the Stop hook, the node's `interrupted` or
-  `killed`, SessionEnd, and the session ended. The reply is the Stop hook's
-  `last_assistant_message`, else the transcript's last. A compaction fires no Stop and is no
-  end ([[EXP-20261128-rjdjkt]]).
+- **A turn's end** is found in one place, the session's tailer (`harness/turns.rs`, ADR-0101): hooks, the
+  registry and the stream are told to it, so that what they say falls in order with the lines they
+  outrun. No event of v1 carries it whole. Of what it finds, the node sends `interrupted`, which no
+  hook tells, and not for turns from before it followed the session. `AwaitTurn` answers with the first
+  of the Stop hook, `interrupted`, `killed`, SessionEnd, and the session ended. The reply is the Stop
+  hook's `last_assistant_message`, else the transcript's last. A compaction fires no Stop and is no end
+  ([[EXP-20261128-rjdjkt]]).
 
 ### Claude Code
 
 What there is to read, and what each cost to learn. The hooks, the lines, the registry, the stream
 and the moving of a transcript are read by `crates/harness/claude`; the node opens the files.
 
-- **Hooks** (`hooks.rs`). Nine events posted to `127.0.0.1:7777/hook`: SessionStart,
-  UserPromptSubmit, PreToolUse, PermissionRequest, PostToolUse, Notification, Stop,
+- **Hooks** (`hooks.rs`). Ten events posted to `127.0.0.1:7777/hook`: SessionStart,
+  UserPromptSubmit, PreToolUse, PermissionRequest, PostToolUse, Notification, Stop, StopFailure,
   SubagentStop, SessionEnd. All are recorded, and all but PermissionRequest answered `{}` at
   once. The block belongs in the config directory's `settings.json`, as
   SessionStart does not fire from `--settings`; and since 2.1.302 HTTP hooks are skipped for
@@ -534,12 +538,11 @@ of ours that lists the interfaces, as the app's sandbox denies netlink.
 
 Harness and events:
 
-- No harness trait (ADR-0010): a second harness would need a path of its own in the node, the
-  hub, the core and `ctl`.
+- One harness for a node, not one for each session; and the hub and `ctl` read Claude Code's lines
+  themselves.
 - Clients interpret Claude Code's raw JSON; a new shape means new clients and a dropped cache.
-- `AwaitTurn` sees no end to a turn that ends in an API error, or that is interrupted at its
-  terminal or, for a spawned session, by a client: no Stop hook fires, and the node records an
-  interrupt only for a wrapped session ([[EXP-20261224-j0e9jr]]).
+- `AwaitTurn` sees no end to a turn that ends in an API error: the node knows it, and sends the
+  StopFailure hook, but v1 has no word for it that the hub reads ([[EXP-20261224-j0e9jr]]).
 - The hub can report a session idle before its last transcript lines arrive.
 
 Identity:

@@ -29,6 +29,8 @@ trait Harness {                                    // what every harness has
     fn api_env(&self, route) -> Env;
     fn needs(&self, state: &Path) -> Needs;        // of a sandbox
     fn driver(&self, &Launch) -> Box<dyn Driver>;
+    fn probe_model(&self) -> Option<&str>;         // for a turn run to hear the account's quota
+    fn stop_task_prompt(&self, task) -> Option<String>;      // where no request stops one
     // what one may lack
     fn records(&self) -> Option<&dyn Records>;
     fn observer(&self) -> Option<&dyn Observer>;
@@ -43,7 +45,8 @@ trait Records {
     fn path(&self, config, cwd, id) -> PathBuf;    fn beside(&self, records) -> Option<PathBuf>;
     fn read(&self, raw, main) -> Option<Record>;   // parsed once: kind, id, whether it is kept
     fn facts(&self, &Record, &mut ParseState) -> Vec<Fact>;
-    fn restore(&self, to: Place) -> Box<dyn Restore>;        // from(place), then line(raw) -> Option<line>
+    fn memory(&self, config, project) -> Option<PathBuf>;    fn project(&self, raw) -> Option<String>;
+    fn restore(&self, to: Place) -> Box<dyn Restore>;        // from(place), then line(raw) -> Option<line>, text(..)
 }
 trait Observer {
     fn settings(&self, HookEndpoint, timeout) -> Value;
@@ -105,10 +108,6 @@ to the provider (section 3.3 of the plan). A usage probe is a launch with one pr
   harness's: the plan's rule 1 of section 4.
 - A node with two harnesses needs the harness on each session, not one for the node, as the spike has
   it.
-- Still in the node under Claude Code's name, and to go behind the trait: a project's memory directory
-  (`Records`), the probe, the first-run mark and the mode `saarthi run` adds, the variables a session
-  must not inherit, the process names health counts, a profile's `claude_files`, and the finding of a
-  fork made at a terminal. The usage endpoint and the cached usage are the provider's.
-- Tests that call a private function which has gone keep a stand-in that goes through the harness, 16 of
-  them, until they are rewritten.
+- Built since, with the suite rewritten where a test named what has gone. What the node still has under
+  Claude Code's name is said in `docs/architecture.md`, *Known gaps*.
 - The trait changes until a real Pi and a real ACP agent have run on it (EXP-E1, EXP-E3).

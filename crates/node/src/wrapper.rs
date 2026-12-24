@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
+use saarthi_harness::fact::{Body, Mark, Reason};
 use saarthi_proto::event::v1::{EventSource, ReleaseReason};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -21,6 +22,7 @@ use tokio::sync::{Mutex, OwnedMutexGuard, mpsc};
 use crate::outbox::Outbox;
 use crate::pending::Pending;
 use crate::sessions::Sessions;
+use crate::transcript::Read;
 
 /// From a wrapper to the daemon.
 #[derive(Debug, Serialize, Deserialize, PartialEq)]
@@ -422,21 +424,23 @@ impl Wrappers {
     /// Sends a command to the wrapper of a session.
     pub async fn command(&self, session_id: &str, cmd: ToWrapper) -> Result<(), String> {
         let tx = self.connected(session_id).await?.commands;
-        let kind = match &cmd {
-            ToWrapper::Interrupt { .. } => Some("interrupted"),
-            // A typed prompt shows in the transcript as the person's turn.
-            ToWrapper::Prompt { .. } => None,
-            // The next hook reports the mode it reached.
-            ToWrapper::Keys { .. } => None,
-            ToWrapper::Account { .. } => None,
-            ToWrapper::Kill => Some("killed"),
+        let ends = match &cmd {
+            ToWrapper::Interrupt { .. } => Some(Reason::Interrupted),
+            ToWrapper::Kill => Some(Reason::Killed),
+            // A typed prompt shows in the transcript as the person's turn, and the next hook reports the
+            // mode that keys reached.
+            ToWrapper::Prompt { .. } | ToWrapper::Keys { .. } | ToWrapper::Account { .. } => None,
         };
         tx.send(cmd).await.map_err(|_| "the session's wrapper went away".to_string())?;
-        let Some(kind) = kind else {
+        let Some(reason) = ends else {
             return Ok(());
         };
-        // No Stop hook fires for an interrupted turn (EXP-20261016-rq1403), so the daemon records it.
-        self.outbox.event(session_id, EventSource::Daemon, kind, "{}".into()).await;
+        // No Stop hook fires for either (EXP-20261016-rq1403): its lines may say more of the turn's end,
+        // or nothing.
+        self.sessions.tell(session_id, vec![Body::Mark(Mark::Soon { reason, reply: None })], Read::After).await;
+        if reason == Reason::Killed {
+            self.outbox.event(session_id, EventSource::Daemon, "killed", "{}".into()).await;
+        }
         Ok(())
     }
 }

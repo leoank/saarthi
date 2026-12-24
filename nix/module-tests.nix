@@ -405,6 +405,7 @@ let
             "SessionEnd"
             "SessionStart"
             "Stop"
+            "StopFailure"
             "SubagentStop"
             "UserPromptSubmit"
           ];
