@@ -200,7 +200,16 @@ async fn a_terminal_gets_its_dialogs_back_while_the_hub_is_away() {
     }
     let open = pending(&mut c, 1).await;
     assert_eq!(open[0].request.as_ref().unwrap().session_id, "spawned");
-    let again = tokio::spawn(post_hook(node.hooks, permission("s1")));
+    let back = std::time::Instant::now();
+    // The hub lists the node as linked a moment before the node has heard so, and one asked in
+    // between is let go as before: ask until one is held.
+    let again = loop {
+        let mut asked = tokio::spawn(post_hook(node.hooks, permission("s1")));
+        if tokio::time::timeout(Duration::from_millis(200), &mut asked).await.is_err() {
+            break asked;
+        }
+        assert!(back.elapsed() < Duration::from_secs(10), "not held with the hub back");
+    };
     pending(&mut c, 2).await;
     assert!(!again.is_finished());
     hub.stop();
