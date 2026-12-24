@@ -227,6 +227,9 @@
             doCheck = false;
           };
           deps = craneLib.buildDepsOnly common;
+          # A check leaves nothing behind: crane would keep its target directory, 1.5 GB for the
+          # tests, which nothing builds on and which would push the dependencies out of CI's cache.
+          noArtifacts = { doInstallCargoArtifacts = false; };
           # The same in the dev profile, for the tests and clippy.
           devDeps = craneLib.buildDepsOnly (common // { doCheck = true; CARGO_PROFILE = "dev"; });
           # Release binaries of the workspace: `bins`, the first the package's main program.
@@ -364,7 +367,7 @@
           };
 
           # No warning of rustc's or clippy's, in the tests and examples too.
-          checks.clippy = craneLib.cargoClippy (common // {
+          checks.clippy = craneLib.cargoClippy (common // noArtifacts // {
             CARGO_PROFILE = "dev";
             cargoArtifacts = devDeps;
             cargoClippyExtraArgs = "--workspace --all-targets -- -D warnings";
@@ -373,7 +376,7 @@
           # The cargo workspace's tests, in the dev profile on dependencies of their own
           # (crane): after a change 211 s instead of 404 in release, every test passing
           # (EXP-20261222-hanze7); spikes/ and docs/ stay out of the source.
-          checks.workspace = craneLib.cargoTest (common // {
+          checks.workspace = craneLib.cargoTest (common // noArtifacts // {
             # The shared arguments keep the packages free of tests; this one runs them.
             doCheck = true;
             CARGO_PROFILE = "dev";
@@ -402,7 +405,7 @@
               CARGO_PROFILE = "dev";
               cargoExtraArgs = "--locked -p saarthi-node --no-default-features";
             };
-          in craneLib.cargoTest (light // {
+          in craneLib.cargoTest (light // noArtifacts // {
             cargoArtifacts = craneLib.buildDepsOnly light;
             nativeBuildInputs = common.nativeBuildInputs
               ++ lib.optionals pkgs.stdenv.hostPlatform.isDarwin [ pkgs.lsof ];
