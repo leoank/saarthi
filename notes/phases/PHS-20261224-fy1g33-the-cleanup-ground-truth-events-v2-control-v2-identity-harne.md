@@ -7,7 +7,7 @@ project: PRJ-0001
 status: active
 since: ee5c77c04973fdc823a27b0510dc87467f52011a
 until: null               # the commit it finished at: yajna phase done
-commits: [1d8a27ec8fc6267a19f662da455984d8ca849643, ded0abcf22752811376f0f837bc15f57658909ff, 7faa5b0cfc8d6776a8a7e7e7d5ca4e29ae86c25e, 8b3eada68024cf9b68beab060df9c73a4fdb290f, 5b064f4bfb9b422659a7ad1664d173b584d32d47, cc6634faa2cb8ed4d5106bd7b0e37fcdad686f9d]
+commits: [1d8a27ec8fc6267a19f662da455984d8ca849643, ded0abcf22752811376f0f837bc15f57658909ff, 7faa5b0cfc8d6776a8a7e7e7d5ca4e29ae86c25e, 8b3eada68024cf9b68beab060df9c73a4fdb290f, 5b064f4bfb9b422659a7ad1664d173b584d32d47, cc6634faa2cb8ed4d5106bd7b0e37fcdad686f9d, dd8c582ef2ec4c612740575030c81e3e99b2b9e4, fb5017f60d5422790802725130e1c6b931d238e7, ba4b11a2e911abbc8965302f4367fb98f2db28cc]
 created: 2026-12-24
 author: agent:claude
 tags: []
@@ -29,7 +29,9 @@ plan's.
   to fail first. The hub counts as away after 10 s without a link, so a request held through a
   short drop stays answerable on the phone. The owner still looks at a quote on the phone (11).
 - [ ] A2. The deletions of 1.5 that need no decision
-- [ ] A3. `changes` leaves saarthi, with its ADR (supersedes 0067) and the note to yajna
+- [x] A3. `changes` leaves saarthi, with its ADR (supersedes 0067) and the note to yajna
+  Built in dd8c582 with ADR-0095: the app shows Changes where a node lists a service of that
+  name; the note to yajna is docs/handoffs/yajna-changes.md.
 - [ ] A4. The version from one place: `xtask bump`, with a flake check
 - [ ] A5. CI on every push, `fmt` and `clippy` in the check, waits on events in place of fixed sleeps
 - [ ] A6. `.envrc`, `.gitignore`, the generated proto code committed, every crate `publish = false`
