@@ -31,7 +31,7 @@ pub struct ClaudeApi {
     /// The windows last recorded per token, and when.
     recorded: std::sync::Mutex<HashMap<String, Windows>>,
     /// Each token's models as last listed (ADR-0093), and when.
-    models: tokio::sync::Mutex<HashMap<String, (i64, Vec<Model>)>>,
+    models: std::sync::Mutex<HashMap<String, (i64, Vec<Model>)>>,
 }
 
 /// How long an account's model list is kept before it is asked for again.
@@ -56,24 +56,22 @@ impl ClaudeApi {
     /// `GET /v1/models` with `token`, active models only, newest first; kept an hour, and the
     /// last list answered when the API cannot be reached.
     pub async fn models(&self, name: &str, token: &str) -> anyhow::Result<Vec<Model>> {
-        let mut kept = self.models.lock().await;
+        // Not locked while the API is asked, which can take 20 s: another account's list, or
+        // one already kept, does not wait for it.
+        let kept = self.models.lock().expect("not poisoned").get(name).cloned();
         let now = now_ms();
-        if let Some((at, list)) = kept.get(name)
-            && now - at < MODELS_EVERY_MS
-        {
-            return Ok(list.clone());
-        }
-        match self.fetch_models(token).await {
-            Ok(list) => {
-                kept.insert(name.to_string(), (now, list.clone()));
-                Ok(list)
-            }
-            Err(e) => match kept.get(name) {
-                Some((_, list)) => {
-                    tracing::warn!(token = %name, error = %format!("{e:#}"), "the Models API failed; answering the last list");
-                    Ok(list.clone())
+        match kept {
+            Some((at, list)) if now - at < MODELS_EVERY_MS => Ok(list),
+            kept => match (self.fetch_models(token).await, kept) {
+                (Ok(list), _) => {
+                    self.models.lock().expect("not poisoned").insert(name.to_string(), (now, list.clone()));
+                    Ok(list)
                 }
-                None => Err(e),
+                (Err(e), Some((_, list))) => {
+                    tracing::warn!(token = %name, error = %format!("{e:#}"), "the Models API failed; answering the last list");
+                    Ok(list)
+                }
+                (Err(e), None) => Err(e),
             },
         }
     }
@@ -340,6 +338,29 @@ mod tests {
             (9, Some(57.0), Some(1794670200), Some(13.0), Some(1795172400))
         );
         assert!(windows(&reqwest::header::HeaderMap::new(), 9).is_none());
+    }
+
+    /// One account's list is not held up by another's that is slow to come.
+    #[tokio::test]
+    async fn a_slow_accounts_models_do_not_hold_up_anothers() {
+        let app = axum::Router::new().fallback(|headers: axum::http::HeaderMap| async move {
+            if headers["authorization"] == "Bearer tok-slow" {
+                std::future::pending::<()>().await;
+            }
+            r#"{"data": [{"id": "claude-opus-5-6"}]}"#
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let api = std::sync::Arc::new(ClaudeApi::new(&format!("http://{}", listener.local_addr().unwrap())));
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        let slow = tokio::spawn({
+            let api = api.clone();
+            async move { api.models("slow", "tok-slow").await }
+        });
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        let quick = tokio::time::timeout(std::time::Duration::from_secs(2), api.models("quick", "tok-quick")).await;
+        assert_eq!(quick.expect("held up by the slow one").unwrap()[0].id, "claude-opus-5-6");
+        assert!(!slow.is_finished());
+        slow.abort();
     }
 
     #[test]
