@@ -211,12 +211,11 @@
             inherit version;
             src = saarthiSrc;
             strictDeps = true;
-            nativeBuildInputs = [ pkgs.protobuf pkgs.pkg-config ];
+            nativeBuildInputs = [ pkgs.pkg-config ];
             # sqlx's query macros link the system sqlite on the build host (the hub's
             # own copy is bundled); the macOS SDK stopped providing it in nixpkgs. The
             # hub's passkeys (webauthn-rs, ADR-0082) link openssl.
             buildInputs = [ pkgs.sqlite pkgs.openssl ];
-            PROTOC = "${pkgs.protobuf}/bin/protoc";
             LIBTAILSCALE_LIB_DIR = "${libtailscale}/lib";
             # The shell holder's screen (ADR-0078), linked into the node.
             LIBGHOSTTY_VT = "${libghostty-vt}";
@@ -283,14 +282,12 @@
             packages = [
               rustAndroid
               pkgs.cargo-ndk
-              pkgs.protobuf
               pkgs.gradle
               pkgs.jdk17
               android.androidsdk
               # A local ntfy for push in development (ADR-0025).
               pkgs.ntfy-sh
             ];
-            PROTOC = "${pkgs.protobuf}/bin/protoc";
             # The core links libtailscale for the phone; build-core.sh copies it into the
             # app's jniLibs. The host's archive is for the bindings generator's host build.
             LIBTAILSCALE_ANDROID_LIB_DIR = "${libtailscale-android}/lib";
@@ -359,9 +356,10 @@
             CARGO_PROFILE = "dev";
             cargoArtifacts = craneLib.buildDepsOnly (common // { doCheck = true; CARGO_PROFILE = "dev"; });
             cargoTestExtraArgs = "--workspace";
-            # On macOS a session's background shells are seen to end by lsof, which the
-            # sandbox's PATH lacks.
-            nativeBuildInputs = common.nativeBuildInputs
+            # protoc for the test that the committed proto code is current. On macOS a
+            # session's background shells are seen to end by lsof, which the sandbox's PATH
+            # lacks.
+            nativeBuildInputs = common.nativeBuildInputs ++ [ pkgs.protobuf ]
               ++ lib.optionals pkgs.stdenv.hostPlatform.isDarwin [ pkgs.lsof ];
             # A command run through the hub starts in its user's home (exec.rs); the
             # sandbox's HOME (/homeless-shelter) does not exist.

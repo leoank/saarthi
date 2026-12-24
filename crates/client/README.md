@@ -19,6 +19,6 @@ let turn = hub.collect_turn(&node_id, &spawned.session_id, 0).await?;
 println!("{}: {}", turn.end, turn.reply);
 ```
 
-Building it needs `protoc`. Its version follows the hub's; use the one your hub runs. See
+Its version follows the hub's; use the one your hub runs. See
 [Apps](https://github.com/leoank/saarthi/blob/main/docs/guide/src/building/apps.md) in
 the guide.

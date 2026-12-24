@@ -2,6 +2,7 @@
 name = "saarthi-hub"
 version.workspace = true
 edition.workspace = true
+publish = false
 
 [dependencies]
 # Authorization (ADR-0081).

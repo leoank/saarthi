@@ -1,0 +1,31 @@
+//! The Rust under `src/generated/` is what the definitions under `proto/` give. It is
+//! committed, so that building this crate needs no `protoc`; this test does. Where the two
+//! differ it writes the files again and fails, so after a change to a definition:
+//! `cargo test -p saarthi-proto --test generated`, then commit both.
+
+use std::path::Path;
+
+#[test]
+fn the_committed_code_is_what_the_definitions_give() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let out = tempfile::tempdir().unwrap();
+    tonic_prost_build::configure()
+        .out_dir(out.path())
+        .emit_rerun_if_changed(false)
+        .compile_protos(
+            &["event", "node", "control", "shells"].map(|p| root.join(format!("proto/saarthi/{p}/v1/{p}.proto"))),
+            &[root.join("proto")],
+        )
+        .expect("protoc, from the dev shell");
+    let mut stale = Vec::new();
+    for file in std::fs::read_dir(out.path()).unwrap() {
+        let file = file.unwrap();
+        let kept = root.join("src/generated").join(file.file_name());
+        let new = std::fs::read_to_string(file.path()).unwrap();
+        if std::fs::read_to_string(&kept).ok().as_ref() != Some(&new) {
+            std::fs::write(&kept, new).unwrap();
+            stale.push(file.file_name());
+        }
+    }
+    assert!(stale.is_empty(), "written again from proto/, commit them: {stale:?}");
+}

@@ -892,7 +892,8 @@ saarthi/
   flake.nix              flake-parts; rust toolchain, protobuf, go, android sdk
   Cargo.toml             workspace
   crates/
-    proto/               .proto files and generated rust
+    proto/               .proto files and the rust generated from them, committed so that no
+                         build needs protoc; a test holds the two together
     client/              saarthi-client: the control service with a token on every call,
                          for apps, ctl and core (phase PHS-20261126-f3e51h item 14)
     tailnet/             embedded tsnet: libtailscale for the hub and node

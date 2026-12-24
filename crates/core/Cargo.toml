@@ -2,6 +2,7 @@
 name = "saarthi-core"
 version.workspace = true
 edition.workspace = true
+publish = false
 
 [lib]
 # rlib for Rust users and tests; cdylib for the Android app (and later iOS) through UniFFI.

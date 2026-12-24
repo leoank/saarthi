@@ -30,8 +30,8 @@ async fn main() -> anyhow::Result<()> {
 
 ## What it brings
 
-With `default-features = false` the node brings no native library, and an app needs only
-`protoc` to build it. It can do everything below but the parts that are cargo features,
+With `default-features = false` the node brings no native library, and an app needs nothing
+but Cargo to build it. It can do everything below but the parts that are cargo features,
 which the daemon has all of (ADR-0094). Name the ones you want in `features`:
 
 | Feature | What it adds | What it costs |

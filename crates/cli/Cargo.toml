@@ -2,6 +2,7 @@
 name = "saarthi"
 version.workspace = true
 edition.workspace = true
+publish = false
 
 # saarthi as a person uses it: `saarthi tui`, `saarthi ctl` and `saarthi run`. The node daemon
 # is `saarthi-node`, in crates/node.

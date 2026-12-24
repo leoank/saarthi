@@ -2,6 +2,7 @@
 name = "saarthi-client"
 version.workspace = true
 edition.workspace = true
+publish = false
 description = "A client of the saarthi hub's control service, for apps: every call with the app's token, and the protos"
 repository = "https://github.com/leoank/saarthi"
 readme = "README.md"

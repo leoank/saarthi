@@ -1,2 +1,7 @@
 target/
 __pycache__/
+# `nix build`'s links, at the root alone: the notebook keeps files named result.
+/result
+/result-*
+.direnv/
+.nvim.session

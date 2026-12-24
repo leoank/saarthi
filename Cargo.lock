@@ -3460,6 +3460,7 @@ name = "saarthi-proto"
 version = "0.28.10"
 dependencies = [
  "prost",
+ "tempfile",
  "tokio",
  "tokio-stream",
  "tonic",

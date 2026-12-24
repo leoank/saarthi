@@ -2,6 +2,7 @@
 name = "saarthi-tailnet"
 version.workspace = true
 edition.workspace = true
+publish = false
 build = "build.rs"
 
 [dependencies]

@@ -40,8 +40,7 @@ defined in `crates/proto/proto/saarthi/control/v1/control.proto`.
 
 `saarthi-client` is the client `saarthi ctl` and the phone's core use: a connection to the
 hub that puts the app's token on every call, with the generated client and every message
-re-exported. Until it is published, depend on it by git revision, the same as your hub's.
-Building it needs `protoc`.
+re-exported. Depend on it by git revision, the same as your hub's.
 
 ```toml
 [dependencies]
