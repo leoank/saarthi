@@ -1,8 +1,8 @@
 # ADR-0080: The node as a library
 
-Status: accepted
+Status: accepted; amended by ADR-0094
 Date: 2026-11-26
-Amends: ADR-0048
+Amends: ADR-0003, ADR-0048
 
 ## Context
 Phase PHS-20261126-f3e51h lets the owner's apps launch agent sessions through the hub. An app

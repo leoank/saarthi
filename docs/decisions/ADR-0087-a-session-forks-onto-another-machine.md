@@ -1,6 +1,6 @@
 # ADR-0087: A session forks onto another machine, its paths moved and its memory carried
 
-Status: accepted (ank, 2026-12-24)
+Status: accepted (ank, 2026-12-24); amended by ADR-0096
 Date: 2026-12-14
 
 ## Context

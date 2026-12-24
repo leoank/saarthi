@@ -1,6 +1,6 @@
 # ADR-0060: A new project from the app is a spawned interview, asked in messages
 
-Status: accepted
+Status: accepted; amended by ADR-0061
 Date: 2026-11-17
 Amends: ADR-0053
 

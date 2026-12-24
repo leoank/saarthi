@@ -3,6 +3,10 @@
 Status: accepted
 Date: 2026-10-26
 
+Note, 2026-12-24: the guide no longer copies `docs/architecture.md`, which is written for
+those who change the code; its own *How it works* is for those who use it. The decision
+records are still copied.
+
 ## Context
 Everything written about rc2s2 so far is design: the architecture, the decision records
 and the notebook. Someone setting it up, or the owner six months from now, has to read

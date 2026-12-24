@@ -1,7 +1,10 @@
 # ADR-0014: Prompts go over Claude Code's messaging socket; interrupts over the PTY
 
-Status: accepted
+Status: accepted; amended by ADR-0027 and ADR-0034
 Date: 2026-10-17
+
+Note, 2026-12-24: a wrapped session's prompt is typed into the PTY since ADR-0027, and a
+kill needs no wrapper since ADR-0034. An interrupt of a session at a terminal still does.
 
 ## Context
 EXP-20261016-rq1405 found Claude Code's cross-session messaging socket: one NDJSON user line from a

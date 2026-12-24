@@ -3,6 +3,9 @@
 Status: accepted
 Date: 2026-11-18
 
+Note, 2026-12-24: the terminal UI still sends at once, as decided here. It has since come to
+show a session's queue, and can send its first prompt now or drop it.
+
 ## Context
 A prompt sent while Claude works went straight to Claude Code, which keeps its own queue
 of input typed during a turn (ADR-0027) and takes it at its next step. Nobody could see

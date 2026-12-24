@@ -2,6 +2,7 @@
 
 Status: accepted (ank, 2026-12-24)
 Date: 2026-12-16
+Amends: ADR-0020
 
 ## Context
 A node follows each live session's transcripts from their first byte when it starts, so the

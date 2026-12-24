@@ -2,6 +2,7 @@
 
 Status: accepted
 Date: 2026-11-11
+Amends: ADR-0042
 
 ## Context
 ADR-0042 takes an account's 5-hour and 7-day windows from the sessions that run under its

@@ -1,6 +1,6 @@
 # ADR-0053: Notebooks in the saarthi app
 
-Status: accepted
+Status: accepted; amended by ADR-0056 and ADR-0060
 Date: 2026-11-14
 
 ## Context

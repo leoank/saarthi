@@ -1,6 +1,6 @@
 # ADR-0069: A terminal look
 
-Status: accepted
+Status: accepted; amended by ADR-0072
 Date: 2026-11-18
 Amends: ADR-0068
 

@@ -1,7 +1,8 @@
 # ADR-0034: Phase 2 spawns headless sessions under the node's own login first, leases last
 
-Status: accepted
+Status: accepted; amended by ADR-0061
 Date: 2026-11-06
+Amends: ADR-0014 and ADR-0023, whose kill needed the wrapper
 
 ## Context
 Phase 2 of `architecture.md` has five parts: spawn a session from the phone, kill any

@@ -1,6 +1,6 @@
 # ADR-0046: A terminal session follows the node's default account
 
-Status: accepted
+Status: accepted; amended by ADR-0051 and ADR-0079
 Date: 2026-11-12
 
 ## Context

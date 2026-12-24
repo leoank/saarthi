@@ -3,6 +3,12 @@
 Status: accepted
 Date: 2026-10-25
 
+Note, 2026-12-24: built otherwise in four places. The node sends each session's running
+totals as its `usage` events, and clients take the last. The endpoint is polled every five
+minutes, live session or not, as it refused more ([[RUN-20261025-c5xjbh]]). The metrics are
+`usage.five_hour_pct` and the like, not `claude.*`. The price table is in the client core,
+by model family, not in the hub's configuration.
+
 ## Context
 The owner wants to see, in the app, each turn's time and tokens, the session's totals,
 the account's 5-hour and 7-day rate-limit utilisation, and a cost in dollars. The daemon

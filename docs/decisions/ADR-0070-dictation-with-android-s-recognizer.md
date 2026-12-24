@@ -1,6 +1,6 @@
 # ADR-0070: Dictation with Android's recognizer
 
-Status: accepted
+Status: accepted; amended by ADR-0073
 Date: 2026-11-20
 Amends: ADR-0055
 

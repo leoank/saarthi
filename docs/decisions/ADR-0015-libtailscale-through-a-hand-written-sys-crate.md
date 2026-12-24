@@ -1,6 +1,6 @@
 # ADR-0015: libtailscale is linked through a hand-written sys crate built by Nix
 
-Status: accepted
+Status: accepted; amended by ADR-0098
 Date: 2026-10-17
 
 ## Context

@@ -4,6 +4,7 @@ Status: accepted
 Date: 2026-11-14
 Supersedes: the delivery in ADR-0039 and ADR-0046, and the token holder of ADR-0050 for
 the hub's tokens
+Amends: ADR-0042, whose windows now also come from the answers relayed
 
 ## Context
 ADR-0039 has the hub send a named token's value to the node with every spawn, resume and

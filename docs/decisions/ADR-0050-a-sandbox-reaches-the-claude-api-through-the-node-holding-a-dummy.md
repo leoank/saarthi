@@ -1,6 +1,6 @@
 # ADR-0050: A sandbox reaches the Claude API through the node, holding a dummy token
 
-Status: accepted
+Status: accepted; amended by ADR-0051
 Date: 2026-11-13
 
 ## Context

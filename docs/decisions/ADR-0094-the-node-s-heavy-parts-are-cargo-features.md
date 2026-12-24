@@ -1,6 +1,6 @@
 # ADR-0094: The node's heavy parts are cargo features
 
-Status: accepted (ank, 2026-12-24)
+Status: accepted (ank, 2026-12-24); amended by ADR-0095
 Date: 2026-12-22
 Amends: ADR-0080
 

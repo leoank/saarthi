@@ -1,6 +1,6 @@
 # ADR-0026: The phone receives pushes through UnifiedPush, with the ntfy app as distributor
 
-Status: accepted
+Status: accepted; amended by ADR-0075
 Date: 2026-10-19
 
 ## Context

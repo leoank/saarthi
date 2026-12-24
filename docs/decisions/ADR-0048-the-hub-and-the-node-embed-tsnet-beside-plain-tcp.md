@@ -1,6 +1,6 @@
 # ADR-0048: The hub and the node embed tsnet beside plain TCP
 
-Status: accepted
+Status: accepted; amended by ADR-0080 and ADR-0098
 Date: 2026-11-12
 
 ## Context

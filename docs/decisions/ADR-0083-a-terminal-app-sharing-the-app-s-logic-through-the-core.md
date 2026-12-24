@@ -2,6 +2,7 @@
 
 Status: accepted (ank, 2026-12-24)
 Date: 2026-12-09
+Supersedes: ADR-0047
 
 ## Context
 ADR-0047 made `saarthi tui` a dashboard: sessions by node, what waits, the accounts, and keys

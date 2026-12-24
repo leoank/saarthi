@@ -1,6 +1,6 @@
 # ADR-0059: A node restores a transcript from the hub to resume a session
 
-Status: accepted
+Status: accepted; amended by ADR-0066
 Date: 2026-11-16
 Amends: ADR-0036
 

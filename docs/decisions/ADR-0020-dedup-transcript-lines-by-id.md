@@ -1,7 +1,11 @@
 # ADR-0020: The hub stores a transcript line once per session by its uuid
 
-Status: accepted
+Status: accepted; amended by ADR-0090
 Date: 2026-10-19
+
+Note, 2026-12-24: the consequence "no node state to persist" no longer holds. Since ADR-0090
+the node keeps how far the hub has acknowledged each transcript file and, restarted, sends
+only the lines past it. Storing a line once stands, and is what makes a lost mark harmless.
 
 ## Context
 A restarted node re-reads every transcript and sends each line again under a new seq
