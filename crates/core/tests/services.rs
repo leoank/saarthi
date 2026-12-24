@@ -81,7 +81,7 @@ async fn the_core_reads_a_nodes_notebooks_and_streams_its_answers() {
     let parts = saarthi_node::link::Parts {
         sessions: sessions.clone(),
         pending: pending.clone(),
-        wrappers: Wrappers::new(sessions.clone(), pending.clone(), outbox.clone(), Some(hub.clone())),
+        wrappers: Wrappers::new(sessions.clone(), pending.clone(), Some(hub.clone())),
         spawner: saarthi_node::spawner::Spawner::new(
             "claude".into(),
             "/bin/sh".into(),
@@ -100,6 +100,7 @@ async fn the_core_reads_a_nodes_notebooks_and_streams_its_answers() {
         hub: hub.clone(),
         name: "mac".into(),
         buffer_cap: 1000,
+        unacked: None,
         terminal: None,
         shells: Default::default(),
     };

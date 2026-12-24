@@ -90,8 +90,8 @@ or a logind lock (ADR-0031, 0045). `--ignore-cwd` leaves a directory's sessions 
   retries its API request; an outage over about two minutes ends the turn
   ([[EXP-20261114-d82rcz]]).
 - *The node restarts*: the sessions it spawned end, as it owns their input; a session at a
-  terminal runs on and is found again. Queued prompts are lost, and so are unacked events
-  that are not transcript lines. Shells are the holder's and stay.
+  terminal runs on and is found again. Queued prompts are lost; what the hub had not
+  acked goes again. Shells are the holder's and stay.
 - *The link drops*: events wait in the node's buffer (200,000 by default, the oldest dropped).
 
 ## 3. A session's life, by how it was started
@@ -193,25 +193,33 @@ formats are read in the node, the hub and `ctl` too. `Session.harness` is always
 
 ### Events
 
-An `Event` is `{session_id, seq, time_ms, source, kind, payload_json, line_id}`; the payload is
-JSON as its source wrote it.
+A node sends facts, in no harness's words, and beside them the harness's own lines as records
+(`saarthi.event.v2`, ADR-0101). An `Event` is one arrival: `{session, seq, time_ms, from_record, facts}`,
+all the facts read from one record, or what the node alone knows. `seq` is the hub's, per session.
 
-| Source | Kind | Payload |
+| Fact | Known by | What |
 |---|---|---|
-| `HOOK` | the hook's event name | the hook's input |
-| `TRANSCRIPT` | the line's `type` | the transcript line |
-| `DAEMON` | `usage` | token totals by model, after each new API message |
-| | `meta` | title and where it came from, git branch, parent session |
-| | `context`, `rate_limit` | a spawned session's context in use, and its account's windows |
-| | `queue` | the prompts waiting |
-| | `interrupted` | a turn was cut short, by a client or at its terminal, after its last line |
-| | `killed` | the node killed a wrapped session |
+| `Item` | its id | what a person reads; said again, it adds what it has: a call, its result, what a hook knew of it |
+| `Turn` | its id | it started, or how it ended with its reply whole |
+| `Usage` | its message | tokens by kind, the largest output counting |
+| `State` | what it sets | title, branch, parent, context, queue, quota windows, a model switched to |
+| `Request`, `RequestClosed` | its id | a tool call held for a person, and how that ended |
 
-- **Once, in order.** A node numbers its events from the clock in microseconds, so a restart
-  never reuses a number (ADR-0019). The hub stores an event once by `(node, seq)`, and a line
-  once per session by its uuid (ADR-0020). The node keeps how far the hub has acked each file
+| Record | Its id | What |
+|---|---|---|
+| `LINE` | the line's own | the lines a conversation is chained through |
+| `HOOK` | the node's | the bodies of Stop, StopFailure, UserPromptSubmit, SessionEnd and Notification |
+| `BEFORE` | the call's | a file before an edit, where the call's line lacks it |
+
+The bodies of the tool hooks are neither sent nor stored: the lines have them, but for how long a call
+took and in which mode, which go on the call's item.
+
+- **Once, in order.** A node numbers what it sends from the clock in microseconds, so a restart
+  never reuses a number (ADR-0019); that number is for acks alone and no client sees it. A record is
+  known by its kind and id. The node keeps how far the hub has acked each file
   (`transcripts-acked.json`) and after a restart sends only the lines past it (ADR-0090,
-  [[EXP-20261216-jbnhg2]]).
+  [[EXP-20261216-jbnhg2]]); and what is not acked, for a restart to send, in `unacked`, at most 64 MB,
+  from which lines are left out first as they can be read again.
 - **Everything but events goes ahead of them** on the link: a command's answer, a session's
   state, a request.
 - **Commands run beside the link** (`commands.rs`), those of one session one at a time and in
@@ -230,11 +238,10 @@ JSON as its source wrote it.
   launched it, labels and the last reply, and the title, branch and parent from `meta`.
 - **A turn's end** is found in one place, the session's tailer (`harness/turns.rs`, ADR-0101): hooks, the
   registry and the stream are told to it, so that what they say falls in order with the lines they
-  outrun. No event of v1 carries it whole. Of what it finds, the node sends `interrupted`, which no
-  hook tells, and not for turns from before it followed the session. `AwaitTurn` answers with the first
-  of the Stop hook, `interrupted`, `killed`, SessionEnd, and the session ended. The reply is the Stop
-  hook's `last_assistant_message`, else the transcript's last. A compaction fires no Stop and is no end
-  ([[EXP-20261128-rjdjkt]]).
+  outrun. An end carries the reply whole, or the API's error, and is stored after every item of the
+  turn's own thread, so whoever `AwaitTurn` answers can read all of it. One said for want of a sure word
+  is marked, and said again if the word comes. The hub ends the turns of a session whose node no longer
+  has it. A compaction fires no Stop and is no end ([[EXP-20261128-rjdjkt]]).
 
 ### Claude Code
 
@@ -586,13 +593,10 @@ of ours that lists the interfaces, as the app's sandbox denies netlink.
 
 Harness and events:
 
-- One harness for a node, not one for each session; and the hub and `ctl` read Claude Code's lines
-  themselves. The node still speaks of Claude Code where the account does (the usage endpoint, the
+- One harness for a node, not one for each session. The node still speaks of Claude Code where the account does (the usage endpoint, the
   cached usage, the API proxy) and in what a profile or a command line names.
-- Clients interpret Claude Code's raw JSON; a new shape means new clients and a dropped cache.
-- `AwaitTurn` sees no end to a turn that ends in an API error: the node knows it, and sends the
-  StopFailure hook, but v1 has no word for it that the hub reads ([[EXP-20261224-j0e9jr]]).
-- The hub can report a session idle before its last transcript lines arrive.
+- Clients interpret Claude Code's raw JSON, which control v1 still gives them (`hub/src/v1.rs`); a new
+  shape means new clients and a dropped cache.
 
 Identity:
 
@@ -618,9 +622,7 @@ The hub:
 - While it is away nothing answers clients, on the session's own machine either, and sessions
   under its accounts stop.
 - It does not rejoin a tailnet that logged it out until it is restarted; nor does the agent.
-- `health`, `usage_alerts` and `answer_accounts` are never trimmed; closed requests go only with
-  their session.
-- A fork's copied prompts are counted again in the statistics.
+- A fork's lines are stored and its prompts counted again: nothing makes a session inherit yet.
 
 Clients and releases:
 

@@ -558,8 +558,7 @@ async fn a_terminal_session_runs_under_the_node_default_or_a_named_account() {
 
     // The node's daemon, as `saarthi-node serve` runs it, with --hub and without.
     let daemon = |name: &str, hub| {
-        let wrappers =
-            saarthi_node::wrapper::Wrappers::new(node.sessions.clone(), node.pending.clone(), node.outbox.clone(), hub);
+        let wrappers = saarthi_node::wrapper::Wrappers::new(node.sessions.clone(), node.pending.clone(), hub);
         let socket = dir.path().join(name).join("node.sock");
         tokio::spawn(wrappers.clone().serve(saarthi_node::wrapper::Wrappers::bind(&socket).unwrap()));
         (wrappers, socket)

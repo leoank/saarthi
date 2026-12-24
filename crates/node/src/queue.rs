@@ -1,19 +1,20 @@
 //! Prompts queued while a session works (phase PHS-20261117-f22kxe item 7). A client sends a
 //! prompt with `queue` set; if the session is busy the node holds it here instead of handing
 //! it to Claude Code, whose own queue nobody could see or take back, and delivers the oldest
-//! when the session is next idle, one per turn. Each change goes out as the session's daemon
-//! `queue` event, the whole list, so a client shows it from the conversation it streams. A
+//! when the session is next idle, one per turn. Each change goes out as the session's state,
+//! the whole list, so a client shows it from the conversation it streams. A
 //! queued prompt can be sent at once (Claude Code takes it at its next step) or discarded.
 //!
 //! The queue is in memory, as the node's other session state: after a restart the last
-//! `queue` event may list prompts the node no longer holds, and taking one of them sends the
+//! `queue` may list prompts the node no longer holds, and taking one of them sends the
 //! queue as it is now, which clears the client's.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use serde::Serialize;
+use saarthi_harness::wire;
+use saarthi_proto::event::v2::{self as event, fact::Body as Fact};
 use tokio::sync::Mutex;
 
 use crate::sessions::Sessions;
@@ -24,7 +25,7 @@ const TICK: Duration = Duration::from_secs(1);
 /// that started and ended between two looks would otherwise hold the queue for good.
 const SETTLE: Duration = Duration::from_secs(15);
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Queued {
     pub id: String,
     pub text: String,
@@ -119,8 +120,10 @@ impl Queue {
     }
 
     async fn report(&self, id: &str, items: &VecDeque<Queued>) {
-        let payload = serde_json::json!({ "items": items }).to_string();
-        self.sessions.daemon_event(id, "queue", payload).await;
+        let queued = |q: &Queued| event::Queued { id: q.id.clone(), text: q.text.clone(), time_ms: q.time_ms };
+        let queue = event::Queue { items: items.iter().map(queued).collect() };
+        let state = event::State { queue: Some(queue), ..Default::default() };
+        self.sessions.outbox().said(id, vec![wire::fact(Fact::State(state))]).await;
     }
 }
 

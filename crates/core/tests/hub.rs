@@ -14,7 +14,6 @@ use saarthi_node::outbox::Outbox;
 use saarthi_node::pending::Pending;
 use saarthi_node::sessions::Sessions;
 use saarthi_node::wrapper::Wrappers;
-use saarthi_proto::event::v1::EventSource;
 
 #[derive(Default)]
 struct Changes(Mutex<Vec<Change>>);
@@ -82,6 +81,15 @@ async fn post_hook(addr: std::net::SocketAddr, body: String) -> String {
     reply.split("\r\n\r\n").nth(1).unwrap_or_default().to_string()
 }
 
+/// Says a line of session s1, as the node's tailer does.
+async fn say_line(outbox: &Outbox, raw: String) {
+    use saarthi_harness::{Harness, claude::Claude, wire};
+    let records = Claude.records().unwrap();
+    let line = records.read(&raw, true).unwrap();
+    let facts = wire::of_record(&line, &records.facts(&line, &mut Default::default()));
+    outbox.record("s1", saarthi_node::transcript::line_record(&line), facts, 1, None).await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_core_lists_watches_answers_and_streams() {
     let dir = tempfile::tempdir().unwrap();
@@ -108,11 +116,12 @@ async fn the_core_lists_watches_answers_and_streams() {
     let sessions = Arc::new(Sessions::new(dir.path().into(), outbox.clone(), Duration::from_millis(20), Vec::new()));
     let pending = Pending::new(outbox.clone());
     let hub_client = saarthi_node::hub_client::HubClient::new(format!("http://{addr}").into(), "t-node".into());
-    let wrappers = Wrappers::new(sessions.clone(), pending.clone(), outbox.clone(), Some(hub_client.clone()));
+    let wrappers = Wrappers::new(sessions.clone(), pending.clone(), Some(hub_client.clone()));
     let cfg = saarthi_node::link::Config {
         hub: hub_client.clone(),
         name: "mac".into(),
         buffer_cap: 1000,
+        unacked: None,
         terminal: None,
         shells: Default::default(),
     };
@@ -199,11 +208,11 @@ async fn the_core_lists_watches_answers_and_streams() {
     let line = |text: &str| {
         serde_json::json!({"type": "user", "uuid": text, "message": {"role": "user", "content": text}}).to_string()
     };
-    outbox.line("s1", EventSource::Transcript, "user", line("first"), "first".into()).await;
+    say_line(&outbox, line("first")).await;
     let convo = Arc::new(Conversation::default());
     tokio::time::sleep(Duration::from_millis(200)).await;
     let _stream = core.stream_session(node_id.clone(), "s1".into(), 0, 0, Vec::new(), convo.clone()).await.unwrap();
-    outbox.line("s1", EventSource::Transcript, "user", line("second"), "second".into()).await;
+    say_line(&outbox, line("second")).await;
     let texts = until("both lines", || {
         let items = convo.0.lock().unwrap();
         let users: Vec<String> = items.iter().filter(|i| i.role == Role::User).map(|i| i.text.clone()).collect();
@@ -242,13 +251,13 @@ async fn the_core_lists_watches_answers_and_streams() {
     until("the stored lines", || (*heard.0.lock().unwrap() > 0).then_some(())).await;
     assert_eq!(open.apply(), 2);
     open.expect(SentPrompt { text: "third".into(), time_ms: 0, note: None, photos: 0 });
-    outbox.line("s1", EventSource::Transcript, "user", line("third"), "third".into()).await;
+    say_line(&outbox, line("third")).await;
     until("the echo", || (open.apply() == 3).then_some(())).await;
     assert!(open.sending().is_empty());
     assert_eq!(open.delivered(), ["third"]);
     open.stop();
     open.save().unwrap();
-    outbox.line("s1", EventSource::Transcript, "user", line("fourth"), "fourth".into()).await;
+    say_line(&outbox, line("fourth")).await;
     let again = OpenedSession::new(node_id.clone(), "s1".into(), false, Some(cache));
     assert_eq!(again.view().len(), 3, "the cache");
     again.start(core.clone(), Arc::new(Opened::default())).await.unwrap();

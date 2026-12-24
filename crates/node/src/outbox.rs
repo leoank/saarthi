@@ -5,10 +5,9 @@
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use saarthi_proto::event::v1::{
-    Event, EventSource, HealthSample, PendingClosed, PendingRequest, ReleaseReason, Session,
-};
-use saarthi_proto::node::v2::{CommandResult, NodeMessage, node_message::Body};
+use saarthi_proto::event::v1::{HealthSample, PendingClosed, PendingRequest, ReleaseReason, Session};
+use saarthi_proto::event::v2::{Event, Fact, Record};
+use saarthi_proto::node::v2::{Arrival, CommandResult, NodeMessage, node_message::Body};
 use tokio::sync::{Mutex, mpsc};
 
 use crate::ids::Ids;
@@ -124,50 +123,39 @@ impl Outbox {
         self.marks.lock().unwrap().save();
     }
 
-    pub async fn event(&self, session_id: &str, source: EventSource, kind: &str, payload_json: String) {
-        self.line(session_id, source, kind, payload_json, String::new()).await;
+    /// What is said of a session with no record behind it.
+    pub async fn said(&self, session: &str, facts: Vec<Fact>) {
+        self.arrival(session, now_ms(), facts, None, None).await;
     }
 
-    /// A transcript line, `end` its end in `path`: its acknowledgement moves how far the hub
-    /// has that file (`acked_to`).
-    pub async fn transcript_line(
+    /// A record of the harness's with what was read from it, written at `time_ms`. For a line, where it
+    /// ends in which file: its acknowledgement moves how far the hub has that file (`acked_to`).
+    pub async fn record(
         &self,
-        session_id: &str,
-        kind: &str,
-        payload_json: String,
-        line_id: String,
-        path: &std::path::Path,
-        end: u64,
+        session: &str,
+        record: Record,
+        facts: Vec<Fact>,
+        time_ms: i64,
+        line: Option<(&std::path::Path, u64)>,
+    ) {
+        self.arrival(session, time_ms, facts, Some(record), line).await;
+    }
+
+    async fn arrival(
+        &self,
+        session: &str,
+        time_ms: i64,
+        facts: Vec<Fact>,
+        record: Option<Record>,
+        line: Option<(&std::path::Path, u64)>,
     ) {
         let mut seq = self.seq.lock().await;
         *seq += 1;
-        self.marks.lock().unwrap().sent.push_back((*seq, path.to_path_buf(), end));
-        let event = Event {
-            session_id: session_id.to_string(),
-            seq: *seq,
-            time_ms: now_ms(),
-            source: EventSource::Transcript.into(),
-            kind: kind.to_string(),
-            payload_json,
-            line_id,
-        };
-        self.send(Body::Event(event)).await;
-    }
-
-    /// An event the hub stores once per session and `line_id`, however often it is sent.
-    pub async fn line(&self, session_id: &str, source: EventSource, kind: &str, payload_json: String, line_id: String) {
-        let mut seq = self.seq.lock().await;
-        *seq += 1;
-        let event = Event {
-            session_id: session_id.to_string(),
-            seq: *seq,
-            time_ms: now_ms(),
-            source: source.into(),
-            kind: kind.to_string(),
-            payload_json,
-            line_id,
-        };
-        self.send(Body::Event(event)).await;
+        if let Some((path, end)) = line {
+            self.marks.lock().unwrap().sent.push_back((*seq, path.to_path_buf(), end));
+        }
+        let event = Event { session: session.into(), time_ms, facts, ..Default::default() };
+        self.send(Body::Event(Arrival { seq: *seq, event: Some(event), record })).await;
     }
 
     pub async fn session(&self, session: Session) {

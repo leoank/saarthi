@@ -36,6 +36,7 @@ pub mod spawner;
 pub mod tasks;
 pub mod terminal;
 pub mod transcript;
+mod unacked;
 pub mod uploads;
 #[cfg(feature = "daemon")]
 pub mod usage;

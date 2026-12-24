@@ -4,7 +4,7 @@
 
 use saarthi_proto::event::v2::{self, fact::Body as Wire};
 
-use crate::fact::{Body, Fact, Item, Reason, Role, Tool, ToolKind, ToolStatus, Turn, Usage};
+use crate::fact::{Body, Fact, Item, Reason, Role, Tool, ToolKind, ToolStatus, Turn, Usage, Window};
 use crate::{Caps, Record};
 
 /// What a record says, as the facts of one event. The same record gives the same facts again, so the
@@ -21,6 +21,27 @@ pub fn of_record(record: &Record, facts: &[Fact]) -> Vec<v2::Fact> {
         _ => None,
     });
     said.map(fact).collect()
+}
+
+/// What a harness says beside its records, for one that keeps none and for what no record has; `None` for
+/// what is not for the wire, or goes with the session.
+pub fn said(body: &Body) -> Option<v2::Fact> {
+    let state = match body {
+        Body::Item(i) => return Some(fact(Wire::Item(item(i, "")))),
+        Body::Usage(u) => return Some(fact(Wire::Usage(usage(u)))),
+        Body::Context { used, max, percentage } => {
+            let context = v2::Context { used: *used, max: *max, percentage: *percentage };
+            v2::State { context: Some(context), ..Default::default() }
+        }
+        Body::Windows(w) => v2::State { windows: Some(windows(w)), ..Default::default() },
+        _ => return None,
+    };
+    Some(fact(Wire::State(state)))
+}
+
+pub fn windows(windows: &[Window]) -> v2::Windows {
+    let window = |w: &Window| v2::Window { name: w.name.clone(), used_pct: w.used_pct, resets_s: w.resets_s };
+    v2::Windows { windows: windows.iter().map(window).collect() }
 }
 
 /// A fact of one event.

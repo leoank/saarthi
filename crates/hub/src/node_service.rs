@@ -11,8 +11,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Result, bail};
 use saarthi_proto::control::v1::{PendingClosedOnNode, PendingOnNode, Update, update};
-use saarthi_proto::event::v1::{Event, PendingClosed, PendingKind, PendingRequest, ReleaseReason, Session};
+use saarthi_proto::event::v1::{PendingClosed, PendingKind, PendingRequest, ReleaseReason, Session};
 use saarthi_proto::event::v2;
+use saarthi_proto::node::v2 as node;
 use saarthi_proto::node::v2::node_service_server::NodeService;
 use saarthi_proto::node::v2::{
     Ack, ClaudeApiRequest, ClaudeToken, ClaudeTokenReply, ClaudeTokenRequest, HubMessage, NodeMessage, Registered,
@@ -455,13 +456,13 @@ type Next = Option<Result<NodeMessage, Status>>;
 
 /// Adds the events that have already come after the first, so that a backlog is stored a few hundred to a
 /// commit; gives back the message after them, if there is one already.
-fn more_events(inbound: &mut Streaming<NodeMessage>, events: &mut Vec<Event>) -> Option<Next> {
+fn more_events(inbound: &mut Streaming<NodeMessage>, events: &mut Vec<node::Arrival>) -> Option<Next> {
     let mut nobody = std::task::Context::from_waker(std::task::Waker::noop());
     let mut bytes = 0;
     while events.len() < BATCH && bytes < BATCH_BYTES {
         match Pin::new(&mut *inbound).poll_next(&mut nobody) {
             Poll::Ready(Some(Ok(NodeMessage { body: Some(Body::Event(e)) }))) => {
-                bytes += e.payload_json.len();
+                bytes += e.record.as_ref().map_or(0, |r| r.body.len());
                 events.push(e);
             }
             Poll::Ready(other) => return Some(other),
@@ -472,14 +473,19 @@ fn more_events(inbound: &mut Streaming<NodeMessage>, events: &mut Vec<Event>) ->
 }
 
 /// Stores events, says so to the node, and tells whoever listens.
-async fn store(hub: &Hub, node_id: &str, name: &str, events: Vec<Event>, renamed: &Renamed, tx: &ToNode) -> Result<()> {
+async fn store(
+    hub: &Hub,
+    node_id: &str,
+    name: &str,
+    events: Vec<node::Arrival>,
+    renamed: &Renamed,
+    tx: &ToNode,
+) -> Result<()> {
     let seq = events.last().map_or(0, |e| e.seq);
-    let arrival = |mut e: Event| {
-        renamed.apply(&mut e.session_id);
-        let (record, facts, time_ms) =
-            crate::migrate::read(&e, &saarthi_harness::claude::Claude, &mut Default::default());
-        let event = v2::Event { session: e.session_id, time_ms, facts, ..Default::default() };
-        Arrival { link_seq: e.seq, event, record }
+    let arrival = |a: node::Arrival| {
+        let mut event = a.event.unwrap_or_default();
+        renamed.apply(&mut event.session);
+        Arrival { link_seq: a.seq, event, record: a.record }
     };
     let stored = hub.db.ingest(node_id, events.into_iter().map(arrival).collect()).await?;
     send(tx, hub_message::Body::Ack(Ack { seq })).await?;

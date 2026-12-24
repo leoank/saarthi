@@ -13,12 +13,14 @@ use axum::http::{StatusCode, header};
 use axum::response::IntoResponse;
 use axum::routing::post;
 use saarthi_harness::claude::Claude;
-use saarthi_harness::{Decision, HookEndpoint, Observer, Origin};
-use saarthi_proto::event::v1::{EventSource, ReleaseReason};
+use saarthi_harness::fact::Body;
+use saarthi_harness::{Decision, HookEndpoint, Observer, Origin, wire};
+use saarthi_proto::event::v1::ReleaseReason;
+use saarthi_proto::event::v2::{Record, RecordKind, fact::Body as Said};
 use serde_json::{Value, json};
 
 use crate::disk::Disk;
-use crate::outbox::Outbox;
+use crate::outbox::{Outbox, now_ms};
 use crate::pending::Pending;
 use crate::sessions::Sessions;
 
@@ -63,7 +65,16 @@ async fn hook(State(h): State<Hooks>, body: String) -> impl IntoResponse {
     }
     let session = &event.session;
     h.sessions.apply(&event).await;
-    h.outbox.event(session, EventSource::Hook, &event.name, body).await;
+    // What no line has: how a call was made, a notice, and the bodies whose turns are told from them.
+    let id = format!("hook-{}", uuid::Uuid::new_v4().simple());
+    let items = event.facts.iter().filter_map(|f| if let Body::Item(i) = &f.body { Some(i) } else { None });
+    let facts: Vec<_> = items.map(|i| wire::fact(Said::Item(wire::item(i, &id)))).collect();
+    if event.keep {
+        let record = Record { kind: RecordKind::Hook.into(), id, body: body.into() };
+        h.outbox.record(session, record, facts, now_ms(), None).await;
+    } else if !facts.is_empty() {
+        h.outbox.said(session, facts).await;
+    }
     let mut response = json!({});
     if let Some(hold) = &h.hold {
         if let Some(gate) = &event.gate {
@@ -112,7 +123,7 @@ mod tests {
         let addr = listener.local_addr().unwrap();
         tokio::spawn(async move { axum::serve(listener, router(outbox, sessions, None)).await });
 
-        let body = r#"{"hook_event_name":"PreToolUse","session_id":"s1","cwd":"/w","tool_name":"Bash"}"#;
+        let body = r#"{"hook_event_name":"SessionEnd","session_id":"s1","cwd":"/w"}"#;
         let reply = post_raw(addr, body).await;
         assert!(reply.starts_with("HTTP/1.1 200"), "{reply}");
         assert!(reply.ends_with("{}"), "{reply}");
@@ -125,7 +136,8 @@ mod tests {
             }
         }
         assert_eq!(events.len(), 1);
-        assert_eq!((events[0].kind.as_str(), events[0].payload_json.as_str()), ("PreToolUse", body));
+        let record = events[0].record.as_ref().unwrap();
+        assert_eq!((record.kind(), record.body.as_slice()), (RecordKind::Hook, body.as_bytes()));
     }
 
     /// A bare HTTP/1.1 POST, so the test needs no HTTP client.

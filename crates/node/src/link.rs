@@ -1,5 +1,5 @@
 //! The hub link: one outbound `Link` stream, reconnected with backoff. Events stay in a
-//! buffer until the hub acks them, so a hub restart or an outage loses nothing; on every
+//! buffer until the hub acks them, on disk too, so a restart of either or an outage loses nothing; on every
 //! (re)connect the node registers with its current sessions and resends what the hub has not
 //! stored. Sessions, pending requests and health are not buffered: the registration carries
 //! the sessions and the requests still held, and health samples taken while disconnected are
@@ -13,10 +13,11 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
 use saarthi_harness::Origin;
-use saarthi_proto::event::v1::{Event, PendingKind};
+use saarthi_proto::event::v1::PendingKind;
 use saarthi_proto::node::v2::node_service_client::NodeServiceClient;
 use saarthi_proto::node::v2::{
-    Command, CommandResult, NodeMessage, ReadMemory, Register, Resume, command, hub_message, node_message::Body,
+    Arrival, Command, CommandResult, NodeMessage, ReadMemory, Register, Resume, command, hub_message,
+    node_message::Body,
 };
 use tokio::sync::mpsc;
 use tokio::time::Instant;
@@ -30,6 +31,7 @@ use crate::ids::Ids;
 use crate::pending::Pending;
 use crate::sessions::Sessions;
 use crate::spawner::Spawner;
+use crate::unacked::Unacked;
 use crate::wrapper::Wrappers;
 
 const MIN_BACKOFF: Duration = Duration::from_secs(1);
@@ -44,6 +46,8 @@ pub struct Config {
     pub name: String,
     /// Unacked events kept at most; the oldest are dropped beyond it.
     pub buffer_cap: usize,
+    /// Where they are kept over a restart too; `None` for not at all.
+    pub unacked: Option<std::path::PathBuf>,
     /// Whether clients may open a shell on this node (`--terminal`, ADR-0054), and which:
     /// None for no terminal, an empty string for the owner's login shell, else that program.
     pub terminal: Option<String>,
@@ -83,7 +87,8 @@ pub async fn run(cfg: Config, mut rx: mpsc::Receiver<NodeMessage>, parts: Parts)
     let parts = Arc::new(parts);
     let holder = cfg.terminal.is_some().then(|| cfg.shells.clone());
     let mut commands = Commands::new(parts.clone(), holder);
-    let mut buffer = Buffer { events: VecDeque::new(), answers: VecDeque::new(), cap: cfg.buffer_cap, dropped: 0 };
+    let (log, unacked) = Unacked::open(cfg.unacked.as_ref());
+    let mut buffer = Buffer { events: unacked.into(), log, answers: VecDeque::new(), cap: cfg.buffer_cap, dropped: 0 };
     let mut backoff = MIN_BACKOFF;
     // Down until `stream` has registered.
     parts.pending.linked(false);
@@ -112,7 +117,8 @@ pub async fn run(cfg: Config, mut rx: mpsc::Receiver<NodeMessage>, parts: Parts)
 }
 
 struct Buffer {
-    events: VecDeque<Event>,
+    events: VecDeque<Arrival>,
+    log: Unacked,
     /// The answers of the last [`ANSWER_KEPT`], with when each was made: one made or on its way
     /// when the link broke would be lost, and its command told to have failed. The hub passes
     /// over one that nobody waits for.
@@ -138,6 +144,7 @@ impl Buffer {
                 }
             }
             self.events.push_back(e.clone());
+            self.log.add(e, self.events.iter());
         }
         msg
     }
@@ -151,6 +158,9 @@ impl Buffer {
     fn ack(&mut self, seq: u64) {
         while self.events.front().is_some_and(|e| e.seq <= seq) {
             self.events.pop_front();
+        }
+        if self.events.is_empty() {
+            self.log.clear();
         }
     }
 }
@@ -335,9 +345,9 @@ async fn stream(
                         if let Err(e) = &outcome {
                             tracing::info!(id = %cmd.id, error = %e, "usage probe failed");
                         }
-                        let (ok, probe_json, error) = match outcome {
-                            Ok(json) => (true, json, String::new()),
-                            Err(e) => (false, String::new(), e),
+                        let (ok, windows, error) = match outcome {
+                            Ok(windows) => (true, Some(windows), String::new()),
+                            Err(e) => (false, None, e),
                         };
                         sessions
                             .command_result(CommandResult {
@@ -345,7 +355,7 @@ async fn stream(
                                 ok,
                                 error,
                                 note: String::new(),
-                                probe_json,
+                                windows,
                                 gone: false,
                                 queued: false,
                                 session_id: String::new(),
@@ -385,7 +395,7 @@ async fn stream(
 fn named(mut msg: NodeMessage, ids: &Ids) -> NodeMessage {
     match &mut msg.body {
         Some(Body::Session(s)) => s.id = ids.id(&s.harness_session),
-        Some(Body::Event(e)) => e.session_id = ids.id(&e.session_id),
+        Some(Body::Event(Arrival { event: Some(e), .. })) => e.session = ids.id(&e.session),
         Some(Body::Pending(p)) => p.session_id = ids.id(&p.session_id),
         Some(Body::CommandResult(r)) if !r.session_id.is_empty() => r.session_id = ids.id(&r.session_id),
         _ => {}
@@ -544,7 +554,7 @@ pub(crate) async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path:
         ok,
         error,
         note,
-        probe_json: String::new(),
+        windows: None,
         gone,
         queued,
         session_id: forked,
@@ -634,12 +644,13 @@ mod tests {
     }
 
     fn event(seq: u64) -> NodeMessage {
-        NodeMessage { body: Some(Body::Event(Event { seq, ..Default::default() })) }
+        NodeMessage { body: Some(Body::Event(Arrival { seq, ..Default::default() })) }
     }
 
     #[test]
     fn buffer_drops_acked_and_oldest() {
-        let mut b = Buffer { events: VecDeque::new(), answers: VecDeque::new(), cap: 3, dropped: 0 };
+        let mut b =
+            Buffer { events: VecDeque::new(), log: Default::default(), answers: VecDeque::new(), cap: 3, dropped: 0 };
         for seq in 1..=4 {
             b.keep(event(seq));
         }

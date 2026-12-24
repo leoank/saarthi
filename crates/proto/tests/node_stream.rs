@@ -3,11 +3,12 @@
 
 use std::pin::Pin;
 
-use saarthi_proto::event::v1::{Event, EventSource, Resolution, resolution};
+use saarthi_proto::event::v1::{Resolution, resolution};
+use saarthi_proto::event::v2::Event;
 use saarthi_proto::node::v2::node_service_client::NodeServiceClient;
 use saarthi_proto::node::v2::node_service_server::{NodeService, NodeServiceServer};
 use saarthi_proto::node::v2::{
-    Ack, Command, HubMessage, NodeMessage, Register, Registered, command, hub_message, node_message,
+    Ack, Arrival, Command, HubMessage, NodeMessage, Register, Registered, command, hub_message, node_message,
 };
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::{ReceiverStream, TcpListenerStream};
@@ -93,7 +94,7 @@ impl NodeService for Hub {
                         tx.send(Ok(HubMessage { body: Some(hub_message::Body::Ack(Ack { seq: e.seq })) })).await.ok();
                         hub_message::Body::Command(Command {
                             id: "c1".into(),
-                            session_id: e.session_id,
+                            session_id: e.event.unwrap().session,
                             action: Some(command::Action::Resolve(Resolution {
                                 pending_id: "p1".into(),
                                 decision: Some(resolution::Decision::Allow(Default::default())),
@@ -127,13 +128,10 @@ async fn link_round_trip() {
             body: Some(node_message::Body::Register(Register { name: "test-node".into(), ..Default::default() })),
         },
         NodeMessage {
-            body: Some(node_message::Body::Event(Event {
-                session_id: "s1".into(),
+            body: Some(node_message::Body::Event(Arrival {
                 seq: 1,
-                source: EventSource::Hook.into(),
-                kind: "PermissionRequest".into(),
-                payload_json: "{}".into(),
-                ..Default::default()
+                event: Some(Event { session: "s1".into(), ..Default::default() }),
+                record: None,
             })),
         },
     ]);

@@ -30,6 +30,15 @@ pub fn req<T>(body: T) -> tonic::Request<T> {
     r
 }
 
+/// Says a line of a session's transcript, as the node's tailer does.
+pub async fn say_line(outbox: &Outbox, session: &str, raw: String) {
+    use saarthi_harness::{Harness, claude::Claude, wire};
+    let records = Claude.records().unwrap();
+    let line = records.read(&raw, true).unwrap();
+    let facts = wire::of_record(&line, &records.facts(&line, &mut Default::default()));
+    outbox.record(session, saarthi_node::transcript::line_record(&line), facts, 1, None).await;
+}
+
 /// The harness's own id of the session called `id`, once its node has reported it: what its
 /// transcript is named by.
 pub async fn own_id(c: &mut ControlServiceClient<Channel>, id: &str) -> String {
@@ -285,11 +294,11 @@ async fn start_node_full(
         hub: hub.clone(),
         name: "test-node".to_string(),
         buffer_cap: 100_000,
+        unacked: None,
         terminal: Some("/bin/sh".into()),
         shells: shells.clone(),
     };
-    let wrappers =
-        saarthi_node::wrapper::Wrappers::new(sessions.clone(), pending.clone(), outbox.clone(), Some(hub.clone()));
+    let wrappers = saarthi_node::wrapper::Wrappers::new(sessions.clone(), pending.clone(), Some(hub.clone()));
     let spawner = saarthi_node::spawner::Spawner::new(
         claude.into(),
         "/bin/sh".into(),

@@ -31,8 +31,8 @@ pub enum Body {
         max: u64,
         percentage: f64,
     },
-    /// Its account's quota windows, in the harness's own words until the wire has a type for them.
-    Windows(serde_json::Value),
+    /// Its account's quota windows.
+    Windows(Vec<Window>),
     /// A title from one of its sources, the lowest rank the best; empty takes that one back.
     Title {
         rank: usize,
@@ -53,6 +53,14 @@ pub enum Body {
         text: String,
     },
     Mark(Mark),
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Window {
+    /// `five_hour`, `seven_day`.
+    pub name: String,
+    pub used_pct: Option<f64>,
+    pub resets_s: Option<i64>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

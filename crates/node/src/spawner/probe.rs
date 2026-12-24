@@ -5,7 +5,8 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use saarthi_harness::fact::{Body, Fact, Mark, Reason};
-use saarthi_harness::{Control, Launch, Signal};
+use saarthi_harness::{Control, Launch, Signal, wire};
+use saarthi_proto::event::v2::Windows;
 use saarthi_proto::node::v2::ClaudeToken;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
@@ -24,7 +25,7 @@ impl Spawner {
     /// it; the directory is removed afterwards. Its request goes through the hub, as every
     /// session's under the hub's tokens (ADR-0051). Returns what the turn said of the windows as
     /// JSON. Only a node that runs headless sessions (spawn roots) takes probes.
-    pub async fn probe(&self, claude_token: Option<&ClaudeToken>) -> Result<String, String> {
+    pub async fn probe(&self, claude_token: Option<&ClaudeToken>) -> Result<Windows, String> {
         let Some(token) = claude_token.filter(|t| !t.name.is_empty()) else {
             return Err("a usage probe needs a Claude token".into());
         };
@@ -45,7 +46,7 @@ impl Spawner {
         outcome
     }
 
-    async fn probe_in(&self, hub: crate::claude_api::Upstream, model: &str, state: &Path) -> Result<String, String> {
+    async fn probe_in(&self, hub: crate::claude_api::Upstream, model: &str, state: &Path) -> Result<Windows, String> {
         let socket = self.api_socket().map_err(|e| format!("the probe's API socket: {e}"))?;
         let proxy = crate::claude_api::Proxy::start(&socket, hub)
             .map_err(|e| format!("starting the probe's Claude API proxy: {e}"))?;
@@ -90,7 +91,7 @@ impl Spawner {
             for signal in driver.decode(&line) {
                 match signal {
                     Signal::Say(line) => say.push(line),
-                    Signal::Fact(Fact { body: Body::Windows(w), .. }) => windows = Some(w.to_string()),
+                    Signal::Fact(Fact { body: Body::Windows(w), .. }) => windows = Some(wire::windows(&w)),
                     Signal::Fact(Fact { body: Body::Mark(Mark::End { reason, reply, .. }), .. }) => {
                         if reason != Reason::Done {
                             failed = Some(reply.unwrap_or_else(|| "the turn failed".into()));

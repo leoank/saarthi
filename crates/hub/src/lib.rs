@@ -104,10 +104,6 @@ pub async fn run_usage_probes(hub: Hub, node: String, every: Duration, first_wit
     }
 }
 
-fn probed(info_json: &str) -> saarthi_proto::event::v2::Windows {
-    migrate::windows(&serde_json::from_str(info_json).unwrap_or_default())
-}
-
 /// A random time between 85% and 115% of `every`, in ms.
 fn spread(every: Duration) -> i64 {
     let base = every.as_millis() as i64;
@@ -160,7 +156,7 @@ async fn probe_due(
             tracing::warn!(token = %t.name, error = %result.error, "usage probe failed");
             continue;
         }
-        let Some(w) = claude_tokens::windows(&probed(&result.probe_json), now_ms()) else {
+        let Some(w) = result.windows.and_then(|w| claude_tokens::windows(&w, now_ms())) else {
             tracing::warn!(token = %t.name, "usage probe reported no windows");
             continue;
         };

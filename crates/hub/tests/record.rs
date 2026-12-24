@@ -7,32 +7,24 @@ mod common;
 
 use std::time::Duration;
 
-use common::{HubProc, start_node};
+use common::{HubProc, say_line, start_node};
 use saarthi_hub::db::Db;
-use saarthi_node::outbox::Outbox;
-use saarthi_proto::event::v1::EventSource;
+use saarthi_node::outbox::{Outbox, now_ms};
+use saarthi_proto::event::v2::{Record, RecordKind};
 
 const HOLD: Duration = Duration::from_secs(5);
 
 async fn emit(outbox: &Outbox, n: usize) {
     for i in 0..n {
-        let body = format!(r#"{{"hook_event_name":"Notification","session_id":"s1","message":"{i}"}}"#);
-        outbox.event("s1", EventSource::Hook, "Notification", body).await;
+        let record = Record { kind: RecordKind::Hook.into(), id: format!("{}-{i}", now_ms()), body: "{}".into() };
+        outbox.record("s1", record, Vec::new(), 1, None).await;
     }
 }
 
 /// Transcript lines `ids` of session `session`, as the tailer sends them.
 async fn emit_lines(outbox: &Outbox, session: &str, ids: impl Iterator<Item = usize>) {
     for i in ids {
-        outbox
-            .line(
-                session,
-                EventSource::Transcript,
-                "assistant",
-                format!(r#"{{"type":"assistant","uuid":"u{i}"}}"#),
-                format!("u{i}"),
-            )
-            .await;
+        say_line(outbox, session, format!(r#"{{"type":"assistant","uuid":"u{i}"}}"#)).await;
     }
 }
 

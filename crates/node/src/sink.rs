@@ -1,8 +1,8 @@
 //! Until the hub link exists, the outbox drains to stdout as JSON lines: one object per
 //! message, with the harness's own JSON embedded rather than quoted.
 
-use saarthi_proto::event::v1::{Event, HealthSample, Session};
-use saarthi_proto::node::v2::{NodeMessage, node_message::Body};
+use saarthi_proto::event::v1::{HealthSample, Session};
+use saarthi_proto::node::v2::{Arrival, NodeMessage, node_message::Body};
 use serde_json::{Map, Value, json};
 use tokio::io::AsyncWriteExt;
 use tokio::sync::mpsc;
@@ -30,11 +30,15 @@ pub fn to_json(body: &Body) -> Value {
     }
 }
 
-fn event(e: &Event) -> Value {
-    let payload = serde_json::from_str(&e.payload_json).unwrap_or_else(|_| Value::String(e.payload_json.clone()));
+fn event(a: &Arrival) -> Value {
+    let event = a.event.clone().unwrap_or_default();
+    let record = a.record.as_ref().map(|r| {
+        serde_json::from_slice(&r.body).unwrap_or_else(|_| Value::String(String::from_utf8_lossy(&r.body).into_owned()))
+    });
+    let facts: Vec<String> = event.facts.iter().filter_map(|f| f.body.as_ref()).map(|b| format!("{b:?}")).collect();
     json!({
-        "type": "event", "seq": e.seq, "time_ms": e.time_ms, "session_id": e.session_id,
-        "source": e.source().as_str_name(), "kind": e.kind, "payload": payload,
+        "type": "event", "seq": a.seq, "time_ms": event.time_ms, "session_id": event.session,
+        "facts": facts, "record": record,
     })
 }
 

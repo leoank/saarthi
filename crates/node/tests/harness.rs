@@ -19,6 +19,7 @@ use saarthi_node::sessions::Sessions;
 use saarthi_node::spawner::{Contained, Spawner};
 use saarthi_node::wrapper::Wrappers;
 use saarthi_proto::event::v1::{Resolution, SessionStatus, resolution};
+use saarthi_proto::event::v2::{self as event, RecordKind};
 use saarthi_proto::node::v2::{NodeMessage, node_message};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
@@ -45,7 +46,7 @@ fn node(harness: Arc<dyn Harness>, agent: &str) -> Node {
     let poll = Duration::from_secs(30);
     let sessions = Arc::new(Sessions::new(base.join("config"), outbox.clone(), poll, Vec::new()).with_harness(harness));
     let pending = Pending::new(outbox.clone());
-    let wrappers = Wrappers::new(sessions.clone(), pending.clone(), outbox, None);
+    let wrappers = Wrappers::new(sessions.clone(), pending.clone(), None);
     let program = program.to_string_lossy().into_owned();
     let roots = std::slice::from_ref(&root);
     let spawner = Spawner::new(program, "/bin/sh".into(), roots, None, Contained::default(), sessions.clone(), None);
@@ -59,16 +60,36 @@ impl Node {
         next.expect("nothing more came").unwrap().body.unwrap()
     }
 
-    /// The events up to one of `last`, by their kind and line.
-    async fn events(&mut self, last: &str) -> Vec<String> {
+    /// The lines and the turns said, up to an end for the reason `last`.
+    async fn events(&mut self, last: event::Reason) -> Vec<String> {
         let mut out = Vec::new();
         loop {
-            let node_message::Body::Event(e) = self.next().await else { continue };
-            out.push(format!("{} {}", e.kind, e.line_id).trim().to_string());
-            if e.kind == last {
-                return out;
+            let node_message::Body::Event(a) = self.next().await else { continue };
+            out.extend(a.record.iter().filter(|r| r.kind() == RecordKind::Line).map(|r| r.id.clone()));
+            for f in a.event.unwrap().facts {
+                let Some(event::fact::Body::Turn(t)) = f.body else { continue };
+                let Some(end) = t.ended else {
+                    out.push(format!("{} begins", t.id));
+                    continue;
+                };
+                out.push(format!("{} {:?} after {}", t.id, end.reason(), end.last_record));
+                if end.reason() == last {
+                    return out;
+                }
             }
         }
+    }
+
+    /// Whether an interrupt is said in what is left.
+    fn interrupted(&mut self) -> bool {
+        let mut left = std::iter::from_fn(|| self.out.try_recv().ok());
+        left.any(|m| {
+            let Some(node_message::Body::Event(a)) = m.body else { return false };
+            a.event.unwrap().facts.iter().any(|f| {
+                matches!(&f.body, Some(event::fact::Body::Turn(t))
+                    if t.ended.as_ref().is_some_and(|e| e.reason() == event::Reason::Interrupted))
+            })
+        })
     }
 }
 
@@ -102,15 +123,13 @@ async fn a_turn_interrupted_at_its_terminal_is_said_so_once_and_after_its_lines(
     // Any hook that has the lines read at once: nothing ends by it.
     sessions.apply_hook(&hook("Stop")).await;
     assert_eq!(
-        n.events("interrupted").await,
-        ["user u1", "user m1", "user u2", "user m2", "interrupted interrupted:p2"]
+        n.events(event::Reason::Interrupted).await,
+        ["u1", "m1", "p2 begins", "u2", "m2", "p2 Interrupted after m2"]
     );
     sessions.apply_hook(&hook("SessionEnd")).await;
     while !matches!(n.next().await, node_message::Body::Session(s) if s.ended_ms.is_some()) {}
     tokio::time::sleep(Duration::from_millis(100)).await;
-    while let Ok(m) = n.out.try_recv() {
-        assert!(!matches!(m.body, Some(node_message::Body::Event(e)) if e.kind == "interrupted"), "said twice");
-    }
+    assert!(!n.interrupted(), "said twice");
 }
 
 /// One the node drives says so with its `result`, when the lines are written and not yet read.
@@ -132,15 +151,13 @@ esac; done
     n.controls.spawner.spawn(&id, &cwd, "go", "", false, "", "", None).await.unwrap();
     let control = n.controls.of(&id).await;
     control.interrupt(None).await.unwrap();
-    assert_eq!(n.events("interrupted").await, ["user u", "user m", "interrupted interrupted:p"]);
+    assert_eq!(n.events(event::Reason::Interrupted).await, ["p begins", "u", "m", "p Interrupted after m"]);
     // Killed in its next turn, it is not said to have been interrupted, though claude says the same.
     control.prompt("again").await.unwrap();
     control.kill().await.unwrap();
     while !matches!(n.next().await, node_message::Body::Session(s) if s.ended_ms.is_some()) {}
     tokio::time::sleep(Duration::from_millis(100)).await;
-    while let Ok(m) = n.out.try_recv() {
-        assert!(!matches!(m.body, Some(node_message::Body::Event(e)) if e.kind == "interrupted"));
-    }
+    assert!(!n.interrupted());
 }
 
 /// Made: JSON-RPC over stdio, in the shape of ACP.

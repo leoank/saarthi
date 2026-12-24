@@ -98,7 +98,7 @@ pub mod node_message {
         #[prost(message, tag = "2")]
         Session(super::super::super::event::v1::Session),
         #[prost(message, tag = "3")]
-        Event(super::super::super::event::v1::Event),
+        Event(super::Arrival),
         #[prost(message, tag = "4")]
         Pending(super::super::super::event::v1::PendingRequest),
         #[prost(message, tag = "5")]
@@ -108,6 +108,18 @@ pub mod node_message {
         #[prost(message, tag = "7")]
         CommandResult(super::CommandResult),
     }
+}
+/// An event on its way to the hub, with the record its facts were read from.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct Arrival {
+    /// The link's own numbering, per node, strictly increasing across restarts: acks and what is sent
+    /// again go by it, and no client sees it (ADR-0019).
+    #[prost(uint64, tag = "1")]
+    pub seq: u64,
+    #[prost(message, optional, tag = "2")]
+    pub event: ::core::option::Option<super::super::event::v2::Event>,
+    #[prost(message, optional, tag = "3")]
+    pub record: ::core::option::Option<super::super::event::v2::Record>,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Register {
@@ -496,7 +508,7 @@ pub struct Prompt {
     #[prost(string, tag = "1")]
     pub text: ::prost::alloc::string::String,
     /// Held by the node while the session works, and delivered when it is next idle; the
-    /// queue goes out as the session's daemon `queue` event (phase PHS-20261117-f22kxe item 7).
+    /// queue goes out as the session's state (phase PHS-20261117-f22kxe item 7).
     #[prost(bool, tag = "2")]
     pub queue: bool,
     /// Photos from the app (ADR-0071): the node saves each where the session can read it and
@@ -602,7 +614,7 @@ pub struct Resume {
 /// Node-level: one throwaway Haiku turn under a Claude token, for the account's rate-limit
 /// windows (ADR-0043): in an empty config directory under a temporary directory, never
 /// listed as a session, everything removed afterwards. The command's session_id is empty;
-/// the result carries the turn's rate_limit_info in probe_json. Refused by a node that does
+/// the result carries them in `windows`. Refused by a node that does
 /// not run headless sessions (no spawn roots).
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Probe {
@@ -630,9 +642,9 @@ pub struct CommandResult {
     pub note: ::prost::alloc::string::String,
     /// for approval at the terminal; shown as is
     ///
-    /// Probe only: the turn's rate_limit_info, as claude streamed it
-    #[prost(string, tag = "5")]
-    pub probe_json: ::prost::alloc::string::String,
+    /// Probe only: the account's quota windows
+    #[prost(message, optional, tag = "14")]
+    pub windows: ::core::option::Option<super::super::event::v2::Windows>,
     /// Kill only: the session is not running on this node (it went away with a reboot, a crash or
     /// a wipe); the hub ends it.
     #[prost(bool, tag = "6")]

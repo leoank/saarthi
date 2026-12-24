@@ -4,55 +4,20 @@
 //! turns are made ([`Turns`]): what the hooks, the registry and the stream say of them is told to it, so
 //! that it falls in order with the lines it may outrun.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::io::SeekFrom;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use saarthi_harness::fact::{Body, Mark, Reason, TaskNews, Turn};
+use saarthi_harness::fact::{Body, Fact, Mark, TaskNews, Turn};
 use saarthi_harness::turns::Turns;
-use saarthi_harness::{Harness, ParseState, Records};
-use saarthi_proto::event::v1::EventSource;
-use serde::Serialize;
-use sha2::Digest;
+use saarthi_harness::{Harness, ParseState, Records, wire};
+use saarthi_proto::event::v2::{Record, RecordKind, State, Title, fact::Body as Said};
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use tokio::sync::{mpsc, watch};
 
 use crate::outbox::{Outbox, now_ms};
-
-/// Token totals for one model, as `message.usage` names them.
-#[derive(Debug, Default, Clone, PartialEq, Serialize)]
-pub struct ModelUsage {
-    pub messages: u64,
-    pub input_tokens: u64,
-    pub output_tokens: u64,
-    pub cache_read_input_tokens: u64,
-    pub cache_creation_input_tokens: u64,
-}
-
-/// Usage for one session, main thread and subagents together, as `cost-state` counts it.
-#[derive(Debug, Default)]
-pub struct Usage {
-    seen: HashSet<String>,
-    pub by_model: BTreeMap<String, ModelUsage>,
-}
-
-impl Usage {
-    /// Adds a message's usage unless its id was already counted; true if added.
-    fn add(&mut self, u: &saarthi_harness::fact::Usage) -> bool {
-        if !self.seen.insert(u.message.clone()) {
-            return false;
-        }
-        let m = self.by_model.entry(u.model.clone()).or_default();
-        m.messages += 1;
-        m.input_tokens += u.input;
-        m.output_tokens += u.output;
-        m.cache_read_input_tokens += u.cache_read;
-        m.cache_creation_input_tokens += u.cache_write;
-        true
-    }
-}
 
 /// One file being followed: how far it has been read and any partial last line.
 struct Follow {
@@ -64,25 +29,31 @@ struct Follow {
 /// session continues where it left off instead of replaying its history.
 pub struct TailState {
     harness: Arc<dyn Harness>,
-    usage: Usage,
     files: HashMap<PathBuf, Follow>,
     meta: Meta,
     parse: ParseState,
     turns: Turns,
-    /// When it was first followed: turns that ended before are history, a fork's copies among them.
+    /// When it was first followed: what was said of turns before then, an earlier run of the node has
+    /// said already.
     since: i64,
+    /// Since when it has run. Of a turn from between the two only lines the hub does not have tell news,
+    /// as those written while the node was away; from before, they are a fork's copies.
+    began: i64,
+    /// The last record of the session's own thread that was read, where a turn that ends now ends.
+    last: String,
 }
 
 impl TailState {
-    pub fn new(harness: Arc<dyn Harness>) -> Self {
+    pub fn new(harness: Arc<dyn Harness>, began: i64) -> Self {
         Self {
             harness,
-            usage: Usage::default(),
             files: HashMap::new(),
             meta: Meta::default(),
             parse: ParseState::default(),
             turns: Turns::default(),
             since: now_ms(),
+            began,
+            last: String::new(),
         }
     }
 
@@ -111,7 +82,7 @@ pub enum Read {
 }
 
 /// What a session is about and where, from its main transcript: its titles by where they came
-/// from and its git branch, sent as a daemon `meta` event when the best of them changes (phase
+/// from and its git branch, sent as its state when the best of them changes (phase
 /// PHS-20261117-f22kxe item 3). A title cleared falls back to the next.
 ///
 /// A resumed or forked session's transcript starts with the lines of the session it came
@@ -142,18 +113,21 @@ impl Meta {
     }
 
     /// The best title, its source, and the branch, when they differ from what was sent.
-    fn changed(&mut self) -> Option<String> {
+    fn changed(&mut self) -> Option<State> {
         let best = self.titles.values().find(|(_, t)| !t.is_empty());
         let (source, title) = best.cloned().unwrap_or_default();
         let now = (title, source, self.branch.clone(), self.parent.clone());
         if self.sent.as_ref() == Some(&now) || (now.0.is_empty() && now.2.is_empty() && now.3.is_empty()) {
             return None;
         }
-        let payload =
-            serde_json::json!({"title": now.0, "title_source": now.1, "git_branch": now.2, "parent_id": now.3})
-                .to_string();
+        let state = State {
+            title: Some(Title { text: now.0.clone(), source: now.1.into() }),
+            branch: Some(now.2.clone()),
+            parent: Some(now.3.clone()).filter(|p| !p.is_empty()),
+            ..Default::default()
+        };
         self.sent = Some(now);
-        Some(payload)
+        Some(state)
     }
 }
 
@@ -272,7 +246,7 @@ pub async fn tail(
             next_read = tokio::time::Instant::now() + poll;
         }
         let over = t.state.turns.tick(now_ms());
-        t.turns(over).await;
+        t.turns(over, true).await;
         if stopping {
             while let Ok(what) = told.try_recv() {
                 t.told(what).await;
@@ -304,6 +278,14 @@ impl Tailer {
             self.read().await;
         }
         for fact in &told.facts {
+            if let Body::Before { call, text } = fact {
+                if let Some(Fact { body: Body::Before { call, text }, .. }) =
+                    self.state.parse.before(call, text.clone())
+                {
+                    self.before(call, text).await;
+                }
+                continue;
+            }
             self.see(fact, now_ms()).await;
         }
         if told.read == Read::After {
@@ -314,19 +296,24 @@ impl Tailer {
     /// Takes a fact for the turns, said at `at`.
     async fn see(&mut self, fact: &Body, at: i64) {
         let said = self.state.turns.see(fact, at, now_ms());
-        self.turns(said).await;
+        self.turns(said, true).await;
     }
 
-    /// Says what a turn came to, as far as v1 has a word for it: an interrupt, which no hook tells. Once,
-    /// by the turn's id.
-    async fn turns(&self, said: Vec<Turn>) {
-        for t in said.into_iter().filter(|t| t.at_ms >= self.state.since) {
-            if t.ended.is_some_and(|e| e.reason == Reason::Interrupted) {
-                let id = if t.id.is_empty() { t.id } else { format!("interrupted:{}", t.id) };
-                let (session, daemon) = (&self.session_id, EventSource::Daemon);
-                self.outbox.line(session, daemon, "interrupted", "{}".into(), id).await;
+    /// Says what a turn came to: where it began, and its end after the last of its own lines. `news` when
+    /// a source other than the lines says it, or a line the hub has not seen.
+    async fn turns(&self, said: Vec<Turn>, news: bool) {
+        for t in said {
+            if t.at_ms >= if news { self.state.began.min(self.state.since) } else { self.state.since } {
+                let turn = wire::turn(&t, &self.state.last);
+                self.outbox.said(&self.session_id, vec![wire::fact(Said::Turn(turn))]).await;
             }
         }
+    }
+
+    /// Keeps a file as it was before a call, which the call's line lacks.
+    async fn before(&self, call: String, text: String) {
+        let record = Record { kind: RecordKind::Before.into(), id: call, body: text.into() };
+        self.outbox.record(&self.session_id, record, Vec::new(), now_ms(), None).await;
     }
 
     /// Reads what was written since the last time.
@@ -347,7 +334,7 @@ impl Tailer {
         for path in paths {
             let follow = self.state.files.entry(path.clone()).or_insert(Follow { offset: 0, partial: Vec::new() });
             let main = path == self.transcript;
-            // What the hub already has of this file is read, for its usage and title, and not
+            // What the hub already has of this file is read, for its title and its turns, and not
             // sent again (item 20); a file shorter than that was replaced, and goes whole.
             if follow.offset == 0 {
                 let len = tokio::fs::metadata(&path).await.map(|m| m.len()).unwrap_or(0);
@@ -366,34 +353,45 @@ impl Tailer {
     /// Reads one line, which ends at `at`; `known` when the hub has it.
     async fn line(&mut self, records: &dyn Records, raw: &str, main: bool, at: (&Path, u64), known: bool) {
         let Some(record) = records.read(raw, main) else { return };
-        let (id, outbox) = (&self.session_id, &self.outbox);
-        if record.kept && !known {
-            outbox.transcript_line(id, &record.kind, raw.to_string(), record.id.clone(), at.0, at.1).await;
+        let facts = records.facts(&record, &mut self.state.parse);
+        let now = now_ms();
+        let time_ms = facts.first().and_then(|f| f.time_ms).unwrap_or(now);
+        // A prompt can end the turn before it, and that is said before its line is; what else a line says
+        // of its turn, after.
+        let (first, after): (Vec<Fact>, Vec<Fact>) =
+            facts.iter().cloned().partition(|f| matches!(f.body, Body::Mark(Mark::Prompt { .. })));
+        for fact in first {
+            self.mark(fact, !known).await;
         }
-        if main && record.kept && self.state.meta.first_uuid.is_empty() && record.spoken {
-            self.state.meta.first_uuid.clone_from(&record.id);
-        }
-        for fact in records.facts(&record, &mut self.state.parse) {
-            match fact.body {
-                Body::Usage(u) => {
-                    if self.state.usage.add(&u) && !known {
-                        let totals = serde_json::to_string(&self.state.usage.by_model).unwrap_or_default();
-                        let line = format!("usage:{}", u.message);
-                        self.outbox.line(&self.session_id, EventSource::Daemon, "usage", totals, line).await;
-                    }
+        if record.kept {
+            if !known {
+                let (kept, said) = (line_record(&record), wire::of_record(&record, &facts));
+                self.outbox.record(&self.session_id, kept, said, time_ms, Some(at)).await;
+            }
+            if main {
+                self.state.last.clone_from(&record.id);
+                if self.state.meta.first_uuid.is_empty() && record.spoken {
+                    self.state.meta.first_uuid.clone_from(&record.id);
                 }
+            }
+        }
+        for fact in after {
+            match fact.body {
                 Body::Title { .. } | Body::Branch(_) | Body::Parent(_) => self.state.meta.take(fact.body),
                 Body::Task(news) => {
                     let _ = self.tasks.send((self.session_id.clone(), news));
                 }
-                Body::Mark(mark) => {
-                    let now = now_ms();
-                    let said = self.state.turns.read(&mark, fact.time_ms.unwrap_or(now), now);
-                    self.turns(said).await;
-                }
+                Body::Before { call, text } if !known => self.before(call, text).await,
+                Body::Mark(_) => self.mark(fact, !known).await,
                 _ => {}
             }
         }
+    }
+
+    async fn mark(&mut self, fact: Fact, news: bool) {
+        let (Body::Mark(mark), now) = (&fact.body, now_ms()) else { return };
+        let said = self.state.turns.read(mark, fact.time_ms.unwrap_or(now), now);
+        self.turns(said, news).await;
     }
 
     /// Says what the session is about when that changed.
@@ -410,12 +408,16 @@ impl Tailer {
                 meta.parent = origin;
             }
         }
-        if let Some(payload) = meta.changed() {
-            // Once per distinct value: a node re-reading the transcript sends nothing new.
-            let id = format!("meta:{}", hex::encode(&sha2::Sha256::digest(payload.as_bytes())[..8]));
-            self.outbox.line(&self.session_id, EventSource::Daemon, "meta", payload, id).await;
+        // The hub keeps of it what is new.
+        if let Some(state) = meta.changed() {
+            self.outbox.said(&self.session_id, vec![wire::fact(Said::State(state))]).await;
         }
     }
+}
+
+/// A line as the hub keeps it.
+pub fn line_record(r: &saarthi_harness::Record) -> Record {
+    Record { kind: RecordKind::Line.into(), id: r.id.clone(), body: r.raw.into() }
 }
 
 /// Complete lines appended since the last read, each with where it ends in the file. A file
@@ -461,7 +463,6 @@ async fn read_new_lines(path: &Path, follow: &mut Follow) -> Vec<(String, u64)> 
 mod tests {
     use super::*;
     use saarthi_harness::claude::Claude;
-    use serde_json::Value;
 
     fn assistant(msg_id: &str, block: &str) -> String {
         serde_json::json!({
@@ -491,8 +492,11 @@ mod tests {
             facts.into_iter().for_each(|f| self.0.take(f.body));
         }
 
-        fn changed(&mut self) -> Option<String> {
-            self.0.changed()
+        /// Its title, where that came from, its branch and its parent.
+        fn changed(&mut self) -> Option<(String, String, String, String)> {
+            let s = self.0.changed()?;
+            let title = s.title.unwrap();
+            Some((title.text, title.source, s.branch.unwrap(), s.parent.unwrap_or_default()))
         }
     }
 
@@ -502,20 +506,16 @@ mod tests {
         assert_eq!(m.changed(), None, "nothing known yet");
         m.observe(r#"{"type":"user","uuid":"a","gitBranch":"main","message":{"content":"hi"}}"#);
         m.observe(r#"{"type":"ai-title","aiTitle":"Fix the parser","sessionId":"s"}"#);
-        let v: Value = serde_json::from_str(&m.changed().unwrap()).unwrap();
-        assert_eq!(
-            (v["title"].as_str(), v["title_source"].as_str(), v["git_branch"].as_str()),
-            (Some("Fix the parser"), Some("ai-title"), Some("main"))
-        );
+        let v = m.changed().unwrap();
+        assert_eq!((v.0.as_str(), v.1.as_str(), v.2.as_str()), ("Fix the parser", "ai-title", "main"));
         m.observe(r#"{"type":"ai-title","aiTitle":"Fix the parser","sessionId":"s"}"#);
         assert_eq!(m.changed(), None, "the same again sends nothing");
         m.observe(r#"{"type":"agent-name","agentName":"Parser rework","sessionId":"s"}"#);
-        let v: Value = serde_json::from_str(&m.changed().unwrap()).unwrap();
-        assert_eq!((v["title"].as_str(), v["title_source"].as_str()), (Some("Parser rework"), Some("name")));
+        let v = m.changed().unwrap();
+        assert_eq!((v.0.as_str(), v.1.as_str()), ("Parser rework", "name"));
         // A name cleared falls back to the generated title (after the parent, below).
         m.observe(r#"{"type":"agent-name","agentName":"","sessionId":"s"}"#);
-        let v: Value = serde_json::from_str(&m.changed().unwrap()).unwrap();
-        assert_eq!(v["title"], "Fix the parser");
+        assert_eq!(m.changed().unwrap().0, "Fix the parser");
     }
 
     #[test]
@@ -577,29 +577,10 @@ mod tests {
         m.observe(r#"{"type":"user","uuid":"c","sessionId":"child","message":{"content":"three"}}"#);
         // A line of another session after its own (a subagent's, say) changes nothing.
         m.observe(r#"{"type":"user","uuid":"d","sessionId":"other","message":{"content":"four"}}"#);
-        let v: Value = serde_json::from_str(&m.changed().unwrap()).unwrap();
-        assert_eq!(v["parent_id"], "parent");
+        assert_eq!(m.changed().unwrap().3, "parent");
         let mut fresh = About::of("s");
         fresh.observe(r#"{"type":"user","uuid":"a","sessionId":"s","gitBranch":"main","message":{"content":"hi"}}"#);
-        let v: Value = serde_json::from_str(&fresh.changed().unwrap()).unwrap();
-        assert_eq!(v["parent_id"], "");
-    }
-
-    #[test]
-    fn usage_counts_each_message_once() {
-        // Two content blocks of one message, then a second message: the EXP-20261016-rq1402 work5 case.
-        let mut usage = Usage::default();
-        let mut add = |raw: &str| {
-            let facts = Claude.facts(&Claude.read(raw, true).unwrap(), &mut ParseState::default());
-            facts.into_iter().any(|f| matches!(f.body, Body::Usage(u) if usage.add(&u)))
-        };
-        assert!(add(&assistant("msg_1", "thinking")));
-        assert!(!add(&assistant("msg_1", "text")));
-        assert!(add(&assistant("msg_2", "text")));
-        let m = &usage.by_model["claude-opus-5-5"];
-        assert_eq!(m.messages, 2);
-        assert_eq!(m.output_tokens, 560);
-        assert_eq!(m.cache_read_input_tokens, 70642);
+        assert_eq!(fresh.changed().unwrap().3, "");
     }
 
     #[tokio::test]
@@ -623,7 +604,7 @@ mod tests {
             Duration::from_millis(20),
             stop_rx,
             mpsc::unbounded_channel().1,
-            TailState::new(Arc::new(Claude)),
+            TailState::new(Arc::new(Claude), now_ms()),
             tokio::sync::mpsc::unbounded_channel().0,
         ));
         tokio::time::sleep(Duration::from_millis(60)).await;
@@ -633,16 +614,25 @@ mod tests {
         stop_tx.send(true).unwrap();
         task.await.unwrap();
 
-        let mut kinds = Vec::new();
-        while let Ok(msg) = rx.try_recv() {
-            if let Some(saarthi_proto::node::v2::node_message::Body::Event(e)) = msg.body {
-                kinds.push(e.kind);
-            }
-        }
-        assert_eq!(kinds, ["assistant", "usage", "assistant", "usage"]);
+        let lines = lines_sent(&mut rx);
+        assert_eq!(lines.iter().map(|l| l.1.as_str()).collect::<Vec<_>>(), ["u-msg_1-text", "u-msg_2-text"]);
     }
 
-    /// A restarted node reads the whole transcript (its usage still counts every message) but
+    /// The lines sent: the link's number, the line's id and whether its usage is with it.
+    fn lines_sent(rx: &mut mpsc::Receiver<saarthi_proto::node::v2::NodeMessage>) -> Vec<(u64, String, bool)> {
+        let mut out = Vec::new();
+        while let Ok(msg) = rx.try_recv() {
+            if let Some(saarthi_proto::node::v2::node_message::Body::Event(a)) = msg.body
+                && let Some(r) = a.record.filter(|r| r.kind() == RecordKind::Line)
+            {
+                let counted = a.event.unwrap().facts.iter().any(|f| matches!(f.body, Some(Said::Usage(_))));
+                out.push((a.seq, r.id, counted));
+            }
+        }
+        out
+    }
+
+    /// A restarted node reads the whole transcript but
     /// sends only the lines past what the hub acked (item 20); an ack moves that on, kept on
     /// disk; a file shorter than what was acked goes whole again.
     #[tokio::test]
@@ -669,34 +659,26 @@ mod tests {
                     Duration::from_millis(20),
                     stop_rx,
                     mpsc::unbounded_channel().1,
-                    TailState::new(Arc::new(Claude)),
+                    TailState::new(Arc::new(Claude), now_ms()),
                     tokio::sync::mpsc::unbounded_channel().0,
                 ));
                 tokio::time::sleep(Duration::from_millis(80)).await;
                 stop_tx.send(true).unwrap();
-                let state = task.await.unwrap();
-                let mut sent = Vec::new();
-                while let Ok(msg) = rx.try_recv() {
-                    if let Some(saarthi_proto::node::v2::node_message::Body::Event(e)) = msg.body {
-                        sent.push((e.seq, e.kind, e.line_id));
-                    }
-                }
-                (outbox, sent, state)
+                task.await.unwrap();
+                (outbox, lines_sent(&mut rx))
             }
         };
-        let (outbox, sent, state) = run(marks.clone()).await;
-        let lines: Vec<&str> = sent.iter().filter(|e| e.1 == "assistant").map(|e| e.2.as_str()).collect();
-        assert_eq!(lines, ["u-msg_3-text"], "only the line the hub lacks");
-        assert_eq!(state.usage.by_model["claude-opus-5-5"].messages, 3, "every message still counted");
+        let (outbox, sent) = run(marks.clone()).await;
+        assert_eq!(sent.iter().map(|e| (e.1.as_str(), e.2)).collect::<Vec<_>>(), [("u-msg_3-text", true)]);
         // the hub acks it: all three are its, and the next start sends nothing
         outbox.acked(sent.last().unwrap().0);
         outbox.save();
-        let (_, sent, _) = run(marks.clone()).await;
-        assert!(sent.iter().all(|e| e.1 != "assistant"), "{sent:?}");
+        let (_, sent) = run(marks.clone()).await;
+        assert!(sent.is_empty(), "{sent:?}");
         // replaced by something shorter: sent whole
         std::fs::write(&transcript, format!("{a}\n")).unwrap();
-        let (_, sent, _) = run(marks).await;
-        assert_eq!(sent.iter().filter(|e| e.1 == "assistant").count(), 1);
+        let (_, sent) = run(marks).await;
+        assert_eq!(sent.len(), 1);
     }
 
     #[tokio::test]

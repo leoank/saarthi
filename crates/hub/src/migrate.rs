@@ -3,7 +3,7 @@
 use saarthi_harness::{Harness, NoFiles, ParseState, wire};
 use saarthi_proto::event::v1::{self, EventSource};
 use saarthi_proto::event::v2::{
-    Context, Ended, Fact, Queue, Queued, Reason, Record, RecordKind, State, Title, Turn, Window, Windows, fact::Body,
+    Context, Ended, Fact, Queue, Queued, Reason, Record, RecordKind, State, Title, Turn, fact::Body,
 };
 use serde_json::Value;
 
@@ -90,18 +90,10 @@ fn reported(kind: &str, v: &Value) -> Option<Body> {
             parent: Some(text("parent_id")).filter(|p| !p.is_empty()),
             ..Default::default()
         },
-        "rate_limit" => State { windows: Some(windows(v)), ..Default::default() },
+        "rate_limit" => {
+            State { windows: Some(wire::windows(&saarthi_harness::claude::stream::windows(v))), ..Default::default() }
+        }
         _ => return None,
     };
     Some(Body::State(state))
-}
-
-/// The quota windows of a `rate_limit_info`.
-pub(crate) fn windows(info: &Value) -> Windows {
-    let window = |(name, w): (&String, &Value)| Window {
-        name: name.clone(),
-        used_pct: w["utilization"].as_f64().map(|u| (u * 1000.0).round() / 10.0),
-        resets_s: w["resetsAt"].as_i64(),
-    };
-    Windows { windows: info["unifiedWindows"].as_object().into_iter().flatten().map(window).collect() }
 }

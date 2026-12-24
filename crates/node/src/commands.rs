@@ -122,7 +122,7 @@ mod tests {
             None,
         );
         Arc::new(Parts {
-            wrappers: crate::wrapper::Wrappers::new(sessions.clone(), pending.clone(), outbox, None),
+            wrappers: crate::wrapper::Wrappers::new(sessions.clone(), pending.clone(), None),
             spawner,
             keep_awake: Default::default(),
             services: Default::default(),

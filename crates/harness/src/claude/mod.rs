@@ -13,7 +13,7 @@ mod keys;
 mod records;
 pub mod registry;
 pub mod restore;
-mod stream;
+pub mod stream;
 mod tasks;
 
 pub use records::project_name;

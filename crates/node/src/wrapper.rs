@@ -14,14 +14,13 @@ use std::sync::Arc;
 use anyhow::Result;
 use saarthi_harness::Dialog;
 use saarthi_harness::fact::{Body, Mark, Reason};
-use saarthi_proto::event::v1::{EventSource, ReleaseReason};
+use saarthi_proto::event::v1::ReleaseReason;
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::{Mutex, OwnedMutexGuard, mpsc};
 
 use crate::hub_client::HubClient;
-use crate::outbox::Outbox;
 use crate::pending::Pending;
 use crate::sessions::Sessions;
 use crate::transcript::Read;
@@ -144,7 +143,6 @@ const DIALOG_LOOK: std::time::Duration = std::time::Duration::from_millis(50);
 pub struct Wrappers {
     sessions: Arc<Sessions>,
     pending: Arc<Pending>,
-    outbox: Outbox,
     by_pid: Mutex<HashMap<u32, Connected>>,
     /// The token name each wrapped program under one of the hub's tokens sends its API
     /// requests under, by pid, which a switch changes (ADR-0086).
@@ -163,16 +161,10 @@ pub struct Wrappers {
 }
 
 impl Wrappers {
-    pub fn new(
-        sessions: Arc<Sessions>,
-        pending: Arc<Pending>,
-        outbox: Outbox,
-        hub: Option<Arc<HubClient>>,
-    ) -> Arc<Self> {
+    pub fn new(sessions: Arc<Sessions>, pending: Arc<Pending>, hub: Option<Arc<HubClient>>) -> Arc<Self> {
         Arc::new(Self {
             sessions,
             pending,
-            outbox,
             by_pid: Mutex::new(HashMap::new()),
             accounts: Mutex::new(HashMap::new()),
             switched: Mutex::new(HashMap::new()),
@@ -456,9 +448,6 @@ impl Wrappers {
         // No Stop hook fires for either (EXP-20261016-rq1403): its lines may say more of the turn's end,
         // or nothing.
         self.sessions.tell(session_id, vec![Body::Mark(Mark::Soon { reason, reply: None })], Read::After).await;
-        if reason == Reason::Killed {
-            self.outbox.event(session_id, EventSource::Daemon, "killed", "{}".into()).await;
-        }
         Ok(())
     }
 }
@@ -466,6 +455,7 @@ impl Wrappers {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::outbox::Outbox;
     use crate::registry::Record;
     use std::time::Duration;
 
@@ -486,7 +476,7 @@ mod tests {
             serde_json::json!({ me.to_string(): ["bodygram", "mrclmb"], "999999": ["a", "b"] }).to_string(),
         )
         .unwrap();
-        let w = Wrappers::new(sessions, pending, outbox, None);
+        let w = Wrappers::new(sessions, pending, None);
         w.remember_switches_in(file.clone()).await;
         assert_eq!(w.switched.lock().await.len(), 1, "a gone program's switch is dropped");
         assert_eq!(w.after_switch(me, "bodygram").await, "mrclmb", "an old wrapper says its first account");
@@ -558,7 +548,7 @@ mod tests {
         let sessions =
             Arc::new(Sessions::new(dir.path().to_path_buf(), outbox.clone(), Duration::from_millis(10), Vec::new()));
         let pending = Pending::new(outbox.clone());
-        let wrappers = Wrappers::new(sessions.clone(), pending.clone(), outbox, None);
+        let wrappers = Wrappers::new(sessions.clone(), pending.clone(), None);
         let socket = dir.path().join("w/node.sock");
         tokio::spawn(wrappers.clone().serve(Wrappers::bind(&socket).unwrap()));
 

@@ -289,7 +289,7 @@ async fn a_node_whose_outbox_is_full_links_all_the_same() {
     let parts = link::Parts {
         sessions: sessions.clone(),
         pending: pending.clone(),
-        wrappers: saarthi_node::wrapper::Wrappers::new(sessions.clone(), pending, outbox, Some(to_hub.clone())),
+        wrappers: saarthi_node::wrapper::Wrappers::new(sessions.clone(), pending, Some(to_hub.clone())),
         spawner: saarthi_node::spawner::Spawner::new(
             "claude".into(),
             "/bin/sh".into(),
@@ -318,6 +318,7 @@ async fn a_node_whose_outbox_is_full_links_all_the_same() {
         hub: to_hub,
         name: "test-node".into(),
         buffer_cap: 100,
+        unacked: None,
         terminal: None,
         shells: Default::default(),
     };

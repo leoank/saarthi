@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use serde_json::{Value, json};
 
 use super::tasks;
-use crate::fact::{Body, Mark, Reason, Status};
+use crate::fact::{Body, Mark, Reason, Status, Window};
 use crate::{Answer, Control, Driver, Sent, Signal};
 
 /// What an answer is to be read as.
@@ -136,10 +136,21 @@ impl Driver for Stream {
                 vec![fact(Body::Suggestion(msg["suggestion"].as_str().unwrap_or_default().into()))]
             }
             // The account's windows, from the API's response headers (ADR-0042).
-            "rate_limit_event" => vec![fact(Body::Windows(msg["rate_limit_info"].clone()))],
+            "rate_limit_event" => vec![fact(Body::Windows(windows(&msg["rate_limit_info"])))],
             _ => Vec::new(),
         }
     }
+}
+
+/// The windows of a `rate_limit_event`'s `rate_limit_info`: `unifiedWindows`, each with `utilization` from
+/// 0 to 1 and `resetsAt` in Unix seconds (EXP-20261016-rq1402).
+pub fn windows(info: &Value) -> Vec<Window> {
+    let window = |(name, w): (&String, &Value)| Window {
+        name: name.clone(),
+        used_pct: w["utilization"].as_f64().map(|u| (u * 1000.0).round() / 10.0),
+        resets_s: w["resetsAt"].as_i64(),
+    };
+    info["unifiedWindows"].as_object().into_iter().flatten().map(window).collect()
 }
 
 #[cfg(test)]
@@ -157,6 +168,15 @@ mod tests {
     fn answer(id: &str, response: Value) -> String {
         json!({"type": "control_response", "response": {"subtype": "success", "request_id": id, "response": response}})
             .to_string()
+    }
+
+    #[test]
+    fn the_windows_of_an_account_are_read_from_its_headers() {
+        let info = json!({"status": "allowed", "resetsAt": 1792255200, "rateLimitType": "five_hour",
+            "unifiedWindows": {"five_hour": {"utilization": 0.39, "resetsAt": 1792255200}, "seven_day": {}}});
+        let of = |name: &str, used_pct, resets_s| Window { name: name.into(), used_pct, resets_s };
+        assert_eq!(windows(&info), [of("five_hour", Some(39.0), Some(1792255200)), of("seven_day", None, None)]);
+        assert!(windows(&json!({"status": "allowed"})).is_empty());
     }
 
     #[test]

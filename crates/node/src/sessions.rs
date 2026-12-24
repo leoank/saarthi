@@ -12,7 +12,7 @@ use saarthi_harness::claude::Claude;
 use saarthi_harness::fact::{Body, Status, TaskNews};
 use saarthi_harness::{Dialog, Harness, HookEvent, Origin, Records, wire};
 use saarthi_proto::event::v1::{Launch, Session, SessionStatus};
-use serde_json::{Value, json};
+use serde_json::Value;
 use tokio::sync::{Mutex, mpsc, watch};
 use tokio::task::JoinHandle;
 
@@ -162,12 +162,12 @@ impl Sessions {
             Body::Status(s) => self.set_status(id, status(s)).await,
             Body::Mode(m) => self.set_permission_mode(id, &m).await,
             Body::Suggestion(text) => self.set_suggestion(id, &text).await,
-            Body::Context { used, max, percentage } => {
-                let usage = json!({"total_tokens": used, "max_tokens": max, "percentage": percentage});
-                self.daemon_event(id, "context", usage.to_string()).await;
+            // What its records say of the conversation comes from them.
+            Body::Item(_) | Body::Usage(_) if self.harness.records().is_some() => {}
+            // The hub keeps the windows per account (ADR-0042).
+            Body::Item(_) | Body::Usage(_) | Body::Context { .. } | Body::Windows(_) => {
+                self.outbox.said(id, wire::said(&fact).into_iter().collect()).await;
             }
-            // The hub keeps them per account (ADR-0042).
-            Body::Windows(w) => self.daemon_event(id, "rate_limit", w.to_string()).await,
             Body::Task(news) => {
                 let apply = |e: &mut Entry| {
                     crate::tasks::apply(&mut e.session.background_tasks, &mut e.task_outputs, news, now_ms(), 0)
@@ -407,12 +407,6 @@ impl Sessions {
         self.report(id).await;
     }
 
-    /// A fact about a session only the daemon knows, such as a spawned session's rate-limit
-    /// windows from its stream.
-    pub async fn daemon_event(&self, id: &str, kind: &str, payload_json: String) {
-        self.outbox.event(id, saarthi_proto::event::v1::EventSource::Daemon, kind, payload_json).await;
-    }
-
     /// The result of a command answered later than it arrived, such as a usage probe.
     pub async fn command_result(&self, result: saarthi_proto::node::v2::CommandResult) {
         self.outbox.command_result(result).await;
@@ -522,6 +516,7 @@ impl Sessions {
         } else {
             entry.session.ended_ms = None;
             self.ensure_tail(entry);
+            marks.extend(event.before.clone().map(|(call, text)| Body::Before { call, text }));
             if !marks.is_empty() || event.read_now {
                 entry.tell(marks, if event.read_now { Read::After } else { Read::Later });
             }
@@ -598,7 +593,10 @@ impl Sessions {
     /// Has a session's records followed, from where they were left when they were before.
     fn ensure_tail(&self, entry: &mut Entry) {
         if entry.session.transcript_path.is_empty() && self.harness.records().is_some() {
-            return;
+            if entry.session.cwd.is_empty() {
+                return;
+            }
+            entry.session.transcript_path = self.path(&self.claude_dir, &entry.session.cwd, &entry.session.id);
         }
         if entry.tail.as_ref().is_some_and(|t| !*t.stop.borrow()) {
             return;
@@ -606,7 +604,8 @@ impl Sessions {
         let (stop, stop_rx) = watch::channel(false);
         let (tell, told) = mpsc::unbounded_channel();
         let before = entry.tail.take();
-        let (fresh, driven_from) = (TailState::new(self.harness.clone()), entry.spawned.then(now_ms));
+        let fresh = TailState::new(self.harness.clone(), entry.session.started_ms);
+        let driven_from = entry.spawned.then(now_ms);
         let (id, file) = (entry.session.id.clone(), PathBuf::from(&entry.session.transcript_path));
         let (outbox, poll, seen) = (self.outbox.clone(), self.poll, self.seen.clone());
         let task = tokio::spawn(async move {

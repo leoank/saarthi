@@ -237,7 +237,7 @@ impl Node {
         tokio::spawn(sessions.clone().follow_seen());
         let pending = Pending::new(outbox.clone());
         let hub = opts.hub.as_ref().map(|h| HubClient::new(h.addr.clone(), h.token.clone()));
-        let wrappers = Wrappers::new(sessions.clone(), pending.clone(), outbox.clone(), hub.clone());
+        let wrappers = Wrappers::new(sessions.clone(), pending.clone(), hub.clone());
         // Account switches of wrapped sessions, kept across a restart of this node.
         wrappers.remember_switches_in(state.join("switched-accounts.json")).await;
         let mut tasks = Vec::new();
@@ -330,6 +330,7 @@ impl Node {
                     hub,
                     name: opts.name.clone(),
                     buffer_cap: opts.buffer_events,
+                    unacked: Some(state.join("unacked")),
                     terminal: opts.machine.as_ref().and_then(|m| m.terminal.then(String::new)),
                     shells: match &opts.machine {
                         Some(m) => m.shells_socket.clone(),
