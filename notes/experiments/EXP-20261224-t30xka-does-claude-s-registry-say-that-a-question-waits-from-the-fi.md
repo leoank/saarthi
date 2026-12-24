@@ -4,13 +4,14 @@ type: experiment
 schema_version: 1
 title: Does claude's registry say that a question waits from the first key of an answer to its last, over several questions?
 asks: Does claude's registry say that a question waits from the first key of an answer to its last, over several questions?                # what it asks; with found:, its line in lists
-found: null               # what came of it, written when it is concluded
+found: 'positive (draft): yes, without a gap, so the look before each key does not stop an answer half typed; a question by itself is over at its digit'
 project: PRJ-0001
-status: active           # planned | active | paused | concluded | abandoned
-outcome: null             # null | positive | negative | inconclusive | infra
+status: concluded           # planned | active | paused | concluded | abandoned
+outcome: positive             # null | positive | negative | inconclusive | infra
 influenced_by: [EXP-20261216-qbhtsh]
 created: 2026-12-24
 author: agent:claude
+review: pending
 protocols: []
 materials: []
 tags: []
@@ -39,5 +40,12 @@ P1 and P2 hold: no other status between the first key and the last. If there is 
 Listed from each run's `asks:` and `found:`; metric runs also land in
 results.tsv. Notes on the runs as a whole go here.
 
+[[RUN-20261224-t3mg23]]
+
 ## Conclusion
 Written when status becomes `concluded`; an agent's draft waits for a human to approve it.
+
+Draft (agent:claude, 2026-12-24), for the owner to approve. P1, P2 and P3 hold, one try each. The look before each key stays as it is. The Enter that hands several answers in has nothing to
+do after one question by itself, and is not typed then.
+
+Not tried: more than two questions, a person moving in the dialog meanwhile, any claude but 2.1.354.

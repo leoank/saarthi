@@ -1,0 +1,66 @@
+== answers
+-- two questions; the registry says {'status': 'idle'}
+    0.52  hook UserPromptSubmit 
+    0.52  REGISTRY {'status': 'busy'}
+    0.63  line user 
+    1.96  hook PreToolUse AskUserQuestion
+    1.97  hook PermissionRequest AskUserQuestion
+    1.97    the hook answers {}
+    1.98  REGISTRY {'status': 'waiting', 'waitingFor': 'input needed'}
+    2.07  line assistant 
+    2.07  line assistant 
+    4.98    key: '2'
+    5.39    key: '1'
+    5.79    key: '3'
+    6.20    key: '\x1b[C'
+    6.61    key: '\r'
+    6.66  hook PostToolUse AskUserQuestion
+    6.67  REGISTRY {'status': 'busy'}
+    6.77  line user 
+    7.39  hook Stop 
+    7.43  REGISTRY {'status': 'idle'}
+    7.49  line assistant 
+    7.49  line system stop_hook_summary
+    7.49  line system turn_duration
+-- two questions, own words; the registry says {'status': 'idle'}
+    0.51  hook UserPromptSubmit 
+    0.52  REGISTRY {'status': 'busy'}
+    0.62  line user 
+    1.77  hook PreToolUse AskUserQuestion
+    1.78  hook PermissionRequest AskUserQuestion
+    1.78    the hook answers {}
+    1.78  REGISTRY {'status': 'waiting', 'waitingFor': 'input needed'}
+    1.88  line assistant 
+    4.78    key: '4'
+    5.19    key: 'mango'
+    5.59    key: '\r'
+    6.00    key: '2'
+    6.40    key: '\x1b[C'
+    6.80    key: '\r'
+    6.81  hook PostToolUse AskUserQuestion
+    6.81  REGISTRY {'status': 'busy'}
+    6.92  line user 
+    7.52  hook Stop 
+    7.53  REGISTRY {'status': 'idle'}
+    7.62  line assistant 
+    7.62  line system stop_hook_summary
+    7.62  line system turn_duration
+-- one question; the registry says {'status': 'idle'}
+    0.53  hook UserPromptSubmit 
+    0.53  REGISTRY {'status': 'busy'}
+    0.63  line user 
+    1.67  hook PreToolUse AskUserQuestion
+    1.68  hook PermissionRequest AskUserQuestion
+    1.68    the hook answers {}
+    1.68  REGISTRY {'status': 'waiting', 'waitingFor': 'input needed'}
+    1.77  line assistant 
+    4.69    key: '1'
+    4.70  hook PostToolUse AskUserQuestion
+    4.70  REGISTRY {'status': 'busy'}
+    4.81  line user 
+    5.46  hook Stop 
+    5.49  REGISTRY {'status': 'idle'}
+    5.57  line assistant 
+    5.57  line system stop_hook_summary
+    5.57  line system turn_duration
+    9.13  hook SessionEnd 
