@@ -2,7 +2,7 @@
 //! Every call that can block (`up`, `dial`, `accept`) is made off the async runtime.
 
 use std::ffi::{CStr, CString, c_char, c_int};
-use std::os::fd::{FromRawFd, OwnedFd, RawFd};
+use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd};
 
 use anyhow::{Result, bail};
 
@@ -22,6 +22,8 @@ unsafe extern "C" {
     fn tailscale_accept(l: c_int, out: *mut c_int) -> c_int;
     fn tailscale_status_json(sd: c_int, out: *mut *mut c_char) -> c_int;
     fn tailscale_errmsg(sd: c_int, buf: *mut c_char, buflen: usize) -> c_int;
+    #[cfg(test)]
+    fn tailscale_set_control_url(sd: c_int, url: *const c_char) -> c_int;
 }
 
 // Added to the phone's build of libtailscale by nix/libtailscale-android.go.
@@ -50,16 +52,29 @@ pub struct Server(c_int);
 
 impl Server {
     /// Configures a server; nothing touches the network until [`Server::up`].
-    pub fn new(dir: &str, hostname: &str, authkey: Option<&str>, ephemeral: bool, logfd: RawFd) -> Result<Self> {
+    pub fn new(dir: &str, hostname: &str, authkey: Option<&str>, ephemeral: bool, log: OwnedFd) -> Result<Self> {
         let s = Server(unsafe { tailscale_new() });
+        // The library keeps a server until it is closed, one never started too.
+        s.configure(dir, hostname, authkey, ephemeral, log).inspect_err(|_| s.close())?;
+        Ok(s)
+    }
+
+    fn configure(self, dir: &str, hostname: &str, authkey: Option<&str>, ephemeral: bool, log: OwnedFd) -> Result<()> {
+        let s = self;
         s.check(unsafe { tailscale_set_dir(s.0, c(dir)?.as_ptr()) }, "set_dir")?;
         s.check(unsafe { tailscale_set_hostname(s.0, c(hostname)?.as_ptr()) }, "set_hostname")?;
         if let Some(k) = authkey {
             s.check(unsafe { tailscale_set_authkey(s.0, c(k)?.as_ptr()) }, "set_authkey")?;
         }
         s.check(unsafe { tailscale_set_ephemeral(s.0, ephemeral as c_int) }, "set_ephemeral")?;
-        s.check(unsafe { tailscale_set_logfd(s.0, logfd) }, "set_logfd")?;
-        Ok(s)
+        // The library's from here on.
+        s.check(unsafe { tailscale_set_logfd(s.0, log.into_raw_fd()) }, "set_logfd")
+    }
+
+    /// A control server of the test's own, or none.
+    #[cfg(test)]
+    pub fn set_control_url(self, url: &str) -> Result<()> {
+        self.check(unsafe { tailscale_set_control_url(self.0, c(url)?.as_ptr()) }, "set_control_url")
     }
 
     /// Joins the tailnet and waits until it is usable. Blocks.
@@ -77,10 +92,10 @@ impl Server {
     }
 
     /// A TCP listener on the tailnet; accept on it with [`accept`].
-    pub fn listen(self, addr: &str) -> Result<RawFd> {
+    pub fn listen(self, addr: &str) -> Result<OwnedFd> {
         let mut l = -1;
         self.check(unsafe { tailscale_listen(self.0, c("tcp")?.as_ptr(), c(addr)?.as_ptr(), &mut l) }, "listen")?;
-        Ok(l)
+        Ok(unsafe { OwnedFd::from_raw_fd(l) })
     }
 
     /// A TCP connection to `host:port` on the tailnet. Blocks.
@@ -114,8 +129,15 @@ impl Server {
     }
 }
 
+/// Ends a listener, a blocked [`accept`] on it included: the library takes the end of the
+/// stream as the caller being done with it, and stops listening.
+pub fn stop_listening(listener: &OwnedFd) {
+    unsafe { libc::shutdown(listener.as_raw_fd(), libc::SHUT_RDWR) };
+}
+
 /// Accepts one connection: the connection and the caller's tailnet address. Blocks.
-pub fn accept(listener: RawFd) -> Result<(OwnedFd, String)> {
+pub fn accept(listener: &OwnedFd) -> Result<(OwnedFd, String)> {
+    let listener = listener.as_raw_fd();
     let mut conn = -1;
     let rc = unsafe { tailscale_accept(listener, &mut conn) };
     if rc != 0 {
@@ -123,10 +145,26 @@ pub fn accept(listener: RawFd) -> Result<(OwnedFd, String)> {
     }
     let conn = unsafe { OwnedFd::from_raw_fd(conn) };
     let mut buf = [0 as c_char; 128];
-    let rc = unsafe {
-        tailscale_getremoteaddr(listener, std::os::fd::AsRawFd::as_raw_fd(&conn), buf.as_mut_ptr(), buf.len())
-    };
+    let rc = unsafe { tailscale_getremoteaddr(listener, conn.as_raw_fd(), buf.as_mut_ptr(), buf.len()) };
     let addr =
         if rc == 0 { unsafe { CStr::from_ptr(buf.as_ptr()) }.to_string_lossy().into_owned() } else { String::new() };
     Ok((conn, addr))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_failed_setter_frees_the_handle() {
+        let log = || OwnedFd::from(std::fs::File::open("/dev/null").unwrap());
+        let _alone = crate::tests::HANDLES.lock().unwrap();
+        let before = unsafe { tailscale_new() };
+        let err = Server::new("/nowhere", "a name with a \0 in it", None, true, log()).unwrap_err();
+        let after = unsafe { tailscale_new() };
+        // Handles are numbered as they are made: the one between these two was the failed one's.
+        assert_eq!(after, before + 2, "{err:#}");
+        assert_eq!(unsafe { tailscale_close(before + 1) }, libc::EBADF, "still there");
+        assert_eq!(unsafe { (tailscale_close(before), tailscale_close(after)) }, (0, 0));
+    }
 }

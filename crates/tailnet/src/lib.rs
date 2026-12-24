@@ -9,7 +9,8 @@ use std::io;
 use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, Weak};
 use std::task::{Context, Poll};
 
 use anyhow::{Context as _, Result, bail};
@@ -17,7 +18,7 @@ use hyper_util::rt::TokioIo;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::UnixStream;
 use tokio::sync::mpsc;
-use tokio_stream::wrappers::ReceiverStream;
+use tokio_stream::Stream;
 use tonic::transport::Uri;
 use tonic::transport::server::Connected;
 
@@ -52,6 +53,16 @@ pub enum AuthKey {
     Value(String),
 }
 
+impl AuthKey {
+    /// Whether there is a key to join with now: a file may be gone after the first join.
+    pub fn is_there(&self) -> bool {
+        match self {
+            AuthKey::File(p) => p.exists(),
+            AuthKey::Value(_) => true,
+        }
+    }
+}
+
 impl std::fmt::Debug for AuthKey {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -61,10 +72,16 @@ impl std::fmt::Debug for AuthKey {
     }
 }
 
-/// One tailnet identity. Dropping the last handle leaves the tailnet.
+/// How often [`Tailnet::logged_out`] looks.
+const LOGIN_CHECK: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// One tailnet identity. Dropping the last handle leaves the tailnet; a connection accepted on
+/// it is a handle too, a listener is not.
 pub struct Tailnet {
     name: String,
     sd: ffi::Server,
+    closed: AtomicBool,
+    listeners: Mutex<Vec<Weak<OwnedFd>>>,
 }
 
 impl std::fmt::Debug for Tailnet {
@@ -143,15 +160,9 @@ impl Tailnet {
         if let Some(parent) = opts.dir.parent().and_then(|p| p.to_str()) {
             ffi::set_logs_dir(parent)?;
         }
-        let sd = ffi::Server::new(
-            dir,
-            &opts.hostname,
-            authkey.as_deref(),
-            opts.ephemeral,
-            std::os::fd::IntoRawFd::into_raw_fd(log),
-        )
-        .with_context(|| format!("tailnet {}", opts.name))?;
-        let tailnet = Arc::new(Tailnet { name: opts.name.clone(), sd });
+        let sd = ffi::Server::new(dir, &opts.hostname, authkey.as_deref(), opts.ephemeral, log.into())
+            .with_context(|| format!("tailnet {}", opts.name))?;
+        let tailnet = Tailnet::over(opts.name.clone(), sd);
         let up = tailnet.clone();
         let mut joining = tokio::task::spawn_blocking(move || up.sd.up());
         match opts.give_up_after {
@@ -188,6 +199,10 @@ impl Tailnet {
         Ok(tailnet)
     }
 
+    fn over(name: String, sd: ffi::Server) -> Arc<Tailnet> {
+        Arc::new(Tailnet { name, sd, closed: Default::default(), listeners: Default::default() })
+    }
+
     pub fn name(&self) -> &str {
         &self.name
     }
@@ -198,20 +213,30 @@ impl Tailnet {
     }
 
     /// Connections accepted on `port`, for tonic's `serve_with_incoming`. The stream ends
-    /// when accepting fails.
-    pub fn incoming(self: &Arc<Self>, port: u16) -> Result<ReceiverStream<io::Result<Conn>>> {
-        let listener = self.sd.listen(&format!(":{port}"))?;
+    /// when accepting fails or the identity is closed; it does not keep the identity, which
+    /// the caller holds for as long as it serves. Dropping the stream frees the port.
+    pub fn incoming(self: &Arc<Self>, port: u16) -> Result<Incoming> {
+        let listener = Arc::new(self.sd.listen(&format!(":{port}"))?);
+        let mut listeners = self.listeners.lock().unwrap();
+        listeners.retain(|l| l.strong_count() > 0);
+        listeners.push(Arc::downgrade(&listener));
+        drop(listeners);
         let (tx, rx) = mpsc::channel(16);
-        let me = self.clone();
+        let incoming = Incoming { rx, listener: listener.clone() };
+        let (me, name) = (Arc::downgrade(self), self.name.clone());
         let rt = tokio::runtime::Handle::current();
         // `tailscale_accept` blocks, so it gets a thread of its own.
         std::thread::Builder::new().name(format!("tailnet-accept-{}", self.name)).spawn(move || {
             let _rt = rt.enter();
             loop {
-                let conn = match ffi::accept(listener) {
-                    Ok((fd, addr)) => stream(fd).map(|io| Conn { io, remote: Remote { tailnet: me.clone(), addr } }),
+                let accepted = ffi::accept(&listener);
+                let Some(tailnet) = me.upgrade() else { return };
+                let conn = match accepted {
+                    Ok((fd, addr)) => stream(fd).map(|io| Conn { io, remote: Remote { tailnet, addr } }),
                     Err(e) => {
-                        tracing::warn!(tailnet = %me.name, error = %format!("{e:#}"), "accepting stopped");
+                        if !tx.is_closed() && !tailnet.closed.load(Ordering::SeqCst) {
+                            tracing::warn!(tailnet = %name, error = %format!("{e:#}"), "accepting stopped");
+                        }
                         return;
                     }
                 };
@@ -220,7 +245,7 @@ impl Tailnet {
                 }
             }
         })?;
-        Ok(ReceiverStream::new(rx))
+        Ok(incoming)
     }
 
     /// A TCP connection to `host:port` on the tailnet. Right after a start from saved
@@ -264,6 +289,38 @@ impl Tailnet {
         let status = tokio::task::spawn_blocking(move || me.sd.status()).await.ok()?.ok()?;
         peer_in(&status, addr)
     }
+
+    /// Returns once the tailnet has logged this identity out: its node key expired, or the
+    /// machine was removed. tsnet then stays off the tailnet for good, whatever key it was
+    /// started with; an identity closed and started again on the same state joins again with
+    /// the key ([[EXP-20261224-hd4vct]]).
+    pub async fn logged_out(self: &Arc<Self>) {
+        loop {
+            tokio::time::sleep(LOGIN_CHECK).await;
+            let me = self.clone();
+            let status = tokio::task::spawn_blocking(move || me.sd.status()).await;
+            if status.is_ok_and(|s| s.is_ok_and(|s| s["BackendState"] == "NeedsLogin")) {
+                return;
+            }
+        }
+    }
+
+    /// Leaves the tailnet now, whoever still holds a handle: two identities on one state
+    /// displace each other ([[EXP-20261211-j444nn]]), so the old one goes before a new one
+    /// starts.
+    pub async fn leave(self: Arc<Self>) {
+        let _ = tokio::task::spawn_blocking(move || self.close()).await;
+    }
+
+    fn close(&self) {
+        if self.closed.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        for listener in self.listeners.lock().unwrap().iter().filter_map(Weak::upgrade) {
+            ffi::stop_listening(&listener);
+        }
+        self.sd.close();
+    }
 }
 
 /// Why a join is stuck waiting for a person, from tsnet's status: a login it cannot do with
@@ -282,7 +339,7 @@ fn waits_for_a_person(sd: &ffi::Server) -> Option<&'static str> {
 
 impl Drop for Tailnet {
     fn drop(&mut self) {
-        self.sd.close();
+        self.close();
     }
 }
 
@@ -316,6 +373,25 @@ fn peer_in(status: &serde_json::Value, addr: &str) -> Option<Peer> {
         tags.join(",")
     };
     Some(Peer { host: peer["HostName"].as_str().unwrap_or_default().to_string(), login })
+}
+
+/// Connections as they are accepted on a tailnet's port ([`Tailnet::incoming`]).
+pub struct Incoming {
+    rx: mpsc::Receiver<io::Result<Conn>>,
+    listener: Arc<OwnedFd>,
+}
+
+impl Stream for Incoming {
+    type Item = io::Result<Conn>;
+    fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        self.rx.poll_recv(cx)
+    }
+}
+
+impl Drop for Incoming {
+    fn drop(&mut self) {
+        ffi::stop_listening(&self.listener);
+    }
 }
 
 /// A connection accepted on a tailnet.
@@ -353,6 +429,49 @@ impl AsyncWrite for Conn {
 mod tests {
     use super::*;
     use serde_json::json;
+    use tokio_stream::StreamExt;
+
+    /// Held by a test that makes a server: libtailscale numbers them for the whole process.
+    pub static HANDLES: Mutex<()> = Mutex::new(());
+
+    /// A listener needs no join: tsnet listens before it is on the tailnet.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_listener_goes_with_its_stream_and_with_its_tailnet() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = std::fs::File::create(dir.path().join("tsnet.log")).unwrap();
+        let tailnet = {
+            let _alone = HANDLES.lock().unwrap();
+            let sd = ffi::Server::new(dir.path().to_str().unwrap(), "saarthi-test", None, true, log.into()).unwrap();
+            sd.set_control_url("http://127.0.0.1:1").unwrap();
+            Tailnet::over("test".into(), sd)
+        };
+        let ends = |mut incoming: Incoming| async move {
+            tokio::time::timeout(std::time::Duration::from_secs(10), incoming.next()).await.expect("still listening")
+        };
+
+        // The port is taken for as long as the stream is there, and free soon after.
+        let first = tailnet.incoming(7700).unwrap();
+        assert!(tailnet.incoming(7700).is_err());
+        drop(first);
+        let mut again = tailnet.incoming(7700);
+        for _ in 0..100 {
+            if again.is_ok() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            again = tailnet.incoming(7700);
+        }
+        let incoming = again.expect("the port was never freed");
+
+        // Nobody holds the tailnet but this: it leaves, and its listener with it.
+        let listener = Arc::downgrade(&incoming.listener);
+        assert_eq!(Arc::strong_count(&tailnet), 1, "a listener holds its tailnet");
+        tokio::task::spawn_blocking(move || drop(tailnet)).await.unwrap();
+        assert!(ends(incoming).await.is_none());
+        while listener.upgrade().is_some() {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    }
 
     fn status() -> serde_json::Value {
         json!({

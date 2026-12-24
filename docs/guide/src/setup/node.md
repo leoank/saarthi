@@ -80,9 +80,10 @@ $ saarthi-node serve --hub http://saarthi-hub:7700 --token-file ~/.config/saarth
 
 Every connection to the hub then goes through that machine, named `saarthi-<name>`
 (`--tailnet-hostname` to change it), with its state in `~/.local/state/saarthi/tailnet`
-(`--tailnet-state`). The key is needed for the first join; you can delete it after, but
-if the tailnet ever logs the machine out, the node waits for a login until you give it a
-key again.
+(`--tailnet-state`). The key is needed for the first join, and again if the tailnet ever
+logs the machine out (its key expired, or you removed it): the node sees that within half a
+minute and joins again by itself when the key file is there and its key still good, so keep a
+reusable one in place. Without the file it says so in its log and waits for it.
 The log says `on the tailnet` once it has joined; until then, and for a moment after a
 restart, the link reports `not on the tailnet yet` or a name it cannot resolve, and
 retries. A join that fails (the key file not there yet, the control server out of reach)

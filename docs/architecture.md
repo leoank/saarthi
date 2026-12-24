@@ -860,7 +860,9 @@ The hub serves on every tailnet it is given and keeps its TCP listener, which th
 `ctl` and the tests use; a node with `--tailnet` dials the hub only through its own
 identity. A first join takes an auth key file; the state directory carries the identity
 after. A start from saved state returns before the hub's name resolves, so the first dial
-can fail and the link's backoff retries it.
+can fail and the link's backoff retries it. Once the tailnet logs an identity out, tsnet
+stays off it for good: the node looks every half minute, and closes the identity and starts it
+again on its state with the auth key ([[EXP-20261224-hd4vct]]).
 
 The phone follows (ADR-0049, [[EXP-20261113-1h4ztf]]): libtailscale cross-built for arm64
 Android as a shared library beside the core, with a Go file of ours that gives netmon the

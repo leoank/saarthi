@@ -150,9 +150,9 @@ impl Buffer {
 #[derive(Clone)]
 pub struct HubAddr {
     url: String,
-    /// `Some` when the hub is reached through a tailnet; the identity arrives when it has joined.
+    /// `Some` when the hub is reached through a tailnet; the identity is there while it is on it.
     #[cfg(feature = "tailnet")]
-    tailnet: Option<Arc<std::sync::OnceLock<Arc<saarthi_tailnet::Tailnet>>>>,
+    tailnet: Option<Arc<std::sync::RwLock<Option<Arc<saarthi_tailnet::Tailnet>>>>>,
 }
 
 impl HubAddr {
@@ -176,7 +176,15 @@ impl HubAddr {
     #[cfg(feature = "tailnet")]
     pub fn tailnet_up(&self, tailnet: Arc<saarthi_tailnet::Tailnet>) {
         if let Some(slot) = &self.tailnet {
-            let _ = slot.set(tailnet);
+            *slot.write().unwrap() = Some(tailnet);
+        }
+    }
+
+    /// The node's tailnet identity has left: until another is up, connecting fails.
+    #[cfg(feature = "tailnet")]
+    pub fn tailnet_down(&self) {
+        if let Some(slot) = &self.tailnet {
+            *slot.write().unwrap() = None;
         }
     }
 
@@ -202,7 +210,8 @@ impl HubAddr {
             .keep_alive_while_idle(true);
         #[cfg(feature = "tailnet")]
         if let Some(slot) = &self.tailnet {
-            let Some(tailnet) = slot.get() else {
+            let tailnet = slot.read().unwrap().clone();
+            let Some(tailnet) = tailnet else {
                 bail!("not on the tailnet yet");
             };
             return endpoint

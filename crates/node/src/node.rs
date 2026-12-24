@@ -518,15 +518,25 @@ fn prepare_claude_dir(dir: &Path, user_claude: &Path, files: &[String], hooks: &
 /// Joins the hub's tailnet, again every 30 s until it works: the auth key may arrive after
 /// the node starts (on macOS nothing orders the node's launchd agent after agenix's). Until
 /// then the link retries; a tailnet that cannot be joined costs the link, not the node
-/// (ADR-0044).
+/// (ADR-0044). Once the tailnet logs the identity out, it is joined again as soon as there is a
+/// key to do it with.
 #[cfg(feature = "tailnet")]
 async fn join_tailnet(hub: HubAddr, opts: saarthi_tailnet::Options) {
     let mut last = None::<String>;
     loop {
         match saarthi_tailnet::Tailnet::start(opts.clone()).await {
             Ok(t) => {
-                hub.tailnet_up(t);
-                return;
+                last = None;
+                hub.tailnet_up(t.clone());
+                t.logged_out().await;
+                tracing::error!(
+                    "the hub's tailnet has logged this node out; it joins again with the auth key, once there is one"
+                );
+                while !opts.authkey.as_ref().is_some_and(AuthKey::is_there) {
+                    tokio::time::sleep(TAILNET_RETRY).await;
+                }
+                hub.tailnet_down();
+                t.leave().await;
             }
             Err(e) => {
                 let e = format!("{e:#}");
