@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """EXP-20261224-j0eeyq: what forks repeat in a v1 hub database, and whether a fork that inherits stays whole.
-inherit.py sizes|forks|cases <db> [<work db>]. The database is only read; counts and sizes are all it prints."""
+inherit.py sizes|forks|differ|cases <db> [<work db>]. The database is only read; counts and sizes are all it prints."""
 import collections, hashlib, json, os, sqlite3, sys, time
 
 what, src = sys.argv[1], sys.argv[2]
@@ -97,6 +97,26 @@ def forks():
                   f"same {sum(x[3] == ph[x[0]][3] for x in both)}; {SESSIONS[k][1] != SESSIONS[p][1]}; {k[0] != p[0]}")
 
 
+def differ():
+    """The paths of the keys in which a fork's copy of a line differs from its parent's: names, no values."""
+    def paths(a, b, at=""):
+        if isinstance(a, dict) and isinstance(b, dict):
+            return [x for k in {*a, *b} for x in (paths(a[k], b[k], f"{at}.{k}") if k in a and k in b else [f"{at}.{k} on one side"])]
+        if isinstance(a, list) and isinstance(b, list) and len(a) == len(b):
+            return [x for i, j in zip(a, b) for x in paths(i, j, at + "[]")]
+        return [] if a == b else [at]
+    seen, n = collections.Counter(), 0
+    for k in SESSIONS:
+        if parent(k):
+            ph = {x[0]: x[5] for x in lines(parent(k))}
+            for x in lines(k):
+                if x[0] in ph and x[5] != ph[x[0]]:
+                    n += 1
+                    for p in set(paths(json.loads(x[5]), json.loads(ph[x[0]]))) or {"only the text, not the JSON"}:
+                        seen[x[4] + p] += 1
+    print(n, "copied lines are not the parent's bytes; the keys that differ:", *seen.most_common(30), sep="\n  ")
+
+
 class V2:
     """The least that inherits. A session's own records are at (session, seq); `lineage` says whose records it
     reads before its own (`inherits`) and up to which seq; `parent` is what History shows and outlives that."""
@@ -171,6 +191,10 @@ def cases():
     kids = [k for k in order if parent(k)]
     parents = [k for k in order if k in {parent(x) for x in kids}]
     keep = [k for k in kids if k not in parents]
+    # sessions of no family, across the range of sizes: nothing of theirs may change
+    others = sorted((n, node, i) for node, i, n in q("SELECT node_id, session_id, count(*) FROM events WHERE source=? AND line_id IS NOT NULL GROUP BY 1,2", T) if (node, i) not in order and (node, i) in SESSIONS)
+    others = [x[1:] for x in others[:: max(1, len(others) // 8)]]
+    order += others
     v2, before, n_of, stats, t = V2(sys.argv[3]), {}, {}, collections.Counter(), time.time()
     v2.db.execute("BEGIN")
     for k in order:
@@ -195,32 +219,37 @@ def cases():
             v2.ingest(name(k), *m)
         n_of[k] = n
     v2.db.execute("COMMIT")
-    print(f"{len(kids)} forks of {len(parents)} parents, built in {time.time() - t:.1f} s")
+    print(f"{len(kids)} forks of {len(parents)} parents, and {len(others)} other sessions, built in {time.time() - t:.1f} s")
     for w, n in stats.items():
         print(f"  {w}: {mb(n) if 'bytes' in w and n > 1e5 else n}")
 
     def check(label, of):
         whole = more = side = 0
+        t = time.time()
         for k in of:
             view, want = v2.read(name(k)), [m[0] for m in before[k]]
+            had = set(want)
             ids = iter([r[1] for r in view])
             # every line it showed, in that order, and the same conversation for claude to continue
             whole += all(i in ids for i in want) and conversation([r[1:4] for r in view]) == conversation([m[:3] for m in before[k]])
-            extra = [r for r in view if r[1] not in set(want)]
+            extra = [r for r in view if r[1] not in had]
             more, side = more + len(extra), side + sum(r[2] for r in extra)
-        print(f"{label}: {whole} of {len(of)} whole; lines of a parent's they did not show before: {more}, {side} of them a subagent's")
+        print(f"{label}: {whole} of {len(of)} whole; lines of a parent's they did not show before: {more}, {side} of them a subagent's; {time.time() - t:.1f} s to check")
 
     again = lambda of: sum(v2.ingest(name(k), *m) for k in of for m in before[k])
     seqs = lambda of: [[(r[0], r[1]) for r in v2.read(name(k))] for k in of]
     check("inheriting", kids)
-    first = seqs(keep)
+    first, alone = seqs(keep), seqs(others)
     t = time.time()
     print("  their lines sent again:", again(kids), f"stored, {1e6 * (time.time() - t) / sum(len(before[k]) for k in kids):.0f} us a line")
     check("then", kids)
 
     def case(label, act, of=keep):
         v2.db.execute("BEGIN")
-        check(f"{label} ({act()} lines given)", of)
+        t = time.time()
+        n = act()
+        check(f"{label} ({n} lines given, {time.time() - t:.1f} s)", of)
+        print("  the other sessions as they were:", seqs(others) == alone, "; theirs sent again:", again(others), "stored")
         if of is keep:
             print("  seqs as they were:", seqs(keep) == first, "; their lines sent again:", again(keep), "stored; the parents':", again(parents), "stored")
             check("  then", keep)
@@ -257,4 +286,4 @@ def cases():
     v2.db.execute("ROLLBACK")
 
 
-{"sizes": sizes, "forks": forks, "cases": cases}[what]()
+{"sizes": sizes, "forks": forks, "cases": cases, "differ": differ}[what]()
