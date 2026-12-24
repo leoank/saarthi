@@ -1209,6 +1209,8 @@ echo closed >> LOG
         let id = uuid::Uuid::new_v4().to_string();
         let cwd = f.root.join("repo");
         f.spawner.spawn(&id, &cwd.to_string_lossy(), "start a shell", "", false, "", "", None).await.unwrap();
+        // Started, which on a busy machine alone can take longer than the wait below.
+        log_has(&f.log, "start a shell").await;
         let tasks = || async {
             f.sessions.snapshot().await.into_iter().find(|s| s.id == id).map(|s| s.background_tasks).unwrap_or_default()
         };
