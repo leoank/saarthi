@@ -41,17 +41,17 @@ impl Db {
     /// Deletes a session that has ended: its row, events, held requests and search entries,
     /// remembering its id.
     pub async fn delete_session(&self, node_id: &str, session_id: &str, now_ms: i64) -> Result<Deleted> {
-        let ended: Option<Option<i64>> =
-            sqlx::query_scalar("SELECT ended_ms FROM sessions WHERE node_id = ?1 AND id = ?2")
+        let ended: Option<(Option<i64>, String)> =
+            sqlx::query_as("SELECT ended_ms, harness_session FROM sessions WHERE node_id = ?1 AND id = ?2")
                 .bind(node_id)
                 .bind(session_id)
                 .fetch_optional(&self.pool)
                 .await?;
-        match ended {
+        let own = match ended {
             None => return Ok(Deleted::Missing),
-            Some(None) => return Ok(Deleted::Live),
-            Some(Some(_)) => {}
-        }
+            Some((None, _)) => return Ok(Deleted::Live),
+            Some((Some(_), own)) => own,
+        };
         let mut tx = self.pool.begin().await?;
         for sql in [
             "DELETE FROM search_text WHERE rowid IN (SELECT rowid FROM events WHERE node_id = ?1 AND session_id = ?2)",
@@ -67,12 +67,15 @@ impl Db {
         ] {
             sqlx::query(sql).bind(node_id).bind(session_id).execute(&mut *tx).await?;
         }
-        sqlx::query("INSERT OR REPLACE INTO deleted_sessions (node_id, session_id, deleted_ms) VALUES (?1, ?2, ?3)")
-            .bind(node_id)
-            .bind(session_id)
-            .bind(now_ms)
-            .execute(&mut *tx)
-            .await?;
+        sqlx::query(
+            "INSERT OR REPLACE INTO deleted_sessions (node_id, session_id, deleted_ms, harness_session) VALUES (?1, ?2, ?3, ?4)",
+        )
+        .bind(node_id)
+        .bind(session_id)
+        .bind(now_ms)
+        .bind(own)
+        .execute(&mut *tx)
+        .await?;
         tx.commit().await?;
         if let Ok(mut d) = self.deleted.write() {
             d.insert((node_id.to_string(), session_id.to_string()));

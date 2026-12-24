@@ -8,7 +8,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use common::{HubProc, NodeProc, req, start_node, start_spawning_node};
+use common::{HubProc, NodeProc, own_id, req, start_node, start_spawning_node};
 use saarthi_proto::control::v1::control_service_client::ControlServiceClient;
 use saarthi_proto::control::v1::*;
 use tonic::transport::Channel;
@@ -252,10 +252,11 @@ async fn a_fork_that_fetches_for_long_is_waited_for() {
     let cwd = work.to_string_lossy().into_owned();
     let spawn = SpawnRequest { node_id: node_id.clone(), cwd: cwd.clone(), ..Default::default() };
     let session_id = c.spawn(req(spawn)).await.unwrap().into_inner().session_id;
-    let transcript = saarthi_node::sessions::transcript_path(&claude, &cwd, &session_id);
+    let own = own_id(&mut c, &session_id).await;
+    let transcript = saarthi_node::sessions::transcript_path(&claude, &cwd, &own);
     std::fs::create_dir_all(transcript.parent().unwrap()).unwrap();
     let line = serde_json::json!({"type": "user", "uuid": "u1", "parentUuid": null, "cwd": cwd,
-        "sessionId": session_id, "message": {"role": "user", "content": "hello"}});
+        "sessionId": own, "message": {"role": "user", "content": "hello"}});
     std::fs::write(&transcript, format!("{line}\n")).unwrap();
 
     let asked = Instant::now();

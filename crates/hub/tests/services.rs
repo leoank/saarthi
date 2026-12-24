@@ -15,7 +15,7 @@ use common::{HubProc, req, start_serving_node};
 use saarthi_node::services::Services;
 use saarthi_proto::control::v1::control_service_client::ControlServiceClient;
 use saarthi_proto::control::v1::*;
-use saarthi_proto::node::v1::{HttpHeader, ServiceRequestHead};
+use saarthi_proto::node::v2::{HttpHeader, ServiceRequestHead};
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
 use tonic::transport::Channel;

@@ -10,7 +10,7 @@ mod common;
 use std::os::unix::fs::PermissionsExt;
 use std::time::Duration;
 
-use common::{HubProc, req, start_node, start_spawning_node};
+use common::{HubProc, own_id, req, start_node, start_spawning_node};
 use saarthi_node::containment::Profiles;
 use saarthi_node::spawner::Contained;
 use saarthi_proto::control::v1::control_service_client::ControlServiceClient;
@@ -121,7 +121,7 @@ async fn a_client_spawns_prompts_and_kills_a_headless_session() {
     };
     let r = c.spawn(req(spawn)).await.unwrap().into_inner();
     assert!(r.ok, "{}", r.error);
-    assert!(uuid::Uuid::parse_str(&r.session_id).is_ok(), "{}", r.session_id);
+    assert!(r.session_id.starts_with("s_"), "{}", r.session_id);
     let id = r.session_id;
     log_has(&log, "write the tests").await;
     let s = session(&mut c, &id, false).await;
@@ -260,7 +260,7 @@ async fn history_lists_a_session_with_its_first_prompt_and_usage_and_it_resumes_
     let id = c.spawn(req(spawn)).await.unwrap().into_inner().session_id;
 
     // What claude would write: a typed prompt and a reply that used tokens.
-    let transcript = saarthi_node::sessions::transcript_path(&claude_dir, &cwd, &id);
+    let transcript = saarthi_node::sessions::transcript_path(&claude_dir, &cwd, &own_id(&mut c, &id).await);
     std::fs::create_dir_all(transcript.parent().unwrap()).unwrap();
     let lines = [
         serde_json::json!({"type": "user", "uuid": "u1", "message": {"role": "user", "content": "write the tests"}}),
@@ -354,7 +354,7 @@ async fn a_session_resumes_on_a_node_that_lost_its_transcript_from_the_hubs_copy
 
     // A prompt, an attachment it chains through, and a reply; then a line the node never
     // sends, which is not part of the conversation.
-    let transcript = saarthi_node::sessions::transcript_path(&claude_dir, &cwd, &id);
+    let transcript = saarthi_node::sessions::transcript_path(&claude_dir, &cwd, &own_id(&mut c, &id).await);
     std::fs::create_dir_all(transcript.parent().unwrap()).unwrap();
     let lines = [
         serde_json::json!({"type": "user", "uuid": "u1", "parentUuid": null, "message": {"role": "user", "content": "write the tests"}}),
@@ -432,7 +432,7 @@ async fn a_session_resumes_on_a_node_that_lost_its_transcript_from_the_hubs_copy
     assert!(r.ok && !r.session_id.is_empty(), "{} {}", r.error, r.session_id);
     assert!(r.note.contains("new session"), "{}", r.note);
     assert_eq!(read(&transcript), [lines[0].clone(), elsewhere], "this node's copy untouched");
-    let fork = saarthi_node::sessions::transcript_path(&claude_dir, &cwd, &r.session_id);
+    let fork = saarthi_node::sessions::transcript_path(&claude_dir, &cwd, &own_id(&mut c, &r.session_id).await);
     assert_eq!(read(&fork), lines[..3], "the hub's copy, under the new id");
     let forked = session(&mut c, &r.session_id, false).await;
     assert_eq!(forked.cwd, cwd);
@@ -481,16 +481,17 @@ async fn a_session_that_changed_directory_resumes_where_its_transcript_is() {
     let (repo, sub) = (repo.to_string_lossy(), sub.to_string_lossy());
     let spawn = SpawnRequest { node_id: node.id.clone(), cwd: repo.to_string(), ..Default::default() };
     let id = c.spawn(req(spawn)).await.unwrap().into_inner().session_id;
-    let transcript = saarthi_node::sessions::transcript_path(&claude_dir, &repo, &id);
+    let own = own_id(&mut c, &id).await;
+    let transcript = saarthi_node::sessions::transcript_path(&claude_dir, &repo, &own);
     std::fs::create_dir_all(transcript.parent().unwrap()).unwrap();
     let line = |uuid: &str, parent: &str, cwd: &str| {
-        let v = serde_json::json!({"type": "user", "uuid": uuid, "parentUuid": parent, "cwd": cwd, "sessionId": id,
+        let v = serde_json::json!({"type": "user", "uuid": uuid, "parentUuid": parent, "cwd": cwd, "sessionId": own,
             "message": {"role": "user", "content": "hello"}});
         format!("{v}\n")
     };
     let text = line("u1", "u0", &repo) + &line("u2", "u1", &sub);
     std::fs::write(&transcript, &text).unwrap();
-    let hook = serde_json::json!({"session_id": id, "hook_event_name": "PostToolUse", "cwd": sub,
+    let hook = serde_json::json!({"session_id": own, "hook_event_name": "PostToolUse", "cwd": sub,
         "transcript_path": transcript.to_string_lossy()});
     reqwest::Client::new().post(format!("http://{}/hook", node_proc.hooks)).json(&hook).send().await.unwrap();
     for _ in 0..250 {
@@ -514,10 +515,10 @@ async fn a_session_that_changed_directory_resumes_where_its_transcript_is() {
     log_has(&log, "go on there").await;
     let log = std::fs::read_to_string(&log).unwrap();
     assert!(log.contains(&format!("in={repo} args=")) && !log.contains(&format!("in={sub} ")), "{log}");
-    assert!(log.contains(&format!("--resume {id}")), "{log}");
+    assert!(log.contains(&format!("--resume {own}")), "{log}");
     let copies: Vec<_> = std::fs::read_dir(claude_dir.join("projects"))
         .unwrap()
-        .map(|p| p.unwrap().path().join(format!("{id}.jsonl")))
+        .map(|p| p.unwrap().path().join(format!("{own}.jsonl")))
         .filter(|p| p.exists())
         .collect();
     assert_eq!(copies, std::slice::from_ref(&transcript), "a second copy");

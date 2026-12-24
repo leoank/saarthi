@@ -9,7 +9,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use saarthi_proto::node::v1::{OpenTerminal, TerminalIn, TerminalOut};
+use saarthi_proto::node::v2::{OpenTerminal, TerminalIn, TerminalOut};
 use saarthi_proto::shells::v1::{AttachIn, Open, Resize, attach_in, attach_out};
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;

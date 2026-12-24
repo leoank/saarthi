@@ -7,8 +7,8 @@ mod common;
 use std::time::Duration;
 
 use common::{HubProc, req, start_node};
-use saarthi_proto::control::v1::ListSessionsRequest;
 use saarthi_proto::control::v1::control_service_client::ControlServiceClient;
+use saarthi_proto::control::v1::{DeleteSessionRequest, ListSessionsRequest};
 use saarthi_proto::event::v1::Session;
 
 fn record(id: &str) -> saarthi_node::registry::Record {
@@ -65,6 +65,54 @@ async fn a_session_the_node_lost_ends_when_it_registers_again() {
     // "kept" was reported after the registration, so it may end and come back; it ends live.
     tokio::time::sleep(Duration::from_millis(300)).await;
     session(&addr, "kept", false).await;
+    hub.stop();
+}
+
+/// A session has one id for good: a node that lost its state calls it by a new one, and is told.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_node_that_lost_its_state_learns_its_sessions_ids_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let (hub, addr) = HubProc::start(&dir.path().join("hub.db"), "127.0.0.1:0");
+    let mut c = ControlServiceClient::connect(format!("http://{addr}")).await.unwrap();
+    let claude_dir = dir.path().join(".claude");
+    let start = || start_node(&addr, "t-node", &claude_dir, Duration::from_secs(30));
+    let mut before: Vec<(String, String)> = Vec::new();
+    for _ in 0..2 {
+        // Its ids are kept nowhere here, so each start makes its own.
+        let node = start().await;
+        node.sessions.apply_registry(&[record("found"), record("gone")]).await;
+        node.sessions
+            .apply_hook(&serde_json::json!({"session_id": "found", "hook_event_name": "UserPromptSubmit"}))
+            .await;
+        let mut ids = Vec::new();
+        for own in ["found", "gone"] {
+            let id = loop {
+                let all = ListSessionsRequest { include_ended: true, ..Default::default() };
+                let all = c.list_sessions(req(all)).await.unwrap().into_inner().sessions;
+                assert!(all.len() <= 2, "{all:?}");
+                match all.into_iter().find(|s| s.harness_session == own && s.ended_ms.is_none()) {
+                    Some(s) if node.outbox.ids().id(own) == s.id => break s.id,
+                    _ => tokio::time::sleep(Duration::from_millis(20)).await,
+                }
+            };
+            assert!(id.starts_with("s_"), "{id}");
+            ids.push((own.to_string(), id));
+        }
+        assert!(before.is_empty() || before == ids, "{before:?} {ids:?}");
+        before = ids;
+        node.task.abort();
+    }
+    // Deleted, it stays deleted though a node finds it again under yet another id.
+    let node = start().await;
+    let ended = session(&addr, &before[1].1, true).await;
+    let delete = DeleteSessionRequest { node_id: ended.node_id, session_id: ended.id };
+    assert!(c.delete_session(req(delete)).await.unwrap().into_inner().ok);
+    node.sessions.apply_registry(&[record("found"), record("gone")]).await;
+    session(&addr, &before[0].1, false).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let all = ListSessionsRequest { include_ended: true, ..Default::default() };
+    let all = c.list_sessions(req(all)).await.unwrap().into_inner().sessions;
+    assert_eq!(all.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), [before[0].1.as_str()]);
     hub.stop();
 }
 

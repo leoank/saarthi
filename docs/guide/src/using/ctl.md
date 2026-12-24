@@ -57,6 +57,9 @@ passed to Claude as free text.
 
 ## Steering
 
+A session's id, `s_` and 24 letters and digits, is saarthi's own and stays the same through a resume;
+Claude's, for `claude --resume` at a terminal, is another, which the app copies from the session's menu.
+
 ```console
 $ saarthi ctl prompt laptop <session id> "run the tests again"
 $ saarthi ctl interrupt laptop <session id>

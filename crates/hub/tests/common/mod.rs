@@ -13,8 +13,11 @@ use saarthi_node::link;
 use saarthi_node::outbox::Outbox;
 use saarthi_node::pending::Pending;
 use saarthi_node::sessions::Sessions;
+use saarthi_proto::control::v1::ListSessionsRequest;
+use saarthi_proto::control::v1::control_service_client::ControlServiceClient;
 use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
+use tonic::transport::Channel;
 
 /// A second node token, for a test with two nodes.
 pub const TOKENS: &str = "test-node t-node\nother-node t-node-2\napp-node t-app app=test-client\n";
@@ -25,6 +28,20 @@ pub fn req<T>(body: T) -> tonic::Request<T> {
     let mut r = tonic::Request::new(body);
     r.metadata_mut().insert("authorization", "Bearer t-client".parse().unwrap());
     r
+}
+
+/// The harness's own id of the session called `id`, once its node has reported it: what its
+/// transcript is named by.
+pub async fn own_id(c: &mut ControlServiceClient<Channel>, id: &str) -> String {
+    for _ in 0..250 {
+        let all = ListSessionsRequest { include_ended: true, ..Default::default() };
+        let sessions = c.list_sessions(req(all)).await.unwrap().into_inner().sessions;
+        if let Some(s) = sessions.into_iter().find(|s| s.id == id) {
+            return s.harness_session;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("session {id} never showed");
 }
 
 /// A hub on its own runtime in its own thread, so stopping it drops every connection and
@@ -253,6 +270,9 @@ async fn start_node_full(
     services: Arc<saarthi_node::services::Services>,
 ) -> NodeProc {
     let (outbox, rx) = Outbox::new(1024);
+    // What the tests' own hooks and lines are of goes by the same name at the hub.
+    let own = "s1 s2 s3 a b ghost earlier titled s-wrapped s-term mine theirs spawned lost kept";
+    own.split(' ').for_each(|s| outbox.ids().bind(s, s));
     let sessions =
         Arc::new(Sessions::new(claude_dir.to_path_buf(), outbox.clone(), Duration::from_millis(20), Vec::new()));
     let pending = Pending::new(outbox.clone());

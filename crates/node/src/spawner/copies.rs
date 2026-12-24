@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use saarthi_harness::{Place, Restore};
-use saarthi_proto::node::v1::ClaudeToken;
+use saarthi_proto::node::v2::ClaudeToken;
 
 use super::Spawner;
 use crate::containment::Profile;
@@ -90,7 +90,7 @@ impl Spawner {
     /// What a fork needs of session `id`, last in `cwd`, from the node it ran on: its project's
     /// memory, and the last line of its transcript that the hub is sent, by its uuid, to wait for
     /// (ADR-0096); that is empty when this node has no transcript of it.
-    pub async fn for_a_fork(&self, id: &str, cwd: &str) -> (Vec<saarthi_proto::node::v1::MemoryFile>, String) {
+    pub async fn for_a_fork(&self, id: &str, cwd: &str) -> (Vec<saarthi_proto::node::v2::MemoryFile>, String) {
         let Some((path, own)) = self.belongs_here(cwd, id).await else {
             return (self.read_memory(cwd), String::new());
         };
@@ -112,7 +112,7 @@ impl Spawner {
 
     /// The project memory of the directory `cwd`, from the config directory a session there
     /// ran in: this node's own, else a sandboxed profile's that has one (ADR-0087).
-    fn read_memory(&self, cwd: &str) -> Vec<saarthi_proto::node::v1::MemoryFile> {
+    fn read_memory(&self, cwd: &str) -> Vec<saarthi_proto::node::v2::MemoryFile> {
         let (harness, root) = (self.sessions.harness(), crate::fork::memory_root(Path::new(cwd)));
         let Some(records) = harness.records() else { return Vec::new() };
         let dir = self.config_dirs().filter_map(|d| records.memory(&d, &root)).find(|d| d.is_dir());
@@ -125,8 +125,8 @@ impl Spawner {
     /// added to this one's, then resumed on the host. Where the session itself ran, the lines
     /// are written as they are: claude keeps its thinking and its prompt cache only while nothing
     /// before them changed. Returns a note of what was carried.
-    pub async fn fork(self: &Arc<Self>, id: &str, f: &saarthi_proto::node::v1::Fork) -> Result<String, String> {
-        if uuid::Uuid::parse_str(id).is_err() || uuid::Uuid::parse_str(&f.from_session_id).is_err() {
+    pub async fn fork(self: &Arc<Self>, id: &str, f: &saarthi_proto::node::v2::Fork) -> Result<String, String> {
+        if uuid::Uuid::parse_str(id).is_err() || uuid::Uuid::parse_str(&f.from_harness_session).is_err() {
             return Err("a session id is not a UUID".into());
         }
         let dir = self.allowed(&f.cwd, f.create)?;
@@ -144,7 +144,7 @@ impl Spawner {
         let records = harness.records().ok_or("its harness keeps no records to fork from")?;
         // The session's own transcript is only where it ran: this machine, this directory and
         // this config directory.
-        let same_place = path.with_file_name(format!("{}.jsonl", f.from_session_id)).exists();
+        let same_place = path.with_file_name(format!("{}.jsonl", f.from_harness_session)).exists();
         let root = crate::fork::memory_root(&dir);
         let here = Place {
             machine: "here".into(),
@@ -156,7 +156,7 @@ impl Spawner {
         };
         let there = Place {
             machine: "there".into(),
-            session: f.from_session_id.clone(),
+            session: f.from_harness_session.clone(),
             cwd: crate::fork::own_dir(records, &lines, &f.from_project).unwrap_or_else(|| f.from_cwd.clone()),
             last: f.from_cwd.clone(),
             home: f.from_home.clone(),
@@ -218,7 +218,7 @@ impl Spawner {
             return Ok(None);
         };
         let lines = api
-            .transcript_of("", id)
+            .transcript_of("", &self.sessions.outbox().ids().id(id))
             .await
             .map_err(|e| format!("this node's transcript is behind the hub's, and the hub's did not come: {e}"))?;
         // Never written while a process has it open.
@@ -275,7 +275,7 @@ impl Spawner {
         };
         let api = self.hub.as_ref().ok_or("this node has no transcript of the session, and no hub to ask for one")?;
         let lines = api
-            .transcript_of("", id)
+            .transcript_of("", &self.sessions.outbox().ids().id(id))
             .await
             .map_err(|e| format!("this node has no transcript of the session, and the hub's did not come: {e}"))?;
         let harness = self.sessions.harness().clone();

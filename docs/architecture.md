@@ -174,6 +174,14 @@ Into the session's own directory on its own machine the lines go as they are. A 
 session can be forked; the answer's note says that the turn is cut, and what stayed behind
 when the source's node was away.
 
+**Names.** A session has one id, `s_` and 24 random hex digits, unique across nodes and kept for
+good: made by the hub for a start that goes through it, by the node for a session it finds, the hub
+away included. The harness's own id is an attribute (`Session.harness_session`). Inside the node a
+session goes by its harness's id, as its files and hooks do, and the link translates both ways
+(`ids.rs`, which keeps them in `session-ids` in the state directory). The hub takes a node's id as
+it is, unless it knows the harness's session under another: then the node lost its state, and is told
+the right one as it registers or as it reports the session.
+
 **Ending.** The node sees a spawned process exit, a pid leave the registry, or a SessionEnd
 hook. When a node registers, the hub ends every session it has as live that the node does not
 report.
@@ -217,7 +225,8 @@ JSON as its source wrote it.
   time there starts late, and an answer that comes back after the 15 s. Both are carried out
   though the hub could not say so.
 - **State is not an event.** A `Session` message carries what changes: status, permission mode,
-  account, background shells, the suggested next prompt. The hub fills in the rest: who
+  account, background shells, the suggested next prompt; and what a client may offer for it (`caps`,
+  by its harness and how it was started). The hub fills in the rest: who
   launched it, labels and the last reply, and the title, branch and parent from `meta`.
 - **A turn's end** is found in one place, the session's tailer (`harness/turns.rs`, ADR-0101): hooks, the
   registry and the stream are told to it, so that what they say falls in order with the lines they
@@ -385,7 +394,7 @@ One SQLite file in WAL mode. The tables are those of `crates/hub/migrations/`; t
 | `pending` | Permission requests and questions, how each ended, and who resolved it |
 | `health` | Node health, a row per sample and metric |
 | `launches` | Who launched a session and its labels, written before the node is asked |
-| `deleted_sessions` | Ids of deleted sessions, so that a node cannot bring one back |
+| `deleted_sessions` | Ids of deleted sessions, the harness's too, so that a node cannot bring one back |
 | `drafts` | The prompt being typed for each session, and each person's new-session form |
 | `label_rules` | Labels by directory |
 | `usage_messages` | Tokens and tool calls of each API message, once across copies |

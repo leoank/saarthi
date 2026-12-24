@@ -27,7 +27,7 @@ use std::time::Duration;
 
 use anyhow::Result;
 use saarthi_proto::control::v1::control_service_server::ControlServiceServer;
-use saarthi_proto::node::v1::node_service_server::NodeServiceServer;
+use saarthi_proto::node::v2::node_service_server::NodeServiceServer;
 use tokio::net::TcpListener;
 use tokio_stream::wrappers::TcpListenerStream;
 
@@ -115,7 +115,7 @@ async fn probe_due(
     first_within: Duration,
     next: &mut HashMap<String, i64>,
 ) -> Result<()> {
-    use saarthi_proto::node::v1::{ClaudeToken, Probe, command};
+    use saarthi_proto::node::v2::{ClaudeToken, Probe, command};
     let now = now_ms();
     let Some(node_id) = hub.db.nodes().await?.into_iter().find(|n| n.name == node).map(|n| n.id) else {
         return Ok(());

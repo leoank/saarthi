@@ -29,6 +29,7 @@ async fn a_large_backlog_is_resent_on_one_link() {
     // A port with no hub on it yet: the node buffers everything until there is one.
     let addr = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().to_string();
     let (outbox, rx) = Outbox::new(1024);
+    ["s1", "s2", "late"].iter().for_each(|s| outbox.ids().bind(s, s));
     let sessions =
         Arc::new(Sessions::new(dir.path().join(".claude"), outbox.clone(), Duration::from_millis(20), Vec::new()));
     let pending = Pending::new(outbox.clone());
@@ -123,6 +124,7 @@ async fn resend_rate() {
     let db_path = dir.path().join("hub.db");
     let (hub, _) = HubProc::start(&db_path, &addr);
     let (outbox, rx) = Outbox::new(1024);
+    ["s1", "s2", "late"].iter().for_each(|s| outbox.ids().bind(s, s));
     let sessions =
         Arc::new(Sessions::new(dir.path().join(".claude"), outbox.clone(), Duration::from_millis(20), Vec::new()));
     let pending = Pending::new(outbox.clone());
@@ -216,6 +218,7 @@ async fn a_session_overtakes_a_backlog_of_events() {
     let dir = tempfile::tempdir().unwrap();
     let addr = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().to_string();
     let (outbox, rx) = Outbox::new(1024);
+    ["s1", "s2", "late"].iter().for_each(|s| outbox.ids().bind(s, s));
     let sessions =
         Arc::new(Sessions::new(dir.path().join(".claude"), outbox.clone(), Duration::from_millis(20), Vec::new()));
     let pending = Pending::new(outbox.clone());
@@ -272,7 +275,11 @@ async fn a_session_overtakes_a_backlog_of_events() {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     outbox
-        .session(saarthi_proto::event::v1::Session { id: "late".into(), cwd: "/tmp".into(), ..Default::default() })
+        .session(saarthi_proto::event::v1::Session {
+            harness_session: "late".into(),
+            cwd: "/tmp".into(),
+            ..Default::default()
+        })
         .await;
     let pool = sqlx::SqlitePool::connect(&format!("sqlite://{}", db_path.display())).await.unwrap();
     for _ in 0..600 {

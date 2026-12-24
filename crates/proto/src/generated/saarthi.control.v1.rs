@@ -260,7 +260,7 @@ pub struct PromptRequest {
     pub queue: bool,
     /// photos, saved on the node (ADR-0071)
     #[prost(message, repeated, tag = "5")]
-    pub attachments: ::prost::alloc::vec::Vec<super::super::node::v1::Attachment>,
+    pub attachments: ::prost::alloc::vec::Vec<super::super::node::v2::Attachment>,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct DeleteSessionRequest {
@@ -842,7 +842,7 @@ pub struct TerminalUp {
     pub node_id: ::prost::alloc::string::String,
     /// its size in the first; then keys, resizes
     #[prost(message, optional, tag = "2")]
-    pub r#in: ::core::option::Option<super::super::node::v1::TerminalIn>,
+    pub r#in: ::core::option::Option<super::super::node::v2::TerminalIn>,
     /// The first message only: the shell to attach to (ADR-0078); empty for a new one. The
     /// first message down names the shell attached to, and the screen as it is follows.
     #[prost(string, tag = "3")]
@@ -857,7 +857,7 @@ pub struct ExecUp {
     #[prost(string, tag = "2")]
     pub command: ::prost::alloc::string::String,
     #[prost(message, optional, tag = "3")]
-    pub r#in: ::core::option::Option<super::super::node::v1::ExecIn>,
+    pub r#in: ::core::option::Option<super::super::node::v2::ExecIn>,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ListShellsRequest {
@@ -883,7 +883,7 @@ pub struct ServiceRequestPart {
     pub node_id: ::prost::alloc::string::String,
     /// the first message only
     #[prost(message, optional, tag = "2")]
-    pub head: ::core::option::Option<super::super::node::v1::ServiceRequestHead>,
+    pub head: ::core::option::Option<super::super::node::v2::ServiceRequestHead>,
     #[prost(bytes = "vec", tag = "3")]
     pub body: ::prost::alloc::vec::Vec<u8>,
 }
@@ -891,7 +891,7 @@ pub struct ServiceRequestPart {
 pub struct ServiceResponsePart {
     /// the first message only
     #[prost(message, optional, tag = "1")]
-    pub head: ::core::option::Option<super::super::node::v1::HttpStatus>,
+    pub head: ::core::option::Option<super::super::node::v2::HttpStatus>,
     #[prost(bytes = "vec", tag = "2")]
     pub body: ::prost::alloc::vec::Vec<u8>,
 }
@@ -2194,7 +2194,7 @@ pub mod control_service_client {
             request: impl tonic::IntoStreamingRequest<Message = super::TerminalUp>,
         ) -> std::result::Result<
             tonic::Response<
-                tonic::codec::Streaming<super::super::super::node::v1::TerminalOut>,
+                tonic::codec::Streaming<super::super::super::node::v2::TerminalOut>,
             >,
             tonic::Status,
         > {
@@ -2278,7 +2278,7 @@ pub mod control_service_client {
             request: impl tonic::IntoStreamingRequest<Message = super::ExecUp>,
         ) -> std::result::Result<
             tonic::Response<
-                tonic::codec::Streaming<super::super::super::node::v1::ExecOut>,
+                tonic::codec::Streaming<super::super::super::node::v2::ExecOut>,
             >,
             tonic::Status,
         > {
@@ -2752,7 +2752,7 @@ pub mod control_service_server {
         /// Server streaming response type for the Terminal method.
         type TerminalStream: tonic::codegen::tokio_stream::Stream<
                 Item = std::result::Result<
-                    super::super::super::node::v1::TerminalOut,
+                    super::super::super::node::v2::TerminalOut,
                     tonic::Status,
                 >,
             >
@@ -2780,7 +2780,7 @@ pub mod control_service_server {
         /// Server streaming response type for the Exec method.
         type ExecStream: tonic::codegen::tokio_stream::Stream<
                 Item = std::result::Result<
-                    super::super::super::node::v1::ExecOut,
+                    super::super::super::node::v2::ExecOut,
                     tonic::Status,
                 >,
             >
@@ -4784,7 +4784,7 @@ pub mod control_service_server {
                         T: ControlService,
                     > tonic::server::StreamingService<super::TerminalUp>
                     for TerminalSvc<T> {
-                        type Response = super::super::super::node::v1::TerminalOut;
+                        type Response = super::super::super::node::v2::TerminalOut;
                         type ResponseStream = T::TerminalStream;
                         type Future = BoxFuture<
                             tonic::Response<Self::ResponseStream>,
@@ -4919,7 +4919,7 @@ pub mod control_service_server {
                     impl<
                         T: ControlService,
                     > tonic::server::StreamingService<super::ExecUp> for ExecSvc<T> {
-                        type Response = super::super::super::node::v1::ExecOut;
+                        type Response = super::super::super::node::v2::ExecOut;
                         type ResponseStream = T::ExecStream;
                         type Future = BoxFuture<
                             tonic::Response<Self::ResponseStream>,

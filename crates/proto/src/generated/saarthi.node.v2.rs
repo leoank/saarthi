@@ -8,6 +8,15 @@ pub struct SessionTranscriptRequest {
     #[prost(string, tag = "2")]
     pub node_id: ::prost::alloc::string::String,
 }
+/// What a session of the node's is called, here and everywhere: a node that lost its state calls
+/// one the hub knows by a new id, and is told the one it has.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SessionName {
+    #[prost(string, tag = "1")]
+    pub harness_session: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub id: ::prost::alloc::string::String,
+}
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SessionTranscriptPart {
     /// raw transcript lines, without their newline
@@ -127,7 +136,7 @@ pub struct Register {
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct HubMessage {
-    #[prost(oneof = "hub_message::Body", tags = "1, 2, 3, 4, 5, 6")]
+    #[prost(oneof = "hub_message::Body", tags = "1, 2, 3, 4, 5, 6, 7")]
     pub body: ::core::option::Option<hub_message::Body>,
 }
 /// Nested message and enum types in `HubMessage`.
@@ -146,6 +155,8 @@ pub mod hub_message {
         OpenTerminal(super::OpenTerminal),
         #[prost(message, tag = "6")]
         OpenExec(super::OpenExec),
+        #[prost(message, tag = "7")]
+        SessionName(super::SessionName),
     }
 }
 /// A client's command on the node, with no terminal (ADR-0084), as `ssh host command` runs
@@ -285,7 +296,7 @@ pub struct HttpStatus {
     #[prost(message, repeated, tag = "2")]
     pub headers: ::prost::alloc::vec::Vec<HttpHeader>,
 }
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Registered {
     #[prost(string, tag = "1")]
     pub node_id: ::prost::alloc::string::String,
@@ -293,6 +304,9 @@ pub struct Registered {
     /// after it from its buffer, then continues live.
     #[prost(uint64, tag = "2")]
     pub last_seq: u64,
+    /// The registered sessions the hub knows under another id than the node gave.
+    #[prost(message, repeated, tag = "3")]
+    pub names: ::prost::alloc::vec::Vec<SessionName>,
 }
 /// The hub has stored every event up to and including seq; the node may drop them.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -407,6 +421,9 @@ pub struct ReadMemory {
     /// the session's directory, from the hub's record
     #[prost(string, tag = "1")]
     pub cwd: ::prost::alloc::string::String,
+    /// as for Resume
+    #[prost(string, tag = "2")]
+    pub harness_session: ::prost::alloc::string::String,
 }
 /// A file of a project's memory, its path inside the memory directory.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -424,6 +441,8 @@ pub struct MemoryFile {
 pub struct Fork {
     #[prost(string, tag = "1")]
     pub from_session_id: ::prost::alloc::string::String,
+    #[prost(string, tag = "12")]
+    pub from_harness_session: ::prost::alloc::string::String,
     #[prost(string, tag = "2")]
     pub from_node_id: ::prost::alloc::string::String,
     #[prost(string, tag = "3")]
@@ -512,8 +531,8 @@ pub struct Interrupt {
 /// or by SIGTERM to a bare session's pid.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Kill {}
-/// Starts a headless session (ADR-0034) under the command's session_id, which the node
-/// passes to claude as --session-id. Node-level: no session exists yet.
+/// Starts a headless session (ADR-0034) that is to have the command's session_id. Node-level: no
+/// session exists yet.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Spawn {
     /// must lie under one of the node's spawn roots
@@ -576,6 +595,9 @@ pub struct Resume {
     /// transcript lacks it catches up from the hub's copy, or forks when the two diverged.
     #[prost(string, tag = "6")]
     pub last_line_id: ::prost::alloc::string::String,
+    /// The harness's own id of the session, for a node that lost its state.
+    #[prost(string, tag = "7")]
+    pub harness_session: ::prost::alloc::string::String,
 }
 /// Node-level: one throwaway Haiku turn under a Claude token, for the account's rate-limit
 /// windows (ADR-0043): in an empty config directory under a temporary directory, never
@@ -746,11 +768,11 @@ pub mod node_service_client {
                 })?;
             let codec = tonic_prost::ProstCodec::default();
             let path = http::uri::PathAndQuery::from_static(
-                "/saarthi.node.v1.NodeService/Link",
+                "/saarthi.node.v2.NodeService/Link",
             );
             let mut req = request.into_streaming_request();
             req.extensions_mut()
-                .insert(GrpcMethod::new("saarthi.node.v1.NodeService", "Link"));
+                .insert(GrpcMethod::new("saarthi.node.v2.NodeService", "Link"));
             self.inner.streaming(req, path, codec).await
         }
         /// The Claude token a session started at the node's terminal runs under (ADR-0046): the
@@ -772,11 +794,11 @@ pub mod node_service_client {
                 })?;
             let codec = tonic_prost::ProstCodec::default();
             let path = http::uri::PathAndQuery::from_static(
-                "/saarthi.node.v1.NodeService/ClaudeToken",
+                "/saarthi.node.v2.NodeService/ClaudeToken",
             );
             let mut req = request.into_request();
             req.extensions_mut()
-                .insert(GrpcMethod::new("saarthi.node.v1.NodeService", "ClaudeToken"));
+                .insert(GrpcMethod::new("saarthi.node.v2.NodeService", "ClaudeToken"));
             self.inner.unary(req, path, codec).await
         }
         /// A Claude API request of a session under one of the hub's tokens (ADR-0051): the hub
@@ -798,11 +820,11 @@ pub mod node_service_client {
                 })?;
             let codec = tonic_prost::ProstCodec::default();
             let path = http::uri::PathAndQuery::from_static(
-                "/saarthi.node.v1.NodeService/ClaudeApi",
+                "/saarthi.node.v2.NodeService/ClaudeApi",
             );
             let mut req = request.into_streaming_request();
             req.extensions_mut()
-                .insert(GrpcMethod::new("saarthi.node.v1.NodeService", "ClaudeApi"));
+                .insert(GrpcMethod::new("saarthi.node.v2.NodeService", "ClaudeApi"));
             self.inner.streaming(req, path, codec).await
         }
         /// A request to one of the node's local services (ADR-0052, ADR-0057), dialled back by the
@@ -825,11 +847,11 @@ pub mod node_service_client {
                 })?;
             let codec = tonic_prost::ProstCodec::default();
             let path = http::uri::PathAndQuery::from_static(
-                "/saarthi.node.v1.NodeService/ServiceStream",
+                "/saarthi.node.v2.NodeService/ServiceStream",
             );
             let mut req = request.into_streaming_request();
             req.extensions_mut()
-                .insert(GrpcMethod::new("saarthi.node.v1.NodeService", "ServiceStream"));
+                .insert(GrpcMethod::new("saarthi.node.v2.NodeService", "ServiceStream"));
             self.inner.streaming(req, path, codec).await
         }
         /// A client's terminal (ADR-0054), dialled back by the node after `OpenTerminal`: its first
@@ -851,12 +873,12 @@ pub mod node_service_client {
                 })?;
             let codec = tonic_prost::ProstCodec::default();
             let path = http::uri::PathAndQuery::from_static(
-                "/saarthi.node.v1.NodeService/TerminalStream",
+                "/saarthi.node.v2.NodeService/TerminalStream",
             );
             let mut req = request.into_streaming_request();
             req.extensions_mut()
                 .insert(
-                    GrpcMethod::new("saarthi.node.v1.NodeService", "TerminalStream"),
+                    GrpcMethod::new("saarthi.node.v2.NodeService", "TerminalStream"),
                 );
             self.inner.streaming(req, path, codec).await
         }
@@ -879,11 +901,11 @@ pub mod node_service_client {
                 })?;
             let codec = tonic_prost::ProstCodec::default();
             let path = http::uri::PathAndQuery::from_static(
-                "/saarthi.node.v1.NodeService/ExecStream",
+                "/saarthi.node.v2.NodeService/ExecStream",
             );
             let mut req = request.into_streaming_request();
             req.extensions_mut()
-                .insert(GrpcMethod::new("saarthi.node.v1.NodeService", "ExecStream"));
+                .insert(GrpcMethod::new("saarthi.node.v2.NodeService", "ExecStream"));
             self.inner.streaming(req, path, codec).await
         }
         /// A session's transcript as the hub stored it, for a node that resumes a session whose
@@ -906,12 +928,12 @@ pub mod node_service_client {
                 })?;
             let codec = tonic_prost::ProstCodec::default();
             let path = http::uri::PathAndQuery::from_static(
-                "/saarthi.node.v1.NodeService/SessionTranscript",
+                "/saarthi.node.v2.NodeService/SessionTranscript",
             );
             let mut req = request.into_request();
             req.extensions_mut()
                 .insert(
-                    GrpcMethod::new("saarthi.node.v1.NodeService", "SessionTranscript"),
+                    GrpcMethod::new("saarthi.node.v2.NodeService", "SessionTranscript"),
                 );
             self.inner.server_streaming(req, path, codec).await
         }
@@ -1097,7 +1119,7 @@ pub mod node_service_server {
         }
         fn call(&mut self, req: http::Request<B>) -> Self::Future {
             match req.uri().path() {
-                "/saarthi.node.v1.NodeService/Link" => {
+                "/saarthi.node.v2.NodeService/Link" => {
                     #[allow(non_camel_case_types)]
                     struct LinkSvc<T: NodeService>(pub Arc<T>);
                     impl<
@@ -1143,7 +1165,7 @@ pub mod node_service_server {
                     };
                     Box::pin(fut)
                 }
-                "/saarthi.node.v1.NodeService/ClaudeToken" => {
+                "/saarthi.node.v2.NodeService/ClaudeToken" => {
                     #[allow(non_camel_case_types)]
                     struct ClaudeTokenSvc<T: NodeService>(pub Arc<T>);
                     impl<
@@ -1188,7 +1210,7 @@ pub mod node_service_server {
                     };
                     Box::pin(fut)
                 }
-                "/saarthi.node.v1.NodeService/ClaudeApi" => {
+                "/saarthi.node.v2.NodeService/ClaudeApi" => {
                     #[allow(non_camel_case_types)]
                     struct ClaudeApiSvc<T: NodeService>(pub Arc<T>);
                     impl<
@@ -1236,7 +1258,7 @@ pub mod node_service_server {
                     };
                     Box::pin(fut)
                 }
-                "/saarthi.node.v1.NodeService/ServiceStream" => {
+                "/saarthi.node.v2.NodeService/ServiceStream" => {
                     #[allow(non_camel_case_types)]
                     struct ServiceStreamSvc<T: NodeService>(pub Arc<T>);
                     impl<
@@ -1282,7 +1304,7 @@ pub mod node_service_server {
                     };
                     Box::pin(fut)
                 }
-                "/saarthi.node.v1.NodeService/TerminalStream" => {
+                "/saarthi.node.v2.NodeService/TerminalStream" => {
                     #[allow(non_camel_case_types)]
                     struct TerminalStreamSvc<T: NodeService>(pub Arc<T>);
                     impl<
@@ -1328,7 +1350,7 @@ pub mod node_service_server {
                     };
                     Box::pin(fut)
                 }
-                "/saarthi.node.v1.NodeService/ExecStream" => {
+                "/saarthi.node.v2.NodeService/ExecStream" => {
                     #[allow(non_camel_case_types)]
                     struct ExecStreamSvc<T: NodeService>(pub Arc<T>);
                     impl<T: NodeService> tonic::server::StreamingService<super::ExecOut>
@@ -1372,7 +1394,7 @@ pub mod node_service_server {
                     };
                     Box::pin(fut)
                 }
-                "/saarthi.node.v1.NodeService/SessionTranscript" => {
+                "/saarthi.node.v2.NodeService/SessionTranscript" => {
                     #[allow(non_camel_case_types)]
                     struct SessionTranscriptSvc<T: NodeService>(pub Arc<T>);
                     impl<
@@ -1455,7 +1477,7 @@ pub mod node_service_server {
         }
     }
     /// Generated gRPC service name
-    pub const SERVICE_NAME: &str = "saarthi.node.v1.NodeService";
+    pub const SERVICE_NAME: &str = "saarthi.node.v2.NodeService";
     impl<T> tonic::server::NamedService for NodeServiceServer<T> {
         const NAME: &'static str = SERVICE_NAME;
     }

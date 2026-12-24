@@ -21,7 +21,7 @@ use anyhow::{Context, Result, bail};
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full};
 use hyper_util::rt::TokioIo;
-use saarthi_proto::node::v1::{HttpHeader, HttpStatus, OpenService, ServiceUp};
+use saarthi_proto::node::v2::{HttpHeader, HttpStatus, OpenService, ServiceUp};
 use serde::Deserialize;
 use tokio::process::{Child, Command};
 use tokio::sync::{Mutex, mpsc};
@@ -317,7 +317,7 @@ pub async fn open(services: Arc<Services>, api: Arc<HubClient>, open: OpenServic
 
 async fn forward(
     service: &Service,
-    head: saarthi_proto::node::v1::ServiceRequestHead,
+    head: saarthi_proto::node::v2::ServiceRequestHead,
     mut body_rx: mpsc::Receiver<Vec<u8>>,
     up: &mpsc::Sender<ServiceUp>,
 ) -> Result<()> {

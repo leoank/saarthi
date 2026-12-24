@@ -27,7 +27,7 @@ use saarthi_harness::claude::LAUNCH_MODES;
 use saarthi_harness::fact::{Body, Mark, Reason};
 use saarthi_harness::{Answer, Control, Driver, Gate, Launch as How, Signal};
 use saarthi_proto::event::v1::{LaunchProfile, SessionStatus};
-use saarthi_proto::node::v1::ClaudeToken;
+use saarthi_proto::node::v2::ClaudeToken;
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::{Mutex, mpsc, oneshot};
@@ -597,7 +597,7 @@ mod tests {
     use super::*;
     use crate::outbox::Outbox;
     use saarthi_proto::event::v1::Launch;
-    use saarthi_proto::node::v1::node_message::Body;
+    use saarthi_proto::node::v2::node_message::Body;
     use serde_json::json;
 
     /// A stand-in for claude: logs its arguments and every input line, answers each `user`
@@ -637,7 +637,7 @@ echo closed >> LOG
         log: PathBuf,
         spawner: Arc<Spawner>,
         sessions: Arc<Sessions>,
-        rx: mpsc::Receiver<saarthi_proto::node::v1::NodeMessage>,
+        rx: mpsc::Receiver<saarthi_proto::node::v2::NodeMessage>,
     }
 
     fn fixture() -> Fixture {

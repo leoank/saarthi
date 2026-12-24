@@ -2,7 +2,7 @@
 // backoff; its pre-shared token goes in the `authorization` metadata as `Bearer <token>`.
 syntax = "proto3";
 
-package saarthi.node.v1;
+package saarthi.node.v2;
 
 import "saarthi/event/v1/event.proto";
 import "saarthi/shells/v1/shells.proto";
@@ -36,6 +36,13 @@ message SessionTranscriptRequest {
   // Another node's session, for a fork the hub sent this node (ADR-0087); empty for this
   // node's own.
   string node_id = 2;
+}
+
+// What a session of the node's is called, here and everywhere: a node that lost its state calls
+// one the hub knows by a new id, and is told the one it has.
+message SessionName {
+  string harness_session = 1;
+  string id = 2;
 }
 
 message SessionTranscriptPart {
@@ -117,6 +124,7 @@ message HubMessage {
     OpenService open_service = 4;
     OpenTerminal open_terminal = 5;
     OpenExec open_exec = 6;
+    SessionName session_name = 7;
   }
 }
 
@@ -207,6 +215,8 @@ message Registered {
   // The highest event seq the hub has stored for this node. The node resends everything
   // after it from its buffer, then continues live.
   uint64 last_seq = 2;
+  // The registered sessions the hub knows under another id than the node gave.
+  repeated SessionName names = 3;
 }
 
 // The hub has stored every event up to and including seq; the node may drop them.
@@ -282,6 +292,7 @@ message SwitchAccount {
 // to carry; in the result's `memory`. None is no error.
 message ReadMemory {
   string cwd = 1;               // the session's directory, from the hub's record
+  string harness_session = 2;   // as for Resume
 }
 
 // A file of a project's memory, its path inside the memory directory.
@@ -296,6 +307,7 @@ message MemoryFile {
 // to the project's memory here (a file already there kept), then resumed.
 message Fork {
   string from_session_id = 1;
+  string from_harness_session = 12;
   string from_node_id = 2;
   string from_cwd = 3;
   string from_home = 4;         // the source machine's home, when known; empty to leave it
@@ -360,8 +372,8 @@ message Interrupt {
 // or by SIGTERM to a bare session's pid.
 message Kill {}
 
-// Starts a headless session (ADR-0034) under the command's session_id, which the node
-// passes to claude as --session-id. Node-level: no session exists yet.
+// Starts a headless session (ADR-0034) that is to have the command's session_id. Node-level: no
+// session exists yet.
 message Spawn {
   string cwd = 1;               // must lie under one of the node's spawn roots
   string prompt = 2;            // the first turn; empty to start idle, waiting for one
@@ -400,6 +412,8 @@ message Resume {
   // The uuid of the last transcript line the hub holds of it (ADR-0066): a node whose
   // transcript lacks it catches up from the hub's copy, or forks when the two diverged.
   string last_line_id = 6;
+  // The harness's own id of the session, for a node that lost its state.
+  string harness_session = 7;
 }
 
 // Node-level: one throwaway Haiku turn under a Claude token, for the account's rate-limit

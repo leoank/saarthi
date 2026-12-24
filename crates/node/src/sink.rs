@@ -2,7 +2,7 @@
 //! message, with the harness's own JSON embedded rather than quoted.
 
 use saarthi_proto::event::v1::{Event, HealthSample, Session};
-use saarthi_proto::node::v1::{NodeMessage, node_message::Body};
+use saarthi_proto::node::v2::{NodeMessage, node_message::Body};
 use serde_json::{Map, Value, json};
 use tokio::io::AsyncWriteExt;
 use tokio::sync::mpsc;

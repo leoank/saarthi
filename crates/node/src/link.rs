@@ -14,9 +14,9 @@ use std::time::Duration;
 use anyhow::{Context, Result, anyhow, bail};
 use saarthi_harness::Origin;
 use saarthi_proto::event::v1::{Event, PendingKind};
-use saarthi_proto::node::v1::node_service_client::NodeServiceClient;
-use saarthi_proto::node::v1::{
-    Command, CommandResult, NodeMessage, Register, command, hub_message, node_message::Body,
+use saarthi_proto::node::v2::node_service_client::NodeServiceClient;
+use saarthi_proto::node::v2::{
+    Command, CommandResult, NodeMessage, ReadMemory, Register, Resume, command, hub_message, node_message::Body,
 };
 use tokio::sync::mpsc;
 use tokio::time::Instant;
@@ -26,6 +26,7 @@ use tonic::transport::{Channel, Endpoint};
 use crate::commands::Commands;
 use crate::control::Controls;
 use crate::hub_client::HubClient;
+use crate::ids::Ids;
 use crate::pending::Pending;
 use crate::sessions::Sessions;
 use crate::spawner::Spawner;
@@ -252,11 +253,15 @@ async fn stream(
 ) -> Result<()> {
     let mut client = NodeServiceClient::new(cfg.hub.addr.dial().await?);
     let (tx, outbound) = mpsc::channel(256);
+    let outbox = parts.sessions.outbox().clone();
+    let (mut sessions, mut pending) = (parts.sessions.snapshot().await, parts.pending.snapshot().await);
+    sessions.iter_mut().for_each(|s| s.id = outbox.ids().id(&s.harness_session));
+    pending.iter_mut().for_each(|p| p.session_id = outbox.ids().id(&p.session_id));
     let register = Register {
         name: cfg.name.clone(),
         version: env!("CARGO_PKG_VERSION").to_string(),
-        sessions: parts.sessions.snapshot().await,
-        pending: parts.pending.snapshot().await,
+        sessions,
+        pending,
         spawn_roots: parts.spawner.roots(),
         profiles: parts.spawner.launch_profiles(),
         services: parts.services.names(),
@@ -270,9 +275,11 @@ async fn stream(
         bail!("the hub did not answer the registration");
     };
     buffer.ack(registered.last_seq);
+    for name in &registered.names {
+        outbox.ids().bind(&name.harness_session, &name.id);
+    }
     // How far the hub has each transcript (item 20): nothing at all of this node, a new or
     // emptied hub, means every line goes again.
-    let outbox = parts.sessions.outbox().clone();
     if registered.last_seq == 0 {
         outbox.forget_all();
     } else {
@@ -298,7 +305,7 @@ async fn stream(
             permit = tx.reserve(), if !urgent.is_empty() || !queue.is_empty() => {
                 let permit = permit.map_err(|_| anyhow!("the link closed"))?;
                 let next = urgent.pop_front().or_else(|| queue.pop_front()).expect("not empty");
-                permit.send(next);
+                permit.send(named(next, outbox.ids()));
             }
             msg = rx.recv() => {
                 let Some(msg) = msg else {
@@ -351,7 +358,8 @@ async fn stream(
                             .await;
                     });
                 }
-                Some(hub_message::Body::Command(cmd)) => commands.take(cmd),
+                Some(hub_message::Body::Command(cmd)) => commands.take(own(cmd, outbox.ids())),
+                Some(hub_message::Body::SessionName(name)) => outbox.ids().bind(&name.harness_session, &name.id),
                 // A client's request to a local service: answered over a stream of its own,
                 // so the link keeps flowing (ADR-0052).
                 Some(hub_message::Body::OpenService(open)) => {
@@ -370,6 +378,36 @@ async fn stream(
             },
         }
     }
+}
+
+/// A message with its session called as the hub does. Done as it is sent and not before: an event
+/// kept from before the hub said what a session is called goes under that name.
+fn named(mut msg: NodeMessage, ids: &Ids) -> NodeMessage {
+    match &mut msg.body {
+        Some(Body::Session(s)) => s.id = ids.id(&s.harness_session),
+        Some(Body::Event(e)) => e.session_id = ids.id(&e.session_id),
+        Some(Body::Pending(p)) => p.session_id = ids.id(&p.session_id),
+        Some(Body::CommandResult(r)) if !r.session_id.is_empty() => r.session_id = ids.id(&r.session_id),
+        _ => {}
+    }
+    msg
+}
+
+/// A command with its session called as its harness does. One that is to start gets such an id here; a
+/// session this node does not know keeps the hub's, and the command says that there is none.
+fn own(mut cmd: Command, ids: &Ids) -> Command {
+    use command::Action;
+    match &cmd.action {
+        Some(Action::Spawn(_) | Action::Fork(_)) => ids.bind(&uuid::Uuid::new_v4().to_string(), &cmd.session_id),
+        Some(
+            Action::Resume(Resume { harness_session, .. }) | Action::ReadMemory(ReadMemory { harness_session, .. }),
+        ) if !harness_session.is_empty() => ids.bind(harness_session, &cmd.session_id),
+        _ => {}
+    }
+    if let Some(own) = ids.own(&cmd.session_id) {
+        cmd.session_id = own;
+    }
+    cmd
 }
 
 /// Carries out one command from the hub. Ok carries a note for the person, if any. `holder`
@@ -525,7 +563,7 @@ async fn with_photos(
     spawner: &Spawner,
     uploads: &std::path::Path,
     id: &str,
-    p: &saarthi_proto::node::v1::Prompt,
+    p: &saarthi_proto::node::v2::Prompt,
 ) -> Result<String, String> {
     if p.attachments.is_empty() {
         return Ok(p.text.clone());
@@ -558,7 +596,7 @@ async fn answer_question(
     controls: &Controls,
     pending: &Pending,
     id: &str,
-    a: &saarthi_proto::node::v1::AnswerQuestion,
+    a: &saarthi_proto::node::v2::AnswerQuestion,
 ) -> Result<String, String> {
     let answers = a.answers.clone().unwrap_or_default();
     let held = pending.snapshot().await.into_iter().find(|p| p.session_id == id && p.kind() == PendingKind::Question);

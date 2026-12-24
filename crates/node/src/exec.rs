@@ -7,7 +7,7 @@
 use std::process::Stdio;
 use std::sync::Arc;
 
-use saarthi_proto::node::v1::{ExecIn, ExecOut, OpenExec};
+use saarthi_proto::node::v2::{ExecIn, ExecOut, OpenExec};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::process::Command;
 use tokio::sync::mpsc;

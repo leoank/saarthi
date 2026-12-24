@@ -8,7 +8,7 @@
 
 use std::path::{Path, PathBuf};
 
-use saarthi_proto::node::v1::Attachment;
+use saarthi_proto::node::v2::Attachment;
 
 /// The most a prompt's photos may weigh together: under gRPC's 4 MB a message, which both
 /// the app's call to the hub and the hub's to the node keep. The app shrinks each photo to a

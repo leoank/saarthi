@@ -7,7 +7,7 @@
 use std::pin::Pin;
 
 use saarthi_proto::control::v1::{ServiceRequestPart, ServiceResponsePart};
-use saarthi_proto::node::v1::{ServiceDown, ServiceUp};
+use saarthi_proto::node::v2::{ServiceDown, ServiceUp};
 use tokio::sync::mpsc;
 use tokio_stream::Stream;
 use tokio_stream::wrappers::ReceiverStream;

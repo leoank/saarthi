@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use saarthi_harness::fact::{Body, Fact, Mark, Reason};
 use saarthi_harness::{Control, Launch, Signal};
-use saarthi_proto::node::v1::ClaudeToken;
+use saarthi_proto::node::v2::ClaudeToken;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 use super::{KILL_GRACE, Spawner};

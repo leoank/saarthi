@@ -3,6 +3,7 @@
 //! published to watching clients; commands from clients go out on the same stream
 //! (`Live::command`) and their results come back here.
 
+use std::collections::HashMap;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -10,10 +11,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use anyhow::{Result, bail};
 use saarthi_proto::control::v1::{PendingClosedOnNode, PendingOnNode, Update, update};
 use saarthi_proto::event::v1::{EventSource, PendingClosed, ReleaseReason, Session};
-use saarthi_proto::node::v1::node_service_server::NodeService;
-use saarthi_proto::node::v1::{
+use saarthi_proto::node::v2::node_service_server::NodeService;
+use saarthi_proto::node::v2::{
     Ack, ClaudeApiRequest, ClaudeToken, ClaudeTokenReply, ClaudeTokenRequest, HubMessage, NodeMessage, Registered,
-    ServiceUp, SessionTranscriptPart, SessionTranscriptRequest, hub_message, node_message::Body,
+    ServiceUp, SessionName, SessionTranscriptPart, SessionTranscriptRequest, hub_message, node_message::Body,
 };
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
@@ -142,7 +143,7 @@ impl NodeService for Hub {
 
     async fn terminal_stream(
         &self,
-        request: Request<Streaming<saarthi_proto::node::v1::TerminalOut>>,
+        request: Request<Streaming<saarthi_proto::node::v2::TerminalOut>>,
     ) -> Result<Response<Self::TerminalStreamStream>, Status> {
         let auth = request.metadata().get("authorization").and_then(|v| v.to_str().ok()).unwrap_or_default();
         let Some(node) = self.tokens_name(auth) else {
@@ -161,7 +162,7 @@ impl NodeService for Hub {
 
     async fn exec_stream(
         &self,
-        request: Request<Streaming<saarthi_proto::node::v1::ExecOut>>,
+        request: Request<Streaming<saarthi_proto::node::v2::ExecOut>>,
     ) -> Result<Response<Self::ExecStreamStream>, Status> {
         let auth = request.metadata().get("authorization").and_then(|v| v.to_str().ok()).unwrap_or_default();
         let Some(node) = self.tokens_name(auth) else {
@@ -277,7 +278,7 @@ async fn serve_node(
     tx: &ToNode,
 ) -> Result<()> {
     let db = &hub.db;
-    let Some(Body::Register(register)) = inbound.message().await?.and_then(|m| m.body) else {
+    let Some(Body::Register(mut register)) = inbound.message().await?.and_then(|m| m.body) else {
         bail!("the first message was not a registration");
     };
     if register.name != name {
@@ -299,9 +300,13 @@ async fn serve_node(
         None => (String::new(), String::new()),
     };
     db.set_node_tailnet(&node_id, &tailnet, &peer).await?;
-    for s in &register.sessions {
+    let mut names = Vec::new();
+    for s in &mut register.sessions {
+        names.extend(rename(db, &node_id, s).await?);
         db.store_session(&node_id, s).await?;
     }
+    let mut renamed: Renamed = names.iter().map(|(old, name)| (old.clone(), name.id.clone())).collect();
+    register.pending.iter_mut().for_each(|p| renamed.apply(&mut p.session_id));
     // A session the hub has as live that the node no longer has ended while it was away (a
     // reboot, a wiped disk, a crash): it ends now, quietly, so it can be resumed. The node
     // reads its session registry before it registers, so a running session is reported.
@@ -318,7 +323,15 @@ async fn serve_node(
         tracing::info!(node = %name, ended = gone_sessions.len(), "ended sessions the node no longer has");
     }
     let gone = db.sync_pending(&node_id, &register.pending, now_ms()).await?;
-    send(tx, hub_message::Body::Registered(Registered { node_id: node_id.clone(), last_seq })).await?;
+    send(
+        tx,
+        hub_message::Body::Registered(Registered {
+            node_id: node_id.clone(),
+            last_seq,
+            names: names.into_iter().map(|(_, name)| name).collect(),
+        }),
+    )
+    .await?;
     let link = hub
         .live
         .link(
@@ -348,7 +361,7 @@ async fn serve_node(
         );
     }
 
-    let outcome = serve_link(hub, &node_id, name, &mut inbound, tx).await;
+    let outcome = serve_link(hub, &node_id, name, &mut inbound, tx, &mut renamed).await;
     db.touch_node(&node_id, now_ms()).await?;
     if hub.live.unlink(&node_id, link).await {
         publish_node(hub, &node_id).await?;
@@ -363,11 +376,13 @@ async fn serve_link(
     name: &str,
     inbound: &mut Streaming<NodeMessage>,
     tx: &ToNode,
+    renamed: &mut Renamed,
 ) -> Result<()> {
     let db = &hub.db;
     while let Some(msg) = inbound.next().await {
         match msg?.body {
-            Some(Body::Event(e)) => {
+            Some(Body::Event(mut e)) => {
+                renamed.apply(&mut e.session_id);
                 let seq = e.seq;
                 if db.store_event(node_id, &e).await? {
                     hub.notifier.event(name, node_id, &e);
@@ -377,6 +392,10 @@ async fn serve_link(
                     if e.source() == EventSource::Daemon && e.kind == "meta" {
                         let v: serde_json::Value = serde_json::from_str(&e.payload_json).unwrap_or_default();
                         let text = |k: &str| v[k].as_str().unwrap_or_default().to_string();
+                        let parent = match text("parent_id") {
+                            own if own.is_empty() => own,
+                            own => db.session_called(node_id, &own).await?,
+                        };
                         if let Some(s) = db
                             .set_session_meta(
                                 node_id,
@@ -384,7 +403,7 @@ async fn serve_link(
                                 &text("title"),
                                 &text("title_source"),
                                 &text("git_branch"),
-                                &text("parent_id"),
+                                &parent,
                             )
                             .await?
                         {
@@ -395,10 +414,15 @@ async fn serve_link(
                 }
                 send(tx, hub_message::Body::Ack(Ack { seq })).await?;
             }
-            // A session deleted from a client stays deleted (ADR-0065).
-            Some(Body::Session(s)) if db.is_deleted(node_id, &s.id) => {}
-            Some(Body::Pending(p)) if db.is_deleted(node_id, &p.session_id) => {}
-            Some(Body::Session(s)) => {
+            Some(Body::Session(mut s)) => {
+                if let Some((old, name)) = rename(db, node_id, &mut s).await? {
+                    renamed.0.insert(old, name.id.clone());
+                    send(tx, hub_message::Body::SessionName(name)).await?;
+                }
+                // A session deleted from a client stays deleted (ADR-0065).
+                if db.is_deleted(node_id, &s.id) {
+                    continue;
+                }
                 if db.store_session(node_id, &s).await? {
                     hub.notifier.ended(name, node_id, &s);
                 }
@@ -410,7 +434,11 @@ async fn serve_link(
                 db.store_health(node_id, &h).await?;
                 hub.notifier.health(name, node_id, &h).await;
             }
-            Some(Body::Pending(p)) => {
+            Some(Body::Pending(mut p)) => {
+                renamed.apply(&mut p.session_id);
+                if db.is_deleted(node_id, &p.session_id) {
+                    continue;
+                }
                 db.store_pending(node_id, &p).await?;
                 hub.notifier.pending(name, node_id, &p);
                 publish(hub, update::Body::Pending(PendingOnNode { node_id: node_id.to_string(), request: Some(p) }));
@@ -428,6 +456,36 @@ async fn serve_link(
         }
     }
     Ok(())
+}
+
+/// What a node called its sessions before it was told otherwise: messages under those names may
+/// still be on their way.
+#[derive(Default)]
+struct Renamed(HashMap<String, String>);
+
+impl Renamed {
+    fn apply(&self, id: &mut String) {
+        if let Some(known) = self.0.get(id) {
+            id.clone_from(known);
+        }
+    }
+}
+
+impl FromIterator<(String, String)> for Renamed {
+    fn from_iter<T: IntoIterator<Item = (String, String)>>(names: T) -> Self {
+        Self(names.into_iter().collect())
+    }
+}
+
+/// Gives a session the id the hub has for it; when that is not what its node calls it, what that was
+/// and what to tell the node.
+async fn rename(db: &Db, node_id: &str, s: &mut Session) -> Result<Option<(String, SessionName)>> {
+    let id = db.session_id(node_id, s).await?;
+    if id == s.id {
+        return Ok(None);
+    }
+    let name = SessionName { harness_session: s.harness_session.clone(), id: id.clone() };
+    Ok(Some((std::mem::replace(&mut s.id, id), name)))
 }
 
 fn publish(hub: &Hub, body: update::Body) {

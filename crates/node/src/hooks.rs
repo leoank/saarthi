@@ -120,7 +120,7 @@ mod tests {
 
         let mut events = Vec::new();
         while let Ok(msg) = rx.try_recv() {
-            if let Some(saarthi_proto::node::v1::node_message::Body::Event(e)) = msg.body {
+            if let Some(saarthi_proto::node::v2::node_message::Body::Event(e)) = msg.body {
                 events.push(e);
             }
         }

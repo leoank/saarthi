@@ -16,7 +16,7 @@ mod common;
 use std::os::unix::fs::PermissionsExt;
 use std::time::Duration;
 
-use common::{HubProc, fake_claude_api, req, start_spawning_node, through_socket};
+use common::{HubProc, fake_claude_api, own_id, req, start_spawning_node, through_socket};
 use saarthi_proto::control::v1::control_service_client::ControlServiceClient;
 use saarthi_proto::control::v1::*;
 use saarthi_proto::event::v1::Session;
@@ -239,7 +239,7 @@ async fn sessions_run_under_named_tokens_chosen_or_by_default_and_report_their_u
 
     // A resume keeps the token the session last ran under, unless another is picked.
     let id = by_default.session_id.clone();
-    let transcript = saarthi_node::sessions::transcript_path(&claude_dir, &cwd, &id);
+    let transcript = saarthi_node::sessions::transcript_path(&claude_dir, &cwd, &own_id(&mut c, &id).await);
     std::fs::create_dir_all(transcript.parent().unwrap()).unwrap();
     std::fs::write(&transcript, "").unwrap();
     let kill = |id: &str| KillRequest { node_id: node.id.clone(), session_id: id.to_string() };
@@ -406,7 +406,7 @@ async fn a_session_switches_account_between_requests_without_a_restart() {
     assert!(refused.error.contains("own login"), "{}", refused.error);
 
     // Ended: it resumes under the account it was moved to.
-    let transcript = saarthi_node::sessions::transcript_path(&claude_dir, &cwd, &id);
+    let transcript = saarthi_node::sessions::transcript_path(&claude_dir, &cwd, &own_id(&mut c, &id).await);
     std::fs::create_dir_all(transcript.parent().unwrap()).unwrap();
     std::fs::write(&transcript, "").unwrap();
     assert!(

@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use saarthi_proto::control::v1::control_service_server::ControlService;
 use saarthi_proto::control::v1::*;
 use saarthi_proto::event::v1::{Event, SessionStatus, resolution};
-use saarthi_proto::node::v1::{
+use saarthi_proto::node::v2::{
     self as node, CommandResult, Interrupt, Kill, KillShell, ListShells, Prompt, ReadMemory, Resume, SetKeepAwake,
     SetModel, SetPermissionMode, Spawn, StopTask, SwitchAccount, TaskOutput, Unqueue, command,
 };
@@ -639,7 +639,7 @@ impl ControlService for Hub {
         let client = self.client(&request)?;
         let r = request.into_inner();
         self.may_session(&client, "Resolve", &r.node_id, &r.session_id, json!({})).await?;
-        let action = command::Action::AnswerQuestion(saarthi_proto::node::v1::AnswerQuestion { answers: r.answers });
+        let action = command::Action::AnswerQuestion(saarthi_proto::node::v2::AnswerQuestion { answers: r.answers });
         Ok(response(self.live.command(&r.node_id, &r.session_id, action).await?))
     }
 
@@ -831,7 +831,7 @@ impl ControlService for Hub {
             spawn_context(&r.node_id, &r.profile, &name, &model),
         )?;
         // The hub names the session, so the client can open it as soon as this returns.
-        let session_id = uuid::Uuid::new_v4().to_string();
+        let session_id = crate::db::new_session_id();
         self.db
             .record_launch(&r.node_id, &session_id, &format!("client:{client}"), &r.labels)
             .await
@@ -884,7 +884,14 @@ impl ControlService for Hub {
         // to ask.
         let asked = self
             .live
-            .command(&r.node_id, &r.session_id, command::Action::ReadMemory(ReadMemory { cwd: source.cwd.clone() }))
+            .command(
+                &r.node_id,
+                &r.session_id,
+                command::Action::ReadMemory(ReadMemory {
+                    cwd: source.cwd.clone(),
+                    harness_session: source.harness_session.clone(),
+                }),
+            )
             .await;
         let memory = match asked {
             Ok(m) if m.ok => {
@@ -907,7 +914,7 @@ impl ControlService for Hub {
                 Vec::new()
             }
         };
-        let session_id = uuid::Uuid::new_v4().to_string();
+        let session_id = crate::db::new_session_id();
         // A fork carries on the session's work, under its labels; the forker launched it.
         self.db
             .record_launch(&r.to_node_id, &session_id, &format!("client:{client}"), &source.labels)
@@ -916,6 +923,7 @@ impl ControlService for Hub {
         self.live.grant_fork(&r.to_node_id, &r.node_id, &r.session_id, crate::node_service::now_ms());
         let action = command::Action::Fork(node::Fork {
             from_session_id: r.session_id.clone(),
+            from_harness_session: source.harness_session.clone(),
             from_node_id: r.node_id.clone(),
             from_cwd: source.cwd.clone(),
             from_home: home_of(&source.transcript_path),
@@ -1086,6 +1094,7 @@ impl ControlService for Hub {
             claude_token,
             profile: session.profile,
             last_line_id,
+            harness_session: session.harness_session,
         });
         let result = self.live.command_within(&r.node_id, &r.session_id, action, CARRY_TIMEOUT).await?;
         let forked = result.session_id.clone();

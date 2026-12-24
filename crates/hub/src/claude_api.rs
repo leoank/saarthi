@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::pin::Pin;
 
 use saarthi_proto::control::v1::Model;
-use saarthi_proto::node::v1::{ClaudeApiRequest, ClaudeApiResponse, ClaudeApiStatus, HttpHeader};
+use saarthi_proto::node::v2::{ClaudeApiRequest, ClaudeApiResponse, ClaudeApiStatus, HttpHeader};
 use tokio_stream::{Stream, StreamExt};
 use tonic::{Status, Streaming};
 

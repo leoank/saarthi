@@ -8,8 +8,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use saarthi_proto::event::v1::{
     Event, EventSource, HealthSample, PendingClosed, PendingRequest, ReleaseReason, Session,
 };
-use saarthi_proto::node::v1::{CommandResult, NodeMessage, node_message::Body};
+use saarthi_proto::node::v2::{CommandResult, NodeMessage, node_message::Body};
 use tokio::sync::{Mutex, mpsc};
+
+use crate::ids::Ids;
 
 #[derive(Clone)]
 pub struct Outbox {
@@ -17,6 +19,7 @@ pub struct Outbox {
     // Held from numbering to sending, so events enter the channel in seq order.
     seq: Arc<Mutex<u64>>,
     marks: Arc<std::sync::Mutex<Marks>>,
+    ids: Arc<Ids>,
 }
 
 /// How far into each transcript file the hub has acknowledged lines (phase PHS-20261214-rk9bm8
@@ -60,7 +63,12 @@ fn first_seq() -> u64 {
 impl Outbox {
     pub fn new(capacity: usize) -> (Self, mpsc::Receiver<NodeMessage>) {
         let (tx, rx) = mpsc::channel(capacity);
-        (Self { tx, seq: Arc::new(Mutex::new(first_seq())), marks: Default::default() }, rx)
+        (Self { tx, seq: Arc::new(Mutex::new(first_seq())), marks: Default::default(), ids: Default::default() }, rx)
+    }
+
+    /// What its sessions are called at the hub: here they still go by their harness's ids.
+    pub fn ids(&self) -> &Ids {
+        &self.ids
     }
 
     /// Keeps how far the hub has acknowledged each transcript in `file`, reading what an

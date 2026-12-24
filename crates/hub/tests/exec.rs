@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use common::{HubProc, req, start_node};
 use saarthi_proto::control::v1::control_service_client::ControlServiceClient;
 use saarthi_proto::control::v1::{ExecUp, ListNodesRequest};
-use saarthi_proto::node::v1::{ExecIn, ExecOut};
+use saarthi_proto::node::v2::{ExecIn, ExecOut};
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
 

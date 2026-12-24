@@ -19,8 +19,8 @@ pub mod event {
 }
 
 pub mod node {
-    pub mod v1 {
-        include!("generated/saarthi.node.v1.rs");
+    pub mod v2 {
+        include!("generated/saarthi.node.v2.rs");
     }
 }
 

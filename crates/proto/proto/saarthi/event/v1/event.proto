@@ -5,6 +5,8 @@ syntax = "proto3";
 
 package saarthi.event.v1;
 
+import "saarthi/event/v2/event.proto";
+
 // How the session came to exist, which decides what can be done to it: only a wrapped
 // session can be interrupted, and only a spawned one is owned by the daemon.
 enum Launch {
@@ -15,7 +17,9 @@ enum Launch {
 }
 
 message Session {
-  string id = 1;               // the harness's session id
+  // Its one id, `s_` and 24 random hex digits, unique across nodes and kept for good: made by the
+  // hub for a start through it, by the node for a session it finds.
+  string id = 1;
   string node_id = 2;          // hub-assigned; empty when sent by the node
   string harness = 3;          // "claude-code"
   string cwd = 4;
@@ -62,6 +66,8 @@ message Session {
   // The shells Claude runs in the background (EXP-20261209-m72qv9): the running ones and the
   // latest that ended, oldest first.
   repeated BackgroundTask background_tasks = 23;
+  string harness_session = 24;   // the harness's own id for it, as `claude --resume` takes it
+  saarthi.event.v2.Caps caps = 25; // what a client may offer for it
 }
 
 // A shell Claude Code runs in the background for a session (`run_in_background`), as its

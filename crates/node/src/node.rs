@@ -230,6 +230,7 @@ impl Node {
         let (outbox, rx) = Outbox::new(1024);
         // How far the hub has each transcript, so a restart resends only what it lacks (item 20).
         outbox.remember_in(state.join("transcripts-acked.json"));
+        outbox.ids().remember_in(state.join("session-ids"));
         let sessions =
             Arc::new(Sessions::new(claude_dir.clone(), outbox.clone(), opts.transcript_poll, opts.ignore_cwd.clone()));
         // Background shells as the transcripts show them, applied to their sessions.

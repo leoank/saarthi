@@ -635,7 +635,7 @@ mod tests {
 
         let mut kinds = Vec::new();
         while let Ok(msg) = rx.try_recv() {
-            if let Some(saarthi_proto::node::v1::node_message::Body::Event(e)) = msg.body {
+            if let Some(saarthi_proto::node::v2::node_message::Body::Event(e)) = msg.body {
                 kinds.push(e.kind);
             }
         }
@@ -677,7 +677,7 @@ mod tests {
                 let state = task.await.unwrap();
                 let mut sent = Vec::new();
                 while let Ok(msg) = rx.try_recv() {
-                    if let Some(saarthi_proto::node::v1::node_message::Body::Event(e)) = msg.body {
+                    if let Some(saarthi_proto::node::v2::node_message::Body::Event(e)) = msg.body {
                         sent.push((e.seq, e.kind, e.line_id));
                     }
                 }

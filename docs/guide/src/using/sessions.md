@@ -85,7 +85,7 @@ profile's token), as `claude -p` with its input and output owned by the node, so
   waits for your answer (in a sandbox profile it has none, and asks in its messages);
 - after each turn the header shows how full its context is (*context 12%*);
 - it ends if the node daemon stops, and you cannot attach a terminal to it while it
-  runs. Afterwards `claude --resume <session id>` in its directory continues it.
+  runs. Afterwards `claude --resume` in its directory continues it.
 
 ## A session
 
@@ -354,7 +354,7 @@ started. If the machine itself does not answer, the message says that the fork m
 been made: look for it in the list before you fork again.
 
 A session started from the app can be continued at a terminal on its machine too: end it
-here (*Kill session*), take its id with *Copy session id* in the menu, then run
+here (*Kill session*), take Claude's id for it with *Copy session id* in the menu, then run
 `claude --resume <id>` in its directory. Killing a session whose process is already gone
 (its machine restarted) just marks it ended.
 

@@ -20,7 +20,7 @@ use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::http::{HeaderMap, HeaderName, StatusCode};
 use axum::response::{IntoResponse, Response};
-use saarthi_proto::node::v1::{ClaudeApiHead, ClaudeApiRequest, HttpHeader};
+use saarthi_proto::node::v2::{ClaudeApiHead, ClaudeApiRequest, HttpHeader};
 use tokio_stream::StreamExt;
 
 use crate::hub_client::HubClient;

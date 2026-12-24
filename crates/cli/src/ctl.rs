@@ -826,14 +826,14 @@ pub async fn run(route: &crate::route::Route, token: &str, cmd: Ctl) -> Result<(
             let headers = headers
                 .iter()
                 .map(|h| match h.split_once(':') {
-                    Some((n, v)) => Ok(saarthi_proto::node::v1::HttpHeader {
+                    Some((n, v)) => Ok(saarthi_proto::node::v2::HttpHeader {
                         name: n.trim().to_string(),
                         value: v.trim().as_bytes().to_vec(),
                     }),
                     None => bail!("a header is `name: value`, not {h:?}"),
                 })
                 .collect::<Result<Vec<_>>>()?;
-            let head = saarthi_proto::node::v1::ServiceRequestHead {
+            let head = saarthi_proto::node::v2::ServiceRequestHead {
                 service,
                 method: "GET".into(),
                 path,

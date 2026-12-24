@@ -19,7 +19,7 @@ use saarthi_node::sessions::Sessions;
 use saarthi_node::spawner::{Contained, Spawner};
 use saarthi_node::wrapper::Wrappers;
 use saarthi_proto::event::v1::{Resolution, SessionStatus, resolution};
-use saarthi_proto::node::v1::{NodeMessage, node_message};
+use saarthi_proto::node::v2::{NodeMessage, node_message};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 

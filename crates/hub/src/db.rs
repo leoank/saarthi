@@ -9,6 +9,8 @@ use saarthi_proto::event::v1::{
     Event, EventSource, HealthSample, Launch, Metric, PendingKind, PendingRequest, ReleaseReason, Session,
     SessionStatus,
 };
+use saarthi_proto::event::v2::Caps;
+use saarthi_proto::prost::Message;
 use sqlx::Row;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePoolOptions, SqliteRow};
 
@@ -41,6 +43,11 @@ pub fn turn_end(e: &Event) -> Option<&'static str> {
         (EventSource::Daemon, "killed") => Some("killed"),
         _ => None,
     }
+}
+
+/// A session's one id, for one the hub starts; a node makes such for one it finds.
+pub fn new_session_id() -> String {
+    format!("s_{}", &uuid::Uuid::new_v4().simple().to_string()[..24])
 }
 
 /// How many refusals the hub keeps (phase PHS-20261126-f3e51h item 11).
@@ -281,6 +288,46 @@ impl Db {
         Ok(samples)
     }
 
+    /// The one id of a session its node calls `s.id`: the one the hub has for the harness's session,
+    /// deleted or not, when the node lost its state; else what the node says, unless another
+    /// session has it, as where a state directory was copied to a second machine.
+    pub async fn session_id(&self, node_id: &str, s: &Session) -> Result<String> {
+        if s.harness_session.is_empty() {
+            return Ok(s.id.clone());
+        }
+        let known: Option<String> = sqlx::query_scalar(
+            "SELECT id FROM sessions WHERE node_id = ?1 AND harness = ?2 AND harness_session = ?3
+             UNION ALL SELECT session_id FROM deleted_sessions WHERE node_id = ?1 AND harness_session = ?3 LIMIT 1",
+        )
+        .bind(node_id)
+        .bind(&s.harness)
+        .bind(&s.harness_session)
+        .fetch_optional(&self.pool)
+        .await?;
+        if let Some(id) = known {
+            return Ok(id);
+        }
+        let taken: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM sessions WHERE id = ?1) OR EXISTS (SELECT 1 FROM deleted_sessions WHERE session_id = ?1)",
+        )
+        .bind(&s.id)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(if taken || s.id.is_empty() { new_session_id() } else { s.id.clone() })
+    }
+
+    /// The id of the session a node's harness calls `own`, on that node first; `own` when the hub has
+    /// none.
+    pub async fn session_called(&self, node_id: &str, own: &str) -> Result<String> {
+        let id: Option<String> =
+            sqlx::query_scalar("SELECT id FROM sessions WHERE harness_session = ?2 ORDER BY node_id <> ?1 LIMIT 1")
+                .bind(node_id)
+                .bind(own)
+                .fetch_optional(&self.pool)
+                .await?;
+        Ok(id.unwrap_or_else(|| own.to_string()))
+    }
+
     /// Stores a session; true when this update ends a session the hub had as live, which
     /// is when a person is told it ended (ADR-0029).
     pub async fn store_session(&self, node_id: &str, s: &Session) -> Result<bool> {
@@ -296,11 +343,11 @@ impl Db {
         let just_ended = s.ended_ms.is_some() && matches!(was_live, Some((None,)));
         sqlx::query(
             "INSERT INTO sessions (node_id, id, harness, cwd, transcript_path, launch, pid, account_label, status,
-                                   started_ms, ended_ms, profile, claude_token, launched_by, labels, permission_mode, prompt_suggestion, background_tasks)
+                                   started_ms, ended_ms, profile, claude_token, launched_by, labels, permission_mode, prompt_suggestion, background_tasks, harness_session, caps)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13,
                      COALESCE((SELECT launched_by FROM launches WHERE node_id = ?1 AND session_id = ?2),
                               'node:' || COALESCE((SELECT name FROM nodes WHERE id = ?1), '')),
-                     COALESCE((SELECT labels FROM launches WHERE node_id = ?1 AND session_id = ?2), '{}'), ?14, ?15, ?16)
+                     COALESCE((SELECT labels FROM launches WHERE node_id = ?1 AND session_id = ?2), '{}'), ?14, ?15, ?16, ?17, ?18)
              ON CONFLICT (node_id, id) DO UPDATE SET
                harness = excluded.harness, cwd = excluded.cwd, transcript_path = excluded.transcript_path,
                launch = excluded.launch, pid = excluded.pid, account_label = excluded.account_label,
@@ -311,7 +358,8 @@ impl Db {
                permission_mode = CASE WHEN excluded.permission_mode <> '' THEN excluded.permission_mode
                                       ELSE permission_mode END,
                prompt_suggestion = excluded.prompt_suggestion,
-               background_tasks = excluded.background_tasks",
+               background_tasks = excluded.background_tasks,
+               caps = CASE WHEN length(excluded.caps) > 0 THEN excluded.caps ELSE caps END",
             // claude_token is set by `set_session_claude_token` when the hub starts or resumes
             // the session, or reported by the node for one started at its terminal under a
             // token (ADR-0046); kept when a restarted node reports the session without one.
@@ -334,6 +382,8 @@ impl Db {
         .bind(&s.permission_mode)
         .bind(&s.prompt_suggestion)
         .bind(encode_tasks(&s.background_tasks))
+        .bind(&s.harness_session)
+        .bind(s.caps.as_ref().map(|c| c.encode_to_vec()).unwrap_or_default())
         .execute(&self.pool)
         .await?;
         // A token the node reports (started at its terminal, or switched there): from the
@@ -1152,6 +1202,8 @@ pub(crate) fn session_from(r: &sqlx::sqlite::SqliteRow) -> Session {
         permission_mode: r.get("permission_mode"),
         prompt_suggestion: r.get("prompt_suggestion"),
         background_tasks: decode_tasks(r.get("background_tasks")),
+        harness_session: r.get("harness_session"),
+        caps: Some(r.get::<&[u8], _>("caps")).filter(|c| !c.is_empty()).and_then(|c| Caps::decode(c).ok()),
     }
 }
 

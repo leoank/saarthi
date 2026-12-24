@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use saarthi_harness::claude::Claude;
 use saarthi_harness::fact::{Body, Status, TaskNews};
-use saarthi_harness::{Dialog, Harness, HookEvent, Origin, Records};
+use saarthi_harness::{Dialog, Harness, HookEvent, Origin, Records, wire};
 use saarthi_proto::event::v1::{Launch, Session, SessionStatus};
 use serde_json::{Value, json};
 use tokio::sync::{Mutex, mpsc, watch};
@@ -109,10 +109,20 @@ impl Sessions {
         &self.harness
     }
 
+    /// A session as the hub is told of it.
+    fn stated(&self, e: &Entry) -> Session {
+        let origin = match e.session.launch() {
+            Launch::Spawned => Origin::Spawned,
+            Launch::Wrapper => Origin::Wrapped,
+            Launch::Bare | Launch::Unspecified => Origin::Bare,
+        };
+        Session { caps: Some(wire::caps(&self.harness.caps(origin))), ..e.session.clone() }
+    }
+
     /// Tells the hub how a session now stands, after a change to its entry.
     async fn report(&self, id: &str) {
         let _turn = self.reporting.lock().await;
-        let session = self.entries.lock().await.get(id).map(|e| e.session.clone());
+        let session = self.entries.lock().await.get(id).map(|e| self.stated(e));
         if let Some(session) = session {
             self.outbox.session(session).await;
         }
@@ -175,7 +185,7 @@ impl Sessions {
 
     /// Every session the node knows, for the registration message after a (re)connect.
     pub async fn snapshot(&self) -> Vec<Session> {
-        self.entries.lock().await.values().map(|e| e.session.clone()).collect()
+        self.entries.lock().await.values().map(|e| self.stated(e)).collect()
     }
 
     /// Marks a pid as running under a wrapper, or no longer, and updates its session; a
@@ -404,7 +414,7 @@ impl Sessions {
     }
 
     /// The result of a command answered later than it arrived, such as a usage probe.
-    pub async fn command_result(&self, result: saarthi_proto::node::v1::CommandResult) {
+    pub async fn command_result(&self, result: saarthi_proto::node::v2::CommandResult) {
         self.outbox.command_result(result).await;
     }
 
@@ -639,6 +649,7 @@ impl Entry {
     fn new(id: &str, harness: &str) -> Self {
         let session = Session {
             id: id.to_string(),
+            harness_session: id.to_string(),
             harness: harness.to_string(),
             launch: Launch::Bare.into(),
             started_ms: now_ms(),
@@ -699,10 +710,10 @@ pub fn transcript_path(claude_dir: &Path, cwd: &str, session_id: &str) -> PathBu
 #[cfg(test)]
 mod tests {
     use super::*;
-    use saarthi_proto::node::v1::node_message::Body;
+    use saarthi_proto::node::v2::node_message::Body;
     use tokio::sync::mpsc;
 
-    fn drain_sessions(rx: &mut mpsc::Receiver<saarthi_proto::node::v1::NodeMessage>) -> Vec<Session> {
+    fn drain_sessions(rx: &mut mpsc::Receiver<saarthi_proto::node::v2::NodeMessage>) -> Vec<Session> {
         let mut out = Vec::new();
         while let Ok(msg) = rx.try_recv() {
             if let Some(Body::Session(s)) = msg.body {

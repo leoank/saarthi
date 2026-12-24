@@ -278,7 +278,7 @@ exec "$@"
         // Every change went out at once as (switched on, held).
         let mut seen = Vec::new();
         while let Ok(m) = reports.try_recv() {
-            if let Some(saarthi_proto::node::v1::node_message::Body::Health(h)) = m.body {
+            if let Some(saarthi_proto::node::v2::node_message::Body::Health(h)) = m.body {
                 let get = |n: &str| h.metrics.iter().find(|m| m.name == n).unwrap().value == 1.0;
                 seen.push((get("node.keep_awake_enabled"), get("node.keep_awake")));
             }

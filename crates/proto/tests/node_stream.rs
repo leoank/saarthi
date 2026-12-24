@@ -4,9 +4,9 @@
 use std::pin::Pin;
 
 use saarthi_proto::event::v1::{Event, EventSource, Resolution, resolution};
-use saarthi_proto::node::v1::node_service_client::NodeServiceClient;
-use saarthi_proto::node::v1::node_service_server::{NodeService, NodeServiceServer};
-use saarthi_proto::node::v1::{
+use saarthi_proto::node::v2::node_service_client::NodeServiceClient;
+use saarthi_proto::node::v2::node_service_server::{NodeService, NodeServiceServer};
+use saarthi_proto::node::v2::{
     Ack, Command, HubMessage, NodeMessage, Register, Registered, command, hub_message, node_message,
 };
 use tokio::sync::mpsc;
@@ -22,54 +22,54 @@ impl NodeService for Hub {
 
     async fn claude_token(
         &self,
-        _: Request<saarthi_proto::node::v1::ClaudeTokenRequest>,
-    ) -> Result<Response<saarthi_proto::node::v1::ClaudeTokenReply>, Status> {
+        _: Request<saarthi_proto::node::v2::ClaudeTokenRequest>,
+    ) -> Result<Response<saarthi_proto::node::v2::ClaudeTokenReply>, Status> {
         Err(Status::unimplemented("not part of this test"))
     }
 
     type ClaudeApiStream =
-        Pin<Box<dyn Stream<Item = Result<saarthi_proto::node::v1::ClaudeApiResponse, Status>> + Send>>;
+        Pin<Box<dyn Stream<Item = Result<saarthi_proto::node::v2::ClaudeApiResponse, Status>> + Send>>;
 
     async fn claude_api(
         &self,
-        _: Request<Streaming<saarthi_proto::node::v1::ClaudeApiRequest>>,
+        _: Request<Streaming<saarthi_proto::node::v2::ClaudeApiRequest>>,
     ) -> Result<Response<Self::ClaudeApiStream>, Status> {
         Err(Status::unimplemented("not part of this test"))
     }
 
-    type ServiceStreamStream = Pin<Box<dyn Stream<Item = Result<saarthi_proto::node::v1::ServiceDown, Status>> + Send>>;
+    type ServiceStreamStream = Pin<Box<dyn Stream<Item = Result<saarthi_proto::node::v2::ServiceDown, Status>> + Send>>;
 
     async fn service_stream(
         &self,
-        _: Request<Streaming<saarthi_proto::node::v1::ServiceUp>>,
+        _: Request<Streaming<saarthi_proto::node::v2::ServiceUp>>,
     ) -> Result<Response<Self::ServiceStreamStream>, Status> {
         Err(Status::unimplemented("not part of this test"))
     }
 
-    type TerminalStreamStream = Pin<Box<dyn Stream<Item = Result<saarthi_proto::node::v1::TerminalIn, Status>> + Send>>;
+    type TerminalStreamStream = Pin<Box<dyn Stream<Item = Result<saarthi_proto::node::v2::TerminalIn, Status>> + Send>>;
 
     async fn terminal_stream(
         &self,
-        _: Request<Streaming<saarthi_proto::node::v1::TerminalOut>>,
+        _: Request<Streaming<saarthi_proto::node::v2::TerminalOut>>,
     ) -> Result<Response<Self::TerminalStreamStream>, Status> {
         Err(Status::unimplemented("not part of this test"))
     }
 
-    type ExecStreamStream = Pin<Box<dyn Stream<Item = Result<saarthi_proto::node::v1::ExecIn, Status>> + Send>>;
+    type ExecStreamStream = Pin<Box<dyn Stream<Item = Result<saarthi_proto::node::v2::ExecIn, Status>> + Send>>;
 
     async fn exec_stream(
         &self,
-        _: Request<Streaming<saarthi_proto::node::v1::ExecOut>>,
+        _: Request<Streaming<saarthi_proto::node::v2::ExecOut>>,
     ) -> Result<Response<Self::ExecStreamStream>, Status> {
         Err(Status::unimplemented("not part of this test"))
     }
 
     type SessionTranscriptStream =
-        Pin<Box<dyn Stream<Item = Result<saarthi_proto::node::v1::SessionTranscriptPart, Status>> + Send>>;
+        Pin<Box<dyn Stream<Item = Result<saarthi_proto::node::v2::SessionTranscriptPart, Status>> + Send>>;
 
     async fn session_transcript(
         &self,
-        _: Request<saarthi_proto::node::v1::SessionTranscriptRequest>,
+        _: Request<saarthi_proto::node::v2::SessionTranscriptRequest>,
     ) -> Result<Response<Self::SessionTranscriptStream>, Status> {
         Err(Status::unimplemented("not part of this test"))
     }
@@ -84,9 +84,11 @@ impl NodeService for Hub {
         tokio::spawn(async move {
             while let Some(Ok(msg)) = inbound.next().await {
                 let reply = match msg.body {
-                    Some(node_message::Body::Register(_)) => {
-                        hub_message::Body::Registered(Registered { node_id: "n1".into(), last_seq: 0 })
-                    }
+                    Some(node_message::Body::Register(_)) => hub_message::Body::Registered(Registered {
+                        node_id: "n1".into(),
+                        last_seq: 0,
+                        names: Vec::new(),
+                    }),
                     Some(node_message::Body::Event(e)) => {
                         tx.send(Ok(HubMessage { body: Some(hub_message::Body::Ack(Ack { seq: e.seq })) })).await.ok();
                         hub_message::Body::Command(Command {

@@ -340,14 +340,14 @@ mod tests {
         let named = |p: &str, m: &str, token: &str| {
             Some((p.to_string(), m.to_string(), format!("file:{}", &crate::tokens::hash(token)[..16])))
         };
-        assert_eq!(call("/saarthi.node.v1.NodeService/Link", "t-node"), named("node:laptop", "Link", "t-node"));
+        assert_eq!(call("/saarthi.node.v2.NodeService/Link", "t-node"), named("node:laptop", "Link", "t-node"));
         assert_eq!(
             call("/saarthi.control.v1.ControlService/Watch", "t-phone"),
             named("client:phone", "Watch", "t-phone")
         );
         // A token of the other kind, or none the hub knows, is nobody's call.
         assert_eq!(call("/saarthi.control.v1.ControlService/Watch", "t-node"), None);
-        assert_eq!(call("/saarthi.node.v1.NodeService/Link", "t-phone"), None);
+        assert_eq!(call("/saarthi.node.v2.NodeService/Link", "t-phone"), None);
         assert_eq!(call("/saarthi.control.v1.ControlService/Watch", "nope"), None);
     }
 

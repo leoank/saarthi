@@ -207,7 +207,7 @@ fn checked(
 mod tests {
     use super::*;
     use saarthi_proto::event::v1::{AnswerValue, Answers, Deny};
-    use saarthi_proto::node::v1::{NodeMessage, node_message::Body};
+    use saarthi_proto::node::v2::{NodeMessage, node_message::Body};
     use serde_json::json;
 
     fn permission() -> Gate {

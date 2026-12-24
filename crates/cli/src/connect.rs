@@ -12,7 +12,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use ratatui::crossterm::terminal;
 use saarthi_client::Client;
 use saarthi_proto::control::v1::{ExecUp, ListShellsRequest, TerminalUp};
-use saarthi_proto::node::v1::{ExecIn, TerminalIn};
+use saarthi_proto::node::v2::{ExecIn, TerminalIn};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;

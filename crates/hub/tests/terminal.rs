@@ -10,7 +10,7 @@ use std::time::Duration;
 use common::{HubProc, req, start_node};
 use saarthi_proto::control::v1::control_service_client::ControlServiceClient;
 use saarthi_proto::control::v1::{KillShellRequest, ListNodesRequest, ListShellsRequest, TerminalUp};
-use saarthi_proto::node::v1::TerminalIn;
+use saarthi_proto::node::v2::TerminalIn;
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
 
@@ -41,7 +41,7 @@ async fn a_client_runs_a_shell_on_a_node() {
     let mut seen = String::new();
     // Reads until `want` has come, or the shell ended; the end's reason is returned.
     async fn until(
-        down: &mut tonic::Streaming<saarthi_proto::node::v1::TerminalOut>,
+        down: &mut tonic::Streaming<saarthi_proto::node::v2::TerminalOut>,
         seen: &mut String,
         want: &str,
     ) -> Option<String> {
@@ -165,7 +165,7 @@ async fn a_client_lists_attaches_again_and_kills_a_shell() {
         shell: &str,
         typed: Option<&str>,
         want: &str,
-    ) -> (String, String, mpsc::Sender<TerminalUp>, tonic::Streaming<saarthi_proto::node::v1::TerminalOut>) {
+    ) -> (String, String, mpsc::Sender<TerminalUp>, tonic::Streaming<saarthi_proto::node::v2::TerminalOut>) {
         let (up, up_rx) = mpsc::channel(8);
         let size = TerminalIn { cols: 80, rows: 24, ..Default::default() };
         up.send(TerminalUp { node_id: node_id.into(), r#in: Some(size), shell_id: shell.into() }).await.unwrap();

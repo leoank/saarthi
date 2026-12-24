@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use saarthi_proto::control::v1::{ServiceResponsePart, Update};
 use saarthi_proto::event::v1::{Event, LaunchProfile};
-use saarthi_proto::node::v1::{
+use saarthi_proto::node::v2::{
     Command, CommandResult, ExecIn, ExecOut, HubMessage, OpenExec, OpenService, OpenTerminal, ServiceDown,
     ServiceRequestHead, TerminalIn, TerminalOut, command, hub_message,
 };

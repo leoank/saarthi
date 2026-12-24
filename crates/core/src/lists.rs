@@ -361,6 +361,7 @@ mod tests {
             git_branch: String::new(),
             last_reply: String::new(),
             parent_id: String::new(),
+            harness_session: String::new(),
             launched_by: String::new(),
             labels: HashMap::new(),
             permission_mode: String::new(),

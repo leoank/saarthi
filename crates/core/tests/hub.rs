@@ -104,6 +104,7 @@ async fn the_core_lists_watches_answers_and_streams() {
     tokio::spawn(saarthi_hub::serve(listener, hub));
 
     let (outbox, rx) = Outbox::new(256);
+    outbox.ids().bind("s1", "s1");
     let sessions = Arc::new(Sessions::new(dir.path().into(), outbox.clone(), Duration::from_millis(20), Vec::new()));
     let pending = Pending::new(outbox.clone());
     let hub_client = saarthi_node::hub_client::HubClient::new(format!("http://{addr}").into(), "t-node".into());

@@ -233,7 +233,7 @@ impl Wrappers {
             };
         };
         match hub.claude_token(name).await {
-            Ok(saarthi_proto::node::v1::ClaudeTokenReply { claude_token: Some(t), model }) => {
+            Ok(saarthi_proto::node::v2::ClaudeTokenReply { claude_token: Some(t), model }) => {
                 match crate::claude_api::host_socket() {
                     Ok(socket) => TokenReply {
                         name: t.name,

@@ -13,7 +13,7 @@ fn the_committed_code_is_what_the_definitions_give() {
         .out_dir(out.path())
         .emit_rerun_if_changed(false)
         .compile_protos(
-            &[("event", 1), ("event", 2), ("node", 1), ("control", 1), ("shells", 1)]
+            &[("event", 1), ("event", 2), ("node", 2), ("control", 1), ("shells", 1)]
                 .map(|(p, v)| root.join(format!("proto/saarthi/{p}/v{v}/{p}.proto"))),
             &[root.join("proto")],
         )

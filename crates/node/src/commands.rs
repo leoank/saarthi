@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use saarthi_proto::node::v1::{Command, CommandResult, command};
+use saarthi_proto::node::v2::{Command, CommandResult, command};
 use tokio::task::JoinSet;
 use tokio::time::Instant;
 
@@ -103,7 +103,7 @@ fn failed(cmd: &Command, why: &str) -> CommandResult {
 mod tests {
     use super::*;
     use crate::outbox::Outbox;
-    use saarthi_proto::node::v1::{Prompt, SetKeepAwake, SetModel};
+    use saarthi_proto::node::v2::{Prompt, SetKeepAwake, SetModel};
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
     /// A node's parts with nothing outside them, what they send dropped.
@@ -335,7 +335,7 @@ mod tests {
     /// but what is meant for it, though the node last saw the session idle.
     #[tokio::test]
     async fn nothing_but_an_answer_is_typed_at_a_dialog() {
-        use saarthi_proto::node::v1::{Interrupt, SetPermissionMode, Unqueue};
+        use saarthi_proto::node::v2::{Interrupt, SetPermissionMode, Unqueue};
         let dir = tempfile::tempdir().unwrap();
         let (parts, socket) = (parts(dir.path()), dir.path().join("w/node.sock"));
         std::fs::write(dir.path().join("settings.json"), "{}").unwrap();

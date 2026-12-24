@@ -3,8 +3,8 @@
 
 use std::sync::Arc;
 
-use saarthi_proto::node::v1::node_service_client::NodeServiceClient;
-use saarthi_proto::node::v1::{
+use saarthi_proto::node::v2::node_service_client::NodeServiceClient;
+use saarthi_proto::node::v2::{
     ClaudeTokenReply, ClaudeTokenRequest, ExecIn, ExecOut, ServiceDown, ServiceUp, SessionTranscriptRequest,
     TerminalIn, TerminalOut,
 };

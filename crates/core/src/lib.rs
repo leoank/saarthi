@@ -323,6 +323,8 @@ pub struct SessionInfo {
     pub last_reply: String,
     /// The session this one continues (resumed or forked from); empty for none.
     pub parent_id: String,
+    /// Claude's own id for it, as `claude --resume` takes it at a terminal.
+    pub harness_session: String,
     /// Who launched it, as the hub stamped it (ADR-0082): `client:<name>` for a client's
     /// spawn, `node:<name>` for one started at its machine.
     pub launched_by: String,
@@ -469,6 +471,8 @@ pub struct HealthPoint {
     pub metrics: Vec<MetricValue>,
 }
 
+// The bindings take no box, and one is sent at a time.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq, uniffi::Enum)]
 pub enum Change {
     Node {
@@ -589,14 +593,14 @@ pub struct TerminalHandle {
 impl TerminalHandle {
     /// Bytes for the shell: typed text, or a key's sequence.
     pub fn input(&self, bytes: Vec<u8>) {
-        self.send(saarthi_proto::node::v1::TerminalIn { input: bytes, ..Default::default() });
+        self.send(saarthi_proto::node::v2::TerminalIn { input: bytes, ..Default::default() });
     }
 
     /// The window's new size in cells, and in pixels for programs that draw images (0 if
     /// unknown).
     pub fn resize(&self, cols: u32, rows: u32, width_px: u32, height_px: u32) {
         if cols > 0 && rows > 0 {
-            self.send(saarthi_proto::node::v1::TerminalIn { cols, rows, width_px, height_px, ..Default::default() });
+            self.send(saarthi_proto::node::v2::TerminalIn { cols, rows, width_px, height_px, ..Default::default() });
         }
     }
 
@@ -610,7 +614,7 @@ impl TerminalHandle {
 }
 
 impl TerminalHandle {
-    fn send(&self, m: saarthi_proto::node::v1::TerminalIn) {
+    fn send(&self, m: saarthi_proto::node::v2::TerminalIn) {
         if let Ok(up) = self.up.lock()
             && let Some(up) = up.as_ref()
         {
@@ -816,7 +820,7 @@ impl Hub {
             queue,
             attachments: photos
                 .into_iter()
-                .map(|p| saarthi_proto::node::v1::Attachment { name: p.name, data: p.data })
+                .map(|p| saarthi_proto::node::v2::Attachment { name: p.name, data: p.data })
                 .collect(),
         };
         let r = self.client.clone().prompt(req).await?.into_inner();
@@ -1197,13 +1201,13 @@ impl Hub {
         headers: Vec<HeaderInfo>,
         body: Option<Vec<u8>>,
     ) -> Result<Arc<ServiceResponse>, CoreError> {
-        let head = saarthi_proto::node::v1::ServiceRequestHead {
+        let head = saarthi_proto::node::v2::ServiceRequestHead {
             service,
             method,
             path,
             headers: headers
                 .into_iter()
-                .map(|h| saarthi_proto::node::v1::HttpHeader { name: h.name, value: h.value.into_bytes() })
+                .map(|h| saarthi_proto::node::v2::HttpHeader { name: h.name, value: h.value.into_bytes() })
                 .collect(),
             has_body: body.is_some(),
         };
@@ -1245,12 +1249,12 @@ impl Hub {
         listener: Arc<dyn TerminalListener>,
     ) -> Result<Arc<TerminalHandle>, CoreError> {
         let (up, up_rx) = tokio::sync::mpsc::unbounded_channel();
-        let size = saarthi_proto::node::v1::TerminalIn { cols, rows, ..Default::default() };
+        let size = saarthi_proto::node::v2::TerminalIn { cols, rows, ..Default::default() };
         let _ = up.send(TerminalUp { node_id, r#in: Some(size), shell_id });
         // The hub opens the shell at the first message's cells; the pixels follow as a
         // resize, which the hub passes on as it is.
         if width_px > 0 && height_px > 0 {
-            let px = saarthi_proto::node::v1::TerminalIn { cols, rows, width_px, height_px, ..Default::default() };
+            let px = saarthi_proto::node::v2::TerminalIn { cols, rows, width_px, height_px, ..Default::default() };
             let _ = up.send(TerminalUp { node_id: String::new(), r#in: Some(px), shell_id: String::new() });
         }
         let mut stream = self
@@ -1624,6 +1628,7 @@ fn session(s: ev::Session) -> SessionInfo {
         git_branch: s.git_branch,
         last_reply: s.last_reply,
         parent_id: s.parent_id,
+        harness_session: s.harness_session,
         launched_by: s.launched_by,
         labels: s.labels,
         permission_mode: s.permission_mode,

@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use saarthi_harness::Records;
-use saarthi_proto::node::v1::MemoryFile;
+use saarthi_proto::node::v2::MemoryFile;
 
 /// The most of a project's memory a fork carries.
 pub const MEMORY_MAX: usize = 4 << 20;
