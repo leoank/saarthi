@@ -1,6 +1,6 @@
 # ADR-0007: Node health is a time series sampled every 30 seconds
 
-Status: accepted
+Status: accepted; amended by ADR-0101
 Date: 2026-10-16
 
 ## Context

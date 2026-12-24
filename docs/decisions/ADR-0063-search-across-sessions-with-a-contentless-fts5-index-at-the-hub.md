@@ -1,6 +1,6 @@
 # ADR-0063: Search across sessions with a contentless FTS5 index at the hub, and paged sessions
 
-Status: accepted
+Status: accepted; amended by ADR-0101
 Date: 2026-11-18
 
 ## Context

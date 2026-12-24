@@ -1,6 +1,6 @@
 # ADR-0020: The hub stores a transcript line once per session by its uuid
 
-Status: accepted; amended by ADR-0090
+Status: accepted; amended by ADR-0090, ADR-0101
 Date: 2026-10-19
 
 Note, 2026-12-24: the consequence "no node state to persist" no longer holds. Since ADR-0090

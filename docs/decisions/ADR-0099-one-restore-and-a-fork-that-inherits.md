@@ -1,6 +1,6 @@
 # ADR-0099: One restore, and a fork that inherits
 
-Status: proposed
+Status: proposed; amended by ADR-0100
 Date: 2026-12-24
 Supersedes: ADR-0087
 Amends: ADR-0059, ADR-0065, ADR-0066, ADR-0090, ADR-0096
