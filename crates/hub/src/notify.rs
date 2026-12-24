@@ -14,7 +14,7 @@
 //! owner (phase item 10); the usage and expiry alerts are about no session and go to all.
 //!
 //! The PermissionRequest itself is the trigger, since Claude Code's own Notification hook
-//! arrives only after it returns (EXP-0001). Sending never blocks the node's stream: each
+//! arrives only after it returns (EXP-20261016-rq1401). Sending never blocks the node's stream: each
 //! message goes out on its own task and a failure is only logged; an endpoint that answers
 //! 404 or 410 is gone and forgotten, as UnifiedPush servers signal it.
 

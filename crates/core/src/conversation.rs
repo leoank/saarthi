@@ -1,6 +1,6 @@
 //! A session's events as a conversation a person reads: what they asked, what Claude said,
 //! thought and did, and what the daemon knows. The transcript carries the conversation;
-//! hooks mostly repeat it and are shown only where they add something (EXP-0002, EXP-0010).
+//! hooks mostly repeat it and are shown only where they add something (EXP-20261016-rq1402, EXP-20261017-rwda0a).
 //! Every shape Claude Code writes into a user line (slash commands and their output, `!`
 //! shell commands, background-task notices, system reminders, peer messages) is turned into
 //! something readable or dropped, so the client never shows raw markup.

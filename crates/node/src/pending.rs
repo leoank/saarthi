@@ -1,10 +1,10 @@
 //! PermissionRequest hooks the node holds open while a person decides on another device
-//! (EXP-0001). Claude Code draws its dialog at the same time and queues any keystroke typed
+//! (EXP-20261016-rq1401). Claude Code draws its dialog at the same time and queues any keystroke typed
 //! there until the hook returns, so every hold ends one of five ways: a resolution from the
 //! hub, a keystroke at a wrapped terminal, the fixed hold for an unwrapped session running
 //! out, the hub gone from a session with a terminal, or the session going away. All but the
 //! first answer `{}`, which leaves the dialog to the terminal. AskUserQuestion is held the same way and answered through `updatedInput`
-//! (EXP-0004).
+//! (EXP-20261016-rq1404).
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -181,7 +181,7 @@ impl Drop for Guard {
 }
 
 /// The AskUserQuestion input with an `answers` map added, checked the way Claude Code checks
-/// it (EXP-0004): keys are the exact question texts and every question is answered; a
+/// it (EXP-20261016-rq1404): keys are the exact question texts and every question is answered; a
 /// single-select or free-text answer is one string, a multi-select answer an array of at
 /// most the options plus one free-text entry.
 fn answered_input(tool_input: &Value, answers: &saarthi_proto::event::v1::Answers) -> Result<Value, String> {

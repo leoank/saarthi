@@ -1,4 +1,4 @@
-//! Tails a session's transcript JSONL and its subagent transcripts (EXP-0002). Keeps the
+//! Tails a session's transcript JSONL and its subagent transcripts (EXP-20261016-rq1402). Keeps the
 //! `uuid`-bearing `user`, `assistant`, `system` and `attachment` lines, the ones a
 //! conversation is chained through, so the hub's copy can rebuild a transcript a node no
 //! longer has ([`rebuild`]); session-state lines are dropped. Usage is summed once per
@@ -611,7 +611,7 @@ mod tests {
 
     #[test]
     fn usage_counts_each_message_once() {
-        // Two content blocks of one message, then a second message: the EXP-0002 work5 case.
+        // Two content blocks of one message, then a second message: the EXP-20261016-rq1402 work5 case.
         let mut usage = Usage::default();
         assert!(matches!(
             classify(&assistant("msg_1", "thinking"), &mut usage),

@@ -4,7 +4,7 @@
 //!
 //! A session is wrapped when its pid in Claude Code's registry is a wrapper's child. For a
 //! wrapped session a keystroke releases any permission request held for it, since Claude
-//! Code queues that keystroke until the hook returns (EXP-0001), and the hold itself may
+//! Code queues that keystroke until the hook returns (EXP-20261016-rq1401), and the hold itself may
 //! last as long as the hook allows.
 
 use std::collections::HashMap;
@@ -418,7 +418,7 @@ impl Wrappers {
         let Some(kind) = kind else {
             return Ok(());
         };
-        // No Stop hook fires for an interrupted turn (EXP-0003), so the daemon records it.
+        // No Stop hook fires for an interrupted turn (EXP-20261016-rq1403), so the daemon records it.
         self.outbox.event(session_id, EventSource::Daemon, kind, "{}".into()).await;
         Ok(())
     }

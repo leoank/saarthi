@@ -1,4 +1,4 @@
-//! Prompts delivered over a session's cross-session messaging socket (EXP-0005,
+//! Prompts delivered over a session's cross-session messaging socket (EXP-20261016-rq1405,
 //! `spikes/10-messaging-socket/PROTOCOL.md`): newline-delimited JSON on the AF_UNIX socket
 //! the registry names, an optional `auth` line with the session's peer token, then one
 //! `user` line. The session queues it as a user turn behind the current one. It works for

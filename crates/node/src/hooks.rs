@@ -1,4 +1,4 @@
-//! The HTTP hook endpoint Claude Code posts every hook event to (EXP-0001). Every event is
+//! The HTTP hook endpoint Claude Code posts every hook event to (EXP-20261016-rq1401). Every event is
 //! recorded and answered with `{}` at once, which leaves Claude's own behaviour unchanged,
 //! except PermissionRequest under a hub: that one is held until a person decides
 //! on another device or the hold runs out (`pending`).
@@ -117,7 +117,7 @@ pub fn socket_settings(socket: &std::path::Path, timeout_secs: u32) -> Value {
 }
 
 /// The `hooks` block for `~/.claude/settings.json` that points every event at the node.
-/// SessionStart fires only from the settings file, not from `--settings` (EXP-0001).
+/// SessionStart fires only from the settings file, not from `--settings` (EXP-20261016-rq1401).
 pub fn settings(addr: SocketAddr, timeout_secs: u32) -> Value {
     let url = format!("http://{addr}/hook");
     let entry = json!([{ "hooks": [{ "type": "http", "url": url, "timeout": timeout_secs }] }]);

@@ -1,5 +1,5 @@
 //! Claude Code's session registry: `<claude dir>/sessions/<pid>.json`, one record per
-//! interactive session (EXP-0005). Records outlive their process, so each is checked against
+//! interactive session (EXP-20261016-rq1405). Records outlive their process, so each is checked against
 //! a live pid before it counts.
 
 use std::path::Path;

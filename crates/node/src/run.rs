@@ -1,6 +1,6 @@
 //! `saarthi run`: Claude Code under a PTY this process owns, mirrored to the terminal it was
 //! started from, so the daemon can interrupt or kill the session and learns when a person
-//! types at it (EXP-0003). The wrapper never reads meaning from the terminal output; hooks
+//! types at it (EXP-20261016-rq1403). The wrapper never reads meaning from the terminal output; hooks
 //! and the transcript stay the only sources of truth.
 //!
 //! Plain threads rather than async: every stream here is a blocking file descriptor.
@@ -16,7 +16,7 @@ use portable_pty::{CommandBuilder, PtySize, native_pty_system};
 
 use crate::wrapper::{FromWrapper, ToWrapper, TokenReply};
 
-/// The interrupt sequence that EXP-0003 found to work: Escape stops the turn, Claude Code
+/// The interrupt sequence that EXP-20261016-rq1403 found to work: Escape stops the turn, Claude Code
 /// then refills the input box with the interrupted prompt, Ctrl-U empties it, and a
 /// follow-up prompt is typed and submitted. The pauses let the TUI settle between steps.
 const AFTER_ESCAPE: Duration = Duration::from_secs(2);

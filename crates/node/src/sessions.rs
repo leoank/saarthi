@@ -608,7 +608,7 @@ pub fn project_name(cwd: &str) -> String {
 }
 
 /// `<claude dir>/projects/<cwd with every non-alphanumeric replaced by "-">/<session>.jsonl`
-/// (EXP-0002), for sessions found in the registry before any hook named the path.
+/// (EXP-20261016-rq1402), for sessions found in the registry before any hook named the path.
 pub fn transcript_path(claude_dir: &Path, cwd: &str, session_id: &str) -> PathBuf {
     claude_dir.join("projects").join(project_name(cwd)).join(format!("{session_id}.jsonl"))
 }

@@ -1,7 +1,7 @@
 //! Node health, one sample per interval: CPU, memory, the disk holding the home directory,
-//! network since the last sample, running claude processes, the GPU on macOS (EXP-0009),
+//! network since the last sample, running claude processes, the GPU on macOS (EXP-20261016-rq1409),
 //! the battery where there is one, and the account's usage utilization as `/usage` last
-//! cached it (EXP-0002).
+//! cached it (EXP-20261016-rq1402).
 
 use std::path::{Path, PathBuf};
 
@@ -131,7 +131,7 @@ pub fn usage_windows(utilization: &Value) -> Vec<(&'static str, f64)> {
 
 #[cfg(target_os = "macos")]
 mod gpu {
-    //! IOKit `IOAccelerator` `PerformanceStatistics`, no sudo, under 100 µs (EXP-0009).
+    //! IOKit `IOAccelerator` `PerformanceStatistics`, no sudo, under 100 µs (EXP-20261016-rq1409).
 
     use core_foundation::base::{CFType, TCFType, kCFAllocatorDefault};
     use core_foundation::dictionary::CFDictionary;
