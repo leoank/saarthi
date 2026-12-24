@@ -4,13 +4,14 @@ type: experiment
 schema_version: 1
 title: "Does the Harness trait of section 3.1 fit Claude Code, with the node's and the hub's suites as the judge?"
 asks: "with everything that knows Claude Code behind a `Harness` trait, do the node's and the hub's suites pass unchanged, what does not fit the trait as drafted, and which of its methods could only Claude Code implement"
-found: null               # what came of it, written when it is concluded
+found: 'positive (draft): both suites pass with no test changed, 294 of 294, and 11 new; the trait fits after eleven changes, nine more than the plan foresaw; one method, the messaging socket''s, is Claude Code''s alone'
 project: PRJ-0001
-status: active            # planned | active | paused | concluded | abandoned
-outcome: null             # null | positive | negative | inconclusive | infra
+status: concluded          # planned | active | paused | concluded | abandoned
+outcome: positive         # null | positive | negative | inconclusive | infra
 influenced_by: [EXP-20261224-j0e9jr, EXP-20261224-k2gsd2, EXP-20261224-g67txn, EXP-20261222-e14df0, EXP-20261209-m72qv9]
 created: 2026-12-24
 author: agent:claude
+review: pending
 protocols: []
 materials: []
 tags: []
@@ -68,5 +69,38 @@ implement is named as such.
 Listed from each run's `asks:` and `found:`; metric runs also land in
 results.tsv. Notes on the runs as a whole go here.
 
+[[RUN-20261224-n1wbjh]]: the suites, and what was changed. [[RUN-20261224-n1x07t]]: the facts, the turns and a restore over recorded data.
+
 ## Conclusion
 Written when status becomes `concluded`; an agent's draft waits for a human to approve it.
+
+Draft (agent:claude, 2026-12-24), for the owner to approve.
+
+**The trait fits Claude Code, after changes.** The plan's criterion is met: every test of the node, the hub and the rest passes on the spike, none
+changed. ADR-0100 has the trait as it ended.
+
+| | predicted | found |
+|---|---|---|
+| P1 | `act` loses its ladders, no test changed | yes: 206 lines to 136; three kinds of `SessionControl`. 16 private functions tests call are kept as stand-ins |
+| P2 | two things do not fit: the model switch, background tasks | both, and nine more |
+| P3 | seven more, by reading | all seven, and two only by building: a driver has to know its launch, and `restore` takes lines pushed in, as they come from an async stream |
+| P4 | a `Task` upsert is not enough | yes: starts, ends and whole lists |
+| P5 | `restore` needs one thing that is not in the line at hand | yes, the memory's old name: 15 of 110 transcripts. It goes when the place says it |
+| P6 | the core's items for every session | all 102,593 |
+| P7 | the turn rule as a machine without a clock places all 107 | yes, once the registry is told to it at every scan |
+| P8 | at most two methods are Claude Code's alone; ACP and Codex need one more | one, the messaging socket (`letter`); they need three: `open`, `Say` and `Ready` with their name for the session |
+
+**How the hard parts ended**
+- *A model switch typed at a terminal*: the keys and pauses are data, and with them the file they change and a pure function that puts it back.
+- *A turn's end*: no source knows it. Each says a mark, and one machine, no harness's, makes turns of them in the session's tailer, where the lines
+  are read, so that what outruns them waits for them.
+- *A gate*, from a hook, a stream or the node's question tool, is one type in and one decision out; who opened it encodes the answer.
+- *An account switch* asks nothing of a harness. *Usage* from four places is a fact of a line, two of the stream, and the relay's, which is the
+  provider's and not the harness's.
+- *Files* a harness wants read it asks of the node, so the crate has no IO and the hub can link it.
+
+**What it means for the build**: items 6 and 7 can start from the patch. The registry's word while a dialog waits at the terminal has to be looked at before the
+turn rule is built (rule 3 of ADR-0101 would end such a turn if it says `idle`).
+
+Not covered: a real claude on the spike, Linux, the hub or a client on facts, a real Pi, Codex or ACP agent. P8 rests on the plan's Appendix A.4 and
+on what the agent knows of those protocols, whose documents were not read again. The parsing in `facts.rs` is the core's own, moved, so P6 tests the facts' shape and not that parsing.

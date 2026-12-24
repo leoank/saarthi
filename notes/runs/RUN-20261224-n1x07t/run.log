@@ -1,0 +1,30 @@
+== arrivals
+turns: 107, each replayed at ten phases
+  hand: Done: 31
+  hand: Error: 1
+  hand: Interrupted: 9
+  spawned: Done: 27
+  spawned: Error: 1
+  spawned: Interrupted: 7
+  wrapped: Done: 25
+  wrapped: Error: 1
+  wrapped: Interrupted: 5
+misplaced, missing or ended twice: 0
+.
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.26s
+== facts
+233 files, 1844 MB; 234358 lines, 102593 items
+files that differ: 1; lines whose items differ: 0
+changes of model or effort: 131, unlike: 5
+items that share an id with another: 0; with no id: 0
+marks: {"answer": 107358, "end": 2718, "failed": 79, "prompt": 3027}
+.
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 48.44s
+== restore
+110 transcripts, 81203 lines; 108 have a recorded prompt that names the memory
+written otherwise when that name is not known beforehand: 16 lines in 15 transcripts
+.
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 37.26s
+== the largest
+403 MB read, 50759 lines and 297 MB written in 12.4 s, the longest line 1 MB
+            28868608  maximum resident set size
