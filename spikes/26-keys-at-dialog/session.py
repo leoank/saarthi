@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """One claude under `saarthi run`, typed at while a dialog waits, as the node types (EXP-20261224-rb1yjt).
-session.py <prompts|others|begins> <root> writes <root>/<kind>/log.jsonl: hooks, keys, statuses and the kinds of lines, no text."""
+session.py <prompts|others|begins|onekey> <root> writes <root>/<kind>/log.jsonl: hooks, keys, statuses and the kinds of lines, no text."""
 import fcntl, glob, http.server, json, os, pty, signal, struct, subprocess, sys, termios, threading, time, uuid
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -123,7 +123,8 @@ TYPED = "Reply with just the word pear."
 # what is asked, and what is typed at its dialog
 PLAN = {"prompts": [(RUN, "prompt"), (RUN, "held prompt"), (ASK, "prompt"), (RUN, "early text"), (RUN, "early text")],
         "others": [(RUN, "interrupt"), (ASK, "interrupt"), (RUN, "shift+tab"), (None, "model")],
-        "begins": [(RUN, "1"), (RUN, "yes"), (RUN, "lines"), (RUN, "switch"), (RUN, "2")]}[KIND]
+        "begins": [(RUN, "1"), (RUN, "yes"), (RUN, "lines"), (RUN, "switch"), (RUN, "2")],
+        "onekey": [(RUN, "one key"), (RUN, "one key")]}[KIND]
 BEGINS = {"1": "1 thing: ", "2": "2 things: ", "yes": "yes and ", "lines": "Two lines.\n"}
 
 
@@ -160,6 +161,8 @@ for i, (text, does) in enumerate(PLAN):
             typed(b"\x1b[Z", "shift+tab")
         elif does == "switch":
             typed(b"/model sonnet", "/model"), time.sleep(1), typed(b"\r", "enter"), time.sleep(1.5), typed(b"\r", "enter alone")
+        elif does == "one key":
+            typed(b"1", "1"), time.sleep(1), typed(b"\r", "enter")
         elif does in BEGINS:
             prompt(BEGINS[does])
         else:
