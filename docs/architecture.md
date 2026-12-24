@@ -517,7 +517,9 @@ through libtailscale (ADR-0004, 0015, 0048, [[EXP-20261112-rq8kgc]]).
   is; the token alone admits it.
 - **A node** with `--tailnet` reaches the hub only through its own identity. If the tailnet logs
   it out, it closes the identity and joins again with the auth key
-  ([[EXP-20261224-hd4vct]]).
+  ([[EXP-20261224-hd4vct]]). Started while logged out, tsnet waits without a word, so the crate
+  looks every 5 s, says in the log what is missing and joins again once another key is there;
+  so for the hub.
 - **The app** has an identity per hub that has an auth key, kept encrypted under the Android
   Keystore; without one it uses the phone's network (ADR-0049, [[EXP-20261113-1h4ztf]]).
 - **The command line** goes by default through `saarthi agent`, a process per user that holds one

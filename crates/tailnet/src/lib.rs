@@ -36,7 +36,8 @@ pub struct Options {
     /// The tailnet removes the machine soon after it goes offline: for tests.
     pub ephemeral: bool,
     /// How long a join may take before [`Tailnet::start`] gives up, or None to wait as long
-    /// as tsnet does. A join the tailnet will not let through without a person (a login,
+    /// as tsnet does, saying in the log when it waits for a person, and to take a new auth key
+    /// when one is there. A join the tailnet will not let through without a person (a login,
     /// an admin's approval) is given up within seconds either way when this is set. tsnet
     /// cannot be stopped mid-join, so the given-up join keeps running in the background:
     /// a caller that sets this tries again with a new state directory, not the same one.
@@ -54,6 +55,14 @@ pub enum AuthKey {
 }
 
 impl AuthKey {
+    fn read(&self) -> io::Result<String> {
+        let key = match self {
+            AuthKey::File(p) => std::fs::read_to_string(p)?,
+            AuthKey::Value(key) => key.clone(),
+        };
+        Ok(key.trim().to_string())
+    }
+
     /// Whether there is a key to join with now: a file may be gone after the first join.
     pub fn is_there(&self) -> bool {
         match self {
@@ -74,6 +83,9 @@ impl std::fmt::Debug for AuthKey {
 
 /// How often [`Tailnet::logged_out`] looks.
 const LOGIN_CHECK: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// How often a join without a limit looks whether it waits for a person.
+const JOIN_CHECK: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// One tailnet identity. Dropping the last handle leaves the tailnet; a connection accepted on
 /// it is a handle too, a listener is not.
@@ -133,16 +145,24 @@ impl Tailnet {
     /// Joins the tailnet and waits until it is usable. The first join needs the auth key;
     /// later starts use the state in `dir`.
     pub async fn start(opts: Options) -> Result<Arc<Tailnet>> {
+        loop {
+            if let Some(joined) = Self::join(&opts).await? {
+                return Ok(joined);
+            }
+        }
+    }
+
+    /// One try; None when it was left for another with a key that has come.
+    async fn join(opts: &Options) -> Result<Option<Arc<Tailnet>>> {
         std::fs::create_dir_all(&opts.dir).with_context(|| format!("creating {}", opts.dir.display()))?;
         restrict(&opts.dir)?;
         // tsnet uses the key only when the identity has to log in: the first join, or
         // after the tailnet logged it out. A file may be gone after the first join.
         let authkey = match &opts.authkey {
-            Some(AuthKey::Value(key)) => Some(key.trim().to_string()),
-            Some(AuthKey::File(file)) => match std::fs::read_to_string(file) {
-                Ok(key) => Some(key.trim().to_string()),
+            Some(key) => match key.read() {
+                Ok(key) => Some(key),
                 Err(_) if joined(&opts.dir) => None,
-                Err(e) => return Err(e).with_context(|| format!("reading {}", file.display())),
+                Err(e) => return Err(e).with_context(|| format!("reading {key:?}")),
             },
             None if joined(&opts.dir) => None,
             None => bail!("tailnet {}: {} holds no state and no auth key was given", opts.name, opts.dir.display()),
@@ -164,9 +184,41 @@ impl Tailnet {
             .with_context(|| format!("tailnet {}", opts.name))?;
         let tailnet = Tailnet::over(opts.name.clone(), sd);
         let up = tailnet.clone();
-        let mut joining = tokio::task::spawn_blocking(move || up.sd.up());
+        // A thread of its own, not the runtime's: this may never end, and a runtime waits for its own.
+        let (done, mut joining) = tokio::sync::oneshot::channel();
+        std::thread::Builder::new().name(format!("tailnet-up-{}", opts.name)).spawn(move || {
+            let _ = done.send(up.sd.up());
+        })?;
         match opts.give_up_after {
-            None => joining.await?.with_context(|| format!("joining tailnet {}", opts.name))?,
+            None => {
+                let mut said = None;
+                loop {
+                    tokio::select! {
+                        r = &mut joining => {
+                            r?.with_context(|| format!("joining tailnet {}", opts.name))?;
+                            break;
+                        }
+                        _ = tokio::time::sleep(JOIN_CHECK) => {
+                            let why = waits_for_a_person(&tailnet.sd);
+                            if why == Some(LOG_IN)
+                                && let Some(Ok(key)) = opts.authkey.as_ref().map(AuthKey::read)
+                                && authkey.as_ref() != Some(&key)
+                            {
+                                tracing::info!(tailnet = %opts.name, "joining again with the auth key that is there now");
+                                tailnet.leave().await;
+                                return Ok(None);
+                            }
+                            if let Some(why) = why
+                                && said != Some(why)
+                            {
+                                let key = if authkey.is_none() { "; there is no auth key to log in with" } else { "" };
+                                tracing::error!(tailnet = %opts.name, "not on the tailnet: {why}{key}; waiting for it");
+                                said = Some(why);
+                            }
+                        }
+                    }
+                }
+            }
             Some(limit) => {
                 let deadline = tokio::time::Instant::now() + limit;
                 // When the tailnet first asked for a person, so a login with the key that is
@@ -182,7 +234,8 @@ impl Tailnet {
                             if let Some(why) = waits_for_a_person(&tailnet.sd) {
                                 let since = *asked.get_or_insert_with(tokio::time::Instant::now);
                                 if since.elapsed() >= std::time::Duration::from_secs(3) {
-                                    bail!("joining tailnet {}: {why}", opts.name);
+                                    let anew = "; forget this device's tailnet identity and join with a new key";
+                                    bail!("joining tailnet {}: {why}{}", opts.name, if why == LOG_IN { anew } else { "" });
                                 }
                             } else {
                                 asked = None;
@@ -196,7 +249,7 @@ impl Tailnet {
             }
         }
         tracing::info!(tailnet = %opts.name, hostname = %opts.hostname, ips = %tailnet.sd.ips().unwrap_or_default(), "on the tailnet");
-        Ok(tailnet)
+        Ok(Some(tailnet))
     }
 
     fn over(name: String, sd: ffi::Server) -> Arc<Tailnet> {
@@ -323,15 +376,15 @@ impl Tailnet {
     }
 }
 
+const LOG_IN: &str = "the tailnet wants this device to log in again: its auth key was not accepted (revoked, expired \
+    or used up), its login expired or the device was removed";
+
 /// Why a join is stuck waiting for a person, from tsnet's status: a login it cannot do with
 /// the key it has, or an admin's approval. None while it is getting on with it.
 fn waits_for_a_person(sd: &ffi::Server) -> Option<&'static str> {
     let status = sd.status().ok()?;
     match status["BackendState"].as_str()? {
-        "NeedsLogin" if status["AuthURL"].as_str().is_some_and(|u| !u.is_empty()) => Some(
-            "the tailnet wants this device to log in again: its auth key was not accepted (revoked, expired or used up) \
-             or the device was removed; forget this device's tailnet identity and join with a new key",
-        ),
+        "NeedsLogin" if status["AuthURL"].as_str().is_some_and(|u| !u.is_empty()) => Some(LOG_IN),
         "NeedsMachineAuth" => Some("the tailnet's admin has to approve this device first"),
         _ => None,
     }
