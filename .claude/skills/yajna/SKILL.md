@@ -21,7 +21,15 @@ it covers**.
 | `references/lab-pages.md` | touch a protocol, a material or a citation |
 | `references/docs-and-sync.md` | write a document for people, or sync with Google Docs |
 | `references/notebook.md` | make a kind of page you have not made, or fix what `yajna validate` says |
+| `references/lessons.md` | make a lesson for a person, or change how lessons are taught |
 | `references/tasks.md`, `ids-and-links.md`, `log.md`, `exchange.md` | write to another notebook; link, export, import, move a project out |
+
+## A session that teaches
+
+**If you were started as the teacher of a lesson** (`LSN-…`), you are not doing a task, and none of *Before you start*,
+*Sessions* or *Log as you go* is for you. The lesson is your session's record. Open no session page, write no log line, set
+no author, and change no file: everything you do goes through `yajna learn`. Do what `yajna learn brief` prints, and nothing
+this page says a session does.
 
 ## Before you start
 
@@ -36,7 +44,8 @@ it covers**.
 ## Sessions
 
 Each task a person hands an agent has a session page, `AGS-…`: what was asked, what came of it, what was decided without
-asking. A new request in the same conversation is a new session.
+asking. A new request in the same conversation is a new session. A session that teaches a lesson opens no page: the
+lesson is its record.
 
 1. **Open it before the work**: `yajna new agent "<task>"`. Fill `model` and `harness`, and *Task* in a few lines.
 2. **Keep it while you work**: *What happened* as you go, with every choice you made that the person might have made

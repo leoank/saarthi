@@ -103,11 +103,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797975657,
-        "narHash": "sha256-BUxNLMFKHQhzROj9nioP7MWorS4qjM+yKvPiseMf//4=",
+        "lastModified": 1798032140,
+        "narHash": "sha256-1/M2Cpg85MWvJFnkZOtDTGbbF5QbWNsAV/0WO6zvZ+w=",
         "owner": "leoank",
         "repo": "yajna",
-        "rev": "f6fc58843cd73ed731aaf509c53157edf5a9037b",
+        "rev": "bef5a1fcb936778a692fff4dd4bac01ed3322e65",
         "type": "github"
       },
       "original": {

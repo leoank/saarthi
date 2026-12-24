@@ -5568,8 +5568,8 @@ dependencies = [
 
 [[package]]
 name = "yajna-serve"
-version = "0.70.0"
-source = "git+https://github.com/leoank/yajna?rev=24052752363992512d045dfb7811dc4c20fc7f78#24052752363992512d045dfb7811dc4c20fc7f78"
+version = "0.74.1"
+source = "git+https://github.com/leoank/yajna?rev=bef5a1fcb936778a692fff4dd4bac01ed3322e65#bef5a1fcb936778a692fff4dd4bac01ed3322e65"
 dependencies = [
  "axum",
  "form_urlencoded",

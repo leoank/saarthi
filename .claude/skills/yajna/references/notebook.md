@@ -47,7 +47,7 @@ goes:
 |------|------|
 | `PRJ` | `notes/projects/PRJ-0001-<slug>/README.md` |
 | `EXP`, `RUN`, `ANA`, `ART` | the project's `experiments/`, `runs/`, `analyses/`, `artifacts/` |
-| `PHS`, `REV` | the project's `phases/` and `reviews/`; a review of no one project's work in `notes/reviews/` |
+| `PHS`, `REV`, `LSN` | the project's `phases/`, `reviews/` and `lessons/`; a review or a lesson of no one project's work in `notes/reviews/` or `notes/lessons/` |
 | `PRO`, `MAT`, `EQP`, `BLD`, `AGS` | `notes/protocols/`, `materials/`, `equipment/`, `builds/`, `agents/` |
 | `DOC` | the `--dir` given, `notes/docs/` without one |
 | the log | `notes/log/<year>/<date>.md`, a file per day per author |
@@ -77,7 +77,9 @@ be checked:
 - each day an agent logged has a session of its own open that day, and a finished session has `finished` and a
   `harness`;
 - a page an agent wrote that waits for a human carries `review: pending`, and an approved one says who approved it;
-- an approved or merged review has no unsettled thread, and a decision record agrees with its row.
+- an approved or merged review has no unsettled thread, and a decision record agrees with its row;
+- a lesson's blocks are numbered in order and each is of its kind, the learner's never by an agent, and its claims name
+  claims, blocks and places that are there.
 
 A `note:` names what waits to be closed (a phase with every item ticked, an open review of a phase that is done) and
 fails nothing. A page that breaks a rule is still found, shown and linked. A notebook being filled in from before
