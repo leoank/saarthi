@@ -18,6 +18,8 @@ val buildCore by tasks.registering(Exec::class) {
     workingDir = rootDir.parentFile
     commandLine("sh", "android/build-core.sh")
     inputs.dir(rootDir.parentFile.resolve("crates"))
+    // The version and the locked dependencies, which no file under crates/ names.
+    inputs.files(rootDir.parentFile.resolve("Cargo.toml"), rootDir.parentFile.resolve("Cargo.lock"))
     inputs.dir(rootDir.resolve("vt"))
     outputs.dir(layout.projectDirectory.dir("src/main/jniLibs"))
     outputs.dir(rootDir.resolve("ui/src/main/res/font"))

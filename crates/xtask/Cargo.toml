@@ -1,0 +1,8 @@
+[package]
+name = "xtask"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+# The repository's own chores, run as `cargo xtask <command>`.
+[dependencies]

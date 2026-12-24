@@ -183,6 +183,9 @@
             installPhase = "true";
           };
 
+          # The hub's, the node's and the app's one version (`cargo xtask bump`).
+          version = (lib.importTOML ./Cargo.toml).workspace.package.version;
+
           # The workspace source, shared by the checks and the binary packages:
           # spikes/, docs/ and android/ stay out of it, but for the app's demo
           # recording, which the core's tests read.
@@ -205,7 +208,7 @@
           common = {
             inherit cargoVendorDir;
             pname = "saarthi";
-            version = "0.28.10";
+            inherit version;
             src = saarthiSrc;
             strictDeps = true;
             nativeBuildInputs = [ pkgs.protobuf pkgs.pkg-config ];
@@ -331,6 +334,18 @@
             inherit pkgs lib;
             inherit (inputs) nixpkgs self;
           };
+
+          # The version is written in Cargo.toml alone: the lock file has it for every crate
+          # of ours, and the app's build takes its own from there.
+          checks.version = let
+            old = lib.filter (p: !(p ? source) && p.version != version) (lib.importTOML ./Cargo.lock).package;
+            gradle = builtins.readFile ./android/app/build.gradle.kts;
+          in
+            assert lib.assertMsg (old == [ ])
+              "Cargo.lock does not have ${version} for ${lib.concatMapStringsSep ", " (p: p.name) old}: use cargo xtask bump";
+            assert lib.assertMsg (!lib.hasInfix "versionName = \"" gradle && lib.hasInfix "resolve(\"Cargo.toml\")" gradle)
+              "android/app/build.gradle.kts writes a version of its own";
+            pkgs.runCommand "saarthi-version" { } "touch $out";
 
           # The guide builds and every relative link in it resolves.
           checks.docs = config.packages.docs;

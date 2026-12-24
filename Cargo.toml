@@ -1,8 +1,9 @@
 [workspace]
 resolver = "3"
-members = ["crates/proto", "crates/client", "crates/tailnet", "crates/node", "crates/cli", "crates/hub", "crates/core", "crates/uniffi-bindgen"]
+members = ["crates/proto", "crates/client", "crates/tailnet", "crates/node", "crates/cli", "crates/hub", "crates/core", "crates/uniffi-bindgen", "crates/xtask"]
 
 [workspace.package]
+# The one place the version is written; `cargo xtask bump <version>` changes it.
 version = "0.28.10"
 edition = "2024"
 

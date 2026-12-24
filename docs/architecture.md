@@ -900,6 +900,7 @@ saarthi/
     node/
     core/                uniffi client core
     uniffi-bindgen/      generates the Kotlin bindings for core
+    xtask/               the repository's chores: `cargo xtask bump`
   android/               compose app, a module per part (ADR-0077)
     core/                the core's bindings and native libraries, the shared connection
     ui/                  theme, shared pieces, fonts
@@ -913,6 +914,11 @@ saarthi/
   docs/
     guide/               the user guide (mdBook, ADR-0033), `nix build .#docs`
 ```
+
+The hub, the node, the command line and the app have one version, the workspace's in
+`Cargo.toml`: the crates inherit it, `flake.nix` and the app's Gradle build read it there
+(the app's version code is `major * 1,000,000 + minor * 1,000 + patch`), and
+`cargo xtask bump <version>` raises it with `Cargo.lock`. `checks.version` holds them to it.
 
 The project flake is a path input of the root flake with nixpkgs following the root, and
 it already uses flake-parts. Its default shell has the Rust toolchain from nixpkgs; the
