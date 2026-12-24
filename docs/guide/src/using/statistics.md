@@ -51,7 +51,10 @@ total                           53   1065  168h 25m    2m/21m   14.0M    63.2M  
   label.
 - **turns**: from a prompt you typed to the last answer before your next one, how long
   Claude worked on its own; **active** is their time together, the time spent. The time
-  from a session's first answer to its last is mostly idle, so it is shown apart.
+  from a session's first answer to its last is mostly idle, so it is shown apart. Neither the
+  summary a compaction writes nor the conversation a fork brings along counts as a prompt of
+  yours. A turn that another session's message began is in *active* and is no turn of yours; a
+  prompt you send from a client is yours, whatever kind of session it goes to.
 - **turn p50/90**: the median turn, and the length nine turns in ten stay under.
 - **output**, **in**, **cached**: tokens Claude wrote, tokens sent to it (new and written
   to the cache), and tokens read from the cache. Each answer counts once, its subagents'

@@ -187,7 +187,6 @@ impl HubProc {
                     live: Live::new(),
                     admin_origin: None,
                 };
-                tokio::spawn(saarthi_hub::search::run_index(hub.db.clone()));
                 if let Some((node, every)) = probes {
                     tokio::spawn(saarthi_hub::run_usage_probes(hub.clone(), node, every, Duration::from_millis(1)));
                 }

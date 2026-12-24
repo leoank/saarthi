@@ -596,6 +596,9 @@ pub async fn run(route: &crate::route::Route, token: &str, cmd: Ctl) -> Result<(
                     if !r.reply.is_empty() {
                         println!("{}", r.reply);
                     }
+                    if !r.error.is_empty() {
+                        eprintln!("{}", r.error);
+                    }
                     eprintln!("{} {}", r.end, r.seq);
                     break;
                 }

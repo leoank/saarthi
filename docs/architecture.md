@@ -388,22 +388,24 @@ One SQLite file in WAL mode. The tables are those of `crates/hub/migrations/`; t
 
 | Table | What it holds |
 |---|---|
-| `nodes` | Each node: id, name, version, last seen, default account, the tailnet it came over, its app |
-| `sessions` | Each session as last reported, with its title, account, launcher, labels and parent |
-| `events` | Every event as the node sent it, append-only |
-| `pending` | Permission requests and questions, how each ended, and who resolved it |
+| `nodes` | Each node: id, name, version, last seen, how far its link was stored, default account, the tailnet it came over, its app |
+| `sessions` | Each session as last reported, with its account, launcher and labels; what is kept of its facts: title, first prompt, last reply, token totals, state; and its lineage |
+| `events` | What sessions did, as facts (`saarthi.event.v2`), by session and seq |
+| `records` | The harness's own lines and hooks those facts were read from, for a restore and for reading again |
+| `turns` | Where each turn began and ended, by seq |
+| `requests` | Permission requests and questions, how each ended, and who decided it |
+| `sent_prompts` | Prompts on their way to a session that takes them as another session's message |
 | `health` | Node health, a row per sample and metric |
 | `launches` | Who launched a session and its labels, written before the node is asked |
 | `deleted_sessions` | Ids of deleted sessions, the harness's too, so that a node cannot bring one back |
 | `drafts` | The prompt being typed for each session, and each person's new-session form |
 | `label_rules` | Labels by directory |
-| `usage_messages` | Tokens and tool calls of each API message, once across copies |
-| `session_prompts` | Each prompt a person typed, which starts a turn in the statistics |
+| `usage_messages` | Tokens and tool calls of each API message, and the account that served it; a copy is marked |
+| `session_prompts` | Each prompt, which starts a turn in the statistics; another session's is marked |
 | `session_accounts` | Which account a session ran under, from when |
-| `answer_accounts` | Which account served each API answer |
+| `answer_accounts` | Which account served each API answer, for a week, until it is on the answer's row |
 | `search_text` | Full-text index of prompts and replies |
 | `search_title` | Full-text index of titles and directories |
-| `search_state` | How far the indexer got |
 | `claude_tokens` | Each account's fingerprint, dates, default model and latest windows; never the token |
 | `claude_secrets` | Accounts added on the admin page, sealed; and revocations of the file's |
 | `usage_alerts` | Rate-limit alerts already sent |
@@ -419,14 +421,26 @@ One SQLite file in WAL mode. The tables are those of `crates/hub/migrations/`; t
 | `push_endpoints` | UnifiedPush endpoints, by client |
 
 - **Secrets.** Accounts in the `--claude-tokens` file are in no table. Those added on the admin
-  page are sealed with XChaCha20-Poly1305 under `--secrets-key-file`. Events are stored as they
+  page are sealed with XChaCha20-Poly1305 under `--secrets-key-file`. Lines are stored as they
   came: a secret in a transcript is in the record.
-- **Statistics** come from `usage_messages` and `session_prompts`, which triggers on `events`
-  fill, so a query reads small rows (ADR-0088, [[EXP-20261214-rkr6pb]]).
-- **Search** is SQLite's FTS5, storing no text, filled by a task a second or two behind.
-  Sessions rank by their best match, titles over text, older ones lower (ADR-0063).
-- **Keeping.** Everything stays unless a session is deleted, or `--retain-days` thins ended
-  ones to their title, first prompts and totals (ADR-0065).
+- **Ingest** (`record.rs`) is the one place that writes events, and nothing else reads a payload:
+  what queries ask of them, from the search index to a session's first prompt, is kept as they
+  arrive. What a node has sent by then is stored in one transaction, up to 500 events, and acked
+  once it is. An event is stored once: by the node's number on its link, by its record's name, and a
+  fact with no record by its own key.
+- **Lineage** (ADR-0099). `parent_id` is what History shows. A session with `inherits` reads its first
+  events and records through that session, up to the seq `upto`, and numbers its own after it.
+  Before a parent is deleted or thinned, its fork with the furthest point takes the lines, at the
+  seqs they have, and the others read them there.
+- **Statistics** come from `usage_messages` and `session_prompts`, so a query reads small rows
+  (ADR-0088, [[EXP-20261214-rkr6pb]]). A prompt is what was asked: not a compaction's summary, nor a
+  fork's copy; a turn that another session's message began is counted apart. A prompt the hub sent
+  to a session that takes it as such a message counts as asked.
+- **Search** is SQLite's FTS5, storing no text. Sessions rank by their best match, titles over
+  text, older ones lower (ADR-0063).
+- **Keeping.** Everything stays unless a session is deleted, or `--retain-days` drops the lines of
+  ended ones, and the facts read from them, but for the first prompt: their rows and what was counted
+  stay (ADR-0065). Health is kept seven days, and closed requests and rate-limit alerts thirty.
 
 Only live state is in memory: linked nodes, commands waiting for an answer, streams waiting to
 be joined, and the policy engine's entities.

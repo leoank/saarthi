@@ -16,7 +16,8 @@ const HOLD: Duration = Duration::from_secs(5);
 
 async fn emit(outbox: &Outbox, n: usize) {
     for i in 0..n {
-        outbox.event("s1", EventSource::Hook, "PreToolUse", format!(r#"{{"i":{i}}}"#)).await;
+        let body = format!(r#"{{"hook_event_name":"Notification","session_id":"s1","message":"{i}"}}"#);
+        outbox.event("s1", EventSource::Hook, "Notification", body).await;
     }
 }
 
@@ -24,14 +25,29 @@ async fn emit(outbox: &Outbox, n: usize) {
 async fn emit_lines(outbox: &Outbox, session: &str, ids: impl Iterator<Item = usize>) {
     for i in ids {
         outbox
-            .line(session, EventSource::Transcript, "assistant", format!(r#"{{"uuid":"u{i}"}}"#), format!("u{i}"))
+            .line(
+                session,
+                EventSource::Transcript,
+                "assistant",
+                format!(r#"{{"type":"assistant","uuid":"u{i}"}}"#),
+                format!("u{i}"),
+            )
             .await;
     }
 }
 
+/// The seqs of what is stored, a session after the other.
+async fn seqs(db: &Db) -> Vec<u64> {
+    let mut out = Vec::new();
+    for id in ["s1", "s2"] {
+        out.extend(db.session_events(id, 0, 1000).await.unwrap().iter().map(|(e, _)| e.seq));
+    }
+    out
+}
+
 async fn wait_for(db: &Db, count: usize) -> Vec<u64> {
     for _ in 0..200 {
-        let seqs = db.event_seqs("test-node").await.unwrap();
+        let seqs = seqs(db).await;
         if seqs.len() >= count {
             return seqs;
         }
@@ -58,10 +74,10 @@ async fn events_are_recorded_once_across_hub_and_node_restarts() {
     hub.stop();
     emit(&outbox, 30).await;
     let (hub, _) = HubProc::start(&db_path, &addr);
-    let seqs = wait_for(&db, 80).await;
+    let stored = wait_for(&db, 80).await;
     tokio::time::sleep(Duration::from_millis(300)).await;
-    assert_eq!(db.event_seqs("test-node").await.unwrap().len(), 80, "an event was stored twice");
-    assert!(seqs.windows(2).all(|w| w[0] < w[1]));
+    assert_eq!(seqs(&db).await.len(), 80, "an event was stored twice");
+    assert!(stored.windows(2).all(|w| w[0] < w[1]));
     assert_eq!(db.session_ids("test-node").await.unwrap(), ["s1"]);
 
     // The node restarts with a fresh outbox; its numbering continues above what it sent.
@@ -71,8 +87,7 @@ async fn events_are_recorded_once_across_hub_and_node_restarts() {
     let n = start_node(&addr, "t-node", dir.path(), HOLD).await;
     let (outbox, _sessions, _node) = (n.outbox, n.sessions, n.task);
     emit(&outbox, 20).await;
-    let seqs = wait_for(&db, 100).await;
-    assert_eq!(seqs.len(), 100);
+    assert_eq!(wait_for(&db, 100).await.len(), 100);
     hub.stop();
 }
 
@@ -99,7 +114,7 @@ async fn a_restarted_node_re_reading_its_transcripts_adds_nothing() {
     emit_lines(&outbox, "s1", 0..11).await;
     assert_eq!(wait_for(&db, 12).await.len(), 12);
     tokio::time::sleep(Duration::from_millis(300)).await;
-    assert_eq!(db.event_seqs("test-node").await.unwrap().len(), 12);
+    assert_eq!(seqs(&db).await.len(), 12);
     hub.stop();
 }
 
@@ -113,6 +128,6 @@ async fn an_unknown_token_is_refused_and_records_nothing() {
     let (outbox, _sessions, _node) = (n.outbox, n.sessions, n.task);
     emit(&outbox, 5).await;
     tokio::time::sleep(Duration::from_millis(500)).await;
-    assert!(db.event_seqs("test-node").await.unwrap().is_empty());
+    assert!(seqs(&db).await.is_empty());
     hub.stop();
 }

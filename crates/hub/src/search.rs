@@ -1,25 +1,21 @@
 //! Search across sessions (ADR-0063, phase PHS-20261117-f22kxe item 9), after atuin's: SQLite
-//! FTS5 indexes that store no text (migration 0009), one over the words of transcript lines,
-//! one over session titles and directories. A background task fills them from the record and
-//! keeps them current, so a new line is found a second or two after it arrives. A query
-//! matches every word, the last as a prefix (it may still be being typed); a session ranks
-//! by its best match, a title match counting five times, and an older session lower. The
-//! snippet is cut from the matching line, which the record still holds.
+//! FTS5 indexes that store no text, one over prompts and replies, kept as they arrive
+//! (`record.rs`), one over session titles and directories. A query matches every word, the last as
+//! a prefix (it may still be being typed); a session ranks by its best match, a title match
+//! counting five times, and an older session lower. The snippet is cut from the matching event,
+//! which the record still holds.
 
 use std::collections::HashMap;
-use std::time::Duration;
 
 use anyhow::Result;
-use saarthi_proto::event::v1::{EventSource, Session};
-use serde_json::Value;
+use saarthi_proto::event::v1::Session;
+use saarthi_proto::event::v2::Event;
+use saarthi_proto::prost::Message;
 use sqlx::Row;
 
 use crate::db::{Db, session_from};
+use crate::record::words_of;
 
-/// Rows the indexer reads at a time; a full batch means it is behind and goes on at once.
-const BATCH: i64 = 2000;
-/// How often a caught-up indexer looks for new rows.
-const EVERY: Duration = Duration::from_secs(2);
 /// A match in a title counts this many times one in the transcript.
 const TITLE_WEIGHT: f64 = 5.0;
 /// A session this many days old ranks at half its match; older, lower still.
@@ -36,31 +32,6 @@ pub struct Hit {
     pub session: Session,
     pub snippet: String,
     pub seq: u64,
-}
-
-/// The words a transcript line adds to the index: a typed prompt, a reply's text. A tool's
-/// result, text injected for the model, a compaction's summary (EXP-20261128-rjdjkt) and
-/// every other kind of line add none.
-pub fn searchable(kind: &str, payload: &str) -> Option<String> {
-    if kind != "user" && kind != "assistant" {
-        return None;
-    }
-    let v: Value = serde_json::from_str(payload).ok()?;
-    if v["isMeta"] == true || v["isCompactSummary"] == true {
-        return None;
-    }
-    let text = match &v["message"]["content"] {
-        Value::String(s) => s.clone(),
-        Value::Array(blocks) => blocks
-            .iter()
-            .filter(|b| b["type"] == "text")
-            .filter_map(|b| b["text"].as_str())
-            .collect::<Vec<_>>()
-            .join("\n"),
-        _ => return None,
-    };
-    let text = text.trim();
-    (!text.is_empty()).then(|| text.to_string())
 }
 
 /// The words of a query, lowercased.
@@ -121,64 +92,11 @@ fn freshness(last_ms: i64, now_ms: i64) -> f64 {
 }
 
 impl Db {
-    /// Indexes the next rows of the record; how many it read, below `BATCH` once caught up.
-    pub async fn index_search(&self) -> Result<usize> {
-        let (events_upto, sessions_upto): (i64, i64) =
-            sqlx::query_as("SELECT events_upto, sessions_upto FROM search_state WHERE id = 1")
-                .fetch_one(&self.pool)
-                .await?;
-        let lines = sqlx::query(
-            "SELECT rowid, kind, payload FROM events
-             WHERE rowid > ?1 AND source = ?2 AND kind IN ('user', 'assistant')
-             ORDER BY rowid LIMIT ?3",
-        )
-        .bind(events_upto)
-        .bind(EventSource::Transcript.as_str_name())
-        .bind(BATCH)
-        .fetch_all(&self.pool)
-        .await?;
-        let sessions = sqlx::query("SELECT rowid, title, cwd FROM sessions WHERE rowid > ?1 ORDER BY rowid LIMIT ?2")
-            .bind(sessions_upto)
-            .bind(BATCH)
-            .fetch_all(&self.pool)
-            .await?;
-        let mut tx = self.pool.begin().await?;
-        for r in &lines {
-            let (kind, payload): (String, String) = (r.get("kind"), r.get("payload"));
-            if let Some(body) = searchable(&kind, &payload) {
-                sqlx::query("INSERT OR REPLACE INTO search_text (rowid, body) VALUES (?1, ?2)")
-                    .bind(r.get::<i64, _>("rowid"))
-                    .bind(body)
-                    .execute(&mut *tx)
-                    .await?;
-            }
-        }
-        for r in &sessions {
-            sqlx::query("INSERT OR REPLACE INTO search_title (rowid, title, cwd) VALUES (?1, ?2, ?3)")
-                .bind(r.get::<i64, _>("rowid"))
-                .bind(r.get::<String, _>("title"))
-                .bind(r.get::<String, _>("cwd"))
-                .execute(&mut *tx)
-                .await?;
-        }
-        let events_upto = lines.last().map_or(events_upto, |r| r.get("rowid"));
-        let sessions_upto = sessions.last().map_or(sessions_upto, |r| r.get("rowid"));
-        sqlx::query("UPDATE search_state SET events_upto = ?1, sessions_upto = ?2 WHERE id = 1")
-            .bind(events_upto)
-            .bind(sessions_upto)
-            .execute(&mut *tx)
-            .await?;
-        tx.commit().await?;
-        Ok(lines.len().max(sessions.len()))
-    }
-
-    /// A session's title as it now stands, into the index; after its title changed.
-    pub async fn index_title(&self, node_id: &str, session_id: &str) -> Result<()> {
+    /// A session's title and directory as they now stand, into the index.
+    pub(crate) async fn index_title(&self, session_id: &str) -> Result<()> {
         sqlx::query(
-            "INSERT OR REPLACE INTO search_title (rowid, title, cwd)
-             SELECT rowid, title, cwd FROM sessions WHERE node_id = ?1 AND id = ?2",
+            "INSERT OR REPLACE INTO search_title (rowid, title, cwd) SELECT n, title, cwd FROM sessions WHERE id = ?1",
         )
-        .bind(node_id)
         .bind(session_id)
         .execute(&self.pool)
         .await?;
@@ -199,12 +117,13 @@ impl Db {
             return Ok(Vec::new());
         };
         // Each session's best line: bm25 is negative, lower is better.
-        let mut best: HashMap<(String, String), (f64, u64, String)> = HashMap::new();
+        let mut best: HashMap<String, (f64, u64, String)> = HashMap::new();
+        let mut sessions: HashMap<String, Session> = HashMap::new();
         let lines = sqlx::query(
-            "SELECT e.node_id, e.session_id, e.seq, e.kind, e.payload, bm25(search_text) AS rank
-             FROM search_text JOIN events e ON e.rowid = search_text.rowid
-             WHERE search_text MATCH ?1 AND (?2 = '' OR e.node_id = ?2)
-             ORDER BY rank LIMIT ?3",
+            "SELECT s.*, e.id & 4294967295 AS seq, e.body, m.rank AS score
+             FROM (SELECT rowid AS at, bm25(search_text) AS rank FROM search_text WHERE search_text MATCH ?1) m
+             JOIN events e ON e.id = m.at JOIN sessions s ON s.n = m.at >> 32
+             WHERE ?2 = '' OR s.node_id = ?2 ORDER BY score LIMIT ?3",
         )
         .bind(&q)
         .bind(node_id)
@@ -212,26 +131,16 @@ impl Db {
         .fetch_all(&self.pool)
         .await?;
         for r in &lines {
-            let mut key = (r.get::<String, _>("node_id"), r.get::<String, _>("session_id"));
-            // A line a resumed or forked session copied from another is credited to the
-            // session that wrote it, when the hub has it (phase item 15).
-            let payload = r.get::<String, _>("payload");
-            if let Some(origin) =
-                serde_json::from_str::<Value>(&payload).ok().and_then(|v| v["sessionId"].as_str().map(str::to_string))
-                && origin != key.1
-                && self.session(&key.0, &origin).await?.is_some()
-            {
-                key.1 = origin;
-            }
-            let rank: f64 = r.get("rank");
-            if best.get(&key).is_none_or(|b| rank < b.0) {
-                let text = searchable(&r.get::<String, _>("kind"), &payload).unwrap_or_default();
-                best.insert(key, (rank, r.get::<i64, _>("seq") as u64, snippet(&text, query)));
+            let (id, rank): (String, f64) = (r.get("id"), r.get("score"));
+            if best.get(&id).is_none_or(|b| rank < b.0) {
+                let text = words_of(&Event::decode(r.get::<&[u8], _>("body"))?).join("\n");
+                best.insert(id.clone(), (rank, r.get::<i64, _>("seq") as u64, snippet(&text, query)));
+                sessions.entry(id).or_insert_with(|| session_from(r));
             }
         }
         let titles = sqlx::query(
             "SELECT s.*, bm25(search_title) AS rank
-             FROM search_title JOIN sessions s ON s.rowid = search_title.rowid
+             FROM search_title JOIN sessions s ON s.n = search_title.rowid
              WHERE search_title MATCH ?1 AND (?2 = '' OR s.node_id = ?2)
              ORDER BY rank LIMIT ?3",
         )
@@ -240,10 +149,9 @@ impl Db {
         .bind(LINES)
         .fetch_all(&self.pool)
         .await?;
-        let mut sessions: HashMap<(String, String), Session> = HashMap::new();
         for r in &titles {
             let s = session_from(r);
-            let key = (s.node_id.clone(), s.id.clone());
+            let key = s.id.clone();
             let rank = r.get::<f64, _>("rank") * TITLE_WEIGHT;
             let e = best.entry(key.clone()).or_insert((rank, 0, String::new()));
             if rank < e.0 {
@@ -253,13 +161,7 @@ impl Db {
         }
         let mut ranked = Vec::new();
         for (key, (rank, seq, snippet)) in best {
-            let session = match sessions.remove(&key) {
-                Some(s) => s,
-                None => match self.session(&key.0, &key.1).await? {
-                    Some(s) => s,
-                    None => continue,
-                },
-            };
+            let Some(session) = sessions.remove(&key) else { continue };
             if !filter.matches(&session) {
                 continue;
             }
@@ -271,22 +173,18 @@ impl Db {
     }
 }
 
-/// Keeps the search index current, until the hub stops.
-pub async fn run_index(db: Db) {
-    loop {
-        match db.index_search().await {
-            Ok(n) if n as i64 >= BATCH => continue,
-            Ok(_) => {}
-            Err(e) => tracing::warn!(error = %format!("{e:#}"), "indexing for search failed"),
-        }
-        tokio::time::sleep(EVERY).await;
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use saarthi_proto::event::v1::Event;
+    use crate::record::testing::put;
+    use saarthi_proto::event::v2::{Fact, State, Title, fact::Body};
+    use serde_json::json;
+
+    async fn titled(db: &Db, node: &str, id: &str, text: &str) {
+        let title = Some(Title { text: text.into(), source: "ai-title".into() });
+        let body = Some(Body::State(State { title, ..Default::default() }));
+        db.said(node, id, 1, vec![Fact { body }]).await.unwrap();
+    }
 
     #[test]
     fn queries_take_every_word_and_the_last_as_a_prefix() {
@@ -304,39 +202,9 @@ mod tests {
         assert_eq!(snippet("short text", "nothing"), "short text");
     }
 
-    #[test]
-    fn only_prompts_and_replies_are_indexed() {
-        assert_eq!(
-            searchable("user", r#"{"message":{"content":"fix the parser"}}"#).as_deref(),
-            Some("fix the parser")
-        );
-        let reply = r#"{"message":{"content":[{"type":"thinking","thinking":"x"},{"type":"text","text":"Done."}]}}"#;
-        assert_eq!(searchable("assistant", reply).as_deref(), Some("Done."));
-        let result = r#"{"message":{"content":[{"type":"tool_result","content":"secret file"}]}}"#;
-        assert_eq!(searchable("user", result), None);
-        assert_eq!(searchable("user", r#"{"isMeta":true,"message":{"content":"injected"}}"#), None);
-        assert_eq!(
-            searchable("user", r#"{"isCompactSummary":true,"message":{"content":"This session is being continued"}}"#),
-            None
-        );
-        assert_eq!(searchable("system", r#"{"message":{"content":"x"}}"#), None);
-    }
-
-    fn line(seq: u64, session: &str, kind: &str, text: &str) -> Event {
-        let payload = if kind == "user" {
-            serde_json::json!({"type": "user", "uuid": format!("u{seq}"), "message": {"role": "user", "content": text}})
-        } else {
-            serde_json::json!({"type": "assistant", "uuid": format!("a{seq}"), "message": {"content": [{"type": "text", "text": text}]}})
-        };
-        Event {
-            seq,
-            session_id: session.into(),
-            time_ms: 1,
-            source: EventSource::Transcript.into(),
-            kind: kind.into(),
-            payload_json: payload.to_string(),
-            line_id: format!("l{seq}"),
-        }
+    fn line(kind: &str, text: &str) -> serde_json::Value {
+        let content = if kind == "user" { json!(text) } else { json!([{"type": "text", "text": text}]) };
+        json!({"type": kind, "message": {"role": kind, "content": content}})
     }
 
     #[tokio::test]
@@ -355,18 +223,28 @@ mod tests {
             };
             db.store_session(&node, &s).await.unwrap();
             if !title.is_empty() {
-                db.set_session_meta(&node, id, title, "ai", "main", "").await.unwrap();
+                titled(&db, &node, id, title).await;
             }
         }
-        for e in [
-            line(1, "old", "user", "fix the parser for tabs"),
-            line(2, "new", "user", "fix the parser for tabs"),
-            line(3, "new", "assistant", "Fixed: the parser now handles tabs."),
-            line(4, "titled", "user", "something else entirely"),
+        for (id, session, line) in [
+            ("1", "old", line("user", "fix the parser for tabs")),
+            ("2", "new", line("user", "fix the parser for tabs")),
+            ("3", "new", line("assistant", "Fixed: the parser now handles tabs.")),
+            ("4", "titled", line("user", "something else entirely")),
+            // Neither a tool's result nor a compaction's summary is searched (EXP-20261128-rjdjkt).
+            (
+                "5",
+                "titled",
+                json!({"type": "user", "message": {"content": [{"type": "tool_result", "content": "tabs"}]}}),
+            ),
+            (
+                "6",
+                "titled",
+                json!({"type": "user", "isCompactSummary": true, "message": {"content": "the parser, tabs"}}),
+            ),
         ] {
-            db.store_event(&node, &e).await.unwrap();
+            put(&db, &node, session, id, line).await;
         }
-        while db.index_search().await.unwrap() as i64 >= BATCH {}
 
         let all = crate::db::Filter::default();
         let hits = db.search("parse", &node, 10, now, &all).await.unwrap();
@@ -381,60 +259,19 @@ mod tests {
         let by = |l: &str| crate::db::Filter { launched_by: l.into(), ..Default::default() };
         assert_eq!(db.search("parser tabs", "", 10, now, &by("node:")).await.unwrap().len(), 2);
         assert!(db.search("parser tabs", "", 10, now, &by("client:")).await.unwrap().is_empty());
-        // A resumed copy's lines from "new" are credited to "new", its own to itself.
-        let copy = Session {
-            id: "copy".into(),
-            cwd: "/w/copy".into(),
-            started_ms: 1,
-            ended_ms: Some(399 * 86_400_000),
-            ..Default::default()
-        };
+        // What a fork inherits is found in the session that wrote it, its own in itself.
+        let copy = Session { id: "copy".into(), harness: "h".into(), started_ms: 1, ..Default::default() };
         db.store_session(&node, &copy).await.unwrap();
-        let mut copied = line(6, "copy", "user", "fix the parser for tabs");
-        copied.payload_json = copied.payload_json.replacen('{', r#"{"sessionId":"new","#, 1);
-        let mut own = line(7, "copy", "user", "now the spaces too");
-        own.payload_json = own.payload_json.replacen('{', r#"{"sessionId":"copy","#, 1);
-        for e in [copied, own] {
-            db.store_event(&node, &e).await.unwrap();
-        }
-        while db.index_search().await.unwrap() as i64 >= BATCH {}
+        db.inherit("copy", "new", 2).await.unwrap();
+        put(&db, &node, "copy", "2", line("user", "fix the parser for tabs")).await;
+        put(&db, &node, "copy", "7", line("user", "now the spaces too")).await;
         let ids: Vec<String> =
             db.search("parser tabs", "", 10, now, &all).await.unwrap().into_iter().map(|h| h.session.id).collect();
         assert!(!ids.contains(&"copy".to_string()), "{ids:?}");
-        assert_eq!(db.search("spaces", "", 10, now, &all).await.unwrap()[0].session.id, "copy");
+        let hit = &db.search("spaces", "", 10, now, &all).await.unwrap()[0];
+        assert_eq!((hit.session.id.as_str(), hit.seq), ("copy", 3));
         // A title that changes is found by its new words.
-        db.set_session_meta(&node, "old", "Tab handling", "ai", "main", "").await.unwrap();
+        titled(&db, &node, "old", "Tab handling").await;
         assert_eq!(db.search("handling", "", 10, now, &all).await.unwrap()[0].session.id, "old");
-    }
-
-    /// A compaction's summary is not found, and one indexed before the indexer left them out
-    /// is taken out by migration 0017 (EXP-20261128-rjdjkt).
-    #[tokio::test]
-    async fn a_compaction_summary_is_not_searched() {
-        let dir = tempfile::tempdir().unwrap();
-        let db = Db::open(&dir.path().join("hub.db")).await.unwrap();
-        let (node, _) = db.register_node("n", "0", 1).await.unwrap();
-        let s = Session { id: "s".into(), cwd: "/w/s".into(), started_ms: 1, ..Default::default() };
-        db.store_session(&node, &s).await.unwrap();
-        let mut summary = line(1, "s", "user", "This session is being continued, the parser rework");
-        summary.payload_json = summary.payload_json.replacen('{', r#"{"isCompactSummary":true,"#, 1);
-        db.store_event(&node, &summary).await.unwrap();
-        db.store_event(&node, &line(2, "s", "user", "now the parser tests")).await.unwrap();
-        while db.index_search().await.unwrap() as i64 >= BATCH {}
-        let all = crate::db::Filter::default();
-        assert!(db.search("continued", "", 10, 1, &all).await.unwrap().is_empty());
-        assert_eq!(db.search("parser", "", 10, 1, &all).await.unwrap().len(), 1);
-
-        // As an older hub indexed it, then the migration.
-        sqlx::query("INSERT INTO search_text (rowid, body) SELECT rowid, 'This session is being continued' FROM events WHERE seq = 1")
-            .execute(&db.pool)
-            .await
-            .unwrap();
-        assert_eq!(db.search("continued", "", 10, 1, &all).await.unwrap().len(), 1);
-        sqlx::raw_sql(include_str!("../migrations/0017_unindex_compact_summaries.sql"))
-            .execute(&db.pool)
-            .await
-            .unwrap();
-        assert!(db.search("continued", "", 10, 1, &all).await.unwrap().is_empty());
     }
 }

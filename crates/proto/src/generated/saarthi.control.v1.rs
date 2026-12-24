@@ -189,8 +189,8 @@ pub struct AwaitTurnResponse {
     /// false: the timeout passed; ask again with `seq`
     #[prost(bool, tag = "1")]
     pub done: bool,
-    /// How the turn ended: "stopped" (Claude finished), "interrupted", "killed", or "ended"
-    /// (the session itself ended).
+    /// How the turn ended: "stopped" (Claude finished), "interrupted", "killed", "error" (the API
+    /// refused it) or "ended" (the session itself ended). Everything the turn said is stored by then.
     #[prost(string, tag = "2")]
     pub end: ::prost::alloc::string::String,
     /// Claude's last reply, whole, when it stopped
@@ -201,6 +201,9 @@ pub struct AwaitTurnResponse {
     pub seq: u64,
     #[prost(int64, tag = "5")]
     pub time_ms: i64,
+    /// what the API said, when it refused
+    #[prost(string, tag = "6")]
+    pub error: ::prost::alloc::string::String,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct StreamSessionRequest {
@@ -611,6 +614,9 @@ pub struct StatsGroup {
     pub first_ms: i64,
     #[prost(int64, tag = "20")]
     pub last_ms: i64,
+    /// Turns that another session's message began: in `active_ms`, and in nothing else of the turns'.
+    #[prost(uint32, tag = "21")]
+    pub peer_turns: u32,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct StatsResponse {

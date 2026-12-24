@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use saarthi_proto::control::v1::{ServiceResponsePart, Update};
-use saarthi_proto::event::v1::{Event, LaunchProfile};
+use saarthi_proto::event::v1::LaunchProfile;
 use saarthi_proto::node::v2::{
     Command, CommandResult, ExecIn, ExecOut, HubMessage, OpenExec, OpenService, OpenTerminal, ServiceDown,
     ServiceRequestHead, TerminalIn, TerminalOut, command, hub_message,
@@ -15,6 +15,8 @@ use saarthi_proto::node::v2::{
 use tokio::sync::{Mutex, broadcast, mpsc, oneshot};
 use tokio::time::Instant;
 use tonic::Status;
+
+use crate::record::Stored;
 
 /// How long a client waits for a node to act on a command.
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(15);
@@ -76,8 +78,8 @@ pub struct Live {
     execs: Mutex<HashMap<String, PendingExec>>,
     links: AtomicU64,
     updates: broadcast::Sender<Update>,
-    /// Newly stored events with their node id, for session streams.
-    events: broadcast::Sender<(String, Event)>,
+    /// Newly stored events, for session streams.
+    events: broadcast::Sender<Arc<Stored>>,
     /// Forks under way (ADR-0087): the node a fork was sent to may read the source session's
     /// transcript, by (that node, the source's node, the source session), until the time.
     forks: std::sync::Mutex<HashMap<(String, String, String), i64>>,
@@ -383,11 +385,11 @@ impl Live {
         self.updates.subscribe()
     }
 
-    pub fn publish_event(&self, node_id: &str, event: Event) {
-        let _ = self.events.send((node_id.to_string(), event));
+    pub fn publish_event(&self, event: Arc<Stored>) {
+        let _ = self.events.send(event);
     }
 
-    pub fn subscribe_events(&self) -> broadcast::Receiver<(String, Event)> {
+    pub fn subscribe_events(&self) -> broadcast::Receiver<Arc<Stored>> {
         self.events.subscribe()
     }
 }

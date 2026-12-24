@@ -249,12 +249,13 @@ message AwaitTurnRequest {
 
 message AwaitTurnResponse {
   bool done = 1;                // false: the timeout passed; ask again with `seq`
-  // How the turn ended: "stopped" (Claude finished), "interrupted", "killed", or "ended"
-  // (the session itself ended).
+  // How the turn ended: "stopped" (Claude finished), "interrupted", "killed", "error" (the API
+  // refused it) or "ended" (the session itself ended). Everything the turn said is stored by then.
   string end = 2;
   string reply = 3;             // Claude's last reply, whole, when it stopped
   uint64 seq = 4;               // the end's seq, the after_seq for the next turn
   int64 time_ms = 5;
+  string error = 6;             // what the API said, when it refused
 }
 
 message StreamSessionRequest {
@@ -489,6 +490,8 @@ message StatsGroup {
   uint64 tool_uses = 18;
   int64 first_ms = 19;
   int64 last_ms = 20;
+  // Turns that another session's message began: in `active_ms`, and in nothing else of the turns'.
+  uint32 peer_turns = 21;
 }
 
 message StatsResponse {

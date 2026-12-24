@@ -219,11 +219,10 @@ async fn main() -> Result<()> {
         let first = every.min(std::time::Duration::from_secs(5 * 60));
         tokio::spawn(saarthi_hub::run_usage_probes(hub.clone(), node, every, first));
     }
-    tokio::spawn(saarthi_hub::search::run_index(hub.db.clone()));
     if let Some(days) = cli.retain_days {
         tracing::info!(days, "dropping transcripts of sessions ended longer ago");
-        tokio::spawn(saarthi_hub::keep::run_retention(hub.db.clone(), days));
     }
+    tokio::spawn(saarthi_hub::keep::run_retention(hub.db.clone(), cli.retain_days));
     // Who called the hub, written every minute (phase item 19).
     let activity = hub.activity.clone();
     tokio::spawn(async move {

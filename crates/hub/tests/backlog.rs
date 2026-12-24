@@ -76,13 +76,13 @@ async fn a_large_backlog_is_resent_on_one_link() {
     let mut c = ControlServiceClient::connect(format!("http://{addr}")).await.unwrap();
     // Watch first, then wait for the node: any disconnect after it joined shows here.
     let mut watch = c.watch(req(WatchRequest::default())).await.unwrap().into_inner();
-    let node_id = loop {
+    loop {
         let nodes = c.list_nodes(req(ListNodesRequest {})).await.unwrap().into_inner().nodes;
-        if let Some(n) = nodes.into_iter().find(|n| n.connected) {
-            break n.id;
+        if nodes.iter().any(|n| n.connected) {
+            break;
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
-    };
+    }
     let dropped = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     tokio::spawn({
         let dropped = dropped.clone();
@@ -100,7 +100,7 @@ async fn a_large_backlog_is_resent_on_one_link() {
     let db = Db::open(&db_path).await.unwrap();
     let mut stored = 0;
     for _ in 0..600 {
-        stored = db.session_events(&node_id, "s1", 0, EVENTS as i64 + 1).await.unwrap().len();
+        stored = db.session_events("s1", 0, EVENTS + 1).await.unwrap().len();
         if stored == EVENTS {
             break;
         }
@@ -168,7 +168,7 @@ async fn resend_rate() {
         async move {
             let deadline = std::time::Instant::now() + Duration::from_secs(600);
             while std::time::Instant::now() < deadline {
-                let n: i64 = sqlx::query_scalar("SELECT count(*) FROM events WHERE line_id = ?1")
+                let n: i64 = sqlx::query_scalar("SELECT count(*) FROM records WHERE name = ?1")
                     .bind(id)
                     .fetch_one(&pool)
                     .await

@@ -3,13 +3,10 @@
 
 use std::path::Path;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use saarthi_proto::control::v1::ClaudeToken;
-use saarthi_proto::event::v1::{
-    Event, EventSource, HealthSample, Launch, Metric, PendingKind, PendingRequest, ReleaseReason, Session,
-    SessionStatus,
-};
-use saarthi_proto::event::v2::Caps;
+use saarthi_proto::event::v1::{HealthSample, Launch, Metric, PendingKind, PendingRequest, Session, SessionStatus};
+use saarthi_proto::event::v2::{Caps, RequestKind};
 use saarthi_proto::prost::Message;
 use sqlx::Row;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePoolOptions, SqliteRow};
@@ -30,19 +27,6 @@ pub struct NodeRow {
     pub tailnet_peer: String,
     /// The app it is embedded in, `client:<name>`; empty for a person's machine.
     pub app: String,
-}
-
-/// How an event ends a turn (phase PHS-20261126-f3e51h item 13): `stopped` (the Stop hook),
-/// `interrupted` or `killed` (the daemon's, as no Stop hook fires then), `ended` (the
-/// session's SessionEnd hook); `None` for any other event.
-pub fn turn_end(e: &Event) -> Option<&'static str> {
-    match (e.source(), e.kind.as_str()) {
-        (EventSource::Hook, "Stop") => Some("stopped"),
-        (EventSource::Hook, "SessionEnd") => Some("ended"),
-        (EventSource::Daemon, "interrupted") => Some("interrupted"),
-        (EventSource::Daemon, "killed") => Some("killed"),
-        _ => None,
-    }
 }
 
 /// A session's one id, for one the hub starts; a node makes such for one it finds.
@@ -71,6 +55,17 @@ impl Db {
             .connect_with(options)
             .await
             .with_context(|| format!("opening {}", path.display()))?;
+        // The record from before events v2 is read once, into a new file.
+        let before: bool =
+            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM pragma_table_info('events') WHERE name = 'payload')")
+                .fetch_one(&pool)
+                .await?;
+        if before {
+            bail!(
+                "{0} is an older hub's: with the hub stopped, run `saarthi-hub migrate-v1 {0} <new file>` and start the hub on the new file",
+                path.display()
+            );
+        }
         sqlx::migrate!("./migrations").run(&pool).await.context("migrating")?;
         let deleted: Vec<(String, String)> =
             sqlx::query_as("SELECT node_id, session_id FROM deleted_sessions").fetch_all(&pool).await?;
@@ -91,11 +86,9 @@ impl Db {
         .bind(now_ms)
         .fetch_one(&self.pool)
         .await?;
-        let last: Option<i64> = sqlx::query_scalar("SELECT MAX(seq) FROM events WHERE node_id = ?1")
-            .bind(&id)
-            .fetch_one(&self.pool)
-            .await?;
-        Ok((id, last.unwrap_or(0) as u64))
+        let last: i64 =
+            sqlx::query_scalar("SELECT last_seq FROM nodes WHERE id = ?1").bind(&id).fetch_one(&self.pool).await?;
+        Ok((id, last as u64))
     }
 
     /// Records the app a node is embedded in, `client:<name>`, or none (phase item 16).
@@ -129,142 +122,6 @@ impl Db {
             .execute(&self.pool)
             .await?;
         Ok(())
-    }
-
-    /// Stores an event unless the node sent it before: the same seq, or the same line of
-    /// the session under another seq. True when it was new.
-    pub async fn store_event(&self, node_id: &str, e: &Event) -> Result<bool> {
-        if self.is_deleted(node_id, &e.session_id) {
-            return Ok(false);
-        }
-        let done = sqlx::query(
-            "INSERT INTO events (node_id, seq, session_id, time_ms, source, kind, payload, line_id)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) ON CONFLICT DO NOTHING",
-        )
-        .bind(node_id)
-        .bind(e.seq as i64)
-        .bind(&e.session_id)
-        .bind(e.time_ms)
-        .bind(e.source().as_str_name())
-        .bind(&e.kind)
-        .bind(&e.payload_json)
-        .bind((!e.line_id.is_empty()).then_some(&e.line_id))
-        .execute(&self.pool)
-        .await?;
-        Ok(done.rows_affected() == 1)
-    }
-
-    /// A session's stored events after a seq, oldest first, at most `limit`.
-    pub async fn session_events(
-        &self,
-        node_id: &str,
-        session_id: &str,
-        after_seq: u64,
-        limit: i64,
-    ) -> Result<Vec<Event>> {
-        let rows = sqlx::query(
-            "SELECT seq, session_id, time_ms, source, kind, payload, line_id FROM events
-             WHERE node_id = ?1 AND session_id = ?2 AND seq > ?3 ORDER BY seq LIMIT ?4",
-        )
-        .bind(node_id)
-        .bind(session_id)
-        .bind(after_seq as i64)
-        .bind(limit)
-        .fetch_all(&self.pool)
-        .await?;
-        Ok(rows.iter().map(event_from).collect())
-    }
-
-    /// How much the hub holds of a session: events, their bytes, transcript lines, and the
-    /// times of the first and last.
-    pub async fn session_about(&self, node_id: &str, session_id: &str) -> Result<(u64, u64, u64, i64, i64)> {
-        let r = sqlx::query(
-            "SELECT count(*) AS n, coalesce(sum(length(payload)), 0) AS bytes,
-                    coalesce(sum(source = ?3), 0) AS lines,
-                    coalesce(min(time_ms), 0) AS first, coalesce(max(time_ms), 0) AS last
-             FROM events WHERE node_id = ?1 AND session_id = ?2",
-        )
-        .bind(node_id)
-        .bind(session_id)
-        .bind(EventSource::Transcript.as_str_name())
-        .fetch_one(&self.pool)
-        .await?;
-        Ok((
-            r.get::<i64, _>("n") as u64,
-            r.get::<i64, _>("bytes") as u64,
-            r.get::<i64, _>("lines") as u64,
-            r.get("first"),
-            r.get("last"),
-        ))
-    }
-
-    /// The uuid of the last transcript line the hub holds of a session, empty when none.
-    pub async fn last_line_id(&self, node_id: &str, session_id: &str) -> Result<String> {
-        let id: Option<String> = sqlx::query_scalar(
-            "SELECT line_id FROM events WHERE node_id = ?1 AND session_id = ?2 AND source = ?3 AND line_id IS NOT NULL
-             ORDER BY seq DESC LIMIT 1",
-        )
-        .bind(node_id)
-        .bind(session_id)
-        .bind(EventSource::Transcript.as_str_name())
-        .fetch_optional(&self.pool)
-        .await?;
-        Ok(id.unwrap_or_default())
-    }
-
-    /// Whether the hub holds the transcript line `line_id` of a session.
-    pub async fn has_line(&self, node_id: &str, session_id: &str, line_id: &str) -> Result<bool> {
-        Ok(sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM events WHERE node_id = ?1 AND session_id = ?2 AND line_id = ?3)",
-        )
-        .bind(node_id)
-        .bind(session_id)
-        .bind(line_id)
-        .fetch_one(&self.pool)
-        .await?)
-    }
-
-    /// Where a page of a session's record starts that ends before `before_seq` (0: at its
-    /// end) and holds `lines` transcript lines: the seq of the first of them, or 0 when
-    /// there are no more than that, so the page is the whole rest.
-    pub async fn page_start(&self, node_id: &str, session_id: &str, before_seq: u64, lines: u32) -> Result<u64> {
-        let before = if before_seq == 0 { i64::MAX } else { before_seq as i64 };
-        let start: Option<i64> = sqlx::query_scalar(
-            "SELECT seq FROM events
-             WHERE node_id = ?1 AND session_id = ?2 AND source = ?3 AND seq < ?4
-             ORDER BY seq DESC LIMIT 1 OFFSET ?5",
-        )
-        .bind(node_id)
-        .bind(session_id)
-        .bind(EventSource::Transcript.as_str_name())
-        .bind(before)
-        .bind(i64::from(lines.max(1)) - 1)
-        .fetch_optional(&self.pool)
-        .await?;
-        Ok(start.unwrap_or(0) as u64)
-    }
-
-    /// The node's latest reports on a session from before `seq` that a page starting there
-    /// still needs: its usage totals, its context and its queue, oldest first.
-    pub async fn page_seeds(&self, node_id: &str, session_id: &str, seq: u64) -> Result<Vec<Event>> {
-        let mut seeds = Vec::new();
-        for kind in ["usage", "context", "queue"] {
-            let row = sqlx::query(
-                "SELECT seq, session_id, time_ms, source, kind, payload, line_id FROM events
-                 WHERE node_id = ?1 AND session_id = ?2 AND source = ?3 AND kind = ?4 AND seq < ?5
-                 ORDER BY seq DESC LIMIT 1",
-            )
-            .bind(node_id)
-            .bind(session_id)
-            .bind(EventSource::Daemon.as_str_name())
-            .bind(kind)
-            .bind(seq as i64)
-            .fetch_optional(&self.pool)
-            .await?;
-            seeds.extend(row.as_ref().map(event_from));
-        }
-        seeds.sort_by_key(|e| e.seq);
-        Ok(seeds)
     }
 
     /// A node's health samples since a time, oldest first.
@@ -316,31 +173,20 @@ impl Db {
         Ok(if taken || s.id.is_empty() { new_session_id() } else { s.id.clone() })
     }
 
-    /// The id of the session a node's harness calls `own`, on that node first; `own` when the hub has
-    /// none.
-    pub async fn session_called(&self, node_id: &str, own: &str) -> Result<String> {
-        let id: Option<String> =
-            sqlx::query_scalar("SELECT id FROM sessions WHERE harness_session = ?2 ORDER BY node_id <> ?1 LIMIT 1")
-                .bind(node_id)
-                .bind(own)
-                .fetch_optional(&self.pool)
-                .await?;
-        Ok(id.unwrap_or_else(|| own.to_string()))
-    }
-
     /// Stores a session; true when this update ends a session the hub had as live, which
     /// is when a person is told it ended (ADR-0029).
     pub async fn store_session(&self, node_id: &str, s: &Session) -> Result<bool> {
         if self.is_deleted(node_id, &s.id) {
             return Ok(false);
         }
-        let was_live: Option<(Option<i64>,)> =
-            sqlx::query_as("SELECT ended_ms FROM sessions WHERE node_id = ?1 AND id = ?2")
+        // One with no harness is there only for the events that came before it.
+        let known: Option<(Option<i64>, String)> =
+            sqlx::query_as("SELECT ended_ms, cwd FROM sessions WHERE node_id = ?1 AND id = ?2 AND harness <> ''")
                 .bind(node_id)
                 .bind(&s.id)
                 .fetch_optional(&self.pool)
                 .await?;
-        let just_ended = s.ended_ms.is_some() && matches!(was_live, Some((None,)));
+        let just_ended = s.ended_ms.is_some() && matches!(known, Some((None, _)));
         sqlx::query(
             "INSERT INTO sessions (node_id, id, harness, cwd, transcript_path, launch, pid, account_label, status,
                                    started_ms, ended_ms, profile, claude_token, launched_by, labels, permission_mode, prompt_suggestion, background_tasks, harness_session, caps)
@@ -348,8 +194,8 @@ impl Db {
                      COALESCE((SELECT launched_by FROM launches WHERE node_id = ?1 AND session_id = ?2),
                               'node:' || COALESCE((SELECT name FROM nodes WHERE id = ?1), '')),
                      COALESCE((SELECT labels FROM launches WHERE node_id = ?1 AND session_id = ?2), '{}'), ?14, ?15, ?16, ?17, ?18)
-             ON CONFLICT (node_id, id) DO UPDATE SET
-               harness = excluded.harness, cwd = excluded.cwd, transcript_path = excluded.transcript_path,
+             ON CONFLICT (id) DO UPDATE SET
+               harness = excluded.harness, harness_session = excluded.harness_session, cwd = excluded.cwd, transcript_path = excluded.transcript_path,
                launch = excluded.launch, pid = excluded.pid, account_label = excluded.account_label,
                status = excluded.status, started_ms = excluded.started_ms, ended_ms = excluded.ended_ms,
                profile = excluded.profile,
@@ -358,6 +204,8 @@ impl Db {
                permission_mode = CASE WHEN excluded.permission_mode <> '' THEN excluded.permission_mode
                                       ELSE permission_mode END,
                prompt_suggestion = excluded.prompt_suggestion,
+               launched_by = CASE WHEN launched_by = '' THEN excluded.launched_by ELSE launched_by END,
+               labels = CASE WHEN launched_by = '' THEN excluded.labels ELSE labels END,
                background_tasks = excluded.background_tasks,
                caps = CASE WHEN length(excluded.caps) > 0 THEN excluded.caps ELSE caps END",
             // claude_token is set by `set_session_claude_token` when the hub starts or resumes
@@ -388,11 +236,19 @@ impl Db {
         .await?;
         // A token the node reports (started at its terminal, or switched there): from the
         // session's start when it is the first the hub knows, else from now.
-        let first = was_live.is_none();
+        let first = known.is_none();
+        if known.is_none_or(|(_, cwd)| cwd != s.cwd) {
+            self.index_title(&s.id).await?;
+        }
         let at = if first { s.started_ms } else { crate::node_service::now_ms() };
         self.note_account(node_id, &s.id, &s.claude_token, at).await?;
         // Labelled by the rules for its directory (ADR-0088), once, when first stored.
         if first {
+            sqlx::query("DELETE FROM launches WHERE node_id = ?1 AND session_id = ?2")
+                .bind(node_id)
+                .bind(&s.id)
+                .execute(&self.pool)
+                .await?;
             self.label_by_rules(node_id, &s.id, &s.cwd).await?;
         }
         Ok(just_ended)
@@ -413,87 +269,32 @@ impl Db {
         Ok(())
     }
 
-    pub async fn store_pending(&self, node_id: &str, p: &PendingRequest) -> Result<()> {
-        if self.is_deleted(node_id, &p.session_id) {
-            return Ok(());
-        }
-        sqlx::query(
-            "INSERT INTO pending (node_id, id, session_id, kind, tool_name, tool_input, created_ms)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) ON CONFLICT DO NOTHING",
-        )
-        .bind(node_id)
-        .bind(&p.id)
-        .bind(&p.session_id)
-        .bind(p.kind().as_str_name())
-        .bind(&p.tool_name)
-        .bind(&p.tool_input_json)
-        .bind(p.created_ms)
-        .execute(&self.pool)
-        .await?;
-        Ok(())
+    /// The requests the hub has open of a node that no longer holds them, as it says when it registers:
+    /// each with its session. How they ended is unknown.
+    pub async fn requests_gone(&self, node_id: &str, held: &[PendingRequest]) -> Result<Vec<(String, String)>> {
+        let open: Vec<(String, String)> =
+            sqlx::query_as("SELECT id, session_id FROM requests WHERE node_id = ?1 AND closed_ms IS NULL")
+                .bind(node_id)
+                .fetch_all(&self.pool)
+                .await?;
+        Ok(open.into_iter().filter(|(id, _)| !held.iter().any(|p| p.id == *id)).collect())
     }
 
-    pub async fn close_pending(&self, node_id: &str, id: &str, reason: ReleaseReason, now_ms: i64) -> Result<()> {
-        sqlx::query(
-            "UPDATE pending SET closed_ms = ?3, reason = ?4
-             WHERE node_id = ?1 AND id = ?2 AND closed_ms IS NULL",
-        )
-        .bind(node_id)
-        .bind(id)
-        .bind(now_ms)
-        .bind(reason.as_str_name())
-        .execute(&self.pool)
-        .await?;
-        Ok(())
-    }
-
-    /// After a (re)connect the node's list of held requests is the truth: stores the ones the
-    /// hub missed and closes the ones the node no longer holds, returning those ids. How they
-    /// ended is unknown.
-    pub async fn sync_pending(&self, node_id: &str, held: &[PendingRequest], now_ms: i64) -> Result<Vec<String>> {
-        for p in held {
-            self.store_pending(node_id, p).await?;
-        }
-        let open: Vec<String> = sqlx::query_scalar("SELECT id FROM pending WHERE node_id = ?1 AND closed_ms IS NULL")
-            .bind(node_id)
-            .fetch_all(&self.pool)
-            .await?;
-        let gone: Vec<String> = open.into_iter().filter(|id| !held.iter().any(|p| &p.id == id)).collect();
-        for id in &gone {
-            self.close_pending(node_id, id, ReleaseReason::Unspecified, now_ms).await?;
-        }
-        Ok(gone)
-    }
-
-    pub async fn record_resolution(&self, node_id: &str, id: &str, json: &str) -> Result<()> {
-        sqlx::query("UPDATE pending SET resolution = ?3 WHERE node_id = ?1 AND id = ?2")
-            .bind(node_id)
+    /// Who decided a request and how, for the fact that closes it.
+    pub async fn record_resolution(&self, id: &str, by: &str, decision: &str) -> Result<()> {
+        sqlx::query("UPDATE requests SET by = ?2, decision = ?3 WHERE id = ?1")
             .bind(id)
-            .bind(json)
+            .bind(by)
+            .bind(decision)
             .execute(&self.pool)
             .await?;
         Ok(())
     }
 
-    /// When the turn ending at event `seq` began: the session's last prompt submitted before it.
-    pub async fn turn_started(&self, node_id: &str, session_id: &str, seq: u64) -> Result<Option<i64>> {
-        Ok(sqlx::query_scalar(
-            "SELECT time_ms FROM events
-             WHERE node_id = ?1 AND session_id = ?2 AND source = ?3 AND kind = 'UserPromptSubmit' AND seq < ?4
-             ORDER BY seq DESC LIMIT 1",
-        )
-        .bind(node_id)
-        .bind(session_id)
-        .bind(EventSource::Hook.as_str_name())
-        .bind(seq as i64)
-        .fetch_optional(&self.pool)
-        .await?)
-    }
-
     /// The open request `id` on a node, if there is one.
     pub async fn open_pending(&self, node_id: &str, id: &str) -> Result<Option<PendingRequest>> {
         let row = sqlx::query(
-            "SELECT id, session_id, kind, tool_name, tool_input, created_ms FROM pending
+            "SELECT id, session_id, kind, tool, input, created_ms FROM requests
              WHERE node_id = ?1 AND id = ?2 AND closed_ms IS NULL",
         )
         .bind(node_id)
@@ -506,7 +307,7 @@ impl Db {
     /// Every open request, oldest first, with its node id.
     pub async fn open_pendings(&self) -> Result<Vec<(String, PendingRequest)>> {
         let rows = sqlx::query(
-            "SELECT node_id, id, session_id, kind, tool_name, tool_input, created_ms FROM pending
+            "SELECT node_id, id, session_id, kind, tool, input, created_ms FROM requests
              WHERE closed_ms IS NULL ORDER BY created_ms",
         )
         .fetch_all(&self.pool)
@@ -862,26 +663,30 @@ impl Db {
         Ok(rows.iter().map(session_from).collect())
     }
 
-    /// Sessions started before `before_ms`, newest first, at most `limit`: only those with a
-    /// transcript line, since one without (a tool's throwaway run that kept none) has no
-    /// conversation to show or resume.
-    pub async fn history(&self, node_id: &str, before_ms: i64, limit: i64, filter: &Filter) -> Result<Vec<Session>> {
+    /// Sessions started before `before_ms`, newest first, at most `limit`, each with its first prompt and
+    /// its token totals by model: only those that ever had a line, since one without (a tool's throwaway
+    /// run that kept none) has no conversation to show or resume.
+    pub async fn history(
+        &self,
+        node_id: &str,
+        before_ms: i64,
+        limit: i64,
+        filter: &Filter,
+    ) -> Result<Vec<(Session, String, String)>> {
         let rows = sqlx::query(concat!(
-            "SELECT * FROM sessions s WHERE (?1 = '' OR node_id = ?1) AND started_ms < ?2
-               AND EXISTS (SELECT 1 FROM events e WHERE e.node_id = s.node_id
-                           AND e.session_id = s.id AND e.source = ?4) AND ",
-            filter_sql!("5", "6"),
+            "SELECT * FROM sessions s WHERE (?1 = '' OR node_id = ?1) AND started_ms < ?2 AND lines > 0
+               AND harness <> '' AND ",
+            filter_sql!("4", "5"),
             " ORDER BY started_ms DESC LIMIT ?3",
         ))
         .bind(node_id)
         .bind(before_ms)
         .bind(limit)
-        .bind(EventSource::Transcript.as_str_name())
         .bind(&filter.launched_by)
         .bind(serde_json::to_string(&filter.labels)?)
         .fetch_all(&self.pool)
         .await?;
-        Ok(rows.iter().map(session_from).collect())
+        Ok(rows.iter().map(|r| (session_from(r), r.get("first_prompt"), r.get("usage"))).collect())
     }
 
     /// One session as stored.
@@ -892,162 +697,6 @@ impl Db {
             .fetch_optional(&self.pool)
             .await?;
         Ok(row.as_ref().map(session_from))
-    }
-
-    /// A session's first `n` transcript `user` lines that may hold its first prompt: not a
-    /// tool's result, not text injected for the model (`isMeta`), not a compaction's summary
-    /// (`isCompactSummary`, which opens a session resumed from a compacted one), and no longer than
-    /// `max_bytes`. Tool results are `user` lines too and can run to megabytes (a
-    /// screenshot, a whole file), which once made a page of history too big for the app.
-    pub async fn opening(&self, node_id: &str, session_id: &str, n: i64, max_bytes: i64) -> Result<Vec<Event>> {
-        let rows = sqlx::query(
-            "SELECT seq, session_id, time_ms, source, kind, payload, line_id FROM events
-             WHERE node_id = ?1 AND session_id = ?2 AND source = ?3 AND kind = 'user'
-               AND length(payload) <= ?5
-               AND CASE WHEN json_valid(payload) THEN
-                     coalesce(json_extract(payload, '$.isMeta'), 0) = 0
-                     AND coalesce(json_extract(payload, '$.isCompactSummary'), 0) = 0
-                     AND coalesce(json_extract(payload, '$.message.content[0].type'), '') <> 'tool_result'
-                   ELSE 0 END
-             ORDER BY seq LIMIT ?4",
-        )
-        .bind(node_id)
-        .bind(session_id)
-        .bind(EventSource::Transcript.as_str_name())
-        .bind(n)
-        .bind(max_bytes)
-        .fetch_all(&self.pool)
-        .await?;
-        Ok(rows.iter().map(event_from).collect())
-    }
-
-    /// The opening of Claude's latest reply in a session, from its latest assistant line that
-    /// has text; empty when there is none.
-    pub async fn last_reply(&self, node_id: &str, session_id: &str) -> Result<String> {
-        const PREVIEW: usize = 280;
-        let flat = self.last_reply_text(node_id, session_id).await?.split_whitespace().collect::<Vec<_>>().join(" ");
-        Ok(match flat.char_indices().nth(PREVIEW) {
-            Some((at, _)) => format!("{}…", &flat[..at]),
-            None => flat,
-        })
-    }
-
-    /// The whole text of a session's latest assistant line that has text.
-    pub async fn last_reply_text(&self, node_id: &str, session_id: &str) -> Result<String> {
-        let payload: Option<String> = sqlx::query_scalar(
-            "SELECT payload FROM events
-             WHERE node_id = ?1 AND session_id = ?2 AND source = ?3 AND kind = 'assistant'
-               AND payload LIKE '%\"type\":\"text\"%'
-             ORDER BY seq DESC LIMIT 1",
-        )
-        .bind(node_id)
-        .bind(session_id)
-        .bind(EventSource::Transcript.as_str_name())
-        .fetch_optional(&self.pool)
-        .await?;
-        let v: serde_json::Value = payload.and_then(|p| serde_json::from_str(&p).ok()).unwrap_or_default();
-        Ok(v["message"]["content"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|b| b["type"] == "text")
-            .filter_map(|b| b["text"].as_str())
-            .collect::<Vec<_>>()
-            .join("\n\n"))
-    }
-
-    /// The seq of a session's latest prompt (its `UserPromptSubmit` hook), 0 if none.
-    pub async fn latest_prompt_seq(&self, node_id: &str, session_id: &str) -> Result<u64> {
-        let seq: Option<i64> = sqlx::query_scalar(
-            "SELECT max(seq) FROM events WHERE node_id = ?1 AND session_id = ?2 AND source = ?3 AND kind = 'UserPromptSubmit'",
-        )
-        .bind(node_id)
-        .bind(session_id)
-        .bind(EventSource::Hook.as_str_name())
-        .fetch_one(&self.pool)
-        .await?;
-        Ok(seq.unwrap_or(0) as u64)
-    }
-
-    /// The first event after `after_seq` that ends a turn of the session (see [`turn_end`]).
-    pub async fn turn_end_after(&self, node_id: &str, session_id: &str, after_seq: u64) -> Result<Option<Event>> {
-        let row = sqlx::query(
-            "SELECT seq, session_id, time_ms, source, kind, payload, line_id FROM events
-             WHERE node_id = ?1 AND session_id = ?2 AND seq > ?3
-               AND ((source = ?4 AND kind IN ('Stop', 'SessionEnd')) OR (source = ?5 AND kind IN ('interrupted', 'killed')))
-             ORDER BY seq LIMIT 1",
-        )
-        .bind(node_id)
-        .bind(session_id)
-        .bind(after_seq as i64)
-        .bind(EventSource::Hook.as_str_name())
-        .bind(EventSource::Daemon.as_str_name())
-        .fetch_optional(&self.pool)
-        .await?;
-        Ok(row.as_ref().map(event_from))
-    }
-
-    /// A session's title, where it came from and its git branch, from a `meta` event; the
-    /// session as it now stands, if the hub has it.
-    pub async fn set_session_meta(
-        &self,
-        node_id: &str,
-        session_id: &str,
-        title: &str,
-        source: &str,
-        branch: &str,
-        parent_id: &str,
-    ) -> Result<Option<Session>> {
-        sqlx::query("UPDATE sessions SET title = ?3, title_source = ?4, git_branch = ?5, parent_id = ?6 WHERE node_id = ?1 AND id = ?2")
-            .bind(node_id)
-            .bind(session_id)
-            .bind(title)
-            .bind(source)
-            .bind(branch)
-            .bind(parent_id)
-            .execute(&self.pool)
-            .await?;
-        self.index_title(node_id, session_id).await?;
-        self.session(node_id, session_id).await
-    }
-
-    /// A page of a session's transcript lines as the node sent them, after `after_seq`, in
-    /// order: each with its seq, to ask for the next page from.
-    pub async fn transcript(
-        &self,
-        node_id: &str,
-        session_id: &str,
-        after_seq: i64,
-        limit: i64,
-    ) -> Result<Vec<(i64, String)>> {
-        let rows: Vec<(i64, String)> = sqlx::query_as(
-            "SELECT seq, payload FROM events
-             WHERE node_id = ?1 AND session_id = ?2 AND source = ?3 AND seq > ?4
-             ORDER BY seq LIMIT ?5",
-        )
-        .bind(node_id)
-        .bind(session_id)
-        .bind(EventSource::Transcript.as_str_name())
-        .bind(after_seq)
-        .bind(limit)
-        .fetch_all(&self.pool)
-        .await?;
-        Ok(rows)
-    }
-
-    /// The payload of a session's latest daemon `usage` event: its totals by model.
-    pub async fn last_usage(&self, node_id: &str, session_id: &str) -> Result<Option<String>> {
-        let row = sqlx::query(
-            "SELECT payload FROM events
-             WHERE node_id = ?1 AND session_id = ?2 AND source = ?3 AND kind = 'usage'
-             ORDER BY seq DESC LIMIT 1",
-        )
-        .bind(node_id)
-        .bind(session_id)
-        .bind(EventSource::Daemon.as_str_name())
-        .fetch_optional(&self.pool)
-        .await?;
-        Ok(row.map(|r| r.get("payload")))
     }
 
     pub async fn add_push_endpoint(&self, client: &str, endpoint: &str, now_ms: i64) -> Result<()> {
@@ -1088,17 +737,6 @@ impl Db {
             .await?)
     }
 
-    /// Every stored seq for a node, in order.
-    pub async fn event_seqs(&self, node_name: &str) -> Result<Vec<u64>> {
-        let seqs: Vec<i64> = sqlx::query_scalar(
-            "SELECT seq FROM events JOIN nodes ON nodes.id = events.node_id WHERE nodes.name = ?1 ORDER BY seq",
-        )
-        .bind(node_name)
-        .fetch_all(&self.pool)
-        .await?;
-        Ok(seqs.into_iter().map(|s| s as u64).collect())
-    }
-
     /// Session ids stored for a node.
     pub async fn session_ids(&self, node_name: &str) -> Result<Vec<String>> {
         Ok(sqlx::query_scalar(
@@ -1114,22 +752,15 @@ fn pending_from_row(r: &SqliteRow) -> PendingRequest {
     PendingRequest {
         id: r.get("id"),
         session_id: r.get("session_id"),
-        kind: PendingKind::from_str_name(r.get("kind")).unwrap_or_default().into(),
-        tool_name: r.get("tool_name"),
-        tool_input_json: r.get("tool_input"),
+        kind: match RequestKind::from_str_name(r.get("kind")).unwrap_or_default() {
+            RequestKind::Permission => PendingKind::Permission,
+            RequestKind::Question => PendingKind::Question,
+            RequestKind::Unspecified => PendingKind::Unspecified,
+        }
+        .into(),
+        tool_name: r.get("tool"),
+        tool_input_json: r.get("input"),
         created_ms: r.get("created_ms"),
-    }
-}
-
-fn event_from(r: &sqlx::sqlite::SqliteRow) -> Event {
-    Event {
-        session_id: r.get("session_id"),
-        seq: r.get::<i64, _>("seq") as u64,
-        time_ms: r.get("time_ms"),
-        source: EventSource::from_str_name(r.get("source")).unwrap_or_default().into(),
-        kind: r.get("kind"),
-        payload_json: r.get("payload"),
-        line_id: r.get::<Option<String>, _>("line_id").unwrap_or_default(),
     }
 }
 
@@ -1195,7 +826,7 @@ pub(crate) fn session_from(r: &sqlx::sqlite::SqliteRow) -> Session {
         title: r.get("title"),
         title_source: r.get("title_source"),
         git_branch: r.get("git_branch"),
-        last_reply: String::new(),
+        last_reply: r.get("last_reply"),
         parent_id: r.get("parent_id"),
         launched_by: r.get("launched_by"),
         labels: serde_json::from_str(r.get("labels")).unwrap_or_default(),
@@ -1240,6 +871,9 @@ pub struct Windows {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::record::testing::put;
+    use saarthi_proto::event::v2::{Fact, fact::Body};
+    use serde_json::json;
     use std::collections::HashMap;
 
     #[tokio::test]
@@ -1262,7 +896,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let db = Db::open(&dir.path().join("hub.db")).await.unwrap();
         let (node, _) = db.register_node("mac", "0.1.0", 1).await.unwrap();
-        let live = Session { id: "s1".into(), cwd: "/w".into(), ..Default::default() };
+        let live = Session { id: "s1".into(), harness: "h".into(), cwd: "/w".into(), ..Default::default() };
         assert!(!db.store_session(&node, &live).await.unwrap(), "a live session");
         let ended = Session { ended_ms: Some(9), ..live.clone() };
         assert!(db.store_session(&node, &ended).await.unwrap(), "the first update that ends it");
@@ -1272,43 +906,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_opening_leaves_out_tool_results_meta_lines_summaries_and_outsized_ones() {
-        let dir = tempfile::tempdir().unwrap();
-        let db = Db::open(&dir.path().join("hub.db")).await.unwrap();
-        let (node, _) = db.register_node("mac", "0.1.0", 1).await.unwrap();
-        let lines = [
-            serde_json::json!({"type": "user", "isMeta": true, "message": {"role": "user", "content": "skill body"}}),
-            serde_json::json!({"type": "user", "isCompactSummary": true, "message": {"role": "user", "content": "This session is being continued"}}),
-            serde_json::json!({"type": "user", "message": {"role": "user", "content": [
-                {"type": "tool_result", "tool_use_id": "t1", "content": "x".repeat(100)}]}}),
-            serde_json::json!({"type": "user", "message": {"role": "user", "content": "y".repeat(200)}}),
-            serde_json::json!({"type": "user", "message": {"role": "user", "content": "fix the tests"}}),
-            serde_json::json!({"type": "user", "message": {"role": "user", "content": [
-                {"type": "text", "text": "and the docs"}]}}),
-        ];
-        for (i, l) in lines.iter().enumerate() {
-            let e = Event {
-                seq: i as u64 + 1,
-                session_id: "s1".into(),
-                source: EventSource::Transcript.into(),
-                kind: "user".into(),
-                payload_json: l.to_string(),
-                ..Default::default()
-            };
-            db.store_event(&node, &e).await.unwrap();
-        }
-        let opening = db.opening(&node, "s1", 8, 150).await.unwrap();
-        let seqs: Vec<u64> = opening.iter().map(|e| e.seq).collect();
-        assert_eq!(seqs, [5, 6], "only the typed prompts that fit");
-    }
-
-    #[tokio::test]
     async fn a_sessions_accounts_are_kept_from_its_start_through_each_switch() {
         let dir = tempfile::tempdir().unwrap();
         let db = Db::open(&dir.path().join("hub.db")).await.unwrap();
         let (node, _) = db.register_node("mac", "0.1.0", 1).await.unwrap();
         let s = Session {
             id: "s1".into(),
+            harness: "h".into(),
             cwd: "/w".into(),
             started_ms: 100,
             claude_token: "work".into(),
@@ -1344,7 +948,7 @@ mod tests {
             let node = node.clone();
             async move { db.session(&node, id).await.unwrap().unwrap().launched_by }
         };
-        let s = |id: &str| Session { id: id.into(), cwd: "/w".into(), ..Default::default() };
+        let s = |id: &str| Session { id: id.into(), harness: "h".into(), cwd: "/w".into(), ..Default::default() };
         // Started at the node: the node's, whatever the node reports.
         db.store_session(&node, &Session { launched_by: "client:me".into(), ..s("own") }).await.unwrap();
         assert_eq!(by("own").await, "node:mac");
@@ -1369,7 +973,7 @@ mod tests {
         let (node, _) = db.register_node("mac", "0.1.0", 1).await.unwrap();
         let map =
             |kv: &[(&str, &str)]| kv.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect::<HashMap<_, _>>();
-        let s = |id: &str| Session { id: id.into(), cwd: "/w".into(), ..Default::default() };
+        let s = |id: &str| Session { id: id.into(), harness: "h".into(), cwd: "/w".into(), ..Default::default() };
         db.record_launch(&node, "a", "client:app", &map(&[("job", "1234"), ("app/run.id", "7")])).await.unwrap();
         db.store_session(&node, &s("a")).await.unwrap();
         db.record_launch(&node, "b", "client:app", &map(&[("job", "99")])).await.unwrap();
@@ -1394,7 +998,13 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let db = Db::open(&dir.path().join("hub.db")).await.unwrap();
         let (node, _) = db.register_node("mac", "0.1.0", 1).await.unwrap();
-        let s = Session { id: "s1".into(), cwd: "/w".into(), claude_token: "work".into(), ..Default::default() };
+        let s = Session {
+            id: "s1".into(),
+            harness: "h".into(),
+            cwd: "/w".into(),
+            claude_token: "work".into(),
+            ..Default::default()
+        };
         db.store_session(&node, &s).await.unwrap();
         let without = Session { claude_token: String::new(), ..s.clone() };
         db.store_session(&node, &without).await.unwrap();
@@ -1412,32 +1022,30 @@ mod tests {
         for (id, started_ms) in [("talked", 1), ("throwaway", 2)] {
             let s = Session {
                 id: id.into(),
+                harness: "claude-code".into(),
                 cwd: format!("/tmp/{id}"),
                 started_ms,
                 ended_ms: Some(9),
                 ..Default::default()
             };
             db.store_session(&node, &s).await.unwrap();
+            // Both have an event; only one has a line.
+            db.said(&node, id, 1, vec![Fact { body: Some(Body::Turn(Default::default())) }]).await.unwrap();
         }
-        // Both have a hook event; only one has a transcript line.
-        for (seq, (id, source)) in
-            [("talked", EventSource::Hook), ("talked", EventSource::Transcript), ("throwaway", EventSource::Hook)]
-                .into_iter()
-                .enumerate()
-        {
-            let e = Event {
-                seq: seq as u64 + 1,
-                session_id: id.into(),
-                source: source.into(),
-                kind: "user".into(),
-                payload_json: "{}".into(),
-                ..Default::default()
-            };
-            db.store_event(&node, &e).await.unwrap();
+        let long = "y".repeat(500);
+        for (id, line) in [
+            ("1", json!({"isMeta": true, "message": {"content": "a skill's body"}})),
+            ("2", json!({"message": {"content": [{"type": "tool_result", "content": "x"}]}})),
+            ("3", json!({"message": {"content": long}})),
+            ("4", json!({"message": {"content": "fix the tests"}})),
+        ] {
+            let mut line = line;
+            line["type"] = "user".into();
+            put(&db, &node, "talked", id, line).await;
         }
-        let ids: Vec<String> =
-            db.history("", i64::MAX, 50, &Filter::default()).await.unwrap().into_iter().map(|s| s.id).collect();
-        assert_eq!(ids, ["talked"]);
+        let found = db.history("", i64::MAX, 50, &Filter::default()).await.unwrap();
+        assert_eq!(found.iter().map(|(s, ..)| s.id.as_str()).collect::<Vec<_>>(), ["talked"]);
+        assert_eq!(found[0].1, "y".repeat(300), "the opening of what was asked first");
     }
 
     #[tokio::test]

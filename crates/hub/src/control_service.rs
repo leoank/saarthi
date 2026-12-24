@@ -7,7 +7,8 @@ use std::time::{Duration, Instant};
 
 use saarthi_proto::control::v1::control_service_server::ControlService;
 use saarthi_proto::control::v1::*;
-use saarthi_proto::event::v1::{Event, SessionStatus, resolution};
+use saarthi_proto::event::v1::{Launch, SessionStatus, resolution};
+use saarthi_proto::event::v2::{Ended, Event, Reason};
 use saarthi_proto::node::v2::{
     self as node, CommandResult, Interrupt, Kill, KillShell, ListShells, Prompt, ReadMemory, Resume, SetKeepAwake,
     SetModel, SetPermissionMode, Spawn, StopTask, SwitchAccount, TaskOutput, Unqueue, command,
@@ -55,21 +56,45 @@ impl Hub {
         context: serde_json::Value,
     ) -> Result<(), Status> {
         self.know_session(node, id).await?;
+        // The id alone names a session: with another node's beside it, a rule for one would be asked of
+        // the other.
+        if !self.authz.knows_session(node, id) {
+            return Err(Status::not_found("no such session on this node"));
+        }
         self.authz.check(client, action, Res::Session { node, id }, context)
     }
 
     /// Waits up to [`LINE_WAIT`] for a line of a session's transcript to reach the hub;
     /// whether it did.
-    async fn holds_line(&self, node: &str, id: &str, line_id: &str) -> Result<bool, Status> {
+    async fn holds_line(&self, id: &str, line_id: &str) -> Result<bool, Status> {
         let until = Instant::now() + LINE_WAIT;
         loop {
-            if self.db.has_line(node, id, line_id).await.map_err(internal)? {
+            if self.db.has_line(id, line_id).await.map_err(internal)? {
                 return Ok(true);
             }
             if Instant::now() >= until {
                 return Ok(false);
             }
             tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+
+    /// Notes a prompt about to be sent to a session started by hand, which takes it as another session's
+    /// message (ADR-0014): when it comes back in its lines it is what the person asked.
+    async fn sending(&self, node: &str, id: &str, text: &str) -> Result<Option<i64>, Status> {
+        match self.db.session(node, id).await.map_err(internal)? {
+            Some(s) if s.launch() == Launch::Bare && !text.trim().is_empty() => {
+                self.db.note_sent(id, text, crate::node_service::now_ms()).await.map(Some).map_err(internal)
+            }
+            _ => Ok(None),
+        }
+    }
+
+    /// Forgets the note of a prompt that did not go.
+    async fn sent(&self, note: Option<i64>, result: &Result<CommandResult, Status>) -> Result<(), Status> {
+        match note {
+            Some(note) if !result.as_ref().is_ok_and(|r| r.ok) => self.db.forget_sent(note).await.map_err(internal),
+            _ => Ok(()),
         }
     }
 
@@ -304,9 +329,6 @@ impl ControlService for Hub {
         let filter = filter(r.launched_by, r.labels)?;
         let mut sessions = self.db.sessions(&r.node_id, r.include_ended, &filter).await.map_err(internal)?;
         sessions.retain(|s| self.sees(&client, s));
-        for s in &mut sessions {
-            s.last_reply = self.db.last_reply(&s.node_id, &s.id).await.map_err(internal)?;
-        }
         Ok(Response::new(ListSessionsResponse { sessions }))
     }
 
@@ -423,7 +445,7 @@ impl ControlService for Hub {
         Ok(Response::new(stream))
     }
 
-    type StreamSessionStream = Stream_<Event>;
+    type StreamSessionStream = Stream_<saarthi_proto::event::v1::Event>;
 
     async fn stream_session(
         &self,
@@ -437,35 +459,33 @@ impl ControlService for Hub {
         let mut live = self.live.subscribe_events();
         let db = self.db.clone();
         let stream = async_stream(move |tx| async move {
-            let mut last = r.after_seq;
+            let id = r.session_id.as_str();
             // A page: from its first line, after the reports it needs; a page asked for by
             // its end stops there.
             let paged = r.after_seq == 0 && (r.tail > 0 || r.before_seq > 0);
             let end = if r.before_seq > 0 { r.before_seq } else { u64::MAX };
-            if paged {
-                let seeded = async {
-                    let start = db.page_start(&r.node_id, &r.session_id, r.before_seq, r.tail).await?;
-                    let seeds =
-                        if start > 0 { db.page_seeds(&r.node_id, &r.session_id, start).await? } else { Vec::new() };
-                    anyhow::Ok((start, seeds))
-                };
-                match seeded.await {
-                    Ok((start, seeds)) => {
-                        last = start.saturating_sub(1);
-                        for e in seeds {
-                            if tx.send(Ok(e)).await.is_err() {
-                                return;
-                            }
-                        }
-                    }
-                    Err(e) => {
-                        let _ = tx.send(Err(internal(e))).await;
-                        return;
-                    }
+            let begin = async {
+                let start = if paged { db.page_start(id, r.before_seq, r.tail).await? } else { 0 };
+                let last = r.after_seq.max(start.saturating_sub(1));
+                let shown = crate::v1::Shown::after(db.messages_before(id, last + 1).await?);
+                let state = if start > 0 && end == u64::MAX { db.session_state(id).await? } else { Default::default() };
+                let seeds = if start > 0 { shown.seeds(id, last, &state) } else { Vec::new() };
+                anyhow::Ok((last, shown, seeds))
+            };
+            let (mut last, mut shown, seeds) = match begin.await {
+                Ok(begun) => begun,
+                Err(e) => {
+                    let _ = tx.send(Err(internal(e))).await;
+                    return;
+                }
+            };
+            for e in seeds {
+                if tx.send(Ok(e)).await.is_err() {
+                    return;
                 }
             }
             loop {
-                let stored = match db.session_events(&r.node_id, &r.session_id, last, 500).await {
+                let stored = match db.session_events(id, last, 500).await {
                     Ok(stored) => stored,
                     Err(e) => {
                         let _ = tx.send(Err(internal(e))).await;
@@ -473,13 +493,15 @@ impl ControlService for Hub {
                     }
                 };
                 let done = stored.len() < 500;
-                for e in stored {
+                for (e, record) in stored {
                     if e.seq >= end {
                         return;
                     }
                     last = e.seq;
-                    if tx.send(Ok(e)).await.is_err() {
-                        return;
+                    for e in shown.show(&e, record.as_ref()) {
+                        if tx.send(Ok(e)).await.is_err() {
+                            return;
+                        }
                     }
                 }
                 if done {
@@ -491,11 +513,13 @@ impl ControlService for Hub {
             }
             loop {
                 match live.recv().await {
-                    Ok((node_id, e)) => {
-                        if node_id == r.node_id && e.session_id == r.session_id && e.seq > last {
-                            last = e.seq;
-                            if tx.send(Ok(e)).await.is_err() {
-                                return;
+                    Ok(s) => {
+                        if s.event.session == id && s.event.seq > last {
+                            last = s.event.seq;
+                            for e in shown.show(&s.event, s.record.as_ref()) {
+                                if tx.send(Ok(e)).await.is_err() {
+                                    return;
+                                }
                             }
                         }
                     }
@@ -520,66 +544,77 @@ impl ControlService for Hub {
         });
         // Subscribe before reading the record, so an end stored in between is not missed.
         let (mut events, mut updates) = (self.live.subscribe_events(), self.live.subscribe());
+        let (db, id) = (&self.db, r.session_id.as_str());
         let after = match r.after_seq {
-            0 => self.db.latest_prompt_seq(&r.node_id, &r.session_id).await.map_err(internal)?,
+            0 => db.latest_turn(id).await.map_err(internal)?,
             n => n,
         };
-        let db = &self.db;
-        let answer = async |e: Event| -> Result<Response<AwaitTurnResponse>, Status> {
-            let end = crate::db::turn_end(&e).unwrap_or_default();
-            let mut reply = String::new();
-            if end == "stopped" {
-                // The Stop hook carries the reply whole; the transcript's latest is the fallback.
-                let input: serde_json::Value = serde_json::from_str(&e.payload_json).unwrap_or_default();
-                reply = match input["last_assistant_message"].as_str() {
-                    Some(text) => text.to_string(),
-                    None => db.last_reply_text(&r.node_id, &r.session_id).await.map_err(internal)?,
-                };
-            }
-            Ok(Response::new(AwaitTurnResponse { done: true, end: end.into(), reply, seq: e.seq, time_ms: e.time_ms }))
-        };
-        let ended = |after: u64, time_ms: i64| {
+        let answer = |e: &Event, end: &Ended| {
+            let how = match end.reason() {
+                Reason::Done | Reason::Unspecified => "stopped",
+                Reason::Interrupted => "interrupted",
+                Reason::Error => "error",
+                Reason::Killed => "killed",
+                Reason::Ended => "ended",
+            };
             Response::new(AwaitTurnResponse {
                 done: true,
-                end: "ended".into(),
-                seq: after,
-                time_ms,
-                ..Default::default()
+                end: how.into(),
+                reply: end.reply.clone(),
+                error: end.error.clone(),
+                seq: e.seq,
+                time_ms: e.time_ms,
             })
         };
-        if let Some(e) = self.db.turn_end_after(&r.node_id, &r.session_id, after).await.map_err(internal)? {
-            return answer(e).await;
+        let ended = |time_ms: i64| {
+            let end = "ended".into();
+            Response::new(AwaitTurnResponse { done: true, end, seq: after, time_ms, ..Default::default() })
+        };
+        if let Some((e, end)) = db.turn_end_after(id, after).await.map_err(internal)? {
+            return Ok(answer(&e, &end));
         }
-        let session = self.db.session(&r.node_id, &r.session_id).await.map_err(internal)?;
-        if let Some(ended_ms) = session.and_then(|s| s.ended_ms) {
-            return Ok(ended(after, ended_ms));
+        // A session's end comes ahead of its last lines, and of the end of the turn it was in.
+        let session = db.session(&r.node_id, id).await.map_err(internal)?;
+        let mut over = session.and_then(|s| s.ended_ms);
+        if over.is_some() && !db.in_a_turn(id, after).await.map_err(internal)? {
+            return Ok(ended(over.unwrap_or_default()));
         }
         let deadline = tokio::time::sleep(timeout);
-        tokio::pin!(deadline);
+        let last_words = tokio::time::sleep(LINE_WAIT);
+        tokio::pin!(deadline, last_words);
         loop {
             tokio::select! {
                 e = events.recv() => match e {
-                    Ok((node, e)) if node == r.node_id && e.session_id == r.session_id && e.seq > after && crate::db::turn_end(&e).is_some() => {
-                        return answer(e).await;
+                    Ok(s) => {
+                        // An end said again is not another turn's.
+                        if s.event.session == id && s.event.seq > after && s.turn_began_ms.is_some()
+                            && let Some(end) = s.ended()
+                        {
+                            return Ok(answer(&s.event, end));
+                        }
                     }
-                    Ok(_) => {}
                     // Behind: the record has whatever was missed.
                     Err(RecvError::Lagged(_)) => {
-                        if let Some(e) = self.db.turn_end_after(&r.node_id, &r.session_id, after).await.map_err(internal)? {
-                            return answer(e).await;
+                        if let Some((e, end)) = db.turn_end_after(id, after).await.map_err(internal)? {
+                            return Ok(answer(&e, &end));
                         }
                     }
                     Err(RecvError::Closed) => return Err(Status::unavailable("the hub is stopping")),
                 },
-                u = updates.recv() => {
+                u = updates.recv(), if over.is_none() => {
                     // A session that ends without its SessionEnd hook, as a process that dies.
                     if let Ok(Update { body: Some(update::Body::Session(s)) }) = u
-                        && s.node_id == r.node_id && s.id == r.session_id
+                        && s.id == id
                         && let Some(ended_ms) = s.ended_ms
                     {
-                        return Ok(ended(after, ended_ms));
+                        if !db.in_a_turn(id, after).await.map_err(internal)? {
+                            return Ok(ended(ended_ms));
+                        }
+                        over = Some(ended_ms);
+                        last_words.as_mut().reset(tokio::time::Instant::now() + LINE_WAIT);
                     }
                 }
+                _ = &mut last_words, if over.is_some() => return Ok(ended(over.unwrap_or_default())),
                 _ = &mut deadline => return Ok(Response::new(AwaitTurnResponse { seq: after, ..Default::default() })),
             }
         }
@@ -610,8 +645,7 @@ impl ControlService for Hub {
         let result =
             self.live.command(&r.node_id, &pending.session_id, command::Action::Resolve(resolution.clone())).await?;
         if result.ok {
-            let json = serde_json::json!({ "by": client, "decision": decision }).to_string();
-            self.db.record_resolution(&r.node_id, &resolution.pending_id, &json).await.map_err(internal)?;
+            self.db.record_resolution(&resolution.pending_id, &client, decision).await.map_err(internal)?;
         }
         Ok(response(result))
     }
@@ -620,8 +654,11 @@ impl ControlService for Hub {
         let client = self.client(&request)?;
         let r = request.into_inner();
         self.may_session(&client, "Prompt", &r.node_id, &r.session_id, json!({})).await?;
+        let note = self.sending(&r.node_id, &r.session_id, &r.text).await?;
         let action = command::Action::Prompt(Prompt { text: r.text, queue: r.queue, attachments: r.attachments });
-        let result = self.live.command(&r.node_id, &r.session_id, action).await?;
+        let result = self.live.command(&r.node_id, &r.session_id, action).await;
+        self.sent(note, &result).await?;
+        let result = result?;
         // Sent: the box is empty everywhere (item 7).
         if result.ok {
             self.write_draft(&client, &r.node_id, &r.session_id, "").await?;
@@ -679,7 +716,7 @@ impl ControlService for Hub {
         let r = request.into_inner();
         self.may_session(&client, "SessionAbout", &r.node_id, &r.session_id, json!({})).await?;
         let (events, bytes, transcript_lines, first_ms, last_ms) =
-            self.db.session_about(&r.node_id, &r.session_id).await.map_err(internal)?;
+            self.db.session_about(&r.session_id).await.map_err(internal)?;
         Ok(Response::new(SessionAboutResponse { events, bytes, transcript_lines, first_ms, last_ms }))
     }
 
@@ -783,8 +820,11 @@ impl ControlService for Hub {
         {
             session.ended_ms = Some(crate::node_service::now_ms());
             self.db.store_session(&r.node_id, &session).await.map_err(internal)?;
+            let now = crate::node_service::now_ms();
+            for s in self.db.end_turns(&r.node_id, &r.session_id, now).await.map_err(internal)? {
+                self.live.publish_event(std::sync::Arc::new(s));
+            }
             session.node_id = r.node_id.clone();
-            session.last_reply = self.db.last_reply(&r.node_id, &r.session_id).await.map_err(internal)?;
             self.live.publish(Update { body: Some(update::Body::Session(session)) });
         }
         Ok(response(result))
@@ -901,7 +941,7 @@ impl ControlService for Hub {
                         "its node did not say which line of the conversation is the last, so the newest may be missing"
                             .into(),
                     );
-                } else if !self.holds_line(&r.node_id, &r.session_id, &m.last_line_id).await? {
+                } else if !self.holds_line(&r.session_id, &m.last_line_id).await? {
                     notes.push("the newest lines of the conversation had not reached the hub and are missing".into());
                 }
                 m.memory
@@ -963,7 +1003,6 @@ impl ControlService for Hub {
         // Everyone watching sees them at once.
         if let Some(mut session) = self.db.session(&r.node_id, &r.session_id).await.map_err(internal)? {
             session.node_id = r.node_id.clone();
-            session.last_reply = self.db.last_reply(&r.node_id, &r.session_id).await.map_err(internal)?;
             let _ = self.authz.set_session(&r.node_id, &session);
             self.live.publish(Update { body: Some(update::Body::Session(session)) });
         }
@@ -1086,7 +1125,7 @@ impl ControlService for Hub {
         let model = self.model(r.model, &name).await?;
         // A fork carries on the session's work, under its labels.
         let labels = session.labels;
-        let last_line_id = self.db.last_line_id(&r.node_id, &r.session_id).await.map_err(internal)?;
+        let last_line_id = self.db.last_line_id(&r.session_id).await.map_err(internal)?;
         let action = command::Action::Resume(Resume {
             cwd: session.cwd,
             prompt: r.prompt,
@@ -1130,12 +1169,6 @@ impl ControlService for Hub {
     }
 
     async fn history(&self, request: Request<HistoryRequest>) -> Result<Response<HistoryResponse>, Status> {
-        /// User lines to look through for a first prompt: the first few can be slash
-        /// commands, skill bodies or reminders rather than anything typed.
-        const OPENING: i64 = 8;
-        /// A prompt pasted longer than this is passed over for the title; it keeps a page of
-        /// fifty sessions well under the client's 4 MB message limit.
-        const OPENING_BYTES: i64 = 16 * 1024;
         let client = self.client(&request)?;
         let r = request.into_inner();
         let before = if r.before_ms > 0 { r.before_ms } else { i64::MAX };
@@ -1143,12 +1176,12 @@ impl ControlService for Hub {
         let db = &self.db;
         let mut sessions = Vec::new();
         let filter = filter(r.launched_by, r.labels)?;
-        for session in db.history(&r.node_id, before, limit.into(), &filter).await.map_err(internal)? {
+        let found = db.history(&r.node_id, before, limit.into(), &filter).await.map_err(internal)?;
+        for (session, first_prompt, usage_json) in found {
             if !self.sees(&client, &session) {
                 continue;
             }
-            let opening = db.opening(&session.node_id, &session.id, OPENING, OPENING_BYTES).await.map_err(internal)?;
-            let usage_json = db.last_usage(&session.node_id, &session.id).await.map_err(internal)?.unwrap_or_default();
+            let opening = crate::v1::opening(&session.id, &first_prompt);
             sessions.push(SessionHistory { session: Some(session), opening, usage_json });
         }
         Ok(Response::new(HistoryResponse { sessions }))

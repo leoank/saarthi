@@ -3409,6 +3409,7 @@ dependencies = [
  "reqwest",
  "rustls",
  "saarthi-client",
+ "saarthi-harness",
  "saarthi-node",
  "saarthi-proto",
  "saarthi-tailnet",

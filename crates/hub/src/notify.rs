@@ -18,12 +18,14 @@
 //! message goes out on its own task and a failure is only logged; an endpoint that answers
 //! 404 or 410 is gone and forgotten, as UnifiedPush servers signal it.
 
-use saarthi_proto::event::v1::{Event, EventSource, HealthSample, Metric, PendingKind, PendingRequest, Session};
+use saarthi_proto::event::v1::{HealthSample, Metric, PendingKind, PendingRequest, Session};
+use saarthi_proto::event::v2::Reason;
 use serde_json::{Value, json};
 
 use crate::authz::Authz;
 use crate::db::Db;
 use crate::node_service::now_ms;
+use crate::record::Stored;
 
 /// How much of a command or question goes into a notification.
 const BODY_CHARS: usize = 200;
@@ -136,23 +138,16 @@ impl Notifier {
         });
     }
 
-    /// A finished turn, alerted when it ran for [`Notifier::long_turn`] or more, timed from
-    /// the session's last prompt; a turn whose start is unknown is alerted.
-    pub fn event(self: &std::sync::Arc<Self>, node: &str, node_id: &str, e: &Event) {
-        let Some(m) = for_event(node, node_id, e) else {
+    /// A turn that ended, begun at `began_ms`: alerted when it finished and ran for
+    /// [`Notifier::long_turn`] or more.
+    pub async fn turn(&self, node: &str, s: &Stored, began_ms: i64) {
+        let long = s.event.time_ms - began_ms >= self.long_turn.as_millis() as i64;
+        if !long || s.ended().is_none_or(|e| e.reason() != Reason::Done) {
             return;
-        };
-        if self.long_turn.is_zero() {
-            return self.send(m);
         }
-        let (this, node_id, e) = (self.clone(), node_id.to_string(), e.clone());
-        tokio::spawn(async move {
-            let started = this.db.turn_started(&node_id, &e.session_id, e.seq).await.ok().flatten();
-            let long = started.is_none_or(|t| e.time_ms - t >= this.long_turn.as_millis() as i64);
-            if long {
-                this.send(m);
-            }
-        });
+        let session = self.db.session(&s.node_id, &s.event.session).await.ok().flatten();
+        let cwd = session.map(|s| s.cwd).unwrap_or_default();
+        self.send(for_turn(node, &s.node_id, &s.event.session, &cwd));
     }
 
     /// Rate-limit alerts from a health sample, each sent once whichever node reports it.
@@ -270,19 +265,15 @@ pub fn for_ended(node: &str, node_id: &str, s: &Session) -> Message {
     Message { title, body, priority: 3, push }
 }
 
-/// A finished turn: the Stop hook. Other events do not notify.
-pub fn for_event(node: &str, node_id: &str, e: &Event) -> Option<Message> {
-    if e.source() != EventSource::Hook || e.kind != "Stop" {
-        return None;
-    }
-    let input: Value = serde_json::from_str(&e.payload_json).unwrap_or_default();
+/// A finished turn.
+pub fn for_turn(node: &str, node_id: &str, session_id: &str, cwd: &str) -> Message {
     let title = format!("{node}: turn finished");
-    let body = clip(input["cwd"].as_str().unwrap_or(&e.session_id));
+    let body = clip(if cwd.is_empty() { session_id } else { cwd });
     let push = json!({
-        "kind": "turn", "node_id": node_id, "node": node, "session_id": e.session_id,
+        "kind": "turn", "node_id": node_id, "node": node, "session_id": session_id,
         "title": title, "body": body,
     });
-    Some(Message { title, body, priority: 3, push })
+    Message { title, body, priority: 3, push }
 }
 
 /// The rate-limit windows the node reports: the metric's middle, its name in a message, its
@@ -519,17 +510,8 @@ mod tests {
         let clipped = for_pending("mac", "n1", &pending(PendingKind::Permission, "Bash", &long)).body;
         assert_eq!(clipped.chars().count(), BODY_CHARS + 1);
 
-        let stop = Event {
-            session_id: "s1".into(),
-            source: EventSource::Hook.into(),
-            kind: "Stop".into(),
-            payload_json: r#"{"cwd":"/w/saarthi"}"#.into(),
-            ..Default::default()
-        };
-        let m = for_event("mac", "n1", &stop).unwrap();
+        let m = for_turn("mac", "n1", "s1", "/w/saarthi");
         assert_eq!((m.body.as_str(), &m.push["kind"]), ("/w/saarthi", &json!("turn")));
-        let other = Event { kind: "PreToolUse".into(), ..stop };
-        assert!(for_event("mac", "n1", &other).is_none());
     }
 
     #[test]

@@ -13,7 +13,8 @@ use std::time::{Duration, Instant};
 use common::{HubProc, req, start_spawning_node};
 use saarthi_proto::control::v1::control_service_client::ControlServiceClient;
 use saarthi_proto::control::v1::*;
-use saarthi_proto::event::v1::{EventSource, Session, SessionStatus};
+use saarthi_proto::event::v1::{Session, SessionStatus};
+use saarthi_proto::event::v2::{Reason, RecordKind, Turn, fact::Body};
 use tonic::transport::Channel;
 
 struct Drive {
@@ -159,31 +160,31 @@ async fn a_driven_session_is_prompted_switched_interrupted_and_killed() {
     tokio::time::sleep(Duration::from_millis(500)).await;
 
     // What the hub has of it: each interrupt once and after its turn's lines, none for the kill.
-    let events =
-        saarthi_hub::db::Db::open(&db).await.unwrap().session_events(&node_id, &session_id, 0, i64::MAX).await.unwrap();
-    let marker = |e: &saarthi_proto::event::v1::Event| {
-        e.source() == EventSource::Transcript
-            && e.kind == "user"
-            && e.payload_json.contains("[Request interrupted by user")
-    };
-    let said: Vec<&str> = events
-        .iter()
-        .filter_map(|e| match (e.source(), e.kind.as_str()) {
-            _ if marker(e) => Some("marker"),
-            (EventSource::Daemon, "interrupted") => Some("interrupted"),
-            _ => None,
-        })
-        .collect();
-    let count = |kind: &str| events.iter().filter(|e| e.kind == kind).count();
-    println!(
-        "{said:?}; {} events, usage {}, context {}, rate_limit {}",
-        events.len(),
-        count("usage"),
-        count("context"),
-        count("rate_limit")
-    );
+    let db = saarthi_hub::db::Db::open(&db).await.unwrap();
+    let events = db.session_events(&session_id, 0, usize::MAX >> 1).await.unwrap();
+    let mut said = Vec::new();
+    let (mut usage, mut context) = (0, 0);
+    for (event, record) in &events {
+        if record.as_ref().is_some_and(|r| {
+            r.kind() == RecordKind::Line
+                && String::from_utf8_lossy(&r.body).contains("\"text\":\"[Request interrupted by user")
+        }) {
+            said.push("marker");
+        }
+        for body in event.facts.iter().filter_map(|f| f.body.as_ref()) {
+            match body {
+                Body::Turn(Turn { ended: Some(e), .. }) if e.reason() == Reason::Interrupted => {
+                    said.push("interrupted")
+                }
+                Body::Usage(_) => usage += 1,
+                Body::State(s) if s.context.is_some() => context += 1,
+                _ => {}
+            }
+        }
+    }
+    println!("{said:?}; {} events, usage {usage}, context {context}", events.len());
     assert_eq!(said.iter().filter(|s| **s == "interrupted").count(), 2);
     assert!(said.windows(2).all(|w| w != ["interrupted", "interrupted"]), "an interrupt before its line");
-    assert!(count("usage") > 0 && count("context") > 0);
+    assert!(usage > 0 && context > 0);
     hub.stop();
 }

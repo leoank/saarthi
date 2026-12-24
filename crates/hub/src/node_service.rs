@@ -6,11 +6,13 @@
 use std::collections::HashMap;
 use std::pin::Pin;
 use std::sync::Arc;
+use std::task::Poll;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Result, bail};
 use saarthi_proto::control::v1::{PendingClosedOnNode, PendingOnNode, Update, update};
-use saarthi_proto::event::v1::{EventSource, PendingClosed, ReleaseReason, Session};
+use saarthi_proto::event::v1::{Event, PendingClosed, PendingKind, PendingRequest, ReleaseReason, Session};
+use saarthi_proto::event::v2;
 use saarthi_proto::node::v2::node_service_server::NodeService;
 use saarthi_proto::node::v2::{
     Ack, ClaudeApiRequest, ClaudeToken, ClaudeTokenReply, ClaudeTokenRequest, HubMessage, NodeMessage, Registered,
@@ -25,6 +27,7 @@ use crate::claude_tokens::ClaudeTokens;
 use crate::db::Db;
 use crate::live::{Live, ToNode};
 use crate::notify::Notifier;
+use crate::record::{Arrival, Stored};
 use crate::tokens::Tokens;
 
 /// The hub's state, shared by the node and the control service.
@@ -185,7 +188,7 @@ impl NodeService for Hub {
     ) -> Result<Response<Self::SessionTranscriptStream>, Status> {
         /// Rows read at a time, and roughly the most a part carries; a line longer than
         /// that goes in a part of its own.
-        const PAGE: i64 = 500;
+        const PAGE: usize = 500;
         const PART_BYTES: usize = 2 << 20;
         let auth = request.metadata().get("authorization").and_then(|v| v.to_str().ok()).unwrap_or_default();
         let Some(node) = self.tokens_name(auth) else {
@@ -200,22 +203,22 @@ impl NodeService for Hub {
             .ok_or_else(|| Status::failed_precondition("the node has not registered"))?;
         let r = request.into_inner();
         let session_id = r.session_id;
-        let node_id = if r.node_id.is_empty() || r.node_id == node_id {
+        if r.node_id.is_empty() || r.node_id == node_id {
             // Its own sessions' transcripts (phase item 9).
             self.know_session(&node_id, &session_id).await?;
+            if !self.authz.knows_session(&node_id, &session_id) {
+                return Err(Status::not_found("no such session on this node"));
+            }
             self.authz.check_node(
                 &node_id,
                 "GetTranscript",
                 crate::authz::Res::Session { node: &node_id, id: &session_id },
                 serde_json::json!({}),
             )?;
-            node_id
-        } else if self.live.may_fork(&node_id, &r.node_id, &session_id, now_ms()) {
-            // Another node's, for a fork the hub sent it (ADR-0087).
-            r.node_id
-        } else {
+        } else if !self.live.may_fork(&node_id, &r.node_id, &session_id, now_ms()) {
+            // Another node's, unless for a fork the hub sent it (ADR-0087).
             return Err(Status::permission_denied("not allowed: another node's session, with no fork of it under way"));
-        };
+        }
         let (tx, rx) = mpsc::channel(4);
         let db = self.db.clone();
         tokio::spawn(async move {
@@ -223,14 +226,14 @@ impl NodeService for Hub {
             let mut part = Vec::new();
             let mut size = 0;
             loop {
-                let rows = match db.transcript(&node_id, &session_id, after, PAGE).await {
+                let rows = match db.transcript(&session_id, after, PAGE).await {
                     Ok(rows) => rows,
                     Err(e) => {
                         let _ = tx.send(Err(Status::internal(format!("{e:#}")))).await;
                         return;
                     }
                 };
-                let done = (rows.len() as i64) < PAGE;
+                let done = rows.len() < PAGE;
                 for (seq, line) in rows {
                     after = seq;
                     if size + line.len() > PART_BYTES && !part.is_empty() {
@@ -316,13 +319,17 @@ async fn serve_node(
         if !reported.contains(session.id.as_str()) {
             session.ended_ms = Some(now_ms());
             db.store_session(&node_id, &session).await?;
+            for s in db.end_turns(&node_id, &session.id, now_ms()).await? {
+                tell(hub, name, s).await?;
+            }
             gone_sessions.push(session);
         }
     }
     if !gone_sessions.is_empty() {
         tracing::info!(node = %name, ended = gone_sessions.len(), "ended sessions the node no longer has");
     }
-    let gone = db.sync_pending(&node_id, &register.pending, now_ms()).await?;
+    // The node's list of held requests is the truth: those it no longer holds are over.
+    let gone = db.requests_gone(&node_id, &register.pending).await?;
     send(
         tx,
         hub_message::Body::Registered(Registered {
@@ -351,9 +358,11 @@ async fn serve_node(
         publish_session(hub, &node_id, s).await?;
     }
     for request in register.pending {
+        asked(hub, &node_id, name, &request).await?;
         publish(hub, update::Body::Pending(PendingOnNode { node_id: node_id.clone(), request: Some(request) }));
     }
-    for pending_id in gone {
+    for (pending_id, session) in gone {
+        closed(hub, &node_id, name, &session, &pending_id, ReleaseReason::Unspecified).await?;
         let closed = PendingClosed { pending_id, reason: ReleaseReason::Unspecified.into() };
         publish(
             hub,
@@ -379,40 +388,18 @@ async fn serve_link(
     renamed: &mut Renamed,
 ) -> Result<()> {
     let db = &hub.db;
-    while let Some(msg) = inbound.next().await {
+    let mut next = None;
+    loop {
+        let msg = match next.take() {
+            Some(msg) => msg,
+            None => inbound.next().await,
+        };
+        let Some(msg) = msg else { return Ok(()) };
         match msg?.body {
-            Some(Body::Event(mut e)) => {
-                renamed.apply(&mut e.session_id);
-                let seq = e.seq;
-                if db.store_event(node_id, &e).await? {
-                    hub.notifier.event(name, node_id, &e);
-                    if e.source() == EventSource::Daemon && e.kind == "rate_limit" {
-                        token_usage(hub, node_id, &e).await?;
-                    }
-                    if e.source() == EventSource::Daemon && e.kind == "meta" {
-                        let v: serde_json::Value = serde_json::from_str(&e.payload_json).unwrap_or_default();
-                        let text = |k: &str| v[k].as_str().unwrap_or_default().to_string();
-                        let parent = match text("parent_id") {
-                            own if own.is_empty() => own,
-                            own => db.session_called(node_id, &own).await?,
-                        };
-                        if let Some(s) = db
-                            .set_session_meta(
-                                node_id,
-                                &e.session_id,
-                                &text("title"),
-                                &text("title_source"),
-                                &text("git_branch"),
-                                &parent,
-                            )
-                            .await?
-                        {
-                            publish_session(hub, node_id, s).await?;
-                        }
-                    }
-                    hub.live.publish_event(node_id, e);
-                }
-                send(tx, hub_message::Body::Ack(Ack { seq })).await?;
+            Some(Body::Event(e)) => {
+                let mut events = vec![e];
+                next = more_events(inbound, &mut events);
+                store(hub, node_id, name, events, renamed, tx).await?;
             }
             Some(Body::Session(mut s)) => {
                 if let Some((old, name)) = rename(db, node_id, &mut s).await? {
@@ -439,12 +426,14 @@ async fn serve_link(
                 if db.is_deleted(node_id, &p.session_id) {
                     continue;
                 }
-                db.store_pending(node_id, &p).await?;
+                asked(hub, node_id, name, &p).await?;
                 hub.notifier.pending(name, node_id, &p);
                 publish(hub, update::Body::Pending(PendingOnNode { node_id: node_id.to_string(), request: Some(p) }));
             }
             Some(Body::PendingClosed(c)) => {
-                db.close_pending(node_id, &c.pending_id, c.reason(), now_ms()).await?;
+                if let Some(p) = db.open_pending(node_id, &c.pending_id).await? {
+                    closed(hub, node_id, name, &p.session_id, &c.pending_id, c.reason()).await?;
+                }
                 publish(
                     hub,
                     update::Body::PendingClosed(PendingClosedOnNode { node_id: node_id.to_string(), closed: Some(c) }),
@@ -455,6 +444,67 @@ async fn serve_link(
             None => tracing::debug!(node = %name, "empty message"),
         }
     }
+}
+
+/// The most events and bytes one transaction takes.
+const BATCH: usize = 500;
+const BATCH_BYTES: usize = 8 << 20;
+
+/// What a stream gives next.
+type Next = Option<Result<NodeMessage, Status>>;
+
+/// Adds the events that have already come after the first, so that a backlog is stored a few hundred to a
+/// commit; gives back the message after them, if there is one already.
+fn more_events(inbound: &mut Streaming<NodeMessage>, events: &mut Vec<Event>) -> Option<Next> {
+    let mut nobody = std::task::Context::from_waker(std::task::Waker::noop());
+    let mut bytes = 0;
+    while events.len() < BATCH && bytes < BATCH_BYTES {
+        match Pin::new(&mut *inbound).poll_next(&mut nobody) {
+            Poll::Ready(Some(Ok(NodeMessage { body: Some(Body::Event(e)) }))) => {
+                bytes += e.payload_json.len();
+                events.push(e);
+            }
+            Poll::Ready(other) => return Some(other),
+            Poll::Pending => break,
+        }
+    }
+    None
+}
+
+/// Stores events, says so to the node, and tells whoever listens.
+async fn store(hub: &Hub, node_id: &str, name: &str, events: Vec<Event>, renamed: &Renamed, tx: &ToNode) -> Result<()> {
+    let seq = events.last().map_or(0, |e| e.seq);
+    let arrival = |mut e: Event| {
+        renamed.apply(&mut e.session_id);
+        let (record, facts, time_ms) =
+            crate::migrate::read(&e, &saarthi_harness::claude::Claude, &mut Default::default());
+        let event = v2::Event { session: e.session_id, time_ms, facts, ..Default::default() };
+        Arrival { link_seq: e.seq, event, record }
+    };
+    let stored = hub.db.ingest(node_id, events.into_iter().map(arrival).collect()).await?;
+    send(tx, hub_message::Body::Ack(Ack { seq })).await?;
+    for s in stored {
+        tell(hub, name, s).await?;
+    }
+    Ok(())
+}
+
+/// Tells of an event just stored: a turn's end to the phone, what a list shows to the watchers, an
+/// account's windows to its record, and the event to the session's streams.
+pub(crate) async fn tell(hub: &Hub, name: &str, s: Stored) -> Result<()> {
+    let (node_id, id) = (s.node_id.as_str(), s.event.session.as_str());
+    if let Some(began) = s.turn_began_ms {
+        hub.notifier.turn(name, &s, began).await;
+    }
+    if let Some(windows) = s.windows() {
+        token_usage(hub, node_id, id, windows, s.event.time_ms).await?;
+    }
+    if s.shown
+        && let Some(session) = hub.db.session(node_id, id).await?
+    {
+        publish_session(hub, node_id, session).await?;
+    }
+    hub.live.publish_event(Arc::new(s));
     Ok(())
 }
 
@@ -488,6 +538,41 @@ async fn rename(db: &Db, node_id: &str, s: &mut Session) -> Result<Option<(Strin
     Ok(Some((std::mem::replace(&mut s.id, id), name)))
 }
 
+/// Keeps a request a node holds, as a fact of its session.
+async fn asked(hub: &Hub, node_id: &str, name: &str, p: &PendingRequest) -> Result<()> {
+    let kind = match p.kind() {
+        PendingKind::Permission => v2::RequestKind::Permission,
+        PendingKind::Question => v2::RequestKind::Question,
+        PendingKind::Unspecified => v2::RequestKind::Unspecified,
+    };
+    let request = v2::Request {
+        id: p.id.clone(),
+        kind: kind.into(),
+        tool: p.tool_name.clone(),
+        input_json: p.tool_input_json.clone(),
+    };
+    said(hub, node_id, name, &p.session_id, p.created_ms, v2::fact::Body::Request(request)).await
+}
+
+async fn closed(hub: &Hub, node_id: &str, name: &str, session: &str, id: &str, why: ReleaseReason) -> Result<()> {
+    let reason = match why {
+        ReleaseReason::Unspecified => v2::CloseReason::Unspecified,
+        ReleaseReason::Resolved => v2::CloseReason::Resolved,
+        ReleaseReason::Keystroke => v2::CloseReason::Keystroke,
+        ReleaseReason::Timeout => v2::CloseReason::Timeout,
+        ReleaseReason::SessionEnded => v2::CloseReason::SessionEnded,
+    };
+    let closed = v2::RequestClosed { id: id.into(), reason: reason.into(), ..Default::default() };
+    said(hub, node_id, name, session, now_ms(), v2::fact::Body::Closed(closed)).await
+}
+
+async fn said(hub: &Hub, node_id: &str, name: &str, id: &str, time_ms: i64, body: v2::fact::Body) -> Result<()> {
+    for s in hub.db.said(node_id, id, time_ms, vec![v2::Fact { body: Some(body) }]).await? {
+        tell(hub, name, s).await?;
+    }
+    Ok(())
+}
+
 fn publish(hub: &Hub, body: update::Body) {
     hub.live.publish(Update { body: Some(body) });
 }
@@ -497,7 +582,6 @@ async fn publish_session(hub: &Hub, node_id: &str, mut session: Session) -> Resu
     session.node_id = node_id.to_string();
     // Into the entity set before any watcher is asked whether it may see it.
     hub.authz.set_session(node_id, &session)?;
-    session.last_reply = hub.db.last_reply(node_id, &session.id).await?;
     publish(hub, update::Body::Session(session));
     Ok(())
 }
@@ -513,14 +597,14 @@ async fn publish_node(hub: &Hub, node_id: &str) -> Result<()> {
 
 /// A session's account windows (ADR-0042): recorded for the Claude token the session runs
 /// under, and alerted on as that account's, once whichever node reports them.
-async fn token_usage(hub: &Hub, node_id: &str, e: &saarthi_proto::event::v1::Event) -> Result<()> {
-    let Some(session) = hub.db.session(node_id, &e.session_id).await? else {
+async fn token_usage(hub: &Hub, node_id: &str, id: &str, windows: &v2::Windows, time_ms: i64) -> Result<()> {
+    let Some(session) = hub.db.session(node_id, id).await? else {
         return Ok(());
     };
     if session.claude_token.is_empty() {
         return Ok(());
     }
-    let Some(w) = crate::claude_tokens::windows(&e.payload_json, e.time_ms) else {
+    let Some(w) = crate::claude_tokens::windows(windows, time_ms) else {
         return Ok(());
     };
     hub.db.record_claude_token_usage(&session.claude_token, &w).await?;

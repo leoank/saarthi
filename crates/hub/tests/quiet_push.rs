@@ -7,7 +7,8 @@ use std::time::Duration;
 
 use saarthi_hub::db::Db;
 use saarthi_hub::notify::Notifier;
-use saarthi_proto::event::v1::{Event, EventSource, PendingKind, PendingRequest, ReleaseReason};
+use saarthi_proto::event::v1::{PendingKind, PendingRequest};
+use saarthi_proto::event::v2::{Ended, Fact, Reason, Request, RequestClosed, Turn, fact::Body};
 
 type Got = Arc<Mutex<Vec<String>>>;
 
@@ -26,18 +27,6 @@ async fn fake_ntfy() -> (String, Got) {
     let url = format!("http://{}/saarthi", listener.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(listener, app).await });
     (url, got)
-}
-
-fn hook(seq: u64, session: &str, kind: &str, time_ms: i64) -> Event {
-    Event {
-        seq,
-        session_id: session.into(),
-        time_ms,
-        source: EventSource::Hook.into(),
-        kind: kind.into(),
-        payload_json: format!(r#"{{"hook_event_name":"{kind}","session_id":"{session}","cwd":"/w"}}"#),
-        ..Default::default()
-    }
 }
 
 fn question(id: &str) -> PendingRequest {
@@ -64,22 +53,29 @@ async fn only_unanswered_requests_and_long_turns_are_alerted() {
     // A question answered within the hold is not alerted; one left open is.
     for id in ["answered", "open"] {
         let q = question(id);
-        db.store_pending(&node_id, &q).await.unwrap();
+        let request = Request { id: id.into(), tool: q.tool_name.clone(), ..Default::default() };
+        db.said(&node_id, "s1", 1, vec![Fact { body: Some(Body::Request(request)) }]).await.unwrap();
         notifier.pending("n", &node_id, &q);
     }
-    db.close_pending(&node_id, "answered", ReleaseReason::Resolved, 2).await.unwrap();
+    let closed = RequestClosed { id: "answered".into(), ..Default::default() };
+    db.said(&node_id, "s1", 2, vec![Fact { body: Some(Body::Closed(closed)) }]).await.unwrap();
 
     // A ten-second turn is not alerted, a two-minute one is, and so is one with no prompt seen.
     let t = 1_000_000;
-    for e in [
-        hook(1, "quick", "UserPromptSubmit", t),
-        hook(2, "quick", "Stop", t + 10_000),
-        hook(3, "long", "UserPromptSubmit", t),
-        hook(4, "long", "Stop", t + 120_000),
-        hook(5, "unknown", "Stop", t),
+    let done = || Some(Ended { reason: Reason::Done.into(), ..Default::default() });
+    for (session, time_ms, ended) in [
+        ("quick", t, None),
+        ("quick", t + 10_000, done()),
+        ("long", t, None),
+        ("long", t + 120_000, done()),
+        ("unknown", t, done()),
     ] {
-        db.store_event(&node_id, &e).await.unwrap();
-        notifier.event("n", &node_id, &e);
+        let turn = Fact { body: Some(Body::Turn(Turn { id: "t".into(), ended })) };
+        for s in db.said(&node_id, session, time_ms, vec![turn]).await.unwrap() {
+            if let Some(began) = s.turn_began_ms {
+                notifier.turn("n", &s, began).await;
+            }
+        }
     }
 
     // The three that should come, then as long again as an alert is held for one that should not.
