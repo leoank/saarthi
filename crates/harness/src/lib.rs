@@ -482,17 +482,23 @@ pub struct Keys {
     pub note: &'static str,
 }
 
-/// A file in the harness's directory that typing the keys changes: read before the first and given,
-/// with what it was, to `restored` after the last, which says what to write.
-#[derive(Debug, Clone, Copy)]
+/// A value typed over the person's own, and its key in the file it is saved to.
+pub type Typed = (&'static str, String);
+
+/// A file in the harness's directory that typing the keys changes, read before the first and watched to
+/// the last. No other keys that change it are typed meanwhile, at any session.
+#[derive(Debug, Clone)]
 pub struct Keep {
     pub file: &'static str,
-    pub restored: fn(before: &str, now: &str) -> Option<String>,
+    pub typed: Vec<Typed>,
+    /// What to write in the end, if anything: from the text before, empty for no file, and each other it
+    /// has had since, the last of them as it stands.
+    pub restored: fn(before: &str, since: &[String], typed: &[Typed]) -> Option<String>,
 }
 
 impl PartialEq for Keep {
     fn eq(&self, other: &Self) -> bool {
-        self.file == other.file
+        (self.file, &self.typed) == (other.file, &other.typed)
     }
 }
 

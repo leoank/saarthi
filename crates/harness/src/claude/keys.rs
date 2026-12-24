@@ -101,7 +101,9 @@ fn switch(model: &str, effort: &str) -> Keys {
         return Keys::default();
     }
     steps.push(Step::Pause(AFTER_SWITCH));
-    Keys { steps, keep: Some(Keep { file: "settings.json", restored: defaults::restored }), note: "" }
+    let typed = [("model", model), ("effortLevel", effort)].into_iter().filter(|(_, v)| !v.is_empty());
+    let typed = typed.map(|(k, v)| (k, v.to_string())).collect();
+    Keys { steps, keep: Some(Keep { file: "settings.json", typed, restored: defaults::restored }), note: "" }
 }
 
 /// A model as `/model` and `set_model` take it, an alias or an id, and nothing to type into a terminal
@@ -255,7 +257,8 @@ mod tests {
         assert_eq!(k.steps[0], Step::Submit("/model opus".into()));
         assert_eq!(k.steps[2], press("\r"), "for \"Switch model?\", when it asks");
         assert_eq!(k.steps[4], Step::Submit("/effort low".into()));
-        assert_eq!(k.keep.map(|k| k.file), Some("settings.json"));
+        let keep = k.keep.unwrap();
+        assert_eq!((keep.file, keep.typed.len()), ("settings.json", 2));
         assert_eq!(keys(Intent::Model { model: "", effort: "" }), Keys::default());
         assert!(accepts("claude-opus-5-5[1m]", "") && !accepts("opus; rm", "") && !accepts("opus", "most"));
     }

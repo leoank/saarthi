@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use saarthi_harness::{Found, Harness, Intent, Keys, Letter, Origin, Question, Step, View};
+use saarthi_harness::{Found, Harness, Intent, Keep, Keys, Letter, Origin, Question, Step, View};
 use tokio::io::AsyncWriteExt;
 use tokio::net::UnixStream;
 
@@ -183,16 +183,56 @@ impl SessionControl for Wrapped {
     }
 }
 
+/// How long a wrapper may take to accept a key: one that stands still would keep every other session's
+/// switch waiting. Less than the hub waits for the answer.
+const PRESS_WAIT: Duration = Duration::from_secs(12);
+
+/// Held over keys that change a file of the person's, from before it is read until it is put back: keys
+/// begun in between would take what the first left there for the person's own, and leave it.
+static KEEPING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// A file that keys change, watched while they are typed.
+struct Watched {
+    _alone: tokio::sync::MutexGuard<'static, ()>,
+    keep: Keep,
+    file: PathBuf,
+    before: String,
+    since: Vec<String>,
+}
+
+impl Watched {
+    async fn begin(keep: Keep, config: &Path) -> Self {
+        let _alone = KEEPING.lock().await;
+        let file = config.join(keep.file);
+        let before = std::fs::read_to_string(&file).unwrap_or_default();
+        Self { _alone, keep, file, before, since: Vec::new() }
+    }
+
+    fn look(&mut self) {
+        let Ok(now) = std::fs::read_to_string(&self.file) else { return };
+        if now != *self.since.last().unwrap_or(&self.before) {
+            self.since.push(now);
+        }
+    }
+
+    fn put_back(mut self) -> std::io::Result<()> {
+        self.look();
+        match (self.keep.restored)(&self.before, &self.since, &self.keep.typed) {
+            Some(text) => std::fs::write(&self.file, text),
+            None => Ok(()),
+        }
+    }
+}
+
 /// Types `keys` into a wrapped session's terminal, after whatever is being typed there: up to the first
 /// pause before it answers, the rest after. A file they change that is to stay as it was, under the
 /// harness's directory `config`, is put back at the end.
 async fn type_keys(wrappers: Arc<Wrappers>, config: PathBuf, id: String, keys: Keys) -> Outcome {
     let turn = wrappers.typing(&id).await?;
-    let kept = keys.keep.map(|k| {
-        let file = config.join(k.file);
-        let before = std::fs::read_to_string(&file).unwrap_or_default();
-        (k, file, before)
-    });
+    let mut watched = match keys.keep {
+        Some(keep) => Some(Watched::begin(keep, &config).await),
+        None => None,
+    };
     let pause = keys.steps.iter().position(|s| matches!(s, Step::Pause(_))).unwrap_or(keys.steps.len());
     let mut steps = keys.steps;
     let rest = steps.split_off(pause);
@@ -203,33 +243,42 @@ async fn type_keys(wrappers: Arc<Wrappers>, config: PathBuf, id: String, keys: K
         tokio::spawn(async move {
             let _turn = turn;
             for step in rest {
+                if let Step::Pause(pause) = step {
+                    let until = tokio::time::Instant::now() + pause;
+                    while tokio::time::Instant::now() < until {
+                        tokio::time::sleep(LOOK_EVERY.min(pause)).await;
+                        watched.iter_mut().for_each(Watched::look);
+                    }
+                    continue;
+                }
                 // The file is put back all the same.
                 if let Err(e) = press(&wrappers, &id, step).await {
                     tracing::warn!(session = %id, error = %e, "keys for a session stopped short");
                     break;
                 }
             }
-            let Some((keep, file, before)) = kept else { return };
-            let Ok(now) = std::fs::read_to_string(&file) else { return };
-            if let Some(text) = (keep.restored)(&before, &now)
-                && let Err(e) = std::fs::write(&file, text)
-            {
-                tracing::warn!(session = %id, error = %e, file = %file.display(), "could not put a harness's defaults back");
+            if let Some(Err(e)) = watched.map(Watched::put_back) {
+                tracing::warn!(session = %id, error = %e, "could not put a harness's defaults back");
             }
         });
     }
     Ok(keys.note.to_string())
 }
 
+/// How often a watched file is looked at.
+const LOOK_EVERY: Duration = Duration::from_millis(50);
+
 async fn press(wrappers: &Wrappers, id: &str, step: Step) -> Result<(), String> {
-    match step {
-        Step::Submit(text) => wrappers.command(id, ToWrapper::Prompt { text }).await,
-        Step::Press { keys, times } => wrappers.command(id, ToWrapper::Keys { keys, times }).await,
+    let what = match step {
+        Step::Submit(text) => ToWrapper::Prompt { text },
+        Step::Press { keys, times } => ToWrapper::Keys { keys, times },
         Step::Pause(d) => {
             tokio::time::sleep(d).await;
-            Ok(())
+            return Ok(());
         }
-    }
+    };
+    let sent = tokio::time::timeout(PRESS_WAIT, wrappers.command(id, what)).await;
+    sent.unwrap_or_else(|_| Err("its terminal takes nothing that is typed there".into()))
 }
 
 struct Bare {
