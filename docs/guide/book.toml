@@ -19,7 +19,7 @@ git-repository-url = "https://github.com/leoank/saarthi"
 git-repository-icon = "fab-github"
 default-theme = "light"
 preferred-dark-theme = "navy"
-additional-css = ["theme/saarthi.css"]
+additional-css = ["theme/tokens.css", "theme/saarthi.css"]
 additional-js = ["theme/sidebar.js"]
 no-section-label = true
 # Keep `--flag` from turning into an en dash in prose.

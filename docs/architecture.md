@@ -933,7 +933,9 @@ The hub, the node, the command line and the app have one version, the workspace'
 
 A colour is to be written in one place, `design/tokens.json`, in the DTCG format (ADR-0097).
 `cargo xtask tokens` writes from it `Tokens.kt` for the app, `tokens.xml` for Android's
-resources, `tokens.rs` for the TUI and `tokens.css` for the web. All four are committed, and a
+resources, `tokens.rs` for the TUI and `tokens.css` for the web. The accent of the app and its
+icon, of the TUI, of the admin page and of this guide comes from there, with a second value for
+light pages; their other colours follow as each is rebuilt. All four are committed, and a
 test in `checks.workspace` fails where one is not what the file says.
 
 The project flake is a path input of the root flake with nixpkgs following the root, and

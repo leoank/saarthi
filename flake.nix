@@ -258,7 +258,7 @@
             } ''
               python3 ${./docs/guide/build.py} ${lib.fileset.toSource {
                 root = ./.;
-                fileset = lib.fileset.unions [ ./docs ./notes ];
+                fileset = lib.fileset.unions [ ./docs ./notes ./design/tokens.css ];
               }} $out
             '';
           };

@@ -801,7 +801,7 @@ pub fn router(admin: Arc<Admin>) -> Router {
         .route("/", get(page))
         .route("/enrol", get(page))
         .route("/app.js", get(|| async { asset("text/javascript; charset=utf-8", include_str!("app.js")) }))
-        .route("/app.css", get(|| async { asset("text/css; charset=utf-8", include_str!("app.css")) }))
+        .route("/app.css", get(|| async { asset("text/css; charset=utf-8", concat!(include_str!("../../../../design/tokens.css"), include_str!("app.css"))) }))
         .route("/api/enrol/start", post(enrol_start))
         .route("/api/enrol/finish", post(enrol_finish))
         .route("/api/signin/start", post(signin_start))

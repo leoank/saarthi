@@ -1,3 +1,4 @@
+/* The accent is the design tokens' (ADR-0097), served before this in one file. */
 :root {
   --bg: #f6f4ef;
   --surface: #ffffff;
@@ -5,9 +6,9 @@
   --fg: #1d1c1a;
   --muted: #6b6760;
   --line: #e4e0d8;
-  --accent: #b4521f;
-  --accent-soft: #f6e4d8;
-  --accent-fg: #fff;
+  --accent: var(--color-light-accent);
+  --accent-soft: color-mix(in srgb, var(--accent) var(--tint-wash), var(--bg));
+  --accent-fg: var(--color-light-on-accent);
   --ok: #2f7d3c;
   --ok-soft: #e1f0e3;
   --bad: #b3261e;
@@ -26,9 +27,8 @@
     --fg: #ece9e3;
     --muted: #a19c93;
     --line: #34312c;
-    --accent: #e0793f;
-    --accent-soft: #3a2416;
-    --accent-fg: #171614;
+    --accent: var(--color-accent);
+    --accent-fg: var(--color-on-accent);
     --ok: #7ccf8a;
     --ok-soft: #1b3020;
     --bad: #f2867d;
