@@ -1,47 +1,87 @@
 //! The defaults Claude Code saves when `/model` or `/effort` is typed at its terminal
 //! (EXP-20261222-e14df0, RUN-20261222-e5n60a): "saved as your default for new sessions", the
 //! `model` and `effortLevel` of its `settings.json`. A switch the node types for one session
-//! reads them before and puts them back after (ADR-0093). The file is edited in place, value
+//! reads them before and puts them back after (ADR-0093), unless the person has set another
+//! since. The file is edited in place, value
 //! by value, so the person's own layout and key order stay as they were.
 
-use std::path::Path;
+use std::path::PathBuf;
+use std::time::Duration;
 
 use serde_json::Value;
 
-/// The keys a typed `/model` and `/effort` save.
-pub const KEYS: [&str; 2] = ["model", "effortLevel"];
-
-/// The saved defaults, each key's value or `None` when unset; `None` overall when the file
-/// cannot be read as a JSON object (then nothing is put back).
-pub type Kept = Option<Vec<(&'static str, Option<Value>)>>;
-
-/// Reads the defaults in `settings` before a switch.
-pub fn read(settings: &Path) -> Kept {
-    let text = std::fs::read_to_string(settings).unwrap_or_else(|_| "{}".into());
-    let v: Value = serde_json::from_str(&text).ok()?;
-    let o = v.as_object()?;
-    Some(KEYS.iter().map(|k| (*k, o.get(*k).cloned())).collect())
+/// The defaults one switch types over.
+pub struct Switch {
+    settings: PathBuf,
+    /// Empty when the file cannot be read as a JSON object: then nothing is put back.
+    keys: Vec<Key>,
 }
 
-/// Puts back what [`read`] found, for the keys that changed; leaves everything else as it is.
-pub fn restore(settings: &Path, kept: &Kept) -> std::io::Result<()> {
-    let Some(kept) = kept else { return Ok(()) };
-    let Ok(mut text) = std::fs::read_to_string(settings) else { return Ok(()) };
-    let original = text.clone();
-    for (key, value) in kept {
-        let now: Option<Value> = serde_json::from_str::<Value>(&text).ok().and_then(|v| v.get(*key).cloned());
-        if now == *value {
-            continue;
-        }
-        match put(&text, key, value.as_ref()) {
-            Some(t) => text = t,
-            None => return Ok(()),
+struct Key {
+    name: &'static str,
+    before: Option<Value>,
+    typed: String,
+    /// The first other value seen after the typing: what Claude Code saved for it, which may be
+    /// another spelling of the model typed.
+    saved: Option<Option<Value>>,
+}
+
+impl Switch {
+    /// Reads the defaults in `settings` before `model` and `effort` are typed, each empty when it
+    /// is not.
+    pub fn begin(settings: PathBuf, model: &str, effort: &str) -> Self {
+        let text = std::fs::read_to_string(&settings).unwrap_or_else(|_| "{}".into());
+        let now = object(&text);
+        let typed = [("model", model), ("effortLevel", effort)].into_iter().filter(|(_, v)| !v.is_empty());
+        let key = |(name, typed): (&'static str, &str)| {
+            Some(Key { name, before: now.as_ref()?.get(name).cloned(), typed: typed.into(), saved: None })
+        };
+        Self { keys: typed.filter_map(key).collect(), settings }
+    }
+
+    /// Notes what has been saved since.
+    fn look(&mut self) {
+        let Some(now) = std::fs::read_to_string(&self.settings).ok().as_deref().and_then(object) else { return };
+        for k in self.keys.iter_mut().filter(|k| k.saved.is_none()) {
+            k.saved = Some(now.get(k.name).cloned()).filter(|v| *v != k.before);
         }
     }
-    if text != original {
-        std::fs::write(settings, text)?;
+
+    /// Waits for `pause`, looking meanwhile.
+    pub async fn pause(&mut self, pause: Duration) {
+        let until = tokio::time::Instant::now() + pause;
+        while tokio::time::Instant::now() < until {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            self.look();
+        }
     }
-    Ok(())
+
+    /// Puts back what [`Self::begin`] found where the switch's own value stands; one the person
+    /// has set since is theirs. Everything else stays as it is.
+    pub fn put_back(mut self) -> std::io::Result<()> {
+        self.look();
+        let Ok(mut text) = std::fs::read_to_string(&self.settings) else { return Ok(()) };
+        let original = text.clone();
+        for k in &self.keys {
+            let Some(now) = object(&text).map(|o| o.get(k.name).cloned()) else { return Ok(()) };
+            let ours = k.saved.as_ref() == Some(&now) || now.as_ref().is_some_and(|v| *v == k.typed.as_str());
+            if now == k.before || !ours {
+                continue;
+            }
+            match put(&text, k.name, k.before.as_ref()) {
+                Some(t) => text = t,
+                None => return Ok(()),
+            }
+        }
+        if text != original {
+            std::fs::write(&self.settings, text)?;
+        }
+        Ok(())
+    }
+}
+
+fn object(text: &str) -> Option<serde_json::Map<String, Value>> {
+    serde_json::from_str(text).ok()
 }
 
 /// `text`, a JSON object, with its top-level `key` set to `value`, or removed for `None`;
@@ -183,25 +223,42 @@ mod tests {
         assert_eq!(put("{}", "model", Some(&json!("opus"))).unwrap(), "{\n  \"model\": \"opus\"\n}");
     }
 
-    #[test]
-    fn a_switch_leaves_the_defaults_as_they_were() {
+    /// The file after a switch to `model` and `low` from `before`, with `saved` written meanwhile.
+    fn switched(before: Option<&str>, model: &str, saved: &[&str]) -> String {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.json");
-        std::fs::write(&path, "{\n  \"model\": \"opus\",\n  \"env\": {}\n}\n").unwrap();
-        let kept = read(&path);
+        if let Some(before) = before {
+            std::fs::write(&path, before).unwrap();
+        }
+        let mut switch = Switch::begin(path.clone(), model, "low");
+        for text in saved {
+            std::fs::write(&path, text).unwrap();
+            switch.look();
+        }
+        switch.put_back().unwrap();
+        std::fs::read_to_string(&path).unwrap()
+    }
+
+    #[test]
+    fn a_switch_leaves_the_defaults_as_they_were() {
         // What Claude Code does on `/model claude-sonnet-5-6` and `/effort low`.
-        std::fs::write(
-            &path,
-            "{\n  \"model\": \"claude-sonnet-5-6\",\n  \"env\": {},\n  \"effortLevel\": \"low\"\n}\n",
-        )
-        .unwrap();
-        restore(&path, &kept).unwrap();
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "{\n  \"model\": \"opus\",\n  \"env\": {}\n}\n");
+        let before = "{\n  \"model\": \"opus\",\n  \"env\": {}\n}\n";
+        let saved = "{\n  \"model\": \"claude-sonnet-5-6\",\n  \"env\": {},\n  \"effortLevel\": \"low\"\n}\n";
+        assert_eq!(switched(Some(before), "claude-sonnet-5-6", &[saved]), before);
+        // An alias it saves as something else.
+        assert_eq!(switched(Some(before), "sonnet", &[saved]), before);
         // No file before: nothing to put back but what Claude Code added.
-        let gone = dir.path().join("none.json");
-        let kept = read(&gone);
-        std::fs::write(&gone, "{\"model\": \"haiku\"}").unwrap();
-        restore(&gone, &kept).unwrap();
-        assert_eq!(std::fs::read_to_string(&gone).unwrap(), "{}");
+        assert_eq!(switched(None, "haiku", &[r#"{"model": "haiku"}"#]), "{}");
+    }
+
+    #[test]
+    fn a_default_the_person_sets_meanwhile_is_theirs() {
+        let before = r#"{"model": "opus"}"#;
+        let (ours, theirs) = (r#"{"model": "haiku"}"#, r#"{"model": "sonnet"}"#);
+        assert_eq!(switched(Some(before), "haiku", &[ours, theirs]), theirs);
+        // Set before Claude Code saved the switch's, it is lost to that, and the old one is back.
+        assert_eq!(switched(Some(before), "haiku", &[theirs, ours]), before);
+        // A key that was not typed is no business of the switch.
+        assert_eq!(switched(Some(before), "", &[theirs]), theirs);
     }
 }

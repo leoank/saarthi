@@ -200,4 +200,85 @@ mod tests {
         };
         tokio::time::timeout(Duration::from_secs(5), back).await.expect("the default model stayed switched");
     }
+
+    /// A wrapped session `id` whose Claude Code saves each `/model` typed to it as the default
+    /// for new sessions, as the real one does. What was typed.
+    async fn wrapped(parts: &Arc<Parts>, socket: &Path, pid: u32, id: &str) -> Arc<Mutex<Vec<String>>> {
+        let mut wrapper = tokio::net::UnixStream::connect(socket).await.unwrap();
+        wrapper.write_all(format!("{{\"type\":\"hello\",\"pid\":{pid}}}\n").as_bytes()).await.unwrap();
+        let record = serde_json::json!({"pid": pid, "sessionId": id, "cwd": "/w", "status": "idle"});
+        parts.sessions.apply_registry(&[serde_json::from_value(record).unwrap()]).await;
+        while !parts.sessions.is_wrapped(id).await {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let typed = Arc::new(Mutex::new(Vec::new()));
+        let (settings, got) = (parts.sessions.claude_dir().join("settings.json"), typed.clone());
+        tokio::spawn(async move {
+            let mut lines = BufReader::new(wrapper).lines();
+            while let Ok(Some(line)) = lines.next_line().await {
+                if let Some((_, model)) = line.split_once("/model ") {
+                    save_model(&settings, model.split('"').next().unwrap());
+                }
+                got.lock().unwrap().push(line);
+            }
+        });
+        typed
+    }
+
+    fn save_model(settings: &Path, model: &str) {
+        let text = std::fs::read_to_string(settings).unwrap();
+        std::fs::write(settings, crate::defaults::put(&text, "model", Some(&model.into())).unwrap()).unwrap();
+    }
+
+    async fn switch(parts: &Arc<Parts>, id: &str, model: &str) -> CommandResult {
+        let action = command::Action::SetModel(SetModel { model: model.into(), effort: "low".into() });
+        let cmd = Command { session_id: id.into(), action: Some(action), ..Default::default() };
+        in_time(&cmd, Instant::now(), parts, None).await
+    }
+
+    async fn until(what: &str, done: impl Fn() -> bool) {
+        let wait = async {
+            while !done() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(15), wait).await.unwrap_or_else(|_| panic!("never: {what}"));
+    }
+
+    /// Two sessions switched one right after the other: the second does not take the first's
+    /// model for the person's own default.
+    #[tokio::test]
+    async fn two_model_switches_at_once_leave_the_default_as_it_was() {
+        const BEFORE: &str = r#"{"model": "opus", "theme": "dark"}"#;
+        let dir = tempfile::tempdir().unwrap();
+        let settings = dir.path().join("settings.json");
+        std::fs::write(&settings, BEFORE).unwrap();
+        let (parts, socket) = (parts(dir.path()), dir.path().join("w/node.sock"));
+        tokio::spawn(parts.wrappers.clone().serve(crate::wrapper::Wrappers::bind(&socket).unwrap()));
+        wrapped(&parts, &socket, 4243, "s1").await;
+        let second = wrapped(&parts, &socket, 4244, "s2").await;
+        assert!(switch(&parts, "s1", "haiku").await.ok);
+        let now = || std::fs::read_to_string(&settings).unwrap();
+        until("the first saved its model", || now().contains("haiku")).await;
+        assert!(switch(&parts, "s2", "sonnet").await.ok);
+        until("the second was typed whole", || second.lock().unwrap().iter().any(|l| l.contains("/effort"))).await;
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        assert_eq!(now(), BEFORE);
+    }
+
+    /// A default the person sets while a switch is typed is theirs, and stays.
+    #[tokio::test]
+    async fn a_default_set_during_a_model_switch_stays() {
+        let dir = tempfile::tempdir().unwrap();
+        let settings = dir.path().join("settings.json");
+        std::fs::write(&settings, r#"{"model": "opus"}"#).unwrap();
+        let (parts, socket) = (parts(dir.path()), dir.path().join("w/node.sock"));
+        tokio::spawn(parts.wrappers.clone().serve(crate::wrapper::Wrappers::bind(&socket).unwrap()));
+        let typed = wrapped(&parts, &socket, 4245, "s1").await;
+        assert!(switch(&parts, "s1", "haiku").await.ok);
+        until("the switch was typed whole", || typed.lock().unwrap().iter().any(|l| l.contains("/effort"))).await;
+        save_model(&settings, "sonnet");
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        assert_eq!(std::fs::read_to_string(&settings).unwrap(), r#"{"model": "sonnet"}"#);
+    }
 }

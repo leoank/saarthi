@@ -678,12 +678,20 @@ async fn with_photos(
 /// model?", and before the next command; Claude Code saves its defaults by then.
 const TYPED_SWITCH_PAUSE: std::time::Duration = std::time::Duration::from_millis(1500);
 
+/// How long a wrapper may take to accept what a switch types: one that stands still would keep
+/// every other session's switch waiting. Less than the hub waits for the answer.
+const TYPED_SWITCH_WAIT: std::time::Duration = std::time::Duration::from_secs(12);
+
+/// Held by a switch from before it reads the user's defaults until it has put them back: one
+/// begun in between would take the first's model for the user's own and leave it there.
+static SWITCHING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// Switches a wrapped session's model and effort as a person would at its terminal
 /// (EXP-20261222-e14df0, RUN-20261222-ebmn40): `/model`, an Enter after a pause, which takes
 /// "Switch model?" when Claude Code asks (after a first turn) and does nothing when it does
 /// not, then `/effort`. Claude Code saves both as the user's default for new sessions; the
 /// defaults found before are put back, so the switch is this session's only. The first
-/// command answers; the rest is typed after the answer.
+/// command answers; the rest is typed after the answer. One switch at a time ([`SWITCHING`]).
 pub async fn type_switch(
     wrappers: Arc<crate::wrapper::Wrappers>,
     settings: std::path::PathBuf,
@@ -691,31 +699,38 @@ pub async fn type_switch(
     model: String,
     effort: String,
 ) -> Result<String, String> {
-    let kept = crate::defaults::read(&settings);
     let first = if model.is_empty() { format!("/effort {effort}") } else { format!("/model {model}") };
     if model.is_empty() && effort.is_empty() {
         return Ok(String::new());
     }
-    wrappers.command(&id, ToWrapper::Prompt { text: first }).await?;
+    let one_at_a_time = SWITCHING.lock().await;
+    let mut defaults = crate::defaults::Switch::begin(settings, &model, &effort);
+    type_part(&wrappers, &id, ToWrapper::Prompt { text: first }).await?;
     tokio::spawn(async move {
+        let _one_at_a_time = one_at_a_time;
         let mut typed = Ok(());
         if !model.is_empty() {
-            tokio::time::sleep(TYPED_SWITCH_PAUSE).await;
-            typed = wrappers.command(&id, ToWrapper::Keys { keys: "\r".into(), times: 1 }).await;
+            defaults.pause(TYPED_SWITCH_PAUSE).await;
+            typed = type_part(&wrappers, &id, ToWrapper::Keys { keys: "\r".into(), times: 1 }).await;
             if typed.is_ok() && !effort.is_empty() {
-                tokio::time::sleep(TYPED_SWITCH_PAUSE).await;
-                typed = wrappers.command(&id, ToWrapper::Prompt { text: format!("/effort {effort}") }).await;
+                defaults.pause(TYPED_SWITCH_PAUSE).await;
+                typed = type_part(&wrappers, &id, ToWrapper::Prompt { text: format!("/effort {effort}") }).await;
             }
         }
-        tokio::time::sleep(TYPED_SWITCH_PAUSE).await;
+        defaults.pause(TYPED_SWITCH_PAUSE).await;
         if let Err(e) = typed {
             tracing::warn!(session = %id, error = %e, "a typed model switch stopped short");
         }
-        if let Err(e) = crate::defaults::restore(&settings, &kept) {
+        if let Err(e) = defaults.put_back() {
             tracing::warn!(session = %id, error = %e, "could not put Claude Code's defaults back after a switch");
         }
     });
     Ok(String::new())
+}
+
+async fn type_part(wrappers: &Wrappers, id: &str, what: ToWrapper) -> Result<(), String> {
+    let sent = tokio::time::timeout(TYPED_SWITCH_WAIT, wrappers.command(id, what)).await;
+    sent.unwrap_or_else(|_| Err("its terminal takes nothing that is typed there".into()))
 }
 
 fn valid_model(m: &str) -> bool {
