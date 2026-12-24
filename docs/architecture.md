@@ -39,6 +39,7 @@ others can be onboarded, in roles.
 | Hub | `hub` | One binary, `saarthi-hub`: both gRPC services, the record, policy, the relay, notifications, the admin page |
 | Node | `node` | `saarthi-node`: the daemon (`serve`), the shell holder (`shells serve`), `hooks`; and a library an app embeds |
 | Command line | `cli` | `saarthi`: `tui`, `ctl`, `run`, `connect`, `cp`, `agent` |
+| Harness | `harness` | What one coding agent is, with no IO: how it is started, what is said to it and what it says, its records and what they mean (ADR-0100). Claude Code is the only one, and nothing uses it yet |
 | Shared client logic | `core` | Used by the app through UniFFI and by the TUI directly |
 | Client | `client` | The generated control client with the token on every call; what `core`, `cli` and Rust apps use |
 | Wire | `proto` | The `.proto` files and the Rust generated from them, committed so that no build needs `protoc`; a test holds the two together |

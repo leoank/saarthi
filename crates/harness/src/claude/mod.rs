@@ -1,0 +1,171 @@
+//! Claude Code.
+
+use std::path::{Path, PathBuf};
+
+use serde_json::json;
+
+use crate::{AskTool, Caps, Driver, Harness, Invocation, Launch, Needs, Observer, Origin, Records, Terminal};
+
+pub mod defaults;
+pub mod facts;
+pub mod hooks;
+pub mod keys;
+mod records;
+pub mod registry;
+pub mod restore;
+mod stream;
+mod tasks;
+
+pub use records::project_name;
+
+pub struct Claude;
+
+/// What `CLAUDE_CODE_OAUTH_TOKEN` holds in a session whose requests the node sends on: never a credential.
+pub const DUMMY_TOKEN: &str = "saarthi-proxied";
+/// What `ANTHROPIC_BASE_URL` holds: plain HTTP over the socket, the TLS done outside.
+pub const BASE_URL: &str = "http://api.anthropic.com";
+
+/// The permission modes it takes (EXP-20261209-m72qhj).
+pub const MODES: [&str; 5] = ["default", "acceptEdits", "plan", "auto", "bypassPermissions"];
+/// Those it can be started in: `manual` is what a running session calls `default`.
+pub const LAUNCH_MODES: [&str; 6] = ["acceptEdits", "auto", "bypassPermissions", "manual", "dontAsk", "plan"];
+pub const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
+
+/// Other sessions' messaging sockets: a sandboxed session must not prompt them.
+pub const CC_SOCKS: &str = "/private/tmp/cc-socks";
+
+impl Harness for Claude {
+    fn id(&self) -> &'static str {
+        "claude-code"
+    }
+
+    fn caps(&self, origin: Origin) -> Caps {
+        let names = |l: &[&str]| l.iter().map(|m| m.to_string()).collect::<Vec<_>>();
+        let all = Caps {
+            interrupt: true,
+            steer: true,
+            gate: true,
+            questions: true,
+            modes: names(&MODES),
+            models: true,
+            efforts: names(&EFFORTS),
+            resume: true,
+            fork: true,
+            tasks: true,
+            stop_task: true,
+            suggestions: true,
+            windows: true,
+        };
+        match origin {
+            Origin::Spawned => all,
+            Origin::Wrapped => Caps { modes: names(&keys::CYCLE), stop_task: false, windows: false, ..all },
+            Origin::Bare => Caps {
+                interrupt: false,
+                modes: Vec::new(),
+                models: false,
+                efforts: Vec::new(),
+                stop_task: false,
+                windows: false,
+                ..all
+            },
+        }
+    }
+
+    fn accepts(&self, model: &str, effort: &str) -> bool {
+        keys::accepts(model, effort)
+    }
+
+    /// `-p` serves many turns over stream-json. Under a dummy it cannot read its account's default
+    /// mode, so it runs in auto unless one is named ([[EXP-20261114-d82rcz]]).
+    fn invocation(&self, l: &Launch) -> Invocation {
+        let how = if l.resume { "--resume" } else { "--session-id" };
+        let mut args: Vec<String> =
+            ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", how, l.id]
+                .map(String::from)
+                .into();
+        let mut env = Vec::new();
+        let mut add = |more: &[&str]| args.extend(more.iter().map(|a| a.to_string()));
+        if let Some(settings) = l.settings {
+            add(&["--settings", settings]);
+        }
+        match l.mode {
+            "" if l.proxied => add(&["--permission-mode", "auto"]),
+            "" => {}
+            mode => add(&["--permission-mode", mode]),
+        }
+        if !l.model.is_empty() {
+            add(&["--model", l.model]);
+        }
+        // Claude Code makes a suggestion only with the variable set as well (EXP-20261209-krtvaq).
+        if l.suggest {
+            add(&["--prompt-suggestions"]);
+            env.push(("CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION".into(), "1".into()));
+        }
+        // `-p` has no AskUserQuestion (EXP-20261016-rq1404): the node's tool stands in for it.
+        if let Some(ask) = &l.ask {
+            let server =
+                json!({"type": "http", "url": ask.url, "headers": {"Authorization": format!("Bearer {}", ask.bearer)}});
+            let config = json!({"mcpServers": {ask.server: server}}).to_string();
+            let tool = mcp_name(ask);
+            add(&["--mcp-config", &config, "--allowedTools", &tool, "--append-system-prompt", &ask_prompt(&tool)]);
+            let ms = ask.hold.as_millis().to_string();
+            env.push(("MCP_TOOL_TIMEOUT".into(), ms.clone()));
+            env.push(("CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT".into(), ms));
+        }
+        Invocation { args, env }
+    }
+
+    fn api_env(&self, socket: &Path) -> Vec<(String, String)> {
+        [
+            ("CLAUDE_CODE_OAUTH_TOKEN", DUMMY_TOKEN.to_string()),
+            ("ANTHROPIC_UNIX_SOCKET", socket.to_string_lossy().into_owned()),
+            ("ANTHROPIC_BASE_URL", BASE_URL.to_string()),
+        ]
+        .map(|(k, v)| (k.to_string(), v))
+        .into()
+    }
+
+    fn needs(&self, state: &Path) -> Needs {
+        let s = |p: PathBuf| p.to_string_lossy().into_owned();
+        Needs {
+            env: vec![
+                ("CLAUDE_CONFIG_DIR".into(), s(state.join("claude"))),
+                // It ignores TMPDIR for its own files.
+                ("CLAUDE_CODE_TMPDIR".into(), s(state.join("tmp"))),
+            ],
+            denied: vec![CC_SOCKS.into()],
+        }
+    }
+
+    fn driver(&self, _: &Launch) -> Box<dyn Driver> {
+        Box::new(stream::Stream::default())
+    }
+
+    fn records(&self) -> Option<&dyn Records> {
+        Some(self)
+    }
+
+    fn observer(&self) -> Option<&dyn Observer> {
+        Some(self)
+    }
+
+    fn terminal(&self) -> Option<&dyn Terminal> {
+        Some(self)
+    }
+}
+
+/// An MCP tool's name as the session sees it.
+fn mcp_name(ask: &AskTool) -> String {
+    format!("mcp__{}__{}", ask.server, ask.tool)
+}
+
+/// What the session is told of it, appended to its system prompt.
+fn ask_prompt(tool: &str) -> String {
+    format!(
+        "The person running this session is on another device and answers through saarthi. AskUserQuestion is not \
+         available in this session: whenever you would ask with AskUserQuestion, call the {tool} tool instead (load it \
+         with ToolSearch first if it is deferred), with the same input: one to four questions, each with a short \
+         header, two to four options with a label and a description, and multiSelect. It returns the person's answers \
+         when they have answered, which can take a while; do not ask in plain text what this tool can ask."
+    )
+}

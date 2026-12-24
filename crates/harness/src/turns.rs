@@ -1,0 +1,348 @@
+//! Where a session's turns start and end, from what each source knows of it ([`Mark`],
+//! [[EXP-20261224-j0e9jr]], [[EXP-20261224-k2gsd2]]). One machine for every harness: a source that is
+//! sure says [`Mark::End`], one that outruns the last of a turn says [`Mark::Soon`], and which line or
+//! hook is which is the harness's to say. It has no clock: the caller gives the time, and asks at
+//! [`Turns::due`] again.
+//!
+//! What it holds to: a turn ends once, after every item of its own thread. A guess that turns out
+//! too early is said again, under the same id, when the sure word comes.
+
+use crate::fact::{Body, Ended, Mark, Reason, Status, Turn};
+
+/// How long the sure word is waited for: it came within 125 ms where there was one.
+const WAIT_MS: i64 = 2_000;
+/// How long a harness's own word that it is idle must hold with nothing else said: longer than the
+/// registry's scan every two seconds, so that a second look agrees. Give it at every scan and not only
+/// when it changes: a turn taken back within one leaves it idle at both.
+const IDLE_MS: i64 = 2_500;
+
+#[derive(Debug, Default)]
+pub struct Turns {
+    /// Since when the harness's stream says each turn's end, for a session the node drives. What was
+    /// written before then is an earlier run's, whose ends only its lines can say.
+    driven_from: Option<i64>,
+    open: Option<Open>,
+    soon: Option<Soon>,
+    /// The error of a request that failed, until the turn goes on.
+    failed: Option<String>,
+    /// A prompt taken when the open turn was as good as over: the next turn's.
+    next: Option<Open>,
+    /// The last turn, when it was ended by a guess.
+    guessed: Option<Turn>,
+}
+
+#[derive(Debug, Default, Clone)]
+struct Open {
+    id: String,
+    /// The record its prompt follows, once its own record was read.
+    after: Option<String>,
+    reply: String,
+    finished: bool,
+    /// When it last went on.
+    at: i64,
+}
+
+#[derive(Debug)]
+struct Soon {
+    reason: Reason,
+    reply: Option<String>,
+    until: i64,
+    /// Only the harness's own word that it is idle, which its next word takes back.
+    idle: bool,
+}
+
+impl Turns {
+    pub fn new(driven_from: Option<i64>) -> Self {
+        Self { driven_from, ..Default::default() }
+    }
+
+    /// The node drives the session from `now` on.
+    pub fn drive(&mut self, now: i64) {
+        self.driven_from = Some(now);
+    }
+
+    /// When to ask again if nothing else comes.
+    pub fn due(&self) -> Option<i64> {
+        self.soon.as_ref().map(|s| s.until)
+    }
+
+    /// The time passed.
+    pub fn tick(&mut self, now: i64) -> Vec<Turn> {
+        let mut out = Vec::new();
+        if let Some(s) = self.soon.take_if(|s| s.until <= now) {
+            self.end(s.reason, s.reply, None, now, true, &mut out);
+        }
+        out
+    }
+
+    /// Takes a fact; those that say nothing of a turn give nothing. `at` is when it was said.
+    pub fn see(&mut self, fact: &Body, at: i64, now: i64) -> Vec<Turn> {
+        let mut out = self.tick(now);
+        let driven = self.driven_from.is_some_and(|from| at >= from);
+        match fact {
+            Body::Status(Status::Idle) if !driven && self.open.is_some() && self.soon.is_none() => {
+                self.soon = Some(Soon { reason: Reason::Interrupted, reply: None, until: now + IDLE_MS, idle: true });
+            }
+            Body::Status(Status::Busy) => {
+                self.soon.take_if(|s| s.idle);
+            }
+            Body::Mark(mark) => self.mark(mark, at, now, driven, &mut out),
+            _ => {}
+        }
+        out
+    }
+
+    fn mark(&mut self, mark: &Mark, at: i64, now: i64, driven: bool, out: &mut Vec<Turn>) {
+        // An earlier run's last turn, which no stream will end.
+        if let Some(open) = self.open.as_ref().filter(|o| driven && self.driven_from.is_some_and(|from| o.at < from)) {
+            let (reason, at) = (if open.finished { Reason::Done } else { Reason::Ended }, open.at);
+            self.end(reason, None, None, at, false, out);
+        }
+        match mark {
+            Mark::Asked { id } => match &self.open {
+                None => self.start(Open { id: id.clone(), ..Default::default() }, at, out),
+                // The turn's end was said and its last lines are on their way.
+                Some(_) if self.soon.as_ref().is_some_and(|s| !s.idle) => {
+                    self.next = Some(Open { id: id.clone(), ..Default::default() });
+                }
+                Some(_) => {}
+            },
+            Mark::Prompt { id, after } => {
+                let new = Open { id: id.clone(), after: Some(after.clone()), ..Default::default() };
+                match &mut self.open {
+                    None if self.guessed.as_ref().is_some_and(|t| t.id == *id) => {}
+                    None => self.start(new, at, out),
+                    Some(open) if open.after.is_none() => open.after = new.after,
+                    Some(open) if !after.is_empty() && open.after.as_ref() == Some(after) => {
+                        self.end(Reason::Interrupted, None, None, at, false, out);
+                        self.next = None;
+                        self.start(new, at, out);
+                    }
+                    // The word that ends it is still in the stream.
+                    Some(open) if open.finished && driven => self.next = Some(new),
+                    Some(open) if open.finished => {
+                        self.end(Reason::Done, None, None, at, false, out);
+                        self.next = None;
+                        self.start(new, at, out);
+                    }
+                    Some(_) => {}
+                }
+            }
+            Mark::Answer { record, text, finished } => {
+                self.failed = None;
+                self.soon.take_if(|s| s.reason == Reason::Interrupted);
+                if self.open.is_none() && self.guessed.is_none() {
+                    // It went on by itself: a hook's output or a command of the person's set it off.
+                    self.start(Open { id: record.clone(), ..Default::default() }, at, out);
+                }
+                if let Some(open) = &mut self.open {
+                    (open.finished, open.at) = (*finished, at);
+                    if !text.is_empty() {
+                        open.reply.clone_from(text);
+                    }
+                }
+            }
+            Mark::End { reason, reply, duration_ms } => {
+                if self.open.is_some() {
+                    self.end(*reason, reply.clone(), *duration_ms, at, false, out);
+                } else if let Some(mut t) = self.guessed.take_if(|_| *reason == Reason::Done) {
+                    if let Some(e) = &mut t.ended {
+                        (e.reason, e.maybe_early, e.duration_ms) = (Reason::Done, false, *duration_ms);
+                    }
+                    out.push(t);
+                }
+            }
+            Mark::Soon { reason, reply } if self.open.is_some() => match self.failed.take() {
+                Some(error) if *reason == Reason::Error => self.end(*reason, Some(error), None, at, false, out),
+                _ => {
+                    self.soon = Some(Soon { reason: *reason, reply: reply.clone(), until: now + WAIT_MS, idle: false });
+                }
+            },
+            Mark::Soon { .. } => {}
+            Mark::Failed { error } => {
+                if self.soon.as_ref().is_some_and(|s| s.reason == Reason::Error) {
+                    self.end(Reason::Error, Some(error.clone()), None, at, false, out);
+                } else {
+                    self.failed = Some(error.clone());
+                }
+            }
+            Mark::Gone => {
+                let finished = self.open.as_ref().is_some_and(|o| o.finished);
+                let reason = match &self.soon {
+                    Some(s) => s.reason,
+                    None if finished => Reason::Done,
+                    None => Reason::Ended,
+                };
+                self.next = None;
+                self.end(reason, None, None, at, false, out);
+            }
+        }
+    }
+
+    fn start(&mut self, open: Open, at_ms: i64, out: &mut Vec<Turn>) {
+        out.push(Turn { id: open.id.clone(), at_ms, ended: None });
+        (self.open, self.guessed) = (Some(Open { at: at_ms, ..open }), None);
+    }
+
+    fn end(
+        &mut self,
+        reason: Reason,
+        reply: Option<String>,
+        duration_ms: Option<u64>,
+        at_ms: i64,
+        guess: bool,
+        out: &mut Vec<Turn>,
+    ) {
+        let Some(open) = self.open.take() else { return };
+        let said = self.soon.take().and_then(|s| s.reply);
+        self.failed = None;
+        let reply = match reason {
+            Reason::Done => reply.or(said).unwrap_or(open.reply),
+            _ => reply.or(said).unwrap_or_default(),
+        };
+        let maybe_early = guess && reason == Reason::Done;
+        let turn = Turn { id: open.id, at_ms, ended: Some(Ended { reason, reply, duration_ms, maybe_early }) };
+        out.push(turn.clone());
+        self.guessed = guess.then_some(turn);
+        if let Some(next) = self.next.take() {
+            self.start(next, at_ms, out);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn asked(id: &str) -> Body {
+        Body::Mark(Mark::Asked { id: id.into() })
+    }
+    fn prompt(id: &str, after: &str) -> Body {
+        Body::Mark(Mark::Prompt { id: id.into(), after: after.into() })
+    }
+    fn answer(text: &str, finished: bool) -> Body {
+        Body::Mark(Mark::Answer { record: format!("r-{text}"), text: text.into(), finished })
+    }
+    fn end(ms: u64) -> Body {
+        Body::Mark(Mark::End { reason: Reason::Done, reply: None, duration_ms: Some(ms) })
+    }
+    fn soon(reason: Reason, reply: &str) -> Body {
+        Body::Mark(Mark::Soon { reason, reply: Some(reply.into()) })
+    }
+
+    /// The turns as `id` when one starts and `id reason reply` when one ends.
+    fn said(turns: &mut Turns, facts: &[(i64, Body)]) -> Vec<String> {
+        let mut out = Vec::new();
+        for (t, f) in facts {
+            out.extend(turns.see(f, *t, *t));
+        }
+        let show = |t: Turn| match t.ended {
+            None => t.id,
+            Some(e) => format!("{} {:?} {}{}", t.id, e.reason, e.reply, if e.maybe_early { " ?" } else { "" }),
+        };
+        out.into_iter().map(show).collect()
+    }
+
+    #[test]
+    fn a_turn_at_a_terminal_ends_at_its_closing_line_and_not_at_the_hook() {
+        let mut t = Turns::default();
+        let got = said(
+            &mut t,
+            &[
+                (0, asked("a")),
+                (1, prompt("a", "")),
+                (50, soon(Reason::Done, "ok")),
+                // The next prompt goes before the last lines of this turn were read.
+                (60, asked("b")),
+                (150, answer("ok", true)),
+                (150, end(50)),
+                (151, prompt("b", "x")),
+                (200, soon(Reason::Done, "yes")),
+                // No closing line: said after two seconds, and again when it comes after all.
+                (2300, Body::Mode("plan".into())),
+                (2400, answer("yes", true)),
+                (2401, end(9)),
+            ],
+        );
+        assert_eq!(got, ["a", "a Done ok", "b", "b Done yes ?", "b Done yes"]);
+    }
+
+    #[test]
+    fn a_prompt_taken_back_ends_by_the_registry_or_by_the_next_one_after_the_same_record() {
+        let idle = Body::Status(Status::Idle);
+        let mut t = Turns::default();
+        let got = said(
+            &mut t,
+            &[
+                (0, asked("a")),
+                (100, idle.clone()),
+                (2601, asked("b")),
+                (2602, prompt("b", "x")),
+                // Joined: typed while it worked, a line of its own under another id.
+                (2650, asked("c")),
+                (2660, answer("", false)),
+                (2670, prompt("d", "y")),
+                (2700, asked("e")),
+                (2701, prompt("e", "x")),
+                // Busy again takes the word back.
+                (2800, idle),
+                (2900, Body::Status(Status::Busy)),
+                (9000, answer("fine", true)),
+                (9001, end(1)),
+            ],
+        );
+        assert_eq!(got, ["a", "a Interrupted ", "b", "b Interrupted ", "e", "e Done fine"]);
+    }
+
+    #[test]
+    fn a_failed_request_ends_a_turn_only_once_the_harness_gave_up() {
+        let failed = |e: &str| Body::Mark(Mark::Failed { error: e.into() });
+        let mut t = Turns::default();
+        let got = said(
+            &mut t,
+            &[
+                (0, asked("a")),
+                (1, failed("overloaded")),
+                (2, answer("ok", true)),
+                (3, end(3)),
+                (4, asked("b")),
+                (5, soon(Reason::Error, "")),
+                (6, failed("no such model")),
+                (7, asked("c")),
+                // The other way round.
+                (8, failed("no such model")),
+                (9, soon(Reason::Error, "")),
+            ],
+        );
+        assert_eq!(got, ["a", "a Done ok", "b", "b Error no such model", "c", "c Error no such model"]);
+    }
+
+    #[test]
+    fn a_driven_session_s_next_prompt_waits_for_the_stream_and_its_history_does_not() {
+        let mut t = Turns::new(Some(100));
+        let got = said(
+            &mut t,
+            &[
+                // An earlier run's lines, whose ends only they can say.
+                (0, prompt("a", "")),
+                (1, answer("one", true)),
+                (2, prompt("b", "x")),
+                (3, answer("two", true)),
+                (100, asked("c")),
+                (101, prompt("c", "y")),
+                (102, answer("three", true)),
+                // Read in one go with the line that the result is still to end.
+                (103, prompt("d", "z")),
+                (104, end(1)),
+                (105, Body::Mark(Mark::Gone)),
+            ],
+        );
+        assert_eq!(got, ["a", "a Done one", "b", "b Done two", "c", "c Done three", "d", "d Ended "]);
+    }
+
+    #[test]
+    fn a_turn_the_agent_begins_itself_has_the_id_of_its_first_record() {
+        let mut t = Turns::default();
+        assert_eq!(said(&mut t, &[(0, answer("hm", false)), (1, end(1)), (2, end(1))]), ["r-hm", "r-hm Done hm"]);
+    }
+}

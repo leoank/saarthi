@@ -3378,6 +3378,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "saarthi-harness"
+version = "0.29.0"
+dependencies = [
+ "jiff 0.2.38",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "saarthi-hub"
 version = "0.29.0"
 dependencies = [

@@ -1,0 +1,15 @@
+{"t":0,"ev":"hook","name":"UserPromptSubmit"}
+{"t":109,"ev":"line","main":true,"end":1198,"type":"user","blocks":["string"],"text":"said-0"}
+{"t":109,"ev":"line","main":true,"end":3032,"type":"attachment","sub":"environment"}
+{"t":109,"ev":"line","main":true,"end":3818,"type":"attachment","sub":"model"}
+{"t":109,"ev":"line","main":true,"end":5226,"type":"attachment","sub":"deferred_tools_delta"}
+{"t":109,"ev":"line","main":true,"end":9228,"type":"attachment","sub":"agent_listing_delta"}
+{"t":109,"ev":"line","main":true,"end":23538,"type":"attachment","sub":"skill_listing"}
+{"t":109,"ev":"line","main":true,"end":25112,"type":"attachment","sub":"session_context"}
+{"t":109,"ev":"line","main":true,"end":25762,"type":"attachment","sub":"date"}
+{"t":109,"ev":"line","main":true,"end":27169,"type":"attachment","sub":"remote_session_change"}
+{"t":109,"ev":"line","main":true,"end":33467,"type":"attachment","sub":"prompt_snapshot"}
+{"t":369,"ev":"hook","name":"StopFailure","size":87170,"reply":"said-1"}
+{"t":373,"ev":"line","main":true,"end":87170,"type":"assistant","mid":"m0","stop":"stop_sequence","blocks":["text"],"text":"said-1","error":true}
+{"t":375,"ev":"result","sub":"success","error":true,"size":87170,"reply":"said-1"}
+{"t":8996,"ev":"hook","name":"SessionEnd","size":87754}
