@@ -83,7 +83,8 @@ Every connection to the hub then goes through that machine, named `saarthi-<name
 (`--tailnet-state`). The key is needed for the first join, and again if the tailnet ever
 logs the machine out (its key expired, or you removed it): the node sees that within half a
 minute and joins again by itself when the key file is there and its key still good, so keep a
-reusable one in place. Without the file it says so in its log and waits for it.
+reusable one in place. Without the file, or with a key the tailnet no longer takes, it says so
+in its log and waits for another; that goes for a node started while it is logged out too.
 The log says `on the tailnet` once it has joined; until then, and for a moment after a
 restart, the link reports `not on the tailnet yet` or a name it cannot resolve, and
 retries. A join that fails (the key file not there yet, the control server out of reach)

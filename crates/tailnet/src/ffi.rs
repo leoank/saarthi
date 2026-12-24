@@ -8,6 +8,7 @@ use anyhow::{Result, bail};
 
 unsafe extern "C" {
     fn tailscale_new() -> c_int;
+    fn tailscale_start(sd: c_int) -> c_int;
     fn tailscale_up(sd: c_int) -> c_int;
     fn tailscale_close(sd: c_int) -> c_int;
     fn tailscale_set_dir(sd: c_int, dir: *const c_char) -> c_int;
@@ -77,8 +78,11 @@ impl Server {
         self.check(unsafe { tailscale_set_control_url(self.0, c(url)?.as_ptr()) }, "set_control_url")
     }
 
-    /// Joins the tailnet and waits until it is usable. Blocks.
+    /// Joins the tailnet and waits until it is usable. Blocks, for ever when it never is: closing
+    /// the server takes it off the tailnet and does not end this.
     pub fn up(self) -> Result<()> {
+        // The library closes only a server it knows was started, and `up` alone says so at its end.
+        self.check(unsafe { tailscale_start(self.0) }, "start")?;
         self.check(unsafe { tailscale_up(self.0) }, "up")
     }
 
