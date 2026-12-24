@@ -9,7 +9,7 @@ mod common;
 
 use std::time::Duration;
 
-use common::{HubProc, post_hook, start_node};
+use common::{HubProc, post_hook, req, start_node};
 use saarthi_proto::control::v1::control_service_client::ControlServiceClient;
 use saarthi_proto::control::v1::*;
 use saarthi_proto::event::v1::{AnswerValue, Answers, PendingKind, ReleaseReason, Resolution, resolution};
@@ -20,12 +20,6 @@ const LONG_HOLD: Duration = Duration::from_secs(30);
 
 async fn client(addr: &str) -> ControlServiceClient<Channel> {
     ControlServiceClient::connect(format!("http://{addr}")).await.unwrap()
-}
-
-fn req<T>(body: T) -> tonic::Request<T> {
-    let mut r = tonic::Request::new(body);
-    r.metadata_mut().insert("authorization", "Bearer t-client".parse().unwrap());
-    r
 }
 
 fn permission(session: &str) -> String {

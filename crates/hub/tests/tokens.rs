@@ -16,7 +16,7 @@ mod common;
 use std::os::unix::fs::PermissionsExt;
 use std::time::Duration;
 
-use common::{HubProc, fake_claude_api, start_spawning_node, through_socket};
+use common::{HubProc, fake_claude_api, req, start_spawning_node, through_socket};
 use saarthi_proto::control::v1::control_service_client::ControlServiceClient;
 use saarthi_proto::control::v1::*;
 use saarthi_proto::event::v1::Session;
@@ -38,12 +38,6 @@ while IFS= read -r line; do
   esac
 done
 "#;
-
-fn req<T>(body: T) -> tonic::Request<T> {
-    let mut r = tonic::Request::new(body);
-    r.metadata_mut().insert("authorization", "Bearer t-client".parse().unwrap());
-    r
-}
 
 async fn connected(c: &mut ControlServiceClient<Channel>) -> Node {
     loop {

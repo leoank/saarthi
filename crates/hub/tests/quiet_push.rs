@@ -82,7 +82,14 @@ async fn only_unanswered_requests_and_long_turns_are_alerted() {
         notifier.event("n", &node_id, &e);
     }
 
-    tokio::time::sleep(Duration::from_millis(1500)).await;
+    // The three that should come, then as long again as an alert is held for one that should not.
+    let sent = tokio::time::timeout(Duration::from_secs(10), async {
+        while got.lock().unwrap().len() < 3 {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    });
+    let _ = sent.await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
     let mut titles = got.lock().unwrap().clone();
     titles.sort();
     assert_eq!(titles.len(), 3, "{titles:?}");

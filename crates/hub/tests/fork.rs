@@ -10,7 +10,7 @@ mod common;
 use std::os::unix::fs::PermissionsExt;
 use std::time::Duration;
 
-use common::{HubProc, start_spawning_node};
+use common::{HubProc, req, start_spawning_node};
 use saarthi_proto::control::v1::control_service_client::ControlServiceClient;
 use saarthi_proto::control::v1::*;
 use tonic::transport::Channel;
@@ -27,12 +27,6 @@ while IFS= read -r line; do
   esac
 done
 "#;
-
-fn req<T>(body: T) -> tonic::Request<T> {
-    let mut r = tonic::Request::new(body);
-    r.metadata_mut().insert("authorization", "Bearer t-client".parse().unwrap());
-    r
-}
 
 async fn node_ids(c: &mut ControlServiceClient<Channel>) -> (String, String) {
     for _ in 0..250 {

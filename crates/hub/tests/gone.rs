@@ -6,16 +6,10 @@ mod common;
 
 use std::time::Duration;
 
-use common::{HubProc, start_node};
+use common::{HubProc, req, start_node};
 use saarthi_proto::control::v1::ListSessionsRequest;
 use saarthi_proto::control::v1::control_service_client::ControlServiceClient;
 use saarthi_proto::event::v1::Session;
-
-fn req<T>(body: T) -> tonic::Request<T> {
-    let mut r = tonic::Request::new(body);
-    r.metadata_mut().insert("authorization", "Bearer t-client".parse().unwrap());
-    r
-}
 
 fn record(id: &str) -> saarthi_node::registry::Record {
     saarthi_node::registry::Record {

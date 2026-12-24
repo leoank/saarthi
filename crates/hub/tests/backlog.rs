@@ -9,7 +9,7 @@ mod common;
 use std::sync::Arc;
 use std::time::Duration;
 
-use common::{HubProc, start_node};
+use common::{HubProc, req, start_node};
 use saarthi_hub::db::Db;
 use saarthi_node::link;
 use saarthi_node::outbox::Outbox;
@@ -22,12 +22,6 @@ use saarthi_proto::control::v1::{
 use saarthi_proto::event::v1::EventSource;
 
 const EVENTS: usize = 30_000;
-
-fn req<T>(body: T) -> tonic::Request<T> {
-    let mut r = tonic::Request::new(body);
-    r.metadata_mut().insert("authorization", "Bearer t-client".parse().unwrap());
-    r
-}
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_large_backlog_is_resent_on_one_link() {

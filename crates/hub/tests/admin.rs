@@ -8,6 +8,7 @@ mod common;
 
 use std::sync::Arc;
 
+use common::req;
 use openssl::bn::{BigNum, BigNumContext};
 use openssl::ec::{EcGroup, EcKey};
 use openssl::ecdsa::EcdsaSig;
@@ -189,12 +190,6 @@ impl Page {
     async fn post(&mut self, path: &str, body: Value) -> (StatusCode, Value) {
         self.call(reqwest::Method::POST, path, Some(body)).await
     }
-}
-
-fn req<T>(body: T) -> tonic::Request<T> {
-    let mut r = tonic::Request::new(body);
-    r.metadata_mut().insert("authorization", "Bearer t-client".parse().unwrap());
-    r
 }
 
 /// A hub with its admin page on loopback, the token files loaded as at start; `key`, a

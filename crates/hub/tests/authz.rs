@@ -9,7 +9,7 @@ mod common;
 use std::os::unix::fs::PermissionsExt;
 use std::time::Duration;
 
-use common::{HubProc, start_spawning_node};
+use common::{HubProc, req, start_spawning_node};
 use saarthi_proto::control::v1::control_service_client::ControlServiceClient;
 use saarthi_proto::control::v1::*;
 use tokio_stream::StreamExt;
@@ -32,12 +32,6 @@ when { resource.hasTag("hidden") && resource.getTag("hidden") == "true" };
 @id("no-shells")
 forbid (principal, action == Saarthi::Action::"ListShells", resource);
 "#;
-
-fn req<T>(body: T) -> tonic::Request<T> {
-    let mut r = tonic::Request::new(body);
-    r.metadata_mut().insert("authorization", "Bearer t-client".parse().unwrap());
-    r
-}
 
 #[tokio::test(flavor = "multi_thread")]
 async fn policies_refuse_calls_and_hide_what_may_not_be_read() {
@@ -76,15 +70,19 @@ async fn policies_refuse_calls_and_hide_what_may_not_be_read() {
         labels: [(label.to_string(), "true".to_string())].into(),
         ..Default::default()
     };
-    let kept = c.spawn(req(spawn("keep"))).await.unwrap().into_inner().session_id;
     let hidden = c.spawn(req(spawn("hidden"))).await.unwrap().into_inner().session_id;
+    let kept = c.spawn(req(spawn("keep"))).await.unwrap().into_inner().session_id;
     assert!(!kept.is_empty() && !hidden.is_empty());
 
-    // The watch sends the kept session and nothing of the hidden one.
+    // The watch sends the kept session and nothing of the hidden one, started before it, nor
+    // in the half second after.
     let mut seen = std::collections::HashSet::new();
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+    let mut deadline = tokio::time::Instant::now() + Duration::from_secs(10);
     while let Ok(Some(Ok(u))) = tokio::time::timeout_at(deadline, watch.next()).await {
         if let Some(update::Body::Session(s)) = u.body {
+            if s.id == kept && !seen.contains(&kept) {
+                deadline = tokio::time::Instant::now() + Duration::from_millis(500);
+            }
             seen.insert(s.id);
         }
     }

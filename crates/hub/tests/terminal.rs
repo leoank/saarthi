@@ -7,18 +7,12 @@ mod common;
 
 use std::time::Duration;
 
-use common::{HubProc, start_node};
+use common::{HubProc, req, start_node};
 use saarthi_proto::control::v1::control_service_client::ControlServiceClient;
 use saarthi_proto::control::v1::{KillShellRequest, ListNodesRequest, ListShellsRequest, TerminalUp};
 use saarthi_proto::node::v1::TerminalIn;
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
-
-fn req<T>(body: T) -> tonic::Request<T> {
-    let mut r = tonic::Request::new(body);
-    r.metadata_mut().insert("authorization", "Bearer t-client".parse().unwrap());
-    r
-}
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_client_runs_a_shell_on_a_node() {
@@ -90,7 +84,7 @@ async fn a_client_hanging_up_leaves_the_shell_running() {
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     };
-    let marker = dir.path().join("still-running");
+    let (go, marker) = (dir.path().join("go"), dir.path().join("still-running"));
     let (up, up_rx) = mpsc::channel(8);
     up.send(TerminalUp {
         node_id,
@@ -100,7 +94,8 @@ async fn a_client_hanging_up_leaves_the_shell_running() {
     .await
     .unwrap();
     let mut down = c.terminal(req(ReceiverStream::new(up_rx))).await.unwrap().into_inner();
-    let line = format!("echo started; sleep 2; touch {}\n", marker.display());
+    let line =
+        format!("echo started; until [ -e {} ]; do sleep 0.05; done; touch {}\n", go.display(), marker.display());
     up.send(TerminalUp {
         node_id: String::new(),
         r#in: Some(TerminalIn { input: line.into_bytes(), ..Default::default() }),
@@ -118,14 +113,29 @@ async fn a_client_hanging_up_leaves_the_shell_running() {
         }
     }
     assert!(!shell.is_empty(), "the node names the shell it attached to");
-    // The client hangs up while the shell sleeps: the shell goes on, and the file comes.
+    // The client hangs up while the shell waits: once the holder has nobody on it, the shell
+    // is still there, and goes on.
     drop(up);
     drop(down);
-    tokio::time::sleep(Duration::from_secs(4)).await;
-    assert!(marker.exists(), "the shell went with its client");
     let mut holder = saarthi_node::shells::connect(&node.shells).await.unwrap();
-    let held = holder.list(saarthi_proto::shells::v1::ListRequest {}).await.unwrap().into_inner().shells;
-    assert_eq!((held.len(), held[0].id.as_str(), held[0].clients), (1, shell.as_str(), 0));
+    let left = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let held = holder.list(saarthi_proto::shells::v1::ListRequest {}).await.unwrap().into_inner().shells;
+            assert_eq!(held.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), [shell.as_str()]);
+            if held[0].clients == 0 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    });
+    left.await.expect("the holder never let the client go");
+    std::fs::write(&go, "").unwrap();
+    let went_on = tokio::time::timeout(Duration::from_secs(10), async {
+        while !marker.exists() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    });
+    assert!(went_on.await.is_ok(), "the shell went with its client");
     hub.stop();
 }
 

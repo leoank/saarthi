@@ -11,7 +11,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::time::Duration;
 
-use common::{HubProc, fake_claude_api, through_socket};
+use common::{HubProc, fake_claude_api, req, through_socket};
 use saarthi_node::node::{Hub, Node, Options};
 use saarthi_proto::control::v1::control_service_client::ControlServiceClient;
 use saarthi_proto::control::v1::*;
@@ -26,12 +26,6 @@ while IFS= read -r line; do
   case "$line" in *'"type":"user"'*) echo '{"type":"result","subtype":"success"}' ;; esac
 done
 "#;
-
-fn req<T>(body: T) -> tonic::Request<T> {
-    let mut r = tonic::Request::new(body);
-    r.metadata_mut().insert("authorization", "Bearer t-client".parse().unwrap());
-    r
-}
 
 async fn node(state: &Path, name: &str, token: &str, hub: &str, claude: &Path, root: &Path) -> Node {
     let mut o = Options::new(name, state.to_path_buf());

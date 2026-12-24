@@ -9,16 +9,10 @@ mod common;
 
 use std::time::Duration;
 
-use common::{HubProc, fake_claude_api, post_hook, start_node, through_socket};
+use common::{HubProc, fake_claude_api, post_hook, req, start_node, through_socket};
 use saarthi_proto::control::v1::control_service_client::ControlServiceClient;
 use saarthi_proto::control::v1::*;
 use tonic::transport::Channel;
-
-fn req<T>(body: T) -> tonic::Request<T> {
-    let mut r = tonic::Request::new(body);
-    r.metadata_mut().insert("authorization", "Bearer t-client".parse().unwrap());
-    r
-}
 
 async fn node_id(c: &mut ControlServiceClient<Channel>) -> String {
     for _ in 0..250 {
@@ -101,7 +95,9 @@ async fn stored_policies_apply_at_once_are_checked_and_outlive_a_restart() {
     hub.stop();
 }
 
-#[tokio::test(flavor = "multi_thread")]
+/// On tokio's own clock, which stands still while a file is read and otherwise goes to the next
+/// timer at once: the file is looked at every five seconds.
+#[tokio::test(start_paused = true)]
 async fn the_bootstrap_file_is_read_again_when_it_changes() {
     use saarthi_hub::authz::{Authz, DEFAULT_POLICIES, Res};
     let dir = tempfile::tempdir().unwrap();
@@ -114,11 +110,7 @@ async fn the_bootstrap_file_is_read_again_when_it_changes() {
     let lists = || authz.allows("phone", "ListShells", Res::Node("n1"), serde_json::json!({}));
     assert!(lists());
     std::fs::write(&file, format!("{DEFAULT_POLICIES}\n{NO_SHELLS}")).unwrap();
-    let mut waited = 0;
-    while lists() && waited < 80 {
-        tokio::time::sleep(Duration::from_millis(100)).await;
-        waited += 1;
-    }
+    tokio::time::sleep(Duration::from_secs(6)).await;
     assert!(!lists(), "the changed file applied");
     // A broken edit is refused; the set in force stays.
     std::fs::write(&file, "permit (principal, action, resource").unwrap();

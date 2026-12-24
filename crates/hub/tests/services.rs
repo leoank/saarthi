@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use axum::body::Body;
 use axum::routing::{get, post};
-use common::{HubProc, start_serving_node};
+use common::{HubProc, req, start_serving_node};
 use saarthi_node::services::Services;
 use saarthi_proto::control::v1::control_service_client::ControlServiceClient;
 use saarthi_proto::control::v1::*;
@@ -63,12 +63,6 @@ async fn helper_service() {
     if let Some(socket) = std::env::var_os("SERVICE_SOCKET") {
         serve(std::path::Path::new(&socket)).await;
     }
-}
-
-fn req<T>(body: T) -> tonic::Request<T> {
-    let mut r = tonic::Request::new(body);
-    r.metadata_mut().insert("authorization", "Bearer t-client".parse().unwrap());
-    r
 }
 
 async fn node(c: &mut ControlServiceClient<Channel>) -> Node {

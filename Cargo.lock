@@ -3392,6 +3392,7 @@ dependencies = [
  "getrandom 0.4.3",
  "http",
  "http-body",
+ "libc",
  "openssl",
  "reqwest",
  "rustls",

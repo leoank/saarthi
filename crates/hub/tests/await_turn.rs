@@ -8,17 +8,11 @@ mod common;
 
 use std::time::Duration;
 
-use common::{HubProc, post_hook, start_node};
+use common::{HubProc, post_hook, req, start_node};
 use saarthi_proto::control::v1::control_service_client::ControlServiceClient;
 use saarthi_proto::control::v1::*;
 use serde_json::json;
 use tonic::transport::Channel;
-
-fn req<T>(body: T) -> tonic::Request<T> {
-    let mut r = tonic::Request::new(body);
-    r.metadata_mut().insert("authorization", "Bearer t-client".parse().unwrap());
-    r
-}
 
 fn hook(kind: &str, extra: serde_json::Value) -> String {
     let mut v = json!({"hook_event_name": kind, "session_id": "s1", "cwd": "/w"});

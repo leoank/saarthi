@@ -7,18 +7,12 @@ mod common;
 
 use std::time::{Duration, Instant};
 
-use common::{HubProc, start_node};
+use common::{HubProc, req, start_node};
 use saarthi_proto::control::v1::control_service_client::ControlServiceClient;
 use saarthi_proto::control::v1::{ExecUp, ListNodesRequest};
 use saarthi_proto::node::v1::{ExecIn, ExecOut};
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
-
-fn req<T>(body: T) -> tonic::Request<T> {
-    let mut r = tonic::Request::new(body);
-    r.metadata_mut().insert("authorization", "Bearer t-client".parse().unwrap());
-    r
-}
 
 /// Runs `command`, sending `stdin` in 64 KB pieces then its end; stdout, stderr, the exit.
 async fn run(
@@ -101,17 +95,23 @@ async fn a_client_going_away_kills_its_command() {
     let _node = start_node(&addr, "t-node", &dir.path().join(".claude"), Duration::from_secs(30)).await;
     let mut c = ControlServiceClient::connect(format!("http://{addr}")).await.unwrap();
     let node = node_id(&mut c).await;
-    let marker = dir.path().join("not-reached");
     let (up, up_rx) = mpsc::channel(8);
-    // what it started goes too: the touch is a child of its own
-    let command = format!("echo started; (sleep 2; touch {}) & wait", marker.display());
+    // what it started goes too: the sleep is a child of its own, and would outlast the test
+    let command = "sleep 60 & echo $$ $!; wait".to_string();
     up.send(ExecUp { node_id: node, command, r#in: None }).await.unwrap();
     let mut down = c.exec(req(ReceiverStream::new(up_rx))).await.unwrap().into_inner();
     let first = down.message().await.unwrap().expect("output");
-    assert_eq!(first.stdout, b"started\n");
+    let pids: Vec<i32> =
+        String::from_utf8(first.stdout).unwrap().split_whitespace().map(|p| p.parse().unwrap()).collect();
+    let running = || pids.iter().filter(|p| unsafe { libc::kill(**p, 0) } == 0).count();
+    assert_eq!((pids.len(), running()), (2, 2));
     drop(up);
     drop(down);
-    tokio::time::sleep(Duration::from_secs(4)).await;
-    assert!(!marker.exists(), "the command outlived its client");
+    let gone = tokio::time::timeout(Duration::from_secs(10), async {
+        while running() > 0 {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    });
+    assert!(gone.await.is_ok(), "the command outlived its client");
     hub.stop();
 }

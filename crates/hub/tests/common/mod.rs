@@ -20,6 +20,13 @@ use tokio::task::JoinHandle;
 pub const TOKENS: &str = "test-node t-node\nother-node t-node-2\napp-node t-app app=test-client\n";
 pub const CLIENT_TOKENS: &str = "test-client t-client\n";
 
+/// A request from the client of [`CLIENT_TOKENS`].
+pub fn req<T>(body: T) -> tonic::Request<T> {
+    let mut r = tonic::Request::new(body);
+    r.metadata_mut().insert("authorization", "Bearer t-client".parse().unwrap());
+    r
+}
+
 /// A hub on its own runtime in its own thread, so stopping it drops every connection and
 /// task it had, as a process exit would.
 pub struct HubProc {
