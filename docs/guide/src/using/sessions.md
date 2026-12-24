@@ -298,6 +298,8 @@ directory is under one of the node's spawn roots (see
 terminal. Its screen then keeps the prompt bar: type and send, and the node runs
 `claude --resume` on it in its directory, headless, with your text as the next turn.
 *Resume* in the menu resumes it without a prompt, waiting for one.
+Its directory is the one it started in, also when Claude had changed to another since; if that
+one is gone, it is the one it was last in.
 
 It continues in place: the same session, the same conversation, with everything Claude
 knew before, under the Claude account it last ran under. From then on it is like a session started from the app: prompts, interrupt

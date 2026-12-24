@@ -137,11 +137,12 @@ gone at once, one that vanishes by the link's pings, within 25 s.
 node's memory and goes when the session is next idle, one per turn. The app queues; the TUI
 and `ctl` send at once, and the TUI shows the queue and can send or drop its first.
 
-**Resume** (`Resume`, ADR-0036, 0059, 0066) continues an ended session under its own id, always
-headless, on the node it ran on. The hub names the last transcript line it holds. A node whose
-transcript lacks that line takes the hub's later lines; one with no transcript writes the
-hub's copy; one that diverged leaves its own alone and resumes the hub's copy as a new
-session. Two copies are never merged.
+**Resume** (`Resume`, ADR-0036, 0059, 0066) continues an ended session under its own id,
+always headless, on the node it ran on, in the directory its transcript belongs to, whatever
+directory it changed to since; claude looks for it nowhere else. The hub names the last
+transcript line it holds. A node whose transcript lacks that line takes the hub's later lines;
+one with no transcript writes the hub's copy; one that diverged leaves its own alone and
+resumes the hub's copy as a new session. Two copies are never merged.
 
 **Fork** (`Fork`, ADR-0087, 0096, [[EXP-20261224-g67txn]]) makes a new session on any node, on
 the host, from the hub's copy of a conversation.
