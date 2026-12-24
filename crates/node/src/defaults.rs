@@ -56,6 +56,15 @@ impl Switch {
         }
     }
 
+    /// Waits at most `limit` for the model typed to be saved, unless it was the default already.
+    pub async fn saved(&mut self, limit: Duration) {
+        let until = tokio::time::Instant::now() + limit;
+        let waits = |k: &Key| k.name == "model" && k.saved.is_none() && k.before != Some(k.typed.as_str().into());
+        while self.keys.iter().any(waits) && tokio::time::Instant::now() < until {
+            self.pause(Duration::from_millis(50)).await;
+        }
+    }
+
     /// Puts back what [`Self::begin`] found where the switch's own value stands; one the person
     /// has set since is theirs. Everything else stays as it is.
     pub fn put_back(mut self) -> std::io::Result<()> {

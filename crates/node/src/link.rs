@@ -684,9 +684,9 @@ async fn with_photos(
 /// model?", and before the next command; Claude Code saves its defaults by then.
 const TYPED_SWITCH_PAUSE: std::time::Duration = std::time::Duration::from_millis(1500);
 
-/// How long a wrapper may take to accept what a switch types: one that stands still would keep
-/// every other session's switch waiting. Less than the hub waits for the answer.
-const TYPED_SWITCH_WAIT: std::time::Duration = std::time::Duration::from_secs(12);
+/// How long after the last key Claude Code is given to have saved the model, when it was not seen to:
+/// a default put back before that would be written over.
+const TYPED_SWITCH_SAVED: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// Held by a switch from before it reads the user's defaults until it has put them back: one
 /// begun in between would take the first's model for the user's own and leave it there.
@@ -710,8 +710,12 @@ pub async fn type_switch(
         return Ok(String::new());
     }
     let one_at_a_time = SWITCHING.lock().await;
+    let mut turn = wrappers.turn(&id).await?;
+    if wrappers.dialog(&id).await.is_some() {
+        return Err(crate::wrapper::AT_DIALOG.into());
+    }
     let mut defaults = crate::defaults::Switch::begin(settings, &model, &effort);
-    type_part(wrappers.type_no_answer(&id, ToWrapper::Prompt { text: first })).await?;
+    wrappers.type_in(&mut turn, ToWrapper::Prompt { text: first }).await?;
     tokio::spawn(async move {
         let _one_at_a_time = one_at_a_time;
         let mut typed = Ok(());
@@ -720,18 +724,21 @@ pub async fn type_switch(
             // Another dialog than claude's own "Switch model?" would take the Enter for its answer.
             typed = match wrappers.dialog(&id).await.as_deref() {
                 None | Some("dialog open") => {
-                    type_part(wrappers.command(&id, ToWrapper::Keys { keys: "\r".into(), times: 1 })).await
+                    wrappers.type_in(&mut turn, ToWrapper::Keys { keys: "\r".into(), times: 1 }).await
                 }
                 Some(_) => Err(crate::wrapper::AT_DIALOG.into()),
             };
             if typed.is_ok() && !effort.is_empty() {
                 defaults.pause(TYPED_SWITCH_PAUSE).await;
-                typed =
-                    type_part(wrappers.type_no_answer(&id, ToWrapper::Prompt { text: format!("/effort {effort}") }))
-                        .await;
+                typed = match wrappers.dialog(&id).await {
+                    None => wrappers.type_in(&mut turn, ToWrapper::Prompt { text: format!("/effort {effort}") }).await,
+                    Some(_) => Err(crate::wrapper::AT_DIALOG.into()),
+                };
             }
         }
         defaults.pause(TYPED_SWITCH_PAUSE).await;
+        drop(turn);
+        defaults.saved(TYPED_SWITCH_SAVED).await;
         if let Err(e) = typed {
             tracing::warn!(session = %id, error = %e, "a typed model switch stopped short");
         }
@@ -740,11 +747,6 @@ pub async fn type_switch(
         }
     });
     Ok(String::new())
-}
-
-async fn type_part(typing: impl Future<Output = Result<(), String>>) -> Result<(), String> {
-    let sent = tokio::time::timeout(TYPED_SWITCH_WAIT, typing).await;
-    sent.unwrap_or_else(|_| Err("its terminal takes nothing that is typed there".into()))
 }
 
 fn valid_model(m: &str) -> bool {
