@@ -545,6 +545,8 @@ Harness and events:
 - `AwaitTurn` sees no end to a turn that ends in an API error: the node knows it, and sends the
   StopFailure hook, but v1 has no word for it that the hub reads ([[EXP-20261224-j0e9jr]]).
 - The hub can report a session idle before its last transcript lines arrive.
+- A prompt sent at once, not queued, to a session under `saarthi run` that is at a dialog is typed into the
+  dialog, where its Enter takes the first choice, which allows the call ([[EXP-20261224-n6p7bs]]).
 
 Identity:
 
