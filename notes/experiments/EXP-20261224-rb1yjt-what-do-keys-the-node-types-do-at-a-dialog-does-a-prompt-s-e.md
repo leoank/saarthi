@@ -40,6 +40,9 @@ Added after the first run, before the second. P1 and P3 were wrong: the text too
 Added after the second run, before the third. P8 and P9 were wrong too, P10 right. What is left is a prompt that is one key:
 - P11: the prompt `1` allows the call, by its text alone, before the Enter; the Enter then finds an empty box.
 
+Added after the third run, before the fourth. P11 was right.
+- P12: a prompt whose text is in the box when a question opens, and whose Enter comes after, picks the question's first option with that Enter.
+
 ## Plan
 `spikes/26-keys-at-dialog/session.py`, from `spikes/25-registry-at-dialog`: claude 2.1.354 on Haiku under the deployed `saarthi run`, a config directory of its own, the mode `default`, no
 tool allowed beforehand; the only tool call is `python3 -c 'print(…)'`. The keys are the node's: text, 1 s, Enter; Escape, 2 s, Ctrl-U, 1 s, text, 1 s, Enter. Whether a call was allowed is its
@@ -48,6 +51,7 @@ PostToolUse hook; whether a prompt was sent, its UserPromptSubmit. Two sessions,
 2. *Others*: the interrupt with a prompt at a permission dialog and at a question; Shift+Tab at one; `/model` after a turn, then Escape.
 3. *Beginnings* (after the first run): at a permission dialog, prompts that begin with `1`, with `2`, with `y`, and one of two lines; the model switch's keys.
 4. *One key* (after the second): the prompt `1` at a permission dialog, twice.
+5. *Between* (after the third): the text in the box before a question opens, its Enter after, twice.
 
 ## Success criteria
 For each kind of key, whether the call ran and whether the prompt was sent. If P1, P2 or P3 holds, the node types nothing at a dialog but an answer to it, and looks again before the Enter.
