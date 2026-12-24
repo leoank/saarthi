@@ -4,7 +4,7 @@
 //! stored. Sessions, pending requests and health are not buffered: the registration carries
 //! the sessions and the requests still held, and health samples taken while disconnected are
 //! dropped. Commands from the hub are acted on here, beside the stream (`commands.rs`), and
-//! answered with a `CommandResult`.
+//! answered with a `CommandResult`, sent again when the link broke at about that time.
 
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -18,6 +18,7 @@ use saarthi_proto::node::v1::{
     Command, CommandResult, NodeMessage, Register, command, hub_message, node_message::Body,
 };
 use tokio::sync::mpsc;
+use tokio::time::Instant;
 use tokio_stream::wrappers::ReceiverStream;
 use tonic::Request;
 use tonic::transport::{Channel, Endpoint};
@@ -31,6 +32,10 @@ use crate::wrapper::{ToWrapper, Wrappers};
 
 const MIN_BACKOFF: Duration = Duration::from_secs(1);
 const MAX_BACKOFF: Duration = Duration::from_secs(30);
+
+/// How long a command's answer is kept to be sent again on a new link: about what it takes to
+/// notice that the old one is dead and to be back.
+const ANSWER_KEPT: Duration = Duration::from_secs(60);
 
 pub struct Config {
     /// The hub's node service, `http://host:port`, and how it is reached.
@@ -75,7 +80,7 @@ pub async fn run(cfg: Config, mut rx: mpsc::Receiver<NodeMessage>, parts: Parts)
     let parts = Arc::new(parts);
     let holder = cfg.terminal.is_some().then(|| cfg.shells.clone());
     let mut commands = Commands::new(parts.clone(), holder);
-    let mut buffer = Buffer { events: VecDeque::new(), cap: cfg.buffer_cap, dropped: 0 };
+    let mut buffer = Buffer { events: VecDeque::new(), answers: VecDeque::new(), cap: cfg.buffer_cap, dropped: 0 };
     let mut backoff = MIN_BACKOFF;
     // Down until `stream` has registered.
     parts.pending.linked(false);
@@ -105,14 +110,22 @@ pub async fn run(cfg: Config, mut rx: mpsc::Receiver<NodeMessage>, parts: Parts)
 
 struct Buffer {
     events: VecDeque<Event>,
+    /// The answers of the last [`ANSWER_KEPT`], with when each was made: one made or on its way
+    /// when the link broke would be lost, and its command told to have failed. The hub passes
+    /// over one that nobody waits for.
+    answers: VecDeque<(Instant, NodeMessage)>,
     cap: usize,
     dropped: u64,
 }
 
 impl Buffer {
-    /// Keeps an event until it is acked; returns it as a message to send now. Other messages
-    /// pass through unbuffered.
+    /// Keeps an event until it is acked, and a command's answer for a while; returns it as a
+    /// message to send now. Other messages pass through unbuffered.
     fn keep(&mut self, msg: NodeMessage) -> NodeMessage {
+        if let Some(Body::CommandResult(_)) = &msg.body {
+            self.forget_old_answers();
+            self.answers.push_back((Instant::now(), msg.clone()));
+        }
         if let Some(Body::Event(e)) = &msg.body {
             if self.events.len() == self.cap {
                 self.events.pop_front();
@@ -124,6 +137,12 @@ impl Buffer {
             self.events.push_back(e.clone());
         }
         msg
+    }
+
+    fn forget_old_answers(&mut self) {
+        while self.answers.front().is_some_and(|(made, _)| made.elapsed() > ANSWER_KEPT) {
+            self.answers.pop_front();
+        }
     }
 
     fn ack(&mut self, seq: u64) {
@@ -294,7 +313,8 @@ async fn stream(
     // Everything but events goes ahead of them: a command's answer, a session's state, a
     // request waiting on the person. Behind a backlog of transcript lines (55,850 after an
     // upgrade) an account switch's answer came after the hub had stopped waiting for it.
-    let mut urgent: VecDeque<NodeMessage> = VecDeque::new();
+    buffer.forget_old_answers();
+    let mut urgent: VecDeque<NodeMessage> = buffer.answers.iter().map(|(_, msg)| msg.clone()).collect();
     loop {
         tokio::select! {
             permit = tx.reserve(), if !urgent.is_empty() || !queue.is_empty() => {
@@ -815,7 +835,7 @@ mod tests {
 
     #[test]
     fn buffer_drops_acked_and_oldest() {
-        let mut b = Buffer { events: VecDeque::new(), cap: 3, dropped: 0 };
+        let mut b = Buffer { events: VecDeque::new(), answers: VecDeque::new(), cap: 3, dropped: 0 };
         for seq in 1..=4 {
             b.keep(event(seq));
         }

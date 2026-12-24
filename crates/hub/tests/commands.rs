@@ -155,3 +155,52 @@ async fn a_prompt_said_to_have_failed_is_not_delivered_later() {
     assert!(!mode.await.unwrap().unwrap().into_inner().ok);
     hub.stop();
 }
+
+/// A connection passed on to the hub until it is cut.
+async fn cut_link(hub: String) -> (String, tokio::sync::watch::Sender<u32>) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap().to_string();
+    let (cut, cuts) = tokio::sync::watch::channel(0);
+    tokio::spawn(async move {
+        while let Ok((mut from, _)) = listener.accept().await {
+            let (hub, mut cuts) = (hub.clone(), cuts.clone());
+            cuts.mark_unchanged();
+            tokio::spawn(async move {
+                let mut to = tokio::net::TcpStream::connect(hub).await.unwrap();
+                tokio::select! {
+                    _ = tokio::io::copy_bidirectional(&mut from, &mut to) => {}
+                    _ = cuts.changed() => {}
+                }
+            });
+        }
+    });
+    (addr, cut)
+}
+
+/// A command under way when the link drops is carried out, and its answer, made while there was
+/// no link, reaches the person on the next one.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_answer_made_while_the_link_is_down_arrives_on_the_next() {
+    let dir = tempfile::tempdir().unwrap();
+    let (hub, addr) = HubProc::start(&dir.path().join("hub.db"), "127.0.0.1:0");
+    let (through, cut) = cut_link(addr.clone()).await;
+    let node = start_node(&through, "t-node", &dir.path().join(".claude"), HOLD).await;
+    let mut c = ControlServiceClient::connect(format!("http://{addr}")).await.unwrap();
+    let node_id = linked(&mut c).await;
+    let silent = silent_holder(&node).await;
+
+    let shells = tokio::spawn({
+        let mut c = c.clone();
+        async move { c.list_shells(req(ListShellsRequest { node_id })).await }
+    });
+    let held = silent.accept().await.unwrap();
+    cut.send(1).unwrap();
+    while c.list_nodes(req(ListNodesRequest {})).await.unwrap().into_inner().nodes.iter().any(|n| n.connected) {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    // The holder goes, which is the command's answer, before the node is back in a second.
+    drop((held, silent));
+    let e = shells.await.unwrap().unwrap_err();
+    assert_eq!(e.code(), tonic::Code::FailedPrecondition, "{e:?}");
+    hub.stop();
+}

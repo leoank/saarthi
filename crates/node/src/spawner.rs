@@ -990,8 +990,9 @@ fn context_line() -> String {
     format!("{request}\n")
 }
 
-/// How long a control request waits for the session's answer.
-const ASK_WAIT: std::time::Duration = std::time::Duration::from_secs(20);
+/// How long a control request waits for the session's answer: less than a command may take
+/// (`commands.rs`), so that the person hears that it was the session.
+const ASK_WAIT: std::time::Duration = std::time::Duration::from_secs(8);
 
 const CONTEXT_REQUEST: &str = "context-";
 
