@@ -11,7 +11,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::time::Duration;
 
-use common::{HubProc, fake_claude_api, req, through_socket};
+use common::{HubProc, fake_claude_api, post_hook, req, through_socket};
 use saarthi_node::node::{Hub, Node, Options};
 use saarthi_proto::control::v1::control_service_client::ControlServiceClient;
 use saarthi_proto::control::v1::*;
@@ -72,6 +72,47 @@ async fn wait_for(mut check: impl AsyncFnMut() -> bool, what: &str) {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     panic!("never: {what}");
+}
+
+/// What a node said while the hub was away reaches it though the node was started again since: a turn's end is read from nothing a second time.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_the_hub_was_not_told_outlives_the_node() {
+    use saarthi_proto::event::v2::{RecordKind, Turn, fact::Body};
+    let dir = tempfile::tempdir().unwrap();
+    let addr = {
+        let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        free.local_addr().unwrap().to_string()
+    };
+    let state = dir.path().join("state");
+    let start = || node(&state, "test-node", "t-node", &addr, Path::new("claude"), dir.path());
+    let first = start().await;
+    for (name, more) in [("UserPromptSubmit", ""), ("Stop", r#","last_assistant_message":"done""#)] {
+        let hook = format!(r#"{{"hook_event_name":"{name}","session_id":"own","cwd":"/w","prompt_id":"p"{more}}}"#);
+        post_hook(first.hook_addr(), hook).await;
+    }
+    // Said to have ended once no line has come for two seconds.
+    let unacked = || std::fs::read(state.join("unacked")).unwrap_or_default();
+    wait_for(async || unacked().windows(4).filter(|w| w == b"done").count() == 2, "the turn's end").await;
+    first.stop().await;
+
+    let db_path = dir.path().join("hub.db");
+    let (hub, _) = HubProc::start(&db_path, &addr);
+    let _again = start().await;
+    let ids = || std::fs::read_to_string(state.join("session-ids")).unwrap_or_default();
+    wait_for(async || ids().ends_with('\n'), "its id").await;
+    let ids = ids();
+    let id = ids.trim().strip_prefix("own ").unwrap();
+    let db = saarthi_hub::db::Db::open(&db_path).await.unwrap();
+    wait_for(async || db.turn_end_after(id, 0).await.unwrap().is_some(), "the turn's end at the hub").await;
+    let events = db.session_events(id, 0, 10).await.unwrap();
+    let hooks = events.iter().filter(|(_, r)| r.as_ref().is_some_and(|r| r.kind() == RecordKind::Hook)).count();
+    let ended = |b: &Body| matches!(b, Body::Turn(Turn { id, ended: Some(e) }) if id == "p" && e.reply == "done");
+    assert!(
+        hooks == 2 && events.iter().flat_map(|(e, _)| &e.facts).any(|f| ended(f.body.as_ref().unwrap())),
+        "{events:?}"
+    );
+    wait_for(async || unacked().is_empty(), "the file emptied").await;
+    hub.stop();
 }
 
 #[tokio::test(flavor = "multi_thread")]
