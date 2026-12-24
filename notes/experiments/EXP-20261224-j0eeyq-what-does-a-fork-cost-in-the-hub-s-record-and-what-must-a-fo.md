@@ -6,7 +6,7 @@ title: What does a fork cost in the hub's record, and what must a fork that inhe
 asks: how many sessions of the live hub are forks and what they repeat, and whether a fork that inherits its parent's lines stays whole when the parent is deleted or thinned, or the lines come again
 found: null               # what came of it, written when it is concluded
 project: PRJ-0001
-status: active           # planned | active | paused | concluded | abandoned
+status: paused           # planned | active | paused | concluded | abandoned
 outcome: null             # null | positive | negative | inconclusive | infra
 influenced_by: [EXP-20261019-ayya0c, EXP-20261214-rkr6pb, EXP-20261224-g67txn]
 created: 2026-12-24
@@ -60,5 +60,14 @@ transcript) after each case.
 Listed from each run's `asks:` and `found:`; metric runs also land in
 results.tsv. Notes on the runs as a whole go here.
 
+**Paused, 2026-12-24: the live hub's database was not read.** `/srv/saarthi` on ghost001 is the user
+`saarthi-hub`'s, closed to others, and `sudo` there asks for a password. So steps 1 to 3 of the plan, and P1, P3 and P5, wait
+for the owner to take the copy: `sudo bash take-copy.sh ank` with `spikes/22-fork-inherits/take-copy.sh`. Then
+`inherit.py sizes`, `forks` and `cases` on it, on that machine. Step 4 ran ([[RUN-20261224-jace84]]).
+
+Seen from the service's unit alone: hub 0.28.8, no `--retain-days`, so retention is off there.
+
 ## Conclusion
 Written when status becomes `concluded`; an agent's draft waits for a human to approve it.
+
+None yet. On a made database P2 and P6 hold ([[RUN-20261224-jace84]]); what forks cost in the real record is not known.
