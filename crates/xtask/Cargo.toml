@@ -6,3 +6,4 @@ publish = false
 
 # The repository's own chores, run as `cargo xtask <command>`.
 [dependencies]
+serde_json = "1.0.154"

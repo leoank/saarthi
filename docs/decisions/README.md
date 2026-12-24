@@ -111,6 +111,7 @@ spawns, with the owner's answers of 2026-11-07.
 | [ADR-0094](ADR-0094-the-node-s-heavy-parts-are-cargo-features.md) | libtailscale, yajna-serve, the sandbox and libghostty-vt are features of `saarthi-node`, all on for the daemon; an app embeds the node with `default-features = false` and names what it wants | accepted |
 | [ADR-0095](ADR-0095-the-changes-view-leaves-saarthi.md) | The changes view leaves saarthi: the app opens the service a node lists as `changes`, yajna's to serve, and has no entry without one | proposed |
 | [ADR-0096](ADR-0096-what-a-fork-takes-and-how-its-paths-move.md) | A fork finds the memory where the repository keeps it, moves paths string by string and leaves the recorded prompt and environment behind; it waits for the last line and may cut a turn, and its note says so | proposed |
+| [ADR-0097](ADR-0097-one-file-of-design-tokens.md) | One file of design tokens, `design/tokens.json`, from which `cargo xtask tokens` writes the app's, the TUI's and the web's copies; a test holds them together | proposed |
 
 Each record:
 

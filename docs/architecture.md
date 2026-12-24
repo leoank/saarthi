@@ -907,7 +907,11 @@ saarthi/
     node/
     core/                uniffi client core
     uniffi-bindgen/      generates the Kotlin bindings for core
-    xtask/               the repository's chores: `cargo xtask bump`
+    xtask/               the repository's chores: `cargo xtask bump` and `cargo xtask tokens`
+  design/
+    tokens.json          the colours, type, space, radii, motion and glyphs (ADR-0097)
+    tokens.css           written from it, as are the app's `Tokens.kt` and `tokens.xml` and
+                         the TUI's `tokens.rs`
   android/               compose app, a module per part (ADR-0077)
     core/                the core's bindings and native libraries, the shared connection
     ui/                  theme, shared pieces, fonts
@@ -926,6 +930,11 @@ The hub, the node, the command line and the app have one version, the workspace'
 `Cargo.toml`: the crates inherit it, `flake.nix` and the app's Gradle build read it there
 (the app's version code is `major * 1,000,000 + minor * 1,000 + patch`), and
 `cargo xtask bump <version>` raises it with `Cargo.lock`. `checks.version` holds them to it.
+
+A colour is to be written in one place, `design/tokens.json`, in the DTCG format (ADR-0097).
+`cargo xtask tokens` writes from it `Tokens.kt` for the app, `tokens.xml` for Android's
+resources, `tokens.rs` for the TUI and `tokens.css` for the web. All four are committed, and a
+test in `checks.workspace` fails where one is not what the file says.
 
 The project flake is a path input of the root flake with nixpkgs following the root, and
 it already uses flake-parts. Its default shell has the Rust toolchain from nixpkgs; the

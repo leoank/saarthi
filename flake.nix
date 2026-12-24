@@ -188,10 +188,19 @@
 
           # The workspace source, shared by the checks and the binary packages:
           # spikes/, docs/ and android/ stay out of it, but for the app's demo
-          # recording, which the core's tests read.
+          # recording, which the core's tests read, and its copies of the design
+          # tokens, which xtask's test holds to design/ (ADR-0097).
           saarthiSrc = lib.fileset.toSource {
             root = ./.;
-            fileset = lib.fileset.unions [ ./Cargo.toml ./Cargo.lock ./crates ./android/app/src/main/assets/demo.json ];
+            fileset = lib.fileset.unions [
+              ./Cargo.toml
+              ./Cargo.lock
+              ./crates
+              ./design
+              ./android/app/src/main/assets/demo.json
+              ./android/app/src/main/res/values/tokens.xml
+              ./android/ui/src/main/java/me/leoank/saarthi/Tokens.kt
+            ];
           };
           # The workspace's build with crane: what everything shares, then the dependencies
           # alone, built once for both packages and the tests.

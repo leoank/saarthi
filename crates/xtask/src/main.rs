@@ -1,6 +1,7 @@
 //! The repository's own chores: `cargo xtask <command>`.
 
 mod bump;
+mod tokens;
 
 use std::path::Path;
 use std::process::ExitCode;
@@ -11,7 +12,8 @@ fn main() -> ExitCode {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2).expect("crates/xtask is two down");
     let done = match args[..] {
         ["bump", version] => bump::run(root, version),
-        _ => Err("usage: cargo xtask bump <version>".into()),
+        ["tokens"] => tokens::run(root),
+        _ => Err("usage: cargo xtask bump <version> | tokens".into()),
     };
     match done {
         Ok(()) => ExitCode::SUCCESS,

@@ -7,6 +7,7 @@
 
 mod session;
 mod state;
+mod tokens;
 mod view;
 
 use std::collections::HashMap;

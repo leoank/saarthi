@@ -16,43 +16,43 @@ import androidx.compose.ui.unit.sp
 
 /** The blue-flame palette (ADR-0068), muted (ADR-0076): near-black tinted blue, surfaces a few percent apart
  *  and set off by hairlines, a gas-flame blue with its pale core, and the flame's hot amber
- *  kept for what needs the owner. Dark only. The colours Material has no role for are here;
- *  the rest are the scheme's roles below. */
+ *  kept for what needs the owner. Dark only. The app's names for the design tokens
+ *  (`design/tokens.json`, ADR-0097); Material's roles are the scheme below. */
 object Flame {
-    val Bg = Color(0xFF090B10)
+    val Bg = Tokens.Bg
     /** Recessed: code, inputs, the bar. */
-    val S0 = Color(0xFF0D1016)
+    val S0 = Tokens.Surface0
     /** Cards and sheets. */
-    val S1 = Color(0xFF131922)
+    val S1 = Tokens.Surface1
     /** Raised: chips, prompts, the prompt bar. */
-    val S2 = Color(0xFF1A222E)
-    val S3 = Color(0xFF202935)
+    val S2 = Tokens.Surface2
+    val S3 = Tokens.Surface3
     /** Hairlines between surfaces. */
-    val Line = Color(0xFF222B38)
-    val LineStrong = Color(0xFF323C4C)
+    val Line = Tokens.Line
+    val LineStrong = Tokens.LineStrong
 
-    val Text = Color(0xFFEAEEF5)
-    val Soft = Color(0xFFBCC5D1)
-    val Dim = Color(0xFF8B95A4)
+    val Text = Tokens.Text
+    val Soft = Tokens.TextSoft
+    val Dim = Tokens.TextDim
 
     /** The flame's blue, the accent. */
-    val Blue = Color(0xFF5388D7)
+    val Blue = Tokens.Accent
     /** Its pale core: highlights and the hot end of gradients. */
-    val Core = Color(0xFF91C8E5)
-    val OnBlue = Color(0xFF04101F)
+    val Core = Tokens.AccentCore
+    val OnBlue = Tokens.OnAccent
     /** What needs the owner, and nothing else. */
-    val Hot = Color(0xFFE6AC58)
-    val Ok = Color(0xFF68BC9B)
-    val Bad = Color(0xFFDF7676)
+    val Hot = Tokens.Attention
+    val Ok = Tokens.Ok
+    val Bad = Tokens.Bad
 
     /** A hue per workspace, for its tab, icons and highlights. */
-    val Agents = Color(0xFF6999DC)
-    val Yajna = Color(0xFFD09C68)
-    val Machines = Color(0xFF61C099)
-    val Nitya = Color(0xFFAF9BE8)
+    val Agents = Tokens.Agents
+    val Yajna = Tokens.Yajna
+    val Machines = Tokens.Machines
+    val Nitya = Tokens.Nitya
 
     /** `c` at `alpha` over a card, for tinted fills and borders. */
-    fun soft(c: Color, alpha: Float = 0.14f) = c.copy(alpha = alpha)
+    fun soft(c: Color, alpha: Float = Tokens.Tint.Fill) = c.copy(alpha = alpha)
 }
 
 /** JetBrains Mono, for structure and facts (ADR-0069): machines, paths, branches, counts,
@@ -80,9 +80,9 @@ private val Corners = Shapes(
 private val Scheme = darkColorScheme(
     primary = Flame.Blue,
     onPrimary = Flame.OnBlue,
-    primaryContainer = Color(0xFF1A2A42),
+    primaryContainer = Tokens.Selection,
     onPrimaryContainer = Color(0xFFD3E2F7),
-    inversePrimary = Color(0xFF2F5FA8),
+    inversePrimary = Tokens.LightAccent,
     secondary = Flame.Core,
     onSecondary = Flame.OnBlue,
     secondaryContainer = Flame.S2,
