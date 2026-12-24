@@ -193,8 +193,9 @@ JSON as its source wrote it.
   order, and no session's behind another's; a usage probe runs apart. The hub waits 15 s for an
   answer. A command that waits 9 s for something outside the node, such as a session that
   answers nothing or a silent shell holder, is given up, and one whose turn comes 13 s after it
-  did is not started, since the person is told that it failed. An answer of the last minute goes
-  again on a new link. What stays possible: a command delayed on its way to the node, whose time
+  did is not started, since the person is told that it failed. One of several steps is finished
+  once begun: starting a session, a question's keys, a model or account switch, an interrupt with
+  a prompt, a queued prompt sent. An answer of the last minute goes again on a new link. What stays possible: a command delayed on its way to the node, whose time
   there starts late, and an answer that comes back after the 15 s. Both are carried out though
   the hub could not say so.
 - **State is not an event.** A `Session` message carries what changes: status, permission mode,

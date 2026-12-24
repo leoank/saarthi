@@ -75,11 +75,16 @@ async fn in_time(cmd: &Command, came: Instant, parts: &Parts, holder: Option<&Pa
     if came.elapsed() >= COMMAND_WAIT {
         return failed(cmd, "the session's commands before it took too long, so the node did not start it");
     }
+    use command::Action::*;
     let doing = act(cmd, parts, holder);
     match cmd.action {
         // Not dropped half way through starting a process. Nothing they wait for is outside the
         // node but the hub's copy of a transcript.
-        Some(command::Action::Spawn(_) | command::Action::Resume(_) | command::Action::Fork(_)) => doing.await,
+        Some(Spawn(_) | Resume(_) | Fork(_)) => doing.await,
+        // Several steps that belong together: the keys of an answer, a switch and the record of
+        // it, an interrupt or a prompt taken off the queue and its delivery. They wait only for
+        // the session's own wrapper or process, and end with it.
+        Some(AnswerQuestion(_) | SetModel(_) | SwitchAccount(_) | Interrupt(_) | Unqueue(_)) => doing.await,
         _ => {
             let until = (came + COMMAND_WAIT).min(Instant::now() + COMMAND_TAKES);
             tokio::time::timeout_at(until, doing).await.unwrap_or_else(|_| {
@@ -98,32 +103,39 @@ fn failed(cmd: &Command, why: &str) -> CommandResult {
 mod tests {
     use super::*;
     use crate::outbox::Outbox;
-    use saarthi_proto::node::v1::SetKeepAwake;
+    use saarthi_proto::node::v1::{SetKeepAwake, SetModel};
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+    /// A node's parts with nothing outside them, what they send dropped.
+    fn parts(dir: &Path) -> Arc<Parts> {
+        let (outbox, mut rx) = Outbox::new(8);
+        tokio::spawn(async move { while rx.recv().await.is_some() {} });
+        let sessions = Arc::new(crate::sessions::Sessions::new(dir.into(), outbox.clone(), COMMAND_WAIT, vec![]));
+        let pending = crate::pending::Pending::new(outbox.clone());
+        let spawner = crate::spawner::Spawner::new(
+            "claude".into(),
+            "/bin/sh".into(),
+            &[],
+            None,
+            Default::default(),
+            sessions.clone(),
+        );
+        Arc::new(Parts {
+            wrappers: crate::wrapper::Wrappers::new(sessions.clone(), pending.clone(), outbox),
+            spawner,
+            keep_awake: Default::default(),
+            services: Default::default(),
+            queue: crate::queue::Queue::new(sessions.clone()),
+            uploads: dir.into(),
+            sessions,
+            pending,
+        })
+    }
 
     #[tokio::test(start_paused = true)]
     async fn a_command_the_hub_has_given_up_on_is_not_started() {
         let dir = tempfile::tempdir().unwrap();
-        let (outbox, _rx) = Outbox::new(8);
-        let sessions =
-            Arc::new(crate::sessions::Sessions::new(dir.path().into(), outbox.clone(), COMMAND_WAIT, vec![]));
-        let pending = crate::pending::Pending::new(outbox.clone());
-        let parts = Parts {
-            wrappers: crate::wrapper::Wrappers::new(sessions.clone(), pending.clone(), outbox.clone()),
-            spawner: crate::spawner::Spawner::new(
-                "claude".into(),
-                "/bin/sh".into(),
-                &[],
-                None,
-                Default::default(),
-                sessions.clone(),
-            ),
-            keep_awake: Default::default(),
-            services: Default::default(),
-            queue: crate::queue::Queue::new(sessions.clone()),
-            uploads: dir.path().into(),
-            sessions,
-            pending,
-        };
+        let parts = parts(dir.path());
         let cmd =
             Command { action: Some(command::Action::SetKeepAwake(SetKeepAwake { on: true })), ..Default::default() };
         let on = || parts.keep_awake.load(std::sync::atomic::Ordering::Relaxed);
@@ -134,5 +146,58 @@ mod tests {
         assert!(!on());
         assert!(in_time(&cmd, Instant::now(), &parts, None).await.ok);
         assert!(on());
+    }
+
+    /// A model switch at a wrapper that stands still for longer than a command may take is typed
+    /// whole once it moves, and the person's own default model is put back after it.
+    #[tokio::test]
+    async fn a_model_switch_is_not_cut_half_way() {
+        let dir = tempfile::tempdir().unwrap();
+        let settings = dir.path().join("settings.json");
+        const BEFORE: &str = r#"{"model": "opus", "theme": "dark"}"#;
+        std::fs::write(&settings, BEFORE).unwrap();
+        let parts = parts(dir.path());
+        let socket = dir.path().join("w/node.sock");
+        tokio::spawn(parts.wrappers.clone().serve(crate::wrapper::Wrappers::bind(&socket).unwrap()));
+        let mut wrapper = tokio::net::UnixStream::connect(&socket).await.unwrap();
+        wrapper.write_all(b"{\"type\":\"hello\",\"pid\":4242}\n").await.unwrap();
+        let record = serde_json::json!({"pid": 4242, "sessionId": "s1", "cwd": "/w", "status": "idle"});
+        parts.sessions.apply_registry(&[serde_json::from_value(record).unwrap()]).await;
+        while !parts.sessions.is_wrapped("s1").await {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        // It reads nothing: what goes to it piles up until no more is taken.
+        let pile = || crate::wrapper::ToWrapper::Prompt { text: "x".repeat(1 << 20) };
+        while tokio::time::timeout(Duration::from_millis(200), parts.wrappers.command("s1", pile())).await.is_ok() {}
+
+        let cmd = Command {
+            session_id: "s1".into(),
+            action: Some(command::Action::SetModel(SetModel { model: "haiku".into(), effort: "low".into() })),
+            ..Default::default()
+        };
+        let switch = tokio::spawn({
+            let parts = parts.clone();
+            async move { in_time(&cmd, Instant::now(), &parts, None).await }
+        });
+        tokio::time::sleep(COMMAND_TAKES + Duration::from_secs(1)).await;
+        let mut typed = BufReader::new(wrapper).lines();
+        // Claude Code saves each as the default for new sessions.
+        for (command, saved) in [
+            ("/model haiku", r#"{"model": "haiku", "theme": "dark"}"#),
+            ("/effort low", r#"{"model": "haiku", "theme": "dark", "effortLevel": "low"}"#),
+        ] {
+            let typing = async { while !typed.next_line().await.unwrap().unwrap().contains(command) {} };
+            tokio::time::timeout(Duration::from_secs(5), typing)
+                .await
+                .unwrap_or_else(|_| panic!("{command} never came"));
+            std::fs::write(&settings, saved).unwrap();
+        }
+        assert!(switch.await.unwrap().ok);
+        let back = async {
+            while std::fs::read_to_string(&settings).unwrap() != BEFORE {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(5), back).await.expect("the default model stayed switched");
     }
 }
