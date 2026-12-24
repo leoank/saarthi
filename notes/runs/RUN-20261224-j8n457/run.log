@@ -1,0 +1,34 @@
+112 files
+      0  None  no answer
+   2647  cli  finished  turn_duration last
+    219  cli  no answer
+     48  cli  api error  no turn_duration
+     29  cli  open  no turn_duration
+     17  cli  interrupted  no turn_duration
+      9  cli  api error  turn_duration last
+      8  cli  finished  no turn_duration
+      2  cli  open, the file's last  no turn_duration
+      2  cli  no answer, interrupted
+      1  cli  interrupted  turn_duration last
+      1  cli  open  turn_duration, then more items
+    211  sdk-cli  finished  no turn_duration
+     19  sdk-cli  api error  no turn_duration
+      9  sdk-cli  interrupted  no turn_duration
+      1  sdk-cli  no answer, interrupted
+finished without a turn_duration, by place and version:
+      8  cli  not last  no stop_hook_summary
+     46  sdk-cli  last of file  stop_hook_summary
+    165  sdk-cli  not last  stop_hook_summary
+    178  sdk-cli  2.1.354
+     17  sdk-cli  2.1.339
+      9  sdk-cli  2.1.346
+      7  sdk-cli  2.1.328
+      2  cli  2.1.322
+      1  cli  2.1.351
+      1  cli  2.1.326
+      1  cli  2.1.333
+      1  cli  2.1.328
+      1  cli  2.1.330
+      1  cli  2.1.346
+an answer after a turn_duration with no user line between:
+      1 local_command | assistant
