@@ -17,13 +17,13 @@ nm=$(ls "$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/*/bin/llvm-nm | head -1)
 "$nm" -D --defined-only "$lib/libtailscale.so" | awk '{print $3}' | sort > "$out/exported"
 grep -hoE 'fn (tailscale_|Tsnet)[A-Za-z_]+' "$out/phone/saarthi/crates/sandhi-tailnet/src/ffi.rs" | awk '{print $2}' | sort -u |
   while read -r f; do grep -qx "$f" "$out/exported" && echo "exported: $f" || echo "MISSING: $f"; done | sort | uniq -c | awk '{print $2, $3}' | paste -sd' ' -
-export LIBTAILSCALE_ANDROID_LIB_DIR=$lib CARGO_TARGET_DIR=$out/target-android
+export LIBTAILSCALE_ANDROID_LIB_DIR=$lib
 for t in bare phone; do
   echo "== the core on sandhi's crate, $t"
-  (cd "$out/$t/saarthi" && cargo ndk -t arm64-v8a --platform 26 -o "$out/jni-$t" build --offline -p saarthi-core --release --lib 2>&1) |
+  # A target directory each: cargo takes one tree's crates for the other's.
+  (cd "$out/$t/saarthi" && CARGO_TARGET_DIR=$out/target-android-$t cargo ndk -t arm64-v8a --platform 26 -o "$out/jni-$t" build --offline -p saarthi-core --release --lib 2>&1) |
     grep -E '^error|LIBTAILSCALE|undefined|cannot find|Finished' | cut -c1-200 | head -5
+  so=$out/jni-$t/arm64-v8a/libsaarthi_core.so
+  "${nm%nm}readelf" -d "$so" | grep NEEDED | grep -o 'lib[a-z]*\.so' | paste -sd' ' - | sed 's/^/needs: /'
 done
-so=$out/jni-phone/arm64-v8a/libsaarthi_core.so
-ls -l "$so" | awk '{print $5}'
-"${nm%nm}readelf" -d "$so" | grep NEEDED
 "$nm" -D --undefined-only "$so" | grep -oE '(tailscale_|Tsnet)[A-Za-z_]+' | sort -u | paste -sd' ' -
