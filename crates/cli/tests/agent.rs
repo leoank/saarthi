@@ -11,6 +11,9 @@ fn a_command_with_no_route_fails_at_once_and_says_why() {
     let dir = tempfile::tempdir().unwrap();
     let token = dir.path().join("token");
     std::fs::write(&token, "t").unwrap();
+    // The first start of a newly built program is macOS's to look over: 0.8 s and more for a Nix
+    // build's user, where the command itself takes 0.2.
+    Command::new(env!("CARGO_BIN_EXE_saarthi")).arg("--version").output().unwrap();
     // A user with no ctl.toml, no auth key and no agent.
     let asked = Instant::now();
     let out = Command::new(env!("CARGO_BIN_EXE_saarthi"))
