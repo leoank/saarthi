@@ -189,7 +189,8 @@ report.
 ## 4. The harness
 
 `crates/harness` is to be the one place that knows Claude Code's words (ADR-0100). Until it is, its
-formats are read in the node, the hub and `ctl` too. `Session.harness` is always `claude-code`.
+formats are read in `ctl` and the core too. Each session is of the harness named for it when it started
+(`Session.harness`), of those its node registers; `claude-code` is the only one yet.
 
 ### Events
 
@@ -593,7 +594,8 @@ of ours that lists the interfaces, as the app's sandbox denies netlink.
 
 Harness and events:
 
-- One harness for a node, not one for each session. The node still speaks of Claude Code where the account does (the usage endpoint, the
+- A node watches the files, hooks and registry of its first harness alone, and starts every one with the
+  same program. It still speaks of Claude Code where the account does (the usage endpoint, the
   cached usage, the API proxy) and in what a profile or a command line names.
 - Clients interpret Claude Code's raw JSON, which control v1 still gives them (`hub/src/v1.rs`); a new
   shape means new clients and a dropped cache.

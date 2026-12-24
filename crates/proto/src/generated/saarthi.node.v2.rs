@@ -145,6 +145,9 @@ pub struct Register {
     /// Whether it offers a shell to clients (`--terminal`, ADR-0054).
     #[prost(bool, tag = "8")]
     pub terminal: bool,
+    /// those it can start a session of, the first when none is named
+    #[prost(string, repeated, tag = "9")]
+    pub harnesses: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct HubMessage {
@@ -455,6 +458,9 @@ pub struct Fork {
     pub from_session_id: ::prost::alloc::string::String,
     #[prost(string, tag = "12")]
     pub from_harness_session: ::prost::alloc::string::String,
+    /// which it is of
+    #[prost(string, tag = "13")]
+    pub harness: ::prost::alloc::string::String,
     #[prost(string, tag = "2")]
     pub from_node_id: ::prost::alloc::string::String,
     #[prost(string, tag = "3")]
@@ -572,6 +578,9 @@ pub struct Spawn {
     /// (ADR-0051).
     #[prost(message, optional, tag = "7")]
     pub claude_token: ::core::option::Option<ClaudeToken>,
+    /// which of the node's; empty for its first
+    #[prost(string, tag = "8")]
+    pub harness: ::prost::alloc::string::String,
 }
 /// A named `claude setup-token` token. Since ADR-0051 the hub sends the name only and
 /// `token` is always empty: the value never leaves the hub.
@@ -610,6 +619,9 @@ pub struct Resume {
     /// The harness's own id of the session, for a node that lost its state.
     #[prost(string, tag = "7")]
     pub harness_session: ::prost::alloc::string::String,
+    /// which it is of
+    #[prost(string, tag = "8")]
+    pub harness: ::prost::alloc::string::String,
 }
 /// Node-level: one throwaway Haiku turn under a Claude token, for the account's rate-limit
 /// windows (ADR-0043): in an empty config directory under a temporary directory, never

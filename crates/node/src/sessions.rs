@@ -39,11 +39,13 @@ pub struct Sessions {
     /// What the transcripts' tailers see of background shells, applied by `follow_seen`.
     seen: mpsc::UnboundedSender<(String, TaskNews)>,
     seen_rx: std::sync::Mutex<Option<mpsc::UnboundedReceiver<(String, TaskNews)>>>,
-    harness: Arc<dyn Harness>,
+    /// Those a session can be of; the first is the one of a session that names none.
+    harnesses: Vec<Arc<dyn Harness>>,
 }
 
 struct Entry {
     session: Session,
+    harness: Arc<dyn Harness>,
     /// Seen in the registry, so leaving it means the process is gone.
     in_registry: bool,
     /// From the registry: where a prompt can be delivered.
@@ -95,18 +97,34 @@ impl Sessions {
             reporting: Mutex::new(()),
             wrapped: Mutex::new(HashSet::new()),
             wrapped_tokens: Mutex::new(HashMap::new()),
-            harness: Arc::new(Claude),
+            harnesses: vec![Arc::new(Claude)],
         }
     }
 
-    /// The same for the sessions of another harness.
+    /// With another harness, before the ones it has.
     pub fn with_harness(mut self, harness: Arc<dyn Harness>) -> Self {
-        self.harness = harness;
+        self.harnesses.insert(0, harness);
         self
     }
 
+    /// The harness whose own files, hooks and registry the node watches.
     pub fn harness(&self) -> &Arc<dyn Harness> {
-        &self.harness
+        &self.harnesses[0]
+    }
+
+    pub fn harnesses(&self) -> Vec<String> {
+        self.harnesses.iter().map(|h| h.id().to_string()).collect()
+    }
+
+    /// The one called `name`; the first when it is empty.
+    pub fn harness_called(&self, name: &str) -> Result<Arc<dyn Harness>, String> {
+        let known = self.harnesses.iter().find(|h| name.is_empty() || h.id() == name);
+        known.cloned().ok_or_else(|| format!("this node runs no sessions of {name}"))
+    }
+
+    /// The harness of a session.
+    pub async fn harness_of(&self, id: &str) -> Arc<dyn Harness> {
+        self.entries.lock().await.get(id).map_or_else(|| self.harness().clone(), |e| e.harness.clone())
     }
 
     /// A session as the hub is told of it.
@@ -116,7 +134,7 @@ impl Sessions {
             Launch::Wrapper => Origin::Wrapped,
             Launch::Bare | Launch::Unspecified => Origin::Bare,
         };
-        Session { caps: Some(wire::caps(&self.harness.caps(origin))), ..e.session.clone() }
+        Session { caps: Some(wire::caps(&e.harness.caps(origin))), ..e.session.clone() }
     }
 
     /// Tells the hub how a session now stands, after a change to its entry.
@@ -163,7 +181,7 @@ impl Sessions {
             Body::Mode(m) => self.set_permission_mode(id, &m).await,
             Body::Suggestion(text) => self.set_suggestion(id, &text).await,
             // What its records say of the conversation comes from them.
-            Body::Item(_) | Body::Usage(_) if self.harness.records().is_some() => {}
+            Body::Item(_) | Body::Usage(_) if self.harness_of(id).await.records().is_some() => {}
             // The hub keeps the windows per account (ADR-0042).
             Body::Item(_) | Body::Usage(_) | Body::Context { .. } | Body::Windows(_) => {
                 self.outbox.said(id, wire::said(&fact).into_iter().collect()).await;
@@ -262,7 +280,7 @@ impl Sessions {
     /// dialog's hook ([[EXP-20261224-n6p7bs]]); the last scan may be two seconds old.
     pub async fn dialog(&self, id: &str) -> Option<Dialog> {
         let (pid, config) = self.entries.lock().await.get(id).map(|e| (e.session.pid, e.config.clone()))?;
-        let listed = self.harness.observer()?.discover(&config, &Disk);
+        let listed = self.harness().observer()?.discover(&config, &Disk);
         listed.into_iter().find(|f| f.session == id && f.pid == pid)?.dialog
     }
 
@@ -338,17 +356,16 @@ impl Sessions {
     /// The output file of a background shell of the session: as its stream named it, or as
     /// its transcript does.
     pub async fn task_output_file(&self, id: &str, task_id: &str) -> Option<PathBuf> {
-        let transcript = {
+        let (transcript, harness) = {
             let entries = self.entries.lock().await;
             let entry = entries.get(id)?;
             if let Some(path) = entry.task_outputs.get(task_id) {
                 return Some(PathBuf::from(path));
             }
-            entry.session.transcript_path.clone()
+            (entry.session.transcript_path.clone(), entry.harness.clone())
         };
         let path = tokio::task::spawn_blocking({
             let task_id = task_id.to_string();
-            let harness = self.harness.clone();
             move || crate::tasks::output_file(harness.records()?, Path::new(&transcript), &task_id)
         });
         path.await.ok().flatten().map(PathBuf::from)
@@ -381,6 +398,7 @@ impl Sessions {
     #[allow(clippy::too_many_arguments)]
     pub async fn add_spawned(
         &self,
+        harness: Arc<dyn Harness>,
         id: &str,
         pid: u32,
         cwd: &str,
@@ -391,13 +409,13 @@ impl Sessions {
     ) {
         {
             let mut entries = self.entries.lock().await;
-            let entry = entries.entry(id.to_string()).or_insert_with(|| Entry::new(id, self.harness.id()));
+            let entry = entries.entry(id.to_string()).or_insert_with(|| Entry::new(id, harness.clone()));
             entry.spawned = true;
             let s = &mut entry.session;
             s.launch = Launch::Spawned.into();
             s.pid = pid;
             s.cwd = cwd.to_string();
-            s.transcript_path = self.path(claude_dir, cwd, id);
+            s.transcript_path = records_path(&*harness, claude_dir, cwd, id);
             s.status = if busy { SessionStatus::Busy } else { SessionStatus::Idle }.into();
             s.profile = profile.to_string();
             s.claude_token = claude_token.to_string();
@@ -447,11 +465,6 @@ impl Sessions {
         entries.values().find(|e| e.session.pid == pid && e.session.ended_ms.is_none()).map(|e| e.session.id.clone())
     }
 
-    /// Where the harness keeps the records of session `id`; empty for one that keeps none.
-    fn path(&self, config: &Path, cwd: &str, id: &str) -> String {
-        self.harness.records().map(|r| r.path(config, cwd, id).to_string_lossy().into_owned()).unwrap_or_default()
-    }
-
     pub fn claude_dir(&self) -> &Path {
         &self.claude_dir
     }
@@ -477,7 +490,7 @@ impl Sessions {
 
     /// Updates the session a hook of the harness's names.
     pub async fn apply_hook(&self, input: &Value) {
-        if let Some(event) = self.harness.observer().and_then(|o| o.hook(input, &Disk)) {
+        if let Some(event) = self.harness().observer().and_then(|o| o.hook(input, &Disk)) {
             self.apply(&event).await;
         }
     }
@@ -490,7 +503,7 @@ impl Sessions {
         }
         let mut entries = self.entries.lock().await;
         let entry =
-            entries.entry(event.session.clone()).or_insert_with(|| Entry::new(&event.session, self.harness.id()));
+            entries.entry(event.session.clone()).or_insert_with(|| Entry::new(&event.session, self.harness().clone()));
         let before = entry.session.clone();
         if let Some(cwd) = &event.cwd {
             entry.session.cwd.clone_from(cwd);
@@ -535,7 +548,7 @@ impl Sessions {
         let mut changed = Vec::new();
         let mut entries = self.entries.lock().await;
         for record in one_each.iter().filter(|r| !self.ignored(&r.cwd)) {
-            let new = || Entry::new(&record.session_id, self.harness.id());
+            let new = || Entry::new(&record.session_id, self.harness().clone());
             let entry = entries.entry(record.session_id.clone()).or_insert_with(new);
             let before = entry.session.clone();
             entry.in_registry = true;
@@ -560,7 +573,7 @@ impl Sessions {
             }
             if s.transcript_path.is_empty() {
                 let claude_dir = record.claude_dir.as_deref().unwrap_or(&self.claude_dir);
-                s.transcript_path = self.path(claude_dir, &record.cwd, &record.session_id);
+                s.transcript_path = records_path(&**self.harness(), claude_dir, &record.cwd, &record.session_id);
             }
             if record.started_at > 0 {
                 s.started_ms = record.started_at;
@@ -592,11 +605,12 @@ impl Sessions {
 
     /// Has a session's records followed, from where they were left when they were before.
     fn ensure_tail(&self, entry: &mut Entry) {
-        if entry.session.transcript_path.is_empty() && self.harness.records().is_some() {
+        if entry.session.transcript_path.is_empty() && entry.harness.records().is_some() {
             if entry.session.cwd.is_empty() {
                 return;
             }
-            entry.session.transcript_path = self.path(&self.claude_dir, &entry.session.cwd, &entry.session.id);
+            entry.session.transcript_path =
+                records_path(&*entry.harness, &self.claude_dir, &entry.session.cwd, &entry.session.id);
         }
         if entry.tail.as_ref().is_some_and(|t| !*t.stop.borrow()) {
             return;
@@ -604,7 +618,7 @@ impl Sessions {
         let (stop, stop_rx) = watch::channel(false);
         let (tell, told) = mpsc::unbounded_channel();
         let before = entry.tail.take();
-        let fresh = TailState::new(self.harness.clone(), entry.session.started_ms);
+        let fresh = TailState::new(entry.harness.clone(), entry.session.started_ms);
         let driven_from = entry.spawned.then(now_ms);
         let (id, file) = (entry.session.id.clone(), PathBuf::from(&entry.session.transcript_path));
         let (outbox, poll, seen) = (self.outbox.clone(), self.poll, self.seen.clone());
@@ -645,17 +659,18 @@ impl Entry {
         }
     }
 
-    fn new(id: &str, harness: &str) -> Self {
+    fn new(id: &str, harness: Arc<dyn Harness>) -> Self {
         let session = Session {
             id: id.to_string(),
             harness_session: id.to_string(),
-            harness: harness.to_string(),
+            harness: harness.id().into(),
             launch: Launch::Bare.into(),
             started_ms: now_ms(),
             ..Default::default()
         };
         Self {
             session,
+            harness,
             in_registry: false,
             socket: String::new(),
             config: PathBuf::new(),
@@ -664,6 +679,11 @@ impl Entry {
             task_outputs: HashMap::new(),
         }
     }
+}
+
+/// Where a harness keeps the records of session `id`; empty for one that keeps none.
+fn records_path(harness: &dyn Harness, config: &Path, cwd: &str, id: &str) -> String {
+    harness.records().map(|r| r.path(config, cwd, id).to_string_lossy().into_owned()).unwrap_or_default()
 }
 
 fn status(said: Status) -> SessionStatus {

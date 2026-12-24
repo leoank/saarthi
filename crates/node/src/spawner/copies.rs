@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use saarthi_harness::{Place, Restore};
+use saarthi_harness::{Harness, Place, Restore};
 use saarthi_proto::node::v2::ClaudeToken;
 
 use super::Spawner;
@@ -24,6 +24,7 @@ impl Spawner {
     #[allow(clippy::too_many_arguments)]
     pub async fn resume(
         self: &Arc<Self>,
+        harness: &str,
         id: &str,
         cwd: &str,
         prompt: &str,
@@ -38,10 +39,11 @@ impl Spawner {
         if self.sessions.is_live(id).await || self.procs.lock().await.contains_key(id) {
             return Err("the session is still running".into());
         }
-        let own = self.belongs_here(cwd, id).await.and_then(|(path, own)| {
+        let harness = self.sessions.harness_called(harness)?;
+        let own = self.belongs_here(&*harness, cwd, id).await.and_then(|(path, own)| {
             let own = self.allowed(&own, false).ok()?;
             // Where claude would find it, and no other.
-            let name = crate::fork::project(self.sessions.harness().records()?, &own.to_string_lossy());
+            let name = crate::fork::project(harness.records()?, &own.to_string_lossy());
             path.parent()?.ends_with(name).then_some(own)
         });
         let dir = own.map_or_else(|| self.allowed(cwd, false), Ok)?;
@@ -57,15 +59,15 @@ impl Spawner {
                     .as_ref()
                     .and_then(|p| p.claude_dir())
                     .unwrap_or_else(|| self.sessions.claude_dir().to_path_buf());
-                if let Some(fork) = self.reconcile(id, &dir, &claude_dir, last_line_id).await? {
-                    self.start(&fork, &dir, prompt, model, "", true, profile.as_ref(), claude_token).await?;
+                if let Some(fork) = self.reconcile(&*harness, id, &dir, &claude_dir, last_line_id).await? {
+                    self.start(harness, &fork, &dir, prompt, model, "", true, profile.as_ref(), claude_token).await?;
                     return Ok(Some(fork));
                 }
                 profile
             }
-            None => self.restore(id, &dir, ran_in).await?,
+            None => self.restore(&*harness, id, &dir, ran_in).await?,
         };
-        self.start(id, &dir, prompt, model, "", true, profile.as_ref(), claude_token).await.map(|()| None)
+        self.start(harness, id, &dir, prompt, model, "", true, profile.as_ref(), claude_token).await.map(|()| None)
     }
 
     /// This node's claude config directories: its own, then each sandboxed profile's.
@@ -91,18 +93,19 @@ impl Spawner {
     /// memory, and the last line of its transcript that the hub is sent, by its uuid, to wait for
     /// (ADR-0096); that is empty when this node has no transcript of it.
     pub async fn for_a_fork(&self, id: &str, cwd: &str) -> (Vec<saarthi_proto::node::v2::MemoryFile>, String) {
-        let Some((path, own)) = self.belongs_here(cwd, id).await else {
+        let harness = self.sessions.harness_of(id).await;
+        let Some((path, own)) = self.belongs_here(&*harness, cwd, id).await else {
             return (self.read_memory(cwd), String::new());
         };
         let last = |r| crate::transcript::last_kept(r, &path).ok();
-        (self.read_memory(&own), self.sessions.harness().records().and_then(last).unwrap_or_default())
+        (self.read_memory(&own), harness.records().and_then(last).unwrap_or_default())
     }
 
     /// The transcript of session `id`, last in `cwd`, if this node has it, and the directory it
     /// belongs to, `cwd` when its lines name none.
-    async fn belongs_here(&self, cwd: &str, id: &str) -> Option<(PathBuf, String)> {
+    async fn belongs_here(&self, harness: &dyn Harness, cwd: &str, id: &str) -> Option<(PathBuf, String)> {
         let path = self.transcript_here(cwd, id).await?;
-        let records = self.sessions.harness().records()?;
+        let records = harness.records()?;
         let project = path.parent().and_then(|d| d.file_name()).unwrap_or_default().to_string_lossy().into_owned();
         let lines = std::fs::File::open(&path).map(std::io::BufReader::new).ok();
         let lines = lines.into_iter().flat_map(|f| std::io::BufRead::lines(f).map_while(Result::ok));
@@ -140,7 +143,7 @@ impl Spawner {
             .transcript_of(&f.from_node_id, &f.from_session_id)
             .await
             .map_err(|e| format!("the hub's copy of the session did not come: {e}"))?;
-        let harness = self.sessions.harness().clone();
+        let harness = self.sessions.harness_called(&f.harness)?;
         let records = harness.records().ok_or("its harness keeps no records to fork from")?;
         // The session's own transcript is only where it ran: this machine, this directory and
         // this config directory.
@@ -183,7 +186,7 @@ impl Spawner {
         };
         tracing::info!(session = %id, from = %f.from_session_id, cwd = %dir.display(), lines = transcript.lines().count(),
             memory = carried, "forked a session here");
-        self.start(id, &dir, &f.prompt, &f.model, "", true, None, f.claude_token.as_ref()).await?;
+        self.start(harness, id, &dir, &f.prompt, &f.model, "", true, None, f.claude_token.as_ref()).await?;
         Ok(match (f.memory.len(), carried) {
             (0, _) => "forked; the old project had no memory to carry".into(),
             (n, 0) => format!("forked; the project here already had the {n} memory files"),
@@ -197,6 +200,7 @@ impl Spawner {
     /// it returns.
     async fn reconcile(
         &self,
+        harness: &dyn Harness,
         id: &str,
         dir: &Path,
         claude_dir: &Path,
@@ -209,7 +213,6 @@ impl Spawner {
         let local = tokio::fs::read_to_string(&path)
             .await
             .map_err(|e| format!("could not read the transcript {}: {e}", path.display()))?;
-        let harness = self.sessions.harness().clone();
         let Some(records) = harness.records() else { return Ok(None) };
         if local.lines().any(|l| crate::transcript::is_record(records, l, last_line_id)) {
             return Ok(None);
@@ -257,7 +260,13 @@ impl Spawner {
     /// Writes the transcript of session `id` in `dir` from the hub's copy, for a node that
     /// no longer has it (wiped, or a fresh disk), where the launch profile it ran under keeps
     /// its transcripts; returns that profile, `None` for the host.
-    async fn restore(&self, id: &str, dir: &Path, ran_in: &str) -> Result<Option<Profile>, String> {
+    async fn restore(
+        &self,
+        harness: &dyn Harness,
+        id: &str,
+        dir: &Path,
+        ran_in: &str,
+    ) -> Result<Option<Profile>, String> {
         let profile = match ran_in {
             "" => None,
             name => match self.contained.profiles.all().find(|p| p.name == name) {
@@ -278,7 +287,6 @@ impl Spawner {
             .transcript_of("", &self.sessions.outbox().ids().id(id))
             .await
             .map_err(|e| format!("this node has no transcript of the session, and the hub's did not come: {e}"))?;
-        let harness = self.sessions.harness().clone();
         let records = harness.records().ok_or("its harness keeps no records to restore")?;
         let transcript = written(&mut *records.restore(Place::default()), &lines);
         if transcript.is_empty() {

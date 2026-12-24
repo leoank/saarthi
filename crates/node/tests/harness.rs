@@ -148,7 +148,7 @@ esac; done
     let mut n = node(Arc::new(Claude), agent);
     let id = uuid::Uuid::new_v4().to_string();
     let cwd = n.root.to_string_lossy().into_owned();
-    n.controls.spawner.spawn(&id, &cwd, "go", "", false, "", "", None).await.unwrap();
+    n.controls.spawner.spawn("", &id, &cwd, "go", "", false, "", "", None).await.unwrap();
     let control = n.controls.of(&id).await;
     control.interrupt(None).await.unwrap();
     assert_eq!(n.events(event::Reason::Interrupted).await, ["p begins", "u", "m", "p Interrupted after m"]);
@@ -305,7 +305,7 @@ esac; done
     let mut n = node(Arc::new(Agent), agent);
     let id = uuid::Uuid::new_v4().to_string();
     let cwd = n.root.to_string_lossy().into_owned();
-    n.controls.spawner.spawn(&id, &cwd, "build it", "", false, "", "", None).await.unwrap();
+    n.controls.spawner.spawn("", &id, &cwd, "build it", "", false, "", "", None).await.unwrap();
     let held = loop {
         match n.next().await {
             node_message::Body::Pending(p) => break p,
@@ -327,6 +327,27 @@ esac; done
     let control = n.controls.of(&id).await;
     assert_eq!(control.set_mode("plan").await.unwrap_err(), "this agent cannot do that");
     control.kill().await.unwrap();
+}
+
+/// A session is of the harness it was started with, whatever else its node runs.
+#[tokio::test]
+async fn a_session_is_of_the_harness_named_for_it() {
+    let n = node(Arc::new(Agent), "#!/bin/sh\nexec cat >/dev/null\n");
+    let (sessions, spawner) = (&n.controls.sessions, &n.controls.spawner);
+    assert_eq!(sessions.harnesses(), ["acp:made", "claude-code"]);
+    let cwd = n.root.to_string_lossy().into_owned();
+    for (named, is) in [("", "acp:made"), ("claude-code", "claude-code")] {
+        let id = uuid::Uuid::new_v4().to_string();
+        spawner.spawn(named, &id, &cwd, "", "", false, "", "", None).await.unwrap();
+        assert_eq!(sessions.harness_of(&id).await.id(), is);
+        assert_eq!(sessions.transcript_path(&id).await.is_some(), is == "claude-code");
+        let listed = sessions.snapshot().await.into_iter().find(|s| s.id == id).unwrap();
+        assert_eq!((listed.harness.as_str(), listed.caps.unwrap().models), (is, is == "claude-code"));
+        n.controls.of(&id).await.kill().await.unwrap();
+    }
+    let id = uuid::Uuid::new_v4().to_string();
+    let err = spawner.spawn("codex", &id, &cwd, "", "", false, "", "", None).await.unwrap_err();
+    assert_eq!(err, "this node runs no sessions of codex");
 }
 
 /// What the harness says can be done with a session is what the node does or refuses.

@@ -276,6 +276,7 @@ async fn stream(
         profiles: parts.spawner.launch_profiles(),
         services: parts.services.names(),
         terminal: cfg.terminal.is_some(),
+        harnesses: parts.sessions.harnesses(),
     };
     tx.send(NodeMessage { body: Some(Body::Register(register)) }).await?;
     let request = cfg.hub.authed(ReceiverStream::new(outbound)).map_err(|e| anyhow!(e))?;
@@ -447,7 +448,7 @@ pub(crate) async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path:
             }
             Ok(text) => controls.of(id).await.prompt(&text).await,
         },
-        Some(command::Action::SetModel(m)) if !sessions.harness().accepts(&m.model, &m.effort) => {
+        Some(command::Action::SetModel(m)) if !sessions.harness_of(id).await.accepts(&m.model, &m.effort) => {
             Err(format!("not a model or effort Claude Code takes: {:?} {:?}", m.model, m.effort))
         }
         Some(command::Action::SetModel(m)) => controls.of(id).await.set_model(&m.model, &m.effort).await,
@@ -461,7 +462,7 @@ pub(crate) async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path:
         }
         Some(command::Action::SwitchAccount(a)) => controls.of(id).await.switch_account(&a.claude_token).await,
         Some(command::Action::SetPermissionMode(m))
-            if !sessions.harness().caps(Origin::Spawned).modes.contains(&m.mode) =>
+            if !sessions.harness_of(id).await.caps(Origin::Spawned).modes.contains(&m.mode) =>
         {
             Err(format!("not a permission mode Claude Code takes: {:?}", m.mode))
         }
@@ -496,11 +497,21 @@ pub(crate) async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path:
         }
         Some(command::Action::Kill(_)) => controls.of(id).await.kill().await,
         Some(command::Action::Spawn(s)) => spawner
-            .spawn(id, &s.cwd, &s.prompt, &s.model, s.create, &s.permission_mode, &s.profile, s.claude_token.as_ref())
+            .spawn(
+                &s.harness,
+                id,
+                &s.cwd,
+                &s.prompt,
+                &s.model,
+                s.create,
+                &s.permission_mode,
+                &s.profile,
+                s.claude_token.as_ref(),
+            )
             .await
             .map(|()| String::new()),
         Some(command::Action::Resume(r)) => spawner
-            .resume(id, &r.cwd, &r.prompt, &r.model, r.claude_token.as_ref(), &r.profile, &r.last_line_id)
+            .resume(&r.harness, id, &r.cwd, &r.prompt, &r.model, r.claude_token.as_ref(), &r.profile, &r.last_line_id)
             .await
             .map(|fork| match fork {
                 Some(fork) => {

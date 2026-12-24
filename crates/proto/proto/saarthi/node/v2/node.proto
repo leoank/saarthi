@@ -124,6 +124,7 @@ message Register {
   repeated string services = 7;
   // Whether it offers a shell to clients (`--terminal`, ADR-0054).
   bool terminal = 8;
+  repeated string harnesses = 9; // those it can start a session of, the first when none is named
 }
 
 message HubMessage {
@@ -318,6 +319,7 @@ message MemoryFile {
 message Fork {
   string from_session_id = 1;
   string from_harness_session = 12;
+  string harness = 13;          // which it is of
   string from_node_id = 2;
   string from_cwd = 3;
   string from_home = 4;         // the source machine's home, when known; empty to leave it
@@ -399,6 +401,7 @@ message Spawn {
   // login. Its name only: the node relays the session's API requests through `ClaudeApi`
   // (ADR-0051).
   ClaudeToken claude_token = 7;
+  string harness = 8;           // which of the node's; empty for its first
 }
 
 // A named `claude setup-token` token. Since ADR-0051 the hub sends the name only and
@@ -424,6 +427,7 @@ message Resume {
   string last_line_id = 6;
   // The harness's own id of the session, for a node that lost its state.
   string harness_session = 7;
+  string harness = 8;           // which it is of
 }
 
 // Node-level: one throwaway Haiku turn under a Claude token, for the account's rate-limit

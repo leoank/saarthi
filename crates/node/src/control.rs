@@ -71,11 +71,11 @@ pub struct Controls {
 
 impl Controls {
     pub async fn of(&self, id: &str) -> Box<dyn SessionControl> {
-        let (c, id) = (self.clone(), id.to_string());
+        let (c, harness, id) = (self.clone(), self.sessions.harness_of(id).await, id.to_string());
         match self.sessions.origin(&id).await {
-            Origin::Spawned => Box::new(Spawned { c, id }),
-            Origin::Wrapped => Box::new(Wrapped { c, id }),
-            Origin::Bare => Box::new(Bare { c, id }),
+            Origin::Spawned => Box::new(Spawned { c, harness, id }),
+            Origin::Wrapped => Box::new(Wrapped { c, harness, id }),
+            Origin::Bare => Box::new(Bare { c, harness, id }),
         }
     }
 
@@ -90,13 +90,14 @@ impl Controls {
 
 struct Spawned {
     c: Controls,
+    harness: Arc<dyn Harness>,
     id: String,
 }
 
 #[async_trait]
 impl SessionControl for Spawned {
     fn harness(&self) -> &Arc<dyn Harness> {
-        self.c.sessions.harness()
+        &self.harness
     }
     async fn prompt(&self, text: &str) -> Outcome {
         self.c.spawner.prompt(&self.id, text).await.map(|()| String::new())
@@ -129,14 +130,14 @@ impl SessionControl for Spawned {
 
 struct Wrapped {
     c: Controls,
+    harness: Arc<dyn Harness>,
     id: String,
 }
 
 impl Wrapped {
     /// Types what the harness gives for `intent`.
     async fn keys(&self, intent: Intent<'_>, view: View<'_>) -> Outcome {
-        let harness = self.c.sessions.harness();
-        let terminal = harness.terminal().ok_or("no keys are known for this harness's terminal")?;
+        let terminal = self.harness.terminal().ok_or("no keys are known for this harness's terminal")?;
         let answers = matches!(intent, Intent::Answers(_));
         let keys = terminal.keys(intent, &view)?;
         let config = self.c.sessions.claude_dir().to_path_buf();
@@ -147,7 +148,7 @@ impl Wrapped {
 #[async_trait]
 impl SessionControl for Wrapped {
     fn harness(&self) -> &Arc<dyn Harness> {
-        self.c.sessions.harness()
+        &self.harness
     }
     /// Typed at the terminal, so the agent sees the person's own prompt (ADR-0027).
     async fn prompt(&self, text: &str) -> Outcome {
@@ -174,7 +175,7 @@ impl SessionControl for Wrapped {
     }
     async fn answer(&self, answers: &BTreeMap<String, Vec<String>>) -> Outcome {
         let file = self.c.sessions.transcript_path(&self.id).await.ok_or("its transcript is not known")?;
-        let harness = self.c.sessions.harness().clone();
+        let harness = self.harness.clone();
         let read = move || harness.records().and_then(|r| crate::dialog::open_questions(r, &file));
         let open: Vec<Question> =
             tokio::task::spawn_blocking(read).await.ok().flatten().ok_or("it has no question waiting")?;
@@ -298,13 +299,14 @@ async fn press(wrappers: &Wrappers, id: &str, step: Step) -> Result<(), String> 
 
 struct Bare {
     c: Controls,
+    harness: Arc<dyn Harness>,
     id: String,
 }
 
 #[async_trait]
 impl SessionControl for Bare {
     fn harness(&self) -> &Arc<dyn Harness> {
-        self.c.sessions.harness()
+        &self.harness
     }
     async fn prompt(&self, text: &str) -> Outcome {
         let target = self.c.sessions.prompt_target(&self.id).await?;
@@ -338,7 +340,8 @@ async fn send_to_mailbox(sessions: &Sessions, id: &str, target: &PromptTarget, t
         return Err("the prompt is empty".into());
     }
     let to = Found { pid: target.pid, session: id.into(), mailbox: target.socket.clone(), ..Default::default() };
-    let observer = sessions.harness().observer();
+    let harness = sessions.harness_of(id).await;
+    let observer = harness.observer();
     let letter = observer
         .and_then(|o| o.letter(&to, sessions.claude_dir(), &target.permission_mode, text, &Disk))
         .ok_or("nothing from outside reaches a session of this harness")?;

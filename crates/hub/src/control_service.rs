@@ -884,6 +884,7 @@ impl ControlService for Hub {
             permission_mode: r.permission_mode,
             profile: r.profile,
             claude_token,
+            harness: String::new(),
         });
         let result = self.live.command(&r.node_id, &session_id, action).await?;
         let mut response = response(result);
@@ -964,6 +965,7 @@ impl ControlService for Hub {
         let action = command::Action::Fork(node::Fork {
             from_session_id: r.session_id.clone(),
             from_harness_session: source.harness_session.clone(),
+            harness: source.harness.clone(),
             from_node_id: r.node_id.clone(),
             from_cwd: source.cwd.clone(),
             from_home: home_of(&source.transcript_path),
@@ -1134,6 +1136,7 @@ impl ControlService for Hub {
             profile: session.profile,
             last_line_id,
             harness_session: session.harness_session,
+            harness: session.harness,
         });
         let result = self.live.command_within(&r.node_id, &r.session_id, action, CARRY_TIMEOUT).await?;
         let forked = result.session_id.clone();
