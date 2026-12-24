@@ -435,8 +435,7 @@ pub(crate) async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path:
             Err("the session was started outside saarthi run, so its model can only be changed at its terminal".into())
         }
         Some(command::Action::ReadMemory(m)) => {
-            memory = spawner.read_memory(&m.cwd);
-            last_line_id = spawner.last_line_id(id, &m.cwd);
+            (memory, last_line_id) = spawner.for_a_fork(id, &m.cwd).await;
             Ok(String::new())
         }
         Some(command::Action::Fork(f)) => spawner.fork(id, f).await,

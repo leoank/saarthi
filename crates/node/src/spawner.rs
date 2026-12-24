@@ -310,22 +310,39 @@ impl Spawner {
         std::iter::once(self.sessions.claude_dir().to_path_buf()).chain(self.claude_dirs().into_iter().map(|(_, d)| d))
     }
 
-    /// The transcript of session `id`, which ran in `cwd`, if this node has it.
-    fn transcript_here(&self, cwd: &str, id: &str) -> Option<PathBuf> {
-        self.config_dirs().map(|d| crate::sessions::transcript_path(&d, cwd, id)).find(|p| p.exists())
+    /// The transcript of session `id`, if this node has it: where its hooks say, or, of one it
+    /// has not seen since it started, in the project of its last directory `cwd` or, as a `cd`
+    /// changes that and not where the transcript is, in any.
+    async fn transcript_here(&self, cwd: &str, id: &str) -> Option<PathBuf> {
+        if let Some(path) = self.sessions.transcript_path(id).await.filter(|p| p.exists()) {
+            return Some(path);
+        }
+        let in_cwd = self.config_dirs().map(|d| crate::sessions::transcript_path(&d, cwd, id)).find(|p| p.exists());
+        in_cwd.or_else(|| {
+            let projects = self.config_dirs().filter_map(|d| std::fs::read_dir(d.join("projects")).ok()).flatten();
+            projects.flatten().map(|p| p.path().join(format!("{id}.jsonl"))).find(|p| p.exists())
+        })
+    }
+
+    /// What a fork needs of session `id`, last in `cwd`, from the node it ran on: its project's
+    /// memory, and the last line of its transcript that the hub is sent, by its uuid, to wait for
+    /// (ADR-0096); that is empty when this node has no transcript of it.
+    pub async fn for_a_fork(&self, id: &str, cwd: &str) -> (Vec<saarthi_proto::node::v1::MemoryFile>, String) {
+        let Some(path) = self.transcript_here(cwd, id).await else {
+            return (self.read_memory(cwd), String::new());
+        };
+        let project = path.parent().and_then(|d| d.file_name()).unwrap_or_default().to_string_lossy().into_owned();
+        let lines = std::fs::File::open(&path).map(std::io::BufReader::new).ok();
+        let lines = lines.into_iter().flat_map(|f| std::io::BufRead::lines(f).map_while(Result::ok));
+        let own = crate::fork::own_dir(lines, &project).unwrap_or_else(|| cwd.to_string());
+        (self.read_memory(&own), crate::transcript::last_kept(&path).unwrap_or_default())
     }
 
     /// The project memory of the directory `cwd`, from the config directory a session there
     /// ran in: this node's own, else a sandboxed profile's that has one (ADR-0087).
-    pub fn read_memory(&self, cwd: &str) -> Vec<saarthi_proto::node::v1::MemoryFile> {
+    fn read_memory(&self, cwd: &str) -> Vec<saarthi_proto::node::v1::MemoryFile> {
         let dir = self.config_dirs().map(|d| crate::fork::memory_dir(&d, Path::new(cwd))).find(|d| d.is_dir());
         dir.map(|d| crate::fork::read_memory(&d)).unwrap_or_default()
-    }
-
-    /// The last line of session `id`'s transcript that the hub is sent, by its uuid, for a
-    /// fork to wait for (ADR-0096); empty when this node has no transcript of it.
-    pub fn last_line_id(&self, id: &str, cwd: &str) -> String {
-        self.transcript_here(cwd, id).and_then(|p| crate::transcript::last_kept(&p).ok()).unwrap_or_default()
     }
 
     /// Starts the new session `id` in `f.cwd`, forked from another session, here or on another
@@ -351,11 +368,13 @@ impl Spawner {
             .map_err(|e| format!("the hub's copy of the session did not come: {e}"))?;
         let home = std::env::var("HOME").unwrap_or_default();
         let to_cwd = dir.to_string_lossy();
-        let mut moves = crate::fork::moves(&f.from_cwd, &to_cwd, &f.from_home, &home);
+        let from_cwd = crate::fork::own_dir(&lines, &f.from_project).unwrap_or_else(|| f.from_cwd.clone());
+        let goes_to = crate::fork::goes_to(&from_cwd, &f.from_cwd, &dir).to_string_lossy();
+        let mut moves = crate::fork::moves(&from_cwd, &goes_to, &f.from_home, &home);
         moves.extend(crate::fork::name_moves(
             crate::fork::recorded_memory(&lines).as_deref(),
             &crate::fork::memory_root(&dir),
-            (&f.from_cwd, &f.from_session_id),
+            (&from_cwd, &f.from_session_id),
             (&to_cwd, id),
         ));
         // The session's own transcript is only where it ran: this machine, this directory and

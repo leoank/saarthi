@@ -390,3 +390,112 @@ async fn a_fork_waits_for_the_last_lines_and_says_what_it_lacks() {
     assert_eq!(forked(&claude_b, &r.session_id).lines().count(), 2);
     hub.stop();
 }
+
+/// A session that went to another directory (`cd`) still belongs to the one it started in: that is
+/// where its transcript is, whose memory it has and whose paths a fork moves.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fork_of_a_session_that_changed_directory_is_of_the_one_it_belongs_to() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir_path = dir.path().canonicalize().unwrap();
+    let (root, elsewhere) = (dir_path.join("work"), dir_path.join("elsewhere"));
+    for d in [root.join("repo/crates/node"), root.join("new"), elsewhere.clone()] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let fake = dir_path.join("claude");
+    std::fs::write(&fake, SLOW).unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    // Not `.claude`, whose parent would be taken for the home, and moved.
+    let claude = dir_path.join("claude-config");
+    let (hub, addr) = HubProc::start(&dir_path.join("hub.db"), "127.0.0.1:0");
+    let node = start_spawning_node(
+        &addr,
+        "t-node",
+        &claude,
+        HOLD,
+        &fake.to_string_lossy(),
+        std::slice::from_ref(&root),
+        Default::default(),
+    )
+    .await;
+    let mut c = ControlServiceClient::connect(format!("http://{addr}")).await.unwrap();
+    let node_id = loop {
+        let nodes = c.list_nodes(req(ListNodesRequest {})).await.unwrap().into_inner().nodes;
+        if let Some(n) = nodes.into_iter().find(|n| n.connected) {
+            break n.id;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    };
+    let path = |p: &str| root.join(p).to_string_lossy().into_owned();
+    let (repo, sub, new) = (path("repo"), path("repo/crates/node"), path("new"));
+    let spawn = SpawnRequest { node_id: node_id.clone(), cwd: repo.clone(), ..Default::default() };
+    let id = c.spawn(req(spawn)).await.unwrap().into_inner().session_id;
+    let transcript = saarthi_node::sessions::transcript_path(&claude, &repo, &id);
+    let memory = transcript.with_file_name("memory");
+    std::fs::create_dir_all(&memory).unwrap();
+    std::fs::write(memory.join("codeword.md"), "LANTERN\n").unwrap();
+    let line = |uuid: &str, parent: &str, cwd: &str, text: &str| {
+        let v = serde_json::json!({"type": "user", "uuid": uuid, "parentUuid": parent, "cwd": cwd, "sessionId": id,
+            "message": {"role": "user", "content": text}});
+        format!("{v}\n")
+    };
+    std::fs::write(
+        &transcript,
+        line("u1", "u0", &repo, &format!("read {repo}/README.md"))
+            + &line("u2", "u1", &sub, &format!("and {sub}/x.rs")),
+    )
+    .unwrap();
+    // As a hook reports a `cd`, once the hub has it.
+    let gone_to = async |c: &mut ControlServiceClient<Channel>, cwd: &str| {
+        let hook = serde_json::json!({"session_id": id, "hook_event_name": "PostToolUse", "cwd": cwd,
+            "transcript_path": transcript.to_string_lossy()});
+        reqwest::Client::new().post(format!("http://{}/hook", node.hooks)).json(&hook).send().await.unwrap();
+        for _ in 0..250 {
+            let all = c.list_sessions(req(ListSessionsRequest::default())).await.unwrap().into_inner().sessions;
+            if all.iter().any(|s| s.id == id && s.cwd == cwd) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("the hub never heard of the cd");
+    };
+    let fork = |cwd: &str| ForkRequest {
+        node_id: node_id.clone(),
+        session_id: id.clone(),
+        to_node_id: node_id.clone(),
+        cwd: cwd.into(),
+        create: true,
+        ..Default::default()
+    };
+    let forked = |cwd: &str, id: &str| {
+        let path = saarthi_node::sessions::transcript_path(&claude, cwd, id);
+        (std::fs::read_to_string(&path).unwrap(), path.with_file_name("memory/codeword.md"))
+    };
+
+    gone_to(&mut c, &sub).await;
+    let r = c.fork(req(fork(&new))).await.unwrap().into_inner();
+    assert!(r.ok, "{}", r.error);
+    assert_eq!(r.note, "forked, with 1 of the old project's 1 memory files added here");
+    let (lines, carried) = forked(&new, &r.session_id);
+    assert!(!lines.contains(&repo), "{lines}");
+    assert!(lines.contains(&format!("read {new}/README.md")) && lines.contains(&format!("and {new}/crates/node/x.rs")));
+    assert_eq!(std::fs::read_to_string(carried).unwrap(), "LANTERN\n");
+
+    // Into the directory it had gone to, which clients offer first: its paths are right there.
+    let r = c.fork(req(fork(&sub))).await.unwrap().into_inner();
+    assert!(r.ok, "{}", r.error);
+    let (lines, _) = forked(&sub, &r.session_id);
+    assert!(lines.contains(&format!("read {repo}/README.md")) && lines.contains(&format!("and {sub}/x.rs")), "{lines}");
+    // And into the same one of another checkout, the checkouts correspond.
+    let r = c.fork(req(fork(&path("other/crates/node")))).await.unwrap().into_inner();
+    assert!(r.ok, "{}", r.error);
+    let (lines, _) = forked(&path("other/crates/node"), &r.session_id);
+    assert!(lines.contains(&format!("read {}/README.md", path("other"))), "{lines}");
+
+    // Out of the project altogether, its memory is still the project's.
+    gone_to(&mut c, &elsewhere.to_string_lossy()).await;
+    let r = c.fork(req(fork(&path("third")))).await.unwrap().into_inner();
+    assert!(r.ok, "{}", r.error);
+    assert_eq!(r.note, "forked, with 1 of the old project's 1 memory files added here");
+    assert!(!forked(&path("third"), &r.session_id).0.contains(&repo));
+    hub.stop();
+}

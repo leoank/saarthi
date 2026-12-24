@@ -46,6 +46,33 @@ pub fn memory_dir(claude_dir: &Path, cwd: &Path) -> PathBuf {
     claude_dir.join("projects").join(project).join("memory")
 }
 
+/// The directory a conversation belongs to: the one claude made `project` of, the name of the
+/// directory its transcript is in. A `cd` changes the session's directory and not that, so it is
+/// looked for in the lines; the first of them when none has that name.
+pub fn own_dir<T: AsRef<str>>(lines: impl IntoIterator<Item = T>, project: &str) -> Option<String> {
+    let mut first = None;
+    for line in lines {
+        let line = line.as_ref();
+        let cwd = || serde_json::from_str::<Value>(line).ok()?["cwd"].as_str().map(str::to_string);
+        let Some(cwd) = line.contains("\"cwd\"").then(cwd).flatten() else { continue };
+        if project.is_empty() || project_name(&cwd) == project {
+            return Some(cwd);
+        }
+        first.get_or_insert(cwd);
+    }
+    first
+}
+
+/// Where the session's own directory `from` goes when it is forked into `to`: there, or, when the
+/// session was last in a directory `now` below its own and `to` is that same directory (which
+/// clients offer first) or its like in another checkout, to the one `to` is below.
+pub fn goes_to<'a>(from: &str, now: &str, to: &'a Path) -> &'a Path {
+    match Path::new(now).strip_prefix(from) {
+        Ok(below) if to.ends_with(below) => to.ancestors().nth(below.components().count()).unwrap_or(to),
+        _ => to,
+    }
+}
+
 /// The paths to move: each `(from, to)` with both set and different. A directory's second
 /// spelling through a symlink (macOS's `/private/var` and `/var`) is moved too.
 pub fn moves(from_cwd: &str, to_cwd: &str, from_home: &str, to_home: &str) -> Vec<(String, String)> {
@@ -57,7 +84,8 @@ pub fn moves(from_cwd: &str, to_cwd: &str, from_home: &str, to_home: &str) -> Ve
         }
     };
     add(from_cwd, to_cwd);
-    if let Some(short) = from_cwd.strip_prefix("/private") {
+    // Not of one that stays: the short spelling stands inside the long one, which is not moved.
+    if let Some(short) = from_cwd.strip_prefix("/private").filter(|_| from_cwd != to_cwd) {
         add(short, to_cwd);
     }
     add(from_home, to_home);
@@ -289,6 +317,27 @@ mod tests {
         let m = moves("/private/var/folders/x/a", "/tmp/b", "", "");
         assert_eq!(rewrite("/var/folders/x/a/f /private/var/folders/x/a", &m), "/tmp/b/f /tmp/b");
         assert!(moves("/w", "/w", "", "/home/x").is_empty());
+        assert!(moves("/private/tmp/a", "/private/tmp/a", "", "").is_empty());
+    }
+
+    #[test]
+    fn a_conversation_belongs_where_its_transcript_is() {
+        let line = |cwd: &str| format!(r#"{{"type":"user","cwd":"{cwd}"}}"#);
+        let lines = [r#"{"type":"mode"}"#.to_string(), line("/w/app"), line("/w/app/src"), line("/w/app-wt")];
+        assert_eq!(own_dir(&lines, "-w-app").as_deref(), Some("/w/app"));
+        // claude took the session to a worktree, and its transcript with it
+        assert_eq!(own_dir(&lines, "-w-app-wt").as_deref(), Some("/w/app-wt"));
+        // an older hub names none; a name claude shortened is no directory's
+        assert_eq!(own_dir(&lines, "").as_deref(), Some("/w/app"));
+        assert_eq!(own_dir(&lines, "-w-ap-x1y2").as_deref(), Some("/w/app"));
+        assert_eq!(own_dir(&lines[..1], "-w-app"), None);
+
+        let to = |from: &str, now: &str, to: &str| goes_to(from, now, Path::new(to)).to_string_lossy().into_owned();
+        assert_eq!(to("/w/app", "/w/app", "/v/new"), "/v/new");
+        assert_eq!(to("/w/app", "/w/app/crates/node", "/v/new"), "/v/new");
+        assert_eq!(to("/w/app", "/w/app/crates/node", "/w/app/crates/node"), "/w/app");
+        assert_eq!(to("/w/app", "/w/app/crates/node", "/v/new/crates/node"), "/v/new");
+        assert_eq!(to("/w/app", "/elsewhere", "/elsewhere"), "/elsewhere");
     }
 
     /// The kinds of directory of [[RUN-20261224-ggvwh8]], as git lays them out, and the
