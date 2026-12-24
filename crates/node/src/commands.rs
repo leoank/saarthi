@@ -2,7 +2,8 @@
 //! order they came, those of no session likewise, and no session's behind another's. A command
 //! waits for things outside the node (a session's answer, the shell holder), and one of them that
 //! never answered would keep every command behind it: permission answers, prompts, kills. So each
-//! has as long as the hub waits for its answer, from when it came, and is dropped then.
+//! has as long as the hub waits for its answer, from when it came, and is dropped then. What stops a
+//! session or lets it go on, a kill, an interrupt, an answer, does not wait in line at all.
 
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
@@ -22,22 +23,42 @@ const COMMAND_WAIT: Duration = Duration::from_secs(13);
 /// How long of that it may take itself, so that one that came with it still has a turn.
 const COMMAND_TAKES: Duration = Duration::from_secs(9);
 
-/// Commands that wait, with when each came, by session.
-type Waiting = HashMap<String, VecDeque<(Command, Instant)>>;
+/// The commands of a session one at a time.
+struct Line {
+    /// The one under way starts the session.
+    starts: bool,
+    /// Those that wait, with when each came.
+    behind: VecDeque<(Command, Instant)>,
+}
+
+/// Whether a command starts its session, or starts it again.
+fn starts(cmd: &Command) -> bool {
+    use command::Action::*;
+    matches!(cmd.action, Some(Spawn(_) | Resume(_) | Fork(_)))
+}
+
+/// Whether a command starts at once, beside those of its session before it. A kill or an interrupt
+/// is for what the session does now, and what is ahead may be what it does not answer. An answer to
+/// a held request types nothing. Keys, an interrupt's or an answer's, have their turn at the
+/// terminal ([`crate::wrapper::Turn`]).
+fn at_once(cmd: &Command) -> bool {
+    use command::Action::*;
+    matches!(cmd.action, Some(Kill(_) | Interrupt(_) | Resolve(_) | AnswerQuestion(_)))
+}
 
 /// Commands under way and waiting; dropped, it stops them.
 pub(crate) struct Commands {
     parts: Arc<Parts>,
     /// The shell holder's socket when the node offers a terminal (ADR-0078).
     holder: Option<PathBuf>,
-    /// What waits behind the command under way of a session; a session with none is not here.
-    waiting: Arc<Mutex<Waiting>>,
+    /// By session; one with no command under way is not here.
+    lines: Arc<Mutex<HashMap<String, Line>>>,
     tasks: JoinSet<()>,
 }
 
 impl Commands {
     pub(crate) fn new(parts: Arc<Parts>, holder: Option<PathBuf>) -> Self {
-        Self { parts, holder, waiting: Default::default(), tasks: JoinSet::new() }
+        Self { parts, holder, lines: Default::default(), tasks: JoinSet::new() }
     }
 
     /// Takes a command that has just come: it starts now, or after those of its session before
@@ -47,22 +68,35 @@ impl Commands {
             ended.expect("a command panicked");
         }
         let (session, came) = (cmd.session_id.clone(), Instant::now());
-        let mut waiting = self.waiting.lock().expect("not poisoned");
-        if let Some(behind) = waiting.get_mut(&session) {
-            behind.push_back((cmd, came));
+        let (parts, holder) = (self.parts.clone(), self.holder.clone());
+        let mut lines = self.lines.lock().expect("not poisoned");
+        let line = lines.get_mut(&session);
+        // Before the session is there it cannot be stopped, and would start after it had been.
+        let starting = line.as_ref().is_some_and(|l| l.starts || l.behind.iter().any(|(c, _)| starts(c)));
+        if at_once(&cmd) && !starting {
+            self.tasks.spawn(async move {
+                let result = in_time(&cmd, came, &parts, holder.as_deref()).await;
+                parts.sessions.command_result(result).await;
+            });
             return;
         }
-        waiting.insert(session.clone(), VecDeque::new());
-        let (parts, holder, waiting) = (self.parts.clone(), self.holder.clone(), self.waiting.clone());
+        if let Some(line) = line {
+            line.behind.push_back((cmd, came));
+            return;
+        }
+        lines.insert(session.clone(), Line { starts: starts(&cmd), behind: VecDeque::new() });
+        let lines = self.lines.clone();
         self.tasks.spawn(async move {
             let mut next = Some((cmd, came));
             while let Some((cmd, came)) = next {
                 let result = in_time(&cmd, came, &parts, holder.as_deref()).await;
                 parts.sessions.command_result(result).await;
-                let mut waiting = waiting.lock().expect("not poisoned");
-                next = waiting.get_mut(&session).and_then(VecDeque::pop_front);
-                if next.is_none() {
-                    waiting.remove(&session);
+                let mut lines = lines.lock().expect("not poisoned");
+                let line = lines.get_mut(&session).expect("there while a command is under way");
+                next = line.behind.pop_front();
+                match &next {
+                    Some((cmd, _)) => line.starts = starts(cmd),
+                    None => drop(lines.remove(&session)),
                 }
             }
         });
@@ -82,8 +116,8 @@ async fn in_time(cmd: &Command, came: Instant, parts: &Parts, holder: Option<&Pa
         // node but the hub's copy of a transcript.
         Some(Spawn(_) | Resume(_) | Fork(_)) => doing.await,
         // Several steps that belong together: the keys of an answer, a switch and the record of
-        // it, an interrupt or a prompt taken off the queue and its delivery. They wait only for
-        // the session's own wrapper or process, and end with it.
+        // it, an interrupt or a prompt taken off the queue and its delivery. They wait for the
+        // session's own wrapper or process, and for each no longer than it may take to accept them.
         Some(AnswerQuestion(_) | SetModel(_) | SwitchAccount(_) | Interrupt(_) | Unqueue(_)) => doing.await,
         _ => {
             let until = (came + COMMAND_WAIT).min(Instant::now() + COMMAND_TAKES);
@@ -110,6 +144,10 @@ mod tests {
     fn parts(dir: &Path) -> Arc<Parts> {
         let (outbox, mut rx) = Outbox::new(8);
         tokio::spawn(async move { while rx.recv().await.is_some() {} });
+        parts_to(dir, outbox)
+    }
+
+    fn parts_to(dir: &Path, outbox: Outbox) -> Arc<Parts> {
         let sessions = Arc::new(crate::sessions::Sessions::new(dir.into(), outbox.clone(), COMMAND_WAIT, vec![]));
         let pending = crate::pending::Pending::new(outbox.clone());
         let spawner = crate::spawner::Spawner::new(
@@ -487,5 +525,51 @@ mod tests {
         assert!(!r.ok, "{r:?}");
         tokio::time::sleep(Duration::from_millis(200)).await;
         assert!(typed.lock().unwrap().0.is_empty());
+    }
+
+    /// What a command of `s1` came to, taken as from the hub, beside those before it.
+    async fn takes(commands: &mut Commands, id: &str, action: command::Action) {
+        commands.take(Command { id: id.into(), session_id: "s1".into(), action: Some(action) });
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+
+    /// At a terminal that takes nothing a session is killed all the same, and nothing asked of it
+    /// waits for good.
+    #[tokio::test]
+    async fn a_session_whose_terminal_takes_nothing_is_killed() {
+        use saarthi_proto::node::v1::{Interrupt, Kill, node_message::Body};
+        let dir = tempfile::tempdir().unwrap();
+        let (outbox, mut rx) = Outbox::new(1000);
+        let parts = parts_to(dir.path(), outbox);
+        let socket = dir.path().join("w/node.sock");
+        tokio::spawn(parts.wrappers.clone().serve(crate::wrapper::Wrappers::bind(&socket).unwrap()));
+        let mut program = tokio::process::Command::new("sleep").arg("60").kill_on_drop(true).spawn().unwrap();
+        let pid = program.id().unwrap();
+        let mut wrapper = tokio::net::UnixStream::connect(&socket).await.unwrap();
+        wrapper.write_all(format!("{{\"type\":\"hello\",\"pid\":{pid}}}\n").as_bytes()).await.unwrap();
+        let record = serde_json::json!({"pid": pid, "sessionId": "s1", "cwd": "/w", "status": "busy"});
+        parts.sessions.apply_registry(&[serde_json::from_value(record).unwrap()]).await;
+        while !parts.sessions.is_wrapped("s1").await {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let mut commands = Commands::new(parts.clone(), None);
+        // The first is more than the socket holds, and the wrapper reads none of it.
+        takes(&mut commands, "prompt", prompt(&"x".repeat(4 << 20), false)).await;
+        for n in 0..12 {
+            let interrupt = command::Action::Interrupt(Interrupt { then_prompt: None });
+            takes(&mut commands, &format!("interrupt {n}"), interrupt).await;
+        }
+        takes(&mut commands, "kill", command::Action::Kill(Kill {})).await;
+        let ended = tokio::time::timeout(Duration::from_secs(8), program.wait()).await;
+        ended.expect("the program lives").unwrap();
+        drop(wrapper);
+        let mut left = 14;
+        while left > 0 {
+            let said = tokio::time::timeout(Duration::from_secs(15), rx.recv()).await.expect("unanswered").unwrap();
+            if let Some(Body::CommandResult(r)) = said.body {
+                left -= 1;
+                assert!(r.command_id != "kill" || r.ok, "{r:?}");
+            }
+        }
     }
 }

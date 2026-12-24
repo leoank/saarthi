@@ -327,3 +327,49 @@ async fn a_node_whose_outbox_is_full_links_all_the_same() {
     linked(&mut c).await;
     hub.stop();
 }
+
+/// A session that answers nothing can be stopped while it is asked: a kill does not wait behind what
+/// its session will not answer.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_kill_does_not_wait_behind_what_its_session_does_not_answer() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let (log, fake) = (root.join("log"), root.join("claude"));
+    std::fs::write(&fake, NO_ANSWERS.replace("LOG", &format!("'{}'", log.display()))).unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let work = root.join("work");
+    std::fs::create_dir_all(&work).unwrap();
+    let (hub, addr) = HubProc::start(&root.join("hub.db"), "127.0.0.1:0");
+    let node = start_spawning_node(
+        &addr,
+        "t-node",
+        &root.join(".claude"),
+        HOLD,
+        &fake.to_string_lossy(),
+        std::slice::from_ref(&work),
+        Default::default(),
+    )
+    .await;
+    let mut c = ControlServiceClient::connect(format!("http://{addr}")).await.unwrap();
+    let node_id = linked(&mut c).await;
+    let spawn = SpawnRequest { node_id: node_id.clone(), cwd: work.to_string_lossy().into(), ..Default::default() };
+    let session_id = c.spawn(req(spawn)).await.unwrap().into_inner().session_id;
+    // The shells sheet asks again by itself.
+    for _ in 0..3 {
+        let (mut c, node_id, session_id) = (c.clone(), node_id.clone(), session_id.clone());
+        tokio::spawn(async move {
+            c.task_output(req(TaskOutputRequest { node_id, session_id, task_id: "b1".into() })).await
+        });
+    }
+    while !std::fs::read_to_string(&log).unwrap_or_default().contains("get_task_output") {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let asked = Instant::now();
+    let r = c.kill(req(KillRequest { node_id, session_id: session_id.clone() })).await.unwrap().into_inner();
+    assert!(r.ok, "{}", r.error);
+    while node.sessions.is_live(&session_id).await {
+        assert!(asked.elapsed() < Duration::from_secs(7), "still live");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    hub.stop();
+}

@@ -863,7 +863,11 @@ impl Spawner {
         let Some(tx) = tx else {
             return Err("the spawned session is not running".into());
         };
-        tx.send(line).await.map_err(|_| "the spawned session is not running".to_string())
+        // One that reads nothing fills its pipe, and then the lines that wait for it.
+        match tokio::time::timeout(SEND_WAIT, tx.send(line)).await {
+            Ok(sent) => sent.map_err(|_| "the spawned session is not running".to_string()),
+            Err(_) => Err("the session reads nothing that is sent to it".into()),
+        }
     }
 
     pub async fn prompt(&self, id: &str, text: &str) -> Result<(), String> {
@@ -1021,6 +1025,9 @@ fn context_line() -> String {
     });
     format!("{request}\n")
 }
+
+/// How long a line waits for room among those a session has yet to read.
+const SEND_WAIT: Duration = Duration::from_secs(2);
 
 /// How long a control request waits for the session's answer: less than a command may take
 /// (`commands.rs`), so that the person hears that it was the session.

@@ -529,7 +529,7 @@ pub(crate) async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path:
             spawner.kill(id).await.map(|()| String::new())
         }
         Some(command::Action::Kill(_)) if sessions.is_wrapped(id).await => {
-            wrappers.command(id, ToWrapper::Kill).await.map(|()| String::new())
+            wrappers.kill(id).await.map(|()| String::new())
         }
         // Nothing of it runs here: the node restarted since, or it was never this node's.
         Some(command::Action::Kill(_)) if sessions.pid(id).await.is_none() => {
