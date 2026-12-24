@@ -107,10 +107,12 @@ CREATE INDEX requests_open ON requests (closed_ms) WHERE closed_ms IS NULL;
 CREATE INDEX requests_by_session ON requests (session_id);
 
 -- Prompts sent to a session that takes them as another session's message, until they arrive: then
--- they count as what the person asked.
+-- they count as what the person asked. Each is for one message of its session, with its very words, from
+-- the day after it was sent.
 CREATE TABLE sent_prompts (
   session_id TEXT NOT NULL,
   text       TEXT NOT NULL,
+  photos     INTEGER NOT NULL,               -- its node adds their paths after the text
   time_ms    INTEGER NOT NULL
 );
 CREATE INDEX sent_prompts_by_session ON sent_prompts (session_id);

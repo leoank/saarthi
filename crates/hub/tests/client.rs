@@ -135,19 +135,21 @@ async fn a_client_streams_a_session_reads_health_and_is_notified() {
                       "tool_name": "Bash", "tool_input": {"command": "make deploy"}});
     assert_eq!(post_hook(node.hooks, held.to_string()).await, "{}");
     let start = std::time::Instant::now();
-    while pushed.lock().unwrap().len() < 3 {
+    // Each push is on its way by itself, so in no order: the turn's may come to the phone too, or first.
+    let to_phone = loop {
         assert!(start.elapsed() < Duration::from_secs(10), "{:?}", pushed.lock().unwrap());
+        let got = pushed.lock().unwrap().clone();
+        let phone = got.iter().filter(|(t, _)| t == "up").map(|(_, b)| serde_json::from_str(b).unwrap());
+        let request = phone.into_iter().find(|p: &serde_json::Value| p["kind"] == "permission");
+        let topic = [("test-node: turn finished", "/w/saarthi"), ("test-node: allow Bash?", "make deploy")];
+        if let Some(request) = request
+            && topic.iter().all(|(t, b)| got.contains(&(t.to_string(), b.to_string())))
+        {
+            break request;
+        }
         tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    let got = pushed.lock().unwrap().clone();
-    assert!(got.contains(&("test-node: turn finished".into(), "/w/saarthi".into())), "{got:?}");
-    assert!(got.contains(&("test-node: allow Bash?".into(), "make deploy".into())), "{got:?}");
-    let to_phone: serde_json::Value =
-        got.iter().find(|(t, _)| t == "up").map(|(_, b)| serde_json::from_str(b).unwrap()).unwrap();
-    assert_eq!(
-        (&to_phone["kind"], &to_phone["tool"], &to_phone["node_id"]),
-        (&json!("permission"), &json!("Bash"), &json!(node_id))
-    );
+    };
+    assert_eq!((&to_phone["tool"], &to_phone["node_id"]), (&json!("Bash"), &json!(node_id)));
 
     // Holding the notifications stream (ADR-0075), the phone gets the request there and
     // nothing at its endpoint; let go, the endpoint gets them again.

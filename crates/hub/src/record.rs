@@ -19,6 +19,11 @@ use crate::db::Db;
 const PROMPT_CHARS: usize = 300;
 const REPLY_CHARS: usize = 280;
 
+/// How long after it was sent a prompt may arrive: one queued waits for its session to be idle.
+const SENT_MS: i64 = 86_400_000;
+/// How far a node's clock may be behind the hub's.
+const CLOCKS_MS: i64 = 60_000;
+
 /// An event as it came over a node's link.
 #[derive(Debug, Clone, Default)]
 pub struct Arrival {
@@ -374,11 +379,12 @@ impl Db {
 
     /// A prompt that was sent to a session which takes it as another session's message: when it
     /// arrives it is what the person asked.
-    pub async fn note_sent(&self, id: &str, text: &str, now_ms: i64) -> Result<i64> {
-        let done = sqlx::query("INSERT INTO sent_prompts (session_id, text, time_ms) VALUES (?1, ?2, ?3)")
+    pub async fn note_sent(&self, id: &str, text: &str, photos: bool, now_ms: i64) -> Result<i64> {
+        let done = sqlx::query("INSERT INTO sent_prompts (session_id, text, time_ms, photos) VALUES (?1, ?2, ?3, ?4)")
             .bind(id)
             .bind(text.trim())
             .bind(now_ms)
+            .bind(photos)
             .execute(&self.pool)
             .await?;
         Ok(done.last_insert_rowid())
@@ -491,7 +497,7 @@ impl Batch<'_> {
         for mut f in std::mem::take(&mut event.facts) {
             let new = match &mut f.body {
                 Some(Body::Item(i)) => {
-                    self.origin(s, i).await?;
+                    self.origin(s, i, event.time_ms).await?;
                     true
                 }
                 Some(Body::Usage(_)) => true,
@@ -533,16 +539,23 @@ impl Batch<'_> {
         Ok(Some(stored))
     }
 
-    /// A message from another session that is a prompt of the hub's own is what the person asked.
-    async fn origin(&mut self, s: &Open, i: &mut Item) -> Result<()> {
+    /// A message from another session that is a prompt of the hub's own is what the person asked. Short words
+    /// are said by others too, so it is one with the very words of a prompt sent to this session within the
+    /// day before, and each prompt is one message. Should both come, which is which may be swapped, and as
+    /// many count as asked.
+    async fn origin(&mut self, s: &Open, i: &mut Item, time_ms: i64) -> Result<()> {
         if !i.peer {
             return Ok(());
         }
         let sent: Option<i64> = sqlx::query_scalar(
-            "SELECT rowid FROM sent_prompts WHERE session_id = ?1 AND instr(?2, text) > 0 ORDER BY rowid LIMIT 1",
+            "SELECT rowid FROM sent_prompts WHERE session_id = ?1 AND time_ms - ?4 <= ?3 AND ?3 < time_ms + ?5
+             AND (text = ?2 OR photos AND substr(?2, 1, length(text) + 1) = text || char(10)) ORDER BY rowid LIMIT 1",
         )
         .bind(&s.id)
-        .bind(&i.text)
+        .bind(i.text.trim())
+        .bind(time_ms)
+        .bind(CLOCKS_MS)
+        .bind(SENT_MS)
         .fetch_optional(&mut *self.c)
         .await?;
         if let Some(row) = sent {
@@ -902,24 +915,48 @@ mod tests {
         assert_eq!(say(close()).await, None);
     }
 
+    /// "yes" from the phone, and from other sessions: which of them the person asked.
     #[tokio::test]
     async fn a_prompt_the_hub_sent_is_asked_though_it_comes_as_another_sessions() {
         let (_dir, db, node) = hub().await;
-        db.note_sent("s", "run the tests", 1).await.unwrap();
-        let peer = |text: &str| json!({"type": "user", "message": {"content": format!("Another Claude session sent a message:\n{text}")}});
-        let mut said = Vec::new();
-        for (id, text) in [("1", "from elsewhere"), ("2", "run the tests"), ("3", "run the tests")] {
-            let stored = put(&db, &node, "s", id, peer(text)).await;
+        let other = Session { id: "t".into(), harness: "h".into(), started_ms: 1, ..Default::default() };
+        db.store_session(&node, &other).await.unwrap();
+        // 2026-12-24T12:00:00Z
+        const NOON: i64 = 1_798_113_600_000;
+        const MINUTE: i64 = 60_000;
+        let ids = std::cell::Cell::new(0);
+        let comes = async |session: &str, text: &str, time_ms: i64| {
+            ids.set(ids.get() + 1);
+            let at = jiff::Timestamp::from_millisecond(time_ms).unwrap().to_string();
+            let line = json!({"type": "user", "timestamp": at,
+                "message": {"content": format!("Another Claude session sent a message:\n{text}")}});
+            let stored = put(&db, &node, session, &ids.get().to_string(), line).await;
             let Some(Body::Item(i)) = &stored[0].event.facts[0].body else { panic!("{stored:?}") };
-            said.push((i.text.clone(), i.peer));
+            assert_eq!((i.text.as_str(), stored[0].event.time_ms), (text, time_ms));
+            !i.peer
+        };
+        db.note_sent("s", "yes", false, NOON).await.unwrap();
+        assert!(!comes("t", "yes", NOON).await, "another session's");
+        assert!(!comes("s", "yes, and push it", NOON).await, "not its words");
+        assert!(!comes("s", "yes", NOON - 2 * MINUTE).await, "said before it was sent");
+        assert!(comes("s", "yes", NOON - MINUTE / 2).await, "a clock a little behind");
+        assert!(!comes("s", "yes", NOON).await, "once for each sent");
+        // One that never came is not waited for longer than a day.
+        db.note_sent("s", "continue", false, NOON).await.unwrap();
+        assert!(!comes("s", "continue", NOON + 25 * 60 * MINUTE).await);
+        // Two sent are two.
+        db.note_sent("s", "continue", false, NOON + 26 * 60 * MINUTE).await.unwrap();
+        for wanted in [true, false] {
+            assert_eq!(comes("s", "continue", NOON + 26 * 60 * MINUTE).await, wanted);
         }
-        assert_eq!(
-            said,
-            [("from elsewhere".into(), true), ("run the tests".into(), false), ("run the tests".into(), true)]
-        );
-        let peers: Vec<bool> =
-            sqlx::query_scalar("SELECT peer FROM session_prompts ORDER BY line_id").fetch_all(&db.pool).await.unwrap();
-        assert_eq!(peers, [true, false, true]);
+        db.note_sent("s", "look", true, NOON).await.unwrap();
+        assert!(!comes("s", "look here", NOON).await);
+        assert!(comes("s", "look\n\n/up/photo.jpg", NOON).await);
+        let asked: i64 = sqlx::query_scalar("SELECT count(*) FROM session_prompts WHERE peer = 0")
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+        assert_eq!(asked, 3);
     }
 
     #[tokio::test]

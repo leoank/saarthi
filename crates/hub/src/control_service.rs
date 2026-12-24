@@ -81,10 +81,10 @@ impl Hub {
 
     /// Notes a prompt about to be sent to a session started by hand, which takes it as another session's
     /// message (ADR-0014): when it comes back in its lines it is what the person asked.
-    async fn sending(&self, node: &str, id: &str, text: &str) -> Result<Option<i64>, Status> {
+    async fn sending(&self, node: &str, id: &str, text: &str, photos: bool) -> Result<Option<i64>, Status> {
         match self.db.session(node, id).await.map_err(internal)? {
             Some(s) if s.launch() == Launch::Bare && !text.trim().is_empty() => {
-                self.db.note_sent(id, text, crate::node_service::now_ms()).await.map(Some).map_err(internal)
+                self.db.note_sent(id, text, photos, crate::node_service::now_ms()).await.map(Some).map_err(internal)
             }
             _ => Ok(None),
         }
@@ -654,7 +654,7 @@ impl ControlService for Hub {
         let client = self.client(&request)?;
         let r = request.into_inner();
         self.may_session(&client, "Prompt", &r.node_id, &r.session_id, json!({})).await?;
-        let note = self.sending(&r.node_id, &r.session_id, &r.text).await?;
+        let note = self.sending(&r.node_id, &r.session_id, &r.text, !r.attachments.is_empty()).await?;
         let action = command::Action::Prompt(Prompt { text: r.text, queue: r.queue, attachments: r.attachments });
         let result = self.live.command(&r.node_id, &r.session_id, action).await;
         self.sent(note, &result).await?;

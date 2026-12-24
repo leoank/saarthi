@@ -41,6 +41,7 @@ tracing-subscriber = "0.3.23"
 uuid = { version = "1.28.0", features = ["v4"] }
 
 [dev-dependencies]
+jiff = { version = "0.2.38", default-features = false, features = ["std"] }
 libc = "0.2.191"
 # The admin test's software authenticator signs with P-256.
 openssl = "0.10"
