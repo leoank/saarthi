@@ -384,9 +384,13 @@
             # lacks.
             nativeBuildInputs = common.nativeBuildInputs ++ [ pkgs.protobuf ]
               ++ lib.optionals pkgs.stdenv.hostPlatform.isDarwin [ pkgs.lsof ];
-            # A command run through the hub starts in its user's home (exec.rs); the
-            # sandbox's HOME (/homeless-shelter) does not exist.
-            preCheck = ''export HOME="$(mktemp -d)"'';
+            # On Linux the tests' files are kept in memory: the hub commits event by event, and
+            # with a disk's fsync for each the tests of a backlog measure the disk. A command
+            # run through the hub starts in its user's home (exec.rs); the sandbox's HOME
+            # (/homeless-shelter) does not exist.
+            preCheck = lib.optionalString pkgs.stdenv.hostPlatform.isLinux ''
+              export TMPDIR="$(mktemp -d -p /dev/shm)"
+            '' + ''export HOME="$(mktemp -d)"'';
           });
 
           # The node as an app embeds it, with none of its features (ADR-0094): it builds and

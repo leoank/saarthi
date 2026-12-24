@@ -282,9 +282,10 @@ async fn linked(c: &mut ControlServiceClient<tonic::transport::Channel>) -> Stri
 }
 
 /// A command's answer overtakes the backlog too, one the link carries out itself as much as a
-/// probe's: behind fifty thousand events it comes within a second.
+/// probe's: of fifty thousand events it comes before the first tenth is stored, within a second
+/// on a machine with nothing else to do.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_command_is_answered_within_a_second_behind_a_backlog() {
+async fn a_command_is_answered_ahead_of_a_backlog() {
     const QUEUED: usize = 50_000;
     let dir = tempfile::tempdir().unwrap();
     let addr = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().to_string();
@@ -311,8 +312,11 @@ async fn a_command_is_answered_within_a_second_behind_a_backlog() {
     let pool = sqlx::SqlitePool::connect(&format!("sqlite://{}", db_path.display())).await.unwrap();
     let stored: i64 = sqlx::query_scalar("SELECT count(*) FROM events").fetch_one(&pool).await.unwrap();
     assert!(r.unwrap().into_inner().ok);
-    assert!(took < Duration::from_secs(1), "answered after {took:?}, with {stored} of {QUEUED} events stored");
-    assert!((stored as usize) < QUEUED, "nothing was queued any more");
+    eprintln!("answered after {took:?}, with {stored} of {QUEUED} events stored");
+    // Counted in events, as a loaded machine is slow at both; the time is a stop for one that
+    // stands still.
+    assert!((stored as usize) < QUEUED / 10, "answered after {took:?}, with {stored} of {QUEUED} events stored");
+    assert!(took < Duration::from_secs(5), "answered after {took:?}, with {stored} of {QUEUED} events stored");
     hub.stop();
 }
 
