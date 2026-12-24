@@ -9,14 +9,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use saarthi_harness::{Found, Harness, Intent, Keep, Keys, Letter, Origin, Question, Step, View};
+use saarthi_harness::{Dialog, Found, Harness, Intent, Keep, Keys, Letter, Origin, Question, Step, View};
 use tokio::io::AsyncWriteExt;
 use tokio::net::UnixStream;
 
 use crate::disk::Disk;
 use crate::sessions::{PromptTarget, Sessions};
 use crate::spawner::Spawner;
-use crate::wrapper::{ToWrapper, Wrappers};
+use crate::wrapper::{AT_DIALOG, ToWrapper, Wrappers};
 
 /// A note for the person, empty for none, or why it was refused.
 pub type Outcome = Result<String, String>;
@@ -137,8 +137,10 @@ impl Wrapped {
     async fn keys(&self, intent: Intent<'_>, view: View<'_>) -> Outcome {
         let harness = self.c.sessions.harness();
         let terminal = harness.terminal().ok_or("no keys are known for this harness's terminal")?;
+        let answers = matches!(intent, Intent::Answers(_));
         let keys = terminal.keys(intent, &view)?;
-        type_keys(self.c.wrappers.clone(), self.c.sessions.claude_dir().to_path_buf(), self.id.clone(), keys).await
+        let config = self.c.sessions.claude_dir().to_path_buf();
+        type_keys(self.c.wrappers.clone(), config, self.id.clone(), keys, answers).await
     }
 }
 
@@ -227,7 +229,12 @@ impl Watched {
 /// Types `keys` into a wrapped session's terminal, after whatever is being typed there: up to the first
 /// pause before it answers, the rest after. A file they change that is to stay as it was, under the
 /// harness's directory `config`, is put back at the end.
-async fn type_keys(wrappers: Arc<Wrappers>, config: PathBuf, id: String, keys: Keys) -> Outcome {
+///
+/// While a dialog waits nothing is typed but its `answers`: the harness takes the keys for the answer,
+/// claude a `1` as leave for a call and an Enter as a question's first option
+/// ([[EXP-20261224-rb1yjt]]). The keys are on their way within milliseconds of the look; a dialog that
+/// opens in those cannot be seen from here. A key after a pause may be for a menu the keys opened.
+async fn type_keys(wrappers: Arc<Wrappers>, config: PathBuf, id: String, keys: Keys, answers: bool) -> Outcome {
     let turn = wrappers.typing(&id).await?;
     let mut watched = match keys.keep {
         Some(keep) => Some(Watched::begin(keep, &config).await),
@@ -237,6 +244,9 @@ async fn type_keys(wrappers: Arc<Wrappers>, config: PathBuf, id: String, keys: K
     let mut steps = keys.steps;
     let rest = steps.split_off(pause);
     for step in steps {
+        if !answers && wrappers.dialog(&id).await.is_some() {
+            return Err(AT_DIALOG.into());
+        }
         press(&wrappers, &id, step).await?;
     }
     if !rest.is_empty() {
@@ -251,8 +261,13 @@ async fn type_keys(wrappers: Arc<Wrappers>, config: PathBuf, id: String, keys: K
                     }
                     continue;
                 }
+                let sent = match wrappers.dialog(&id).await {
+                    Some(Dialog::Asks) if !answers => Err(AT_DIALOG.into()),
+                    Some(Dialog::Menu) if matches!(step, Step::Submit(_)) => Err(AT_DIALOG.into()),
+                    _ => press(&wrappers, &id, step).await,
+                };
                 // The file is put back all the same.
-                if let Err(e) = press(&wrappers, &id, step).await {
+                if let Err(e) = sent {
                     tracing::warn!(session = %id, error = %e, "keys for a session stopped short");
                     break;
                 }

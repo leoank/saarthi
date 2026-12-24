@@ -7,7 +7,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::fact::Status;
-use crate::{Files, Found, Letter};
+use crate::{Dialog, Files, Found, Letter};
 
 /// Far above any entry or key.
 const MAX: usize = 1 << 20;
@@ -22,6 +22,8 @@ struct Entry {
     started_at: i64,
     #[serde(default)]
     status: String,
+    #[serde(default)]
+    waiting_for: String,
     #[serde(default)]
     messaging_socket_path: PathBuf,
 }
@@ -45,6 +47,10 @@ pub(super) fn discover(config: &Path, files: &dyn Files) -> Vec<Found> {
             cwd: e.cwd,
             started_ms: e.started_at,
             status: status(&e.status),
+            // Its menus say `dialog open`; a call `permission prompt`, a question `input needed`
+            // ([[EXP-20261224-rb1yjt]]). A word not known is taken for the agent's.
+            dialog: (e.status == "waiting")
+                .then(|| if e.waiting_for == "dialog open" { Dialog::Menu } else { Dialog::Asks }),
             mailbox: e.messaging_socket_path,
         })
     };
@@ -119,8 +125,14 @@ mod tests {
             started_ms: 1,
             status: Status::Busy,
             mailbox: "/tmp/cc-socks/7.sock".into(),
+            dialog: None,
         };
         assert_eq!(found, [wanted]);
+        let dialog = |entry: &str| discover(Path::new("/c"), &files(&[("7.json", entry)]))[0].dialog;
+        let at = |what: &str| entry.replace("\"busy\"", &format!("\"waiting\",\"waitingFor\":\"{what}\""));
+        assert_eq!(dialog(&at("permission prompt")), Some(Dialog::Asks));
+        assert_eq!(dialog(&at("input needed")), Some(Dialog::Asks));
+        assert_eq!(dialog(&at("dialog open")), Some(Dialog::Menu));
     }
 
     #[test]

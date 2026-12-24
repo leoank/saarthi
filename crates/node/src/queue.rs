@@ -64,12 +64,17 @@ impl Queue {
 
     /// Takes queued prompt `queued_id` off session `id`'s queue. When it is not there (sent
     /// already, or lost with a restart) the queue as it is goes out again.
-    pub async fn take(&self, id: &str, queued_id: &str) -> Option<String> {
+    pub async fn take(&self, id: &str, queued_id: &str) -> Option<Queued> {
         let mut lines = self.lines.lock().await;
         let line = lines.entry(id.to_string()).or_default();
         let found = line.items.iter().position(|q| q.id == queued_id).and_then(|i| line.items.remove(i));
         self.report(id, &line.items).await;
-        found.map(|q| q.text)
+        found
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn first(&self, id: &str) -> Option<String> {
+        self.lines.lock().await.get(id)?.items.front().map(|q| q.id.clone())
     }
 
     /// The prompts due now: the oldest of each live, idle session's queue, if the last one
@@ -89,6 +94,8 @@ impl Queue {
                 }
                 Some(false) => line.delivered = None,
                 Some(true) if line.items.is_empty() => {}
+                // Idle at the last scan, and at a dialog since.
+                Some(true) if self.sessions.dialog(id).await.is_some() => line.delivered = None,
                 Some(true) if line.delivered.is_some_and(|t| t.elapsed() < SETTLE) => {}
                 Some(true) => {
                     let q = line.items.pop_front().expect("not empty");
@@ -103,10 +110,11 @@ impl Queue {
     }
 
     /// Puts back a prompt whose delivery failed, at the front, for the person to see.
-    async fn unshift(&self, id: &str, q: Queued) {
+    pub async fn unshift(&self, id: &str, q: Queued) {
         let mut lines = self.lines.lock().await;
         let line = lines.entry(id.to_string()).or_default();
         line.items.push_front(q);
+        line.delivered = None;
         self.report(id, &line.items).await;
     }
 
@@ -177,7 +185,7 @@ mod tests {
 
         // Taken off: sent now or discarded, and gone from the queue either way.
         let three = queue.push("s", "three").await;
-        assert_eq!(queue.take("s", &three).await.as_deref(), Some("three"));
+        assert_eq!(queue.take("s", &three).await.map(|q| q.text).as_deref(), Some("three"));
         assert_eq!(queue.take("s", &three).await, None);
 
         // A session that ends loses its queue.

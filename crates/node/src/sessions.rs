@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use saarthi_harness::claude::Claude;
 use saarthi_harness::fact::{Body, Status, TaskNews};
-use saarthi_harness::{Harness, HookEvent, Origin, Records};
+use saarthi_harness::{Dialog, Harness, HookEvent, Origin, Records};
 use saarthi_proto::event::v1::{Launch, Session, SessionStatus};
 use serde_json::{Value, json};
 use tokio::sync::{Mutex, mpsc, watch};
@@ -48,6 +48,8 @@ struct Entry {
     in_registry: bool,
     /// From the registry: where a prompt can be delivered.
     socket: String,
+    /// The harness's directory whose registry lists it, once seen there.
+    config: PathBuf,
     /// Started by the node's spawner, which owns its input and knows idle from busy; the
     /// registry's status of such a session stays `busy` (EXP-20261106-37f79k).
     spawned: bool,
@@ -244,6 +246,14 @@ impl Sessions {
     pub async fn busy(&self, id: &str) -> bool {
         let entries = self.entries.lock().await;
         entries.get(id).is_some_and(|e| e.session.ended_ms.is_none() && e.session.status() == SessionStatus::Busy)
+    }
+
+    /// The dialog that waits at its terminal, as the harness lists the session now, some 10 ms after the
+    /// dialog's hook ([[EXP-20261224-n6p7bs]]); the last scan may be two seconds old.
+    pub async fn dialog(&self, id: &str) -> Option<Dialog> {
+        let (pid, config) = self.entries.lock().await.get(id).map(|e| (e.session.pid, e.config.clone()))?;
+        let listed = self.harness.observer()?.discover(&config, &Disk);
+        listed.into_iter().find(|f| f.session == id && f.pid == pid)?.dialog
     }
 
     /// The permission mode in force, as the latest hook (or a spawned session's stream) said;
@@ -525,6 +535,8 @@ impl Sessions {
             let before = entry.session.clone();
             entry.in_registry = true;
             entry.socket = record.messaging_socket_path.clone();
+            let claude_dir = record.claude_dir.as_deref().unwrap_or(&self.claude_dir);
+            entry.config = claude_dir.to_path_buf();
             let wrapped = self.wrapped.lock().await.contains(&record.pid);
             let s = &mut entry.session;
             s.pid = record.pid;
@@ -636,6 +648,7 @@ impl Entry {
             session,
             in_registry: false,
             socket: String::new(),
+            config: PathBuf::new(),
             spawned: false,
             tail: None,
             task_outputs: HashMap::new(),

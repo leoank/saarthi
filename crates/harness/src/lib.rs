@@ -418,6 +418,17 @@ pub struct Found {
     pub status: Status,
     /// Where it takes messages from outside; empty for nowhere.
     pub mailbox: PathBuf,
+    /// The dialog that waits at its terminal, if one does.
+    pub dialog: Option<Dialog>,
+}
+
+/// What a dialog at a terminal waits for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Dialog {
+    /// The person's answer to the agent: leave for a call, or a question's.
+    Asks,
+    /// A choice in a menu of the harness's own, such as the one that confirms a switch of model.
+    Menu,
 }
 
 /// A prompt for a session that is neither driven nor wrapped.

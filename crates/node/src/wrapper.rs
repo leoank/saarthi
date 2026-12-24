@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::Result;
+use saarthi_harness::Dialog;
 use saarthi_harness::fact::{Body, Mark, Reason};
 use saarthi_proto::event::v1::{EventSource, ReleaseReason};
 use serde::{Deserialize, Serialize};
@@ -132,6 +133,13 @@ struct Connected {
     /// Held by whoever types at its terminal, over the pauses between their keys.
     typing: Arc<Mutex<()>>,
 }
+
+/// Why nothing is typed at a dialog.
+pub const AT_DIALOG: &str = "claude is waiting at a dialog: answer it, or queue the prompt";
+
+/// How often, and how far apart, a dialog is looked at before it is taken for one that waits.
+const DIALOG_LOOKS: u32 = 4;
+const DIALOG_LOOK: std::time::Duration = std::time::Duration::from_millis(50);
 
 pub struct Wrappers {
     sessions: Arc<Sessions>,
@@ -404,6 +412,19 @@ impl Wrappers {
         self.sessions.set_claude_token(session_id, name).await;
         tracing::info!(session = %session_id, claude_token = %name, "moved a wrapped session to another Claude account");
         Ok(())
+    }
+
+    /// The dialog that waits at a session's terminal: a request this node holds, or what the harness
+    /// lists. One just answered stands there for up to 50 ms more, and is looked at again.
+    pub async fn dialog(&self, session_id: &str) -> Option<Dialog> {
+        for _ in 0..DIALOG_LOOKS {
+            if self.pending.holds(session_id).await {
+                return Some(Dialog::Asks);
+            }
+            self.sessions.dialog(session_id).await?;
+            tokio::time::sleep(DIALOG_LOOK).await;
+        }
+        self.sessions.dialog(session_id).await
     }
 
     async fn connected(&self, session_id: &str) -> Result<Connected, String> {

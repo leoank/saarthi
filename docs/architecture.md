@@ -136,6 +136,12 @@ node finds the hub gone, a session with a terminal is let go and not held again 
 is back; a spawned one waits, having nowhere else to ask. A hub that closes the link is found
 gone at once, one that vanishes by the link's pings, within 25 s.
 
+**At a dialog** nothing is typed but its answer: a prompt, a mode or a model switched is refused,
+since claude takes the keys for the answer ([[EXP-20261224-rb1yjt]]): `1` lets a call run, and an
+Enter picks a question's first option. The node looks at the requests it holds and at claude's
+registry entry as it types; a dialog that opens in the milliseconds after cannot be seen. A
+queued prompt waits, and an interrupt refuses the dialog before the prompt that comes with it.
+
 **Prompts that wait** (ADR-0062). A prompt sent with `queue` to a busy session stays in the
 node's memory and goes when the session is next idle, one per turn. The app queues; the TUI
 and `ctl` send at once, and the TUI shows the queue and can send or drop its first.
@@ -564,8 +570,6 @@ Harness and events:
 - `AwaitTurn` sees no end to a turn that ends in an API error: the node knows it, and sends the
   StopFailure hook, but v1 has no word for it that the hub reads ([[EXP-20261224-j0e9jr]]).
 - The hub can report a session idle before its last transcript lines arrive.
-- A prompt sent at once, not queued, to a session under `saarthi run` that is at a dialog is typed into the
-  dialog, where its Enter takes the first choice, which allows the call ([[EXP-20261224-n6p7bs]]).
 
 Identity:
 

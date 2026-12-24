@@ -382,7 +382,7 @@ pub(crate) async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path:
     let mut output = (String::new(), false);
     let mut memory = Vec::new();
     let mut last_line_id = String::new();
-    let Parts { sessions, pending, spawner, keep_awake, queue, .. } = parts;
+    let Parts { sessions, pending, wrappers, spawner, keep_awake, queue, .. } = parts;
     let controls = parts.controls();
     let id = &cmd.session_id;
     let outcome = match &cmd.action {
@@ -392,7 +392,7 @@ pub(crate) async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path:
         Some(command::Action::AnswerQuestion(a)) => answer_question(&controls, pending, id, a).await,
         Some(command::Action::Prompt(p)) => match with_photos(sessions, spawner, &parts.uploads, id, p).await {
             Err(e) => Err(e),
-            Ok(text) if p.queue && sessions.busy(id).await => {
+            Ok(text) if p.queue && (sessions.busy(id).await || wrappers.dialog(id).await.is_some()) => {
                 queue.push(id, &text).await;
                 queued = true;
                 Ok(String::new())
@@ -430,7 +430,13 @@ pub(crate) async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path:
         }),
         Some(command::Action::StopTask(t)) => controls.of(id).await.stop_task(&t.task_id).await,
         Some(command::Action::Unqueue(u)) => match queue.take(id, &u.queued_id).await {
-            Some(text) if u.send => controls.of(id).await.prompt(&text).await,
+            Some(q) if u.send => {
+                let sent = controls.of(id).await.prompt(&q.text).await;
+                if sent.is_err() {
+                    queue.unshift(id, q).await;
+                }
+                sent
+            }
             Some(_) => Ok(String::new()),
             None => Ok("it was no longer queued".into()),
         },

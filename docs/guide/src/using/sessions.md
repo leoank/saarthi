@@ -180,7 +180,9 @@ seconds; sending the prompt empties it everywhere. The new-session sheet's promp
 of yours the same way. What happens when you send depends on the session:
 
 - **Under `saarthi run`**: the prompt is typed into the session's terminal, exactly as if
-  you had typed it.
+  you had typed it. While Claude waits there for a permission or an answer, a prompt sent at
+  once is refused, as its keys could be taken for the answer: answer first, or queue it.
+  Switching the model or the mode is refused there too.
 - **Started from the app**: the prompt goes to the process's input as your next turn.
 - **Started with plain `claude`**: the prompt goes through Claude Code's own messaging
   socket and arrives as a message from another session; Claude sees it that way. The

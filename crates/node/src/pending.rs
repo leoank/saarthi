@@ -147,6 +147,11 @@ impl Pending {
         }
     }
 
+    /// Whether a request of the session is held.
+    pub async fn holds(&self, session_id: &str) -> bool {
+        self.held.lock().await.values().any(|h| h.request.session_id == session_id)
+    }
+
     /// The requests held now, for the registration after a (re)connect.
     pub async fn snapshot(&self) -> Vec<PendingRequest> {
         self.held.lock().await.values().map(|h| h.request.clone()).collect()
