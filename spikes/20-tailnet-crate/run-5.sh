@@ -2,7 +2,7 @@
 # The app on sandhi's crate, for a phone: a debug APK, after run-3.sh has made its tree.
 #   OUT=<run-3's scratch directory> spikes/20-tailnet-crate/run-5.sh   (inside `nix develop .#android`)
 set -euo pipefail
-out=$(cd "${OUT:?run-3's scratch directory}" && pwd)
+out=$(cd "${OUT:?the scratch directory of run-3.sh}" && pwd)
 LIBTAILSCALE_ANDROID_LIB_DIR=$(nix build --no-link --print-out-paths --impure --expr "
   let s = builtins.currentSystem; ours = builtins.getFlake \"git+file://$PWD?rev=$(git rev-parse HEAD)\";
       theirs = builtins.getFlake \"path:$out/phone/sandhi\"; in
