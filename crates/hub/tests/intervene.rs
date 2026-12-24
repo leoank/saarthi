@@ -126,14 +126,22 @@ async fn an_ignored_request_falls_through_and_a_held_one_survives_a_hub_restart(
     let (hub, addr) = HubProc::start(&db, "127.0.0.1:0");
     let short = start_node(&addr, "t-node", dir.path(), Duration::from_millis(300)).await;
     let mut c = client(&addr).await;
+    // The hold is shorter than a slow machine takes to link, and nothing would be held before.
+    let linked = async {
+        loop {
+            let nodes = c.list_nodes(req(ListNodesRequest {})).await.unwrap().into_inner().nodes;
+            if let [node] = nodes.as_slice() {
+                return node.id.clone();
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    let node_id = tokio::time::timeout(Duration::from_secs(10), linked).await.expect("the node links");
 
     // Nobody decides: the dialog is left to the terminal, and resolving it later fails.
     assert_eq!(post_hook(short.hooks, permission("s1")).await, "{}");
     let gone = pending(&mut c, 0).await;
     assert!(gone.is_empty());
-    let mut list = c.list_nodes(req(ListNodesRequest {})).await.unwrap().into_inner().nodes;
-    assert_eq!(list.len(), 1);
-    let node_id = list.remove(0).id;
     short.task.abort();
 
     // A request held across a hub restart is still open afterwards and can be denied.
