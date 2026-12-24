@@ -194,9 +194,13 @@ JSON as its source wrote it.
 - **Everything but events goes ahead of them** on the link: a command's answer, a session's
   state, a request.
 - **Commands run beside the link** (`commands.rs`), those of one session one at a time and in
-  order, and no session's behind another's; a usage probe runs apart. Each has 13 s from when it
-  came, as the hub waits 15 s for its answer: one still waiting then for something outside the
-  node, such as a session that answers nothing or a silent shell holder, is given up.
+  order, and no session's behind another's; a usage probe runs apart. The hub waits 15 s for an
+  answer. A command that waits 9 s for something outside the node, such as a session that
+  answers nothing or a silent shell holder, is given up, and one whose turn comes 13 s after it
+  did is not started, since the person is told that it failed. An answer of the last minute goes
+  again on a new link. What stays possible: a command delayed on its way to the node, whose time
+  there starts late, and an answer that comes back after the 15 s. Both are carried out though
+  the hub could not say so.
 - **State is not an event.** A `Session` message carries what changes: status, permission mode,
   account, background shells, the suggested next prompt. The hub fills in the rest: who
   launched it, labels and the last reply, and the title, branch and parent from `meta`.
