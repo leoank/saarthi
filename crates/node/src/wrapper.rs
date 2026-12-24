@@ -122,6 +122,13 @@ fn darwin_user_temp_dir() -> Option<PathBuf> {
     Some(PathBuf::from(std::ffi::OsString::from_vec(buf)))
 }
 
+/// Why nothing is typed at a dialog.
+pub const AT_DIALOG: &str = "claude is waiting at a dialog: answer it, or queue the prompt";
+
+/// How often, and how far apart, a dialog is looked at before it is taken for one that waits.
+const DIALOG_LOOKS: u32 = 4;
+const DIALOG_LOOK: std::time::Duration = std::time::Duration::from_millis(50);
+
 pub struct Wrappers {
     sessions: Arc<Sessions>,
     pending: Arc<Pending>,
@@ -400,7 +407,31 @@ impl Wrappers {
         Ok(())
     }
 
-    /// Sends an interrupt or a kill to the wrapper of a session.
+    /// What claude waits for at a dialog of the session: a request this node holds, or what the
+    /// registry says. One just answered stands there for up to 50 ms more, and is looked at again.
+    pub async fn dialog(&self, session_id: &str) -> Option<String> {
+        for _ in 0..DIALOG_LOOKS {
+            if self.pending.holds(session_id).await {
+                return Some("an answer".into());
+            }
+            self.sessions.waiting_for(session_id).await?;
+            tokio::time::sleep(DIALOG_LOOK).await;
+        }
+        self.sessions.waiting_for(session_id).await
+    }
+
+    /// Types `text` and Enter at a session's terminal, unless a dialog waits there: claude takes
+    /// the keys for an answer to it, `1` as leave for a call and an Enter as a question's first
+    /// option ([[EXP-20261224-rb1yjt]]). The text is on its way within milliseconds of the look; a
+    /// dialog that opens in those cannot be seen from here.
+    pub async fn type_prompt(&self, session_id: &str, text: &str) -> Result<(), String> {
+        if self.dialog(session_id).await.is_some() {
+            return Err(AT_DIALOG.into());
+        }
+        self.command(session_id, ToWrapper::Prompt { text: text.to_string() }).await
+    }
+
+    /// Sends an interrupt, a kill or keys to the wrapper of a session.
     pub async fn command(&self, session_id: &str, cmd: ToWrapper) -> Result<(), String> {
         let pid = self.sessions.pid(session_id).await.unwrap_or(0);
         let tx = self.by_pid.lock().await.get(&pid).cloned();

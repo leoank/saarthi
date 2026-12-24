@@ -413,7 +413,7 @@ pub(crate) async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path:
         Some(command::Action::AnswerQuestion(a)) => answer_question(sessions, pending, wrappers, id, a).await,
         Some(command::Action::Prompt(p)) => match with_photos(sessions, spawner, &parts.uploads, id, p).await {
             Err(e) => Err(e),
-            Ok(text) if p.queue && sessions.busy(id).await => {
+            Ok(text) if p.queue && (sessions.busy(id).await || wrappers.dialog(id).await.is_some()) => {
                 queue.push(id, &text).await;
                 queued = true;
                 Ok(String::new())
@@ -464,6 +464,7 @@ pub(crate) async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path:
             let now = sessions.permission_mode(id).await;
             match presses(&now, &m.mode) {
                 Ok(0) => Ok(String::new()),
+                Ok(_) if wrappers.dialog(id).await.is_some() => Err(crate::wrapper::AT_DIALOG.into()),
                 Ok(times) => wrappers
                     .command(id, ToWrapper::Keys { keys: SHIFT_TAB.into(), times })
                     .await
@@ -508,7 +509,13 @@ pub(crate) async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path:
             })
         }
         Some(command::Action::Unqueue(u)) => match queue.take(id, &u.queued_id).await {
-            Some(text) if u.send => deliver(sessions, spawner, wrappers, id, &text).await,
+            Some(q) if u.send => {
+                let sent = deliver(sessions, spawner, wrappers, id, &q.text).await;
+                if sent.is_err() {
+                    queue.unshift(id, q).await;
+                }
+                sent
+            }
             Some(_) => Ok(String::new()),
             None => Ok("it was no longer queued".into()),
         },
@@ -705,16 +712,22 @@ pub async fn type_switch(
     }
     let one_at_a_time = SWITCHING.lock().await;
     let mut defaults = crate::defaults::Switch::begin(settings, &model, &effort);
-    type_part(&wrappers, &id, ToWrapper::Prompt { text: first }).await?;
+    type_part(wrappers.type_prompt(&id, &first)).await?;
     tokio::spawn(async move {
         let _one_at_a_time = one_at_a_time;
         let mut typed = Ok(());
         if !model.is_empty() {
             defaults.pause(TYPED_SWITCH_PAUSE).await;
-            typed = type_part(&wrappers, &id, ToWrapper::Keys { keys: "\r".into(), times: 1 }).await;
+            // Another dialog than claude's own "Switch model?" would take the Enter for its answer.
+            typed = match wrappers.dialog(&id).await.as_deref() {
+                None | Some("dialog open") => {
+                    type_part(wrappers.command(&id, ToWrapper::Keys { keys: "\r".into(), times: 1 })).await
+                }
+                Some(_) => Err(crate::wrapper::AT_DIALOG.into()),
+            };
             if typed.is_ok() && !effort.is_empty() {
                 defaults.pause(TYPED_SWITCH_PAUSE).await;
-                typed = type_part(&wrappers, &id, ToWrapper::Prompt { text: format!("/effort {effort}") }).await;
+                typed = type_part(wrappers.type_prompt(&id, &format!("/effort {effort}"))).await;
             }
         }
         defaults.pause(TYPED_SWITCH_PAUSE).await;
@@ -728,8 +741,8 @@ pub async fn type_switch(
     Ok(String::new())
 }
 
-async fn type_part(wrappers: &Wrappers, id: &str, what: ToWrapper) -> Result<(), String> {
-    let sent = tokio::time::timeout(TYPED_SWITCH_WAIT, wrappers.command(id, what)).await;
+async fn type_part(typing: impl Future<Output = Result<(), String>>) -> Result<(), String> {
+    let sent = tokio::time::timeout(TYPED_SWITCH_WAIT, typing).await;
     sent.unwrap_or_else(|_| Err("its terminal takes nothing that is typed there".into()))
 }
 
@@ -762,8 +775,7 @@ pub async fn deliver(
         spawner.prompt(id, text).await.map(|()| String::new())
     } else if sessions.is_wrapped(id).await {
         // Typed at the terminal, so Claude sees the person's own prompt (ADR-0027).
-        let typed = ToWrapper::Prompt { text: text.to_string() };
-        wrappers.command(id, typed).await.map(|()| String::new())
+        wrappers.type_prompt(id, text).await.map(|()| String::new())
     } else {
         prompt(sessions, id, text).await
     }

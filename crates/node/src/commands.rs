@@ -299,4 +299,94 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(100)).await;
         assert!(typed.lock().unwrap().is_empty());
     }
+
+    /// What claude's registry says now of session `s1`, process `pid`: later than the node's last
+    /// look at it.
+    fn registry_says(dir: &Path, pid: u32, status: &str, waiting_for: &str) {
+        std::fs::create_dir_all(dir.join("sessions")).unwrap();
+        let entry = serde_json::json!({"pid": pid, "sessionId": "s1", "cwd": "/w", "status": status,
+            "waitingFor": waiting_for});
+        std::fs::write(dir.join(format!("sessions/{pid}.json")), entry.to_string()).unwrap();
+    }
+
+    async fn carry_out(parts: &Arc<Parts>, action: command::Action) -> CommandResult {
+        let cmd = Command { session_id: "s1".into(), action: Some(action), ..Default::default() };
+        in_time(&cmd, Instant::now(), parts, None).await
+    }
+
+    fn prompt(text: &str, queue: bool) -> command::Action {
+        command::Action::Prompt(Prompt { text: text.into(), queue, ..Default::default() })
+    }
+
+    /// The keys of a prompt, a mode or a model are an answer to a dialog: nothing is typed at one
+    /// but what is meant for it, though the node last saw the session idle.
+    #[tokio::test]
+    async fn nothing_but_an_answer_is_typed_at_a_dialog() {
+        use saarthi_proto::node::v1::{Interrupt, SetPermissionMode, Unqueue};
+        let dir = tempfile::tempdir().unwrap();
+        let (parts, socket) = (parts(dir.path()), dir.path().join("w/node.sock"));
+        std::fs::write(dir.path().join("settings.json"), "{}").unwrap();
+        tokio::spawn(parts.wrappers.clone().serve(crate::wrapper::Wrappers::bind(&socket).unwrap()));
+        let typed = wrapped(&parts, &socket, 4247, "s1").await;
+        parts.sessions.set_permission_mode("s1", "default").await;
+        registry_says(dir.path(), 4247, "waiting", "input needed");
+        for action in [
+            prompt("1", false),
+            command::Action::SetPermissionMode(SetPermissionMode { mode: "plan".into() }),
+            command::Action::SetModel(SetModel { model: "haiku".into(), effort: String::new() }),
+        ] {
+            let r = carry_out(&parts, action).await;
+            assert!(!r.ok && r.error.contains("waiting at a dialog"), "{r:?}");
+        }
+        // Queued, it waits for the dialog to go; sent from the queue all the same, it stays there.
+        let r = carry_out(&parts, prompt("later", true)).await;
+        assert!(r.ok && r.queued, "{r:?}");
+        let queued = parts.queue.first("s1").await.unwrap();
+        let r = carry_out(&parts, command::Action::Unqueue(Unqueue { queued_id: queued, send: true })).await;
+        assert!(!r.ok && r.error.contains("waiting at a dialog"), "{r:?}");
+        crate::link::run_queue(&parts);
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        assert!(typed.lock().unwrap().is_empty(), "{typed:?}");
+        // An interrupt refuses the dialog, so what follows it is no answer.
+        let interrupt = command::Action::Interrupt(Interrupt { then_prompt: Some("instead".into()) });
+        assert!(carry_out(&parts, interrupt).await.ok);
+        until("the interrupt was typed", || typed.lock().unwrap().iter().any(|l| l.contains("instead"))).await;
+
+        registry_says(dir.path(), 4247, "idle", "");
+        until("the queued prompt went", || typed.lock().unwrap().iter().any(|l| l.contains("later"))).await;
+        assert!(carry_out(&parts, prompt("now", false)).await.ok);
+    }
+
+    /// A request the node holds is a dialog that is about to open, whatever the registry says.
+    #[tokio::test]
+    async fn nothing_is_typed_while_a_request_is_held() {
+        let dir = tempfile::tempdir().unwrap();
+        let (parts, socket) = (parts(dir.path()), dir.path().join("w/node.sock"));
+        tokio::spawn(parts.wrappers.clone().serve(crate::wrapper::Wrappers::bind(&socket).unwrap()));
+        let typed = wrapped(&parts, &socket, 4248, "s1").await;
+        registry_says(dir.path(), 4248, "busy", "");
+        let pending = parts.pending.clone();
+        let input = serde_json::json!({"session_id": "s1", "tool_name": "Bash", "tool_input": {"command": "ls"}});
+        let hold = tokio::spawn(async move { pending.hold(&input, Duration::from_secs(30), true).await });
+        while parts.pending.snapshot().await.is_empty() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        let r = carry_out(&parts, prompt("1", false)).await;
+        assert!(!r.ok && r.error.contains("waiting at a dialog"), "{r:?}");
+        assert!(typed.lock().unwrap().is_empty());
+        // Answered, the registry may say so a moment later: a prompt right after it is not refused.
+        registry_says(dir.path(), 4248, "waiting", "permission prompt");
+        parts.pending.release_session("s1", saarthi_proto::event::v1::ReleaseReason::Resolved).await;
+        hold.await.unwrap();
+        let gone = tokio::spawn({
+            let dir = dir.path().to_path_buf();
+            async move {
+                tokio::time::sleep(Duration::from_millis(60)).await;
+                registry_says(&dir, 4248, "busy", "");
+            }
+        });
+        let r = carry_out(&parts, prompt("next", false)).await;
+        assert!(r.ok, "{r:?}");
+        gone.await.unwrap();
+    }
 }

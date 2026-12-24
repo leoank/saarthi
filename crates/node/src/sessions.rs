@@ -40,6 +40,8 @@ struct Entry {
     in_registry: bool,
     /// From the registry: where a prompt can be delivered.
     socket: String,
+    /// Its registry entry, once seen there.
+    registry: PathBuf,
     /// From the latest hook: `default`, `plan`, `acceptEdits` or `bypassPermissions`.
     permission_mode: String,
     /// Started by the node's spawner, which owns its input and knows idle from busy; the
@@ -170,6 +172,15 @@ impl Sessions {
     pub async fn busy(&self, id: &str) -> bool {
         let entries = self.entries.lock().await;
         entries.get(id).is_some_and(|e| e.session.ended_ms.is_none() && e.session.status() == SessionStatus::Busy)
+    }
+
+    /// What claude waits for at a dialog at its terminal, as its registry entry says now, some
+    /// 10 ms after the dialog's hook ([[EXP-20261224-n6p7bs]]); the last scan may be two seconds old.
+    pub async fn waiting_for(&self, id: &str) -> Option<String> {
+        let path = self.entries.lock().await.get(id)?.registry.clone();
+        let entry: Value = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
+        (entry["sessionId"] == id && entry["status"] == "waiting")
+            .then(|| entry["waitingFor"].as_str().unwrap_or_default().to_string())
     }
 
     /// The permission mode in force, as the latest hook (or a spawned session's stream) said;
@@ -473,6 +484,8 @@ impl Sessions {
             let before = entry.session.clone();
             entry.in_registry = true;
             entry.socket = record.messaging_socket_path.clone();
+            let claude_dir = record.claude_dir.as_deref().unwrap_or(&self.claude_dir);
+            entry.registry = claude_dir.join(format!("sessions/{}.json", record.pid));
             let wrapped = self.wrapped.lock().await.contains(&record.pid);
             let s = &mut entry.session;
             s.pid = record.pid;
@@ -563,6 +576,7 @@ impl Entry {
             session,
             in_registry: false,
             socket: String::new(),
+            registry: PathBuf::new(),
             permission_mode: String::new(),
             spawned: false,
             tail: None,
