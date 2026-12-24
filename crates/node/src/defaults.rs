@@ -1,9 +1,9 @@
 //! The defaults Claude Code saves when `/model` or `/effort` is typed at its terminal
 //! (EXP-20261222-e14df0, RUN-20261222-e5n60a): "saved as your default for new sessions", the
 //! `model` and `effortLevel` of its `settings.json`. A switch the node types for one session
-//! reads them before and puts them back after (ADR-0093), unless the person has set another
-//! since. The file is edited in place, value
-//! by value, so the person's own layout and key order stay as they were.
+//! reads them before and puts them back after (ADR-0093), or what the person has set since. The
+//! file is edited in place, value by value, so the person's own layout and key order stay as they
+//! were.
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -19,11 +19,27 @@ pub struct Switch {
 
 struct Key {
     name: &'static str,
-    before: Option<Value>,
+    /// The person's own: what was there before, or the last other than the switch's seen since.
+    theirs: Option<Value>,
     typed: String,
-    /// The first other value seen after the typing: what Claude Code saved for it, which may be
-    /// another spelling of the model typed.
-    saved: Option<Option<Value>>,
+    /// Whether what was typed has been seen there.
+    saved: bool,
+}
+
+impl Key {
+    /// What was typed without a window's size, `opus` of `opus[1m]`.
+    fn alias(&self) -> &str {
+        self.typed.split('[').next().unwrap_or_default()
+    }
+
+    /// Whether `value` is what Claude Code saves for what was typed: that, or the model an alias
+    /// stands for, which has the alias in its name; for `default` none at all.
+    fn is_typed(&self, value: Option<&Value>) -> bool {
+        match value.map(|v| v.as_str().unwrap_or_default()) {
+            None => self.typed == "default",
+            Some(v) => v == self.typed || self.name == "model" && v.starts_with("claude-") && v.contains(self.alias()),
+        }
+    }
 }
 
 impl Switch {
@@ -34,7 +50,7 @@ impl Switch {
         let now = object(&text);
         let typed = [("model", model), ("effortLevel", effort)].into_iter().filter(|(_, v)| !v.is_empty());
         let key = |(name, typed): (&'static str, &str)| {
-            Some(Key { name, before: now.as_ref()?.get(name).cloned(), typed: typed.into(), saved: None })
+            Some(Key { name, theirs: now.as_ref()?.get(name).cloned(), typed: typed.into(), saved: false })
         };
         Self { keys: typed.filter_map(key).collect(), settings }
     }
@@ -42,8 +58,14 @@ impl Switch {
     /// Notes what has been saved since.
     fn look(&mut self) {
         let Some(now) = std::fs::read_to_string(&self.settings).ok().as_deref().and_then(object) else { return };
-        for k in self.keys.iter_mut().filter(|k| k.saved.is_none()) {
-            k.saved = Some(now.get(k.name).cloned()).filter(|v| *v != k.before);
+        for k in &mut self.keys {
+            let now = now.get(k.name);
+            if k.is_typed(now) {
+                // The person's own may be the same model by another name.
+                k.saved |= now != k.theirs.as_ref() || now.is_some_and(|v| *v == k.typed.as_str());
+            } else {
+                k.theirs = now.cloned();
+            }
         }
     }
 
@@ -56,28 +78,26 @@ impl Switch {
         }
     }
 
-    /// Waits at most `limit` for the model typed to be saved, unless it was the default already.
+    /// Waits at most `limit` for the model typed to be there.
     pub async fn saved(&mut self, limit: Duration) {
         let until = tokio::time::Instant::now() + limit;
-        let waits = |k: &Key| k.name == "model" && k.saved.is_none() && k.before != Some(k.typed.as_str().into());
+        let waits = |k: &Key| k.name == "model" && !k.saved;
         while self.keys.iter().any(waits) && tokio::time::Instant::now() < until {
             self.pause(Duration::from_millis(50)).await;
         }
     }
 
-    /// Puts back what [`Self::begin`] found where the switch's own value stands; one the person
-    /// has set since is theirs. Everything else stays as it is.
+    /// Puts the person's own back where the switch's value stands. Everything else stays as it is.
     pub fn put_back(mut self) -> std::io::Result<()> {
         self.look();
         let Ok(mut text) = std::fs::read_to_string(&self.settings) else { return Ok(()) };
         let original = text.clone();
         for k in &self.keys {
             let Some(now) = object(&text).map(|o| o.get(k.name).cloned()) else { return Ok(()) };
-            let ours = k.saved.as_ref() == Some(&now) || now.as_ref().is_some_and(|v| *v == k.typed.as_str());
-            if now == k.before || !ours {
+            if now == k.theirs || !k.is_typed(now.as_ref()) {
                 continue;
             }
-            match put(&text, k.name, k.before.as_ref()) {
+            match put(&text, k.name, k.theirs.as_ref()) {
                 Some(t) => text = t,
                 None => return Ok(()),
             }
@@ -256,6 +276,8 @@ mod tests {
         assert_eq!(switched(Some(before), "claude-sonnet-5-6", &[saved]), before);
         // An alias it saves as something else.
         assert_eq!(switched(Some(before), "sonnet", &[saved]), before);
+        assert_eq!(switched(Some(before), "sonnet[1m]", &[&saved.replace("5-6", "5-6[1m]")]), before);
+        assert_eq!(switched(Some(before), "default", &["{\n  \"env\": {}\n}\n"]).matches("opus").count(), 1);
         // No file before: nothing to put back but what Claude Code added.
         assert_eq!(switched(None, "haiku", &[r#"{"model": "haiku"}"#]), "{}");
     }
@@ -265,8 +287,14 @@ mod tests {
         let before = r#"{"model": "opus"}"#;
         let (ours, theirs) = (r#"{"model": "haiku"}"#, r#"{"model": "sonnet"}"#);
         assert_eq!(switched(Some(before), "haiku", &[ours, theirs]), theirs);
-        // Set before Claude Code saved the switch's, it is lost to that, and the old one is back.
-        assert_eq!(switched(Some(before), "haiku", &[theirs, ours]), before);
+        // Set before Claude Code saves the switch's, or when it saves none, it is theirs too.
+        assert_eq!(switched(Some(before), "haiku", &[theirs]), theirs);
+        assert_eq!(switched(Some(before), "haiku", &[theirs, ours]), theirs);
+        assert_eq!(switched(Some(before), "haiku", &[theirs, r#"{"model": "claude-haiku-4-5"}"#]), theirs);
+        // An effort is not saved there by 2.1.354 (RUN-20261222-ebmn40): another than the one typed is
+        // the person's.
+        let effort = r#"{"model": "opus", "effortLevel": "high"}"#;
+        assert_eq!(switched(Some(before), "haiku", &[effort]), effort);
         // A key that was not typed is no business of the switch.
         assert_eq!(switched(Some(before), "", &[theirs]), theirs);
     }

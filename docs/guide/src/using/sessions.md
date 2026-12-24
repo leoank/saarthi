@@ -198,11 +198,11 @@ just answered). Tap them to switch either, to a line's newest or to any model th
 can use; the efforts offered are those the picked model takes. A session started from the
 app switches at once, through Claude Code's own controls; one under `saarthi run` gets
 `/model`, the Enter that confirms Claude Code's *Switch model?*, and `/effort` typed at its
-terminal. Claude Code saves a typed `/model` and `/effort` as your default for new
-sessions; saarthi puts the `model` and `effortLevel` in `~/.claude/settings.json` back as
-they were, so the switch changes that session only; a default you set yourself in those few
-seconds stays. Sessions switched at the same time
-take turns, and one that would wait too long is refused. The next reply is the new model's. A
+terminal. Claude Code saves a typed `/model` and `/effort` as your default for new sessions;
+saarthi puts the `model` and `effortLevel` in `~/.claude/settings.json` back as they were,
+so the switch changes that session only; a default you set yourself in those few seconds
+stays, unless it is the very model you switch to. Sessions switched at the same time take
+turns, and one that would wait too long is refused. The next reply is the new model's. A
 session started with plain `claude` shows its model but cannot be switched from here.
 
 After a turn the empty prompt bar may show, dim, the prompt Claude Code expects next,

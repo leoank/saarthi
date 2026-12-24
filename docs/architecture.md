@@ -269,7 +269,7 @@ What the node reads, and what each cost to learn:
   node serves its sessions one over MCP on the hook port, with a bearer for each session
   (ADR-0061).
 - **A typed `/model` or `/effort`** is saved by Claude Code as the user's default, so the node
-  puts the old one back (ADR-0093), unless it has been set to a third since. One switch is typed
+  puts the old one back (ADR-0093), or what the user has set since. One switch is typed
   at a time, over all sessions, so that none takes another's model for the user's own.
 - **Background shells** (`tasks.rs`, [[EXP-20261209-m72qv9]]): from a spawned session's stream,
   any session's Stop hook, and the transcript in mid-turn. Some ends leave no line, so every
