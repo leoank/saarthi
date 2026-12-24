@@ -6,10 +6,10 @@ title: "Embedded tsnet in hub and node: decisions, de-risking experiment, implem
 model: claude-opus-5-5
 harness: claude-code
 started: 2026-11-12T22:29+00:00
-finished: null
+finished: 2026-11-12T23:56+00:00
 created_entities: [EXP-20261112-rq8kgc, RUN-20261112-s5yqfc, RUN-20261112-s5z9yk]
 edited_entities: [PHS-20261106-3702q3]
-outcome: pending          # done | failed | aborted | pending
+outcome: done
 created: 2026-11-12
 author: agent:claude
 ---

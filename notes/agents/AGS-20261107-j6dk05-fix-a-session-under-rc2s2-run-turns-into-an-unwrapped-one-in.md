@@ -6,10 +6,10 @@ title: "Fix: a session under rc2s2 run turns into an unwrapped one in the app af
 model: claude-opus-5-5
 harness: claude-code
 started: 2026-11-07T16:34+00:00
-finished: null
+finished: 2026-11-07T17:18+00:00
 created_entities: []
 edited_entities: []
-outcome: pending          # done | failed | aborted | pending
+outcome: done
 created: 2026-11-07
 author: agent:claude
 ---

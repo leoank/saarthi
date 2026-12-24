@@ -6,10 +6,10 @@ title: "Phase 3 item 1.5: neusis writes the node's launch profiles and gives the
 model: claude-opus-5-5
 harness: claude-code
 started: 2026-11-07T07:13+00:00
-finished: null
+finished: 2026-11-07T07:37+00:00
 created_entities: []
 edited_entities: []
-outcome: pending          # done | failed | aborted | pending
+outcome: done
 created: 2026-11-07
 author: agent:claude
 ---
