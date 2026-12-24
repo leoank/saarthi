@@ -17,7 +17,11 @@ fn the_bundled_recording_reads_as_its_session() {
     assert!(first.text.starts_with("The test in test_tally.py fails"), "{}", first.text);
     assert!(d.items.iter().any(|i| i.role == Role::Tool && i.tool == "Edit"));
     // The edit's result carries its diff.
-    assert!(d.items.iter().any(|i| i.role == Role::ToolResult && i.diff.as_deref().is_some_and(|d| d.contains("+import re"))));
+    assert!(
+        d.items
+            .iter()
+            .any(|i| i.role == Role::ToolResult && i.diff.as_deref().is_some_and(|d| d.contains("+import re")))
+    );
     assert!(d.items.iter().any(|i| i.role == Role::ToolResult && i.text.contains("OK")));
     let last = d.items.iter().rev().find(|i| i.role == Role::Assistant).unwrap();
     assert!(last.text.contains("The test now passes"), "{}", last.text);

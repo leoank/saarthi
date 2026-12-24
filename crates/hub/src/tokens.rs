@@ -34,8 +34,7 @@ pub fn hash(token: &str) -> String {
 
 impl Tokens {
     pub fn load(path: &Path) -> Result<Self> {
-        let text =
-            std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+        let text = std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
         Self::parse(&text)
     }
 
@@ -48,7 +47,8 @@ impl Tokens {
                 continue;
             }
             let mut parts = line.split_whitespace();
-            let (Some(name), Some(token), extra, None) = (parts.next(), parts.next(), parts.next(), parts.next()) else {
+            let (Some(name), Some(token), extra, None) = (parts.next(), parts.next(), parts.next(), parts.next())
+            else {
                 bail!("line {}: expected `<name> <token>` or `<name> <token> app=<client>`", n + 1);
             };
             let app = match extra {
@@ -59,7 +59,12 @@ impl Tokens {
                 },
             };
             let h = hash(token);
-            let holder = Holder { id: format!("file:{}", &h[..16]), name: name.to_string(), person: crate::authz::OWNER.to_string(), app };
+            let holder = Holder {
+                id: format!("file:{}", &h[..16]),
+                name: name.to_string(),
+                person: crate::authz::OWNER.to_string(),
+                app,
+            };
             if by_hash.insert(h, holder).is_some() {
                 bail!("line {}: token used twice", n + 1);
             }

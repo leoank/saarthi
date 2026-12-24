@@ -49,7 +49,9 @@ pub fn origin(text: &str) -> Result<Url> {
     match (url.scheme(), url.host_str()) {
         ("https", Some(_)) => {}
         ("http", Some("localhost")) => {}
-        _ => bail!("the admin origin must be https://<name>[:port], or http://localhost:<port> to try it on one machine"),
+        _ => {
+            bail!("the admin origin must be https://<name>[:port], or http://localhost:<port> to try it on one machine")
+        }
     }
     if url.path() != "/" || url.query().is_some() {
         bail!("the admin origin is a scheme, a name and a port, with no path");
@@ -79,14 +81,16 @@ pub async fn enrol(db: &Db, origin: &str, person: &str, by: &str) -> Result<(Str
     let code = secret("se_");
     let now = now_ms();
     let expires = now + ENROL_MS;
-    sqlx::query("INSERT INTO enrolments (hash, person, created_by, created_ms, expires_ms) VALUES (?1, ?2, ?3, ?4, ?5)")
-        .bind(hash(&code))
-        .bind(person)
-        .bind(by)
-        .bind(now)
-        .bind(expires)
-        .execute(&db.pool)
-        .await?;
+    sqlx::query(
+        "INSERT INTO enrolments (hash, person, created_by, created_ms, expires_ms) VALUES (?1, ?2, ?3, ?4, ?5)",
+    )
+    .bind(hash(&code))
+    .bind(person)
+    .bind(by)
+    .bind(now)
+    .bind(expires)
+    .execute(&db.pool)
+    .await?;
     Ok((format!("{origin}/enrol#{code}"), expires))
 }
 
@@ -146,7 +150,11 @@ impl Admin {
         let cookie = secret("");
         let now = now_ms();
         let db = &self.hub.db.pool;
-        sqlx::query("DELETE FROM admin_sessions WHERE expires_ms <= ?1").bind(now).execute(db).await.map_err(ApiError::internal)?;
+        sqlx::query("DELETE FROM admin_sessions WHERE expires_ms <= ?1")
+            .bind(now)
+            .execute(db)
+            .await
+            .map_err(ApiError::internal)?;
         sqlx::query("INSERT INTO admin_sessions (hash, person, created_ms, expires_ms) VALUES (?1, ?2, ?3, ?4)")
             .bind(hash(&cookie))
             .bind(person)
@@ -156,16 +164,19 @@ impl Admin {
             .await
             .map_err(ApiError::internal)?;
         tracing::info!(%person, "signed in to the admin page");
-        let set = format!("{COOKIE}={cookie}; Path=/; Max-Age={}; HttpOnly; Secure; SameSite=Strict", SESSION_MS / 1000);
+        let set =
+            format!("{COOKIE}={cookie}; Path=/; Max-Age={}; HttpOnly; Secure; SameSite=Strict", SESSION_MS / 1000);
         Ok(([(header::SET_COOKIE, set)], Json(json!({"person": person}))).into_response())
     }
 
     async fn passkeys_of(&self, person: &str) -> Result<Vec<(String, String, Passkey, i64, Option<i64>)>, ApiError> {
-        let rows = sqlx::query("SELECT id, user_id, passkey, created_ms, last_used_ms FROM passkeys WHERE person = ?1 ORDER BY created_ms")
-            .bind(person)
-            .fetch_all(&self.hub.db.pool)
-            .await
-            .map_err(ApiError::internal)?;
+        let rows = sqlx::query(
+            "SELECT id, user_id, passkey, created_ms, last_used_ms FROM passkeys WHERE person = ?1 ORDER BY created_ms",
+        )
+        .bind(person)
+        .fetch_all(&self.hub.db.pool)
+        .await
+        .map_err(ApiError::internal)?;
         rows.iter()
             .map(|r| {
                 let key: Passkey = serde_json::from_str(r.get("passkey")).map_err(ApiError::internal)?;
@@ -257,10 +268,8 @@ async fn enrol_start(State(a): S, Json(body): Json<EnrolStart>) -> Answer {
         None => Uuid::new_v4(),
     };
     let exclude = existing.iter().map(|(_, _, k, ..)| k.cred_id().clone()).collect();
-    let (mut ccr, state) = a
-        .webauthn
-        .start_passkey_registration(user_id, &person, &person, Some(exclude))
-        .map_err(ApiError::internal)?;
+    let (mut ccr, state) =
+        a.webauthn.start_passkey_registration(user_id, &person, &person, Some(exclude)).map_err(ApiError::internal)?;
     // webauthn-rs leaves residency to the authenticator; signing in without a name needs
     // the passkey kept on it.
     let sel = ccr.public_key.authenticator_selection.get_or_insert_with(Default::default);
@@ -284,12 +293,13 @@ async fn enrol_finish(State(a): S, Json(body): Json<EnrolFinish>) -> Answer {
     let now = now_ms();
     let mut tx = a.hub.db.pool.begin().await.map_err(ApiError::internal)?;
     // The link is spent here, by whichever registration finishes first.
-    let spent = sqlx::query("UPDATE enrolments SET used_ms = ?1 WHERE hash = ?2 AND used_ms IS NULL AND expires_ms > ?1")
-        .bind(now)
-        .bind(&h)
-        .execute(&mut *tx)
-        .await
-        .map_err(ApiError::internal)?;
+    let spent =
+        sqlx::query("UPDATE enrolments SET used_ms = ?1 WHERE hash = ?2 AND used_ms IS NULL AND expires_ms > ?1")
+            .bind(now)
+            .bind(&h)
+            .execute(&mut *tx)
+            .await
+            .map_err(ApiError::internal)?;
     if spent.rows_affected() != 1 {
         return Err(ApiError::new(StatusCode::GONE, "this link was used or has expired; ask an admin for another"));
     }
@@ -399,12 +409,19 @@ async fn remove_passkey(State(a): S, headers: HeaderMap, UrlPath(id): UrlPath<St
     };
     if owner == person {
         if a.passkeys_of(&person).await?.len() < 2 {
-            return Err(ApiError::new(StatusCode::CONFLICT, "this is your last passkey: add another before removing it"));
+            return Err(ApiError::new(
+                StatusCode::CONFLICT,
+                "this is your last passkey: add another before removing it",
+            ));
         }
     } else {
         a.hub.authz.check_person(&person, "ManagePeople", Res::Hub, json!({}))?;
     }
-    sqlx::query("DELETE FROM passkeys WHERE id = ?1").bind(&id).execute(&a.hub.db.pool).await.map_err(ApiError::internal)?;
+    sqlx::query("DELETE FROM passkeys WHERE id = ?1")
+        .bind(&id)
+        .execute(&a.hub.db.pool)
+        .await
+        .map_err(ApiError::internal)?;
     tracing::info!(%person, %owner, "passkey removed");
     ok(json!({}))
 }
@@ -468,7 +485,8 @@ async fn people(State(a): S, headers: HeaderMap) -> Answer {
     let (people_, tokens_) = (may("ManagePeople"), may("ManageTokens"));
     let mut all = crate::people::list(&a.hub).await?;
     if !people_ {
-        all["people"] = json!(all["people"].as_array().unwrap().iter().filter(|p| p["name"] == person).collect::<Vec<_>>());
+        all["people"] =
+            json!(all["people"].as_array().unwrap().iter().filter(|p| p["name"] == person).collect::<Vec<_>>());
     }
     if !tokens_ {
         let own = |t: &&Value| t["kind"] == "client" && t["person"] == person;
@@ -519,7 +537,9 @@ async fn offboard(State(a): S, headers: HeaderMap, UrlPath(name): UrlPath<String
 /// anything else is `ManageTokens`.
 fn may_change_token(a: &Admin, person: &str, kind: crate::people::Kind, holder: &str) -> Result<(), ApiError> {
     match kind {
-        crate::people::Kind::Client => a.hub.authz.check_person(person, "ManageClients", Res::Person(holder), json!({}))?,
+        crate::people::Kind::Client => {
+            a.hub.authz.check_person(person, "ManageClients", Res::Person(holder), json!({}))?
+        }
         crate::people::Kind::Node => a.hub.authz.check_person(person, "ManageTokens", Res::Hub, json!({}))?,
     }
     Ok(())
@@ -537,7 +557,8 @@ struct NewToken {
 /// A new client or node token, shown in the answer this once.
 async fn add_token(State(a): S, headers: HeaderMap, Json(body): Json<NewToken>) -> Answer {
     let person = a.person(&headers).await?;
-    let kind = crate::people::Kind::parse(&body.kind).ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, "a token is a client's or a node's"))?;
+    let kind = crate::people::Kind::parse(&body.kind)
+        .ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, "a token is a client's or a node's"))?;
     may_change_token(&a, &person, kind, &body.person)?;
     let (id, token) = crate::people::add_token(&a.hub, kind, &body.name, &body.person, &body.app, &by(&person)).await?;
     ok(json!({"id": id, "token": token}))
@@ -671,7 +692,13 @@ async fn try_policy(State(a): S, headers: HeaderMap, Json(r): Json<TryRequest>) 
     let run = |stored: &[(String, String)]| {
         a.hub
             .authz
-            .trial(stored, (&r.principal.kind, &r.principal.id), &r.action, (&r.resource.kind, &r.resource.id), context.clone())
+            .trial(
+                stored,
+                (&r.principal.kind, &r.principal.id),
+                &r.action,
+                (&r.resource.kind, &r.resource.id),
+                context.clone(),
+            )
             .map_err(|e| ApiError::new(StatusCode::BAD_REQUEST, &format!("{e:#}")))
     };
     let now = run(&a.hub.authz.stored())?;
@@ -687,7 +714,12 @@ struct PolicyText {
     text: String,
 }
 
-async fn save_policy(State(a): S, headers: HeaderMap, UrlPath(id): UrlPath<String>, Json(p): Json<PolicyText>) -> Answer {
+async fn save_policy(
+    State(a): S,
+    headers: HeaderMap,
+    UrlPath(id): UrlPath<String>,
+    Json(p): Json<PolicyText>,
+) -> Answer {
     let person = a.person(&headers).await?;
     a.hub.authz.check_person(&person, "ManagePolicies", Res::Hub, json!({}))?;
     a.hub.store_policy(&id, &p.text, &by(&person)).await?;
@@ -731,12 +763,13 @@ async fn activity(State(a): S, headers: HeaderMap) -> Answer {
             calls.entry(p).or_insert_with(|| vec![0; CALL_HOURS as usize])[i] += n;
         }
     }
-    let launched: HashMap<String, i64> = sqlx::query_as("SELECT launched_by, COUNT(*) FROM sessions GROUP BY launched_by")
-        .fetch_all(&a.hub.db.pool)
-        .await
-        .map_err(ApiError::internal)?
-        .into_iter()
-        .collect();
+    let launched: HashMap<String, i64> =
+        sqlx::query_as("SELECT launched_by, COUNT(*) FROM sessions GROUP BY launched_by")
+            .fetch_all(&a.hub.db.pool)
+            .await
+            .map_err(ApiError::internal)?
+            .into_iter()
+            .collect();
     let row = |principal: String, name: &str, person: Option<String>| {
         let (last_ms, last_call, address) = last.get(&principal).cloned().unwrap_or_default();
         json!({
@@ -873,4 +906,3 @@ pub async fn serve(listener: TcpListener, admin: Arc<Admin>, tls: Option<Tls>) -
     axum_server::from_tcp_rustls(listener.into_std()?, config).serve(app).await?;
     Ok(())
 }
-

@@ -77,11 +77,30 @@ async fn a_session_forks_onto_another_node_with_its_paths_moved_and_its_memory()
     // The session's directory is a worktree of a bare repository, which keeps its memory.
     std::fs::create_dir_all(root_a.join(".bare/worktrees/repo")).unwrap();
     std::fs::write(root_a.join(".bare/worktrees/repo/commondir"), "../..\n").unwrap();
-    std::fs::write(root_a.join("repo/.git"), format!("gitdir: {}\n", root_a.join(".bare/worktrees/repo").display())).unwrap();
+    std::fs::write(root_a.join("repo/.git"), format!("gitdir: {}\n", root_a.join(".bare/worktrees/repo").display()))
+        .unwrap();
 
     let (hub, addr) = HubProc::start(&dir_path.join("hub.db"), "127.0.0.1:0");
-    let _a = start_spawning_node(&addr, "t-node", &claude_a, HOLD, &fake(&log_a, "claude-a"), std::slice::from_ref(&root_a), Default::default()).await;
-    let _b = start_spawning_node(&addr, "t-node-2", &claude_b, HOLD, &fake(&log_b, "claude-b"), std::slice::from_ref(&root_b), Default::default()).await;
+    let _a = start_spawning_node(
+        &addr,
+        "t-node",
+        &claude_a,
+        HOLD,
+        &fake(&log_a, "claude-a"),
+        std::slice::from_ref(&root_a),
+        Default::default(),
+    )
+    .await;
+    let _b = start_spawning_node(
+        &addr,
+        "t-node-2",
+        &claude_b,
+        HOLD,
+        &fake(&log_b, "claude-b"),
+        std::slice::from_ref(&root_b),
+        Default::default(),
+    )
+    .await;
     let mut c = ControlServiceClient::connect(format!("http://{addr}")).await.unwrap();
     let (a, b) = node_ids(&mut c).await;
 
@@ -98,7 +117,8 @@ async fn a_session_forks_onto_another_node_with_its_paths_moved_and_its_memory()
     let transcript_a = saarthi_node::sessions::transcript_path(&claude_a, &cwd_a, &id);
     std::fs::create_dir_all(transcript_a.parent().unwrap()).unwrap();
     let home = home_a.to_string_lossy();
-    let memory_a = saarthi_node::sessions::transcript_path(&claude_a, &root_a.join(".bare").to_string_lossy(), "x").with_file_name("memory");
+    let memory_a = saarthi_node::sessions::transcript_path(&claude_a, &root_a.join(".bare").to_string_lossy(), "x")
+        .with_file_name("memory");
     let lines = [
         serde_json::json!({"type": "user", "uuid": "u1", "parentUuid": null, "cwd": cwd_a, "sessionId": id,
             "message": {"role": "user", "content": format!("read {cwd_a}/src/main.rs and {home}/notes.txt")}}),
@@ -156,7 +176,10 @@ async fn a_session_forks_onto_another_node_with_its_paths_moved_and_its_memory()
     let answer: serde_json::Value = serde_json::from_str(moved.lines().nth(1).unwrap()).unwrap();
     assert_eq!((answer["uuid"].as_str(), answer["parentUuid"].as_str()), (Some("a1"), Some("u1")), "{moved}");
     let named = answer["message"]["content"][0]["text"].as_str().unwrap();
-    assert!(named.ends_with(&format!("/projects/{}/memory/codeword.md", saarthi_node::sessions::project_name(&cwd_b))), "{named}");
+    assert!(
+        named.ends_with(&format!("/projects/{}/memory/codeword.md", saarthi_node::sessions::project_name(&cwd_b))),
+        "{named}"
+    );
     assert_eq!(std::fs::read_to_string(memory_b.join("codeword.md")).unwrap(), format!("LANTERN, in {cwd_b}\n"));
     // It resumes there, with the prompt.
     let log = log_has(&log_b, "we are on another machine now").await;
@@ -164,7 +187,12 @@ async fn a_session_forks_onto_another_node_with_its_paths_moved_and_its_memory()
     // The fork is the forker's, under the session's labels.
     let mut forked = None;
     for _ in 0..250 {
-        let all = c.list_sessions(req(ListSessionsRequest { include_ended: true, ..Default::default() })).await.unwrap().into_inner().sessions;
+        let all = c
+            .list_sessions(req(ListSessionsRequest { include_ended: true, ..Default::default() }))
+            .await
+            .unwrap()
+            .into_inner()
+            .sessions;
         if let Some(s) = all.into_iter().find(|s| s.id == new) {
             forked = Some(s);
             break;
@@ -172,7 +200,10 @@ async fn a_session_forks_onto_another_node_with_its_paths_moved_and_its_memory()
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     let forked = forked.expect("the fork listed");
-    assert_eq!((forked.node_id.as_str(), forked.cwd.as_str(), forked.launched_by.as_str()), (b.as_str(), cwd_b.as_str(), "client:test-client"));
+    assert_eq!(
+        (forked.node_id.as_str(), forked.cwd.as_str(), forked.launched_by.as_str()),
+        (b.as_str(), cwd_b.as_str(), "client:test-client")
+    );
     assert_eq!(forked.labels.get("job").map(String::as_str), Some("7"));
 
     // Forked again onto the same place: what the project there has is kept.
@@ -187,7 +218,11 @@ async fn a_session_forks_onto_another_node_with_its_paths_moved_and_its_memory()
 
     // ADR-0088: a rule labels the session by its directory; its answer counts under the
     // label; a label set by hand wins and moves it.
-    let rule = SetLabelRuleRequest { id: "a".into(), cwd_prefix: root_a.to_string_lossy().into_owned(), labels: [("project".to_string(), "alpha".to_string())].into() };
+    let rule = SetLabelRuleRequest {
+        id: "a".into(),
+        cwd_prefix: root_a.to_string_lossy().into_owned(),
+        labels: [("project".to_string(), "alpha".to_string())].into(),
+    };
     let set = c.set_label_rule(req(rule)).await.unwrap().into_inner();
     assert_eq!((set.applied, set.rules.len()), (1, 1));
     let stats = |c: &mut ControlServiceClient<Channel>| {
@@ -201,7 +236,12 @@ async fn a_session_forks_onto_another_node_with_its_paths_moved_and_its_memory()
     // The forks' copies of its answer count under it alone.
     assert_eq!(r.total.unwrap().messages, 1);
     let labelled = c
-        .set_labels(req(SetLabelsRequest { node_id: a.clone(), session_id: id.clone(), set: [("project".to_string(), "beta".to_string())].into(), remove: vec!["job".into()] }))
+        .set_labels(req(SetLabelsRequest {
+            node_id: a.clone(),
+            session_id: id.clone(),
+            set: [("project".to_string(), "beta".to_string())].into(),
+            remove: vec!["job".into()],
+        }))
         .await
         .unwrap()
         .into_inner();
@@ -235,25 +275,44 @@ async fn a_fork_waits_for_the_last_lines_and_says_what_it_lacks() {
     let fake = fake.to_string_lossy();
     let (claude_a, claude_b) = (dir_path.join("a/.claude"), dir_path.join("b/.claude"));
     let (hub, addr) = HubProc::start(&dir_path.join("hub.db"), "127.0.0.1:0");
-    let node_a = start_spawning_node(&addr, "t-node", &claude_a, HOLD, &fake, std::slice::from_ref(&root), Default::default()).await;
-    let _b = start_spawning_node(&addr, "t-node-2", &claude_b, HOLD, &fake, std::slice::from_ref(&root), Default::default()).await;
+    let node_a =
+        start_spawning_node(&addr, "t-node", &claude_a, HOLD, &fake, std::slice::from_ref(&root), Default::default())
+            .await;
+    let _b =
+        start_spawning_node(&addr, "t-node-2", &claude_b, HOLD, &fake, std::slice::from_ref(&root), Default::default())
+            .await;
     let mut c = ControlServiceClient::connect(format!("http://{addr}")).await.unwrap();
     let (a, b) = node_ids(&mut c).await;
 
     let cwd = root.join("repo").to_string_lossy().into_owned();
-    let id = c.spawn(req(SpawnRequest { node_id: a.clone(), cwd: cwd.clone(), ..Default::default() })).await.unwrap().into_inner().session_id;
+    let id = c
+        .spawn(req(SpawnRequest { node_id: a.clone(), cwd: cwd.clone(), ..Default::default() }))
+        .await
+        .unwrap()
+        .into_inner()
+        .session_id;
     let transcript = saarthi_node::sessions::transcript_path(&claude_a, &cwd, &id);
     std::fs::create_dir_all(transcript.parent().unwrap()).unwrap();
     let mut written = String::new();
     let mut say = |uuid: &str, parent: &str, kind: &str| {
         let attachment = if kind == "attachment" { r#","attachment":{"type":"environment"}"# } else { "" };
-        written += &format!(r#"{{"parentUuid":"{parent}","type":"{kind}","uuid":"{uuid}","cwd":"{cwd}","sessionId":"{id}"{attachment}}}"#);
+        written += &format!(
+            r#"{{"parentUuid":"{parent}","type":"{kind}","uuid":"{uuid}","cwd":"{cwd}","sessionId":"{id}"{attachment}}}"#
+        );
         written.push('\n');
         std::fs::write(&transcript, &written).unwrap();
         written.clone()
     };
-    let fork = |to: &str| ForkRequest { node_id: a.clone(), session_id: id.clone(), to_node_id: to.into(), cwd: cwd.clone(), ..Default::default() };
-    let forked = |claude: &std::path::Path, new: &str| std::fs::read_to_string(saarthi_node::sessions::transcript_path(claude, &cwd, new)).unwrap();
+    let fork = |to: &str| ForkRequest {
+        node_id: a.clone(),
+        session_id: id.clone(),
+        to_node_id: to.into(),
+        cwd: cwd.clone(),
+        ..Default::default()
+    };
+    let forked = |claude: &std::path::Path, new: &str| {
+        std::fs::read_to_string(saarthi_node::sessions::transcript_path(claude, &cwd, new)).unwrap()
+    };
 
     // Forked at once after its last line is written, which the hub does not have yet; into
     // the session's own directory, it is the conversation to the byte.
@@ -271,7 +330,14 @@ async fn a_fork_waits_for_the_last_lines_and_says_what_it_lacks() {
     assert!(!forked(&claude_b, &r.session_id).contains("environment"));
 
     // While it works, the fork says that it cuts the turn.
-    c.prompt(req(PromptRequest { node_id: a.clone(), session_id: id.clone(), text: "HANG".into(), ..Default::default() })).await.unwrap();
+    c.prompt(req(PromptRequest {
+        node_id: a.clone(),
+        session_id: id.clone(),
+        text: "HANG".into(),
+        ..Default::default()
+    }))
+    .await
+    .unwrap();
     for _ in 0..250 {
         let all = c.list_sessions(req(ListSessionsRequest::default())).await.unwrap().into_inner().sessions;
         if all.iter().any(|s| s.id == id && s.status() == saarthi_proto::event::v1::SessionStatus::Busy) {
@@ -288,7 +354,12 @@ async fn a_fork_waits_for_the_last_lines_and_says_what_it_lacks() {
     let killed = c.kill(req(KillRequest { node_id: a.clone(), session_id: id.clone() })).await.unwrap().into_inner();
     assert!(killed.ok, "{}", killed.error);
     for _ in 0..250 {
-        let all = c.list_sessions(req(ListSessionsRequest { include_ended: true, ..Default::default() })).await.unwrap().into_inner().sessions;
+        let all = c
+            .list_sessions(req(ListSessionsRequest { include_ended: true, ..Default::default() }))
+            .await
+            .unwrap()
+            .into_inner()
+            .sessions;
         if all.iter().any(|s| s.id == id && s.ended_ms.is_some()) {
             break;
         }

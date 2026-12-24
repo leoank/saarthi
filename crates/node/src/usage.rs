@@ -65,9 +65,7 @@ impl Store {
             };
             Store::Keychain { service }
         } else {
-            Store::File {
-                path: claude_dir.join(".credentials.json"),
-            }
+            Store::File { path: claude_dir.join(".credentials.json") }
         }
     }
 
@@ -90,9 +88,9 @@ impl Store {
                 }
                 Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
             }
-            Store::File { path } => tokio::fs::read_to_string(path)
-                .await
-                .with_context(|| format!("reading {}", path.display())),
+            Store::File { path } => {
+                tokio::fs::read_to_string(path).await.with_context(|| format!("reading {}", path.display()))
+            }
         }
     }
 }
@@ -133,25 +131,13 @@ pub async fn poll(client: &reqwest::Client, store: &Store, url: &str) -> Result<
         .json()
         .await
         .context("the usage endpoint's body is not JSON")?;
-    let mut metrics: Vec<Metric> = usage_windows(&response)
-        .into_iter()
-        .map(|(name, value)| Metric {
-            name: name.into(),
-            value,
-        })
-        .collect();
+    let mut metrics: Vec<Metric> =
+        usage_windows(&response).into_iter().map(|(name, value)| Metric { name: name.into(), value }).collect();
     if metrics.is_empty() {
         return Err(anyhow!("the usage endpoint's response has no utilisation"));
     }
-    metrics.push(Metric {
-        name: "usage.age_s".into(),
-        value: 0.0,
-    });
-    Ok(HealthSample {
-        time_ms: now_ms(),
-        metrics,
-        ..Default::default()
-    })
+    metrics.push(Metric { name: "usage.age_s".into(), value: 0.0 });
+    Ok(HealthSample { time_ms: now_ms(), metrics, ..Default::default() })
 }
 
 #[cfg(test)]
@@ -199,7 +185,9 @@ mod tests {
         let other = Store::for_dir(Path::new("/tmp/other"), false);
         if cfg!(target_os = "macos") {
             assert!(matches!(&default, Store::Keychain { service } if service == "Claude Code-credentials"));
-            assert!(matches!(&other, Store::Keychain { service } if service.starts_with("Claude Code-credentials-") && service.len() == 32));
+            assert!(
+                matches!(&other, Store::Keychain { service } if service.starts_with("Claude Code-credentials-") && service.len() == 32)
+            );
         } else {
             assert!(matches!(&default, Store::File { path } if path.ends_with(".credentials.json")));
         }

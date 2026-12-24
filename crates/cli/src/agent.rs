@@ -79,7 +79,9 @@ pub async fn serve(authkey_file: Option<PathBuf>) -> Result<()> {
     let joined_before = std::fs::read_dir(&identity).map(|mut d| d.next().is_some()).unwrap_or(false);
     let authkey = authkey_file.filter(|f| f.exists()).map(AuthKey::File);
     if !joined_before && authkey.is_none() {
-        bail!("the CLI has not joined the hub's tailnet yet and has no auth key: set `tailnet_authkey_file` in ctl.toml, or use --direct");
+        bail!(
+            "the CLI has not joined the hub's tailnet yet and has no auth key: set `tailnet_authkey_file` in ctl.toml, or use --direct"
+        );
     }
     let hostname = device_name();
     tracing::info!(%hostname, joined_before, "the agent starts its tailnet identity");

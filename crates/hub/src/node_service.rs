@@ -12,9 +12,8 @@ use saarthi_proto::control::v1::{PendingClosedOnNode, PendingOnNode, Update, upd
 use saarthi_proto::event::v1::{EventSource, PendingClosed, ReleaseReason, Session};
 use saarthi_proto::node::v1::node_service_server::NodeService;
 use saarthi_proto::node::v1::{
-    Ack, ClaudeApiRequest, ClaudeToken, ServiceUp, ClaudeTokenReply, ClaudeTokenRequest, HubMessage, NodeMessage,
-    Registered, SessionTranscriptPart, SessionTranscriptRequest,
-    hub_message, node_message::Body,
+    Ack, ClaudeApiRequest, ClaudeToken, ClaudeTokenReply, ClaudeTokenRequest, HubMessage, NodeMessage, Registered,
+    ServiceUp, SessionTranscriptPart, SessionTranscriptRequest, hub_message, node_message::Body,
 };
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
@@ -56,15 +55,8 @@ pub struct Hub {
 impl NodeService for Hub {
     type LinkStream = Pin<Box<dyn Stream<Item = Result<HubMessage, Status>> + Send>>;
 
-    async fn link(
-        &self,
-        request: Request<Streaming<NodeMessage>>,
-    ) -> Result<Response<Self::LinkStream>, Status> {
-        let auth = request
-            .metadata()
-            .get("authorization")
-            .and_then(|v| v.to_str().ok())
-            .unwrap_or_default();
+    async fn link(&self, request: Request<Streaming<NodeMessage>>) -> Result<Response<Self::LinkStream>, Status> {
+        let auth = request.metadata().get("authorization").and_then(|v| v.to_str().ok()).unwrap_or_default();
         let Some(name) = self.tokens_name(auth) else {
             return Err(Status::unauthenticated("unknown node token"));
         };
@@ -76,9 +68,7 @@ impl NodeService for Hub {
         tokio::spawn(async move {
             if let Err(e) = serve_node(&hub, &name, remote, inbound, &tx).await {
                 tracing::warn!(node = %name, error = %format!("{e:#}"), "node link ended");
-                let _ = tx
-                    .send(Err(Status::internal("the hub could not record the stream")))
-                    .await;
+                let _ = tx.send(Err(Status::internal("the hub could not record the stream"))).await;
             }
         });
         Ok(Response::new(Box::pin(ReceiverStream::new(rx))))
@@ -87,15 +77,8 @@ impl NodeService for Hub {
     /// For a session started at the node's own terminal (ADR-0046): the token named, or the
     /// node's default without a name; none for its own login. The name only: the node
     /// relays the session's requests through `ClaudeApi` (ADR-0051).
-    async fn claude_token(
-        &self,
-        request: Request<ClaudeTokenRequest>,
-    ) -> Result<Response<ClaudeTokenReply>, Status> {
-        let auth = request
-            .metadata()
-            .get("authorization")
-            .and_then(|v| v.to_str().ok())
-            .unwrap_or_default();
+    async fn claude_token(&self, request: Request<ClaudeTokenRequest>) -> Result<Response<ClaudeTokenReply>, Status> {
+        let auth = request.metadata().get("authorization").and_then(|v| v.to_str().ok()).unwrap_or_default();
         let Some(node) = self.tokens_name(auth) else {
             return Err(Status::unauthenticated("unknown node token"));
         };
@@ -104,12 +87,7 @@ impl NodeService for Hub {
             None => {
                 let internal = |e: anyhow::Error| Status::internal(format!("{e:#}"));
                 match self.db.node_id(&node).await.map_err(internal)? {
-                    Some(id) => self
-                        .db
-                        .default_claude_token(&id)
-                        .await
-                        .map_err(internal)?
-                        .unwrap_or_default(),
+                    Some(id) => self.db.default_claude_token(&id).await.map_err(internal)?.unwrap_or_default(),
                     None => String::new(),
                 }
             }
@@ -118,26 +96,14 @@ impl NodeService for Hub {
             return Ok(Response::new(ClaudeTokenReply { claude_token: None, model: String::new() }));
         }
         if self.claude_tokens.get(&name).is_none() {
-            return Err(Status::not_found(format!(
-                "the hub holds no Claude token named {name}"
-            )));
+            return Err(Status::not_found(format!("the hub holds no Claude token named {name}")));
         }
         // Which accounts this node may run under (phase item 9).
         let node_id = self.registered(&node).await?;
         self.authz.check_node(&node_id, "GetClaudeToken", crate::authz::Res::Account(&name), serde_json::json!({}))?;
-        let model = self
-            .db
-            .claude_token_model(&name)
-            .await
-            .map_err(|e| Status::internal(format!("{e:#}")))?;
+        let model = self.db.claude_token_model(&name).await.map_err(|e| Status::internal(format!("{e:#}")))?;
         tracing::info!(%node, claude_token = %name, %model, "named a Claude token for a terminal session");
-        Ok(Response::new(ClaudeTokenReply {
-            claude_token: Some(ClaudeToken {
-                name,
-                token: String::new(),
-            }),
-            model,
-        }))
+        Ok(Response::new(ClaudeTokenReply { claude_token: Some(ClaudeToken { name, token: String::new() }), model }))
     }
 
     type ClaudeApiStream = crate::claude_api::ResponseStream;
@@ -146,17 +112,11 @@ impl NodeService for Hub {
         &self,
         request: Request<Streaming<ClaudeApiRequest>>,
     ) -> Result<Response<Self::ClaudeApiStream>, Status> {
-        let auth = request
-            .metadata()
-            .get("authorization")
-            .and_then(|v| v.to_str().ok())
-            .unwrap_or_default();
+        let auth = request.metadata().get("authorization").and_then(|v| v.to_str().ok()).unwrap_or_default();
         let Some(node) = self.tokens_name(auth) else {
             return Err(Status::unauthenticated("unknown node token"));
         };
-        crate::claude_api::relay(self, &node, request.into_inner())
-            .await
-            .map(Response::new)
+        crate::claude_api::relay(self, &node, request.into_inner()).await.map(Response::new)
     }
 
     type ServiceStreamStream = crate::services::ToNodeStream;
@@ -165,11 +125,7 @@ impl NodeService for Hub {
         &self,
         request: Request<Streaming<ServiceUp>>,
     ) -> Result<Response<Self::ServiceStreamStream>, Status> {
-        let auth = request
-            .metadata()
-            .get("authorization")
-            .and_then(|v| v.to_str().ok())
-            .unwrap_or_default();
+        let auth = request.metadata().get("authorization").and_then(|v| v.to_str().ok()).unwrap_or_default();
         let Some(node) = self.tokens_name(auth) else {
             return Err(Status::unauthenticated("unknown node token"));
         };
@@ -179,9 +135,7 @@ impl NodeService for Hub {
             .await
             .map_err(|e| Status::internal(format!("{e:#}")))?
             .ok_or_else(|| Status::failed_precondition("the node has not registered"))?;
-        crate::services::stream(self, &node_id, request.into_inner())
-            .await
-            .map(Response::new)
+        crate::services::stream(self, &node_id, request.into_inner()).await.map(Response::new)
     }
 
     type TerminalStreamStream = crate::terminal::ToNodeStream;
@@ -190,11 +144,7 @@ impl NodeService for Hub {
         &self,
         request: Request<Streaming<saarthi_proto::node::v1::TerminalOut>>,
     ) -> Result<Response<Self::TerminalStreamStream>, Status> {
-        let auth = request
-            .metadata()
-            .get("authorization")
-            .and_then(|v| v.to_str().ok())
-            .unwrap_or_default();
+        let auth = request.metadata().get("authorization").and_then(|v| v.to_str().ok()).unwrap_or_default();
         let Some(node) = self.tokens_name(auth) else {
             return Err(Status::unauthenticated("unknown node token"));
         };
@@ -204,9 +154,7 @@ impl NodeService for Hub {
             .await
             .map_err(|e| Status::internal(format!("{e:#}")))?
             .ok_or_else(|| Status::failed_precondition("the node has not registered"))?;
-        crate::terminal::stream(self, &node_id, request.into_inner())
-            .await
-            .map(Response::new)
+        crate::terminal::stream(self, &node_id, request.into_inner()).await.map(Response::new)
     }
 
     type ExecStreamStream = crate::exec::ToNodeStream;
@@ -215,11 +163,7 @@ impl NodeService for Hub {
         &self,
         request: Request<Streaming<saarthi_proto::node::v1::ExecOut>>,
     ) -> Result<Response<Self::ExecStreamStream>, Status> {
-        let auth = request
-            .metadata()
-            .get("authorization")
-            .and_then(|v| v.to_str().ok())
-            .unwrap_or_default();
+        let auth = request.metadata().get("authorization").and_then(|v| v.to_str().ok()).unwrap_or_default();
         let Some(node) = self.tokens_name(auth) else {
             return Err(Status::unauthenticated("unknown node token"));
         };
@@ -229,9 +173,7 @@ impl NodeService for Hub {
             .await
             .map_err(|e| Status::internal(format!("{e:#}")))?
             .ok_or_else(|| Status::failed_precondition("the node has not registered"))?;
-        crate::exec::stream(self, &node_id, request.into_inner())
-            .await
-            .map(Response::new)
+        crate::exec::stream(self, &node_id, request.into_inner()).await.map(Response::new)
     }
 
     type SessionTranscriptStream = ReceiverStream<Result<SessionTranscriptPart, Status>>;
@@ -244,11 +186,7 @@ impl NodeService for Hub {
         /// that goes in a part of its own.
         const PAGE: i64 = 500;
         const PART_BYTES: usize = 2 << 20;
-        let auth = request
-            .metadata()
-            .get("authorization")
-            .and_then(|v| v.to_str().ok())
-            .unwrap_or_default();
+        let auth = request.metadata().get("authorization").and_then(|v| v.to_str().ok()).unwrap_or_default();
         let Some(node) = self.tokens_name(auth) else {
             return Err(Status::unauthenticated("unknown node token"));
         };
@@ -264,7 +202,12 @@ impl NodeService for Hub {
         let node_id = if r.node_id.is_empty() || r.node_id == node_id {
             // Its own sessions' transcripts (phase item 9).
             self.know_session(&node_id, &session_id).await?;
-            self.authz.check_node(&node_id, "GetTranscript", crate::authz::Res::Session { node: &node_id, id: &session_id }, serde_json::json!({}))?;
+            self.authz.check_node(
+                &node_id,
+                "GetTranscript",
+                crate::authz::Res::Session { node: &node_id, id: &session_id },
+                serde_json::json!({}),
+            )?;
             node_id
         } else if self.live.may_fork(&node_id, &r.node_id, &session_id, now_ms()) {
             // Another node's, for a fork the hub sent it (ADR-0087).
@@ -374,17 +317,8 @@ async fn serve_node(
     if !gone_sessions.is_empty() {
         tracing::info!(node = %name, ended = gone_sessions.len(), "ended sessions the node no longer has");
     }
-    let gone = db
-        .sync_pending(&node_id, &register.pending, now_ms())
-        .await?;
-    send(
-        tx,
-        hub_message::Body::Registered(Registered {
-            node_id: node_id.clone(),
-            last_seq,
-        }),
-    )
-    .await?;
+    let gone = db.sync_pending(&node_id, &register.pending, now_ms()).await?;
+    send(tx, hub_message::Body::Registered(Registered { node_id: node_id.clone(), last_seq })).await?;
     let link = hub
         .live
         .link(
@@ -404,25 +338,13 @@ async fn serve_node(
         publish_session(hub, &node_id, s).await?;
     }
     for request in register.pending {
-        publish(
-            hub,
-            update::Body::Pending(PendingOnNode {
-                node_id: node_id.clone(),
-                request: Some(request),
-            }),
-        );
+        publish(hub, update::Body::Pending(PendingOnNode { node_id: node_id.clone(), request: Some(request) }));
     }
     for pending_id in gone {
-        let closed = PendingClosed {
-            pending_id,
-            reason: ReleaseReason::Unspecified.into(),
-        };
+        let closed = PendingClosed { pending_id, reason: ReleaseReason::Unspecified.into() };
         publish(
             hub,
-            update::Body::PendingClosed(PendingClosedOnNode {
-                node_id: node_id.clone(),
-                closed: Some(closed),
-            }),
+            update::Body::PendingClosed(PendingClosedOnNode { node_id: node_id.clone(), closed: Some(closed) }),
         );
     }
 
@@ -456,7 +378,14 @@ async fn serve_link(
                         let v: serde_json::Value = serde_json::from_str(&e.payload_json).unwrap_or_default();
                         let text = |k: &str| v[k].as_str().unwrap_or_default().to_string();
                         if let Some(s) = db
-                            .set_session_meta(node_id, &e.session_id, &text("title"), &text("title_source"), &text("git_branch"), &text("parent_id"))
+                            .set_session_meta(
+                                node_id,
+                                &e.session_id,
+                                &text("title"),
+                                &text("title_source"),
+                                &text("git_branch"),
+                                &text("parent_id"),
+                            )
                             .await?
                         {
                             publish_session(hub, node_id, s).await?;
@@ -484,23 +413,13 @@ async fn serve_link(
             Some(Body::Pending(p)) => {
                 db.store_pending(node_id, &p).await?;
                 hub.notifier.pending(name, node_id, &p);
-                publish(
-                    hub,
-                    update::Body::Pending(PendingOnNode {
-                        node_id: node_id.to_string(),
-                        request: Some(p),
-                    }),
-                );
+                publish(hub, update::Body::Pending(PendingOnNode { node_id: node_id.to_string(), request: Some(p) }));
             }
             Some(Body::PendingClosed(c)) => {
-                db.close_pending(node_id, &c.pending_id, c.reason(), now_ms())
-                    .await?;
+                db.close_pending(node_id, &c.pending_id, c.reason(), now_ms()).await?;
                 publish(
                     hub,
-                    update::Body::PendingClosed(PendingClosedOnNode {
-                        node_id: node_id.to_string(),
-                        closed: Some(c),
-                    }),
+                    update::Body::PendingClosed(PendingClosedOnNode { node_id: node_id.to_string(), closed: Some(c) }),
                 );
             }
             Some(Body::CommandResult(r)) => hub.live.finish(r).await,
@@ -546,19 +465,12 @@ async fn token_usage(hub: &Hub, node_id: &str, e: &saarthi_proto::event::v1::Eve
     let Some(w) = crate::claude_tokens::windows(&e.payload_json, e.time_ms) else {
         return Ok(());
     };
-    hub.db
-        .record_claude_token_usage(&session.claude_token, &w)
-        .await?;
-    hub.notifier
-        .token_usage(&session.claude_token, node_id, &w)
-        .await;
+    hub.db.record_claude_token_usage(&session.claude_token, &w).await?;
+    hub.notifier.token_usage(&session.claude_token, node_id, &w).await;
     Ok(())
 }
 
-async fn send(
-    tx: &mpsc::Sender<Result<HubMessage, Status>>,
-    body: hub_message::Body,
-) -> Result<()> {
+async fn send(tx: &mpsc::Sender<Result<HubMessage, Status>>, body: hub_message::Body) -> Result<()> {
     if tx.send(Ok(HubMessage { body: Some(body) })).await.is_err() {
         bail!("the node went away");
     }
@@ -566,8 +478,5 @@ async fn send(
 }
 
 pub fn now_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
 }

@@ -10,8 +10,8 @@ use std::time::Duration;
 use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize, native_pty_system};
 use saarthi_proto::shells::v1::shells_server::{Shells, ShellsServer};
 use saarthi_proto::shells::v1::{
-    AttachIn, AttachOut, Attached, KillRequest, KillResponse, ListRequest, ListResponse, Open, Resize, Shell as ShellInfo,
-    attach_in, attach_out,
+    AttachIn, AttachOut, Attached, KillRequest, KillResponse, ListRequest, ListResponse, Open, Resize,
+    Shell as ShellInfo, attach_in, attach_out,
 };
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
@@ -133,7 +133,8 @@ impl Holder {
         let pty = native_pty_system()
             .openpty(PtySize { rows, cols, pixel_width: 0, pixel_height: 0 })
             .map_err(|e| format!("could not open a PTY: {e}"))?;
-        let mut cmd = if program.is_empty() { CommandBuilder::new_default_prog() } else { CommandBuilder::new(program) };
+        let mut cmd =
+            if program.is_empty() { CommandBuilder::new_default_prog() } else { CommandBuilder::new(program) };
         // portable-pty would otherwise start it in `$HOME` itself, and fail there when that
         // is not a directory (unset, or a build sandbox's `/homeless-shelter`).
         match std::env::var_os("HOME").filter(|h| Path::new(h).is_dir()) {
@@ -222,7 +223,9 @@ impl Shells for Service {
 
     async fn attach(&self, request: Request<Streaming<AttachIn>>) -> Result<Response<Self::AttachStream>, Status> {
         let mut inbound = request.into_inner();
-        let Some(AttachIn { body: Some(attach_in::Body::Open(Open { id, program, size })) }) = inbound.message().await? else {
+        let Some(AttachIn { body: Some(attach_in::Body::Open(Open { id, program, size })) }) =
+            inbound.message().await?
+        else {
             return Err(Status::invalid_argument("an attach starts with Open"));
         };
         let size = size.unwrap_or_default();

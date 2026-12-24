@@ -97,5 +97,8 @@ pub async fn open(api: Arc<HubApi>, open: OpenTerminal, shell: Option<String>, h
 async fn end(up: mpsc::Sender<TerminalOut>, mut down: tonic::Streaming<TerminalIn>, why: String) {
     let _ = up.send(TerminalOut { ended: why, ..Default::default() }).await;
     drop(up);
-    let _ = tokio::time::timeout(std::time::Duration::from_secs(5), async { while let Ok(Some(_)) = down.message().await {} }).await;
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while let Ok(Some(_)) = down.message().await {}
+    })
+    .await;
 }

@@ -54,11 +54,7 @@ pub enum Ctl {
         answers: Vec<String>,
     },
     /// Send a prompt to a session.
-    Prompt {
-        node: String,
-        session_id: String,
-        text: String,
-    },
+    Prompt { node: String, session_id: String, text: String },
     /// Wait for a session's turn to end and print Claude's last reply; how it ended and its
     /// seq go to stderr (`stopped 1234`), the seq to pass as `--after` for the next turn.
     /// Without `--after`, the turn after the session's latest prompt.
@@ -248,11 +244,7 @@ pub enum Ctl {
     /// Move a session to another of the hub's Claude tokens (ADR-0086): a running one from its
     /// next API request, with no restart; an ended one from its next resume. Only a session
     /// under one of the hub's tokens can move while it runs.
-    SwitchAccount {
-        node: String,
-        session_id: String,
-        claude_token: String,
-    },
+    SwitchAccount { node: String, session_id: String, claude_token: String },
     /// A session's background shells (phase PHS-20261209-gmam6v item 17): listed; with an id,
     /// the end of what one wrote; with `--stop`, stopped.
     Bg {
@@ -334,7 +326,14 @@ pub fn pair_link(name: &str, address: &str, token: &str, tailnet_key: Option<&st
 }
 
 /// `saarthi ctl pair`: checks the phone's token against the hub, then prints the QR code.
-async fn pair(route: &crate::route::Route, token_file: &Path, address: Option<String>, name: &str, key_file: Option<&Path>, show: bool) -> Result<()> {
+async fn pair(
+    route: &crate::route::Route,
+    token_file: &Path,
+    address: Option<String>,
+    name: &str,
+    key_file: Option<&Path>,
+    show: bool,
+) -> Result<()> {
     let token = read_secret(token_file)?;
     let key = key_file.map(read_secret).transpose()?;
     let hub = route.address.as_str();
@@ -363,8 +362,10 @@ async fn pair(route: &crate::route::Route, token_file: &Path, address: Option<St
         .quiet_zone(true)
         .build();
     println!("{art}");
-    eprintln!("Scan this with the phone's camera and open it in saarthi. It holds the hub's token{}: show it to no one else.",
-        if key.is_some() { " and a tailnet key" } else { "" });
+    eprintln!(
+        "Scan this with the phone's camera and open it in saarthi. It holds the hub's token{}: show it to no one else.",
+        if key.is_some() { " and a tailnet key" } else { "" }
+    );
     if show {
         println!("{link}");
     }
@@ -385,19 +386,13 @@ pub struct TokenChoice {
 
 impl TokenChoice {
     fn pick(self) -> Option<String> {
-        if self.own_login {
-            Some(String::new())
-        } else {
-            self.claude_token
-        }
+        if self.own_login { Some(String::new()) } else { self.claude_token }
     }
 }
 
 /// A Unix time in milliseconds as a UTC date.
 fn date(ms: i64) -> String {
-    jiff::Timestamp::from_millisecond(ms)
-        .map(|t| t.strftime("%Y-%m-%d").to_string())
-        .unwrap_or_else(|_| ms.to_string())
+    jiff::Timestamp::from_millisecond(ms).map(|t| t.strftime("%Y-%m-%d").to_string()).unwrap_or_else(|_| ms.to_string())
 }
 
 /// The hub's control service as this client: the crate apps use too (phase item 14).
@@ -449,10 +444,15 @@ impl Config {
     /// variables), else from this file; `~/` in a file's path is the home directory. By
     /// default through the tailnet (`tailnet_hub`), with `direct` over this machine's network
     /// (`hub`); `--hub` names the address either way.
-    pub fn resolve(self, hub: Option<String>, token_file: Option<PathBuf>, direct: bool, path: &Path) -> Result<(crate::route::Route, PathBuf)> {
-        let missing = |what: &str, key: &str| {
-            anyhow::anyhow!("no {what}: pass --{what}, or set `{key}` in {}", path.display())
-        };
+    pub fn resolve(
+        self,
+        hub: Option<String>,
+        token_file: Option<PathBuf>,
+        direct: bool,
+        path: &Path,
+    ) -> Result<(crate::route::Route, PathBuf)> {
+        let missing =
+            |what: &str, key: &str| anyhow::anyhow!("no {what}: pass --{what}, or set `{key}` in {}", path.display());
         let home = |p: PathBuf| match (p.strip_prefix("~"), std::env::var_os("HOME")) {
             (Ok(rest), Some(home)) => PathBuf::from(home).join(rest),
             _ => p,
@@ -540,9 +540,7 @@ pub async fn run(route: &crate::route::Route, token: &str, cmd: Ctl) -> Result<(
             }
         }
         Ctl::Pending => {
-            let r = c
-                .list_pending(ListPendingRequest {})
-                .await?;
+            let r = c.list_pending(ListPendingRequest {}).await?;
             for p in r.into_inner().pending {
                 let q = p.request.unwrap_or_default();
                 println!(
@@ -557,10 +555,7 @@ pub async fn run(route: &crate::route::Route, token: &str, cmd: Ctl) -> Result<(
             }
         }
         Ctl::Watch => {
-            let mut s = c
-                .watch(WatchRequest::default())
-                .await?
-                .into_inner();
+            let mut s = c.watch(WatchRequest::default()).await?.into_inner();
             while let Some(u) = s.message().await? {
                 println!("{:?}", u.body);
             }
@@ -569,28 +564,17 @@ pub async fn run(route: &crate::route::Route, token: &str, cmd: Ctl) -> Result<(
             let d = resolution::Decision::Allow(Default::default());
             resolve(&mut c, &node, pending_id, d).await?;
         }
-        Ctl::Deny {
-            node,
-            pending_id,
-            message,
-        } => {
+        Ctl::Deny { node, pending_id, message } => {
             let d = resolution::Decision::Deny(Deny { message });
             resolve(&mut c, &node, pending_id, d).await?;
         }
-        Ctl::Answer {
-            node,
-            pending_id,
-            answers,
-        } => {
+        Ctl::Answer { node, pending_id, answers } => {
             let mut map: HashMap<String, AnswerValue> = HashMap::new();
             for a in answers {
                 let Some((q, v)) = a.split_once('=') else {
                     bail!("an answer is \"<question>=<answer>\", got {a:?}");
                 };
-                map.entry(q.to_string())
-                    .or_default()
-                    .values
-                    .push(v.to_string());
+                map.entry(q.to_string()).or_default().values.push(v.to_string());
             }
             let d = resolution::Decision::Answers(Answers { answers: map });
             resolve(&mut c, &node, pending_id, d).await?;
@@ -605,7 +589,8 @@ pub async fn run(route: &crate::route::Route, token: &str, cmd: Ctl) -> Result<(
                     std::process::exit(2);
                 }
                 let timeout_s = left.unwrap_or(300).min(300) as u32;
-                let req = AwaitTurnRequest { node_id: node_id.clone(), session_id: session_id.clone(), after_seq, timeout_s };
+                let req =
+                    AwaitTurnRequest { node_id: node_id.clone(), session_id: session_id.clone(), after_seq, timeout_s };
                 let r = c.await_turn(req).await?.into_inner();
                 if r.done {
                     if !r.reply.is_empty() {
@@ -617,41 +602,18 @@ pub async fn run(route: &crate::route::Route, token: &str, cmd: Ctl) -> Result<(
                 after_seq = r.seq;
             }
         }
-        Ctl::Prompt {
-            node,
-            session_id,
-            text,
-        } => {
+        Ctl::Prompt { node, session_id, text } => {
             let node_id = c.node_id(&node).await?;
-            let req = PromptRequest {
-                node_id,
-                session_id,
-                text,
-                attachments: Vec::new(),
-                queue: false,
-            };
+            let req = PromptRequest { node_id, session_id, text, attachments: Vec::new(), queue: false };
             let r = c.prompt(req).await?.into_inner();
             report(r)?;
         }
         Ctl::Kill { node, session_id } => {
             let node_id = c.node_id(&node).await?;
-            let req = KillRequest {
-                node_id,
-                session_id,
-            };
+            let req = KillRequest { node_id, session_id };
             report(c.kill(req).await?.into_inner())?;
         }
-        Ctl::Spawn {
-            node,
-            cwd,
-            prompt,
-            create,
-            model,
-            permission_mode,
-            profile,
-            token,
-            labels,
-        } => {
+        Ctl::Spawn { node, cwd, prompt, create, model, permission_mode, profile, token, labels } => {
             let node_id = c.node_id(&node).await?;
             let req = SpawnRequest {
                 node_id,
@@ -670,27 +632,16 @@ pub async fn run(route: &crate::route::Route, token: &str, cmd: Ctl) -> Result<(
             }
             println!("{}", r.session_id);
         }
-        Ctl::Resume {
-            node,
-            session_id,
-            prompt,
-            model,
-            token,
-        } => {
+        Ctl::Resume { node, session_id, prompt, model, token } => {
             let node_id = c.node_id(&node).await?;
-            let req = ResumeRequest {
-                node_id,
-                session_id,
-                prompt,
-                model,
-                claude_token: token.pick(),
-            };
+            let req = ResumeRequest { node_id, session_id, prompt, model, claude_token: token.pick() };
             report(c.resume(req).await?.into_inner())?;
         }
         Ctl::Fork { node, session_id, to_node, cwd, prompt, create, model, token } => {
             let node_id = c.node_id(&node).await?;
             let to_node_id = c.node_id(&to_node).await?;
-            let req = ForkRequest { node_id, session_id, to_node_id, cwd, create, prompt, model, claude_token: token.pick() };
+            let req =
+                ForkRequest { node_id, session_id, to_node_id, cwd, create, prompt, model, claude_token: token.pick() };
             let r = c.fork(req).await?.into_inner();
             if !r.ok {
                 bail!("the node refused: {}", r.error);
@@ -702,7 +653,10 @@ pub async fn run(route: &crate::route::Route, token: &str, cmd: Ctl) -> Result<(
         }
         Ctl::Label { node, session_id, set, remove } => {
             let node_id = c.node_id(&node).await?;
-            let r = c.set_labels(SetLabelsRequest { node_id, session_id, set: set.into_iter().collect(), remove }).await?.into_inner();
+            let r = c
+                .set_labels(SetLabelsRequest { node_id, session_id, set: set.into_iter().collect(), remove })
+                .await?
+                .into_inner();
             println!("{}", if r.note.is_empty() { "(no labels)" } else { &r.note });
         }
         Ctl::LabelRules => {
@@ -732,14 +686,19 @@ pub async fn run(route: &crate::route::Route, token: &str, cmd: Ctl) -> Result<(
                 Some(n) => c.node_id(&n).await?,
                 None => String::new(),
             };
-            let req = StatsRequest { since_ms, until_ms: 0, group_by: by, labels: labels.into_iter().collect(), node_id, session_id: session.unwrap_or_default() };
+            let req = StatsRequest {
+                since_ms,
+                until_ms: 0,
+                group_by: by,
+                labels: labels.into_iter().collect(),
+                node_id,
+                session_id: session.unwrap_or_default(),
+            };
             let r = c.stats(req).await?.into_inner();
             print!("{}", stats_table(&r, &since));
         }
         Ctl::Tokens => {
-            let r = c
-                .list_claude_tokens(ListClaudeTokensRequest {})
-                .await?;
+            let r = c.list_claude_tokens(ListClaudeTokensRequest {}).await?;
             for t in r.into_inner().tokens {
                 println!("{}", token_line(&t, saarthi_node::outbox::now_ms()));
             }
@@ -748,12 +707,9 @@ pub async fn run(route: &crate::route::Route, token: &str, cmd: Ctl) -> Result<(
             let expires_ms = if date == "clear" {
                 0
             } else {
-                let d: jiff::civil::Date = date
-                    .parse()
-                    .with_context(|| format!("{date:?} is not a date (YYYY-MM-DD) or clear"))?;
-                d.to_zoned(jiff::tz::TimeZone::UTC)?
-                    .timestamp()
-                    .as_millisecond()
+                let d: jiff::civil::Date =
+                    date.parse().with_context(|| format!("{date:?} is not a date (YYYY-MM-DD) or clear"))?;
+                d.to_zoned(jiff::tz::TimeZone::UTC)?.timestamp().as_millisecond()
             };
             let req = SetClaudeTokenExpiryRequest { name, expires_ms };
             let r = c.set_claude_token_expiry(req).await?;
@@ -799,16 +755,9 @@ pub async fn run(route: &crate::route::Route, token: &str, cmd: Ctl) -> Result<(
                 .unwrap_or_default();
             println!("{}\n(one use, until {until})", r.link);
         }
-        Ctl::DefaultToken {
-            node,
-            name,
-            own_login: _,
-        } => {
+        Ctl::DefaultToken { node, name, own_login: _ } => {
             let node_id = c.node_id(&node).await?;
-            let req = SetDefaultClaudeTokenRequest {
-                node_id,
-                name: name.unwrap_or_default(),
-            };
+            let req = SetDefaultClaudeTokenRequest { node_id, name: name.unwrap_or_default() };
             c.set_default_claude_token(req).await?;
         }
         Ctl::History { node, limit, by, labels } => {
@@ -816,43 +765,23 @@ pub async fn run(route: &crate::route::Route, token: &str, cmd: Ctl) -> Result<(
                 Some(n) => c.node_id(&n).await?,
                 None => String::new(),
             };
-            let req = HistoryRequest {
-                node_id,
-                before_ms: 0,
-                limit,
-                launched_by: by,
-                labels: labels.into_iter().collect(),
-            };
+            let req =
+                HistoryRequest { node_id, before_ms: 0, limit, launched_by: by, labels: labels.into_iter().collect() };
             for h in c.history(req).await?.into_inner().sessions {
                 let s = h.session.unwrap_or_default();
-                let first = h
-                    .opening
-                    .iter()
-                    .find_map(|e| first_prompt(&e.payload_json))
-                    .unwrap_or_default();
+                let first = h.opening.iter().find_map(|e| first_prompt(&e.payload_json)).unwrap_or_default();
                 let state = if s.ended_ms.is_some() { "ended" } else { "live" };
                 println!("{}  {}  {}  {state}  {}  {first}", s.node_id, s.id, s.started_ms, s.cwd);
             }
         }
         Ctl::KeepAwake { node, state } => {
             let node_id = c.node_id(&node).await?;
-            let req = SetKeepAwakeRequest {
-                node_id,
-                on: state == "on",
-            };
+            let req = SetKeepAwakeRequest { node_id, on: state == "on" };
             report(c.set_keep_awake(req).await?.into_inner())?;
         }
-        Ctl::Interrupt {
-            node,
-            session_id,
-            then,
-        } => {
+        Ctl::Interrupt { node, session_id, then } => {
             let node_id = c.node_id(&node).await?;
-            let req = InterruptRequest {
-                node_id,
-                session_id,
-                then_prompt: then,
-            };
+            let req = InterruptRequest { node_id, session_id, then_prompt: then };
             let r = c.interrupt(req).await?.into_inner();
             report(r)?;
         }
@@ -882,27 +811,16 @@ pub async fn run(route: &crate::route::Route, token: &str, cmd: Ctl) -> Result<(
         }
         Ctl::Mode { node, session_id, mode } => {
             let node_id = c.node_id(&node).await?;
-            let r = c
-                .set_permission_mode(SetPermissionModeRequest { node_id, session_id, mode })
-                .await?
-                .into_inner();
+            let r = c.set_permission_mode(SetPermissionModeRequest { node_id, session_id, mode }).await?.into_inner();
             report(r)?;
         }
         Ctl::SwitchAccount { node, session_id, claude_token } => {
             let node_id = c.node_id(&node).await?;
-            let r = c
-                .switch_account(SwitchAccountRequest { node_id, session_id, claude_token })
-                .await?
-                .into_inner();
+            let r = c.switch_account(SwitchAccountRequest { node_id, session_id, claude_token }).await?.into_inner();
             report(r)?;
         }
         Ctl::Pair { .. } => unreachable!("pairing is handled before connecting"),
-        Ctl::Service {
-            node,
-            service,
-            path,
-            headers,
-        } => {
+        Ctl::Service { node, service, path, headers } => {
             use std::io::Write;
             let node_id = c.node_id(&node).await?;
             let headers = headers
@@ -922,15 +840,8 @@ pub async fn run(route: &crate::route::Route, token: &str, cmd: Ctl) -> Result<(
                 headers,
                 has_body: false,
             };
-            let first = ServiceRequestPart {
-                node_id,
-                head: Some(head),
-                body: Vec::new(),
-            };
-            let mut stream = c
-                .service_request(tokio_stream::iter([first]))
-                .await?
-                .into_inner();
+            let first = ServiceRequestPart { node_id, head: Some(head), body: Vec::new() };
+            let mut stream = c.service_request(tokio_stream::iter([first])).await?.into_inner();
             let Some(head) = stream.message().await?.and_then(|m| m.head) else {
                 bail!("the hub sent no answer");
             };
@@ -951,20 +862,9 @@ pub async fn run(route: &crate::route::Route, token: &str, cmd: Ctl) -> Result<(
     Ok(())
 }
 
-async fn resolve(
-    c: &mut Client,
-    node: &str,
-    pending_id: String,
-    decision: resolution::Decision,
-) -> Result<()> {
+async fn resolve(c: &mut Client, node: &str, pending_id: String, decision: resolution::Decision) -> Result<()> {
     let node_id = c.node_id(node).await?;
-    let req = ResolveRequest {
-        node_id,
-        resolution: Some(Resolution {
-            pending_id,
-            decision: Some(decision),
-        }),
-    };
+    let req = ResolveRequest { node_id, resolution: Some(Resolution { pending_id, decision: Some(decision) }) };
     report(c.resolve(req).await?.into_inner())
 }
 
@@ -978,11 +878,7 @@ fn token_line(t: &ClaudeToken, now_ms: i64) -> String {
     if t.usage_ms > 0 {
         let pct = |p: Option<f64>| p.map(|p| format!("{p:.0}%")).unwrap_or_else(|| "-".into());
         let age = (now_ms - t.usage_ms).max(0) / 60_000;
-        line += &format!(
-            "  5h {}  7d {}  ({age} min ago)",
-            pct(t.five_hour_pct),
-            pct(t.seven_day_pct)
-        );
+        line += &format!("  5h {}  7d {}  ({age} min ago)", pct(t.five_hour_pct), pct(t.seven_day_pct));
     }
     line
 }
@@ -1010,8 +906,6 @@ fn first_prompt(payload: &str) -> Option<String> {
     let text = v["message"]["content"].as_str()?.trim();
     (!text.is_empty() && !text.starts_with('<')).then(|| text.lines().next().unwrap_or(text).to_string())
 }
-
-
 
 /// The policies in force: the bootstrap set's source, then each stored one.
 fn print_policies(r: &ListPoliciesResponse, full: bool) {
@@ -1049,7 +943,8 @@ pub fn since_ms(s: &str, now_ms: i64) -> Result<i64> {
     if s == "all" {
         return Ok(0);
     }
-    let unit = |suffix: char, ms: i64| s.strip_suffix(suffix).and_then(|n| n.parse::<i64>().ok()).map(|n| now_ms - n * ms);
+    let unit =
+        |suffix: char, ms: i64| s.strip_suffix(suffix).and_then(|n| n.parse::<i64>().ok()).map(|n| now_ms - n * ms);
     if let Some(at) = unit('d', 86_400_000).or_else(|| unit('h', 3_600_000)) {
         return Ok(at);
     }
@@ -1103,7 +998,8 @@ pub fn stats_table(r: &StatsResponse, since: &str) -> String {
         let t = g.tokens.unwrap_or_default();
         let mut name = name.to_string();
         if name.chars().count() > 28 {
-            name = format!("…{}", name.chars().rev().take(27).collect::<Vec<_>>().into_iter().rev().collect::<String>());
+            name =
+                format!("…{}", name.chars().rev().take(27).collect::<Vec<_>>().into_iter().rev().collect::<String>());
         }
         format!(
             "{:<28} {:>5} {:>6} {:>9} {:>10} {:>7} {:>7} {:>7}  {} · {}\n",
@@ -1145,9 +1041,16 @@ mod tests {
         assert_eq!(since_ms("all", now).unwrap(), 0);
         assert_eq!(since_ms("2026-12-01", now).unwrap(), 1_796_083_200_000);
         assert!(since_ms("soon", now).is_err());
-        assert_eq!([amount(950), amount(12_345), amount(4_200_000), amount(1_800_000_000)], ["950", "12k", "4.2M", "1.8G"]);
+        assert_eq!(
+            [amount(950), amount(12_345), amount(4_200_000), amount(1_800_000_000)],
+            ["950", "12k", "4.2M", "1.8G"]
+        );
         assert_eq!([span(45_000), span(720_000), span(11_100_000)], ["45s", "12m", "3h 05m"]);
-        let split = |k: &str, out: u64| StatsSplit { key: k.into(), messages: 1, tokens: Some(TokenCounts { output: out, ..Default::default() }) };
+        let split = |k: &str, out: u64| StatsSplit {
+            key: k.into(),
+            messages: 1,
+            tokens: Some(TokenCounts { output: out, ..Default::default() }),
+        };
         let g = StatsGroup {
             key: "saarthi".into(),
             sessions: 2,
@@ -1164,15 +1067,24 @@ mod tests {
         let table = stats_table(&r, "30d");
         let lines: Vec<&str> = table.lines().collect();
         assert_eq!(lines[0], "by label:project, since 30d");
-        assert!(lines[2].starts_with("saarthi ") && lines[2].ends_with("mrclmb 75% · bodygram 25% · opus-5-5 100%"), "{table}");
-        assert!(lines[2].contains(" 1h 05m ") && lines[2].contains(" 2m/10m ") && lines[2].contains(" 40k "), "{table}");
+        assert!(
+            lines[2].starts_with("saarthi ") && lines[2].ends_with("mrclmb 75% · bodygram 25% · opus-5-5 100%"),
+            "{table}"
+        );
+        assert!(
+            lines[2].contains(" 1h 05m ") && lines[2].contains(" 2m/10m ") && lines[2].contains(" 40k "),
+            "{table}"
+        );
         assert!(lines[3].starts_with("total "));
     }
 
     #[test]
     fn a_pairing_link_carries_every_value_encoded() {
         let link = super::pair_link("My hub", "http://saarthi-hub:7700", "t+/=", Some("tskey-auth-k"));
-        assert_eq!(link, "saarthi://pair?v=1&address=http%3A%2F%2Fsaarthi-hub%3A7700&token=t%2B%2F%3D&name=My%20hub&tailnet_key=tskey-auth-k");
+        assert_eq!(
+            link,
+            "saarthi://pair?v=1&address=http%3A%2F%2Fsaarthi-hub%3A7700&token=t%2B%2F%3D&name=My%20hub&tailnet_key=tskey-auth-k"
+        );
         assert!(!super::pair_link("", "a", "b", None).contains("name="));
     }
 

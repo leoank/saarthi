@@ -27,7 +27,8 @@ impl NodeService for Hub {
         Err(Status::unimplemented("not part of this test"))
     }
 
-    type ClaudeApiStream = Pin<Box<dyn Stream<Item = Result<saarthi_proto::node::v1::ClaudeApiResponse, Status>> + Send>>;
+    type ClaudeApiStream =
+        Pin<Box<dyn Stream<Item = Result<saarthi_proto::node::v1::ClaudeApiResponse, Status>> + Send>>;
 
     async fn claude_api(
         &self,
@@ -73,14 +74,8 @@ impl NodeService for Hub {
         Err(Status::unimplemented("not part of this test"))
     }
 
-    async fn link(
-        &self,
-        request: Request<Streaming<NodeMessage>>,
-    ) -> Result<Response<Self::LinkStream>, Status> {
-        let token = request
-            .metadata()
-            .get("authorization")
-            .and_then(|v| v.to_str().ok());
+    async fn link(&self, request: Request<Streaming<NodeMessage>>) -> Result<Response<Self::LinkStream>, Status> {
+        let token = request.metadata().get("authorization").and_then(|v| v.to_str().ok());
         if token != Some("Bearer test-token") {
             return Err(Status::unauthenticated("bad token"));
         }
@@ -90,17 +85,10 @@ impl NodeService for Hub {
             while let Some(Ok(msg)) = inbound.next().await {
                 let reply = match msg.body {
                     Some(node_message::Body::Register(_)) => {
-                        hub_message::Body::Registered(Registered {
-                            node_id: "n1".into(),
-                            last_seq: 0,
-                        })
+                        hub_message::Body::Registered(Registered { node_id: "n1".into(), last_seq: 0 })
                     }
                     Some(node_message::Body::Event(e)) => {
-                        tx.send(Ok(HubMessage {
-                            body: Some(hub_message::Body::Ack(Ack { seq: e.seq })),
-                        }))
-                        .await
-                        .ok();
+                        tx.send(Ok(HubMessage { body: Some(hub_message::Body::Ack(Ack { seq: e.seq })) })).await.ok();
                         hub_message::Body::Command(Command {
                             id: "c1".into(),
                             session_id: e.session_id,
@@ -131,15 +119,10 @@ async fn link_round_trip() {
             .serve_with_incoming(TcpListenerStream::new(listener)),
     );
 
-    let mut client = NodeServiceClient::connect(format!("http://{addr}"))
-        .await
-        .unwrap();
+    let mut client = NodeServiceClient::connect(format!("http://{addr}")).await.unwrap();
     let outbound = tokio_stream::iter(vec![
         NodeMessage {
-            body: Some(node_message::Body::Register(Register {
-                name: "test-node".into(),
-                ..Default::default()
-            })),
+            body: Some(node_message::Body::Register(Register { name: "test-node".into(), ..Default::default() })),
         },
         NodeMessage {
             body: Some(node_message::Body::Event(Event {
@@ -153,9 +136,7 @@ async fn link_round_trip() {
         },
     ]);
     let mut request = Request::new(outbound);
-    request
-        .metadata_mut()
-        .insert("authorization", "Bearer test-token".parse().unwrap());
+    request.metadata_mut().insert("authorization", "Bearer test-token".parse().unwrap());
     let mut inbound = client.link(request).await.unwrap().into_inner();
 
     let mut bodies = Vec::new();
@@ -181,9 +162,7 @@ async fn link_without_token_is_refused() {
             .serve_with_incoming(TcpListenerStream::new(listener)),
     );
 
-    let mut client = NodeServiceClient::connect(format!("http://{addr}"))
-        .await
-        .unwrap();
+    let mut client = NodeServiceClient::connect(format!("http://{addr}")).await.unwrap();
     let status = client.link(tokio_stream::empty()).await.unwrap_err();
     assert_eq!(status.code(), tonic::Code::Unauthenticated);
 }

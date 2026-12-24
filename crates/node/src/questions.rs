@@ -76,11 +76,7 @@ impl Questions {
     }
 
     async fn session(&self, headers: &HeaderMap) -> Option<String> {
-        let token = headers
-            .get(header::AUTHORIZATION)?
-            .to_str()
-            .ok()?
-            .strip_prefix("Bearer ")?;
+        let token = headers.get(header::AUTHORIZATION)?.to_str().ok()?.strip_prefix("Bearer ")?;
         self.tokens.lock().await.get(token).cloned()
     }
 }
@@ -165,18 +161,24 @@ async fn mcp(State(m): State<Mcp>, headers: HeaderMap, body: String) -> Response
     match method {
         "initialize" => {
             let version = msg["params"]["protocolVersion"].as_str().unwrap_or("2025-06-18");
-            json_response(rpc(&id, json!({
-                "protocolVersion": version,
-                "capabilities": {"tools": {}},
-                "serverInfo": {"name": "saarthi", "version": env!("CARGO_PKG_VERSION")},
-            })))
+            json_response(rpc(
+                &id,
+                json!({
+                    "protocolVersion": version,
+                    "capabilities": {"tools": {}},
+                    "serverInfo": {"name": "saarthi", "version": env!("CARGO_PKG_VERSION")},
+                }),
+            ))
         }
         "ping" => json_response(rpc(&id, json!({}))),
         "tools/list" => json_response(rpc(&id, json!({"tools": [tool()]}))),
         "tools/call" if msg["params"]["name"] == NAME => {
             let input = msg["params"]["arguments"].clone();
             if input["questions"].as_array().is_none_or(|q| q.is_empty()) {
-                return json_response(rpc(&id, text("No questions to ask: pass one to four in `questions`.".into(), true)));
+                return json_response(rpc(
+                    &id,
+                    text("No questions to ask: pass one to four in `questions`.".into(), true),
+                ));
             }
             ask(m.pending, session, id, input)
         }

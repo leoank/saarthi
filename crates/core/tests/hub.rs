@@ -79,11 +79,7 @@ async fn post_hook(addr: std::net::SocketAddr, body: String) -> String {
     s.write_all(req.as_bytes()).await.unwrap();
     let mut reply = String::new();
     s.read_to_string(&mut reply).await.unwrap();
-    reply
-        .split("\r\n\r\n")
-        .nth(1)
-        .unwrap_or_default()
-        .to_string()
+    reply.split("\r\n\r\n").nth(1).unwrap_or_default().to_string()
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -108,12 +104,7 @@ async fn the_core_lists_watches_answers_and_streams() {
     tokio::spawn(saarthi_hub::serve(listener, hub));
 
     let (outbox, rx) = Outbox::new(256);
-    let sessions = Arc::new(Sessions::new(
-        dir.path().into(),
-        outbox.clone(),
-        Duration::from_millis(20),
-        Vec::new(),
-    ));
+    let sessions = Arc::new(Sessions::new(dir.path().into(), outbox.clone(), Duration::from_millis(20), Vec::new()));
     let pending = Pending::new(outbox.clone());
     let wrappers = Wrappers::new(sessions.clone(), pending.clone(), outbox.clone());
     let cfg = saarthi_node::link::Config {
@@ -157,9 +148,7 @@ async fn the_core_lists_watches_answers_and_streams() {
     // A wrong token fails at connect.
     let wrong = Hub::connect(format!("http://{addr}"), "nope".into()).await;
     assert!(matches!(wrong, Err(CoreError::Hub { .. })));
-    let core = Hub::connect(format!("http://{addr}"), "t-phone".into())
-        .await
-        .unwrap();
+    let core = Hub::connect(format!("http://{addr}"), "t-phone".into()).await.unwrap();
 
     // List first, then watch: the watch carries changes from when it starts.
     let mut nodes = Vec::new();
@@ -193,14 +182,9 @@ async fn the_core_lists_watches_answers_and_streams() {
     assert_eq!(held.questions[0].descriptions, ["One file", ""]);
     assert_eq!(core.pending().await.unwrap(), std::slice::from_ref(&held));
     let answers = [("Which db?".to_string(), vec!["sqlite".to_string()])].into();
-    core.answer(node_id.clone(), held.id.clone(), answers)
-        .await
-        .unwrap();
+    core.answer(node_id.clone(), held.id.clone(), answers).await.unwrap();
     let reply: serde_json::Value = serde_json::from_str(&hook.await.unwrap()).unwrap();
-    assert_eq!(
-        reply["hookSpecificOutput"]["decision"]["updatedInput"]["answers"]["Which db?"],
-        "sqlite"
-    );
+    assert_eq!(reply["hookSpecificOutput"]["decision"]["updatedInput"]["answers"]["Which db?"], "sqlite");
     until("the request closed", || {
         changes.0.lock().unwrap().iter().find_map(|c| match c {
             Change::PendingClosed { reason, .. } => Some(reason.clone()),
@@ -211,40 +195,16 @@ async fn the_core_lists_watches_answers_and_streams() {
 
     // The conversation: a transcript line stored before the stream, and one after.
     let line = |text: &str| {
-        serde_json::json!({"type": "user", "uuid": text, "message": {"role": "user", "content": text}})
-            .to_string()
+        serde_json::json!({"type": "user", "uuid": text, "message": {"role": "user", "content": text}}).to_string()
     };
-    outbox
-        .line(
-            "s1",
-            EventSource::Transcript,
-            "user",
-            line("first"),
-            "first".into(),
-        )
-        .await;
+    outbox.line("s1", EventSource::Transcript, "user", line("first"), "first".into()).await;
     let convo = Arc::new(Conversation::default());
     tokio::time::sleep(Duration::from_millis(200)).await;
-    let _stream = core
-        .stream_session(node_id.clone(), "s1".into(), 0, 0, Vec::new(), convo.clone())
-        .await
-        .unwrap();
-    outbox
-        .line(
-            "s1",
-            EventSource::Transcript,
-            "user",
-            line("second"),
-            "second".into(),
-        )
-        .await;
+    let _stream = core.stream_session(node_id.clone(), "s1".into(), 0, 0, Vec::new(), convo.clone()).await.unwrap();
+    outbox.line("s1", EventSource::Transcript, "user", line("second"), "second".into()).await;
     let texts = until("both lines", || {
         let items = convo.0.lock().unwrap();
-        let users: Vec<String> = items
-            .iter()
-            .filter(|i| i.role == Role::User)
-            .map(|i| i.text.clone())
-            .collect();
+        let users: Vec<String> = items.iter().filter(|i| i.role == Role::User).map(|i| i.text.clone()).collect();
         (users.len() == 2).then_some(users)
     })
     .await;
@@ -253,10 +213,7 @@ async fn the_core_lists_watches_answers_and_streams() {
     // Paged: a stream with a tail of one line starts at the last, and older pages bring in
     // what came before, until there is no more (phase PHS-20261117-f22kxe item 9).
     let tail = Arc::new(Conversation::default());
-    let _tail = core
-        .stream_session(node_id.clone(), "s1".into(), 0, 1, Vec::new(), tail.clone())
-        .await
-        .unwrap();
+    let _tail = core.stream_session(node_id.clone(), "s1".into(), 0, 1, Vec::new(), tail.clone()).await.unwrap();
     let shown = until("the last line", || {
         let items = tail.0.lock().unwrap();
         items.iter().find(|i| i.role == Role::User).cloned()

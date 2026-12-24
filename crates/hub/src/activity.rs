@@ -57,7 +57,12 @@ pub struct Activity {
 
 impl Activity {
     pub fn new(db: Db) -> Arc<Self> {
-        Arc::new(Self { db, state: Mutex::default(), peers: Default::default(), revoked: tokio::sync::watch::Sender::new(HashSet::new()) })
+        Arc::new(Self {
+            db,
+            state: Mutex::default(),
+            peers: Default::default(),
+            revoked: tokio::sync::watch::Sender::new(HashSet::new()),
+        })
     }
 
     /// Ends every call open under the token with this id.
@@ -328,12 +333,18 @@ mod tests {
             clients: Arc::new(Tokens::parse("phone t-phone\n").unwrap()),
         };
         let call = |path: &str, token: &str| {
-            let r = http::Request::builder().uri(path).header("authorization", format!("Bearer {token}")).body(()).unwrap();
+            let r =
+                http::Request::builder().uri(path).header("authorization", format!("Bearer {token}")).body(()).unwrap();
             layer.principal(&r)
         };
-        let named = |p: &str, m: &str, token: &str| Some((p.to_string(), m.to_string(), format!("file:{}", &crate::tokens::hash(token)[..16])));
+        let named = |p: &str, m: &str, token: &str| {
+            Some((p.to_string(), m.to_string(), format!("file:{}", &crate::tokens::hash(token)[..16])))
+        };
         assert_eq!(call("/saarthi.node.v1.NodeService/Link", "t-node"), named("node:laptop", "Link", "t-node"));
-        assert_eq!(call("/saarthi.control.v1.ControlService/Watch", "t-phone"), named("client:phone", "Watch", "t-phone"));
+        assert_eq!(
+            call("/saarthi.control.v1.ControlService/Watch", "t-phone"),
+            named("client:phone", "Watch", "t-phone")
+        );
         // A token of the other kind, or none the hub knows, is nobody's call.
         assert_eq!(call("/saarthi.control.v1.ControlService/Watch", "t-node"), None);
         assert_eq!(call("/saarthi.node.v1.NodeService/Link", "t-phone"), None);
@@ -353,7 +364,10 @@ mod tests {
         a.flush(40 * day).await.unwrap();
         assert_eq!(a.calls_since(0).await.unwrap(), [("client:phone".into(), 40 * day, 3)]);
         // The address an unknown one does not overwrite; one call still open.
-        assert_eq!(a.last_calls().await.unwrap(), [("client:phone".into(), 40 * day + 20, "Prompt".into(), "10.0.0.2".into())]);
+        assert_eq!(
+            a.last_calls().await.unwrap(),
+            [("client:phone".into(), 40 * day + 20, "Prompt".into(), "10.0.0.2".into())]
+        );
         assert_eq!(a.open()["client:phone"], 2);
         // A month on, the old hour is gone.
         a.flush(40 * day + KEPT_MS + HOUR_MS).await.unwrap();

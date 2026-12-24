@@ -9,16 +9,16 @@ pub mod claude_tokens;
 pub mod control_service;
 pub mod db;
 pub mod drafts;
+pub mod exec;
 pub mod keep;
+pub mod labels;
 pub mod live;
 pub mod node_service;
-pub mod people;
 pub mod notify;
-pub mod labels;
+pub mod people;
 pub mod search;
-pub mod stats;
 pub mod services;
-pub mod exec;
+pub mod stats;
 pub mod terminal;
 pub mod tokens;
 
@@ -54,22 +54,14 @@ fn router(hub: Hub) -> tonic::transport::server::Router<tower_layer::Stack<activ
 /// Serves both services on a TCP listener until the task is dropped: the host's own
 /// network, and so the host's tailscaled (ADR-0004).
 pub async fn serve(listener: TcpListener, hub: Hub) -> Result<()> {
-    router(hub)
-        .serve_with_incoming(TcpListenerStream::new(listener))
-        .await?;
+    router(hub).serve_with_incoming(TcpListenerStream::new(listener)).await?;
     Ok(())
 }
 
 /// Serves both services on `port` of an embedded tailnet identity (ADR-0048). Each
 /// request carries the caller's [`saarthi_tailnet::Remote`].
-pub async fn serve_tailnet(
-    tailnet: &std::sync::Arc<saarthi_tailnet::Tailnet>,
-    port: u16,
-    hub: Hub,
-) -> Result<()> {
-    router(hub)
-        .serve_with_incoming(tailnet.incoming(port)?)
-        .await?;
+pub async fn serve_tailnet(tailnet: &std::sync::Arc<saarthi_tailnet::Tailnet>, port: u16, hub: Hub) -> Result<()> {
+    router(hub).serve_with_incoming(tailnet.incoming(port)?).await?;
     Ok(())
 }
 
@@ -125,14 +117,7 @@ async fn probe_due(
 ) -> Result<()> {
     use saarthi_proto::node::v1::{ClaudeToken, Probe, command};
     let now = now_ms();
-    let Some(node_id) = hub
-        .db
-        .nodes()
-        .await?
-        .into_iter()
-        .find(|n| n.name == node)
-        .map(|n| n.id)
-    else {
+    let Some(node_id) = hub.db.nodes().await?.into_iter().find(|n| n.name == node).map(|n| n.id) else {
         return Ok(());
     };
     if hub.live.spawning(&node_id).await.is_none() {
@@ -143,9 +128,7 @@ async fn probe_due(
     let fresh = every.as_millis() as i64 * 85 / 100;
     for t in hub.db.claude_tokens(&names).await? {
         let first = first_within.as_millis().max(1);
-        let at = *next
-            .entry(t.name.clone())
-            .or_insert_with(|| now + (uuid::Uuid::new_v4().as_u128() % first) as i64);
+        let at = *next.entry(t.name.clone()).or_insert_with(|| now + (uuid::Uuid::new_v4().as_u128() % first) as i64);
         if now < at {
             continue;
         }
@@ -157,16 +140,9 @@ async fn probe_due(
         next.insert(t.name.clone(), now + spread(every));
         // The name only: the node relays the probe's request through the hub (ADR-0051).
         let action = command::Action::Probe(Probe {
-            claude_token: Some(ClaudeToken {
-                name: t.name.clone(),
-                token: String::new(),
-            }),
+            claude_token: Some(ClaudeToken { name: t.name.clone(), token: String::new() }),
         });
-        let result = match hub
-            .live
-            .command_within(&node_id, "", action, PROBE_TIMEOUT)
-            .await
-        {
+        let result = match hub.live.command_within(&node_id, "", action, PROBE_TIMEOUT).await {
             Ok(r) => r,
             Err(e) => {
                 tracing::warn!(token = %t.name, error = %e.message(), "usage probe not run");

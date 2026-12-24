@@ -144,7 +144,12 @@ fn value_end(b: &[u8], i: usize) -> Option<usize> {
             }
             None
         }
-        _ => Some(i + b[i..].iter().position(|c| matches!(c, b',' | b'}' | b']' | b'\n' | b' ' | b'\r' | b'\t')).unwrap_or(b.len() - i)),
+        _ => Some(
+            i + b[i..]
+                .iter()
+                .position(|c| matches!(c, b',' | b'}' | b']' | b'\n' | b' ' | b'\r' | b'\t'))
+                .unwrap_or(b.len() - i),
+        ),
     }
 }
 
@@ -153,7 +158,8 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    const SETTINGS: &str = "{\n  \"permissions\": {\"model\": \"nested\"},\n  \"model\": \"claude-opus-5-6\",\n  \"theme\": \"dark\"\n}\n";
+    const SETTINGS: &str =
+        "{\n  \"permissions\": {\"model\": \"nested\"},\n  \"model\": \"claude-opus-5-6\",\n  \"theme\": \"dark\"\n}\n";
 
     #[test]
     fn a_value_is_put_back_in_place() {
@@ -184,7 +190,11 @@ mod tests {
         std::fs::write(&path, "{\n  \"model\": \"opus\",\n  \"env\": {}\n}\n").unwrap();
         let kept = read(&path);
         // What Claude Code does on `/model claude-sonnet-5-6` and `/effort low`.
-        std::fs::write(&path, "{\n  \"model\": \"claude-sonnet-5-6\",\n  \"env\": {},\n  \"effortLevel\": \"low\"\n}\n").unwrap();
+        std::fs::write(
+            &path,
+            "{\n  \"model\": \"claude-sonnet-5-6\",\n  \"env\": {},\n  \"effortLevel\": \"low\"\n}\n",
+        )
+        .unwrap();
         restore(&path, &kept).unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "{\n  \"model\": \"opus\",\n  \"env\": {}\n}\n");
         // No file before: nothing to put back but what Claude Code added.

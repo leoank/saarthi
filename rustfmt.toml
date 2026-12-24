@@ -1,0 +1,4 @@
+# What the code was written to by hand: lines to about 120, and a call or a literal that fits on
+# one kept on one.
+max_width = 120
+use_small_heuristics = "Max"

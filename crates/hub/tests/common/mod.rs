@@ -33,11 +33,7 @@ impl HubProc {
     }
 
     /// The same, publishing notifications to an ntfy topic URL.
-    pub fn start_with(
-        db_path: &std::path::Path,
-        addr: &str,
-        ntfy: Option<String>,
-    ) -> (Self, String) {
+    pub fn start_with(db_path: &std::path::Path, addr: &str, ntfy: Option<String>) -> (Self, String) {
         Self::start_full(db_path, addr, ntfy, "")
     }
 
@@ -105,7 +101,15 @@ impl HubProc {
         probes: Option<(String, Duration)>,
         upstream: &str,
     ) -> (Self, String) {
-        Self::start_inner_with(db_path, addr, ntfy, claude_tokens, probes, upstream, saarthi_hub::authz::DEFAULT_POLICIES)
+        Self::start_inner_with(
+            db_path,
+            addr,
+            ntfy,
+            claude_tokens,
+            probes,
+            upstream,
+            saarthi_hub::authz::DEFAULT_POLICIES,
+        )
     }
 
     fn start_inner_with(
@@ -129,13 +133,9 @@ impl HubProc {
                 let db = Db::open(&db_path).await.unwrap();
                 let claude_tokens = ClaudeTokens::parse(&claude_tokens).unwrap();
                 let fps: Vec<(String, String)> = claude_tokens.fingerprints();
-                db.sync_claude_tokens(&fps, saarthi_hub::node_service::now_ms())
-                    .await
-                    .unwrap();
+                db.sync_claude_tokens(&fps, saarthi_hub::node_service::now_ms()).await.unwrap();
                 let listener = TcpListener::bind(&addr).await.unwrap();
-                bound_tx
-                    .send(listener.local_addr().unwrap().to_string())
-                    .unwrap();
+                bound_tx.send(listener.local_addr().unwrap().to_string()).unwrap();
                 let authz = saarthi_hub::authz::Authz::new(
                     &policies,
                     Tokens::parse(CLIENT_TOKENS).unwrap().names().iter().map(String::as_str),
@@ -165,12 +165,7 @@ impl HubProc {
                 };
                 tokio::spawn(saarthi_hub::search::run_index(hub.db.clone()));
                 if let Some((node, every)) = probes {
-                    tokio::spawn(saarthi_hub::run_usage_probes(
-                        hub.clone(),
-                        node,
-                        every,
-                        Duration::from_millis(1),
-                    ));
+                    tokio::spawn(saarthi_hub::run_usage_probes(hub.clone(), node, every, Duration::from_millis(1)));
                 }
                 tokio::select! {
                     r = saarthi_hub::serve(listener, hub) => r.unwrap(),
@@ -180,13 +175,7 @@ impl HubProc {
             rt.shutdown_timeout(Duration::ZERO);
         });
         let addr = bound_rx.recv().unwrap();
-        (
-            Self {
-                stop: Some(stop),
-                thread: Some(thread),
-            },
-            addr,
-        )
+        (Self { stop: Some(stop), thread: Some(thread) }, addr)
     }
 
     pub fn stop(mut self) {
@@ -208,12 +197,7 @@ pub struct NodeProc {
     _shells_dir: tempfile::TempDir,
 }
 
-pub async fn start_node(
-    hub_addr: &str,
-    token: &str,
-    claude_dir: &std::path::Path,
-    hold: Duration,
-) -> NodeProc {
+pub async fn start_node(hub_addr: &str, token: &str, claude_dir: &std::path::Path, hold: Duration) -> NodeProc {
     start_spawning_node(hub_addr, token, claude_dir, hold, "claude", &[], Default::default()).await
 }
 
@@ -262,12 +246,8 @@ async fn start_node_full(
     services: Arc<saarthi_node::services::Services>,
 ) -> NodeProc {
     let (outbox, rx) = Outbox::new(1024);
-    let sessions = Arc::new(Sessions::new(
-        claude_dir.to_path_buf(),
-        outbox.clone(),
-        Duration::from_millis(20),
-            Vec::new(),
-        ));
+    let sessions =
+        Arc::new(Sessions::new(claude_dir.to_path_buf(), outbox.clone(), Duration::from_millis(20), Vec::new()));
     let pending = Pending::new(outbox.clone());
     // A shell holder of its own, in this process (ADR-0078).
     let shells_dir = tempfile::tempdir().unwrap();
@@ -282,8 +262,7 @@ async fn start_node_full(
         terminal: Some("/bin/sh".into()),
         shells: shells.clone(),
     };
-    let wrappers =
-        saarthi_node::wrapper::Wrappers::new(sessions.clone(), pending.clone(), outbox.clone());
+    let wrappers = saarthi_node::wrapper::Wrappers::new(sessions.clone(), pending.clone(), outbox.clone());
     let spawner =
         saarthi_node::spawner::Spawner::new(claude.into(), "/bin/sh".into(), roots, None, contained, sessions.clone());
     let parts = link::Parts {
@@ -308,15 +287,7 @@ async fn start_node_full(
     };
     let app = saarthi_node::hooks::router(outbox.clone(), sessions.clone(), Some(hold));
     tokio::spawn(async move { axum_serve(listener, app).await });
-    NodeProc {
-        outbox,
-        sessions,
-        pending,
-        hooks,
-        task,
-        shells,
-        _shells_dir: shells_dir,
-    }
+    NodeProc { outbox, sessions, pending, hooks, task, shells, _shells_dir: shells_dir }
 }
 
 async fn axum_serve(listener: TcpListener, app: axum::Router) {
@@ -334,11 +305,7 @@ pub async fn post_hook(addr: std::net::SocketAddr, body: String) -> String {
     stream.write_all(request.as_bytes()).await.unwrap();
     let mut reply = String::new();
     stream.read_to_string(&mut reply).await.unwrap();
-    reply
-        .split("\r\n\r\n")
-        .nth(1)
-        .unwrap_or_default()
-        .to_string()
+    reply.split("\r\n\r\n").nth(1).unwrap_or_default().to_string()
 }
 
 /// A stand-in for Anthropic's API on plain HTTP (ADR-0051): answers every request with the

@@ -16,14 +16,7 @@ const HOLD: Duration = Duration::from_secs(5);
 
 async fn emit(outbox: &Outbox, n: usize) {
     for i in 0..n {
-        outbox
-            .event(
-                "s1",
-                EventSource::Hook,
-                "PreToolUse",
-                format!(r#"{{"i":{i}}}"#),
-            )
-            .await;
+        outbox.event("s1", EventSource::Hook, "PreToolUse", format!(r#"{{"i":{i}}}"#)).await;
     }
 }
 
@@ -31,13 +24,7 @@ async fn emit(outbox: &Outbox, n: usize) {
 async fn emit_lines(outbox: &Outbox, session: &str, ids: impl Iterator<Item = usize>) {
     for i in ids {
         outbox
-            .line(
-                session,
-                EventSource::Transcript,
-                "assistant",
-                format!(r#"{{"uuid":"u{i}"}}"#),
-                format!("u{i}"),
-            )
+            .line(session, EventSource::Transcript, "assistant", format!(r#"{{"uuid":"u{i}"}}"#), format!("u{i}"))
             .await;
     }
 }
@@ -62,8 +49,7 @@ async fn events_are_recorded_once_across_hub_and_node_restarts() {
 
     let n = start_node(&addr, "t-node", dir.path(), HOLD).await;
     let (outbox, sessions, node) = (n.outbox, n.sessions, n.task);
-    let start =
-        serde_json::json!({"hook_event_name": "SessionStart", "session_id": "s1", "cwd": "/w"});
+    let start = serde_json::json!({"hook_event_name": "SessionStart", "session_id": "s1", "cwd": "/w"});
     sessions.apply_hook(&start).await;
     emit(&outbox, 50).await;
     assert_eq!(wait_for(&db, 50).await.len(), 50);
@@ -74,11 +60,7 @@ async fn events_are_recorded_once_across_hub_and_node_restarts() {
     let (hub, _) = HubProc::start(&db_path, &addr);
     let seqs = wait_for(&db, 80).await;
     tokio::time::sleep(Duration::from_millis(300)).await;
-    assert_eq!(
-        db.event_seqs("test-node").await.unwrap().len(),
-        80,
-        "an event was stored twice"
-    );
+    assert_eq!(db.event_seqs("test-node").await.unwrap().len(), 80, "an event was stored twice");
     assert!(seqs.windows(2).all(|w| w[0] < w[1]));
     assert_eq!(db.session_ids("test-node").await.unwrap(), ["s1"]);
 

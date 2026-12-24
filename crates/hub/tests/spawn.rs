@@ -39,19 +39,13 @@ done
 
 fn req<T>(body: T) -> tonic::Request<T> {
     let mut r = tonic::Request::new(body);
-    r.metadata_mut()
-        .insert("authorization", "Bearer t-client".parse().unwrap());
+    r.metadata_mut().insert("authorization", "Bearer t-client".parse().unwrap());
     r
 }
 
 async fn connected(c: &mut ControlServiceClient<Channel>) -> Node {
     loop {
-        let nodes = c
-            .list_nodes(req(ListNodesRequest {}))
-            .await
-            .unwrap()
-            .into_inner()
-            .nodes;
+        let nodes = c.list_nodes(req(ListNodesRequest {})).await.unwrap().into_inner().nodes;
         if let Some(n) = nodes.into_iter().find(|n| n.connected) {
             return n;
         }
@@ -107,15 +101,10 @@ async fn a_client_spawns_prompts_and_kills_a_headless_session() {
         HOLD,
         &fake.to_string_lossy(),
         std::slice::from_ref(&root),
-        Contained {
-            profiles: Profiles::parse(PROFILES, dir.path()).unwrap(),
-            ..Default::default()
-        },
+        Contained { profiles: Profiles::parse(PROFILES, dir.path()).unwrap(), ..Default::default() },
     )
     .await;
-    let mut c = ControlServiceClient::connect(format!("http://{addr}"))
-        .await
-        .unwrap();
+    let mut c = ControlServiceClient::connect(format!("http://{addr}")).await.unwrap();
     let node = connected(&mut c).await;
     let root = root.canonicalize().unwrap();
     assert_eq!(node.spawn_roots, vec![root.to_string_lossy().into_owned()]);
@@ -157,10 +146,7 @@ async fn a_client_spawns_prompts_and_kills_a_headless_session() {
     assert!(r.ok && r.note.is_empty(), "{} {}", r.error, r.note);
     log_has(&log, "and run them").await;
 
-    let kill = KillRequest {
-        node_id: node.id.clone(),
-        session_id: id.clone(),
-    };
+    let kill = KillRequest { node_id: node.id.clone(), session_id: id.clone() };
     let r = c.kill(req(kill)).await.unwrap().into_inner();
     assert!(r.ok, "{}", r.error);
     session(&mut c, &id, true).await;
@@ -211,10 +197,7 @@ async fn a_client_spawns_prompts_and_kills_a_headless_session() {
     let r = c.spawn(req(unknown)).await.unwrap().into_inner();
     assert!(!r.ok && r.error.contains("no launch profile boxed"), "{}", r.error);
 
-    let on = SetKeepAwakeRequest {
-        node_id: node.id.clone(),
-        on: true,
-    };
+    let on = SetKeepAwakeRequest { node_id: node.id.clone(), on: true };
     let r = c.set_keep_awake(req(on)).await.unwrap().into_inner();
     assert!(r.ok, "{}", r.error);
     hub.stop();
@@ -225,9 +208,7 @@ async fn a_node_without_spawn_roots_refuses_to_spawn() {
     let dir = tempfile::tempdir().unwrap();
     let (hub, addr) = HubProc::start(&dir.path().join("hub.db"), "127.0.0.1:0");
     let _node = start_node(&addr, "t-node", dir.path(), HOLD).await;
-    let mut c = ControlServiceClient::connect(format!("http://{addr}"))
-        .await
-        .unwrap();
+    let mut c = ControlServiceClient::connect(format!("http://{addr}")).await.unwrap();
     let node = connected(&mut c).await;
     assert!(node.spawn_roots.is_empty());
     let spawn = SpawnRequest {
@@ -268,9 +249,7 @@ async fn history_lists_a_session_with_its_first_prompt_and_usage_and_it_resumes_
         Default::default(),
     )
     .await;
-    let mut c = ControlServiceClient::connect(format!("http://{addr}"))
-        .await
-        .unwrap();
+    let mut c = ControlServiceClient::connect(format!("http://{addr}")).await.unwrap();
     let node = connected(&mut c).await;
     let cwd = root.canonicalize().unwrap().join("repo").to_string_lossy().into_owned();
     let spawn = SpawnRequest {
@@ -298,22 +277,14 @@ async fn history_lists_a_session_with_its_first_prompt_and_usage_and_it_resumes_
     let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
     std::fs::write(&transcript, text).unwrap();
 
-    let kill = KillRequest {
-        node_id: node.id.clone(),
-        session_id: id.clone(),
-    };
+    let kill = KillRequest { node_id: node.id.clone(), session_id: id.clone() };
     assert!(c.kill(req(kill)).await.unwrap().into_inner().ok);
     session(&mut c, &id, true).await;
 
     let mut found = None;
     for _ in 0..250 {
         let h = c
-            .history(req(HistoryRequest {
-                node_id: String::new(),
-                before_ms: 0,
-                limit: 10,
-                ..Default::default()
-            }))
+            .history(req(HistoryRequest { node_id: String::new(), before_ms: 0, limit: 10, ..Default::default() }))
             .await
             .unwrap()
             .into_inner()
@@ -348,7 +319,6 @@ async fn history_lists_a_session_with_its_first_prompt_and_usage_and_it_resumes_
     assert_eq!(again.code(), tonic::Code::FailedPrecondition);
     hub.stop();
 }
-
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_session_resumes_on_a_node_that_lost_its_transcript_from_the_hubs_copy() {
@@ -403,10 +373,7 @@ async fn a_session_resumes_on_a_node_that_lost_its_transcript_from_the_hubs_copy
     let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
     std::fs::write(&transcript, text).unwrap();
 
-    let kill = KillRequest {
-        node_id: node.id.clone(),
-        session_id: id.clone(),
-    };
+    let kill = KillRequest { node_id: node.id.clone(), session_id: id.clone() };
     assert!(c.kill(req(kill)).await.unwrap().into_inner().ok);
     session(&mut c, &id, true).await;
     // The hub has the reply once its usage is in the history.
@@ -435,11 +402,8 @@ async fn a_session_resumes_on_a_node_that_lost_its_transcript_from_the_hubs_copy
     let r = c.resume(req(resume)).await.unwrap().into_inner();
     assert!(r.ok, "{}", r.error);
     log_has(&log, "and run them").await;
-    let restored: Vec<serde_json::Value> = std::fs::read_to_string(&transcript)
-        .unwrap()
-        .lines()
-        .map(|l| serde_json::from_str(l).unwrap())
-        .collect();
+    let restored: Vec<serde_json::Value> =
+        std::fs::read_to_string(&transcript).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
     assert_eq!(restored, lines[..3], "the conversation as it was, attachment and all");
 
     // ADR-0066. Behind: this node's copy stops at the prompt; the resume catches it up.

@@ -22,12 +22,23 @@ const SELECTED: Color = Color::Indexed(236);
 
 /// Draws the dashboard, or the session `open` full screen; `previewed` is the conversation of
 /// the session the Agents tab previews, when it is being followed (item 12).
-pub fn draw(f: &mut Frame, s: &State, open: Option<&saarthi_core::opened::OpenedSession>, previewed: Option<&saarthi_core::opened::OpenedSession>, now_ms: i64) {
+pub fn draw(
+    f: &mut Frame,
+    s: &State,
+    open: Option<&saarthi_core::opened::OpenedSession>,
+    previewed: Option<&saarthi_core::opened::OpenedSession>,
+    now_ms: i64,
+) {
     if let (Some(sc), Some(o)) = (&s.screen, open) {
         let [top, main] = Layout::vertical([Constraint::Length(1), Constraint::Min(6)]).areas(f.area());
         header(f, top, s, false);
         let session = s.sessions.get(&(sc.node.clone(), sc.session.clone()));
-        let waiting: Vec<_> = s.waiting().into_iter().filter(|(n, p)| n == &sc.node && p.session_id == sc.session).map(|(_, p)| p).collect();
+        let waiting: Vec<_> = s
+            .waiting()
+            .into_iter()
+            .filter(|(n, p)| n == &sc.node && p.session_id == sc.session)
+            .map(|(_, p)| p)
+            .collect();
         super::session::draw(f, main, sc, s.mode(), o, session, &waiting, now_ms);
         overlay(f, s, now_ms);
         return;
@@ -66,13 +77,19 @@ fn header(f: &mut Frame, area: Rect, s: &State, tabs: bool) {
         for (i, t) in Tab::ALL.iter().enumerate() {
             spans.push(Span::raw(" "));
             let label = format!(" {} {} ", i + 1, t.label());
-            spans.push(if *t == s.tab { Span::raw(label).fg(Color::Black).bg(ACCENT).bold() } else { Span::raw(label).dim() });
+            spans.push(if *t == s.tab {
+                Span::raw(label).fg(Color::Black).bg(ACCENT).bold()
+            } else {
+                Span::raw(label).dim()
+            });
         }
     }
     let hub = s.hub.trim_start_matches("http://").trim_start_matches("https://").to_string();
     let link = if s.linked { Span::raw("● ").fg(Color::Green) } else { Span::raw("● ").fg(Color::Yellow) };
-    let right = vec![link, Span::raw(hub).dim(), Span::raw(if s.linked { " " } else { " reconnecting… " }).fg(Color::Yellow)];
-    let used: usize = spans.iter().map(|sp| sp.width()).sum::<usize>() + right.iter().map(|sp| sp.width()).sum::<usize>();
+    let right =
+        vec![link, Span::raw(hub).dim(), Span::raw(if s.linked { " " } else { " reconnecting… " }).fg(Color::Yellow)];
+    let used: usize =
+        spans.iter().map(|sp| sp.width()).sum::<usize>() + right.iter().map(|sp| sp.width()).sum::<usize>();
     spans.push(Span::raw(" ".repeat((area.width as usize).saturating_sub(used))));
     spans.extend(right);
     f.render_widget(Paragraph::new(Line::from(spans)), area);
@@ -85,7 +102,13 @@ fn status_line(s: &State, now_ms: i64) -> Option<Line<'static>> {
     if s.loading() {
         const FRAMES: [char; 10] = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
         let frame = FRAMES[((now_ms / 120).rem_euclid(FRAMES.len() as i64)) as usize];
-        let what = if s.reloading_since.is_some() { "reloading…" } else if s.stats.loading { "asking for the numbers…" } else { "loading sessions…" };
+        let what = if s.reloading_since.is_some() {
+            "reloading…"
+        } else if s.stats.loading {
+            "asking for the numbers…"
+        } else {
+            "loading sessions…"
+        };
         return Some(Line::from(vec![Span::raw(format!(" {frame} ")).fg(ACCENT), Span::raw(what).fg(ACCENT)]));
     }
     let (text, error) = s.fresh_status(now_ms)?;
@@ -178,7 +201,11 @@ fn agents(f: &mut Frame, area: Rect, s: &State, previewed: Option<&saarthi_core:
                 let fill = width.saturating_sub(head.chars().count() + tail.len());
                 ListItem::new(vec![
                     Line::from(""),
-                    Line::from(vec![Span::raw(head).fg(color), Span::raw("─".repeat(fill)).fg(color).dim(), Span::raw(tail).dim()]),
+                    Line::from(vec![
+                        Span::raw(head).fg(color),
+                        Span::raw("─".repeat(fill)).fg(color).dim(),
+                        Span::raw(tail).dim(),
+                    ]),
                 ])
             }
             Row::Waiting(node, id) => {
@@ -193,7 +220,12 @@ fn agents(f: &mut Frame, area: Rect, s: &State, previewed: Option<&saarthi_core:
                     Line::from(vec![Span::raw("  ! ").fg(Color::Yellow).bold(), Span::raw(summary(p)).bold()]),
                     Line::from(vec![
                         Span::raw(format!("    {title} · {machine} · {}", ago(p.created_ms, now_ms))).dim(),
-                        Span::raw(if question { "   ⏎ open · a answer · d decline" } else { "   ⏎ open · a allow · d deny" }).dim(),
+                        Span::raw(if question {
+                            "   ⏎ open · a answer · d decline"
+                        } else {
+                            "   ⏎ open · a allow · d deny"
+                        })
+                        .dim(),
                     ]),
                 ])
             }
@@ -223,7 +255,11 @@ fn preview(f: &mut Frame, area: Rect, s: &State, previewed: Option<&saarthi_core
         Span::raw(" preview · → scrolls · v hides ").dim()
     };
     let border = if s.preview_focus { Style::new().fg(ACCENT) } else { Style::new().dim() };
-    let block = Block::default().borders(Borders::LEFT | Borders::TOP).title(title).border_style(border).padding(Padding::horizontal(1));
+    let block = Block::default()
+        .borders(Borders::LEFT | Borders::TOP)
+        .title(title)
+        .border_style(border)
+        .padding(Padding::horizontal(1));
     let inner = block.inner(area);
     f.render_widget(block, area);
     let Some((node, id)) = s.selected_session() else {
@@ -244,7 +280,8 @@ fn preview(f: &mut Frame, area: Rect, s: &State, previewed: Option<&saarthi_core
         Span::raw("ready").fg(Color::Green)
     };
     // Everything item 5 showed, as it showed it (the owner, after item 12 shortened it).
-    let field = |label: &str, value: String| Line::from(vec![Span::raw(format!("{label:<9} ")).dim(), Span::raw(value)]);
+    let field =
+        |label: &str, value: String| Line::from(vec![Span::raw(format!("{label:<9} ")).dim(), Span::raw(value)]);
     let mut head = vec![Line::from(vec![Span::raw(format!("{}  ", card_title(sess))).bold(), state])];
     let machine = s.nodes.get(&node).map(|n| n.name.clone()).unwrap_or_else(|| "a gone machine".into());
     let how = match sess.launch() {
@@ -258,13 +295,22 @@ fn preview(f: &mut Frame, area: Rect, s: &State, previewed: Option<&saarthi_core
         head.push(field("branch", sess.git_branch.clone()));
     }
     let by = saarthi_core::lists::launcher_label(&sess.launched_by, &s.you);
-    head.push(field("started", if by.is_empty() { ago(sess.started_ms, now_ms) } else { format!("{} · {by}", ago(sess.started_ms, now_ms)) }));
-    head.push(field("account", if sess.claude_token.is_empty() { "the machine's own login".into() } else { sess.claude_token.clone() }));
+    head.push(field(
+        "started",
+        if by.is_empty() { ago(sess.started_ms, now_ms) } else { format!("{} · {by}", ago(sess.started_ms, now_ms)) },
+    ));
+    head.push(field(
+        "account",
+        if sess.claude_token.is_empty() { "the machine's own login".into() } else { sess.claude_token.clone() },
+    ));
     // Its tokens so far, by the accounts that served it (item 21): a switch shows as two.
     if let Some((_, usage)) = s.preview_usage.as_ref().filter(|(k, _)| k == &(node.clone(), id.clone()))
         && !usage.is_empty()
     {
-        let parts: Vec<String> = usage.iter().map(|(a, i, o)| format!("{a} {} in · {} out", crate::ctl::amount(*i), crate::ctl::amount(*o))).collect();
+        let parts: Vec<String> = usage
+            .iter()
+            .map(|(a, i, o)| format!("{a} {} in · {} out", crate::ctl::amount(*i), crate::ctl::amount(*o)))
+            .collect();
         head.push(field("used", parts.join("; ")));
     }
     if !sess.permission_mode.is_empty() {
@@ -324,7 +370,10 @@ fn preview(f: &mut Frame, area: Rect, s: &State, previewed: Option<&saarthi_core
         _ => {
             s.preview_max.set(0);
             // Until its conversation comes: the latest reply the hub knows.
-            let mut lines = vec![Line::from(if previewed.is_some() { "its conversation, coming…" } else { "Claude's latest reply" }).dim()];
+            let mut lines = vec![
+                Line::from(if previewed.is_some() { "its conversation, coming…" } else { "Claude's latest reply" })
+                    .dim(),
+            ];
             lines.extend(sess.last_reply.lines().map(|l| Line::from(l.to_string())));
             lines
         }
@@ -333,7 +382,13 @@ fn preview(f: &mut Frame, area: Rect, s: &State, previewed: Option<&saarthi_core
     if !sess.prompt_suggestion.is_empty() && s.preview_back.get() == 0 && height > 4 {
         let at = Rect { y: body.y + body.height.saturating_sub(1), height: 1, ..body };
         f.render_widget(Clear, at);
-        f.render_widget(Paragraph::new(Line::from(vec![Span::raw("suggests  ").dim(), Span::raw(sess.prompt_suggestion.clone()).italic()])), at);
+        f.render_widget(
+            Paragraph::new(Line::from(vec![
+                Span::raw("suggests  ").dim(),
+                Span::raw(sess.prompt_suggestion.clone()).italic(),
+            ])),
+            at,
+        );
     }
 }
 
@@ -366,7 +421,9 @@ fn session_card(s: &State, sess: &Session, now_ms: i64, width: usize) -> ListIte
     };
     // Its running background shells beside its state, as Claude Code keeps them in view.
     let running = super::state::running_shells(sess);
-    let shells = Span::raw(if running > 0 { format!("◌ {}  ", super::state::shells(running)) } else { String::new() }).fg(ACCENT);
+    let shells =
+        Span::raw(if running > 0 { format!("◌ {}  ", super::state::shells(running)) } else { String::new() })
+            .fg(ACCENT);
     let used = 4 + title.chars().count() + shells.width() + state.width();
     let first = Line::from(vec![
         Span::raw(" "),
@@ -430,7 +487,11 @@ fn history(f: &mut Frame, area: Rect, s: &State, now_ms: i64) {
         let title = [title, sess.title.as_str()].into_iter().find(|t| !t.trim().is_empty()).map(str::to_string);
         let title = title.unwrap_or_else(|| saarthi_core::lists::session_repo(&sess.cwd, &sess.git_branch));
         let room = width.saturating_sub(8 + indent.chars().count() + state.width());
-        let title = if title.chars().count() > room { format!("{}…", title.chars().take(room.saturating_sub(1)).collect::<String>()) } else { title };
+        let title = if title.chars().count() > room {
+            format!("{}…", title.chars().take(room.saturating_sub(1)).collect::<String>())
+        } else {
+            title
+        };
         let title = title.lines().next().unwrap_or_default().to_string();
         let used = 4 + indent.chars().count() + title.chars().count() + state.width();
         let first = Line::from(vec![
@@ -460,7 +521,14 @@ fn history(f: &mut Frame, area: Rect, s: &State, now_ms: i64) {
         for hit in &h.hits {
             picks.push(items.len());
             let mut lines = card(&hit.session, &hit.session.title, String::new(), "");
-            let snippet: String = hit.snippet.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(width.saturating_sub(8)).collect();
+            let snippet: String = hit
+                .snippet
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+                .chars()
+                .take(width.saturating_sub(8))
+                .collect();
             if !snippet.is_empty() {
                 lines.push(Line::from(format!("     \u{2026}{snippet}\u{2026}")).italic());
             }
@@ -470,7 +538,10 @@ fn history(f: &mut Frame, area: Rect, s: &State, now_ms: i64) {
         for day in &h.days {
             let head = format!(" ── {} ", day.label);
             let fill = width.saturating_sub(head.chars().count());
-            items.push(ListItem::new(vec![Line::from(""), Line::from(vec![Span::raw(head).dim(), Span::raw("─".repeat(fill)).dim()])]));
+            items.push(ListItem::new(vec![
+                Line::from(""),
+                Line::from(vec![Span::raw(head).dim(), Span::raw("─".repeat(fill)).dim()]),
+            ]));
             for g in &day.groups {
                 let cost = |c: f64| if c >= 0.01 { format!("${c:.2}") } else { String::new() };
                 picks.push(items.len());
@@ -482,7 +553,10 @@ fn history(f: &mut Frame, area: Rect, s: &State, now_ms: i64) {
             }
         }
         if h.more {
-            items.push(ListItem::new(vec![Line::from(""), Line::from(if h.loading { "   loading older…" } else { "   ↓ at the end loads older" }).dim()]));
+            items.push(ListItem::new(vec![
+                Line::from(""),
+                Line::from(if h.loading { "   loading older…" } else { "   ↓ at the end loads older" }).dim(),
+            ]));
         }
     }
     if picks.is_empty() {
@@ -491,11 +565,17 @@ fn history(f: &mut Frame, area: Rect, s: &State, now_ms: i64) {
         } else if h.loading {
             ("Loading…".to_string(), String::new())
         } else if !h.query.is_empty() {
-            ("Nothing matches.".to_string(), "Search looks at what was typed and replied, and at titles and folders.".to_string())
+            (
+                "Nothing matches.".to_string(),
+                "Search looks at what was typed and replied, and at titles and folders.".to_string(),
+            )
         } else {
             ("No sessions yet.".to_string(), "They appear once a node has reported them.".to_string())
         };
-        f.render_widget(Paragraph::new(vec![Line::from(""), Line::from(what).centered(), Line::from(hint).dim().centered()]), list_area);
+        f.render_widget(
+            Paragraph::new(vec![Line::from(""), Line::from(what).centered(), Line::from(hint).dim().centered()]),
+            list_area,
+        );
         return;
     }
     let selected = picks.get(h.row.min(picks.len() - 1)).copied();
@@ -552,8 +632,22 @@ fn health_lines(s: &State, node: &str, now_ms: i64) -> Vec<Line<'static>> {
     type Pick = fn(&HashMap<String, f64>) -> Option<f64>;
     let series: [(&str, Pick, bool); 6] = [
         ("cpu", |m| m.get("cpu.util_pct").copied(), true),
-        ("memory", |m| match (m.get("mem.used_bytes"), m.get("mem.total_bytes")) { (Some(u), Some(t)) if *t > 0.0 => Some(100.0 * u / t), _ => None }, true),
-        ("disk", |m| match (m.get("disk.used_bytes"), m.get("disk.total_bytes")) { (Some(u), Some(t)) if *t > 0.0 => Some(100.0 * u / t), _ => None }, true),
+        (
+            "memory",
+            |m| match (m.get("mem.used_bytes"), m.get("mem.total_bytes")) {
+                (Some(u), Some(t)) if *t > 0.0 => Some(100.0 * u / t),
+                _ => None,
+            },
+            true,
+        ),
+        (
+            "disk",
+            |m| match (m.get("disk.used_bytes"), m.get("disk.total_bytes")) {
+                (Some(u), Some(t)) if *t > 0.0 => Some(100.0 * u / t),
+                _ => None,
+            },
+            true,
+        ),
         ("gpu", |m| m.get("gpu.util_pct").copied(), true),
         ("battery", |m| m.get("battery.charge_pct").copied(), true),
         ("load 1m", |m| m.get("cpu.load_1m").copied(), false),
@@ -575,13 +669,21 @@ fn health_lines(s: &State, node: &str, now_ms: i64) -> Vec<Line<'static>> {
             .map(|v| marks[((v / max).clamp(0.0, 1.0) * 7.0).round() as usize])
             .collect();
         let value = if percent { format!("{last:>3.0}%") } else { format!("{last:>4.2}") };
-        out.push(Line::from(vec![Span::raw(format!("     {name:<8} ")).dim(), Span::raw(value), Span::raw(format!("  {spark}")).fg(ACCENT)]));
+        out.push(Line::from(vec![
+            Span::raw(format!("     {name:<8} ")).dim(),
+            Span::raw(value),
+            Span::raw(format!("  {spark}")).fg(ACCENT),
+        ]));
     }
     let on = latest.get("node.keep_awake_enabled") == Some(&1.0);
     let holding = latest.get("node.keep_awake") == Some(&1.0);
     out.push(Line::from(vec![
         Span::raw("     keep awake ").dim(),
-        if on { Span::raw(if holding { "on, holding it awake" } else { "on, nothing working" }).fg(ACCENT) } else { Span::raw("off") },
+        if on {
+            Span::raw(if holding { "on, holding it awake" } else { "on, nothing working" }).fg(ACCENT)
+        } else {
+            Span::raw("off")
+        },
     ]));
     if let Some(at) = points.last().map(|p| p.time_ms) {
         out.push(Line::from(format!("     reported {} · the last hour", ago(at, now_ms))).dim());
@@ -591,7 +693,8 @@ fn health_lines(s: &State, node: &str, now_ms: i64) -> Vec<Line<'static>> {
 
 fn machine_card(s: &State, n: &Node, now_ms: i64) -> Vec<Line<'static>> {
     let dot = if n.connected { Span::raw(" ● ").fg(Color::Green) } else { Span::raw(" ○ ").dim() };
-    let mut facts = vec![if n.connected { "online".to_string() } else { format!("offline, seen {}", ago(n.last_seen_ms, now_ms)) }];
+    let mut facts =
+        vec![if n.connected { "online".to_string() } else { format!("offline, seen {}", ago(n.last_seen_ms, now_ms)) }];
     if !n.version.is_empty() {
         facts.push(n.version.clone());
     }
@@ -602,7 +705,11 @@ fn machine_card(s: &State, n: &Node, now_ms: i64) -> Vec<Line<'static>> {
     if !n.app.is_empty() {
         facts.push(format!("in {}", n.app));
     }
-    let mut lines = vec![Line::from(vec![dot, Span::raw(n.name.clone()).bold(), Span::raw(format!("   {}", facts.join(" · "))).dim()])];
+    let mut lines = vec![Line::from(vec![
+        dot,
+        Span::raw(n.name.clone()).bold(),
+        Span::raw(format!("   {}", facts.join(" · "))).dim(),
+    ])];
     let mut more = Vec::new();
     if !n.default_claude_token.is_empty() {
         more.push(format!("account {}", n.default_claude_token));
@@ -626,7 +733,13 @@ fn machine_card(s: &State, n: &Node, now_ms: i64) -> Vec<Line<'static>> {
 /// A bar of `width` cells, `pct` of it full.
 fn bar(pct: f64, width: usize) -> Span<'static> {
     let full = ((pct / 100.0) * width as f64).round().clamp(0.0, width as f64) as usize;
-    let color = if pct >= 90.0 { Color::Red } else if pct >= 70.0 { Color::Yellow } else { ACCENT };
+    let color = if pct >= 90.0 {
+        Color::Red
+    } else if pct >= 70.0 {
+        Color::Yellow
+    } else {
+        ACCENT
+    };
     Span::raw(format!("{}{}", "█".repeat(full), "░".repeat(width - full))).fg(color)
 }
 
@@ -639,7 +752,8 @@ fn accounts(f: &mut Frame, area: Rect, s: &State, now_ms: i64) {
     let row = s.account_row.min(s.tokens.len().saturating_sub(1));
     for (i, t) in s.tokens.iter().enumerate() {
         let days = (t.expires_ms - now_ms) / 86_400_000;
-        let mut head = vec![if i == row { Span::raw(" ▌").fg(ACCENT) } else { Span::raw("  ") }, Span::raw(t.name.clone()).bold()];
+        let mut head =
+            vec![if i == row { Span::raw(" ▌").fg(ACCENT) } else { Span::raw("  ") }, Span::raw(t.name.clone()).bold()];
         let left = Span::raw(format!("   token expires in {days} d{}", if t.expiry_set { "" } else { " (estimated)" }));
         head.push(if days < 30 { left.fg(Color::Red) } else { left.dim() });
         if !t.default_model.is_empty() {
@@ -647,7 +761,9 @@ fn accounts(f: &mut Frame, area: Rect, s: &State, now_ms: i64) {
         }
         lines.push(Line::from(head));
         if t.usage_ms > 0 {
-            for (label, pct, resets) in [("5 hours", t.five_hour_pct, t.five_hour_resets_s), ("7 days ", t.seven_day_pct, t.seven_day_resets_s)] {
+            for (label, pct, resets) in
+                [("5 hours", t.five_hour_pct, t.five_hour_resets_s), ("7 days ", t.seven_day_pct, t.seven_day_resets_s)]
+            {
                 let mut l = vec![Span::raw(format!("    {label}  "))];
                 match pct {
                     Some(p) => {
@@ -692,13 +808,18 @@ fn stats(f: &mut Frame, area: Rect, s: &State) {
     };
     lines.push(Line::from(""));
     lines.push(
-        Line::from(format!("   {:<26} {:>5} {:>6} {:>9} {:>11} {:>7} {:>7}", "", "sess", "turns", "active", "turn p50/90", "output", "in")).dim(),
+        Line::from(format!(
+            "   {:<26} {:>5} {:>6} {:>9} {:>11} {:>7} {:>7}",
+            "", "sess", "turns", "active", "turn p50/90", "output", "in"
+        ))
+        .dim(),
     );
     let row = st.row.min(d.groups.len().saturating_sub(1));
     let line = |g: &saarthi_core::StatsGroupInfo, name: &str| {
         let mut name = name.to_string();
         if name.chars().count() > 26 {
-            name = format!("…{}", name.chars().rev().take(25).collect::<Vec<_>>().into_iter().rev().collect::<String>());
+            name =
+                format!("…{}", name.chars().rev().take(25).collect::<Vec<_>>().into_iter().rev().collect::<String>());
         }
         format!(
             "{:<26} {:>5} {:>6} {:>9} {:>11} {:>7} {:>7}",
@@ -728,7 +849,14 @@ fn stats(f: &mut Frame, area: Rect, s: &State) {
         let pct = |part: u64| (part * 100).checked_div(g.output).unwrap_or(0);
         let split = |v: &[saarthi_core::StatsSplitInfo]| {
             v.iter()
-                .map(|x| format!("{} {}% ({})", if x.key.is_empty() { "?" } else { x.key.trim_start_matches("claude-") }, pct(x.output), amount(x.output)))
+                .map(|x| {
+                    format!(
+                        "{} {}% ({})",
+                        if x.key.is_empty() { "?" } else { x.key.trim_start_matches("claude-") },
+                        pct(x.output),
+                        amount(x.output)
+                    )
+                })
                 .collect::<Vec<_>>()
                 .join(" · ")
         };
@@ -797,7 +925,14 @@ fn accounts_line(s: &State, now_ms: i64) -> Line<'static> {
             }
         };
         if t.usage_ms > 0 {
-            spans.push(Span::raw(format!(" 5h {} · 7d {}", window(t.five_hour_pct, t.five_hour_resets_s), window(t.seven_day_pct, t.seven_day_resets_s))).dim());
+            spans.push(
+                Span::raw(format!(
+                    " 5h {} · 7d {}",
+                    window(t.five_hour_pct, t.five_hour_resets_s),
+                    window(t.seven_day_pct, t.seven_day_resets_s)
+                ))
+                .dim(),
+            );
         }
         let days = (t.expires_ms - now_ms) / 86_400_000;
         let left = Span::raw(format!(" · {days}d left"));
@@ -819,27 +954,43 @@ fn until(ms: i64) -> String {
 fn keys_line(s: &State) -> String {
     let keys = match s.mode() {
         Mode::Normal => match s.tab {
-            Tab::Agents if s.preview_focus => " ↑↓ PgUp PgDn scroll the preview · Home End · y copy the latest reply · V select · ⏎ open · ← h esc back · ? keys",
-            Tab::Agents => " ↑↓ move · ⏎ open · → preview · p prompt · t account · a/d answer · i interrupt · x end · n new · f filter · ? keys",
-            Tab::History => " ↑↓ move · ⏎ open · / search · m machine · R resume · D delete · r reload · 1-4 tabs · q quit",
-            Tab::Machines => " ↑↓ move · ⏎ its health · w keep awake on/off · a default account · r reload · 1-4 tabs · q quit",
+            Tab::Agents if s.preview_focus => {
+                " ↑↓ PgUp PgDn scroll the preview · Home End · y copy the latest reply · V select · ⏎ open · ← h esc back · ? keys"
+            }
+            Tab::Agents => {
+                " ↑↓ move · ⏎ open · → preview · p prompt · t account · a/d answer · i interrupt · x end · n new · f filter · ? keys"
+            }
+            Tab::History => {
+                " ↑↓ move · ⏎ open · / search · m machine · R resume · D delete · r reload · 1-4 tabs · q quit"
+            }
+            Tab::Machines => {
+                " ↑↓ move · ⏎ its health · w keep awake on/off · a default account · r reload · 1-4 tabs · q quit"
+            }
             Tab::Accounts => " ↑↓ move · e token expiry · m default model · r reload · 1-5 tabs · q quit",
             Tab::Stats => " ↑↓ a group · g group by · t period · r reload · 1-5 tabs · q quit",
         },
         Mode::Input { .. } => " type, ctrl-j new line, ⏎ send, esc cancel",
         Mode::Model { .. } => " ↑↓ model  ←→ effort  ⏎ switch  esc cancel",
         Mode::Account { .. } => " ↑↓ pick  ⏎ move it there, from its next request  esc cancel",
-        Mode::Tasks { .. } if s.sheet_focus => " ↑↓ PgUp PgDn scroll the detail  y copy the command  V select  ← h esc back to the list",
-        Mode::Tasks { .. } => " ↑↓ pick  ⏎ its output  → its detail  y copy the command  V select  s stop it  e whole command  esc back",
+        Mode::Tasks { .. } if s.sheet_focus => {
+            " ↑↓ PgUp PgDn scroll the detail  y copy the command  V select  ← h esc back to the list"
+        }
+        Mode::Tasks { .. } => {
+            " ↑↓ pick  ⏎ its output  → its detail  y copy the command  V select  s stop it  e whole command  esc back"
+        }
         Mode::Resume { .. } => " ←→ account  type a prompt (or none: idle)  ⏎ resume  esc cancel",
         Mode::ConfirmDelete { .. } => " y delete it, anything else cancels",
         Mode::DefaultAccount { .. } | Mode::AccountModel { .. } => " ↑↓ pick  ⏎ set  esc cancel",
         Mode::Filter { pick: Some(_), .. } => " type to narrow  ↑↓ PgUp PgDn pick  ⏎ set it  ctrl-l clear  esc back",
         Mode::Filter { .. } => " ↑↓ field  ⏎ its values  ⌫ any  c clear all  esc done",
-        Mode::Output { .. } => " ↑↓ PgUp PgDn scroll  Home End  r again  s stop it  e whole command  y copy  V select  esc back",
+        Mode::Output { .. } => {
+            " ↑↓ PgUp PgDn scroll  Home End  r again  s stop it  e whole command  y copy  V select  esc back"
+        }
         Mode::Select { .. } => " ↑↓ PgUp PgDn Home End extend the selection  y or ⏎ copy it  esc cancel",
         Mode::ConfirmKill { .. } => " y end it, anything else cancels",
-        Mode::Answer { .. } => " ↑↓ move · a number picks · space ticks (multi) · type on the last · ⏎ next / send · esc cancel",
+        Mode::Answer { .. } => {
+            " ↑↓ move · a number picks · space ticks (multi) · type on the last · ⏎ next / send · esc cancel"
+        }
         Mode::New(_) => " tab/↑↓ field  ←→ change  type to edit  ⏎ start  esc cancel",
         Mode::Help { .. } => " ↑↓ PgUp PgDn Home End scroll · esc, ? or q close",
     };
@@ -848,92 +999,134 @@ fn keys_line(s: &State) -> String {
 
 /// Every key the terminal app takes, by where it takes it (phase PHS-20261214-rk9bm8 item 6).
 const HELP: &[(&str, &[(&str, &str)])] = &[
-    ("Anywhere", &[
-        ("1-5, tab", "Agents, History, Machines, Accounts, Stats; shift+tab back"),
-        ("n", "start a session: machine, folder (made if missing), prompt, model, permissions, account"),
-        ("r", "reload (on Stats: ask for the numbers again)"),
-        ("?", "these keys; in an open session, with its box empty"),
-        ("q, ctrl-c, ctrl-q", "quit"),
-    ]),
-    ("Agents", &[
-        ("↑↓, j k", "move between requests and sessions"),
-        ("⏎", "open the session (a request: its session, where the box asks it)"),
-        ("a / d", "allow or answer, or deny, the request (or the session's first)"),
-        ("p", "send the session a prompt"),
-        ("i / x", "interrupt it / end it (asks first)"),
-        ("L", "label it: key=value sets one, -key takes it off"),
-        ("f", "filter: machine, launcher, repository, label; ⏎ on one lists its values, typing narrows them"),
-        ("v", "hide or show the preview of the session under the cursor"),
-        ("→, l", "the preview has the keys: ↑↓ PgUp PgDn Home End scroll its conversation, y copies Claude's latest reply, V selects lines to copy, ← h esc back"),
-        ("t", "move the session to another of the hub's accounts, from its next request (as ctrl-t in it)"),
-    ]),
-    ("History", &[
-        ("↑↓, PgUp PgDn", "move; past the last loads older sessions"),
-        ("⏎", "read the session in full (a prompt in an ended one resumes it)"),
-        ("/", "search every session; esc back to the list"),
-        ("f", "filter: machine, launcher, repository, label; ⏎ on one lists its values, typing narrows them"),
-        ("m", "one machine, the next, then all"),
-        ("R", "resume an ended session: ←→ its account, a prompt or none, ⏎"),
-        ("F", "fork the session onto a machine, this or another"),
-        ("L", "label the session"),
-        ("D", "delete an ended session from the hub, after a y"),
-    ]),
-    ("Machines", &[
-        ("↑↓, j k", "a machine"),
-        ("⏎", "fetch its health again"),
-        ("w", "keep-awake on or off"),
-        ("a", "the account its sessions start under"),
-    ]),
-    ("Accounts", &[
-        ("↑↓, j k", "an account"),
-        ("e", "the day its token expires (YYYY-MM-DD, or clear)"),
-        ("m", "the model its sessions start on"),
-    ]),
-    ("Stats", &[
-        ("↑↓, j k", "a group, shown in full under the table"),
-        ("g", "group by project, account, model, machine, folder, launcher"),
-        ("t", "the period: 7, 30, 90 days, all time"),
-    ]),
-    ("An open session", &[
-        ("typing", "goes into the prompt box; ⏎ sends it, ctrl-j a new line, ctrl-w deletes a word"),
-        ("esc", "back to the dashboard, what is typed kept as the draft"),
-        ("ctrl-l", "clear what is typed"),
-        ("tab", "with the box empty, take the prompt Claude Code suggests"),
-        ("⏎", "with the box empty, fold or open the row under the cursor"),
-        ("↑↓", "a row; through a row taller than the window, a line"),
-        ("PgUp PgDn", "ten rows · Home the top (older lines come in) · End the end"),
-        ("ctrl-p / ctrl-n", "your previous or next prompt"),
-        ("ctrl-c", "interrupt Claude (a terminal session needs saarthi run)"),
-        ("ctrl-x", "end the session, after a y"),
-        ("ctrl-e", "edit the prompt in $VISUAL or $EDITOR; the box is kept on the hub as the session's draft"),
-        ("ctrl-y", "copy the row under the cursor: a prompt, a reply as written, a tool call with what it returned"),
-        ("ctrl-v", "select lines to copy, from the row under the cursor"),
-        ("ctrl-o", "the model it replies with, ↑↓, and its thinking effort, ←→"),
-        ("shift+tab", "the next permission mode: accept edits, plan, auto, ask"),
-        ("ctrl-t", "the hub's account it runs under, from its next request"),
-        ("ctrl-f", "fork it onto a machine, this or another"),
-        ("ctrl-b", "its background shells: ↑↓ pick, ⏎ what one wrote (r again, s stop), → its detail to scroll, y copy its command, V select, e the whole command, esc back"),
-        ("ctrl-u / ctrl-k", "send the first queued prompt now / drop it"),
-    ]),
-    ("A request or a question", &[
-        ("↑↓, 1 2, y n", "choose; ⏎ decides (No asks what to tell Claude)"),
-        ("a number", "pick an answer; space ticks one of a multi-select"),
-        ("typing", "on Type your own answer: the answer; ⏎ moves on and sends after the last"),
-    ]),
-    ("Copying", &[
-        ("y", "in the preview: Claude's latest reply; in the shells sheet: the command; over a shell's output: all of it"),
-        ("V", "select lines from the preview, a shell or its output (ctrl-v in an open session)"),
-        ("↑↓ PgUp PgDn", "in a selection: extend it; y or ⏎ copies, esc cancels"),
-        ("", "copied by the terminal's clipboard (OSC 52), through ssh and tmux; tmux needs set-clipboard on"),
-    ]),
-    ("Forms and filters", &[
-        ("tab, ↑↓", "the next or previous field"),
-        ("←→", "change a choice in a form"),
-        ("⏎", "on a filter's field: its values; typing narrows them, ↑↓ picks, ⏎ sets"),
-        ("backspace", "a filter's field back to any; in text, delete"),
-        ("c", "in a filter: clear it all"),
-        ("⏎ / esc", "start or send / cancel"),
-    ]),
+    (
+        "Anywhere",
+        &[
+            ("1-5, tab", "Agents, History, Machines, Accounts, Stats; shift+tab back"),
+            ("n", "start a session: machine, folder (made if missing), prompt, model, permissions, account"),
+            ("r", "reload (on Stats: ask for the numbers again)"),
+            ("?", "these keys; in an open session, with its box empty"),
+            ("q, ctrl-c, ctrl-q", "quit"),
+        ],
+    ),
+    (
+        "Agents",
+        &[
+            ("↑↓, j k", "move between requests and sessions"),
+            ("⏎", "open the session (a request: its session, where the box asks it)"),
+            ("a / d", "allow or answer, or deny, the request (or the session's first)"),
+            ("p", "send the session a prompt"),
+            ("i / x", "interrupt it / end it (asks first)"),
+            ("L", "label it: key=value sets one, -key takes it off"),
+            ("f", "filter: machine, launcher, repository, label; ⏎ on one lists its values, typing narrows them"),
+            ("v", "hide or show the preview of the session under the cursor"),
+            (
+                "→, l",
+                "the preview has the keys: ↑↓ PgUp PgDn Home End scroll its conversation, y copies Claude's latest reply, V selects lines to copy, ← h esc back",
+            ),
+            ("t", "move the session to another of the hub's accounts, from its next request (as ctrl-t in it)"),
+        ],
+    ),
+    (
+        "History",
+        &[
+            ("↑↓, PgUp PgDn", "move; past the last loads older sessions"),
+            ("⏎", "read the session in full (a prompt in an ended one resumes it)"),
+            ("/", "search every session; esc back to the list"),
+            ("f", "filter: machine, launcher, repository, label; ⏎ on one lists its values, typing narrows them"),
+            ("m", "one machine, the next, then all"),
+            ("R", "resume an ended session: ←→ its account, a prompt or none, ⏎"),
+            ("F", "fork the session onto a machine, this or another"),
+            ("L", "label the session"),
+            ("D", "delete an ended session from the hub, after a y"),
+        ],
+    ),
+    (
+        "Machines",
+        &[
+            ("↑↓, j k", "a machine"),
+            ("⏎", "fetch its health again"),
+            ("w", "keep-awake on or off"),
+            ("a", "the account its sessions start under"),
+        ],
+    ),
+    (
+        "Accounts",
+        &[
+            ("↑↓, j k", "an account"),
+            ("e", "the day its token expires (YYYY-MM-DD, or clear)"),
+            ("m", "the model its sessions start on"),
+        ],
+    ),
+    (
+        "Stats",
+        &[
+            ("↑↓, j k", "a group, shown in full under the table"),
+            ("g", "group by project, account, model, machine, folder, launcher"),
+            ("t", "the period: 7, 30, 90 days, all time"),
+        ],
+    ),
+    (
+        "An open session",
+        &[
+            ("typing", "goes into the prompt box; ⏎ sends it, ctrl-j a new line, ctrl-w deletes a word"),
+            ("esc", "back to the dashboard, what is typed kept as the draft"),
+            ("ctrl-l", "clear what is typed"),
+            ("tab", "with the box empty, take the prompt Claude Code suggests"),
+            ("⏎", "with the box empty, fold or open the row under the cursor"),
+            ("↑↓", "a row; through a row taller than the window, a line"),
+            ("PgUp PgDn", "ten rows · Home the top (older lines come in) · End the end"),
+            ("ctrl-p / ctrl-n", "your previous or next prompt"),
+            ("ctrl-c", "interrupt Claude (a terminal session needs saarthi run)"),
+            ("ctrl-x", "end the session, after a y"),
+            ("ctrl-e", "edit the prompt in $VISUAL or $EDITOR; the box is kept on the hub as the session's draft"),
+            (
+                "ctrl-y",
+                "copy the row under the cursor: a prompt, a reply as written, a tool call with what it returned",
+            ),
+            ("ctrl-v", "select lines to copy, from the row under the cursor"),
+            ("ctrl-o", "the model it replies with, ↑↓, and its thinking effort, ←→"),
+            ("shift+tab", "the next permission mode: accept edits, plan, auto, ask"),
+            ("ctrl-t", "the hub's account it runs under, from its next request"),
+            ("ctrl-f", "fork it onto a machine, this or another"),
+            (
+                "ctrl-b",
+                "its background shells: ↑↓ pick, ⏎ what one wrote (r again, s stop), → its detail to scroll, y copy its command, V select, e the whole command, esc back",
+            ),
+            ("ctrl-u / ctrl-k", "send the first queued prompt now / drop it"),
+        ],
+    ),
+    (
+        "A request or a question",
+        &[
+            ("↑↓, 1 2, y n", "choose; ⏎ decides (No asks what to tell Claude)"),
+            ("a number", "pick an answer; space ticks one of a multi-select"),
+            ("typing", "on Type your own answer: the answer; ⏎ moves on and sends after the last"),
+        ],
+    ),
+    (
+        "Copying",
+        &[
+            (
+                "y",
+                "in the preview: Claude's latest reply; in the shells sheet: the command; over a shell's output: all of it",
+            ),
+            ("V", "select lines from the preview, a shell or its output (ctrl-v in an open session)"),
+            ("↑↓ PgUp PgDn", "in a selection: extend it; y or ⏎ copies, esc cancels"),
+            ("", "copied by the terminal's clipboard (OSC 52), through ssh and tmux; tmux needs set-clipboard on"),
+        ],
+    ),
+    (
+        "Forms and filters",
+        &[
+            ("tab, ↑↓", "the next or previous field"),
+            ("←→", "change a choice in a form"),
+            ("⏎", "on a filter's field: its values; typing narrows them, ↑↓ picks, ⏎ sets"),
+            ("backspace", "a filter's field back to any; in text, delete"),
+            ("c", "in a filter: clear it all"),
+            ("⏎ / esc", "start or send / cancel"),
+        ],
+    ),
 ];
 
 /// The keys, the section for where the person is first, the rest after, scrolled.
@@ -960,13 +1153,24 @@ fn help(f: &mut Frame, s: &State, scroll: u16) {
         }
         lines.push(Line::from(head));
         for (key, what) in keys.iter() {
-            lines.push(Line::from(vec![Span::raw(format!("  {key:<width$}  ")).fg(ACCENT), Span::raw((*what).to_string())]));
+            lines.push(Line::from(vec![
+                Span::raw(format!("  {key:<width$}  ")).fg(ACCENT),
+                Span::raw((*what).to_string()),
+            ]));
         }
         lines.push(Line::from(""));
     }
     let area = f.area();
-    let area = Rect { x: area.x + 2, y: area.y + 1, width: area.width.saturating_sub(4), height: area.height.saturating_sub(3) };
-    let block = Block::bordered().border_type(BorderType::Rounded).title(" Keys ").title_bottom(Line::from(" ↑↓ PgUp PgDn scroll · esc, ? or q close ").dim());
+    let area = Rect {
+        x: area.x + 2,
+        y: area.y + 1,
+        width: area.width.saturating_sub(4),
+        height: area.height.saturating_sub(3),
+    };
+    let block = Block::bordered()
+        .border_type(BorderType::Rounded)
+        .title(" Keys ")
+        .title_bottom(Line::from(" ↑↓ PgUp PgDn scroll · esc, ? or q close ").dim());
     let inner = block.inner(area);
     // Rows the lines take once wrapped at words, as the paragraph wraps them, so the last
     // stays reachable and no further.
@@ -1040,17 +1244,15 @@ fn overlay(f: &mut Frame, s: &State, now_ms: i64) {
             }
             if let Purpose::Labels { node, session } = purpose {
                 let have = s.labels_of(node, session);
-                lines.push(Line::from(if have.is_empty() { "none yet".to_string() } else { format!("now: {have}") }).dim());
+                lines.push(
+                    Line::from(if have.is_empty() { "none yet".to_string() } else { format!("now: {have}") }).dim(),
+                );
             }
             let h = lines.len() as u16 + 2;
             popup(f, title, lines, 70, h.min(14));
         }
         Mode::ConfirmKill { node, session } => {
-            let name = s
-                .sessions
-                .get(&(node.clone(), session.clone()))
-                .map(|x| x.cwd.clone())
-                .unwrap_or_default();
+            let name = s.sessions.get(&(node.clone(), session.clone())).map(|x| x.cwd.clone()).unwrap_or_default();
             popup(
                 f,
                 "End this session?",
@@ -1063,7 +1265,8 @@ fn overlay(f: &mut Frame, s: &State, now_ms: i64) {
         Mode::Answer { .. } if s.screen.is_some() => {}
         Mode::Answer { questions, at, cursor, picks, own, .. } => {
             let width = 80.min(f.area().width.saturating_sub(4));
-            let lines = super::session::question_lines(questions, *at, *cursor, picks, own, width.saturating_sub(2) as usize);
+            let lines =
+                super::session::question_lines(questions, *at, *cursor, picks, own, width.saturating_sub(2) as usize);
             let height = lines.len() as u16 + 2;
             popup(f, "Claude asks", lines, width, height);
         }
@@ -1127,7 +1330,12 @@ fn overlay(f: &mut Frame, s: &State, now_ms: i64) {
             popup(
                 f,
                 "Delete this session?",
-                vec![Line::from(title), Line::from(""), Line::from("The hub forgets it for good; Claude Code's own transcript on its machine stays.").dim(), Line::from("y deletes it; any other key keeps it").dim()],
+                vec![
+                    Line::from(title),
+                    Line::from(""),
+                    Line::from("The hub forgets it for good; Claude Code's own transcript on its machine stays.").dim(),
+                    Line::from("y deletes it; any other key keeps it").dim(),
+                ],
                 70,
                 8,
             );
@@ -1138,7 +1346,8 @@ fn overlay(f: &mut Frame, s: &State, now_ms: i64) {
                 let now = s.filter_field(i, *history);
                 let set = s.picked(i, *history, "").into_iter().find(|c| c.0 == now);
                 let label = set.as_ref().map(|c| c.1.clone()).unwrap_or_else(|| now.clone());
-                let mut spans = vec![Span::raw(format!("{} {name:<12}", if i == *field { "▸" } else { " " })), Span::raw(label)];
+                let mut spans =
+                    vec![Span::raw(format!("{} {name:<12}", if i == *field { "▸" } else { " " })), Span::raw(label)];
                 if let Some(Some(n)) = set.map(|c| c.2) {
                     spans.push(Span::raw(format!("  keeps {n}")).dim());
                 }
@@ -1153,7 +1362,8 @@ fn overlay(f: &mut Frame, s: &State, now_ms: i64) {
                     lines.push(Line::from(vec![Span::raw("  find ").dim(), Span::raw(format!("{}▏", p.query))]));
                     let start = p.at.saturating_sub(super::state::PICK_ROWS - 1);
                     for (k, c) in choices.iter().enumerate().skip(start).take(super::state::PICK_ROWS) {
-                        let mut spans = vec![Span::raw(if k == p.at { "  ▸ " } else { "    " }), Span::raw(c.1.clone())];
+                        let mut spans =
+                            vec![Span::raw(if k == p.at { "  ▸ " } else { "    " }), Span::raw(c.1.clone())];
                         if c.1 != c.0 && !c.0.is_empty() && c.0 != saarthi_core::lists::YOU {
                             spans.push(Span::raw(format!("  {}", c.0)).dim());
                         }
@@ -1168,12 +1378,15 @@ fn overlay(f: &mut Frame, s: &State, now_ms: i64) {
                         lines.push(Line::from(format!("    … {after} more: type to narrow")).dim());
                     }
                     if choices.is_empty() {
-                        lines.push(Line::from(match *field {
-                            2 if !p.query.trim().is_empty() => "    nothing listed has it: ⏎ sets it as typed",
-                            3 if p.query.contains('=') => "    nothing listed has it: ⏎ sets it as typed",
-                            3 => "    nothing listed: a label is typed as key=value",
-                            _ => "    nothing listed has it",
-                        }).dim());
+                        lines.push(
+                            Line::from(match *field {
+                                2 if !p.query.trim().is_empty() => "    nothing listed has it: ⏎ sets it as typed",
+                                3 if p.query.contains('=') => "    nothing listed has it: ⏎ sets it as typed",
+                                3 => "    nothing listed: a label is typed as key=value",
+                                _ => "    nothing listed has it",
+                            })
+                            .dim(),
+                        );
                     }
                 }
                 None if *history => {
@@ -1209,8 +1422,16 @@ fn overlay(f: &mut Frame, s: &State, now_ms: i64) {
             // The shells, running first, and the one under the cursor in full beside them.
             let tasks = s.tasks(node, session);
             let area = f.area();
-            let area = Rect { x: area.x + 2, y: area.y + 1, width: area.width.saturating_sub(4), height: area.height.saturating_sub(3) };
-            let block = Block::bordered().border_type(BorderType::Rounded).title(format!(" Background shells · {} running ", tasks.iter().filter(|t| t.status == "running").count()));
+            let area = Rect {
+                x: area.x + 2,
+                y: area.y + 1,
+                width: area.width.saturating_sub(4),
+                height: area.height.saturating_sub(3),
+            };
+            let block = Block::bordered().border_type(BorderType::Rounded).title(format!(
+                " Background shells · {} running ",
+                tasks.iter().filter(|t| t.status == "running").count()
+            ));
             let inner = block.inner(area);
             f.render_widget(Clear, area);
             f.render_widget(block, area);
@@ -1224,11 +1445,17 @@ fn overlay(f: &mut Frame, s: &State, now_ms: i64) {
                 .iter()
                 .enumerate()
                 .map(|(k, t)| {
-                    let what = own_description(t).map(str::to_string).unwrap_or_else(|| t.command.lines().next().unwrap_or(&t.description).to_string());
+                    let what = own_description(t)
+                        .map(str::to_string)
+                        .unwrap_or_else(|| t.command.lines().next().unwrap_or(&t.description).to_string());
                     let (mark, color) = task_mark(&t.status);
                     let took = task_took(t, now_ms);
                     let room = row_w.saturating_sub(took.chars().count() + 4);
-                    let what: String = if what.chars().count() > room { format!("{}…", what.chars().take(room.saturating_sub(1)).collect::<String>()) } else { what };
+                    let what: String = if what.chars().count() > room {
+                        format!("{}…", what.chars().take(room.saturating_sub(1)).collect::<String>())
+                    } else {
+                        what
+                    };
                     let line = Line::from(vec![
                         Span::raw(if k == *at { "▸ " } else { "  " }),
                         Span::raw(format!("{mark} ")).fg(color),
@@ -1241,9 +1468,10 @@ fn overlay(f: &mut Frame, s: &State, now_ms: i64) {
             f.render_widget(Paragraph::new(rows), list_area);
             if let Some(t) = tasks.get((*at).min(tasks.len().saturating_sub(1))) {
                 let (mark, color) = task_mark(&t.status);
-                let mut lines = vec![
-                    Line::from(vec![Span::raw(format!("{mark} {}", t.status)).fg(color).bold(), Span::raw(format!(" · {}", task_took(t, now_ms))).dim()]),
-                ];
+                let mut lines = vec![Line::from(vec![
+                    Span::raw(format!("{mark} {}", t.status)).fg(color).bold(),
+                    Span::raw(format!(" · {}", task_took(t, now_ms))).dim(),
+                ])];
                 if let Some(d) = own_description(t) {
                     lines.push(Line::from(d.to_string()));
                 }
@@ -1261,10 +1489,25 @@ fn overlay(f: &mut Frame, s: &State, now_ms: i64) {
                 }
                 lines.push(Line::from(""));
                 lines.push(Line::from(format!("started {} · {} {}", ago(t.started_ms, now_ms), t.kind, t.id)).dim());
-                lines.push(Line::from(if t.status == "running" { "⏎ what it writes, as it writes · s stop it" } else { "⏎ what it wrote" }).dim());
-                lines.push(Line::from(if s.sheet_focus { "↑↓ scroll · y copy the command · V select · ← back" } else { "→ into this pane · y copy the command · V select" }).dim());
+                lines.push(
+                    Line::from(if t.status == "running" {
+                        "⏎ what it writes, as it writes · s stop it"
+                    } else {
+                        "⏎ what it wrote"
+                    })
+                    .dim(),
+                );
+                lines.push(
+                    Line::from(if s.sheet_focus {
+                        "↑↓ scroll · y copy the command · V select · ← back"
+                    } else {
+                        "→ into this pane · y copy the command · V select"
+                    })
+                    .dim(),
+                );
                 let border = if s.sheet_focus { Style::new().fg(ACCENT) } else { Style::new().dim() };
-                let detail = Block::default().borders(Borders::LEFT).border_style(border).padding(Padding::horizontal(1));
+                let detail =
+                    Block::default().borders(Borders::LEFT).border_style(border).padding(Padding::horizontal(1));
                 let inner = detail.inner(detail_area);
                 f.render_widget(detail, detail_area);
                 // The shell's details on top, at most half the pane; what it wrote below them,
@@ -1277,9 +1520,13 @@ fn overlay(f: &mut Frame, s: &State, now_ms: i64) {
                 let key = (node.clone(), session.clone(), t.id.clone());
                 let mut out: Vec<Line> = vec![Line::from("")];
                 match s.sheet_output.as_ref().filter(|(k, _)| *k == key) {
-                    Some((_, text)) if text.trim().is_empty() => out.push(Line::from("it has written nothing yet").dim()),
+                    Some((_, text)) if text.trim().is_empty() => {
+                        out.push(Line::from("it has written nothing yet").dim())
+                    }
                     Some((_, text)) => {
-                        out.push(Line::from(if t.status == "running" { "what it writes" } else { "what it wrote" }).dim());
+                        out.push(
+                            Line::from(if t.status == "running" { "what it writes" } else { "what it wrote" }).dim(),
+                        );
                         // long lines cut to the pane, so its end is where the drawing ends
                         out.extend(text.lines().map(|l| Line::from(fold(l, w, 1).0.concat())));
                     }
@@ -1307,8 +1554,13 @@ fn overlay(f: &mut Frame, s: &State, now_ms: i64) {
                 .take(rows)
                 .map(|(k, l)| {
                     let cut = l.chars().count() > room;
-                    let text: String = if cut { format!("{}…", l.chars().take(room.saturating_sub(1)).collect::<String>()) } else { l.clone() };
-                    let line = Line::from(vec![Span::raw(if k == *at { "▸ " } else { "  " }).fg(ACCENT), Span::raw(text)]);
+                    let text: String = if cut {
+                        format!("{}…", l.chars().take(room.saturating_sub(1)).collect::<String>())
+                    } else {
+                        l.clone()
+                    };
+                    let line =
+                        Line::from(vec![Span::raw(if k == *at { "▸ " } else { "  " }).fg(ACCENT), Span::raw(text)]);
                     if (from..=to).contains(&k) { line.bg(SELECTED).bold() } else { line }
                 })
                 .collect();
@@ -1321,7 +1573,15 @@ fn overlay(f: &mut Frame, s: &State, now_ms: i64) {
             let all: Vec<&str> = text.lines().collect();
             let t = s.tasks(node, session).into_iter().find(|t| &t.id == task);
             let head = match &t {
-                Some(t) if s.shell_whole => 1 + fold(if t.command.is_empty() { &t.description } else { &t.command }, w.saturating_sub(2) as usize, usize::MAX).0.len(),
+                Some(t) if s.shell_whole => {
+                    1 + fold(
+                        if t.command.is_empty() { &t.description } else { &t.command },
+                        w.saturating_sub(2) as usize,
+                        usize::MAX,
+                    )
+                    .0
+                    .len()
+                }
                 Some(_) => 2,
                 None => 0,
             };
@@ -1331,12 +1591,15 @@ fn overlay(f: &mut Frame, s: &State, now_ms: i64) {
             if let Some(t) = &t {
                 let (mark, color) = task_mark(&t.status);
                 let live = if t.status == "running" { " · following" } else { "" };
-                lines.push(Line::from(Span::raw(format!("{mark} {} · {}{live}", t.status, task_took(t, now_ms)))).fg(color));
+                lines.push(
+                    Line::from(Span::raw(format!("{mark} {} · {}{live}", t.status, task_took(t, now_ms)))).fg(color),
+                );
                 // The command on a line, whole with `e` (item 11).
                 let cmd = if t.command.is_empty() { &t.description } else { &t.command };
                 // room kept on a folded line for the hint after it
                 let room = w.saturating_sub(2) as usize;
-                let (cmd, cut) = if s.shell_whole { fold(cmd, room, usize::MAX) } else { fold(cmd, room.saturating_sub(10), 1) };
+                let (cmd, cut) =
+                    if s.shell_whole { fold(cmd, room, usize::MAX) } else { fold(cmd, room.saturating_sub(10), 1) };
                 let n = cmd.len();
                 for (k, l) in cmd.into_iter().enumerate() {
                     let mut spans = vec![Span::raw(l).fg(ACCENT)];
@@ -1352,7 +1615,11 @@ fn overlay(f: &mut Frame, s: &State, now_ms: i64) {
             }
             let name = t.as_ref().and_then(|t| own_description(t)).map(str::to_string).unwrap_or_else(|| task.clone());
             let room = w.saturating_sub(16) as usize;
-            let name = if name.chars().count() > room { format!("{}…", name.chars().take(room.saturating_sub(1)).collect::<String>()) } else { name };
+            let name = if name.chars().count() > room {
+                format!("{}…", name.chars().take(room.saturating_sub(1)).collect::<String>())
+            } else {
+                name
+            };
             let title = if *truncated { format!("{name} · its end") } else { name };
             popup(f, &title, lines, w, h);
         }
@@ -1366,9 +1633,28 @@ fn overlay(f: &mut Frame, s: &State, now_ms: i64) {
             let fields: [(&str, String, bool); FORM_FIELDS] = [
                 ("Node", node.name.clone(), true),
                 ("Directory", form.cwd.clone(), false),
-                ("Prompt", if form.prompt.is_empty() && form.field != 2 { "(none: starts idle)".into() } else { form.prompt.clone() }, false),
-                ("Model", model_label(&s.model_choices(&super::state::form_account(node, &accounts, form.account)), form.model), true),
-                ("Permissions", if form.fork.is_some() { "as it ran".into() } else { MODES[form.mode].0.to_string() }, form.fork.is_none()),
+                (
+                    "Prompt",
+                    if form.prompt.is_empty() && form.field != 2 {
+                        "(none: starts idle)".into()
+                    } else {
+                        form.prompt.clone()
+                    },
+                    false,
+                ),
+                (
+                    "Model",
+                    model_label(
+                        &s.model_choices(&super::state::form_account(node, &accounts, form.account)),
+                        form.model,
+                    ),
+                    true,
+                ),
+                (
+                    "Permissions",
+                    if form.fork.is_some() { "as it ran".into() } else { MODES[form.mode].0.to_string() },
+                    form.fork.is_none(),
+                ),
                 ("Account", account, true),
             ];
             let mut lines = Vec::new();
@@ -1380,13 +1666,16 @@ fn overlay(f: &mut Frame, s: &State, now_ms: i64) {
                     _ => value,
                 };
                 let style = if on { Style::new().fg(ACCENT).add_modifier(Modifier::BOLD) } else { Style::new() };
-                lines.push(Line::from(vec![
-                    Span::raw(format!("{label:>12}  ")).dim(),
-                    Span::styled(value, style),
-                ]));
+                lines.push(Line::from(vec![Span::raw(format!("{label:>12}  ")).dim(), Span::styled(value, style)]));
             }
             lines.push(Line::from(""));
-            lines.push(Line::from(format!("Under {}", node.spawn_roots.iter().map(|r| home(r)).collect::<Vec<_>>().join(" or "))).dim());
+            lines.push(
+                Line::from(format!(
+                    "Under {}",
+                    node.spawn_roots.iter().map(|r| home(r)).collect::<Vec<_>>().join(" or ")
+                ))
+                .dim(),
+            );
             if MODES[form.mode].1 == "bypassPermissions" {
                 lines.push(Line::from("Every tool runs without asking.").fg(Color::Red));
             }
@@ -1446,9 +1735,7 @@ fn popup(f: &mut Frame, title: &str, lines: Vec<Line>, width: u16, height: u16) 
         height: h,
     };
     f.render_widget(Clear, rect);
-    let p = Paragraph::new(lines)
-        .wrap(Wrap { trim: false })
-        .block(block(title, true));
+    let p = Paragraph::new(lines).wrap(Wrap { trim: false }).block(block(title, true));
     f.render_widget(p, rect);
 }
 
@@ -1456,7 +1743,9 @@ fn popup(f: &mut Frame, title: &str, lines: Vec<Line>, width: u16, height: u16) 
 fn home(path: &str) -> String {
     let mut parts = path.splitn(4, '/');
     match (parts.next(), parts.next(), parts.next(), parts.next()) {
-        (Some(""), Some("Users" | "home"), Some(_), rest) => format!("~/{}", rest.unwrap_or("")).trim_end_matches('/').to_string(),
+        (Some(""), Some("Users" | "home"), Some(_), rest) => {
+            format!("~/{}", rest.unwrap_or("")).trim_end_matches('/').to_string()
+        }
         _ => path.to_string(),
     }
 }
@@ -1483,7 +1772,8 @@ fn model_lines(choices: &[saarthi_core::models::ModelChoice], at: usize, room: u
         .take(room)
         .map(|(k, c)| {
             let mark = if k == at { "▸" } else { " " };
-            let line = Line::from(vec![Span::raw(format!("{mark} {:<18}", c.label)), Span::raw(c.detail.clone()).dim()]);
+            let line =
+                Line::from(vec![Span::raw(format!("{mark} {:<18}", c.label)), Span::raw(c.detail.clone()).dim()]);
             if k == at { line.fg(ACCENT).bold() } else { line }
         })
         .collect()
@@ -1501,8 +1791,8 @@ fn model_label(choices: &[saarthi_core::models::ModelChoice], at: usize) -> Stri
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use super::super::state::Action;
+    use super::*;
 
     use crate::tui::state::{Key, State};
     use saarthi_proto::control::v1::{ClaudeToken, Node, PendingOnNode, update};
@@ -1518,7 +1808,11 @@ mod tests {
         assert_eq!(lines, vec!["x".repeat(10), format!("{}…", "x".repeat(9))]);
         assert!(cut);
         assert_eq!(fold("a\nb", 10, usize::MAX), (vec!["a".to_string(), "b".to_string()], false));
-        let t = |description: &str| saarthi_proto::event::v1::BackgroundTask { description: description.into(), command: "S=/tmp/x && cd y && make".into(), ..Default::default() };
+        let t = |description: &str| saarthi_proto::event::v1::BackgroundTask {
+            description: description.into(),
+            command: "S=/tmp/x && cd y && make".into(),
+            ..Default::default()
+        };
         assert_eq!(own_description(&t("S=/tmp/x && cd y && make")), None, "the command again");
         assert_eq!(own_description(&t("S=/tmp/x && cd…")), None, "its start");
         assert_eq!(own_description(&t("")), None);
@@ -1600,13 +1894,24 @@ mod tests {
         let mut s = sample();
         // the preview of the session under the cursor, beside the list (item 5)
         let screen = text(&s, 140, 30);
-        for want in ["preview · → scrolls · v hides", "machine   rogue · at a terminal", "account", "! Bash  nix flake check"] {
+        for want in
+            ["preview · → scrolls · v hides", "machine   rogue · at a terminal", "account", "! Bash  nix flake check"]
+        {
             assert!(screen.contains(want), "{want:?} missing from the preview\n{screen}");
         }
         // its conversation, the end of it, once followed (item 12); tab gives it the keys
         let (node, id) = s.selected_session().unwrap();
         let o = saarthi_core::opened::OpenedSession::new(node, id, false, None);
-        let line = |seq: u64, role: saarthi_core::Role, text: &str| saarthi_core::Item { seq, time_ms: seq as i64, role, tool: String::new(), text: text.into(), detail: None, diff: None, error: false };
+        let line = |seq: u64, role: saarthi_core::Role, text: &str| saarthi_core::Item {
+            seq,
+            time_ms: seq as i64,
+            role,
+            tool: String::new(),
+            text: text.into(),
+            detail: None,
+            diff: None,
+            error: false,
+        };
         let mut items = vec![line(1, saarthi_core::Role::User, "first prompt")];
         items.extend((2..60).map(|k| line(k, saarthi_core::Role::Assistant, &format!("reply {k}"))));
         o.view().push(items);
@@ -1614,7 +1919,10 @@ mod tests {
         let draw_it = |t: &mut ratatui::Terminal<ratatui::backend::TestBackend>, s: &State| {
             t.draw(|f| draw(f, s, None, Some(&o), 10 * 60_000)).unwrap();
             let buf = t.backend().buffer().clone();
-            (0..30u16).map(|y| (0..140u16).map(|x| buf[(x, y)].symbol()).collect::<String>()).collect::<Vec<_>>().join("\n")
+            (0..30u16)
+                .map(|y| (0..140u16).map(|x| buf[(x, y)].symbol()).collect::<String>())
+                .collect::<Vec<_>>()
+                .join("\n")
         };
         let screen = draw_it(&mut t, &s);
         assert!(screen.contains("reply 59") && !screen.contains("first prompt"), "the end\n{screen}");
@@ -1632,7 +1940,10 @@ mod tests {
         assert_eq!(s.key(Key::Char('V')), Some(Action::SelectPreview));
         let (lines, starts) = crate::tui::session::conversation_text(&o);
         assert_eq!(lines.first().map(String::as_str), Some("❯ first prompt"));
-        assert!(starts.iter().all(|&k| k >= lines.len() || !lines[k].is_empty()), "a row starts on its text, not the blank before it (T16)");
+        assert!(
+            starts.iter().all(|&k| k >= lines.len() || !lines[k].is_empty()),
+            "a row starts on its text, not the blank before it (T16)"
+        );
         assert_eq!(lines.last().map(String::as_str), Some("reply 59"));
         assert_eq!(starts.len(), o.view().len() as usize);
         s.select("the conversation", lines, usize::MAX);
@@ -1670,7 +1981,10 @@ mod tests {
         assert!(screen.contains("Agents  (here)") && screen.contains("v  "), "{screen}");
         s.key(Key::End);
         let screen = text(&s, 110, 22);
-        assert!(screen.contains("Forms and filters") && !screen.contains("Agents  (here)"), "the end of the list\n{screen}");
+        assert!(
+            screen.contains("Forms and filters") && !screen.contains("Agents  (here)"),
+            "the end of the list\n{screen}"
+        );
         // kept within the list: ↑ answers at once after End (pre-review T11)
         let max = s.help_max.get();
         assert!(max > 0 && s.mode() == &Mode::Help { scroll: max }, "{:?} {max}", s.mode());
@@ -1686,9 +2000,18 @@ mod tests {
         s.no_preview = true;
         let screen = text(&s, 110, 22);
         for want in [
-            "◆ saarthi", "1 Agents", "4 Accounts", "2/3 machines up · 2 live sessions · 1 waiting for you",
-            "── waiting for you", "! Bash  nix flake check", "⏎ open · a allow · d deny", "── working",
-            "◐ saarthi", "saarthi · ghost001 · terminal", "needs you", "work 5h 3% · 7d 37%",
+            "◆ saarthi",
+            "1 Agents",
+            "4 Accounts",
+            "2/3 machines up · 2 live sessions · 1 waiting for you",
+            "── waiting for you",
+            "! Bash  nix flake check",
+            "⏎ open · a allow · d deny",
+            "── working",
+            "◐ saarthi",
+            "saarthi · ghost001 · terminal",
+            "needs you",
+            "work 5h 3% · 7d 37%",
         ] {
             assert!(screen.contains(want), "{want:?} missing from\n{screen}");
         }
@@ -1704,8 +2027,13 @@ mod tests {
         assert!(!screen.contains("labelled") && screen.contains("→ preview"), "{screen}");
         assert_eq!((until(45 * 60_000), until(26 * 3_600_000 + 60_000)), ("45m".to_string(), "1d2h".to_string()));
         // a session's running background shells, on its card and in the counts
-        let shell = |status: &str| saarthi_proto::event::v1::BackgroundTask { id: "b".into(), status: status.into(), ..Default::default() };
-        s.sessions.values_mut().next().unwrap().background_tasks = vec![shell("running"), shell("running"), shell("completed")];
+        let shell = |status: &str| saarthi_proto::event::v1::BackgroundTask {
+            id: "b".into(),
+            status: status.into(),
+            ..Default::default()
+        };
+        s.sessions.values_mut().next().unwrap().background_tasks =
+            vec![shell("running"), shell("running"), shell("completed")];
         let screen = text(&s, 110, 22);
         assert!(screen.contains("· 2 shells in the background") && screen.contains("◌ 2 shells"), "{screen}");
         s.key(Key::Char('3'));
@@ -1724,7 +2052,13 @@ mod tests {
         s.key(Key::Char('1'));
         s.key(Key::Char('n'));
         let form = text(&s, 110, 24);
-        assert!(form.contains("New session") && form.contains("Node  ghost001") && form.contains("/home/ank/workspace▏") && form.contains("node default (work)"), "{form}");
+        assert!(
+            form.contains("New session")
+                && form.contains("Node  ghost001")
+                && form.contains("/home/ank/workspace▏")
+                && form.contains("node default (work)"),
+            "{form}"
+        );
     }
 
     #[test]

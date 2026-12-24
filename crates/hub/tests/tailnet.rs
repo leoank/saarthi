@@ -51,8 +51,12 @@ async fn a_node_links_over_the_tailnet_and_the_hub_records_who_it_is() {
         live: Live::new(),
         admin_origin: None,
         authz: Arc::new(
-            saarthi_hub::authz::Authz::new(saarthi_hub::authz::DEFAULT_POLICIES, Tokens::parse(common::CLIENT_TOKENS).unwrap().names().iter().map(String::as_str), [])
-                .unwrap(),
+            saarthi_hub::authz::Authz::new(
+                saarthi_hub::authz::DEFAULT_POLICIES,
+                Tokens::parse(common::CLIENT_TOKENS).unwrap().names().iter().map(String::as_str),
+                [],
+            )
+            .unwrap(),
         ),
     };
     let serving = hub_tailnet.clone();
@@ -74,9 +78,5 @@ async fn a_node_links_over_the_tailnet_and_the_hub_records_who_it_is() {
     };
     assert_eq!(node.name, "test-node");
     assert_eq!(node.tailnet, "home");
-    assert!(
-        node.tailnet_peer.starts_with(&format!("{node_host} (")),
-        "peer recorded as {:?}",
-        node.tailnet_peer
-    );
+    assert!(node.tailnet_peer.starts_with(&format!("{node_host} (")), "peer recorded as {:?}", node.tailnet_peer);
 }

@@ -98,21 +98,22 @@ impl Db {
                 "SELECT DISTINCT node_id, session_id FROM usage_messages WHERE time_ms >= ?1 AND time_ms < ?2 AND (?3 = '' OR node_id = ?3) AND (?4 = '' OR session_id = ?4)"
             };
         }
-        let sessions: Vec<Session> = sqlx::query(concat!("SELECT * FROM sessions WHERE (node_id, id) IN (", in_scope!(), ")"))
-            .bind(scope.since_ms)
-            .bind(scope.until_ms)
-            .bind(&scope.node_id)
-        .bind(&scope.session_id)
-            .fetch_all(&self.pool)
-            .await?
-            .iter()
-            .map(|r| {
-                let mut s = crate::db::session_from(r);
-                s.node_id = r.get("node_id");
-                s
-            })
-            .filter(|s| scope.labels.iter().all(|(k, v)| s.labels.get(k) == Some(v)))
-            .collect();
+        let sessions: Vec<Session> =
+            sqlx::query(concat!("SELECT * FROM sessions WHERE (node_id, id) IN (", in_scope!(), ")"))
+                .bind(scope.since_ms)
+                .bind(scope.until_ms)
+                .bind(&scope.node_id)
+                .bind(&scope.session_id)
+                .fetch_all(&self.pool)
+                .await?
+                .iter()
+                .map(|r| {
+                    let mut s = crate::db::session_from(r);
+                    s.node_id = r.get("node_id");
+                    s
+                })
+                .filter(|s| scope.labels.iter().all(|(k, v)| s.labels.get(k) == Some(v)))
+                .collect();
         let mut rows = Rows { sessions, ..Default::default() };
         let kept: HashSet<(String, String)> = rows.sessions.iter().map(|s| (s.node_id.clone(), s.id.clone())).collect();
         let key = |r: &sqlx::sqlite::SqliteRow| (r.get::<String, _>("node_id"), r.get::<String, _>("session_id"));
@@ -314,7 +315,11 @@ impl Acc {
             add4(&mut self.subagents, &m.tokens);
         }
         self.tool_uses += m.tool_uses;
-        for (map, k) in [(&mut self.by_account, account), (&mut self.by_model, m.model.as_str()), (&mut self.by_effort, m.effort.as_str())] {
+        for (map, k) in [
+            (&mut self.by_account, account),
+            (&mut self.by_model, m.model.as_str()),
+            (&mut self.by_effort, m.effort.as_str()),
+        ] {
             let e = map.entry(k.to_string()).or_default();
             e.0 += 1;
             add4(&mut e.1, &m.tokens);
@@ -325,8 +330,10 @@ impl Acc {
 
     fn group(self, key: String) -> StatsGroup {
         let splits = |map: BTreeMap<String, (u64, [u64; 4])>| -> Vec<StatsSplit> {
-            let mut v: Vec<StatsSplit> =
-                map.into_iter().map(|(key, (messages, t))| StatsSplit { key, messages, tokens: Some(counts(&t)) }).collect();
+            let mut v: Vec<StatsSplit> = map
+                .into_iter()
+                .map(|(key, (messages, t))| StatsSplit { key, messages, tokens: Some(counts(&t)) })
+                .collect();
             v.sort_by_key(|s| std::cmp::Reverse(s.tokens.as_ref().map(|t| t.output).unwrap_or(0)));
             v
         };
@@ -361,7 +368,14 @@ mod tests {
     use super::*;
     use saarthi_proto::event::v1::{Event, EventSource};
 
-    fn line(node: &str, seq: u64, session: &str, kind: &str, line_id: &str, json: serde_json::Value) -> (String, Event) {
+    fn line(
+        node: &str,
+        seq: u64,
+        session: &str,
+        kind: &str,
+        line_id: &str,
+        json: serde_json::Value,
+    ) -> (String, Event) {
         (
             node.to_string(),
             Event {
@@ -413,7 +427,13 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let db = Db::open(&dir.path().join("hub.db")).await.unwrap();
         let (node, _) = db.register_node("mac", "0.1.0", 1).await.unwrap();
-        let s = Session { id: "s1".into(), cwd: "/w/app".into(), started_ms: 1_800_000_000_000, claude_token: "work".into(), ..Default::default() };
+        let s = Session {
+            id: "s1".into(),
+            cwd: "/w/app".into(),
+            started_ms: 1_800_000_000_000,
+            claude_token: "work".into(),
+            ..Default::default()
+        };
         db.store_session(&node, &s).await.unwrap();
         // two answers in the session's time under work; the relay saw `personal` serve the second
         let with_request = |mut v: serde_json::Value, rid: &str| {
@@ -465,8 +485,18 @@ mod tests {
             put("a1", "user", "p1", prompt(0, "fix it")),
             put("a1", "assistant", "l1", assistant("m1", 10, "claude-opus-5-5", 100, 1, false)),
             put("a1", "assistant", "l2", assistant("m1", 11, "claude-opus-5-5", 120, 2, false)),
-            put("a1", "user", "r1", serde_json::json!({"type": "user", "timestamp": at(20), "message": {"role": "user", "content": [{"type": "tool_result"}]}})),
-            put("a1", "user", "meta", serde_json::json!({"type": "user", "isMeta": true, "timestamp": at(21), "message": {"content": "skill"}})),
+            put(
+                "a1",
+                "user",
+                "r1",
+                serde_json::json!({"type": "user", "timestamp": at(20), "message": {"role": "user", "content": [{"type": "tool_result"}]}}),
+            ),
+            put(
+                "a1",
+                "user",
+                "meta",
+                serde_json::json!({"type": "user", "isMeta": true, "timestamp": at(21), "message": {"content": "skill"}}),
+            ),
             put("a1", "assistant", "l3", assistant("m2", 40, "claude-haiku-5-5", 50, 0, true)),
             put("a1", "assistant", "l4", assistant("m3", 60, "claude-opus-5-5", 30, 0, false)),
             // a1: a second turn of 10 s
@@ -476,7 +506,12 @@ mod tests {
             put("a2", "user", "p3", prompt(0, "hello")),
             put("a2", "assistant", "l6", assistant("m5", 5, "claude-sonnet-5-5", 10, 0, false)),
             // a synthetic notice is not an answer
-            put("a2", "assistant", "l7", serde_json::json!({"type": "assistant", "timestamp": at(6), "message": {"id": "s1", "model": "<synthetic>", "usage": {"output_tokens": 0}}})),
+            put(
+                "a2",
+                "assistant",
+                "l7",
+                serde_json::json!({"type": "assistant", "timestamp": at(6), "message": {"id": "s1", "model": "<synthetic>", "usage": {"output_tokens": 0}}}),
+            ),
             put("w1", "user", "p4", prompt(0, "style it")),
             put("w1", "assistant", "l8", assistant("m6", 30, "claude-opus-5-5", 500, 0, false)),
         ];
@@ -510,14 +545,20 @@ mod tests {
 
         // By account; only web; a period.
         let r = compute(&db.stats_rows(&scope).await.unwrap(), &GroupBy::Account);
-        assert_eq!(r.groups.iter().map(|g| (g.key.as_str(), g.messages)).collect::<Vec<_>>(), [("work", 4), ("personal", 1), ("own login", 1)]);
+        assert_eq!(
+            r.groups.iter().map(|g| (g.key.as_str(), g.messages)).collect::<Vec<_>>(),
+            [("work", 4), ("personal", 1), ("own login", 1)]
+        );
         let web = Scope { labels: [("project".to_string(), "web".to_string())].into(), ..scope.clone() };
         assert_eq!(compute(&db.stats_rows(&web).await.unwrap(), &GroupBy::Node).groups[0].key, "mac");
         // One session, by account (item 21): a1 moved from work to personal midway.
         let one = Scope { node_id: node.clone(), session_id: "a1".into(), ..scope.clone() };
         let r = compute(&db.stats_rows(&one).await.unwrap(), &GroupBy::Account);
         assert_eq!(r.total.as_ref().unwrap().sessions, 1);
-        assert_eq!(r.groups.iter().map(|g| (g.key.as_str(), g.messages)).collect::<Vec<_>>(), [("work", 3), ("personal", 1)]);
+        assert_eq!(
+            r.groups.iter().map(|g| (g.key.as_str(), g.messages)).collect::<Vec<_>>(),
+            [("work", 3), ("personal", 1)]
+        );
         let late = Scope { since_ms: 1_800_000_000_000 + 500_000, ..scope };
         let r = compute(&db.stats_rows(&late).await.unwrap(), &GroupBy::parse("").unwrap());
         assert_eq!((r.groups.len(), r.groups[0].messages, r.groups[0].turns), (1, 1, 1));
@@ -528,22 +569,47 @@ mod tests {
         let rows = |db: Db| async move {
             let q = "SELECT node_id, session_id, message_id, time_ms, model, effort, sidechain, input, output, cache_read, cache_write, tool_uses
                      FROM usage_messages ORDER BY message_id";
-            let m: Vec<String> = sqlx::query(q).fetch_all(&db.pool).await.unwrap().iter().map(|r| format!("{:?}", (
-                r.get::<String, _>(2), r.get::<i64, _>(3), r.get::<String, _>(4), r.get::<String, _>(5), r.get::<i64, _>(6),
-                r.get::<i64, _>(7), r.get::<i64, _>(8), r.get::<i64, _>(9), r.get::<i64, _>(10), r.get::<i64, _>(11)))).collect();
-            let p: Vec<(String, i64)> = sqlx::query_as("SELECT line_id, time_ms FROM session_prompts ORDER BY line_id").fetch_all(&db.pool).await.unwrap();
+            let m: Vec<String> = sqlx::query(q)
+                .fetch_all(&db.pool)
+                .await
+                .unwrap()
+                .iter()
+                .map(|r| {
+                    format!(
+                        "{:?}",
+                        (
+                            r.get::<String, _>(2),
+                            r.get::<i64, _>(3),
+                            r.get::<String, _>(4),
+                            r.get::<String, _>(5),
+                            r.get::<i64, _>(6),
+                            r.get::<i64, _>(7),
+                            r.get::<i64, _>(8),
+                            r.get::<i64, _>(9),
+                            r.get::<i64, _>(10),
+                            r.get::<i64, _>(11)
+                        )
+                    )
+                })
+                .collect();
+            let p: Vec<(String, i64)> = sqlx::query_as("SELECT line_id, time_ms FROM session_prompts ORDER BY line_id")
+                .fetch_all(&db.pool)
+                .await
+                .unwrap();
             (m, p)
         };
         // A fork's copy of a1's first answer, under another session, adds nothing.
         db.store_session(&node, &s("f1", "app", "work")).await.unwrap();
-        let (n, copy) = line(&node, 1000, "f1", "assistant", "l1", assistant("m1", 10, "claude-opus-5-5", 100, 1, false));
+        let (n, copy) =
+            line(&node, 1000, "f1", "assistant", "l1", assistant("m1", 10, "claude-opus-5-5", 100, 1, false));
         db.store_event(&n, &copy).await.unwrap();
         let live = rows(db.clone()).await;
         assert_eq!(live.0.len(), 6, "m1 to m6, once each");
         assert_eq!(live.1.iter().map(|(l, _)| l.as_str()).collect::<Vec<_>>(), ["p1", "p2", "p3", "p4"]);
         sqlx::raw_sql("DELETE FROM usage_messages; DELETE FROM session_prompts;").execute(&db.pool).await.unwrap();
         let migration = include_str!("../migrations/0026_usage_stats.sql");
-        let backfill = &migration[migration.find("-- What the hub already holds").unwrap()..migration.find("-- Labels given by directory").unwrap()];
+        let backfill = &migration[migration.find("-- What the hub already holds").unwrap()
+            ..migration.find("-- Labels given by directory").unwrap()];
         sqlx::raw_sql(sqlx::AssertSqlSafe(backfill)).execute(&db.pool).await.unwrap();
         assert_eq!(rows(db.clone()).await, live);
     }

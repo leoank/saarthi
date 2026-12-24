@@ -36,7 +36,8 @@ impl Route {
                 let connector = tower::service_fn(move |uri: Uri| {
                     let key = key.clone();
                     async move {
-                        let host = uri.host().ok_or_else(|| std::io::Error::other("no host in the address"))?.to_string();
+                        let host =
+                            uri.host().ok_or_else(|| std::io::Error::other("no host in the address"))?.to_string();
                         let port = uri.port_u16().unwrap_or(80);
                         crate::agent::dial(&format!("{host}:{port}"), key.as_deref()).await.map(TokioIo::new)
                     }
@@ -48,7 +49,9 @@ impl Route {
             Via::Direct => "directly",
             Via::Agent(_) => "through the tailnet (--direct for this machine's network)",
         };
-        channel.map_err(|e| anyhow::anyhow!("{}", chain(&e))).with_context(|| format!("reaching the hub at {} {how}", self.address))
+        channel
+            .map_err(|e| anyhow::anyhow!("{}", chain(&e)))
+            .with_context(|| format!("reaching the hub at {} {how}", self.address))
     }
 
     /// The hub's control service, as `ctl` calls it.

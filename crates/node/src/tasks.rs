@@ -90,7 +90,12 @@ fn trim(tasks: &mut Vec<BackgroundTask>) {
 
 /// Applies a message of a spawned session's stream, recording the output file a
 /// `task_notification` names; whether it was one about background shells.
-pub fn apply_stream(tasks: &mut Vec<BackgroundTask>, outputs: &mut HashMap<String, String>, msg: &Value, now: i64) -> bool {
+pub fn apply_stream(
+    tasks: &mut Vec<BackgroundTask>,
+    outputs: &mut HashMap<String, String>,
+    msg: &Value,
+    now: i64,
+) -> bool {
     let s = |v: &Value| v.as_str().unwrap_or_default().to_string();
     let id = s(&msg["task_id"]);
     match msg["subtype"].as_str().unwrap_or_default() {
@@ -99,7 +104,15 @@ pub fn apply_stream(tasks: &mut Vec<BackgroundTask>, outputs: &mut HashMap<Strin
                 .as_array()
                 .into_iter()
                 .flatten()
-                .map(|t| (s(&t["task_id"]), s(&t["task_type"]), s(&t["description"]), String::new(), t["start_time"].as_i64().unwrap_or(0)))
+                .map(|t| {
+                    (
+                        s(&t["task_id"]),
+                        s(&t["task_type"]),
+                        s(&t["description"]),
+                        String::new(),
+                        t["start_time"].as_i64().unwrap_or(0),
+                    )
+                })
                 .filter(|l| !l.0.is_empty())
                 .collect();
             running(tasks, &listed, now);
@@ -196,7 +209,8 @@ pub fn seen_in(raw: &str, uses: &mut HashMap<String, (String, String)>) -> Vec<S
             .find_map(|b| b["tool_use_id"].as_str())
             .unwrap_or_default();
         let (command, description) = uses.remove(use_id).unwrap_or_default();
-        let at_ms = v["timestamp"].as_str().and_then(|t| t.parse::<jiff::Timestamp>().ok()).map_or(0, |t| t.as_millisecond());
+        let at_ms =
+            v["timestamp"].as_str().and_then(|t| t.parse::<jiff::Timestamp>().ok()).map_or(0, |t| t.as_millisecond());
         let output = v["toolUseResult"]["backgroundOutputPath"].as_str().unwrap_or_default().to_string();
         out.push(Seen::Started { id: id.to_string(), command, description, output, at_ms });
     }
@@ -230,7 +244,12 @@ pub fn seen_in(raw: &str, uses: &mut HashMap<String, (String, String)>) -> Vec<S
 
 /// Applies what a transcript said of a shell; whether the list changed. A shell started
 /// before the session's current process (`since_ms`) was ended with it, unreported.
-pub fn apply_seen(tasks: &mut Vec<BackgroundTask>, outputs: &mut HashMap<String, String>, seen: Seen, since_ms: i64) -> bool {
+pub fn apply_seen(
+    tasks: &mut Vec<BackgroundTask>,
+    outputs: &mut HashMap<String, String>,
+    seen: Seen,
+    since_ms: i64,
+) -> bool {
     let before = tasks.clone();
     match seen {
         Seen::Started { at_ms, .. } if at_ms > 0 && at_ms < since_ms => return false,
@@ -342,12 +361,14 @@ mod tests {
         let changed = json!({"type": "system", "subtype": "background_tasks_changed", "tasks": [
             {"task_id": "b1", "task_type": "local_bash", "description": "ticks", "start_time": 1000}]});
         assert!(apply_stream(&mut tasks, &mut outputs, &changed, 1500));
-        let started = json!({"subtype": "task_started", "task_id": "b1", "task_type": "local_bash", "description": "ticks"});
+        let started =
+            json!({"subtype": "task_started", "task_id": "b1", "task_type": "local_bash", "description": "ticks"});
         apply_stream(&mut tasks, &mut outputs, &started, 1600);
         assert_eq!(tasks.len(), 1);
         assert_eq!((tasks[0].kind.as_str(), tasks[0].status.as_str(), tasks[0].started_ms), ("shell", "running", 1000));
 
-        let updated = json!({"subtype": "task_updated", "task_id": "b1", "patch": {"status": "killed", "end_time": 2000}});
+        let updated =
+            json!({"subtype": "task_updated", "task_id": "b1", "patch": {"status": "killed", "end_time": 2000}});
         apply_stream(&mut tasks, &mut outputs, &updated, 2100);
         let note = json!({"subtype": "task_notification", "task_id": "b1", "status": "stopped", "output_file": "/tmp/b1.output"});
         apply_stream(&mut tasks, &mut outputs, &note, 2200);
@@ -366,7 +387,10 @@ mod tests {
                 {"id": id, "type": "shell", "status": "running", "description": "d", "command": format!("run {id}")})).collect::<Vec<_>>()})
         };
         assert!(apply_hook(&mut tasks, &stop(&["a", "b"]), 100));
-        assert_eq!(tasks.iter().map(|t| (t.command.as_str(), t.status.as_str())).collect::<Vec<_>>(), [("run a", "running"), ("run b", "running")]);
+        assert_eq!(
+            tasks.iter().map(|t| (t.command.as_str(), t.status.as_str())).collect::<Vec<_>>(),
+            [("run a", "running"), ("run b", "running")]
+        );
         apply_hook(&mut tasks, &stop(&["b"]), 200);
         assert_eq!((tasks[0].status.as_str(), tasks[0].ended_ms), ("ended", 200));
         assert_eq!(tasks[1].status, "running");
@@ -390,7 +414,16 @@ mod tests {
             "message": {"content": [{"type": "tool_result", "tool_use_id": "toolu_1", "content": "Command running in background with ID: b1"}]},
             "toolUseResult": {"backgroundTaskId": "b1", "backgroundOutputPath": "/tmp/t/b1.output"}});
         let started = seen_in(&result.to_string(), &mut uses);
-        assert_eq!(started, [Seen::Started { id: "b1".into(), command: "nix run .#test".into(), description: "Run the tests".into(), output: "/tmp/t/b1.output".into(), at_ms: 1_796_860_621_818 }]);
+        assert_eq!(
+            started,
+            [Seen::Started {
+                id: "b1".into(),
+                command: "nix run .#test".into(),
+                description: "Run the tests".into(),
+                output: "/tmp/t/b1.output".into(),
+                at_ms: 1_796_860_621_818
+            }]
+        );
         let note = json!({"type": "queue-operation", "operation": "enqueue",
             "content": "<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n</task-notification>"});
         let ended = seen_in(&note.to_string(), &mut uses);
@@ -403,7 +436,9 @@ mod tests {
         let moved = json!({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "toolu_2",
             "content": "Command did not complete within its 120s timeout and was moved to the background (ID: b2)."}]},
             "toolUseResult": {"backgroundTaskId": "b2"}});
-        assert!(matches!(&seen_in(&moved.to_string(), &mut uses)[0], Seen::Started { command, .. } if command == "nix build"));
+        assert!(
+            matches!(&seen_in(&moved.to_string(), &mut uses)[0], Seen::Started { command, .. } if command == "nix build")
+        );
         let stop = json!({"type": "user", "message": {"content": [{"type": "tool_result",
             "content": "{\"message\":\"Successfully stopped task: b2 (nix build)\"}"}]}});
         assert_eq!(seen_in(&stop.to_string(), &mut uses), [Seen::Ended { id: "b2".into(), status: "stopped".into() }]);
@@ -415,7 +450,13 @@ mod tests {
         assert!(apply_seen(&mut tasks, &mut outputs, ended[0].clone(), 0));
         assert_eq!(tasks[0].status, "completed");
         // a shell from before the session's process: ended with it
-        let old = Seen::Started { id: "b0".into(), command: String::new(), description: String::new(), output: String::new(), at_ms: 5 };
+        let old = Seen::Started {
+            id: "b0".into(),
+            command: String::new(),
+            description: String::new(),
+            output: String::new(),
+            at_ms: 5,
+        };
         assert!(!apply_seen(&mut tasks, &mut outputs, old, 1_000));
     }
 

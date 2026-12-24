@@ -49,16 +49,25 @@ pub enum FromWrapper {
 #[derive(Debug, Serialize, Deserialize, PartialEq, Clone)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ToWrapper {
-    Interrupt { then_prompt: Option<String> },
+    Interrupt {
+        then_prompt: Option<String>,
+    },
     /// Typed into the terminal, text then Enter, as if the person had (ADR-0027).
-    Prompt { text: String },
+    Prompt {
+        text: String,
+    },
     /// Keys typed `times` times with a pause between, no Enter: Shift+Tab to cycle the
     /// permission mode (EXP-20261209-m72qhj).
-    Keys { keys: String, times: u32 },
+    Keys {
+        keys: String,
+        times: u32,
+    },
     Kill,
     /// The session now runs under the hub's token `name` (ADR-0086): the wrapper names it in
     /// its hello from then on, so a restarted daemon relays under it.
-    Account { name: String },
+    Account {
+        name: String,
+    },
 }
 
 /// The daemon's answer to [`FromWrapper::ClaudeToken`]: the name of one of the hub's tokens
@@ -79,9 +88,7 @@ pub struct TokenReply {
 
 /// Where the daemon listens for wrappers unless told otherwise: under [`user_dir`].
 pub fn default_socket() -> PathBuf {
-    user_dir()
-        .join(format!("saarthi-{}", unsafe { libc::getuid() }))
-        .join("node.sock")
+    user_dir().join(format!("saarthi-{}", unsafe { libc::getuid() })).join("node.sock")
 }
 
 /// A directory only this user can enter, where the daemon and the wrappers find each
@@ -157,7 +164,8 @@ impl Wrappers {
     /// Keeps account switches in `file`, reading those an earlier run kept for programs still
     /// running.
     pub async fn remember_switches_in(&self, file: std::path::PathBuf) {
-        let kept: HashMap<u32, (String, String)> = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let kept: HashMap<u32, (String, String)> =
+            std::fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
         // SAFETY: kill with signal 0 only asks whether the process exists.
         let alive = |pid: u32| unsafe { libc::kill(pid as i32, 0) == 0 };
         *self.switched.lock().await = kept.into_iter().filter(|(pid, _)| alive(*pid)).collect();
@@ -208,23 +216,22 @@ impl Wrappers {
             };
         };
         match crate::link::claude_token(hub, token, name).await {
-            Ok(saarthi_proto::node::v1::ClaudeTokenReply { claude_token: Some(t), model }) => match crate::claude_api::host_socket() {
-                Ok(socket) => TokenReply {
-                    name: t.name,
-                    socket: Some(socket.to_string_lossy().into_owned()),
-                    error: None,
-                    model,
-                },
-                Err(e) => TokenReply {
-                    error: Some(format!("the Claude API socket's directory: {e}")),
-                    ..Default::default()
-                },
-            },
+            Ok(saarthi_proto::node::v1::ClaudeTokenReply { claude_token: Some(t), model }) => {
+                match crate::claude_api::host_socket() {
+                    Ok(socket) => TokenReply {
+                        name: t.name,
+                        socket: Some(socket.to_string_lossy().into_owned()),
+                        error: None,
+                        model,
+                    },
+                    Err(e) => TokenReply {
+                        error: Some(format!("the Claude API socket's directory: {e}")),
+                        ..Default::default()
+                    },
+                }
+            }
             Ok(_) => TokenReply::default(),
-            Err(e) => TokenReply {
-                error: Some(e),
-                ..Default::default()
-            },
+            Err(e) => TokenReply { error: Some(e), ..Default::default() },
         }
     }
 
@@ -233,9 +240,7 @@ impl Wrappers {
     /// node running with no socket a `saarthi run` can reach (EXP-20261126-f3e5v3).
     pub fn bind(path: &Path) -> Result<UnixListener> {
         use std::os::unix::fs::PermissionsExt;
-        let dir = path
-            .parent()
-            .context("the wrapper socket needs a directory")?;
+        let dir = path.parent().context("the wrapper socket needs a directory")?;
         std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
         std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
         if std::os::unix::net::UnixStream::connect(path).is_ok() {
@@ -251,9 +256,7 @@ impl Wrappers {
                 continue;
             };
             // The directory keeps other users out; this makes it explicit.
-            let same_user = stream
-                .peer_cred()
-                .is_ok_and(|c| c.uid() == unsafe { libc::getuid() });
+            let same_user = stream.peer_cred().is_ok_and(|c| c.uid() == unsafe { libc::getuid() });
             if !same_user {
                 continue;
             }
@@ -273,11 +276,7 @@ impl Wrappers {
             return Ok(());
         };
         let (pid, claude_token, api_socket) = match serde_json::from_str(&first)? {
-            FromWrapper::Hello {
-                pid,
-                claude_token,
-                api_socket,
-            } => (pid, claude_token, api_socket),
+            FromWrapper::Hello { pid, claude_token, api_socket } => (pid, claude_token, api_socket),
             FromWrapper::ClaudeToken { name } => {
                 let reply = self.claude_token(name).await;
                 if let Some(e) = &reply.error {
@@ -356,10 +355,7 @@ impl Wrappers {
             tracing::warn!(claude_token = %name, "no hub to relay a wrapped session's API requests");
             return None;
         };
-        let upstream = crate::claude_api::Upstream::Hub {
-            api: api.clone(),
-            name: name.to_string(),
-        };
+        let upstream = crate::claude_api::Upstream::Hub { api: api.clone(), name: name.to_string() };
         match crate::claude_api::Proxy::start(path, upstream) {
             Ok(p) => Some(p),
             Err(e) => {
@@ -371,9 +367,7 @@ impl Wrappers {
 
     async fn keystroke(&self, pid: u32) {
         if let Some(session_id) = self.sessions.session_for_pid(pid).await {
-            self.pending
-                .release_session(&session_id, ReleaseReason::Keystroke)
-                .await;
+            self.pending.release_session(&session_id, ReleaseReason::Keystroke).await;
         }
     }
 
@@ -420,16 +414,12 @@ impl Wrappers {
             ToWrapper::Account { .. } => None,
             ToWrapper::Kill => Some("killed"),
         };
-        tx.send(cmd)
-            .await
-            .map_err(|_| "the session's wrapper went away".to_string())?;
+        tx.send(cmd).await.map_err(|_| "the session's wrapper went away".to_string())?;
         let Some(kind) = kind else {
             return Ok(());
         };
         // No Stop hook fires for an interrupted turn (EXP-0003), so the daemon records it.
-        self.outbox
-            .event(session_id, EventSource::Daemon, kind, "{}".into())
-            .await;
+        self.outbox.event(session_id, EventSource::Daemon, kind, "{}".into()).await;
         Ok(())
     }
 }
@@ -447,11 +437,16 @@ mod tests {
     async fn an_account_switch_is_kept_across_a_restart_of_the_node() {
         let dir = tempfile::tempdir().unwrap();
         let (outbox, _rx) = Outbox::new(16);
-        let sessions = Arc::new(Sessions::new(dir.path().join(".claude"), outbox.clone(), Duration::from_millis(50), Vec::new()));
+        let sessions =
+            Arc::new(Sessions::new(dir.path().join(".claude"), outbox.clone(), Duration::from_millis(50), Vec::new()));
         let pending = Pending::new(outbox.clone());
         let me = std::process::id();
         let file = dir.path().join("switched.json");
-        std::fs::write(&file, serde_json::json!({ me.to_string(): ["bodygram", "mrclmb"], "999999": ["a", "b"] }).to_string()).unwrap();
+        std::fs::write(
+            &file,
+            serde_json::json!({ me.to_string(): ["bodygram", "mrclmb"], "999999": ["a", "b"] }).to_string(),
+        )
+        .unwrap();
         let w = Wrappers::new(sessions, pending, outbox);
         w.remember_switches_in(file.clone()).await;
         assert_eq!(w.switched.lock().await.len(), 1, "a gone program's switch is dropped");
@@ -504,24 +499,15 @@ mod tests {
         })
         .unwrap();
         assert_eq!(hello, r#"{"type":"hello","pid":7}"#);
-        let named = FromWrapper::Hello {
-            pid: 7,
-            claude_token: "work".into(),
-            api_socket: "/run/s.sock".into(),
-        };
+        let named = FromWrapper::Hello { pid: 7, claude_token: "work".into(), api_socket: "/run/s.sock".into() };
         assert_eq!(
             serde_json::to_string(&named).unwrap(),
             r#"{"type":"hello","pid":7,"claude_token":"work","api_socket":"/run/s.sock"}"#
         );
         let ask = serde_json::to_string(&FromWrapper::ClaudeToken { name: None }).unwrap();
         assert_eq!(ask, r#"{"type":"claude_token","name":null}"#);
-        let interrupt = ToWrapper::Interrupt {
-            then_prompt: Some("go on".into()),
-        };
-        assert_eq!(
-            serde_json::to_string(&interrupt).unwrap(),
-            r#"{"type":"interrupt","then_prompt":"go on"}"#
-        );
+        let interrupt = ToWrapper::Interrupt { then_prompt: Some("go on".into()) };
+        assert_eq!(serde_json::to_string(&interrupt).unwrap(), r#"{"type":"interrupt","then_prompt":"go on"}"#);
         let typed = ToWrapper::Prompt { text: "hello".into() };
         assert_eq!(serde_json::to_string(&typed).unwrap(), r#"{"type":"prompt","text":"hello"}"#);
     }
@@ -530,12 +516,8 @@ mod tests {
     async fn a_wrapper_gets_commands_and_its_keystrokes_release_holds() {
         let dir = tempfile::tempdir().unwrap();
         let (outbox, _rx) = Outbox::new(256);
-        let sessions = Arc::new(Sessions::new(
-            dir.path().to_path_buf(),
-            outbox.clone(),
-            Duration::from_millis(10),
-            Vec::new(),
-        ));
+        let sessions =
+            Arc::new(Sessions::new(dir.path().to_path_buf(), outbox.clone(), Duration::from_millis(10), Vec::new()));
         let pending = Pending::new(outbox.clone());
         let wrappers = Wrappers::new(sessions.clone(), pending.clone(), outbox);
         let socket = dir.path().join("w/node.sock");
@@ -552,18 +534,12 @@ mod tests {
             profile: String::new(),
         };
         sessions.apply_registry(&[record]).await;
-        assert!(
-            wrappers.command("s1", ToWrapper::Kill).await.is_err(),
-            "not wrapped yet"
-        );
+        assert!(wrappers.command("s1", ToWrapper::Kill).await.is_err(), "not wrapped yet");
 
         let stream = UnixStream::connect(&socket).await.unwrap();
         let (read, mut write) = stream.into_split();
         let mut from_daemon = BufReader::new(read).lines();
-        write
-            .write_all(b"{\"type\":\"hello\",\"pid\":4242}\n")
-            .await
-            .unwrap();
+        write.write_all(b"{\"type\":\"hello\",\"pid\":4242}\n").await.unwrap();
         while !sessions.is_wrapped("s1").await {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
@@ -582,10 +558,7 @@ mod tests {
         while pending.snapshot().await.is_empty() {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
-        write
-            .write_all(b"{\"type\":\"keystroke\"}\n")
-            .await
-            .unwrap();
+        write.write_all(b"{\"type\":\"keystroke\"}\n").await.unwrap();
         assert_eq!(hold.await.unwrap(), serde_json::json!({}));
 
         drop(write);

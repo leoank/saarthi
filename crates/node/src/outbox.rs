@@ -39,9 +39,12 @@ impl Marks {
         if !self.dirty {
             return;
         }
-        let map: std::collections::BTreeMap<String, u64> = self.acked.iter().map(|(p, o)| (p.to_string_lossy().into_owned(), *o)).collect();
+        let map: std::collections::BTreeMap<String, u64> =
+            self.acked.iter().map(|(p, o)| (p.to_string_lossy().into_owned(), *o)).collect();
         let tmp = file.with_extension("json.tmp");
-        if std::fs::write(&tmp, serde_json::to_vec(&map).unwrap_or_default()).is_ok() && std::fs::rename(&tmp, file).is_ok() {
+        if std::fs::write(&tmp, serde_json::to_vec(&map).unwrap_or_default()).is_ok()
+            && std::fs::rename(&tmp, file).is_ok()
+        {
             self.dirty = false;
         }
     }
@@ -51,23 +54,13 @@ impl Marks {
 /// every seq it sent before (unless the clock went back or it sent over a million events a
 /// second), and the hub's "already stored" check by seq stays correct across restarts.
 fn first_seq() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_micros() as u64)
-        .unwrap_or(0)
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_micros() as u64).unwrap_or(0)
 }
 
 impl Outbox {
     pub fn new(capacity: usize) -> (Self, mpsc::Receiver<NodeMessage>) {
         let (tx, rx) = mpsc::channel(capacity);
-        (
-            Self {
-                tx,
-                seq: Arc::new(Mutex::new(first_seq())),
-                marks: Default::default(),
-            },
-            rx,
-        )
+        (Self { tx, seq: Arc::new(Mutex::new(first_seq())), marks: Default::default() }, rx)
     }
 
     /// Keeps how far the hub has acknowledged each transcript in `file`, reading what an
@@ -123,20 +116,21 @@ impl Outbox {
         self.marks.lock().unwrap().save();
     }
 
-    pub async fn event(
-        &self,
-        session_id: &str,
-        source: EventSource,
-        kind: &str,
-        payload_json: String,
-    ) {
-        self.line(session_id, source, kind, payload_json, String::new())
-            .await;
+    pub async fn event(&self, session_id: &str, source: EventSource, kind: &str, payload_json: String) {
+        self.line(session_id, source, kind, payload_json, String::new()).await;
     }
 
     /// A transcript line, `end` its end in `path`: its acknowledgement moves how far the hub
     /// has that file (`acked_to`).
-    pub async fn transcript_line(&self, session_id: &str, kind: &str, payload_json: String, line_id: String, path: &std::path::Path, end: u64) {
+    pub async fn transcript_line(
+        &self,
+        session_id: &str,
+        kind: &str,
+        payload_json: String,
+        line_id: String,
+        path: &std::path::Path,
+        end: u64,
+    ) {
         let mut seq = self.seq.lock().await;
         *seq += 1;
         self.marks.lock().unwrap().sent.push_back((*seq, path.to_path_buf(), end));
@@ -153,14 +147,7 @@ impl Outbox {
     }
 
     /// An event the hub stores once per session and `line_id`, however often it is sent.
-    pub async fn line(
-        &self,
-        session_id: &str,
-        source: EventSource,
-        kind: &str,
-        payload_json: String,
-        line_id: String,
-    ) {
+    pub async fn line(&self, session_id: &str, source: EventSource, kind: &str, payload_json: String, line_id: String) {
         let mut seq = self.seq.lock().await;
         *seq += 1;
         let event = Event {
@@ -188,11 +175,8 @@ impl Outbox {
     }
 
     pub async fn pending_closed(&self, pending_id: &str, reason: ReleaseReason) {
-        self.send(Body::PendingClosed(PendingClosed {
-            pending_id: pending_id.to_string(),
-            reason: reason.into(),
-        }))
-        .await;
+        self.send(Body::PendingClosed(PendingClosed { pending_id: pending_id.to_string(), reason: reason.into() }))
+            .await;
     }
 
     pub async fn command_result(&self, result: CommandResult) {
@@ -206,8 +190,5 @@ impl Outbox {
 }
 
 pub fn now_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
 }

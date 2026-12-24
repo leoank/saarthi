@@ -40,7 +40,11 @@ async fn connected(c: &mut ControlServiceClient<Channel>) -> Node {
 /// The next draft the watch stream brings.
 async fn next_draft(watch: &mut tonic::Streaming<Update>) -> Draft {
     loop {
-        let u = tokio::time::timeout(Duration::from_secs(10), watch.message()).await.expect("in time").unwrap().expect("an update");
+        let u = tokio::time::timeout(Duration::from_secs(10), watch.message())
+            .await
+            .expect("in time")
+            .unwrap()
+            .expect("an update");
         if let Some(update::Body::Draft(d)) = u.body {
             return d;
         }
@@ -56,11 +60,25 @@ async fn a_draft_is_shared_by_every_client_and_a_sent_prompt_empties_it() {
     std::fs::write(&fake, FAKE).unwrap();
     std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
     let (hub, addr) = HubProc::start(&dir.path().join("hub.db"), "127.0.0.1:0");
-    let _node = start_spawning_node(&addr, "t-node", &dir.path().join(".claude"), Duration::from_secs(30), &fake.to_string_lossy(), std::slice::from_ref(&root), Default::default()).await;
+    let _node = start_spawning_node(
+        &addr,
+        "t-node",
+        &dir.path().join(".claude"),
+        Duration::from_secs(30),
+        &fake.to_string_lossy(),
+        std::slice::from_ref(&root),
+        Default::default(),
+    )
+    .await;
     let mut c = ControlServiceClient::connect(format!("http://{addr}")).await.unwrap();
     let node = connected(&mut c).await;
     let cwd = root.canonicalize().unwrap().join("repo").to_string_lossy().into_owned();
-    let id = c.spawn(req(SpawnRequest { node_id: node.id.clone(), cwd, ..Default::default() })).await.unwrap().into_inner().session_id;
+    let id = c
+        .spawn(req(SpawnRequest { node_id: node.id.clone(), cwd, ..Default::default() }))
+        .await
+        .unwrap()
+        .into_inner()
+        .session_id;
     let mut watch = c.watch(req(WatchRequest::default())).await.unwrap().into_inner();
 
     let set = |text: &str| SetDraftRequest { node_id: node.id.clone(), session_id: id.clone(), text: text.into() };
@@ -74,7 +92,12 @@ async fn a_draft_is_shared_by_every_client_and_a_sent_prompt_empties_it() {
 
     // Sent: empty everywhere.
     let sent = c
-        .prompt(req(PromptRequest { node_id: node.id.clone(), session_id: id.clone(), text: "fix the flaky test".into(), ..Default::default() }))
+        .prompt(req(PromptRequest {
+            node_id: node.id.clone(),
+            session_id: id.clone(),
+            text: "fix the flaky test".into(),
+            ..Default::default()
+        }))
         .await
         .unwrap()
         .into_inner();
@@ -90,7 +113,14 @@ async fn a_draft_is_shared_by_every_client_and_a_sent_prompt_empties_it() {
 
     // One id alone is neither a session nor the form: refused, not left unchecked.
     for (node_id, session_id) in [(node.id.clone(), String::new()), (String::new(), id.clone())] {
-        let half = c.set_draft(req(SetDraftRequest { node_id: node_id.clone(), session_id: session_id.clone(), text: "x".into() })).await.unwrap_err();
+        let half = c
+            .set_draft(req(SetDraftRequest {
+                node_id: node_id.clone(),
+                session_id: session_id.clone(),
+                text: "x".into(),
+            }))
+            .await
+            .unwrap_err();
         assert_eq!(half.code(), tonic::Code::InvalidArgument);
         let half = c.get_draft(req(GetDraftRequest { node_id, session_id })).await.unwrap_err();
         assert_eq!(half.code(), tonic::Code::InvalidArgument);

@@ -119,7 +119,11 @@ async fn pipe(mut from: impl AsyncRead + Unpin, up: mpsc::Sender<ExecOut>, stder
             Ok(0) | Err(_) => return,
             Ok(n) => {
                 let bytes = buf[..n].to_vec();
-                let m = if stderr { ExecOut { stderr: bytes, ..Default::default() } } else { ExecOut { stdout: bytes, ..Default::default() } };
+                let m = if stderr {
+                    ExecOut { stderr: bytes, ..Default::default() }
+                } else {
+                    ExecOut { stdout: bytes, ..Default::default() }
+                };
                 if up.send(m).await.is_err() {
                     return;
                 }
@@ -138,7 +142,10 @@ async fn refuse(up: mpsc::Sender<ExecOut>, down: tonic::Streaming<ExecIn>, why: 
 /// Dropping the call at once would cancel it before the end went out: it is held until the
 /// hub, having passed the end on, closes it.
 async fn linger(mut down: tonic::Streaming<ExecIn>) {
-    let _ = tokio::time::timeout(std::time::Duration::from_secs(5), async { while let Ok(Some(_)) = down.message().await {} }).await;
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while let Ok(Some(_)) = down.message().await {}
+    })
+    .await;
 }
 
 fn dirs_home() -> std::path::PathBuf {

@@ -21,7 +21,12 @@ fn req<T>(body: T) -> tonic::Request<T> {
 }
 
 /// Runs `command`, sending `stdin` in 64 KB pieces then its end; stdout, stderr, the exit.
-async fn run(c: &mut ControlServiceClient<tonic::transport::Channel>, node_id: &str, command: &str, stdin: Vec<u8>) -> (Vec<u8>, Vec<u8>, ExecOut) {
+async fn run(
+    c: &mut ControlServiceClient<tonic::transport::Channel>,
+    node_id: &str,
+    command: &str,
+    stdin: Vec<u8>,
+) -> (Vec<u8>, Vec<u8>, ExecOut) {
     let (up, up_rx) = mpsc::channel(8);
     up.send(ExecUp { node_id: node_id.into(), command: command.into(), r#in: None }).await.unwrap();
     let mut down = c.exec(req(ReceiverStream::new(up_rx))).await.unwrap().into_inner();
@@ -31,11 +36,17 @@ async fn run(c: &mut ControlServiceClient<tonic::transport::Channel>, node_id: &
             let i = ExecIn { stdin: piece.to_vec(), eof: false };
             feed.send(ExecUp { r#in: Some(i), ..Default::default() }).await.unwrap();
         }
-        feed.send(ExecUp { r#in: Some(ExecIn { eof: true, ..Default::default() }), ..Default::default() }).await.unwrap();
+        feed.send(ExecUp { r#in: Some(ExecIn { eof: true, ..Default::default() }), ..Default::default() })
+            .await
+            .unwrap();
     });
     let (mut out, mut err) = (Vec::new(), Vec::new());
     loop {
-        let m = tokio::time::timeout(Duration::from_secs(30), down.message()).await.expect("in time").unwrap().expect("an end");
+        let m = tokio::time::timeout(Duration::from_secs(30), down.message())
+            .await
+            .expect("in time")
+            .unwrap()
+            .expect("an end");
         out.extend(&m.stdout);
         err.extend(&m.stderr);
         if m.exited {

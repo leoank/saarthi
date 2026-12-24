@@ -85,11 +85,7 @@ pub async fn run(cfg: Config, mut rx: mpsc::Receiver<NodeMessage>, parts: Parts)
             }
         }
     });
-    let mut buffer = Buffer {
-        events: VecDeque::new(),
-        cap: cfg.buffer_cap,
-        dropped: 0,
-    };
+    let mut buffer = Buffer { events: VecDeque::new(), cap: cfg.buffer_cap, dropped: 0 };
     let mut backoff = MIN_BACKOFF;
     // Down until `stream` has registered.
     parts.pending.linked(false);
@@ -132,10 +128,7 @@ impl Buffer {
                 self.events.pop_front();
                 self.dropped += 1;
                 if self.dropped.is_power_of_two() {
-                    tracing::warn!(
-                        dropped = self.dropped,
-                        "event buffer full, dropping the oldest"
-                    );
+                    tracing::warn!(dropped = self.dropped, "event buffer full, dropping the oldest");
                 }
             }
             self.events.push_back(e.clone());
@@ -217,10 +210,7 @@ impl HubAddr {
                 .await
                 .with_context(|| format!("connecting to {hub} over tailnet {}", tailnet.name()));
         }
-        endpoint
-            .connect()
-            .await
-            .with_context(|| format!("connecting to {hub}"))
+        endpoint.connect().await.with_context(|| format!("connecting to {hub}"))
     }
 }
 
@@ -242,9 +232,8 @@ pub async fn claude_token(
     let channel = hub.dial().await.map_err(|e| format!("{e:#}"))?;
     let mut client = NodeServiceClient::new(channel);
     let mut request = Request::new(saarthi_proto::node::v1::ClaudeTokenRequest { name });
-    let bearer = format!("Bearer {token}")
-        .parse()
-        .map_err(|_| "the node token is not valid in a header".to_string())?;
+    let bearer =
+        format!("Bearer {token}").parse().map_err(|_| "the node token is not valid in a header".to_string())?;
     request.metadata_mut().insert("authorization", bearer);
     match client.claude_token(request).await {
         Ok(reply) => Ok(reply.into_inner()),
@@ -275,24 +264,13 @@ async fn stream(
         services: parts.services.names(),
         terminal: cfg.terminal.is_some(),
     };
-    tx.send(NodeMessage {
-        body: Some(Body::Register(register)),
-    })
-    .await?;
+    tx.send(NodeMessage { body: Some(Body::Register(register)) }).await?;
     let mut request = Request::new(ReceiverStream::new(outbound));
-    let bearer = format!("Bearer {}", cfg.token)
-        .parse()
-        .context("token is not valid in a header")?;
+    let bearer = format!("Bearer {}", cfg.token).parse().context("token is not valid in a header")?;
     request.metadata_mut().insert("authorization", bearer);
-    let mut inbound = client
-        .link(request)
-        .await
-        .context("opening the link")?
-        .into_inner();
+    let mut inbound = client.link(request).await.context("opening the link")?.into_inner();
 
-    let Some(hub_message::Body::Registered(registered)) =
-        inbound.message().await?.and_then(|m| m.body)
-    else {
+    let Some(hub_message::Body::Registered(registered)) = inbound.message().await?.and_then(|m| m.body) else {
         bail!("the hub did not answer the registration");
     };
     buffer.ack(registered.last_seq);
@@ -312,13 +290,8 @@ async fn stream(
     // What is to go to the hub, in order: the buffer's events first, then whatever the
     // outbox brings. It is sent while the hub's acks are read: a node that resent a large
     // buffer before reading any let the acks pile up until the link broke, every time.
-    let mut queue: VecDeque<NodeMessage> = buffer
-        .events
-        .iter()
-        .map(|e| NodeMessage {
-            body: Some(Body::Event(e.clone())),
-        })
-        .collect();
+    let mut queue: VecDeque<NodeMessage> =
+        buffer.events.iter().map(|e| NodeMessage { body: Some(Body::Event(e.clone())) }).collect();
     // Everything but events goes ahead of them: a command's answer, a session's state, a
     // request waiting on the person. Behind a backlog of transcript lines (55,850 after an
     // upgrade) an account switch's answer came after the hub had stopped waiting for it.
@@ -414,15 +387,7 @@ async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path::Path>) -> 
     let mut output = (String::new(), false);
     let mut memory = Vec::new();
     let mut last_line_id = String::new();
-    let Parts {
-        sessions,
-        pending,
-        wrappers,
-        spawner,
-        keep_awake,
-        queue,
-        ..
-    } = parts;
+    let Parts { sessions, pending, wrappers, spawner, keep_awake, queue, .. } = parts;
     let id = &cmd.session_id;
     let outcome = match &cmd.action {
         Some(command::Action::Resolve(r)) => pending.resolve(r).await.map(|()| String::new()),
@@ -467,9 +432,10 @@ async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path::Path>) -> 
         Some(command::Action::SwitchAccount(a)) if sessions.is_wrapped(id).await => {
             wrappers.switch_account(id, &a.claude_token).await.map(|()| String::new())
         }
-        Some(command::Action::SwitchAccount(_)) => {
-            Err("the session was started outside saarthi, under the machine's own login, so its account cannot be switched".into())
-        }
+        Some(command::Action::SwitchAccount(_)) => Err(
+            "the session was started outside saarthi, under the machine's own login, so its account cannot be switched"
+                .into(),
+        ),
         Some(command::Action::SetPermissionMode(m)) if !MODES.contains(&m.mode.as_str()) => {
             Err(format!("not a permission mode Claude Code takes: {:?}", m.mode))
         }
@@ -530,26 +496,19 @@ async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path::Path>) -> 
             Some(_) => Ok(String::new()),
             None => Ok("it was no longer queued".into()),
         },
-        Some(command::Action::Interrupt(i)) if sessions.is_spawned(id).await => spawner
-            .interrupt(id, i.then_prompt.as_deref())
-            .await
-            .map(|()| String::new()),
+        Some(command::Action::Interrupt(i)) if sessions.is_spawned(id).await => {
+            spawner.interrupt(id, i.then_prompt.as_deref()).await.map(|()| String::new())
+        }
         Some(command::Action::Interrupt(i)) => {
-            let interrupt = ToWrapper::Interrupt {
-                then_prompt: i.then_prompt.clone(),
-            };
-            wrappers
-                .command(&cmd.session_id, interrupt)
-                .await
-                .map(|()| String::new())
+            let interrupt = ToWrapper::Interrupt { then_prompt: i.then_prompt.clone() };
+            wrappers.command(&cmd.session_id, interrupt).await.map(|()| String::new())
         }
         Some(command::Action::Kill(_)) if sessions.is_spawned(id).await => {
             spawner.kill(id).await.map(|()| String::new())
         }
-        Some(command::Action::Kill(_)) if sessions.is_wrapped(id).await => wrappers
-            .command(id, ToWrapper::Kill)
-            .await
-            .map(|()| String::new()),
+        Some(command::Action::Kill(_)) if sessions.is_wrapped(id).await => {
+            wrappers.command(id, ToWrapper::Kill).await.map(|()| String::new())
+        }
         // Nothing of it runs here: the node restarted since, or it was never this node's.
         Some(command::Action::Kill(_)) if sessions.pid(id).await.is_none() => {
             gone = true;
@@ -557,16 +516,7 @@ async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path::Path>) -> 
         }
         Some(command::Action::Kill(_)) => terminate(sessions, id).await,
         Some(command::Action::Spawn(s)) => spawner
-            .spawn(
-                id,
-                &s.cwd,
-                &s.prompt,
-                &s.model,
-                s.create,
-                &s.permission_mode,
-                &s.profile,
-                s.claude_token.as_ref(),
-            )
+            .spawn(id, &s.cwd, &s.prompt, &s.model, s.create, &s.permission_mode, &s.profile, s.claude_token.as_ref())
             .await
             .map(|()| String::new()),
         Some(command::Action::Resume(r)) => spawner
@@ -684,7 +634,13 @@ fn shift_tab_reaches_a_mode_by_the_cycle_and_names_what_it_cannot() {
 /// terminal beyond that.
 /// The prompt's text, with its photos saved where the session can read them and their paths
 /// added (ADR-0071).
-async fn with_photos(sessions: &Sessions, spawner: &Spawner, uploads: &std::path::Path, id: &str, p: &saarthi_proto::node::v1::Prompt) -> Result<String, String> {
+async fn with_photos(
+    sessions: &Sessions,
+    spawner: &Spawner,
+    uploads: &std::path::Path,
+    id: &str,
+    p: &saarthi_proto::node::v1::Prompt,
+) -> Result<String, String> {
     if p.attachments.is_empty() {
         return Ok(p.text.clone());
     }
@@ -694,7 +650,8 @@ async fn with_photos(sessions: &Sessions, spawner: &Spawner, uploads: &std::path
     let profile = sessions.profile(id).await;
     let state = spawner.profiles().get(&profile).ok().flatten().and_then(|p| p.state_dir.clone());
     let dir = crate::uploads::dir(uploads, state.as_deref(), id);
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+    let now =
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
     let (text, photos) = (p.text.clone(), p.attachments.clone());
     tokio::task::spawn_blocking(move || crate::uploads::save(&dir, &text, &photos, now))
         .await
@@ -856,28 +813,16 @@ mod tests {
     }
 
     fn event(seq: u64) -> NodeMessage {
-        NodeMessage {
-            body: Some(Body::Event(Event {
-                seq,
-                ..Default::default()
-            })),
-        }
+        NodeMessage { body: Some(Body::Event(Event { seq, ..Default::default() })) }
     }
 
     #[test]
     fn buffer_drops_acked_and_oldest() {
-        let mut b = Buffer {
-            events: VecDeque::new(),
-            cap: 3,
-            dropped: 0,
-        };
+        let mut b = Buffer { events: VecDeque::new(), cap: 3, dropped: 0 };
         for seq in 1..=4 {
             b.keep(event(seq));
         }
-        assert_eq!(
-            b.events.iter().map(|e| e.seq).collect::<Vec<_>>(),
-            [2, 3, 4]
-        );
+        assert_eq!(b.events.iter().map(|e| e.seq).collect::<Vec<_>>(), [2, 3, 4]);
         assert_eq!(b.dropped, 1);
         b.ack(3);
         assert_eq!(b.events.iter().map(|e| e.seq).collect::<Vec<_>>(), [4]);

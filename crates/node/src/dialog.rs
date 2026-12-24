@@ -32,7 +32,9 @@ pub fn open_question(transcript: &Path) -> Option<Value> {
                 Some("tool_use") if b["name"] == "AskUserQuestion" => {
                     open = Some((b["id"].as_str().unwrap_or_default().to_string(), b["input"]["questions"].clone()));
                 }
-                Some("tool_result") if open.as_ref().is_some_and(|(id, _)| b["tool_use_id"] == id.as_str()) => open = None,
+                Some("tool_result") if open.as_ref().is_some_and(|(id, _)| b["tool_use_id"] == id.as_str()) => {
+                    open = None
+                }
                 _ => {}
             }
         }
@@ -47,7 +49,8 @@ pub fn keys(questions: &Value, answers: &HashMap<String, Vec<String>>) -> Result
     let mut out = Vec::new();
     for q in qs {
         let text = q["question"].as_str().unwrap_or_default();
-        let labels: Vec<&str> = q["options"].as_array().into_iter().flatten().filter_map(|o| o["label"].as_str()).collect();
+        let labels: Vec<&str> =
+            q["options"].as_array().into_iter().flatten().filter_map(|o| o["label"].as_str()).collect();
         // the options, and "Type something else" after them, are picked by one digit each
         if labels.len() + 1 > 9 {
             return Err(format!("{text:?} has more options than its keys can pick: answer it at its terminal"));
@@ -56,7 +59,9 @@ pub fn keys(questions: &Value, answers: &HashMap<String, Vec<String>>) -> Result
         let number = |label: &str| labels.iter().position(|l| *l == label).map(|i| (i + 1).to_string());
         if q["multiSelect"].as_bool() == Some(true) {
             for p in picks {
-                out.push(number(p).ok_or_else(|| format!("{p:?} is not an option of {text:?}; words of your own there are answered at its terminal"))?);
+                out.push(number(p).ok_or_else(|| {
+                    format!("{p:?} is not an option of {text:?}; words of your own there are answered at its terminal")
+                })?);
             }
             out.push("\u{1b}[C".into());
         } else {
@@ -100,7 +105,8 @@ mod tests {
     /// The two rounds of EXP-20261216-qbhtsh, as the keys that gave them.
     #[test]
     fn answers_become_the_keys_the_dialog_took() {
-        let k = keys(&questions(), &answers(&[("Pick a fruit", &["Banana"]), ("Pick colours", &["Red", "Blue"])])).unwrap();
+        let k =
+            keys(&questions(), &answers(&[("Pick a fruit", &["Banana"]), ("Pick colours", &["Red", "Blue"])])).unwrap();
         assert_eq!(k, ["2", "1", "3", "\u{1b}[C", "\r"]);
         let k = keys(&questions(), &answers(&[("Pick a fruit", &["Mango"]), ("Pick colours", &["Green"])])).unwrap();
         assert_eq!(k, ["4", "Mango", "\r", "2", "\u{1b}[C", "\r"]);
@@ -109,7 +115,8 @@ mod tests {
     #[test]
     fn what_the_keys_cannot_give_is_refused() {
         assert!(keys(&questions(), &answers(&[("Pick a fruit", &["Apple"])])).unwrap_err().contains("no answer to"));
-        let own_multi = keys(&questions(), &answers(&[("Pick a fruit", &["Apple"]), ("Pick colours", &["Teal"])])).unwrap_err();
+        let own_multi =
+            keys(&questions(), &answers(&[("Pick a fruit", &["Apple"]), ("Pick colours", &["Teal"])])).unwrap_err();
         assert!(own_multi.contains("at its terminal"), "{own_multi}");
         assert!(keys(&questions(), &answers(&[("Pick a fruit", &["a\nb"]), ("Pick colours", &["Red"])])).is_err());
     }
@@ -118,8 +125,12 @@ mod tests {
     fn the_open_question_is_the_last_one_without_a_result() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("t.jsonl");
-        let ask = |id: &str, q: &str| json!({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": id, "name": "AskUserQuestion", "input": {"questions": [{"question": q}]}}]}}).to_string();
-        let result = |id: &str| json!({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": id, "content": "answered"}]}}).to_string();
+        let ask = |id: &str, q: &str| {
+            json!({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": id, "name": "AskUserQuestion", "input": {"questions": [{"question": q}]}}]}}).to_string()
+        };
+        let result = |id: &str| {
+            json!({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": id, "content": "answered"}]}}).to_string()
+        };
         std::fs::write(&path, format!("{}\n{}\n", ask("a", "first"), result("a"))).unwrap();
         assert_eq!(open_question(&path), None, "answered");
         std::fs::write(&path, format!("{}\n{}\n{}\n", ask("a", "first"), result("a"), ask("b", "second"))).unwrap();

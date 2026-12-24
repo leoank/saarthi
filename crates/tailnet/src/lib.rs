@@ -128,11 +128,7 @@ impl Tailnet {
                 Err(e) => return Err(e).with_context(|| format!("reading {}", file.display())),
             },
             None if joined(&opts.dir) => None,
-            None => bail!(
-                "tailnet {}: {} holds no state and no auth key was given",
-                opts.name,
-                opts.dir.display()
-            ),
+            None => bail!("tailnet {}: {} holds no state and no auth key was given", opts.name, opts.dir.display()),
         };
         // tsnet logs a lot; it goes to a file beside its state, not to ours.
         let log = std::fs::OpenOptions::new()
@@ -154,7 +150,7 @@ impl Tailnet {
             opts.ephemeral,
             std::os::fd::IntoRawFd::into_raw_fd(log),
         )
-            .with_context(|| format!("tailnet {}", opts.name))?;
+        .with_context(|| format!("tailnet {}", opts.name))?;
         let tailnet = Arc::new(Tailnet { name: opts.name.clone(), sd });
         let up = tailnet.clone();
         let mut joining = tokio::task::spawn_blocking(move || up.sd.up());
@@ -209,26 +205,21 @@ impl Tailnet {
         let me = self.clone();
         let rt = tokio::runtime::Handle::current();
         // `tailscale_accept` blocks, so it gets a thread of its own.
-        std::thread::Builder::new()
-            .name(format!("tailnet-accept-{}", self.name))
-            .spawn(move || {
-                let _rt = rt.enter();
-                loop {
-                    let conn = match ffi::accept(listener) {
-                        Ok((fd, addr)) => stream(fd).map(|io| Conn {
-                            io,
-                            remote: Remote { tailnet: me.clone(), addr },
-                        }),
-                        Err(e) => {
-                            tracing::warn!(tailnet = %me.name, error = %format!("{e:#}"), "accepting stopped");
-                            return;
-                        }
-                    };
-                    if tx.blocking_send(conn).is_err() {
+        std::thread::Builder::new().name(format!("tailnet-accept-{}", self.name)).spawn(move || {
+            let _rt = rt.enter();
+            loop {
+                let conn = match ffi::accept(listener) {
+                    Ok((fd, addr)) => stream(fd).map(|io| Conn { io, remote: Remote { tailnet: me.clone(), addr } }),
+                    Err(e) => {
+                        tracing::warn!(tailnet = %me.name, error = %format!("{e:#}"), "accepting stopped");
                         return;
                     }
+                };
+                if tx.blocking_send(conn).is_err() {
+                    return;
                 }
-            })?;
+            }
+        })?;
         Ok(ReceiverStream::new(rx))
     }
 
@@ -316,9 +307,7 @@ fn peer_in(status: &serde_json::Value, addr: &str) -> Option<Peer> {
         .map(|a| a.ip().to_string())
         .unwrap_or_else(|_| addr.trim_matches(['[', ']']).to_string());
     let peer = status["Peer"].as_object()?.values().find(|p| {
-        p["TailscaleIPs"]
-            .as_array()
-            .is_some_and(|ips| ips.iter().any(|i| i.as_str() == Some(ip.as_str())))
+        p["TailscaleIPs"].as_array().is_some_and(|ips| ips.iter().any(|i| i.as_str() == Some(ip.as_str())))
     })?;
     let tags: Vec<&str> = peer["Tags"].as_array().into_iter().flatten().filter_map(|t| t.as_str()).collect();
     let login = if tags.is_empty() {
@@ -326,10 +315,7 @@ fn peer_in(status: &serde_json::Value, addr: &str) -> Option<Peer> {
     } else {
         tags.join(",")
     };
-    Some(Peer {
-        host: peer["HostName"].as_str().unwrap_or_default().to_string(),
-        login,
-    })
+    Some(Peer { host: peer["HostName"].as_str().unwrap_or_default().to_string(), login })
 }
 
 /// A connection accepted on a tailnet.

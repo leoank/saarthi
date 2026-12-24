@@ -67,8 +67,7 @@ async fn helper_service() {
 
 fn req<T>(body: T) -> tonic::Request<T> {
     let mut r = tonic::Request::new(body);
-    r.metadata_mut()
-        .insert("authorization", "Bearer t-client".parse().unwrap());
+    r.metadata_mut().insert("authorization", "Bearer t-client".parse().unwrap());
     r
 }
 
@@ -111,23 +110,13 @@ async fn call(
         path: path.into(),
         headers: headers
             .iter()
-            .map(|(n, v)| HttpHeader {
-                name: n.to_string(),
-                value: v.as_bytes().to_vec(),
-            })
+            .map(|(n, v)| HttpHeader { name: n.to_string(), value: v.as_bytes().to_vec() })
             .collect(),
         has_body: body.is_some(),
     };
-    let mut parts = vec![ServiceRequestPart {
-        node_id: node_id.into(),
-        head: Some(head),
-        body: Vec::new(),
-    }];
+    let mut parts = vec![ServiceRequestPart { node_id: node_id.into(), head: Some(head), body: Vec::new() }];
     for piece in body.unwrap_or_default().chunks(1 << 20) {
-        parts.push(ServiceRequestPart {
-            body: piece.to_vec(),
-            ..Default::default()
-        });
+        parts.push(ServiceRequestPart { body: piece.to_vec(), ..Default::default() });
     }
     let mut stream = c.service_request(req(tokio_stream::iter(parts))).await?.into_inner();
     let first = stream.message().await?.expect("an answer");
@@ -136,11 +125,7 @@ async fn call(
     while let Some(m) = stream.message().await? {
         pieces.push((tokio::time::Instant::now(), m.body));
     }
-    Ok(Answer {
-        status: head.status,
-        headers: head.headers,
-        pieces,
-    })
+    Ok(Answer { status: head.status, headers: head.headers, pieces })
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -151,11 +136,8 @@ async fn a_client_reaches_a_nodes_local_service_through_the_hub() {
         let socket = socket.clone();
         async move { serve(&socket).await }
     });
-    let services = Services::parse(
-        &format!("[services.notes]\nsocket = \"{}\"\n", socket.display()),
-        dir.path(),
-    )
-    .unwrap();
+    let services =
+        Services::parse(&format!("[services.notes]\nsocket = \"{}\"\n", socket.display()), dir.path()).unwrap();
     let (hub, addr) = HubProc::start(&dir.path().join("hub.db"), "127.0.0.1:0");
     let _node = start_serving_node(&addr, "t-node", &dir.path().join(".claude"), Arc::new(services)).await;
     let mut c = ControlServiceClient::connect(format!("http://{addr}")).await.unwrap();
@@ -163,9 +145,8 @@ async fn a_client_reaches_a_nodes_local_service_through_the_hub() {
     assert_eq!(n.services, ["notes"]);
 
     // A plain request: the service sees a loopback Host and the client's own headers.
-    let a = call(&mut c, &n.id, "notes", "GET", "/seen?a=1", &[("x-test", "yes"), ("host", "evil")], None)
-        .await
-        .unwrap();
+    let a =
+        call(&mut c, &n.id, "notes", "GET", "/seen?a=1", &[("x-test", "yes"), ("host", "evil")], None).await.unwrap();
     assert_eq!(a.status, 200);
     assert_eq!(String::from_utf8(a.body()).unwrap(), "host=localhost x=yes query=a=1");
 

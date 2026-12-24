@@ -6,20 +6,15 @@
 use std::cell::Cell;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use saarthi_proto::control::v1::{ClaudeToken, Node, update};
 use saarthi_core::lists::SessionsFilter;
 use saarthi_core::models::{ModelChoice, ModelInfo};
 use saarthi_core::{HealthPoint, HistoryItem, SearchHit};
+use saarthi_proto::control::v1::{ClaudeToken, Node, update};
 use saarthi_proto::event::v1::{BackgroundTask, PendingKind, PendingRequest, Session, SessionStatus};
 
 /// Permission modes offered: claude's `--permission-mode` values, empty for the user's.
-pub const MODES: [(&str, &str); 5] = [
-    ("ask", ""),
-    ("accept edits", "acceptEdits"),
-    ("plan", "plan"),
-    ("auto", "auto"),
-    ("bypass", "bypassPermissions"),
-];
+pub const MODES: [(&str, &str); 5] =
+    [("ask", ""), ("accept edits", "acceptEdits"), ("plan", "plan"), ("auto", "auto"), ("bypass", "bypassPermissions")];
 
 /// What Shift+Tab cycles through in Claude Code's terminal, in order (EXP-20261209-m72qhj).
 pub const MODE_CYCLE: [&str; 4] = ["acceptEdits", "plan", "auto", "default"];
@@ -105,11 +100,19 @@ pub enum Mode {
     Normal,
     /// Every key, the screen's first (phase PHS-20261214-rk9bm8 item 6), scrolled `scroll`
     /// lines down.
-    Help { scroll: u16 },
+    Help {
+        scroll: u16,
+    },
     /// A line of text for `purpose`.
-    Input { purpose: Purpose, text: String },
+    Input {
+        purpose: Purpose,
+        text: String,
+    },
     /// Kill a session, once confirmed.
-    ConfirmKill { node: String, session: String },
+    ConfirmKill {
+        node: String,
+        session: String,
+    },
     Answer {
         node: String,
         pending: String,
@@ -124,29 +127,73 @@ pub enum Mode {
     New(NewForm),
     /// The model an open session replies with, picked from [`State::session_choices`], and
     /// its thinking effort from the efforts that model takes (item 29, ADR-0093).
-    Model { node: String, session: String, at: usize, effort: usize },
+    Model {
+        node: String,
+        session: String,
+        at: usize,
+        effort: usize,
+    },
     /// The hub's account an open session runs under, picked from its tokens (ADR-0086).
-    Account { node: String, session: String, at: usize },
+    Account {
+        node: String,
+        session: String,
+        at: usize,
+    },
     /// Resume an ended session (phase item 9): under one of `resume_choices`, with a prompt or
     /// idle.
-    Resume { node: String, session: String, account: usize, prompt: String },
+    Resume {
+        node: String,
+        session: String,
+        account: usize,
+        prompt: String,
+    },
     /// The Agents tab's filter, or with `history` the History tab's, a field of
     /// [`FILTER_FIELDS`] under the cursor; with `pick`, its values listed to pick one from
     /// (item 14). Each change applies at once.
-    Filter { field: usize, history: bool, pick: Option<Pick> },
+    Filter {
+        field: usize,
+        history: bool,
+        pick: Option<Pick>,
+    },
     /// A machine's default account, picked from `default_choices` (phase item 10).
-    DefaultAccount { node: String, at: usize },
+    DefaultAccount {
+        node: String,
+        at: usize,
+    },
     /// An account's default model, from [`State::model_choices`] (ADR-0093).
-    AccountModel { name: String, at: usize },
+    AccountModel {
+        name: String,
+        at: usize,
+    },
     /// Delete an ended session from the hub, once confirmed.
-    ConfirmDelete { node: String, session: String },
+    ConfirmDelete {
+        node: String,
+        session: String,
+    },
     /// The open session's background shells, one under the cursor (phase item 17).
-    Tasks { node: String, session: String, at: usize },
+    Tasks {
+        node: String,
+        session: String,
+        at: usize,
+    },
     /// What a background shell wrote, its end; `back` lines scrolled up from the end.
-    Output { node: String, session: String, task: String, text: String, truncated: bool, back: usize },
+    Output {
+        node: String,
+        session: String,
+        task: String,
+        text: String,
+        truncated: bool,
+        back: usize,
+    },
     /// Lines being selected to copy (item 13): a snapshot of what was in view as plain text,
     /// from `anchor` to the cursor `at`; `back` is where Esc or the copy returns.
-    Select { title: String, lines: Vec<String>, anchor: usize, at: usize, back: Box<Mode> },
+    Select {
+        title: String,
+        lines: Vec<String>,
+        anchor: usize,
+        at: usize,
+        back: Box<Mode>,
+    },
 }
 
 /// A filter field's values, narrowed by what is typed (item 14): stepping through them with
@@ -165,7 +212,6 @@ pub type FilterChoice = (String, String, Option<usize>);
 /// A session's tokens by the accounts that served it: the account, tokens in (the cache
 /// included) and out.
 pub type AccountUsage = Vec<(String, u64, u64)>;
-
 
 /// A session open full screen (ADR-0083): its conversation comes from the core's view,
 /// which the event loop holds; this is where the person is in it.
@@ -215,14 +261,25 @@ pub const PAGE_ROWS: usize = 10;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Purpose {
-    Prompt { node: String, session: String },
-    Deny { node: String, pending: String },
+    Prompt {
+        node: String,
+        session: String,
+    },
+    Deny {
+        node: String,
+        pending: String,
+    },
     /// Words to search every session's transcript for.
     Search,
     /// When an account's token expires: `YYYY-MM-DD`, or `clear` for a year after first seen.
-    Expiry { name: String },
+    Expiry {
+        name: String,
+    },
     /// A session's labels (ADR-0088): `key=value` to set, `-key` to take off.
-    Labels { node: String, session: String },
+    Labels {
+        node: String,
+        session: String,
+    },
 }
 
 /// What the Stats tab groups by, and over how long (ADR-0088).
@@ -273,12 +330,33 @@ pub fn parse_labels(text: &str) -> Result<LabelChanges, String> {
 pub enum Action {
     Quit,
     Reload,
-    Allow { node: String, pending: String },
-    Deny { node: String, pending: String, message: String },
-    Answer { node: String, pending: String, answers: Vec<(String, Vec<String>)> },
-    Prompt { node: String, session: String, text: String },
-    Interrupt { node: String, session: String },
-    Kill { node: String, session: String },
+    Allow {
+        node: String,
+        pending: String,
+    },
+    Deny {
+        node: String,
+        pending: String,
+        message: String,
+    },
+    Answer {
+        node: String,
+        pending: String,
+        answers: Vec<(String, Vec<String>)>,
+    },
+    Prompt {
+        node: String,
+        session: String,
+        text: String,
+    },
+    Interrupt {
+        node: String,
+        session: String,
+    },
+    Kill {
+        node: String,
+        session: String,
+    },
     Spawn {
         node: String,
         cwd: String,
@@ -288,58 +366,141 @@ pub enum Action {
         token: Option<String>,
     },
     /// Open a session full screen, and close it.
-    Open { node: String, session: String },
+    Open {
+        node: String,
+        session: String,
+    },
     Close,
     /// Enter on a row of the open session: a header folds or opens its turn, another row is
     /// shown whole or folded again.
-    Activate { row: usize },
+    Activate {
+        row: usize,
+    },
     /// The page before what the open session holds.
     Older,
     /// The open session's previous or next prompt of the person's.
-    JumpPrompt { forward: bool },
+    JumpPrompt {
+        forward: bool,
+    },
     /// A queued prompt delivered now, or dropped.
-    Unqueue { node: String, session: String, id: String, send: bool },
-    SetModel { node: String, session: String, model: String, effort: String },
-    SetPermissionMode { node: String, session: String, mode: String },
+    Unqueue {
+        node: String,
+        session: String,
+        id: String,
+        send: bool,
+    },
+    SetModel {
+        node: String,
+        session: String,
+        model: String,
+        effort: String,
+    },
+    SetPermissionMode {
+        node: String,
+        session: String,
+        mode: String,
+    },
     /// Moves a session to another of the hub's accounts (ADR-0086).
-    SwitchAccount { node: String, session: String, account: String },
+    SwitchAccount {
+        node: String,
+        session: String,
+        account: String,
+    },
     /// Sets and removes a session's labels (ADR-0088).
-    SetLabels { node: String, session: String, set: Vec<(String, String)>, remove: Vec<String> },
+    SetLabels {
+        node: String,
+        session: String,
+        set: Vec<(String, String)>,
+        remove: Vec<String>,
+    },
     /// The Stats tab's numbers, as it is set.
     StatsLoad,
     /// The open session's prompt, edited in `$EDITOR` (item 7).
     EditDraft,
     /// Forks a session onto node `to`, in `cwd` there (ADR-0087).
-    Fork { node: String, session: String, to: String, cwd: String, prompt: String, model: String, token: Option<String> },
+    Fork {
+        node: String,
+        session: String,
+        to: String,
+        cwd: String,
+        prompt: String,
+        model: String,
+        token: Option<String>,
+    },
     /// The history's first page (again), or with `more` the next older one.
-    HistoryLoad { more: bool },
-    Search { query: String },
+    HistoryLoad {
+        more: bool,
+    },
+    Search {
+        query: String,
+    },
     /// `account` as the core's resume takes it: None for the one it last ran under.
-    Resume { node: String, session: String, prompt: String, account: Option<String> },
-    DeleteSession { node: String, session: String },
+    Resume {
+        node: String,
+        session: String,
+        prompt: String,
+        account: Option<String>,
+    },
+    DeleteSession {
+        node: String,
+        session: String,
+    },
     /// The filter changed: kept for the next run.
     FilterChanged,
     /// A machine's health of the last hour.
-    Health { node: String },
-    SetKeepAwake { node: String, on: bool },
+    Health {
+        node: String,
+    },
+    SetKeepAwake {
+        node: String,
+        on: bool,
+    },
     /// `name` empty for the machine's own login.
-    SetDefaultAccount { node: String, name: String },
+    SetDefaultAccount {
+        node: String,
+        name: String,
+    },
     /// `expires_ms` 0 goes back to a year after the token was first seen.
-    SetExpiry { name: String, expires_ms: i64 },
-    SetAccountModel { name: String, model: String },
+    SetExpiry {
+        name: String,
+        expires_ms: i64,
+    },
+    SetAccountModel {
+        name: String,
+        model: String,
+    },
     /// Fetch what a background shell wrote, and show it.
-    TaskOutput { node: String, session: String, task: String },
+    TaskOutput {
+        node: String,
+        session: String,
+        task: String,
+    },
     /// The open session's question answered, held or not (item 27).
-    AnswerQuestion { node: String, session: String, answers: Vec<(String, Vec<String>)> },
+    AnswerQuestion {
+        node: String,
+        session: String,
+        answers: Vec<(String, Vec<String>)>,
+    },
     /// Text to the clipboard, by OSC 52 (item 13); `what` says what it was.
-    Copy { text: String, what: String },
+    Copy {
+        text: String,
+        what: String,
+    },
     /// The previewed session's latest reply copied, or its conversation selected from.
     CopyPreview,
     SelectPreview,
     /// The open session's row copied, or its conversation selected from that row.
-    CopyRow { row: usize },
-    SelectFrom { row: usize },
-    StopTask { node: String, session: String, task: String },
+    CopyRow {
+        row: usize,
+    },
+    SelectFrom {
+        row: usize,
+    },
+    StopTask {
+        node: String,
+        session: String,
+        task: String,
+    },
 }
 
 #[derive(Default)]
@@ -449,11 +610,7 @@ pub struct Listed {
 
 impl State {
     pub fn new(hub: &str) -> Self {
-        Self {
-            hub: hub.to_string(),
-            mode: Some(Mode::Normal),
-            ..Default::default()
-        }
+        Self { hub: hub.to_string(), mode: Some(Mode::Normal), ..Default::default() }
     }
 
     pub fn mode(&self) -> &Mode {
@@ -502,8 +659,7 @@ impl State {
             }
             update::Body::PendingClosed(c) => {
                 if let Some(closed) = c.closed {
-                    self.pending
-                        .retain(|(n, q)| !(n == &c.node_id && q.id == closed.pending_id));
+                    self.pending.retain(|(n, q)| !(n == &c.node_id && q.id == closed.pending_id));
                     // An answer screen for a request that went away has nothing to answer.
                     if let Mode::Answer { node, pending, .. } = self.mode()
                         && node == &c.node_id
@@ -527,11 +683,7 @@ impl State {
 
     /// A node's live sessions, newest first.
     pub fn sessions_of(&self, node: &str) -> Vec<&Session> {
-        let mut s: Vec<&Session> = self
-            .sessions
-            .values()
-            .filter(|s| s.node_id == node)
-            .collect();
+        let mut s: Vec<&Session> = self.sessions.values().filter(|s| s.node_id == node).collect();
         s.sort_by(|a, b| b.started_ms.cmp(&a.started_ms).then(a.id.cmp(&b.id)));
         s
     }
@@ -570,7 +722,9 @@ impl State {
         }
         match s {
             None => f.repo.is_empty() && f.launcher.is_empty() && f.labels.is_empty(),
-            Some(s) => saarthi_core::lists::filter_matches(f, &saarthi_core::session_info(s.clone()), self.you.clone(), true),
+            Some(s) => {
+                saarthi_core::lists::filter_matches(f, &saarthi_core::session_info(s.clone()), self.you.clone(), true)
+            }
         }
     }
 
@@ -578,25 +732,36 @@ impl State {
     /// label, kept)`; the first of each is "any".
     pub fn filter_choices(&self, field: usize) -> Vec<(String, String, usize)> {
         let live: Vec<&Session> = self.sessions.values().collect();
-        let infos: Vec<saarthi_core::SessionInfo> = live.iter().map(|s| saarthi_core::session_info((*s).clone())).collect();
+        let infos: Vec<saarthi_core::SessionInfo> =
+            live.iter().map(|s| saarthi_core::session_info((*s).clone())).collect();
         let mut values: Vec<(String, String)> = vec![(String::new(), "any".into())];
         match field {
             0 => values.extend(self.sorted_nodes().iter().map(|n| (n.id.clone(), n.name.clone()))),
             1 => {
-                values.extend([(saarthi_core::lists::YOU.to_string(), "you".to_string()), ("node:".into(), "by hand".into()), ("client:".into(), "clients".into())]);
-                let mut by: Vec<String> = infos.iter().map(|s| s.launched_by.clone()).filter(|l| !l.is_empty()).collect();
+                values.extend([
+                    (saarthi_core::lists::YOU.to_string(), "you".to_string()),
+                    ("node:".into(), "by hand".into()),
+                    ("client:".into(), "clients".into()),
+                ]);
+                let mut by: Vec<String> =
+                    infos.iter().map(|s| s.launched_by.clone()).filter(|l| !l.is_empty()).collect();
                 by.sort();
                 by.dedup();
                 values.extend(by.into_iter().map(|l| (l.clone(), saarthi_core::lists::launcher_label(&l, &self.you))));
             }
             2 => {
-                let mut repos: Vec<String> = infos.iter().map(|s| saarthi_core::lists::session_repo(&s.cwd, &s.git_branch)).filter(|r| !r.is_empty()).collect();
+                let mut repos: Vec<String> = infos
+                    .iter()
+                    .map(|s| saarthi_core::lists::session_repo(&s.cwd, &s.git_branch))
+                    .filter(|r| !r.is_empty())
+                    .collect();
                 repos.sort();
                 repos.dedup();
                 values.extend(repos.into_iter().map(|r| (r.clone(), r)));
             }
             _ => {
-                let mut labels: Vec<String> = infos.iter().flat_map(|s| s.labels.iter().map(|(k, v)| format!("{k}={v}"))).collect();
+                let mut labels: Vec<String> =
+                    infos.iter().flat_map(|s| s.labels.iter().map(|(k, v)| format!("{k}={v}"))).collect();
                 labels.sort();
                 labels.dedup();
                 values.extend(labels.into_iter().map(|l| (l.clone(), l)));
@@ -606,7 +771,8 @@ impl State {
             .into_iter()
             .map(|(value, label)| {
                 let f = with_field(&self.filter, field, &value);
-                let kept = infos.iter().filter(|s| saarthi_core::lists::filter_matches(&f, s, self.you.clone(), true)).count();
+                let kept =
+                    infos.iter().filter(|s| saarthi_core::lists::filter_matches(&f, s, self.you.clone(), true)).count();
                 (value, label, kept)
             })
             .collect()
@@ -631,10 +797,7 @@ impl State {
     }
 
     pub fn waiting_for(&self, node: &str, session: &str) -> usize {
-        self.pending
-            .iter()
-            .filter(|(n, p)| n == node && p.session_id == session)
-            .count()
+        self.pending.iter().filter(|(n, p)| n == node && p.session_id == session).count()
     }
 
     /// Keeps the cursor on a row it can be on: not a section's heading.
@@ -693,7 +856,10 @@ impl State {
         if let Some(to) = moved {
             self.machine_row = to;
             // Its health, the first time the cursor comes to it.
-            return (Mode::Normal, nodes.get(to).filter(|n| !self.health.contains_key(*n)).map(|n| Action::Health { node: n.clone() }));
+            return (
+                Mode::Normal,
+                nodes.get(to).filter(|n| !self.health.contains_key(*n)).map(|n| Action::Health { node: n.clone() }),
+            );
         }
         let Some(node) = nodes.get(row).cloned() else { return (Mode::Normal, None) };
         match key {
@@ -772,10 +938,16 @@ impl State {
     /// A session's labels, as `key=value` words, from the live list or the history.
     pub fn labels_of(&self, node: &str, session: &str) -> String {
         let from_history = || {
-            let listed = self.history.items.iter().map(|h| &h.session).chain(self.history.hits.iter().map(|h| &h.session));
+            let listed =
+                self.history.items.iter().map(|h| &h.session).chain(self.history.hits.iter().map(|h| &h.session));
             listed.into_iter().find(|s| s.node_id == node && s.id == session).map(|s| s.labels.clone())
         };
-        let labels = self.sessions.get(&(node.to_string(), session.to_string())).map(|s| s.labels.clone()).or_else(from_history).unwrap_or_default();
+        let labels = self
+            .sessions
+            .get(&(node.to_string(), session.to_string()))
+            .map(|s| s.labels.clone())
+            .or_else(from_history)
+            .unwrap_or_default();
         let sorted: std::collections::BTreeMap<_, _> = labels.into_iter().collect();
         sorted.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(" ")
     }
@@ -788,7 +960,12 @@ impl State {
     /// The sessions the History tab lists, in its order: a search's hits, else the pages by
     /// day with each copy under what it continues.
     pub fn listed(&self) -> Vec<Listed> {
-        let it = |s: &saarthi_core::SessionInfo| Listed { node: s.node_id.clone(), session: s.id.clone(), ended: s.ended_ms.is_some(), cwd: s.cwd.clone() };
+        let it = |s: &saarthi_core::SessionInfo| Listed {
+            node: s.node_id.clone(),
+            session: s.id.clone(),
+            ended: s.ended_ms.is_some(),
+            cwd: s.cwd.clone(),
+        };
         if !self.history.query.is_empty() {
             return self.history.hits.iter().map(|h| it(&h.session)).collect();
         }
@@ -836,7 +1013,12 @@ impl State {
                 }
             }
             Key::Char('R') => match at {
-                Some(l) if l.ended => return (Mode::Resume { node: l.node, session: l.session, account: 0, prompt: String::new() }, None),
+                Some(l) if l.ended => {
+                    return (
+                        Mode::Resume { node: l.node, session: l.session, account: 0, prompt: String::new() },
+                        None,
+                    );
+                }
                 Some(_) => self.say("it is running: open it to prompt it", false),
                 None => {}
             },
@@ -885,10 +1067,16 @@ impl State {
         let items: Vec<HistoryItem> = h
             .items
             .iter()
-            .filter(|i| h.filter.repo.is_empty() || saarthi_core::lists::session_repo(&i.session.cwd, &i.session.git_branch) == h.filter.repo)
+            .filter(|i| {
+                h.filter.repo.is_empty()
+                    || saarthi_core::lists::session_repo(&i.session.cwd, &i.session.git_branch) == h.filter.repo
+            })
             .cloned()
             .collect();
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as i64)
+            .unwrap_or(0);
         self.history.days = saarthi_core::lists::history_days(items, now, self.offset_s);
         let n = self.listed().len();
         self.history.row = self.history.row.min(n.saturating_sub(1));
@@ -898,7 +1086,8 @@ impl State {
     /// rest asks the hub again (or searches again).
     fn set_history_filter(&mut self, to: SessionsFilter) -> Option<Action> {
         let h = &mut self.history;
-        let asks = (to.node_id.as_str(), to.launcher.as_str(), &to.labels) != (h.filter.node_id.as_str(), h.filter.launcher.as_str(), &h.filter.labels);
+        let asks = (to.node_id.as_str(), to.launcher.as_str(), &to.labels)
+            != (h.filter.node_id.as_str(), h.filter.launcher.as_str(), &h.filter.labels);
         h.filter = to;
         h.row = 0;
         self.refresh_days();
@@ -925,12 +1114,24 @@ impl State {
         match field {
             0 => values.extend(self.sorted_nodes().iter().map(|n| (n.id.clone(), n.name.clone()))),
             1 => {
-                values.extend([(saarthi_core::lists::YOU.to_string(), "you".to_string()), ("node:".into(), "by hand".into()), ("client:".into(), "clients".into())]);
+                values.extend([
+                    (saarthi_core::lists::YOU.to_string(), "you".to_string()),
+                    ("node:".into(), "by hand".into()),
+                    ("client:".into(), "clients".into()),
+                ]);
                 let by = uniq(infos.iter().map(|s| s.launched_by.clone()).collect());
                 values.extend(by.into_iter().map(|l| (l.clone(), saarthi_core::lists::launcher_label(&l, &self.you))));
             }
-            2 => values.extend(uniq(infos.iter().map(|s| saarthi_core::lists::session_repo(&s.cwd, &s.git_branch)).collect()).into_iter().map(|r| (r.clone(), r))),
-            _ => values.extend(uniq(infos.iter().flat_map(|s| s.labels.iter().map(|(k, v)| format!("{k}={v}"))).collect()).into_iter().map(|l| (l.clone(), l))),
+            2 => values.extend(
+                uniq(infos.iter().map(|s| saarthi_core::lists::session_repo(&s.cwd, &s.git_branch)).collect())
+                    .into_iter()
+                    .map(|r| (r.clone(), r)),
+            ),
+            _ => values.extend(
+                uniq(infos.iter().flat_map(|s| s.labels.iter().map(|(k, v)| format!("{k}={v}"))).collect())
+                    .into_iter()
+                    .map(|l| (l.clone(), l)),
+            ),
         }
         // What is set stays a choice even when nothing loaded has it.
         let now = self.history_filter_value(field);
@@ -995,7 +1196,11 @@ impl State {
     /// A session's background shells, as the hub last said.
     /// A session's background shells: the running first, then the latest started (item 8).
     pub fn tasks(&self, node: &str, session: &str) -> Vec<BackgroundTask> {
-        let mut tasks = self.sessions.get(&(node.to_string(), session.to_string())).map(|s| s.background_tasks.clone()).unwrap_or_default();
+        let mut tasks = self
+            .sessions
+            .get(&(node.to_string(), session.to_string()))
+            .map(|s| s.background_tasks.clone())
+            .unwrap_or_default();
         tasks.sort_by_key(|t| (t.status != "running", std::cmp::Reverse(t.started_ms)));
         tasks
     }
@@ -1127,10 +1332,7 @@ impl State {
 
     /// Nodes a session can be started on.
     pub fn spawnable(&self) -> Vec<&Node> {
-        self.sorted_nodes()
-            .into_iter()
-            .filter(|n| n.connected && !n.spawn_roots.is_empty())
-            .collect()
+        self.sorted_nodes().into_iter().filter(|n| n.connected && !n.spawn_roots.is_empty()).collect()
     }
 
     /// A key in the current mode; Some when the event loop has work to do.
@@ -1236,7 +1438,9 @@ impl State {
                 Key::Up | Key::Char('k') => (Mode::Help { scroll: scroll.saturating_sub(1) }, None),
                 Key::Down | Key::Char('j') => (Mode::Help { scroll: self.help_within(scroll.saturating_add(1)) }, None),
                 Key::PageUp => (Mode::Help { scroll: scroll.saturating_sub(PAGE_ROWS as u16) }, None),
-                Key::PageDown | Key::Char(' ') => (Mode::Help { scroll: self.help_within(scroll.saturating_add(PAGE_ROWS as u16)) }, None),
+                Key::PageDown | Key::Char(' ') => {
+                    (Mode::Help { scroll: self.help_within(scroll.saturating_add(PAGE_ROWS as u16)) }, None)
+                }
                 Key::Home => (Mode::Help { scroll: 0 }, None),
                 Key::End => (Mode::Help { scroll: self.help_within(u16::MAX) }, None),
                 Key::Esc | Key::Enter | Key::Char('q' | '?') => (Mode::Normal, None),
@@ -1247,15 +1451,9 @@ impl State {
                 Key::Char('y') => (Mode::Normal, Some(Action::Kill { node, session })),
                 _ => (Mode::Normal, None),
             },
-            Mode::Answer {
-                node,
-                pending,
-                questions,
-                at,
-                cursor,
-                picks,
-                own,
-            } => answer(node, pending, questions, at, cursor, picks, own, key),
+            Mode::Answer { node, pending, questions, at, cursor, picks, own } => {
+                answer(node, pending, questions, at, cursor, picks, own, key)
+            }
             Mode::New(form) => self.new_form(form, key),
             Mode::Model { node, session, at, effort } => {
                 let choices = self.session_choices(&node, &session);
@@ -1269,10 +1467,13 @@ impl State {
                         let at = (at + 1).min(choices.len().saturating_sub(1));
                         (Mode::Model { node, session, at, effort: effort.min(efforts(at).saturating_sub(1)) }, None)
                     }
-                    Key::Left | Key::Char('h') => (Mode::Model { node, session, at, effort: effort.saturating_sub(1) }, None),
-                    Key::Right | Key::Char('l') => {
-                        (Mode::Model { node, session, at, effort: (effort + 1).min(efforts(at).saturating_sub(1)) }, None)
+                    Key::Left | Key::Char('h') => {
+                        (Mode::Model { node, session, at, effort: effort.saturating_sub(1) }, None)
                     }
+                    Key::Right | Key::Char('l') => (
+                        Mode::Model { node, session, at, effort: (effort + 1).min(efforts(at).saturating_sub(1)) },
+                        None,
+                    ),
                     Key::Enter => match choices.get(at) {
                         Some(c) => {
                             let effort = c.efforts.get(effort).cloned().unwrap_or_default();
@@ -1285,7 +1486,9 @@ impl State {
             }
             Mode::Account { node, session, at } => match key {
                 Key::Up | Key::Char('k') => (Mode::Account { node, session, at: at.saturating_sub(1) }, None),
-                Key::Down | Key::Char('j') => (Mode::Account { node, session, at: (at + 1).min(self.tokens.len().saturating_sub(1)) }, None),
+                Key::Down | Key::Char('j') => {
+                    (Mode::Account { node, session, at: (at + 1).min(self.tokens.len().saturating_sub(1)) }, None)
+                }
                 Key::Enter => match self.tokens.get(at) {
                     Some(t) => (Mode::Normal, Some(Action::SwitchAccount { node, session, account: t.name.clone() })),
                     None => (Mode::Normal, None),
@@ -1306,7 +1509,10 @@ impl State {
                     }
                     Key::Enter => {
                         let account = self.resume_choices().get(account).and_then(|c| c.1.clone());
-                        (Mode::Normal, Some(Action::Resume { node, session, prompt: prompt.trim().to_string(), account }))
+                        (
+                            Mode::Normal,
+                            Some(Action::Resume { node, session, prompt: prompt.trim().to_string(), account }),
+                        )
                     }
                     Key::Backspace => {
                         prompt.pop();
@@ -1351,7 +1557,9 @@ impl State {
                             None => None,
                         };
                         match value {
-                            Some(v) => (Mode::Filter { field, history, pick: None }, self.set_filter_field(field, history, &v)),
+                            Some(v) => {
+                                (Mode::Filter { field, history, pick: None }, self.set_filter_field(field, history, &v))
+                            }
                             None => (Mode::Filter { field, history, pick: Some(pick) }, None),
                         }
                     }
@@ -1360,7 +1568,9 @@ impl State {
                         pick.at = 0;
                         (Mode::Filter { field, history, pick: Some(pick) }, None)
                     }
-                    Key::Ctrl('w') | Key::Ctrl('l') => (Mode::Filter { field, history, pick: Some(Pick::default()) }, None),
+                    Key::Ctrl('w') | Key::Ctrl('l') => {
+                        (Mode::Filter { field, history, pick: Some(Pick::default()) }, None)
+                    }
                     Key::Char(c) => {
                         pick.query.push(c);
                         pick.at = 0;
@@ -1370,15 +1580,21 @@ impl State {
                 }
             }
             Mode::Filter { field, history, pick: None } => match key {
-                Key::Up | Key::BackTab | Key::Char('k') => (Mode::Filter { field: field.saturating_sub(1), history, pick: None }, None),
-                Key::Down | Key::Tab | Key::Char('j') => (Mode::Filter { field: (field + 1).min(FILTER_FIELDS.len() - 1), history, pick: None }, None),
+                Key::Up | Key::BackTab | Key::Char('k') => {
+                    (Mode::Filter { field: field.saturating_sub(1), history, pick: None }, None)
+                }
+                Key::Down | Key::Tab | Key::Char('j') => {
+                    (Mode::Filter { field: (field + 1).min(FILTER_FIELDS.len() - 1), history, pick: None }, None)
+                }
                 // Its values, the one set under the cursor.
                 Key::Enter | Key::Right | Key::Char(' ') => {
                     let now = self.filter_field(field, history);
                     let at = self.picked(field, history, "").iter().position(|c| c.0 == now).unwrap_or(0);
                     (Mode::Filter { field, history, pick: Some(Pick { query: String::new(), at }) }, None)
                 }
-                Key::Backspace | Key::Left => (Mode::Filter { field, history, pick: None }, self.set_filter_field(field, history, "")),
+                Key::Backspace | Key::Left => {
+                    (Mode::Filter { field, history, pick: None }, self.set_filter_field(field, history, ""))
+                }
                 Key::Char('c') => {
                     let action = if history {
                         self.set_history_filter(SessionsFilter::default())
@@ -1396,8 +1612,12 @@ impl State {
                 let choices = self.default_choices();
                 match key {
                     Key::Up | Key::Char('k') => (Mode::DefaultAccount { node, at: at.saturating_sub(1) }, None),
-                    Key::Down | Key::Char('j') => (Mode::DefaultAccount { node, at: (at + 1).min(choices.len().saturating_sub(1)) }, None),
-                    Key::Enter => (Mode::Normal, choices.get(at).map(|c| Action::SetDefaultAccount { node, name: c.1.clone() })),
+                    Key::Down | Key::Char('j') => {
+                        (Mode::DefaultAccount { node, at: (at + 1).min(choices.len().saturating_sub(1)) }, None)
+                    }
+                    Key::Enter => {
+                        (Mode::Normal, choices.get(at).map(|c| Action::SetDefaultAccount { node, name: c.1.clone() }))
+                    }
                     _ => (Mode::Normal, None),
                 }
             }
@@ -1405,7 +1625,9 @@ impl State {
                 let choices = self.model_choices(&name);
                 match key {
                     Key::Up | Key::Char('k') => (Mode::AccountModel { name, at: at.saturating_sub(1) }, None),
-                    Key::Down | Key::Char('j') => (Mode::AccountModel { name, at: (at + 1).min(choices.len().saturating_sub(1)) }, None),
+                    Key::Down | Key::Char('j') => {
+                        (Mode::AccountModel { name, at: (at + 1).min(choices.len().saturating_sub(1)) }, None)
+                    }
                     Key::Enter => {
                         let model = choices.get(at).map(|c| c.value.clone()).unwrap_or_default();
                         (Mode::Normal, Some(Action::SetAccountModel { name, model }))
@@ -1421,7 +1643,17 @@ impl State {
                 let tasks = self.tasks(&node, &session);
                 let task = tasks.get(at).map(|t| t.id.clone());
                 // The detail pane, with the keys: ↑↓ PgUp PgDn scroll it, ← h Esc back to the list.
-                let in_detail = self.sheet_focus && matches!(key, Key::Up | Key::Down | Key::Char('k' | 'j' | 'h') | Key::PageUp | Key::PageDown | Key::Left | Key::Esc);
+                let in_detail = self.sheet_focus
+                    && matches!(
+                        key,
+                        Key::Up
+                            | Key::Down
+                            | Key::Char('k' | 'j' | 'h')
+                            | Key::PageUp
+                            | Key::PageDown
+                            | Key::Left
+                            | Key::Esc
+                    );
                 if in_detail {
                     // lines up from the output's end, which the drawing keeps within it
                     match key {
@@ -1441,7 +1673,10 @@ impl State {
                         (Key::Char('y'), Some(_)) => {
                             let t = &tasks[at];
                             let text = if t.command.is_empty() { t.description.clone() } else { t.command.clone() };
-                            (Mode::Tasks { node: node.clone(), session: session.clone(), at }, Some(Action::Copy { text, what: "its command".into() }))
+                            (
+                                Mode::Tasks { node: node.clone(), session: session.clone(), at },
+                                Some(Action::Copy { text, what: "its command".into() }),
+                            )
                         }
                         (Key::Char('V'), Some(_)) => {
                             let t = &tasks[at];
@@ -1466,10 +1701,14 @@ impl State {
                             self.sheet_scroll.set(0);
                             (Mode::Tasks { at: (at + 1).min(tasks.len().saturating_sub(1)), node, session }, None)
                         }
-                        (Key::Enter, Some(task)) => (Mode::Tasks { node: node.clone(), session: session.clone(), at }, Some(Action::TaskOutput { node, session, task })),
-                        (Key::Char('s'), Some(task)) if tasks[at].status == "running" => {
-                            (Mode::Tasks { node: node.clone(), session: session.clone(), at }, Some(Action::StopTask { node, session, task }))
-                        }
+                        (Key::Enter, Some(task)) => (
+                            Mode::Tasks { node: node.clone(), session: session.clone(), at },
+                            Some(Action::TaskOutput { node, session, task }),
+                        ),
+                        (Key::Char('s'), Some(task)) if tasks[at].status == "running" => (
+                            Mode::Tasks { node: node.clone(), session: session.clone(), at },
+                            Some(Action::StopTask { node, session, task }),
+                        ),
                         (Key::Esc | Key::Ctrl('b') | Key::Char('q'), _) => {
                             self.sheet_scroll.set(0);
                             self.sheet_focus = false;
@@ -1508,14 +1747,40 @@ impl State {
                 }
             }
             Mode::Output { node, session, task, text, truncated, back } => match key {
-                Key::Up | Key::Char('k') => (Mode::Output { node, session, task, text, truncated, back: back + 1 }, None),
+                Key::Up | Key::Char('k') => {
+                    (Mode::Output { node, session, task, text, truncated, back: back + 1 }, None)
+                }
                 Key::PageUp => (Mode::Output { node, session, task, text, truncated, back: back + PAGE_ROWS }, None),
-                Key::Down | Key::Char('j') => (Mode::Output { node, session, task, text, truncated, back: back.saturating_sub(1) }, None),
-                Key::PageDown => (Mode::Output { node, session, task, text, truncated, back: back.saturating_sub(PAGE_ROWS) }, None),
+                Key::Down | Key::Char('j') => {
+                    (Mode::Output { node, session, task, text, truncated, back: back.saturating_sub(1) }, None)
+                }
+                Key::PageDown => {
+                    (Mode::Output { node, session, task, text, truncated, back: back.saturating_sub(PAGE_ROWS) }, None)
+                }
                 Key::Home => (Mode::Output { node, session, task, back: text.lines().count(), text, truncated }, None),
                 Key::End => (Mode::Output { node, session, task, text, truncated, back: 0 }, None),
-                Key::Char('r') => (Mode::Output { node: node.clone(), session: session.clone(), task: task.clone(), text, truncated, back }, Some(Action::TaskOutput { node, session, task })),
-                Key::Char('s') => (Mode::Output { node: node.clone(), session: session.clone(), task: task.clone(), text, truncated, back }, Some(Action::StopTask { node, session, task })),
+                Key::Char('r') => (
+                    Mode::Output {
+                        node: node.clone(),
+                        session: session.clone(),
+                        task: task.clone(),
+                        text,
+                        truncated,
+                        back,
+                    },
+                    Some(Action::TaskOutput { node, session, task }),
+                ),
+                Key::Char('s') => (
+                    Mode::Output {
+                        node: node.clone(),
+                        session: session.clone(),
+                        task: task.clone(),
+                        text,
+                        truncated,
+                        back,
+                    },
+                    Some(Action::StopTask { node, session, task }),
+                ),
                 Key::Char('e') => {
                     self.shell_whole = !self.shell_whole;
                     (Mode::Output { node, session, task, text, truncated, back }, None)
@@ -1550,7 +1815,10 @@ impl State {
                 (Mode::Normal, None)
             }
             Some(now) if now.is_empty() => {
-                self.say("it runs under the machine's own login, which cannot be switched: resume it under an account", true);
+                self.say(
+                    "it runs under the machine's own login, which cannot be switched: resume it under an account",
+                    true,
+                );
                 (Mode::Normal, None)
             }
             Some(_) if self.tokens.is_empty() => {
@@ -1567,7 +1835,9 @@ impl State {
     /// Whether a session's open question can be answered from here once its hold has ended:
     /// it runs under `saarthi run`, whose wrapper types into Claude Code's dialog.
     pub fn answered_here(&self, node: &str, session: &str) -> bool {
-        self.sessions.get(&(node.to_string(), session.to_string())).is_some_and(|s| s.launch() == saarthi_proto::event::v1::Launch::Wrapper)
+        self.sessions
+            .get(&(node.to_string(), session.to_string()))
+            .is_some_and(|s| s.launch() == saarthi_proto::event::v1::Launch::Wrapper)
     }
 
     /// The session the Agents tab previews, when the preview shows: its conversation is
@@ -1614,7 +1884,11 @@ impl State {
         }
         // → or l gives the preview the keys, when there is one (item 12; the owner's choice of
         // 2026-12-16, so Tab changes tabs again).
-        if self.tab == Tab::Agents && matches!(key, Key::Right | Key::Char('l')) && !self.preview_focus && self.preview_wanted().is_some() {
+        if self.tab == Tab::Agents
+            && matches!(key, Key::Right | Key::Char('l'))
+            && !self.preview_focus
+            && self.preview_wanted().is_some()
+        {
             self.preview_focus = true;
             return (Mode::Normal, None);
         }
@@ -1700,13 +1974,7 @@ impl State {
         match key {
             Key::Enter => (Mode::Normal, Some(Action::Open { node, session })),
             Key::Char('t') => self.account_mode(node, session),
-            Key::Char('p') => (
-                Mode::Input {
-                    purpose: Purpose::Prompt { node, session },
-                    text: String::new(),
-                },
-                None,
-            ),
+            Key::Char('p') => (Mode::Input { purpose: Purpose::Prompt { node, session }, text: String::new() }, None),
             Key::Char('i') => (Mode::Normal, Some(Action::Interrupt { node, session })),
             Key::Char('x') => (Mode::ConfirmKill { node, session }, None),
             Key::Char('L') => (self.labels_input(node, session), None),
@@ -1768,14 +2036,11 @@ impl State {
             return (Mode::Normal, None);
         };
         let (node, session) = (sc.node.clone(), sc.session.clone());
-        let asked = self
-            .waiting()
-            .into_iter()
-            .find(|(n, p)| n == &node && p.session_id == session)
-            .map(|(_, p)| p.id.clone());
-        let question = asked.as_ref().is_some_and(|id| {
-            self.pending.iter().any(|(_, p)| &p.id == id && p.kind() == PendingKind::Question)
-        });
+        let asked =
+            self.waiting().into_iter().find(|(n, p)| n == &node && p.session_id == session).map(|(_, p)| p.id.clone());
+        let question = asked
+            .as_ref()
+            .is_some_and(|id| self.pending.iter().any(|(_, p)| &p.id == id && p.kind() == PendingKind::Question));
         if let Some(id) = asked.clone()
             && question
             && !matches!(key, Key::Esc | Key::Ctrl(_) | Key::PageUp | Key::PageDown | Key::Home | Key::End)
@@ -1799,7 +2064,10 @@ impl State {
             && !matches!(key, Key::Esc | Key::Ctrl(_) | Key::PageUp | Key::PageDown | Key::Home | Key::End)
         {
             if !self.answered_here(&node, &session) {
-                self.say("its question waits at its terminal: only a session under saarthi run is answered from here", true);
+                self.say(
+                    "its question waits at its terminal: only a session under saarthi run is answered from here",
+                    true,
+                );
                 return (Mode::Normal, None);
             }
             let n = questions.len();
@@ -1850,7 +2118,9 @@ impl State {
                 let at = choices
                     .iter()
                     .position(|c| c.label == label)
-                    .or_else(|| choices.iter().position(|c| !label.is_empty() && label.to_lowercase().starts_with(&c.value)))
+                    .or_else(|| {
+                        choices.iter().position(|c| !label.is_empty() && label.to_lowercase().starts_with(&c.value))
+                    })
                     .unwrap_or(0);
                 // the effort it replies with, else Claude Code's default, medium
                 let efforts = choices.get(at).map(|c| c.efforts.clone()).unwrap_or_default();
@@ -1868,7 +2138,8 @@ impl State {
             Key::Ctrl('v') => Some(Action::SelectFrom { row: sc.cursor }),
             // Onto a machine, this or another (ADR-0087).
             Key::Ctrl('f') => {
-                let cwd = self.sessions.get(&(node.clone(), session.clone())).map(|s| s.cwd.clone()).unwrap_or_default();
+                let cwd =
+                    self.sessions.get(&(node.clone(), session.clone())).map(|s| s.cwd.clone()).unwrap_or_default();
                 return (self.open_fork(node, session, cwd), None);
             }
             // Another of the hub's accounts, from its next API request (ADR-0086).
@@ -1892,9 +2163,17 @@ impl State {
             },
             // As in Claude Code: the next permission mode in its cycle.
             Key::BackTab => {
-                let now = self.sessions.get(&(node.clone(), session.clone())).map(|s| s.permission_mode.clone()).unwrap_or_default();
+                let now = self
+                    .sessions
+                    .get(&(node.clone(), session.clone()))
+                    .map(|s| s.permission_mode.clone())
+                    .unwrap_or_default();
                 match MODE_CYCLE.iter().position(|m| *m == now) {
-                    Some(i) => Some(Action::SetPermissionMode { node, session, mode: MODE_CYCLE[(i + 1) % MODE_CYCLE.len()].into() }),
+                    Some(i) => Some(Action::SetPermissionMode {
+                        node,
+                        session,
+                        mode: MODE_CYCLE[(i + 1) % MODE_CYCLE.len()].into(),
+                    }),
                     None if now.is_empty() => {
                         self.say("its mode is not known yet: the node learns it at its next prompt", false);
                         None
@@ -1997,23 +2276,10 @@ impl State {
         };
         let question = p.kind() == PendingKind::Question;
         match key {
-            Key::Char('a') if !question => (
-                Mode::Normal,
-                Some(Action::Allow {
-                    node,
-                    pending: p.id,
-                }),
-            ),
-            Key::Char('d') => (
-                Mode::Input {
-                    purpose: Purpose::Deny {
-                        node,
-                        pending: p.id,
-                    },
-                    text: String::new(),
-                },
-                None,
-            ),
+            Key::Char('a') if !question => (Mode::Normal, Some(Action::Allow { node, pending: p.id })),
+            Key::Char('d') => {
+                (Mode::Input { purpose: Purpose::Deny { node, pending: p.id }, text: String::new() }, None)
+            }
             Key::Enter if question => {
                 let questions = saarthi_core::lists::questions_of(&p.tool_input_json);
                 if questions.is_empty() {
@@ -2022,26 +2288,9 @@ impl State {
                 }
                 let picks = vec![BTreeSet::new(); questions.len()];
                 let own = vec![String::new(); questions.len()];
-                (
-                    Mode::Answer {
-                        node,
-                        pending: p.id,
-                        questions,
-                        at: 0,
-                        cursor: 0,
-                        picks,
-                        own,
-                    },
-                    None,
-                )
+                (Mode::Answer { node, pending: p.id, questions, at: 0, cursor: 0, picks, own }, None)
             }
-            Key::Enter => (
-                Mode::Normal,
-                Some(Action::Allow {
-                    node,
-                    pending: p.id,
-                }),
-            ),
+            Key::Enter => (Mode::Normal, Some(Action::Allow { node, pending: p.id })),
             _ => (Mode::Normal, None),
         }
     }
@@ -2094,11 +2343,8 @@ impl State {
     /// A model picker's lines for sessions under `account` (ADR-0093): Claude Code's default,
     /// the aliases and that account's models, else any account's, else the aliases alone.
     pub fn model_choices(&self, account: &str) -> Vec<ModelChoice> {
-        let list = self
-            .models
-            .get(account)
-            .filter(|l| !l.is_empty())
-            .or_else(|| self.models.values().find(|l| !l.is_empty()));
+        let list =
+            self.models.get(account).filter(|l| !l.is_empty()).or_else(|| self.models.values().find(|l| !l.is_empty()));
         saarthi_core::models::model_choices(list.cloned().unwrap_or_default())
     }
 
@@ -2152,7 +2398,10 @@ impl State {
                         };
                         f.field = field;
                     }
-                    3 => f.model = cycle(f.model, self.model_choices(&form_account(&node, &accounts, f.account)).len(), fwd),
+                    3 => {
+                        f.model =
+                            cycle(f.model, self.model_choices(&form_account(&node, &accounts, f.account)).len(), fwd)
+                    }
                     // A fork runs as its session ran.
                     4 if f.fork.is_some() => {}
                     4 => f.mode = cycle(f.mode, MODES.len(), fwd),
@@ -2175,11 +2424,12 @@ impl State {
                     self.say("a directory is needed", true);
                     return (Mode::New(f), None);
                 }
-                let token = accounts
-                    .get(f.account)
-                    .and_then(|(_, t)| t.clone());
-                let model =
-                    self.model_choices(&form_account(&node, &accounts, f.account)).get(f.model).map(|c| c.value.clone()).unwrap_or_default();
+                let token = accounts.get(f.account).and_then(|(_, t)| t.clone());
+                let model = self
+                    .model_choices(&form_account(&node, &accounts, f.account))
+                    .get(f.model)
+                    .map(|c| c.value.clone())
+                    .unwrap_or_default();
                 // Started: the new-session draft is used up (item 7).
                 if f.fork.is_none() {
                     self.new_draft.clear();
@@ -2226,24 +2476,18 @@ fn input(purpose: Purpose, mut text: String, key: Key) -> (Mode, Option<Action>)
                     if text.trim().is_empty() {
                         return (Mode::Normal, None);
                     }
-                    Action::Prompt {
-                        node,
-                        session,
-                        text: text.trim().to_string(),
-                    }
+                    Action::Prompt { node, session, text: text.trim().to_string() }
                 }
-                Purpose::Deny { node, pending } => Action::Deny {
-                    node,
-                    pending,
-                    message: text.trim().to_string(),
-                },
+                Purpose::Deny { node, pending } => Action::Deny { node, pending, message: text.trim().to_string() },
                 Purpose::Search => Action::Search { query: text.trim().to_string() },
                 Purpose::Expiry { name } => match expiry_ms(text.trim()) {
                     Some(expires_ms) => Action::SetExpiry { name, expires_ms },
                     None => return (Mode::Input { purpose: Purpose::Expiry { name }, text }, None),
                 },
                 Purpose::Labels { node, session } => match parse_labels(&text) {
-                    Ok((set, remove)) if !set.is_empty() || !remove.is_empty() => Action::SetLabels { node, session, set, remove },
+                    Ok((set, remove)) if !set.is_empty() || !remove.is_empty() => {
+                        Action::SetLabels { node, session, set, remove }
+                    }
                     Ok(_) => return (Mode::Normal, None),
                     Err(_) => return (Mode::Input { purpose: Purpose::Labels { node, session }, text }, None),
                 },
@@ -2390,7 +2634,9 @@ pub fn expiry_ms(text: &str) -> Option<i64> {
 
 /// A time as the day it falls on in UTC, `YYYY-MM-DD`.
 fn day(ms: i64) -> String {
-    jiff::Timestamp::from_millisecond(ms).map(|t| t.to_zoned(jiff::tz::TimeZone::UTC).date().to_string()).unwrap_or_default()
+    jiff::Timestamp::from_millisecond(ms)
+        .map(|t| t.to_zoned(jiff::tz::TimeZone::UTC).date().to_string())
+        .unwrap_or_default()
 }
 
 /// Working, as the core counts it: on a turn, or with shells running in the background.
@@ -2459,13 +2705,7 @@ mod tests {
     }
 
     fn session(node: &str, id: &str, started_ms: i64) -> Session {
-        Session {
-            id: id.into(),
-            node_id: node.into(),
-            cwd: format!("/w/{id}"),
-            started_ms,
-            ..Default::default()
-        }
+        Session { id: id.into(), node_id: node.into(), cwd: format!("/w/{id}"), started_ms, ..Default::default() }
     }
 
     fn pending(id: &str, kind: PendingKind, input: &str) -> PendingRequest {
@@ -2515,7 +2755,11 @@ mod tests {
         }));
         assert_eq!(s.rows()[..2], [Row::Section("waiting for you", 1), Row::Waiting("a".into(), "p1".into())]);
         s.row = 1;
-        assert_eq!(s.key(Key::Enter), Some(Action::Open { node: "a".into(), session: "s1".into() }), "a request opens its session");
+        assert_eq!(
+            s.key(Key::Enter),
+            Some(Action::Open { node: "a".into(), session: "s1".into() }),
+            "a request opens its session"
+        );
         s.key(Key::Char('3'));
         assert_eq!(s.tab, Tab::Machines);
         s.key(Key::Tab);
@@ -2541,10 +2785,7 @@ mod tests {
         assert_eq!(summary(&s.pending[0].1), "Bash  ls -la");
         s.apply(update::Body::PendingClosed(PendingClosedOnNode {
             node_id: "a".into(),
-            closed: Some(PendingClosed {
-                pending_id: "p1".into(),
-                ..Default::default()
-            }),
+            closed: Some(PendingClosed { pending_id: "p1".into(), ..Default::default() }),
         }));
         assert!(s.pending.is_empty());
     }
@@ -2560,30 +2801,14 @@ mod tests {
         }
         assert_eq!(
             s.key(Key::Enter),
-            Some(Action::Prompt {
-                node: "a".into(),
-                session: "s2".into(),
-                text: "go on".into()
-            })
+            Some(Action::Prompt { node: "a".into(), session: "s2".into(), text: "go on".into() })
         );
-        assert_eq!(
-            s.key(Key::Char('i')),
-            Some(Action::Interrupt {
-                node: "a".into(),
-                session: "s2".into()
-            })
-        );
+        assert_eq!(s.key(Key::Char('i')), Some(Action::Interrupt { node: "a".into(), session: "s2".into() }));
         assert_eq!(s.key(Key::Char('x')), None);
         assert_eq!(s.key(Key::Char('n')), None, "anything but y cancels");
         assert_eq!(s.mode(), &Mode::Normal);
         s.key(Key::Char('x'));
-        assert_eq!(
-            s.key(Key::Char('y')),
-            Some(Action::Kill {
-                node: "a".into(),
-                session: "s2".into()
-            })
-        );
+        assert_eq!(s.key(Key::Char('y')), Some(Action::Kill { node: "a".into(), session: "s2".into() }));
     }
 
     #[test]
@@ -2622,7 +2847,13 @@ mod tests {
         assert_eq!(s.draft_to_save(edited + 100), None, "still typing");
         assert_eq!(s.draft_to_save(edited + 600), Some(("a".into(), "s2".into(), "d".into())));
         assert_eq!(s.draft_to_save(edited + 5_000), None, "kept already");
-        let elsewhere = |text: &str| saarthi_proto::control::v1::Draft { node_id: "a".into(), session_id: "s2".into(), text: text.into(), updated_ms: 1, by: "phone".into() };
+        let elsewhere = |text: &str| saarthi_proto::control::v1::Draft {
+            node_id: "a".into(),
+            session_id: "s2".into(),
+            text: text.into(),
+            updated_ms: 1,
+            by: "phone".into(),
+        };
         s.apply_draft(elsewhere("from the phone"), edited + 500);
         assert_eq!(s.screen.as_ref().unwrap().draft, "d", "typed here just now");
         s.apply_draft(elsewhere("from the phone"), edited + 3_000);
@@ -2653,7 +2884,10 @@ mod tests {
         assert_eq!(s.mode(), &Mode::Normal);
         s.key(Key::Backspace);
         assert_eq!(s.screen.as_ref().unwrap().draft, "hi\nx");
-        assert_eq!(s.key(Key::Enter), Some(Action::Prompt { node: "a".into(), session: "s2".into(), text: "hi\nx".into() }));
+        assert_eq!(
+            s.key(Key::Enter),
+            Some(Action::Prompt { node: "a".into(), session: "s2".into(), text: "hi\nx".into() })
+        );
         assert!(s.screen.as_ref().unwrap().follow, "sending goes back to the end");
         // the model, picked from a list starting at the one in use
         s.screen.as_mut().unwrap().model = Some(("Sonnet 5.5".into(), "high".into()));
@@ -2662,7 +2896,15 @@ mod tests {
         s.key(Key::Up);
         // and its effort, ←→ (item 29)
         s.key(Key::Right);
-        assert_eq!(s.key(Key::Enter), Some(Action::SetModel { node: "a".into(), session: "s2".into(), model: "opus".into(), effort: "xhigh".into() }));
+        assert_eq!(
+            s.key(Key::Enter),
+            Some(Action::SetModel {
+                node: "a".into(),
+                session: "s2".into(),
+                model: "opus".into(),
+                effort: "xhigh".into()
+            })
+        );
         // with the account's list from the hub (ADR-0093): the aliases, then each model,
         // starting at the one in use, and only the efforts it takes
         let m = |id: &str, name: &str, line: &str, efforts: &[&str]| saarthi_core::models::ModelInfo {
@@ -2672,20 +2914,32 @@ mod tests {
             efforts: efforts.iter().map(|e| e.to_string()).collect(),
         };
         let all = ["low", "medium", "high", "xhigh", "max"];
-        s.models.insert(String::new(), vec![
-            m("claude-opus-5-6", "Claude Opus 5.6", "opus", &all),
-            m("claude-sonnet-5-6", "Claude Sonnet 5.6", "sonnet", &all),
-            m("claude-sonnet-4-6", "Claude Sonnet 4.6", "sonnet", &["low", "medium", "high", "max"]),
-        ]);
+        s.models.insert(
+            String::new(),
+            vec![
+                m("claude-opus-5-6", "Claude Opus 5.6", "opus", &all),
+                m("claude-sonnet-5-6", "Claude Sonnet 5.6", "sonnet", &all),
+                m("claude-sonnet-4-6", "Claude Sonnet 4.6", "sonnet", &["low", "medium", "high", "max"]),
+            ],
+        );
         s.screen.as_mut().unwrap().model = Some(("Sonnet 5.6".into(), "max".into()));
         s.key(Key::Ctrl('o'));
         // opus, sonnet, then Opus 5.6, Sonnet 5.6, Sonnet 4.6
         assert_eq!(s.mode(), &Mode::Model { node: "a".into(), session: "s2".into(), at: 3, effort: 4 });
         s.key(Key::Down);
-        assert_eq!(s.mode(), &Mode::Model { node: "a".into(), session: "s2".into(), at: 4, effort: 3 }, "the effort within those it takes");
+        assert_eq!(
+            s.mode(),
+            &Mode::Model { node: "a".into(), session: "s2".into(), at: 4, effort: 3 },
+            "the effort within those it takes"
+        );
         assert_eq!(
             s.key(Key::Enter),
-            Some(Action::SetModel { node: "a".into(), session: "s2".into(), model: "claude-sonnet-4-6".into(), effort: "max".into() })
+            Some(Action::SetModel {
+                node: "a".into(),
+                session: "s2".into(),
+                model: "claude-sonnet-4-6".into(),
+                effort: "max".into()
+            })
         );
         s.models.clear();
         // another of the hub's accounts, starting at the one it runs under (ADR-0086)
@@ -2696,11 +2950,17 @@ mod tests {
         s.key(Key::Ctrl('t'));
         assert_eq!(s.mode(), &Mode::Account { node: "a".into(), session: "s2".into(), at: 1 });
         s.key(Key::Up);
-        assert_eq!(s.key(Key::Enter), Some(Action::SwitchAccount { node: "a".into(), session: "s2".into(), account: "personal".into() }));
+        assert_eq!(
+            s.key(Key::Enter),
+            Some(Action::SwitchAccount { node: "a".into(), session: "s2".into(), account: "personal".into() })
+        );
         // a queued prompt sent now or dropped
         assert_eq!(s.key(Key::Ctrl('u')), None, "nothing queued");
         s.screen.as_mut().unwrap().queued = vec![("q1".into(), "later".into())];
-        assert_eq!(s.key(Key::Ctrl('k')), Some(Action::Unqueue { node: "a".into(), session: "s2".into(), id: "q1".into(), send: false }));
+        assert_eq!(
+            s.key(Key::Ctrl('k')),
+            Some(Action::Unqueue { node: "a".into(), session: "s2".into(), id: "q1".into(), send: false })
+        );
         assert_eq!(s.key(Key::Ctrl('c')), Some(Action::Interrupt { node: "a".into(), session: "s2".into() }));
         // Tab takes the suggested next prompt into the empty box
         s.sessions.get_mut(&("a".into(), "s2".into())).unwrap().prompt_suggestion = "commit this".into();
@@ -2710,16 +2970,28 @@ mod tests {
         // Shift+Tab: the next mode in Claude Code's cycle, once the session's mode is known
         assert_eq!(s.key(Key::BackTab), None, "not known yet");
         s.sessions.get_mut(&("a".into(), "s2".into())).unwrap().permission_mode = "plan".into();
-        assert_eq!(s.key(Key::BackTab), Some(Action::SetPermissionMode { node: "a".into(), session: "s2".into(), mode: "auto".into() }));
+        assert_eq!(
+            s.key(Key::BackTab),
+            Some(Action::SetPermissionMode { node: "a".into(), session: "s2".into(), mode: "auto".into() })
+        );
         // ctrl-b: its background shells, one's output fetched and shown, a running one stopped
         assert_eq!(s.key(Key::Ctrl('b')), None, "none");
         assert_eq!(s.mode(), &Mode::Normal);
-        let shell = |id: &str, status: &str| BackgroundTask { id: id.into(), status: status.into(), kind: "shell".into(), ..Default::default() };
-        s.sessions.get_mut(&("a".into(), "s2".into())).unwrap().background_tasks = vec![shell("b1", "completed"), shell("b2", "running")];
+        let shell = |id: &str, status: &str| BackgroundTask {
+            id: id.into(),
+            status: status.into(),
+            kind: "shell".into(),
+            ..Default::default()
+        };
+        s.sessions.get_mut(&("a".into(), "s2".into())).unwrap().background_tasks =
+            vec![shell("b1", "completed"), shell("b2", "running")];
         s.key(Key::Ctrl('b'));
         // the running one first (item 8)
         let (a, s2, b2) = ("a".to_string(), "s2".to_string(), "b2".to_string());
-        assert_eq!(s.key(Key::Char('s')), Some(Action::StopTask { node: a.clone(), session: s2.clone(), task: b2.clone() }));
+        assert_eq!(
+            s.key(Key::Char('s')),
+            Some(Action::StopTask { node: a.clone(), session: s2.clone(), task: b2.clone() })
+        );
         s.key(Key::Down);
         assert_eq!(s.key(Key::Char('s')), None, "an ended one is not stopped");
         s.key(Key::Up);
@@ -2746,15 +3018,24 @@ mod tests {
         assert!(matches!(s.mode(), Mode::Select { lines, at: 0, .. } if lines[0] == "make all"), "{:?}", s.mode());
         s.key(Key::Esc);
         assert!(matches!(s.mode(), Mode::Tasks { .. }));
-        assert_eq!(s.key(Key::Enter), Some(Action::TaskOutput { node: a.clone(), session: s2.clone(), task: b2.clone() }));
+        assert_eq!(
+            s.key(Key::Enter),
+            Some(Action::TaskOutput { node: a.clone(), session: s2.clone(), task: b2.clone() })
+        );
         s.show_output(a.clone(), s2.clone(), b2.clone(), "tick 1\ntick 2\n".into(), false);
         s.key(Key::Up);
         assert!(matches!(s.mode(), Mode::Output { back: 1, .. }));
-        assert_eq!(s.key(Key::Char('r')), Some(Action::TaskOutput { node: a.clone(), session: s2.clone(), task: b2.clone() }));
+        assert_eq!(
+            s.key(Key::Char('r')),
+            Some(Action::TaskOutput { node: a.clone(), session: s2.clone(), task: b2.clone() })
+        );
         // it follows a running shell: asked again after three seconds, its scroll kept
         let fetched = s.output_fetched_ms;
         assert_eq!(s.due_output(fetched + 1_000), None);
-        assert_eq!(s.due_output(fetched + 3_000), Some(Action::TaskOutput { node: a.clone(), session: s2.clone(), task: b2.clone() }));
+        assert_eq!(
+            s.due_output(fetched + 3_000),
+            Some(Action::TaskOutput { node: a.clone(), session: s2.clone(), task: b2.clone() })
+        );
         // fetched in the background (item 10): one at a time, its answer moving the output
         s.asked_output(&a, &s2, &b2);
         assert_eq!(s.due_output(s.output_fetched_ms + 10_000), None, "one in flight");
@@ -2763,9 +3044,15 @@ mod tests {
         s.key(Key::Esc);
         assert_eq!(s.mode(), &Mode::Tasks { node: a.clone(), session: s2.clone(), at: 0 });
         // copied (item 13): all of it with y; V selects lines, ↑ extends, y copies them
-        assert_eq!(s.key(Key::Enter), Some(Action::TaskOutput { node: a.clone(), session: s2.clone(), task: b2.clone() }));
+        assert_eq!(
+            s.key(Key::Enter),
+            Some(Action::TaskOutput { node: a.clone(), session: s2.clone(), task: b2.clone() })
+        );
         s.show_output(a.clone(), s2.clone(), b2.clone(), "one\ntwo\nthree".into(), false);
-        assert_eq!(s.key(Key::Char('y')), Some(Action::Copy { text: "one\ntwo\nthree".into(), what: "its output".into() }));
+        assert_eq!(
+            s.key(Key::Char('y')),
+            Some(Action::Copy { text: "one\ntwo\nthree".into(), what: "its output".into() })
+        );
         assert_eq!(s.key(Key::Char('V')), None);
         assert!(matches!(s.mode(), Mode::Select { at: 2, anchor: 2, .. }), "{:?}", s.mode());
         s.key(Key::Up);
@@ -2824,12 +3111,20 @@ mod tests {
         }
         assert_eq!(
             s.key(Key::Enter),
-            Some(Action::SetLabels { node: at, session, set: vec![("project".into(), "app".into())], remove: vec!["job".into()] })
+            Some(Action::SetLabels {
+                node: at,
+                session,
+                set: vec![("project".into(), "app".into())],
+                remove: vec!["job".into()]
+            })
         );
         assert!(parse_labels("oops").is_err());
         // the new-session form starts from this person's draft, and keeps what is typed
         s.nodes.insert("a".into(), node("a", true));
-        s.apply_draft(saarthi_proto::control::v1::Draft { text: "plan the release".into(), ..Default::default() }, now_ms());
+        s.apply_draft(
+            saarthi_proto::control::v1::Draft { text: "plan the release".into(), ..Default::default() },
+            now_ms(),
+        );
         s.key(Key::Char('n'));
         let Mode::New(f) = s.mode() else { panic!("{:?}", s.mode()) };
         assert_eq!(f.prompt, "plan the release");
@@ -2881,7 +3176,10 @@ mod tests {
         };
         s.history_page((0..50).map(|i| item(&format!("s{i}"), i > 0, 1_000_000 - i)).collect(), false);
         assert!(s.history.more);
-        assert_eq!(s.listed()[0], Listed { node: "a".into(), session: "s0".into(), ended: false, cwd: "/w/repo".into() });
+        assert_eq!(
+            s.listed()[0],
+            Listed { node: "a".into(), session: "s0".into(), ended: false, cwd: "/w/repo".into() }
+        );
         // the running one is neither resumed nor deleted
         assert_eq!(s.key(Key::Char('R')), None);
         assert_eq!(s.key(Key::Char('D')), None);
@@ -2892,7 +3190,15 @@ mod tests {
         s.key(Key::Char('g'));
         s.key(Key::Char('o'));
         s.tokens = vec![ClaudeToken { name: "work".into(), ..Default::default() }];
-        assert_eq!(s.key(Key::Enter), Some(Action::Resume { node: "a".into(), session: "s1".into(), prompt: "go".into(), account: Some("work".into()) }));
+        assert_eq!(
+            s.key(Key::Enter),
+            Some(Action::Resume {
+                node: "a".into(),
+                session: "s1".into(),
+                prompt: "go".into(),
+                account: Some("work".into())
+            })
+        );
         assert_eq!(s.key(Key::Char('D')), None);
         assert_eq!(s.key(Key::Char('y')), Some(Action::DeleteSession { node: "a".into(), session: "s1".into() }));
         assert_eq!(s.key(Key::Enter), Some(Action::Open { node: "a".into(), session: "s1".into() }));
@@ -2911,7 +3217,15 @@ mod tests {
         }
         assert_eq!(
             s.key(Key::Enter),
-            Some(Action::Fork { node: "a".into(), session: "s1".into(), to: "b".into(), cwd: "/home/b/repo".into(), prompt: "hi".into(), model: String::new(), token: None })
+            Some(Action::Fork {
+                node: "a".into(),
+                session: "s1".into(),
+                to: "b".into(),
+                cwd: "/home/b/repo".into(),
+                prompt: "hi".into(),
+                model: String::new(),
+                token: None
+            })
         );
         // the History filter (item 9): a machine asks the hub again; a repository keeps to
         // what is loaded, at once
@@ -2954,7 +3268,10 @@ mod tests {
         for c in "more".chars() {
             s.key(Key::Char(c));
         }
-        assert_eq!(s.key(Key::Enter), Some(Action::Resume { node: "a".into(), session: "s3".into(), prompt: "more".into(), account: None }));
+        assert_eq!(
+            s.key(Key::Enter),
+            Some(Action::Resume { node: "a".into(), session: "s3".into(), prompt: "more".into(), account: None })
+        );
     }
 
     #[test]
@@ -2964,7 +3281,13 @@ mod tests {
         s.key(Key::Char('3'));
         assert_eq!(s.key(Key::Enter), Some(Action::Health { node: "a".into() }));
         assert_eq!(s.key(Key::Down), Some(Action::Health { node: "b".into() }), "its health the first time");
-        s.health.insert("b".into(), vec![HealthPoint { time_ms: 1, metrics: vec![saarthi_core::MetricValue { name: "node.keep_awake_enabled".into(), value: 1.0 }] }]);
+        s.health.insert(
+            "b".into(),
+            vec![HealthPoint {
+                time_ms: 1,
+                metrics: vec![saarthi_core::MetricValue { name: "node.keep_awake_enabled".into(), value: 1.0 }],
+            }],
+        );
         assert_eq!(s.key(Key::Char('w')), Some(Action::SetKeepAwake { node: "b".into(), on: false }));
         s.key(Key::Char('a'));
         s.key(Key::Down);
@@ -2991,7 +3314,12 @@ mod tests {
         s.you = "client:ctl".into();
         s.sessions.get_mut(&("a".into(), "s1".into())).unwrap().launched_by = "client:ctl".into();
         s.sessions.get_mut(&("a".into(), "s2".into())).unwrap().labels.insert("job".into(), "7".into());
-        let shown = |s: &State| s.rows().iter().filter_map(|r| if let Row::Session(_, id) = r { Some(id.clone()) } else { None }).collect::<Vec<_>>();
+        let shown = |s: &State| {
+            s.rows()
+                .iter()
+                .filter_map(|r| if let Row::Session(_, id) = r { Some(id.clone()) } else { None })
+                .collect::<Vec<_>>()
+        };
         assert_eq!(shown(&s).len(), 3);
         assert_eq!(s.key(Key::Char('f')), None);
         // the machine, picked from its list (item 14): "any" first, then a and b
@@ -3010,7 +3338,11 @@ mod tests {
         for c in "YO".chars() {
             s.key(Key::Char(c));
         }
-        assert_eq!(s.picked(1, false, "YO")[0].0, saarthi_core::lists::YOU, "you first, then this client's own launcher");
+        assert_eq!(
+            s.picked(1, false, "YO")[0].0,
+            saarthi_core::lists::YOU,
+            "you first, then this client's own launcher"
+        );
         s.key(Key::Enter);
         assert_eq!(s.filter.launcher, "you");
         assert_eq!(shown(&s), ["s1"]);
@@ -3041,17 +3373,24 @@ mod tests {
     fn an_open_question_without_a_hold_is_answered_from_the_box() {
         let mut s = state();
         s.open("a", "s2", 5);
-        let qs = saarthi_core::lists::questions_of(r#"{"questions":[{"question":"Fruit?","options":[{"label":"Apple"},{"label":"Banana"}]}]}"#);
+        let qs = saarthi_core::lists::questions_of(
+            r#"{"questions":[{"question":"Fruit?","options":[{"label":"Apple"},{"label":"Banana"}]}]}"#,
+        );
         s.screen.as_mut().unwrap().open_question = Some(qs.clone());
         // not under saarthi run: said, nothing typed
         assert_eq!(s.key(Key::Char('2')), None);
         assert!(s.status.as_ref().is_some_and(|(t, e)| *e && t.contains("at its terminal")), "{:?}", s.status);
         assert_eq!(s.screen.as_ref().unwrap().draft, "", "not typed into the box either");
         // under saarthi run: 2 picks Banana and sends it
-        s.sessions.get_mut(&("a".into(), "s2".into())).unwrap().launch = saarthi_proto::event::v1::Launch::Wrapper.into();
+        s.sessions.get_mut(&("a".into(), "s2".into())).unwrap().launch =
+            saarthi_proto::event::v1::Launch::Wrapper.into();
         assert_eq!(
             s.key(Key::Char('2')),
-            Some(Action::AnswerQuestion { node: "a".into(), session: "s2".into(), answers: vec![("Fruit?".into(), vec!["Banana".into()])] })
+            Some(Action::AnswerQuestion {
+                node: "a".into(),
+                session: "s2".into(),
+                answers: vec![("Fruit?".into(), vec!["Banana".into()])]
+            })
         );
     }
 
@@ -3065,32 +3404,19 @@ mod tests {
             request: Some(pending("p1", PendingKind::Permission, r#"{"command":"ls"}"#)),
         }));
         s.row = 1;
-        assert_eq!(
-            s.key(Key::Char('a')),
-            Some(Action::Allow {
-                node: "a".into(),
-                pending: "p1".into()
-            })
-        );
+        assert_eq!(s.key(Key::Char('a')), Some(Action::Allow { node: "a".into(), pending: "p1".into() }));
         s.key(Key::Char('d'));
         for c in "not that".chars() {
             s.key(Key::Char(c));
         }
         assert_eq!(
             s.key(Key::Enter),
-            Some(Action::Deny {
-                node: "a".into(),
-                pending: "p1".into(),
-                message: "not that".into()
-            })
+            Some(Action::Deny { node: "a".into(), pending: "p1".into(), message: "not that".into() })
         );
 
         let mut question = pending("p2", PendingKind::Question, q);
         question.created_ms = 0;
-        s.apply(update::Body::Pending(PendingOnNode {
-            node_id: "a".into(),
-            request: Some(question),
-        }));
+        s.apply(update::Body::Pending(PendingOnNode { node_id: "a".into(), request: Some(question) }));
         s.row = 1;
         assert_eq!(s.key(Key::Char('a')), None, "a question is answered, not allowed");
         assert!(matches!(s.mode(), Mode::Answer { .. }));
@@ -3105,10 +3431,7 @@ mod tests {
             Some(Action::Answer {
                 node: "a".into(),
                 pending: "p2".into(),
-                answers: vec![
-                    ("Which?".into(), vec!["B".into()]),
-                    ("Also?".into(), vec!["X".into(), "Z".into()]),
-                ]
+                answers: vec![("Which?".into(), vec!["B".into()]), ("Also?".into(), vec!["X".into(), "Z".into()]),]
             })
         );
     }
@@ -3143,10 +3466,7 @@ mod tests {
     #[test]
     fn the_new_session_form_starts_on_a_spawnable_node_under_a_chosen_account() {
         let mut s = state();
-        s.tokens = vec![ClaudeToken {
-            name: "work".into(),
-            ..Default::default()
-        }];
+        s.tokens = vec![ClaudeToken { name: "work".into(), ..Default::default() }];
         s.key(Key::Char('n'));
         let Mode::New(f) = s.mode() else { panic!("{:?}", s.mode()) };
         assert_eq!((f.cwd.as_str(), f.field), ("/w", 1));

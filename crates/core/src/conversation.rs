@@ -132,11 +132,7 @@ impl ModelTotals {
 /// The daemon's usage totals by model, as a `usage` event's payload carries them.
 pub fn totals(usage_json: &str) -> Vec<ModelTotals> {
     let v: Value = serde_json::from_str(usage_json).unwrap_or_default();
-    v.as_object()
-        .into_iter()
-        .flatten()
-        .map(|(m, t)| ModelTotals::from_daemon(m, t))
-        .collect()
+    v.as_object().into_iter().flatten().map(|(m, t)| ModelTotals::from_daemon(m, t)).collect()
 }
 
 /// The running state a session's stream needs beyond one event: the daemon's usage
@@ -260,10 +256,7 @@ impl Conversation {
         if e.source() == EventSource::Daemon && e.kind == "usage" {
             let v: Value = serde_json::from_str(&e.payload_json).unwrap_or_default();
             if let Some(map) = v.as_object() {
-                self.totals = map
-                    .iter()
-                    .map(|(m, t)| (m.clone(), ModelTotals::from_daemon(m, t)))
-                    .collect();
+                self.totals = map.iter().map(|(m, t)| (m.clone(), ModelTotals::from_daemon(m, t))).collect();
                 self.changed = true;
             }
             return Vec::new();
@@ -310,14 +303,24 @@ impl Conversation {
                 if id.is_empty() || id.starts_with('<') {
                     return;
                 }
-                ModelInUse { label: model_label(id), effort: v["effort"].as_str().map(str::to_string).unwrap_or(current.effort) }
+                ModelInUse {
+                    label: model_label(id),
+                    effort: v["effort"].as_str().map(str::to_string).unwrap_or(current.effort),
+                }
             }
             _ if payload.contains("<local-command-stdout>Set model to ")
                 || payload.contains("<local-command-stdout>Set effort level to ") =>
             {
                 let after = |marker: &str| {
                     payload.split(marker).nth(1).map(|rest| {
-                        rest.split(['<', '(', ':', '\\', '"']).next().unwrap_or_default().split(" and ").next().unwrap_or_default().trim().to_string()
+                        rest.split(['<', '(', ':', '\\', '"'])
+                            .next()
+                            .unwrap_or_default()
+                            .split(" and ")
+                            .next()
+                            .unwrap_or_default()
+                            .trim()
+                            .to_string()
                     })
                 };
                 // "Set model to `sonnet (claude-sonnet-5-5)`": the id in brackets when there is one.
@@ -329,7 +332,10 @@ impl Conversation {
                 });
                 ModelInUse {
                     label: set.filter(|l| !l.is_empty()).unwrap_or(current.label),
-                    effort: after("Set effort level to ").map(|e| e.to_lowercase()).filter(|e| !e.is_empty()).unwrap_or(current.effort),
+                    effort: after("Set effort level to ")
+                        .map(|e| e.to_lowercase())
+                        .filter(|e| !e.is_empty())
+                        .unwrap_or(current.effort),
                 }
             }
             _ => return,
@@ -412,11 +418,7 @@ pub fn thousands(n: u64) -> String {
 }
 
 pub fn dollars(usd: f64) -> String {
-    if usd < 0.01 {
-        format!("${usd:.3}")
-    } else {
-        format!("${usd:.2}")
-    }
+    if usd < 0.01 { format!("${usd:.3}") } else { format!("${usd:.2}") }
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -476,9 +478,7 @@ pub fn items(e: &Event) -> Vec<Item> {
                     Value::Array(blocks) => {
                         for b in blocks {
                             match b["type"].as_str() {
-                                Some("text") => {
-                                    out.extend(user_text(&text(&b["text"]), meta).map(|(r, t)| item(r, t)))
-                                }
+                                Some("text") => out.extend(user_text(&text(&b["text"]), meta).map(|(r, t)| item(r, t))),
                                 Some("tool_result") => {
                                     let mut i = item(Role::ToolResult, clip(&result_text(&b["content"]), RESULT_CHARS));
                                     i.error = b["is_error"].as_bool().unwrap_or(false);
@@ -550,11 +550,7 @@ fn user_text(s: &str, meta: bool) -> Option<(Role, String)> {
     if let Some(rest) = s.strip_prefix(PEER) {
         // A prompt sent over the messaging socket (ADR-0014), followed by a paragraph of
         // advice to the model; the person reads only what they sent.
-        let sent = rest
-            .split("\n\nThis came from another Claude session")
-            .next()
-            .unwrap_or(rest)
-            .trim_end();
+        let sent = rest.split("\n\nThis came from another Claude session").next().unwrap_or(rest).trim_end();
         return Some((Role::User, sent.to_string()));
     }
     if meta {
@@ -582,8 +578,7 @@ fn user_text(s: &str, meta: bool) -> Option<(Role, String)> {
     }
     if let Some(inner) = tagged(t, "local-command-stdout") {
         let shown = strip_ansi(inner.trim());
-        return (!shown.is_empty() && shown != "(no content)")
-            .then(|| (Role::ToolResult, clip(&shown, RESULT_CHARS)));
+        return (!shown.is_empty() && shown != "(no content)").then(|| (Role::ToolResult, clip(&shown, RESULT_CHARS)));
     }
     if t.starts_with("<local-command-caveat>") || t.starts_with("<system-reminder>") {
         return None;
@@ -698,21 +693,14 @@ pub fn tool_use(block: &Value) -> (String, String, Option<String>) {
         // file being written, which the terminal shows and the first line hides.
         "Bash" => {
             let command = s("command").unwrap_or_default();
-            let detail = if command.trim().contains('\n') {
-                Some(command.trim_end().to_string())
-            } else {
-                s("description")
-            };
+            let detail =
+                if command.trim().contains('\n') { Some(command.trim_end().to_string()) } else { s("description") };
             (Some(command), detail)
         }
-        "Edit" => (
-            s("file_path"),
-            Some(diff(&s("old_string").unwrap_or_default(), &s("new_string").unwrap_or_default())),
-        ),
-        "Write" | "NotebookEdit" => (
-            s("file_path"),
-            s("content").or_else(|| s("new_source")).map(|c| diff("", &c)),
-        ),
+        "Edit" => {
+            (s("file_path"), Some(diff(&s("old_string").unwrap_or_default(), &s("new_string").unwrap_or_default())))
+        }
+        "Write" | "NotebookEdit" => (s("file_path"), s("content").or_else(|| s("new_source")).map(|c| diff("", &c))),
         "Read" => (s("file_path"), None),
         "Glob" | "Grep" => (
             s("pattern").map(|p| match s("path") {
@@ -756,13 +744,7 @@ pub fn tool_use(block: &Value) -> (String, String, Option<String>) {
             let first = ["command", "file_path", "url", "pattern", "query", "description", "prompt", "task_id"]
                 .iter()
                 .find_map(|k| s(k))
-                .or_else(|| {
-                    input
-                        .as_object()
-                        .into_iter()
-                        .flatten()
-                        .find_map(|(_, v)| v.as_str().map(str::to_string))
-                });
+                .or_else(|| input.as_object().into_iter().flatten().find_map(|(_, v)| v.as_str().map(str::to_string)));
             let detail = match input {
                 Value::Object(m) if m.len() > 1 => serde_json::to_string_pretty(input).ok(),
                 _ => None,
@@ -770,9 +752,8 @@ pub fn tool_use(block: &Value) -> (String, String, Option<String>) {
             (first, detail)
         }
     };
-    let headline = headline
-        .map(|h| clip(h.lines().next().unwrap_or_default().trim(), HEADLINE_CHARS))
-        .unwrap_or_default();
+    let headline =
+        headline.map(|h| clip(h.lines().next().unwrap_or_default().trim(), HEADLINE_CHARS)).unwrap_or_default();
     let keep = match full {
         "Bash" | "Edit" | "Write" | "NotebookEdit" => EDIT_CHARS,
         _ => DETAIL_CHARS,
@@ -839,11 +820,7 @@ pub fn key_input(input: &Value) -> Option<String> {
         .iter()
         .find_map(|k| input[k].as_str())
         .map(str::to_string)
-        .or_else(|| {
-            input["questions"][0]["question"]
-                .as_str()
-                .map(str::to_string)
-        })
+        .or_else(|| input["questions"][0]["question"].as_str().map(str::to_string))
 }
 
 fn text(v: &Value) -> String {
@@ -908,7 +885,11 @@ mod tests {
         e.time_ms = 9;
         assert_eq!(items(&e)[0].time_ms, 1_792_925_950_637);
         // A line without one keeps the time the node read it.
-        let mut e = event(EventSource::Transcript, "assistant", serde_json::json!({"message": {"content": [{"type": "text", "text": "hi"}]}}));
+        let mut e = event(
+            EventSource::Transcript,
+            "assistant",
+            serde_json::json!({"message": {"content": [{"type": "text", "text": "hi"}]}}),
+        );
         e.time_ms = 9;
         assert_eq!(items(&e)[0].time_ms, 9);
     }
@@ -927,14 +908,20 @@ mod tests {
         let items = items(&assistant);
         assert_eq!(items[0].role, Role::Thinking);
         assert_eq!(items[1].text, "Running them.");
-        assert_eq!((items[2].role.clone(), items[2].tool.as_str(), items[2].text.as_str()), (Role::Tool, "Bash", "cargo test"));
+        assert_eq!(
+            (items[2].role.clone(), items[2].tool.as_str(), items[2].text.as_str()),
+            (Role::Tool, "Bash", "cargo test")
+        );
         assert_eq!(items[2].detail.as_deref(), Some("Run the suite"));
-        let heredoc = tool_use(&serde_json::json!({"name": "Bash", "input": {"command": "cat > a.txt <<'EOF'\nalpha\nbeta\nEOF", "description": "Write a.txt"}}));
+        let heredoc = tool_use(
+            &serde_json::json!({"name": "Bash", "input": {"command": "cat > a.txt <<'EOF'\nalpha\nbeta\nEOF", "description": "Write a.txt"}}),
+        );
         assert_eq!(heredoc.1, "cat > a.txt <<'EOF'");
         assert_eq!(heredoc.2.as_deref(), Some("cat > a.txt <<'EOF'\nalpha\nbeta\nEOF"));
         // Edits and scripts are kept whole well past other details, for the full-screen view.
         let long = "line\n".repeat(2000);
-        let script = tool_use(&serde_json::json!({"name": "Bash", "input": {"command": format!("cat > a <<'EOF'\n{long}EOF")}}));
+        let script =
+            tool_use(&serde_json::json!({"name": "Bash", "input": {"command": format!("cat > a <<'EOF'\n{long}EOF")}}));
         assert!(script.2.unwrap().ends_with("line\nEOF"));
         let write = tool_use(&serde_json::json!({"name": "Write", "input": {"file_path": "a", "content": long}}));
         assert_eq!(write.2.unwrap().lines().count(), 2000);
@@ -962,7 +949,10 @@ mod tests {
                         "lines": [" fn main() {", "-    old();", "+    new();"]}]}]}}}),
         );
         let r = items(&bash);
-        assert_eq!(r[0].diff.as_deref(), Some("=== /w/a.rs\n@@ -3,2 +3,2 @@\n fn main() {\n-    old();\n+    new();\n… 1 more files"));
+        assert_eq!(
+            r[0].diff.as_deref(),
+            Some("=== /w/a.rs\n@@ -3,2 +3,2 @@\n fn main() {\n-    old();\n+    new();\n… 1 more files")
+        );
         let edit = event(
             EventSource::Transcript,
             "user",
@@ -984,25 +974,42 @@ mod tests {
     fn tool_calls_name_what_matters() {
         let call = |name: &str, input: Value| tool_use(&serde_json::json!({"name": name, "input": input}));
         // every question with its options (item 25), and the answers read back
-        let (_, headline, detail) = call("AskUserQuestion", serde_json::json!({"questions": [
+        let (_, headline, detail) = call(
+            "AskUserQuestion",
+            serde_json::json!({"questions": [
             {"header": "Principal", "question": "Who decides?", "multiSelect": false, "options": [{"label": "This machine", "description": "per backend"}, {"label": "Machine + user"}]},
-            {"question": "Which backends?", "multiSelect": true, "options": [{"label": "tailnet"}, {"label": "iroh"}]}]}));
+            {"question": "Which backends?", "multiSelect": true, "options": [{"label": "tailnet"}, {"label": "iroh"}]}]}),
+        );
         assert_eq!(headline, "Who decides?");
         let qs = crate::lists::questions_of(detail.as_deref().unwrap());
-        assert_eq!((qs.len(), qs[0].header.as_str(), qs[0].options.len(), qs[1].multi_select), (2, "Principal", 2, true));
         assert_eq!(
-            question_answers(r#"User has answered your questions: "Who decides?"="This machine", "Which backends?"="tailnet, iroh". You can now continue."#),
-            vec![("Who decides?".to_string(), "This machine".to_string()), ("Which backends?".to_string(), "tailnet, iroh".to_string())]
+            (qs.len(), qs[0].header.as_str(), qs[0].options.len(), qs[1].multi_select),
+            (2, "Principal", 2, true)
+        );
+        assert_eq!(
+            question_answers(
+                r#"User has answered your questions: "Who decides?"="This machine", "Which backends?"="tailnet, iroh". You can now continue."#
+            ),
+            vec![
+                ("Who decides?".to_string(), "This machine".to_string()),
+                ("Which backends?".to_string(), "tailnet, iroh".to_string())
+            ]
         );
         assert_eq!(
             call("Edit", serde_json::json!({"file_path": "a.rs", "old_string": "x\nz", "new_string": "y"})),
             ("Edit".into(), "a.rs".into(), Some("- x\n- z\n+ y".into()))
         );
-        assert_eq!(call("WebSearch", serde_json::json!({"query": "tsnet android", "mode": "standard"})).1, "tsnet android");
+        assert_eq!(
+            call("WebSearch", serde_json::json!({"query": "tsnet android", "mode": "standard"})).1,
+            "tsnet android"
+        );
         assert_eq!(call("Grep", serde_json::json!({"pattern": "fn main", "path": "src"})).1, "fn main in src");
         let mcp = call("mcp__plugin_x_playwright__browser_navigate", serde_json::json!({"url": "http://h"}));
         assert_eq!((mcp.0.as_str(), mcp.1.as_str()), ("browser_navigate", "http://h"));
-        let todo = call("TodoWrite", serde_json::json!({"todos": [{"content": "a", "status": "completed"}, {"content": "b", "status": "pending"}]}));
+        let todo = call(
+            "TodoWrite",
+            serde_json::json!({"todos": [{"content": "a", "status": "completed"}, {"content": "b", "status": "pending"}]}),
+        );
         assert_eq!((todo.1.as_str(), todo.2.as_deref()), ("2 todos", Some("[x] a\n[ ] b")));
         let unknown = call("Frob", serde_json::json!({"n": 3, "what": "thing"}));
         assert_eq!(unknown.1, "thing");
@@ -1014,7 +1021,10 @@ mod tests {
         let peer = "Another Claude session sent a message:\nReply with just the word osprey.\n\nThis came from another Claude session \u{2014} not typed by your user.";
         assert_eq!(shown(user(peer.into())), [(Role::User, "Reply with just the word osprey.".into())]);
         let note = "<task-notification>\n<task-id>a0</task-id>\n<status>completed</status>\n<summary>Agent \"Verify hooks\" finished</summary>\n<result>…</result>\n</task-notification>";
-        assert_eq!(shown(user(note.into())), [(Role::System, "Background task: Agent \"Verify hooks\" finished".into())]);
+        assert_eq!(
+            shown(user(note.into())),
+            [(Role::System, "Background task: Agent \"Verify hooks\" finished".into())]
+        );
         let cmd = "<command-name>/model</command-name>\n            <command-message>model</command-message>\n            <command-args>haiku</command-args>";
         assert_eq!(shown(user(cmd.into())), [(Role::System, "/model haiku".into())]);
         let prompted = "<command-message>yajna:project</command-message>\n<command-name>/yajna:project</command-name>\n<command-args>green tea steeping</command-args>";
@@ -1044,7 +1054,9 @@ mod tests {
             serde_json::json!({"isMeta": true, "message": {"role": "user", "content": [{"type": "text", "text": "Base directory for this skill: /x"}]}}),
         );
         assert!(shown(meta).is_empty());
-        let image = user(serde_json::json!([{"type": "tool_result", "content": [{"type": "image", "source": {"data": "AAAA"}}, {"type": "text", "text": "ok"}]}]));
+        let image = user(
+            serde_json::json!([{"type": "tool_result", "content": [{"type": "image", "source": {"data": "AAAA"}}, {"type": "text", "text": "ok"}]}]),
+        );
         assert_eq!(shown(image), [(Role::ToolResult, "[image]\nok".into())]);
     }
 
@@ -1072,7 +1084,11 @@ mod tests {
         assert_eq!(c.take_context(), None);
         let turn = c.push(&Event {
             seq: 2,
-            ..event(EventSource::Transcript, "system", serde_json::json!({"subtype": "turn_duration", "durationMs": 14_200}))
+            ..event(
+                EventSource::Transcript,
+                "system",
+                serde_json::json!({"subtype": "turn_duration", "durationMs": 14_200}),
+            )
         });
         assert_eq!(turn[0].role, Role::Turn);
         assert_eq!(turn[0].text, "14.2 s · 2.0k in · 400 out · 1.0k cached · $0.004");
@@ -1080,7 +1096,11 @@ mod tests {
         c.push(&usage(3, 2500, 450));
         let turn = c.push(&Event {
             seq: 4,
-            ..event(EventSource::Transcript, "system", serde_json::json!({"subtype": "turn_duration", "durationMs": 900}))
+            ..event(
+                EventSource::Transcript,
+                "system",
+                serde_json::json!({"subtype": "turn_duration", "durationMs": 900}),
+            )
         });
         assert_eq!(turn[0].text, "900 ms · 500 in · 50 out · $0.001");
     }
@@ -1092,7 +1112,10 @@ mod tests {
         assert_eq!(model_label("claude-sonnet-5-5[1m]"), "Sonnet 5.5");
         assert_eq!(model_label("gpt-x"), "gpt-x");
         let mut c = Conversation::default();
-        let line = |kind: &str, v: serde_json::Value| Event { payload_json: v.to_string(), ..event(EventSource::Transcript, kind, serde_json::json!({})) };
+        let line = |kind: &str, v: serde_json::Value| Event {
+            payload_json: v.to_string(),
+            ..event(EventSource::Transcript, kind, serde_json::json!({}))
+        };
         c.push(&line("assistant", serde_json::json!({"type": "assistant", "effort": "high", "message": {"model": "claude-opus-5-5", "content": []}})));
         assert_eq!(c.take_model(), Some(ModelInUse { label: "Opus 5.5".into(), effort: "high".into() }));
         assert_eq!(c.take_model(), None, "unchanged since");
@@ -1107,7 +1130,10 @@ mod tests {
         c.push(&line("system", serde_json::json!({"type": "system", "content": "<local-command-stdout>Set effort level to low: this session only</local-command-stdout>"})));
         assert_eq!(c.take_model(), Some(ModelInUse { label: "Sonnet 5.5".into(), effort: "low".into() }));
         // A synthetic reply (an error) names no model.
-        c.push(&line("assistant", serde_json::json!({"type": "assistant", "message": {"model": "<synthetic>", "content": []}})));
+        c.push(&line(
+            "assistant",
+            serde_json::json!({"type": "assistant", "message": {"model": "<synthetic>", "content": []}}),
+        ));
         assert_eq!(c.take_model(), None);
     }
 
@@ -1145,11 +1171,8 @@ mod tests {
         assert!(shown(usage).is_empty());
         let interrupted = event(EventSource::Daemon, "interrupted", serde_json::json!({}));
         assert_eq!(shown(interrupted), [(Role::Daemon, "Interrupted".into())]);
-        let duration = event(
-            EventSource::Transcript,
-            "system",
-            serde_json::json!({"subtype": "turn_duration", "durationMs": 5}),
-        );
+        let duration =
+            event(EventSource::Transcript, "system", serde_json::json!({"subtype": "turn_duration", "durationMs": 5}));
         assert!(shown(duration).is_empty());
         let slash = event(
             EventSource::Transcript,
@@ -1157,7 +1180,11 @@ mod tests {
             serde_json::json!({"subtype": "local_command", "content": "<command-name>/context</command-name>\n<command-args></command-args>"}),
         );
         assert_eq!(shown(slash), [(Role::System, "/context".into())]);
-        let compact = event(EventSource::Transcript, "system", serde_json::json!({"subtype": "compact_boundary", "content": "Conversation compacted"}));
+        let compact = event(
+            EventSource::Transcript,
+            "system",
+            serde_json::json!({"subtype": "compact_boundary", "content": "Conversation compacted"}),
+        );
         assert_eq!(shown(compact), [(Role::System, "Conversation compacted".into())]);
         // The summary after it is Claude Code's, not a prompt (EXP-20261128-rjdjkt).
         let summary = event(
@@ -1166,8 +1193,15 @@ mod tests {
             serde_json::json!({"isCompactSummary": true, "isVisibleInTranscriptOnly": true,
                                "message": {"role": "user", "content": "This session is being continued from a previous conversation.\n"}}),
         );
-        assert_eq!(shown(summary), [(Role::Compaction, "This session is being continued from a previous conversation.".into())]);
-        let away = event(EventSource::Transcript, "system", serde_json::json!({"subtype": "away_summary", "content": "Planning…"}));
+        assert_eq!(
+            shown(summary),
+            [(Role::Compaction, "This session is being continued from a previous conversation.".into())]
+        );
+        let away = event(
+            EventSource::Transcript,
+            "system",
+            serde_json::json!({"subtype": "away_summary", "content": "Planning…"}),
+        );
         assert!(shown(away).is_empty());
     }
 }

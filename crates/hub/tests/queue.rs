@@ -118,7 +118,8 @@ async fn prompts_queued_while_a_session_works_go_when_it_is_idle() {
     assert!(!read().contains("then the docs"), "held, not handed to claude");
 
     // Discard the second; the first goes when the turn ends.
-    let discard = UnqueueRequest { node_id: node_id.clone(), session_id: id.clone(), queued_id: held[1].0.clone(), send: false };
+    let discard =
+        UnqueueRequest { node_id: node_id.clone(), session_id: id.clone(), queued_id: held[1].0.clone(), send: false };
     let r = c.unqueue(req(discard.clone())).await.unwrap().into_inner();
     assert!(r.ok && r.note.is_empty(), "{} {}", r.error, r.note);
     std::fs::write(&go, "").unwrap();

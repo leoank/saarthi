@@ -43,8 +43,9 @@ static BULLET: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(\s*)[-*+] (.*)$
 static NUMBERED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(\s*)(\d+)[.)] (.*)$").unwrap());
 static HEADING: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(#{1,6}) +(.*)$").unwrap());
 static TABLE_RULE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\|[\s:|-]+\|$").unwrap());
-static INLINE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(`[^`]+`)|(\*\*.+?\*\*)|(\*[^*\s][^*]*\*)|(_[^_\s][^_]*_)|(\[[^\]]+\]\([^)]+\))").unwrap());
+static INLINE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(`[^`]+`)|(\*\*.+?\*\*)|(\*[^*\s][^*]*\*)|(_[^_\s][^_]*_)|(\[[^\]]+\]\([^)]+\))").unwrap()
+});
 
 fn block(kind: BlockKind, level: usize, marker: &str, text: &str) -> Block {
     Block { kind, level: level as u32, marker: marker.into(), text: text.into() }

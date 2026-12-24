@@ -21,10 +21,7 @@ fn a_hub_with_a_bad_claude_tokens_file_still_serves() {
     std::fs::write(d.join("clients"), "c t-client\n").unwrap();
     // a name without a token
     std::fs::write(d.join("claude"), "work\n").unwrap();
-    let addr = std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap();
+    let addr = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
     let mut hub = Kill(
         Command::new(env!("CARGO_BIN_EXE_saarthi-hub"))
             .args(["--listen", &addr.to_string()])
@@ -44,10 +41,7 @@ fn a_hub_with_a_bad_claude_tokens_file_still_serves() {
     let start = Instant::now();
     while std::net::TcpStream::connect(addr).is_err() {
         assert!(hub.0.try_wait().unwrap().is_none(), "the hub exited");
-        assert!(
-            start.elapsed() < Duration::from_secs(20),
-            "the hub never served"
-        );
+        assert!(start.elapsed() < Duration::from_secs(20), "the hub never served");
         std::thread::sleep(Duration::from_millis(50));
     }
     std::thread::sleep(Duration::from_millis(300));

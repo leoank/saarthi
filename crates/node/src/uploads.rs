@@ -43,7 +43,10 @@ pub fn saved_for(path: &Path, id: &str, roots: &[PathBuf]) -> bool {
     let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
         return false;
     };
-    let plain = |p: &Path, dir: bool| std::fs::symlink_metadata(p).is_ok_and(|m| !m.file_type().is_symlink() && if dir { m.is_dir() } else { m.is_file() });
+    let plain = |p: &Path, dir: bool| {
+        std::fs::symlink_metadata(p)
+            .is_ok_and(|m| !m.file_type().is_symlink() && if dir { m.is_dir() } else { m.is_file() })
+    };
     roots.iter().any(|root| {
         let session = root.join(id);
         let same = |a: &Path, b: &Path| matches!((std::fs::canonicalize(a), std::fs::canonicalize(b)), (Ok(x), Ok(y)) if x == y);
@@ -80,11 +83,8 @@ pub fn save(dir: &Path, text: &str, photos: &[Attachment], now_ms: u64) -> Resul
 /// A file name of letters, digits, `.`, `-` and `_` only, never empty or hidden.
 fn safe_name(name: &str) -> String {
     let base = name.rsplit(['/', '\\']).next().unwrap_or("");
-    let clean: String = base
-        .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || ".-_".contains(c) { c } else { '_' })
-        .take(80)
-        .collect();
+    let clean: String =
+        base.chars().map(|c| if c.is_ascii_alphanumeric() || ".-_".contains(c) { c } else { '_' }).take(80).collect();
     let clean = clean.trim_start_matches('.');
     if clean.is_empty() { "photo.jpg".into() } else { clean.to_string() }
 }
@@ -101,7 +101,8 @@ mod tests {
     fn photos_are_saved_and_named_in_the_text() {
         let tmp = tempfile::tempdir().unwrap();
         let d = dir(tmp.path(), None, "s1");
-        let out = save(&d, "what is this?", &[photo("IMG 1.jpg", b"one"), photo("../../etc/x.png", b"two")], 7).unwrap();
+        let out =
+            save(&d, "what is this?", &[photo("IMG 1.jpg", b"one"), photo("../../etc/x.png", b"two")], 7).unwrap();
         let a = d.join("7-0-IMG_1.jpg");
         let b = d.join("7-1-x.png");
         assert_eq!(out, format!("what is this?\n\n[Image: {}]\n[Image: {}]", a.display(), b.display()));

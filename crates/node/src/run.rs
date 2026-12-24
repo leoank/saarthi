@@ -78,8 +78,7 @@ pub fn account_token(socket: &std::path::Path, account: &Account) -> Result<Opti
         Account::Named(name) => Some(name.clone()),
     };
     let asked = (|| -> Result<TokenReply> {
-        let mut s = UnixStream::connect(socket)
-            .with_context(|| format!("no node daemon at {}", socket.display()))?;
+        let mut s = UnixStream::connect(socket).with_context(|| format!("no node daemon at {}", socket.display()))?;
         s.set_read_timeout(Some(TOKEN_WAIT))?;
         send(&mut s, &FromWrapper::ClaudeToken { name: name.clone() })?;
         let mut line = String::new();
@@ -87,7 +86,9 @@ pub fn account_token(socket: &std::path::Path, account: &Account) -> Result<Opti
         serde_json::from_str(&line).context("the node daemon's answer")
     })();
     let failed = match asked {
-        Ok(TokenReply { name, socket: Some(api), error: None, model }) => return Ok(Some(HubAccount { name, api, model })),
+        Ok(TokenReply { name, socket: Some(api), error: None, model }) => {
+            return Ok(Some(HubAccount { name, api, model }));
+        }
         Ok(TokenReply { error: None, .. }) if name.is_none() => return Ok(None),
         Ok(TokenReply { error: Some(e), .. }) => e,
         Ok(_) => "the hub sent no token".to_string(),
@@ -96,7 +97,9 @@ pub fn account_token(socket: &std::path::Path, account: &Account) -> Result<Opti
     match name {
         Some(name) => anyhow::bail!("no Claude token {name}: {failed}"),
         None => {
-            eprintln!("saarthi run: the node's default Claude account could not be had ({failed}); running under this machine's own login");
+            eprintln!(
+                "saarthi run: the node's default Claude account could not be had ({failed}); running under this machine's own login"
+            );
             Ok(None)
         }
     }
@@ -116,9 +119,7 @@ pub fn run(opts: Options) -> Result<i32> {
         anyhow::bail!("executing {}: {err}", opts.command);
     }
     let account = account_token(&opts.socket, &opts.account)?;
-    let pty = native_pty_system()
-        .openpty(terminal_size())
-        .context("opening a PTY")?;
+    let pty = native_pty_system().openpty(terminal_size()).context("opening a PTY")?;
     let mut cmd = CommandBuilder::new(&opts.command);
     if account.is_some() && wants_auto(&opts.command, &opts.args) {
         // The dummy cannot read the account's default mode ([[EXP-20261114-d82rcz]]).
@@ -165,10 +166,7 @@ pub fn run(opts: Options) -> Result<i32> {
         }
     };
     cmd.env("SAARTHI_RUN", "1");
-    let mut child = pty
-        .slave
-        .spawn_command(cmd)
-        .with_context(|| format!("starting {}", opts.command))?;
+    let mut child = pty.slave.spawn_command(cmd).with_context(|| format!("starting {}", opts.command))?;
     drop(pty.slave);
     let pid = child.process_id().context("the child has no pid")?;
     let writer: Writer = Arc::new(Mutex::new(pty.master.take_writer()?));
@@ -424,17 +422,10 @@ pub fn is_human(input: &[u8]) -> bool {
             // OSC, DCS, APC and PM strings run to BEL or ESC \ and are always replies.
             b']' | b'P' | b'_' | b'^' => {
                 let mut j = i + 2;
-                while j < input.len()
-                    && input[j] != 0x07
-                    && !(input[j] == 0x1b && input.get(j + 1) == Some(&b'\\'))
-                {
+                while j < input.len() && input[j] != 0x07 && !(input[j] == 0x1b && input.get(j + 1) == Some(&b'\\')) {
                     j += 1;
                 }
-                i = if input.get(j) == Some(&0x07) {
-                    j + 1
-                } else {
-                    j + 2
-                };
+                i = if input.get(j) == Some(&0x07) { j + 1 } else { j + 2 };
             }
             _ => return true, // Alt with a key
         }
@@ -446,12 +437,7 @@ fn terminal_size() -> PtySize {
     let mut ws: libc::winsize = unsafe { std::mem::zeroed() };
     let ok = unsafe { libc::ioctl(libc::STDOUT_FILENO, libc::TIOCGWINSZ, &mut ws) } == 0;
     if ok && ws.ws_row > 0 && ws.ws_col > 0 {
-        PtySize {
-            rows: ws.ws_row,
-            cols: ws.ws_col,
-            pixel_width: ws.ws_xpixel,
-            pixel_height: ws.ws_ypixel,
-        }
+        PtySize { rows: ws.ws_row, cols: ws.ws_col, pixel_width: ws.ws_xpixel, pixel_height: ws.ws_ypixel }
     } else {
         PtySize::default()
     }

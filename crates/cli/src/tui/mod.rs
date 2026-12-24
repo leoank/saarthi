@@ -127,13 +127,31 @@ fn sync_preview(
             Some(h) => h,
             None => match tokio::time::timeout(CALL, address.core_hub(&token)).await {
                 Ok(Ok(h)) => h,
-                Ok(Err(e)) => return drop(ready_tx.send(PreviewReady { at, key, hub: None, got: Err(format!("the hub: {e:#}")), usage: None })),
-                Err(_) => return drop(ready_tx.send(PreviewReady { at, key, hub: None, got: Err("the hub did not answer".into()), usage: None })),
+                Ok(Err(e)) => {
+                    return drop(ready_tx.send(PreviewReady {
+                        at,
+                        key,
+                        hub: None,
+                        got: Err(format!("the hub: {e:#}")),
+                        usage: None,
+                    }));
+                }
+                Err(_) => {
+                    return drop(ready_tx.send(PreviewReady {
+                        at,
+                        key,
+                        hub: None,
+                        got: Err("the hub did not answer".into()),
+                        usage: None,
+                    }));
+                }
             },
         };
         let (node, session) = key.clone();
         let cache = cache_dir().map(|d| d.join(format!("{node}_{session}.json")).to_string_lossy().into_owned());
-        let Ok(o) = tokio::task::spawn_blocking(move || OpenedSession::new(node, session, false, cache)).await else { return };
+        let Ok(o) = tokio::task::spawn_blocking(move || OpenedSession::new(node, session, false, cache)).await else {
+            return;
+        };
         // A failed start is said, not left as "coming…" for ever (T18).
         let got = match tokio::time::timeout(CALL, o.start(hub.clone(), Arc::new(Listen(preview_tx)))).await {
             Ok(Ok(())) => Ok(o.clone()),
@@ -146,7 +164,9 @@ fn sync_preview(
         }
         // Its tokens by account: in (with the cache) and out.
         let usage = match tokio::time::timeout(CALL, hub.session_usage(key.0.clone(), key.1.clone())).await {
-            Ok(Ok(st)) => Some(st.groups.into_iter().map(|g| (g.key, g.input + g.cache_read + g.cache_write, g.output)).collect()),
+            Ok(Ok(st)) => {
+                Some(st.groups.into_iter().map(|g| (g.key, g.input + g.cache_read + g.cache_write, g.output)).collect())
+            }
             _ => None,
         };
         let _ = ready_tx.send(PreviewReady { at, key, hub: made.then_some(hub), got, usage });
@@ -158,7 +178,8 @@ fn preview_ready(open: &mut Open, state: &mut State, r: PreviewReady) {
     if let Some(h) = r.hub {
         open.hub.get_or_insert(h);
     }
-    let current = r.at == open.preview_gen.load(std::sync::atomic::Ordering::SeqCst) && open.preview_want.as_ref() == Some(&r.key);
+    let current = r.at == open.preview_gen.load(std::sync::atomic::Ordering::SeqCst)
+        && open.preview_want.as_ref() == Some(&r.key);
     if current && let Some(u) = r.usage {
         state.preview_usage = Some((r.key.clone(), u));
     }
@@ -222,7 +243,10 @@ pub async fn run(route: &crate::route::Route, token: &str) -> Result<()> {
     // The history's days are the person's, as their clock says now.
     state.offset_s = jiff::Zoned::now().offset().seconds();
     // The Agents tab's filter, as it was left.
-    if let Some(f) = filter_file().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| saarthi_core::lists::filter_from_json(&t)) {
+    if let Some(f) = filter_file()
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|t| saarthi_core::lists::filter_from_json(&t))
+    {
         state.filter = f;
     }
 
@@ -492,7 +516,12 @@ fn hub_action(a: &Action) -> bool {
 }
 
 /// The core's client, made on first need.
-async fn core_hub(address: &crate::route::Route, token: &str, open: &mut Open, state: &mut State) -> Option<Arc<saarthi_core::Hub>> {
+async fn core_hub(
+    address: &crate::route::Route,
+    token: &str,
+    open: &mut Open,
+    state: &mut State,
+) -> Option<Arc<saarthi_core::Hub>> {
     if open.hub.is_none() {
         match tokio::time::timeout(CALL, address.core_hub(token)).await {
             Ok(Ok(h)) => open.hub = Some(h),
@@ -508,13 +537,31 @@ async fn core_hub(address: &crate::route::Route, token: &str, open: &mut Open, s
 /// works (phase PHS-20261214-rk9bm8 item 9). `asked_gen` drops an answer overtaken by a newer
 /// question.
 enum Loaded {
-    History { asked_gen: u64, more: bool, page: Result<Vec<saarthi_core::HistoryItem>, String> },
-    Search { asked_gen: u64, hits: Result<Vec<saarthi_core::SearchHit>, String> },
-    Stats { asked_gen: u64, data: Result<Box<saarthi_core::StatsInfo>, String> },
-    Output { node: String, session: String, task: String, got: Result<(String, bool), String> },
+    History {
+        asked_gen: u64,
+        more: bool,
+        page: Result<Vec<saarthi_core::HistoryItem>, String>,
+    },
+    Search {
+        asked_gen: u64,
+        hits: Result<Vec<saarthi_core::SearchHit>, String>,
+    },
+    Stats {
+        asked_gen: u64,
+        data: Result<Box<saarthi_core::StatsInfo>, String>,
+    },
+    Output {
+        node: String,
+        session: String,
+        task: String,
+        got: Result<(String, bool), String>,
+    },
     Reloaded(Box<Result<Snapshot, String>>),
     /// The output of the shell under the sheet's cursor, for its detail pane (item 28).
-    Sheet { key: (String, String, String), got: Result<(String, bool), String> },
+    Sheet {
+        key: (String, String, String),
+        got: Result<(String, bool), String>,
+    },
     /// Each account's models, for the pickers (ADR-0093); an account the hub could not list
     /// is left out.
     Models(std::collections::BTreeMap<String, Vec<saarthi_core::models::ModelInfo>>),
@@ -584,7 +631,10 @@ async fn act_with_hub(
 ) -> Option<(String, String)> {
     let hub = core_hub(address, token, open, state).await?;
     let hf = &state.history.filter;
-    let filter = saarthi_core::SessionFilter { launched_by: saarthi_core::lists::filter_launcher(hf, state.you.clone()), labels: hf.labels.clone() };
+    let filter = saarthi_core::SessionFilter {
+        launched_by: saarthi_core::lists::filter_launcher(hf, state.you.clone()),
+        labels: hf.labels.clone(),
+    };
     let node = hf.node_id.clone();
     match action {
         Action::HistoryLoad { more } => {
@@ -594,7 +644,10 @@ async fn act_with_hub(
             let before = saarthi_core::lists::history_before(&state.history.items, more);
             let tx = loaded.clone();
             tokio::spawn(async move {
-                let page = in_time(tokio::time::timeout(CALL, hub.history(node, before, saarthi_core::lists::HISTORY_PAGE, filter)).await);
+                let page = in_time(
+                    tokio::time::timeout(CALL, hub.history(node, before, saarthi_core::lists::HISTORY_PAGE, filter))
+                        .await,
+                );
                 let _ = tx.send(Loaded::History { asked_gen, more, page });
             });
         }
@@ -607,7 +660,9 @@ async fn act_with_hub(
             let since = if days == 0 { 0 } else { saarthi_node::outbox::now_ms() - days * 86_400_000 };
             let tx = loaded.clone();
             tokio::spawn(async move {
-                let data = in_time(tokio::time::timeout(CALL, hub.stats(since, by.to_string(), Default::default())).await).map(Box::new);
+                let data =
+                    in_time(tokio::time::timeout(CALL, hub.stats(since, by.to_string(), Default::default())).await)
+                        .map(Box::new);
                 let _ = tx.send(Loaded::Stats { asked_gen, data });
             });
         }
@@ -634,7 +689,8 @@ async fn act_with_hub(
                     state.say("its copies had diverged: it went on as a fork", false);
                     return Some((node, r.session_id));
                 }
-                Ok(Ok(r)) => state.say(if r.note.is_empty() { "resumed".to_string() } else { format!("resumed: {}", r.note) }, false),
+                Ok(Ok(r)) => state
+                    .say(if r.note.is_empty() { "resumed".to_string() } else { format!("resumed: {}", r.note) }, false),
                 Ok(Err(e)) => state.say(e.to_string(), true),
                 Err(_) => state.say("the hub did not answer in time", true),
             }
@@ -656,16 +712,30 @@ async fn act_with_hub(
             state.health.remove(&node);
         }
         Action::SetDefaultAccount { node, name } => {
-            let r = tokio::time::timeout(CALL, hub.set_default_claude_token(node, name.clone())).await.map(|r| r.map(|()| String::new()));
-            report_core(state, r, &if name.is_empty() { "now on its own login".to_string() } else { format!("now under {name}") });
+            let r = tokio::time::timeout(CALL, hub.set_default_claude_token(node, name.clone()))
+                .await
+                .map(|r| r.map(|()| String::new()));
+            report_core(
+                state,
+                r,
+                &if name.is_empty() { "now on its own login".to_string() } else { format!("now under {name}") },
+            );
         }
         Action::SetExpiry { name, expires_ms } => {
-            let r = tokio::time::timeout(CALL, hub.set_claude_token_expiry(name, expires_ms)).await.map(|r| r.map(|_| String::new()));
+            let r = tokio::time::timeout(CALL, hub.set_claude_token_expiry(name, expires_ms))
+                .await
+                .map(|r| r.map(|_| String::new()));
             report_core(state, r, if expires_ms == 0 { "expiry estimated again" } else { "expiry set" });
         }
         Action::SetAccountModel { name, model } => {
-            let r = tokio::time::timeout(CALL, hub.set_claude_token_model(name, model.clone())).await.map(|r| r.map(|_| String::new()));
-            report_core(state, r, &if model.is_empty() { "Claude Code's own default".to_string() } else { format!("starts on {model}") });
+            let r = tokio::time::timeout(CALL, hub.set_claude_token_model(name, model.clone()))
+                .await
+                .map(|r| r.map(|_| String::new()));
+            report_core(
+                state,
+                r,
+                &if model.is_empty() { "Claude Code's own default".to_string() } else { format!("starts on {model}") },
+            );
         }
         Action::DeleteSession { node, session } => {
             match tokio::time::timeout(CALL, hub.delete_session(node.clone(), session.clone())).await {
@@ -684,7 +754,11 @@ async fn act_with_hub(
 }
 
 /// Tells the person how a core call went: `done`, with the node's note if any.
-fn report_core(state: &mut State, r: Result<Result<String, saarthi_core::CoreError>, tokio::time::error::Elapsed>, done: &str) {
+fn report_core(
+    state: &mut State,
+    r: Result<Result<String, saarthi_core::CoreError>, tokio::time::error::Elapsed>,
+    done: &str,
+) {
     match r {
         Ok(Ok(note)) if note.is_empty() => state.say(done, false),
         Ok(Ok(note)) => state.say(format!("{done}: {note}"), false),
@@ -694,7 +768,10 @@ fn report_core(state: &mut State, r: Result<Result<String, saarthi_core::CoreErr
 }
 
 fn session_action(a: &Action) -> bool {
-    matches!(a, Action::Open { .. } | Action::Close | Action::Activate { .. } | Action::Older | Action::JumpPrompt { .. })
+    matches!(
+        a,
+        Action::Open { .. } | Action::Close | Action::Activate { .. } | Action::Older | Action::JumpPrompt { .. }
+    )
 }
 
 /// The actions on the session open full screen, which go through the core.
@@ -851,11 +928,7 @@ fn fetch_models(c: &Client, state: &State, tx: &mpsc::UnboundedSender<Loaded>) {
 }
 
 async fn tokens(c: &mut Client) -> Result<Vec<ClaudeToken>> {
-    Ok(c
-        .list_claude_tokens(ListClaudeTokensRequest {})
-        .await?
-        .into_inner()
-        .tokens)
+    Ok(c.list_claude_tokens(ListClaudeTokensRequest {}).await?.into_inner().tokens)
 }
 
 /// Everything the dashboard shows, as the hub has it now.
@@ -873,11 +946,7 @@ async fn fetch_all(c: &mut Client) -> Result<Snapshot, String> {
         let listed = c.list_nodes(ListNodesRequest {}).await?.into_inner();
         let (nodes, you) = (listed.nodes, listed.you);
         let sessions = c
-            .list_sessions(ListSessionsRequest {
-                node_id: String::new(),
-                include_ended: false,
-                ..Default::default()
-            })
+            .list_sessions(ListSessionsRequest { node_id: String::new(), include_ended: false, ..Default::default() })
             .await?
             .into_inner()
             .sessions;
@@ -1016,7 +1085,14 @@ fn copy_from(open: &Open, state: &mut State, action: Action) {
 /// What a background shell wrote, fetched off the event loop (item 10): a slow node, or a
 /// session that is slow to answer, never stops keys being read. Its answer opens over the
 /// session, rather than as a line, if the person still waits for it.
-fn fetch_output(c: &Client, state: &mut State, node: String, session: String, task: String, tx: &mpsc::UnboundedSender<Loaded>) {
+fn fetch_output(
+    c: &Client,
+    state: &mut State,
+    node: String,
+    session: String,
+    task: String,
+    tx: &mpsc::UnboundedSender<Loaded>,
+) {
     // The latest asked for wins: an earlier one still on its way is dropped when it comes
     // (pre-review T15). Following asks again only once the last has come (`due_output`).
     state.asked_output(&node, &session, &task);
@@ -1060,19 +1136,24 @@ async fn call(c: &mut Client, action: Action) -> Result<String, String> {
     };
     let resolve = |node: String, pending: String, decision: resolution::Decision| ResolveRequest {
         node_id: node,
-        resolution: Some(Resolution {
-            pending_id: pending,
-            decision: Some(decision),
-        }),
+        resolution: Some(Resolution { pending_id: pending, decision: Some(decision) }),
     };
     match action {
         Action::Quit | Action::Reload | Action::FilterChanged => Ok(String::new()),
-        Action::Open { .. } | Action::Close | Action::Activate { .. } | Action::Older | Action::JumpPrompt { .. } => Ok(String::new()),
+        Action::Open { .. } | Action::Close | Action::Activate { .. } | Action::Older | Action::JumpPrompt { .. } => {
+            Ok(String::new())
+        }
         Action::Unqueue { node, session, id, send } => {
             let req = UnqueueRequest { node_id: node, session_id: session, queued_id: id, send };
             report(c.unqueue(req).await, if send { "sent now" } else { "dropped" })
         }
-        Action::TaskOutput { .. } | Action::EditDraft | Action::Copy { .. } | Action::CopyPreview | Action::SelectPreview | Action::CopyRow { .. } | Action::SelectFrom { .. } => Ok(String::new()),
+        Action::TaskOutput { .. }
+        | Action::EditDraft
+        | Action::Copy { .. }
+        | Action::CopyPreview
+        | Action::SelectPreview
+        | Action::CopyRow { .. }
+        | Action::SelectFrom { .. } => Ok(String::new()),
         Action::SetLabels { node, session, set, remove } => {
             let req = SetLabelsRequest { node_id: node, session_id: session, set: set.into_iter().collect(), remove };
             report(c.set_labels(req).await, "labels")
@@ -1097,13 +1178,26 @@ async fn call(c: &mut Client, action: Action) -> Result<String, String> {
             report(c.set_permission_mode(req).await, &format!("now {mode}"))
         }
         Action::Fork { node, session, to, cwd, prompt, model, token } => {
-            let req = ForkRequest { node_id: node, session_id: session, to_node_id: to, cwd, create: true, prompt, model, claude_token: token };
+            let req = ForkRequest {
+                node_id: node,
+                session_id: session,
+                to_node_id: to,
+                cwd,
+                create: true,
+                prompt,
+                model,
+                claude_token: token,
+            };
             match c.fork(req).await {
                 Ok(r) => {
                     let r = r.into_inner();
                     if r.ok {
                         let id = &r.session_id[..r.session_id.len().min(8)];
-                        Ok(if r.note.is_empty() { format!("forked as {id}") } else { format!("forked as {id}: {}", r.note) })
+                        Ok(if r.note.is_empty() {
+                            format!("forked as {id}")
+                        } else {
+                            format!("forked as {id}: {}", r.note)
+                        })
                     } else {
                         Err(r.error)
                     }
@@ -1128,51 +1222,31 @@ async fn call(c: &mut Client, action: Action) -> Result<String, String> {
             report(c.resolve(req).await, "denied")
         }
         Action::AnswerQuestion { node, session, answers } => {
-            let map: HashMap<String, AnswerValue> = answers.into_iter().map(|(q, values)| (q, AnswerValue { values })).collect();
-            let req = AnswerQuestionRequest { node_id: node, session_id: session, answers: Some(Answers { answers: map }) };
+            let map: HashMap<String, AnswerValue> =
+                answers.into_iter().map(|(q, values)| (q, AnswerValue { values })).collect();
+            let req =
+                AnswerQuestionRequest { node_id: node, session_id: session, answers: Some(Answers { answers: map }) };
             report(c.answer_question(req).await, "answered")
         }
         Action::Answer { node, pending, answers } => {
-            let map: HashMap<String, AnswerValue> = answers
-                .into_iter()
-                .map(|(q, values)| (q, AnswerValue { values }))
-                .collect();
+            let map: HashMap<String, AnswerValue> =
+                answers.into_iter().map(|(q, values)| (q, AnswerValue { values })).collect();
             let req = resolve(node, pending, resolution::Decision::Answers(Answers { answers: map }));
             report(c.resolve(req).await, "answered")
         }
         Action::Prompt { node, session, text } => {
-            let req = PromptRequest {
-                node_id: node,
-                session_id: session,
-                text,
-                attachments: Vec::new(),
-                queue: false,
-            };
+            let req = PromptRequest { node_id: node, session_id: session, text, attachments: Vec::new(), queue: false };
             report(c.prompt(req).await, "sent")
         }
         Action::Interrupt { node, session } => {
-            let req = InterruptRequest {
-                node_id: node,
-                session_id: session,
-                then_prompt: None,
-            };
+            let req = InterruptRequest { node_id: node, session_id: session, then_prompt: None };
             report(c.interrupt(req).await, "interrupted")
         }
         Action::Kill { node, session } => {
-            let req = KillRequest {
-                node_id: node,
-                session_id: session,
-            };
+            let req = KillRequest { node_id: node, session_id: session };
             report(c.kill(req).await, "ended")
         }
-        Action::Spawn {
-            node,
-            cwd,
-            prompt,
-            model,
-            mode,
-            token,
-        } => {
+        Action::Spawn { node, cwd, prompt, model, mode, token } => {
             let req = SpawnRequest {
                 node_id: node,
                 cwd,
@@ -1203,11 +1277,17 @@ async fn call(c: &mut Client, action: Action) -> Result<String, String> {
 /// as saved, without the newline editors add at the end (item 7).
 fn edit_in_editor(text: &str) -> anyhow::Result<String> {
     use anyhow::Context;
-    let editor = std::env::var("VISUAL").ok().filter(|e| !e.trim().is_empty())
+    let editor = std::env::var("VISUAL")
+        .ok()
+        .filter(|e| !e.trim().is_empty())
         .or_else(|| std::env::var("EDITOR").ok().filter(|e| !e.trim().is_empty()))
         .unwrap_or_else(|| "vi".into());
     // A file only this user can read, removed afterwards.
-    let path = std::env::temp_dir().join(format!("saarthi-prompt-{}-{}.md", std::process::id(), saarthi_node::outbox::now_ms()));
+    let path = std::env::temp_dir().join(format!(
+        "saarthi-prompt-{}-{}.md",
+        std::process::id(),
+        saarthi_node::outbox::now_ms()
+    ));
     {
         use std::io::Write;
         use std::os::unix::fs::OpenOptionsExt;

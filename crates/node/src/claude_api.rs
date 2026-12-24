@@ -114,11 +114,7 @@ pub struct HubApi {
 
 impl HubApi {
     pub fn new(hub: crate::link::HubAddr, token: String) -> Arc<Self> {
-        Arc::new(Self {
-            hub,
-            token,
-            channel: Default::default(),
-        })
+        Arc::new(Self { hub, token, channel: Default::default() })
     }
 
     async fn client(&self) -> Result<NodeServiceClient<Channel>, String> {
@@ -416,24 +412,13 @@ async fn via_hub(
         path: path.clone(),
         headers: headers
             .iter()
-            .map(|(n, v)| HttpHeader {
-                name: n.as_str().to_string(),
-                value: v.as_bytes().to_vec(),
-            })
+            .map(|(n, v)| HttpHeader { name: n.as_str().to_string(), value: v.as_bytes().to_vec() })
             .collect(),
     });
-    let mut pieces: Vec<ClaudeApiRequest> = body
-        .chunks(PIECE)
-        .map(|c| ClaudeApiRequest {
-            head: head.take(),
-            body: c.to_vec(),
-        })
-        .collect();
+    let mut pieces: Vec<ClaudeApiRequest> =
+        body.chunks(PIECE).map(|c| ClaudeApiRequest { head: head.take(), body: c.to_vec() }).collect();
     if let Some(head) = head {
-        pieces.push(ClaudeApiRequest {
-            head: Some(head),
-            body: Vec::new(),
-        });
+        pieces.push(ClaudeApiRequest { head: Some(head), body: Vec::new() });
     }
     let bad_gateway = |why: String| {
         tracing::warn!(path = %path, error = %why, "the hub did not relay a Claude API request");
@@ -478,18 +463,16 @@ async fn via_hub(
     let mut out = Response::builder().status(status.status as u16);
     let hs = out.headers_mut().expect("a fresh builder");
     for h in status.headers {
-        if let (Ok(n), Ok(v)) = (
-            HeaderName::from_bytes(h.name.as_bytes()),
-            axum::http::HeaderValue::from_bytes(&h.value),
-        ) && passes(&n)
+        if let (Ok(n), Ok(v)) =
+            (HeaderName::from_bytes(h.name.as_bytes()), axum::http::HeaderValue::from_bytes(&h.value))
+            && passes(&n)
         {
             hs.append(n, v);
         }
     }
     // A hub that goes away mid-answer breaks the stream, and claude retries the request.
     let body = stream.map(|m| m.map(|m| axum::body::Bytes::from(m.body)));
-    out.body(Body::from_stream(body))
-        .unwrap_or_else(|e| (StatusCode::BAD_GATEWAY, e.to_string()).into_response())
+    out.body(Body::from_stream(body)).unwrap_or_else(|e| (StatusCode::BAD_GATEWAY, e.to_string()).into_response())
 }
 
 // Against the direct upstream.
@@ -518,10 +501,7 @@ mod tests {
     }
 
     fn direct(token: &str, base: &str) -> Upstream {
-        Upstream::Direct {
-            base: base.to_string(),
-            token: token.to_string(),
-        }
+        Upstream::Direct { base: base.to_string(), token: token.to_string() }
     }
 
     async fn ask(socket: &Path, request: &str) -> String {

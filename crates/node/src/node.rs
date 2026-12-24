@@ -36,10 +36,10 @@ use crate::pending::Pending;
 use crate::services::Services;
 use crate::sessions::Sessions;
 use crate::spawner::{self, Contained, Spawner};
-use crate::wrapper::Wrappers;
-use crate::{awake, health, hooks, registry, sink};
 #[cfg(feature = "daemon")]
 use crate::usage;
+use crate::wrapper::Wrappers;
+use crate::{awake, health, hooks, registry, sink};
 
 /// A tailnet auth key, for [`Tailnet::authkey`].
 #[cfg(feature = "tailnet")]
@@ -233,12 +233,8 @@ impl Node {
         let (outbox, rx) = Outbox::new(1024);
         // How far the hub has each transcript, so a restart resends only what it lacks (item 20).
         outbox.remember_in(state.join("transcripts-acked.json"));
-        let sessions = Arc::new(Sessions::new(
-            claude_dir.clone(),
-            outbox.clone(),
-            opts.transcript_poll,
-            opts.ignore_cwd.clone(),
-        ));
+        let sessions =
+            Arc::new(Sessions::new(claude_dir.clone(), outbox.clone(), opts.transcript_poll, opts.ignore_cwd.clone()));
         // Background shells as the transcripts show them, applied to their sessions.
         tokio::spawn(sessions.clone().follow_seen());
         let pending = Pending::new(outbox.clone());
@@ -349,7 +345,12 @@ impl Node {
                     duration: opts.hold,
                     wrapped_duration: opts.wrapped_hold,
                     upload_roots: std::iter::once(uploads.clone())
-                        .chain(spawner.profiles().all().filter_map(|p| p.state_dir.as_deref().map(crate::uploads::profile_root)))
+                        .chain(
+                            spawner
+                                .profiles()
+                                .all()
+                                .filter_map(|p| p.state_dir.as_deref().map(crate::uploads::profile_root)),
+                        )
                         .collect(),
                 });
                 // Spawned sessions ask their questions through the hook port (ADR-0061).
@@ -423,15 +424,7 @@ impl Node {
         let awake = keep_awake_parts(&sessions, &keep_awake, awake_every, &outbox, &mut tasks).await;
         tasks.push(tokio::spawn(sample_health(home, cached_usage, opts.health_every, awake, outbox.clone())));
 
-        Ok(Node {
-            hook_addr,
-            claude_dir,
-            spawner,
-            link,
-            tasks,
-            outbox: outbox.clone(),
-            _lock: lock,
-        })
+        Ok(Node { hook_addr, claude_dir, spawner, link, tasks, outbox: outbox.clone(), _lock: lock })
     }
 
     /// The hook endpoint, with the port it was given.
@@ -622,10 +615,7 @@ async fn sample_health(home: PathBuf, cached: Option<PathBuf>, every: Duration, 
         // Only where the machine can be held up: a client shows the switch when the metric
         // is there, so a node that cannot hold offers none.
         if let Some((enabled, held)) = &awake {
-            sample.metrics.push(saarthi_proto::event::v1::Metric {
-                name: "node.keep_awake".into(),
-                value: flag(held),
-            });
+            sample.metrics.push(saarthi_proto::event::v1::Metric { name: "node.keep_awake".into(), value: flag(held) });
             sample.metrics.push(saarthi_proto::event::v1::Metric {
                 name: "node.keep_awake_enabled".into(),
                 value: flag(enabled),

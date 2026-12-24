@@ -54,12 +54,22 @@ async fn stored_policies_apply_at_once_are_checked_and_outlive_a_restart() {
     assert_ne!(shells(&mut c).await, Err(tonic::Code::PermissionDenied));
 
     // Taken, and in force for the next call.
-    let set = c.set_policy(req(SetPolicyRequest { id: "no-shells".into(), text: NO_SHELLS.into() })).await.unwrap().into_inner();
-    assert_eq!(set.stored.iter().map(|p| (p.id.as_str(), p.updated_by.as_str())).collect::<Vec<_>>(), [("no-shells", "test-client")]);
+    let set = c
+        .set_policy(req(SetPolicyRequest { id: "no-shells".into(), text: NO_SHELLS.into() }))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(
+        set.stored.iter().map(|p| (p.id.as_str(), p.updated_by.as_str())).collect::<Vec<_>>(),
+        [("no-shells", "test-client")]
+    );
     assert_eq!(shells(&mut c).await, Err(tonic::Code::PermissionDenied));
 
     // One that does not fit the schema is refused, and nothing changes.
-    let bad = SetPolicyRequest { id: "bad".into(), text: "forbid (principal, action, resource) when { resource.nope };".into() };
+    let bad = SetPolicyRequest {
+        id: "bad".into(),
+        text: "forbid (principal, action, resource) when { resource.nope };".into(),
+    };
     let e = c.set_policy(req(bad)).await.unwrap_err();
     assert_eq!(e.code(), tonic::Code::InvalidArgument);
     assert!(e.message().starts_with("policy bad:"), "{}", e.message());
@@ -191,7 +201,12 @@ async fn a_refused_call_is_recorded_for_the_admin() {
     let r = &got[0];
     assert_eq!(
         (r.principal.as_str(), r.action.as_str(), r.resource.as_str(), r.reason.as_str()),
-        (r#"Saarthi::Client::"test-client""#, "ListShells", format!(r#"Saarthi::Node::"{node}""#).as_str(), "refused by the policies")
+        (
+            r#"Saarthi::Client::"test-client""#,
+            "ListShells",
+            format!(r#"Saarthi::Node::"{node}""#).as_str(),
+            "refused by the policies"
+        )
     );
     assert!(got[0].id > got[1].id && got[0].time_ms >= got[1].time_ms);
     // A page at a time, older than the last one seen.
@@ -221,7 +236,9 @@ async fn a_request_left_out_of_the_list_is_no_refusal() {
     while list(&mut c).await.len() < 2 {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    let text = format!(r#"forbid (principal, action == Saarthi::Action::"ViewSession", resource == Saarthi::Session::"{id}/theirs");"#);
+    let text = format!(
+        r#"forbid (principal, action == Saarthi::Action::"ViewSession", resource == Saarthi::Session::"{id}/theirs");"#
+    );
     c.set_policy(req(SetPolicyRequest { id: "not-theirs".into(), text })).await.unwrap();
     for _ in 0..3 {
         assert_eq!(list(&mut c).await, ["mine"]);
@@ -230,7 +247,8 @@ async fn a_request_left_out_of_the_list_is_no_refusal() {
     c.set_policy(req(SetPolicyRequest { id: "no-shells".into(), text: NO_SHELLS.into() })).await.unwrap();
     c.list_shells(req(ListShellsRequest { node_id: id })).await.unwrap_err();
     let refused = loop {
-        let got = c.list_refusals(req(ListRefusalsRequest { before_id: 0, limit: 0 })).await.unwrap().into_inner().refusals;
+        let got =
+            c.list_refusals(req(ListRefusalsRequest { before_id: 0, limit: 0 })).await.unwrap().into_inner().refusals;
         if got.iter().any(|r| r.action == "ListShells") {
             break got;
         }

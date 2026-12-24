@@ -106,10 +106,7 @@ struct Cli {
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    tracing_subscriber::fmt()
-        .with_writer(std::io::stderr)
-        .with_ansi(std::io::stderr().is_terminal())
-        .init();
+    tracing_subscriber::fmt().with_writer(std::io::stderr).with_ansi(std::io::stderr().is_terminal()).init();
     let cli = Cli::parse();
     let db = Db::open(&cli.db).await?;
     let claude_tokens = match &cli.claude_tokens {
@@ -150,8 +147,7 @@ async fn main() -> Result<()> {
     people::load_tokens(&db, Kind::Client, &client_tokens, &authz).await?;
     people::load_tokens(&db, Kind::Node, &node_tokens, &authz).await?;
     people::load_claude(&db, &claude_tokens, secrets_key.as_deref(), &authz).await?;
-    db.sync_claude_tokens(&claude_tokens.fingerprints(), saarthi_hub::node_service::now_ms())
-        .await?;
+    db.sync_claude_tokens(&claude_tokens.fingerprints(), saarthi_hub::node_service::now_ms()).await?;
     tracing::info!(names = ?claude_tokens, "Claude tokens");
     authz.fill(&db).await?;
     if let Some(path) = &cli.policies {
@@ -161,7 +157,10 @@ async fn main() -> Result<()> {
     // A stored policy that no longer fits keeps the hub from starting rather than going
     // unenforced: a forbid dropped would allow what it forbade.
     authz.load_stored(&db).await.with_context(|| {
-        format!("the stored policies; remove the one named with sqlite3 {} \"DELETE FROM policies WHERE id = '...'\"", cli.db.display())
+        format!(
+            "the stored policies; remove the one named with sqlite3 {} \"DELETE FROM policies WHERE id = '...'\"",
+            cli.db.display()
+        )
     })?;
     authz.record_refusals(db.clone());
     let authz = Arc::new(authz);
@@ -177,12 +176,13 @@ async fn main() -> Result<()> {
         && o.scheme() == "https"
         && admin_tls.is_none()
     {
-        anyhow::bail!("--admin-origin {} is HTTPS: give the page its certificate with --admin-cert and --admin-key", o.origin().ascii_serialization());
+        anyhow::bail!(
+            "--admin-origin {} is HTTPS: give the page its certificate with --admin-cert and --admin-key",
+            o.origin().ascii_serialization()
+        );
     }
     let mut hub = Hub {
-        notifier: Arc::new(
-            Notifier::new(cli.ntfy.clone(), db.clone(), cli.no_notify.clone()).heard_by(authz.clone()),
-        ),
+        notifier: Arc::new(Notifier::new(cli.ntfy.clone(), db.clone(), cli.no_notify.clone()).heard_by(authz.clone())),
         activity: saarthi_hub::activity::Activity::new(db.clone()),
         secrets_key,
         db,
@@ -197,9 +197,8 @@ async fn main() -> Result<()> {
     hub.admin_origin = admin_origin.as_ref().map(|o| o.origin().ascii_serialization());
     if let (Some(addr), Some(origin)) = (cli.admin_listen, &admin_origin) {
         let admin = saarthi_hub::admin::Admin::new(hub.clone(), origin)?;
-        let listener = tokio::net::TcpListener::bind(addr)
-            .await
-            .with_context(|| format!("binding {addr} for the admin page"))?;
+        let listener =
+            tokio::net::TcpListener::bind(addr).await.with_context(|| format!("binding {addr} for the admin page"))?;
         tracing::info!(listen = %addr, %origin, "admin page serving");
         tokio::spawn(async move {
             if let Err(e) = saarthi_hub::admin::serve(listener, admin, admin_tls).await {
@@ -210,21 +209,15 @@ async fn main() -> Result<()> {
     if let Some(path) = cli.policies.clone() {
         tokio::spawn(saarthi_hub::authz::watch_file(hub.authz.clone(), path));
     }
-    let listener = tokio::net::TcpListener::bind(cli.listen)
-        .await
-        .with_context(|| format!("binding {}", cli.listen))?;
+    let listener =
+        tokio::net::TcpListener::bind(cli.listen).await.with_context(|| format!("binding {}", cli.listen))?;
     tracing::info!(listen = %cli.listen, db = %cli.db.display(), "hub serving");
     if let Some(node) = cli.usage_probe_node.clone() {
         tracing::info!(%node, minutes = cli.usage_probe_minutes, "usage probes");
         let every = std::time::Duration::from_secs(cli.usage_probe_minutes.max(1) * 60);
         // The first round after a start comes within five minutes, spread out.
         let first = every.min(std::time::Duration::from_secs(5 * 60));
-        tokio::spawn(saarthi_hub::run_usage_probes(
-            hub.clone(),
-            node,
-            every,
-            first,
-        ));
+        tokio::spawn(saarthi_hub::run_usage_probes(hub.clone(), node, every, first));
     }
     tokio::spawn(saarthi_hub::search::run_index(hub.db.clone()));
     if let Some(days) = cli.retain_days {
@@ -252,9 +245,10 @@ async fn main() -> Result<()> {
             }
         }
     });
-    let state = cli.tailnet_state.clone().unwrap_or_else(|| {
-        cli.db.parent().unwrap_or(std::path::Path::new(".")).join("tailnet")
-    });
+    let state = cli
+        .tailnet_state
+        .clone()
+        .unwrap_or_else(|| cli.db.parent().unwrap_or(std::path::Path::new(".")).join("tailnet"));
     for spec in &cli.tailnets {
         let (name, key) = match spec.split_once('=') {
             Some((n, k)) => (n.to_string(), Some(PathBuf::from(k))),

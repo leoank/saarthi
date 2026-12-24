@@ -39,10 +39,18 @@ async fn a_client_runs_a_shell_on_a_node() {
     let size = |cols, rows| TerminalIn { cols, rows, ..Default::default() };
     up.send(TerminalUp { node_id: node.id.clone(), r#in: Some(size(80, 24)), shell_id: String::new() }).await.unwrap();
     let mut down = c.terminal(req(ReceiverStream::new(up_rx))).await.unwrap().into_inner();
-    let typed = |s: &str| TerminalUp { node_id: String::new(), r#in: Some(TerminalIn { input: s.as_bytes().to_vec(), ..Default::default() }), shell_id: String::new() };
+    let typed = |s: &str| TerminalUp {
+        node_id: String::new(),
+        r#in: Some(TerminalIn { input: s.as_bytes().to_vec(), ..Default::default() }),
+        shell_id: String::new(),
+    };
     let mut seen = String::new();
     // Reads until `want` has come, or the shell ended; the end's reason is returned.
-    async fn until(down: &mut tonic::Streaming<saarthi_proto::node::v1::TerminalOut>, seen: &mut String, want: &str) -> Option<String> {
+    async fn until(
+        down: &mut tonic::Streaming<saarthi_proto::node::v1::TerminalOut>,
+        seen: &mut String,
+        want: &str,
+    ) -> Option<String> {
         let wait = tokio::time::timeout(Duration::from_secs(10), async {
             while !seen.contains(want) {
                 let m = down.message().await.unwrap()?;
@@ -84,10 +92,22 @@ async fn a_client_hanging_up_leaves_the_shell_running() {
     };
     let marker = dir.path().join("still-running");
     let (up, up_rx) = mpsc::channel(8);
-    up.send(TerminalUp { node_id, r#in: Some(TerminalIn { cols: 80, rows: 24, ..Default::default() }), shell_id: String::new() }).await.unwrap();
+    up.send(TerminalUp {
+        node_id,
+        r#in: Some(TerminalIn { cols: 80, rows: 24, ..Default::default() }),
+        shell_id: String::new(),
+    })
+    .await
+    .unwrap();
     let mut down = c.terminal(req(ReceiverStream::new(up_rx))).await.unwrap().into_inner();
     let line = format!("echo started; sleep 2; touch {}\n", marker.display());
-    up.send(TerminalUp { node_id: String::new(), r#in: Some(TerminalIn { input: line.into_bytes(), ..Default::default() }), shell_id: String::new() }).await.unwrap();
+    up.send(TerminalUp {
+        node_id: String::new(),
+        r#in: Some(TerminalIn { input: line.into_bytes(), ..Default::default() }),
+        shell_id: String::new(),
+    })
+    .await
+    .unwrap();
     let mut seen = String::new();
     let mut shell = String::new();
     while !seen.contains("started\r\n") {
@@ -171,7 +191,11 @@ async fn a_client_lists_attaches_again_and_kills_a_shell() {
     assert!(seen.contains("kept-42"));
 
     // Killed from the client: the stream says so, and the shell is gone.
-    let r = c.kill_shell(req(KillShellRequest { node_id: node_id.clone(), shell_id: id.clone() })).await.unwrap().into_inner();
+    let r = c
+        .kill_shell(req(KillShellRequest { node_id: node_id.clone(), shell_id: id.clone() }))
+        .await
+        .unwrap()
+        .into_inner();
     assert!(r.ok, "{}", r.error);
     let ended = tokio::time::timeout(Duration::from_secs(10), async {
         loop {

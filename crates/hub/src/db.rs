@@ -6,13 +6,11 @@ use std::path::Path;
 use anyhow::{Context, Result};
 use saarthi_proto::control::v1::ClaudeToken;
 use saarthi_proto::event::v1::{
-    Event, EventSource, HealthSample, Launch, Metric, PendingKind, PendingRequest, ReleaseReason,
-    Session, SessionStatus,
+    Event, EventSource, HealthSample, Launch, Metric, PendingKind, PendingRequest, ReleaseReason, Session,
+    SessionStatus,
 };
 use sqlx::Row;
-use sqlx::sqlite::{
-    SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePoolOptions, SqliteRow,
-};
+use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePoolOptions, SqliteRow};
 
 /// A node as the hub records it.
 #[derive(Clone, Debug, sqlx::FromRow)]
@@ -66,24 +64,15 @@ impl Db {
             .connect_with(options)
             .await
             .with_context(|| format!("opening {}", path.display()))?;
-        sqlx::migrate!("./migrations")
-            .run(&pool)
-            .await
-            .context("migrating")?;
-        let deleted: Vec<(String, String)> = sqlx::query_as("SELECT node_id, session_id FROM deleted_sessions")
-            .fetch_all(&pool)
-            .await?;
+        sqlx::migrate!("./migrations").run(&pool).await.context("migrating")?;
+        let deleted: Vec<(String, String)> =
+            sqlx::query_as("SELECT node_id, session_id FROM deleted_sessions").fetch_all(&pool).await?;
         let deleted = std::sync::Arc::new(std::sync::RwLock::new(deleted.into_iter().collect()));
         Ok(Self { pool, deleted })
     }
 
     /// The node's id, created on first registration, and the highest seq stored for it.
-    pub async fn register_node(
-        &self,
-        name: &str,
-        version: &str,
-        now_ms: i64,
-    ) -> Result<(String, u64)> {
+    pub async fn register_node(&self, name: &str, version: &str, now_ms: i64) -> Result<(String, u64)> {
         let id: String = sqlx::query_scalar(
             "INSERT INTO nodes (id, name, version, first_seen_ms, last_seen_ms) VALUES (?1, ?2, ?3, ?4, ?4)
              ON CONFLICT (name) DO UPDATE SET version = excluded.version, last_seen_ms = excluded.last_seen_ms
@@ -95,11 +84,10 @@ impl Db {
         .bind(now_ms)
         .fetch_one(&self.pool)
         .await?;
-        let last: Option<i64> =
-            sqlx::query_scalar("SELECT MAX(seq) FROM events WHERE node_id = ?1")
-                .bind(&id)
-                .fetch_one(&self.pool)
-                .await?;
+        let last: Option<i64> = sqlx::query_scalar("SELECT MAX(seq) FROM events WHERE node_id = ?1")
+            .bind(&id)
+            .fetch_one(&self.pool)
+            .await?;
         Ok((id, last.unwrap_or(0) as u64))
     }
 
@@ -119,7 +107,13 @@ impl Db {
     }
 
     /// Which of the hub's Claude tokens served the API answer `request_id` (item 22).
-    pub async fn record_answer_account(&self, request_id: &str, node_id: &str, claude_token: &str, time_ms: i64) -> Result<()> {
+    pub async fn record_answer_account(
+        &self,
+        request_id: &str,
+        node_id: &str,
+        claude_token: &str,
+        time_ms: i64,
+    ) -> Result<()> {
         sqlx::query("INSERT OR IGNORE INTO answer_accounts (request_id, node_id, claude_token, time_ms) VALUES (?1, ?2, ?3, ?4)")
             .bind(request_id)
             .bind(node_id)
@@ -213,14 +207,14 @@ impl Db {
 
     /// Whether the hub holds the transcript line `line_id` of a session.
     pub async fn has_line(&self, node_id: &str, session_id: &str, line_id: &str) -> Result<bool> {
-        Ok(
-            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM events WHERE node_id = ?1 AND session_id = ?2 AND line_id = ?3)")
-                .bind(node_id)
-                .bind(session_id)
-                .bind(line_id)
-                .fetch_one(&self.pool)
-                .await?,
+        Ok(sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM events WHERE node_id = ?1 AND session_id = ?2 AND line_id = ?3)",
         )
+        .bind(node_id)
+        .bind(session_id)
+        .bind(line_id)
+        .fetch_one(&self.pool)
+        .await?)
     }
 
     /// Where a page of a session's record starts that ends before `before_seq` (0: at its
@@ -279,10 +273,7 @@ impl Db {
         let mut samples: Vec<HealthSample> = Vec::new();
         for (time_ms, name, value) in rows {
             if samples.last().is_none_or(|s| s.time_ms != time_ms) {
-                samples.push(HealthSample {
-                    time_ms,
-                    metrics: Vec::new(),
-                });
+                samples.push(HealthSample { time_ms, metrics: Vec::new() });
             }
             let last = samples.last_mut().expect("pushed above");
             last.metrics.push(Metric { name, value });
@@ -360,15 +351,13 @@ impl Db {
     pub async fn store_health(&self, node_id: &str, h: &HealthSample) -> Result<()> {
         let mut tx = self.pool.begin().await?;
         for m in &h.metrics {
-            sqlx::query(
-                "INSERT INTO health (node_id, time_ms, metric, value) VALUES (?1, ?2, ?3, ?4)",
-            )
-            .bind(node_id)
-            .bind(h.time_ms)
-            .bind(&m.name)
-            .bind(m.value)
-            .execute(&mut *tx)
-            .await?;
+            sqlx::query("INSERT INTO health (node_id, time_ms, metric, value) VALUES (?1, ?2, ?3, ?4)")
+                .bind(node_id)
+                .bind(h.time_ms)
+                .bind(&m.name)
+                .bind(m.value)
+                .execute(&mut *tx)
+                .await?;
         }
         tx.commit().await?;
         Ok(())
@@ -394,13 +383,7 @@ impl Db {
         Ok(())
     }
 
-    pub async fn close_pending(
-        &self,
-        node_id: &str,
-        id: &str,
-        reason: ReleaseReason,
-        now_ms: i64,
-    ) -> Result<()> {
+    pub async fn close_pending(&self, node_id: &str, id: &str, reason: ReleaseReason, now_ms: i64) -> Result<()> {
         sqlx::query(
             "UPDATE pending SET closed_ms = ?3, reason = ?4
              WHERE node_id = ?1 AND id = ?2 AND closed_ms IS NULL",
@@ -417,27 +400,17 @@ impl Db {
     /// After a (re)connect the node's list of held requests is the truth: stores the ones the
     /// hub missed and closes the ones the node no longer holds, returning those ids. How they
     /// ended is unknown.
-    pub async fn sync_pending(
-        &self,
-        node_id: &str,
-        held: &[PendingRequest],
-        now_ms: i64,
-    ) -> Result<Vec<String>> {
+    pub async fn sync_pending(&self, node_id: &str, held: &[PendingRequest], now_ms: i64) -> Result<Vec<String>> {
         for p in held {
             self.store_pending(node_id, p).await?;
         }
-        let open: Vec<String> =
-            sqlx::query_scalar("SELECT id FROM pending WHERE node_id = ?1 AND closed_ms IS NULL")
-                .bind(node_id)
-                .fetch_all(&self.pool)
-                .await?;
-        let gone: Vec<String> = open
-            .into_iter()
-            .filter(|id| !held.iter().any(|p| &p.id == id))
-            .collect();
+        let open: Vec<String> = sqlx::query_scalar("SELECT id FROM pending WHERE node_id = ?1 AND closed_ms IS NULL")
+            .bind(node_id)
+            .fetch_all(&self.pool)
+            .await?;
+        let gone: Vec<String> = open.into_iter().filter(|id| !held.iter().any(|p| &p.id == id)).collect();
         for id in &gone {
-            self.close_pending(node_id, id, ReleaseReason::Unspecified, now_ms)
-                .await?;
+            self.close_pending(node_id, id, ReleaseReason::Unspecified, now_ms).await?;
         }
         Ok(gone)
     }
@@ -488,10 +461,7 @@ impl Db {
         )
         .fetch_all(&self.pool)
         .await?;
-        Ok(rows
-            .iter()
-            .map(|r| (r.get("node_id"), pending_from_row(r)))
-            .collect())
+        Ok(rows.iter().map(|r| (r.get("node_id"), pending_from_row(r))).collect())
     }
 
     /// Every node's record.
@@ -500,8 +470,8 @@ impl Db {
             "SELECT id, name, version, last_seen_ms, default_claude_token, tailnet, tailnet_peer, app
              FROM nodes ORDER BY name",
         )
-            .fetch_all(&self.pool)
-            .await?)
+        .fetch_all(&self.pool)
+        .await?)
     }
 
     /// One node's record.
@@ -510,9 +480,9 @@ impl Db {
             "SELECT id, name, version, last_seen_ms, default_claude_token, tailnet, tailnet_peer, app
              FROM nodes WHERE id = ?1",
         )
-            .bind(node_id)
-            .fetch_optional(&self.pool)
-            .await?)
+        .bind(node_id)
+        .fetch_optional(&self.pool)
+        .await?)
     }
 
     /// Records the tailnet a node's link came over and who the tailnet says the caller is
@@ -531,19 +501,14 @@ impl Db {
     /// its own login.
     /// The id of the node registered under `name`, if it ever registered.
     pub async fn node_id(&self, name: &str) -> Result<Option<String>> {
-        Ok(sqlx::query_scalar("SELECT id FROM nodes WHERE name = ?1")
-            .bind(name)
-            .fetch_optional(&self.pool)
-            .await?)
+        Ok(sqlx::query_scalar("SELECT id FROM nodes WHERE name = ?1").bind(name).fetch_optional(&self.pool).await?)
     }
 
     pub async fn default_claude_token(&self, node_id: &str) -> Result<Option<String>> {
-        Ok(
-            sqlx::query_scalar("SELECT default_claude_token FROM nodes WHERE id = ?1")
-                .bind(node_id)
-                .fetch_optional(&self.pool)
-                .await?,
-        )
+        Ok(sqlx::query_scalar("SELECT default_claude_token FROM nodes WHERE id = ?1")
+            .bind(node_id)
+            .fetch_optional(&self.pool)
+            .await?)
     }
 
     /// Sets a node's default Claude token; false when there is no such node.
@@ -567,13 +532,15 @@ impl Db {
         labels: &std::collections::HashMap<String, String>,
     ) -> Result<()> {
         let labels = serde_json::to_string(labels)?;
-        sqlx::query("INSERT OR REPLACE INTO launches (node_id, session_id, launched_by, labels) VALUES (?1, ?2, ?3, ?4)")
-            .bind(node_id)
-            .bind(id)
-            .bind(launched_by)
-            .bind(&labels)
-            .execute(&self.pool)
-            .await?;
+        sqlx::query(
+            "INSERT OR REPLACE INTO launches (node_id, session_id, launched_by, labels) VALUES (?1, ?2, ?3, ?4)",
+        )
+        .bind(node_id)
+        .bind(id)
+        .bind(launched_by)
+        .bind(&labels)
+        .execute(&self.pool)
+        .await?;
         sqlx::query(
             "UPDATE sessions SET launched_by = ?3, labels = ?4
              WHERE node_id = ?1 AND id = ?2 AND launched_by LIKE 'node:%'",
@@ -608,19 +575,18 @@ impl Db {
 
     /// Records a refused call, keeping the latest [`KEPT_REFUSALS`].
     pub async fn record_refusal(&self, r: &crate::authz::Refusal) -> Result<()> {
-        let id = sqlx::query("INSERT INTO refusals (time_ms, principal, action, resource, reason) VALUES (?1, ?2, ?3, ?4, ?5)")
-            .bind(r.time_ms)
-            .bind(&r.principal)
-            .bind(&r.action)
-            .bind(&r.resource)
-            .bind(&r.reason)
-            .execute(&self.pool)
-            .await?
-            .last_insert_rowid();
-        sqlx::query("DELETE FROM refusals WHERE id <= ?1")
-            .bind(id - KEPT_REFUSALS)
-            .execute(&self.pool)
-            .await?;
+        let id = sqlx::query(
+            "INSERT INTO refusals (time_ms, principal, action, resource, reason) VALUES (?1, ?2, ?3, ?4, ?5)",
+        )
+        .bind(r.time_ms)
+        .bind(&r.principal)
+        .bind(&r.action)
+        .bind(&r.resource)
+        .bind(&r.reason)
+        .execute(&self.pool)
+        .await?
+        .last_insert_rowid();
+        sqlx::query("DELETE FROM refusals WHERE id <= ?1").bind(id - KEPT_REFUSALS).execute(&self.pool).await?;
         Ok(())
     }
 
@@ -656,12 +622,7 @@ impl Db {
 
     /// Records the token the hub started, resumed or switched a session under, and when
     /// (ADR-0086).
-    pub async fn set_session_claude_token(
-        &self,
-        node_id: &str,
-        id: &str,
-        name: &str,
-    ) -> Result<()> {
+    pub async fn set_session_claude_token(&self, node_id: &str, id: &str, name: &str) -> Result<()> {
         sqlx::query("UPDATE sessions SET claude_token = ?3 WHERE node_id = ?1 AND id = ?2")
             .bind(node_id)
             .bind(id)
@@ -688,13 +649,15 @@ impl Db {
             None if name.is_empty() => return Ok(()),
             _ => {}
         }
-        sqlx::query("INSERT INTO session_accounts (node_id, session_id, claude_token, from_ms) VALUES (?1, ?2, ?3, ?4)")
-            .bind(node_id)
-            .bind(id)
-            .bind(name)
-            .bind(at_ms)
-            .execute(&self.pool)
-            .await?;
+        sqlx::query(
+            "INSERT INTO session_accounts (node_id, session_id, claude_token, from_ms) VALUES (?1, ?2, ?3, ?4)",
+        )
+        .bind(node_id)
+        .bind(id)
+        .bind(name)
+        .bind(at_ms)
+        .execute(&self.pool)
+        .await?;
         Ok(())
     }
 
@@ -715,11 +678,7 @@ impl Db {
     /// seen now; a known name whose fingerprint changed is a renewed token, first seen now
     /// with its hand-set expiry, reminder and usage cleared. Names no longer in the file
     /// keep their rows.
-    pub async fn sync_claude_tokens(
-        &self,
-        fingerprints: &[(String, String)],
-        now_ms: i64,
-    ) -> Result<()> {
+    pub async fn sync_claude_tokens(&self, fingerprints: &[(String, String)], now_ms: i64) -> Result<()> {
         let mut tx = self.pool.begin().await?;
         for (name, fp) in fingerprints {
             sqlx::query(
@@ -792,18 +751,12 @@ impl Db {
 
     /// Sets (or with None clears) a token's expiry by hand, and lets its reminder go out
     /// again for the new date; false when the hub has no such token.
-    pub async fn set_claude_token_expiry(
-        &self,
-        name: &str,
-        expires_ms: Option<i64>,
-    ) -> Result<bool> {
-        let done = sqlx::query(
-            "UPDATE claude_tokens SET expires_ms = ?2, reminded_ms = NULL WHERE name = ?1",
-        )
-        .bind(name)
-        .bind(expires_ms)
-        .execute(&self.pool)
-        .await?;
+    pub async fn set_claude_token_expiry(&self, name: &str, expires_ms: Option<i64>) -> Result<bool> {
+        let done = sqlx::query("UPDATE claude_tokens SET expires_ms = ?2, reminded_ms = NULL WHERE name = ?1")
+            .bind(name)
+            .bind(expires_ms)
+            .execute(&self.pool)
+            .await?;
         Ok(done.rows_affected() == 1)
     }
 
@@ -1061,10 +1014,7 @@ impl Db {
     }
 
     pub async fn remove_push_endpoint(&self, endpoint: &str) -> Result<()> {
-        sqlx::query("DELETE FROM push_endpoints WHERE endpoint = ?1")
-            .bind(endpoint)
-            .execute(&self.pool)
-            .await?;
+        sqlx::query("DELETE FROM push_endpoints WHERE endpoint = ?1").bind(endpoint).execute(&self.pool).await?;
         Ok(())
     }
 
@@ -1083,11 +1033,9 @@ impl Db {
 
     /// Every push endpoint with the client that registered it.
     pub async fn push_endpoints_by_client(&self) -> Result<Vec<(String, String)>> {
-        Ok(
-            sqlx::query_as("SELECT endpoint, client FROM push_endpoints ORDER BY created_ms")
-                .fetch_all(&self.pool)
-                .await?,
-        )
+        Ok(sqlx::query_as("SELECT endpoint, client FROM push_endpoints ORDER BY created_ms")
+            .fetch_all(&self.pool)
+            .await?)
     }
 
     /// Every stored seq for a node, in order.
@@ -1116,9 +1064,7 @@ fn pending_from_row(r: &SqliteRow) -> PendingRequest {
     PendingRequest {
         id: r.get("id"),
         session_id: r.get("session_id"),
-        kind: PendingKind::from_str_name(r.get("kind"))
-            .unwrap_or_default()
-            .into(),
+        kind: PendingKind::from_str_name(r.get("kind")).unwrap_or_default().into(),
         tool_name: r.get("tool_name"),
         tool_input_json: r.get("tool_input"),
         created_ms: r.get("created_ms"),
@@ -1130,9 +1076,7 @@ fn event_from(r: &sqlx::sqlite::SqliteRow) -> Event {
         session_id: r.get("session_id"),
         seq: r.get::<i64, _>("seq") as u64,
         time_ms: r.get("time_ms"),
-        source: EventSource::from_str_name(r.get("source"))
-            .unwrap_or_default()
-            .into(),
+        source: EventSource::from_str_name(r.get("source")).unwrap_or_default().into(),
         kind: r.get("kind"),
         payload_json: r.get("payload"),
         line_id: r.get::<Option<String>, _>("line_id").unwrap_or_default(),
@@ -1145,9 +1089,20 @@ fn event_from(r: &sqlx::sqlite::SqliteRow) -> Event {
 macro_rules! filter_sql {
     ($by:literal, $labels:literal) => {
         concat!(
-            "(?", $by, " = '' OR s.launched_by = ?", $by,
-            " OR (substr(?", $by, ", -1) = ':' AND substr(s.launched_by, 1, length(?", $by, ")) = ?", $by, "))",
-            " AND NOT EXISTS (SELECT 1 FROM json_each(?", $labels, ") w",
+            "(?",
+            $by,
+            " = '' OR s.launched_by = ?",
+            $by,
+            " OR (substr(?",
+            $by,
+            ", -1) = ':' AND substr(s.launched_by, 1, length(?",
+            $by,
+            ")) = ?",
+            $by,
+            "))",
+            " AND NOT EXISTS (SELECT 1 FROM json_each(?",
+            $labels,
+            ") w",
             " WHERE json_extract(s.labels, '$.\"' || w.key || '\"') IS NOT w.value)"
         )
     };
@@ -1172,7 +1127,6 @@ impl Filter {
     }
 }
 
-
 pub(crate) fn session_from(r: &sqlx::sqlite::SqliteRow) -> Session {
     Session {
         id: r.get("id"),
@@ -1180,16 +1134,12 @@ pub(crate) fn session_from(r: &sqlx::sqlite::SqliteRow) -> Session {
         harness: r.get("harness"),
         cwd: r.get("cwd"),
         transcript_path: r.get("transcript_path"),
-        launch: Launch::from_str_name(r.get("launch"))
-            .unwrap_or_default()
-            .into(),
+        launch: Launch::from_str_name(r.get("launch")).unwrap_or_default().into(),
         pid: r.get::<i64, _>("pid") as u32,
         account_label: r.get("account_label"),
         started_ms: r.get("started_ms"),
         ended_ms: r.get("ended_ms"),
-        status: SessionStatus::from_str_name(r.get("status"))
-            .unwrap_or_default()
-            .into(),
+        status: SessionStatus::from_str_name(r.get("status")).unwrap_or_default().into(),
         profile: r.get("profile"),
         claude_token: r.get("claude_token"),
         title: r.get("title"),
@@ -1260,23 +1210,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let db = Db::open(&dir.path().join("hub.db")).await.unwrap();
         let (node, _) = db.register_node("mac", "0.1.0", 1).await.unwrap();
-        let live = Session {
-            id: "s1".into(),
-            cwd: "/w".into(),
-            ..Default::default()
-        };
+        let live = Session { id: "s1".into(), cwd: "/w".into(), ..Default::default() };
         assert!(!db.store_session(&node, &live).await.unwrap(), "a live session");
-        let ended = Session {
-            ended_ms: Some(9),
-            ..live.clone()
-        };
+        let ended = Session { ended_ms: Some(9), ..live.clone() };
         assert!(db.store_session(&node, &ended).await.unwrap(), "the first update that ends it");
         assert!(!db.store_session(&node, &ended).await.unwrap(), "not again");
-        let unknown = Session {
-            id: "s2".into(),
-            ended_ms: Some(9),
-            ..Default::default()
-        };
+        let unknown = Session { id: "s2".into(), ended_ms: Some(9), ..Default::default() };
         assert!(!db.store_session(&node, &unknown).await.unwrap(), "never seen live");
     }
 
@@ -1316,7 +1255,13 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let db = Db::open(&dir.path().join("hub.db")).await.unwrap();
         let (node, _) = db.register_node("mac", "0.1.0", 1).await.unwrap();
-        let s = Session { id: "s1".into(), cwd: "/w".into(), started_ms: 100, claude_token: "work".into(), ..Default::default() };
+        let s = Session {
+            id: "s1".into(),
+            cwd: "/w".into(),
+            started_ms: 100,
+            claude_token: "work".into(),
+            ..Default::default()
+        };
         // The hub names the token as it spawns, before the node reports the session.
         db.set_session_claude_token(&node, "s1", "work").await.unwrap();
         db.store_session(&node, &s).await.unwrap();
@@ -1370,7 +1315,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let db = Db::open(&dir.path().join("hub.db")).await.unwrap();
         let (node, _) = db.register_node("mac", "0.1.0", 1).await.unwrap();
-        let map = |kv: &[(&str, &str)]| kv.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect::<HashMap<_, _>>();
+        let map =
+            |kv: &[(&str, &str)]| kv.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect::<HashMap<_, _>>();
         let s = |id: &str| Session { id: id.into(), cwd: "/w".into(), ..Default::default() };
         db.record_launch(&node, "a", "client:app", &map(&[("job", "1234"), ("app/run.id", "7")])).await.unwrap();
         db.store_session(&node, &s("a")).await.unwrap();
@@ -1396,23 +1342,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let db = Db::open(&dir.path().join("hub.db")).await.unwrap();
         let (node, _) = db.register_node("mac", "0.1.0", 1).await.unwrap();
-        let s = Session {
-            id: "s1".into(),
-            cwd: "/w".into(),
-            claude_token: "work".into(),
-            ..Default::default()
-        };
+        let s = Session { id: "s1".into(), cwd: "/w".into(), claude_token: "work".into(), ..Default::default() };
         db.store_session(&node, &s).await.unwrap();
-        let without = Session {
-            claude_token: String::new(),
-            ..s.clone()
-        };
+        let without = Session { claude_token: String::new(), ..s.clone() };
         db.store_session(&node, &without).await.unwrap();
         assert_eq!(db.session(&node, "s1").await.unwrap().unwrap().claude_token, "work");
-        let other = Session {
-            claude_token: "personal".into(),
-            ..s
-        };
+        let other = Session { claude_token: "personal".into(), ..s };
         db.store_session(&node, &other).await.unwrap();
         assert_eq!(db.session(&node, "s1").await.unwrap().unwrap().claude_token, "personal");
     }
@@ -1433,13 +1368,10 @@ mod tests {
             db.store_session(&node, &s).await.unwrap();
         }
         // Both have a hook event; only one has a transcript line.
-        for (seq, (id, source)) in [
-            ("talked", EventSource::Hook),
-            ("talked", EventSource::Transcript),
-            ("throwaway", EventSource::Hook),
-        ]
-        .into_iter()
-        .enumerate()
+        for (seq, (id, source)) in
+            [("talked", EventSource::Hook), ("talked", EventSource::Transcript), ("throwaway", EventSource::Hook)]
+                .into_iter()
+                .enumerate()
         {
             let e = Event {
                 seq: seq as u64 + 1,
@@ -1451,13 +1383,8 @@ mod tests {
             };
             db.store_event(&node, &e).await.unwrap();
         }
-        let ids: Vec<String> = db
-            .history("", i64::MAX, 50, &Filter::default())
-            .await
-            .unwrap()
-            .into_iter()
-            .map(|s| s.id)
-            .collect();
+        let ids: Vec<String> =
+            db.history("", i64::MAX, 50, &Filter::default()).await.unwrap().into_iter().map(|s| s.id).collect();
         assert_eq!(ids, ["talked"]);
     }
 
@@ -1476,68 +1403,32 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let db = Db::open(&dir.path().join("hub.db")).await.unwrap();
         let fp = |n: &str, f: &str| vec![(n.to_string(), f.to_string())];
-        db.sync_claude_tokens(&fp("work", "aaaa"), 1_000)
-            .await
-            .unwrap();
+        db.sync_claude_tokens(&fp("work", "aaaa"), 1_000).await.unwrap();
         // The same token at the next start: nothing changes.
-        db.sync_claude_tokens(&fp("work", "aaaa"), 2_000)
-            .await
-            .unwrap();
+        db.sync_claude_tokens(&fp("work", "aaaa"), 2_000).await.unwrap();
         let t = &db.claude_tokens(&["work", "gone"]).await.unwrap()[0];
-        assert_eq!(
-            (t.first_seen_ms, t.expires_ms),
-            (1_000, 1_000 + LIFETIME_MS)
-        );
+        assert_eq!((t.first_seen_ms, t.expires_ms), (1_000, 1_000 + LIFETIME_MS));
 
         let due = 1_000 + LIFETIME_MS - REMIND_MS;
-        assert!(
-            !db.claim_expiry_reminder("work", due - 1).await.unwrap(),
-            "not yet"
-        );
-        assert!(
-            db.claim_expiry_reminder("work", due).await.unwrap(),
-            "a month before"
-        );
-        assert!(
-            !db.claim_expiry_reminder("work", due + 1).await.unwrap(),
-            "once"
-        );
+        assert!(!db.claim_expiry_reminder("work", due - 1).await.unwrap(), "not yet");
+        assert!(db.claim_expiry_reminder("work", due).await.unwrap(), "a month before");
+        assert!(!db.claim_expiry_reminder("work", due + 1).await.unwrap(), "once");
         // A new date by hand: reminded again when that one is near.
-        assert!(
-            db.set_claude_token_expiry("work", Some(due + REMIND_MS + 10))
-                .await
-                .unwrap()
-        );
+        assert!(db.set_claude_token_expiry("work", Some(due + REMIND_MS + 10)).await.unwrap());
         assert!(!db.claim_expiry_reminder("work", due).await.unwrap());
         assert!(db.claim_expiry_reminder("work", due + 10).await.unwrap());
 
-        let w = Windows {
-            time_ms: 50,
-            five_hour_pct: Some(4.0),
-            ..Default::default()
-        };
+        let w = Windows { time_ms: 50, five_hour_pct: Some(4.0), ..Default::default() };
         db.record_claude_token_usage("work", &w).await.unwrap();
-        let older = Windows {
-            time_ms: 40,
-            five_hour_pct: Some(99.0),
-            ..Default::default()
-        };
+        let older = Windows { time_ms: 40, five_hour_pct: Some(99.0), ..Default::default() };
         db.record_claude_token_usage("work", &older).await.unwrap();
-        assert_eq!(
-            db.claude_tokens(&["work"]).await.unwrap()[0].five_hour_pct,
-            Some(4.0)
-        );
+        assert_eq!(db.claude_tokens(&["work"]).await.unwrap()[0].five_hour_pct, Some(4.0));
 
         // Renewed: a new fingerprint under the name starts over, its hand-set date and
         // usage gone.
-        db.sync_claude_tokens(&fp("work", "bbbb"), 9_000)
-            .await
-            .unwrap();
+        db.sync_claude_tokens(&fp("work", "bbbb"), 9_000).await.unwrap();
         let t = &db.claude_tokens(&["work"]).await.unwrap()[0];
-        assert_eq!(
-            (t.first_seen_ms, t.expires_ms, t.expiry_set, t.usage_ms),
-            (9_000, 9_000 + LIFETIME_MS, false, 0)
-        );
+        assert_eq!((t.first_seen_ms, t.expires_ms, t.expiry_set, t.usage_ms), (9_000, 9_000 + LIFETIME_MS, false, 0));
         assert!(!db.set_claude_token_expiry("nope", None).await.unwrap());
     }
 }

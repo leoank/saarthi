@@ -10,9 +10,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use saarthi_proto::event::v1::{
-    PendingKind, PendingRequest, ReleaseReason, Resolution, resolution,
-};
+use saarthi_proto::event::v1::{PendingKind, PendingRequest, ReleaseReason, Resolution, resolution};
 use serde_json::{Value, json};
 use tokio::sync::{Mutex, oneshot, watch};
 use tokio::time::Instant;
@@ -42,11 +40,7 @@ struct Held {
 
 impl Pending {
     pub fn new(outbox: Outbox) -> Arc<Self> {
-        Arc::new(Self {
-            outbox,
-            unlinked: watch::Sender::new(None),
-            held: Mutex::new(HashMap::new()),
-        })
+        Arc::new(Self { outbox, unlinked: watch::Sender::new(None), held: Mutex::new(HashMap::new()) })
     }
 
     /// The link to the hub came up, or is down: from the first of several failed attempts.
@@ -89,34 +83,22 @@ impl Pending {
         let request = PendingRequest {
             id: uuid::Uuid::new_v4().simple().to_string(),
             session_id: input["session_id"].as_str().unwrap_or_default().to_string(),
-            kind: if tool_name == QUESTION_TOOL {
-                PendingKind::Question
-            } else {
-                PendingKind::Permission
-            }
-            .into(),
+            kind: if tool_name == QUESTION_TOOL { PendingKind::Question } else { PendingKind::Permission }.into(),
             tool_name: tool_name.to_string(),
             tool_input_json: input["tool_input"].to_string(),
             created_ms: now_ms(),
         };
         let id = request.id.clone();
         let (release, released) = oneshot::channel();
-        self.held.lock().await.insert(
-            id.clone(),
-            Held {
-                request: request.clone(),
-                tool_input: input["tool_input"].clone(),
-                release,
-            },
-        );
+        self.held
+            .lock()
+            .await
+            .insert(id.clone(), Held { request: request.clone(), tool_input: input["tool_input"].clone(), release });
         self.outbox.pending(request).await;
 
         // If Claude Code gives up on the hook (it exited, or its own timeout fired), this
         // future is dropped and the guard closes the request.
-        let mut guard = Guard {
-            pending: self.clone(),
-            id: Some(id.clone()),
-        };
+        let mut guard = Guard { pending: self.clone(), id: Some(id.clone()) };
         let (response, reason) = tokio::select! {
             released = released => released.unwrap_or((json!({}), ReleaseReason::SessionEnded)),
             _ = async {
@@ -166,11 +148,8 @@ impl Pending {
     /// Releases every request held for a session, leaving the decision to its terminal.
     pub async fn release_session(&self, session_id: &str, reason: ReleaseReason) {
         let mut held = self.held.lock().await;
-        let ids: Vec<String> = held
-            .iter()
-            .filter(|(_, h)| h.request.session_id == session_id)
-            .map(|(id, _)| id.clone())
-            .collect();
+        let ids: Vec<String> =
+            held.iter().filter(|(_, h)| h.request.session_id == session_id).map(|(id, _)| id.clone()).collect();
         for id in ids {
             if let Some(h) = held.remove(&id) {
                 let _ = h.release.send((json!({}), reason));
@@ -180,12 +159,7 @@ impl Pending {
 
     /// The requests held now, for the registration after a (re)connect.
     pub async fn snapshot(&self) -> Vec<PendingRequest> {
-        self.held
-            .lock()
-            .await
-            .values()
-            .map(|h| h.request.clone())
-            .collect()
+        self.held.lock().await.values().map(|h| h.request.clone()).collect()
     }
 }
 
@@ -200,10 +174,7 @@ impl Drop for Guard {
             let pending = self.pending.clone();
             tokio::spawn(async move {
                 pending.held.lock().await.remove(&id);
-                pending
-                    .outbox
-                    .pending_closed(&id, ReleaseReason::SessionEnded)
-                    .await;
+                pending.outbox.pending_closed(&id, ReleaseReason::SessionEnded).await;
             });
         }
     }
@@ -213,14 +184,8 @@ impl Drop for Guard {
 /// it (EXP-0004): keys are the exact question texts and every question is answered; a
 /// single-select or free-text answer is one string, a multi-select answer an array of at
 /// most the options plus one free-text entry.
-fn answered_input(
-    tool_input: &Value,
-    answers: &saarthi_proto::event::v1::Answers,
-) -> Result<Value, String> {
-    let questions = tool_input["questions"]
-        .as_array()
-        .cloned()
-        .unwrap_or_default();
+fn answered_input(tool_input: &Value, answers: &saarthi_proto::event::v1::Answers) -> Result<Value, String> {
+    let questions = tool_input["questions"].as_array().cloned().unwrap_or_default();
     let mut map = serde_json::Map::new();
     for q in &questions {
         let text = q["question"].as_str().unwrap_or_default();
@@ -230,10 +195,7 @@ fn answered_input(
         let value = if q["multiSelect"].as_bool().unwrap_or(false) {
             let options = q["options"].as_array().map_or(0, Vec::len);
             if answer.values.is_empty() || answer.values.len() > options + 1 {
-                return Err(format!(
-                    "{text:?} takes between 1 and {} answers",
-                    options + 1
-                ));
+                return Err(format!("{text:?} takes between 1 and {} answers", options + 1));
             }
             json!(answer.values)
         } else {
@@ -244,11 +206,7 @@ fn answered_input(
         };
         map.insert(text.to_string(), value);
     }
-    if let Some(extra) = answers
-        .answers
-        .keys()
-        .find(|k| !questions.iter().any(|q| q["question"] == k.as_str()))
-    {
+    if let Some(extra) = answers.answers.keys().find(|k| !questions.iter().any(|q| q["question"] == k.as_str())) {
         return Err(format!("{extra:?} is not one of the questions"));
     }
     let mut updated = tool_input.clone();
@@ -294,10 +252,7 @@ mod tests {
     }
 
     fn resolution(id: &str, decision: resolution::Decision) -> Resolution {
-        Resolution {
-            pending_id: id.to_string(),
-            decision: Some(decision),
-        }
+        Resolution { pending_id: id.to_string(), decision: Some(decision) }
     }
 
     fn answers(pairs: &[(&str, &[&str])]) -> resolution::Decision {
@@ -318,27 +273,15 @@ mod tests {
         let pending = Pending::new(outbox);
         let hold = {
             let pending = pending.clone();
-            tokio::spawn(async move {
-                pending
-                    .hold(&permission("s1"), Duration::from_secs(10), true)
-                    .await
-            })
+            tokio::spawn(async move { pending.hold(&permission("s1"), Duration::from_secs(10), true).await })
         };
         let p = reported(&mut rx).await;
         assert_eq!(p.kind(), PendingKind::Permission);
         assert_eq!(pending.snapshot().await.len(), 1);
-        let deny = Deny {
-            message: "not now".into(),
-        };
-        pending
-            .resolve(&resolution(&p.id, resolution::Decision::Deny(deny)))
-            .await
-            .unwrap();
+        let deny = Deny { message: "not now".into() };
+        pending.resolve(&resolution(&p.id, resolution::Decision::Deny(deny))).await.unwrap();
         let response = hold.await.unwrap();
-        assert_eq!(
-            response["hookSpecificOutput"]["decision"],
-            json!({"behavior": "deny", "message": "not now"})
-        );
+        assert_eq!(response["hookSpecificOutput"]["decision"], json!({"behavior": "deny", "message": "not now"}));
         assert_eq!(closed(&mut rx).await, ReleaseReason::Resolved);
         assert!(pending.snapshot().await.is_empty());
         let again = resolution(&p.id, resolution::Decision::Allow(Default::default()));
@@ -349,9 +292,7 @@ mod tests {
     async fn an_unanswered_hold_falls_through_to_the_terminal() {
         let (outbox, mut rx) = Outbox::new(16);
         let pending = Pending::new(outbox);
-        let response = pending
-            .hold(&permission("s1"), Duration::from_millis(50), true)
-            .await;
+        let response = pending.hold(&permission("s1"), Duration::from_millis(50), true).await;
         assert_eq!(response, json!({}));
         reported(&mut rx).await;
         assert_eq!(closed(&mut rx).await, ReleaseReason::Timeout);
@@ -359,9 +300,14 @@ mod tests {
     }
 
     /// A hold as a spawned task, once reported.
-    async fn holding(pending: &Arc<Pending>, rx: &mut tokio::sync::mpsc::Receiver<NodeMessage>, terminal: bool) -> tokio::task::JoinHandle<Value> {
+    async fn holding(
+        pending: &Arc<Pending>,
+        rx: &mut tokio::sync::mpsc::Receiver<NodeMessage>,
+        terminal: bool,
+    ) -> tokio::task::JoinHandle<Value> {
         let pending = pending.clone();
-        let hold = tokio::spawn(async move { pending.hold(&permission("s1"), Duration::from_secs(120), terminal).await });
+        let hold =
+            tokio::spawn(async move { pending.hold(&permission("s1"), Duration::from_secs(120), terminal).await });
         reported(rx).await;
         hold
     }
@@ -415,27 +361,17 @@ mod tests {
         let pending = Pending::new(outbox);
         let hold = {
             let pending = pending.clone();
-            tokio::spawn(async move {
-                pending
-                    .hold(&permission("s1"), Duration::from_secs(10), true)
-                    .await
-            })
+            tokio::spawn(async move { pending.hold(&permission("s1"), Duration::from_secs(10), true).await })
         };
         reported(&mut rx).await;
-        pending
-            .release_session("s1", ReleaseReason::Keystroke)
-            .await;
+        pending.release_session("s1", ReleaseReason::Keystroke).await;
         assert_eq!(hold.await.unwrap(), json!({}));
         assert_eq!(closed(&mut rx).await, ReleaseReason::Keystroke);
 
         // Claude Code giving up on the hook drops the handler's future.
         let hold = {
             let pending = pending.clone();
-            tokio::spawn(async move {
-                pending
-                    .hold(&permission("s2"), Duration::from_secs(10), true)
-                    .await
-            })
+            tokio::spawn(async move { pending.hold(&permission("s2"), Duration::from_secs(10), true).await })
         };
         reported(&mut rx).await;
         hold.abort();
@@ -455,27 +391,14 @@ mod tests {
         assert_eq!(p.kind(), PendingKind::Question);
         let bad = [
             answers(&[("Which db?", &["sqlite"])]),
-            answers(&[
-                ("Which db?", &["sqlite", "postgres"]),
-                ("Which targets?", &["linux"]),
-            ]),
-            answers(&[
-                ("Which db?", &["a"]),
-                ("Which targets?", &["a", "b", "c", "d"]),
-            ]),
-            answers(&[
-                ("Which db?", &["a"]),
-                ("Which targets?", &["a"]),
-                ("Other?", &["a"]),
-            ]),
+            answers(&[("Which db?", &["sqlite", "postgres"]), ("Which targets?", &["linux"])]),
+            answers(&[("Which db?", &["a"]), ("Which targets?", &["a", "b", "c", "d"])]),
+            answers(&[("Which db?", &["a"]), ("Which targets?", &["a"]), ("Other?", &["a"])]),
         ];
         for decision in bad {
             assert!(pending.resolve(&resolution(&p.id, decision)).await.is_err());
         }
-        let good = answers(&[
-            ("Which db?", &["a key-value store"]),
-            ("Which targets?", &["darwin", "linux"]),
-        ]);
+        let good = answers(&[("Which db?", &["a key-value store"]), ("Which targets?", &["darwin", "linux"])]);
         pending.resolve(&resolution(&p.id, good)).await.unwrap();
         let decision = &hold.await.unwrap()["hookSpecificOutput"]["decision"];
         assert_eq!(decision["behavior"], "allow");

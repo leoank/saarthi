@@ -95,12 +95,7 @@ impl Sessions {
 
     /// Every session the node knows, for the registration message after a (re)connect.
     pub async fn snapshot(&self) -> Vec<Session> {
-        self.entries
-            .lock()
-            .await
-            .values()
-            .map(|e| e.session.clone())
-            .collect()
+        self.entries.lock().await.values().map(|e| e.session.clone()).collect()
     }
 
     /// Marks a pid as running under a wrapper, or no longer, and updates its session; a
@@ -121,11 +116,7 @@ impl Sessions {
         }
         let mut entries = self.entries.lock().await;
         for entry in entries.values_mut().filter(|e| e.session.pid == pid) {
-            let launch = if wrapped {
-                Launch::Wrapper
-            } else {
-                Launch::Bare
-            };
+            let launch = if wrapped { Launch::Wrapper } else { Launch::Bare };
             let token_changed = wrapped && !claude_token.is_empty() && entry.session.claude_token != claude_token;
             if token_changed {
                 entry.session.claude_token = claude_token.to_string();
@@ -178,9 +169,7 @@ impl Sessions {
     /// Whether a live session is working on a turn.
     pub async fn busy(&self, id: &str) -> bool {
         let entries = self.entries.lock().await;
-        entries
-            .get(id)
-            .is_some_and(|e| e.session.ended_ms.is_none() && e.session.status() == SessionStatus::Busy)
+        entries.get(id).is_some_and(|e| e.session.ended_ms.is_none() && e.session.status() == SessionStatus::Busy)
     }
 
     /// The permission mode in force, as the latest hook (or a spawned session's stream) said;
@@ -340,9 +329,7 @@ impl Sessions {
         s.launch = Launch::Spawned.into();
         s.pid = pid;
         s.cwd = cwd.to_string();
-        s.transcript_path = transcript_path(claude_dir, cwd, id)
-            .to_string_lossy()
-            .into_owned();
+        s.transcript_path = transcript_path(claude_dir, cwd, id).to_string_lossy().into_owned();
         s.status = if busy { SessionStatus::Busy } else { SessionStatus::Idle }.into();
         s.profile = profile.to_string();
         s.claude_token = claude_token.to_string();
@@ -354,14 +341,7 @@ impl Sessions {
     /// A fact about a session only the daemon knows, such as a spawned session's rate-limit
     /// windows from its stream.
     pub async fn daemon_event(&self, id: &str, kind: &str, payload_json: String) {
-        self.outbox
-            .event(
-                id,
-                saarthi_proto::event::v1::EventSource::Daemon,
-                kind,
-                payload_json,
-            )
-            .await;
+        self.outbox.event(id, saarthi_proto::event::v1::EventSource::Daemon, kind, payload_json).await;
     }
 
     /// The result of a command answered later than it arrived, such as a usage probe.
@@ -408,10 +388,7 @@ impl Sessions {
     /// The open session a pid belongs to.
     pub async fn session_for_pid(&self, pid: u32) -> Option<String> {
         let entries = self.entries.lock().await;
-        entries
-            .values()
-            .find(|e| e.session.pid == pid && e.session.ended_ms.is_none())
-            .map(|e| e.session.id.clone())
+        entries.values().find(|e| e.session.pid == pid && e.session.ended_ms.is_none()).map(|e| e.session.id.clone())
     }
 
     pub fn claude_dir(&self) -> &Path {
@@ -447,9 +424,7 @@ impl Sessions {
             return;
         }
         let mut entries = self.entries.lock().await;
-        let entry = entries
-            .entry(id.to_string())
-            .or_insert_with(|| Entry::new(id));
+        let entry = entries.entry(id.to_string()).or_insert_with(|| Entry::new(id));
         let before = entry.session.clone();
         let s = &mut entry.session;
         if let Some(cwd) = input["cwd"].as_str() {
@@ -494,9 +469,7 @@ impl Sessions {
         let one_each = one_per_session(live);
         let mut entries = self.entries.lock().await;
         for record in one_each.iter().filter(|r| !self.ignored(&r.cwd)) {
-            let entry = entries
-                .entry(record.session_id.clone())
-                .or_insert_with(|| Entry::new(&record.session_id));
+            let entry = entries.entry(record.session_id.clone()).or_insert_with(|| Entry::new(&record.session_id));
             let before = entry.session.clone();
             entry.in_registry = true;
             entry.socket = record.messaging_socket_path.clone();
@@ -518,9 +491,7 @@ impl Sessions {
             if s.transcript_path.is_empty() {
                 let claude_dir = record.claude_dir.as_deref().unwrap_or(&self.claude_dir);
                 s.transcript_path =
-                    transcript_path(claude_dir, &record.cwd, &record.session_id)
-                        .to_string_lossy()
-                        .into_owned();
+                    transcript_path(claude_dir, &record.cwd, &record.session_id).to_string_lossy().into_owned();
             }
             if record.started_at > 0 {
                 s.started_ms = record.started_at;
@@ -639,10 +610,7 @@ pub fn project_name(cwd: &str) -> String {
 /// `<claude dir>/projects/<cwd with every non-alphanumeric replaced by "-">/<session>.jsonl`
 /// (EXP-0002), for sessions found in the registry before any hook named the path.
 pub fn transcript_path(claude_dir: &Path, cwd: &str, session_id: &str) -> PathBuf {
-    claude_dir
-        .join("projects")
-        .join(project_name(cwd))
-        .join(format!("{session_id}.jsonl"))
+    claude_dir.join("projects").join(project_name(cwd)).join(format!("{session_id}.jsonl"))
 }
 
 /// What Claude Code's suggestion subagent tells it to answer with, in its own transcript's
@@ -671,9 +639,7 @@ mod tests {
     use saarthi_proto::node::v1::node_message::Body;
     use tokio::sync::mpsc;
 
-    fn drain_sessions(
-        rx: &mut mpsc::Receiver<saarthi_proto::node::v1::NodeMessage>,
-    ) -> Vec<Session> {
+    fn drain_sessions(rx: &mut mpsc::Receiver<saarthi_proto::node::v1::NodeMessage>) -> Vec<Session> {
         let mut out = Vec::new();
         while let Ok(msg) = rx.try_recv() {
             if let Some(Body::Session(s)) = msg.body {
@@ -701,7 +667,11 @@ mod tests {
         let (old, new) = (record(93263, 100, "idle"), record(50259, 200, "idle"));
         sessions.apply_registry(&[old.clone(), new.clone()]).await;
         let first = drain_sessions(&mut rx);
-        assert_eq!((first.last().unwrap().pid, first.last().unwrap().started_ms), (50259, 200), "the newest stands for it");
+        assert_eq!(
+            (first.last().unwrap().pid, first.last().unwrap().started_ms),
+            (50259, 200),
+            "the newest stands for it"
+        );
         // The same two in the other order, scan after scan: nothing changes, nothing is sent.
         for _ in 0..3 {
             sessions.apply_registry(&[new.clone(), old.clone()]).await;
@@ -719,7 +689,8 @@ mod tests {
         let (outbox, mut rx) = Outbox::new(100);
         let sessions = Sessions::new(dir.path().to_path_buf(), outbox, Duration::from_secs(60), Vec::new());
         let agent = dir.path().join("agent.jsonl");
-        std::fs::write(&agent, "{\"message\": \"... Reply with ONLY the suggestion, no quotes or explanation.\"}\n").unwrap();
+        std::fs::write(&agent, "{\"message\": \"... Reply with ONLY the suggestion, no quotes or explanation.\"}\n")
+            .unwrap();
         let other = dir.path().join("other.jsonl");
         std::fs::write(&other, "{\"message\": \"Summarise the session\"}\n").unwrap();
         let stop = |path: &std::path::Path, kind: &str, text: &str| {
@@ -731,7 +702,9 @@ mod tests {
         assert!(drain_sessions(&mut rx).iter().all(|s| s.prompt_suggestion.is_empty()), "not a suggestion's");
         sessions.apply_hook(&stop(&agent, "", "commit this")).await;
         assert_eq!(drain_sessions(&mut rx).last().unwrap().prompt_suggestion, "commit this");
-        sessions.apply_hook(&serde_json::json!({"hook_event_name": "UserPromptSubmit", "session_id": "s", "cwd": "/w"})).await;
+        sessions
+            .apply_hook(&serde_json::json!({"hook_event_name": "UserPromptSubmit", "session_id": "s", "cwd": "/w"}))
+            .await;
         assert_eq!(drain_sessions(&mut rx).last().unwrap().prompt_suggestion, "", "gone at the next prompt");
     }
 
@@ -739,12 +712,15 @@ mod tests {
     async fn a_terminal_sessions_background_shell_shows_mid_turn_from_its_transcript() {
         let dir = tempfile::tempdir().unwrap();
         let (outbox, mut rx) = Outbox::new(1000);
-        let sessions = std::sync::Arc::new(Sessions::new(dir.path().to_path_buf(), outbox, Duration::from_millis(10), Vec::new()));
+        let sessions =
+            std::sync::Arc::new(Sessions::new(dir.path().to_path_buf(), outbox, Duration::from_millis(10), Vec::new()));
         tokio::spawn(sessions.clone().follow_seen());
         let transcript = dir.path().join("s.jsonl");
         std::fs::write(&transcript, "").unwrap();
-        let hook = |event: &str| serde_json::json!({"hook_event_name": event, "session_id": "s", "cwd": "/w",
-            "transcript_path": transcript.to_string_lossy()});
+        let hook = |event: &str| {
+            serde_json::json!({"hook_event_name": event, "session_id": "s", "cwd": "/w",
+            "transcript_path": transcript.to_string_lossy()})
+        };
         sessions.apply_hook(&hook("UserPromptSubmit")).await;
         // the turn goes on: a shell started, no Stop yet
         let now = jiff::Timestamp::now().to_string();
@@ -770,10 +746,7 @@ mod tests {
     #[test]
     fn transcript_path_encodes_the_cwd() {
         let p = transcript_path(Path::new("/h/.claude"), "/Users/ank/work.dir", "abc");
-        assert_eq!(
-            p,
-            Path::new("/h/.claude/projects/-Users-ank-work-dir/abc.jsonl")
-        );
+        assert_eq!(p, Path::new("/h/.claude/projects/-Users-ank-work-dir/abc.jsonl"));
     }
 
     #[tokio::test]
@@ -811,10 +784,7 @@ mod tests {
             "cwd": "/w", "transcript_path": dir.path().join("s1.jsonl"),
             "permission_mode": "bypassPermissions"});
         sessions.apply_hook(&start).await;
-        assert!(
-            sessions.prompt_target("s1").await.is_err(),
-            "no socket known yet"
-        );
+        assert!(sessions.prompt_target("s1").await.is_err(), "no socket known yet");
         let record = Record {
             pid: 42,
             session_id: "s1".into(),
@@ -838,10 +808,7 @@ mod tests {
         sessions.apply_registry(&[record]).await;
         // The process left the registry: the session ended.
         sessions.apply_registry(&[]).await;
-        assert_eq!(
-            sessions.prompt_target("s1").await.unwrap_err(),
-            "the session has ended"
-        );
+        assert_eq!(sessions.prompt_target("s1").await.unwrap_err(), "the session has ended");
 
         let seen = drain_sessions(&mut rx);
         assert_eq!(seen.len(), 3);

@@ -68,7 +68,12 @@ pub fn moves(from_cwd: &str, to_cwd: &str, from_home: &str, to_home: &str) -> Ve
 /// (`from_memory`, as the old lines name it, to that of `to_root`), the old transcript's, which
 /// a compaction's summary sends the model to and whose lines the fork's own holds, and the
 /// project's. `from` and `to` are each a directory and a session id.
-pub fn name_moves(from_memory: Option<&str>, to_root: &Path, from: (&str, &str), to: (&str, &str)) -> Vec<(String, String)> {
+pub fn name_moves(
+    from_memory: Option<&str>,
+    to_root: &Path,
+    from: (&str, &str),
+    to: (&str, &str),
+) -> Vec<(String, String)> {
     let (old, new) = (project_name(from.0), project_name(to.0));
     // One that stays is listed too: it keeps the project's move off the memory's name, when
     // a fork goes from a repository's main directory to a worktree of it.
@@ -88,7 +93,8 @@ pub fn recorded_memory(lines: &[String]) -> Option<String> {
         v["attachment"]["systemPrompt"].as_array()?.iter().filter_map(Value::as_str).find_map(|text| {
             text.split("/projects/").skip(1).find_map(|rest| {
                 let (name, after) = rest.split_once('/')?;
-                (after.starts_with("memory") && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')).then(|| name.to_string())
+                (after.starts_with("memory") && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))
+                    .then(|| name.to_string())
             })
         })
     })
@@ -154,7 +160,9 @@ impl<'a> Relocation<'a> {
                 changed = true;
             }
         }
-        if let (Some("prompt_snapshot" | "environment"), Some(uuid)) = (v["attachment"]["type"].as_str(), v["uuid"].as_str()) {
+        if let (Some("prompt_snapshot" | "environment"), Some(uuid)) =
+            (v["attachment"]["type"].as_str(), v["uuid"].as_str())
+        {
             self.left.insert(uuid.to_string(), v["parentUuid"].clone());
             return None;
         }
@@ -174,7 +182,9 @@ fn move_strings(v: &mut Value, moves: &[(String, String)]) -> bool {
             changed
         }
         Value::Array(all) => all.iter_mut().fold(false, |c, x| move_strings(x, moves) | c),
-        Value::Object(o) if !matches!(o.get("type").and_then(Value::as_str), Some("thinking" | "redacted_thinking" | "base64")) => {
+        Value::Object(o)
+            if !matches!(o.get("type").and_then(Value::as_str), Some("thinking" | "redacted_thinking" | "base64")) =>
+        {
             o.values_mut().fold(false, |c, x| move_strings(x, moves) | c)
         }
         _ => false,
@@ -242,7 +252,8 @@ pub fn add_memory(dir: &Path, files: &[MemoryFile], moves: &[(String, String)]) 
                 written += 1;
             }
             Ok(here) if f.name == "MEMORY.md" => {
-                let lacking: Vec<&str> = content.lines().filter(|l| !l.trim().is_empty() && !here.lines().any(|h| h == *l)).collect();
+                let lacking: Vec<&str> =
+                    content.lines().filter(|l| !l.trim().is_empty() && !here.lines().any(|h| h == *l)).collect();
                 if !lacking.is_empty() {
                     let mut merged = here.clone();
                     if !merged.is_empty() && !merged.ends_with('\n') {
@@ -327,7 +338,12 @@ mod tests {
         let memory = recorded_memory(&[r#"{"type":"user","uuid":"u1"}"#.into(), SNAPSHOT.into()]);
         assert_eq!(memory.as_deref(), Some("-Users-ank-src-app--bare"));
         let mut m = moves("/Users/ank/src/app/main", "/home/ank/app-wt", "/Users/ank", "/home/ank");
-        m.extend(name_moves(memory.as_deref(), Path::new("/home/ank/app"), ("/Users/ank/src/app/main", "old-id"), ("/home/ank/app-wt", "new-id")));
+        m.extend(name_moves(
+            memory.as_deref(),
+            Path::new("/home/ank/app"),
+            ("/Users/ank/src/app/main", "old-id"),
+            ("/home/ank/app-wt", "new-id"),
+        ));
         m
     }
 
@@ -335,17 +351,29 @@ mod tests {
     fn the_names_claude_makes_of_a_directory_move_with_it() {
         let m = elsewhere();
         // A tool's path into the memory, and what a compaction's summary ends with.
-        assert_eq!(rewrite("/Users/ank/.claude/projects/-Users-ank-src-app--bare/memory/a.md", &m), "/home/ank/.claude/projects/-home-ank-app/memory/a.md");
         assert_eq!(
-            rewrite("read the full transcript at: /Users/ank/.claude/projects/-Users-ank-src-app-main/old-id.jsonl\n", &m),
+            rewrite("/Users/ank/.claude/projects/-Users-ank-src-app--bare/memory/a.md", &m),
+            "/home/ank/.claude/projects/-home-ank-app/memory/a.md"
+        );
+        assert_eq!(
+            rewrite(
+                "read the full transcript at: /Users/ank/.claude/projects/-Users-ank-src-app-main/old-id.jsonl\n",
+                &m
+            ),
             "read the full transcript at: /home/ank/.claude/projects/-home-ank-app-wt/new-id.jsonl\n"
         );
-        assert_eq!(rewrite("/Users/ank/.claude/projects/-Users-ank-src-app-main-2/x", &m), "/home/ank/.claude/projects/-Users-ank-src-app-main-2/x");
+        assert_eq!(
+            rewrite("/Users/ank/.claude/projects/-Users-ank-src-app-main-2/x", &m),
+            "/home/ank/.claude/projects/-Users-ank-src-app-main-2/x"
+        );
 
         // From a repository's main directory to its worktree, the memory stays where it is
         // and the project's name, the same as the memory's, does not.
         let m = name_moves(Some("-w-app"), Path::new("/w/app"), ("/w/app", "old"), ("/w/app-wt", "new"));
-        assert_eq!(rewrite("/c/projects/-w-app/memory/a.md /c/projects/-w-app/old/tasks", &m), "/c/projects/-w-app/memory/a.md /c/projects/-w-app-wt/old/tasks");
+        assert_eq!(
+            rewrite("/c/projects/-w-app/memory/a.md /c/projects/-w-app/old/tasks", &m),
+            "/c/projects/-w-app/memory/a.md /c/projects/-w-app-wt/old/tasks"
+        );
     }
 
     #[test]
@@ -359,7 +387,11 @@ mod tests {
         )
         .unwrap();
         assert_eq!(call["message"]["content"][0]["input"]["command"], "cat /home/ank/app-wt/note.txt");
-        assert_eq!((call["cwd"].as_str(), call["sessionId"].as_str()), (Some("/home/ank/app-wt"), Some("old-id")), "its lineage is read from the old id");
+        assert_eq!(
+            (call["cwd"].as_str(), call["sessionId"].as_str()),
+            (Some("/home/ank/app-wt"), Some("old-id")),
+            "its lineage is read from the old id"
+        );
         let image = r#"{"type":"user","uuid":"u2","message":{"content":[{"type":"image","source":{"type":"base64","data":"/Users/ank/src"}}]}}"#;
         assert_eq!(to.line(image).as_deref(), Some(image));
     }
@@ -372,8 +404,10 @@ mod tests {
         // u3 comes after a rewind to the prompt recorded before u2: not a child of u2.
         let lines = [line("u1", "u0"), environment.into(), SNAPSHOT.into(), line("u2", "p1"), line("u3", "p1")];
         let mut to = Relocation::new(&m);
-        let kept: Vec<Value> = lines.iter().filter_map(|l| to.line(l)).map(|l| serde_json::from_str(&l).unwrap()).collect();
-        let chain: Vec<_> = kept.iter().map(|v| (v["uuid"].as_str().unwrap(), v["parentUuid"].as_str().unwrap())).collect();
+        let kept: Vec<Value> =
+            lines.iter().filter_map(|l| to.line(l)).map(|l| serde_json::from_str(&l).unwrap()).collect();
+        let chain: Vec<_> =
+            kept.iter().map(|v| (v["uuid"].as_str().unwrap(), v["parentUuid"].as_str().unwrap())).collect();
         assert_eq!(chain, [("u1", "u0"), ("u2", "u1"), ("u3", "u1")]);
     }
 
@@ -395,7 +429,10 @@ mod tests {
         std::fs::create_dir(src.path().join("deep")).unwrap();
         std::fs::write(src.path().join("deep/one.md"), "one\n").unwrap();
         let files = read_memory(src.path());
-        assert_eq!(files.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["MEMORY.md", "codeword.md", "deep/one.md", "paths.md"]);
+        assert_eq!(
+            files.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(),
+            ["MEMORY.md", "codeword.md", "deep/one.md", "paths.md"]
+        );
 
         let dst = tempfile::tempdir().unwrap();
         std::fs::write(dst.path().join("MEMORY.md"), "- [Codeword](codeword.md)\n- [Own](own.md)\n").unwrap();

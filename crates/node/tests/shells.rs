@@ -21,11 +21,15 @@ struct Client {
 async fn attach(c: &mut ShellsClient<Channel>, id: &str, cols: u32, rows: u32) -> Client {
     let (up, rx) = mpsc::channel(16);
     let size = Resize { cols, rows, ..Default::default() };
-    up.send(AttachIn { body: Some(attach_in::Body::Open(Open { id: id.into(), program: "/bin/sh".into(), size: Some(size) })) })
-        .await
-        .unwrap();
+    up.send(AttachIn {
+        body: Some(attach_in::Body::Open(Open { id: id.into(), program: "/bin/sh".into(), size: Some(size) })),
+    })
+    .await
+    .unwrap();
     let mut down = c.attach(ReceiverStream::new(rx)).await.unwrap().into_inner();
-    let Some(attach_out::Body::Attached(a)) = down.message().await.unwrap().unwrap().body else { panic!("Attached comes first") };
+    let Some(attach_out::Body::Attached(a)) = down.message().await.unwrap().unwrap().body else {
+        panic!("Attached comes first")
+    };
     Client { up, down, id: a.id, started: a.started, seen: String::new() }
 }
 

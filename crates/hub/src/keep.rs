@@ -35,19 +35,18 @@ macro_rules! kept {
 
 impl Db {
     pub fn is_deleted(&self, node_id: &str, session_id: &str) -> bool {
-        self.deleted
-            .read()
-            .is_ok_and(|d| d.contains(&(node_id.to_string(), session_id.to_string())))
+        self.deleted.read().is_ok_and(|d| d.contains(&(node_id.to_string(), session_id.to_string())))
     }
 
     /// Deletes a session that has ended: its row, events, held requests and search entries,
     /// remembering its id.
     pub async fn delete_session(&self, node_id: &str, session_id: &str, now_ms: i64) -> Result<Deleted> {
-        let ended: Option<Option<i64>> = sqlx::query_scalar("SELECT ended_ms FROM sessions WHERE node_id = ?1 AND id = ?2")
-            .bind(node_id)
-            .bind(session_id)
-            .fetch_optional(&self.pool)
-            .await?;
+        let ended: Option<Option<i64>> =
+            sqlx::query_scalar("SELECT ended_ms FROM sessions WHERE node_id = ?1 AND id = ?2")
+                .bind(node_id)
+                .bind(session_id)
+                .fetch_optional(&self.pool)
+                .await?;
         match ended {
             None => return Ok(Deleted::Missing),
             Some(None) => return Ok(Deleted::Live),
@@ -160,7 +159,13 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let db = Db::open(&dir.path().join("hub.db")).await.unwrap();
         let (node, _) = db.register_node("n", "0", 1).await.unwrap();
-        let session = |id: &str, ended: Option<i64>| Session { id: id.into(), cwd: "/w".into(), started_ms: 1, ended_ms: ended, ..Default::default() };
+        let session = |id: &str, ended: Option<i64>| Session {
+            id: id.into(),
+            cwd: "/w".into(),
+            started_ms: 1,
+            ended_ms: ended,
+            ..Default::default()
+        };
         db.store_session(&node, &session("gone", Some(10))).await.unwrap();
         db.store_session(&node, &session("live", None)).await.unwrap();
         db.store_event(&node, &event(1, "gone", EventSource::Transcript, "user")).await.unwrap();
@@ -193,7 +198,8 @@ mod tests {
         }
         assert_eq!(db.prune(50).await.unwrap(), 0, "ended after the cutoff: untouched");
         assert_eq!(db.prune(200).await.unwrap(), 3);
-        let left: Vec<(u64, String)> = db.session_events(&node, "old", 0, 100).await.unwrap().into_iter().map(|e| (e.seq, e.kind)).collect();
+        let left: Vec<(u64, String)> =
+            db.session_events(&node, "old", 0, 100).await.unwrap().into_iter().map(|e| (e.seq, e.kind)).collect();
         assert_eq!(left, [(11, "user".to_string()), (15, "usage".to_string()), (16, "meta".to_string())]);
         assert_eq!(db.prune(200).await.unwrap(), 0, "nothing more to drop");
         assert!(db.session(&node, "old").await.unwrap().is_some());

@@ -70,19 +70,12 @@ mod tests {
         // pid_max is far below this on macOS and Linux, so it is never alive.
         std::fs::write(dir.path().join("99999999.json"), record(99_999_999)).unwrap();
         std::fs::write(dir.path().join("1.json"), "{not json").unwrap();
-        std::fs::write(
-            dir.path().join(format!("{me}.{}.key", "0".repeat(64))),
-            "secret",
-        )
-        .unwrap();
+        std::fs::write(dir.path().join(format!("{me}.{}.key", "0".repeat(64))), "secret").unwrap();
 
         let live = live(dir.path());
         assert_eq!(live.len(), 1);
         assert_eq!(live[0].session_id, format!("s-{me}"));
         assert_eq!(live[0].status, "busy");
-        assert_eq!(
-            live[0].messaging_socket_path,
-            format!("/tmp/cc-socks/{me}.sock")
-        );
+        assert_eq!(live[0].messaging_socket_path, format!("/tmp/cc-socks/{me}.sock"));
     }
 }

@@ -127,7 +127,10 @@ async fn two_embedded_nodes_in_one_process_keep_to_their_own_sessions() {
     wait_for(async || log.exists(), "the session started").await;
     let start = std::fs::read_to_string(&log).unwrap();
     let start = start.lines().next().unwrap();
-    assert!(start.starts_with(&format!("config={} token=saarthi-proxied socket=", sa.join("claude").display())), "{start}");
+    assert!(
+        start.starts_with(&format!("config={} token=saarthi-proxied socket=", sa.join("claude").display())),
+        "{start}"
+    );
     let socket = Path::new(start.rsplit_once("socket=").unwrap().1);
     assert_eq!(socket.parent().unwrap(), sa.join("api"));
     let (status, json) = through_socket(socket, "/v1/messages?beta=true").await;
@@ -205,7 +208,10 @@ async fn a_node_is_the_app_s_its_token_line_names() {
         "both nodes connected",
     )
     .await;
-    assert_eq!(apps, [("app-node".to_string(), "client:test-client".to_string()), ("test-node".to_string(), String::new())]);
+    assert_eq!(
+        apps,
+        [("app-node".to_string(), "client:test-client".to_string()), ("test-node".to_string(), String::new())]
+    );
     // The app knows its own node by comparing with what the hub calls it.
     let you = c.list_nodes(req(ListNodesRequest {})).await.unwrap().into_inner().you;
     assert_eq!(you, "client:test-client");

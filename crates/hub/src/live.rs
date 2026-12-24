@@ -9,8 +9,8 @@ use std::time::Duration;
 use saarthi_proto::control::v1::{ServiceResponsePart, Update};
 use saarthi_proto::event::v1::{Event, LaunchProfile};
 use saarthi_proto::node::v1::{
-    Command, CommandResult, ExecIn, ExecOut, HubMessage, OpenExec, OpenService, OpenTerminal, ServiceDown, ServiceRequestHead, TerminalIn,
-    TerminalOut, command, hub_message,
+    Command, CommandResult, ExecIn, ExecOut, HubMessage, OpenExec, OpenService, OpenTerminal, ServiceDown,
+    ServiceRequestHead, TerminalIn, TerminalOut, command, hub_message,
 };
 use tokio::sync::{Mutex, broadcast, mpsc, oneshot};
 use tonic::Status;
@@ -130,17 +130,10 @@ impl Live {
         terminal: bool,
     ) -> u64 {
         let link = self.links.fetch_add(1, Ordering::Relaxed);
-        self.nodes.lock().await.insert(
-            node_id.to_string(),
-            NodeLink {
-                link,
-                tx,
-                spawn_roots,
-                profiles,
-                services,
-                terminal,
-            },
-        );
+        self.nodes
+            .lock()
+            .await
+            .insert(node_id.to_string(), NodeLink { link, tx, spawn_roots, profiles, services, terminal });
         link
     }
 
@@ -157,9 +150,7 @@ impl Live {
     /// A linked node's spawn roots and launch profiles; None when the node is not linked.
     pub async fn spawning(&self, node_id: &str) -> Option<(Vec<String>, Vec<LaunchProfile>)> {
         let nodes = self.nodes.lock().await;
-        nodes
-            .get(node_id)
-            .map(|n| (n.spawn_roots.clone(), n.profiles.clone()))
+        nodes.get(node_id).map(|n| (n.spawn_roots.clone(), n.profiles.clone()))
     }
 
     /// A linked node's services; None when the node is not linked.
@@ -180,33 +171,14 @@ impl Live {
         let tx = match self.nodes.lock().await.get(node_id) {
             Some(n) if n.services.contains(&head.service) => n.tx.clone(),
             Some(_) => {
-                return Err(Status::not_found(format!(
-                    "the node offers no service named {}",
-                    head.service
-                )));
+                return Err(Status::not_found(format!("the node offers no service named {}", head.service)));
             }
             None => return Err(Status::unavailable("the node is not connected")),
         };
         let id = uuid::Uuid::new_v4().simple().to_string();
-        self.services.lock().await.insert(
-            id.clone(),
-            PendingService {
-                node_id: node_id.to_string(),
-                body,
-                to_client,
-            },
-        );
-        let open = OpenService {
-            id: id.clone(),
-            head: Some(head),
-        };
-        if tx
-            .send(Ok(HubMessage {
-                body: Some(hub_message::Body::OpenService(open)),
-            }))
-            .await
-            .is_err()
-        {
+        self.services.lock().await.insert(id.clone(), PendingService { node_id: node_id.to_string(), body, to_client });
+        let open = OpenService { id: id.clone(), head: Some(head) };
+        if tx.send(Ok(HubMessage { body: Some(hub_message::Body::OpenService(open)) })).await.is_err() {
             self.services.lock().await.remove(&id);
             return Err(Status::unavailable("the node went away"));
         }
@@ -214,10 +186,8 @@ impl Live {
         tokio::spawn(async move {
             tokio::time::sleep(SERVICE_DIAL_TIMEOUT).await;
             if let Some(p) = live.services.lock().await.remove(&id) {
-                let _ = p
-                    .to_client
-                    .send(Err(Status::deadline_exceeded("the node did not open the service in time")))
-                    .await;
+                let _ =
+                    p.to_client.send(Err(Status::deadline_exceeded("the node did not open the service in time"))).await;
             }
         });
         Ok(())
@@ -241,20 +211,18 @@ impl Live {
     ) -> Result<(), Status> {
         let tx = match self.nodes.lock().await.get(node_id) {
             Some(n) if n.terminal => n.tx.clone(),
-            Some(_) => return Err(Status::failed_precondition("the node offers no terminal: it runs without --terminal")),
+            Some(_) => {
+                return Err(Status::failed_precondition("the node offers no terminal: it runs without --terminal"));
+            }
             None => return Err(Status::unavailable("the node is not connected")),
         };
         let id = uuid::Uuid::new_v4().simple().to_string();
-        self.terminals.lock().await.insert(
-            id.clone(),
-            PendingTerminal { node_id: node_id.to_string(), input, to_client },
-        );
-        let open = OpenTerminal { id: id.clone(), cols, rows, shell_id };
-        if tx
-            .send(Ok(HubMessage { body: Some(hub_message::Body::OpenTerminal(open)) }))
+        self.terminals
+            .lock()
             .await
-            .is_err()
-        {
+            .insert(id.clone(), PendingTerminal { node_id: node_id.to_string(), input, to_client });
+        let open = OpenTerminal { id: id.clone(), cols, rows, shell_id };
+        if tx.send(Ok(HubMessage { body: Some(hub_message::Body::OpenTerminal(open)) })).await.is_err() {
             self.terminals.lock().await.remove(&id);
             return Err(Status::unavailable("the node went away"));
         }
@@ -273,10 +241,20 @@ impl Live {
 
     /// Asks a node to run a client's command and dial its stream back (ADR-0084); only a node
     /// that offers a terminal, as a command is as much as a shell.
-    pub async fn open_exec(self: &Arc<Self>, node_id: &str, command: String, input: ExecInput, to_client: ToExecClient) -> Result<(), Status> {
+    pub async fn open_exec(
+        self: &Arc<Self>,
+        node_id: &str,
+        command: String,
+        input: ExecInput,
+        to_client: ToExecClient,
+    ) -> Result<(), Status> {
         let tx = match self.nodes.lock().await.get(node_id) {
             Some(n) if n.terminal => n.tx.clone(),
-            Some(_) => return Err(Status::failed_precondition("the node runs no commands for clients: it runs without --terminal")),
+            Some(_) => {
+                return Err(Status::failed_precondition(
+                    "the node runs no commands for clients: it runs without --terminal",
+                ));
+            }
             None => return Err(Status::unavailable("the node is not connected")),
         };
         let id = uuid::Uuid::new_v4().simple().to_string();
@@ -290,7 +268,10 @@ impl Live {
         tokio::spawn(async move {
             tokio::time::sleep(SERVICE_DIAL_TIMEOUT).await;
             if let Some(p) = live.execs.lock().await.remove(&id) {
-                let _ = p.to_client.send(Err(Status::deadline_exceeded("the node did not start the command in time"))).await;
+                let _ = p
+                    .to_client
+                    .send(Err(Status::deadline_exceeded("the node did not start the command in time")))
+                    .await;
             }
         });
         Ok(())
@@ -330,8 +311,7 @@ impl Live {
         session_id: &str,
         action: command::Action,
     ) -> Result<CommandResult, Status> {
-        self.command_within(node_id, session_id, action, COMMAND_TIMEOUT)
-            .await
+        self.command_within(node_id, session_id, action, COMMAND_TIMEOUT).await
     }
 
     /// The same, waiting up to `timeout`: a usage probe takes a model turn.
@@ -349,16 +329,8 @@ impl Live {
         let id = uuid::Uuid::new_v4().simple().to_string();
         let (done, result) = oneshot::channel();
         self.waiting.lock().await.insert(id.clone(), done);
-        let cmd = Command {
-            id: id.clone(),
-            session_id: session_id.to_string(),
-            action: Some(action),
-        };
-        let sent = tx
-            .send(Ok(HubMessage {
-                body: Some(hub_message::Body::Command(cmd)),
-            }))
-            .await;
+        let cmd = Command { id: id.clone(), session_id: session_id.to_string(), action: Some(action) };
+        let sent = tx.send(Ok(HubMessage { body: Some(hub_message::Body::Command(cmd)) })).await;
         let outcome = match sent {
             Err(_) => Err(Status::unavailable("the node went away")),
             Ok(()) => match tokio::time::timeout(timeout, result).await {

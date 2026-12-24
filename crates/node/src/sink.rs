@@ -31,8 +31,7 @@ pub fn to_json(body: &Body) -> Value {
 }
 
 fn event(e: &Event) -> Value {
-    let payload = serde_json::from_str(&e.payload_json)
-        .unwrap_or_else(|_| Value::String(e.payload_json.clone()));
+    let payload = serde_json::from_str(&e.payload_json).unwrap_or_else(|_| Value::String(e.payload_json.clone()));
     json!({
         "type": "event", "seq": e.seq, "time_ms": e.time_ms, "session_id": e.session_id,
         "source": e.source().as_str_name(), "kind": e.kind, "payload": payload,
@@ -48,10 +47,6 @@ fn session(s: &Session) -> Value {
 }
 
 fn health(h: &HealthSample) -> Value {
-    let metrics: Map<String, Value> = h
-        .metrics
-        .iter()
-        .map(|m| (m.name.clone(), json!(m.value)))
-        .collect();
+    let metrics: Map<String, Value> = h.metrics.iter().map(|m| (m.name.clone(), json!(m.value))).collect();
     json!({ "type": "health", "time_ms": h.time_ms, "metrics": metrics })
 }

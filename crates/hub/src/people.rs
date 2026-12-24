@@ -116,10 +116,11 @@ impl std::fmt::Debug for SecretsKey {
 pub async fn load_tokens(db: &Db, kind: Kind, tokens: &Tokens, authz: &crate::authz::Authz) -> Result<()> {
     let now = now_ms();
     let lines = tokens.holders();
-    let revoked: Vec<String> = sqlx::query_scalar("SELECT hash FROM tokens WHERE kind = ?1 AND bootstrap = 1 AND revoked_ms IS NOT NULL")
-        .bind(kind.as_str())
-        .fetch_all(&db.pool)
-        .await?;
+    let revoked: Vec<String> =
+        sqlx::query_scalar("SELECT hash FROM tokens WHERE kind = ?1 AND bootstrap = 1 AND revoked_ms IS NOT NULL")
+            .bind(kind.as_str())
+            .fetch_all(&db.pool)
+            .await?;
     let mut tx = db.pool.begin().await?;
     let hashes: Vec<&str> = lines.iter().map(|(h, _)| h.as_str()).collect();
     let gone: Vec<String> = sqlx::query_scalar("SELECT hash FROM tokens WHERE kind = ?1 AND bootstrap = 1")
@@ -154,10 +155,12 @@ pub async fn load_tokens(db: &Db, kind: Kind, tokens: &Tokens, authz: &crate::au
             tokens.remove(&holder.id);
         }
     }
-    let added = sqlx::query("SELECT id, name, person, app, hash FROM tokens WHERE kind = ?1 AND bootstrap = 0 AND revoked_ms IS NULL")
-        .bind(kind.as_str())
-        .fetch_all(&db.pool)
-        .await?;
+    let added = sqlx::query(
+        "SELECT id, name, person, app, hash FROM tokens WHERE kind = ?1 AND bootstrap = 0 AND revoked_ms IS NULL",
+    )
+    .bind(kind.as_str())
+    .fetch_all(&db.pool)
+    .await?;
     for r in added {
         tokens.insert(
             r.get("hash"),
@@ -189,7 +192,12 @@ pub async fn load_people(db: &Db, authz: &crate::authz::Authz) -> Result<()> {
 /// At start: the Claude-token file's tokens revoked from the page taken away (while the file
 /// still has the same token under the name), and those added from the page opened with the
 /// key and put beside them. Without the key those are left out, and said so.
-pub async fn load_claude(db: &Db, claude: &ClaudeTokens, key: Option<&SecretsKey>, authz: &crate::authz::Authz) -> Result<()> {
+pub async fn load_claude(
+    db: &Db,
+    claude: &ClaudeTokens,
+    key: Option<&SecretsKey>,
+    authz: &crate::authz::Authz,
+) -> Result<()> {
     let file: std::collections::HashMap<String, String> = claude.fingerprints().into_iter().collect();
     for r in sqlx::query("SELECT name, person, bootstrap, fingerprint, nonce, sealed, revoked_ms FROM claude_secrets")
         .fetch_all(&db.pool)
@@ -215,7 +223,9 @@ pub async fn load_claude(db: &Db, claude: &ClaudeTokens, key: Option<&SecretsKey
                 claude.insert(&name, &token);
                 authz.set_account_of(&name, &r.get::<String, _>("person"))?;
             }
-            Err(e) => tracing::error!(%name, error = %format!("{e:#}"), "a Claude token added from the admin page is left out"),
+            Err(e) => {
+                tracing::error!(%name, error = %format!("{e:#}"), "a Claude token added from the admin page is left out")
+            }
         }
     }
     Ok(())
@@ -287,11 +297,12 @@ pub async fn offboard(hub: &Hub, name: &str, by: &str) -> Result<(), Status> {
         .fetch_all(&hub.db.pool)
         .await
         .map_err(internal)?;
-    let accounts: Vec<String> = sqlx::query_scalar("SELECT name FROM claude_secrets WHERE person = ?1 AND revoked_ms IS NULL")
-        .bind(name)
-        .fetch_all(&hub.db.pool)
-        .await
-        .map_err(internal)?;
+    let accounts: Vec<String> =
+        sqlx::query_scalar("SELECT name FROM claude_secrets WHERE person = ?1 AND revoked_ms IS NULL")
+            .bind(name)
+            .fetch_all(&hub.db.pool)
+            .await
+            .map_err(internal)?;
     let mut tx = hub.db.pool.begin().await.map_err(internal)?;
     for q in [
         "UPDATE tokens SET revoked_ms = ?2, revoked_by = ?3 WHERE person = ?1 AND revoked_ms IS NULL",
@@ -300,7 +311,11 @@ pub async fn offboard(hub: &Hub, name: &str, by: &str) -> Result<(), Status> {
     ] {
         sqlx::query(q).bind(name).bind(now).bind(by).execute(&mut *tx).await.map_err(internal)?;
     }
-    for q in ["DELETE FROM passkeys WHERE person = ?1", "DELETE FROM admin_sessions WHERE person = ?1", "DELETE FROM enrolments WHERE person = ?1"] {
+    for q in [
+        "DELETE FROM passkeys WHERE person = ?1",
+        "DELETE FROM admin_sessions WHERE person = ?1",
+        "DELETE FROM enrolments WHERE person = ?1",
+    ] {
         sqlx::query(q).bind(name).execute(&mut *tx).await.map_err(internal)?;
     }
     tx.commit().await.map_err(internal)?;
@@ -326,7 +341,14 @@ fn tokens_of(hub: &Hub, kind: Kind) -> &Tokens {
 
 /// A new client or node token for a person (a node's may be in one of their apps): the
 /// token, shown this once, and its row's id. The name must not be held already.
-pub async fn add_token(hub: &Hub, kind: Kind, name: &str, person: &str, app: &str, by: &str) -> Result<(String, String), Status> {
+pub async fn add_token(
+    hub: &Hub,
+    kind: Kind,
+    name: &str,
+    person: &str,
+    app: &str,
+    by: &str,
+) -> Result<(String, String), Status> {
     if !valid_name(name) {
         return Err(Status::invalid_argument("a name is letters, digits, - and _ only"));
     }
@@ -346,7 +368,14 @@ pub async fn add_token(hub: &Hub, kind: Kind, name: &str, person: &str, app: &st
     issue(hub, kind, name, person, app, by).await
 }
 
-async fn issue(hub: &Hub, kind: Kind, name: &str, person: &str, app: &str, by: &str) -> Result<(String, String), Status> {
+async fn issue(
+    hub: &Hub,
+    kind: Kind,
+    name: &str,
+    person: &str,
+    app: &str,
+    by: &str,
+) -> Result<(String, String), Status> {
     let token = mint(kind);
     let h = hash(&token);
     let id = uuid::Uuid::new_v4().simple().to_string();
@@ -482,13 +511,15 @@ pub async fn revoke_claude(hub: &Hub, name: &str, by: &str) -> Result<(), Status
         .is_some();
     let now = now_ms();
     if added {
-        sqlx::query("UPDATE claude_secrets SET revoked_ms = ?2, revoked_by = ?3, nonce = x'', sealed = x'' WHERE name = ?1")
-            .bind(name)
-            .bind(now)
-            .bind(by)
-            .execute(&hub.db.pool)
-            .await
-            .map_err(internal)?;
+        sqlx::query(
+            "UPDATE claude_secrets SET revoked_ms = ?2, revoked_by = ?3, nonce = x'', sealed = x'' WHERE name = ?1",
+        )
+        .bind(name)
+        .bind(now)
+        .bind(by)
+        .execute(&hub.db.pool)
+        .await
+        .map_err(internal)?;
     } else {
         sqlx::query(
             "INSERT INTO claude_secrets (name, person, bootstrap, fingerprint, nonce, sealed, created_ms, created_by, revoked_ms, revoked_by)
@@ -514,11 +545,14 @@ pub async fn revoke_claude(hub: &Hub, name: &str, by: &str) -> Result<(), Status
 /// Claude tokens by name. Revoked ones are listed too, marked.
 pub async fn list(hub: &Hub) -> Result<Value, Status> {
     let db = &hub.db.pool;
-    let mut people = vec![json!({"name": OWNER, "role": "admin", "owner": true, "created_ms": 0, "created_by": "", "offboarded_ms": null})];
-    for r in sqlx::query("SELECT name, role, created_ms, created_by, offboarded_ms, offboarded_by FROM people ORDER BY name")
-        .fetch_all(db)
-        .await
-        .map_err(internal)?
+    let mut people = vec![
+        json!({"name": OWNER, "role": "admin", "owner": true, "created_ms": 0, "created_by": "", "offboarded_ms": null}),
+    ];
+    for r in
+        sqlx::query("SELECT name, role, created_ms, created_by, offboarded_ms, offboarded_by FROM people ORDER BY name")
+            .fetch_all(db)
+            .await
+            .map_err(internal)?
     {
         people.push(json!({
             "name": r.get::<String, _>("name"), "role": r.get::<String, _>("role"), "owner": false,
@@ -544,10 +578,12 @@ pub async fn list(hub: &Hub) -> Result<Value, Status> {
         })
     })
     .collect();
-    let rows = sqlx::query("SELECT name, person, bootstrap, created_ms, created_by, revoked_ms, revoked_by FROM claude_secrets")
-        .fetch_all(db)
-        .await
-        .map_err(internal)?;
+    let rows = sqlx::query(
+        "SELECT name, person, bootstrap, created_ms, created_by, revoked_ms, revoked_by FROM claude_secrets",
+    )
+    .fetch_all(db)
+    .await
+    .map_err(internal)?;
     let mut claude = Vec::new();
     let live = hub.claude_tokens.names();
     for name in &live {

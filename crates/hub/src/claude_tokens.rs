@@ -30,8 +30,7 @@ impl std::fmt::Debug for ClaudeTokens {
 
 impl ClaudeTokens {
     pub fn load(path: &Path) -> Result<Self> {
-        let text =
-            std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+        let text = std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
         Self::parse(&text)
     }
 
@@ -82,10 +81,7 @@ impl ClaudeTokens {
 }
 
 pub fn valid_name(name: &str) -> bool {
-    !name.is_empty()
-        && name
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
 /// The first 16 hex digits of the token's SHA-256: enough to tell a renewed token from the
@@ -101,11 +97,7 @@ pub fn fingerprint(token: &str) -> String {
 pub fn windows(payload_json: &str, time_ms: i64) -> Option<crate::db::Windows> {
     let v: serde_json::Value = serde_json::from_str(payload_json).ok()?;
     let w = &v["unifiedWindows"];
-    let pct = |k: &str| {
-        w[k]["utilization"]
-            .as_f64()
-            .map(|u| (u * 1000.0).round() / 10.0)
-    };
+    let pct = |k: &str| w[k]["utilization"].as_f64().map(|u| (u * 1000.0).round() / 10.0);
     let resets = |k: &str| w[k]["resetsAt"].as_i64();
     let out = crate::db::Windows {
         time_ms,
@@ -141,20 +133,8 @@ mod tests {
                                "seven_day": {"utilization": 0.17, "resetsAt": 1792753200}}}"#;
         let w = windows(info, 5).unwrap();
         assert_eq!(
-            (
-                w.time_ms,
-                w.five_hour_pct,
-                w.five_hour_resets_s,
-                w.seven_day_pct,
-                w.seven_day_resets_s
-            ),
-            (
-                5,
-                Some(39.0),
-                Some(1792255200),
-                Some(17.0),
-                Some(1792753200)
-            )
+            (w.time_ms, w.five_hour_pct, w.five_hour_resets_s, w.seven_day_pct, w.seven_day_resets_s),
+            (5, Some(39.0), Some(1792255200), Some(17.0), Some(1792753200))
         );
         assert!(windows(r#"{"status": "allowed"}"#, 5).is_none());
         assert!(windows("not json", 5).is_none());

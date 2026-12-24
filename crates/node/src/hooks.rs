@@ -57,11 +57,7 @@ struct Hooks {
 }
 
 pub fn router(outbox: Outbox, sessions: Arc<Sessions>, hold: Option<Hold>) -> Router {
-    Router::new().route("/hook", post(hook)).with_state(Hooks {
-        outbox,
-        sessions,
-        hold,
-    })
+    Router::new().route("/hook", post(hook)).with_state(Hooks { outbox, sessions, hold })
 }
 
 async fn hook(State(h): State<Hooks>, body: String) -> impl IntoResponse {
@@ -69,10 +65,7 @@ async fn hook(State(h): State<Hooks>, body: String) -> impl IntoResponse {
     let Ok(input) = serde_json::from_str::<Value>(&body) else {
         return (StatusCode::BAD_REQUEST, json, "{}".to_string());
     };
-    let (Some(session_id), Some(name)) = (
-        input["session_id"].as_str(),
-        input["hook_event_name"].as_str(),
-    ) else {
+    let (Some(session_id), Some(name)) = (input["session_id"].as_str(), input["hook_event_name"].as_str()) else {
         return (StatusCode::BAD_REQUEST, json, "{}".to_string());
     };
     if h.sessions.ignored(input["cwd"].as_str().unwrap_or_default()) {
@@ -80,9 +73,7 @@ async fn hook(State(h): State<Hooks>, body: String) -> impl IntoResponse {
         return (StatusCode::OK, json, "{}".to_string());
     }
     h.sessions.apply_hook(&input).await;
-    h.outbox
-        .event(session_id, EventSource::Hook, name, body.clone())
-        .await;
+    h.outbox.event(session_id, EventSource::Hook, name, body.clone()).await;
     let response = match (name, &h.hold) {
         ("PermissionRequest", Some(hold))
             if input["tool_name"] == "Read"
@@ -90,7 +81,8 @@ async fn hook(State(h): State<Hooks>, body: String) -> impl IntoResponse {
                     crate::uploads::saved_for(std::path::Path::new(p), session_id, &hold.upload_roots)
                 }) =>
         {
-            json!({"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": {"behavior": "allow"}}}).to_string()
+            json!({"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": {"behavior": "allow"}}})
+                .to_string()
         }
         ("PermissionRequest", Some(hold)) => {
             // A spawned session has no terminal to fall through to (ADR-0034).
@@ -103,9 +95,7 @@ async fn hook(State(h): State<Hooks>, body: String) -> impl IntoResponse {
             hold.pending.hold(&input, duration, terminal).await.to_string()
         }
         ("SessionEnd", Some(hold)) => {
-            hold.pending
-                .release_session(session_id, ReleaseReason::SessionEnded)
-                .await;
+            hold.pending.release_session(session_id, ReleaseReason::SessionEnded).await;
             "{}".to_string()
         }
         _ => "{}".to_string(),
@@ -122,10 +112,7 @@ pub fn socket_settings(socket: &std::path::Path, timeout_secs: u32) -> Value {
         socket.display()
     );
     let entry = json!([{ "hooks": [{ "type": "command", "command": command, "timeout": timeout_secs }] }]);
-    let hooks: serde_json::Map<String, Value> = EVENTS
-        .iter()
-        .map(|e| (e.to_string(), entry.clone()))
-        .collect();
+    let hooks: serde_json::Map<String, Value> = EVENTS.iter().map(|e| (e.to_string(), entry.clone())).collect();
     json!({ "hooks": hooks })
 }
 
@@ -134,10 +121,7 @@ pub fn socket_settings(socket: &std::path::Path, timeout_secs: u32) -> Value {
 pub fn settings(addr: SocketAddr, timeout_secs: u32) -> Value {
     let url = format!("http://{addr}/hook");
     let entry = json!([{ "hooks": [{ "type": "http", "url": url, "timeout": timeout_secs }] }]);
-    let hooks: serde_json::Map<String, Value> = EVENTS
-        .iter()
-        .map(|e| (e.to_string(), entry.clone()))
-        .collect();
+    let hooks: serde_json::Map<String, Value> = EVENTS.iter().map(|e| (e.to_string(), entry.clone())).collect();
     json!({ "hooks": hooks })
 }
 
@@ -150,10 +134,7 @@ mod tests {
     fn settings_cover_every_event() {
         let s = settings("127.0.0.1:7777".parse().unwrap(), 600);
         for e in EVENTS {
-            assert_eq!(
-                s["hooks"][e][0]["hooks"][0]["url"],
-                "http://127.0.0.1:7777/hook"
-            );
+            assert_eq!(s["hooks"][e][0]["hooks"][0]["url"], "http://127.0.0.1:7777/hook");
         }
     }
 
@@ -173,18 +154,13 @@ mod tests {
     async fn a_posted_hook_is_recorded_and_answered_empty() {
         let dir = tempfile::tempdir().unwrap();
         let (outbox, mut rx) = Outbox::new(64);
-        let sessions = Arc::new(Sessions::new(
-            dir.path().to_path_buf(),
-            outbox.clone(),
-            Duration::from_millis(10),
-            Vec::new(),
-        ));
+        let sessions =
+            Arc::new(Sessions::new(dir.path().to_path_buf(), outbox.clone(), Duration::from_millis(10), Vec::new()));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         tokio::spawn(async move { axum::serve(listener, router(outbox, sessions, None)).await });
 
-        let body =
-            r#"{"hook_event_name":"PreToolUse","session_id":"s1","cwd":"/w","tool_name":"Bash"}"#;
+        let body = r#"{"hook_event_name":"PreToolUse","session_id":"s1","cwd":"/w","tool_name":"Bash"}"#;
         let reply = post_raw(addr, body).await;
         assert!(reply.starts_with("HTTP/1.1 200"), "{reply}");
         assert!(reply.ends_with("{}"), "{reply}");
@@ -197,10 +173,7 @@ mod tests {
             }
         }
         assert_eq!(events.len(), 1);
-        assert_eq!(
-            (events[0].kind.as_str(), events[0].payload_json.as_str()),
-            ("PreToolUse", body)
-        );
+        assert_eq!((events[0].kind.as_str(), events[0].payload_json.as_str()), ("PreToolUse", body));
     }
 
     /// A bare HTTP/1.1 POST, so the test needs no HTTP client.

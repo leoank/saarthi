@@ -24,9 +24,7 @@ fn yajna() -> axum::Router {
     axum::Router::new()
         .route(
             "/api/notebooks",
-            get(|| async {
-                r#"{"notebooks":[{"namespace":"lab","path":"/w/lab","shape":"lab","url":"/n/lab/"}]}"#
-            }),
+            get(|| async { r#"{"notebooks":[{"namespace":"lab","path":"/w/lab","shape":"lab","url":"/n/lab/"}]}"# }),
         )
         .route(
             "/n/lab/api/reviews/r/comment",
@@ -77,11 +75,8 @@ async fn the_core_reads_a_nodes_notebooks_and_streams_its_answers() {
     let (outbox, rx) = Outbox::new(256);
     let sessions = Arc::new(Sessions::new(dir.path().into(), outbox.clone(), Duration::from_millis(20), Vec::new()));
     let pending = Pending::new(outbox.clone());
-    let services = Services::parse(
-        &format!("[services.yajna]\nsocket = \"{}\"\n", socket.display()),
-        dir.path(),
-    )
-    .unwrap();
+    let services =
+        Services::parse(&format!("[services.yajna]\nsocket = \"{}\"\n", socket.display()), dir.path()).unwrap();
     let parts = saarthi_node::link::Parts {
         sessions: sessions.clone(),
         pending: pending.clone(),
@@ -147,9 +142,16 @@ async fn the_core_reads_a_nodes_notebooks_and_streams_its_answers() {
     // An event stream: the first event arrives while the stream stays open, and a cancel
     // ends a read that is waiting.
     let r = Arc::new(
-        core.service_request(node.id.clone(), "yajna".into(), "GET".into(), "/n/lab/api/events".into(), Vec::new(), None)
-            .await
-            .unwrap(),
+        core.service_request(
+            node.id.clone(),
+            "yajna".into(),
+            "GET".into(),
+            "/n/lab/api/events".into(),
+            Vec::new(),
+            None,
+        )
+        .await
+        .unwrap(),
     );
     assert!(r.headers().iter().any(|h| h.name == "content-type" && h.value == "text/event-stream"));
     let first = tokio::time::timeout(Duration::from_secs(5), r.read()).await.expect("the first event held back");

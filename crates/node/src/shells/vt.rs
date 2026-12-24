@@ -37,7 +37,8 @@ impl Screen {
 
     pub fn resize(&mut self, cols: u16, rows: u16, width_px: u32, height_px: u32) {
         // libghostty-vt takes a cell's size; the client gives its window's.
-        let (w, h) = if cols > 0 && rows > 0 { (width_px / u32::from(cols), height_px / u32::from(rows)) } else { (0, 0) };
+        let (w, h) =
+            if cols > 0 && rows > 0 { (width_px / u32::from(cols), height_px / u32::from(rows)) } else { (0, 0) };
         unsafe { sh_resize(self.0.as_ptr(), cols, rows, w, h) }
     }
 

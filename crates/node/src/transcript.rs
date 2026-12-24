@@ -90,16 +90,8 @@ pub fn classify(raw: &str, usage: &mut Usage) -> Line {
     }
     let (kind, line, uuid) = (kind.to_string(), raw.to_string(), uuid.to_string());
     if kind == "assistant" && usage.add(&value["message"]) {
-        let message_id = value["message"]["id"]
-            .as_str()
-            .unwrap_or_default()
-            .to_string();
-        Line::KeptWithUsage {
-            kind,
-            line,
-            uuid,
-            message_id,
-        }
+        let message_id = value["message"]["id"].as_str().unwrap_or_default().to_string();
+        Line::KeptWithUsage { kind, line, uuid, message_id }
     } else {
         Line::Kept { kind, line, uuid }
     }
@@ -209,7 +201,8 @@ impl Meta {
                 return;
             }
         }
-        if self.first_uuid.is_empty() && (raw.contains("\"type\":\"user\"") || raw.contains("\"type\":\"assistant\""))
+        if self.first_uuid.is_empty()
+            && (raw.contains("\"type\":\"user\"") || raw.contains("\"type\":\"assistant\""))
             && let Some(at) = raw.find("\"uuid\":\"")
             && let Some(end) = raw[at + 8..].find('"')
         {
@@ -251,7 +244,8 @@ impl Meta {
             return None;
         }
         let payload =
-            serde_json::json!({"title": now.0, "title_source": now.1, "git_branch": now.2, "parent_id": now.3}).to_string();
+            serde_json::json!({"title": now.0, "title_source": now.1, "git_branch": now.2, "parent_id": now.3})
+                .to_string();
         self.sent = Some(now);
         Some(payload)
     }
@@ -363,12 +357,7 @@ pub async fn tail(
     state: TailState,
     seen: tokio::sync::mpsc::UnboundedSender<(String, crate::tasks::Seen)>,
 ) -> TailState {
-    let TailState {
-        mut usage,
-        mut files,
-        mut meta,
-        mut uses,
-    } = state;
+    let TailState { mut usage, mut files, mut meta, mut uses } = state;
     meta.own.clone_from(&session_id);
     loop {
         let stopping = *stop.borrow();
@@ -382,10 +371,7 @@ pub async fn tail(
             }
         }
         for path in paths {
-            let follow = files.entry(path.clone()).or_insert(Follow {
-                offset: 0,
-                partial: Vec::new(),
-            });
+            let follow = files.entry(path.clone()).or_insert(Follow { offset: 0, partial: Vec::new() });
             let main = path == transcript;
             // What the hub already has of this file is read, for its usage and title, and not
             // sent again (item 20); a file shorter than that was replaced, and goes whole.
@@ -411,18 +397,11 @@ pub async fn tail(
                     Line::Kept { kind, line, uuid } => {
                         outbox.transcript_line(&session_id, &kind, line, uuid, &path, end).await;
                     }
-                    Line::KeptWithUsage {
-                        kind,
-                        line,
-                        uuid,
-                        message_id,
-                    } => {
+                    Line::KeptWithUsage { kind, line, uuid, message_id } => {
                         outbox.transcript_line(&session_id, &kind, line, uuid, &path, end).await;
                         let totals = serde_json::to_string(&usage.by_model).unwrap_or_default();
                         let id = format!("usage:{message_id}");
-                        outbox
-                            .line(&session_id, EventSource::Daemon, "usage", totals, id)
-                            .await;
+                        outbox.line(&session_id, EventSource::Daemon, "usage", totals, id).await;
                     }
                 }
             }
@@ -459,10 +438,7 @@ async fn read_new_lines(path: &Path, follow: &mut Follow) -> Vec<(String, u64)> 
     };
     let len = file.metadata().await.map(|m| m.len()).unwrap_or(0);
     if len < follow.offset {
-        *follow = Follow {
-            offset: 0,
-            partial: Vec::new(),
-        };
+        *follow = Follow { offset: 0, partial: Vec::new() };
     }
     if len == follow.offset || file.seek(SeekFrom::Start(follow.offset)).await.is_err() {
         return Vec::new();
@@ -517,15 +493,9 @@ mod tests {
         let system = r#"{"type":"system","subtype":"turn_duration","uuid":"b","durationMs":5}"#;
         let attachment = r#"{"type":"attachment","uuid":"c","attachment":{"type":"environment"}}"#;
         let state = r#"{"type":"last-prompt","sessionId":"s1","lastPrompt":"hi"}"#;
-        assert!(
-            matches!(classify(user, &mut usage), Line::Kept { kind, uuid, .. } if kind == "user" && uuid == "a")
-        );
-        assert!(
-            matches!(classify(system, &mut usage), Line::Kept { kind, .. } if kind == "system")
-        );
-        assert!(
-            matches!(classify(attachment, &mut usage), Line::Kept { kind, .. } if kind == "attachment")
-        );
+        assert!(matches!(classify(user, &mut usage), Line::Kept { kind, uuid, .. } if kind == "user" && uuid == "a"));
+        assert!(matches!(classify(system, &mut usage), Line::Kept { kind, .. } if kind == "system"));
+        assert!(matches!(classify(attachment, &mut usage), Line::Kept { kind, .. } if kind == "attachment"));
         assert_eq!(classify(state, &mut usage), Line::Dropped);
         assert_eq!(classify("not json", &mut usage), Line::Dropped);
     }
@@ -542,8 +512,7 @@ mod tests {
             line(serde_json::json!({"type": "user", "uuid": "c", "parentUuid": "b"})),
             "not json".to_string(),
         ];
-        let out: Vec<serde_json::Value> =
-            rebuild(&lines).lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+        let out: Vec<serde_json::Value> = rebuild(&lines).lines().map(|l| serde_json::from_str(l).unwrap()).collect();
         let chain: Vec<(&str, Option<&str>)> =
             out.iter().map(|v| (v["uuid"].as_str().unwrap(), v["parentUuid"].as_str())).collect();
         assert_eq!(chain, [("a", None), ("b", Some("a")), ("c", Some("b"))]);
@@ -558,7 +527,10 @@ mod tests {
         m.observe(r#"{"type":"user","uuid":"a","gitBranch":"main","message":{"content":"hi"}}"#);
         m.observe(r#"{"type":"ai-title","aiTitle":"Fix the parser","sessionId":"s"}"#);
         let v: Value = serde_json::from_str(&m.changed().unwrap()).unwrap();
-        assert_eq!((v["title"].as_str(), v["title_source"].as_str(), v["git_branch"].as_str()), (Some("Fix the parser"), Some("ai-title"), Some("main")));
+        assert_eq!(
+            (v["title"].as_str(), v["title_source"].as_str(), v["git_branch"].as_str()),
+            (Some("Fix the parser"), Some("ai-title"), Some("main"))
+        );
         m.observe(r#"{"type":"ai-title","aiTitle":"Fix the parser","sessionId":"s"}"#);
         assert_eq!(m.changed(), None, "the same again sends nothing");
         m.observe(r#"{"type":"agent-name","agentName":"Parser rework","sessionId":"s"}"#);
@@ -572,7 +544,8 @@ mod tests {
 
     #[test]
     fn a_node_behind_catches_up_and_one_that_diverged_forks() {
-        let hub: Vec<String> = ["a", "b", "c", "d"].iter().map(|u| format!(r#"{{"type":"user","uuid":"{u}"}}"#)).collect();
+        let hub: Vec<String> =
+            ["a", "b", "c", "d"].iter().map(|u| format!(r#"{{"type":"user","uuid":"{u}"}}"#)).collect();
         let node = "{\"type\":\"mode\"}\n{\"type\":\"user\",\"uuid\":\"a\"}\n{\"type\":\"user\",\"uuid\":\"b\"}\n{\"type\":\"custom-title\"}\n";
         assert_eq!(last_uuid(node), Some("b"));
         assert_eq!(catch_up(&hub, last_uuid(node)), CatchUp::From(2));
@@ -583,7 +556,9 @@ mod tests {
     #[test]
     fn the_last_line_the_hub_is_sent_is_found_from_the_end() {
         let file = tempfile::NamedTempFile::new().unwrap();
-        let kept = |uuid: &str, pad: usize| format!("{{\"type\":\"user\",\"uuid\":\"{uuid}\",\"é\":\"{}\"}}\n", "x".repeat(pad));
+        let kept = |uuid: &str, pad: usize| {
+            format!("{{\"type\":\"user\",\"uuid\":\"{uuid}\",\"é\":\"{}\"}}\n", "x".repeat(pad))
+        };
         let with = |text: String| {
             std::fs::write(file.path(), text).unwrap();
             last_kept(file.path()).unwrap()
@@ -646,10 +621,7 @@ mod tests {
             classify(&assistant("msg_1", "text"), &mut usage),
             Line::Kept { uuid, .. } if uuid == "u-msg_1-text"
         ));
-        assert!(matches!(
-            classify(&assistant("msg_2", "text"), &mut usage),
-            Line::KeptWithUsage { .. }
-        ));
+        assert!(matches!(classify(&assistant("msg_2", "text"), &mut usage), Line::KeptWithUsage { .. }));
         let m = &usage.by_model["claude-opus-5-5"];
         assert_eq!(m.messages, 2);
         assert_eq!(m.output_tokens, 560);
@@ -715,7 +687,15 @@ mod tests {
                 let (outbox, mut rx) = Outbox::new(64);
                 outbox.remember_in(marks);
                 let (stop_tx, stop_rx) = watch::channel(false);
-                let task = tokio::spawn(tail("s1".into(), transcript, outbox.clone(), Duration::from_millis(20), stop_rx, TailState::default(), tokio::sync::mpsc::unbounded_channel().0));
+                let task = tokio::spawn(tail(
+                    "s1".into(),
+                    transcript,
+                    outbox.clone(),
+                    Duration::from_millis(20),
+                    stop_rx,
+                    TailState::default(),
+                    tokio::sync::mpsc::unbounded_channel().0,
+                ));
                 tokio::time::sleep(Duration::from_millis(80)).await;
                 stop_tx.send(true).unwrap();
                 let state = task.await.unwrap();

@@ -25,7 +25,7 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::{Mutex, mpsc};
 
-use crate::containment::{self, Child, Profile, Profiles, Proc};
+use crate::containment::{self, Child, Proc, Profile, Profiles};
 use crate::sessions::Sessions;
 
 /// A usage probe's one turn (ADR-0043): as short as a model turn gets.
@@ -156,14 +156,9 @@ impl Spawner {
 
     /// Where the API requests of a session under the hub's token `name` go.
     fn via_hub(&self, name: &str) -> Result<crate::claude_api::Upstream, String> {
-        let api = self
-            .hub_api
-            .get()
-            .ok_or_else(|| format!("this node has no hub to run under the {name} token through"))?;
-        Ok(crate::claude_api::Upstream::Hub {
-            api: api.clone(),
-            name: name.to_string(),
-        })
+        let api =
+            self.hub_api.get().ok_or_else(|| format!("this node has no hub to run under the {name} token through"))?;
+        Ok(crate::claude_api::Upstream::Hub { api: api.clone(), name: name.to_string() })
     }
 
     pub fn profiles(&self) -> &Profiles {
@@ -173,11 +168,7 @@ impl Spawner {
     /// Claude's config directories of the sandboxed profiles, with their profiles' names,
     /// whose registries and transcripts the node watches beside its own.
     pub fn claude_dirs(&self) -> Vec<(String, PathBuf)> {
-        self.contained
-            .profiles
-            .all()
-            .filter_map(|p| Some((p.name.clone(), p.claude_dir()?)))
-            .collect()
+        self.contained.profiles.all().filter_map(|p| Some((p.name.clone(), p.claude_dir()?))).collect()
     }
 
     /// The launch profiles, as the node registers them for the app to offer.
@@ -194,10 +185,7 @@ impl Spawner {
     }
 
     pub fn roots(&self) -> Vec<String> {
-        self.roots
-            .iter()
-            .map(|r| r.to_string_lossy().into_owned())
-            .collect()
+        self.roots.iter().map(|r| r.to_string_lossy().into_owned()).collect()
     }
 
     /// The directory a session may be spawned in: a directory under a root, after `~` and
@@ -208,27 +196,19 @@ impl Spawner {
             return Err("spawning is off on this node: start it with --spawn-root".into());
         }
         let expanded = match cwd.strip_prefix("~/") {
-            Some(rest) => std::env::var_os("HOME")
-                .map(|h| PathBuf::from(h).join(rest))
-                .ok_or("HOME is not set")?,
+            Some(rest) => std::env::var_os("HOME").map(|h| PathBuf::from(h).join(rest)).ok_or("HOME is not set")?,
             None => PathBuf::from(cwd),
         };
         if !expanded.is_absolute() {
             return Err(format!("{cwd} is not an absolute path"));
         }
-        let base = expanded
-            .ancestors()
-            .find(|a| a.exists())
-            .ok_or_else(|| format!("{cwd}: no part of it exists"))?;
+        let base = expanded.ancestors().find(|a| a.exists()).ok_or_else(|| format!("{cwd}: no part of it exists"))?;
         let missing = expanded.strip_prefix(base).expect("an ancestor").to_path_buf();
         if !missing.as_os_str().is_empty() {
             if !create {
                 return Err(format!("{cwd} does not exist"));
             }
-            if !missing
-                .components()
-                .all(|c| matches!(c, std::path::Component::Normal(_)))
-            {
+            if !missing.components().all(|c| matches!(c, std::path::Component::Normal(_))) {
                 return Err(format!("{cwd}: a directory to create may not contain . or .."));
             }
             let base = base.canonicalize().map_err(|e| format!("{cwd}: {e}"))?;
@@ -238,9 +218,7 @@ impl Spawner {
             std::fs::create_dir_all(base.join(&missing)).map_err(|e| format!("creating {cwd}: {e}"))?;
             tracing::info!(dir = %base.join(&missing).display(), "created a directory to spawn in");
         }
-        let dir = expanded
-            .canonicalize()
-            .map_err(|e| format!("{cwd}: {e}"))?;
+        let dir = expanded.canonicalize().map_err(|e| format!("{cwd}: {e}"))?;
         if !dir.is_dir() {
             return Err(format!("{cwd} is not a directory"));
         }
@@ -274,17 +252,7 @@ impl Spawner {
         }
         let profile = self.contained.profiles.get(profile)?.cloned();
         let dir = self.allowed(cwd, create)?;
-        self.start(
-            id,
-            &dir,
-            prompt,
-            model,
-            mode,
-            "--session-id",
-            profile.as_ref(),
-            claude_token,
-        )
-        .await
+        self.start(id, &dir, prompt, model, mode, "--session-id", profile.as_ref(), claude_token).await
     }
 
     /// Continues the finished session `id` headless in its directory `cwd`, in place: the
@@ -322,7 +290,10 @@ impl Spawner {
         };
         let profile = match local {
             Some(profile) => {
-                let claude_dir = profile.as_ref().and_then(|p| p.claude_dir()).unwrap_or_else(|| self.sessions.claude_dir().to_path_buf());
+                let claude_dir = profile
+                    .as_ref()
+                    .and_then(|p| p.claude_dir())
+                    .unwrap_or_else(|| self.sessions.claude_dir().to_path_buf());
                 if let Some(fork) = self.reconcile(id, &dir, &claude_dir, last_line_id).await? {
                     self.start(&fork, &dir, prompt, model, "", "--resume", profile.as_ref(), claude_token).await?;
                     return Ok(Some(fork));
@@ -331,18 +302,7 @@ impl Spawner {
             }
             None => self.restore(id, &dir, ran_in).await?,
         };
-        self.start(
-            id,
-            &dir,
-            prompt,
-            model,
-            "",
-            "--resume",
-            profile.as_ref(),
-            claude_token,
-        )
-        .await
-        .map(|()| None)
+        self.start(id, &dir, prompt, model, "", "--resume", profile.as_ref(), claude_token).await.map(|()| None)
     }
 
     /// This node's claude config directories: its own, then each sandboxed profile's.
@@ -434,7 +394,13 @@ impl Spawner {
     /// nothing when it has the hub's last line; the hub's later lines appended when it is
     /// behind; when the copies diverged, the hub's copy written as a new session, whose id
     /// it returns.
-    async fn reconcile(&self, id: &str, dir: &Path, claude_dir: &Path, last_line_id: &str) -> Result<Option<String>, String> {
+    async fn reconcile(
+        &self,
+        id: &str,
+        dir: &Path,
+        claude_dir: &Path,
+        last_line_id: &str,
+    ) -> Result<Option<String>, String> {
         if last_line_id.is_empty() {
             return Ok(None);
         }
@@ -468,9 +434,7 @@ impl Spawner {
                     text.push('\n');
                 }
                 text.push_str(&more);
-                tokio::fs::write(&path, text)
-                    .await
-                    .map_err(|e| format!("could not catch the transcript up: {e}"))?;
+                tokio::fs::write(&path, text).await.map_err(|e| format!("could not catch the transcript up: {e}"))?;
                 tracing::info!(session = %id, lines = lines.len() - from, "caught a transcript up with the hub's to resume");
                 Ok(None)
             }
@@ -505,10 +469,7 @@ impl Spawner {
             Some(d) => d,
             None => self.sessions.claude_dir().to_path_buf(),
         };
-        let api = self
-            .hub_api
-            .get()
-            .ok_or("this node has no transcript of the session, and no hub to ask for one")?;
+        let api = self.hub_api.get().ok_or("this node has no transcript of the session, and no hub to ask for one")?;
         let lines = api
             .session_transcript(id)
             .await
@@ -524,9 +485,7 @@ impl Spawner {
             }
             tokio::fs::write(&path, transcript.as_bytes()).await
         };
-        write
-            .await
-            .map_err(|e| format!("could not write the restored transcript {}: {e}", path.display()))?;
+        write.await.map_err(|e| format!("could not write the restored transcript {}: {e}", path.display()))?;
         tracing::info!(session = %id, path = %path.display(), lines = transcript.lines().count(),
             "restored a transcript from the hub to resume");
         Ok(profile)
@@ -563,16 +522,8 @@ impl Spawner {
             Some(_) => self.contained.hooks.as_ref().map(Value::to_string),
             None => self.hooks.clone(),
         };
-        let mut args = vec![
-            "-p",
-            "--input-format",
-            "stream-json",
-            "--output-format",
-            "stream-json",
-            "--verbose",
-            how,
-            id,
-        ];
+        let mut args =
+            vec!["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", how, id];
         if let Some(hooks) = &hooks {
             args.extend(["--settings", hooks]);
         }
@@ -616,20 +567,13 @@ impl Spawner {
             )?,
             None => self.host(&args, dir, hub, mcp.is_some())?,
         };
-        let Child {
-            pid,
-            mut stdin,
-            stdout,
-            stderr,
-            proc: mut child,
-        } = child;
+        let Child { pid, mut stdin, stdout, stderr, proc: mut child } = child;
         let profile_name = profile.map(|p| p.name.as_str()).unwrap_or("");
         let token_name = claude_token.map(|t| t.name.as_str()).unwrap_or("");
         tracing::info!(session = %id, pid, cwd = %dir.display(), profile = profile_name,
             claude_token = token_name, "spawned a session");
-        let claude_dir = contained
-            .and_then(Profile::claude_dir)
-            .unwrap_or_else(|| self.sessions.claude_dir().to_path_buf());
+        let claude_dir =
+            contained.and_then(Profile::claude_dir).unwrap_or_else(|| self.sessions.claude_dir().to_path_buf());
 
         let (tx, mut lines) = mpsc::channel::<String>(64);
         let first = !prompt.trim().is_empty();
@@ -642,17 +586,7 @@ impl Spawner {
         if let Some(account) = child.account() {
             self.accounts.lock().await.insert(id.to_string(), account);
         }
-        self.sessions
-            .add_spawned(
-                id,
-                pid,
-                &dir.to_string_lossy(),
-                &claude_dir,
-                profile_name,
-                token_name,
-                first,
-            )
-            .await;
+        self.sessions.add_spawned(id, pid, &dir.to_string_lossy(), &claude_dir, profile_name, token_name, first).await;
 
         // The writer: lines to stdin until every sender is gone, then the input closes and a
         // process that does not exit within the grace period is killed.
@@ -761,8 +695,7 @@ impl Spawner {
         if self.roots.is_empty() {
             return Err("this node does not run headless sessions (no --spawn-root)".into());
         }
-        let dir =
-            std::env::temp_dir().join(format!("saarthi-probe-{}", uuid::Uuid::new_v4().simple()));
+        let dir = std::env::temp_dir().join(format!("saarthi-probe-{}", uuid::Uuid::new_v4().simple()));
         let (cfg, work) = (dir.join("claude"), dir.join("work"));
         let made = std::fs::create_dir_all(&cfg).and_then(|()| std::fs::create_dir_all(&work));
         let outcome = match made {
@@ -785,15 +718,7 @@ impl Spawner {
             .arg("-c")
             .arg(r#"exec "$0" "$@""#)
             .arg(&self.claude)
-            .args([
-                "-p",
-                PROBE_PROMPT,
-                "--model",
-                "haiku",
-                "--output-format",
-                "stream-json",
-                "--verbose",
-            ])
+            .args(["-p", PROBE_PROMPT, "--model", "haiku", "--output-format", "stream-json", "--verbose"])
             .env("CLAUDE_CONFIG_DIR", cfg)
             .envs(crate::claude_api::env(proxy.path()))
             .current_dir(work)
@@ -814,12 +739,7 @@ impl Spawner {
                 if msg["type"] == "rate_limit_event" {
                     info = Some(msg["rate_limit_info"].to_string());
                 } else if msg["type"] == "result" && msg["is_error"] == true {
-                    failed = Some(
-                        msg["result"]
-                            .as_str()
-                            .unwrap_or("the turn failed")
-                            .to_string(),
-                    );
+                    failed = Some(msg["result"].as_str().unwrap_or("the turn failed").to_string());
                 }
             }
             (info, failed)
@@ -838,7 +758,13 @@ impl Spawner {
     /// Starts claude on the host through the user's login shell, for a terminal's PATH;
     /// under one of the hub's tokens with a dummy and a proxy to the hub, which the
     /// returned process holds.
-    fn host(&self, args: &[&str], dir: &Path, hub: Option<crate::claude_api::Upstream>, asks: bool) -> Result<Child, String> {
+    fn host(
+        &self,
+        args: &[&str],
+        dir: &Path,
+        hub: Option<crate::claude_api::Upstream>,
+        asks: bool,
+    ) -> Result<Child, String> {
         let mut command = tokio::process::Command::new(&self.shell);
         if asks {
             command.envs(crate::questions::env());
@@ -905,9 +831,7 @@ impl Spawner {
         let Some(tx) = tx else {
             return Err("the spawned session is not running".into());
         };
-        tx.send(line)
-            .await
-            .map_err(|_| "the spawned session is not running".to_string())
+        tx.send(line).await.map_err(|_| "the spawned session is not running".to_string())
     }
 
     pub async fn prompt(&self, id: &str, text: &str) -> Result<(), String> {
@@ -932,7 +856,8 @@ impl Spawner {
             self.send(id, request(json!({"subtype": "set_model", "model": model}))).await?;
         }
         if !effort.is_empty() {
-            self.send(id, request(json!({"subtype": "apply_flag_settings", "settings": {"effortLevel": effort}}))).await?;
+            self.send(id, request(json!({"subtype": "apply_flag_settings", "settings": {"effortLevel": effort}})))
+                .await?;
         }
         Ok(())
     }
@@ -1087,11 +1012,9 @@ fn context_usage(msg: &Value) -> Option<Value> {
 fn claudes_context_answer_is_read_and_others_are_not() {
     let ours = json!({"type": "control_response", "response": {"subtype": "success", "request_id": "context-1",
         "response": {"totalTokens": 16804, "maxTokens": 1_000_000, "percentage": 2}}});
-    assert_eq!(
-        context_usage(&ours),
-        Some(json!({"total_tokens": 16804, "max_tokens": 1_000_000, "percentage": 2.0}))
-    );
-    let other = json!({"type": "control_response", "response": {"subtype": "success", "request_id": "x", "response": {}}});
+    assert_eq!(context_usage(&ours), Some(json!({"total_tokens": 16804, "max_tokens": 1_000_000, "percentage": 2.0})));
+    let other =
+        json!({"type": "control_response", "response": {"subtype": "success", "request_id": "x", "response": {}}});
     assert_eq!(context_usage(&other), None);
 }
 
@@ -1166,12 +1089,8 @@ echo closed >> LOG
         std::fs::write(&fake, script).unwrap();
         std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
         let (outbox, rx) = Outbox::new(256);
-        let sessions = Arc::new(Sessions::new(
-            dir.path().join(".claude"),
-            outbox,
-            Duration::from_millis(20),
-            Vec::new(),
-        ));
+        let sessions =
+            Arc::new(Sessions::new(dir.path().join(".claude"), outbox, Duration::from_millis(20), Vec::new()));
         let spawner = Spawner::new(
             fake.to_string_lossy().into_owned(),
             PathBuf::from("/bin/sh"),
@@ -1180,14 +1099,7 @@ echo closed >> LOG
             Contained::default(),
             sessions.clone(),
         );
-        Fixture {
-            root: root.canonicalize().unwrap(),
-            _dir: dir,
-            log,
-            spawner,
-            sessions,
-            rx,
-        }
+        Fixture { root: root.canonicalize().unwrap(), _dir: dir, log, spawner, sessions, rx }
     }
 
     async fn log_has(log: &Path, text: &str) -> String {
@@ -1212,19 +1124,7 @@ echo closed >> LOG
         let mut f = fixture();
         let id = uuid::Uuid::new_v4().to_string();
         let cwd = f.root.join("repo");
-        f.spawner
-            .spawn(
-                &id,
-                &cwd.to_string_lossy(),
-                "hello",
-                "haiku",
-                false,
-                "",
-                "",
-                None,
-            )
-            .await
-            .unwrap();
+        f.spawner.spawn(&id, &cwd.to_string_lossy(), "hello", "haiku", false, "", "", None).await.unwrap();
         let log = log_has(&f.log, "hello").await;
         let args = log.lines().next().unwrap();
         assert!(args.contains(&format!("--session-id {id}")), "{args}");
@@ -1284,7 +1184,13 @@ echo closed >> LOG
         let args = log_has(&f.log, "please suggest").await;
         assert!(args.lines().next().unwrap().contains("--prompt-suggestions"), "{args}");
         let suggested = || async {
-            f.sessions.snapshot().await.into_iter().find(|s| s.id == id).map(|s| s.prompt_suggestion).unwrap_or_default()
+            f.sessions
+                .snapshot()
+                .await
+                .into_iter()
+                .find(|s| s.id == id)
+                .map(|s| s.prompt_suggestion)
+                .unwrap_or_default()
         };
         for _ in 0..100 {
             if suggested().await == "commit this" {
@@ -1313,7 +1219,10 @@ echo closed >> LOG
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
         let listed = tasks().await;
-        assert_eq!((listed[0].id.as_str(), listed[0].kind.as_str(), listed[0].status.as_str()), ("b1", "shell", "running"));
+        assert_eq!(
+            (listed[0].id.as_str(), listed[0].kind.as_str(), listed[0].status.as_str()),
+            ("b1", "shell", "running")
+        );
         assert_eq!(f.spawner.task_output(&id, "b1").await, Ok(("tick 1".to_string(), false)));
         assert_eq!(f.spawner.stop_task(&id, "b1").await, Ok(()));
         for _ in 0..100 {
@@ -1351,15 +1260,9 @@ echo closed >> LOG
         );
         let cwd = f.root.join("repo").to_string_lossy().into_owned();
         let id = uuid::Uuid::new_v4().to_string();
-        let err = hooked
-            .spawn(&id, &cwd, "", "", false, "--model", "", None)
-            .await
-            .unwrap_err();
+        let err = hooked.spawn(&id, &cwd, "", "", false, "--model", "", None).await.unwrap_err();
         assert!(err.contains("permission mode"), "{err}");
-        hooked
-            .spawn(&id, &cwd, "hello", "", false, "bypassPermissions", "", None)
-            .await
-            .unwrap();
+        hooked.spawn(&id, &cwd, "hello", "", false, "bypassPermissions", "", None).await.unwrap();
         let log = log_has(&f.log, "hello").await;
         let args = log.lines().next().unwrap();
         assert!(
@@ -1375,49 +1278,12 @@ echo closed >> LOG
         let id = uuid::Uuid::new_v4().to_string();
         let outside = f.root.parent().unwrap().to_string_lossy().into_owned();
         let escape = format!("{}/repo/../..", f.root.display());
-        for cwd in [
-            outside.as_str(),
-            escape.as_str(),
-            "relative/path",
-            "/no/such/dir",
-        ] {
-            assert!(
-                f.spawner
-                    .spawn(&id, cwd, "hi", "", true, "", "", None)
-                    .await
-                    .is_err(),
-                "{cwd}"
-            );
+        for cwd in [outside.as_str(), escape.as_str(), "relative/path", "/no/such/dir"] {
+            assert!(f.spawner.spawn(&id, cwd, "hi", "", true, "", "", None).await.is_err(), "{cwd}");
         }
-        assert!(
-            f.spawner
-                .spawn(
-                    "not-a-uuid",
-                    &f.root.to_string_lossy(),
-                    "hi",
-                    "",
-                    false,
-                    "",
-                    "",
-                    None
-                )
-                .await
-                .is_err()
-        );
+        assert!(f.spawner.spawn("not-a-uuid", &f.root.to_string_lossy(), "hi", "", false, "", "", None).await.is_err());
         let off = Spawner::new("claude".into(), "/bin/sh".into(), &[], None, Contained::default(), f.sessions.clone());
-        let err = off
-            .spawn(
-                &id,
-                &f.root.to_string_lossy(),
-                "hi",
-                "",
-                false,
-                "",
-                "",
-                None,
-            )
-            .await
-            .unwrap_err();
+        let err = off.spawn(&id, &f.root.to_string_lossy(), "hi", "", false, "", "", None).await.unwrap_err();
         assert!(err.contains("--spawn-root"), "{err}");
     }
 
@@ -1427,35 +1293,19 @@ echo closed >> LOG
         let new = f.root.join("new/deeper");
         let path = new.to_string_lossy().into_owned();
         let id = uuid::Uuid::new_v4().to_string();
-        let err = f
-            .spawner
-            .spawn(&id, &path, "", "", false, "", "", None)
-            .await
-            .unwrap_err();
+        let err = f.spawner.spawn(&id, &path, "", "", false, "", "", None).await.unwrap_err();
         assert!(err.contains("does not exist"), "{err}");
         assert!(!new.exists());
 
         let outside = f.root.parent().unwrap().join("elsewhere/new");
-        let err = f
-            .spawner
-            .spawn(&id, &outside.to_string_lossy(), "", "", true, "", "", None)
-            .await
-            .unwrap_err();
+        let err = f.spawner.spawn(&id, &outside.to_string_lossy(), "", "", true, "", "", None).await.unwrap_err();
         assert!(err.contains("spawn root"), "{err}");
         assert!(!outside.parent().unwrap().exists());
         let sneaky = format!("{}/new/../../elsewhere", f.root.display());
-        assert!(
-            f.spawner
-                .spawn(&id, &sneaky, "", "", true, "", "", None)
-                .await
-                .is_err()
-        );
+        assert!(f.spawner.spawn(&id, &sneaky, "", "", true, "", "", None).await.is_err());
 
         // Made, then started idle with no prompt: nothing written to its input.
-        f.spawner
-            .spawn(&id, &path, "", "", true, "", "", None)
-            .await
-            .unwrap();
+        f.spawner.spawn(&id, &path, "", "", true, "", "", None).await.unwrap();
         assert!(new.is_dir());
         let log = log_has(&f.log, "--session-id").await;
         assert_eq!(log.lines().count(), 1, "no first prompt: {log}");
@@ -1534,24 +1384,14 @@ echo closed >> LOG
         assert_eq!(spawner.claude_dirs(), [("box".to_string(), base.join("state/claude"))]);
         assert_eq!(
             spawner.launch_profiles(),
-            [LaunchProfile {
-                name: "box".into(),
-                description: String::new(),
-                sandboxed: true
-            }]
+            [LaunchProfile { name: "box".into(), description: String::new(), sandboxed: true }]
         );
         let cwd = f.root.join("repo").to_string_lossy().into_owned();
         let id = uuid::Uuid::new_v4().to_string();
-        let err = spawner
-            .spawn(&id, &cwd, "", "", false, "", "nope", None)
-            .await
-            .unwrap_err();
+        let err = spawner.spawn(&id, &cwd, "", "", false, "", "nope", None).await.unwrap_err();
         assert!(err.contains("no launch profile nope"), "{err}");
 
-        spawner
-            .spawn(&id, &cwd, "hello", "", false, "", "box", None)
-            .await
-            .unwrap();
+        spawner.spawn(&id, &cwd, "hello", "", false, "", "box", None).await.unwrap();
         let text = log_has(&log, "hello").await;
         let mut lines = text.lines();
         let args = lines.next().unwrap();
@@ -1607,31 +1447,20 @@ echo closed >> LOG
         let id = uuid::Uuid::new_v4().to_string();
         let cwd = f.root.join("repo");
         let cwd_s = cwd.to_string_lossy().into_owned();
-        let err = f
-            .spawner
-            .resume(&id, &cwd_s, "", "", None, "", "")
-            .await
-            .unwrap_err();
+        let err = f.spawner.resume(&id, &cwd_s, "", "", None, "", "").await.unwrap_err();
         assert!(err.contains("no transcript"), "{err}");
 
         let transcript = crate::sessions::transcript_path(f.sessions.claude_dir(), &cwd_s, &id);
         std::fs::create_dir_all(transcript.parent().unwrap()).unwrap();
         std::fs::write(&transcript, "").unwrap();
-        f.spawner
-            .resume(&id, &cwd_s, "go on", "", None, "", "")
-            .await
-            .unwrap();
+        f.spawner.resume(&id, &cwd_s, "go on", "", None, "", "").await.unwrap();
         let log = log_has(&f.log, "go on").await;
         let args = log.lines().next().unwrap();
         assert!(args.contains(&format!("--resume {id}")), "{args}");
         assert!(!args.contains("--session-id"), "{args}");
         assert!(f.sessions.is_spawned(&id).await);
 
-        let err = f
-            .spawner
-            .resume(&id, &cwd_s, "", "", None, "", "")
-            .await
-            .unwrap_err();
+        let err = f.spawner.resume(&id, &cwd_s, "", "", None, "", "").await.unwrap_err();
         assert!(err.contains("still running"), "{err}");
         f.spawner.kill(&id).await.unwrap();
     }

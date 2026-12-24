@@ -13,8 +13,8 @@ use std::sync::{Arc, RwLock};
 
 use anyhow::{Result, anyhow};
 use cedar_policy::{
-    Authorizer, Context, Decision, Entities, Entity, EntityUid, PolicyId, PolicySet, Request, Schema,
-    ValidationMode, Validator,
+    Authorizer, Context, Decision, Entities, Entity, EntityUid, PolicyId, PolicySet, Request, Schema, ValidationMode,
+    Validator,
 };
 use saarthi_proto::event::v1::Session;
 use serde_json::{Value, json};
@@ -32,9 +32,15 @@ pub const OWNER: &str = "owner";
 pub enum Res<'a> {
     Hub,
     Node(&'a str),
-    Session { node: &'a str, id: &'a str },
+    Session {
+        node: &'a str,
+        id: &'a str,
+    },
     Account(&'a str),
-    Shell { node: &'a str, id: &'a str },
+    Shell {
+        node: &'a str,
+        id: &'a str,
+    },
     /// A person, whose own clients and apps are theirs to manage (phase item 20).
     Person(&'a str),
 }
@@ -144,7 +150,8 @@ impl Authz {
         let schema = Schema::from_str(SCHEMA).map_err(|e| anyhow!("the authorization schema: {e:?}"))?;
         // The schema's actions and their groups (`read`, `operate`) are entities too: without
         // them a policy on a group matches nothing.
-        let actions = Entities::from_entities(std::iter::empty(), Some(&schema)).map_err(|e| anyhow!("the schema's actions: {e}"))?;
+        let actions = Entities::from_entities(std::iter::empty(), Some(&schema))
+            .map_err(|e| anyhow!("the schema's actions: {e}"))?;
         let this = Self {
             policies: RwLock::new(Arc::new(validated(&schema, policies)?)),
             sources: std::sync::Mutex::new((policies.to_string(), Vec::new())),
@@ -165,10 +172,7 @@ impl Authz {
             ent("Hub", "hub", json!({}), &[]),
         ])?;
         this.upsert(
-            clients
-                .into_iter()
-                .map(|c| ent("Client", c, json!({"kind": "device"}), &[("Person", OWNER)]))
-                .collect(),
+            clients.into_iter().map(|c| ent("Client", c, json!({"kind": "device"}), &[("Person", OWNER)])).collect(),
         )?;
         for a in accounts {
             this.set_account(a)?;
@@ -295,14 +299,13 @@ impl Authz {
             Some(c) => uid("Client", c),
             None => uid("Person", OWNER),
         };
-        self.decide(principal, "Notify", Res::Session { node, id: session }, json!({}))
-            .unwrap_or(false)
+        self.decide(principal, "Notify", Res::Session { node, id: session }, json!({})).unwrap_or(false)
     }
 
     fn decide(&self, principal: EntityUid, action: &str, res: Res, context: Value) -> Result<bool> {
         let action = EntityUid::from_type_name_and_id("Saarthi::Action".parse()?, action.parse()?);
-        let context = Context::from_json_value(context, Some((&self.schema, &action)))
-            .map_err(|e| anyhow!("context: {e}"))?;
+        let context =
+            Context::from_json_value(context, Some((&self.schema, &action))).map_err(|e| anyhow!("context: {e}"))?;
         let request = Request::new(principal, action, res.uid(), context, Some(&self.schema))
             .map_err(|e| anyhow!("request: {e}"))?;
         let policies = self.policies.read().unwrap().clone();
@@ -350,7 +353,14 @@ impl Authz {
     /// not, the policies that decided it (each named by where it is, `bootstrap` or a stored
     /// id, and its `@id` or place there) and any errors evaluating them. `stored` that does
     /// not fit the schema is an error, as it would be refused if saved.
-    pub fn trial(&self, stored: &[(String, String)], principal: (&str, &str), action: &str, resource: (&str, &str), context: Value) -> Result<Trial> {
+    pub fn trial(
+        &self,
+        stored: &[(String, String)],
+        principal: (&str, &str),
+        action: &str,
+        resource: (&str, &str),
+        context: Value,
+    ) -> Result<Trial> {
         const PRINCIPALS: [&str; 4] = ["Person", "Client", "App", "Node"];
         const RESOURCES: [&str; 7] = ["Session", "Node", "ClaudeAccount", "Shell", "Hub", "Person", "Profile"];
         if !PRINCIPALS.contains(&principal.0) {
@@ -360,13 +370,18 @@ impl Authz {
             return Err(anyhow!("a resource is a {}", RESOURCES.join(", ")));
         }
         let entity = |(kind, id): (&str, &str)| -> Result<EntityUid> {
-            Ok(EntityUid::from_type_name_and_id(format!("Saarthi::{kind}").parse()?, id.parse().map_err(|e| anyhow!("{kind} id {id:?}: {e}"))?))
+            Ok(EntityUid::from_type_name_and_id(
+                format!("Saarthi::{kind}").parse()?,
+                id.parse().map_err(|e| anyhow!("{kind} id {id:?}: {e}"))?,
+            ))
         };
         let bootstrap = self.sources.lock().unwrap().0.clone();
         // Checked as saving would check it, then labelled part by part.
         self.fit(stored)?;
         let mut set = PolicySet::new();
-        for (part, text) in std::iter::once(("bootstrap", bootstrap.as_str())).chain(stored.iter().map(|(i, t)| (i.as_str(), t.as_str()))) {
+        for (part, text) in std::iter::once(("bootstrap", bootstrap.as_str()))
+            .chain(stored.iter().map(|(i, t)| (i.as_str(), t.as_str())))
+        {
             let parsed = PolicySet::from_str(text).map_err(|e| anyhow!("{part}: {e}"))?;
             let mut policies: Vec<_> = parsed.policies().collect();
             policies.sort_by_key(|p| p.id().to_string());
@@ -375,8 +390,12 @@ impl Authz {
                 set.add(p.new_id(PolicyId::new(format!("{part}/{name}")))).map_err(|e| anyhow!("{part}: {e}"))?;
             }
         }
-        let action = EntityUid::from_type_name_and_id("Saarthi::Action".parse()?, action.parse().map_err(|e| anyhow!("action {action:?}: {e}"))?);
-        let context = Context::from_json_value(context, Some((&self.schema, &action))).map_err(|e| anyhow!("the context: {e}"))?;
+        let action = EntityUid::from_type_name_and_id(
+            "Saarthi::Action".parse()?,
+            action.parse().map_err(|e| anyhow!("action {action:?}: {e}"))?,
+        );
+        let context = Context::from_json_value(context, Some((&self.schema, &action)))
+            .map_err(|e| anyhow!("the context: {e}"))?;
         let request = Request::new(entity(principal)?, action, entity(resource)?, context, Some(&self.schema))
             .map_err(|e| anyhow!("the request does not fit the schema: {e}"))?;
         let entities = self.entities.read().unwrap();
@@ -466,7 +485,12 @@ impl Authz {
         let owner = self.owner_of(&format!("nodeid:{node}"));
         let mut ents = vec![ent("Node", node, json!({"owner": r("Person", &owner), "shared_with": []}), &[])];
         for (name, sandboxed) in std::iter::once((String::new(), false)).chain(profiles.iter().cloned()) {
-            ents.push(ent("Profile", &format!("{node}/{name}"), json!({"node": r("Node", node), "sandboxed": sandboxed}), &[]));
+            ents.push(ent(
+                "Profile",
+                &format!("{node}/{name}"),
+                json!({"node": r("Node", node), "sandboxed": sandboxed}),
+                &[],
+            ));
         }
         self.upsert(ents)
     }
@@ -507,7 +531,12 @@ impl Authz {
             self.name_node(&n.id, &n.name);
             let owner = self.owner_of(&format!("nodeid:{}", n.id));
             ents.push(ent("Node", &n.id, json!({"owner": r("Person", &owner), "shared_with": []}), &[]));
-            ents.push(ent("Profile", &format!("{}/", n.id), json!({"node": r("Node", &n.id), "sandboxed": false}), &[]));
+            ents.push(ent(
+                "Profile",
+                &format!("{}/", n.id),
+                json!({"node": r("Node", &n.id), "sandboxed": false}),
+                &[],
+            ));
         }
         let sessions = db.sessions("", true, &Default::default()).await?;
         ents.extend(sessions.iter().map(|s| self.session_entity(&s.node_id, s)));
@@ -537,24 +566,20 @@ impl Authz {
     /// Puts entities into the live set, those not already there as they are.
     fn upsert(&self, ents: Vec<Value>) -> Result<()> {
         let mut known = self.known.write().unwrap();
-        let changed: Vec<Value> = ents
-            .into_iter()
-            .filter(|e| {
-                known.get(&key(e)) != Some(e)
-            })
-            .collect();
+        let changed: Vec<Value> = ents.into_iter().filter(|e| known.get(&key(e)) != Some(e)).collect();
         if changed.is_empty() {
             return Ok(());
         }
         let parsed = changed
             .iter()
-            .map(|e| Entity::from_json_value(e.clone(), Some(&self.schema)).map_err(|err| anyhow!("entity {}: {err}", e["uid"])))
+            .map(|e| {
+                Entity::from_json_value(e.clone(), Some(&self.schema))
+                    .map_err(|err| anyhow!("entity {}: {err}", e["uid"]))
+            })
             .collect::<Result<Vec<_>>>()?;
         let mut entities = self.entities.write().unwrap();
-        *entities = entities
-            .clone()
-            .upsert_entities(parsed, Some(&self.schema))
-            .map_err(|e| anyhow!("entities: {e}"))?;
+        *entities =
+            entities.clone().upsert_entities(parsed, Some(&self.schema)).map_err(|e| anyhow!("entities: {e}"))?;
         for e in changed {
             known.insert(key(&e), e);
         }
@@ -575,7 +600,9 @@ pub async fn watch_file(authz: Arc<Authz>, path: std::path::PathBuf) {
         }
         match authz.set_bootstrap(&text, &path.display().to_string()) {
             Ok(()) => tracing::info!(path = %path.display(), "bootstrap policies read again"),
-            Err(e) => tracing::error!(path = %path.display(), error = %format!("{e:#}"), "bootstrap policies refused; the ones in force stay"),
+            Err(e) => {
+                tracing::error!(path = %path.display(), error = %format!("{e:#}"), "bootstrap policies refused; the ones in force stay")
+            }
         }
         last = text;
     }
@@ -612,7 +639,8 @@ mod tests {
     fn authz() -> Authz {
         let a = Authz::new(DEFAULT_POLICIES, ["phone", "ctl"], ["work"]).unwrap();
         a.set_node("n1", &[("sandbox".into(), true)]).unwrap();
-        a.set_session("n1", &Session { id: "s1".into(), launched_by: "client:phone".into(), ..Default::default() }).unwrap();
+        a.set_session("n1", &Session { id: "s1".into(), launched_by: "client:phone".into(), ..Default::default() })
+            .unwrap();
         a.set_shell("n1", "sh1").unwrap();
         a
     }
@@ -627,7 +655,23 @@ mod tests {
     fn the_owners_devices_may_do_what_a_client_token_could() {
         let a = authz();
         let session = Res::Session { node: "n1", id: "s1" };
-        for action in ["ViewSession", "StreamSession", "History", "SessionAbout", "TaskOutput", "Prompt", "Interrupt", "Unqueue", "Resolve", "SetModel", "SetPermissionMode", "StopTask", "Kill", "DeleteSession", "SetLabels"] {
+        for action in [
+            "ViewSession",
+            "StreamSession",
+            "History",
+            "SessionAbout",
+            "TaskOutput",
+            "Prompt",
+            "Interrupt",
+            "Unqueue",
+            "Resolve",
+            "SetModel",
+            "SetPermissionMode",
+            "StopTask",
+            "Kill",
+            "DeleteSession",
+            "SetLabels",
+        ] {
             a.check("phone", action, session, json!({})).unwrap();
         }
         a.check("ctl", "Resume", session, account_context("work")).unwrap();
@@ -741,7 +785,12 @@ mod tests {
             ent("Client", "mo-tv", json!({"kind": "device"}), &[("Person", "mo")]),
             ent("Node", "n2", json!({"owner": r("Person", "ana"), "shared_with": []}), &[]),
             ent("Profile", "n2/", json!({"node": r("Node", "n2"), "sandboxed": false}), &[]),
-            ent("Session", "n2/s2", json!({"node": r("Node", "n2"), "owner": r("Person", "ana"), "launched_by": "client:ana-phone"}), &[]),
+            ent(
+                "Session",
+                "n2/s2",
+                json!({"node": r("Node", "n2"), "owner": r("Person", "ana"), "launched_by": "client:ana-phone"}),
+                &[],
+            ),
         ])
         .unwrap();
         let owners = Res::Session { node: "n1", id: "s1" };
@@ -820,7 +869,11 @@ mod tests {
         assert!(now.allowed);
         assert!(now.reasons.contains(&("bootstrap".to_string(), "admin".to_string())), "{:?}", now.reasons);
         // With a forbid stored, refused by it, named by its id and its place there.
-        let draft = [("no-kill".to_string(), r#"forbid (principal == Saarthi::Client::"phone", action == Saarthi::Action::"Kill", resource);"#.to_string())];
+        let draft = [(
+            "no-kill".to_string(),
+            r#"forbid (principal == Saarthi::Client::"phone", action == Saarthi::Action::"Kill", resource);"#
+                .to_string(),
+        )];
         let then = kill(&draft, "phone");
         assert!(!then.allowed);
         assert_eq!(then.reasons, [("no-kill".to_string(), "#1".to_string())]);
@@ -828,8 +881,12 @@ mod tests {
         // Nothing was put in force by trying.
         assert!(a.allows("phone", "Kill", Res::Session { node: "n1", id: "s1" }, json!({})));
         // A draft that does not fit the schema, or a request that does not, is an error.
-        let bad = [("bad".to_string(), "permit (principal, action, resource) when { resource.nope == 1 };".to_string())];
-        assert!(format!("{:#}", a.trial(&bad, ("Client", "phone"), "Kill", ("Session", "n1/s1"), json!({})).unwrap_err()).contains("policy bad"));
+        let bad =
+            [("bad".to_string(), "permit (principal, action, resource) when { resource.nope == 1 };".to_string())];
+        assert!(
+            format!("{:#}", a.trial(&bad, ("Client", "phone"), "Kill", ("Session", "n1/s1"), json!({})).unwrap_err())
+                .contains("policy bad")
+        );
         assert!(a.fit(&bad).is_err() && a.fit(&draft).is_ok());
         assert!(a.trial(&[], ("Client", "phone"), "NoSuchAction", ("Session", "n1/s1"), json!({})).is_err());
         assert!(a.trial(&[], ("Client", "phone"), "Kill", ("Node", "n1"), json!({})).is_err());

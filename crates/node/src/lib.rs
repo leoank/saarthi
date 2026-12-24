@@ -4,9 +4,9 @@
 //! out (ADR-0094).
 
 pub mod awake;
+pub mod claude_api;
 pub mod exec;
 pub mod fork;
-pub mod claude_api;
 // A profile's sandbox runs only on macOS, with the feature.
 #[cfg_attr(not(all(target_os = "macos", feature = "sandbox")), allow(dead_code))]
 pub mod containment;
@@ -25,14 +25,14 @@ pub mod registry;
 #[cfg(feature = "daemon")]
 pub mod run;
 pub mod services;
-pub mod shells;
 pub mod sessions;
+pub mod shells;
 pub mod sink;
 pub mod spawner;
 pub mod tasks;
 pub mod terminal;
 pub mod transcript;
+pub mod uploads;
 #[cfg(feature = "daemon")]
 pub mod usage;
-pub mod uploads;
 pub mod wrapper;

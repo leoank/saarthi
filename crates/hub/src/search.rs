@@ -65,11 +65,7 @@ pub fn searchable(kind: &str, payload: &str) -> Option<String> {
 
 /// The words of a query, lowercased.
 fn words(query: &str) -> Vec<String> {
-    query
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|w| !w.is_empty())
-        .map(str::to_lowercase)
-        .collect()
+    query.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_lowercase).collect()
 }
 
 /// The FTS5 query for what was typed: every word, each quoted, the last a prefix unless the
@@ -191,7 +187,14 @@ impl Db {
 
     /// The sessions matching `query`, on one node or (empty) every node, that `filter`
     /// keeps, best first.
-    pub async fn search(&self, query: &str, node_id: &str, limit: usize, now_ms: i64, filter: &crate::db::Filter) -> Result<Vec<Hit>> {
+    pub async fn search(
+        &self,
+        query: &str,
+        node_id: &str,
+        limit: usize,
+        now_ms: i64,
+        filter: &crate::db::Filter,
+    ) -> Result<Vec<Hit>> {
         let Some(q) = fts_query(query) else {
             return Ok(Vec::new());
         };
@@ -213,7 +216,8 @@ impl Db {
             // A line a resumed or forked session copied from another is credited to the
             // session that wrote it, when the hub has it (phase item 15).
             let payload = r.get::<String, _>("payload");
-            if let Some(origin) = serde_json::from_str::<Value>(&payload).ok().and_then(|v| v["sessionId"].as_str().map(str::to_string))
+            if let Some(origin) =
+                serde_json::from_str::<Value>(&payload).ok().and_then(|v| v["sessionId"].as_str().map(str::to_string))
                 && origin != key.1
                 && self.session(&key.0, &origin).await?.is_some()
             {
@@ -302,13 +306,19 @@ mod tests {
 
     #[test]
     fn only_prompts_and_replies_are_indexed() {
-        assert_eq!(searchable("user", r#"{"message":{"content":"fix the parser"}}"#).as_deref(), Some("fix the parser"));
+        assert_eq!(
+            searchable("user", r#"{"message":{"content":"fix the parser"}}"#).as_deref(),
+            Some("fix the parser")
+        );
         let reply = r#"{"message":{"content":[{"type":"thinking","thinking":"x"},{"type":"text","text":"Done."}]}}"#;
         assert_eq!(searchable("assistant", reply).as_deref(), Some("Done."));
         let result = r#"{"message":{"content":[{"type":"tool_result","content":"secret file"}]}}"#;
         assert_eq!(searchable("user", result), None);
         assert_eq!(searchable("user", r#"{"isMeta":true,"message":{"content":"injected"}}"#), None);
-        assert_eq!(searchable("user", r#"{"isCompactSummary":true,"message":{"content":"This session is being continued"}}"#), None);
+        assert_eq!(
+            searchable("user", r#"{"isCompactSummary":true,"message":{"content":"This session is being continued"}}"#),
+            None
+        );
         assert_eq!(searchable("system", r#"{"message":{"content":"x"}}"#), None);
     }
 
@@ -336,7 +346,13 @@ mod tests {
         let (node, _) = db.register_node("n", "0", 1).await.unwrap();
         let now = 400 * 86_400_000;
         for (id, ended_days, title) in [("old", 300, ""), ("new", 399, ""), ("titled", 399, "Parser rework")] {
-            let s = Session { id: id.into(), cwd: format!("/w/{id}"), started_ms: 1, ended_ms: Some(ended_days * 86_400_000), ..Default::default() };
+            let s = Session {
+                id: id.into(),
+                cwd: format!("/w/{id}"),
+                started_ms: 1,
+                ended_ms: Some(ended_days * 86_400_000),
+                ..Default::default()
+            };
             db.store_session(&node, &s).await.unwrap();
             if !title.is_empty() {
                 db.set_session_meta(&node, id, title, "ai", "main", "").await.unwrap();
@@ -366,7 +382,13 @@ mod tests {
         assert_eq!(db.search("parser tabs", "", 10, now, &by("node:")).await.unwrap().len(), 2);
         assert!(db.search("parser tabs", "", 10, now, &by("client:")).await.unwrap().is_empty());
         // A resumed copy's lines from "new" are credited to "new", its own to itself.
-        let copy = Session { id: "copy".into(), cwd: "/w/copy".into(), started_ms: 1, ended_ms: Some(399 * 86_400_000), ..Default::default() };
+        let copy = Session {
+            id: "copy".into(),
+            cwd: "/w/copy".into(),
+            started_ms: 1,
+            ended_ms: Some(399 * 86_400_000),
+            ..Default::default()
+        };
         db.store_session(&node, &copy).await.unwrap();
         let mut copied = line(6, "copy", "user", "fix the parser for tabs");
         copied.payload_json = copied.payload_json.replacen('{', r#"{"sessionId":"new","#, 1);
@@ -376,7 +398,8 @@ mod tests {
             db.store_event(&node, &e).await.unwrap();
         }
         while db.index_search().await.unwrap() as i64 >= BATCH {}
-        let ids: Vec<String> = db.search("parser tabs", "", 10, now, &all).await.unwrap().into_iter().map(|h| h.session.id).collect();
+        let ids: Vec<String> =
+            db.search("parser tabs", "", 10, now, &all).await.unwrap().into_iter().map(|h| h.session.id).collect();
         assert!(!ids.contains(&"copy".to_string()), "{ids:?}");
         assert_eq!(db.search("spaces", "", 10, now, &all).await.unwrap()[0].session.id, "copy");
         // A title that changes is found by its new words.
@@ -408,7 +431,10 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(db.search("continued", "", 10, 1, &all).await.unwrap().len(), 1);
-        sqlx::raw_sql(include_str!("../migrations/0017_unindex_compact_summaries.sql")).execute(&db.pool).await.unwrap();
+        sqlx::raw_sql(include_str!("../migrations/0017_unindex_compact_summaries.sql"))
+            .execute(&db.pool)
+            .await
+            .unwrap();
         assert!(db.search("continued", "", 10, 1, &all).await.unwrap().is_empty());
     }
 }

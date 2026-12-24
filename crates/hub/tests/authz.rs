@@ -105,7 +105,11 @@ async fn policies_refuse_calls_and_hide_what_may_not_be_read() {
 
     // Reading it is refused, naming the action.
     let Err(e) = c
-        .stream_session(req(StreamSessionRequest { node_id: node.clone(), session_id: hidden.clone(), ..Default::default() }))
+        .stream_session(req(StreamSessionRequest {
+            node_id: node.clone(),
+            session_id: hidden.clone(),
+            ..Default::default()
+        }))
         .await
     else {
         panic!("streamed a hidden session");
@@ -115,7 +119,12 @@ async fn policies_refuse_calls_and_hide_what_may_not_be_read() {
 
     // The kept one may be prompted, not killed.
     let r = c
-        .prompt(req(PromptRequest { node_id: node.clone(), session_id: kept.clone(), text: "more".into(), ..Default::default() }))
+        .prompt(req(PromptRequest {
+            node_id: node.clone(),
+            session_id: kept.clone(),
+            text: "more".into(),
+            ..Default::default()
+        }))
         .await
         .unwrap()
         .into_inner();
@@ -130,6 +139,8 @@ async fn policies_refuse_calls_and_hide_what_may_not_be_read() {
 
     // Everything else as before: the hidden one can be killed, being unreadable is not
     // being unkillable.
-    assert!(c.kill(req(KillRequest { node_id: node.clone(), session_id: hidden.clone() })).await.unwrap().into_inner().ok);
+    assert!(
+        c.kill(req(KillRequest { node_id: node.clone(), session_id: hidden.clone() })).await.unwrap().into_inner().ok
+    );
     hub.stop();
 }

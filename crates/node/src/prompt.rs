@@ -53,16 +53,9 @@ pub async fn deliver(
                       "message": {"role": "user", "content": text}});
     lines.push_str(&user.to_string());
     lines.push('\n');
-    stream
-        .write_all(lines.as_bytes())
-        .await
-        .map_err(unreachable)?;
+    stream.write_all(lines.as_bytes()).await.map_err(unreachable)?;
     stream.shutdown().await.map_err(unreachable)?;
-    Ok(if target.permission_mode == "bypassPermissions" {
-        Delivery::HeldForApproval
-    } else {
-        Delivery::Queued
-    })
+    Ok(if target.permission_mode == "bypassPermissions" { Delivery::HeldForApproval } else { Delivery::Queued })
 }
 
 /// The `peerToken` from `<pid>.<64 hex>.key` beside the registry record. Never logged.
@@ -71,10 +64,7 @@ fn peer_token(sessions_dir: &Path, pid: u32) -> Option<String> {
     let entries = std::fs::read_dir(sessions_dir).ok()?;
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
-        let Some(hex) = name
-            .strip_prefix(&prefix)
-            .and_then(|rest| rest.strip_suffix(".key"))
-        else {
+        let Some(hex) = name.strip_prefix(&prefix).and_then(|rest| rest.strip_suffix(".key")) else {
             continue;
         };
         if hex.len() != 64 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -93,11 +83,7 @@ mod tests {
     use tokio::net::UnixListener;
 
     fn target(socket: &Path, mode: &str) -> PromptTarget {
-        PromptTarget {
-            pid: 4242,
-            socket: socket.to_path_buf(),
-            permission_mode: mode.into(),
-        }
+        PromptTarget { pid: 4242, socket: socket.to_path_buf(), permission_mode: mode.into() }
     }
 
     /// Accepts one connection and returns the lines it sent.
@@ -107,9 +93,7 @@ mod tests {
             let (mut conn, _) = listener.accept().await.unwrap();
             let mut text = String::new();
             conn.read_to_string(&mut text).await.unwrap();
-            text.lines()
-                .map(|l| serde_json::from_str(l).unwrap())
-                .collect()
+            text.lines().map(|l| serde_json::from_str(l).unwrap()).collect()
         })
     }
 
@@ -125,22 +109,13 @@ mod tests {
         .unwrap();
         // A key of another pid must not be used.
         std::fs::write(
-            dir.path()
-                .join("sessions")
-                .join(format!("42.{}.key", "cd".repeat(32))),
+            dir.path().join("sessions").join(format!("42.{}.key", "cd".repeat(32))),
             r#"{"peerToken":"other"}"#,
         )
         .unwrap();
         let socket = dir.path().join("s.sock");
         let got = listen(&socket);
-        let delivery = deliver(
-            dir.path(),
-            "s1",
-            &target(&socket, "default"),
-            "run the tests",
-        )
-        .await
-        .unwrap();
+        let delivery = deliver(dir.path(), "s1", &target(&socket, "default"), "run the tests").await.unwrap();
         assert_eq!(delivery, Delivery::Queued);
         assert_eq!(
             got.await.unwrap(),
@@ -157,14 +132,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let socket = dir.path().join("s.sock");
         let got = listen(&socket);
-        let delivery = deliver(
-            dir.path(),
-            "s1",
-            &target(&socket, "bypassPermissions"),
-            "hi",
-        )
-        .await
-        .unwrap();
+        let delivery = deliver(dir.path(), "s1", &target(&socket, "bypassPermissions"), "hi").await.unwrap();
         assert_eq!(delivery, Delivery::HeldForApproval);
         assert_eq!(got.await.unwrap().len(), 1);
     }

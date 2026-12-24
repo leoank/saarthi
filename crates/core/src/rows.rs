@@ -193,7 +193,10 @@ impl Turn {
         self.body
             .iter()
             .enumerate()
-            .filter(|(i, e)| Some(*i) == reply || matches!(items[e.item].role, Role::Turn | Role::System | Role::Daemon | Role::Compaction))
+            .filter(|(i, e)| {
+                Some(*i) == reply
+                    || matches!(items[e.item].role, Role::Turn | Role::System | Role::Daemon | Role::Compaction)
+            })
             .map(|(_, e)| *e)
             .collect()
     }
@@ -218,7 +221,13 @@ impl Turn {
         .flatten()
         .collect();
         let first = items[self.first().item].time_ms;
-        let last = self.body.iter().rev().find(|e| items[e.item].role == Role::Turn).or(self.body.last()).map_or(first, |e| items[e.item].time_ms);
+        let last = self
+            .body
+            .iter()
+            .rev()
+            .find(|e| items[e.item].role == Role::Turn)
+            .or(self.body.last())
+            .map_or(first, |e| items[e.item].time_ms);
         TurnSummary {
             finished: self.finished,
             worked: worked_for(last - first),
@@ -262,10 +271,20 @@ impl State {
             *n += 1;
             let caption_ms = match rows.last() {
                 None => Some(item.time_ms),
-                Some(p) if p.kind == RowKind::Shown && item.time_ms - items[p.item].time_ms > CAPTION_GAP_MS => Some(item.time_ms),
+                Some(p) if p.kind == RowKind::Shown && item.time_ms - items[p.item].time_ms > CAPTION_GAP_MS => {
+                    Some(item.time_ms)
+                }
                 _ => None,
             };
-            rows.push(Placed { kind: RowKind::Shown, key: format!("{}-{n}", item.seq), item: e.item, result: e.result, turn, open: false, caption_ms });
+            rows.push(Placed {
+                kind: RowKind::Shown,
+                key: format!("{}-{n}", item.seq),
+                item: e.item,
+                result: e.result,
+                turn,
+                open: false,
+                caption_ms,
+            });
         };
         for (k, t) in self.turns.iter().enumerate() {
             if let Some(p) = t.prompt {
@@ -279,7 +298,15 @@ impl State {
             }
             let start = items[t.first().item].seq;
             let open = self.open.get(&start).copied().unwrap_or(!t.finished || self.open_all);
-            rows.push(Placed { kind: RowKind::Header, key: format!("turn-{start}"), item: t.first().item, result: None, turn: k, open, caption_ms: None });
+            rows.push(Placed {
+                kind: RowKind::Header,
+                key: format!("turn-{start}"),
+                item: t.first().item,
+                result: None,
+                turn: k,
+                open,
+                caption_ms: None,
+            });
             for e in if open { t.body.clone() } else { t.folded(items) } {
                 shown(&mut rows, &mut seen, e, k);
             }
@@ -324,7 +351,14 @@ impl ConversationView {
     /// `open_all`: finished turns open too, not only the running one.
     #[uniffi::constructor]
     pub fn new(open_all: bool) -> Self {
-        Self(Mutex::new(State { items: Vec::new(), open: HashMap::new(), open_all, turns: Vec::new(), rows: Vec::new(), prompts: Vec::new() }))
+        Self(Mutex::new(State {
+            items: Vec::new(),
+            open: HashMap::new(),
+            open_all,
+            turns: Vec::new(),
+            rows: Vec::new(),
+            prompts: Vec::new(),
+        }))
     }
 
     /// Items that came after those it has. Returns the number of rows.
@@ -424,7 +458,8 @@ impl ConversationView {
             let start = s.items[t.first().item].seq;
             let folds = t.foldable(&s.items);
             let open = s.open.get(&start).copied().unwrap_or(!t.finished || s.open_all);
-            let kept: Vec<usize> = if folds && !open { t.folded(&s.items).iter().map(|e| e.item).collect() } else { Vec::new() };
+            let kept: Vec<usize> =
+                if folds && !open { t.folded(&s.items).iter().map(|e| e.item).collect() } else { Vec::new() };
             for e in t.prompt.iter().chain(t.body.iter()) {
                 let item = &s.items[e.item];
                 if item.text.to_lowercase().contains(&q) {
@@ -459,7 +494,16 @@ mod tests {
     use super::*;
 
     fn item(seq: u64, role: Role) -> Item {
-        Item { seq, time_ms: seq as i64 * 1000, role, tool: String::new(), text: format!("text {seq}"), detail: None, diff: None, error: false }
+        Item {
+            seq,
+            time_ms: seq as i64 * 1000,
+            role,
+            tool: String::new(),
+            text: format!("text {seq}"),
+            detail: None,
+            diff: None,
+            error: false,
+        }
     }
 
     fn tool(seq: u64, name: &str) -> Item {
@@ -512,8 +556,8 @@ mod tests {
             vec![
                 (Shown, 1, None, false),
                 (Header, 1, None, false),
-                (Shown, 4, None, false), // the notice between a call and its result
-                (Shown, 9, None, false), // the last reply
+                (Shown, 4, None, false),  // the notice between a call and its result
+                (Shown, 9, None, false),  // the last reply
                 (Shown, 10, None, false), // the turn's line
                 (Shown, 11, None, false),
                 (Header, 11, None, true), // running: open
@@ -524,12 +568,18 @@ mod tests {
         assert_eq!(rows[1].key, "turn-1");
         assert_eq!(rows[5].key, "11-1");
         let s = rows[1].summary.clone().unwrap();
-        assert_eq!((s.finished, s.parts.clone(), s.failed, s.worked.as_str()), (true, vec!["1 edit".to_string(), "1 command".to_string()], 1, "9s"));
+        assert_eq!(
+            (s.finished, s.parts.clone(), s.failed, s.worked.as_str()),
+            (true, vec!["1 edit".to_string(), "1 command".to_string()], 1, "9s")
+        );
         assert_eq!(v.prompts().iter().map(|p| p.row).collect::<Vec<_>>(), vec![0, 5]);
         assert_eq!(v.last_prompt_row(), Some(5));
         // opened by hand, every step shows, the call with its result
         assert_eq!(v.set_open(1, true), 12);
-        assert_eq!(v.rows(2, 2).iter().map(|r| (r.item.seq, r.result.as_ref().map(|i| i.seq))).collect::<Vec<_>>(), vec![(2, None), (3, Some(5))]);
+        assert_eq!(
+            v.rows(2, 2).iter().map(|r| (r.item.seq, r.result.as_ref().map(|i| i.seq))).collect::<Vec<_>>(),
+            vec![(2, None), (3, Some(5))]
+        );
         assert_eq!(v.set_open_all(true), 12);
         assert_eq!(v.set_open(1, false), 8);
     }

@@ -184,16 +184,10 @@ struct Serve {
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    tracing_subscriber::fmt()
-        .with_writer(std::io::stderr)
-        .with_ansi(std::io::stderr().is_terminal())
-        .init();
+    tracing_subscriber::fmt().with_writer(std::io::stderr).with_ansi(std::io::stderr().is_terminal()).init();
     match Cli::parse().command {
         Command::Hooks { hook_addr, timeout } => {
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&hooks::settings(hook_addr, timeout))?
-            );
+            println!("{}", serde_json::to_string_pretty(&hooks::settings(hook_addr, timeout))?);
             Ok(())
         }
         Command::Serve(args) => serve(*args).await,
@@ -204,9 +198,7 @@ async fn main() -> Result<()> {
 }
 
 async fn serve(args: Serve) -> Result<()> {
-    let home = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .context("HOME is not set")?;
+    let home = std::env::var_os("HOME").map(PathBuf::from).context("HOME is not set")?;
     let claude_json = match (&args.claude_json, &args.claude_dir) {
         (Some(path), _) => path.clone(),
         (None, Some(dir)) => dir.join(".claude.json"),
@@ -256,9 +248,7 @@ async fn serve(args: Serve) -> Result<()> {
     };
     let usage = args.claude_usage.then(|| node::Usage {
         store: match &args.claude_usage_service {
-            Some(service) => usage::Store::Keychain {
-                service: service.clone(),
-            },
+            Some(service) => usage::Store::Keychain { service: service.clone() },
             None => usage::Store::for_dir(&claude_dir, default_claude_dir),
         },
         url: args.claude_usage_url.clone(),
@@ -266,10 +256,7 @@ async fn serve(args: Serve) -> Result<()> {
     });
     let opts = node::Options {
         hub,
-        name: args
-            .name
-            .or_else(sysinfo::System::host_name)
-            .unwrap_or_else(|| "node".to_string()),
+        name: args.name.or_else(sysinfo::System::host_name).unwrap_or_else(|| "node".to_string()),
         state_dir: args.state_dir.unwrap_or_else(|| home.join(".local/state/saarthi")),
         hook_addr: args.hook_addr,
         claude: args.claude,

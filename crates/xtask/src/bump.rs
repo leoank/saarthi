@@ -54,7 +54,10 @@ mod tests {
     fn the_version_goes_up_and_nothing_else_changes() {
         let text = "[workspace.package]\nversion = \"0.28.10\"\nedition = \"2024\"\n";
         let (from, to) = bumped(text, "0.29.0").unwrap();
-        assert_eq!((from.as_str(), to.as_str()), ("0.28.10", "[workspace.package]\nversion = \"0.29.0\"\nedition = \"2024\"\n"));
+        assert_eq!(
+            (from.as_str(), to.as_str()),
+            ("0.28.10", "[workspace.package]\nversion = \"0.29.0\"\nedition = \"2024\"\n")
+        );
         for bad in ["0.28.10", "0.28.9", "0.29", "0.29.0-rc1", "0.029.0", "0.1000.0", "v0.29.0", ""] {
             assert!(bumped(text, bad).is_err(), "{bad}");
         }

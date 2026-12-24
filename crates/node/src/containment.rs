@@ -335,12 +335,7 @@ pub fn tool_groups(pid: u32) -> Vec<libc::pid_t> {
     let mut i = 0;
     while i < found.len() {
         let parent = found[i];
-        found.extend(
-            sys.processes()
-                .iter()
-                .filter(|(_, p)| p.parent() == Some(parent))
-                .map(|(child, _)| *child),
-        );
+        found.extend(sys.processes().iter().filter(|(_, p)| p.parent() == Some(parent)).map(|(child, _)| *child));
         i += 1;
     }
     // SAFETY: getpgrp and getpgid only read.
@@ -377,9 +372,7 @@ pub fn spawn_seatbelt(
     };
     use mxc_sdk::v1::{self, ContainerRequest, Containment};
 
-    profile
-        .prepare(user_claude)
-        .map_err(|e| format!("preparing the profile's state directory: {e}"))?;
+    profile.prepare(user_claude).map_err(|e| format!("preparing the profile's state directory: {e}"))?;
     let user = std::env::var("USER").unwrap_or_default();
     let upstream = match hub {
         Some(hub) => hub,
@@ -396,11 +389,8 @@ pub fn spawn_seatbelt(
     // getpwuid, which ssh and git need, goes through opendirectoryd (EXP-20261016-rq1407).
     seatbelt.extra_mach_lookups = vec!["com.apple.system.opendirectoryd.libinfo".into()];
     // `exec`, so the process mxc reports and kills is claude, not the shell around it.
-    let command = std::iter::once(program)
-        .chain(args.iter().map(String::as_str))
-        .map(shell_quote)
-        .collect::<Vec<_>>()
-        .join(" ");
+    let command =
+        std::iter::once(program).chain(args.iter().map(String::as_str)).map(shell_quote).collect::<Vec<_>>().join(" ");
     let request = ContainerRequest {
         containment: Containment::Seatbelt(seatbelt),
         filesystem: Some(FilesystemPolicy {
@@ -410,10 +400,7 @@ pub fn spawn_seatbelt(
             ..Default::default()
         }),
         network: Some(NetworkPolicy {
-            egress: Some(NetworkEgressPolicy {
-                default: Some(NetworkAction::Allow),
-                ..Default::default()
-            }),
+            egress: Some(NetworkEgressPolicy { default: Some(NetworkAction::Allow), ..Default::default() }),
             ingress: Some(NetworkIngressPolicy {
                 default: Some(NetworkAction::Deny),
                 host_loopback: Some(NetworkAction::Deny),
@@ -435,9 +422,7 @@ pub fn spawn_seatbelt(
         return Err("the sandbox gave no stdin, stdout or stderr".into());
     };
     let reader = |fd: OwnedFd| -> Result<Box<dyn tokio::io::AsyncRead + Send + Unpin>, String> {
-        Ok(Box::new(
-            tokio::net::unix::pipe::Receiver::from_owned_fd(fd).map_err(|e| format!("a sandbox pipe: {e}"))?,
-        ))
+        Ok(Box::new(tokio::net::unix::pipe::Receiver::from_owned_fd(fd).map_err(|e| format!("a sandbox pipe: {e}"))?))
     };
     let stdin: Box<dyn tokio::io::AsyncWrite + Send + Unpin> = Box::new(
         tokio::net::unix::pipe::Sender::from_owned_fd(stdin).map_err(|e| format!("the sandbox's stdin: {e}"))?,
@@ -520,11 +505,8 @@ backend = "host"
         if cfg!(target_os = "macos") {
             assert!(bad("[profiles.x]\nbackend = \"seatbelt\"\ntoken_file = \"/t\"\n").contains("state_dir"));
             // Without a token file a sandbox loads, and runs only under a token from the hub.
-            let tokenless = Profiles::parse(
-                "[profiles.x]\nbackend = \"seatbelt\"\nstate_dir = \"/s\"\n",
-                home,
-            )
-            .unwrap();
+            let tokenless =
+                Profiles::parse("[profiles.x]\nbackend = \"seatbelt\"\nstate_dir = \"/s\"\n", home).unwrap();
             let x = tokenless.get("x").unwrap().unwrap();
             assert!(x.file_token().unwrap_err().contains("needs a Claude token"));
             let two = "[profiles.a]\nbackend = \"seatbelt\"\nstate_dir = \"/s\"\ntoken_file = \"/t\"\n\
@@ -564,7 +546,8 @@ backend = "host"
         assert_eq!(env["CLAUDE_CONFIG_DIR"], dir.path().join("state/claude").to_string_lossy());
         assert_eq!(env["TMPDIR"], dir.path().join("state/tmp").to_string_lossy());
         assert_eq!(env["TERM"], "xterm", "the profile's environment wins");
-        let (ro, rw, denied) = s.grants(Path::new("/work/repo"), Path::new("/u/.claude"), &[PathBuf::from("/run/node")]);
+        let (ro, rw, denied) =
+            s.grants(Path::new("/work/repo"), Path::new("/u/.claude"), &[PathBuf::from("/run/node")]);
         assert_eq!(ro, ["/nix/store", "/u/.claude/CLAUDE.md"]);
         assert_eq!(rw, [dir.path().join("state").to_string_lossy().into_owned(), "/work/repo".into()]);
         assert_eq!(denied, [CC_SOCKS, "/run/node"]);
@@ -604,12 +587,7 @@ backend = "host"
         let dir = tempfile::tempdir().unwrap();
         let marker = dir.path().join("tool.pid");
         let script = format!("sleep 300 & echo $! > '{}'; wait", marker.display());
-        let child = tokio::process::Command::new("/bin/sh")
-            .arg("-c")
-            .arg(script)
-            .process_group(0)
-            .spawn()
-            .unwrap();
+        let child = tokio::process::Command::new("/bin/sh").arg("-c").arg(script).process_group(0).spawn().unwrap();
         let pid = child.id().unwrap();
         let tool = loop {
             if let Ok(s) = std::fs::read_to_string(&marker)
