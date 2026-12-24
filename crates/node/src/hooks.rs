@@ -1,6 +1,6 @@
 //! The HTTP hook endpoint Claude Code posts every hook event to (EXP-0001). Every event is
 //! recorded and answered with `{}` at once, which leaves Claude's own behaviour unchanged,
-//! except PermissionRequest while a hub is linked: that one is held until a person decides
+//! except PermissionRequest under a hub: that one is held until a person decides
 //! on another device or the hold runs out (`pending`).
 
 use std::net::SocketAddr;
@@ -32,7 +32,8 @@ pub const EVENTS: [&str; 9] = [
     "SessionEnd",
 ];
 
-/// PermissionRequest hooks are held only when someone can resolve them: with a hub link.
+/// PermissionRequest hooks are held only when someone can resolve them: with a hub, and for
+/// a session with a terminal only while the hub is there ([`crate::pending::HUB_AWAY`]).
 #[derive(Clone)]
 pub struct Hold {
     pub pending: Arc<Pending>,
@@ -92,15 +93,14 @@ async fn hook(State(h): State<Hooks>, body: String) -> impl IntoResponse {
             json!({"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": {"behavior": "allow"}}}).to_string()
         }
         ("PermissionRequest", Some(hold)) => {
-            // A spawned session has no terminal to fall through to either (ADR-0034).
-            let duration = if h.sessions.is_wrapped(session_id).await
-                || h.sessions.is_spawned(session_id).await
-            {
+            // A spawned session has no terminal to fall through to (ADR-0034).
+            let terminal = !h.sessions.is_spawned(session_id).await;
+            let duration = if !terminal || h.sessions.is_wrapped(session_id).await {
                 hold.wrapped_duration
             } else {
                 hold.duration
             };
-            hold.pending.hold(&input, duration).await.to_string()
+            hold.pending.hold(&input, duration, terminal).await.to_string()
         }
         ("SessionEnd", Some(hold)) => {
             hold.pending

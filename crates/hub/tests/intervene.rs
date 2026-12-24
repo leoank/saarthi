@@ -238,6 +238,45 @@ async fn an_ignored_request_falls_through_and_a_held_one_survives_a_hub_restart(
     hub.stop();
 }
 
+/// With the hub away nobody can answer but the terminal: a request held for a session there is
+/// let go, and one that comes meanwhile is not held. A spawned session's waits for the hub,
+/// having no terminal.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_terminal_gets_its_dialogs_back_while_the_hub_is_away() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("hub.db");
+    let (hub, addr) = HubProc::start(&db, "127.0.0.1:0");
+    let node = start_node(&addr, "t-node", dir.path(), LONG_HOLD).await;
+    node.sessions.add_spawned("spawned", std::process::id(), "/w", dir.path(), "", "", true).await;
+    let mut c = client(&addr).await;
+    let held = tokio::spawn(post_hook(node.hooks, permission("s1")));
+    let spawned = tokio::spawn(post_hook(node.hooks, permission("spawned")));
+    pending(&mut c, 2).await;
+
+    hub.stop();
+    let released = tokio::time::timeout(Duration::from_secs(15), held).await;
+    assert_eq!(released.expect("still held with the hub away").unwrap(), "{}");
+    let asked = std::time::Instant::now();
+    assert_eq!(post_hook(node.hooks, permission("s1")).await, "{}");
+    assert!(asked.elapsed() < Duration::from_secs(1), "held {:?} with the hub away", asked.elapsed());
+    assert!(!spawned.is_finished(), "a spawned session has no terminal to answer at");
+
+    // Back: only the spawned session's is open, and requests are held again.
+    let (hub, _) = HubProc::start(&db, &addr);
+    let mut c = client(&addr).await;
+    let mut linked = false;
+    while !linked {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        linked = c.list_nodes(req(ListNodesRequest {})).await.unwrap().into_inner().nodes[0].connected;
+    }
+    let open = pending(&mut c, 1).await;
+    assert_eq!(open[0].request.as_ref().unwrap().session_id, "spawned");
+    let again = tokio::spawn(post_hook(node.hooks, permission("s1")));
+    pending(&mut c, 2).await;
+    assert!(!again.is_finished());
+    hub.stop();
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_prompt_reaches_the_sessions_messaging_socket() {
     use tokio::io::AsyncReadExt;

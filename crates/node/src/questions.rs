@@ -191,7 +191,7 @@ fn ask(pending: Arc<Pending>, session: String, id: Value, input: Value) -> Respo
     let (tx, rx) = mpsc::channel::<Result<String, Infallible>>(4);
     tokio::spawn(async move {
         let hook = json!({"session_id": session, "tool_name": QUESTION_TOOL, "tool_input": input});
-        let hold = pending.hold(&hook, HOLD);
+        let hold = pending.hold(&hook, HOLD, false);
         tokio::pin!(hold);
         let mut tick = tokio::time::interval(KEEPALIVE);
         tick.tick().await;

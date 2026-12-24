@@ -91,10 +91,13 @@ pub async fn run(cfg: Config, mut rx: mpsc::Receiver<NodeMessage>, parts: Parts)
         dropped: 0,
     };
     let mut backoff = MIN_BACKOFF;
+    // Down until `stream` has registered.
+    parts.pending.linked(false);
     loop {
         match stream(&cfg, &mut rx, &parts, &commands, &api, &mut buffer, &mut backoff).await {
             Ok(()) => return,
             Err(e) => {
+                parts.pending.linked(false);
                 tracing::warn!(error = %format!("{e:#}"), buffered = buffer.events.len(), "hub link down")
             }
         }
@@ -308,6 +311,7 @@ async fn stream(
     let mut keep = tokio::time::interval(Duration::from_secs(3));
     tracing::info!(node_id = %registered.node_id, resending = buffer.events.len(), "registered with the hub");
     *backoff = MIN_BACKOFF;
+    parts.pending.linked(true);
 
     // What is to go to the hub, in order: the buffer's events first, then whatever the
     // outbox brings. It is sent while the hub's acks are read: a node that resent a large

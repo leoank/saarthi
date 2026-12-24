@@ -577,7 +577,7 @@ mod tests {
         let input = serde_json::json!({"session_id": "s1", "tool_name": "Bash", "tool_input": {}});
         let hold = {
             let pending = pending.clone();
-            tokio::spawn(async move { pending.hold(&input, Duration::from_secs(30)).await })
+            tokio::spawn(async move { pending.hold(&input, Duration::from_secs(30), true).await })
         };
         while pending.snapshot().await.is_empty() {
             tokio::time::sleep(Duration::from_millis(5)).await;

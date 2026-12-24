@@ -725,7 +725,10 @@ phone it is a QR code. Both keys are revocable from the hub.
    within a fraction of a second. No idle timer, no hold-time heuristic. Sessions without the
    wrapper get a fixed hold, long enough for a phone round trip, then release (120 s,
    `--hold-secs`); wrapped sessions hold until a keystroke, at most 540 s
-   (`--wrapped-hold-secs`), below the hook timeout. Deny carries a message the model sees
+   (`--wrapped-hold-secs`), below the hook timeout. Both end when the hub has been gone for
+   10 s, long enough for a link that flaps or a hub that restarts to return, and until it is
+   back a new request goes to the terminal at once; a spawned session has no terminal, so its
+   requests wait for the hub. Deny carries a message the model sees
    ([[EXP-20261019-cqpw0d]]).
 5. The per-hook `timeout` is enforced to the second (default 600 s); on cancel the terminal
    dialog simply stays. The daemon sets a large timeout and relies on the release rule.

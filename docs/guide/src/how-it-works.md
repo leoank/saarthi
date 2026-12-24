@@ -31,7 +31,9 @@ three ways, none of which involve reading the terminal:
 When a permission dialog opens, the hook *waits* for the daemon's answer. The daemon
 holds it while the hub asks you. If you answer on the phone, Claude proceeds. If you
 press a key in the terminal, or nobody answers in time, the daemon lets go and the dialog
-in the terminal works as normal.
+in the terminal works as normal. While the hub cannot be reached nobody could answer, so the
+daemon lets go of what it holds after ten seconds and holds nothing more until the hub is
+back; only a session started from the app, which has no terminal, waits for it.
 
 The daemon also samples the machine's health every 30 seconds and, if you turn it on,
 your Claude rate-limit usage every five minutes.

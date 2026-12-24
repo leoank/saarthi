@@ -1,9 +1,9 @@
 //! PermissionRequest hooks the node holds open while a person decides on another device
 //! (EXP-0001). Claude Code draws its dialog at the same time and queues any keystroke typed
-//! there until the hook returns, so every hold ends one of four ways: a resolution from the
+//! there until the hook returns, so every hold ends one of five ways: a resolution from the
 //! hub, a keystroke at a wrapped terminal, the fixed hold for an unwrapped session running
-//! out, or the session going away. All but the first answer `{}`, which leaves the dialog to
-//! the terminal. AskUserQuestion is held the same way and answered through `updatedInput`
+//! out, the hub gone from a session with a terminal, or the session going away. All but the
+//! first answer `{}`, which leaves the dialog to the terminal. AskUserQuestion is held the same way and answered through `updatedInput`
 //! (EXP-0004).
 
 use std::collections::HashMap;
@@ -14,14 +14,23 @@ use saarthi_proto::event::v1::{
     PendingKind, PendingRequest, ReleaseReason, Resolution, resolution,
 };
 use serde_json::{Value, json};
-use tokio::sync::{Mutex, oneshot};
+use tokio::sync::{Mutex, oneshot, watch};
+use tokio::time::Instant;
 
 use crate::outbox::{Outbox, now_ms};
 
 pub const QUESTION_TOOL: &str = "AskUserQuestion";
 
+/// How long the hub may be gone before the terminals get their dialogs back. A link that flaps
+/// or a hub that restarts is back sooner (the link tries again after 1, 3 and 7 s), so a
+/// request stays answerable on the phone through either; past it a person at the terminal is
+/// kept waiting for nobody.
+pub const HUB_AWAY: Duration = Duration::from_secs(10);
+
 pub struct Pending {
     outbox: Outbox,
+    /// Since when the node has had no link to the hub; None while it has one.
+    unlinked: watch::Sender<Option<Instant>>,
     held: Mutex<HashMap<String, Held>>,
 }
 
@@ -35,12 +44,47 @@ impl Pending {
     pub fn new(outbox: Outbox) -> Arc<Self> {
         Arc::new(Self {
             outbox,
+            unlinked: watch::Sender::new(None),
             held: Mutex::new(HashMap::new()),
         })
     }
 
+    /// The link to the hub came up, or is down: from the first of several failed attempts.
+    pub fn linked(&self, up: bool) {
+        self.unlinked.send_if_modified(|since| {
+            let changed = since.is_none() != up;
+            if changed {
+                *since = (!up).then(Instant::now);
+            }
+            changed
+        });
+    }
+
+    /// Returns once the hub has been gone for [`HUB_AWAY`], now or later.
+    async fn hub_away(&self) {
+        let mut unlinked = self.unlinked.subscribe();
+        loop {
+            let since = *unlinked.borrow_and_update();
+            let away = async {
+                match since {
+                    Some(since) => tokio::time::sleep_until(since + HUB_AWAY).await,
+                    None => std::future::pending().await,
+                }
+            };
+            tokio::select! {
+                _ = away => return,
+                _ = unlinked.changed() => {}
+            }
+        }
+    }
+
     /// Holds a PermissionRequest hook input for at most `hold` and returns the hook's response.
-    pub async fn hold(self: &Arc<Self>, input: &Value, hold: Duration) -> Value {
+    /// With a `terminal` to answer at, it is held only while the hub is there.
+    pub async fn hold(self: &Arc<Self>, input: &Value, hold: Duration, terminal: bool) -> Value {
+        let away = self.unlinked.borrow().is_some_and(|since| since.elapsed() >= HUB_AWAY);
+        if terminal && away {
+            return json!({});
+        }
         let tool_name = input["tool_name"].as_str().unwrap_or_default();
         let request = PendingRequest {
             id: uuid::Uuid::new_v4().simple().to_string(),
@@ -75,7 +119,12 @@ impl Pending {
         };
         let (response, reason) = tokio::select! {
             released = released => released.unwrap_or((json!({}), ReleaseReason::SessionEnded)),
-            _ = tokio::time::sleep(hold) => {
+            _ = async {
+                tokio::select! {
+                    _ = tokio::time::sleep(hold) => {}
+                    _ = self.hub_away(), if terminal => {}
+                }
+            } => {
                 self.held.lock().await.remove(&id);
                 (json!({}), ReleaseReason::Timeout)
             }
@@ -271,7 +320,7 @@ mod tests {
             let pending = pending.clone();
             tokio::spawn(async move {
                 pending
-                    .hold(&permission("s1"), Duration::from_secs(10))
+                    .hold(&permission("s1"), Duration::from_secs(10), true)
                     .await
             })
         };
@@ -301,12 +350,63 @@ mod tests {
         let (outbox, mut rx) = Outbox::new(16);
         let pending = Pending::new(outbox);
         let response = pending
-            .hold(&permission("s1"), Duration::from_millis(50))
+            .hold(&permission("s1"), Duration::from_millis(50), true)
             .await;
         assert_eq!(response, json!({}));
         reported(&mut rx).await;
         assert_eq!(closed(&mut rx).await, ReleaseReason::Timeout);
         assert!(pending.snapshot().await.is_empty());
+    }
+
+    /// A hold as a spawned task, once reported.
+    async fn holding(pending: &Arc<Pending>, rx: &mut tokio::sync::mpsc::Receiver<NodeMessage>, terminal: bool) -> tokio::task::JoinHandle<Value> {
+        let pending = pending.clone();
+        let hold = tokio::spawn(async move { pending.hold(&permission("s1"), Duration::from_secs(120), terminal).await });
+        reported(rx).await;
+        hold
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_terminal_gets_its_dialog_back_once_the_hub_is_away() {
+        let (outbox, mut rx) = Outbox::new(16);
+        let pending = Pending::new(outbox);
+        let start = Instant::now();
+        let bare = holding(&pending, &mut rx, true).await;
+        let spawned = holding(&pending, &mut rx, false).await;
+
+        // A link that flaps lets go of nothing, however often it does.
+        for _ in 0..10 {
+            pending.linked(false);
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            pending.linked(true);
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+        assert!(!bare.is_finished());
+
+        // Gone, through attempts that fail: held no longer than the grace, from the drop on.
+        pending.linked(false);
+        let gone = Instant::now();
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        pending.linked(false);
+        assert_eq!(bare.await.unwrap(), json!({}));
+        assert_eq!(gone.elapsed().as_secs(), HUB_AWAY.as_secs());
+        assert_eq!(closed(&mut rx).await, ReleaseReason::Timeout);
+
+        // Meanwhile one from a terminal is neither held nor reported; one with none is.
+        let asked = Instant::now();
+        assert_eq!(pending.hold(&permission("s1"), Duration::from_secs(120), true).await, json!({}));
+        assert_eq!(asked.elapsed(), Duration::ZERO);
+        assert!(rx.try_recv().is_err());
+        assert!(!spawned.is_finished());
+
+        // Back: held again.
+        pending.linked(true);
+        let again = holding(&pending, &mut rx, true).await;
+        tokio::time::sleep(Duration::from_secs(60)).await;
+        assert!(!again.is_finished());
+        // The spawned session's had its whole hold.
+        spawned.await.unwrap();
+        assert_eq!(start.elapsed().as_secs(), 120);
     }
 
     #[tokio::test]
@@ -317,7 +417,7 @@ mod tests {
             let pending = pending.clone();
             tokio::spawn(async move {
                 pending
-                    .hold(&permission("s1"), Duration::from_secs(10))
+                    .hold(&permission("s1"), Duration::from_secs(10), true)
                     .await
             })
         };
@@ -333,7 +433,7 @@ mod tests {
             let pending = pending.clone();
             tokio::spawn(async move {
                 pending
-                    .hold(&permission("s2"), Duration::from_secs(10))
+                    .hold(&permission("s2"), Duration::from_secs(10), true)
                     .await
             })
         };
@@ -349,7 +449,7 @@ mod tests {
         let pending = Pending::new(outbox);
         let hold = {
             let pending = pending.clone();
-            tokio::spawn(async move { pending.hold(&question(), Duration::from_secs(10)).await })
+            tokio::spawn(async move { pending.hold(&question(), Duration::from_secs(10), true).await })
         };
         let p = reported(&mut rx).await;
         assert_eq!(p.kind(), PendingKind::Question);

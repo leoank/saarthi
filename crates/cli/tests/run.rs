@@ -81,7 +81,7 @@ async fn the_wrapper_types_interrupts_reports_keystrokes_and_kills() {
     let input = serde_json::json!({"session_id": "s1", "tool_name": "Bash", "tool_input": {}});
     let hold = {
         let pending = pending.clone();
-        tokio::spawn(async move { pending.hold(&input, Duration::from_secs(30)).await })
+        tokio::spawn(async move { pending.hold(&input, Duration::from_secs(30), true).await })
     };
     until("the request was held", async || {
         !pending.snapshot().await.is_empty()
