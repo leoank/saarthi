@@ -38,6 +38,7 @@ landed and links the pages with the detail.
 - [x] [[PHS-20261209-gmam6v]] The terminal at parity: saarthi tui with every machine's sessions, history, machines and accounts, sharing the app's logic through the core
 - [ ] [[PHS-20261211-h3gamq]] Confinement on Linux, tool policy rules, a second adapter and Postgres: phase 3's unbuilt scope
 - [ ] [[PHS-20261214-rk9bm8]] Morphing sessions: switching accounts on the fly, forking onto another machine, and tags with per-project statistics
+- [ ] [[PHS-20261224-fy1g33]] The cleanup: ground truth, events v2, control v2, identity, harnesses, confinement, the design system and releases
 
 ## Open questions
 - Idle sessions were reported as missing from the app until the owner typed in them

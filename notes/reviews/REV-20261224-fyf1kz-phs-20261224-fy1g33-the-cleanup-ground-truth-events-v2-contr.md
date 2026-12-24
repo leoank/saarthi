@@ -1,0 +1,21 @@
+---
+id: REV-20261224-fyf1kz
+type: review
+schema_version: 1
+title: "PHS-20261224-fy1g33 The cleanup: ground truth, events v2, control v2, identity, harnesses, confinement, the design system and releases"
+project: PRJ-0001
+target:
+  kind: phase               # branch | range | page | run | experiment | phase
+  ref: PHS-20261224-fy1g33
+base: ee5c77c04973fdc823a27b0510dc87467f52011a
+head: ee5c77c04973fdc823a27b0510dc87467f52011a
+paths: []
+about: []             # the pages it is about: experiments, runs, a project
+status: open              # open | changes_requested | approved | merged | closed
+created: 2026-12-24
+author: agent:claude
+---
+
+## Summary
+
+## Threads

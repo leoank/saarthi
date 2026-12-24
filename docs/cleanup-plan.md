@@ -68,6 +68,11 @@ or by a sub-review whose citation the reviewer spot-checked; **[I]** inferred, n
 | The owner's name | The hub calls its first person `owner`; it is to be `ank`, a setting (section 5.8). |
 | The machine's socket | Any process of the node's user acting as the owner over it is accepted for now, and is to be thought through properly later (5.3; an open question on the project page). |
 | The token files | Read by the cut-over's release and removed in the one after, as section 13 proposes. |
+| One phase page | The whole plan is one `PHS` page with a section per phase, not a page each ([[PHS-20261224-fy1g33]]; said when the building started, 2026-12-24, as are the rows below). |
+| Experiments with the real `claude` | May run on rogue and ghost001, in scratch directories. Neither machine has a working Claude login of its own: only a session under `saarthi run`, on an account the hub holds, reaches the API. |
+| Design work | G1 to G4 beside the main line, in a yajna worktree. Candidates are shown and iterated in the Paper app on rogue, over its MCP server. |
+| A token at the node | Kept, against 1.5's first proposal: sessions must have a way to run while the hub is down, on a manual `claude` login or on a `claude setup-token` token the machine holds and sessions saarthi starts reuse. |
+| A machine's identity | Both ways: the owner's fleet, deployed by neusis, takes it from one agenix secret a machine (`identityFile`); `saarthi join` is for the people the owner onboards. |
 | Waiting on the owner | The agent reports a phase ready and goes on; it does not wait for a push, CI or a deploy (0.1). |
 | Order | Ground truth first, then events and the harness seam, then the API and SDK, identity, harnesses, confinement, release. The design system runs as a parallel session. |
 
@@ -281,9 +286,10 @@ that would.
   ladder in `link::act`.
 - `saarthi agent` (ADR-0085): small and justified where no node runs; wrong as the default.
   Route by what exists: the local socket, else `hub` directly, else the agent.
-- `profile.token_file` and the `Direct` route (a sandbox with no hub): superseded by invites
-  and hub accounts. **Owner's call**; the plan assumes it goes, taking `reqwest` out of the
-  node.
+- `profile.token_file` and the `Direct` route (a sandbox with no hub): the owner keeps them
+  (0.2) as the way to run while the hub is down. They change shape: one token file of the
+  *node's*, served by the node's own API proxy, that any session saarthi starts can use, in a
+  sandbox or not (5.7). The session still holds only a dummy.
 - The stdout sink (`sink.rs`): phase-0 wording, alive for tests. Keep as a test utility only.
 - `docs/HANDOFF.md`: history. Move it under `notes/` with a line in the README.
 - `spikes/`: referenced by run pages and `checks.notebook`; keep.
@@ -824,13 +830,13 @@ saarthi invite person ana --role member          # today's enrolment link, same 
   `ctl admin enrol` does.
 - A `machine` invite is the one that yields two credentials, the node's and its owner's
   client, redeemed together; every other kind yields one.
-- **agenix after this**: the hub's secrets key, the tailnet key it hands out, and the
-  accounts not added from the page. Nothing per machine. **One consequence to confirm with the owner** when phase
-  D is planned: neusis is declarative, and a join is a step by hand that a rebuilt machine
-  must repeat unless its state directory is kept. The plan assumes joins. If that is unwanted
-  for some machines, the node module can also take an `identityFile`, one secret a machine
-  instead of two; that would be an exception to the decision in 0.2 and is the owner's to
-  make.
+- **agenix after this**: the hub's secrets key, the tailnet key it hands out, the
+  accounts not added from the page, and one identity a machine of the owner's fleet. **For a fleet that is
+  declared** the node module also takes an `identityFile` (the owner, 0.2): one secret a
+  machine in place of two, holding what a `machine` invite's redemption yields (the node's
+  credential and its owner's client credential), so a rebuilt machine comes up with no step by
+  hand. `saarthi invite machine --identity` prints that file in place of a link, for `agenix
+  edit`. neusis uses it for every machine; `saarthi join` is for everybody else.
 
 ### 5.3 The local socket
 The machine's node serves the control API on a private unix socket (the state directory,
@@ -940,8 +946,15 @@ The design:
   - `Nodes.List` and `Health`, of itself; `Hello`, which says the hub is away.
 - **What it refuses**, at once and as `Unavailable {needs: hub}`: other nodes, history older
   than what the node holds, search, stats, accounts, admin, drafts, labels (they are the
-  hub's state, with who set each), a fork to another machine, a start that names one of the hub's accounts, and a sandboxed profile whose
-  sessions have no login of their own.
+  hub's state, with who set each), a fork to another machine, a start that names one of the hub's accounts, and a start on a machine with
+  neither a login nor a token of its own.
+- **What a session runs on then** (the owner, 0.2). Two ways, in this order: the token the node
+  holds (`token_file` in the node's config, a `claude setup-token` token), served by the node's
+  own API proxy straight to the provider, so the session holds a dummy as it does under a hub
+  account, and a sandboxed profile works too; else the machine's own `claude` login, for a
+  session on the host. A session under a hub account when the link drops is not moved by
+  itself: `saarthi set <session> --account local` moves it, since an account can change
+  between requests (ADR-0086).
 - **Who may call.** Only the machine's own socket, whose peer is checked to be the node's
   user: that is the machine's owner, and needs no decision from the hub. An app's credential
   cannot be checked without the hub, and a session's own socket (5.4) is governed by
@@ -1366,13 +1379,14 @@ Goal: section 5.
 5. Sessions' own sockets and `SAARTHI_SOCKET` (needs phase F's per-session directory for
    sandboxes; host sessions first).
 6. The embedded node on an app credential; `Node::start` returning its id and client;
-   `machine.rs` behind `daemon`; a cleared environment for host spawns (defect 6); and, if
-   the owner agrees (1.5), `token_file` and the node's `Direct` route removed.
+   `machine.rs` behind `daemon`; a cleared environment for host spawns (defect 6); the
+   node's own `token_file` in place of the profile's, served by its proxy to any session when
+   the hub is away or when a start names `local` (1.5, 5.7).
 7. Multi-person: items 23, 24, 25; sharing; entity removal; the auth layer.
    The owner's name (5.8): `--owner`, the rename at start with its test (a hub with a passkey,
    a stored policy naming the owner and a revoked token, restarted as `ank`), and `owner =
    "ank"` in neusis.
-8. Modules and guide: the node module on a joined state directory; the hub module's
+8. Modules and guide: the node module on a joined state directory or an `identityFile`; the hub module's
    bootstrap options; *Adding a machine*, *Adding an app*, *Adding a person* rewritten, and a short
    *When the hub is away* saying what works and what needs it.
 
@@ -1505,7 +1519,7 @@ Goal: section 8. The session's brief is this section and Appendix C.
    Real screens, not swatches: Compose previews or emulator screenshots for the app, a
    recorded terminal for the TUI, the page itself for the web, side by side, with the type
    candidates (JetBrains Mono today; Commit Mono, Geist Mono, IBM Plex Mono, Monaspace are all
-   OFL) and two motion samples. Publish it as a page the owner can open on the phone.
+   OFL) and two motion samples. Shown and iterated in the Paper app on rogue (0.2), over its MCP server.
 4. **The interview**, after the owner has looked: Appendix C.4's questions, in rounds. Its
    output is an ADR (the system's base, palette with names, type, mark, motion, voice) and a
    one-page story.
@@ -1620,8 +1634,8 @@ and resends from its marks).
    Sessions across it: a spawned session ends with its node, as at any restart today, which
    is why the hour is quiet; a session at a terminal runs on, its hooks unchanged (they are
    Claude Code's), and is found again from the registry.
-5. Each machine joined by invite (`saarthi invite machine`, `saarthi join`), at the owner's
-   pace; the old token works meanwhile.
+5. Each machine given its identity (`saarthi invite machine --identity` into agenix; `saarthi
+   join` for one outside the fleet), at the owner's pace; the old token works meanwhile.
 6. The phone: that release's APK (signed, once H is done), paired by QR.
 7. yajna on the new `saarthi-client` (an ask, Appendix F).
 8. A day of use; then the old secrets are deleted from agenix and the token files' removal
@@ -1665,7 +1679,7 @@ sub-reviews' estimates.
 | `bind_private()`, one `SOCKET_PATH_MAX` (two today, one a literal) | six files | −50 | B |
 | One JSONL helper for six readers and the `"uuid":"` substring scans | `transcript`, `sessions`, `dialog`, `tasks`, `spawner` | −60 | B |
 | `Node::start` (245 lines) into a shared build and `machine.rs` | `node.rs`, `lib.rs` | 0 | D |
-| `token_file` and the `Direct` route removed (owner's call, 1.5) | `claude_api`, `containment` | −90 | D |
+| `token_file` from the profile to the node, one `Direct` route for every session (1.5, 5.7) | `claude_api`, `containment` | 0 | D |
 
 ### A.2 hub
 | Change | Files | Lines | Phase |
@@ -1927,7 +1941,8 @@ Each ask below says which item waits on it and what happens if it does not come.
 **neusis** (edits only; the owner tests and commits)
 - With phase A: the rc2s2 migration and its assertions removed.
 - At the cut-over: the hub's options, with `owner = "ank"`, `account` for `claude_token`, and
-  the key it hands out in invites; nodes by invite; the 19 secrets reduced to the hub's few;
+  the key it hands out in invites; nodes by `identityFile`; the 19 secrets reduced to the hub's few and one a
+  machine;
   the `tailscale cert` timer and the Darwin re-signing stay.
 - With phase F: sandbox profiles for the Linux nodes, in audit first.
 
