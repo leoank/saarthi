@@ -39,7 +39,7 @@ others can be onboarded, in roles.
 | Hub | `hub` | One binary, `saarthi-hub`: both gRPC services, the record, policy, the relay, notifications, the admin page |
 | Node | `node` | `saarthi-node`: the daemon (`serve`), the shell holder (`shells serve`), `hooks`; and a library an app embeds |
 | Command line | `cli` | `saarthi`: `tui`, `ctl`, `run`, `connect`, `cp`, `agent` |
-| Harness | `harness` | What one coding agent is, with no IO: how it is started, what is said to it and what it says, its records and what they mean (ADR-0100). Claude Code is the only one, and nothing uses it yet |
+| Harness | `harness` | What one coding agent is, with no IO: how it is started, what is said to it and what it says, its records and what they mean (ADR-0100). Claude Code is the only one |
 | Shared client logic | `core` | Used by the app through UniFFI and by the TUI directly |
 | Client | `client` | The generated control client with the token on every call; what `core`, `cli` and Rust apps use |
 | Wire | `proto` | The `.proto` files and the Rust generated from them, committed so that no build needs `protoc`; a test holds the two together |
@@ -165,8 +165,8 @@ report.
 
 ## 4. The harness
 
-There is no seam yet: Claude Code's formats are read in the node, the hub, the core and `ctl`.
-`Session.harness` is always `claude-code`.
+`crates/harness` is to be the one place that knows Claude Code's words (ADR-0100). Until it is, its
+formats are read in the node, the hub and `ctl` too. `Session.harness` is always `claude-code`.
 
 ### Events
 
@@ -209,8 +209,8 @@ What the node reads, and what each cost to learn:
   once. The block belongs in the config directory's `settings.json`, as
   SessionStart does not fire from `--settings`; and since 2.1.302 HTTP hooks are skipped for
   SessionStart, so a session is first heard of from the registry or its next hook. The
-  Notification for a dialog comes only after the hook returns, so the PermissionRequest itself
-  is what a push is sent for.
+  Notification for a dialog comes 6 s after it ([[EXP-20261224-n6p7bs]]), so the PermissionRequest
+  itself is what a push is sent for.
 - **The transcript** (`transcript.rs`, [[EXP-20261016-rq1402]]). The JSONL file under
   `projects/`, and the subagents' beside it, are tailed twice a second. The `user`,
   `assistant`, `system` and `attachment` lines that have a uuid go to the hub, since a
@@ -218,7 +218,8 @@ What the node reads, and what each cost to learn:
   `message.id`, as one message is written as several lines. A title given by hand outranks
   Claude Code's own. A resumed or forked session is told by its copied lines.
 - **The session registry**, `sessions/<pid>.json` ([[EXP-20261016-rq1405]]), read every two
-  seconds: sessions that predate the node, pid, idle or busy, and the messaging socket. An
+  seconds: sessions that predate the node, pid, idle, busy or, at a dialog, waiting
+  ([[EXP-20261224-n6p7bs]]), and the messaging socket. An
   entry outlives its process, so the pid is checked. A `-p` session stays `busy` there; its
   state comes from its stream's `result` ([[EXP-20261106-37f79k]]).
 - **The messaging socket** (`prompt.rs`). One JSON line from the same user becomes a user turn,
@@ -423,9 +424,10 @@ seq, or its last lines and older pages, then live.
 **The core** (`crates/core`, ADR-0009, 0083) turns events into what a person reads, once for
 the app and the TUI:
 
-- `conversation.rs`: events to items. The prompt inside a peer banner is unwrapped, slash
-  commands and notices become captions, text injected for the model is dropped, a compaction's
-  summary is an item of its own. The price table behind cost estimates is here.
+- `conversation.rs`: events to items. What a transcript's line means is the harness crate's: the
+  prompt inside a peer banner is unwrapped, slash commands and notices become captions, text injected
+  for the model is dropped, a compaction's summary is an item of its own. The price table behind cost
+  estimates is here.
 - `rows.rs`: the rows to draw. A call sits with its result and a turn folds under a summary.
   Rows are asked for by range, as passing the whole list to Kotlin costs about 150 ms at 5,000
   items ([[EXP-20261209-gmkec8]]).

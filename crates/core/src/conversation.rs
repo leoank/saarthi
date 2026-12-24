@@ -1,35 +1,23 @@
 //! A session's events as a conversation a person reads: what they asked, what Claude said,
-//! thought and did, and what the daemon knows. The transcript carries the conversation;
-//! hooks mostly repeat it and are shown only where they add something (EXP-20261016-rq1402, EXP-20261017-rwda0a).
-//! Every shape Claude Code writes into a user line (slash commands and their output, `!`
-//! shell commands, background-task notices, system reminders, peer messages) is turned into
-//! something readable or dropped, so the client never shows raw markup.
+//! thought and did, and what the daemon knows. What a transcript's line means is the harness's to
+//! say ([`saarthi_harness::claude::facts`]); hooks mostly repeat the transcript and are shown only
+//! where they add something (EXP-20261016-rq1402, EXP-20261017-rwda0a).
 
 use std::collections::BTreeMap;
 
+use saarthi_harness::claude::facts;
+use saarthi_harness::fact::{self, ToolStatus};
 use saarthi_proto::event::v1::{Event, EventSource};
 use serde_json::Value;
 
-/// How much of a tool result, a thinking block or a tool's detail is kept: the client folds
-/// them until tapped, so a screen or two is enough.
-const RESULT_CHARS: usize = 4000;
-const THINKING_CHARS: usize = 2000;
-const DETAIL_CHARS: usize = 4000;
-/// An edit's text, a multi-line shell command (the edit itself when files are written
-/// through heredocs) and the diff of the files a call changed are kept nearly whole: the
-/// app shows their first lines and the rest full screen.
-const EDIT_CHARS: usize = 200_000;
-/// The one-line input of a tool call, nearly whole: a long command is the call itself, and
-/// a client folds it to its first lines until opened (it was cut at 200 characters, which
-/// hid the rest of a long `git commit -m` for good).
-const HEADLINE_CHARS: usize = 4000;
 /// How [`items`] turns events into items. The app keeps the items it has converted on disk
 /// and streams only the events after them, so raise this whenever an event would now become
 /// different items: the app drops a session's cache written under another number and reads
 /// the session again. 2: a compaction's summary is its own item, no longer a prompt. 3: a tool
 /// call's headline is kept whole, no longer cut at 200 characters. 4: an AskUserQuestion's
-/// detail is its questions with their options, as JSON.
-pub const ITEMS_VERSION: u32 = 4;
+/// detail is its questions with their options, as JSON. 5: that JSON is no longer cut at 4,000
+/// characters.
+pub const ITEMS_VERSION: u32 = 5;
 
 #[derive(Debug, Clone, PartialEq, uniffi::Enum)]
 pub enum Role {
@@ -223,9 +211,6 @@ impl Conversation {
 
     /// The items one event shows as, with the turn and usage state applied.
     pub fn push(&mut self, e: &Event) -> Vec<Item> {
-        if e.source() == EventSource::Transcript {
-            self.note_model(&e.kind, &e.payload_json);
-        }
         if self.unsettled && e.source() != EventSource::Daemon {
             self.unsettled = false;
             self.turn_start = self.totals.clone();
@@ -259,9 +244,10 @@ impl Conversation {
             }
             return Vec::new();
         }
-        if e.source() == EventSource::Transcript && e.kind == "system" {
+        if e.source() == EventSource::Transcript {
             let v: Value = serde_json::from_str(&e.payload_json).unwrap_or_default();
-            if v["subtype"] == "turn_duration" {
+            self.note_model(&e.kind, &v);
+            if e.kind == "system" && v["subtype"] == "turn_duration" {
                 let ms = v["durationMs"].as_u64().unwrap_or(0);
                 let spent: Vec<ModelTotals> = self
                     .totals
@@ -272,7 +258,7 @@ impl Conversation {
                 self.turn_start = self.totals.clone();
                 return vec![Item {
                     seq: e.seq,
-                    time_ms: written(&v).unwrap_or(e.time_ms),
+                    time_ms: facts::written(&v).unwrap_or(e.time_ms),
                     role: Role::Turn,
                     tool: String::new(),
                     text: turn_line(ms, &spent),
@@ -281,6 +267,7 @@ impl Conversation {
                     error: false,
                 }];
             }
+            return line_items(e, &v);
         }
         items(e)
     }
@@ -290,55 +277,14 @@ impl Conversation {
         self.context.take()
     }
 
-    /// Keeps the model and effort a transcript line names: a reply's, or a `/model` or
-    /// `/effort` command's answer, which comes before the next reply.
-    fn note_model(&mut self, kind: &str, payload: &str) {
-        let current = self.model.clone().unwrap_or(ModelInUse { label: String::new(), effort: String::new() });
-        let next = match kind {
-            "assistant" => {
-                let v: Value = serde_json::from_str(payload).unwrap_or_default();
-                let id = v["message"]["model"].as_str().unwrap_or_default();
-                if id.is_empty() || id.starts_with('<') {
-                    return;
-                }
-                ModelInUse {
-                    label: model_label(id),
-                    effort: v["effort"].as_str().map(str::to_string).unwrap_or(current.effort),
-                }
-            }
-            _ if payload.contains("<local-command-stdout>Set model to ")
-                || payload.contains("<local-command-stdout>Set effort level to ") =>
-            {
-                let after = |marker: &str| {
-                    payload.split(marker).nth(1).map(|rest| {
-                        rest.split(['<', '(', ':', '\\', '"'])
-                            .next()
-                            .unwrap_or_default()
-                            .split(" and ")
-                            .next()
-                            .unwrap_or_default()
-                            .trim()
-                            .to_string()
-                    })
-                };
-                // "Set model to `sonnet (claude-sonnet-5-5)`": the id in brackets when there is one.
-                let set = payload.split("Set model to ").nth(1).map(|rest| {
-                    match rest.split("(claude-").nth(1).and_then(|r| r.split([')', '`']).next()) {
-                        Some(id) => model_label(&format!("claude-{id}")),
-                        None => after("Set model to ").unwrap_or_default().trim_matches('`').to_string(),
-                    }
-                });
-                ModelInUse {
-                    label: set.filter(|l| !l.is_empty()).unwrap_or(current.label),
-                    effort: after("Set effort level to ")
-                        .map(|e| e.to_lowercase())
-                        .filter(|e| !e.is_empty())
-                        .unwrap_or(current.effort),
-                }
-            }
-            _ => return,
-        };
-        self.model = Some(next);
+    /// Keeps the model and effort a transcript line names.
+    fn note_model(&mut self, kind: &str, line: &Value) {
+        let Some((id, effort)) = facts::model(kind, line) else { return };
+        let current = self.model.take().unwrap_or(ModelInUse { label: String::new(), effort: String::new() });
+        self.model = Some(ModelInUse {
+            label: id.map(|id| model_label(&id)).unwrap_or(current.label),
+            effort: effort.unwrap_or(current.effort),
+        });
     }
 
     /// The model and effort, when they changed since the last call.
@@ -436,224 +382,57 @@ pub struct Item {
     pub error: bool,
 }
 
-/// When Claude Code wrote a transcript line, from its own `timestamp`; the event's time is
-/// when the node read it, which after a restart is when it read the transcript again.
-fn written(v: &Value) -> Option<i64> {
-    let t: jiff::Timestamp = v["timestamp"].as_str()?.parse().ok()?;
-    Some(t.as_millisecond())
-}
-
 /// The items one event shows as; most events show as none or one.
 pub fn items(e: &Event) -> Vec<Item> {
     let v: Value = serde_json::from_str(&e.payload_json).unwrap_or_default();
-    let time_ms = written(&v).unwrap_or(e.time_ms);
-    let item = |role, text: String| Item {
-        seq: e.seq,
-        time_ms,
-        role,
-        tool: String::new(),
-        text,
-        detail: None,
-        diff: None,
-        error: false,
-    };
-    let mut out = Vec::new();
-    match e.source() {
-        EventSource::Transcript => match e.kind.as_str() {
-            // Written as the person's turn, but Claude Code's own summary for itself.
-            "user" if v["isCompactSummary"].as_bool().unwrap_or(false) => {
-                let summary = match &v["message"]["content"] {
-                    Value::String(s) => s.clone(),
-                    Value::Array(blocks) => blocks.iter().map(|b| text(&b["text"])).collect::<Vec<_>>().join("\n\n"),
-                    _ => String::new(),
-                };
-                out.push(item(Role::Compaction, summary.trim().to_string()));
-            }
-            "user" => {
-                let meta = v["isMeta"].as_bool().unwrap_or(false);
-                match &v["message"]["content"] {
-                    Value::String(s) => out.extend(user_text(s, meta).map(|(r, t)| item(r, t))),
-                    Value::Array(blocks) => {
-                        for b in blocks {
-                            match b["type"].as_str() {
-                                Some("text") => out.extend(user_text(&text(&b["text"]), meta).map(|(r, t)| item(r, t))),
-                                Some("tool_result") => {
-                                    let mut i = item(Role::ToolResult, clip(&result_text(&b["content"]), RESULT_CHARS));
-                                    i.error = b["is_error"].as_bool().unwrap_or(false);
-                                    i.diff = changed_files(&v["toolUseResult"]);
-                                    out.push(i);
-                                }
-                                _ => {}
-                            }
-                        }
-                    }
-                    _ => {}
-                }
-            }
-            "assistant" => {
-                for b in v["message"]["content"].as_array().into_iter().flatten() {
-                    match b["type"].as_str() {
-                        Some("text") if !text(&b["text"]).trim().is_empty() => {
-                            out.push(item(Role::Assistant, text(&b["text"])))
-                        }
-                        Some("thinking") if !text(&b["thinking"]).trim().is_empty() => {
-                            out.push(item(Role::Thinking, clip(text(&b["thinking"]).trim(), THINKING_CHARS)))
-                        }
-                        Some("tool_use") => {
-                            let (name, headline, detail) = tool_use(b);
-                            let mut i = item(Role::Tool, headline);
-                            i.tool = name;
-                            i.detail = detail;
-                            out.push(i);
-                        }
-                        _ => {}
-                    }
-                }
-            }
-            "system" => {
-                let content = v["content"].as_str().unwrap_or_default();
-                match v["subtype"].as_str().unwrap_or_default() {
-                    "local_command" => out.extend(slash_command(content).map(|t| item(Role::System, t))),
-                    "compact_boundary" => out.push(item(Role::System, "Conversation compacted".into())),
-                    // Summaries written for Claude's own use after an absence.
-                    "away_summary" => {}
-                    _ if !content.is_empty() => out.push(item(Role::System, content.to_string())),
-                    _ => {}
-                }
-            }
-            _ => {}
-        },
-        EventSource::Hook if e.kind == "Notification" => {
+    match (e.source(), e.kind.as_str()) {
+        (EventSource::Transcript, _) => line_items(e, &v),
+        (EventSource::Hook, "Notification") => {
             // A permission prompt shows as the pending card and an idle prompt as the
             // session's state; the other notifications (auth, elicitation) are news.
             let routine = matches!(v["notification_type"].as_str(), Some("permission_prompt" | "idle_prompt"));
-            if let Some(m) = v["message"].as_str().filter(|_| !routine) {
-                out.push(item(Role::System, m.to_string()));
-            }
+            let news = v["message"].as_str().filter(|_| !routine);
+            news.map(|m| said(e, e.time_ms, Role::System, m.to_string())).into_iter().collect()
         }
-        EventSource::Daemon => match e.kind.as_str() {
-            "interrupted" => out.push(item(Role::Daemon, "Interrupted".into())),
-            "killed" => out.push(item(Role::Daemon, "Killed".into())),
-            _ => {}
-        },
-        _ => {}
+        (EventSource::Daemon, "interrupted") => vec![said(e, e.time_ms, Role::Daemon, "Interrupted".into())],
+        (EventSource::Daemon, "killed") => vec![said(e, e.time_ms, Role::Daemon, "Killed".into())],
+        _ => Vec::new(),
     }
-    out
 }
 
-/// A user line's text as the person should see it, or nothing. Claude Code writes several
-/// things into user lines besides what was typed.
-fn user_text(s: &str, meta: bool) -> Option<(Role, String)> {
-    const PEER: &str = "Another Claude session sent a message:\n";
-    if let Some(rest) = s.strip_prefix(PEER) {
-        // A prompt sent over the messaging socket (ADR-0014), followed by a paragraph of
-        // advice to the model; the person reads only what they sent.
-        let sent = rest.split("\n\nThis came from another Claude session").next().unwrap_or(rest).trim_end();
-        return Some((Role::User, sent.to_string()));
-    }
-    if meta {
-        // Skill bodies, hook output and other text injected for the model.
-        return None;
-    }
-    let t = s.trim_start();
-    if let Some(inner) = tagged(t, "task-notification") {
-        let summary = tagged(inner, "summary").map(str::trim).filter(|x| !x.is_empty());
-        return Some((
-            Role::System,
-            match summary {
-                Some(x) => format!("Background task: {x}"),
-                None => "A background task finished".into(),
-            },
-        ));
-    }
-    if t.starts_with("<command-name>") {
-        return slash_command(t).map(|c| (Role::System, c));
-    }
-    // A command that prompts the model (a plugin's or the person's own, such as
-    // `/yajna:project <brief>`) is written message first: it is what the person typed.
-    if t.starts_with("<command-message>") {
-        return slash_command(t).map(|c| (Role::User, c));
-    }
-    if let Some(inner) = tagged(t, "local-command-stdout") {
-        let shown = strip_ansi(inner.trim());
-        return (!shown.is_empty() && shown != "(no content)").then(|| (Role::ToolResult, clip(&shown, RESULT_CHARS)));
-    }
-    if t.starts_with("<local-command-caveat>") || t.starts_with("<system-reminder>") {
-        return None;
-    }
-    if let Some(cmd) = tagged(t, "bash-input") {
-        return Some((Role::User, format!("! {}", cmd.trim())));
-    }
-    if t.starts_with("<bash-stdout>") {
-        let out = tagged(t, "bash-stdout").unwrap_or_default().trim();
-        let err = tagged(t, "bash-stderr").unwrap_or_default().trim();
-        let shown = [out, err].iter().filter(|x| !x.is_empty()).copied().collect::<Vec<_>>().join("\n");
-        return (!shown.is_empty()).then(|| (Role::ToolResult, clip(&shown, RESULT_CHARS)));
-    }
-    if t.starts_with("[Request interrupted by user") {
-        return Some((Role::System, "Interrupted".into()));
-    }
-    // Reminders can be appended to what was typed; the person's words stay.
-    let own = without_tagged(s, "system-reminder");
-    let own = own.trim();
-    (!own.is_empty()).then(|| (Role::User, own.to_string()))
+fn said(e: &Event, time_ms: i64, role: Role, text: String) -> Item {
+    Item { seq: e.seq, time_ms, role, tool: String::new(), text, detail: None, diff: None, error: false }
 }
 
-/// "/compact", "/model haiku": a slash command typed at the terminal.
-fn slash_command(s: &str) -> Option<String> {
-    let name = tagged(s, "command-name")?.trim();
-    let args = tagged(s, "command-args").map(str::trim).unwrap_or_default();
-    Some(if args.is_empty() { name.to_string() } else { format!("{name} {args}") })
-}
-
-/// The text inside `<tag>…</tag>` when `s` starts with the opening tag.
-fn tagged<'a>(s: &'a str, tag: &str) -> Option<&'a str> {
-    let open = format!("<{tag}>");
-    let close = format!("</{tag}>");
-    let start = s.find(&open)? + open.len();
-    let end = s[start..].find(&close).map(|i| start + i).unwrap_or(s.len());
-    Some(&s[start..end])
-}
-
-/// `s` with every `<tag>…</tag>` block removed.
-fn without_tagged(s: &str, tag: &str) -> String {
-    let open = format!("<{tag}>");
-    let close = format!("</{tag}>");
-    let mut out = String::new();
-    let mut rest = s;
-    while let Some(i) = rest.find(&open) {
-        out.push_str(&rest[..i]);
-        rest = match rest[i..].find(&close) {
-            Some(j) => &rest[i + j + close.len()..],
-            None => "",
+/// The items of a transcript's line, a call and its result apart as the rows want them. The time is when
+/// Claude Code wrote it; the event's is when the node read it, which after a restart is late.
+fn line_items(e: &Event, line: &Value) -> Vec<Item> {
+    let time_ms = facts::written(line).unwrap_or(e.time_ms);
+    let item = |i: fact::Item| {
+        let role = match i.role {
+            fact::Role::User => Role::User,
+            fact::Role::Assistant => Role::Assistant,
+            fact::Role::Thinking => Role::Thinking,
+            fact::Role::Tool => Role::Tool,
+            fact::Role::Notice => Role::System,
+            fact::Role::Summary => Role::Compaction,
+            fact::Role::Output => Role::ToolResult,
         };
-    }
-    out.push_str(rest);
-    out
-}
-
-fn strip_ansi(s: &str) -> String {
-    let mut out = String::new();
-    let mut chars = s.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c == '\u{1b}' {
-            if chars.peek() == Some(&'[') {
-                chars.next();
-                while let Some(&n) = chars.peek() {
-                    chars.next();
-                    if n.is_ascii_alphabetic() {
-                        break;
-                    }
-                }
+        match i.tool {
+            None => said(e, time_ms, role, i.text),
+            Some(t) if t.status == ToolStatus::Running => {
+                Item { tool: t.name, detail: t.detail, ..said(e, time_ms, role, t.input) }
             }
-            continue;
+            Some(t) => Item {
+                diff: t.diff,
+                error: t.status == ToolStatus::Failed,
+                ..said(e, time_ms, Role::ToolResult, t.output.unwrap_or_default())
+            },
         }
-        out.push(c);
-    }
-    out
+    };
+    facts::items(&e.kind, &e.line_id, line).into_iter().map(item).collect()
 }
 
-/// A tool call as (short name, the one input a person cares about, the rest worth a look).
 /// The answers in an AskUserQuestion's result, as Claude Code writes them: `User has
 /// answered your questions: "question"="answer", "question"="answer". ...`; (question,
 /// answer) pairs, an answer of several picks joined by ", ".
@@ -680,138 +459,6 @@ pub fn question_answers(result: &str) -> Vec<(String, String)> {
     out
 }
 
-pub fn tool_use(block: &Value) -> (String, String, Option<String>) {
-    let full = block["name"].as_str().unwrap_or("tool");
-    // MCP tools are `mcp__<server>__<tool>`; the tool's own name is enough.
-    let name = full.rsplit("__").next().unwrap_or(full).to_string();
-    let input = &block["input"];
-    let s = |k: &str| input[k].as_str().map(str::to_string);
-    let (headline, detail) = match full {
-        // A command of several lines (a heredoc, a script) is shown whole: it is often the
-        // file being written, which the terminal shows and the first line hides.
-        "Bash" => {
-            let command = s("command").unwrap_or_default();
-            let detail =
-                if command.trim().contains('\n') { Some(command.trim_end().to_string()) } else { s("description") };
-            (Some(command), detail)
-        }
-        "Edit" => {
-            (s("file_path"), Some(diff(&s("old_string").unwrap_or_default(), &s("new_string").unwrap_or_default())))
-        }
-        "Write" | "NotebookEdit" => (s("file_path"), s("content").or_else(|| s("new_source")).map(|c| diff("", &c))),
-        "Read" => (s("file_path"), None),
-        "Glob" | "Grep" => (
-            s("pattern").map(|p| match s("path") {
-                Some(path) => format!("{p} in {path}"),
-                None => p,
-            }),
-            None,
-        ),
-        "WebFetch" => (s("url"), s("prompt")),
-        "WebSearch" => (s("query"), None),
-        "Agent" => (s("description"), s("prompt")),
-        // Its questions as asked (phase PHS-20261214-rk9bm8 items 25 and 26), `{"questions":
-        // [...]}` for `lists::questions_of`: clients draw them with their options, and the TUI
-        // answers one still open from them.
-        "AskUserQuestion" => (
-            input["questions"][0]["question"].as_str().map(str::to_string),
-            input["questions"].is_array().then(|| serde_json::json!({ "questions": input["questions"] }).to_string()),
-        ),
-        "Skill" => (s("skill"), s("args")),
-        "SendMessage" => (s("summary").or_else(|| s("message")), s("message")),
-        "TodoWrite" => {
-            let todos = input["todos"].as_array().map(|t| t.len()).unwrap_or(0);
-            let list = input["todos"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|t| {
-                    let mark = match t["status"].as_str() {
-                        Some("completed") => "[x]",
-                        Some("in_progress") => "[~]",
-                        _ => "[ ]",
-                    };
-                    t["content"].as_str().map(|c| format!("{mark} {c}"))
-                })
-                .collect::<Vec<_>>()
-                .join("\n");
-            (Some(format!("{todos} todos")), Some(list))
-        }
-        _ => {
-            // Any other tool: its first string input, the rest as detail.
-            let first = ["command", "file_path", "url", "pattern", "query", "description", "prompt", "task_id"]
-                .iter()
-                .find_map(|k| s(k))
-                .or_else(|| input.as_object().into_iter().flatten().find_map(|(_, v)| v.as_str().map(str::to_string)));
-            let detail = match input {
-                Value::Object(m) if m.len() > 1 => serde_json::to_string_pretty(input).ok(),
-                _ => None,
-            };
-            (first, detail)
-        }
-    };
-    let headline =
-        headline.map(|h| clip(h.lines().next().unwrap_or_default().trim(), HEADLINE_CHARS)).unwrap_or_default();
-    let keep = match full {
-        "Bash" | "Edit" | "Write" | "NotebookEdit" => EDIT_CHARS,
-        _ => DETAIL_CHARS,
-    };
-    let detail = detail.map(|d| clip(&d, keep)).filter(|d| !d.trim().is_empty());
-    (name, headline, detail)
-}
-
-/// Removed lines with "- ", added lines with "+ ", as the terminal shows an edit.
-fn diff(old: &str, new: &str) -> String {
-    let mut out = Vec::new();
-    for l in old.trim_end().lines() {
-        out.push(format!("- {l}"));
-    }
-    for l in new.trim_end().lines() {
-        out.push(format!("+ {l}"));
-    }
-    out.join("\n")
-}
-
-/// The diff Claude Code attaches to a tool result for the files the call changed: a Bash
-/// command's `bashEditDiff` (several files, with `moreFiles` left out) or an edit's
-/// `structuredPatch` for its `filePath`. The terminal renders this; so does the app.
-pub fn changed_files(result: &Value) -> Option<String> {
-    let mut out = String::new();
-    if let Some(files) = result["bashEditDiff"]["files"].as_array() {
-        for f in files {
-            push_file(&mut out, f["filePath"].as_str().unwrap_or("?"), &f["hunks"]);
-        }
-        if let Some(more) = result["bashEditDiff"]["moreFiles"].as_u64().filter(|m| *m > 0) {
-            out.push_str(&format!("… {more} more files\n"));
-        }
-    } else if result["structuredPatch"].is_array() {
-        push_file(&mut out, result["filePath"].as_str().unwrap_or("?"), &result["structuredPatch"]);
-    }
-    let out = out.trim_end();
-    (!out.is_empty()).then(|| clip(out, EDIT_CHARS))
-}
-
-fn push_file(out: &mut String, path: &str, hunks: &Value) {
-    let hunks = hunks.as_array().into_iter().flatten().collect::<Vec<_>>();
-    if hunks.is_empty() {
-        return;
-    }
-    out.push_str(&format!("=== {path}\n"));
-    for h in hunks {
-        out.push_str(&format!(
-            "@@ -{},{} +{},{} @@\n",
-            h["oldStart"].as_u64().unwrap_or(0),
-            h["oldLines"].as_u64().unwrap_or(0),
-            h["newStart"].as_u64().unwrap_or(0),
-            h["newLines"].as_u64().unwrap_or(0)
-        ));
-        for l in h["lines"].as_array().into_iter().flatten() {
-            out.push_str(l.as_str().unwrap_or_default());
-            out.push('\n');
-        }
-    }
-}
-
 /// The input a person decides on: a command, a path, a URL, a pattern or a question.
 pub fn key_input(input: &Value) -> Option<String> {
     ["command", "file_path", "url", "pattern", "description"]
@@ -819,35 +466,6 @@ pub fn key_input(input: &Value) -> Option<String> {
         .find_map(|k| input[k].as_str())
         .map(str::to_string)
         .or_else(|| input["questions"][0]["question"].as_str().map(str::to_string))
-}
-
-fn text(v: &Value) -> String {
-    v.as_str().unwrap_or_default().to_string()
-}
-
-/// A tool result's text; images and tool definitions are named, not shown.
-fn result_text(content: &Value) -> String {
-    match content {
-        Value::String(s) => s.clone(),
-        Value::Array(parts) => parts
-            .iter()
-            .filter_map(|p| match p["type"].as_str() {
-                Some("text") => p["text"].as_str().map(str::to_string),
-                Some("image") => Some("[image]".to_string()),
-                Some("tool_reference") => p["tool_name"].as_str().map(|n| format!("[tool {n} loaded]")),
-                _ => None,
-            })
-            .collect::<Vec<_>>()
-            .join("\n"),
-        _ => String::new(),
-    }
-}
-
-fn clip(s: &str, max: usize) -> String {
-    match s.char_indices().nth(max) {
-        Some((i, _)) => format!("{}…", &s[..i]),
-        None => s.to_string(),
-    }
 }
 
 #[cfg(test)]
@@ -892,6 +510,15 @@ mod tests {
         assert_eq!(items(&e)[0].time_ms, 9);
     }
 
+    /// A call as it shows: its short name, its one line and its detail.
+    fn tool_use(block: &Value) -> (String, String, Option<String>) {
+        let mut block = block.clone();
+        block["type"] = "tool_use".into();
+        let line = serde_json::json!({"message": {"content": [block]}});
+        let i = items(&event(EventSource::Transcript, "assistant", line)).remove(0);
+        (i.tool, i.text, i.detail)
+    }
+
     #[test]
     fn transcript_lines_become_a_conversation() {
         assert_eq!(shown(user("run the tests".into())), [(Role::User, "run the tests".into())]);
@@ -924,7 +551,7 @@ mod tests {
         let write = tool_use(&serde_json::json!({"name": "Write", "input": {"file_path": "a", "content": long}}));
         assert_eq!(write.2.unwrap().lines().count(), 2000);
         let other = tool_use(&serde_json::json!({"name": "Agent", "input": {"description": "d", "prompt": long}}));
-        assert_eq!(other.2.unwrap().chars().count(), DETAIL_CHARS + 1);
+        assert_eq!(other.2.unwrap().chars().count(), 4001);
         // a long one-line command is kept whole
         let long = format!("git commit -m \"{}\"", "x".repeat(600));
         let (_, headline, _) = tool_use(&serde_json::json!({"name": "Bash", "input": {"command": long.clone()}}));
@@ -933,7 +560,7 @@ mod tests {
         let r = super::items(&result);
         assert_eq!(r[0].role, Role::ToolResult);
         assert!(r[0].error);
-        assert_eq!(r[0].text.chars().count(), RESULT_CHARS + 1);
+        assert_eq!(r[0].text.chars().count(), 4001);
     }
 
     #[test]
@@ -984,6 +611,12 @@ mod tests {
             (qs.len(), qs[0].header.as_str(), qs[0].options.len(), qs[1].multi_select),
             (2, "Principal", 2, true)
         );
+        // however long, as one cut short is no JSON (it was at 4,000 characters)
+        let options: Vec<Value> =
+            (0..4).map(|n| serde_json::json!({"label": format!("{n}"), "description": "d".repeat(1500)})).collect();
+        let (.., detail) =
+            call("AskUserQuestion", serde_json::json!({"questions": [{"question": "Which?", "options": options}]}));
+        assert_eq!(crate::lists::questions_of(detail.as_deref().unwrap())[0].options.len(), 4);
         assert_eq!(
             question_answers(
                 r#"User has answered your questions: "Who decides?"="This machine", "Which backends?"="tailnet, iroh". You can now continue."#
@@ -1127,6 +760,11 @@ mod tests {
         c.take_model();
         c.push(&line("system", serde_json::json!({"type": "system", "content": "<local-command-stdout>Set effort level to low: this session only</local-command-stdout>"})));
         assert_eq!(c.take_model(), Some(ModelInUse { label: "Sonnet 5.5".into(), effort: "low".into() }));
+        // Another session's words quoted in a tool's result are not this one's switch.
+        let quoted = "<local-command-stdout>Set model to Opus 5.5 and saved as your default</local-command-stdout>";
+        let result = serde_json::json!([{"type": "tool_result", "tool_use_id": "t", "content": quoted}]);
+        c.push(&line("user", serde_json::json!({"type": "user", "message": {"content": result}})));
+        assert_eq!(c.take_model(), None);
         // A synthetic reply (an error) names no model.
         c.push(&line(
             "assistant",
