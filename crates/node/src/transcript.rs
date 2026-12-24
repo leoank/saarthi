@@ -86,9 +86,9 @@ impl TailState {
         }
     }
 
-    /// The node drives the session from now on.
-    pub fn drive(&mut self) {
-        self.turns.drive(now_ms());
+    /// The node drives the session from `now` on.
+    pub fn drive(&mut self, now: i64) {
+        self.turns.drive(now);
     }
 }
 
