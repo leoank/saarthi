@@ -37,7 +37,9 @@ plan's.
 - [x] A4. The version from one place: `xtask bump`, with a flake check
   Built in e9116d2.
 - [ ] A5. CI on every push, `fmt` and `clippy` in the check, waits on events in place of fixed sleeps
-- [ ] A6. `.envrc`, `.gitignore`, the generated proto code committed, every crate `publish = false`
+- [x] A6. `.envrc`, `.gitignore`, the generated proto code committed, every crate `publish = false`
+  Built in 8a7d8d4: a test writes the generated code again and fails where it differs.
+  saarthi-client builds with no protoc.
 - [ ] A7. EXP-A1, the shared tailnet crate; defect 12; its ADR and the note to sandhi
 - [ ] A8. The record: `docs/architecture.md` rewritten, the guide, the ADR index, the experiment ids in comments, the list for the owner
 - [x] A9. EXP-A2, the fork on real machines; defects 15, 16 and 17; its ADR
