@@ -11,10 +11,11 @@ use super::Spawner;
 use crate::containment::Profile;
 
 impl Spawner {
-    /// Continues the finished session `id` headless in its directory `cwd`, in place: the
-    /// same id and transcript, its context kept (EXP-20261106-62st4b). Refused while the
-    /// session runs, and when this node has no transcript of it there. It runs under the
-    /// profile whose config directory holds its transcript, so a sandboxed session stays one.
+    /// Continues the finished session `id` headless in the directory its transcript belongs to,
+    /// where claude looks for it, or, that gone, in `cwd`, where it was last. In place: the same
+    /// id and transcript, its context kept (EXP-20261106-62st4b). Refused while the session runs,
+    /// and when neither this node nor the hub has a transcript of it. It runs under the profile
+    /// whose config directory holds its transcript, so a sandboxed session stays one.
     ///
     /// The hub names the last line it holds (`last_line_id`, ADR-0066): a transcript here that
     /// lacks it catches up from the hub's copy, or, when the two diverged, the session forks
@@ -37,7 +38,13 @@ impl Spawner {
         if self.sessions.is_live(id).await || self.procs.lock().await.contains_key(id) {
             return Err("the session is still running".into());
         }
-        let dir = self.allowed(cwd, false)?;
+        let own = self.belongs_here(cwd, id).await.and_then(|(path, own)| {
+            let own = self.allowed(&own, false).ok()?;
+            // Where claude would find it, and no other.
+            let name = crate::fork::project(self.sessions.harness().records()?, &own.to_string_lossy());
+            path.parent()?.ends_with(name).then_some(own)
+        });
+        let dir = own.map_or_else(|| self.allowed(cwd, false), Ok)?;
         let has = |claude_dir: &Path| crate::sessions::transcript_path(claude_dir, &dir.to_string_lossy(), id).exists();
         let local = if has(self.sessions.claude_dir()) {
             Some(None)
@@ -84,15 +91,23 @@ impl Spawner {
     /// memory, and the last line of its transcript that the hub is sent, by its uuid, to wait for
     /// (ADR-0096); that is empty when this node has no transcript of it.
     pub async fn for_a_fork(&self, id: &str, cwd: &str) -> (Vec<saarthi_proto::node::v1::MemoryFile>, String) {
-        let harness = self.sessions.harness();
-        let (Some(path), Some(records)) = (self.transcript_here(cwd, id).await, harness.records()) else {
+        let Some((path, own)) = self.belongs_here(cwd, id).await else {
             return (self.read_memory(cwd), String::new());
         };
+        let last = |r| crate::transcript::last_kept(r, &path).ok();
+        (self.read_memory(&own), self.sessions.harness().records().and_then(last).unwrap_or_default())
+    }
+
+    /// The transcript of session `id`, last in `cwd`, if this node has it, and the directory it
+    /// belongs to, `cwd` when its lines name none.
+    async fn belongs_here(&self, cwd: &str, id: &str) -> Option<(PathBuf, String)> {
+        let path = self.transcript_here(cwd, id).await?;
+        let records = self.sessions.harness().records()?;
         let project = path.parent().and_then(|d| d.file_name()).unwrap_or_default().to_string_lossy().into_owned();
         let lines = std::fs::File::open(&path).map(std::io::BufReader::new).ok();
         let lines = lines.into_iter().flat_map(|f| std::io::BufRead::lines(f).map_while(Result::ok));
         let own = crate::fork::own_dir(records, lines, &project).unwrap_or_else(|| cwd.to_string());
-        (self.read_memory(&own), crate::transcript::last_kept(records, &path).unwrap_or_default())
+        Some((path, own))
     }
 
     /// The project memory of the directory `cwd`, from the config directory a session there

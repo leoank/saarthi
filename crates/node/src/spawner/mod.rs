@@ -1032,4 +1032,51 @@ echo closed >> LOG
         assert!(err.contains("still running"), "{err}");
         f.spawner.kill(&id).await.unwrap();
     }
+
+    /// The hub names the directory a session was last in; on a node started since, which knows no
+    /// more of it, its transcript says where it belongs. That gone, the last one is what is left.
+    #[tokio::test]
+    async fn a_session_of_before_a_restart_resumes_where_its_transcript_is() {
+        for gone in [false, true] {
+            let f = fixture();
+            let id = uuid::Uuid::new_v4().to_string();
+            let (own, last) = (f.root.join("own"), f.root.join("repo"));
+            let (own_s, last_s) = (own.to_string_lossy(), last.to_string_lossy());
+            let at = |cwd: &str| crate::sessions::transcript_path(f.sessions.claude_dir(), cwd, &id);
+            std::fs::create_dir_all(at(&own_s).parent().unwrap()).unwrap();
+            let lines = [&own_s, &last_s].map(|cwd| format!("{}\n", json!({"type": "user", "uuid": "u", "cwd": cwd})));
+            std::fs::write(at(&own_s), lines.concat()).unwrap();
+            if !gone {
+                std::fs::create_dir_all(&own).unwrap();
+            }
+            let resumed = f.spawner.resume(&id, &last_s, "go on", "", None, "", "").await;
+            if gone {
+                // As ever: from the hub's copy, which this node has no hub to ask for.
+                assert!(resumed.unwrap_err().contains("no hub to ask"));
+                continue;
+            }
+            resumed.unwrap();
+            log_has(&f.log, "go on").await;
+            assert_eq!(f.sessions.snapshot().await[0].cwd, own_s);
+            assert!(!at(&last_s).exists());
+            f.spawner.kill(&id).await.unwrap();
+        }
+    }
+
+    /// A transcript that names only another directory than the one it is filed under is resumed
+    /// where it is.
+    #[tokio::test]
+    async fn a_transcript_whose_lines_name_another_directory_resumes_where_it_is() {
+        let f = fixture();
+        let id = uuid::Uuid::new_v4().to_string();
+        std::fs::create_dir_all(f.root.join("own")).unwrap();
+        let (other, last) = (f.root.join("own"), f.root.join("repo"));
+        let last_s = last.to_string_lossy();
+        let transcript = crate::sessions::transcript_path(f.sessions.claude_dir(), &last_s, &id);
+        std::fs::create_dir_all(transcript.parent().unwrap()).unwrap();
+        std::fs::write(&transcript, format!("{}\n", json!({"type": "user", "uuid": "u", "cwd": other}))).unwrap();
+        f.spawner.resume(&id, &last_s, "go on", "", None, "", "").await.unwrap();
+        assert_eq!(f.sessions.snapshot().await[0].cwd, last_s);
+        f.spawner.kill(&id).await.unwrap();
+    }
 }

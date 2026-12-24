@@ -441,3 +441,86 @@ async fn a_session_resumes_on_a_node_that_lost_its_transcript_from_the_hubs_copy
     assert_eq!(forked.launched_by, "client:test-client");
     hub.stop();
 }
+
+/// Logs where it is started and with what, then every input line; answers a prompt.
+const SAYS_WHERE: &str = r#"#!/bin/sh
+echo "in=$(pwd) args=$*" >> LOG
+while IFS= read -r line; do
+  echo "$line" >> LOG
+  case "$line" in
+    *'"type":"user"'*) echo '{"type":"result","subtype":"success"}' ;;
+  esac
+done
+"#;
+
+/// A session that changed directory resumes where its transcript is, which is where claude looks
+/// for it, and not in a second copy of it in the directory it was last in.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_that_changed_directory_resumes_where_its_transcript_is() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap().join("work");
+    std::fs::create_dir_all(root.join("repo/crates/node")).unwrap();
+    let (log, fake) = (dir.path().join("log"), dir.path().join("claude"));
+    std::fs::write(&fake, SAYS_WHERE.replace("LOG", &format!("'{}'", log.display()))).unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let claude_dir = dir.path().join(".claude");
+    let (hub, addr) = HubProc::start(&dir.path().join("hub.db"), "127.0.0.1:0");
+    let node_proc = start_spawning_node(
+        &addr,
+        "t-node",
+        &claude_dir,
+        HOLD,
+        &fake.to_string_lossy(),
+        std::slice::from_ref(&root),
+        Default::default(),
+    )
+    .await;
+    let mut c = ControlServiceClient::connect(format!("http://{addr}")).await.unwrap();
+    let node = connected(&mut c).await;
+    let (repo, sub) = (root.join("repo"), root.join("repo/crates/node"));
+    let (repo, sub) = (repo.to_string_lossy(), sub.to_string_lossy());
+    let spawn = SpawnRequest { node_id: node.id.clone(), cwd: repo.to_string(), ..Default::default() };
+    let id = c.spawn(req(spawn)).await.unwrap().into_inner().session_id;
+    let transcript = saarthi_node::sessions::transcript_path(&claude_dir, &repo, &id);
+    std::fs::create_dir_all(transcript.parent().unwrap()).unwrap();
+    let line = |uuid: &str, parent: &str, cwd: &str| {
+        let v = serde_json::json!({"type": "user", "uuid": uuid, "parentUuid": parent, "cwd": cwd, "sessionId": id,
+            "message": {"role": "user", "content": "hello"}});
+        format!("{v}\n")
+    };
+    let text = line("u1", "u0", &repo) + &line("u2", "u1", &sub);
+    std::fs::write(&transcript, &text).unwrap();
+    let hook = serde_json::json!({"session_id": id, "hook_event_name": "PostToolUse", "cwd": sub,
+        "transcript_path": transcript.to_string_lossy()});
+    reqwest::Client::new().post(format!("http://{}/hook", node_proc.hooks)).json(&hook).send().await.unwrap();
+    for _ in 0..250 {
+        if session(&mut c, &id, false).await.cwd == sub {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let kill = KillRequest { node_id: node.id.clone(), session_id: id.clone() };
+    assert!(c.kill(req(kill)).await.unwrap().into_inner().ok);
+    assert_eq!(session(&mut c, &id, true).await.cwd, sub, "what the hub has of it");
+
+    let resume = ResumeRequest {
+        node_id: node.id.clone(),
+        session_id: id.clone(),
+        prompt: "go on there".into(),
+        ..Default::default()
+    };
+    let r = c.resume(req(resume)).await.unwrap().into_inner();
+    assert!(r.ok && r.session_id.is_empty(), "{r:?}");
+    log_has(&log, "go on there").await;
+    let log = std::fs::read_to_string(&log).unwrap();
+    assert!(log.contains(&format!("in={repo} args=")) && !log.contains(&format!("in={sub} ")), "{log}");
+    assert!(log.contains(&format!("--resume {id}")), "{log}");
+    let copies: Vec<_> = std::fs::read_dir(claude_dir.join("projects"))
+        .unwrap()
+        .map(|p| p.unwrap().path().join(format!("{id}.jsonl")))
+        .filter(|p| p.exists())
+        .collect();
+    assert_eq!(copies, std::slice::from_ref(&transcript), "a second copy");
+    assert_eq!(std::fs::read_to_string(&transcript).unwrap(), text);
+    hub.stop();
+}
