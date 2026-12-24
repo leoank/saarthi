@@ -191,9 +191,7 @@
             fileset = lib.fileset.unions [ ./Cargo.toml ./Cargo.lock ./crates ./android/app/src/main/assets/demo.json ];
           };
           # The workspace's build with crane: what everything shares, then the dependencies
-          # alone, built once for both packages and the tests. crane fetches the git
-          # dependency (yajna-serve at a yajna commit, ADR-0067) by the rev in Cargo.lock,
-          # so it needs no hash of its own.
+          # alone, built once for both packages and the tests.
           craneLib = inputs.crane.mkLib pkgs;
           # crane vendors each crate as a symlink into the store; uniffi_bindgen's askama
           # templates find their config through `..` from a canonical path, which a symlink
@@ -346,9 +344,9 @@
             CARGO_PROFILE = "dev";
             cargoArtifacts = craneLib.buildDepsOnly (common // { doCheck = true; CARGO_PROFILE = "dev"; });
             cargoTestExtraArgs = "--workspace";
-            # The node's changes tests make a repository (ADR-0067); on macOS its background
-            # shells are seen to end by lsof, which the sandbox's PATH lacks.
-            nativeBuildInputs = common.nativeBuildInputs ++ [ pkgs.git ]
+            # On macOS a session's background shells are seen to end by lsof, which the
+            # sandbox's PATH lacks.
+            nativeBuildInputs = common.nativeBuildInputs
               ++ lib.optionals pkgs.stdenv.hostPlatform.isDarwin [ pkgs.lsof ];
             # A command run through the hub starts in its user's home (exec.rs); the
             # sandbox's HOME (/homeless-shelter) does not exist.

@@ -37,12 +37,11 @@ which the daemon has all of (ADR-0094). Name the ones you want in `features`:
 | Feature | What it adds | What it costs |
 |---|---|---|
 | `tailnet` | Reaching the hub through [a tailnet identity of its own](#over-a-tailnet) | libtailscale, about 22 MB in the app; `LIBTAILSCALE_LIB_DIR` set to build |
-| `changes` | *Changes* on the phone for the node's sessions | yajna-serve, about 10 MB |
 | `sandbox` | Sandboxed launch profiles, on macOS; without it a spawn under one is refused | about 70 crates, 4 MB |
 | `shells` | The holder of a terminal's shells, which an embedded node does not use | libghostty-vt; `LIBGHOSTTY_VT` set to build |
 
 An app with an embedded node and a client of the hub is about 10 MB without any of them (7 MB
-stripped), against 46 MB with all, which is what you get if you leave
+stripped); `tailnet` alone makes it 32 MB. All of them are what you get if you leave
 `default-features = false` out. `nix build` of this repo's `libtailscale` package gives the
 library `tailnet` needs: `LIBTAILSCALE_LIB_DIR` is its `lib` directory.
 

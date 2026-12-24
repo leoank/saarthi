@@ -115,14 +115,10 @@ struct Serve {
     #[arg(long)]
     wrapper_socket: Option<PathBuf>,
     /// Where the node keeps its own files, and the lock that keeps a second node off them
-    /// (ADR-0080): the changes and sandbox-hook sockets, photos sent to sessions and the
-    /// tailnet identity, unless given apart.
+    /// (ADR-0080): the sandbox-hook socket, photos sent to sessions and the tailnet
+    /// identity, unless given apart.
     #[arg(long)]
     state_dir: Option<PathBuf>,
-    /// The unix socket the node serves its sessions' changes on, the local service `changes`
-    /// (ADR-0067). Defaults to `changes.sock` in the state directory.
-    #[arg(long)]
-    changes_socket: Option<PathBuf>,
     /// A glob over working directories whose sessions are not tracked at all: not listed,
     /// not tailed, their dialogs not held (ADR-0028). Repeatable.
     #[arg(long = "ignore-cwd")]
@@ -291,7 +287,6 @@ async fn serve(args: Serve) -> Result<()> {
         buffer_events: args.buffer_events,
         keep_awake: args.keep_awake,
         prompt_suggestions: !args.no_prompt_suggestions,
-        changes_socket: args.changes_socket,
         hook_socket: args.hook_socket,
         machine: Some(node::Machine {
             home: home.clone(),

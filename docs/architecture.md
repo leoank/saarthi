@@ -160,9 +160,9 @@ facts come from hooks and the transcript, and the PTY is only a channel for inpu
   `saarthi_node::node` holds it: `Options` (with `Machine` for the daemon's parts),
   `Node::start` and `Node::stop`; `saarthi-node serve` is a caller with `~/.local/state/saarthi`
   as its state directory. A state directory is locked by its node (`node.lock`). The heavy
-  parts are cargo features (ADR-0094): `tailnet` (libtailscale), `changes` (yajna-serve),
-  `sandbox` (mxc) and `shells` (libghostty-vt), all in the default `daemon`; an app takes
-  the crate without them and links neither native library ([[EXP-20261222-rr5m5s]]).
+  parts are cargo features (ADR-0094): `tailnet` (libtailscale), `sandbox` (mxc) and
+  `shells` (libghostty-vt), all in the default `daemon`; an app takes the crate
+  without them and links neither native library ([[EXP-20261222-rr5m5s]]).
 
 ### saarthi-hub
 
@@ -944,11 +944,9 @@ work (ADR-0053); the web view's event streams go over a bridge the app supplies,
 body; an answer to a range request is handed to the web view at its offset (ADR-0058). *New project*
 spawns yajna's interview command in a lab notebook (ADR-0060). A spawned session asks its questions
 through a tool the node serves it over MCP, held as pending questions like `AskUserQuestion`'s, and
-reports how full its context is after each turn (ADR-0061). A node also serves what a session changed as the local service `changes`, on a socket of
-its own, by linking yajna's `yajna-serve` (ADR-0067): `/s/<session id>/` is that crate's
-`dir_router`, its files viewer, changes view and read-only git API, over the git worktree
-the session's directory is in, the directory taken from the session or, for one the node
-has not seen, from its transcript. A node started with `--terminal` attaches a client's terminal stream to a
+reports how full its context is after each turn (ADR-0061). What a session changed is
+yajna's to serve (ADR-0095): the app opens `/s/<session id>/changes` of a service named
+`changes`, where the session's node lists one, and has no *Changes* entry otherwise. A node started with `--terminal` attaches a client's terminal stream to a
 shell held on its machine (ADR-0054, ADR-0078); the hub joins the client's `Terminal` stream to the
 `TerminalStream` the node dials back. The shells are kept by `saarthi-node shells serve`, a
 per-user holder apart from the node (a service of its own under the node module, else

@@ -1,6 +1,6 @@
 # ADR-0067: A node serves a session's changes through yajna-serve
 
-Status: accepted
+Status: superseded by ADR-0095
 Date: 2026-11-18
 
 ## Context

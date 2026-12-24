@@ -14,9 +14,7 @@ required-features = ["daemon"]
 default = ["daemon"]
 # `saarthi-node` itself, with every part below, the account's usage polled (ADR-0030) and
 # `saarthi run`'s terminal wrapper.
-daemon = ["changes", "sandbox", "shells", "tailnet", "dep:clap", "dep:portable-pty", "dep:reqwest", "dep:tracing-subscriber"]
-# A session's changes in a web view (ADR-0067): yajna-serve.
-changes = ["dep:pulldown-cmark", "dep:yajna-serve"]
+daemon = ["sandbox", "shells", "tailnet", "dep:clap", "dep:portable-pty", "dep:reqwest", "dep:tracing-subscriber"]
 # Sandboxed launch profiles (ADR-0038), and the TLS client for a profile's own token.
 sandbox = ["dep:mxc-sdk", "dep:reqwest"]
 # The shell holder (ADR-0078): libghostty-vt, from `$LIBGHOSTTY_VT`.
@@ -39,7 +37,6 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 sha2 = "0.10.9"
 libc = "0.2.191"
 portable-pty = { version = "0.9", optional = true }
-pulldown-cmark = { version = "0.13.4", default-features = false, features = ["html"], optional = true }
 saarthi-proto = { version = "0.28.10", path = "../proto" }
 saarthi-tailnet = { version = "0.28.10", path = "../tailnet", optional = true }
 serde = { version = "1.0.229", features = ["derive"] }
@@ -52,9 +49,6 @@ tonic = "0.14.6"
 tower = { version = "0.5", features = ["util"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", optional = true }
-# The files viewer and changes view a session's changes are served with (ADR-0067),
-# pinned with yajna's commit; its routes change only with this in step.
-yajna-serve = { git = "https://github.com/leoank/yajna", rev = "bef5a1fcb936778a692fff4dd4bac01ed3322e65", optional = true }
 uuid = { version = "1.28.0", features = ["v4"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]

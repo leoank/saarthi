@@ -81,7 +81,7 @@ spawns, with the owner's answers of 2026-11-07.
 | [ADR-0064](ADR-0064-pairing-through-a-link-the-phone-camera-opens.md) | Pairing through a link the phone's camera opens, and a recorded demo | accepted |
 | [ADR-0065](ADR-0065-deleted-sessions-stay-deleted-and-old-transcripts-can-be-dropped.md) | Deleted sessions stay deleted, and old transcripts can be dropped | accepted |
 | [ADR-0066](ADR-0066-a-resume-catches-up-or-forks-never-merges.md) | A resume catches up or forks, never merges | accepted |
-| [ADR-0067](ADR-0067-a-node-serves-a-session-s-changes-through-yajna-serve.md) | A node serves a session's changes through yajna-serve | accepted |
+| [ADR-0067](ADR-0067-a-node-serves-a-session-s-changes-through-yajna-serve.md) | A node serves a session's changes through yajna-serve | superseded by ADR-0095 |
 | [ADR-0068](ADR-0068-workspaces-in-a-dark-blue-flame-app.md) | Workspaces in a dark, blue-flame app | accepted |
 | [ADR-0069](ADR-0069-a-terminal-look.md) | A terminal look | accepted |
 | [ADR-0070](ADR-0070-dictation-with-android-s-recognizer.md) | Dictation with Android's recognizer | accepted |
@@ -109,6 +109,7 @@ spawns, with the owner's answers of 2026-11-07.
 | [ADR-0092](ADR-0092-each-answer-is-charged-to-the-account-the-relay-saw-serve-it.md) | The hub's relay records the account that served each answer by its request id, which the transcript names too; statistics charge answers by it, switch times as the fallback | accepted |
 | [ADR-0093](ADR-0093-the-model-pickers-follow-each-account-s-models-api-list.md) | The hub serves each account's models from the Models API; the pickers offer the aliases and every active model with its efforts; a typed switch is confirmed and leaves the user's default alone | accepted |
 | [ADR-0094](ADR-0094-the-node-s-heavy-parts-are-cargo-features.md) | libtailscale, yajna-serve, the sandbox and libghostty-vt are features of `saarthi-node`, all on for the daemon; an app embeds the node with `default-features = false` and names what it wants | accepted |
+| [ADR-0095](ADR-0095-the-changes-view-leaves-saarthi.md) | The changes view leaves saarthi: the app opens the service a node lists as `changes`, yajna's to serve, and has no entry without one | proposed |
 
 Each record:
 

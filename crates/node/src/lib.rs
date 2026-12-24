@@ -4,8 +4,6 @@
 //! out (ADR-0094).
 
 pub mod awake;
-#[cfg(feature = "changes")]
-pub mod changes;
 pub mod exec;
 pub mod fork;
 pub mod claude_api;

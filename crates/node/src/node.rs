@@ -157,8 +157,6 @@ pub struct Options {
     /// Ask the sessions the node starts for a suggested next prompt after each turn, as
     /// Claude Code's terminal suggests one (EXP-20261209-krtvaq): one more request per turn.
     pub prompt_suggestions: bool,
-    /// `<state>/changes.sock` when `None`; bound only with the feature `changes`.
-    pub changes_socket: Option<PathBuf>,
     /// The hooks of sandboxed sessions; `<state>/hook.sock` when `None`.
     pub hook_socket: Option<PathBuf>,
     /// The daemon's parts; `None` for an embedded node.
@@ -190,7 +188,6 @@ impl Options {
             buffer_events: 200_000,
             keep_awake: false,
             prompt_suggestions: true,
-            changes_socket: None,
             hook_socket: None,
             machine: None,
         }
@@ -218,11 +215,9 @@ impl Node {
         std::fs::create_dir_all(state).with_context(|| format!("creating {}", state.display()))?;
         let lock = lock(state).await?;
         let own = opts.machine.is_none();
-        let changes_socket = opts.changes_socket.clone().unwrap_or_else(|| state.join("changes.sock"));
         let hook_socket = opts.hook_socket.clone().unwrap_or_else(|| state.join("hook.sock"));
         let api_dir = own.then(|| state.join("api"));
-        let longest = [changes_socket.clone(), hook_socket.clone()]
-            .into_iter()
+        let longest = std::iter::once(hook_socket.clone())
             .chain(api_dir.iter().map(|d| d.join(crate::claude_api::socket_name())))
             .max_by_key(|p| p.as_os_str().len())
             .expect("not empty");
@@ -257,27 +252,7 @@ impl Node {
             tasks.push(tokio::spawn(wrappers.clone().serve(listener)));
         }
 
-        // A session's changes, served by the node itself (ADR-0067).
-        #[cfg_attr(not(feature = "changes"), expect(unused_mut))]
-        let mut services = opts.services;
-        #[cfg(feature = "changes")]
-        if services.add_builtin(crate::changes::NAME, changes_socket.clone()) {
-            // Bound here, so the socket is there once the node has started.
-            match crate::changes::bind(&changes_socket).await {
-                Ok(listener) => {
-                    let sessions = sessions.clone();
-                    tasks.push(tokio::spawn(async move {
-                        if let Err(e) = crate::changes::serve(listener, sessions).await {
-                            tracing::error!(error = %format!("{e:#}"), "a session's changes cannot be served");
-                        }
-                    }));
-                }
-                Err(e) => tracing::error!(error = %format!("{e:#}"), "a session's changes cannot be served"),
-            }
-        } else {
-            tracing::warn!("the services file names a service changes; it is served instead of the sessions' changes");
-        }
-        let services = Arc::new(services);
+        let services = Arc::new(opts.services);
         for name in services.names() {
             tracing::info!(service = %name, "local service offered through the hub");
         }
@@ -710,9 +685,6 @@ mod tests {
         assert!(std::fs::symlink_metadata(state.join("claude/skills")).is_err());
         let settings = std::fs::read_to_string(state.join("claude/settings.json")).unwrap();
         assert!(settings.contains(&format!("http://{}/hook", node.hook_addr())), "{settings}");
-        // The changes service is the node's own.
-        #[cfg(feature = "changes")]
-        assert!(state.join("changes.sock").exists());
         node.stop().await;
     }
 }

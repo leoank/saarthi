@@ -164,8 +164,10 @@ file in a viewer that follows it as it changes, with the repository's files besi
 works for an ended session too, as long as its directory is still there, and shows the
 repository as it is now, not as the session left it. It is read-only.
 
-The node serves it itself, with the same viewer as yajna's notebooks; it needs a hub and node at
-0.17.0 or later, and nothing installed on the machine.
+saarthi does not serve this view: it is yajna's, and the entry is in the menu only where the
+session's machine offers a [local service](../setup/node.md#local-services) named `changes`. Up
+to 0.28.10 every node served one itself. yajna does not serve it yet, so a newer node has no
+*Changes* until it does.
 
 ## Prompting
 

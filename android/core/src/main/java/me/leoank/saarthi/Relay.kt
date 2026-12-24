@@ -84,12 +84,12 @@ import java.util.concurrent.ConcurrentHashMap
 
 /** The node service that answers for a machine's notebooks: `yajna serve --socket`. */
 const val NOTEBOOK_SERVICE = "yajna"
-/** The node's own service of what a session changed (ADR-0067). */
+/** The node service that shows what a session changed, yajna's (ADR-0095). */
 const val CHANGES_SERVICE = "changes"
 
 /**
  * Feeds a web view from one node's local service, `yajna` or `changes`, through the hub
- * (ADR-0056, ADR-0067): every
+ * (ADR-0056, ADR-0095): every
  * request at [origin] is answered by `shouldInterceptRequest` over the core's
  * `service_request`; every HTML page gets [BRIDGE] at the top of its head, which carries
  * the page's event streams and its requests with a body, both of which interception

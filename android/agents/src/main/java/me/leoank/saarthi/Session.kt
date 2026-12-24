@@ -185,7 +185,7 @@ fun SessionScreen(
     findFirst: String?,
     back: () -> Unit,
     openHealth: () -> Unit,
-    /** Opens what the session changed, from its node (ADR-0067). */
+    /** Opens what the session changed, where its node lists a service for it (ADR-0095). */
     openChanges: () -> Unit = {},
     /** Opens another session of the same node, by id: one a resume forked into. */
     openSession: (String) -> Unit = {},

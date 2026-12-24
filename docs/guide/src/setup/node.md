@@ -32,7 +32,7 @@ to the hub and reconnects by itself, with backoff, when the link drops. While th
 unreachable it keeps up to 200,000 events and sends them when the link is back.
 
 Its own files live in its state directory, `~/.local/state/saarthi` unless `--state-dir`
-says otherwise: the changes and sandbox-hook sockets, photos sent to sessions, the tailnet
+says otherwise: the sandbox-hook socket, photos sent to sessions, the tailnet
 identity, and `node.lock`. One node runs per state directory: a second daemon started on
 the same one stops at once with *another node runs on this state directory*, and one given
 the socket of a node still answering on it stops with *another node answers there* rather
@@ -55,8 +55,7 @@ Useful flags (all of them are in the [command line reference](../reference/cli.m
 | `--services <file>` | Local HTTP services on unix sockets, such as yajna's notebook server, that your clients reach through the hub. A file that does not parse is left out, with an error in the log. See [Local services](#local-services). |
 | `--terminal` | Let your clients open a shell on this machine: your login shell, in your home directory, through the hub, kept by the shell holder until it exits or is killed. Off by default; a shell is your whole account. See [The terminal](../using/terminal.md). |
 | `--shells-socket` | Where the shell holder listens (`saarthi-node shells serve`); the node starts one there when none answers. Default `$XDG_RUNTIME_DIR/saarthi/shells.sock`, else `~/.local/state/saarthi/shells.sock`. With the home-manager module the holder runs as a service of its own, `saarthi-shells`, so your shells outlive the node's restarts. |
-| `--state-dir <dir>` | Where the node keeps its own files and its lock (see below). Default `~/.local/state/saarthi`; the changes and hook sockets and the tailnet state default to it. |
-| `--changes-socket <path>` | Where the node serves its sessions' changes, the local service `changes` (see [What it changed](../using/sessions.md#what-it-changed)). Default `changes.sock` in the state directory. |
+| `--state-dir <dir>` | Where the node keeps its own files and its lock (see below). Default `~/.local/state/saarthi`; the hook socket and the tailnet state default to it. |
 | `--hook-socket <path>` | Where sandboxed sessions send their hooks. Default `hook.sock` in the state directory. |
 | `--ignore-cwd <glob>` | Do not track sessions whose working directory matches, for example throwaway test sessions. Repeatable. |
 | `--hold-secs` | How long a permission dialog of a plain `claude` session waits for the phone before falling through to the terminal. Default 120. |
@@ -349,18 +348,16 @@ idle = "10m"
 - `idle`, optional, stops a service the node started after that long without requests
   (`90s`, `10m`, `1h`).
 
-Besides those, every node offers `changes`, which it serves itself: what a session changed
-in its repository, for the app's *Changes* (a file naming a service `changes` replaces it).
-The node lists the services' names to the hub, and `saarthi ctl nodes` shows them. Any of
-your clients may reach any of them, as it may start a session, so list only services that
-need no more protection than that; sandboxed sessions are denied their sockets. With
-home-manager, the module's `services` option writes the file. To try one from a terminal:
+The node lists the services' names to the hub, and `saarthi ctl nodes` shows them. The app
+knows two of them by name: `yajna`, the [notebooks](../using/notebooks.md), and `changes`,
+[what a session changed](../using/sessions.md#what-it-changed). Any of your clients may reach
+any of them, as it may start a session, so list only services that need no more protection
+than that; sandboxed sessions are denied their sockets. With home-manager, the module's
+`services` option writes the file. To try one from a terminal:
 
 ```console
 $ saarthi ctl service laptop yajna /api/info
 ```
-
-The app shows the notebooks of a node offering `yajna`; see [Notebooks](../using/notebooks.md).
 
 ## Checking it
 

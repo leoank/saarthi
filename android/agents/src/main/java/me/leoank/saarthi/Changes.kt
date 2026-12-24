@@ -27,9 +27,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.viewinterop.AndroidView
 
-/** What a session changed (ADR-0067): yajna's changes view over the session's worktree,
- *  served by its node as `changes` and shown in the web view the notebooks use; files open
- *  from it in yajna's viewers. */
+/** What a session changed (ADR-0095): yajna's changes view over the session's worktree, from
+ *  the service its node lists as `changes`, shown in the web view the notebooks use; files
+ *  open from it in yajna's viewers. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChangesScreen(model: AgentsModel, nodeId: String, sessionId: String, back: () -> Unit) {
