@@ -378,11 +378,11 @@
             doCheck = true;
             CARGO_PROFILE = "dev";
             cargoArtifacts = devDeps;
-            cargoTestExtraArgs = "--workspace";
-            # protoc for the test that the committed proto code is current. On macOS a
-            # session's background shells are seen to end by lsof, which the sandbox's PATH
-            # lacks.
-            nativeBuildInputs = common.nativeBuildInputs ++ [ pkgs.protobuf ]
+            cargoTestExtraArgs = "--workspace --no-fail-fast";
+            # protoc for the test that the committed proto code is current, curl for the
+            # stand-in claude that posts hooks (example_app.rs). On macOS a session's
+            # background shells are seen to end by lsof, which the sandbox's PATH lacks.
+            nativeBuildInputs = common.nativeBuildInputs ++ [ pkgs.protobuf pkgs.curl ]
               ++ lib.optionals pkgs.stdenv.hostPlatform.isDarwin [ pkgs.lsof ];
             # On Linux the tests' files are kept in memory: the hub commits event by event, and
             # with a disk's fsync for each the tests of a backlog measure the disk. A command
