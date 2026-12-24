@@ -365,6 +365,7 @@ mod tests {
     /// but what is meant for it, though the node last saw the session idle.
     #[tokio::test]
     async fn nothing_but_an_answer_is_typed_at_a_dialog() {
+        let _alone = SWITCHES.lock().await;
         use saarthi_proto::node::v1::{Interrupt, SetPermissionMode, Unqueue};
         let dir = tempfile::tempdir().unwrap();
         let (parts, socket) = (parts(dir.path()), dir.path().join("w/node.sock"));
