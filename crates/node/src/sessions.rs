@@ -1,22 +1,25 @@
-//! The node's view of its sessions, merged from two sources: hooks, which name the session
-//! and its transcript, and the session registry, which adds the pid and idle or busy status
-//! and finds sessions that predate the node. Each known session has a transcript tailer.
+//! The node's view of its sessions, merged from what their harness says in hooks, which name the
+//! session and its transcript, in its own list of what runs, which adds the pid and idle or busy status
+//! and finds sessions that predate the node, and in the stream of one the node started. Each known
+//! session has a transcript tailer.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
+use saarthi_harness::claude::Claude;
+use saarthi_harness::fact::{Body, Status, TaskNews};
+use saarthi_harness::{Harness, HookEvent, Records};
 use saarthi_proto::event::v1::{Launch, Session, SessionStatus};
 use serde_json::Value;
 use tokio::sync::{Mutex, mpsc, watch};
 use tokio::task::JoinHandle;
 
+use crate::disk::Disk;
 use crate::outbox::{Outbox, now_ms};
 use crate::registry::Record;
-use crate::tasks::Seen;
 use crate::transcript::{self, TailState};
-
-const HARNESS: &str = "claude-code";
 
 pub struct Sessions {
     /// Working directories whose sessions are not tracked at all (ADR-0028).
@@ -30,8 +33,9 @@ pub struct Sessions {
     /// The named Claude token each wrapped pid runs under (ADR-0046); absent for its own login.
     wrapped_tokens: Mutex<HashMap<u32, String>>,
     /// What the transcripts' tailers see of background shells, applied by `follow_seen`.
-    seen: mpsc::UnboundedSender<(String, Seen)>,
-    seen_rx: std::sync::Mutex<Option<mpsc::UnboundedReceiver<(String, Seen)>>>,
+    seen: mpsc::UnboundedSender<(String, TaskNews)>,
+    seen_rx: std::sync::Mutex<Option<mpsc::UnboundedReceiver<(String, TaskNews)>>>,
+    harness: Arc<dyn Harness>,
 }
 
 struct Entry {
@@ -85,6 +89,28 @@ impl Sessions {
             entries: Mutex::new(HashMap::new()),
             wrapped: Mutex::new(HashSet::new()),
             wrapped_tokens: Mutex::new(HashMap::new()),
+            harness: Arc::new(Claude),
+        }
+    }
+
+    /// The same for the sessions of another harness.
+    pub fn with_harness(mut self, harness: Arc<dyn Harness>) -> Self {
+        self.harness = harness;
+        self
+    }
+
+    pub fn harness(&self) -> &Arc<dyn Harness> {
+        &self.harness
+    }
+
+    /// Applies what a spawned session's stream says of its background shells (EXP-20261209-m72qv9);
+    /// the hub hears of a change.
+    pub async fn task_news(&self, id: &str, news: TaskNews) {
+        let mut entries = self.entries.lock().await;
+        let Some(entry) = entries.get_mut(id) else { return };
+        let tasks = &mut entry.session.background_tasks;
+        if crate::tasks::apply(tasks, &mut entry.task_outputs, news, now_ms(), 0) {
+            self.outbox.session(entry.session.clone()).await;
         }
     }
 
@@ -178,18 +204,6 @@ impl Sessions {
         self.entries.lock().await.get(id).map(|e| e.session.permission_mode.clone()).unwrap_or_default()
     }
 
-    /// Applies a spawned session's stream message about its background shells
-    /// (EXP-20261209-m72qv9); the hub hears of a change.
-    pub async fn task_message(&self, id: &str, msg: &Value) {
-        let mut entries = self.entries.lock().await;
-        let Some(entry) = entries.get_mut(id) else { return };
-        let before = entry.session.background_tasks.clone();
-        crate::tasks::apply_stream(&mut entry.session.background_tasks, &mut entry.task_outputs, msg, now_ms());
-        if entry.session.background_tasks != before {
-            self.outbox.session(entry.session.clone()).await;
-        }
-    }
-
     /// Applies what the transcripts' tailers see of background shells, for as long as the node
     /// runs: a terminal session's shell is known as it starts, not at the turn's `Stop`
     /// (EXP-20261209-m72qv9). Spawned once, by the node.
@@ -201,11 +215,12 @@ impl Sessions {
         loop {
             tokio::select! {
                 got = rx.recv() => {
-                    let Some((id, seen)) = got else { return };
+                    let Some((id, news)) = got else { return };
                     let mut entries = self.entries.lock().await;
                     let Some(entry) = entries.get_mut(&id) else { continue };
                     let since = entry.session.started_ms;
-                    if crate::tasks::apply_seen(&mut entry.session.background_tasks, &mut entry.task_outputs, seen, since) {
+                    let tasks = &mut entry.session.background_tasks;
+                    if crate::tasks::apply(tasks, &mut entry.task_outputs, news, now_ms(), since) {
                         self.outbox.session(entry.session.clone()).await;
                     }
                 }
@@ -271,7 +286,8 @@ impl Sessions {
         };
         let path = tokio::task::spawn_blocking({
             let task_id = task_id.to_string();
-            move || crate::tasks::output_file(Path::new(&transcript), &task_id)
+            let harness = self.harness.clone();
+            move || crate::tasks::output_file(harness.records()?, Path::new(&transcript), &task_id)
         });
         path.await.ok().flatten().map(PathBuf::from)
     }
@@ -323,13 +339,13 @@ impl Sessions {
         busy: bool,
     ) {
         let mut entries = self.entries.lock().await;
-        let entry = entries.entry(id.to_string()).or_insert_with(|| Entry::new(id));
+        let entry = entries.entry(id.to_string()).or_insert_with(|| Entry::new(id, self.harness.id()));
         entry.spawned = true;
         let s = &mut entry.session;
         s.launch = Launch::Spawned.into();
         s.pid = pid;
         s.cwd = cwd.to_string();
-        s.transcript_path = transcript_path(claude_dir, cwd, id).to_string_lossy().into_owned();
+        s.transcript_path = self.path(claude_dir, cwd, id);
         s.status = if busy { SessionStatus::Busy } else { SessionStatus::Idle }.into();
         s.profile = profile.to_string();
         s.claude_token = claude_token.to_string();
@@ -391,6 +407,11 @@ impl Sessions {
         entries.values().find(|e| e.session.pid == pid && e.session.ended_ms.is_none()).map(|e| e.session.id.clone())
     }
 
+    /// Where the harness keeps the records of session `id`; empty for one that keeps none.
+    fn path(&self, config: &Path, cwd: &str, id: &str) -> String {
+        self.harness.records().map(|r| r.path(config, cwd, id).to_string_lossy().into_owned()).unwrap_or_default()
+    }
+
     pub fn claude_dir(&self) -> &Path {
         &self.claude_dir
     }
@@ -414,45 +435,44 @@ impl Sessions {
         })
     }
 
-    /// Updates the session a hook input names. SessionEnd ends it; any other hook on an
-    /// ended session reopens it, as `--resume` does.
+    /// Updates the session a hook of the harness's names.
     pub async fn apply_hook(&self, input: &Value) {
-        let Some(id) = input["session_id"].as_str() else {
-            return;
-        };
-        if self.ignored(input["cwd"].as_str().unwrap_or_default()) {
+        if let Some(event) = self.harness.observer().and_then(|o| o.hook(input, &Disk)) {
+            self.apply(&event).await;
+        }
+    }
+
+    /// Updates the session a hook is about. One that says its end ends it; any other hook on an
+    /// ended session reopens it, as a resume does.
+    pub async fn apply(&self, event: &HookEvent) {
+        if self.ignored(event.cwd.as_deref().unwrap_or_default()) {
             return;
         }
         let mut entries = self.entries.lock().await;
-        let entry = entries.entry(id.to_string()).or_insert_with(|| Entry::new(id));
+        let entry =
+            entries.entry(event.session.clone()).or_insert_with(|| Entry::new(&event.session, self.harness.id()));
         let before = entry.session.clone();
-        let s = &mut entry.session;
-        if let Some(cwd) = input["cwd"].as_str() {
-            s.cwd = cwd.to_string();
+        if let Some(cwd) = &event.cwd {
+            entry.session.cwd.clone_from(cwd);
         }
-        if let Some(path) = input["transcript_path"].as_str() {
-            s.transcript_path = path.to_string();
+        if let Some(file) = &event.file {
+            entry.session.transcript_path = file.to_string_lossy().into_owned();
         }
-        if let Some(mode) = input["permission_mode"].as_str() {
-            entry.permission_mode = mode.to_string();
-            entry.session.permission_mode = mode.to_string();
-        }
-        // A suggestion holds until the next prompt (EXP-20261209-krtvaq): Claude Code makes it
-        // as a subagent of no type whose last message it is, in a terminal session.
-        match input["hook_event_name"].as_str() {
-            Some("UserPromptSubmit") => entry.session.prompt_suggestion.clear(),
-            // the running background shells, with their commands (EXP-20261209-m72qv9)
-            Some("Stop") => {
-                crate::tasks::apply_hook(&mut entry.session.background_tasks, input, now_ms());
-            }
-            Some("SubagentStop") => {
-                if let Some(text) = suggestion(input) {
-                    entry.session.prompt_suggestion = text;
+        for fact in &event.facts {
+            match &fact.body {
+                Body::Mode(mode) => {
+                    entry.permission_mode.clone_from(mode);
+                    entry.session.permission_mode.clone_from(mode);
                 }
+                Body::Suggestion(text) => entry.session.prompt_suggestion.clone_from(text),
+                Body::Task(news) => {
+                    let tasks = &mut entry.session.background_tasks;
+                    crate::tasks::apply(tasks, &mut entry.task_outputs, news.clone(), now_ms(), 0);
+                }
+                _ => {}
             }
-            _ => {}
         }
-        if input["hook_event_name"] == "SessionEnd" {
+        if event.ended {
             self.end(entry).await;
         } else {
             entry.session.ended_ms = None;
@@ -469,7 +489,8 @@ impl Sessions {
         let one_each = one_per_session(live);
         let mut entries = self.entries.lock().await;
         for record in one_each.iter().filter(|r| !self.ignored(&r.cwd)) {
-            let entry = entries.entry(record.session_id.clone()).or_insert_with(|| Entry::new(&record.session_id));
+            let new = || Entry::new(&record.session_id, self.harness.id());
+            let entry = entries.entry(record.session_id.clone()).or_insert_with(new);
             let before = entry.session.clone();
             entry.in_registry = true;
             entry.socket = record.messaging_socket_path.clone();
@@ -482,16 +503,16 @@ impl Sessions {
                     s.claude_token = name.clone();
                 }
             }
+            let said = saarthi_harness::claude::registry::status(&record.status);
             if !entry.spawned {
-                s.status = status(&record.status).into();
+                s.status = status(said).into();
             }
             if s.cwd.is_empty() {
                 s.cwd = record.cwd.clone();
             }
             if s.transcript_path.is_empty() {
                 let claude_dir = record.claude_dir.as_deref().unwrap_or(&self.claude_dir);
-                s.transcript_path =
-                    transcript_path(claude_dir, &record.cwd, &record.session_id).to_string_lossy().into_owned();
+                s.transcript_path = self.path(claude_dir, &record.cwd, &record.session_id);
             }
             if record.started_at > 0 {
                 s.started_ms = record.started_at;
@@ -523,8 +544,8 @@ impl Sessions {
                 entry.tail = Some(tail);
                 return;
             }
-            Some(tail) => tail.task.await.unwrap_or_default(),
-            None => TailState::default(),
+            Some(tail) => tail.task.await.unwrap_or_else(|_| TailState::new(self.harness.clone())),
+            None => TailState::new(self.harness.clone()),
         };
         let (stop, stop_rx) = watch::channel(false);
         let task = tokio::spawn(transcript::tail(
@@ -551,10 +572,10 @@ impl Sessions {
 }
 
 impl Entry {
-    fn new(id: &str) -> Self {
+    fn new(id: &str, harness: &str) -> Self {
         let session = Session {
             id: id.to_string(),
-            harness: HARNESS.to_string(),
+            harness: harness.to_string(),
             launch: Launch::Bare.into(),
             started_ms: now_ms(),
             ..Default::default()
@@ -571,11 +592,11 @@ impl Entry {
     }
 }
 
-fn status(registry_status: &str) -> SessionStatus {
-    match registry_status {
-        "idle" => SessionStatus::Idle,
-        "busy" => SessionStatus::Busy,
-        _ => SessionStatus::Unspecified,
+fn status(said: Status) -> SessionStatus {
+    match said {
+        Status::Idle => SessionStatus::Idle,
+        Status::Busy => SessionStatus::Busy,
+        Status::Unknown => SessionStatus::Unspecified,
     }
 }
 
@@ -602,35 +623,11 @@ fn one_per_session(live: &[Record]) -> Vec<Record> {
     out
 }
 
-/// What claude names a directory's project: each character but letters and digits a dash.
-pub fn project_name(cwd: &str) -> String {
-    cwd.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect()
-}
+pub use saarthi_harness::claude::project_name;
 
-/// `<claude dir>/projects/<cwd with every non-alphanumeric replaced by "-">/<session>.jsonl`
-/// (EXP-20261016-rq1402), for sessions found in the registry before any hook named the path.
+/// Where Claude Code keeps the records of a session (EXP-20261016-rq1402).
 pub fn transcript_path(claude_dir: &Path, cwd: &str, session_id: &str) -> PathBuf {
-    claude_dir.join("projects").join(project_name(cwd)).join(format!("{session_id}.jsonl"))
-}
-
-/// What Claude Code's suggestion subagent tells it to answer with, in its own transcript's
-/// first lines (EXP-20261209-krtvaq): the mark that a typeless subagent is the suggestion.
-const SUGGESTION_MARK: &str = "Reply with ONLY the suggestion";
-
-/// The suggested next prompt a `SubagentStop` hook carries: the last message of a subagent of
-/// no type, short and on one line, whose transcript is the suggestion's.
-fn suggestion(input: &Value) -> Option<String> {
-    if input["agent_type"].as_str() != Some("") {
-        return None;
-    }
-    let text = input["last_assistant_message"].as_str()?.trim();
-    if text.is_empty() || text.len() > 200 || text.contains('\n') {
-        return None;
-    }
-    let path = input["agent_transcript_path"].as_str()?;
-    let mut head = vec![0u8; 64 * 1024];
-    let n = std::io::Read::read(&mut std::fs::File::open(path).ok()?, &mut head).ok()?;
-    String::from_utf8_lossy(&head[..n]).contains(SUGGESTION_MARK).then(|| text.to_string())
+    Claude.path(claude_dir, cwd, session_id)
 }
 
 #[cfg(test)]

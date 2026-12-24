@@ -202,7 +202,8 @@ JSON as its source wrote it.
 
 ### Claude Code
 
-What the node reads, and what each cost to learn:
+What there is to read, and what each cost to learn. The hooks, the lines, the registry and the
+moving of a transcript are read by `crates/harness/claude`; the node opens the files.
 
 - **Hooks** (`hooks.rs`). Nine events posted to `127.0.0.1:7777/hook`: SessionStart,
   UserPromptSubmit, PreToolUse, PermissionRequest, PostToolUse, Notification, Stop,
@@ -244,8 +245,9 @@ What the node reads, and what each cost to learn:
   (ADR-0061).
 - **A typed `/model` or `/effort`** is saved by Claude Code as the user's default, so the node
   puts the old one back (ADR-0093).
-- **Background shells** (`tasks.rs`, [[EXP-20261209-m72qv9]]): from a spawned session's stream,
-  any session's Stop hook, and the transcript in mid-turn. Some ends leave no line, so every
+- **Background shells** ([[EXP-20261209-m72qv9]]): from a spawned session's stream, any session's
+  Stop hook, and the transcript in mid-turn, kept as one list by the node (`tasks.rs`); the last word
+  on a shell's end holds, and a shell a list leaves out has ended. Some ends leave no line, so every
   30 s a shell whose output file no process holds open has ended.
 - **The suggested next prompt**: a message of a spawned session's stream; at a terminal, a
   subagent of no type whose transcript has the suggestion's instruction.

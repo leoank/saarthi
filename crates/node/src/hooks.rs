@@ -13,10 +13,11 @@ use axum::http::{StatusCode, header};
 use axum::response::IntoResponse;
 use axum::routing::post;
 use saarthi_harness::claude::Claude;
-use saarthi_harness::{Decision, HookEndpoint, NoFiles, Observer};
+use saarthi_harness::{Decision, HookEndpoint, Observer};
 use saarthi_proto::event::v1::{EventSource, ReleaseReason};
 use serde_json::{Value, json};
 
+use crate::disk::Disk;
 use crate::outbox::Outbox;
 use crate::pending::Pending;
 use crate::sessions::Sessions;
@@ -51,8 +52,9 @@ pub fn router(outbox: Outbox, sessions: Arc<Sessions>, hold: Option<Hold>) -> Ro
 
 async fn hook(State(h): State<Hooks>, body: String) -> impl IntoResponse {
     let json = [(header::CONTENT_TYPE, "application/json")];
+    let observer = h.sessions.harness().observer();
     let input = serde_json::from_str::<Value>(&body).ok();
-    let Some((input, event)) = input.and_then(|i| Claude.hook(&i, &NoFiles).map(|e| (i, e))) else {
+    let Some((observer, event)) = observer.and_then(|o| Some((o, o.hook(&input?, &Disk)?))) else {
         return (StatusCode::BAD_REQUEST, json, "{}".to_string());
     };
     if h.sessions.ignored(event.cwd.as_deref().unwrap_or_default()) {
@@ -60,7 +62,7 @@ async fn hook(State(h): State<Hooks>, body: String) -> impl IntoResponse {
         return (StatusCode::OK, json, "{}".to_string());
     }
     let session = &event.session;
-    h.sessions.apply_hook(&input).await;
+    h.sessions.apply(&event).await;
     h.outbox.event(session, EventSource::Hook, &event.name, body).await;
     let mut response = json!({});
     if let Some(hold) = &h.hold {
@@ -75,7 +77,7 @@ async fn hook(State(h): State<Hooks>, body: String) -> impl IntoResponse {
                 let duration = if long { hold.wrapped_duration } else { hold.duration };
                 hold.pending.hold(session, gate, duration, terminal).await
             };
-            response = Claude.decision(gate, &decision);
+            response = observer.decision(gate, &decision);
         }
         if event.ended {
             hold.pending.release_session(session, ReleaseReason::SessionEnded).await;

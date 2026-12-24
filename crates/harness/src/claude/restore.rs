@@ -2,7 +2,6 @@
 //! [[EXP-20261224-g67txn]]): the paths moved with the names claude makes of them, thinking and encoded
 //! data as they were, the recorded prompt and environment left behind, and the chain of parents whole.
 
-use std::borrow::Cow;
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -14,7 +13,7 @@ use crate::{Place, Restore};
 
 /// The paths to move: each `(from, to)` with both set and different. A directory's second
 /// spelling through a symlink (macOS's `/private/var` and `/var`) is moved too.
-pub fn moves(from_cwd: &str, to_cwd: &str, from_home: &str, to_home: &str) -> Vec<(String, String)> {
+fn moves(from_cwd: &str, to_cwd: &str, from_home: &str, to_home: &str) -> Vec<(String, String)> {
     let mut out = Vec::new();
     let mut add = |from: &str, to: &str| {
         let (from, to) = (from.trim_end_matches('/'), to.trim_end_matches('/'));
@@ -34,7 +33,7 @@ pub fn moves(from_cwd: &str, to_cwd: &str, from_home: &str, to_home: &str) -> Ve
 /// (`from_memory`, as the old lines name it, to that of `to_root`), the old transcript's, which
 /// a compaction's summary sends the model to and whose lines the fork's own holds, and the
 /// project's. `from` and `to` are each a directory and a session id.
-pub fn name_moves(
+fn name_moves(
     from_memory: Option<&str>,
     to_root: &Path,
     from: (&str, &str),
@@ -51,17 +50,18 @@ pub fn name_moves(
     memory.into_iter().chain([transcript, (format!("/projects/{old}"), format!("/projects/{new}"))]).collect()
 }
 
-/// The project whose memory a conversation's recorded system prompt names, as claude encodes
-/// it: what stands between `/projects/` and `/memory` there.
-pub fn recorded_memory(lines: &[String]) -> Option<String> {
-    lines.iter().filter(|l| l.contains("\"prompt_snapshot\"")).find_map(|l| {
-        let v: Value = serde_json::from_str(l).ok()?;
-        v["attachment"]["systemPrompt"].as_array()?.iter().filter_map(Value::as_str).find_map(|text| {
-            text.split("/projects/").skip(1).find_map(|rest| {
-                let (name, after) = rest.split_once('/')?;
-                (after.starts_with("memory") && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))
-                    .then(|| name.to_string())
-            })
+/// The project whose memory a recorded system prompt names, as claude encodes it: what stands between
+/// `/projects/` and `/memory` there.
+pub(super) fn recorded_memory(line: &str) -> Option<String> {
+    if !line.contains("\"prompt_snapshot\"") {
+        return None;
+    }
+    let v: Value = serde_json::from_str(line).ok()?;
+    v["attachment"]["systemPrompt"].as_array()?.iter().filter_map(Value::as_str).find_map(|text| {
+        text.split("/projects/").skip(1).find_map(|rest| {
+            let (name, after) = rest.split_once('/')?;
+            (after.starts_with("memory") && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))
+                .then(|| name.to_string())
         })
     })
 }
@@ -69,7 +69,7 @@ pub fn recorded_memory(lines: &[String]) -> Option<String> {
 /// `text` with every path of `moves` replaced where it stands as a whole path: followed by
 /// `/`, the end, or a character a path does not go on with (a quote, a space, a colon). In one
 /// pass, the longest path that stands at a place winning, so what was moved is not moved again.
-pub fn rewrite(text: &str, moves: &[(String, String)]) -> String {
+fn rewrite(text: &str, moves: &[(String, String)]) -> String {
     let mut out = String::with_capacity(text.len());
     let mut done = 0;
     // Where each path stands next, looked for again only once passed.
@@ -100,22 +100,22 @@ pub fn rewrite(text: &str, moves: &[(String, String)]) -> String {
 
 /// Moves a conversation's lines to another place, one at a time and in their order
 /// ([[EXP-20261224-g67txn]]).
-pub struct Relocation<'a> {
-    moves: Cow<'a, [(String, String)]>,
+struct Relocation {
+    moves: Vec<(String, String)>,
     /// The lines left behind and the parent of each, which their children take.
     left: HashMap<String, Value>,
 }
 
-impl<'a> Relocation<'a> {
-    pub fn new(moves: &'a [(String, String)]) -> Self {
-        Self { moves: moves.into(), left: HashMap::new() }
+impl Relocation {
+    fn new(moves: Vec<(String, String)>) -> Self {
+        Self { moves, left: HashMap::new() }
     }
 
     /// The line as the new place has it: the paths moved in each of its strings, thinking and
     /// encoded data as they were. `None` for claude's record of the system prompt, which a
     /// resume would replay with the old project's memory directory, and of the environment,
     /// which names the old machine: claude writes both anew where they are missing.
-    pub fn line(&mut self, line: &str) -> Option<String> {
+    fn line(&mut self, line: &str) -> Option<String> {
         let Ok(mut v) = serde_json::from_str::<Value>(line) else {
             return Some(line.to_string());
         };
@@ -161,13 +161,13 @@ fn move_strings(v: &mut Value, moves: &[(String, String)]) -> bool {
 /// line whose parent is not there chained to the one before it, as claude follows each line's
 /// `parentUuid` back from the last.
 #[derive(Default)]
-pub struct Chain {
+struct Chain {
     seen: HashSet<String>,
     last: Option<String>,
 }
 
 impl Chain {
-    pub fn line(&mut self, raw: &str) -> Option<String> {
+    fn line(&mut self, raw: &str) -> Option<String> {
         let mut v: Value = serde_json::from_str(raw).ok()?;
         if v["isSidechain"].as_bool() == Some(true) {
             return None;
@@ -192,7 +192,7 @@ pub(super) struct Restoring {
     from: Place,
     chain: Chain,
     /// `None` while the records are where they were written, whose lines go as they are.
-    moving: Option<Relocation<'static>>,
+    moving: Option<Relocation>,
 }
 
 impl Restoring {
@@ -217,8 +217,8 @@ impl Restore for Restoring {
     fn from(&mut self, from: &Place) {
         self.from = from.clone();
         let place = |p: &Place| (p.machine.clone(), p.cwd.clone(), p.home.clone());
-        self.moving = (place(from) != place(&self.to))
-            .then(|| Relocation { moves: self.moves(&project_name(&from.project)).into(), left: HashMap::new() });
+        self.moving =
+            (place(from) != place(&self.to)).then(|| Relocation::new(self.moves(&project_name(&from.project))));
     }
 
     fn line(&mut self, raw: &str) -> Option<String> {
@@ -227,13 +227,176 @@ impl Restore for Restoring {
         }
         // Where no project was recorded, the prompt names it: from here on.
         if self.from.project.is_empty()
-            && let Some(project) = recorded_memory(&[raw.to_string()])
+            && let Some(project) = recorded_memory(raw)
         {
             let all = self.moves(&project);
             self.from.project = project;
-            self.moving.as_mut().expect("checked above").moves = all.into();
+            self.moving.as_mut().expect("checked above").moves = all;
         }
         let moved = self.moving.as_mut().expect("checked above").line(raw)?;
         self.chain.line(&moved)
+    }
+    fn text(&self, text: &str) -> String {
+        self.moving.as_ref().map_or_else(|| text.to_string(), |m| rewrite(text, &m.moves))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_old_directory_and_home_move_as_whole_paths() {
+        let m = moves("/Users/ank/workspace/app", "/home/ank/src/app", "/Users/ank", "/home/ank");
+        let line = r#"{"cwd":"/Users/ank/workspace/app","file":"/Users/ank/workspace/app/src/x.rs","o":"/Users/ank/workspace/apple","h":"/Users/ank/.claude/x","d":"/Users/ankur"}"#;
+        assert_eq!(
+            rewrite(line, &m),
+            r#"{"cwd":"/home/ank/src/app","file":"/home/ank/src/app/src/x.rs","o":"/home/ank/workspace/apple","h":"/home/ank/.claude/x","d":"/Users/ankur"}"#
+        );
+        // a temporary directory's two spellings
+        let m = moves("/private/var/folders/x/a", "/tmp/b", "", "");
+        assert_eq!(rewrite("/var/folders/x/a/f /private/var/folders/x/a", &m), "/tmp/b/f /tmp/b");
+        assert!(moves("/w", "/w", "", "/home/x").is_empty());
+    }
+
+    const SNAPSHOT: &str = r##"{"parentUuid":"e1","isSidechain":false,"attachment":{"type":"prompt_snapshot","systemPrompt":["\nYou are an agent.","# Memory\n\nYou have a persistent file-based memory at `/Users/ank/.claude/projects/-Users-ank-src-app--bare/memory/`. Write to it directly."],"contextRendering":"x","cutAtBoundary":false},"type":"attachment","uuid":"p1","cwd":"/Users/ank/src/app/main","sessionId":"old-id"}"##;
+
+    /// The moves of a fork from a worktree on one machine to an ordinary clone's on another.
+    fn elsewhere() -> Vec<(String, String)> {
+        let memory = recorded_memory(SNAPSHOT);
+        assert_eq!(recorded_memory(r#"{"type":"user","uuid":"u1"}"#), None);
+        assert_eq!(memory.as_deref(), Some("-Users-ank-src-app--bare"));
+        let mut m = moves("/Users/ank/src/app/main", "/home/ank/app-wt", "/Users/ank", "/home/ank");
+        m.extend(name_moves(
+            memory.as_deref(),
+            Path::new("/home/ank/app"),
+            ("/Users/ank/src/app/main", "old-id"),
+            ("/home/ank/app-wt", "new-id"),
+        ));
+        m
+    }
+
+    #[test]
+    fn the_names_claude_makes_of_a_directory_move_with_it() {
+        let m = elsewhere();
+        // A tool's path into the memory, and what a compaction's summary ends with.
+        assert_eq!(
+            rewrite("/Users/ank/.claude/projects/-Users-ank-src-app--bare/memory/a.md", &m),
+            "/home/ank/.claude/projects/-home-ank-app/memory/a.md"
+        );
+        assert_eq!(
+            rewrite(
+                "read the full transcript at: /Users/ank/.claude/projects/-Users-ank-src-app-main/old-id.jsonl\n",
+                &m
+            ),
+            "read the full transcript at: /home/ank/.claude/projects/-home-ank-app-wt/new-id.jsonl\n"
+        );
+        assert_eq!(
+            rewrite("/Users/ank/.claude/projects/-Users-ank-src-app-main-2/x", &m),
+            "/home/ank/.claude/projects/-Users-ank-src-app-main-2/x"
+        );
+
+        // From a repository's main directory to its worktree, the memory stays where it is
+        // and the project's name, the same as the memory's, does not.
+        let m = name_moves(Some("-w-app"), Path::new("/w/app"), ("/w/app", "old"), ("/w/app-wt", "new"));
+        assert_eq!(
+            rewrite("/c/projects/-w-app/memory/a.md /c/projects/-w-app/old/tasks", &m),
+            "/c/projects/-w-app/memory/a.md /c/projects/-w-app-wt/old/tasks"
+        );
+    }
+
+    #[test]
+    fn a_line_moves_string_by_string_and_thinking_stays_whole() {
+        let m = elsewhere();
+        let mut to = Relocation::new(m.clone());
+        let thinking = r#"{"parentUuid":"p1","message":{"role":"assistant","content":[{"type":"thinking","thinking":"I'm checking /Users/ank/src/app/main first.","signature":"CAQS/Users/ank/src/app/main=="}]},"type":"assistant","uuid":"a1"}"#;
+        assert_eq!(to.line(thinking).as_deref(), Some(thinking), "not a byte of it");
+        let call: Value = serde_json::from_str(
+            &to.line(r#"{"parentUuid":"a1","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"cat /Users/ank/src/app/main/note.txt"}}]},"type":"assistant","uuid":"a2","cwd":"/Users/ank/src/app/main","sessionId":"old-id"}"#).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(call["message"]["content"][0]["input"]["command"], "cat /home/ank/app-wt/note.txt");
+        assert_eq!(
+            (call["cwd"].as_str(), call["sessionId"].as_str()),
+            (Some("/home/ank/app-wt"), Some("old-id")),
+            "its lineage is read from the old id"
+        );
+        let image = r#"{"type":"user","uuid":"u2","message":{"content":[{"type":"image","source":{"type":"base64","data":"/Users/ank/src"}}]}}"#;
+        assert_eq!(to.line(image).as_deref(), Some(image));
+    }
+
+    #[test]
+    fn the_old_prompt_and_environment_stay_behind_and_their_children_keep_the_chain() {
+        let m = elsewhere();
+        let environment = r#"{"parentUuid":"u1","attachment":{"type":"environment","snapshot":{"workingDirectory":"/Users/ank/src/app/main","platform":"darwin"}},"type":"attachment","uuid":"e1"}"#;
+        let line = |uuid: &str, parent: &str| format!(r#"{{"parentUuid":"{parent}","type":"user","uuid":"{uuid}"}}"#);
+        // u3 comes after a rewind to the prompt recorded before u2: not a child of u2.
+        let lines = [line("u1", "u0"), environment.into(), SNAPSHOT.into(), line("u2", "p1"), line("u3", "p1")];
+        let mut to = Relocation::new(m.clone());
+        let kept: Vec<Value> =
+            lines.iter().filter_map(|l| to.line(l)).map(|l| serde_json::from_str(&l).unwrap()).collect();
+        let chain: Vec<_> =
+            kept.iter().map(|v| (v["uuid"].as_str().unwrap(), v["parentUuid"].as_str().unwrap())).collect();
+        assert_eq!(chain, [("u1", "u0"), ("u2", "u1"), ("u3", "u1")]);
+    }
+
+    fn place(machine: &str, session: &str, cwd: &str, home: &str, project: &str) -> Place {
+        let s = str::to_string;
+        Place { machine: s(machine), session: s(session), cwd: s(cwd), home: s(home), project: s(project) }
+    }
+
+    /// Pushed one at a time, with the project the recorded prompt names known beforehand and not: only
+    /// what comes before the prompt's own line can keep the old name.
+    #[test]
+    fn a_conversation_is_written_at_another_place_line_by_line() {
+        let to = place("b", "new", "/home/ank/app-wt", "/home/ank", "/home/ank/app");
+        let from = |project| place("a", "old-id", "/Users/ank/src/app/main", "/Users/ank", project);
+        let memory = "/Users/ank/.claude/projects/-Users-ank-src-app--bare/memory/a.md";
+        let line = |uuid: &str, parent: &str| {
+            format!(
+                r#"{{"parentUuid":"{parent}","type":"user","uuid":"{uuid}","message":{{"content":"see {memory}"}}}}"#
+            )
+        };
+        let lines = [line("u1", "gone"), SNAPSHOT.to_string(), line("u2", "p1"), line("u2", "p1")];
+        for (project, first) in [("-Users-ank-src-app--bare", "-home-ank-app"), ("", "-Users-ank-src-app--bare")] {
+            let mut restore = Restoring::new(to.clone());
+            restore.from(&from(project));
+            let out: Vec<Value> =
+                lines.iter().filter_map(|l| restore.line(l)).map(|l| serde_json::from_str(&l).unwrap()).collect();
+            let said = |v: &Value| v["message"]["content"].as_str().unwrap().to_string();
+            assert_eq!(out.len(), 2, "the prompt stays behind and a line comes once");
+            assert!(said(&out[0]).contains(first), "{}", said(&out[0]));
+            assert_eq!(said(&out[1]), "see /home/ank/.claude/projects/-home-ank-app/memory/a.md");
+            assert_eq!((out[0]["parentUuid"].clone(), out[1]["parentUuid"].as_str()), (Value::Null, Some("u1")));
+            assert_eq!(restore.text("/Users/ank/src/app/main/x"), "/home/ank/app-wt/x");
+        }
+        // Where the session ran, not a byte is changed.
+        let mut same = Restoring::new(to.clone());
+        same.from(&to);
+        assert!(same.line(SNAPSHOT).is_some());
+        let l = r#"{"uuid":"z","parentUuid":"p1", "cwd":"/home/ank/app-wt"}"#;
+        assert_eq!(same.line(l).as_deref(), Some(l));
+    }
+
+    #[test]
+    fn a_transcript_is_written_whole_from_the_hubs_lines() {
+        let line = |v: Value| v.to_string();
+        let lines = [
+            line(serde_json::json!({"type": "user", "uuid": "a", "parentUuid": null})),
+            // An attachment the hub never had sits between "a" and "b".
+            line(serde_json::json!({"type": "assistant", "uuid": "b", "parentUuid": "gone"})),
+            line(serde_json::json!({"type": "user", "uuid": "s", "parentUuid": "b", "isSidechain": true})),
+            line(serde_json::json!({"type": "user", "uuid": "c", "parentUuid": "b"})),
+            line(serde_json::json!({"type": "user", "uuid": "c", "parentUuid": "b"})),
+            "not json".to_string(),
+        ];
+        let mut chain = Chain::default();
+        let out: Vec<Value> =
+            lines.iter().filter_map(|l| chain.line(l)).map(|l| serde_json::from_str(&l).unwrap()).collect();
+        let chain: Vec<(&str, Option<&str>)> =
+            out.iter().map(|v| (v["uuid"].as_str().unwrap(), v["parentUuid"].as_str())).collect();
+        assert_eq!(chain, [("a", None), ("b", Some("a")), ("c", Some("b"))]);
+        // A line whose parent is there is written as it was read.
+        assert_eq!(Chain::default().line(&lines[0]).as_ref(), Some(&lines[0]));
     }
 }

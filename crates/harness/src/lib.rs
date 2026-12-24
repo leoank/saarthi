@@ -264,6 +264,8 @@ pub struct Record<'a> {
     pub kept: bool,
     /// It is the session's own thread and not a subagent's.
     pub main: bool,
+    /// The person's words or the agent's, and not what goes with them.
+    pub spoken: bool,
 }
 
 /// What reading a session's records one after another needs to remember.
@@ -326,6 +328,11 @@ pub trait Records: Send + Sync {
     /// `None` for a line that is none of the harness's.
     fn read<'a>(&self, raw: &'a str, main: bool) -> Option<Record<'a>>;
     fn facts(&self, record: &Record, state: &mut ParseState) -> Vec<Fact>;
+    /// Where the memory of the project whose main directory is `project` is kept, if it is in files.
+    fn memory(&self, config: &Path, project: &Path) -> Option<PathBuf>;
+    /// The project a record says the memory is under, for a conversation whose place does not
+    /// ([`Place::project`]).
+    fn project(&self, raw: &str) -> Option<String>;
     /// Writes a conversation at a place, one record at a time.
     fn restore(&self, to: Place) -> Box<dyn Restore>;
 }
@@ -337,6 +344,8 @@ pub trait Restore: Send {
     fn from(&mut self, from: &Place);
     /// The line to write for a record, or none for one that stays behind.
     fn line(&mut self, raw: &str) -> Option<String>;
+    /// A text that goes along with the conversation, such as its memory, as the place has it.
+    fn text(&self, text: &str) -> String;
 }
 
 // ---- a session the node did not start

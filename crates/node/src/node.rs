@@ -307,9 +307,8 @@ impl Node {
 
         // The sessions running now, read before the hub link starts: the hub ends any
         // session it has as live that the registration does not report.
-        let registry_dir = claude_dir.join("sessions");
         if opts.machine.is_some() {
-            sessions.apply_registry(&scan_registry(&registry_dir, &profile_dirs).await).await;
+            sessions.apply_registry(&scan_registry(&sessions, &profile_dirs).await).await;
         }
         let mut hold = None;
         let mut asking = None;
@@ -408,7 +407,7 @@ impl Node {
                 tick.tick().await;
                 loop {
                     tick.tick().await;
-                    scan.apply_registry(&scan_registry(&registry_dir, &profile_dirs).await).await;
+                    scan.apply_registry(&scan_registry(&scan, &profile_dirs).await).await;
                 }
             }));
             // With the usage polled the poller reports the same metrics live; Claude
@@ -550,17 +549,14 @@ async fn join_tailnet(hub: HubAddr, opts: saarthi_tailnet::Options) {
     }
 }
 
-/// The live sessions in Claude Code's registry, the host's and each launch profile's.
-async fn scan_registry(dir: &Path, profile_dirs: &[(String, PathBuf)]) -> Vec<registry::Record> {
-    let (dir, others) = (dir.to_path_buf(), profile_dirs.to_vec());
+/// The sessions the harness lists as running, the host's and each launch profile's.
+async fn scan_registry(sessions: &Sessions, profile_dirs: &[(String, PathBuf)]) -> Vec<registry::Record> {
+    let (harness, dir) = (sessions.harness().clone(), sessions.claude_dir().to_path_buf());
+    let others = profile_dirs.to_vec();
     tokio::task::spawn_blocking(move || {
-        let mut live = registry::live(&dir);
-        for (profile, claude_dir) in others {
-            live.extend(registry::live(&claude_dir.join("sessions")).into_iter().map(|mut r| {
-                r.claude_dir = Some(claude_dir.clone());
-                r.profile = profile.clone();
-                r
-            }));
+        let mut live = registry::running(&*harness, &dir, None);
+        for (profile, dir) in others {
+            live.extend(registry::running(&*harness, &dir, Some(&profile)));
         }
         live
     })

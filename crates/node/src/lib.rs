@@ -12,6 +12,7 @@ pub mod fork;
 pub mod containment;
 pub mod defaults;
 pub mod dialog;
+pub mod disk;
 pub mod health;
 pub mod hooks;
 pub mod link;
