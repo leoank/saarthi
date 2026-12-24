@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
-use saarthi_proto::event::v1::Event;
+use saarthi_proto::event::v1::{Event, PendingKind};
 use saarthi_proto::node::v1::node_service_client::NodeServiceClient;
 use saarthi_proto::node::v1::{
     Command, CommandResult, NodeMessage, Register, command, hub_message, node_message::Body,
@@ -769,11 +769,7 @@ async fn answer_question(
     a: &saarthi_proto::node::v1::AnswerQuestion,
 ) -> Result<String, String> {
     let answers = a.answers.clone().unwrap_or_default();
-    let held = pending
-        .snapshot()
-        .await
-        .into_iter()
-        .find(|p| p.session_id == id && p.tool_name == crate::pending::QUESTION_TOOL);
+    let held = pending.snapshot().await.into_iter().find(|p| p.session_id == id && p.kind() == PendingKind::Question);
     if let Some(p) = held {
         let r = saarthi_proto::event::v1::Resolution {
             pending_id: p.id,

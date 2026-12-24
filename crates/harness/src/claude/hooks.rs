@@ -9,9 +9,8 @@ use super::{registry, tasks};
 use crate::fact::{Body, Fact, Item, Made, Mark, Reason, Role, Tool};
 use crate::{Decision, Files, Found, Gate, HookEndpoint, HookEvent, Letter, Observer, Question};
 
-/// The events asked for, in the order Claude Code documents them. `StopFailure` is the only word of a
-/// turn the API refused ([[EXP-20261224-j0e9jr]]).
-pub const EVENTS: [&str; 10] = [
+/// The events asked for, in the order Claude Code documents them.
+pub const EVENTS: [&str; 9] = [
     "SessionStart",
     "UserPromptSubmit",
     "PreToolUse",
@@ -19,7 +18,6 @@ pub const EVENTS: [&str; 10] = [
     "PostToolUse",
     "Notification",
     "Stop",
-    "StopFailure",
     "SubagentStop",
     "SessionEnd",
 ];
@@ -180,4 +178,58 @@ fn suggestion(v: &Value, files: &dyn Files) -> Option<String> {
     }
     let head = files.head(Path::new(v["agent_transcript_path"].as_str()?), 64 * 1024)?;
     head.contains(SUGGESTION_MARK).then(|| text.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::NoFiles;
+
+    #[test]
+    fn settings_post_every_event_over_http_or_to_a_socket() {
+        let s = Claude.settings(HookEndpoint::Http { url: "http://127.0.0.1:7777/hook" }, 600);
+        let socket = Claude.settings(HookEndpoint::Socket { path: Path::new("/s/hook.sock") }, 600);
+        for e in EVENTS {
+            assert_eq!(s["hooks"][e][0]["hooks"][0]["url"], "http://127.0.0.1:7777/hook");
+            let h = &socket["hooks"][e][0]["hooks"][0];
+            assert_eq!(h["type"], "command");
+            let c = h["command"].as_str().unwrap();
+            assert!(c.contains("--unix-socket '/s/hook.sock'") && c.ends_with("http://hook/hook"), "{c}");
+        }
+    }
+
+    fn asked(tool: &str, input: Value) -> Gate {
+        let body =
+            json!({"hook_event_name": "PermissionRequest", "session_id": "s", "tool_name": tool, "tool_input": input});
+        Claude.hook(&body, &NoFiles).unwrap().gate.unwrap()
+    }
+
+    #[test]
+    fn a_decision_is_the_hooks_reply() {
+        let gate = asked("Bash", json!({"command": "rm -rf build"}));
+        let said = |d| Claude.decision(&gate, &d)["hookSpecificOutput"]["decision"].clone();
+        assert_eq!(said(Decision::Allow), json!({"behavior": "allow"}));
+        assert_eq!(said(Decision::Deny("not now".into())), json!({"behavior": "deny", "message": "not now"}));
+        assert_eq!(Claude.decision(&gate, &Decision::Leave), json!({}), "the dialog is the terminal's");
+        assert_eq!(asked("Read", json!({"file_path": "/p/a.jpg"})).reads, Some("/p/a.jpg".into()));
+    }
+
+    /// One string for a question that takes one answer, an array for one that takes more.
+    #[test]
+    fn answers_become_the_tools_input() {
+        let gate = asked(
+            QUESTION_TOOL,
+            json!({"questions": [
+                {"question": "Which db?", "header": "DB", "multiSelect": false, "options": [{"label": "sqlite"}]},
+                {"question": "Which targets?", "header": "Targets", "multiSelect": true, "options": [{"label": "linux"}]}]}),
+        );
+        assert_eq!((gate.questions[0].text.as_str(), gate.questions[1].multi), ("Which db?", true));
+        let picks = [("Which db?", vec!["a key-value store"]), ("Which targets?", vec!["darwin", "linux"])];
+        let picks = picks.map(|(q, a)| (q.to_string(), a.into_iter().map(String::from).collect()));
+        let reply = Claude.decision(&gate, &Decision::Answers(picks.into()));
+        let updated = &reply["hookSpecificOutput"]["decision"]["updatedInput"];
+        let wanted = json!({"Which db?": "a key-value store", "Which targets?": ["darwin", "linux"]});
+        assert_eq!(updated["answers"], wanted);
+        assert_eq!(updated["questions"][0]["header"], "DB");
+    }
 }

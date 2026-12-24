@@ -550,16 +550,16 @@ mod tests {
         assert_eq!(serde_json::from_str::<ToWrapper>(&line).unwrap(), interrupt);
 
         // A request held for the session is released by a keystroke at its terminal.
-        let input = serde_json::json!({"session_id": "s1", "tool_name": "Bash", "tool_input": {}});
+        let gate = saarthi_harness::Gate { tool: "Bash".into(), ..Default::default() };
         let hold = {
             let pending = pending.clone();
-            tokio::spawn(async move { pending.hold(&input, Duration::from_secs(30), true).await })
+            tokio::spawn(async move { pending.hold("s1", &gate, Duration::from_secs(30), true).await })
         };
         while pending.snapshot().await.is_empty() {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
         write.write_all(b"{\"type\":\"keystroke\"}\n").await.unwrap();
-        assert_eq!(hold.await.unwrap(), serde_json::json!({}));
+        assert_eq!(hold.await.unwrap(), saarthi_harness::Decision::Leave);
 
         drop(write);
         drop(from_daemon);

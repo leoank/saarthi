@@ -1,7 +1,7 @@
-//! The HTTP hook endpoint Claude Code posts every hook event to (EXP-20261016-rq1401). Every event is
-//! recorded and answered with `{}` at once, which leaves Claude's own behaviour unchanged,
-//! except PermissionRequest under a hub: that one is held until a person decides
-//! on another device or the hold runs out (`pending`).
+//! The HTTP endpoint a harness posts its hooks to (EXP-20261016-rq1401). Every event is recorded and
+//! answered at once with what leaves the harness's own behaviour unchanged, except one that opens a
+//! [`saarthi_harness::Gate`] under a hub: that is held until a person decides on another device or the
+//! hold runs out (`pending`).
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -12,25 +12,14 @@ use axum::extract::State;
 use axum::http::{StatusCode, header};
 use axum::response::IntoResponse;
 use axum::routing::post;
+use saarthi_harness::claude::Claude;
+use saarthi_harness::{Decision, HookEndpoint, NoFiles, Observer};
 use saarthi_proto::event::v1::{EventSource, ReleaseReason};
 use serde_json::{Value, json};
 
 use crate::outbox::Outbox;
 use crate::pending::Pending;
 use crate::sessions::Sessions;
-
-/// The events the node subscribes to, in the order Claude Code documents them.
-pub const EVENTS: [&str; 9] = [
-    "SessionStart",
-    "UserPromptSubmit",
-    "PreToolUse",
-    "PermissionRequest",
-    "PostToolUse",
-    "Notification",
-    "Stop",
-    "SubagentStop",
-    "SessionEnd",
-];
 
 /// PermissionRequest hooks are held only when someone can resolve them: with a hub, and for
 /// a session with a terminal only while the hub is there ([`crate::pending::HUB_AWAY`]).
@@ -62,93 +51,55 @@ pub fn router(outbox: Outbox, sessions: Arc<Sessions>, hold: Option<Hold>) -> Ro
 
 async fn hook(State(h): State<Hooks>, body: String) -> impl IntoResponse {
     let json = [(header::CONTENT_TYPE, "application/json")];
-    let Ok(input) = serde_json::from_str::<Value>(&body) else {
+    let input = serde_json::from_str::<Value>(&body).ok();
+    let Some((input, event)) = input.and_then(|i| Claude.hook(&i, &NoFiles).map(|e| (i, e))) else {
         return (StatusCode::BAD_REQUEST, json, "{}".to_string());
     };
-    let (Some(session_id), Some(name)) = (input["session_id"].as_str(), input["hook_event_name"].as_str()) else {
-        return (StatusCode::BAD_REQUEST, json, "{}".to_string());
-    };
-    if h.sessions.ignored(input["cwd"].as_str().unwrap_or_default()) {
+    if h.sessions.ignored(event.cwd.as_deref().unwrap_or_default()) {
         // Not ours: nothing recorded, nothing held, so a dialog falls through at once.
         return (StatusCode::OK, json, "{}".to_string());
     }
+    let session = &event.session;
     h.sessions.apply_hook(&input).await;
-    h.outbox.event(session_id, EventSource::Hook, name, body.clone()).await;
-    let response = match (name, &h.hold) {
-        ("PermissionRequest", Some(hold))
-            if input["tool_name"] == "Read"
-                && input["tool_input"]["file_path"].as_str().is_some_and(|p| {
-                    crate::uploads::saved_for(std::path::Path::new(p), session_id, &hold.upload_roots)
-                }) =>
-        {
-            json!({"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": {"behavior": "allow"}}})
-                .to_string()
-        }
-        ("PermissionRequest", Some(hold)) => {
-            // A spawned session has no terminal to fall through to (ADR-0034).
-            let terminal = !h.sessions.is_spawned(session_id).await;
-            let duration = if !terminal || h.sessions.is_wrapped(session_id).await {
-                hold.wrapped_duration
+    h.outbox.event(session, EventSource::Hook, &event.name, body).await;
+    let mut response = json!({});
+    if let Some(hold) = &h.hold {
+        if let Some(gate) = &event.gate {
+            let saved = |p| crate::uploads::saved_for(p, session, &hold.upload_roots);
+            let decision = if gate.reads.as_deref().is_some_and(saved) {
+                Decision::Allow
             } else {
-                hold.duration
+                // A spawned session has no terminal to fall through to (ADR-0034).
+                let terminal = !h.sessions.is_spawned(session).await;
+                let long = !terminal || h.sessions.is_wrapped(session).await;
+                let duration = if long { hold.wrapped_duration } else { hold.duration };
+                hold.pending.hold(session, gate, duration, terminal).await
             };
-            hold.pending.hold(&input, duration, terminal).await.to_string()
+            response = Claude.decision(gate, &decision);
         }
-        ("SessionEnd", Some(hold)) => {
-            hold.pending.release_session(session_id, ReleaseReason::SessionEnded).await;
-            "{}".to_string()
+        if event.ended {
+            hold.pending.release_session(session, ReleaseReason::SessionEnded).await;
         }
-        _ => "{}".to_string(),
-    };
-    (StatusCode::OK, json, response)
+    }
+    (StatusCode::OK, json, response.to_string())
 }
 
-/// The `hooks` block for a sandboxed session (ADR-0038): loopback TCP is closed inside, so
-/// every event goes as a command hook posting to the node's unix socket (EXP-20261107-413q82).
+/// The settings for a sandboxed session (ADR-0038): loopback TCP is closed inside, so its hooks come
+/// to the node's unix socket (EXP-20261107-413q82).
 pub fn socket_settings(socket: &std::path::Path, timeout_secs: u32) -> Value {
-    let command = format!(
-        "/usr/bin/curl -s --max-time {timeout_secs} --unix-socket '{}' -X POST \
-         -H 'Content-Type: application/json' --data-binary @- http://hook/hook",
-        socket.display()
-    );
-    let entry = json!([{ "hooks": [{ "type": "command", "command": command, "timeout": timeout_secs }] }]);
-    let hooks: serde_json::Map<String, Value> = EVENTS.iter().map(|e| (e.to_string(), entry.clone())).collect();
-    json!({ "hooks": hooks })
+    Claude.settings(HookEndpoint::Socket { path: socket }, timeout_secs)
 }
 
-/// The `hooks` block for `~/.claude/settings.json` that points every event at the node.
-/// SessionStart fires only from the settings file, not from `--settings` (EXP-20261016-rq1401).
+/// The settings that point every hook at the node. SessionStart fires only from the settings file, not
+/// from `--settings` (EXP-20261016-rq1401).
 pub fn settings(addr: SocketAddr, timeout_secs: u32) -> Value {
-    let url = format!("http://{addr}/hook");
-    let entry = json!([{ "hooks": [{ "type": "http", "url": url, "timeout": timeout_secs }] }]);
-    let hooks: serde_json::Map<String, Value> = EVENTS.iter().map(|e| (e.to_string(), entry.clone())).collect();
-    json!({ "hooks": hooks })
+    Claude.settings(HookEndpoint::Http { url: &format!("http://{addr}/hook") }, timeout_secs)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::time::Duration;
-
-    #[test]
-    fn settings_cover_every_event() {
-        let s = settings("127.0.0.1:7777".parse().unwrap(), 600);
-        for e in EVENTS {
-            assert_eq!(s["hooks"][e][0]["hooks"][0]["url"], "http://127.0.0.1:7777/hook");
-        }
-    }
-
-    #[test]
-    fn socket_settings_post_every_event_to_the_socket() {
-        let s = socket_settings(std::path::Path::new("/s/hook.sock"), 600);
-        for e in EVENTS {
-            let h = &s["hooks"][e][0]["hooks"][0];
-            assert_eq!(h["type"], "command");
-            let c = h["command"].as_str().unwrap();
-            assert!(c.contains("--unix-socket '/s/hook.sock'"), "{c}");
-            assert!(c.ends_with("http://hook/hook"), "{c}");
-        }
-    }
 
     #[tokio::test]
     async fn a_posted_hook_is_recorded_and_answered_empty() {

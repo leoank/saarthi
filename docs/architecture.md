@@ -125,8 +125,9 @@ requests reach the node whatever the user's settings say ([[EXP-20261106-qt94y4]
 
 **Requests** (ADR-0013). A PermissionRequest hook blocks Claude Code until it is answered, and
 the dialog is on the terminal at the same time. The node holds the hook, reports a
-`PendingRequest`, and answers with the resolution a client sends. Everything else that ends a
-hold leaves the dialog to the terminal: the hold running out, the session ending, or a
+`PendingRequest`, and answers with the resolution a client sends. What is held is a call for a
+decision, whatever asked, and the harness puts the decision in its own words. Everything else that
+ends a hold leaves the dialog to the terminal: the hold running out, the session ending, or a
 keystroke at a wrapped terminal. Claude Code queues that keystroke until the hook returns, so
 it then answers the dialog, and no idle timer is needed ([[EXP-20261016-rq1401]]). A
 terminal's own replies to queries do not count as keystrokes (ADR-0023). When the hub has been

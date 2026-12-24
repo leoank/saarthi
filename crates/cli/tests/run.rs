@@ -67,16 +67,16 @@ async fn the_wrapper_types_interrupts_reports_keystrokes_and_kills() {
     until("the wrapper said hello", async || sessions.is_wrapped("s1").await).await;
 
     // A person types while a request is held: the key reaches the program and the hold ends.
-    let input = serde_json::json!({"session_id": "s1", "tool_name": "Bash", "tool_input": {}});
+    let gate = saarthi_harness::Gate { tool: "Bash".into(), ..Default::default() };
     let hold = {
         let pending = pending.clone();
-        tokio::spawn(async move { pending.hold(&input, Duration::from_secs(30), true).await })
+        tokio::spawn(async move { pending.hold("s1", &gate, Duration::from_secs(30), true).await })
     };
     until("the request was held", async || !pending.snapshot().await.is_empty()).await;
     let mut stdin = wrapper.stdin.take().unwrap();
     stdin.write_all(b"x").unwrap();
     stdin.flush().unwrap();
-    assert_eq!(hold.await.unwrap(), serde_json::json!({}));
+    assert_eq!(hold.await.unwrap(), saarthi_harness::Decision::Leave);
 
     let interrupt = ToWrapper::Interrupt { then_prompt: Some("hi".into()) };
     wrappers.command("s1", interrupt).await.unwrap();
