@@ -142,6 +142,11 @@ pub enum ToolStatus {
 pub struct Usage {
     pub message: String,
     pub model: String,
+    pub effort: String,
+    /// A subagent's.
+    pub subagent: bool,
+    /// The calls in this line of it: they add up.
+    pub tool_uses: u32,
     /// The API's id of the request, by which the relay knows the account that paid.
     pub request: String,
     pub input: u64,

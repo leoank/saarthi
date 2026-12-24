@@ -7,5 +7,6 @@ publish = false
 # No IO and no async runtime: the node drives a harness with it, the hub reads old records with it.
 [dependencies]
 jiff = { version = "0.2.38", default-features = false, features = ["std"] }
+saarthi-proto = { path = "../proto" }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"

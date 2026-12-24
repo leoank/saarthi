@@ -1,0 +1,207 @@
+//! Facts as they go over the wire and into the hub's store (`saarthi.event.v2`). What is not for the
+//! wire is left out: a mark is made into a turn first, and what a session is (its mode, its tasks) goes
+//! with the session.
+
+use saarthi_proto::event::v2::{self, fact::Body as Wire};
+
+use crate::fact::{Body, Fact, Item, Reason, Role, Tool, ToolKind, ToolStatus, Turn, Usage};
+use crate::{Caps, Record};
+
+/// What a record says, as the facts of one event. The same record gives the same facts again, so the
+/// hub can read it a second time and put them in the place of the first.
+pub fn of_record(record: &Record, facts: &[Fact]) -> Vec<v2::Fact> {
+    // A message names its model with its usage; only a switch says it alone.
+    let answer = facts.iter().any(|f| matches!(f.body, Body::Usage(_)));
+    let said = facts.iter().filter_map(|f| match &f.body {
+        Body::Item(i) => Some(Wire::Item(item(i, &record.id))),
+        Body::Usage(u) => Some(Wire::Usage(usage(u))),
+        Body::Model { id, effort } if !answer => {
+            Some(Wire::State(v2::State { model: id.clone(), effort: effort.clone(), ..Default::default() }))
+        }
+        _ => None,
+    });
+    said.map(fact).collect()
+}
+
+/// A fact of one event.
+pub fn fact(body: Wire) -> v2::Fact {
+    v2::Fact { body: Some(body) }
+}
+
+/// An item, named after its record when it has no name of its own.
+pub fn item(i: &Item, record: &str) -> v2::Item {
+    let role = match i.role {
+        Role::User => v2::Role::User,
+        Role::Assistant => v2::Role::Assistant,
+        Role::Thinking => v2::Role::Thinking,
+        Role::Tool => v2::Role::Tool,
+        Role::Notice => v2::Role::Notice,
+        Role::Summary => v2::Role::Summary,
+        Role::Output => v2::Role::Output,
+    };
+    v2::Item {
+        id: if i.id.is_empty() { record.into() } else { i.id.clone() },
+        role: role.into(),
+        text: i.text.clone(),
+        tool: i.tool.as_deref().map(tool),
+        parent: i.parent.clone(),
+        peer: i.peer,
+    }
+}
+
+fn tool(t: &Tool) -> v2::Tool {
+    let kind = match t.kind {
+        ToolKind::Other => v2::ToolKind::Unspecified,
+        ToolKind::Shell => v2::ToolKind::Shell,
+        ToolKind::Read => v2::ToolKind::Read,
+        ToolKind::Edit => v2::ToolKind::Edit,
+        ToolKind::Write => v2::ToolKind::Write,
+        ToolKind::Search => v2::ToolKind::Search,
+        ToolKind::Fetch => v2::ToolKind::Fetch,
+        ToolKind::Agent => v2::ToolKind::Agent,
+        ToolKind::Todo => v2::ToolKind::Todo,
+        ToolKind::Ask => v2::ToolKind::Ask,
+    };
+    let status = match t.status {
+        ToolStatus::Running => v2::ToolStatus::Unspecified,
+        ToolStatus::Ok => v2::ToolStatus::Ok,
+        ToolStatus::Failed => v2::ToolStatus::Failed,
+    };
+    let option =
+        |(label, description): &(String, String)| v2::Option { label: label.clone(), description: description.clone() };
+    let question = |q: &crate::Question| v2::Question {
+        text: q.text.clone(),
+        header: q.header.clone(),
+        multi: q.multi,
+        options: q.options.iter().map(option).collect(),
+    };
+    v2::Tool {
+        kind: kind.into(),
+        name: t.name.clone(),
+        input: t.input.clone(),
+        detail: t.detail.clone(),
+        questions: t.questions.iter().map(question).collect(),
+        diff: t.diff.clone(),
+        status: status.into(),
+        output: t.output.clone(),
+        made: t.made.as_ref().map(|m| v2::Made {
+            duration_ms: m.duration_ms,
+            mode: m.mode.clone(),
+            context_json: m.context.as_ref().map(|c| c.to_string()).unwrap_or_default(),
+        }),
+    }
+}
+
+fn usage(u: &Usage) -> v2::Usage {
+    v2::Usage {
+        message: u.message.clone(),
+        model: u.model.clone(),
+        effort: u.effort.clone(),
+        subagent: u.subagent,
+        input: u.input,
+        output: u.output,
+        cache_read: u.cache_read,
+        cache_write: u.cache_write,
+        tool_uses: u.tool_uses,
+        request: u.request.clone(),
+    }
+}
+
+/// A turn, `last` the last record of its own thread, which only who reads the records knows.
+pub fn turn(t: &Turn, last: &str) -> v2::Turn {
+    let ended = t.ended.as_ref().map(|e| {
+        let reason = match e.reason {
+            Reason::Done => v2::Reason::Done,
+            Reason::Interrupted => v2::Reason::Interrupted,
+            Reason::Error => v2::Reason::Error,
+            Reason::Killed => v2::Reason::Killed,
+            Reason::Ended => v2::Reason::Ended,
+        };
+        let (reply, error) = match e.reason {
+            Reason::Error => (String::new(), e.reply.clone()),
+            _ => (e.reply.clone(), String::new()),
+        };
+        v2::Ended {
+            reason: reason.into(),
+            reply,
+            error,
+            duration_ms: e.duration_ms,
+            maybe_early: e.maybe_early,
+            last_record: last.into(),
+        }
+    });
+    v2::Turn { id: t.id.clone(), ended }
+}
+
+pub fn caps(c: &Caps) -> v2::Caps {
+    v2::Caps {
+        interrupt: c.interrupt,
+        steer: c.steer,
+        gate: c.gate,
+        questions: c.questions,
+        modes: c.modes.clone(),
+        models: c.models,
+        efforts: c.efforts.clone(),
+        resume: c.resume,
+        fork: c.fork,
+        tasks: c.tasks,
+        stop_task: c.stop_task,
+        suggestions: c.suggestions,
+        windows: c.windows,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::claude::Claude;
+    use crate::{Harness, ParseState};
+    use serde_json::json;
+
+    fn said(line: serde_json::Value) -> Vec<Wire> {
+        let (raw, records) = (line.to_string(), Claude.records().unwrap());
+        let record = records.read(&raw, true).unwrap();
+        let facts = records.facts(&record, &mut ParseState::default());
+        of_record(&record, &facts).into_iter().filter_map(|f| f.body).collect()
+    }
+
+    #[test]
+    fn an_answer_is_its_items_and_its_usage_with_the_model_once() {
+        let line = json!({"type": "assistant", "uuid": "u1", "gitBranch": "main", "effort": "high", "requestId": "r1",
+            "isSidechain": true, "agentId": "a", "message": {"id": "m1", "model": "claude-opus-5-5", "stop_reason": "tool_use",
+            "usage": {"input_tokens": 1, "output_tokens": 2, "cache_read_input_tokens": 3, "cache_creation_input_tokens": 4},
+            "content": [{"type": "text", "text": "Looking."},
+                        {"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "ls"}}]}});
+        let got = said(line);
+        let [Wire::Item(text), Wire::Item(call), Wire::Usage(u)] = &got[..] else { panic!("{got:?}") };
+        assert_eq!((text.id.as_str(), text.role(), text.parent.as_str()), ("u1#0", v2::Role::Assistant, "agent:a"));
+        assert_eq!((call.id.as_str(), call.tool.as_ref().unwrap().kind()), ("t1", v2::ToolKind::Shell));
+        let counted = v2::Usage {
+            message: "m1".into(),
+            model: "claude-opus-5-5".into(),
+            effort: "high".into(),
+            subagent: true,
+            input: 1,
+            output: 2,
+            cache_read: 3,
+            cache_write: 4,
+            tool_uses: 1,
+            request: "r1".into(),
+        };
+        assert_eq!(*u, counted);
+    }
+
+    #[test]
+    fn a_switch_names_a_model_and_an_error_is_no_message_of_one() {
+        let switch = json!({"type": "user", "uuid": "u2", "message": {"role": "user",
+            "content": "<local-command-stdout>Set model to `sonnet (claude-sonnet-5-5)`</local-command-stdout>"}});
+        let got = said(switch);
+        assert!(
+            matches!(&got[..], [Wire::State(s), Wire::Item(_)] if s.model.as_deref() == Some("claude-sonnet-5-5")),
+            "{got:?}"
+        );
+        let refused = json!({"type": "assistant", "uuid": "u3", "isApiErrorMessage": true, "message": {"id": "m2",
+            "model": "<synthetic>", "usage": {"input_tokens": 0}, "content": [{"type": "text", "text": "no such model"}]}});
+        assert!(matches!(&said(refused)[..], [Wire::Item(_)]));
+    }
+}

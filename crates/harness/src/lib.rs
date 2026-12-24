@@ -15,6 +15,7 @@ use serde_json::Value;
 pub mod claude;
 pub mod fact;
 pub mod turns;
+pub mod wire;
 
 use fact::{Fact, Status};
 
@@ -72,6 +73,12 @@ pub trait Harness: Send + Sync + 'static {
 
     /// A session at a terminal under `saarthi run`; `None` when no keys are known for it.
     fn terminal(&self) -> Option<&dyn Terminal>;
+}
+
+/// The harness a session names, to read its records again.
+pub fn named(id: &str) -> Option<&'static dyn Harness> {
+    let known: [&'static dyn Harness; 1] = [&claude::Claude];
+    known.into_iter().find(|h| h.id() == id)
 }
 
 /// How a session came to be, as far as it decides what can be done with it.

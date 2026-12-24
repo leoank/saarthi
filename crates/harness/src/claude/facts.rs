@@ -112,13 +112,22 @@ fn switched(said: &str) -> Option<(Option<String>, Option<String>)> {
     (id.is_some() || effort.is_some()).then_some((id, effort))
 }
 
-/// A message's usage; each line it is written as says it again.
+/// A message's usage; each line it is written as says it again. An error, written as the reply of
+/// `<synthetic>`, is no message of a model's.
 fn usage(v: &Value) -> Option<Body> {
     let (message, u) = (&v["message"], v["message"].get("usage")?);
     let n = |k: &str| u[k].as_u64().unwrap_or(0);
+    let model = message["model"].as_str().unwrap_or("unknown");
+    if model.starts_with('<') {
+        return None;
+    }
+    let calls = message["content"].as_array().into_iter().flatten().filter(|b| b["type"] == "tool_use");
     Some(Body::Usage(Usage {
         message: message["id"].as_str()?.to_string(),
-        model: message["model"].as_str().unwrap_or("unknown").to_string(),
+        model: model.to_string(),
+        effort: text(&v["effort"]),
+        subagent: v["isSidechain"] == true,
+        tool_uses: calls.count() as u32,
         request: text(&v["requestId"]),
         input: n("input_tokens"),
         output: n("output_tokens"),

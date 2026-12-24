@@ -91,7 +91,6 @@ impl Observer for Claude {
                 facts.push(Body::Mark(Mark::Asked { id: s("prompt_id") }));
                 e.keep = true;
             }
-            "PreToolUse" => facts.push(made(v)),
             "PostToolUse" => {
                 facts.push(made(v));
                 e.before = v["tool_response"]["originalFile"].as_str().map(|t| (s("tool_use_id"), t.to_string()));

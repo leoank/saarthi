@@ -12,6 +12,10 @@ pub mod event {
     pub mod v1 {
         include!("generated/saarthi.event.v1.rs");
     }
+    /// What a session does, in no harness's words (ADR-0101).
+    pub mod v2 {
+        include!("generated/saarthi.event.v2.rs");
+    }
 }
 
 pub mod node {
