@@ -201,7 +201,8 @@ app switches at once, through Claude Code's own controls; one under `saarthi run
 terminal. Claude Code saves a typed `/model` and `/effort` as your default for new
 sessions; saarthi puts the `model` and `effortLevel` in `~/.claude/settings.json` back as
 they were, so the switch changes that session only; a default you set yourself in those few
-seconds stays. Sessions switched at the same time take turns. The next reply is the new model's. A
+seconds stays. Sessions switched at the same time
+take turns, and one that would wait too long is refused. The next reply is the new model's. A
 session started with plain `claude` shows its model but cannot be switched from here.
 
 After a turn the empty prompt bar may show, dim, the prompt Claude Code expects next,

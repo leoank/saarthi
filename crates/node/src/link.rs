@@ -396,7 +396,8 @@ async fn stream(
 
 /// Carries out one command from the hub. Ok carries a note for the person, if any. `holder`
 /// is the shell holder's socket when the node offers a terminal (ADR-0078).
-pub(crate) async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path::Path>) -> CommandResult {
+/// What waits before it begins, and is not cut once it has, begins by `by` or not at all.
+pub(crate) async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path::Path>, by: Instant) -> CommandResult {
     let mut gone = false;
     let mut shells = Vec::new();
     let mut queued = false;
@@ -429,7 +430,7 @@ pub(crate) async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path:
         // Typed at the terminal, as the person would (ADR-0027, ADR-0093).
         Some(command::Action::SetModel(m)) if sessions.is_wrapped(id).await => {
             let settings = sessions.claude_dir().join("settings.json");
-            type_switch(wrappers.clone(), settings, id.clone(), m.model.clone(), m.effort.clone()).await
+            type_switch(wrappers.clone(), settings, id.clone(), m.model.clone(), m.effort.clone(), by).await
         }
         Some(command::Action::SetModel(_)) => {
             Err("the session was started outside saarthi run, so its model can only be changed at its terminal".into())
@@ -509,7 +510,8 @@ pub(crate) async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path:
         }
         Some(command::Action::Unqueue(u)) => match queue.take(id, &u.queued_id).await {
             Some(q) if u.send => {
-                let sent = deliver(sessions, spawner, wrappers, id, &q.text).await;
+                let sent = tokio::time::timeout_at(by, deliver(sessions, spawner, wrappers, id, &q.text)).await;
+                let sent = sent.unwrap_or_else(|_| Err("it could not be sent in time, and is still queued".into()));
                 if sent.is_err() {
                     queue.unshift(id, q).await;
                 }
@@ -697,20 +699,24 @@ static SWITCHING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 /// "Switch model?" when Claude Code asks (after a first turn) and does nothing when it does
 /// not, then `/effort`. Claude Code saves both as the user's default for new sessions; the
 /// defaults found before are put back, so the switch is this session's only. The first
-/// command answers; the rest is typed after the answer. One switch at a time ([`SWITCHING`]).
+/// command answers; the rest is typed after the answer. One switch at a time ([`SWITCHING`]), and
+/// one that does not begin by `by` is not made.
 pub async fn type_switch(
     wrappers: Arc<crate::wrapper::Wrappers>,
     settings: std::path::PathBuf,
     id: String,
     model: String,
     effort: String,
+    by: Instant,
 ) -> Result<String, String> {
     let first = if model.is_empty() { format!("/effort {effort}") } else { format!("/model {model}") };
     if model.is_empty() && effort.is_empty() {
         return Ok(String::new());
     }
-    let one_at_a_time = SWITCHING.lock().await;
-    let mut turn = wrappers.turn(&id).await?;
+    let one_at_a_time = tokio::time::timeout_at(by, SWITCHING.lock()).await.map_err(
+        |_| "other sessions' models are being switched, one at a time: nothing was typed, try again in a moment",
+    )?;
+    let mut turn = wrappers.turn_by(&id, by).await?;
     if wrappers.dialog(&id).await.is_some() {
         return Err(crate::wrapper::AT_DIALOG.into());
     }

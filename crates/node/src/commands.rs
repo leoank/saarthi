@@ -110,21 +110,20 @@ async fn in_time(cmd: &Command, came: Instant, parts: &Parts, holder: Option<&Pa
         return failed(cmd, "the session's commands before it took too long, so the node did not start it");
     }
     use command::Action::*;
-    let doing = act(cmd, parts, holder);
+    let until = (came + COMMAND_WAIT).min(Instant::now() + COMMAND_TAKES);
+    let doing = act(cmd, parts, holder, until);
     match cmd.action {
         // Not dropped half way through starting a process. Nothing they wait for is outside the
         // node but the hub's copy of a transcript.
         Some(Spawn(_) | Resume(_) | Fork(_)) => doing.await,
         // Several steps that belong together: the keys of an answer, a switch and the record of
         // it, an interrupt or a prompt taken off the queue and its delivery. They wait for the
-        // session's own wrapper or process, and for each no longer than it may take to accept them.
+        // session's own wrapper or process, and for each no longer than it may take to accept them;
+        // for a turn, before the first, until `until`.
         Some(AnswerQuestion(_) | SetModel(_) | SwitchAccount(_) | Interrupt(_) | Unqueue(_)) => doing.await,
-        _ => {
-            let until = (came + COMMAND_WAIT).min(Instant::now() + COMMAND_TAKES);
-            tokio::time::timeout_at(until, doing).await.unwrap_or_else(|_| {
-                failed(cmd, "what it waited for on the machine did not answer, so the node gave it up")
-            })
-        }
+        _ => tokio::time::timeout_at(until, doing).await.unwrap_or_else(|_| {
+            failed(cmd, "what it waited for on the machine did not answer, so the node gave it up")
+        }),
     }
 }
 
@@ -622,5 +621,48 @@ mod tests {
         assert!(switch(&parts, "s1", "haiku").await.ok);
         until("claude saved the model", || saved.load(std::sync::atomic::Ordering::Relaxed)).await;
         until("the default is back", || std::fs::read_to_string(&settings).unwrap() == BEFORE).await;
+    }
+
+    /// Switches take turns over all sessions, and one whose turn does not come while the hub waits
+    /// for it is refused, and never typed.
+    #[tokio::test]
+    async fn a_switch_that_waits_too_long_for_its_turn_is_not_made_later() {
+        let _alone = SWITCHES.lock().await;
+        const BEFORE: &str = r#"{"model": "opus"}"#;
+        let dir = tempfile::tempdir().unwrap();
+        let settings = dir.path().join("settings.json");
+        std::fs::write(&settings, BEFORE).unwrap();
+        let (parts, socket) = (parts(dir.path()), dir.path().join("w/node.sock"));
+        tokio::spawn(parts.wrappers.clone().serve(crate::wrapper::Wrappers::bind(&socket).unwrap()));
+        let mut switches = JoinSet::new();
+        let mut typed = Vec::new();
+        for n in 0..5 {
+            let id = format!("s{n}");
+            typed.push(wrapped(&parts, &socket, 4260 + n, &id).await);
+        }
+        for n in 0..5 {
+            let parts = parts.clone();
+            switches.spawn(async move {
+                let asked = Instant::now();
+                let r = switch(&parts, &format!("s{n}"), "haiku").await;
+                assert!(asked.elapsed() < COMMAND_WAIT, "answered after {:?}", asked.elapsed());
+                (n as usize, r)
+            });
+        }
+        let mut refused = Vec::new();
+        while let Some(done) = switches.join_next().await {
+            let (n, r) = done.unwrap();
+            if !r.ok {
+                assert!(r.error.contains("nothing was typed"), "{r:?}");
+                refused.push(n);
+            }
+        }
+        assert!((1..5).contains(&refused.len()), "{refused:?}");
+        // The last that was let in has finished by then, and those refused would have begun.
+        tokio::time::sleep(Duration::from_secs(8)).await;
+        for n in refused {
+            assert!(typed[n].lock().unwrap().is_empty());
+        }
+        assert_eq!(std::fs::read_to_string(&settings).unwrap(), BEFORE);
     }
 }

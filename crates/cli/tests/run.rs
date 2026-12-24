@@ -145,6 +145,7 @@ async fn a_model_switch_is_typed_confirmed_and_leaves_the_users_default_alone() 
         "s1".into(),
         "claude-opus-5-6".into(),
         "low".into(),
+        tokio::time::Instant::now() + Duration::from_secs(9),
     );
     assert_eq!(switch.await, Ok(String::new()));
     // What Claude Code saves on the typed commands, "as your default for new sessions".

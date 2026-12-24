@@ -515,13 +515,17 @@ impl Wrappers {
 
     /// The next turn at typing at a session's terminal.
     pub async fn turn(&self, session_id: &str) -> Result<Turn, String> {
+        self.turn_by(session_id, Instant::now() + TURN_WAIT).await
+    }
+
+    pub async fn turn_by(&self, session_id: &str, by: Instant) -> Result<Turn, String> {
         let Connected { commands, typing } = self.connected(session_id).await?;
         let turn = async {
             let turn = Turn { session: session_id.into(), commands, typing: typing.lock_owned().await };
             turn.typed().await;
             turn
         };
-        let turn = tokio::time::timeout(TURN_WAIT, turn).await;
+        let turn = tokio::time::timeout_at(by, turn).await;
         turn.map_err(|_| "something else is still being typed at its terminal: nothing was typed".into())
     }
 
