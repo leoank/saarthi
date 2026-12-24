@@ -113,6 +113,6 @@ is [Tailscale](https://tailscale.com), which encrypts the traffic, in either of 
 
 ## The whole design
 
-The [decision records](design/decisions/README.md) say why each part is as it is. The
+The [decision records](design/decisions/) say why each part is as it is. The
 architecture, written for those who change the code, is
 [in the repository](https://github.com/leoank/saarthi/blob/main/docs/architecture.md).

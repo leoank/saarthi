@@ -60,4 +60,4 @@ the hub can take [other people](setup/hub.md#people-and-tokens) in roles.
   drives a session from the command line in ten minutes.
 - [Setting up](setup/hub.md) covers a real deployment: the hub on an always-on Linux
   machine, a node per machine, the app and notifications.
-- The [decision records](design/decisions/README.md) say why each part is as it is.
+- The [decision records](design/decisions/) say why each part is as it is.
