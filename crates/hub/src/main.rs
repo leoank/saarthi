@@ -25,7 +25,7 @@ struct Cli {
     #[command(subcommand)]
     task: Option<Task>,
     #[command(flatten)]
-    serve: Serve,
+    serve: Option<Serve>,
 }
 
 #[derive(clap::Subcommand)]
@@ -155,7 +155,7 @@ async fn main() -> Result<()> {
         }
         None => {}
     }
-    let cli = cli.serve;
+    let cli = cli.serve.expect("clap asks for its arguments when no task is named");
     let mut cfg = Config::new(cli.db.clone(), Tokens::load(&cli.node_tokens)?, Tokens::load(&cli.client_tokens)?);
     if let Some(path) = &cli.claude_tokens {
         // A bad file costs the Claude tokens, not the hub: sessions run under each node's
@@ -283,5 +283,25 @@ async fn serve_tailnet(opts: saarthi_tailnet::Options, port: u16, hub: Hub) {
     tracing::info!(tailnet = %name, port, "hub serving on the tailnet");
     if let Err(e) = saarthi_hub::serve_tailnet(&tailnet, port, hub).await {
         tracing::error!(tailnet = %name, error = %format!("{e:#}"), "serving on the tailnet stopped");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn it_serves_unless_a_task_is_named_and_a_task_asks_for_no_token_files() {
+        let parse = |args: &str| Cli::try_parse_from(args.split(' '));
+        let c = parse("saarthi-hub --db a --node-tokens b --client-tokens c").unwrap();
+        assert!(c.task.is_none() && c.serve.unwrap().retain_days.is_none());
+        assert!(parse("saarthi-hub --db a").is_err());
+        assert!(parse("saarthi-hub").is_err());
+        let c = parse("saarthi-hub migrate-v1 a b").unwrap();
+        assert!(matches!(c.task, Some(Task::MigrateV1 { old, new }) if old.ends_with("a") && new.ends_with("b")));
+        assert!(matches!(
+            parse("saarthi-hub reindex a --session s_1").unwrap().task,
+            Some(Task::Reindex { session: Some(_), .. })
+        ));
     }
 }
