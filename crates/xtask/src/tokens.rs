@@ -225,4 +225,45 @@ mod tests {
         t["color"]["accent"]["$value"]["hex"] = "#ff0000".into();
         assert!(outputs(&t).unwrap_err().contains("[1.0000, 0.0000, 0.0000]"));
     }
+
+    /// The contrast of two colours as WCAG counts it, from 1 to 21.
+    fn contrast(a: &str, b: &str) -> f64 {
+        let light = |hex: &str| {
+            let part = |i: usize| {
+                let c = f64::from(u8::from_str_radix(&hex[i..i + 2], 16).unwrap()) / 255.0;
+                if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+            };
+            0.2126 * part(0) + 0.7152 * part(2) + 0.0722 * part(4)
+        };
+        let (a, b) = (light(a), light(b));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    /// Today's tokens and the candidates beside them (`design/candidates/`): each has every
+    /// role, so any of them could take the file's place, and its text can be read.
+    #[test]
+    fn every_token_file_is_whole_and_its_text_has_a_contrast_of_4_5() {
+        let mut files = vec![root().join("design/tokens.json")];
+        files.extend(std::fs::read_dir(root().join("design/candidates")).unwrap().map(|f| f.unwrap().path()));
+        for path in files {
+            let t = load(&path).unwrap();
+            outputs(&t).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+            // A light set may be the accent alone, as today's is.
+            let light = !t["light"]["bg"].is_null();
+            for set in if light { vec!["color", "light"] } else { vec!["color"] } {
+                let c = |role: &str| hex(&t, set, role).unwrap();
+                let reads = |text: &[&str], on: &[&str]| {
+                    for (a, b) in text.iter().flat_map(|a| on.iter().map(move |b| (a, b))) {
+                        let r = contrast(&c(a), &c(b));
+                        assert!(r >= 4.5, "{}: {set}.{a} on {b} is {r:.2}", path.display());
+                    }
+                };
+                reads(&["text", "text-soft", "text-dim"], &["bg", "surface-0", "surface-1", "surface-2", "code-bg", "selection"]);
+                let said = ["accent", "accent-core", "attention", "ok", "bad", "agents", "yajna", "machines", "nitya"];
+                reads(&said, &["bg", "surface-0", "surface-1"]);
+                reads(&["ok", "bad"], &["code-bg"]);
+                reads(&["on-accent"], &["accent"]);
+            }
+        }
+    }
 }
