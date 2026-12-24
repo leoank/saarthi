@@ -42,7 +42,14 @@ async fn policies_refuse_calls_and_hide_what_may_not_be_read() {
     std::fs::write(&fake, FAKE).unwrap();
     std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
     let policies = format!("{}\n{POLICIES}", saarthi_hub::authz::DEFAULT_POLICIES);
-    let (hub, addr) = HubProc::start_with_policies(&dir.path().join("hub.db"), "127.0.0.1:0", &policies);
+    let (hub, addr) = HubProc::start_as(
+        saarthi_hub::config::Config {
+            policies: Some((policies, "the test".into())),
+            ..common::config(&dir.path().join("hub.db"))
+        },
+        "127.0.0.1:0",
+        None,
+    );
     let _node = start_spawning_node(
         &addr,
         "t-node",

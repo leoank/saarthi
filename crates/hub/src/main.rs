@@ -3,15 +3,13 @@
 use std::io::IsTerminal;
 use std::net::SocketAddr;
 use std::path::PathBuf;
-use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use clap::Parser;
 use saarthi_hub::claude_tokens::ClaudeTokens;
+use saarthi_hub::config::Config;
 use saarthi_hub::db::Db;
-use saarthi_hub::live::Live;
 use saarthi_hub::node_service::Hub;
-use saarthi_hub::notify::Notifier;
 use saarthi_hub::tokens::Tokens;
 
 #[derive(Parser)]
@@ -158,62 +156,23 @@ async fn main() -> Result<()> {
         None => {}
     }
     let cli = cli.serve;
-    let db = Db::open(&cli.db).await?;
-    let claude_tokens = match &cli.claude_tokens {
+    let mut cfg = Config::new(cli.db.clone(), Tokens::load(&cli.node_tokens)?, Tokens::load(&cli.client_tokens)?);
+    if let Some(path) = &cli.claude_tokens {
         // A bad file costs the Claude tokens, not the hub: sessions run under each node's
         // own login until it is fixed and the hub restarted (ADR-0044).
-        Some(path) => ClaudeTokens::load(path).unwrap_or_else(|e| {
+        cfg.claude_tokens = ClaudeTokens::load(path).unwrap_or_else(|e| {
             tracing::error!(error = %format!("{e:#}"), "Claude tokens left out");
             ClaudeTokens::default()
-        }),
-        None => ClaudeTokens::default(),
-    };
-    let secrets_key = match &cli.secrets_key_file {
-        Some(path) => Some(Arc::new(saarthi_hub::people::SecretsKey::load(path)?)),
-        None => None,
-    };
-    let client_tokens = Tokens::load(&cli.client_tokens)?;
-    if !client_tokens.apps().is_empty() {
-        anyhow::bail!("{}: `app=` belongs on a node's line, in the node-token file", cli.client_tokens.display());
+        });
     }
-    let node_tokens = Tokens::load(&cli.node_tokens)?;
-    // A node embedded in an app (phase item 16) names the app's client.
-    for (node, app) in node_tokens.apps() {
-        if !client_tokens.names().contains(&app) {
-            tracing::warn!(%node, %app, "the node-token file names an app with no line in the client-token file");
-        }
+    if let Some(path) = &cli.secrets_key_file {
+        cfg.secrets_key = Some(saarthi_hub::people::SecretsKey::load(path)?);
     }
-    // Who may do what (ADR-0081): the default policies, the owner with every client in the
-    // client-token file as a device of theirs, and every node, session and account recorded.
-    let authz = saarthi_hub::authz::Authz::new(
-        saarthi_hub::authz::DEFAULT_POLICIES,
-        client_tokens.names().iter().map(String::as_str),
-        claude_tokens.names().iter().map(String::as_str),
-    )?;
-    // The people onboarded, the tokens added from the admin page beside the files' lines
-    // (less those revoked), and the Claude tokens sealed there (ADR-0082).
-    use saarthi_hub::people::{self, Kind};
-    people::load_people(&db, &authz).await?;
-    people::load_tokens(&db, Kind::Client, &client_tokens, &authz).await?;
-    people::load_tokens(&db, Kind::Node, &node_tokens, &authz).await?;
-    people::load_claude(&db, &claude_tokens, secrets_key.as_deref(), &authz).await?;
-    db.sync_claude_tokens(&claude_tokens.fingerprints(), saarthi_hub::node_service::now_ms()).await?;
-    tracing::info!(names = ?claude_tokens, "Claude tokens");
-    authz.fill(&db).await?;
     if let Some(path) = &cli.policies {
         let text = std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
-        authz.set_bootstrap(&text, &path.display().to_string())?;
+        cfg.policies = Some((text, path.display().to_string()));
     }
-    // A stored policy that no longer fits keeps the hub from starting rather than going
-    // unenforced: a forbid dropped would allow what it forbade.
-    authz.load_stored(&db).await.with_context(|| {
-        format!(
-            "the stored policies; remove the one named with sqlite3 {} \"DELETE FROM policies WHERE id = '...'\"",
-            cli.db.display()
-        )
-    })?;
-    authz.record_refusals(db.clone());
-    let authz = Arc::new(authz);
+    (cfg.ntfy, cfg.no_notify) = (cli.ntfy.clone(), cli.no_notify.clone());
     let admin_origin = match &cli.admin_origin {
         Some(o) => Some(saarthi_hub::admin::origin(o)?),
         None => None,
@@ -231,20 +190,8 @@ async fn main() -> Result<()> {
             o.origin().ascii_serialization()
         );
     }
-    let mut hub = Hub {
-        notifier: Arc::new(Notifier::new(cli.ntfy.clone(), db.clone(), cli.no_notify.clone()).heard_by(authz.clone())),
-        activity: saarthi_hub::activity::Activity::new(db.clone()),
-        secrets_key,
-        db,
-        node_tokens: Arc::new(node_tokens),
-        client_tokens: Arc::new(client_tokens),
-        authz,
-        claude_tokens: Arc::new(claude_tokens),
-        claude_api: Arc::new(saarthi_hub::claude_api::ClaudeApi::new(saarthi_hub::claude_api::UPSTREAM)),
-        live: Live::new(),
-        admin_origin: None,
-    };
-    hub.admin_origin = admin_origin.as_ref().map(|o| o.origin().ascii_serialization());
+    cfg.admin_origin = admin_origin.clone();
+    let hub = Hub::build(cfg).await?;
     if let (Some(addr), Some(origin)) = (cli.admin_listen, &admin_origin) {
         let admin = saarthi_hub::admin::Admin::new(hub.clone(), origin)?;
         let listener =

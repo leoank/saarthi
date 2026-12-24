@@ -6,8 +6,6 @@
 
 mod common;
 
-use std::sync::Arc;
-
 use common::req;
 use openssl::bn::{BigNum, BigNumContext};
 use openssl::ec::{EcGroup, EcKey};
@@ -16,8 +14,6 @@ use openssl::nid::Nid;
 use openssl::pkey::Private;
 use reqwest::StatusCode;
 use saarthi_hub::claude_tokens::ClaudeTokens;
-use saarthi_hub::db::Db;
-use saarthi_hub::live::Live;
 use saarthi_hub::node_service::Hub;
 use saarthi_hub::tokens::Tokens;
 use saarthi_proto::control::v1::control_service_client::ControlServiceClient;
@@ -206,33 +202,17 @@ async fn setup(key: Option<&str>) -> Setup {
     let dir = tempfile::tempdir().unwrap();
     let admin_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let origin = format!("http://localhost:{}", admin_listener.local_addr().unwrap().port());
-    let db = Db::open(&dir.path().join("hub.db")).await.unwrap();
-    let authz = saarthi_hub::authz::Authz::new(
-        saarthi_hub::authz::DEFAULT_POLICIES,
-        Tokens::parse(common::CLIENT_TOKENS).unwrap().names().iter().map(String::as_str),
-        [],
-    )
+    let url = saarthi_hub::admin::origin(&origin).unwrap();
+    let hub = Hub::build(saarthi_hub::config::Config {
+        secrets_key: key.map(|k| saarthi_hub::people::SecretsKey::parse(k).unwrap()),
+        admin_origin: Some(url.clone()),
+        ..common::config(&dir.path().join("hub.db"))
+    })
+    .await
     .unwrap();
-    authz.record_refusals(db.clone());
-    let hub = Hub {
-        notifier: Arc::new(saarthi_hub::notify::Notifier::new(None, db.clone(), Vec::new())),
-        activity: saarthi_hub::activity::Activity::new(db.clone()),
-        secrets_key: key.map(|k| Arc::new(saarthi_hub::people::SecretsKey::parse(k).unwrap())),
-        db: db.clone(),
-        node_tokens: Arc::new(Tokens::parse(common::TOKENS).unwrap()),
-        client_tokens: Arc::new(Tokens::parse(common::CLIENT_TOKENS).unwrap()),
-        claude_tokens: Arc::new(ClaudeTokens::parse("").unwrap()),
-        claude_api: Arc::new(saarthi_hub::claude_api::ClaudeApi::new(saarthi_hub::claude_api::UPSTREAM)),
-        live: Live::new(),
-        admin_origin: Some(origin.clone()),
-        authz: Arc::new(authz),
-    };
     let control = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let control_addr = control.local_addr().unwrap();
-    let admin = saarthi_hub::admin::Admin::new(hub.clone(), &saarthi_hub::admin::origin(&origin).unwrap()).unwrap();
-    use saarthi_hub::people::{Kind, load_tokens};
-    load_tokens(&hub.db, Kind::Client, &hub.client_tokens, &hub.authz).await.unwrap();
-    load_tokens(&hub.db, Kind::Node, &hub.node_tokens, &hub.authz).await.unwrap();
+    let admin = saarthi_hub::admin::Admin::new(hub.clone(), &url).unwrap();
     tokio::spawn(saarthi_hub::serve(control, hub.clone()));
     tokio::spawn(saarthi_hub::admin::serve(admin_listener, admin, None));
     let c = ControlServiceClient::connect(format!("http://{control_addr}")).await.unwrap();

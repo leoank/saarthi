@@ -128,12 +128,16 @@ async fn a_node_runs_only_under_the_accounts_policies_give_it() {
         when { resource == Saarthi::ClaudeAccount::"personal" };
     "#;
     let policies = format!("{}\n{not_personal}", saarthi_hub::authz::DEFAULT_POLICIES);
-    let (hub, addr) = HubProc::start_relaying_with_policies(
-        &dir.path().join("hub.db"),
+    let (hub, addr) = HubProc::start_as(
+        saarthi_hub::config::Config {
+            claude_tokens: saarthi_hub::claude_tokens::ClaudeTokens::parse("work tok-work\npersonal tok-personal\n")
+                .unwrap(),
+            upstream: fake_claude_api().await,
+            policies: Some((policies, "the test".into())),
+            ..common::config(&dir.path().join("hub.db"))
+        },
         "127.0.0.1:0",
-        "work tok-work\npersonal tok-personal\n",
-        &fake_claude_api().await,
-        &policies,
+        None,
     );
     let _node = start_node(&addr, "t-node", &dir.path().join(".claude"), Duration::from_secs(5)).await;
     let mut c = ControlServiceClient::connect(format!("http://{addr}")).await.unwrap();

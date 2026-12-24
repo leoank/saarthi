@@ -8,8 +8,6 @@ use std::time::Duration;
 use axum::body::Body;
 use axum::routing::{get, post};
 use saarthi_core::{CoreError, HeaderInfo, Hub};
-use saarthi_hub::db::Db;
-use saarthi_hub::live::Live;
 use saarthi_hub::tokens::Tokens;
 use saarthi_node::outbox::Outbox;
 use saarthi_node::pending::Pending;
@@ -56,20 +54,10 @@ async fn the_core_reads_a_nodes_notebooks_and_streams_its_answers() {
 
     let tcp = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = tcp.local_addr().unwrap();
-    let db = Db::open(&dir.path().join("hub.db")).await.unwrap();
-    let hub = saarthi_hub::node_service::Hub {
-        notifier: Arc::new(saarthi_hub::notify::Notifier::new(None, db.clone(), Vec::new())),
-        activity: saarthi_hub::activity::Activity::new(db.clone()),
-        secrets_key: None,
-        db,
-        node_tokens: Arc::new(Tokens::parse("mac t-node").unwrap()),
-        client_tokens: Arc::new(Tokens::parse("phone t-phone").unwrap()),
-        claude_tokens: Default::default(),
-        claude_api: Arc::new(saarthi_hub::claude_api::ClaudeApi::new(saarthi_hub::claude_api::UPSTREAM)),
-        live: Live::new(),
-        admin_origin: None,
-        authz: Arc::new(saarthi_hub::authz::Authz::new(saarthi_hub::authz::DEFAULT_POLICIES, ["phone"], []).unwrap()),
-    };
+    let tokens = |text| Tokens::parse(text).unwrap();
+    let cfg =
+        saarthi_hub::config::Config::new(dir.path().join("hub.db"), tokens("mac t-node"), tokens("phone t-phone"));
+    let hub = saarthi_hub::node_service::Hub::build(cfg).await.unwrap();
     tokio::spawn(saarthi_hub::serve(tcp, hub));
 
     let (outbox, rx) = Outbox::new(256);

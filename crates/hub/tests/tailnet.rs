@@ -11,37 +11,11 @@ mod common;
 use std::sync::Arc;
 use std::time::Duration;
 
-use saarthi_hub::claude_tokens::ClaudeTokens;
 use saarthi_hub::db::Db;
-use saarthi_hub::live::Live;
 use saarthi_hub::node_service::Hub;
-use saarthi_hub::tokens::Tokens;
 use saarthi_proto::control::v1::ListNodesRequest;
 use saarthi_proto::control::v1::control_service_client::ControlServiceClient;
 use saarthi_tailnet::{Options, Tailnet};
-
-fn hub(db: Db) -> Hub {
-    Hub {
-        notifier: Arc::new(saarthi_hub::notify::Notifier::new(None, db.clone(), Vec::new())),
-        activity: saarthi_hub::activity::Activity::new(db.clone()),
-        secrets_key: None,
-        db,
-        node_tokens: Arc::new(Tokens::parse(common::TOKENS).unwrap()),
-        client_tokens: Arc::new(Tokens::parse(common::CLIENT_TOKENS).unwrap()),
-        claude_tokens: Arc::new(ClaudeTokens::parse("").unwrap()),
-        claude_api: Arc::new(saarthi_hub::claude_api::ClaudeApi::new(saarthi_hub::claude_api::UPSTREAM)),
-        live: Live::new(),
-        admin_origin: None,
-        authz: Arc::new(
-            saarthi_hub::authz::Authz::new(
-                saarthi_hub::authz::DEFAULT_POLICIES,
-                Tokens::parse(common::CLIENT_TOKENS).unwrap().names().iter().map(String::as_str),
-                [],
-            )
-            .unwrap(),
-        ),
-    }
-}
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_node_links_over_the_tailnet_and_the_hub_records_who_it_is() {
@@ -67,7 +41,7 @@ async fn a_node_links_over_the_tailnet_and_the_hub_records_who_it_is() {
     let (hub_tailnet, node_tailnet) = (hub_tailnet.unwrap(), node_tailnet.unwrap());
 
     let db = Db::open(&dir.path().join("hub.db")).await.unwrap();
-    let hub = hub(db.clone());
+    let hub = Hub::build(common::config(&dir.path().join("hub.db"))).await.unwrap();
     let serving = hub_tailnet.clone();
     tokio::spawn(async move { saarthi_hub::serve_tailnet(&serving, 7700, hub).await });
 
@@ -111,7 +85,7 @@ async fn a_node_the_tailnet_logs_out_joins_again() {
     })
     .await
     .unwrap();
-    let hub = hub(Db::open(&dir.path().join("hub.db")).await.unwrap());
+    let hub = Hub::build(common::config(&dir.path().join("hub.db"))).await.unwrap();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(saarthi_hub::serve(listener, hub.clone()));
@@ -194,7 +168,7 @@ async fn a_node_started_while_logged_out_says_so_and_takes_a_key() {
     .await
     .unwrap();
     let db = Db::open(&dir.path().join("hub.db")).await.unwrap();
-    let hub = hub(db.clone());
+    let hub = Hub::build(common::config(&dir.path().join("hub.db"))).await.unwrap();
     let live = hub.live.clone();
     tokio::spawn(async move { saarthi_hub::serve_tailnet(&tailnet, 7700, hub).await });
 

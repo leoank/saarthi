@@ -5,8 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use saarthi_hub::claude_tokens::ClaudeTokens;
-use saarthi_hub::db::Db;
-use saarthi_hub::live::Live;
+use saarthi_hub::config::Config;
 use saarthi_hub::node_service::Hub;
 use saarthi_hub::tokens::Tokens;
 use saarthi_node::link;
@@ -53,6 +52,12 @@ pub async fn own_id(c: &mut ControlServiceClient<Channel>, id: &str) -> String {
     panic!("session {id} never showed");
 }
 
+/// A hub with its record at `db`, the tests' tokens, and every alert at once.
+pub fn config(db: &std::path::Path) -> Config {
+    let tokens = |text| Tokens::parse(text).unwrap();
+    Config { quiet: Some(Default::default()), ..Config::new(db.into(), tokens(TOKENS), tokens(CLIENT_TOKENS)) }
+}
+
 /// A hub on its own runtime in its own thread, so stopping it drops every connection and
 /// task it had, as a process exit would.
 pub struct HubProc {
@@ -62,140 +67,38 @@ pub struct HubProc {
 
 impl HubProc {
     pub fn start(db_path: &std::path::Path, addr: &str) -> (Self, String) {
-        Self::start_with(db_path, addr, None)
+        Self::start_as(config(db_path), addr, None)
     }
 
     /// The same, publishing notifications to an ntfy topic URL.
     pub fn start_with(db_path: &std::path::Path, addr: &str, ntfy: Option<String>) -> (Self, String) {
-        Self::start_full(db_path, addr, ntfy, "")
+        Self::start_as(Config { ntfy, ..config(db_path) }, addr, None)
     }
 
-    /// The same, holding Claude tokens, with usage probes run on `node` about every `every`,
-    /// the first at once (ADR-0043).
-    pub fn start_probing(
-        db_path: &std::path::Path,
-        addr: &str,
-        claude_tokens: &str,
-        node: &str,
-        every: Duration,
-    ) -> (Self, String) {
-        Self::start_inner(
-            db_path,
-            addr,
-            None,
-            claude_tokens,
-            Some((node.to_string(), every)),
-            saarthi_hub::claude_api::UPSTREAM,
-        )
-    }
-
-    /// The same, holding Claude tokens and relaying nodes' Claude API requests to
-    /// `upstream` instead of Anthropic (ADR-0051).
+    /// The same, holding the named Claude tokens of a `--claude-tokens` file's text and relaying
+    /// nodes' Claude API requests to `upstream` instead of Anthropic (ADR-0051).
     pub fn start_relaying(
         db_path: &std::path::Path,
         addr: &str,
         claude_tokens: &str,
         upstream: &str,
     ) -> (Self, String) {
-        Self::start_inner(db_path, addr, None, claude_tokens, None, upstream)
+        let claude_tokens = ClaudeTokens::parse(claude_tokens).unwrap();
+        Self::start_as(Config { claude_tokens, upstream: upstream.into(), ..config(db_path) }, addr, None)
     }
 
-    /// The same, holding the named Claude tokens of a `--claude-tokens` file's text.
-    pub fn start_full(
-        db_path: &std::path::Path,
-        addr: &str,
-        ntfy: Option<String>,
-        claude_tokens: &str,
-    ) -> (Self, String) {
-        Self::start_inner(db_path, addr, ntfy, claude_tokens, None, saarthi_hub::claude_api::UPSTREAM)
-    }
-
-    /// The same, deciding by `policies` (ADR-0081) instead of the default set.
-    pub fn start_with_policies(db_path: &std::path::Path, addr: &str, policies: &str) -> (Self, String) {
-        Self::start_inner_with(db_path, addr, None, "", None, saarthi_hub::claude_api::UPSTREAM, policies)
-    }
-
-    /// The same, holding Claude tokens and relaying to `upstream`, under `policies`.
-    pub fn start_relaying_with_policies(
-        db_path: &std::path::Path,
-        addr: &str,
-        claude_tokens: &str,
-        upstream: &str,
-        policies: &str,
-    ) -> (Self, String) {
-        Self::start_inner_with(db_path, addr, None, claude_tokens, None, upstream, policies)
-    }
-
-    fn start_inner(
-        db_path: &std::path::Path,
-        addr: &str,
-        ntfy: Option<String>,
-        claude_tokens: &str,
-        probes: Option<(String, Duration)>,
-        upstream: &str,
-    ) -> (Self, String) {
-        Self::start_inner_with(
-            db_path,
-            addr,
-            ntfy,
-            claude_tokens,
-            probes,
-            upstream,
-            saarthi_hub::authz::DEFAULT_POLICIES,
-        )
-    }
-
-    fn start_inner_with(
-        db_path: &std::path::Path,
-        addr: &str,
-        ntfy: Option<String>,
-        claude_tokens: &str,
-        probes: Option<(String, Duration)>,
-        upstream: &str,
-        policies: &str,
-    ) -> (Self, String) {
-        let policies = policies.to_string();
-        let claude_tokens = claude_tokens.to_string();
-        let upstream = upstream.to_string();
+    /// A hub of `cfg`, with usage probes run on the node named about every so often, the first at
+    /// once (ADR-0043).
+    pub fn start_as(cfg: Config, addr: &str, probes: Option<(String, Duration)>) -> (Self, String) {
         let (stop, stopped) = tokio::sync::oneshot::channel();
         let (bound_tx, bound_rx) = std::sync::mpsc::channel();
-        let (db_path, addr) = (db_path.to_path_buf(), addr.to_string());
+        let addr = addr.to_string();
         let thread = std::thread::spawn(move || {
             let rt = tokio::runtime::Runtime::new().unwrap();
             rt.block_on(async move {
-                let db = Db::open(&db_path).await.unwrap();
-                let claude_tokens = ClaudeTokens::parse(&claude_tokens).unwrap();
-                let fps: Vec<(String, String)> = claude_tokens.fingerprints();
-                db.sync_claude_tokens(&fps, saarthi_hub::node_service::now_ms()).await.unwrap();
+                let hub = Hub::build(cfg).await.unwrap();
                 let listener = TcpListener::bind(&addr).await.unwrap();
                 bound_tx.send(listener.local_addr().unwrap().to_string()).unwrap();
-                let authz = saarthi_hub::authz::Authz::new(
-                    &policies,
-                    Tokens::parse(CLIENT_TOKENS).unwrap().names().iter().map(String::as_str),
-                    claude_tokens.names().iter().map(String::as_str),
-                )
-                .unwrap();
-                authz.fill(&db).await.unwrap();
-                authz.load_stored(&db).await.unwrap();
-                authz.record_refusals(db.clone());
-                let authz = Arc::new(authz);
-                let hub = Hub {
-                    notifier: Arc::new(
-                        saarthi_hub::notify::Notifier::new(ntfy, db.clone(), Vec::new())
-                            .quiet(Default::default(), Default::default())
-                            .heard_by(authz.clone()),
-                    ),
-                    authz,
-                    activity: saarthi_hub::activity::Activity::new(db.clone()),
-                    secrets_key: None,
-                    db,
-                    node_tokens: Arc::new(Tokens::parse(TOKENS).unwrap()),
-                    client_tokens: Arc::new(Tokens::parse(CLIENT_TOKENS).unwrap()),
-                    claude_tokens: Arc::new(claude_tokens),
-                    claude_api: Arc::new(saarthi_hub::claude_api::ClaudeApi::new(&upstream)),
-                    live: Live::new(),
-                    admin_origin: None,
-                };
                 if let Some((node, every)) = probes {
                     tokio::spawn(saarthi_hub::run_usage_probes(hub.clone(), node, every, Duration::from_millis(1)));
                 }

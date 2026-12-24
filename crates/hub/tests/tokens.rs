@@ -23,6 +23,14 @@ use saarthi_proto::event::v1::Session;
 use tonic::transport::Channel;
 
 const HOLD: Duration = Duration::from_secs(30);
+/// A hub that probes the accounts through `test-node`: often, so that a test sees it; a second round may
+/// come.
+fn start_probing(dir: &std::path::Path) -> (HubProc, String) {
+    let claude_tokens = saarthi_hub::claude_tokens::ClaudeTokens::parse(TOKENS).unwrap();
+    let cfg = saarthi_hub::config::Config { claude_tokens, ..common::config(&dir.join("hub.db")) };
+    HubProc::start_as(cfg, "127.0.0.1:0", Some(("test-node".into(), Duration::from_secs(4))))
+}
+
 const TOKENS: &str = "work tok-work\npersonal tok-personal\n";
 const YEAR_MS: i64 = 365 * 24 * 3600 * 1000;
 
@@ -459,14 +467,7 @@ async fn usage_probes_keep_every_account_fresh_without_listing_a_session() {
     std::fs::write(&fake, PROBE_FAKE.replace("LOG", &format!("'{}'", log.display()))).unwrap();
     std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
 
-    let (hub, addr) = HubProc::start_probing(
-        &dir.path().join("hub.db"),
-        "127.0.0.1:0",
-        TOKENS,
-        "test-node",
-        // Short, so the loop ticks often enough for a test; a second round may come.
-        Duration::from_secs(4),
-    );
+    let (hub, addr) = start_probing(dir.path());
     let _node = start_spawning_node(
         &addr,
         "t-node",
@@ -517,8 +518,7 @@ async fn usage_probes_keep_every_account_fresh_without_listing_a_session() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_node_without_spawn_roots_takes_no_probes() {
     let dir = tempfile::tempdir().unwrap();
-    let (hub, addr) =
-        HubProc::start_probing(&dir.path().join("hub.db"), "127.0.0.1:0", TOKENS, "test-node", Duration::from_secs(4));
+    let (hub, addr) = start_probing(dir.path());
     // The stand-in that would answer a probe, so only the missing roots can stop one.
     let fake = dir.path().join("claude");
     std::fs::write(&fake, PROBE_FAKE.replace("LOG", &format!("'{}'", dir.path().join("probes.log").display())))

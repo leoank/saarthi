@@ -6,6 +6,7 @@ pub mod admin;
 pub mod authz;
 pub mod claude_api;
 pub mod claude_tokens;
+pub mod config;
 pub mod control_service;
 pub mod db;
 pub mod drafts;

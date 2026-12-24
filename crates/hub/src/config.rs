@@ -1,0 +1,116 @@
+//! A hub from what it is configured with, the same for `saarthi-hub` and for every test of one.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use anyhow::{Context, Result, bail};
+
+use crate::authz::{Authz, DEFAULT_POLICIES};
+use crate::claude_tokens::ClaudeTokens;
+use crate::db::Db;
+use crate::live::Live;
+use crate::node_service::{Hub, now_ms};
+use crate::notify::Notifier;
+use crate::people::{self, Kind, SecretsKey};
+use crate::tokens::Tokens;
+
+pub struct Config {
+    pub db: PathBuf,
+    pub node_tokens: Tokens,
+    pub client_tokens: Tokens,
+    pub claude_tokens: ClaudeTokens,
+    pub secrets_key: Option<SecretsKey>,
+    /// The bootstrap policies in place of the built-in ones, and where they are from.
+    pub policies: Option<(String, String)>,
+    pub ntfy: Option<String>,
+    /// The kinds of notification not to send.
+    pub no_notify: Vec<String>,
+    /// Another wait before a held request is alerted, and another least length of a turn that is.
+    pub quiet: Option<(Duration, Duration)>,
+    /// Where nodes' Claude API requests are relayed to.
+    pub upstream: String,
+    /// The admin page's origin, when the hub serves one.
+    pub admin_origin: Option<reqwest::Url>,
+}
+
+impl Config {
+    pub fn new(db: PathBuf, node_tokens: Tokens, client_tokens: Tokens) -> Self {
+        Self {
+            db,
+            node_tokens,
+            client_tokens,
+            claude_tokens: ClaudeTokens::default(),
+            secrets_key: None,
+            policies: None,
+            ntfy: None,
+            no_notify: Vec::new(),
+            quiet: None,
+            upstream: crate::claude_api::UPSTREAM.into(),
+            admin_origin: None,
+        }
+    }
+}
+
+impl Hub {
+    /// Opens the record and puts in force what it and the configuration say of who may do what.
+    pub async fn build(cfg: Config) -> Result<Self> {
+        let Config { node_tokens, client_tokens, claude_tokens, .. } = cfg;
+        if !client_tokens.apps().is_empty() {
+            bail!("`app=` belongs on a node's line, in the node-token file, and not in the client-token file");
+        }
+        // A node embedded in an app (phase item 16) names the app's client.
+        for (node, app) in node_tokens.apps() {
+            if !client_tokens.names().contains(&app) {
+                tracing::warn!(%node, %app, "the node-token file names an app with no line in the client-token file");
+            }
+        }
+        let db = Db::open(&cfg.db).await?;
+        // Who may do what (ADR-0081): the default policies, the owner with every client in the
+        // client-token file as a device of theirs, and every node, session and account recorded.
+        let authz = Authz::new(
+            DEFAULT_POLICIES,
+            client_tokens.names().iter().map(String::as_str),
+            claude_tokens.names().iter().map(String::as_str),
+        )?;
+        // The people onboarded, the tokens added from the admin page beside the files' lines
+        // (less those revoked), and the Claude tokens sealed there (ADR-0082).
+        people::load_people(&db, &authz).await?;
+        people::load_tokens(&db, Kind::Client, &client_tokens, &authz).await?;
+        people::load_tokens(&db, Kind::Node, &node_tokens, &authz).await?;
+        people::load_claude(&db, &claude_tokens, cfg.secrets_key.as_ref(), &authz).await?;
+        db.sync_claude_tokens(&claude_tokens.fingerprints(), now_ms()).await?;
+        tracing::info!(names = ?claude_tokens, "Claude tokens");
+        authz.fill(&db).await?;
+        if let Some((text, source)) = &cfg.policies {
+            authz.set_bootstrap(text, source)?;
+        }
+        // A stored policy that no longer fits keeps the hub from starting rather than going
+        // unenforced: a forbid dropped would allow what it forbade.
+        authz.load_stored(&db).await.with_context(|| {
+            format!(
+                "the stored policies; remove the one named with sqlite3 {} \"DELETE FROM policies WHERE id = '...'\"",
+                cfg.db.display()
+            )
+        })?;
+        authz.record_refusals(db.clone());
+        let authz = Arc::new(authz);
+        let mut notifier = Notifier::new(cfg.ntfy, db.clone(), cfg.no_notify).heard_by(authz.clone());
+        if let Some((hold_alerts, long_turn)) = cfg.quiet {
+            notifier = notifier.quiet(hold_alerts, long_turn);
+        }
+        Ok(Self {
+            notifier: Arc::new(notifier),
+            activity: crate::activity::Activity::new(db.clone()),
+            secrets_key: cfg.secrets_key.map(Arc::new),
+            db,
+            node_tokens: Arc::new(node_tokens),
+            client_tokens: Arc::new(client_tokens),
+            authz,
+            claude_tokens: Arc::new(claude_tokens),
+            claude_api: Arc::new(crate::claude_api::ClaudeApi::new(&cfg.upstream)),
+            live: Live::new(),
+            admin_origin: cfg.admin_origin.map(|o| o.origin().ascii_serialization()),
+        })
+    }
+}
