@@ -4,13 +4,14 @@ type: experiment
 schema_version: 1
 title: "What do keys the node types do at a dialog: does a prompt's Enter allow the call that waits, and what does the registry say in time to stop it?"
 asks: "What do keys the node types do at a dialog: does a prompt's Enter allow the call that waits, and what does the registry say in time to stop it?"                # what it asks; with found:, its line in lists
-found: null               # what came of it, written when it is concluded
+found: 'positive (draft): a prompt of one character, `1`, lets a call run at a permission dialog, and any prompt''s Enter picks a question''s first option; a longer one passes a permission dialog and is sent. The registry says `waiting` within 10 ms of the hook'
 project: PRJ-0001
-status: active           # planned | active | paused | concluded | abandoned
-outcome: null             # null | positive | negative | inconclusive | infra
+status: concluded           # planned | active | paused | concluded | abandoned
+outcome: positive             # null | positive | negative | inconclusive | infra
 influenced_by: [EXP-20261224-n6p7bs, EXP-20261016-rq1401, EXP-20261209-m72qhj, EXP-20261222-e14df0]
 created: 2026-12-24
 author: agent:claude
+review: pending
 protocols: []
 materials: []
 tags: []
@@ -60,5 +61,31 @@ For each kind of key, whether the call ran and whether the prompt was sent. If P
 Listed from each run's `asks:` and `found:`; metric runs also land in
 results.tsv. Notes on the runs as a whole go here.
 
+[[RUN-20261224-rjrbmd]], [[RUN-20261224-rjrxgs]], [[RUN-20261224-rjs2bj]], [[RUN-20261224-rjs5jd]]
+
 ## Conclusion
 Written when status becomes `concluded`; an agent's draft waits for a human to approve it.
+
+Draft (agent:claude, 2026-12-24), for the owner to approve.
+
+**The node types nothing at a dialog but its answer.** Not every prompt does harm there, but some do, and which is claude's to change.
+
+| | predicted | found |
+|---|---|---|
+| P1 | a prompt allows the call | no: it takes the box, and is sent behind the call |
+| P2 | at a question, the first option | yes |
+| P3 | text before a permission dialog, Enter after: allows | no: sent |
+| P4 | the interrupt refuses, and its prompt goes | yes |
+| P5 | Shift+Tab does not allow a Bash call | yes: it does nothing |
+| P6 | *Switch model?* is `waiting` | yes, for `dialog open`, which tells it from the others |
+| P7 | `waiting` within 50 ms of the hook | yes, 10 |
+| P8 | a prompt that begins with a digit is a choice | no |
+| P9 | the switch's Enter by itself allows | no |
+| P10 | `y…` and two lines go to the box | yes |
+| P11 | the prompt `1` allows the call | yes, both times |
+| P12 | text before a question, Enter after: first option | once in two: only when the text came as the question opened |
+
+What it means: the node's check is the request it holds, known before the dialog is drawn, and the registry entry, read as it types and 10 ms behind. What is left is a dialog that
+opens in the milliseconds between the look and the text; the second between the text and its Enter did no harm once the text was in the box.
+
+Not tried: `2` as a whole prompt, a dialog for an Edit (where Shift+Tab may be a choice), plan mode's, the trust dialog, any claude but 2.1.354.
