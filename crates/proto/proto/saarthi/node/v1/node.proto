@@ -305,6 +305,9 @@ message Fork {
   string model = 8;
   ClaudeToken claude_token = 9; // as for Spawn
   repeated MemoryFile memory = 10;
+  // The name claude made of the directory the session belongs to, that of its transcript's
+  // directory: `from_cwd` is where it was last, which a `cd` changes. Empty from an older hub.
+  string from_project = 11;
 }
 
 // The shells this machine's holder keeps (ADR-0078), in `CommandResult.shells`; no session.

@@ -66,25 +66,42 @@ impl Spawner {
         std::iter::once(self.sessions.claude_dir().to_path_buf()).chain(self.claude_dirs().into_iter().map(|(_, d)| d))
     }
 
-    /// The transcript of session `id`, which ran in `cwd`, if this node has it.
-    fn transcript_here(&self, cwd: &str, id: &str) -> Option<PathBuf> {
-        self.config_dirs().map(|d| crate::sessions::transcript_path(&d, cwd, id)).find(|p| p.exists())
+    /// The transcript of session `id`, if this node has it: where its hooks say, or, of one it
+    /// has not seen since it started, in the project of its last directory `cwd` or, as a `cd`
+    /// changes that and not where the transcript is, in any.
+    async fn transcript_here(&self, cwd: &str, id: &str) -> Option<PathBuf> {
+        if let Some(path) = self.sessions.transcript_path(id).await.filter(|p| p.exists()) {
+            return Some(path);
+        }
+        let in_cwd = self.config_dirs().map(|d| crate::sessions::transcript_path(&d, cwd, id)).find(|p| p.exists());
+        in_cwd.or_else(|| {
+            let projects = self.config_dirs().filter_map(|d| std::fs::read_dir(d.join("projects")).ok()).flatten();
+            projects.flatten().map(|p| p.path().join(format!("{id}.jsonl"))).find(|p| p.exists())
+        })
+    }
+
+    /// What a fork needs of session `id`, last in `cwd`, from the node it ran on: its project's
+    /// memory, and the last line of its transcript that the hub is sent, by its uuid, to wait for
+    /// (ADR-0096); that is empty when this node has no transcript of it.
+    pub async fn for_a_fork(&self, id: &str, cwd: &str) -> (Vec<saarthi_proto::node::v1::MemoryFile>, String) {
+        let harness = self.sessions.harness();
+        let (Some(path), Some(records)) = (self.transcript_here(cwd, id).await, harness.records()) else {
+            return (self.read_memory(cwd), String::new());
+        };
+        let project = path.parent().and_then(|d| d.file_name()).unwrap_or_default().to_string_lossy().into_owned();
+        let lines = std::fs::File::open(&path).map(std::io::BufReader::new).ok();
+        let lines = lines.into_iter().flat_map(|f| std::io::BufRead::lines(f).map_while(Result::ok));
+        let own = crate::fork::own_dir(records, lines, &project).unwrap_or_else(|| cwd.to_string());
+        (self.read_memory(&own), crate::transcript::last_kept(records, &path).unwrap_or_default())
     }
 
     /// The project memory of the directory `cwd`, from the config directory a session there
     /// ran in: this node's own, else a sandboxed profile's that has one (ADR-0087).
-    pub fn read_memory(&self, cwd: &str) -> Vec<saarthi_proto::node::v1::MemoryFile> {
+    fn read_memory(&self, cwd: &str) -> Vec<saarthi_proto::node::v1::MemoryFile> {
         let (harness, root) = (self.sessions.harness(), crate::fork::memory_root(Path::new(cwd)));
         let Some(records) = harness.records() else { return Vec::new() };
         let dir = self.config_dirs().filter_map(|d| records.memory(&d, &root)).find(|d| d.is_dir());
         dir.map(|d| crate::fork::read_memory(&d)).unwrap_or_default()
-    }
-
-    /// The last line of session `id`'s transcript that the hub is sent, by its uuid, for a
-    /// fork to wait for (ADR-0096); empty when this node has no transcript of it.
-    pub fn last_line_id(&self, id: &str, cwd: &str) -> String {
-        let last = |p: PathBuf| crate::transcript::last_kept(self.sessions.harness().records()?, &p).ok();
-        self.transcript_here(cwd, id).and_then(last).unwrap_or_default()
     }
 
     /// Starts the new session `id` in `f.cwd`, forked from another session, here or on another
@@ -118,13 +135,15 @@ impl Spawner {
             machine: "here".into(),
             session: id.into(),
             cwd: dir.to_string_lossy().into_owned(),
+            last: String::new(),
             home: std::env::var("HOME").unwrap_or_default(),
             project: root.to_string_lossy().into_owned(),
         };
         let there = Place {
             machine: "there".into(),
             session: f.from_session_id.clone(),
-            cwd: f.from_cwd.clone(),
+            cwd: crate::fork::own_dir(records, &lines, &f.from_project).unwrap_or_else(|| f.from_cwd.clone()),
+            last: f.from_cwd.clone(),
             home: f.from_home.clone(),
             project: lines.iter().find_map(|l| records.project(l)).unwrap_or_default(),
         };

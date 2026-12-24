@@ -261,6 +261,12 @@ fn home_of(transcript_path: &str) -> String {
     transcript_path.find("/.claude/projects/").map(|i| transcript_path[..i].to_string()).unwrap_or_default()
 }
 
+/// The name of the directory a session's transcript is in (`…/projects/<name>/<id>.jsonl`).
+fn project_of(transcript_path: &str) -> String {
+    let dir = std::path::Path::new(transcript_path).parent().and_then(|d| d.file_name());
+    dir.map(|d| d.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
 fn response(r: CommandResult) -> Response<CommandResponse> {
     Response::new(CommandResponse {
         ok: r.ok,
@@ -919,6 +925,7 @@ impl ControlService for Hub {
             model,
             claude_token,
             memory,
+            from_project: project_of(&source.transcript_path),
         });
         let result = self.live.command_within(&r.to_node_id, &session_id, action, CARRY_TIMEOUT).await?;
         let mut response = response(result);

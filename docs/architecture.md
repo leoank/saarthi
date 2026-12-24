@@ -152,7 +152,8 @@ the host, from the hub's copy of a conversation.
    transcript's last line, and waits up to five seconds to hold that line: a turn's end is
    reported before its last lines are written.
 2. It lets the target node read that one transcript for five minutes.
-3. The target moves the old directory, the old home and the names claude makes of them to its
+3. The target moves the old directory (the one the session belongs to, by its transcript's path,
+   whatever directory it has changed to since), the old home and the names claude makes of them to its
    own, in every string of every line but signed thinking and encoded data. It leaves out the
    system prompt and the environment claude recorded, which name the old place.
 4. It adds the memory to the project's there, overwriting nothing, and resumes.

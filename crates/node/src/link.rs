@@ -404,8 +404,7 @@ pub(crate) async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path:
         }
         Some(command::Action::SetModel(m)) => controls.of(id).await.set_model(&m.model, &m.effort).await,
         Some(command::Action::ReadMemory(m)) => {
-            memory = spawner.read_memory(&m.cwd);
-            last_line_id = spawner.last_line_id(id, &m.cwd);
+            (memory, last_line_id) = spawner.for_a_fork(id, &m.cwd).await;
             Ok(String::new())
         }
         Some(command::Action::Fork(f)) => spawner.fork(id, f).await,

@@ -40,6 +40,13 @@ impl Records for Claude {
         facts::facts(record, state)
     }
 
+    fn cwd(&self, raw: &str) -> Option<String> {
+        if !raw.contains("\"cwd\"") {
+            return None;
+        }
+        serde_json::from_str::<Value>(raw).ok()?["cwd"].as_str().map(str::to_string)
+    }
+
     fn memory(&self, config: &Path, project: &Path) -> Option<PathBuf> {
         Some(config.join("projects").join(project_name(&project.to_string_lossy())).join("memory"))
     }

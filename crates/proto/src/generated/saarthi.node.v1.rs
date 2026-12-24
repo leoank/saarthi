@@ -444,6 +444,10 @@ pub struct Fork {
     pub claude_token: ::core::option::Option<ClaudeToken>,
     #[prost(message, repeated, tag = "10")]
     pub memory: ::prost::alloc::vec::Vec<MemoryFile>,
+    /// The name claude made of the directory the session belongs to, that of its transcript's
+    /// directory: `from_cwd` is where it was last, which a `cd` changes. Empty from an older hub.
+    #[prost(string, tag = "11")]
+    pub from_project: ::prost::alloc::string::String,
 }
 /// The shells this machine's holder keeps (ADR-0078), in `CommandResult.shells`; no session.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]

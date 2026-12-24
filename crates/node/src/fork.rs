@@ -4,6 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
+use saarthi_harness::Records;
 use saarthi_proto::node::v1::MemoryFile;
 
 /// The most of a project's memory a fork carries.
@@ -30,6 +31,30 @@ pub fn memory_root(cwd: &Path) -> PathBuf {
         Some(dir) => dir,
         None => top.to_path_buf(),
     }
+}
+
+/// The name the harness made of the directory `cwd`, that of the one its records are in.
+pub fn project(records: &dyn Records, cwd: &str) -> String {
+    let path = records.path(Path::new(""), cwd, "x");
+    path.parent().and_then(Path::file_name).unwrap_or_default().to_string_lossy().into_owned()
+}
+
+/// The directory a conversation belongs to: the one `project` was made of, the name of the directory
+/// its records are in. A `cd` changes the session's directory and not that, so it is looked for in the
+/// lines; the first of them when none has that name.
+pub fn own_dir<T: AsRef<str>>(
+    records: &dyn Records,
+    lines: impl IntoIterator<Item = T>,
+    named: &str,
+) -> Option<String> {
+    let mut first = None;
+    for cwd in lines.into_iter().filter_map(|l| records.cwd(l.as_ref())) {
+        if named.is_empty() || project(records, &cwd) == named {
+            return Some(cwd);
+        }
+        first.get_or_insert(cwd);
+    }
+    first
 }
 
 /// A project's memory directory for files a fork carries: regular files, directly in it or
@@ -117,6 +142,20 @@ pub fn add_memory(dir: &Path, files: &[MemoryFile], moved: impl Fn(&str) -> Stri
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_conversation_belongs_where_its_transcript_is() {
+        let line = |cwd: &str| format!(r#"{{"type":"user","cwd":"{cwd}"}}"#);
+        let lines = [r#"{"type":"mode"}"#.to_string(), line("/w/app"), line("/w/app/src"), line("/w/app-wt")];
+        let own = |lines: &[String], named: &str| own_dir(&saarthi_harness::claude::Claude, lines, named);
+        assert_eq!(own(&lines, "-w-app").as_deref(), Some("/w/app"));
+        // claude took the session to a worktree, and its transcript with it
+        assert_eq!(own(&lines, "-w-app-wt").as_deref(), Some("/w/app-wt"));
+        // an older hub names none; a name claude shortened is no directory's
+        assert_eq!(own(&lines, "").as_deref(), Some("/w/app"));
+        assert_eq!(own(&lines, "-w-ap-x1y2").as_deref(), Some("/w/app"));
+        assert_eq!(own(&lines[..1], "-w-app"), None);
+    }
 
     /// The kinds of directory of [[RUN-20261224-ggvwh8]], as git lays them out, and the
     /// directory claude 2.1.354 kept the memory of a session in each under.

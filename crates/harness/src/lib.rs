@@ -334,7 +334,10 @@ pub struct Place {
     /// conversation is written as it is.
     pub machine: String,
     pub session: String,
+    /// The directory the conversation belongs to, where its records are kept.
     pub cwd: String,
+    /// The one it was last in, when a `cd` took it to another; empty for none.
+    pub last: String,
     pub home: String,
     /// The directory whose project holds the memory: the repository's, which its worktrees share.
     /// Empty for a session recorded before the node said it.
@@ -349,6 +352,8 @@ pub trait Records: Send + Sync {
     /// `None` for a line that is none of the harness's.
     fn read<'a>(&self, raw: &'a str, main: bool) -> Option<Record<'a>>;
     fn facts(&self, record: &Record, state: &mut ParseState) -> Vec<Fact>;
+    /// The directory the session was in when it wrote a record.
+    fn cwd(&self, raw: &str) -> Option<String>;
     /// Where the memory of the project whose main directory is `project` is kept, if it is in files.
     fn memory(&self, config: &Path, project: &Path) -> Option<PathBuf>;
     /// The project a record says the memory is under, for a conversation whose place does not

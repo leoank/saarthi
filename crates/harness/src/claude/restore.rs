@@ -22,11 +22,24 @@ fn moves(from_cwd: &str, to_cwd: &str, from_home: &str, to_home: &str) -> Vec<(S
         }
     };
     add(from_cwd, to_cwd);
-    if let Some(short) = from_cwd.strip_prefix("/private") {
+    // Not of one that stays: the short spelling stands inside the long one, which is not moved.
+    if let Some(short) = from_cwd.strip_prefix("/private").filter(|_| from_cwd != to_cwd) {
         add(short, to_cwd);
     }
     add(from_home, to_home);
     out
+}
+
+/// Where the conversation's own directory `from` goes at `to`: there, or, when it was last in a
+/// directory `last` below its own and `to` is that same directory (which clients offer first) or its
+/// like in another checkout, to the one `to` is below.
+fn goes_to<'a>(from: &str, last: &str, to: &'a str) -> &'a str {
+    match Path::new(last).strip_prefix(from) {
+        Ok(below) if Path::new(to).ends_with(below) => {
+            Path::new(to).ancestors().nth(below.components().count()).and_then(Path::to_str).unwrap_or(to)
+        }
+        _ => to,
+    }
 }
 
 /// The names claude makes of a directory under `projects/`, moved with it: the memory's
@@ -202,7 +215,7 @@ impl Restoring {
 
     fn moves(&self, project: &str) -> Vec<(String, String)> {
         let (from, to) = (&self.from, &self.to);
-        let mut all = moves(&from.cwd, &to.cwd, &from.home, &to.home);
+        let mut all = moves(&from.cwd, goes_to(&from.cwd, &from.last, &to.cwd), &from.home, &to.home);
         all.extend(name_moves(
             (!project.is_empty()).then_some(project),
             std::path::Path::new(if to.project.is_empty() { &to.cwd } else { &to.project }),
@@ -257,6 +270,17 @@ mod tests {
         let m = moves("/private/var/folders/x/a", "/tmp/b", "", "");
         assert_eq!(rewrite("/var/folders/x/a/f /private/var/folders/x/a", &m), "/tmp/b/f /tmp/b");
         assert!(moves("/w", "/w", "", "/home/x").is_empty());
+        assert!(moves("/private/tmp/a", "/private/tmp/a", "", "").is_empty());
+    }
+
+    #[test]
+    fn a_fork_into_the_directory_a_session_had_gone_to_moves_what_is_above_it() {
+        assert_eq!(goes_to("/w/app", "/w/app", "/v/new"), "/v/new");
+        assert_eq!(goes_to("/w/app", "", "/v/new"), "/v/new");
+        assert_eq!(goes_to("/w/app", "/w/app/crates/node", "/v/new"), "/v/new");
+        assert_eq!(goes_to("/w/app", "/w/app/crates/node", "/w/app/crates/node"), "/w/app");
+        assert_eq!(goes_to("/w/app", "/w/app/crates/node", "/v/new/crates/node"), "/v/new");
+        assert_eq!(goes_to("/w/app", "/elsewhere", "/elsewhere"), "/elsewhere");
     }
 
     const SNAPSHOT: &str = r##"{"parentUuid":"e1","isSidechain":false,"attachment":{"type":"prompt_snapshot","systemPrompt":["\nYou are an agent.","# Memory\n\nYou have a persistent file-based memory at `/Users/ank/.claude/projects/-Users-ank-src-app--bare/memory/`. Write to it directly."],"contextRendering":"x","cutAtBoundary":false},"type":"attachment","uuid":"p1","cwd":"/Users/ank/src/app/main","sessionId":"old-id"}"##;
@@ -342,7 +366,8 @@ mod tests {
 
     fn place(machine: &str, session: &str, cwd: &str, home: &str, project: &str) -> Place {
         let s = str::to_string;
-        Place { machine: s(machine), session: s(session), cwd: s(cwd), home: s(home), project: s(project) }
+        let (machine, session, cwd) = (s(machine), s(session), s(cwd));
+        Place { machine, session, cwd, last: String::new(), home: s(home), project: s(project) }
     }
 
     /// Pushed one at a time, with the project the recorded prompt names known beforehand and not: only
