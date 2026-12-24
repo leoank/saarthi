@@ -1,0 +1,19 @@
+{"machine": "rogue", "kind": "worktree of a bare repository (bare/main of bare/.bare)", "cwd": "bare/main", "memory_of": ["bare/.bare"], "path_said": "$R/home/.claude/projects/$R-home-src-bare--bare/memory/", "git_common_dir": "$R/home/src/bare/.bare", "toplevel": "$R/home/src/bare/main"}
+{"machine": "rogue", "kind": "worktree of an ordinary repository", "cwd": "plain-wt", "memory_of": ["plain"], "path_said": "$R/home/.claude/projects/$R-home-src-plain/memory/", "git_common_dir": "$R/home/src/plain/.git", "toplevel": "$R/home/src/plain-wt"}
+{"machine": "rogue", "kind": "subdirectory of a repository", "cwd": "plain/sub/deep", "memory_of": ["plain"], "path_said": "$R/home/.claude/projects/$R-home-src-plain/memory/", "git_common_dir": "$R/home/src/plain/.git", "toplevel": "$R/home/src/plain"}
+{"machine": "rogue", "kind": "no repository", "cwd": "none/inner", "memory_of": ["none/inner"], "path_said": "2) $R/home/.claude/projects/$R-home-src-none-inner/memory/", "git_common_dir": "fatal: not a git repository (or any of the parent directories): .git", "toplevel": ""}
+{"machine": "rogue", "kind": "subdirectory of a bare repository's worktree", "cwd": "named-wt/sub/deep", "memory_of": ["named.git"], "path_said": "$R/home/.claude/projects/$R-home-src-named-git/memory/", "git_common_dir": "$R/home/src/named.git", "toplevel": "$R/home/src/named-wt"}
+{"machine": "rogue", "kind": "submodule", "cwd": "super/mod", "memory_of": ["super/mod"], "path_said": "2) $R/home/.claude/projects/$R-home-src-super-mod/memory/", "git_common_dir": "$R/home/src/super/.git/modules/mod", "toplevel": "$R/home/src/super/mod"}
+{"machine": "rogue", "kind": "a symlink to a repository", "cwd": "linked", "memory_of": ["plain"], "path_said": "2) $R/home/.claude/projects/$R-home-src-plain/memory", "git_common_dir": "$R/home/src/plain/.git", "toplevel": "$R/home/src/plain"}
+{"machine": "ghost001", "kind": "worktree of a bare repository (bare/main of bare/.bare)", "cwd": "bare/main", "memory_of": ["bare/.bare"], "path_said": "$R/home/.claude/projects/$R-home-src-bare--bare/memory/", "git_common_dir": "$R/home/src/bare/.bare", "toplevel": "$R/home/src/bare/main"}
+{"machine": "ghost001", "kind": "worktree of an ordinary repository", "cwd": "plain-wt", "memory_of": ["plain"], "path_said": "2) $R/home/.claude/projects/$R-home-src-plain/memory/", "git_common_dir": "$R/home/src/plain/.git", "toplevel": "$R/home/src/plain-wt"}
+{"machine": "ghost001", "kind": "subdirectory of a repository", "cwd": "plain/sub/deep", "memory_of": ["plain"], "path_said": "2) $R/home/.claude/projects/$R-home-src-plain/memory/", "git_common_dir": "$R/home/src/plain/.git", "toplevel": "$R/home/src/plain"}
+{"machine": "ghost001", "kind": "no repository", "cwd": "none/inner", "memory_of": ["none/inner"], "path_said": "2) $R/home/.claude/projects/$R-home-src-none-inner/memory/", "git_common_dir": "fatal: not a git repository (or any of the parent directories): .git", "toplevel": ""}
+
+ok  worktree of a bare repository (bare/main of bare/.bare) | claude: ['bare/.bare'] | git, files: ['bare/.bare', 'bare/.bare']
+ok  worktree of an ordinary repository | claude: ['plain'] | git, files: ['plain', 'plain']
+ok  subdirectory of a repository | claude: ['plain'] | git, files: ['plain', 'plain']
+ok  no repository | claude: ['none/inner'] | git, files: ['none/inner', 'none/inner']
+ok  subdirectory of a bare repository's worktree | claude: ['named.git'] | git, files: ['named.git', 'named.git']
+ok  submodule | claude: ['super/mod'] | git, files: ['super/mod', 'super/mod']
+ok  a symlink to a repository | claude: ['plain'] | git, files: ['plain', 'plain']

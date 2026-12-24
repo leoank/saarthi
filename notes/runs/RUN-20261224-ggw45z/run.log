@@ -1,0 +1,42 @@
+{"case": "same directory, lines of the old id (today)", "id": "24ec4e2a-3a61-4871-8cf7-de08fe4b79f8", "is_error": false, "answer": "ORCHID", "thinking": [], "requests": 1, "lines_of_old_id": 20, "lines": 23, "forkedFrom": 0, "first_line_keys_added": []}
+{"case": "same directory, the new id with forkedFrom", "id": "45ce37a0-765a-42c8-bbc5-ae9a7407acb5", "is_error": false, "answer": "ORCHID", "thinking": [], "requests": 1, "lines_of_old_id": 0, "lines": 23, "forkedFrom": 20, "first_line_keys_added": ["forkedFrom"]}
+{"case": "claude's own --fork-session", "id": "b971fa86-57eb-4a9b-8682-c105204d61b2", "is_error": false, "answer": "ORCHID", "thinking": [], "requests": 1, "lines_of_old_id": 0, "lines": 23, "forkedFrom": 0, "first_line_keys_added": []}
+{"case": "same directory, text of the thinking altered", "id": "204918b9-371e-4d23-9a51-0e1648f208cd", "is_error": false, "answer": "ORCHID", "thinking": [], "requests": 1, "lines_of_old_id": 20, "lines": 23, "forkedFrom": 0, "first_line_keys_added": []}
+{"case": "Opus, moved to another directory, text of its 1 thinking blocks altered", "id": "2379443e-4175-458e-a73f-c9a817a1d3ae", "is_error": false, "answer": "ORCHID", "thinking": ["thinking_drop:prefix_mismatch"], "requests": 1, "lines_of_old_id": 0, "lines": 18, "forkedFrom": 0, "first_line_keys_added": [], "model": "claude-opus-5-6"}
+
+saarthi run: Claude account mrclmb, model opus
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+Resumesession
+·Loadingsessions…
+esctocancel
+⌕ type to search
+❯THE-PARENT
+7minutesago·main·166.7KB
+FORK-link
+7minutesago·main·112.1KB
+FORK-new
+7minutesago·main·109.8KB
+FORK-old
+7minutesago·main·109.8KB
+↑/↓tonavigate·spacetopreview·entertoresume·ctrl+atoshowallprojects·ctrl+rtorename·esctoclose
+p
+bonly show current branch · ctrl+r to rename · esc to close
+=== after the right arrow
+saarthi run: Claude account mrclmb, model opus
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+Resumesession
+·Loadingsessions…
+esctocancel
+⌕ type to search
+❯THE-PARENT
+7minutesago·main·166.7KB
+FORK-link
+7minutesago·main·112.1KB
+FORK-new
+7minutesago·main·109.8KB
+FORK-old
+7minutesago·main·109.8KB
+↑/↓tonavigate·spacetopreview·entertoresume·ctrl+atoshowallprojects·ctrl+rtorename·esctoclose
+p
+bonly show current branch · ctrl+r to rename · esc to close
+

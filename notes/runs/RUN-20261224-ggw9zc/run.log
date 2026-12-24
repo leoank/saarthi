@@ -1,0 +1,31 @@
+== rogue
+  holding the hub's lines: 63 MB
+  rebuild 0.05 s
+===RESULT=== {"mode": "today", "os": "macos", "source_mb": 50.3, "seconds": 0.08, "peak_mb": 216, "times_source": 4.3}
+  holding the hub's lines: 63 MB
+  rebuild 0.05 s
+===RESULT=== {"mode": "today", "os": "macos", "source_mb": 50.3, "seconds": 0.08, "peak_mb": 216, "times_source": 4.3}
+  holding the hub's lines: 63 MB
+  rebuild 0.05 s
+===RESULT=== {"mode": "today", "os": "macos", "source_mb": 50.3, "seconds": 0.08, "peak_mb": 216, "times_source": 4.3}
+===RESULT=== {"mode": "stream", "os": "macos", "source_mb": 50.3, "seconds": 0.22, "peak_mb": 5, "times_source": 0.1}
+===RESULT=== {"mode": "stream", "os": "macos", "source_mb": 50.3, "seconds": 0.23, "peak_mb": 5, "times_source": 0.1}
+===RESULT=== {"mode": "stream", "os": "macos", "source_mb": 50.3, "seconds": 0.22, "peak_mb": 5, "times_source": 0.1}
+== ghost001
+  holding the hub's lines: 73 MB
+  rebuild 0.11 s
+===RESULT=== {"mode": "today", "os": "linux", "source_mb": 50.3, "seconds": 0.17, "peak_mb": 225, "times_source": 4.5}
+  holding the hub's lines: 73 MB
+  rebuild 0.11 s
+===RESULT=== {"mode": "today", "os": "linux", "source_mb": 50.3, "seconds": 0.39, "peak_mb": 224, "times_source": 4.4}
+  holding the hub's lines: 72 MB
+  rebuild 0.11 s
+===RESULT=== {"mode": "today", "os": "linux", "source_mb": 50.3, "seconds": 1.70, "peak_mb": 224, "times_source": 4.5}
+===RESULT=== {"mode": "stream", "os": "linux", "source_mb": 50.3, "seconds": 3.19, "peak_mb": 3, "times_source": 0.1}
+===RESULT=== {"mode": "stream", "os": "linux", "source_mb": 50.3, "seconds": 3.39, "peak_mb": 5, "times_source": 0.1}
+===RESULT=== {"mode": "stream", "os": "linux", "source_mb": 50.3, "seconds": 3.63, "peak_mb": 4, "times_source": 0.1}
+
+  holding the hub's lines: 508 MB
+  rebuild 0.40 s
+===RESULT=== {"mode": "today", "os": "macos", "source_mb": 421.6, "seconds": 0.87, "peak_mb": 1774, "times_source": 4.2}
+===RESULT=== {"mode": "stream", "os": "macos", "source_mb": 421.6, "seconds": 1.98, "peak_mb": 14, "times_source": 0.0}
