@@ -386,7 +386,11 @@ impl Tailer {
                 Body::Task(news) => {
                     let _ = self.tasks.send((self.session_id.clone(), news));
                 }
-                Body::Mark(_) => self.see(&fact.body, fact.time_ms.unwrap_or_else(now_ms)).await,
+                Body::Mark(mark) => {
+                    let now = now_ms();
+                    let said = self.state.turns.read(&mark, fact.time_ms.unwrap_or(now), now);
+                    self.turns(said).await;
+                }
                 _ => {}
             }
         }

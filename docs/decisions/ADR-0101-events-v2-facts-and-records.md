@@ -88,6 +88,7 @@ they say falls in order with the lines they outrun. One machine does it for ever
    own.
 7. SessionEnd or the process gone, after reading to the end: ended, or done if the last answer was
    finished.
+8. Once the node kills a session, killed is what ended any turn that ends after.
 
 A guess that proves early is said again under the same id when the closing line comes. Claude Code's
 hooks gain `StopFailure`, which ends a refused turn at once; where it is not registered yet, rule 3 does.

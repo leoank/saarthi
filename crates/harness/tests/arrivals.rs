@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, HashSet};
 use saarthi_harness::claude::Claude;
 use saarthi_harness::fact::{Body, Mark, Status, Turn};
 use saarthi_harness::turns::Turns;
-use saarthi_harness::{Harness, NoFiles, ParseState, Signal};
+use saarthi_harness::{Control, Harness, NoFiles, ParseState, Signal};
 use serde_json::{Value, json};
 
 const POLL: i64 = 500;
@@ -105,14 +105,28 @@ impl Reader {
     fn see(&mut self, bodies: impl IntoIterator<Item = Body>, now: i64) {
         for b in bodies {
             let said = self.turns.see(&b, now, now);
-            self.ends.extend(said.into_iter().filter(|t| t.ended.is_some()).map(|t| (t, self.at)));
+            self.took(said);
         }
+    }
+
+    /// The same of a line's facts.
+    fn line(&mut self, bodies: impl IntoIterator<Item = Body>, now: i64) {
+        for b in bodies {
+            if let Body::Mark(m) = b {
+                let said = self.turns.read(&m, now, now);
+                self.took(said);
+            }
+        }
+    }
+
+    fn took(&mut self, said: Vec<Turn>) {
+        self.ends.extend(said.into_iter().filter(|t| t.ended.is_some()).map(|t| (t, self.at)));
     }
 
     fn wait(&mut self, until: i64) {
         while let Some(due) = self.turns.due().filter(|d| *d <= until) {
             let said = self.turns.tick(due);
-            self.ends.extend(said.into_iter().filter(|t| t.ended.is_some()).map(|t| (t, self.at)));
+            self.took(said);
         }
     }
 
@@ -131,11 +145,11 @@ impl Reader {
                 .flatten()
                 .map(|f| f.body)
                 .partition::<Vec<_>, _>(|b| matches!(b, Body::Mark(Mark::Prompt { .. })));
-            self.see(before, now);
+            self.line(before, now);
             if l.main {
                 self.at = l.end;
             }
-            self.see(after, now);
+            self.line(after, now);
         }
     }
 }
@@ -188,6 +202,10 @@ fn replay(all: &[Value], lines: &[Line], spawned: bool, phase: i64) -> Vec<(Turn
                 let size = d["size"].as_u64().unwrap_or(0);
                 r.read(lines, |l| l.end <= size || !l.main, t);
                 let msg = json!({"type": "result", "subtype": d["sub"], "is_error": d["error"], "result": d["reply"]});
+                if d["sub"] == "error_during_execution" {
+                    // Each of these the recorder had interrupted, as the node would.
+                    driver.encode(Control::Interrupt).unwrap();
+                }
                 let said = driver.decode(&msg.to_string());
                 r.see(said.into_iter().filter_map(|s| if let Signal::Fact(f) = s { Some(f.body) } else { None }), t);
             }

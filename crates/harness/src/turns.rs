@@ -29,6 +29,8 @@ pub struct Turns {
     next: Option<Open>,
     /// The last turn, when it was ended by a guess.
     guessed: Option<Turn>,
+    /// The session is being killed, which is what ends any turn from then on, one not yet heard of too.
+    killed: bool,
 }
 
 #[derive(Debug, Default, Clone)]
@@ -58,7 +60,7 @@ impl Turns {
 
     /// The node drives the session from `now` on.
     pub fn drive(&mut self, now: i64) {
-        self.driven_from = Some(now);
+        (self.driven_from, self.killed) = (Some(now), false);
     }
 
     /// When to ask again if nothing else comes.
@@ -75,10 +77,23 @@ impl Turns {
         out
     }
 
+    /// Takes what a record says, written at `at`. It ends no turn of a session the node drives: the stream
+    /// says that end as well, and twice said it would end the next one.
+    pub fn read(&mut self, mark: &Mark, at: i64, now: i64) -> Vec<Turn> {
+        if self.driven(at) && matches!(mark, Mark::End { .. }) {
+            return self.tick(now);
+        }
+        self.see(&Body::Mark(mark.clone()), at, now)
+    }
+
+    fn driven(&self, at: i64) -> bool {
+        self.driven_from.is_some_and(|from| at >= from)
+    }
+
     /// Takes a fact; those that say nothing of a turn give nothing. `at` is when it was said.
     pub fn see(&mut self, fact: &Body, at: i64, now: i64) -> Vec<Turn> {
         let mut out = self.tick(now);
-        let driven = self.driven_from.is_some_and(|from| at >= from);
+        let driven = self.driven(at);
         match fact {
             Body::Status(Status::Idle) if !driven && self.open.is_some() => match &self.soon {
                 None => {
@@ -112,6 +127,7 @@ impl Turns {
             let (reason, at) = (if open.finished { Reason::Done } else { Reason::Ended }, open.at);
             self.end(reason, None, None, at, false, out);
         }
+        self.killed |= matches!(mark, Mark::Soon { reason: Reason::Killed, .. });
         match mark {
             Mark::Asked { id } => match &self.open {
                 None => self.start(Open { id: id.clone(), ..Default::default() }, at, out),
@@ -163,9 +179,7 @@ impl Turns {
             }
             Mark::End { reason, reply, duration_ms } => {
                 if self.open.is_some() {
-                    let killed = self.soon.as_ref().is_some_and(|s| s.reason == Reason::Killed);
-                    let reason = if killed { Reason::Killed } else { *reason };
-                    self.end(reason, reply.clone(), *duration_ms, at, false, out);
+                    self.end(*reason, reply.clone(), *duration_ms, at, false, out);
                 } else if let Some(mut t) = self.guessed.take_if(|_| *reason == Reason::Done) {
                     if let Some(e) = &mut t.ended {
                         (e.reason, e.maybe_early, e.duration_ms) = (Reason::Done, false, *duration_ms);
@@ -215,6 +229,7 @@ impl Turns {
         out: &mut Vec<Turn>,
     ) {
         let Some(open) = self.open.take() else { return };
+        let reason = if self.killed { Reason::Killed } else { reason };
         let said = self.soon.take().and_then(|s| s.reply);
         self.failed = None;
         let reply = match reason {
@@ -346,8 +361,16 @@ mod tests {
         let mut t = Turns::new(Some(0));
         let cut = Mark::End { reason: Reason::Interrupted, reply: None, duration_ms: None };
         // An id its hook did not say is its line's.
-        let facts = [(1, asked("")), (2, prompt("a", "x")), (3, soon(Reason::Killed, "")), (4, Body::Mark(cut))];
+        let facts =
+            [(1, asked("")), (2, prompt("a", "x")), (3, soon(Reason::Killed, "")), (4, Body::Mark(cut.clone()))];
         assert_eq!(said(&mut t, &facts), ["", "a Killed "]);
+        // Sent before the turn was heard of.
+        let mut t = Turns::new(Some(0));
+        let facts = [(1, soon(Reason::Killed, "")), (2, prompt("a", "x")), (3, Body::Mark(cut.clone()))];
+        assert_eq!(said(&mut t, &facts), ["a", "a Killed "]);
+        // Started again, it is a session like any other.
+        t.drive(4);
+        assert_eq!(said(&mut t, &[(5, prompt("b", "y")), (6, Body::Mark(cut))]), ["b", "b Interrupted "]);
     }
 
     #[test]
@@ -394,6 +417,18 @@ mod tests {
             ],
         );
         assert_eq!(got, ["a", "a Done one", "b", "b Done two", "c", "c Done three", "d", "d Ended "]);
+    }
+
+    #[test]
+    fn a_driven_turn_ends_by_the_stream_alone() {
+        let cut = Mark::End { reason: Reason::Interrupted, reply: None, duration_ms: None };
+        let mut t = Turns::new(Some(100));
+        // An earlier run's are ended by their lines.
+        assert_eq!(said(&mut t, &[(1, prompt("a", ""))]), ["a"]);
+        assert_eq!(t.read(&cut, 2, 200).len(), 1);
+        assert_eq!(said(&mut t, &[(101, prompt("b", "x"))]), ["b"]);
+        assert!(t.read(&cut, 102, 200).is_empty(), "its line");
+        assert_eq!(said(&mut t, &[(103, Body::Mark(cut))]), ["b Interrupted "]);
     }
 
     #[test]
