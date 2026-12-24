@@ -4,13 +4,14 @@ type: experiment
 schema_version: 1
 title: What does a fork cost in the hub's record, and what must a fork that inherits its parent's lines survive?
 asks: how many sessions of the live hub are forks and what they repeat, and whether a fork that inherits its parent's lines stays whole when the parent is deleted or thinned, or the lines come again
-found: null               # what came of it, written when it is concluded
+found: 'positive (draft): 15 forks repeat 3.56% of the transcripts'' bytes, nearly all of it in one; a fork that inherits stays whole when its parent is thinned or deleted and when its lines come again, on the live record''s copy and on a made one'
 project: PRJ-0001
-status: paused           # planned | active | paused | concluded | abandoned
-outcome: null             # null | positive | negative | inconclusive | infra
+status: concluded           # planned | active | paused | concluded | abandoned
+outcome: positive             # null | positive | negative | inconclusive | infra
 influenced_by: [EXP-20261019-ayya0c, EXP-20261214-rkr6pb, EXP-20261224-g67txn]
 created: 2026-12-24
 author: agent:claude
+review: pending
 protocols: []
 materials: []
 tags: []
@@ -60,14 +61,45 @@ transcript) after each case.
 Listed from each run's `asks:` and `found:`; metric runs also land in
 results.tsv. Notes on the runs as a whole go here.
 
-**Paused, 2026-12-24: the live hub's database was not read.** `/srv/saarthi` on ghost001 is the user
-`saarthi-hub`'s, closed to others, and `sudo` there asks for a password. So steps 1 to 3 of the plan, and P1, P3 and P5, wait
-for the owner to take the copy: `sudo bash take-copy.sh ank` with `spikes/22-fork-inherits/take-copy.sh`. Then
-`inherit.py sizes`, `forks` and `cases` on it, on that machine. Step 4 ran ([[RUN-20261224-jace84]]).
-
-Seen from the service's unit alone: hub 0.28.8, no `--retain-days`, so retention is off there.
+[[RUN-20261224-jace84]] on a made database, for what the real one does not hold (chains of forks, a point in the
+middle, a parent thinned before, subagents' lines in the parent); [[RUN-20261224-k0741p]] on the live hub's copy, which stayed on ghost001.
 
 ## Conclusion
 Written when status becomes `concluded`; an agent's draft waits for a human to approve it.
 
-None yet. On a made database P2 and P6 hold ([[RUN-20261224-jace84]]); what forks cost in the real record is not known.
+Draft (agent:claude, 2026-12-24), for the owner to approve.
+
+The plan's criterion is met: after each of the three cases every child opens with its whole conversation and gives claude the
+same conversation to continue from, 15 of 15 on the live record and 14 of 14 on the made one, with a control that fails.
+"Restores elsewhere" was checked as the chain of lines a restore writes, not by starting claude.
+
+| | predicted | found |
+|---|---|---|
+| P1 | few forks, repeating most of their parents | 15 of 306 sessions. The one that matters repeats all of its parent; the 14 small ones half of theirs |
+| P2 | each case leaves every child whole | yes |
+| P3 | under 5% of the record's bytes | 3.56% of the transcripts', 1.6% of the file |
+| P4 | some lines are shared by sessions with no known link | yes: 22 pairs |
+| P5 | some forks' parents are not held | **no**: all 15 are |
+| P6 | reading through the parent under twice a plain read | 1.03 times, at 53,048 lines |
+
+So inheriting saves little today. It is for the use to come, where each fork of the large session would
+otherwise add 327 MB.
+
+**What the tables must allow**
+1. `records` at (session, seq), unique by (session, id). A lineage row with the parent that History shows, apart from whom
+   the session inherits from and up to which seq, as the first outlives the second.
+2. A session reads its own records and each ancestor's up to the least point on the way; its own seqs start after its point.
+3. Before a parent is thinned or deleted, its lines are copied to each child **at the seqs they have there**: then no
+   client's cursor moves, nor the point of a fork of the fork. The copy goes past ingest, which would count prompts again.
+4. A line is known along the descent, and only at or before the point: a parent's line that reached the hub after the fork
+   is still stored for the child. The query must be held to the index by id.
+5. The migration lets a fork inherit its first lines as far as the parent holds them, in order, and leaves it the rest.
+   Sessions that share lines with no link known keep theirs.
+
+**Left to the ADR**
+- An inherited line has the parent's bytes: another session id (nothing reads it there but the search of
+  whose line it is, which wants the parent's), and for a fork into another directory the parent's paths, so a restore must move
+  them again.
+- A child now also shows the parent's subagents, which its copy left out.
+- Deleting a parent with ten forks writes ten copies. One child could take the lines and the others inherit from
+  it; not tried.

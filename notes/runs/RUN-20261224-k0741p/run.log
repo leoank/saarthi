@@ -1,0 +1,126 @@
+== sizes
+file 3324.8 MB, free pages 0.1 MB
+  _sqlx_migrations: 28
+  activity: 14
+  answer_accounts: 7650
+  calls: 1248
+  deleted_sessions: 0
+  drafts: 0
+  events: 382455
+  health: 7016181
+  label_rules: 0
+  launches: 54
+  nodes: 11
+  pending: 222
+  people: 0
+  policies: 0
+  refusals: 0
+  search_state: 1
+  session_accounts: 302
+  session_prompts: 3123
+  sessions: 306
+  usage_alerts: 87
+  usage_messages: 41647
+  pages of events: 2310.7 MB
+  pages of health: 510.4 MB
+  pages of health_by_node: 382.2 MB
+  pages of events_by_line: 39.4 MB
+  pages of events_by_session: 37.6 MB
+  pages of sqlite_autoindex_events_1: 22.0 MB
+  pages of usage_messages: 6.5 MB
+  pages of sqlite_autoindex_usage_messages_1: 5.0 MB
+  pages of search_text_data: 4.5 MB
+  pages of usage_messages_by_message: 1.8 MB
+  pages of usage_messages_by_time: 0.7 MB
+  pages of answer_accounts: 0.7 MB
+events by source and kind, the largest:
+  EVENT_SOURCE_TRANSCRIPT user: 49758, 966.9 MB
+  EVENT_SOURCE_HOOK PostToolUse: 35379, 493.4 MB
+  EVENT_SOURCE_TRANSCRIPT assistant: 94917, 349.5 MB
+  EVENT_SOURCE_TRANSCRIPT attachment: 103093, 156.7 MB
+  EVENT_SOURCE_HOOK PreToolUse: 36084, 63.3 MB
+  EVENT_SOURCE_DAEMON usage: 43449, 12.0 MB
+  EVENT_SOURCE_HOOK Stop: 2806, 6.3 MB
+  EVENT_SOURCE_HOOK SubagentStop: 2379, 5.9 MB
+  EVENT_SOURCE_TRANSCRIPT system: 7709, 5.1 MB
+  EVENT_SOURCE_HOOK UserPromptSubmit: 3505, 4.1 MB
+  EVENT_SOURCE_HOOK Notification: 2160, 1.2 MB
+  EVENT_SOURCE_HOOK PermissionRequest: 220, 0.5 MB
+  EVENT_SOURCE_HOOK SessionEnd: 298, 0.1 MB
+  EVENT_SOURCE_DAEMON rate_limit: 263, 0.1 MB
+  EVENT_SOURCE_DAEMON meta: 193, 0.0 MB
+  EVENT_SOURCE_DAEMON context: 227, 0.0 MB
+sessions live 4 ended 302
+sessions with answers counted and no assistant line held (thinned): 0
+sessions with no transcript line at all: 112
+sessions with events and no row: 0
+session ids on two nodes: 0
+lines of the five longest: [53048, 37554, 31113, 14526, 11828]
+== forks
+sessions 306, with a parent named 15, the parent held for 15, on the same node for 15
+transcript lines 255477, 1478.3 MB; ids in more than one session 5572, copies past the first 5882 lines, 52.7 MB, 3.56% of the lines' bytes
+pairs of sessions sharing lines 83: 15 in one line of descent, 46 with an ancestor in common only, 22 with no link the hub knows (lines shared: [43, 43, 43, 43, 43, 43, 16, 16])
+each fork whose parent is held: its lines and bytes; those the parent holds; of the parent's main lines; with the same bytes but for the session id; another directory; another node
+  32, 0.2 MB; 16, 0.1 MB; of 33; same 0; False; False
+  33, 0.2 MB; 16, 0.1 MB; of 34; same 16; False; False
+  32, 0.2 MB; 16, 0.1 MB; of 34; same 0; False; False
+  32, 0.2 MB; 16, 0.1 MB; of 33; same 0; False; False
+  33, 0.2 MB; 16, 0.1 MB; of 34; same 16; False; False
+  53048, 327.5 MB; 5497, 49.9 MB; of 5497; same 5497; True; False
+  33, 0.2 MB; 16, 0.1 MB; of 34; same 16; False; False
+  33, 0.2 MB; 16, 0.1 MB; of 33; same 16; False; False
+  28, 0.2 MB; 16, 0.1 MB; of 34; same 0; False; False
+  32, 0.2 MB; 16, 0.1 MB; of 34; same 0; False; False
+  33, 0.2 MB; 16, 0.1 MB; of 34; same 16; False; False
+  32, 0.2 MB; 16, 0.1 MB; of 34; same 0; False; False
+  32, 0.2 MB; 16, 0.1 MB; of 34; same 0; False; False
+  33, 0.2 MB; 16, 0.1 MB; of 33; same 16; False; False
+  32, 0.2 MB; 16, 0.1 MB; of 33; same 0; False; False
+== differ, cases
+224
+  copied lines are not the parent's bytes; the keys that differ:
+  ('attachment.sessionId', 182)
+  ('attachment.cwd', 104)
+  ('user.sessionId', 14)
+  ('assistant.sessionId', 14)
+  ('system.sessionId', 14)
+  ('user.cwd', 8)
+  ('attachment.rendered[].content', 8)
+  ('attachment.attachment.snapshot.workingDirectory', 8)
+  ('assistant.cwd', 8)
+  ('system.cwd', 8)
+15 forks of 3 parents, and 8 other sessions, built in 14.2 s
+  inherited lines whose bytes are not the parent's: 128
+  forks that inherit: 15
+  forks' lines: 53498
+  inherited: 5721
+  not inherited though the parent holds them: 0
+  forks' bytes: 329.8 MB
+  inherited bytes: 51.8 MB
+inheriting: 15 of 15 whole; lines of a parent's they did not show before: 0, 0 of them a subagent's; 0.3 s to check
+  their lines sent again: 0 stored, 25 us a line
+then: 15 of 15 whole; lines of a parent's they did not show before: 0, 0 of them a subagent's; 0.3 s to check
+a parent's line stored after the fork: stored for the parent, for the child, and for the child again: [True, True, False] ; the child reads it 1 time
+control, parents deleted and nothing given (0 lines given, 0.4 s): 0 of 15 whole; lines of a parent's they did not show before: 0, 0 of them a subagent's; 0.2 s to check
+  the other sessions as they were: True ; theirs sent again: 0 stored
+parents thinned (5721 lines given, 1.3 s): 15 of 15 whole; lines of a parent's they did not show before: 0, 0 of them a subagent's; 0.3 s to check
+  the other sessions as they were: True ; theirs sent again: 0 stored
+  seqs as they were: True ; their lines sent again: 0 stored; the parents': 5536 stored
+  then: 15 of 15 whole; lines of a parent's they did not show before: 0, 0 of them a subagent's; 0.3 s to check
+parents deleted, the eldest first (5721 lines given, 0.8 s): 15 of 15 whole; lines of a parent's they did not show before: 0, 0 of them a subagent's; 0.3 s to check
+  the other sessions as they were: True ; theirs sent again: 0 stored
+  seqs as they were: True ; their lines sent again: 0 stored; the parents': 0 stored
+  then: 15 of 15 whole; lines of a parent's they did not show before: 0, 0 of them a subagent's; 0.3 s to check
+parents deleted, the youngest first (5721 lines given, 0.9 s): 15 of 15 whole; lines of a parent's they did not show before: 0, 0 of them a subagent's; 0.3 s to check
+  the other sessions as they were: True ; theirs sent again: 0 stored
+  seqs as they were: True ; their lines sent again: 0 stored; the parents': 0 stored
+  then: 15 of 15 whole; lines of a parent's they did not show before: 0, 0 of them a subagent's; 0.3 s to check
+parents thinned, then deleted (5721 lines given, 0.9 s): 15 of 15 whole; lines of a parent's they did not show before: 0, 0 of them a subagent's; 0.3 s to check
+  the other sessions as they were: True ; theirs sent again: 0 stored
+  seqs as they were: True ; their lines sent again: 0 stored; the parents': 0 stored
+  then: 15 of 15 whole; lines of a parent's they did not show before: 0, 0 of them a subagent's; 0.3 s to check
+the longest fork, 53048 records 1 deep: whole 159.2 ms, a page of 500 from its middle 1.0 ms; of its own copy 153.6 and 1.2 ms
+
+real	0m31.262s
+user	0m16.239s
+sys	0m5.439s
