@@ -29,9 +29,16 @@ impl Route {
     /// A gRPC channel to the hub.
     pub async fn channel(&self) -> Result<Channel> {
         let endpoint = saarthi_client::endpoint(&self.address)?;
+        let how = match self.via {
+            Via::Direct => "directly",
+            Via::Agent(_) => "through the tailnet (--direct for this machine's network)",
+        };
+        let reaching = || format!("reaching the hub at {} {how}", self.address);
         let channel = match &self.via {
             Via::Direct => endpoint.connect().await,
             Via::Agent(key) => {
+                // The agent's first join takes longer than the endpoint gives a connection.
+                crate::agent::up(key.as_deref()).await.with_context(reaching)?;
                 let key = key.clone();
                 let connector = tower::service_fn(move |uri: Uri| {
                     let key = key.clone();
@@ -45,13 +52,7 @@ impl Route {
                 endpoint.connect_with_connector(connector).await
             }
         };
-        let how = match self.via {
-            Via::Direct => "directly",
-            Via::Agent(_) => "through the tailnet (--direct for this machine's network)",
-        };
-        channel
-            .map_err(|e| anyhow::anyhow!("{}", chain(&e)))
-            .with_context(|| format!("reaching the hub at {} {how}", self.address))
+        channel.map_err(|e| anyhow::anyhow!("{}", chain(&e))).with_context(reaching)
     }
 
     /// The hub's control service, as `ctl` calls it.

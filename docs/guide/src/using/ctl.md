@@ -19,8 +19,8 @@ through a tailnet identity of their own, as the app does, whatever network this 
 on and whether or not a node runs here. One background process per user, `saarthi agent`,
 holds that identity for all of them: the first command starts it (a second or two; the
 first time it joins the tailnet as `saarthi-cli-<this machine>` with the auth key, which a
-reusable key such as the node's serves), every later one goes through it at once, and it
-leaves after ten idle minutes. When it cannot start, as before its first join with no auth
+reusable key such as the node's serves, and the command waits for that, 45 s at the most),
+every later one goes through it at once, and it leaves after ten idle minutes. When it cannot start, as before its first join with no auth
 key, the command fails at once with the reason. Its log is
 `~/.local/state/saarthi/cli/agent.log`; `saarthi agent --stop` stops it. `--direct` (or `SAARTHI_DIRECT=1`) skips it and uses `hub` over this
 machine's own network; `direct = true` makes that the default, for a hub with no tailnet.

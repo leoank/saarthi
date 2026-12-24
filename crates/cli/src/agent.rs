@@ -169,18 +169,19 @@ async fn carry(conn: UnixStream, tailnet: &Arc<Tailnet>, stop: &tokio::sync::mps
     Ok(())
 }
 
+/// A connection to the agent, started if it is not running; its first join is waited for.
+pub async fn up(authkey_file: Option<&Path>) -> Result<UnixStream> {
+    let socket = socket_path()?;
+    match UnixStream::connect(&socket).await {
+        Ok(c) => Ok(c),
+        Err(_) => wait_for(&socket, start(authkey_file)?).await,
+    }
+}
+
 /// A connection to `host:port` on the tailnet through the agent, started if it is not
 /// running.
 pub async fn dial(addr: &str, authkey_file: Option<&Path>) -> std::io::Result<UnixStream> {
-    let socket = socket_path().map_err(std::io::Error::other)?;
-    let conn = match UnixStream::connect(&socket).await {
-        Ok(c) => c,
-        Err(_) => {
-            let agent = start(authkey_file).map_err(std::io::Error::other)?;
-            wait_for(&socket, agent).await.map_err(std::io::Error::other)?
-        }
-    };
-    let mut conn = BufReader::new(conn);
+    let mut conn = BufReader::new(up(authkey_file).await.map_err(std::io::Error::other)?);
     conn.get_mut().write_all(format!("dial {addr}\n").as_bytes()).await?;
     let mut reply = String::new();
     conn.read_line(&mut reply).await?;
