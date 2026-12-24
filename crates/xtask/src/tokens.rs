@@ -40,11 +40,12 @@ fn outputs(t: &Value) -> Result<[(&'static str, String); 4], String> {
     ])
 }
 
-/// A group's tokens without its `$` keys, by size where their value is a number.
+/// A group's tokens without its `$` keys, by size and then by name: never in the order the
+/// map gives them, which is the file's or the alphabet's as `serde_json` was built.
 fn group<'a>(t: &'a Value, name: &str) -> Result<Vec<(&'a str, &'a Value)>, String> {
     let g: &Map<String, Value> = t[name].as_object().ok_or(format!("no group {name}"))?;
     let mut all: Vec<_> = g.iter().filter(|(k, _)| !k.starts_with('$')).map(|(k, v)| (k.as_str(), &v["$value"])).collect();
-    all.sort_by(|a, b| size(a.1).total_cmp(&size(b.1)));
+    all.sort_by(|a, b| size(a.1).total_cmp(&size(b.1)).then(a.0.cmp(b.0)));
     Ok(all)
 }
 
@@ -128,7 +129,9 @@ fn kotlin(t: &Value) -> Result<String, String> {
 
 fn glyphs(ext: &Value) -> Result<Vec<(&str, &str)>, String> {
     let all = ext["glyphs"].as_object().ok_or("no glyphs")?;
-    Ok(all.iter().filter_map(|(k, v)| Some((k.as_str(), v.as_str()?))).collect())
+    let mut all: Vec<_> = all.iter().filter_map(|(k, v)| Some((k.as_str(), v.as_str()?))).collect();
+    all.sort_unstable();
+    Ok(all)
 }
 
 /// The colours alone: what Android's resources cannot take from Kotlin, such as the icon's.
