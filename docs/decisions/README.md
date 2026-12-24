@@ -29,7 +29,7 @@ spawns, with the owner's answers of 2026-11-07.
 | [ADR-0012](ADR-0012-nix-modules-in-the-project.md) | The hub and node Nix modules live in the project until they move to neusis | superseded by ADR-0041 |
 | [ADR-0013](ADR-0013-permission-request-hook-with-keystroke-release.md) | The PermissionRequest hook is the permission callback, held and released on a keystroke | accepted |
 | [ADR-0014](ADR-0014-prompts-over-the-messaging-socket.md) | Prompts go over Claude Code's messaging socket; interrupts over the PTY | accepted |
-| [ADR-0015](ADR-0015-libtailscale-through-a-hand-written-sys-crate.md) | libtailscale is linked through a hand-written sys crate built by Nix | accepted |
+| [ADR-0015](ADR-0015-libtailscale-through-a-hand-written-sys-crate.md) | libtailscale is linked through a hand-written sys crate built by Nix | accepted, amended by ADR-0098 |
 | [ADR-0016](ADR-0016-the-phone-embeds-tsnet.md) | The phone embeds tsnet as well | accepted |
 | [ADR-0017](ADR-0017-sandbox-through-mxc.md) | Sandboxed sessions run through mxc behind a Containment trait | accepted |
 | [ADR-0018](ADR-0018-credentials-as-leased-slots.md) | Agent credentials are grants the hub leases to nodes as slots | superseded by ADR-0039 |
@@ -62,7 +62,7 @@ spawns, with the owner's answers of 2026-11-07.
 | [ADR-0045](ADR-0045-keep-awake-on-linux-holds-a-logind-inhibitor.md) | Keep-awake on Linux holds a logind inhibitor | accepted |
 | [ADR-0046](ADR-0046-a-terminal-session-follows-the-node-s-default-account.md) | A terminal session follows the node's default account | accepted |
 | [ADR-0047](ADR-0047-a-terminal-dashboard-not-a-terminal-app.md) | A terminal dashboard, not a terminal app | superseded by ADR-0083 |
-| [ADR-0048](ADR-0048-the-hub-and-the-node-embed-tsnet-beside-plain-tcp.md) | The hub and the node embed tsnet beside plain TCP | accepted |
+| [ADR-0048](ADR-0048-the-hub-and-the-node-embed-tsnet-beside-plain-tcp.md) | The hub and the node embed tsnet beside plain TCP | accepted, amended by ADR-0098 |
 | [ADR-0049](ADR-0049-the-phone-holds-a-tailnet-identity-per-hub.md) | The phone holds a tailnet identity per hub | accepted |
 | [ADR-0050](ADR-0050-a-sandbox-reaches-the-claude-api-through-the-node-holding-a-dummy.md) | A sandbox reaches the Claude API through the node, holding a dummy token | accepted |
 | [ADR-0051](ADR-0051-the-hub-adds-its-claude-tokens-and-never-hands-them-out.md) | The hub adds its Claude tokens and never hands them out | accepted |
@@ -111,6 +111,7 @@ spawns, with the owner's answers of 2026-11-07.
 | [ADR-0094](ADR-0094-the-node-s-heavy-parts-are-cargo-features.md) | libtailscale, yajna-serve, the sandbox and libghostty-vt are features of `saarthi-node`, all on for the daemon; an app embeds the node with `default-features = false` and names what it wants | accepted |
 | [ADR-0095](ADR-0095-the-changes-view-leaves-saarthi.md) | The changes view leaves saarthi: the app opens the service a node lists as `changes`, yajna's to serve, and has no entry without one | proposed |
 | [ADR-0096](ADR-0096-what-a-fork-takes-and-how-its-paths-move.md) | A fork finds the memory where the repository keeps it, moves paths string by string and leaves the recorded prompt and environment behind; it waits for the last line and may cut a turn, and its note says so | proposed |
+| [ADR-0098](ADR-0098-one-tailnet-crate-in-sandhi.md) | One tailnet crate and one libtailscale build, sandhi's, for saarthi too, which keeps only tonic's part; its own stays until sandhi has the phone's | proposed |
 
 Each record:
 
