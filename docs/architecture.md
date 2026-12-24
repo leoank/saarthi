@@ -912,7 +912,7 @@ saarthi/
     tokens.json          the colours, type, space, radii, motion and glyphs (ADR-0097)
     tokens.css           written from it, as are the app's `Tokens.kt` and `tokens.xml` and
                          the TUI's `tokens.rs`
-    candidates/          three designs to choose from, each in the same roles; two go when one is
+    candidates/          four designs to choose from, each in the same roles; three go when one is
                          chosen
   android/               compose app, a module per part (ADR-0077)
     core/                the core's bindings and native libraries, the shared connection
