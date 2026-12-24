@@ -1,0 +1,11 @@
+[package]
+name = "fixed"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# EXP-20261224-g67txn: the fork as crates/node makes it after ADR-0096, for run-7.py.
+[dependencies]
+saarthi-node = { path = "../../../crates/node", default-features = false }
+
+[workspace]
