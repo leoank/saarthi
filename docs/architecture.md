@@ -225,8 +225,8 @@ and the moving of a transcript are read by `crates/harness/claude`; the node ope
   `message.id`, as one message is written as several lines. A title given by hand outranks
   Claude Code's own. A resumed or forked session is told by its copied lines.
 - **The session registry**, `sessions/<pid>.json` ([[EXP-20261016-rq1405]]), read every two
-  seconds: sessions that predate the node, pid, idle, busy or, at a dialog, waiting
-  ([[EXP-20261224-n6p7bs]]), and the messaging socket. An
+  seconds: sessions that predate the node, pid, idle, busy or, at a dialog, waiting, which is busy to
+  clients and to the queue ([[EXP-20261224-n6p7bs]]), and the messaging socket. An
   entry outlives its process, so the pid is checked. A `-p` session stays `busy` there; its
   state comes from its stream's `result` ([[EXP-20261106-37f79k]]).
 - **The messaging socket**. One JSON line from the same user becomes a user turn,
