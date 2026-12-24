@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, anyhow, bail};
 use saarthi_tailnet::{AuthKey, Options, Tailnet};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::net::{UnixListener, UnixStream};
+use tokio::net::UnixStream;
 
 /// How long the agent stays with no connection before it exits.
 const IDLE: Duration = Duration::from_secs(10 * 60);
