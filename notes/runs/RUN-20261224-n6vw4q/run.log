@@ -1,0 +1,257 @@
+== held
+-- run allow; the registry says {'status': 'idle'}
+    0.51  hook UserPromptSubmit 
+    0.51  REGISTRY {'status': 'busy'}
+    0.63  line user 
+    1.57  hook PreToolUse Bash
+    1.58  hook PermissionRequest Bash
+    1.58  REGISTRY {'status': 'waiting', 'waitingFor': 'permission prompt'}
+    1.68  line assistant 
+    7.58  hook Notification permission_prompt
+    9.58    the hook answers allow
+    9.61  REGISTRY {'status': 'busy'}
+   10.36  hook PostToolUse Bash
+   10.46  line user 
+   11.09  hook Stop 
+   11.12  REGISTRY {'status': 'idle'}
+   11.20  line assistant 
+   11.20  line system stop_hook_summary
+   11.20  line system turn_duration
+-- ask allow; the registry says {'status': 'idle'}
+    0.54  hook UserPromptSubmit 
+    0.54  REGISTRY {'status': 'busy'}
+    0.64  line user 
+    1.67  hook PreToolUse AskUserQuestion
+    1.68  hook PermissionRequest AskUserQuestion
+    1.69  REGISTRY {'status': 'waiting', 'waitingFor': 'input needed'}
+    1.77  line assistant 
+    7.69  hook Notification permission_prompt
+    9.69    the hook answers allow
+    9.72  hook PostToolUse AskUserQuestion
+    9.72  REGISTRY {'status': 'busy'}
+    9.83  line user 
+   10.76  hook Stop 
+   10.79  REGISTRY {'status': 'idle'}
+   10.87  line assistant 
+   10.87  line system stop_hook_summary
+   10.87  line system turn_duration
+-- run deny; the registry says {'status': 'idle'}
+    0.52  hook UserPromptSubmit 
+    0.53  REGISTRY {'status': 'busy'}
+    0.63  line user 
+    1.48  hook PreToolUse Bash
+    1.50  hook PermissionRequest Bash
+    1.51  REGISTRY {'status': 'waiting', 'waitingFor': 'permission prompt'}
+    1.60  line assistant 
+    7.49  hook Notification permission_prompt
+    9.50    the hook answers deny
+    9.52  REGISTRY {'status': 'busy'}
+    9.61  line user 
+   10.65  hook Stop 
+   10.67  REGISTRY {'status': 'idle'}
+   10.76  line assistant 
+   10.76  line assistant 
+   10.76  line system stop_hook_summary
+   10.76  line system turn_duration
+-- run allow; the registry says {'status': 'idle'}
+    0.51  hook UserPromptSubmit 
+    0.52  REGISTRY {'status': 'busy'}
+    0.62  line user 
+    1.39  hook PreToolUse Bash
+    1.39  hook PermissionRequest Bash
+    1.40  REGISTRY {'status': 'waiting', 'waitingFor': 'permission prompt'}
+    1.50  line assistant 
+    7.40  hook Notification permission_prompt
+    9.40    the hook answers allow
+    9.41  REGISTRY {'status': 'busy'}
+    9.46  hook PostToolUse Bash
+    9.56  line user 
+   10.15  hook Stop 
+   10.16  REGISTRY {'status': 'idle'}
+   10.25  line assistant 
+   10.25  line system stop_hook_summary
+   10.25  line system turn_duration
+-- ask allow; the registry says {'status': 'idle'}
+    0.51  hook UserPromptSubmit 
+    0.52  REGISTRY {'status': 'busy'}
+    0.62  line user 
+    1.58  hook PreToolUse AskUserQuestion
+    1.59  hook PermissionRequest AskUserQuestion
+    1.60  REGISTRY {'status': 'waiting', 'waitingFor': 'input needed'}
+    1.69  line assistant 
+    7.59  hook Notification permission_prompt
+    9.59    the hook answers allow
+    9.62  hook PostToolUse AskUserQuestion
+    9.63  REGISTRY {'status': 'busy'}
+    9.74  line user 
+   10.44  hook Stop 
+   10.47  REGISTRY {'status': 'idle'}
+   10.55  line assistant 
+   10.55  line system stop_hook_summary
+   10.55  line system turn_duration
+   15.15  hook SessionEnd 
+== letgo
+-- run yes; the registry says {'status': 'idle'}
+    0.51  hook UserPromptSubmit 
+    0.52  REGISTRY {'status': 'busy'}
+    0.63  line user 
+    1.45  hook PreToolUse Bash
+    1.46  hook PermissionRequest Bash
+    1.47  REGISTRY {'status': 'waiting', 'waitingFor': 'permission prompt'}
+    1.57  line assistant 
+    5.47    the hook answers {}
+    7.46  hook Notification permission_prompt
+   11.47    key: yes
+   11.52  REGISTRY {'status': 'busy'}
+   11.68  hook PostToolUse Bash
+   11.78  line user 
+   12.30  hook Stop 
+   12.32  REGISTRY {'status': 'idle'}
+   12.41  line assistant 
+   12.41  line system stop_hook_summary
+   12.41  line system turn_duration
+-- ask pick; the registry says {'status': 'idle'}
+    0.52  hook UserPromptSubmit 
+    0.53  REGISTRY {'status': 'busy'}
+    0.63  line user 
+    1.60  hook PreToolUse AskUserQuestion
+    1.61  hook PermissionRequest AskUserQuestion
+    1.62  REGISTRY {'status': 'waiting', 'waitingFor': 'input needed'}
+    1.71  line assistant 
+    5.61    the hook answers {}
+    7.61  hook Notification permission_prompt
+   11.62    key: pick
+   11.65  hook PostToolUse AskUserQuestion
+   11.65  REGISTRY {'status': 'busy'}
+   11.77  line user 
+   12.32    key: enter
+   12.51  hook Stop 
+   12.53  REGISTRY {'status': 'idle'}
+   12.62  line assistant 
+   12.62  line system stop_hook_summary
+   12.62  line system turn_duration
+-- run escape; the registry says {'status': 'idle'}
+    0.53  hook UserPromptSubmit 
+    0.54  REGISTRY {'status': 'busy'}
+    0.65  line user 
+    1.51  hook PreToolUse Bash
+    1.53  hook PermissionRequest Bash
+    1.53  REGISTRY {'status': 'waiting', 'waitingFor': 'permission prompt'}
+    1.62  line assistant 
+    5.53    the hook answers {}
+    7.53  hook Notification permission_prompt
+   11.54    key: escape
+   11.63  REGISTRY {'status': 'idle'}
+   11.73  line user 
+   11.73  line user  MARKER
+-- ask pick; the registry says {'status': 'idle'}
+    0.51  hook UserPromptSubmit 
+    0.51  REGISTRY {'status': 'busy'}
+    0.61  line user 
+    1.92  hook PreToolUse AskUserQuestion
+    1.94  hook PermissionRequest AskUserQuestion
+    1.95  REGISTRY {'status': 'waiting', 'waitingFor': 'input needed'}
+    2.03  line assistant 
+    2.03  line assistant 
+    5.94    the hook answers {}
+    7.94  hook Notification permission_prompt
+   11.95    key: pick
+   11.98  hook PostToolUse AskUserQuestion
+   11.99  REGISTRY {'status': 'busy'}
+   12.09  line user 
+   12.65    key: enter
+   12.77  hook Stop 
+   12.80  REGISTRY {'status': 'idle'}
+   12.88  line assistant 
+   12.88  line system stop_hook_summary
+   12.88  line system turn_duration
+   17.48  hook SessionEnd 
+== unheld
+-- run yes; the registry says {'status': 'idle'}
+    0.51  hook UserPromptSubmit 
+    0.52  REGISTRY {'status': 'busy'}
+    0.63  line user 
+    1.61  hook PreToolUse Bash
+    1.62  hook PermissionRequest Bash
+    1.62    the hook answers {}
+    1.63  REGISTRY {'status': 'waiting', 'waitingFor': 'permission prompt'}
+    1.72  line assistant 
+    7.62  hook Notification permission_prompt
+    9.62    key: yes
+    9.64  REGISTRY {'status': 'busy'}
+   10.36  hook PostToolUse Bash
+   10.46  line user 
+   11.11  hook Stop 
+   11.13  REGISTRY {'status': 'idle'}
+   11.21  line assistant 
+   11.21  line system stop_hook_summary
+   11.21  line system turn_duration
+-- ask pick; the registry says {'status': 'idle'}
+    0.53  hook UserPromptSubmit 
+    0.54  REGISTRY {'status': 'busy'}
+    0.64  line user 
+    1.64  hook PreToolUse AskUserQuestion
+    1.66  hook PermissionRequest AskUserQuestion
+    1.66    the hook answers {}
+    1.67  REGISTRY {'status': 'waiting', 'waitingFor': 'input needed'}
+    1.74  line assistant 
+    7.66  hook Notification permission_prompt
+    9.66    key: pick
+    9.70  hook PostToolUse AskUserQuestion
+    9.70  REGISTRY {'status': 'busy'}
+    9.82  line user 
+   10.37    key: enter
+   10.45  hook Stop 
+   10.48  REGISTRY {'status': 'idle'}
+   10.56  line assistant 
+   10.56  line system stop_hook_summary
+   10.56  line system turn_duration
+-- run escape; the registry says {'status': 'idle'}
+    0.51  hook UserPromptSubmit 
+    0.52  REGISTRY {'status': 'busy'}
+    0.62  line user 
+    1.35  hook PreToolUse Bash
+    1.37  hook PermissionRequest Bash
+    1.37    the hook answers {}
+    1.38  REGISTRY {'status': 'waiting', 'waitingFor': 'permission prompt'}
+    1.47  line assistant 
+    7.37  hook Notification permission_prompt
+    9.37    key: escape
+    9.44  REGISTRY {'status': 'idle'}
+    9.53  line user 
+    9.53  line user  MARKER
+-- ask escape; the registry says {'status': 'idle'}
+    0.51  hook UserPromptSubmit 
+    0.52  REGISTRY {'status': 'busy'}
+    0.62  line user 
+    1.80  hook PreToolUse AskUserQuestion
+    1.81  hook PermissionRequest AskUserQuestion
+    1.81    the hook answers {}
+    1.81  REGISTRY {'status': 'waiting', 'waitingFor': 'input needed'}
+    1.91  line assistant 
+    1.91  line assistant 
+    7.81  hook Notification permission_prompt
+    9.81    key: escape
+    9.90  REGISTRY {'status': 'idle'}
+   10.00  line user 
+   10.00  line user  MARKER
+-- run yes; the registry says {'status': 'idle'}
+    0.51  hook UserPromptSubmit 
+    0.52  REGISTRY {'status': 'busy'}
+    0.61  line user 
+    1.49  hook PreToolUse Bash
+    1.50  hook PermissionRequest Bash
+    1.50    the hook answers {}
+    1.50  REGISTRY {'status': 'waiting', 'waitingFor': 'permission prompt'}
+    1.60  line assistant 
+    7.50  hook Notification permission_prompt
+    9.50    key: yes
+    9.54  REGISTRY {'status': 'busy'}
+    9.59  hook PostToolUse Bash
+    9.69  line user 
+   10.29  hook Stop 
+   10.32  REGISTRY {'status': 'idle'}
+   10.40  line assistant 
+   10.40  line system stop_hook_summary
+   10.40  line system turn_duration
+   15.00  hook SessionEnd 
