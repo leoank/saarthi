@@ -489,6 +489,13 @@ message Item {
   gives `Await`, notifications, history titles, search and stats one fact to read each. API
   errors are `Turn.ended{reason: ERROR, error}`, so no caller scrapes for
   `isApiErrorMessage`.
+  **What EXP-B3 found** ([[EXP-20261224-j0e9jr]], run 2026-12-24; its conclusion has the rule, and it
+  holds over the design above): `turn_duration` closes every finished turn of a terminal session and
+  is never written by a spawned one, whose `result` line comes after all of its lines. The node must
+  register `StopFailure`, without which a turn the API refuses never ends. An interrupt before any
+  answer leaves no line, so the registry's `idle` with no Stop for two seconds ends it. The reply's
+  text alone never places an end: in 19 of 56 turns an earlier answer had the same text. A
+  background subagent's items come after its turn's end, so the invariant covers the main thread.
 - **Records.** What a harness itself wrote still travels, as `Record{kind, id, bytes}`: a
   transcript line or a hook's body. The hub needs the lines to restore a transcript on
   another node (ADR-0059, 0087), and both to re-derive facts when a parser improves. Clients
