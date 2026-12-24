@@ -103,7 +103,7 @@ fn failed(cmd: &Command, why: &str) -> CommandResult {
 mod tests {
     use super::*;
     use crate::outbox::Outbox;
-    use saarthi_proto::node::v1::{SetKeepAwake, SetModel};
+    use saarthi_proto::node::v1::{Prompt, SetKeepAwake, SetModel};
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
     /// A node's parts with nothing outside them, what they send dropped.
@@ -280,5 +280,23 @@ mod tests {
         save_model(&settings, "sonnet");
         tokio::time::sleep(Duration::from_secs(3)).await;
         assert_eq!(std::fs::read_to_string(&settings).unwrap(), r#"{"model": "sonnet"}"#);
+    }
+
+    /// A session at a dialog is at work: a prompt to be queued is, and nothing is typed there.
+    #[tokio::test]
+    async fn a_prompt_is_queued_while_its_session_is_at_a_dialog() {
+        let dir = tempfile::tempdir().unwrap();
+        let (parts, socket) = (parts(dir.path()), dir.path().join("w/node.sock"));
+        tokio::spawn(parts.wrappers.clone().serve(crate::wrapper::Wrappers::bind(&socket).unwrap()));
+        let typed = wrapped(&parts, &socket, 4246, "s1").await;
+        let record = serde_json::json!({"pid": 4246, "sessionId": "s1", "cwd": "/w", "status": "waiting"});
+        parts.sessions.apply_registry(&[serde_json::from_value(record).unwrap()]).await;
+        let prompt = Prompt { text: "and then this".into(), queue: true, ..Default::default() };
+        let cmd =
+            Command { session_id: "s1".into(), action: Some(command::Action::Prompt(prompt)), ..Default::default() };
+        let r = in_time(&cmd, Instant::now(), &parts, None).await;
+        assert!(r.ok && r.queued, "{r:?}");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(typed.lock().unwrap().is_empty());
     }
 }

@@ -574,7 +574,9 @@ impl Entry {
 fn status(registry_status: &str) -> SessionStatus {
     match registry_status {
         "idle" => SessionStatus::Idle,
-        "busy" => SessionStatus::Busy,
+        // At a dialog a turn is running all the same: taken for idle, a queued prompt would be typed
+        // into the dialog, which takes its keys for an answer ([[EXP-20261224-n6p7bs]]).
+        "busy" | "waiting" => SessionStatus::Busy,
         _ => SessionStatus::Unspecified,
     }
 }
@@ -582,19 +584,19 @@ fn status(registry_status: &str) -> SessionStatus {
 /// One record per session. Two processes can have one session open (`claude --resume` of a
 /// session still running in another terminal), each with a record of its own; taken one
 /// after the other they flipped the session's pid, start and status on every scan, and every
-/// flip went to the clients. The newest process stands for the session, busy if either is.
+/// flip went to the clients. The newest process stands for the session, working if either is.
 fn one_per_session(live: &[Record]) -> Vec<Record> {
     let mut out: Vec<Record> = Vec::new();
     for r in live {
         match out.iter_mut().find(|o| o.session_id == r.session_id) {
             None => out.push(r.clone()),
             Some(o) => {
-                let busy = o.status == "busy" || r.status == "busy";
+                let working = ["busy", "waiting"].into_iter().find(|s| o.status == *s || r.status == *s);
                 if (r.started_at, r.pid) > (o.started_at, o.pid) {
                     *o = r.clone();
                 }
-                if busy {
-                    o.status = "busy".into();
+                if let Some(status) = working {
+                    o.status = status.into();
                 }
             }
         }
@@ -681,6 +683,10 @@ mod tests {
         // Either one working makes the session busy.
         sessions.apply_registry(&[record(93263, 100, "busy"), new.clone()]).await;
         assert_eq!(drain_sessions(&mut rx).last().unwrap().status(), SessionStatus::Busy);
+        // So does a dialog that waits, in which a prompt from the queue has no place.
+        sessions.apply_registry(&[old, new.clone()]).await;
+        sessions.apply_registry(&[record(93263, 100, "waiting"), new]).await;
+        assert_eq!((sessions.busy("s").await, sessions.idle("s").await), (true, Some(false)));
     }
 
     #[tokio::test]
