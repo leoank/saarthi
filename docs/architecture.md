@@ -239,7 +239,7 @@ and the moving of a transcript are read by `crates/harness/claude`; the node ope
   as Claude Code refills the box with the interrupted prompt ([[EXP-20261016-rq1403]]). The
   screen is never read for meaning: the TUI places text with cursor moves. The trust dialog
   cannot be driven this way.
-- **stream-json** (`harness/claude/stream.rs`; the process is `spawner.rs`'s). One process serves many
+- **stream-json** (`harness/claude/stream.rs`; the process is `spawner/`'s). One process serves many
   turns. Control requests interrupt
   it, set its mode, model and effort, stop a background shell, read its output and tell how
   full the context is ([[EXP-20261118-298ryc]], [[EXP-20261209-m72qhj]]). They are not
