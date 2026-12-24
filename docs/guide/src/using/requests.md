@@ -21,7 +21,10 @@ If nobody answers, the request falls through to the terminal's dialog after the 
 |---|---|
 | plain `claude` | 2 minutes (`--hold-secs`) |
 | under `saarthi run` | until a key press, at most 9 minutes (`--wrapped-hold-secs`) |
-| either, with the hub out of reach | 10 seconds, then none until the hub is back |
+| either, with the hub out of reach | 10 seconds from when the daemon finds the hub gone, then none until it is back |
+
+A hub that stops is found gone at once. One that vanishes, as when the network drops or its
+machine loses power, takes up to 25 seconds more to notice.
 
 The request then disappears from the phone and the terminal works as usual. Nothing is
 ever decided for you.

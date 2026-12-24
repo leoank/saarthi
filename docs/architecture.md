@@ -128,9 +128,10 @@ the dialog is on the terminal at the same time. The node holds the hook, reports
 hold leaves the dialog to the terminal: the hold running out, the session ending, or a
 keystroke at a wrapped terminal. Claude Code queues that keystroke until the hook returns, so
 it then answers the dialog, and no idle timer is needed ([[EXP-20261016-rq1401]]). A
-terminal's own replies to queries do not count as keystrokes (ADR-0023). When the hub has been
-gone for 10 s, a session with a terminal is let go and not held again until the hub is back; a
-spawned one waits, having nowhere else to ask.
+terminal's own replies to queries do not count as keystrokes (ADR-0023). Ten seconds after the
+node finds the hub gone, a session with a terminal is let go and not held again until the hub
+is back; a spawned one waits, having nowhere else to ask. A hub that closes the link is found
+gone at once, one that vanishes by the link's pings, within 25 s.
 
 **Prompts that wait** (ADR-0062). A prompt sent with `queue` to a busy session stays in the
 node's memory and goes when the session is next idle, one per turn. The app queues; the TUI
