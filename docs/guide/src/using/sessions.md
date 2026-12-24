@@ -226,9 +226,8 @@ of what it wrote (the last 64 KB), followed every three seconds while it runs; *
 shows long lines as a terminal does, *Again* fetches it anew, and *Stop* stops it. A session started from the app stops it at
 once; any other is sent a prompt asking Claude to stop it, as Claude Code offers no other way
 in from outside its terminal, so it stops at Claude's next turn. The list keeps the running
-shells and the latest ten that ended; a terminal session lists one only once Claude has
-finished a turn after starting it, and one that ended shows *ended* there when its node did
-not hear how.
+shells and the latest ten that ended; one of a terminal session shows *ended* when its node
+did not hear how it ended.
 
 While Claude is working, send becomes *Queue* (a clock) and the stop button turns red.
 A queued prompt waits on the node, not in Claude Code, and shows as a bubble above the

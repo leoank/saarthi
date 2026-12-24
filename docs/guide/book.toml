@@ -1,5 +1,5 @@
 # The saarthi user guide, published to GitHub Pages. Build with `nix build .#docs`; the
-# command-line reference and the design section are added by build.py.
+# command-line reference and the decision records are added by build.py.
 [book]
 title = "saarthi"
 description = "Guiding agents to victory. Watch and steer your Claude Code sessions from your phone: a daemon on every machine, one hub, an Android app."
@@ -24,6 +24,10 @@ additional-js = ["theme/sidebar.js"]
 no-section-label = true
 # Keep `--flag` from turning into an en dash in prose.
 smart-punctuation = false
+
+# The architecture was a page here until 2026-12-24.
+[output.html.redirect]
+"/design/architecture.html" = "../how-it-works.html"
 
 [output.html.fold]
 # Sections stay folded until you navigate into them (or click the chevron).

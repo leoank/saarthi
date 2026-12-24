@@ -19,36 +19,45 @@ buzzes, and you can answer from the notification without opening a laptop.
   daemon, listed by machine, with its conversation streaming as it is written: your
   prompts, Claude's replies and thinking, every tool call with its output and diff.
   Sessions you start by hand in a terminal are included; nothing has to be launched
-  through saarthi to be seen.
+  through saarthi to be seen. Past sessions stay, and can be searched.
 - **Decide from anywhere.** A permission dialog or a question from Claude shows up on the
   phone. Allow, deny with a reason, or answer; the terminal moves on as if you had typed
   it there. Ignore it and the dialog stays in the terminal as usual.
-- **Start, prompt, interrupt, kill.** Start a session on a machine from the phone, in a
-  directory you allow. Send a prompt to any session and kill any session; sessions
-  started from the phone or with `saarthi run` can also be interrupted.
+- **Start, prompt, interrupt, kill, resume.** Start a session on a machine from the phone, in
+  a directory you allow. Send a prompt to any session and kill any session; sessions
+  started from the phone or with `saarthi run` can also be interrupted and switched to another
+  model or permission mode. Resume a finished session, or fork one onto another machine.
+- **Several Claude accounts.** The hub holds named Claude tokens and never hands them out;
+  pick one per session, set a default per machine, and move a running session between them.
+- **Sandboxed sessions**, on macOS: a session started from a client can be kept to its
+  directory and what you allow besides.
 - **Notifications.** A push when a session waits on you, finishes a turn or ends, and
   when your Claude rate limits are running out early. Each kind can be turned off.
 - **Node health.** CPU, memory, GPU, disk, load, network and your Claude rate-limit windows
   (5-hour, 7-day and the 7-day Fable limit) as charts per machine.
-- **Usage per session.** Tokens, time and estimated cost per turn and per session.
+- **Usage.** Tokens, time and estimated cost per turn and per session, and
+  [statistics](using/statistics.md) by project, account, model or machine.
+- **From a terminal too.** [`saarthi tui`](using/tui.md) does what the app does, and
+  [`saarthi connect`](using/connect.md) is a shell on any of your machines through the hub.
+- **For your own apps.** An [app](building/apps.md) can start sessions through the hub and
+  collect what they did.
 
 ## What it is not (yet)
 
-saarthi is in active development and built for one person and their own machines.
+saarthi is in active development and built for one person and their own machines, though
+the hub can take [other people](setup/hub.md#people-and-tokens) in roles.
 
-- Claude Code is the only agent it understands, and Android the only client.
-- Everything is expected to sit on one [Tailscale](https://tailscale.com) network
-  (tailnet); the hub has no TLS and no accounts, only pre-shared tokens.
-- Sessions started from the phone run with the machine's own Claude login. Resuming past
-  sessions, several Claude accounts per machine and sandboxed sessions are planned, not
-  built. See *Phases* in the [architecture](design/architecture.md).
+- Claude Code is the only agent it understands, and Android the only phone.
+- The hub has no TLS, only tokens: it belongs on a private network such as a
+  [Tailscale](https://tailscale.com) tailnet, never on the public internet.
+- A sandbox limits files, not the network, and there is none on Linux.
+- There are no released binaries: you build the hub, the node and the app from source.
 
 ## Where to go next
 
-- [How it works](how-it-works.md) explains the three parts and what flows between them.
+- [How it works](how-it-works.md) explains the parts and what flows between them.
 - [Quickstart on one machine](quickstart.md) runs a hub and a node on your laptop and
   drives a session from the command line in ten minutes.
 - [Setting up](setup/hub.md) covers a real deployment: the hub on an always-on Linux
   machine, a node per machine, the app and notifications.
-- The [Design](design/architecture.md) section has the architecture and the decision
-  record behind every choice.
+- The [decision records](design/decisions/README.md) say why each part is as it is.

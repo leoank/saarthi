@@ -40,6 +40,5 @@
 
 # Design
 
-- [Architecture](design/architecture.md)
 - [Decision records](design/decisions/README.md)
 <!-- ADRS -->

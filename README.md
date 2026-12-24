@@ -22,8 +22,7 @@ notification.
   them on a node they embed with the Rust library.
 
 saarthi is in active development, built for one person's own machines on their tailnets.
-Claude Code is the only agent and Android the only phone client so far; authorization by
-policy, other people and a web admin page for the hub are being built.
+Claude Code is the only agent and Android the only phone client so far.
 
 ## Try it
 
