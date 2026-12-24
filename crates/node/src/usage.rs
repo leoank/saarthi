@@ -137,7 +137,7 @@ pub async fn poll(client: &reqwest::Client, store: &Store, url: &str) -> Result<
         return Err(anyhow!("the usage endpoint's response has no utilisation"));
     }
     metrics.push(Metric { name: "usage.age_s".into(), value: 0.0 });
-    Ok(HealthSample { time_ms: now_ms(), metrics, ..Default::default() })
+    Ok(HealthSample { time_ms: now_ms(), metrics })
 }
 
 #[cfg(test)]

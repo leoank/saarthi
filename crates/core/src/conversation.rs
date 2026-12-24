@@ -76,9 +76,7 @@ fn price(model: &str) -> Option<[f64; 4]> {
         Some([1.0, 5.0, 0.1, 1.25])
     } else if m.contains("sonnet") {
         Some([3.0, 15.0, 0.3, 3.75])
-    } else if m.contains("opus") {
-        Some([15.0, 75.0, 1.5, 18.75])
-    } else if m.contains("fable") || m.contains("mythos") {
+    } else if m.contains("opus") || m.contains("fable") || m.contains("mythos") {
         Some([15.0, 75.0, 1.5, 18.75])
     } else {
         None

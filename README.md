@@ -57,7 +57,7 @@ for a real deployment and the Android app.
 $ nix develop                         # Rust toolchain and protoc
 $ cargo test --workspace
 $ cargo xtask bump 0.29.0             # the version of the hub, the node and the app
-$ nix flake check                     # the workspace built and tested, the guide built
+$ nix flake check                     # format, clippy, the tests, the guide; CI runs it on Linux and macOS
 $ nix build .#docs                    # the guide, into result/
 $ nix develop .#android               # Android SDK, NDK, Gradle (several GB)
 $ cd android && gradle assembleDebug

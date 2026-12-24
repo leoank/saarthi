@@ -1233,6 +1233,7 @@ impl Hub {
     /// A shell on a node (ADR-0054), `cols` by `rows`: a new one, or with `shell_id` one its
     /// holder keeps (ADR-0078). Its output goes to the listener until it ends or the stream
     /// drops; the handle takes what is typed.
+    #[allow(clippy::too_many_arguments)]
     pub async fn terminal(
         &self,
         node_id: String,

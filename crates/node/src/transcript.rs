@@ -209,16 +209,16 @@ impl Meta {
             self.first_uuid = raw[at + 8..at + 8 + end].to_string();
         }
         // Every message line names its session, before the session's own lines a copied one.
-        if !self.begun && !self.own.is_empty() {
-            if let Some(at) = raw.find("\"sessionId\":\"") {
-                let rest = &raw[at + 13..];
-                if let Some(end) = rest.find('"') {
-                    if rest[..end] == self.own {
-                        self.begun = true;
-                    } else {
-                        self.parent = rest[..end].to_string();
-                    }
-                }
+        if !self.begun
+            && !self.own.is_empty()
+            && let Some(at) = raw.find("\"sessionId\":\"")
+            && let Some(end) = raw[at + 13..].find('"')
+        {
+            let session = &raw[at + 13..at + 13 + end];
+            if session == self.own {
+                self.begun = true;
+            } else {
+                self.parent = session.to_string();
             }
         }
         // Every message line names the branch; read it without parsing the line.

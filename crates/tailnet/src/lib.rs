@@ -412,8 +412,7 @@ mod tests {
             give_up_after: Some(std::time::Duration::from_secs(30)),
         })
         .await
-        .err()
-        .expect("a made-up key is refused");
+        .expect_err("a made-up key is refused");
         let took = started.elapsed();
         eprintln!("given up after {took:?}: {err:#}");
         assert!(took < std::time::Duration::from_secs(35), "took {took:?}");

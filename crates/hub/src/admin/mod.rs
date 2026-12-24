@@ -699,7 +699,7 @@ async fn try_policy(State(a): S, headers: HeaderMap, Json(r): Json<TryRequest>) 
                 (&r.resource.kind, &r.resource.id),
                 context.clone(),
             )
-            .map_err(|e| ApiError::new(StatusCode::BAD_REQUEST, &format!("{e:#}")))
+            .map_err(|e| ApiError::new(StatusCode::BAD_REQUEST, format!("{e:#}")))
     };
     let now = run(&a.hub.authz.stored())?;
     let draft = match &r.draft {

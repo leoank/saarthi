@@ -227,6 +227,8 @@
             doCheck = false;
           };
           deps = craneLib.buildDepsOnly common;
+          # The same in the dev profile, for the tests and clippy.
+          devDeps = craneLib.buildDepsOnly (common // { doCheck = true; CARGO_PROFILE = "dev"; });
           # Release binaries of the workspace: `bins`, the first the package's main program.
           # The hub's `saarthi-hub` is built on its own so its closure holds only its
           # dependency graph; `saarthi` (what a person types) and `saarthi-node` (the daemon)
@@ -351,6 +353,23 @@
           # The guide builds and every relative link in it resolves.
           checks.docs = config.packages.docs;
 
+          # The layout is rustfmt's, as rustfmt.toml sets it. rustfmt does not follow `include!`, so
+          # the generated proto code stays as prost writes it.
+          checks.fmt = craneLib.cargoFmt {
+            inherit (common) pname version;
+            src = lib.fileset.toSource {
+              root = ./.;
+              fileset = lib.fileset.unions [ ./Cargo.toml ./rustfmt.toml ./crates ];
+            };
+          };
+
+          # No warning of rustc's or clippy's, in the tests and examples too.
+          checks.clippy = craneLib.cargoClippy (common // {
+            CARGO_PROFILE = "dev";
+            cargoArtifacts = devDeps;
+            cargoClippyExtraArgs = "--workspace --all-targets -- -D warnings";
+          });
+
           # The cargo workspace's tests, in the dev profile on dependencies of their own
           # (crane): after a change 211 s instead of 404 in release, every test passing
           # (EXP-20261222-hanze7); spikes/ and docs/ stay out of the source.
@@ -358,7 +377,7 @@
             # The shared arguments keep the packages free of tests; this one runs them.
             doCheck = true;
             CARGO_PROFILE = "dev";
-            cargoArtifacts = craneLib.buildDepsOnly (common // { doCheck = true; CARGO_PROFILE = "dev"; });
+            cargoArtifacts = devDeps;
             cargoTestExtraArgs = "--workspace";
             # protoc for the test that the committed proto code is current. On macOS a
             # session's background shells are seen to end by lsof, which the sandbox's PATH
