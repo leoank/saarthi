@@ -1,17 +1,17 @@
-//! Headless sessions the node starts itself (ADR-0034): `claude -p` with stream-json input
-//! and output, in a directory under one of the node's spawn roots, through the user's login
-//! shell so it gets a terminal's PATH. The node owns the process's stdin and stdout: a
-//! prompt is a `user` line, an interrupt the SDK's `control_request`, kill closes stdin and
-//! kills the process if it lingers. Busy and idle come from the stream, since the registry
-//! keeps such a session `busy` (EXP-20261106-37f79k); everything else about the session
-//! (its transcript, hooks, registry entry) is tracked as for any other. The node's hooks go
-//! to the process with `--settings` too, so its permission requests reach the node even when
-//! the user's settings file lacks them: without a PermissionRequest hook `claude -p` refuses
-//! every tool that needs approval (EXP-20261106-qt94y4).
+//! Headless sessions the node starts itself (ADR-0034), in a directory under one of the node's
+//! spawn roots, through the user's login shell so each gets a terminal's PATH. The node owns the
+//! process's stdin and stdout, and what goes over them is the harness's to say
+//! ([`saarthi_harness::Driver`]): a prompt, an interrupt, a request and its reply. Kill interrupts,
+//! closes stdin and kills the process if it lingers. Busy and idle come from the stream, since the
+//! registry keeps such a session `busy` (EXP-20261106-37f79k); everything else about the session
+//! (its transcript, hooks, registry entry) is tracked as for any other. The node's hooks go to the
+//! process with its settings too, so its permission requests reach the node even when the user's
+//! settings file lacks them: without a hook every tool that needs approval is refused
+//! (EXP-20261106-qt94y4).
 //!
-//! A spawn may name a launch profile (ADR-0038): a sandboxed one runs claude under seatbelt
-//! with its own config directory and the profile's token, its hooks coming back over the
-//! node's unix socket as command hooks, since loopback TCP is closed inside.
+//! A spawn may name a launch profile (ADR-0038): a sandboxed one runs under seatbelt with its own
+//! config directory and the profile's token, its hooks coming back over the node's unix socket as
+//! command hooks, since loopback TCP is closed inside.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -19,15 +19,17 @@ use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
 
-use saarthi_harness::fact::{Body, Fact};
-use saarthi_harness::{Place, Restore, Signal};
+use saarthi_harness::claude::LAUNCH_MODES;
+use saarthi_harness::fact::{Body, Fact, Mark, Reason};
+use saarthi_harness::{Answer, Control, Driver, Gate, Launch as How, Place, Restore, Signal};
 use saarthi_proto::event::v1::{LaunchProfile, SessionStatus};
 use saarthi_proto::node::v1::ClaudeToken;
-use serde_json::{Value, json};
+use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::sync::{Mutex, mpsc};
+use tokio::sync::{Mutex, mpsc, oneshot};
 
 use crate::containment::{self, Child, Proc, Profile, Profiles};
+use crate::pending::Pending;
 use crate::sessions::Sessions;
 
 /// A usage probe's one turn (ADR-0043): as short as a model turn gets.
@@ -38,10 +40,6 @@ const PROBE_TIMEOUT: Duration = Duration::from_secs(90);
 
 /// How long a killed session has to exit after its input closes before it is killed.
 const KILL_GRACE: Duration = Duration::from_secs(5);
-
-/// The values claude's `--permission-mode` takes; anything else is refused, so a client
-/// cannot pass other flags through it.
-const PERMISSION_MODES: [&str; 6] = ["acceptEdits", "auto", "bypassPermissions", "manual", "dontAsk", "plan"];
 
 pub struct Spawner {
     /// The claude binary, resolved by the login shell when it is a bare name.
@@ -54,9 +52,8 @@ pub struct Spawner {
     hooks: Option<String>,
     contained: Contained,
     sessions: Arc<Sessions>,
-    /// Running spawned sessions by id: the line writer for each one's stdin. Dropping the
-    /// sender closes the input, which ends the session.
-    procs: Mutex<HashMap<String, mpsc::Sender<String>>>,
+    /// Running spawned sessions by id.
+    procs: Mutex<HashMap<String, Process>>,
     /// The token name each running session under one of the hub's tokens sends its API
     /// requests under, by id, which a switch changes (ADR-0086).
     accounts: Mutex<HashMap<String, crate::claude_api::AccountName>>,
@@ -65,10 +62,24 @@ pub struct Spawner {
     hub_api: std::sync::OnceLock<Arc<crate::claude_api::HubApi>>,
     /// The question tool its sessions are given (ADR-0061).
     questions: Arc<crate::questions::Questions>,
-    /// Control requests waiting for their `control_response`, by request id ([`Self::ask`]).
-    answers: Mutex<HashMap<String, tokio::sync::oneshot::Sender<Value>>>,
+    /// Requests waiting for their reply, by session and the name the driver gave ([`Self::ask`]).
+    answers: Mutex<HashMap<(String, String), oneshot::Sender<Replied>>>,
+    /// Where a tool call a stream asks about is held, and for how long.
+    gates: std::sync::OnceLock<(Arc<Pending>, Duration)>,
     /// Whether its sessions suggest the next prompt after each turn (EXP-20261209-krtvaq).
     suggest: std::sync::atomic::AtomicBool,
+}
+
+/// What a request to a session came to, or why it was refused.
+type Replied = Result<Answer, String>;
+
+/// A session's two ends.
+#[derive(Clone)]
+struct Process {
+    /// The line writer for its stdin. Dropping every one closes the input, which ends the session.
+    input: mpsc::Sender<String>,
+    /// What the harness makes of either end: both, as a request and its reply are one's to match.
+    driver: Arc<std::sync::Mutex<Box<dyn Driver>>>,
 }
 
 /// Where sessions run besides the spawn roots: what sandboxed ones need besides their
@@ -142,6 +153,7 @@ impl Spawner {
             answers: Mutex::new(HashMap::new()),
             suggest: std::sync::atomic::AtomicBool::new(true),
             hub_api: std::sync::OnceLock::new(),
+            gates: std::sync::OnceLock::new(),
             questions: Default::default(),
         })
     }
@@ -149,6 +161,11 @@ impl Spawner {
     /// The question tool its sessions are given (ADR-0061); it works once it has a URL.
     pub fn questions(&self) -> Arc<crate::questions::Questions> {
         self.questions.clone()
+    }
+
+    /// Holds in `pending`, for at most `hold`, what a harness asks about in its stream.
+    pub fn hold_gates(&self, pending: Arc<Pending>, hold: Duration) {
+        let _ = self.gates.set((pending, hold));
     }
 
     /// The hub that relays the Claude API for sessions under its tokens.
@@ -249,12 +266,13 @@ impl Spawner {
         if uuid::Uuid::parse_str(id).is_err() {
             return Err("the session id is not a UUID".into());
         }
-        if !mode.is_empty() && !PERMISSION_MODES.contains(&mode) {
+        // Anything else is refused, so a client cannot pass other flags through it.
+        if !mode.is_empty() && !LAUNCH_MODES.contains(&mode) {
             return Err(format!("{mode} is not a permission mode claude knows"));
         }
         let profile = self.contained.profiles.get(profile)?.cloned();
         let dir = self.allowed(cwd, create)?;
-        self.start(id, &dir, prompt, model, mode, "--session-id", profile.as_ref(), claude_token).await
+        self.start(id, &dir, prompt, model, mode, false, profile.as_ref(), claude_token).await
     }
 
     /// Continues the finished session `id` headless in its directory `cwd`, in place: the
@@ -297,14 +315,14 @@ impl Spawner {
                     .and_then(|p| p.claude_dir())
                     .unwrap_or_else(|| self.sessions.claude_dir().to_path_buf());
                 if let Some(fork) = self.reconcile(id, &dir, &claude_dir, last_line_id).await? {
-                    self.start(&fork, &dir, prompt, model, "", "--resume", profile.as_ref(), claude_token).await?;
+                    self.start(&fork, &dir, prompt, model, "", true, profile.as_ref(), claude_token).await?;
                     return Ok(Some(fork));
                 }
                 profile
             }
             None => self.restore(id, &dir, ran_in).await?,
         };
-        self.start(id, &dir, prompt, model, "", "--resume", profile.as_ref(), claude_token).await.map(|()| None)
+        self.start(id, &dir, prompt, model, "", true, profile.as_ref(), claude_token).await.map(|()| None)
     }
 
     /// This node's claude config directories: its own, then each sandboxed profile's.
@@ -395,7 +413,7 @@ impl Spawner {
         };
         tracing::info!(session = %id, from = %f.from_session_id, cwd = %dir.display(), lines = transcript.lines().count(),
             memory = carried, "forked a session here");
-        self.start(id, &dir, &f.prompt, &f.model, "", "--resume", None, f.claude_token.as_ref()).await?;
+        self.start(id, &dir, &f.prompt, &f.model, "", true, None, f.claude_token.as_ref()).await?;
         Ok(match (f.memory.len(), carried) {
             (0, _) => "forked; the old project had no memory to carry".into(),
             (n, 0) => format!("forked; the project here already had the {n} memory files"),
@@ -509,12 +527,10 @@ impl Spawner {
         Ok(profile)
     }
 
-    /// Starts claude for session `id` in `dir`, as a new session (`--session-id`) or a
-    /// resumed one (`--resume`), and sends the first prompt if there is one. Under one of
-    /// the hub's tokens claude holds a dummy (as `CLAUDE_CODE_OAUTH_TOKEN`, which wins over
-    /// the keychain login, EXP-20261111-q6sgt8) and its API requests go through the hub,
-    /// which adds the token (ADR-0051); without a mode it runs in auto, the default the
-    /// dummy cannot read from the account ([[EXP-20261114-d82rcz]]).
+    /// Starts the harness for session `id` in `dir`, as a new session or a resumed one, and sends
+    /// the first prompt if there is one. Under one of the hub's tokens it holds a dummy, which wins
+    /// over the machine's own login (EXP-20261111-q6sgt8), and its API requests go through the hub,
+    /// which adds the token (ADR-0051).
     #[allow(clippy::too_many_arguments)]
     async fn start(
         self: &Arc<Self>,
@@ -523,15 +539,15 @@ impl Spawner {
         prompt: &str,
         model: &str,
         mode: &str,
-        how: &str,
+        resume: bool,
         profile: Option<&Profile>,
         claude_token: Option<&ClaudeToken>,
     ) -> Result<(), String> {
+        let harness = self.sessions.harness().clone();
         let hub = match claude_token.filter(|t| !t.name.is_empty()) {
             Some(t) => Some(self.via_hub(&t.name)?),
             None => None,
         };
-        let mode = if mode.is_empty() && hub.is_some() { "auto" } else { mode };
         let contained = profile.filter(|p| p.claude_dir().is_some());
         if contained.is_none() && hub.is_none() && self.contained.own_claude.is_some() {
             return Err("this node runs its sessions only under the hub's Claude tokens: name one, or set the node's default at the hub".into());
@@ -540,37 +556,29 @@ impl Spawner {
             Some(_) => self.contained.hooks.as_ref().map(Value::to_string),
             None => self.hooks.clone(),
         };
-        let mut args =
-            vec!["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", how, id];
-        if let Some(hooks) = &hooks {
-            args.extend(["--settings", hooks]);
-        }
-        if !mode.is_empty() {
-            args.extend(["--permission-mode", mode]);
-        }
-        if !model.is_empty() {
-            args.extend(["--model", model]);
-        }
-        // A suggested next prompt after each turn, as a `prompt_suggestion` message; Claude
-        // Code makes one only with CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION set (EXP-20261209-krtvaq).
-        if self.suggests() {
-            args.push("--prompt-suggestions");
-        }
-        // A question tool in place of the AskUserQuestion `-p` lacks (ADR-0061); on the host
-        // only, where the hook port is in reach.
-        let mcp = match contained {
+        // A question tool in place of the one it lacks in this mode (ADR-0061); on the host only,
+        // where the hook port is in reach.
+        let bearer = match contained {
             None => self.questions.register(id).await,
             Some(_) => None,
         };
-        if let Some(config) = &mcp {
-            args.extend([
-                "--mcp-config",
-                config,
-                "--allowedTools",
-                crate::questions::TOOL,
-                "--append-system-prompt",
-                crate::questions::PROMPT,
-            ]);
+        let cwd = dir.to_string_lossy();
+        let launch = How {
+            id,
+            cwd: &cwd,
+            resume,
+            model,
+            mode,
+            settings: hooks.as_deref(),
+            ask: bearer.as_deref().and_then(|b| self.questions.tool(b)),
+            proxied: hub.is_some(),
+            suggest: self.suggests(),
+        };
+        let (invocation, mut driver) = (harness.invocation(&launch), harness.driver(&launch));
+        let first = !prompt.trim().is_empty();
+        let mut opening = driver.open();
+        if first {
+            opening.extend(driver.encode(Control::Prompt(prompt))?.lines);
         }
         let child = match contained {
             // Inside, claude is found on the profile's PATH; no login shell runs there.
@@ -578,12 +586,12 @@ impl Spawner {
                 p,
                 hub,
                 &self.claude,
-                &args.iter().map(|a| a.to_string()).collect::<Vec<_>>(),
+                &invocation.args,
                 dir,
                 &self.contained.user_claude,
                 &self.contained.deny,
             )?,
-            None => self.host(&args, dir, hub, mcp.is_some())?,
+            None => self.host(&invocation, dir, hub)?,
         };
         let Child { pid, mut stdin, stdout, stderr, proc: mut child } = child;
         let profile_name = profile.map(|p| p.name.as_str()).unwrap_or("");
@@ -594,13 +602,14 @@ impl Spawner {
             contained.and_then(Profile::claude_dir).unwrap_or_else(|| self.sessions.claude_dir().to_path_buf());
 
         let (tx, mut lines) = mpsc::channel::<String>(64);
-        let first = !prompt.trim().is_empty();
-        if first {
-            tx.send(user_line(prompt)).await.expect("just made");
+        for line in opening {
+            tx.send(line).await.expect("just made");
         }
         // Weak, so the input still closes when every other sender is gone.
         let control = tx.downgrade();
-        self.procs.lock().await.insert(id.to_string(), tx);
+        let process = Process { input: tx, driver: Arc::new(std::sync::Mutex::new(driver)) };
+        let driver = process.driver.clone();
+        self.procs.lock().await.insert(id.to_string(), process);
         if let Some(account) = child.account() {
             self.accounts.lock().await.insert(id.to_string(), account);
         }
@@ -611,6 +620,7 @@ impl Spawner {
         let (closed_tx, closed) = tokio::sync::oneshot::channel::<()>();
         tokio::spawn(async move {
             while let Some(line) = lines.recv().await {
+                let line = line + "\n";
                 if stdin.write_all(line.as_bytes()).await.is_err() || stdin.flush().await.is_err() {
                     break;
                 }
@@ -629,54 +639,28 @@ impl Spawner {
         let sid = id.to_string();
         tokio::spawn(async move {
             let mut out = BufReader::new(stdout).lines();
-            let mut driver = this.sessions.harness().driver(&Default::default());
             let reader = async {
                 while let Ok(Some(line)) = out.next_line().await {
-                    let Ok(msg) = serde_json::from_str::<Value>(&line) else {
-                        continue;
-                    };
-                    // The end of a turn is its `result`; a stream retry's `message_stop`
-                    // only comes with partial messages, which are not asked for.
-                    if msg["type"] == "result" {
-                        this.sessions.set_status(&sid, SessionStatus::Idle).await;
-                        // How full the context is now, for the person (ADR-0061).
-                        if let Some(tx) = control.upgrade() {
-                            let _ = tx.send(context_line()).await;
-                        }
-                    } else if msg["type"] == "control_response" {
-                        if let Some(usage) = context_usage(&msg) {
-                            this.sessions.daemon_event(&sid, "context", usage.to_string()).await;
-                        } else if let Some(rid) = msg["response"]["request_id"].as_str()
-                            && let Some(waiting) = this.answers.lock().await.remove(rid)
-                        {
-                            let _ = waiting.send(msg["response"].clone());
-                        }
-                    } else if msg["type"] == "system"
-                        && matches!(
-                            msg["subtype"].as_str(),
-                            Some("background_tasks_changed" | "task_started" | "task_updated" | "task_notification")
-                        )
-                    {
-                        // Its background shells (EXP-20261209-m72qv9).
-                        for said in driver.decode(&line) {
-                            if let Signal::Fact(Fact { body: Body::Task(news), .. }) = said {
-                                this.sessions.task_news(&sid, news).await;
+                    let said = driver.lock().unwrap().decode(&line);
+                    for signal in said {
+                        match signal {
+                            Signal::Fact(f) => this.sessions.take(&sid, f.body).await,
+                            Signal::Say(line) => {
+                                if let Some(tx) = control.upgrade() {
+                                    let _ = tx.send(line).await;
+                                }
                             }
+                            Signal::Reply { to, result } => {
+                                if let Some(waiting) = this.answers.lock().await.remove(&(sid.clone(), to)) {
+                                    let _ = waiting.send(result);
+                                }
+                            }
+                            Signal::Gate(gate) => {
+                                tokio::spawn(this.clone().gate(sid.clone(), gate));
+                            }
+                            // One that names its own sessions waits for v2's two ids.
+                            Signal::Ready { .. } => {}
                         }
-                    } else if msg["type"] == "system"
-                        && let Some(mode) = msg["permissionMode"].as_str()
-                    {
-                        // `init` names the mode it starts in, `status` each change
-                        // (EXP-20261209-m72qhj).
-                        this.sessions.set_permission_mode(&sid, mode).await;
-                    } else if msg["type"] == "prompt_suggestion" {
-                        let text = msg["suggestion"].as_str().unwrap_or_default();
-                        this.sessions.set_suggestion(&sid, text).await;
-                    } else if msg["type"] == "rate_limit_event" {
-                        // The account's windows, from the API's response headers: the hub
-                        // keeps them per Claude token (ADR-0042).
-                        let info = msg["rate_limit_info"].to_string();
-                        this.sessions.daemon_event(&sid, "rate_limit", info).await;
                     }
                 }
             };
@@ -699,17 +683,18 @@ impl Spawner {
             tracing::info!(session = %sid, ?status, "spawned session exited");
             this.procs.lock().await.remove(&sid);
             this.accounts.lock().await.remove(&sid);
+            this.answers.lock().await.retain(|(session, _), _| *session != sid);
             this.questions.forget(&sid).await;
             this.sessions.finish(&sid).await;
         });
         Ok(())
     }
 
-    /// One throwaway Haiku turn under `claude_token`, for its account's rate-limit windows
-    /// (ADR-0043): claude runs through the login shell in a fresh temporary directory, with
+    /// One throwaway turn under `claude_token`, for its account's quota windows (ADR-0043), on the
+    /// harness's cheapest model: through the login shell in a fresh temporary directory, with
     /// an empty config directory there, so no settings, hooks or session of the node's see
     /// it; the directory is removed afterwards. Its request goes through the hub, as every
-    /// session's under the hub's tokens (ADR-0051). Returns the turn's `rate_limit_info` as
+    /// session's under the hub's tokens (ADR-0051). Returns what the turn said of the windows as
     /// JSON. Only a node that runs headless sessions (spawn roots) takes probes.
     pub async fn probe(&self, claude_token: Option<&ClaudeToken>) -> Result<String, String> {
         let Some(token) = claude_token.filter(|t| !t.name.is_empty()) else {
@@ -718,61 +703,80 @@ impl Spawner {
         if self.roots.is_empty() {
             return Err("this node does not run headless sessions (no --spawn-root)".into());
         }
-        let dir = std::env::temp_dir().join(format!("saarthi-probe-{}", uuid::Uuid::new_v4().simple()));
-        let (cfg, work) = (dir.join("claude"), dir.join("work"));
-        let made = std::fs::create_dir_all(&cfg).and_then(|()| std::fs::create_dir_all(&work));
+        let model = self.sessions.harness().probe_model().ok_or("this harness does not tell its account's windows")?;
+        let state = std::env::temp_dir().join(format!("saarthi-probe-{}", uuid::Uuid::new_v4().simple()));
+        let made = ["claude", "tmp", "work"].iter().try_for_each(|d| std::fs::create_dir_all(state.join(d)));
         let outcome = match made {
             Ok(()) => match self.via_hub(&token.name) {
-                Ok(hub) => self.probe_in(hub, &cfg, &work).await,
+                Ok(hub) => self.probe_in(hub, model, &state).await,
                 Err(e) => Err(e),
             },
-            Err(e) => Err(format!("making {}: {e}", dir.display())),
+            Err(e) => Err(format!("making {}: {e}", state.display())),
         };
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&state);
         outcome
     }
 
-    async fn probe_in(&self, hub: crate::claude_api::Upstream, cfg: &Path, work: &Path) -> Result<String, String> {
+    async fn probe_in(&self, hub: crate::claude_api::Upstream, model: &str, state: &Path) -> Result<String, String> {
         let socket = self.api_socket().map_err(|e| format!("the probe's API socket: {e}"))?;
         let proxy = crate::claude_api::Proxy::start(&socket, hub)
             .map_err(|e| format!("starting the probe's Claude API proxy: {e}"))?;
+        let (harness, work) = (self.sessions.harness(), state.join("work"));
+        let (id, cwd) = (uuid::Uuid::new_v4().to_string(), work.to_string_lossy());
+        let launch = How { id: &id, cwd: &cwd, model, ..Default::default() };
+        let (invocation, mut driver) = (harness.invocation(&launch), harness.driver(&launch));
         let mut child = tokio::process::Command::new(&self.shell)
             .arg("-l")
             .arg("-c")
             .arg(r#"exec "$0" "$@""#)
             .arg(&self.claude)
-            .args(["-p", PROBE_PROMPT, "--model", "haiku", "--output-format", "stream-json", "--verbose"])
-            .env("CLAUDE_CONFIG_DIR", cfg)
-            .envs(crate::claude_api::env(proxy.path()))
-            .current_dir(work)
-            .stdin(Stdio::null())
+            .args(invocation.args)
+            .envs(invocation.env)
+            .envs(harness.needs(state).env)
+            .envs(harness.api_env(proxy.path()))
+            .current_dir(&work)
+            .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .kill_on_drop(true)
             .spawn()
             .map_err(|e| format!("starting {}: {e}", self.shell.display()))?;
-        let stdout = child.stdout.take().expect("piped");
-        let read = async {
-            let mut lines = BufReader::new(stdout).lines();
-            let (mut info, mut failed) = (None, None);
-            while let Ok(Some(line)) = lines.next_line().await {
-                let Ok(msg) = serde_json::from_str::<Value>(&line) else {
-                    continue;
-                };
-                if msg["type"] == "rate_limit_event" {
-                    info = Some(msg["rate_limit_info"].to_string());
-                } else if msg["type"] == "result" && msg["is_error"] == true {
-                    failed = Some(msg["result"].as_str().unwrap_or("the turn failed").to_string());
+        let (mut stdin, stdout) = (child.stdin.take(), child.stdout.take().expect("piped"));
+        let mut say = driver.open();
+        say.extend(driver.encode(Control::Prompt(PROBE_PROMPT))?.lines);
+        let (mut windows, mut failed) = (None, None);
+        let mut lines = BufReader::new(stdout).lines();
+        let mut until = tokio::time::Instant::now() + PROBE_TIMEOUT;
+        loop {
+            // One that is gone already has said what it had to on its output.
+            for line in say.drain(..) {
+                if let Some(input) = &mut stdin {
+                    let _ = input.write_all((line + "\n").as_bytes()).await;
                 }
             }
-            (info, failed)
-        };
-        let (info, failed) = tokio::time::timeout(PROBE_TIMEOUT, read)
-            .await
-            .map_err(|_| "the probe turn did not finish in time".to_string())?;
-        let _ = child.wait().await;
-        match (info, failed) {
-            (Some(info), _) => Ok(info),
+            let line = match tokio::time::timeout_at(until, lines.next_line()).await {
+                Ok(Ok(Some(line))) => line,
+                Err(_) if stdin.is_some() => return Err("the probe turn did not finish in time".into()),
+                _ => break,
+            };
+            for signal in driver.decode(&line) {
+                match signal {
+                    Signal::Say(line) => say.push(line),
+                    Signal::Fact(Fact { body: Body::Windows(w), .. }) => windows = Some(w.to_string()),
+                    Signal::Fact(Fact { body: Body::Mark(Mark::End { reason, reply, .. }), .. }) => {
+                        if reason != Reason::Done {
+                            failed = Some(reply.unwrap_or_else(|| "the turn failed".into()));
+                        }
+                        // Its input closed, it says what is left and ends, or is killed.
+                        stdin = None;
+                        until = tokio::time::Instant::now() + KILL_GRACE;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        match (windows, failed) {
+            (Some(windows), _) => Ok(windows),
             (None, Some(why)) => Err(format!("the probe turn failed: {why}")),
             (None, None) => Err("the probe turn reported no rate limits".into()),
         }
@@ -783,24 +787,18 @@ impl Spawner {
     /// returned process holds.
     fn host(
         &self,
-        args: &[&str],
+        invocation: &saarthi_harness::Invocation,
         dir: &Path,
         hub: Option<crate::claude_api::Upstream>,
-        asks: bool,
     ) -> Result<Child, String> {
         let mut command = tokio::process::Command::new(&self.shell);
-        if asks {
-            command.envs(crate::questions::env());
-        }
-        if self.suggests() {
-            command.env("CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION", "1");
-        }
+        command.envs(invocation.env.iter().map(|(k, v)| (k, v)));
         let proxy = match hub {
             Some(hub) => {
                 let socket = self.api_socket().map_err(|e| format!("the session's API socket: {e}"))?;
                 let proxy = crate::claude_api::Proxy::start(&socket, hub)
                     .map_err(|e| format!("starting the Claude API proxy: {e}"))?;
-                command.envs(crate::claude_api::env(proxy.path()));
+                command.envs(self.sessions.harness().api_env(proxy.path()));
                 Some(proxy)
             }
             None => {
@@ -820,7 +818,7 @@ impl Spawner {
             .arg("-c")
             .arg(r#"exec "$0" "$@""#)
             .arg(&self.claude)
-            .args(args)
+            .args(&invocation.args)
             .current_dir(dir)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -849,12 +847,27 @@ impl Spawner {
         }
     }
 
-    async fn send(&self, id: &str, line: String) -> Result<(), String> {
-        let tx = self.procs.lock().await.get(id).cloned();
-        let Some(tx) = tx else {
-            return Err("the spawned session is not running".into());
+    /// Says `control` to a session, in its harness's words; the name its reply will have, if any.
+    async fn say(&self, id: &str, control: Control<'_>) -> Result<Option<String>, String> {
+        let gone = || "the spawned session is not running".to_string();
+        let process = self.procs.lock().await.get(id).cloned().ok_or_else(gone)?;
+        let sent = process.driver.lock().unwrap().encode(control)?;
+        for line in sent.lines {
+            process.input.send(line).await.map_err(|_| gone())?;
+        }
+        Ok(sent.reply)
+    }
+
+    /// Holds a call the session's stream asked about, and says there what was decided.
+    async fn gate(self: Arc<Self>, id: String, gate: Gate) {
+        let decision = match self.gates.get() {
+            // It has no terminal to fall through to (ADR-0034).
+            Some((pending, hold)) => pending.hold(&id, &gate, *hold, false).await,
+            None => saarthi_harness::Decision::Leave,
         };
-        tx.send(line).await.map_err(|_| "the spawned session is not running".to_string())
+        if let Err(e) = self.say(&id, Control::Decide { gate: &gate, decision: &decision }).await {
+            tracing::info!(session = %id, error = %e, "a decision did not reach its session");
+        }
     }
 
     pub async fn prompt(&self, id: &str, text: &str) -> Result<(), String> {
@@ -862,27 +875,14 @@ impl Spawner {
             return Err("the prompt is empty".into());
         }
         self.sessions.set_suggestion(id, "").await;
-        self.send(id, user_line(text)).await?;
+        self.say(id, Control::Prompt(text)).await?;
         self.sessions.set_status(id, SessionStatus::Busy).await;
         Ok(())
     }
 
-    /// Stops the running turn; a follow-up prompt, if any, starts the next one.
-    /// Switches a running session's model and effort through the SDK's control requests
-    /// (EXP-20261118-298ryc); the next reply is the new model's, at the new effort.
+    /// Switches a running session's model and effort; the next reply is the new model's, at the new effort.
     pub async fn set_model(&self, id: &str, model: &str, effort: &str) -> Result<(), String> {
-        let request = |body: serde_json::Value| {
-            let line = json!({"type": "control_request", "request_id": format!("model-{}", uuid::Uuid::new_v4().simple()), "request": body});
-            format!("{line}\n")
-        };
-        if !model.is_empty() {
-            self.send(id, request(json!({"subtype": "set_model", "model": model}))).await?;
-        }
-        if !effort.is_empty() {
-            self.send(id, request(json!({"subtype": "apply_flag_settings", "settings": {"effortLevel": effort}})))
-                .await?;
-        }
-        Ok(())
+        self.say(id, Control::Model { model, effort }).await.map(|_| ())
     }
 
     /// Whether the sessions it starts suggest the next prompt (on unless the node says not).
@@ -894,23 +894,29 @@ impl Spawner {
         self.suggest.load(std::sync::atomic::Ordering::Relaxed)
     }
 
-    /// Sends a control request and waits for its answer: the response's body, or why the
-    /// session refused it (its `error`).
-    pub async fn ask(&self, id: &str, request: Value) -> Result<Value, String> {
-        let rid = format!("ask-{}", uuid::Uuid::new_v4().simple());
-        let (tx, rx) = tokio::sync::oneshot::channel();
-        self.answers.lock().await.insert(rid.clone(), tx);
-        let line = json!({"type": "control_request", "request_id": rid, "request": request});
-        if let Err(e) = self.send(id, format!("{line}\n")).await {
-            self.answers.lock().await.remove(&rid);
-            return Err(e);
+    /// Asks something of a session and waits for its reply, or why the session refused it.
+    async fn ask(&self, id: &str, control: Control<'_>) -> Result<Answer, String> {
+        let gone = || "the spawned session is not running".to_string();
+        let process = self.procs.lock().await.get(id).cloned().ok_or_else(gone)?;
+        let sent = process.driver.lock().unwrap().encode(control)?;
+        let Some(name) = sent.reply else { return Err("the session gives no answer to that".into()) };
+        let (tx, rx) = oneshot::channel();
+        // Before it is asked, as the reply may outrun this.
+        let key = (id.to_string(), name);
+        self.answers.lock().await.insert(key.clone(), tx);
+        for line in sent.lines {
+            if process.input.send(line).await.is_err() {
+                self.answers.lock().await.remove(&key);
+                return Err(gone());
+            }
         }
+        // Not kept while waiting: it would hold the session's input open.
+        drop(process);
         match tokio::time::timeout(ASK_WAIT, rx).await {
-            Ok(Ok(r)) if r["subtype"] == "success" => Ok(r["response"].clone()),
-            Ok(Ok(r)) => Err(r["error"].as_str().unwrap_or("the session refused it").to_string()),
+            Ok(Ok(answer)) => answer,
             Ok(Err(_)) => Err("the spawned session ended".into()),
             Err(_) => {
-                self.answers.lock().await.remove(&rid);
+                self.answers.lock().await.remove(&key);
                 Err("the session did not answer".into())
             }
         }
@@ -930,30 +936,31 @@ impl Spawner {
         Ok(())
     }
 
-    /// Switches the session's permission mode through the SDK's `set_permission_mode`
-    /// (EXP-20261209-m72qhj); bypass is refused unless the session was started with it.
+    /// Switches the session's permission mode; Claude Code refuses bypass unless started with it.
     pub async fn set_permission_mode(&self, id: &str, mode: &str) -> Result<(), String> {
-        let answer = self.ask(id, json!({"subtype": "set_permission_mode", "mode": mode})).await?;
-        let now = answer["mode"].as_str().unwrap_or(mode).to_string();
-        self.sessions.set_permission_mode(id, &now).await;
+        if let Answer::Mode(now) = self.ask(id, Control::Mode(mode)).await? {
+            self.sessions.set_permission_mode(id, &now).await;
+        }
         Ok(())
     }
 
-    /// The end of what a background shell has written, by the SDK's `get_task_output`
-    /// (EXP-20261209-m72qv9), and whether more came before it.
+    /// The end of what a background shell has written, and whether more came before it.
     pub async fn task_output(&self, id: &str, task_id: &str) -> Result<(String, bool), String> {
-        let answer = self.ask(id, json!({"subtype": "get_task_output", "task_id": task_id})).await?;
-        let (output, cut) = crate::tasks::tail(answer["output"].as_str().unwrap_or_default());
-        Ok((output, cut || answer["truncated"].as_bool().unwrap_or(false)))
+        let Answer::Output { text, cut } = self.ask(id, Control::TaskOutput(task_id)).await? else {
+            return Err("the session gave no output".into());
+        };
+        let (output, more) = crate::tasks::tail(&text);
+        Ok((output, more || cut))
     }
 
-    /// Stops a background shell by the SDK's `stop_task`; the stream reports its end.
+    /// Stops a background shell; the stream reports its end.
     pub async fn stop_task(&self, id: &str, task_id: &str) -> Result<(), String> {
-        self.ask(id, json!({"subtype": "stop_task", "task_id": task_id})).await.map(|_| ())
+        self.ask(id, Control::StopTask(task_id)).await.map(|_| ())
     }
 
+    /// Stops the running turn; a follow-up prompt, if any, starts the next one.
     pub async fn interrupt(&self, id: &str, then_prompt: Option<&str>) -> Result<(), String> {
-        self.send(id, interrupt_line()).await?;
+        self.say(id, Control::Interrupt).await?;
         if let Some(text) = then_prompt.filter(|t| !t.trim().is_empty()) {
             self.prompt(id, text).await?;
         }
@@ -964,11 +971,9 @@ impl Spawner {
     /// process is killed if it lingers. Without the interrupt, claude finishes the turn
     /// before it reads the end of its input.
     pub async fn kill(&self, id: &str) -> Result<(), String> {
-        let Some(tx) = self.procs.lock().await.remove(id) else {
-            return Err("the spawned session is not running".into());
-        };
-        let _ = tx.send(interrupt_line()).await;
-        Ok(())
+        let sent = self.say(id, Control::Interrupt).await;
+        self.procs.lock().await.remove(id);
+        sent.map(|_| ())
     }
 
     /// Ends every session this node started, as [`Self::kill`] does each, and waits until
@@ -997,59 +1002,8 @@ fn written(restore: &mut dyn Restore, lines: &[String]) -> String {
     lines.iter().filter_map(|l| restore.line(l)).map(|l| l + "\n").collect()
 }
 
-/// The SDK's interrupt: ends the running turn and its tool (EXP-20261106-37f79k).
-fn interrupt_line() -> String {
-    let request = json!({
-        "type": "control_request",
-        "request_id": uuid::Uuid::new_v4().simple().to_string(),
-        "request": {"subtype": "interrupt"},
-    });
-    format!("{request}\n")
-}
-
-/// Asks claude how full the session's context is (the SDK's `get_context_usage`, its
-/// summary); the answer is a `control_response` read by [`context_usage`].
-fn context_line() -> String {
-    let request = json!({
-        "type": "control_request",
-        "request_id": format!("{CONTEXT_REQUEST}{}", uuid::Uuid::new_v4().simple()),
-        "request": {"subtype": "get_context_usage", "detail": "summary"},
-    });
-    format!("{request}\n")
-}
-
-/// How long a control request waits for the session's answer.
-const ASK_WAIT: std::time::Duration = std::time::Duration::from_secs(20);
-
-const CONTEXT_REQUEST: &str = "context-";
-
-/// The context in use, its size before auto-compaction and the share used, from the answer
-/// to [`context_line`]; anything else is not ours.
-fn context_usage(msg: &Value) -> Option<Value> {
-    let r = &msg["response"];
-    if !r["request_id"].as_str()?.starts_with(CONTEXT_REQUEST) || r["subtype"] != "success" {
-        return None;
-    }
-    let body = &r["response"];
-    let (used, max) = (body["totalTokens"].as_u64()?, body["maxTokens"].as_u64()?);
-    Some(json!({"total_tokens": used, "max_tokens": max, "percentage": body["percentage"].as_f64().unwrap_or(0.0)}))
-}
-
-#[cfg(test)]
-#[test]
-fn claudes_context_answer_is_read_and_others_are_not() {
-    let ours = json!({"type": "control_response", "response": {"subtype": "success", "request_id": "context-1",
-        "response": {"totalTokens": 16804, "maxTokens": 1_000_000, "percentage": 2}}});
-    assert_eq!(context_usage(&ours), Some(json!({"total_tokens": 16804, "max_tokens": 1_000_000, "percentage": 2.0})));
-    let other =
-        json!({"type": "control_response", "response": {"subtype": "success", "request_id": "x", "response": {}}});
-    assert_eq!(context_usage(&other), None);
-}
-
-fn user_line(text: &str) -> String {
-    let line = json!({"type": "user", "message": {"role": "user", "content": text}});
-    format!("{line}\n")
-}
+/// How long a request waits for the session's answer.
+const ASK_WAIT: Duration = Duration::from_secs(20);
 
 /// The login shell to start sessions through: `$SHELL`, else `/bin/sh`.
 pub fn login_shell() -> PathBuf {
@@ -1065,6 +1019,7 @@ mod tests {
     use crate::outbox::Outbox;
     use saarthi_proto::event::v1::Launch;
     use saarthi_proto::node::v1::node_message::Body;
+    use serde_json::json;
 
     /// A stand-in for claude: logs its arguments and every input line, answers each `user`
     /// line with a `result`, and exits when its input closes.

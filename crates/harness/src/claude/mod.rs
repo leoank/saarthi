@@ -75,6 +75,10 @@ impl Harness for Claude {
         keys::accepts(model, effort)
     }
 
+    fn probe_model(&self) -> Option<&'static str> {
+        Some("haiku")
+    }
+
     /// `-p` serves many turns over stream-json. Under a dummy it cannot read its account's default
     /// mode, so it runs in auto unless one is named ([[EXP-20261114-d82rcz]]).
     fn invocation(&self, l: &Launch) -> Invocation {
@@ -168,4 +172,43 @@ fn ask_prompt(tool: &str) -> String {
          header, two to four options with a label and a description, and multiSelect. It returns the person's answers \
          when they have answered, which can take a while; do not ask in plain text what this tool can ask."
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn a_launch_becomes_arguments_and_environment() {
+        let plain = Claude.invocation(&Launch { id: "s1", ..Default::default() });
+        let stream = "-p --input-format stream-json --output-format stream-json --verbose";
+        assert_eq!((plain.args.join(" "), plain.env.len()), (format!("{stream} --session-id s1"), 0));
+        let ask =
+            AskTool { url: "http://h/mcp", bearer: "b", server: "saarthi", tool: "ask", hold: Duration::from_secs(1) };
+        let all = Claude.invocation(&Launch {
+            id: "s1",
+            resume: true,
+            model: "haiku",
+            settings: Some("{}"),
+            ask: Some(ask),
+            proxied: true,
+            suggest: true,
+            ..Default::default()
+        });
+        let args = all.args.join(" ");
+        assert!(
+            args.starts_with(&format!("{stream} --resume s1 --settings {{}} --permission-mode auto --model haiku")),
+            "{args}"
+        );
+        assert!(
+            args.contains("--prompt-suggestions --mcp-config") && args.contains("--allowedTools mcp__saarthi__ask")
+        );
+        assert!(args.contains("Bearer b") && args.contains("call the mcp__saarthi__ask tool instead"), "{args}");
+        assert!(all.env.contains(&("MCP_TOOL_TIMEOUT".into(), "1000".into())), "{:?}", all.env);
+        assert!(all.env.contains(&("CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION".into(), "1".into())));
+        // Asked for, a mode is what it runs in, hub or not.
+        let plan = Claude.invocation(&Launch { id: "s1", mode: "plan", proxied: true, ..Default::default() });
+        assert!(plan.args.join(" ").ends_with("--permission-mode plan"));
+    }
 }

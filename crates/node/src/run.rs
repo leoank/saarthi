@@ -13,6 +13,8 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use portable_pty::{CommandBuilder, PtySize, native_pty_system};
+use saarthi_harness::Harness;
+use saarthi_harness::claude::Claude;
 
 use crate::wrapper::{FromWrapper, ToWrapper, TokenReply};
 
@@ -139,7 +141,7 @@ pub fn run(opts: Options) -> Result<i32> {
     // hub, which adds the token (ADR-0051).
     let (token_name, api_socket) = match &account {
         Some(HubAccount { name, api, model }) => {
-            for (k, v) in crate::claude_api::env(std::path::Path::new(api)) {
+            for (k, v) in Claude.api_env(std::path::Path::new(api)) {
                 cmd.env(k, v);
             }
             // The account's model, which Claude Code cannot read under the dummy (ADR-0079,

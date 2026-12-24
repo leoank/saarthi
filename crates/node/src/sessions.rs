@@ -12,7 +12,7 @@ use saarthi_harness::claude::Claude;
 use saarthi_harness::fact::{Body, Status, TaskNews};
 use saarthi_harness::{Harness, HookEvent, Records};
 use saarthi_proto::event::v1::{Launch, Session, SessionStatus};
-use serde_json::Value;
+use serde_json::{Value, json};
 use tokio::sync::{Mutex, mpsc, watch};
 use tokio::task::JoinHandle;
 
@@ -103,14 +103,27 @@ impl Sessions {
         &self.harness
     }
 
-    /// Applies what a spawned session's stream says of its background shells (EXP-20261209-m72qv9);
-    /// the hub hears of a change.
-    pub async fn task_news(&self, id: &str, news: TaskNews) {
-        let mut entries = self.entries.lock().await;
-        let Some(entry) = entries.get_mut(id) else { return };
-        let tasks = &mut entry.session.background_tasks;
-        if crate::tasks::apply(tasks, &mut entry.task_outputs, news, now_ms(), 0) {
-            self.outbox.session(entry.session.clone()).await;
+    /// Takes what a spawned session's stream says of it: its state is kept and reported.
+    pub async fn take(&self, id: &str, fact: Body) {
+        match fact {
+            Body::Status(s) => self.set_status(id, status(s)).await,
+            Body::Mode(m) => self.set_permission_mode(id, &m).await,
+            Body::Suggestion(text) => self.set_suggestion(id, &text).await,
+            Body::Context { used, max, percentage } => {
+                let usage = json!({"total_tokens": used, "max_tokens": max, "percentage": percentage});
+                self.daemon_event(id, "context", usage.to_string()).await;
+            }
+            // The hub keeps them per account (ADR-0042).
+            Body::Windows(w) => self.daemon_event(id, "rate_limit", w.to_string()).await,
+            Body::Task(news) => {
+                let mut entries = self.entries.lock().await;
+                let Some(entry) = entries.get_mut(id) else { return };
+                let tasks = &mut entry.session.background_tasks;
+                if crate::tasks::apply(tasks, &mut entry.task_outputs, news, now_ms(), 0) {
+                    self.outbox.session(entry.session.clone()).await;
+                }
+            }
+            _ => {}
         }
     }
 

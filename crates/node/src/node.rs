@@ -352,6 +352,7 @@ impl Node {
                         )
                         .collect(),
                 });
+                spawner.hold_gates(pending.clone(), opts.wrapped_hold);
                 // Spawned sessions ask their questions through the hook port (ADR-0061).
                 let questions = spawner.questions();
                 questions.set_url(format!("http://{hook_addr}/mcp"));

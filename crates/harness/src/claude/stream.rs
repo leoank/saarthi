@@ -141,3 +141,73 @@ impl Driver for Stream {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fact::Fact;
+
+    fn facts(said: Vec<Signal>) -> Vec<Body> {
+        said.into_iter()
+            .filter_map(|s| if let Signal::Fact(Fact { body, .. }) = s { Some(body) } else { None })
+            .collect()
+    }
+
+    /// The answer to a request, as claude writes it.
+    fn answer(id: &str, response: Value) -> String {
+        json!({"type": "control_response", "response": {"subtype": "success", "request_id": id, "response": response}})
+            .to_string()
+    }
+
+    #[test]
+    fn a_reply_finds_what_was_asked_and_anothers_is_no_ones() {
+        let mut d = Stream::default();
+        let mode = d.encode(Control::Mode("plan")).unwrap().reply.unwrap();
+        let output = d.encode(Control::TaskOutput("b1")).unwrap().reply.unwrap();
+        let said = d.decode(&answer(&output, json!({"output": "tick", "truncated": true})));
+        let result = Ok(Answer::Output { text: "tick".into(), cut: true });
+        assert_eq!(said, [Signal::Reply { to: output, result }]);
+        let refused =
+            json!({"type": "control_response", "response": {"subtype": "error", "request_id": mode, "error": "no"}});
+        assert_eq!(d.decode(&refused.to_string()), [Signal::Reply { to: mode.clone(), result: Err("no".into()) }]);
+        assert_eq!(d.decode(&answer(&mode, json!({}))), [], "answered already");
+        assert_eq!(d.decode(&answer("x", json!({}))), []);
+    }
+
+    #[test]
+    fn a_result_ends_the_turn_and_has_the_context_asked_for() {
+        let mut d = Stream::default();
+        let mut said = d.decode(r#"{"type":"result","subtype":"success","result":"done","duration_ms":5}"#);
+        let Some(Signal::Say(ask)) = said.pop() else { panic!("{said:?}") };
+        let end = Mark::End { reason: Reason::Done, reply: Some("done".into()), duration_ms: Some(5) };
+        assert_eq!(facts(said), [Body::Mark(end), Body::Status(Status::Idle)]);
+        let ask: Value = serde_json::from_str(&ask).unwrap();
+        assert_eq!(ask["request"]["subtype"], "get_context_usage");
+        let full = json!({"totalTokens": 16804, "maxTokens": 1_000_000, "percentage": 2});
+        let context = Body::Context { used: 16804, max: 1_000_000, percentage: 2.0 };
+        assert_eq!(facts(d.decode(&answer(ask["request_id"].as_str().unwrap(), full))), [context]);
+    }
+
+    /// The same words from claude, told apart by whether anyone interrupted it.
+    #[test]
+    fn a_turn_cut_short_was_interrupted_only_if_someone_did() {
+        let mut d = Stream::default();
+        let reason = |d: &mut Stream, line: &str| match facts(d.decode(line)).remove(0) {
+            Body::Mark(Mark::End { reason, .. }) => reason,
+            other => panic!("{other:?}"),
+        };
+        let cut = r#"{"type":"result","subtype":"error_during_execution","is_error":true}"#;
+        assert_eq!(reason(&mut d, cut), Reason::Error);
+        d.encode(Control::Interrupt).unwrap();
+        assert_eq!(reason(&mut d, cut), Reason::Interrupted);
+        assert_eq!(reason(&mut d, r#"{"type":"result","subtype":"success","is_error":true}"#), Reason::Error);
+    }
+
+    #[test]
+    fn a_switch_is_a_request_for_the_model_and_one_for_the_effort() {
+        let lines = |model, effort| Stream::default().encode(Control::Model { model, effort }).unwrap().lines;
+        assert!(lines("", "").is_empty());
+        let both = lines("haiku", "low");
+        assert!(both[0].contains(r#""subtype":"set_model""#) && both[1].contains(r#""effortLevel":"low""#), "{both:?}");
+    }
+}

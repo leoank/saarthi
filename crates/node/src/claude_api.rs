@@ -29,26 +29,13 @@ use tonic::transport::Channel;
 #[cfg(feature = "sandbox")]
 pub const UPSTREAM: &str = "https://api.anthropic.com";
 
-/// What `CLAUDE_CODE_OAUTH_TOKEN` holds in a proxied session: never a credential.
-pub const DUMMY_TOKEN: &str = "saarthi-proxied";
-
-/// What `ANTHROPIC_BASE_URL` holds: plain HTTP over the socket, the TLS done outside.
-pub const BASE_URL: &str = "http://api.anthropic.com";
+pub use saarthi_harness::claude::{BASE_URL, DUMMY_TOKEN};
 
 /// A request body larger than this is refused rather than held in memory.
 const MAX_BODY: usize = 64 << 20;
 
 /// A request body goes to the hub in pieces of at most this.
 const PIECE: usize = 1 << 20;
-
-/// The environment a proxied claude gets: the dummy token and the socket.
-pub fn env(socket: &Path) -> [(&'static str, String); 3] {
-    [
-        ("CLAUDE_CODE_OAUTH_TOKEN", DUMMY_TOKEN.to_string()),
-        ("ANTHROPIC_UNIX_SOCKET", socket.to_string_lossy().into_owned()),
-        ("ANTHROPIC_BASE_URL", BASE_URL.to_string()),
-    ]
-}
 
 /// The variables to remove from a session under its own login that this process inherited
 /// from a session under a hub token (ADR-0051): a node or `saarthi run` started inside such

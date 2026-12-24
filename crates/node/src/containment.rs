@@ -19,13 +19,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+use saarthi_harness::Harness;
+#[cfg(test)]
+use saarthi_harness::claude::CC_SOCKS;
+use saarthi_harness::claude::Claude;
 use serde::Deserialize;
 
 /// The base `PATH` entries every sandboxed session gets after the profile's own.
 const SYSTEM_PATH: [&str; 4] = ["/usr/bin", "/bin", "/usr/sbin", "/sbin"];
-
-/// Other sessions' messaging sockets: a sandboxed session must not prompt them.
-const CC_SOCKS: &str = "/private/tmp/cc-socks";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -225,13 +226,11 @@ impl Profile {
             ("USER".into(), user.into()),
             ("TERM".into(), "dumb".into()),
             ("LANG".into(), std::env::var("LANG").unwrap_or_else(|_| "en_US.UTF-8".into())),
-            ("CLAUDE_CONFIG_DIR".into(), s(&state.join("claude"))),
-            // claude ignores TMPDIR for its own files; nix and others use TMPDIR.
-            ("CLAUDE_CODE_TMPDIR".into(), s(&state.join("tmp"))),
             ("TMPDIR".into(), s(&state.join("tmp"))),
             ("XDG_CACHE_HOME".into(), s(&state.join("home/.cache"))),
         ]);
-        env.extend(crate::claude_api::env(api_socket).map(|(k, v)| (k.to_string(), v)));
+        env.extend(Claude.needs(state).env);
+        env.extend(Claude.api_env(api_socket));
         env.extend(self.env.clone());
         env.into_iter().collect()
     }
@@ -252,7 +251,10 @@ impl Profile {
             .chain(self.readwrite.iter().cloned())
             .map(|p| s(&p))
             .collect();
-        let denied = std::iter::once(PathBuf::from(CC_SOCKS))
+        let denied = Claude
+            .needs(cwd)
+            .denied
+            .into_iter()
             .chain(deny.iter().cloned())
             .chain(self.denied.iter().cloned())
             .map(|p| s(&p))

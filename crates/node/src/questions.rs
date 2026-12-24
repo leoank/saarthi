@@ -22,33 +22,17 @@ use serde_json::{Value, json};
 use tokio::sync::{Mutex, mpsc};
 use tokio_stream::wrappers::ReceiverStream;
 
-use saarthi_harness::Decision;
 use saarthi_harness::claude::hooks::{QUESTION_TOOL, gate};
+use saarthi_harness::{AskTool, Decision};
 
 use crate::pending::Pending;
 
-/// The tool's name as the session sees it: server `saarthi`, tool `ask_user_question`.
-pub const TOOL: &str = "mcp__saarthi__ask_user_question";
+/// The MCP server's name, as the session sees it.
+const SERVER: &str = "saarthi";
 const NAME: &str = "ask_user_question";
-/// How long a question may wait for the person, and Claude Code's MCP tool timeouts with it.
+/// How long a question may wait for the person, and a harness's own timeouts with it.
 pub const HOLD: Duration = Duration::from_secs(24 * 3600);
 const KEEPALIVE: Duration = Duration::from_secs(20);
-
-/// What the session is told, appended to its system prompt.
-pub const PROMPT: &str = "The person running this session is on another device and answers \
-through saarthi. AskUserQuestion is not available in this session: whenever you would ask \
-with AskUserQuestion, call the mcp__saarthi__ask_user_question tool instead (load it with \
-ToolSearch first if it is deferred), with the same input: one to four questions, each with \
-a short header, two to four options with a label and a description, and multiSelect. It \
-returns the person's answers when they have answered, which can take a while; do not ask \
-in plain text what this tool can ask.";
-
-/// The Claude Code environment for a session with the tool: its MCP calls may wait as long
-/// as a question does.
-pub fn env() -> [(&'static str, String); 2] {
-    let ms = HOLD.as_millis().to_string();
-    [("MCP_TOOL_TIMEOUT", ms.clone()), ("CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT", ms)]
-}
 
 /// The bearer tokens of the sessions that may ask, by token.
 #[derive(Default)]
@@ -63,14 +47,17 @@ impl Questions {
         let _ = self.url.set(url);
     }
 
-    /// A new token for session `id`, and the `--mcp-config` that hands it to claude; none
-    /// while the node has no URL (no hub link to answer through).
+    /// A new token for session `id`; none while the node has no URL (no hub link to answer through).
     pub async fn register(&self, id: &str) -> Option<String> {
-        let url = self.url.get()?;
+        self.url.get()?;
         let token = uuid::Uuid::new_v4().simple().to_string();
         self.tokens.lock().await.insert(token.clone(), id.to_string());
-        let server = json!({"type": "http", "url": url, "headers": {"Authorization": format!("Bearer {token}")}});
-        Some(json!({"mcpServers": {"saarthi": server}}).to_string())
+        Some(token)
+    }
+
+    /// The tool as a session with the token `bearer` is given it.
+    pub fn tool<'a>(&'a self, bearer: &'a str) -> Option<AskTool<'a>> {
+        Some(AskTool { url: self.url.get()?, bearer, server: SERVER, tool: NAME, hold: HOLD })
     }
 
     /// Session `id` is gone: its token stops working.
@@ -169,7 +156,7 @@ async fn mcp(State(m): State<Mcp>, headers: HeaderMap, body: String) -> Response
                 json!({
                     "protocolVersion": version,
                     "capabilities": {"tools": {}},
-                    "serverInfo": {"name": "saarthi", "version": env!("CARGO_PKG_VERSION")},
+                    "serverInfo": {"name": SERVER, "version": env!("CARGO_PKG_VERSION")},
                 }),
             ))
         }

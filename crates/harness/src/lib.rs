@@ -30,6 +30,10 @@ pub trait Harness: Send + Sync + 'static {
     /// nothing else passes.
     fn accepts(&self, model: &str, effort: &str) -> bool;
 
+    /// Its cheapest model, for a turn run only to hear its account's quota windows; `None` when a turn
+    /// does not tell them.
+    fn probe_model(&self) -> Option<&'static str>;
+
     /// The arguments and environment of a session the node starts.
     fn invocation(&self, launch: &Launch) -> Invocation;
 
@@ -150,7 +154,7 @@ pub struct Invocation {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Needs {
     pub env: Vec<(String, String)>,
-    /// What no other session may reach through it.
+    /// Where its sessions could reach others of its own.
     pub denied: Vec<PathBuf>,
 }
 

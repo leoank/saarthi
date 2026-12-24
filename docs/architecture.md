@@ -202,8 +202,8 @@ JSON as its source wrote it.
 
 ### Claude Code
 
-What there is to read, and what each cost to learn. The hooks, the lines, the registry and the
-moving of a transcript are read by `crates/harness/claude`; the node opens the files.
+What there is to read, and what each cost to learn. The hooks, the lines, the registry, the stream
+and the moving of a transcript are read by `crates/harness/claude`; the node opens the files.
 
 - **Hooks** (`hooks.rs`). Nine events posted to `127.0.0.1:7777/hook`: SessionStart,
   UserPromptSubmit, PreToolUse, PermissionRequest, PostToolUse, Notification, Stop,
@@ -234,7 +234,8 @@ moving of a transcript are read by `crates/harness/claude`; the node opens the f
   as Claude Code refills the box with the interrupted prompt ([[EXP-20261016-rq1403]]). The
   screen is never read for meaning: the TUI places text with cursor moves. The trust dialog
   cannot be driven this way.
-- **stream-json** (`spawner.rs`). One process serves many turns. Control requests interrupt
+- **stream-json** (`harness/claude/stream.rs`; the process is `spawner.rs`'s). One process serves many
+  turns. Control requests interrupt
   it, set its mode, model and effort, stop a background shell, read its output and tell how
   full the context is ([[EXP-20261118-298ryc]], [[EXP-20261209-m72qhj]]). They are not
   documented by Anthropic.
