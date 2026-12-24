@@ -64,4 +64,4 @@ $ cd android && gradle assembleDebug
 
 Agents picking this up: start with `docs/architecture.md` and the decision records in
 `docs/decisions/`, then the *Progress* checklist on the notebook page, `notes/README.md`,
-for what has been built. `docs/HANDOFF.md` is the phase 0 handoff, kept for its history.
+for what has been built. `notes/HANDOFF.md` is the phase 0 handoff, kept for its history.
