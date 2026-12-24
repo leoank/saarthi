@@ -1,0 +1,50 @@
+---
+id: EXP-20261224-rb1yjt
+type: experiment
+schema_version: 1
+title: "What do keys the node types do at a dialog: does a prompt's Enter allow the call that waits, and what does the registry say in time to stop it?"
+asks: "What do keys the node types do at a dialog: does a prompt's Enter allow the call that waits, and what does the registry say in time to stop it?"                # what it asks; with found:, its line in lists
+found: null               # what came of it, written when it is concluded
+project: PRJ-0001
+status: active           # planned | active | paused | concluded | abandoned
+outcome: null             # null | positive | negative | inconclusive | infra
+influenced_by: [EXP-20261224-n6p7bs, EXP-20261016-rq1401, EXP-20261209-m72qhj, EXP-20261222-e14df0]
+created: 2026-12-24
+author: agent:claude
+protocols: []
+materials: []
+tags: []
+---
+
+## Question
+A session under `saarthi run` is typed at: a prompt is its text, a second's pause and Enter. [[EXP-20261224-n6p7bs]] has the registry say `waiting` at a
+dialog, and the node gave a prompt sent at once no look at it. What does claude do with a prompt typed while a permission dialog or a question waits; with one whose text
+came before the dialog and whose Enter comes after it; with the interrupt's keys and a prompt after them; and with what else the node types, Shift+Tab for the mode and
+`/model`? And is there a word of the dialog early enough to hold the keys back?
+
+## Hypothesis and predictions
+Written before any session was started.
+- P1: a prompt typed at a permission dialog allows the call: the letters do nothing, Enter takes the first choice, *Yes*, and the prompt is lost.
+- P2: at a question, the same keys pick the first option, and the prompt is lost.
+- P3: a prompt whose text went to the box while the turn ran, and whose Enter comes a second later at a dialog that opened in between, allows the call too.
+- P4: Escape, the pauses, Ctrl-U, a prompt and Enter refuse the call, end the turn and start the prompt's own.
+- P5: Shift+Tab at a permission dialog for Bash does not allow the call.
+- P6: while claude's own *Switch model?* waits, the registry says `waiting` too.
+- P7: the registry says `waiting` within 50 ms of the PermissionRequest hook, and the hook comes before the dialog can take a key.
+
+## Plan
+`spikes/26-keys-at-dialog/session.py`, from `spikes/25-registry-at-dialog`: claude 2.1.354 on Haiku under the deployed `saarthi run`, a config directory of its own, the mode `default`, no
+tool allowed beforehand; the only tool call is `python3 -c 'print(…)'`. The keys are the node's: text, 1 s, Enter; Escape, 2 s, Ctrl-U, 1 s, text, 1 s, Enter. Whether a call was allowed is its
+PostToolUse hook; whether a prompt was sent, its UserPromptSubmit. Two sessions, about 14 turns:
+1. *Prompts*: typed at a permission dialog, twice, once held by the hook; at a question; its text before the dialog and its Enter after.
+2. *Others*: the interrupt with a prompt at a permission dialog and at a question; Shift+Tab at one; `/model` after a turn, then Escape.
+
+## Success criteria
+For each kind of key, whether the call ran and whether the prompt was sent. If P1, P2 or P3 holds, the node types nothing at a dialog but an answer to it, and looks again before the Enter.
+
+## Runs
+Listed from each run's `asks:` and `found:`; metric runs also land in
+results.tsv. Notes on the runs as a whole go here.
+
+## Conclusion
+Written when status becomes `concluded`; an agent's draft waits for a human to approve it.
