@@ -300,8 +300,10 @@ impl ControlService for Hub {
         let client = self.client(&request)?;
         let mut pending = Vec::new();
         for (node_id, request) in self.db.open_pendings().await.map_err(internal)? {
-            // A request is seen by those who may see its session.
-            if self.may_session(&client, "ViewSession", &node_id, &request.session_id, json!({})).await.is_ok() {
+            // A request is seen by those who may see its session; one left out is no refusal.
+            if self.know_session(&node_id, &request.session_id).await.is_ok()
+                && self.authz.allows(&client, "ViewSession", Res::Session { node: &node_id, id: &request.session_id }, json!({}))
+            {
                 pending.push(PendingOnNode { node_id, request: Some(request) });
             }
         }

@@ -9,7 +9,7 @@ mod common;
 
 use std::time::Duration;
 
-use common::{HubProc, fake_claude_api, start_node, through_socket};
+use common::{HubProc, fake_claude_api, post_hook, start_node, through_socket};
 use saarthi_proto::control::v1::control_service_client::ControlServiceClient;
 use saarthi_proto::control::v1::*;
 use tonic::transport::Channel;
@@ -198,6 +198,45 @@ async fn a_refused_call_is_recorded_for_the_admin() {
     let first = list(0, 2).await;
     let next = list(first[1].id, 2).await;
     assert_eq!((first.len(), next.len(), next[0].id), (2, 1, got[2].id));
+    hub.stop();
+}
+
+/// A list leaves out what a client may not see without recording a refusal for it: the client
+/// asked for what it may see, and every poll would add a row.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_request_left_out_of_the_list_is_no_refusal() {
+    let dir = tempfile::tempdir().unwrap();
+    let (hub, addr) = HubProc::start(&dir.path().join("hub.db"), "127.0.0.1:0");
+    let node = start_node(&addr, "t-node", &dir.path().join(".claude"), Duration::from_secs(30)).await;
+    let mut c = ControlServiceClient::connect(format!("http://{addr}")).await.unwrap();
+    let id = node_id(&mut c).await;
+    for session in ["mine", "theirs"] {
+        let hook = serde_json::json!({"hook_event_name": "PermissionRequest", "session_id": session, "cwd": "/w", "tool_name": "Bash", "tool_input": {"command": "ls"}});
+        tokio::spawn(post_hook(node.hooks, hook.to_string()));
+    }
+    let list = async |c: &mut ControlServiceClient<Channel>| {
+        let pending = c.list_pending(req(ListPendingRequest {})).await.unwrap().into_inner().pending;
+        pending.into_iter().map(|p| p.request.unwrap().session_id).collect::<Vec<_>>()
+    };
+    while list(&mut c).await.len() < 2 {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let text = format!(r#"forbid (principal, action == Saarthi::Action::"ViewSession", resource == Saarthi::Session::"{id}/theirs");"#);
+    c.set_policy(req(SetPolicyRequest { id: "not-theirs".into(), text })).await.unwrap();
+    for _ in 0..3 {
+        assert_eq!(list(&mut c).await, ["mine"]);
+    }
+    // Refusals are recorded in order: once a real one is there, so is any the list made.
+    c.set_policy(req(SetPolicyRequest { id: "no-shells".into(), text: NO_SHELLS.into() })).await.unwrap();
+    c.list_shells(req(ListShellsRequest { node_id: id })).await.unwrap_err();
+    let refused = loop {
+        let got = c.list_refusals(req(ListRefusalsRequest { before_id: 0, limit: 0 })).await.unwrap().into_inner().refusals;
+        if got.iter().any(|r| r.action == "ListShells") {
+            break got;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    };
+    assert_eq!(refused.iter().map(|r| r.action.as_str()).collect::<Vec<_>>(), ["ListShells"]);
     hub.stop();
 }
 
