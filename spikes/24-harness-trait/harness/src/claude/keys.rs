@@ -1,0 +1,138 @@
+//! What a person would type at Claude Code's terminal for each thing asked of a session there. The
+//! screen is never read: the pauses let it draw between steps.
+
+use std::collections::BTreeMap;
+use std::time::Duration;
+
+use super::{Claude, EFFORTS, defaults};
+use crate::{Intent, Keep, Keys, Question, Step, Terminal, View};
+
+/// What Shift+Tab cycles through, in order; bypass is not in it unless the session was started with it
+/// (EXP-20261209-m72qhj).
+pub const CYCLE: [&str; 4] = ["acceptEdits", "plan", "auto", "default"];
+const SHIFT_TAB: &str = "\x1b[Z";
+
+/// The interrupt EXP-20261016-rq1403 found to work: Escape stops the turn, Claude Code then refills the
+/// input box with the interrupted prompt, Ctrl-U empties it, and a follow-up is typed.
+const AFTER_ESCAPE: Duration = Duration::from_secs(2);
+const AFTER_CLEAR: Duration = Duration::from_secs(1);
+/// After a typed `/model`, the wait before the Enter that confirms "Switch model?", and before the next
+/// command; Claude Code saves its defaults by then.
+const AFTER_SWITCH: Duration = Duration::from_millis(1500);
+
+fn press(keys: &str) -> Step {
+    Step::Press { keys: keys.into(), times: 1 }
+}
+
+impl Terminal for Claude {
+    fn keys(&self, intent: Intent, now: &View) -> Result<Keys, String> {
+        Ok(match intent {
+            Intent::Prompt(text) => Keys { steps: vec![Step::Submit(text.into())], ..Default::default() },
+            Intent::Interrupt { then } => {
+                let mut steps = vec![press("\x1b"), Step::Pause(AFTER_ESCAPE), press("\x15")];
+                if let Some(text) = then.filter(|t| !t.is_empty()) {
+                    steps.extend([Step::Pause(AFTER_CLEAR), Step::Submit(text.into())]);
+                }
+                Keys { steps, ..Default::default() }
+            }
+            Intent::Model { model, effort } => switch(model, effort),
+            Intent::Mode(to) => match presses(now.mode, to)? {
+                0 => Keys::default(),
+                times => Keys {
+                    steps: vec![Step::Press { keys: SHIFT_TAB.into(), times }],
+                    note: "switching at its terminal: its next prompt confirms the mode",
+                    ..Default::default()
+                },
+            },
+            Intent::Answers(answers) => Keys {
+                steps: dialog(now.open, answers)?.iter().map(|k| press(k)).collect(),
+                note: "typed into its terminal's dialog",
+                ..Default::default()
+            },
+        })
+    }
+}
+
+/// `/model`, an Enter after a pause, which takes "Switch model?" when Claude Code asks (after a first
+/// turn) and does nothing when it does not, then `/effort` (EXP-20261222-e14df0, RUN-20261222-ebmn40).
+/// Claude Code saves both as the person's default for new sessions, which is put back.
+fn switch(model: &str, effort: &str) -> Keys {
+    let mut steps = Vec::new();
+    if !model.is_empty() {
+        steps.extend([Step::Submit(format!("/model {model}")), Step::Pause(AFTER_SWITCH), press("\r")]);
+    }
+    if !effort.is_empty() {
+        if !steps.is_empty() {
+            steps.push(Step::Pause(AFTER_SWITCH));
+        }
+        steps.push(Step::Submit(format!("/effort {effort}")));
+    }
+    if steps.is_empty() {
+        return Keys::default();
+    }
+    steps.push(Step::Pause(AFTER_SWITCH));
+    Keys { steps, keep: Some(Keep { file: "settings.json", restored: defaults::restored }), note: "" }
+}
+
+/// A model as `/model` and `set_model` take it, an alias or an id, and nothing to type into a terminal
+/// beyond that; with an effort Claude Code has.
+pub(super) fn accepts(model: &str, effort: &str) -> bool {
+    model.len() <= 64
+        && model.chars().all(|c| c.is_ascii_alphanumeric() || "-_.[]".contains(c))
+        && (effort.is_empty() || EFFORTS.contains(&effort))
+}
+
+/// How many Shift+Tab presses take a terminal session from mode `now` to `to`.
+pub fn presses(now: &str, to: &str) -> Result<u32, String> {
+    let at = |m: &str| CYCLE.iter().position(|c| *c == m);
+    match (at(now), at(to)) {
+        (_, None) => Err(format!("{to} cannot be reached at a terminal: start the session in it")),
+        (None, _) if now.is_empty() => Err("its mode is not known yet: the node learns it at its next prompt".into()),
+        (None, _) => Err(format!("from {now}, Shift+Tab does not cycle as usual: change it at its terminal")),
+        (Some(a), Some(b)) => Ok(((b + CYCLE.len() - a) % CYCLE.len()) as u32),
+    }
+}
+
+/// The keys that give `answers`, by question, to its question dialog as it opens (EXP-20261216-qbhtsh):
+/// one string per step. A single-select's pick is its option's number, which moves on; words of the
+/// person's own are the last option's number ("Type something else"), the words and Enter; a
+/// multi-select's picks are their numbers, then → to move on. Enter submits at the end.
+pub fn dialog(questions: &[Question], answers: &BTreeMap<String, Vec<String>>) -> Result<Vec<String>, String> {
+    if questions.is_empty() {
+        return Err("no question to answer".into());
+    }
+    let mut out = Vec::new();
+    for q in questions {
+        let text = &q.text;
+        // the options, and "Type something else" after them, are picked by one digit each
+        if q.options.len() + 1 > 9 {
+            return Err(format!("{text:?} has more options than its keys can pick: answer it at its terminal"));
+        }
+        let picks = answers.get(text).filter(|a| !a.is_empty()).ok_or_else(|| format!("no answer to {text:?}"))?;
+        let number = |label: &str| q.options.iter().position(|(l, _)| l == label).map(|i| (i + 1).to_string());
+        if q.multi {
+            for p in picks {
+                out.push(number(p).ok_or_else(|| {
+                    format!("{p:?} is not an option of {text:?}; words of your own there are answered at its terminal")
+                })?);
+            }
+            out.push("\u{1b}[C".into());
+        } else {
+            let [pick] = picks.as_slice() else {
+                return Err(format!("{text:?} takes one answer"));
+            };
+            match number(pick) {
+                Some(n) => out.push(n),
+                None => {
+                    if pick.trim().is_empty() || pick.chars().any(char::is_control) {
+                        return Err("an answer in your own words is one line of text".into());
+                    }
+                    out.extend([(q.options.len() + 1).to_string(), pick.clone(), "\r".into()]);
+                }
+            }
+        }
+    }
+    // the Submit tab, its first choice "Submit answers"
+    out.push("\r".into());
+    Ok(out)
+}
