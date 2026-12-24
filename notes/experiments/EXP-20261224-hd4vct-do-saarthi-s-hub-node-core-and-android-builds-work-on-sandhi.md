@@ -41,6 +41,11 @@ Written before anything was built.
   crate declares are in it. What sandhi's crate lacks is the call that sets the log directory
   and the shared-library branch of `build.rs`, and nothing else.
 - P5. The node as an app embeds it (`checks.embedded`), which has no tailnet, is unchanged.
+- P6, added after arm one of step 2 had shown that headscale carries the test and before
+  anything was logged out: defect 12's last part. An identity that the control server expires,
+  and one that it deletes, while it runs: tsnet's status says `NeedsLogin` within a minute and
+  nothing brings it back by itself, though the key would. The instance closed and a new one
+  started on the same state with the key joins again, under the name it had.
 
 ## Plan
 There is no auth key: the owner's test key was revoked on 2026-11-14.
@@ -53,7 +58,9 @@ There is no auth key: the owner's test key was revoked on 2026-11-14.
    saarthi's crate and libtailscale as they are, then sandhi's.
 3. Android: sandhi's Go files in the `c-shared` build, the core linked against it, its symbols
    read.
-4. For the owner, as a key and a phone are needed: `tests/tailnet.rs` on a real tailnet, and
+4. An identity is started, then expired or deleted at headscale, its status read every
+   second; then closed and started again on its state.
+5. For the owner, as a key and a phone are needed: `tests/tailnet.rs` on a real tailnet, and
    the app joining and listing nodes.
 
 ## Success criteria
@@ -64,7 +71,28 @@ that failed without it.
 
 ## Runs
 Listed from each run's `asks:` and `found:`; metric runs also land in
-results.tsv. Notes on the runs as a whole go here.
+results.tsv. Against the predictions, so far:
+
+| | predicted | seen |
+|---|---|---|
+| P1 hub, node, cli and core on sandhi's crate | yes | yes: 294 tests, none failed ([[RUN-20261224-hjq1jk]]) |
+| P2 a node links over a tailnet | yes | yes, 3 of 3, against headscale; on Tailscale not tried |
+| P3 tonic's parts need nothing of sandhi | yes | yes: a wrapper and a function, `spikes/20-tailnet-crate/thin.rs` |
+| P4 the phone's library and core build | unknown | yes, with the two things predicted added; without them the core links with no libtailscale and no error ([[RUN-20261224-hqk8b4]]) |
+| P5 the embedded node unchanged | yes | yes, 91 tests |
+| P6 a logged-out identity | joins again only when started again | yes, in 5 s, for an expiry and a deletion ([[RUN-20261224-hnygak]]) |
+
+## What is left, for the owner
+The experiment stays active for two things that need the owner:
+1. **One auth key** of a tailnet, reusable, ephemeral and pre-approved, in a file, deleted
+   after. From the repo's root:
+   `OUT=<scratch directory> SAARTHI_TAILNET_AUTHKEY_FILE=<file> nix develop -c spikes/20-tailnet-crate/run-4.sh`
+   (a minute after the first build). `... a_node_links_over_the_tailnet_and_the_hub_records_who_it_is ... ok`
+   settles P2.
+2. **The phone**: `nix develop .#android -c` first `run-3.sh`, then `run-5.sh`, both with the same
+   `OUT`, give a debug APK on sandhi's crate. It joins the hub's tailnet and lists the nodes, or
+   it does not.
 
 ## Conclusion
-Written when status becomes `concluded`; an agent's draft waits for a human to approve it.
+Not concluded: see *What is left*. ADR-0098 (proposed) and the ask of sandhi
+(`docs/handoffs/sandhi-tailnet-crate.md`) rest on the table above.

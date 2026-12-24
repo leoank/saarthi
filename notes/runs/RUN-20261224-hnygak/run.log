@@ -1,0 +1,19 @@
+== expire
+joined: 100.64.0.1,fd7a:115c:a1e0::1 at headscale [("1", "probe")]
+    0.0 s  Running auth_url=false expired=false health=[]
+expire: Node expired
+    0.0 s  Running auth_url=false expired=false health=[]
+    0.6 s  NeedsLogin auth_url=false expired=true health=[]
+    7.0 s  NeedsLogin auth_url=false expired=true health=["Tailscale could not connect to the 'here' relay server. Your Internet connection might be down, or the server might be temporarily unavailable."]
+closed and started again on its state with the key, 1
+  joined after 4.5 s: 100.64.0.1,fd7a:115c:a1e0::1 at headscale [("1", "probe")]
+    0.0 s  Running auth_url=false expired=false health=[]
+== delete
+joined: 100.64.0.1,fd7a:115c:a1e0::1 at headscale [("1", "probe")]
+    0.0 s  Running auth_url=false expired=false health=[]
+delete: Node deleted
+    0.0 s  Running auth_url=false expired=false health=[]
+    0.6 s  NeedsLogin auth_url=false expired=true health=[]
+closed and started again on its state with the key, 1
+  joined after 4.8 s: 100.64.0.2,fd7a:115c:a1e0::2 at headscale [("2", "probe")]
+    0.0 s  Running auth_url=false expired=false health=[]

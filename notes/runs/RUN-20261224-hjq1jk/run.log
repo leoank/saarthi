@@ -1,0 +1,18 @@
+== a node links to the hub over a tailnet
+own 1: test a_node_links_over_the_tailnet_and_the_hub_records_who_it_is ... ok
+own 1: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 16.14s
+own 2: test a_node_links_over_the_tailnet_and_the_hub_records_who_it_is ... ok
+own 2: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 16.27s
+own 3: test a_node_links_over_the_tailnet_and_the_hub_records_who_it_is ... ok
+own 3: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 16.52s
+sandhi 1: test a_node_links_over_the_tailnet_and_the_hub_records_who_it_is ... ok
+sandhi 1: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 16.60s
+sandhi 2: test a_node_links_over_the_tailnet_and_the_hub_records_who_it_is ... ok
+sandhi 2: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 16.13s
+sandhi 3: test a_node_links_over_the_tailnet_and_the_hub_records_who_it_is ... ok
+sandhi 3: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 15.67s
+== on sandhi's: clippy, the suite, the embedded node
+error: called `.err().expect()` on a `Result` value
+error: could not compile `sandhi-tailnet` (lib test) due to 1 previous error
+294 passed, 0 failed, 3 ignored
+embedded: 91 passed, 0 failed
