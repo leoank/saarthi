@@ -117,14 +117,13 @@ facts come from hooks and the transcript, and the PTY is only a channel for inpu
 - **Health collector.** CPU, memory, disk, network, GPU when present, running claude
   processes, and account usage state. One sample every 30 seconds, sent to the hub. GPU on
   macOS comes from IOKit `IOAccelerator` `PerformanceStatistics` (device utilisation, memory
-  in use, recovery count) in under 100 µs per sample through `io-kit-sys`; Linux uses NVML or
-  the amdgpu sysfs files ([[EXP-20261016-rq1409]]). Rate-limit state ([[EXP-20261016-rq1402]]): spawned sessions
+  in use, recovery count) in under 100 µs per sample through `io-kit-sys`
+  ([[EXP-20261016-rq1409]]); Linux has no GPU metrics. Rate-limit state ([[EXP-20261016-rq1402]]): spawned sessions
   report it in every `rate_limit_event`; for a named token the hub polls
   `GET /api/oauth/usage` for tokens no session is using, if the endpoint accepts a
   setup-token ([[EXP-20261110-g5mht5]]; [[RUN-20261017-ebyrjv]] showed it does for a login); for a person's own login on a node the only on-disk source is
   `cachedUsageUtilization` in `~/.claude.json`, which nothing but `/usage` writes
-  ([[RUN-20261017-dqeg0a]]), so the daemon shows it with its age and runs
-  `claude -p "/usage"` there when it is stale, a 4 s call with no model turn.
+  ([[RUN-20261017-dqeg0a]]), so the daemon shows it with its age.
 - **Hub link.** One outbound gRPC bidirectional stream, reconnecting with backoff. The
   daemon buffers events until the hub acks them, so a hub restart loses nothing, and
   numbers them from the clock so a node restart never reuses a seq (ADR-0019). The
@@ -628,8 +627,7 @@ The hub is the only long-term holder of secrets. Three kinds:
 
 - **Claude tokens**: named long-lived tokens from `claude setup-token`, such as `work`
   or `personal` (ADR-0039).
-- **Tailnets**: auth keys for the tailnets the hub joins and for enrolling nodes and
-  clients onto them.
+- **Tailnets**: auth keys for the tailnets the hub joins.
 - **Peers**: the pre-shared token each node and client presents to the hub.
 
 Storage: Claude tokens and peer tokens are files of `<name> <token>` lines that agenix
@@ -703,12 +701,6 @@ this, which setup-tokens make unnecessary.
 
 An interactive session you start by hand uses whatever credentials are already on the
 node; no token is ever applied to it.
-
-Enrollment: a new node or phone needs a tailnet auth key and a hub token before it can
-reach the hub, so it cannot fetch them from the hub. The hub mints an **enrollment
-bundle**, a one-time blob with the hub's tailnet address, an ephemeral auth key for that
-tailnet, and the peer token. On a node it is pasted into `saarthi node enroll`; on the
-phone it is a QR code. Both keys are revocable from the hub.
 
 ## Key flows
 
@@ -838,16 +830,15 @@ and `claude_tokens`; the rest come with tailnets and profiles at the hub.
   resolution a client sent.
 - `health`: node, time, metric, value.
 
-Migrating to Postgres later is a change to the sqlx driver and the migrations; nothing
-else should know which database it is.
+SQLite is the database, not one of several: search is a contentless FTS5 index (ADR-0063),
+and the queries use `json_each` and triggers.
 
 ## Network and auth
 
 The hub, the nodes and the clients may each live on a different tailnet. The end state
 is that every part embeds tsnet: the hub holds one identity per tailnet it serves, and
-each node and client holds an identity on the hub's tailnet, obtained through its
-enrollment bundle, next to whatever tailnet the host already uses for other things.
-Nothing relies on the host's tailscaled.
+each node and client holds an identity on the hub's tailnet, next to whatever tailnet the
+host already uses for other things. Nothing relies on the host's tailscaled.
 
 Phase 1 is simpler: everything on one tailnet through the host's tailscaled and the
 Tailscale app on the phone, with pre-shared tokens read from one file for nodes and one
@@ -1043,14 +1034,11 @@ resume and history, then named setup-tokens chosen at spawn (ADR-0039).
 - Sandbox runtime through mxc: bubblewrap and seatbelt profiles with filesystem and
   secret policy; persistent workspaces.
 - Embedded tsnet in hub and node through libtailscale; tailnet auth keys in the
-  credential store; enrollment bundles; hub on its own tailnet.
+  credential store; hub on its own tailnet.
 - libtailscale cross-built for Android with the NDK and embedded in the client core, so
   the phone joins the hub's tailnet regardless of what the Tailscale app is joined to.
 - Policy rules on PreToolUse: auto-allow by tool, node, and path.
 - A second adapter, terminal-level, for a harness without hooks.
-- Health exported to the separate monitoring stack; the hub stops being the long-term
-  store for it.
-- Postgres.
 
 ### Phase 4: autonomous starts and more clients
 

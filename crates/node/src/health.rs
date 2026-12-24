@@ -220,7 +220,7 @@ mod gpu {
 
 #[cfg(not(target_os = "macos"))]
 mod gpu {
-    //! NVML and the amdgpu sysfs files come later; no GPU metrics on Linux yet.
+    //! No GPU metrics on Linux.
     pub fn sample() -> Vec<(&'static str, f64)> {
         Vec::new()
     }
