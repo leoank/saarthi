@@ -159,6 +159,9 @@
 
           # The same library for the machine itself, for the node's shell holder, which keeps
           # each shell's screen and writes it out to a client that attaches (ADR-0078).
+          # For any processor of its kind, not the build machine's own: the archive brings a
+          # memcpy that the whole program then uses, and one built with AVX-512 stopped
+          # `saarthi --help` with an illegal instruction on a runner without it.
           libghostty-vt = pkgs.stdenv.mkDerivation {
             pname = "libghostty-vt";
             inherit (pkgs.ghostty) version src;
@@ -177,6 +180,7 @@
                 -Dapp-runtime=none \
                 -Demit-xcframework=false \
                 -Dversion-string=${pkgs.ghostty.version} \
+                -Dcpu=baseline \
                 -Doptimize=ReleaseFast
               runHook postBuild
             '';
