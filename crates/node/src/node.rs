@@ -30,6 +30,7 @@ use anyhow::{Context, Result, bail};
 use tokio::task::JoinHandle;
 
 use crate::containment::Profiles;
+use crate::hub_client::HubClient;
 use crate::link::{self, HubAddr};
 use crate::outbox::Outbox;
 use crate::pending::Pending;
@@ -238,7 +239,8 @@ impl Node {
         // Background shells as the transcripts show them, applied to their sessions.
         tokio::spawn(sessions.clone().follow_seen());
         let pending = Pending::new(outbox.clone());
-        let wrappers = Wrappers::new(sessions.clone(), pending.clone(), outbox.clone());
+        let hub = opts.hub.as_ref().map(|h| HubClient::new(h.addr.clone(), h.token.clone()));
+        let wrappers = Wrappers::new(sessions.clone(), pending.clone(), outbox.clone(), hub.clone());
         // Account switches of wrapped sessions, kept across a restart of this node.
         wrappers.remember_switches_in(state.join("switched-accounts.json")).await;
         let mut tasks = Vec::new();
@@ -293,6 +295,7 @@ impl Node {
             Some(hooks_block),
             contained,
             sessions.clone(),
+            hub.clone(),
         );
         spawner.set_prompt_suggestions(opts.prompt_suggestions);
         let sandboxed = spawner.profiles().any_sandboxed();
@@ -312,12 +315,10 @@ impl Node {
         }
         let mut hold = None;
         let mut asking = None;
-        let link = match opts.hub {
+        let link = match hub {
             Some(hub) => {
-                wrappers.set_hub(hub.addr.clone(), hub.token.clone());
                 #[cfg(feature = "tailnet")]
-                if hub.addr.is_via_tailnet() {
-                    let t = hub.tailnet;
+                if let Some(Hub { addr, tailnet: t, .. }) = opts.hub.filter(|h| h.addr.is_via_tailnet()) {
                     let opts = saarthi_tailnet::Options {
                         name: "hub".to_string(),
                         dir: t.state.unwrap_or_else(|| state.join("tailnet")),
@@ -326,11 +327,10 @@ impl Node {
                         ephemeral: false,
                         give_up_after: None,
                     };
-                    tasks.push(tokio::spawn(join_tailnet(hub.addr.clone(), opts)));
+                    tasks.push(tokio::spawn(join_tailnet(addr, opts)));
                 }
                 let cfg = link::Config {
-                    hub: hub.addr,
-                    token: hub.token,
+                    hub,
                     name: opts.name.clone(),
                     buffer_cap: opts.buffer_events,
                     terminal: opts.machine.as_ref().and_then(|m| m.terminal.then(String::new)),

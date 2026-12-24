@@ -29,6 +29,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::{Mutex, mpsc, oneshot};
 
 use crate::containment::{self, Child, Proc, Profile, Profiles};
+use crate::hub_client::HubClient;
 use crate::pending::Pending;
 use crate::sessions::Sessions;
 use crate::transcript::Read;
@@ -58,9 +59,9 @@ pub struct Spawner {
     /// The token name each running session under one of the hub's tokens sends its API
     /// requests under, by id, which a switch changes (ADR-0086).
     accounts: Mutex<HashMap<String, crate::claude_api::AccountName>>,
-    /// The hub, through which a session under one of its tokens reaches the Claude API
-    /// (ADR-0051); set when the node links to a hub.
-    hub_api: std::sync::OnceLock<Arc<crate::claude_api::HubApi>>,
+    /// The hub, when the node links to one: through it a session under one of its tokens reaches the
+    /// Claude API (ADR-0051), and from it a transcript comes that this node lacks.
+    hub: Option<Arc<HubClient>>,
     /// The question tool its sessions are given (ADR-0061).
     questions: Arc<crate::questions::Questions>,
     /// Requests waiting for their reply, by session and the name the driver gave ([`Self::ask`]).
@@ -140,6 +141,7 @@ impl Spawner {
         hooks: Option<Value>,
         contained: Contained,
         sessions: Arc<Sessions>,
+        hub: Option<Arc<HubClient>>,
     ) -> Arc<Self> {
         let roots = roots.iter().filter_map(|r| resolve_root(r)).collect();
         Arc::new(Self {
@@ -153,7 +155,7 @@ impl Spawner {
             accounts: Mutex::new(HashMap::new()),
             answers: Mutex::new(HashMap::new()),
             suggest: std::sync::atomic::AtomicBool::new(true),
-            hub_api: std::sync::OnceLock::new(),
+            hub,
             gates: std::sync::OnceLock::new(),
             questions: Default::default(),
         })
@@ -169,15 +171,10 @@ impl Spawner {
         let _ = self.gates.set((pending, hold));
     }
 
-    /// The hub that relays the Claude API for sessions under its tokens.
-    pub fn set_hub_api(&self, api: Arc<crate::claude_api::HubApi>) {
-        let _ = self.hub_api.set(api);
-    }
-
     /// Where the API requests of a session under the hub's token `name` go.
     fn via_hub(&self, name: &str) -> Result<crate::claude_api::Upstream, String> {
         let api =
-            self.hub_api.get().ok_or_else(|| format!("this node has no hub to run under the {name} token through"))?;
+            self.hub.as_ref().ok_or_else(|| format!("this node has no hub to run under the {name} token through"))?;
         Ok(crate::claude_api::Upstream::Hub { api: api.clone(), name: name.to_string() })
     }
 
@@ -368,7 +365,7 @@ impl Spawner {
         if path.exists() {
             return Err("a session with that id is already here".into());
         }
-        let api = self.hub_api.get().ok_or("this node has no hub to fork from")?;
+        let api = self.hub.as_ref().ok_or("this node has no hub to fork from")?;
         let lines = api
             .transcript_of(&f.from_node_id, &f.from_session_id)
             .await
@@ -445,11 +442,11 @@ impl Spawner {
         if local.lines().any(|l| crate::transcript::is_record(records, l, last_line_id)) {
             return Ok(None);
         }
-        let Some(api) = self.hub_api.get() else {
+        let Some(api) = &self.hub else {
             return Ok(None);
         };
         let lines = api
-            .session_transcript(id)
+            .transcript_of("", id)
             .await
             .map_err(|e| format!("this node's transcript is behind the hub's, and the hub's did not come: {e}"))?;
         // Never written while a process has it open.
@@ -504,9 +501,9 @@ impl Spawner {
             Some(d) => d,
             None => self.sessions.claude_dir().to_path_buf(),
         };
-        let api = self.hub_api.get().ok_or("this node has no transcript of the session, and no hub to ask for one")?;
+        let api = self.hub.as_ref().ok_or("this node has no transcript of the session, and no hub to ask for one")?;
         let lines = api
-            .session_transcript(id)
+            .transcript_of("", id)
             .await
             .map_err(|e| format!("this node has no transcript of the session, and the hub's did not come: {e}"))?;
         let harness = self.sessions.harness().clone();
@@ -1084,6 +1081,7 @@ echo closed >> LOG
             None,
             Contained::default(),
             sessions.clone(),
+            None,
         );
         Fixture { root: root.canonicalize().unwrap(), _dir: dir, log, spawner, sessions, rx }
     }
@@ -1245,6 +1243,7 @@ echo closed >> LOG
             Some(json!({"hooks": {"PermissionRequest": "node"}})),
             Contained::default(),
             f.sessions.clone(),
+            None,
         );
         let cwd = f.root.join("repo").to_string_lossy().into_owned();
         let id = uuid::Uuid::new_v4().to_string();
@@ -1270,7 +1269,8 @@ echo closed >> LOG
             assert!(f.spawner.spawn(&id, cwd, "hi", "", true, "", "", None).await.is_err(), "{cwd}");
         }
         assert!(f.spawner.spawn("not-a-uuid", &f.root.to_string_lossy(), "hi", "", false, "", "", None).await.is_err());
-        let off = Spawner::new("claude".into(), "/bin/sh".into(), &[], None, Contained::default(), f.sessions.clone());
+        let off =
+            Spawner::new("claude".into(), "/bin/sh".into(), &[], None, Contained::default(), f.sessions.clone(), None);
         let err = off.spawn(&id, &f.root.to_string_lossy(), "hi", "", false, "", "", None).await.unwrap_err();
         assert!(err.contains("--spawn-root"), "{err}");
     }
@@ -1368,6 +1368,7 @@ echo closed >> LOG
                 ..Default::default()
             },
             f.sessions.clone(),
+            None,
         );
         assert_eq!(spawner.claude_dirs(), [("box".to_string(), base.join("state/claude"))]);
         assert_eq!(

@@ -20,10 +20,10 @@ use saarthi_proto::node::v1::{
 };
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
-use tonic::Request;
 use tonic::transport::{Channel, Endpoint};
 
 use crate::control::Controls;
+use crate::hub_client::HubClient;
 use crate::pending::Pending;
 use crate::sessions::Sessions;
 use crate::spawner::Spawner;
@@ -33,9 +33,7 @@ const MIN_BACKOFF: Duration = Duration::from_secs(1);
 const MAX_BACKOFF: Duration = Duration::from_secs(30);
 
 pub struct Config {
-    /// The hub's node service, `http://host:port`, and how it is reached.
-    pub hub: HubAddr,
-    pub token: String,
+    pub hub: Arc<HubClient>,
     pub name: String,
     /// Unacked events kept at most; the oldest are dropped beyond it.
     pub buffer_cap: usize,
@@ -71,9 +69,6 @@ impl Parts {
 
 /// Runs until the outbox closes, which happens only when the node shuts down.
 pub async fn run(cfg: Config, mut rx: mpsc::Receiver<NodeMessage>, parts: Parts) {
-    // Sessions under the hub's tokens reach the Claude API through it (ADR-0051).
-    let api = crate::claude_api::HubApi::new(cfg.hub.clone(), cfg.token.clone());
-    parts.spawner.set_hub_api(api.clone());
     // The hub's commands run one at a time, in the order they came, on a task of their own:
     // the link alone empties the outbox, so waiting for a command there stopped the node's
     // events, and for good when the command had something to send and the outbox was full. The
@@ -97,7 +92,7 @@ pub async fn run(cfg: Config, mut rx: mpsc::Receiver<NodeMessage>, parts: Parts)
     // Down until `stream` has registered.
     parts.pending.linked(false);
     loop {
-        match stream(&cfg, &mut rx, &parts, &commands, &api, &mut buffer, &mut backoff).await {
+        match stream(&cfg, &mut rx, &parts, &commands, &mut buffer, &mut backoff).await {
             Ok(()) => return,
             Err(e) => {
                 parts.pending.linked(false);
@@ -236,27 +231,6 @@ impl From<String> for HubAddr {
     }
 }
 
-/// Asks the hub for the Claude token a session started at this machine's terminal runs
-/// under (ADR-0046): `name`, or the node's default without one, with the account's default
-/// model (ADR-0079). No token is the node's own login. The error is the hub's or the
-/// network's, for the person at the terminal.
-pub async fn claude_token(
-    hub: &HubAddr,
-    token: &str,
-    name: Option<String>,
-) -> Result<saarthi_proto::node::v1::ClaudeTokenReply, String> {
-    let channel = hub.dial().await.map_err(|e| format!("{e:#}"))?;
-    let mut client = NodeServiceClient::new(channel);
-    let mut request = Request::new(saarthi_proto::node::v1::ClaudeTokenRequest { name });
-    let bearer =
-        format!("Bearer {token}").parse().map_err(|_| "the node token is not valid in a header".to_string())?;
-    request.metadata_mut().insert("authorization", bearer);
-    match client.claude_token(request).await {
-        Ok(reply) => Ok(reply.into_inner()),
-        Err(status) => Err(status.message().to_string()),
-    }
-}
-
 /// One connection: register, resend what the hub lacks, then stream live until it breaks.
 /// Ok means the outbox closed.
 async fn stream(
@@ -264,11 +238,10 @@ async fn stream(
     rx: &mut mpsc::Receiver<NodeMessage>,
     parts: &Parts,
     commands: &mpsc::UnboundedSender<Command>,
-    api: &Arc<crate::claude_api::HubApi>,
     buffer: &mut Buffer,
     backoff: &mut Duration,
 ) -> Result<()> {
-    let mut client = NodeServiceClient::new(cfg.hub.dial().await?);
+    let mut client = NodeServiceClient::new(cfg.hub.addr.dial().await?);
     let (tx, outbound) = mpsc::channel(256);
     let register = Register {
         name: cfg.name.clone(),
@@ -281,9 +254,7 @@ async fn stream(
         terminal: cfg.terminal.is_some(),
     };
     tx.send(NodeMessage { body: Some(Body::Register(register)) }).await?;
-    let mut request = Request::new(ReceiverStream::new(outbound));
-    let bearer = format!("Bearer {}", cfg.token).parse().context("token is not valid in a header")?;
-    request.metadata_mut().insert("authorization", bearer);
+    let request = cfg.hub.authed(ReceiverStream::new(outbound)).map_err(|e| anyhow!(e))?;
     let mut inbound = client.link(request).await.context("opening the link")?.into_inner();
 
     let Some(hub_message::Body::Registered(registered)) = inbound.message().await?.and_then(|m| m.body) else {
@@ -376,15 +347,15 @@ async fn stream(
                 // A client's request to a local service: answered over a stream of its own,
                 // so the link keeps flowing (ADR-0052).
                 Some(hub_message::Body::OpenService(open)) => {
-                    tokio::spawn(crate::services::open(parts.services.clone(), api.clone(), open));
+                    tokio::spawn(crate::services::open(parts.services.clone(), cfg.hub.clone(), open));
                 }
                 // A client's shell, on a stream of its own (ADR-0054).
                 Some(hub_message::Body::OpenTerminal(open)) => {
-                    tokio::spawn(crate::terminal::open(api.clone(), open, cfg.terminal.clone(), cfg.shells.clone()));
+                    tokio::spawn(crate::terminal::open(cfg.hub.clone(), open, cfg.terminal.clone(), cfg.shells.clone()));
                 }
                 // A client's command, as `ssh host command` runs one (ADR-0084).
                 Some(hub_message::Body::OpenExec(open)) => {
-                    tokio::spawn(crate::exec::open(api.clone(), open, cfg.terminal.is_some()));
+                    tokio::spawn(crate::exec::open(cfg.hub.clone(), open, cfg.terminal.is_some()));
                 }
                 Some(hub_message::Body::Registered(_)) => bail!("registered twice on one stream"),
                 None => bail!("the hub closed the link"),

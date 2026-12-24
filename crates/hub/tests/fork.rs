@@ -136,7 +136,7 @@ async fn a_session_forks_onto_another_node_with_its_paths_moved_and_its_memory()
     }
 
     // b may not read a's session on its own.
-    let b_api = saarthi_node::claude_api::HubApi::new(format!("http://{addr}").into(), "t-node-2".into());
+    let b_api = saarthi_node::hub_client::HubClient::new(format!("http://{addr}").into(), "t-node-2".into());
     let refused = b_api.transcript_of(&a, &id).await.unwrap_err();
     assert!(refused.contains("not allowed"), "{refused}");
 

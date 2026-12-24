@@ -15,6 +15,7 @@ pub mod dialog;
 pub mod disk;
 pub mod health;
 pub mod hooks;
+pub mod hub_client;
 pub mod link;
 pub mod node;
 pub mod outbox;

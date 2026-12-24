@@ -556,21 +556,27 @@ async fn a_terminal_session_runs_under_the_node_default_or_a_named_account() {
     let mut c = ControlServiceClient::connect(format!("http://{addr}")).await.unwrap();
     let id = connected(&mut c).await.id;
 
-    // The node's daemon, as `saarthi-node serve --hub` runs it.
-    let wrappers =
-        saarthi_node::wrapper::Wrappers::new(node.sessions.clone(), node.pending.clone(), node.outbox.clone());
-    let socket = dir.path().join("w/node.sock");
-    tokio::spawn(wrappers.clone().serve(saarthi_node::wrapper::Wrappers::bind(&socket).unwrap()));
-    let ask = |account: Account| {
-        let socket = socket.clone();
+    // The node's daemon, as `saarthi-node serve` runs it, with --hub and without.
+    let daemon = |name: &str, hub| {
+        let wrappers =
+            saarthi_node::wrapper::Wrappers::new(node.sessions.clone(), node.pending.clone(), node.outbox.clone(), hub);
+        let socket = dir.path().join(name).join("node.sock");
+        tokio::spawn(wrappers.clone().serve(saarthi_node::wrapper::Wrappers::bind(&socket).unwrap()));
+        (wrappers, socket)
+    };
+    let ask_at = |socket: &std::path::Path, account: Account| {
+        let socket = socket.to_path_buf();
         async move { tokio::task::spawn_blocking(move || account_token(&socket, &account)).await.unwrap() }
     };
 
     // Without a hub the node has nothing to give: the own login, and a name is refused.
-    assert_eq!(ask(Account::NodeDefault).await.unwrap(), None);
-    assert!(ask(Account::Named("work".into())).await.is_err());
+    let (_alone, alone) = daemon("alone", None);
+    assert_eq!(ask_at(&alone, Account::NodeDefault).await.unwrap(), None);
+    assert!(ask_at(&alone, Account::Named("work".into())).await.is_err());
 
-    wrappers.set_hub(format!("http://{addr}").into(), "t-node".into());
+    let hub_client = saarthi_node::hub_client::HubClient::new(format!("http://{addr}").into(), "t-node".into());
+    let (wrappers, socket) = daemon("w", Some(hub_client));
+    let ask = |account| ask_at(&socket, account);
     // No default yet: the own login.
     assert_eq!(ask(Account::NodeDefault).await.unwrap(), None);
     c.set_default_claude_token(req(SetDefaultClaudeTokenRequest { node_id: id.clone(), name: "work".into() }))
@@ -662,8 +668,10 @@ async fn a_terminal_session_runs_under_the_node_default_or_a_named_account() {
     assert!(format!("{unknown:#}").contains("no Claude token named nope"), "{unknown:#}");
 
     // A wrong node token gets nothing.
-    let refused =
-        saarthi_node::link::claude_token(&format!("http://{addr}").into(), "t-wrong", None).await.unwrap_err();
+    let refused = saarthi_node::hub_client::HubClient::new(format!("http://{addr}").into(), "t-wrong".into())
+        .claude_token(None)
+        .await
+        .unwrap_err();
     assert!(refused.contains("unknown node token"), "{refused}");
 
     // The session the wrapper starts is recorded under its account, and keeps it when the

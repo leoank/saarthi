@@ -19,6 +19,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::{Mutex, OwnedMutexGuard, mpsc};
 
+use crate::hub_client::HubClient;
 use crate::outbox::Outbox;
 use crate::pending::Pending;
 use crate::sessions::Sessions;
@@ -148,15 +149,18 @@ pub struct Wrappers {
     switch_file: std::sync::OnceLock<std::path::PathBuf>,
     /// What each connected wrapper said at its hello, by pid.
     said: Mutex<HashMap<u32, String>>,
-    /// The hub's address and this node's token, once the node links to a hub: where a
-    /// wrapper's Claude token comes from.
-    hub: std::sync::OnceLock<(crate::link::HubAddr, String)>,
-    /// The same hub, relaying the API requests of wrapped programs under its tokens.
-    hub_api: std::sync::OnceLock<Arc<crate::claude_api::HubApi>>,
+    /// The hub, when the node links to one: where a wrapper's Claude token comes from, and what relays
+    /// the API requests of programs under its tokens.
+    hub: Option<Arc<HubClient>>,
 }
 
 impl Wrappers {
-    pub fn new(sessions: Arc<Sessions>, pending: Arc<Pending>, outbox: Outbox) -> Arc<Self> {
+    pub fn new(
+        sessions: Arc<Sessions>,
+        pending: Arc<Pending>,
+        outbox: Outbox,
+        hub: Option<Arc<HubClient>>,
+    ) -> Arc<Self> {
         Arc::new(Self {
             sessions,
             pending,
@@ -166,8 +170,7 @@ impl Wrappers {
             switched: Mutex::new(HashMap::new()),
             switch_file: std::sync::OnceLock::new(),
             said: Mutex::new(HashMap::new()),
-            hub: std::sync::OnceLock::new(),
-            hub_api: std::sync::OnceLock::new(),
+            hub,
         })
     }
 
@@ -209,14 +212,8 @@ impl Wrappers {
         said.to_string()
     }
 
-    /// Where to ask for a wrapper's Claude token: the hub this node links to.
-    pub fn set_hub(&self, hub: crate::link::HubAddr, token: String) {
-        let _ = self.hub_api.set(crate::claude_api::HubApi::new(hub.clone(), token.clone()));
-        let _ = self.hub.set((hub, token));
-    }
-
     async fn claude_token(&self, name: Option<String>) -> TokenReply {
-        let Some((hub, token)) = self.hub.get() else {
+        let Some(hub) = &self.hub else {
             return match name {
                 None => TokenReply::default(),
                 Some(name) => TokenReply {
@@ -225,7 +222,7 @@ impl Wrappers {
                 },
             };
         };
-        match crate::link::claude_token(hub, token, name).await {
+        match hub.claude_token(name).await {
             Ok(saarthi_proto::node::v1::ClaudeTokenReply { claude_token: Some(t), model }) => {
                 match crate::claude_api::host_socket() {
                     Ok(socket) => TokenReply {
@@ -362,7 +359,7 @@ impl Wrappers {
             tracing::warn!(socket, "refused a wrapper's API socket outside the node's directory");
             return None;
         }
-        let Some(api) = self.hub_api.get() else {
+        let Some(api) = &self.hub else {
             tracing::warn!(claude_token = %name, "no hub to relay a wrapped session's API requests");
             return None;
         };
@@ -468,7 +465,7 @@ mod tests {
             serde_json::json!({ me.to_string(): ["bodygram", "mrclmb"], "999999": ["a", "b"] }).to_string(),
         )
         .unwrap();
-        let w = Wrappers::new(sessions, pending, outbox);
+        let w = Wrappers::new(sessions, pending, outbox, None);
         w.remember_switches_in(file.clone()).await;
         assert_eq!(w.switched.lock().await.len(), 1, "a gone program's switch is dropped");
         assert_eq!(w.after_switch(me, "bodygram").await, "mrclmb", "an old wrapper says its first account");
@@ -540,7 +537,7 @@ mod tests {
         let sessions =
             Arc::new(Sessions::new(dir.path().to_path_buf(), outbox.clone(), Duration::from_millis(10), Vec::new()));
         let pending = Pending::new(outbox.clone());
-        let wrappers = Wrappers::new(sessions.clone(), pending.clone(), outbox);
+        let wrappers = Wrappers::new(sessions.clone(), pending.clone(), outbox, None);
         let socket = dir.path().join("w/node.sock");
         tokio::spawn(wrappers.clone().serve(Wrappers::bind(&socket).unwrap()));
 

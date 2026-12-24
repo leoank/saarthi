@@ -32,10 +32,16 @@ async fn a_large_backlog_is_resent_on_one_link() {
     let sessions =
         Arc::new(Sessions::new(dir.path().join(".claude"), outbox.clone(), Duration::from_millis(20), Vec::new()));
     let pending = Pending::new(outbox.clone());
+    let dialled = saarthi_node::hub_client::HubClient::new(format!("http://{addr}").into(), "t-node".into());
     let parts = link::Parts {
         sessions: sessions.clone(),
         pending: pending.clone(),
-        wrappers: saarthi_node::wrapper::Wrappers::new(sessions.clone(), pending.clone(), outbox.clone()),
+        wrappers: saarthi_node::wrapper::Wrappers::new(
+            sessions.clone(),
+            pending.clone(),
+            outbox.clone(),
+            Some(dialled.clone()),
+        ),
         spawner: saarthi_node::spawner::Spawner::new(
             "claude".into(),
             "/bin/sh".into(),
@@ -43,6 +49,7 @@ async fn a_large_backlog_is_resent_on_one_link() {
             None,
             Default::default(),
             sessions.clone(),
+            Some(dialled.clone()),
         ),
         keep_awake: Default::default(),
         services: Default::default(),
@@ -50,8 +57,7 @@ async fn a_large_backlog_is_resent_on_one_link() {
         uploads: std::env::temp_dir().join("saarthi-test-uploads"),
     };
     let cfg = link::Config {
-        hub: format!("http://{addr}").into(),
-        token: "t-node".into(),
+        hub: dialled.clone(),
         name: "test-node".into(),
         buffer_cap: 100_000,
         terminal: None,
@@ -120,10 +126,16 @@ async fn resend_rate() {
     let sessions =
         Arc::new(Sessions::new(dir.path().join(".claude"), outbox.clone(), Duration::from_millis(20), Vec::new()));
     let pending = Pending::new(outbox.clone());
+    let dialled = saarthi_node::hub_client::HubClient::new(format!("http://{addr}").into(), "t-node".into());
     let parts = link::Parts {
         sessions: sessions.clone(),
         pending: pending.clone(),
-        wrappers: saarthi_node::wrapper::Wrappers::new(sessions.clone(), pending.clone(), outbox.clone()),
+        wrappers: saarthi_node::wrapper::Wrappers::new(
+            sessions.clone(),
+            pending.clone(),
+            outbox.clone(),
+            Some(dialled.clone()),
+        ),
         spawner: saarthi_node::spawner::Spawner::new(
             "claude".into(),
             "/bin/sh".into(),
@@ -131,6 +143,7 @@ async fn resend_rate() {
             None,
             Default::default(),
             sessions.clone(),
+            Some(dialled.clone()),
         ),
         keep_awake: Default::default(),
         services: Default::default(),
@@ -138,8 +151,7 @@ async fn resend_rate() {
         uploads: std::env::temp_dir().join("saarthi-test-uploads"),
     };
     let cfg = link::Config {
-        hub: format!("http://{addr}").into(),
-        token: "t-node".into(),
+        hub: dialled.clone(),
         name: "test-node".into(),
         buffer_cap: 100_000,
         terminal: None,
@@ -207,10 +219,16 @@ async fn a_session_overtakes_a_backlog_of_events() {
     let sessions =
         Arc::new(Sessions::new(dir.path().join(".claude"), outbox.clone(), Duration::from_millis(20), Vec::new()));
     let pending = Pending::new(outbox.clone());
+    let dialled = saarthi_node::hub_client::HubClient::new(format!("http://{addr}").into(), "t-node".into());
     let parts = link::Parts {
         sessions: sessions.clone(),
         pending: pending.clone(),
-        wrappers: saarthi_node::wrapper::Wrappers::new(sessions.clone(), pending.clone(), outbox.clone()),
+        wrappers: saarthi_node::wrapper::Wrappers::new(
+            sessions.clone(),
+            pending.clone(),
+            outbox.clone(),
+            Some(dialled.clone()),
+        ),
         spawner: saarthi_node::spawner::Spawner::new(
             "claude".into(),
             "/bin/sh".into(),
@@ -218,6 +236,7 @@ async fn a_session_overtakes_a_backlog_of_events() {
             None,
             Default::default(),
             sessions.clone(),
+            Some(dialled.clone()),
         ),
         keep_awake: Default::default(),
         services: Default::default(),
@@ -225,8 +244,7 @@ async fn a_session_overtakes_a_backlog_of_events() {
         uploads: std::env::temp_dir().join("saarthi-test-uploads"),
     };
     let cfg = link::Config {
-        hub: format!("http://{addr}").into(),
-        token: "t-node".into(),
+        hub: dialled.clone(),
         name: "test-node".into(),
         buffer_cap: 100_000,
         terminal: None,

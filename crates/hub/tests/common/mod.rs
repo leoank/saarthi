@@ -261,17 +261,25 @@ async fn start_node_full(
     let shells = shells_dir.path().join("shells.sock");
     let socket = shells.clone();
     tokio::spawn(async move { saarthi_node::shells::serve(&socket).await });
+    let hub = saarthi_node::hub_client::HubClient::new(hub, token.to_string());
     let cfg = link::Config {
-        hub,
-        token: token.to_string(),
+        hub: hub.clone(),
         name: "test-node".to_string(),
         buffer_cap: 100_000,
         terminal: Some("/bin/sh".into()),
         shells: shells.clone(),
     };
-    let wrappers = saarthi_node::wrapper::Wrappers::new(sessions.clone(), pending.clone(), outbox.clone());
-    let spawner =
-        saarthi_node::spawner::Spawner::new(claude.into(), "/bin/sh".into(), roots, None, contained, sessions.clone());
+    let wrappers =
+        saarthi_node::wrapper::Wrappers::new(sessions.clone(), pending.clone(), outbox.clone(), Some(hub.clone()));
+    let spawner = saarthi_node::spawner::Spawner::new(
+        claude.into(),
+        "/bin/sh".into(),
+        roots,
+        None,
+        contained,
+        sessions.clone(),
+        Some(hub),
+    );
     let parts = link::Parts {
         sessions: sessions.clone(),
         pending: pending.clone(),

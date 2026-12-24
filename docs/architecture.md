@@ -55,7 +55,7 @@ stream and needs no open port. It registers its name, version, live sessions, he
 spawn roots, launch profiles, services and whether it offers a terminal; then events,
 sessions and health go up, and acks and commands come down. Answers that are streams of their
 own (a service's body, a terminal, a command's output, an API request) are calls the node
-dials beside the link.
+dials beside the link, on one other connection (`hub_client.rs`).
 
 **Two kinds of node** (ADR-0080), built by the same `saarthi_node::Node`:
 

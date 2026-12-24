@@ -33,7 +33,7 @@ async fn the_wrapper_types_interrupts_reports_keystrokes_and_kills() {
     let sessions =
         Arc::new(Sessions::new(dir.path().to_path_buf(), outbox.clone(), Duration::from_millis(10), Vec::new()));
     let pending = Pending::new(outbox.clone());
-    let wrappers = Wrappers::new(sessions.clone(), pending.clone(), outbox);
+    let wrappers = Wrappers::new(sessions.clone(), pending.clone(), outbox, None);
     let socket = dir.path().join("w/node.sock");
     tokio::spawn(wrappers.clone().serve(Wrappers::bind(&socket).unwrap()));
 
@@ -102,7 +102,7 @@ async fn a_model_switch_is_typed_confirmed_with_no_prompt_among_its_keys_and_lea
     let sessions =
         Arc::new(Sessions::new(dir.path().to_path_buf(), outbox.clone(), Duration::from_millis(10), Vec::new()));
     let pending = Pending::new(outbox.clone());
-    let wrappers = Wrappers::new(sessions.clone(), pending.clone(), outbox);
+    let wrappers = Wrappers::new(sessions.clone(), pending.clone(), outbox, None);
     let socket = dir.path().join("w/node.sock");
     tokio::spawn(wrappers.clone().serve(Wrappers::bind(&socket).unwrap()));
 
@@ -142,7 +142,7 @@ async fn a_model_switch_is_typed_confirmed_with_no_prompt_among_its_keys_and_lea
 
     let settings = dir.path().join("settings.json");
     std::fs::write(&settings, "{\n  \"model\": \"opus\",\n  \"theme\": \"dark\"\n}\n").unwrap();
-    let spawner = Spawner::new("claude".into(), "sh".into(), &[], None, Contained::default(), sessions.clone());
+    let spawner = Spawner::new("claude".into(), "sh".into(), &[], None, Contained::default(), sessions.clone(), None);
     let control = Controls { sessions: sessions.clone(), spawner, wrappers: wrappers.clone() }.of("s1").await;
     assert_eq!(control.set_model("claude-opus-5-6", "low").await, Ok(String::new()));
     let prompt = tokio::spawn(async move { control.prompt("go on").await });
@@ -197,7 +197,7 @@ async fn a_wrapper_says_hello_again_to_a_restarted_daemon() {
     let sessions =
         Arc::new(Sessions::new(dir.path().to_path_buf(), outbox.clone(), Duration::from_millis(10), Vec::new()));
     let pending = Pending::new(outbox.clone());
-    let wrappers = Wrappers::new(sessions.clone(), pending, outbox);
+    let wrappers = Wrappers::new(sessions.clone(), pending, outbox, None);
     // A child another test forks holds a copy of the first's descriptor until it execs.
     let mut second = None;
     until("the socket was free", async || {

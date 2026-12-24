@@ -106,10 +106,10 @@ async fn the_core_lists_watches_answers_and_streams() {
     let (outbox, rx) = Outbox::new(256);
     let sessions = Arc::new(Sessions::new(dir.path().into(), outbox.clone(), Duration::from_millis(20), Vec::new()));
     let pending = Pending::new(outbox.clone());
-    let wrappers = Wrappers::new(sessions.clone(), pending.clone(), outbox.clone());
+    let hub_client = saarthi_node::hub_client::HubClient::new(format!("http://{addr}").into(), "t-node".into());
+    let wrappers = Wrappers::new(sessions.clone(), pending.clone(), outbox.clone(), Some(hub_client.clone()));
     let cfg = saarthi_node::link::Config {
-        hub: format!("http://{addr}").into(),
-        token: "t-node".into(),
+        hub: hub_client.clone(),
         name: "mac".into(),
         buffer_cap: 1000,
         terminal: None,
@@ -122,6 +122,7 @@ async fn the_core_lists_watches_answers_and_streams() {
         None,
         Default::default(),
         sessions.clone(),
+        Some(hub_client),
     );
     let parts = saarthi_node::link::Parts {
         sessions: sessions.clone(),

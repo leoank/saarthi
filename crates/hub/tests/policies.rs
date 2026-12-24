@@ -138,15 +138,15 @@ async fn a_node_runs_only_under_the_accounts_policies_give_it() {
     let _node = start_node(&addr, "t-node", &dir.path().join(".claude"), Duration::from_secs(5)).await;
     let mut c = ControlServiceClient::connect(format!("http://{addr}")).await.unwrap();
     node_id(&mut c).await;
-    let hub_addr: saarthi_node::link::HubAddr = format!("http://{addr}").into();
-    let ask = |name: &str| saarthi_node::link::claude_token(&hub_addr, "t-node", Some(name.to_string()));
+    let node_s = saarthi_node::hub_client::HubClient::new(format!("http://{addr}").into(), "t-node".into());
+    let ask = |name: &str| node_s.claude_token(Some(name.to_string()));
     assert!(ask("work").await.unwrap().claude_token.is_some());
     let refused = ask("personal").await.unwrap_err();
     assert!(refused.contains("not allowed: GetClaudeToken on this Claude account"), "{refused}");
 
     // Through a proxy to the hub, as a session's requests go (ADR-0051).
     let api = |name: &str| {
-        let api = saarthi_node::claude_api::HubApi::new(hub_addr.clone(), "t-node".into());
+        let api = node_s.clone();
         let socket = dir.path().join(format!("{name}.sock"));
         let proxy = saarthi_node::claude_api::Proxy::start(
             &socket,

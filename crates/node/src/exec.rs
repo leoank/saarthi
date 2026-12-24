@@ -13,13 +13,13 @@ use tokio::process::Command;
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
 
-use crate::claude_api::HubApi;
+use crate::hub_client::HubClient;
 
 /// The most of its output one message carries.
 const CHUNK: usize = 64 * 1024;
 
 /// Serves one `OpenExec`; `allowed` is whether the node runs with `--terminal`.
-pub async fn open(api: Arc<HubApi>, open: OpenExec, allowed: bool) {
+pub async fn open(api: Arc<HubClient>, open: OpenExec, allowed: bool) {
     let (up, up_rx) = mpsc::channel::<ExecOut>(64);
     let _ = up.send(ExecOut { id: open.id.clone(), ..Default::default() }).await;
     let down = match api.exec_stream(ReceiverStream::new(up_rx)).await {

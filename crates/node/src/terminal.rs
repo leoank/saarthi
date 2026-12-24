@@ -14,12 +14,12 @@ use saarthi_proto::shells::v1::{AttachIn, Open, Resize, attach_in, attach_out};
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
 
-use crate::claude_api::HubApi;
+use crate::hub_client::HubClient;
 
 /// Serves one `OpenTerminal`. `shell` is `--terminal`: None for no terminal, which the
 /// stream back says; empty for the owner's login shell; else that program (tests use one).
 /// `holder` is the shell holder's socket.
-pub async fn open(api: Arc<HubApi>, open: OpenTerminal, shell: Option<String>, holder: PathBuf) {
+pub async fn open(api: Arc<HubClient>, open: OpenTerminal, shell: Option<String>, holder: PathBuf) {
     let (up, up_rx) = mpsc::channel::<TerminalOut>(64);
     let _ = up.send(TerminalOut { id: open.id.clone(), ..Default::default() }).await;
     let mut down = match api.terminal_stream(ReceiverStream::new(up_rx)).await {

@@ -20,10 +20,10 @@ use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::http::{HeaderMap, HeaderName, StatusCode};
 use axum::response::{IntoResponse, Response};
-use saarthi_proto::node::v1::node_service_client::NodeServiceClient;
 use saarthi_proto::node::v1::{ClaudeApiHead, ClaudeApiRequest, HttpHeader};
 use tokio_stream::StreamExt;
-use tonic::transport::Channel;
+
+use crate::hub_client::HubClient;
 
 /// Where a node-held token's requests go.
 #[cfg(feature = "sandbox")]
@@ -67,142 +67,10 @@ pub fn socket_name() -> String {
     saarthi_harness::claude::proxy_name(&id[..8])
 }
 
-/// The hub, for sessions under its tokens: its address and this node's token, with one
-/// connection kept for every session's requests and made again after a failure.
-pub struct HubApi {
-    hub: crate::link::HubAddr,
-    token: String,
-    channel: tokio::sync::Mutex<Option<Channel>>,
-}
-
-impl HubApi {
-    pub fn new(hub: crate::link::HubAddr, token: String) -> Arc<Self> {
-        Arc::new(Self { hub, token, channel: Default::default() })
-    }
-
-    async fn client(&self) -> Result<NodeServiceClient<Channel>, String> {
-        let mut kept = self.channel.lock().await;
-        if kept.is_none() {
-            *kept = Some(self.hub.dial().await.map_err(|e| format!("{e:#}"))?);
-        }
-        let channel = kept.clone().expect("just made");
-        Ok(NodeServiceClient::new(channel).max_decoding_message_size(16 << 20))
-    }
-
-    async fn forget(&self) {
-        *self.channel.lock().await = None;
-    }
-
-    /// Dials a `ServiceStream` back to the hub for a service request (ADR-0052): `up` starts
-    /// with the request's id; the returned stream carries its body down.
-    pub async fn service_stream(
-        &self,
-        up: tokio_stream::wrappers::ReceiverStream<saarthi_proto::node::v1::ServiceUp>,
-    ) -> Result<tonic::Streaming<saarthi_proto::node::v1::ServiceDown>, String> {
-        let mut client = self.client().await?;
-        let mut request = tonic::Request::new(up);
-        let bearer = format!("Bearer {}", self.token)
-            .parse()
-            .map_err(|_| "the node token is not valid in a header".to_string())?;
-        request.metadata_mut().insert("authorization", bearer);
-        match client.service_stream(request).await {
-            Ok(r) => Ok(r.into_inner()),
-            Err(status) => {
-                if status.code() == tonic::Code::Unavailable {
-                    self.forget().await;
-                }
-                Err(status.message().to_string())
-            }
-        }
-    }
-}
-
-impl HubApi {
-    /// Dials a `TerminalStream` back to the hub for a client's terminal (ADR-0054): `up`
-    /// starts with the terminal's id; the returned stream carries what the client sends.
-    pub async fn terminal_stream(
-        &self,
-        up: tokio_stream::wrappers::ReceiverStream<saarthi_proto::node::v1::TerminalOut>,
-    ) -> Result<tonic::Streaming<saarthi_proto::node::v1::TerminalIn>, String> {
-        let mut client = self.client().await?;
-        let mut request = tonic::Request::new(up);
-        let bearer = format!("Bearer {}", self.token)
-            .parse()
-            .map_err(|_| "the node token is not valid in a header".to_string())?;
-        request.metadata_mut().insert("authorization", bearer);
-        match client.terminal_stream(request).await {
-            Ok(r) => Ok(r.into_inner()),
-            Err(status) => {
-                if status.code() == tonic::Code::Unavailable {
-                    self.forget().await;
-                }
-                Err(status.message().to_string())
-            }
-        }
-    }
-
-    /// Dials a client's command back to the hub (ADR-0084).
-    pub async fn exec_stream(
-        &self,
-        up: tokio_stream::wrappers::ReceiverStream<saarthi_proto::node::v1::ExecOut>,
-    ) -> Result<tonic::Streaming<saarthi_proto::node::v1::ExecIn>, String> {
-        let mut client = self.client().await?;
-        let mut request = tonic::Request::new(up);
-        let bearer = format!("Bearer {}", self.token)
-            .parse()
-            .map_err(|_| "the node token is not valid in a header".to_string())?;
-        request.metadata_mut().insert("authorization", bearer);
-        match client.exec_stream(request).await {
-            Ok(r) => Ok(r.into_inner()),
-            Err(status) => {
-                if status.code() == tonic::Code::Unavailable {
-                    self.forget().await;
-                }
-                Err(status.message().to_string())
-            }
-        }
-    }
-
-    /// A session's transcript lines as the hub kept them, in order, for a session this node
-    /// no longer has a transcript of.
-    pub async fn session_transcript(&self, session_id: &str) -> Result<Vec<String>, String> {
-        self.transcript_of("", session_id).await
-    }
-
-    /// The hub's copy of another node's session, for a fork the hub sent this node
-    /// (ADR-0087); `node_id` empty for this node's own.
-    pub async fn transcript_of(&self, node_id: &str, session_id: &str) -> Result<Vec<String>, String> {
-        // A transcript line can be large (a screenshot, a whole file): no part limit here.
-        let mut client = self.client().await?.max_decoding_message_size(usize::MAX);
-        let mut request = tonic::Request::new(saarthi_proto::node::v1::SessionTranscriptRequest {
-            session_id: session_id.to_string(),
-            node_id: node_id.to_string(),
-        });
-        let bearer = format!("Bearer {}", self.token)
-            .parse()
-            .map_err(|_| "the node token is not valid in a header".to_string())?;
-        request.metadata_mut().insert("authorization", bearer);
-        let mut stream = match client.session_transcript(request).await {
-            Ok(r) => r.into_inner(),
-            Err(status) => {
-                if status.code() == tonic::Code::Unavailable {
-                    self.forget().await;
-                }
-                return Err(status.message().to_string());
-            }
-        };
-        let mut lines = Vec::new();
-        while let Some(part) = stream.message().await.map_err(|s| s.message().to_string())? {
-            lines.extend(part.lines);
-        }
-        Ok(lines)
-    }
-}
-
 /// Where a proxy sends its requests.
 pub enum Upstream {
     /// To the hub, under the token it holds by this name (ADR-0051).
-    Hub { api: Arc<HubApi>, name: String },
+    Hub { api: Arc<HubClient>, name: String },
     /// To `base` with a token the node holds, a sandboxed profile's `token_file` (ADR-0050).
     #[cfg(feature = "sandbox")]
     Direct { base: String, token: String },
@@ -223,7 +91,7 @@ pub struct Proxy {
 #[derive(Clone)]
 enum Route {
     Hub {
-        api: Arc<HubApi>,
+        api: Arc<HubClient>,
         name: AccountName,
     },
     #[cfg(feature = "sandbox")]
@@ -362,7 +230,7 @@ async fn forward(State(route): State<Route>, req: Request) -> Response {
 /// answer's head and its body as it streams back. A hub that cannot be reached is a 502,
 /// which claude retries; one that refuses the token or the request a 403.
 async fn via_hub(
-    api: &HubApi,
+    api: &HubClient,
     name: &str,
     method: axum::http::Method,
     path: String,
@@ -391,10 +259,9 @@ async fn via_hub(
         Ok(c) => c,
         Err(e) => return bad_gateway(e),
     };
-    let mut request = tonic::Request::new(tokio_stream::iter(pieces));
-    match format!("Bearer {}", api.token).parse() {
-        Ok(v) => request.metadata_mut().insert("authorization", v),
-        Err(_) => return bad_gateway("the node token is not valid in a header".into()),
+    let request = match api.authed(tokio_stream::iter(pieces)) {
+        Ok(r) => r,
+        Err(e) => return bad_gateway(e),
     };
     let mut stream = match client.claude_api(request).await {
         Ok(r) => r.into_inner(),

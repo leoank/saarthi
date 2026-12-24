@@ -45,10 +45,10 @@ fn node(harness: Arc<dyn Harness>, agent: &str) -> Node {
     let poll = Duration::from_secs(30);
     let sessions = Arc::new(Sessions::new(base.join("config"), outbox.clone(), poll, Vec::new()).with_harness(harness));
     let pending = Pending::new(outbox.clone());
-    let wrappers = Wrappers::new(sessions.clone(), pending.clone(), outbox);
+    let wrappers = Wrappers::new(sessions.clone(), pending.clone(), outbox, None);
     let program = program.to_string_lossy().into_owned();
     let roots = std::slice::from_ref(&root);
-    let spawner = Spawner::new(program, "/bin/sh".into(), roots, None, Contained::default(), sessions.clone());
+    let spawner = Spawner::new(program, "/bin/sh".into(), roots, None, Contained::default(), sessions.clone(), None);
     spawner.hold_gates(pending.clone(), Duration::from_secs(20));
     Node { dir, root, controls: Controls { sessions, spawner, wrappers }, pending, out }
 }

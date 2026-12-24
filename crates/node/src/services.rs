@@ -27,7 +27,7 @@ use tokio::process::{Child, Command};
 use tokio::sync::{Mutex, mpsc};
 use tokio_stream::wrappers::ReceiverStream;
 
-use crate::claude_api::HubApi;
+use crate::hub_client::HubClient;
 
 /// A body goes up in pieces of at most this.
 const PIECE: usize = 1 << 20;
@@ -270,7 +270,7 @@ fn passes(name: &str) -> bool {
 
 /// Serves one `OpenService` from the hub: dials `ServiceStream` back naming it and, at the
 /// same time, sends the request to the service; the answer goes up the stream.
-pub async fn open(services: Arc<Services>, api: Arc<HubApi>, open: OpenService) {
+pub async fn open(services: Arc<Services>, api: Arc<HubClient>, open: OpenService) {
     let (up, up_rx) = mpsc::channel::<ServiceUp>(8);
     let _ = up.send(ServiceUp { id: open.id.clone(), ..Default::default() }).await;
     let head = open.head.unwrap_or_default();

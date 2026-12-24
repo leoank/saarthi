@@ -77,10 +77,11 @@ async fn the_core_reads_a_nodes_notebooks_and_streams_its_answers() {
     let pending = Pending::new(outbox.clone());
     let services =
         Services::parse(&format!("[services.yajna]\nsocket = \"{}\"\n", socket.display()), dir.path()).unwrap();
+    let hub = saarthi_node::hub_client::HubClient::new(format!("http://{addr}").into(), "t-node".into());
     let parts = saarthi_node::link::Parts {
         sessions: sessions.clone(),
         pending: pending.clone(),
-        wrappers: Wrappers::new(sessions.clone(), pending.clone(), outbox.clone()),
+        wrappers: Wrappers::new(sessions.clone(), pending.clone(), outbox.clone(), Some(hub.clone())),
         spawner: saarthi_node::spawner::Spawner::new(
             "claude".into(),
             "/bin/sh".into(),
@@ -88,6 +89,7 @@ async fn the_core_reads_a_nodes_notebooks_and_streams_its_answers() {
             None,
             Default::default(),
             sessions.clone(),
+            Some(hub.clone()),
         ),
         keep_awake: Default::default(),
         services: Arc::new(services),
@@ -95,8 +97,7 @@ async fn the_core_reads_a_nodes_notebooks_and_streams_its_answers() {
         uploads: std::env::temp_dir().join("saarthi-test-uploads"),
     };
     let cfg = saarthi_node::link::Config {
-        hub: format!("http://{addr}").into(),
-        token: "t-node".into(),
+        hub: hub.clone(),
         name: "mac".into(),
         buffer_cap: 1000,
         terminal: None,
