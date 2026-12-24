@@ -436,6 +436,11 @@ One SQLite file in WAL mode. The tables are those of `crates/hub/migrations/`; t
   arrive. What a node has sent by then is stored in one transaction, up to 500 events, and acked
   once it is. An event is stored once: by the node's number on its link, by its record's name, and a
   fact with no record by its own key.
+- **From before.** `saarthi-hub migrate-v1` (`migrate.rs`) reads a database of 0.28.8 to 0.29, whose
+  migrations are kept in `migrations-v1/`, into a new file, by the same code that stores a node's events.
+  A session's turns are found with the whole of it in view (`harness/claude/past.rs`), and a fork
+  inherits its first lines as far as its parent has them. The old file is only read
+  ([[EXP-20261224-k2gsd2]]).
 - **Lineage** (ADR-0099). `parent_id` is what History shows. A session with `inherits` reads its first
   events and records through that session, up to the seq `upto`, and numbers its own after it.
   Before a parent is deleted or thinned, its fork with the furthest point takes the lines, at the

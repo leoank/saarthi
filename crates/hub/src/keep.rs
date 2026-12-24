@@ -23,7 +23,7 @@ pub enum Deleted {
 
 /// How long health samples are kept: the charts show a day, and divide each sample by the time
 /// since the one before, so they are not thinned (ADR-0101).
-const HEALTH_DAYS: i64 = 7;
+pub(crate) const HEALTH_DAYS: i64 = 7;
 /// How long what is kept only for a while longer than it is needed stays: alerts whose window has
 /// long been over, closed requests (their events tell of them), prompts that never arrived.
 const PAST_DAYS: i64 = 30;
@@ -156,17 +156,22 @@ impl Db {
     /// Records that session `child` was forked from `parent` and reads through it what the parent has
     /// up to the seq `upto` (ADR-0099). Before any event of the child's own.
     pub async fn inherit(&self, child: &str, parent: &str, upto: u64) -> Result<()> {
-        sqlx::query(
-            "UPDATE sessions SET parent_id = ?2, inherits = p.n, upto = ?3, first_prompt = p.first_prompt, lines = p.lines
-             FROM (SELECT n, first_prompt, lines FROM sessions WHERE id = ?2) p WHERE id = ?1",
-        )
-        .bind(child)
-        .bind(parent)
-        .bind(upto as i64)
-        .execute(&self.pool)
-        .await?;
-        Ok(())
+        let mut c = self.pool.acquire().await?;
+        inherit(&mut c, child, parent, upto).await
     }
+}
+
+pub(crate) async fn inherit(c: &mut SqliteConnection, child: &str, parent: &str, upto: u64) -> Result<()> {
+    sqlx::query(
+        "UPDATE sessions SET parent_id = ?2, inherits = p.n, upto = ?3, first_prompt = p.first_prompt, lines = p.lines
+         FROM (SELECT n, first_prompt, lines FROM sessions WHERE id = ?2) p WHERE id = ?1",
+    )
+    .bind(child)
+    .bind(parent)
+    .bind(upto as i64)
+    .execute(c)
+    .await?;
+    Ok(())
 }
 
 /// Before session `n` loses its events, hands those its forks read to the one with the furthest point, at
@@ -203,6 +208,20 @@ async fn give(c: &mut SqliteConnection, n: i64) -> Result<()> {
         );
         sqlx::query(sqlx::AssertSqlSafe(sql)).bind(n).bind(upto).bind(heir).execute(&mut *c).await?;
     }
+    // What they cost stays in the totals of those who read them, and is counted for nobody else.
+    sqlx::query(
+        "INSERT OR IGNORE INTO usage_messages (node_id, session_id, message_id, seq, copy, time_ms, model, effort,
+             sidechain, input, output, cache_read, cache_write, tool_uses, request_id)
+         SELECT h.node_id, h.id, u.message_id, u.seq, 1, u.time_ms, u.model, u.effort, u.sidechain, u.input, u.output,
+             u.cache_read, u.cache_write, u.tool_uses, u.request_id
+         FROM sessions p JOIN usage_messages u ON u.session_id = p.id AND u.seq <= ?2 JOIN sessions h ON h.n = ?3
+         WHERE p.n = ?1",
+    )
+    .bind(n)
+    .bind(upto)
+    .bind(heir)
+    .execute(&mut *c)
+    .await?;
     sqlx::query(
         "UPDATE sessions SET inherits = p.inherits, upto = CASE WHEN p.inherits IS NULL THEN 0 ELSE min(p.upto, sessions.upto) END
          FROM (SELECT inherits, upto FROM sessions WHERE n = ?1) p WHERE n = ?2",

@@ -10,6 +10,7 @@ mod defaults;
 pub mod facts;
 pub mod hooks;
 mod keys;
+pub mod past;
 mod records;
 pub mod registry;
 pub mod restore;

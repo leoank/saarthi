@@ -33,6 +33,8 @@ impl Records for Claude {
         let id = value["uuid"].as_str().unwrap_or_default().to_string();
         let kept = !id.is_empty() && KEPT.contains(&kind.as_str());
         let spoken = matches!(kind.as_str(), "user" | "assistant");
+        // A subagent's line, wherever it was kept.
+        let main = main && value["isSidechain"] != true;
         Some(Record { raw, value, kind, id, kept, main, spoken })
     }
 

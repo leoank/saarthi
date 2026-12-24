@@ -105,7 +105,7 @@ struct Open {
 }
 
 /// One batch, one transaction.
-struct Batch<'a> {
+pub(crate) struct Batch<'a> {
     c: &'a mut SqliteConnection,
     node_id: &'a str,
     /// By id; `None` for one deleted.
@@ -124,7 +124,7 @@ impl Db {
             .await?
             .unwrap_or(0);
         let mut last = had as u64;
-        let mut batch = Batch { c: &mut tx, node_id, open: HashMap::new() };
+        let mut batch = Batch::new(&mut tx, node_id);
         let mut out = Vec::new();
         for a in arrivals {
             if a.link_seq > 0 {
@@ -396,8 +396,28 @@ impl Db {
     }
 }
 
+pub(crate) async fn decided(c: &mut SqliteConnection, id: &str, by: &str, decision: &str) -> Result<()> {
+    sqlx::query("UPDATE requests SET by = ?2, decision = ?3 WHERE id = ?1")
+        .bind(id)
+        .bind(by)
+        .bind(decision)
+        .execute(c)
+        .await?;
+    Ok(())
+}
+
+/// Where the line `name` is in what session `n` reads.
+pub(crate) async fn line_along(c: &mut SqliteConnection, n: i64, name: &str) -> Result<Option<u64>> {
+    let chain = chain(c, n).await?;
+    find(c, &chain, RecordKind::Line as i32, name).await
+}
+
 /// Whether a record is held along a line of descent, at or before each point.
 async fn known(c: &mut SqliteConnection, chain: &Chain, kind: i32, name: &str) -> Result<bool> {
+    Ok(find(c, chain, kind, name).await?.is_some())
+}
+
+async fn find(c: &mut SqliteConnection, chain: &Chain, kind: i32, name: &str) -> Result<Option<u64>> {
     for (n, upto) in chain {
         let at: Option<i64> =
             sqlx::query_scalar("SELECT id FROM records WHERE id >> 32 = ?1 AND kind = ?2 AND name = ?3")
@@ -406,11 +426,11 @@ async fn known(c: &mut SqliteConnection, chain: &Chain, kind: i32, name: &str) -
                 .bind(name)
                 .fetch_optional(&mut *c)
                 .await?;
-        if at.is_some_and(|at| seq_of(at) <= *upto) {
-            return Ok(true);
+        if let Some(seq) = at.map(seq_of).filter(|seq| seq <= upto) {
+            return Ok(Some(seq));
         }
     }
-    Ok(false)
+    Ok(None)
 }
 
 /// What of an event is searched: its prompts and replies.
@@ -430,8 +450,17 @@ fn opening(text: &str, chars: usize) -> String {
     }
 }
 
-impl Batch<'_> {
-    async fn take(&mut self, a: Arrival) -> Result<Option<Stored>> {
+impl<'a> Batch<'a> {
+    pub(crate) fn new(c: &'a mut SqliteConnection, node_id: &'a str) -> Self {
+        Self { c, node_id, open: HashMap::new() }
+    }
+
+    /// Who decided a request and how, for the fact that closes it.
+    pub(crate) async fn decided(&mut self, id: &str, by: &str, decision: &str) -> Result<()> {
+        decided(self.c, id, by, decision).await
+    }
+
+    pub(crate) async fn take(&mut self, a: Arrival) -> Result<Option<Stored>> {
         let id = a.event.session.clone();
         if !self.open.contains_key(&id) {
             let open = self.open(&id, a.event.time_ms).await?;
@@ -772,7 +801,7 @@ impl Batch<'_> {
     }
 
     /// Writes what the batch changed of each session.
-    async fn close(self) -> Result<()> {
+    pub(crate) async fn close(self) -> Result<()> {
         for s in self.open.into_values().flatten() {
             sqlx::query(
                 "UPDATE sessions SET last_seq = ?2, lines = ?3, title = ?4, title_source = ?5, git_branch = ?6,
@@ -791,15 +820,18 @@ impl Batch<'_> {
             .execute(&mut *self.c)
             .await?;
             if s.counted {
+                let chain = serde_json::to_string(&s.chain)?;
                 sqlx::query(
                     "UPDATE sessions SET usage = (
                        SELECT json_group_object(model, json_object('messages', n, 'input_tokens', i, 'output_tokens', o,
                               'cache_read_input_tokens', r, 'cache_creation_input_tokens', w))
                        FROM (SELECT model, count(*) n, sum(input) i, sum(output) o, sum(cache_read) r, sum(cache_write) w
-                             FROM usage_messages WHERE session_id = ?2 GROUP BY model)) WHERE n = ?1",
+                             FROM json_each(?2) c JOIN sessions a ON a.n = c.value ->> 0
+                             JOIN usage_messages u ON u.session_id = a.id AND u.seq <= c.value ->> 1
+                             GROUP BY model)) WHERE n = ?1",
                 )
                 .bind(s.n)
-                .bind(&s.id)
+                .bind(chain)
                 .execute(&mut *self.c)
                 .await?;
             }

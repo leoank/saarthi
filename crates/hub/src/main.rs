@@ -18,9 +18,33 @@ use saarthi_hub::tokens::Tokens;
 #[command(
     name = "saarthi-hub",
     version,
-    about = "saarthi hub: records every node's sessions, events and health, and relays decisions"
+    about = "saarthi hub: records every node's sessions, events and health, and relays decisions",
+    args_conflicts_with_subcommands = true,
+    subcommand_negates_reqs = true
 )]
 struct Cli {
+    /// What to do with a database instead of serving it.
+    #[command(subcommand)]
+    task: Option<Task>,
+    #[command(flatten)]
+    serve: Serve,
+}
+
+#[derive(clap::Subcommand)]
+enum Task {
+    /// Reads the database of a hub from before 0.30 into a new file of this one's, with the hub stopped.
+    /// The old file is only read: to go back, start the old hub on it again.
+    MigrateV1 {
+        /// The old database.
+        old: PathBuf,
+        /// The new one, which must not be there yet. It is `<new>.part` until it is whole; a run that
+        /// failed is simply run again.
+        new: PathBuf,
+    },
+}
+
+#[derive(clap::Args)]
+struct Serve {
     /// Where nodes and clients connect over the host's own network.
     #[arg(long, default_value = "127.0.0.1:7700")]
     listen: SocketAddr,
@@ -108,6 +132,12 @@ struct Cli {
 async fn main() -> Result<()> {
     tracing_subscriber::fmt().with_writer(std::io::stderr).with_ansi(std::io::stderr().is_terminal()).init();
     let cli = Cli::parse();
+    if let Some(Task::MigrateV1 { old, new }) = cli.task {
+        let report = saarthi_hub::migrate::run(&old, &new).await?;
+        print!("{report}");
+        return Ok(());
+    }
+    let cli = cli.serve;
     let db = Db::open(&cli.db).await?;
     let claude_tokens = match &cli.claude_tokens {
         // A bad file costs the Claude tokens, not the hub: sessions run under each node's

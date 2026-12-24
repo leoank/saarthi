@@ -21,7 +21,10 @@ const EDIT_CHARS: usize = 200_000;
 const HEADLINE_CHARS: usize = 4000;
 
 /// What the person's interrupt leaves in the transcript.
-const MARKER: &str = "[Request interrupted by user";
+pub(super) const MARKER: &str = "[Request interrupted by user";
+
+/// How the lines of a command and what it printed begin, and of the shell's `!`.
+pub(super) const COMMANDS: [&str; 3] = ["<command-name>", "<local-command", "<bash-"];
 
 /// The lines that name the session, best first: a name given to it outranks one Claude Code made, which
 /// outranks a summary.
@@ -41,7 +44,7 @@ pub(super) fn facts(r: &Record, st: &mut ParseState) -> Vec<Fact> {
         out.extend(tasks::in_line(r.raw, v, st).into_iter().map(Body::Task));
     }
     if r.kept {
-        let mark = if r.main && v["isSidechain"] != true { mark(r) } else { None };
+        let mark = if r.main { mark(r) } else { None };
         // A prompt can end the turn before it, so its own item comes after; all else ends what it is in.
         let (before, after) = mark.into_iter().partition::<Vec<_>, _>(|m| matches!(m, Mark::Prompt { .. }));
         out.extend(before.into_iter().map(Body::Mark));
@@ -136,15 +139,23 @@ fn usage(v: &Value) -> Option<Body> {
     }))
 }
 
+/// The kinds of blocks in a message.
+pub(super) fn blocks(v: &Value) -> HashSet<&str> {
+    v["message"]["content"].as_array().into_iter().flatten().filter_map(|b| b["type"].as_str()).collect()
+}
+
+/// The text of a message, whichever way it is written.
+pub(super) fn said(v: &Value) -> String {
+    match &v["message"]["content"] {
+        Value::String(s) => s.clone(),
+        c => c.as_array().into_iter().flatten().filter_map(|b| b["text"].as_str()).collect::<Vec<_>>().join("\n\n"),
+    }
+}
+
 /// What a line of the main thread says of its turn ([[EXP-20261224-j0e9jr]], [[EXP-20261224-k2gsd2]]).
 fn mark(r: &Record) -> Option<Mark> {
     let v = &r.value;
-    let c = &v["message"]["content"];
-    let blocks: HashSet<&str> = c.as_array().into_iter().flatten().filter_map(|b| b["type"].as_str()).collect();
-    let said = match c {
-        Value::String(s) => s.clone(),
-        _ => c.as_array().into_iter().flatten().filter_map(|b| b["text"].as_str()).collect::<Vec<_>>().join("\n\n"),
-    };
+    let (blocks, said) = (blocks(v), said(v));
     let answer = |text, finished| Some(Mark::Answer { record: r.id.clone(), text, finished });
     match r.kind.as_str() {
         "assistant" if v["isApiErrorMessage"] == true => Some(Mark::Failed { error: said }),
@@ -159,7 +170,7 @@ fn mark(r: &Record) -> Option<Mark> {
         "user" if blocks.contains("tool_result") => answer(String::new(), false),
         "user" if v["isCompactSummary"] == true || v["isMeta"] == true => None,
         // A command and what it printed, and the shell's `!`: a turn may follow, begun by claude itself.
-        "user" if ["<command-name>", "<local-command", "<bash-"].iter().any(|t| said.starts_with(t)) => None,
+        "user" if COMMANDS.iter().any(|t| said.starts_with(t)) => None,
         "user" => Some(Mark::Prompt {
             id: v["promptId"].as_str().unwrap_or(&r.id).to_string(),
             after: text(&v["parentUuid"]),

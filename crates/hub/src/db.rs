@@ -282,13 +282,8 @@ impl Db {
 
     /// Who decided a request and how, for the fact that closes it.
     pub async fn record_resolution(&self, id: &str, by: &str, decision: &str) -> Result<()> {
-        sqlx::query("UPDATE requests SET by = ?2, decision = ?3 WHERE id = ?1")
-            .bind(id)
-            .bind(by)
-            .bind(decision)
-            .execute(&self.pool)
-            .await?;
-        Ok(())
+        let mut c = self.pool.acquire().await?;
+        crate::record::decided(&mut c, id, by, decision).await
     }
 
     /// The open request `id` on a node, if there is one.
