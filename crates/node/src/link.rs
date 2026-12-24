@@ -3,7 +3,7 @@
 //! (re)connect the node registers with its current sessions and resends what the hub has not
 //! stored. Sessions, pending requests and health are not buffered: the registration carries
 //! the sessions and the requests still held, and health samples taken while disconnected are
-//! dropped. Commands from the hub are acted on here, one at a time beside the stream, and
+//! dropped. Commands from the hub are acted on here, beside the stream (`commands.rs`), and
 //! answered with a `CommandResult`.
 
 use std::collections::VecDeque;
@@ -22,6 +22,7 @@ use tokio_stream::wrappers::ReceiverStream;
 use tonic::Request;
 use tonic::transport::{Channel, Endpoint};
 
+use crate::commands::Commands;
 use crate::pending::Pending;
 use crate::prompt;
 use crate::sessions::Sessions;
@@ -67,30 +68,19 @@ pub async fn run(cfg: Config, mut rx: mpsc::Receiver<NodeMessage>, parts: Parts)
     // Sessions under the hub's tokens reach the Claude API through it (ADR-0051).
     let api = crate::claude_api::HubApi::new(cfg.hub.clone(), cfg.token.clone());
     parts.spawner.set_hub_api(api.clone());
-    // The hub's commands run one at a time, in the order they came, on a task of their own:
-    // the link alone empties the outbox, so waiting for a command there stopped the node's
-    // events, and for good when the command had something to send and the outbox was full. The
-    // answer follows what the command itself sent. Kept across connections, so a command
-    // taken is carried out though the link drops; dropped, and so stopped, with this function.
+    // The hub's commands run on tasks of their own: the link alone empties the outbox, so waiting
+    // for a command there stopped the node's events, and for good when the command had something
+    // to send and the outbox was full. Kept across connections, so a command taken is carried out
+    // though the link drops.
     let parts = Arc::new(parts);
-    let (commands, mut taken) = mpsc::unbounded_channel::<Command>();
-    let mut worker = tokio::task::JoinSet::new();
-    worker.spawn({
-        let parts = parts.clone();
-        let holder = cfg.terminal.is_some().then(|| cfg.shells.clone());
-        async move {
-            while let Some(cmd) = taken.recv().await {
-                let result = act(&cmd, &parts, holder.as_deref()).await;
-                parts.sessions.command_result(result).await;
-            }
-        }
-    });
+    let holder = cfg.terminal.is_some().then(|| cfg.shells.clone());
+    let mut commands = Commands::new(parts.clone(), holder);
     let mut buffer = Buffer { events: VecDeque::new(), cap: cfg.buffer_cap, dropped: 0 };
     let mut backoff = MIN_BACKOFF;
     // Down until `stream` has registered.
     parts.pending.linked(false);
     loop {
-        match stream(&cfg, &mut rx, &parts, &commands, &api, &mut buffer, &mut backoff).await {
+        match stream(&cfg, &mut rx, &parts, &mut commands, &api, &mut buffer, &mut backoff).await {
             Ok(()) => return,
             Err(e) => {
                 parts.pending.linked(false);
@@ -256,7 +246,7 @@ async fn stream(
     cfg: &Config,
     rx: &mut mpsc::Receiver<NodeMessage>,
     parts: &Parts,
-    commands: &mpsc::UnboundedSender<Command>,
+    commands: &mut Commands,
     api: &Arc<crate::claude_api::HubApi>,
     buffer: &mut Buffer,
     backoff: &mut Duration,
@@ -363,9 +353,7 @@ async fn stream(
                             .await;
                     });
                 }
-                Some(hub_message::Body::Command(cmd)) => {
-                    commands.send(cmd).expect("the commands' task runs as long as the link");
-                }
+                Some(hub_message::Body::Command(cmd)) => commands.take(cmd),
                 // A client's request to a local service: answered over a stream of its own,
                 // so the link keeps flowing (ADR-0052).
                 Some(hub_message::Body::OpenService(open)) => {
@@ -388,7 +376,7 @@ async fn stream(
 
 /// Carries out one command from the hub. Ok carries a note for the person, if any. `holder`
 /// is the shell holder's socket when the node offers a terminal (ADR-0078).
-async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path::Path>) -> CommandResult {
+pub(crate) async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path::Path>) -> CommandResult {
     let mut gone = false;
     let mut shells = Vec::new();
     let mut queued = false;

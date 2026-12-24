@@ -188,8 +188,11 @@ JSON as its source wrote it.
   (`transcripts-acked.json`) and after a restart sends only the lines past it (ADR-0090,
   [[EXP-20261216-jbnhg2]]).
 - **Everything but events goes ahead of them** on the link: a command's answer, a session's
-  state, a request. The hub's commands run one at a time, in order, on a task beside the
-  link; a usage probe runs apart.
+  state, a request.
+- **Commands run beside the link** (`commands.rs`), those of one session one at a time and in
+  order, and no session's behind another's; a usage probe runs apart. Each has 13 s from when it
+  came, as the hub waits 15 s for its answer: one still waiting then for something outside the
+  node, such as a session that answers nothing or a silent shell holder, is given up.
 - **State is not an event.** A `Session` message carries what changes: status, permission mode,
   account, background shells, the suggested next prompt. The hub fills in the rest: who
   launched it, labels and the last reply, and the title, branch and parent from `meta`.

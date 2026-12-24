@@ -5,6 +5,7 @@
 
 pub mod awake;
 pub mod claude_api;
+mod commands;
 pub mod exec;
 pub mod fork;
 // A profile's sandbox runs only on macOS, with the feature.
