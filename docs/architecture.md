@@ -539,7 +539,8 @@ of ours that lists the interfaces, as the app's sandbox denies netlink.
 Harness and events:
 
 - One harness for a node, not one for each session; and the hub and `ctl` read Claude Code's lines
-  themselves.
+  themselves. The node still speaks of Claude Code where the account does (the usage endpoint, the
+  cached usage, the API proxy) and in what a profile or a command line names.
 - Clients interpret Claude Code's raw JSON; a new shape means new clients and a dropped cache.
 - `AwaitTurn` sees no end to a turn that ends in an API error: the node knows it, and sends the
   StopFailure hook, but v1 has no word for it that the hub reads ([[EXP-20261224-j0e9jr]]).

@@ -43,6 +43,20 @@ pub trait Harness: Send + Sync + 'static {
     /// What sends its API requests to the node's proxy on `socket`, with no credential in it.
     fn api_env(&self, socket: &Path) -> Vec<(String, String)>;
 
+    /// Of those, the variables that hold what the node gave another session, by `env`: a process started
+    /// from inside one must not hand its proxy on, while the person's own of the same names are theirs.
+    fn proxied(&self, env: &dyn Fn(&str) -> Option<String>) -> Vec<&'static str>;
+
+    /// What has a session keep its files in `config`.
+    fn config_env(&self, config: &Path) -> (String, String);
+
+    /// Whether a variable is one a session gives the processes it starts, by which another would be taken
+    /// for its child.
+    fn marks_child(&self, variable: &str) -> bool;
+
+    /// What its processes are called.
+    fn programs(&self) -> &'static [&'static str];
+
     /// What a sandbox gives it, with its state under `state`.
     fn needs(&self, state: &Path) -> Needs;
 
@@ -477,6 +491,20 @@ impl PartialEq for Keep {
     }
 }
 
+/// A change to a file in the home directory: its text now, empty for none, to its text after, or nothing.
+#[derive(Debug, Clone, Copy)]
+pub struct Edit {
+    pub file: &'static str,
+    pub edited: fn(now: &str) -> Option<String>,
+}
+
 pub trait Terminal: Send + Sync {
+    /// What goes before the person's own `args`, and the environment, for a session whose requests go
+    /// through the node: it cannot read its account's defaults, of which `model` is one, empty for none.
+    fn launch(&self, args: &[String], model: &str, env: &dyn Fn(&str) -> Option<String>) -> Invocation;
+
+    /// What marks its first-run setup done, which would ask how to sign in.
+    fn set_up(&self) -> Option<Edit>;
+
     fn keys(&self, intent: Intent, now: &View) -> Result<Keys, String>;
 }

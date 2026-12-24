@@ -25,6 +25,21 @@ pub const DUMMY_TOKEN: &str = "saarthi-proxied";
 /// What `ANTHROPIC_BASE_URL` holds: plain HTTP over the socket, the TLS done outside.
 pub const BASE_URL: &str = "http://api.anthropic.com";
 
+/// The variables that send its requests to the node ([`Harness::api_env`]).
+pub const TOKEN: &str = "CLAUDE_CODE_OAUTH_TOKEN";
+const API_SOCKET: &str = "ANTHROPIC_UNIX_SOCKET";
+const API_BASE: &str = "ANTHROPIC_BASE_URL";
+
+/// The name of a session's proxy socket, told apart by `id`.
+pub fn proxy_name(id: &str) -> String {
+    format!("claude-api-{id}.sock")
+}
+
+fn is_proxy(socket: &Path) -> bool {
+    let name = socket.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+    name.starts_with("claude-api-") && name.ends_with(".sock")
+}
+
 /// The permission modes it takes (EXP-20261209-m72qhj).
 pub const MODES: [&str; 5] = ["default", "acceptEdits", "plan", "auto", "bypassPermissions"];
 /// Those it can be started in: `manual` is what a running session calls `default`.
@@ -125,19 +140,46 @@ impl Harness for Claude {
 
     fn api_env(&self, socket: &Path) -> Vec<(String, String)> {
         [
-            ("CLAUDE_CODE_OAUTH_TOKEN", DUMMY_TOKEN.to_string()),
-            ("ANTHROPIC_UNIX_SOCKET", socket.to_string_lossy().into_owned()),
-            ("ANTHROPIC_BASE_URL", BASE_URL.to_string()),
+            (TOKEN, DUMMY_TOKEN.to_string()),
+            (API_SOCKET, socket.to_string_lossy().into_owned()),
+            (API_BASE, BASE_URL.to_string()),
         ]
         .map(|(k, v)| (k.to_string(), v))
         .into()
+    }
+
+    fn proxied(&self, env: &dyn Fn(&str) -> Option<String>) -> Vec<&'static str> {
+        let mut names = Vec::new();
+        if env(API_SOCKET).is_some_and(|s| is_proxy(Path::new(&s))) {
+            names.push(API_SOCKET);
+            if env(API_BASE).is_some_and(|v| v == BASE_URL) {
+                names.push(API_BASE);
+            }
+        }
+        if env(TOKEN).is_some_and(|v| v == DUMMY_TOKEN) {
+            names.push(TOKEN);
+        }
+        names
+    }
+
+    fn config_env(&self, config: &Path) -> (String, String) {
+        ("CLAUDE_CONFIG_DIR".into(), config.to_string_lossy().into_owned())
+    }
+
+    fn marks_child(&self, variable: &str) -> bool {
+        variable.starts_with("CLAUDE") || variable == "AI_AGENT"
+    }
+
+    /// The binary, or its Nix wrapper's target.
+    fn programs(&self) -> &'static [&'static str] {
+        &["claude", ".claude-wrapped"]
     }
 
     fn needs(&self, state: &Path) -> Needs {
         let s = |p: PathBuf| p.to_string_lossy().into_owned();
         Needs {
             env: vec![
-                ("CLAUDE_CONFIG_DIR".into(), s(state.join("claude"))),
+                self.config_env(&state.join("claude")),
                 // It ignores TMPDIR for its own files.
                 ("CLAUDE_CODE_TMPDIR".into(), s(state.join("tmp"))),
             ],
@@ -182,6 +224,21 @@ fn ask_prompt(tool: &str) -> String {
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    #[test]
+    fn only_what_the_node_gave_a_session_is_kept_from_the_next() {
+        let of = |vars: &[(&str, &str)]| {
+            let vars: Vec<(String, String)> = vars.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+            Claude.proxied(&|name| vars.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone()))
+        };
+        let ours = format!("/run/x/{}", proxy_name("0a1b"));
+        assert_eq!(
+            of(&[(API_SOCKET, &ours), (API_BASE, BASE_URL), (TOKEN, DUMMY_TOKEN)]),
+            [API_SOCKET, API_BASE, TOKEN]
+        );
+        assert!(of(&[(API_SOCKET, "/their/own.sock"), (API_BASE, BASE_URL), (TOKEN, "sk-theirs")]).is_empty());
+        assert!(Claude.marks_child("CLAUDECODE") && Claude.marks_child("AI_AGENT") && !Claude.marks_child("PATH"));
+    }
 
     #[test]
     fn a_launch_becomes_arguments_and_environment() {

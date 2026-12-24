@@ -246,6 +246,18 @@ impl Harness for Agent {
     fn api_env(&self, _: &Path) -> Vec<(String, String)> {
         Vec::new()
     }
+    fn proxied(&self, _: &dyn Fn(&str) -> Option<String>) -> Vec<&'static str> {
+        Vec::new()
+    }
+    fn config_env(&self, config: &Path) -> (String, String) {
+        ("AGENT_HOME".into(), config.to_string_lossy().into_owned())
+    }
+    fn marks_child(&self, _: &str) -> bool {
+        false
+    }
+    fn programs(&self) -> &'static [&'static str] {
+        &["agent"]
+    }
     fn needs(&self, _: &Path) -> Needs {
         Needs::default()
     }

@@ -4,8 +4,10 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
+use serde_json::Value;
+
 use super::{Claude, EFFORTS, defaults};
-use crate::{Intent, Keep, Keys, Question, Step, Terminal, View};
+use crate::{Edit, Intent, Invocation, Keep, Keys, Question, Step, Terminal, View};
 
 /// What Shift+Tab cycles through, in order; bypass is not in it unless the session was started with it
 /// (EXP-20261209-m72qhj).
@@ -25,6 +27,25 @@ fn press(keys: &str) -> Step {
 }
 
 impl Terminal for Claude {
+    /// It runs in auto unless the arguments choose a mode ([[EXP-20261114-d82rcz]]). The model is set beneath
+    /// `--model` and `/model` (ADR-0079, EXP-20261124-gfp268), and not over one the environment names.
+    fn launch(&self, args: &[String], model: &str, env: &dyn Fn(&str) -> Option<String>) -> Invocation {
+        let chosen = args.iter().any(|a| {
+            a.starts_with("--permission-mode=")
+                || ["--permission-mode", "--dangerously-skip-permissions", "--allow-dangerously-skip-permissions"]
+                    .contains(&a.as_str())
+        });
+        let auto = if chosen { Vec::new() } else { vec!["--permission-mode".into(), "auto".into()] };
+        let model = (!model.is_empty() && env(MODEL).is_none()).then(|| (MODEL.into(), model.into()));
+        Invocation { args: auto, env: model.into_iter().collect() }
+    }
+
+    /// Interactive claude asks for a theme and then how to sign in on a machine whose home was wiped, though
+    /// the account's token is in its environment. Headless sessions never ask.
+    fn set_up(&self) -> Option<Edit> {
+        Some(Edit { file: ".claude.json", edited: onboarded })
+    }
+
     fn keys(&self, intent: Intent, now: &View) -> Result<Keys, String> {
         Ok(match intent {
             Intent::Prompt(text) => Keys { steps: vec![Step::Submit(text.into())], ..Default::default() },
@@ -51,6 +72,15 @@ impl Terminal for Claude {
             },
         })
     }
+}
+
+const MODEL: &str = "ANTHROPIC_MODEL";
+
+fn onboarded(now: &str) -> Option<String> {
+    // One that claude would not read either is not ours to repair.
+    let mut doc: Value = serde_json::from_str(if now.is_empty() { "{}" } else { now }).ok()?;
+    let done = doc.as_object_mut()?.insert("hasCompletedOnboarding".into(), true.into());
+    if done == Some(Value::Bool(true)) { None } else { serde_json::to_string_pretty(&doc).ok() }
 }
 
 /// `/model`, an Enter after a pause, which takes "Switch model?" when Claude Code asks (after a first
@@ -181,6 +211,32 @@ mod tests {
             dialog(&asked(), &answers(&[("Pick a fruit", &["Apple"]), ("Pick colours", &["Teal"])])).unwrap_err();
         assert!(own_multi.contains("at its terminal"), "{own_multi}");
         assert!(dialog(&asked(), &answers(&[("Pick a fruit", &["a\nb"]), ("Pick colours", &["Red"])])).is_err());
+    }
+
+    #[test]
+    fn it_starts_in_auto_unless_its_arguments_choose_a_mode_and_on_the_model_the_person_s_own_leaves() {
+        let launch = |args: &[&str], env: Option<&str>| {
+            let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+            Claude.launch(&args, "opus", &|_| env.map(String::from))
+        };
+        for args in [&[][..], &["--resume", "abc"]] {
+            assert_eq!(launch(args, None).args, ["--permission-mode", "auto"]);
+        }
+        for chosen in ["--permission-mode", "--permission-mode=plan", "--dangerously-skip-permissions"] {
+            assert!(launch(&[chosen], None).args.is_empty(), "{chosen}");
+        }
+        assert_eq!(launch(&[], None).env, [(MODEL.to_string(), "opus".to_string())]);
+        assert!(launch(&[], Some("sonnet")).env.is_empty());
+    }
+
+    #[test]
+    fn first_run_setup_is_marked_done_and_the_rest_kept() {
+        let read = |now: &str| onboarded(now).map(|t| serde_json::from_str::<Value>(&t).unwrap());
+        assert_eq!(read(""), Some(json!({"hasCompletedOnboarding": true})));
+        let half = r#"{"projects": {"/w": {}}, "hasCompletedOnboarding": false}"#;
+        assert_eq!(read(half), Some(json!({"projects": {"/w": {}}, "hasCompletedOnboarding": true})));
+        assert_eq!(read(r#"{"hasCompletedOnboarding": true}"#), None);
+        assert_eq!(read("not json"), None);
     }
 
     #[test]

@@ -8,6 +8,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize, native_pty_system};
+use saarthi_harness::Harness;
+use saarthi_harness::claude::Claude;
 use saarthi_proto::shells::v1::shells_server::{Shells, ShellsServer};
 use saarthi_proto::shells::v1::{
     AttachIn, AttachOut, Attached, KillRequest, KillResponse, ListRequest, ListResponse, Open, Resize,
@@ -143,10 +145,10 @@ impl Holder {
         }
         cmd.env("TERM", "xterm-256color");
         cmd.env("COLORTERM", "truecolor");
-        // Nothing of a Claude session the holder was started from leaks into the shell.
+        // Nothing of a session the holder was started from leaks into the shell.
         for (name, _) in std::env::vars_os() {
             let name = name.to_string_lossy();
-            if name.starts_with("CLAUDE") || name == "AI_AGENT" {
+            if Claude.marks_child(&name) {
                 cmd.env_remove(name.as_ref());
             }
         }

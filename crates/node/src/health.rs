@@ -5,14 +5,13 @@
 
 use std::path::{Path, PathBuf};
 
+use saarthi_harness::Harness;
+use saarthi_harness::claude::Claude;
 use saarthi_proto::event::v1::{HealthSample, Metric};
 use serde_json::Value;
 use sysinfo::{Disks, Networks, ProcessRefreshKind, ProcessesToUpdate, System};
 
 use crate::outbox::now_ms;
-
-/// Process names of Claude Code: the binary, or its Nix wrapper's target.
-const CLAUDE_NAMES: [&str; 2] = ["claude", ".claude-wrapped"];
 
 pub struct Sampler {
     system: System,
@@ -66,7 +65,8 @@ impl Sampler {
         put("net.rx_bytes", rx as f64);
         put("net.tx_bytes", tx as f64);
 
-        let claude = self.system.processes().values().filter(|p| CLAUDE_NAMES.iter().any(|n| p.name() == *n)).count();
+        let ours = |p: &sysinfo::Process| Claude.programs().iter().any(|n| p.name() == *n);
+        let claude = self.system.processes().values().filter(|p| ours(p)).count();
         put("claude.processes", claude as f64);
 
         for (name, value) in gpu::sample() {

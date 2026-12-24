@@ -804,15 +804,15 @@ impl Spawner {
             }
             None => {
                 // Not one the node itself was started with, nor a proxy it inherited.
-                command.env_remove("CLAUDE_CODE_OAUTH_TOKEN");
-                for name in crate::claude_api::inherited() {
+                command.env_remove(saarthi_harness::claude::TOKEN);
+                for name in self.sessions.harness().proxied(&|name| std::env::var(name).ok()) {
                     command.env_remove(name);
                 }
                 None
             }
         };
         if let Some(own) = &self.contained.own_claude {
-            command.env("CLAUDE_CONFIG_DIR", own);
+            command.envs([self.sessions.harness().config_env(own)]);
         }
         let mut child = command
             .arg("-l")
