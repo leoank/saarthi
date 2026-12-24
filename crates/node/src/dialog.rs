@@ -16,9 +16,9 @@ use serde_json::Value;
 /// answered or forgotten.
 const TAIL_BYTES: u64 = 4 << 20;
 
-/// The questions of the transcript's last AskUserQuestion that has no result yet, as its
-/// input names them; None when every question asked has been answered.
-pub fn open_question(transcript: &Path) -> Option<Value> {
+/// The id and the questions of the transcript's last AskUserQuestion that has no result yet, as
+/// its input names them; None when every question asked has been answered.
+pub fn open_question(transcript: &Path) -> Option<(String, Value)> {
     let mut f = std::fs::File::open(transcript).ok()?;
     let len = f.metadata().ok()?.len();
     f.seek(SeekFrom::Start(len.saturating_sub(TAIL_BYTES))).ok()?;
@@ -39,7 +39,7 @@ pub fn open_question(transcript: &Path) -> Option<Value> {
             }
         }
     }
-    open.map(|(_, q)| q)
+    open
 }
 
 /// The keys that give `answers` (question text to the picked labels, or one answer in the
@@ -134,6 +134,7 @@ mod tests {
         std::fs::write(&path, format!("{}\n{}\n", ask("a", "first"), result("a"))).unwrap();
         assert_eq!(open_question(&path), None, "answered");
         std::fs::write(&path, format!("{}\n{}\n{}\n", ask("a", "first"), result("a"), ask("b", "second"))).unwrap();
-        assert_eq!(open_question(&path).unwrap()[0]["question"], "second");
+        let (id, questions) = open_question(&path).unwrap();
+        assert_eq!((id.as_str(), questions[0]["question"].as_str()), ("b", Some("second")));
     }
 }

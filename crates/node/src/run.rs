@@ -14,16 +14,10 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result};
 use portable_pty::{CommandBuilder, PtySize, native_pty_system};
 
-use crate::wrapper::{FromWrapper, ToWrapper, TokenReply};
+use crate::wrapper::{
+    AFTER_CLEAR, AFTER_ESCAPE, BEFORE_ENTER, BETWEEN_KEYS, FromWrapper, MOST_TIMES, ToWrapper, TokenReply,
+};
 
-/// The interrupt sequence that EXP-20261016-rq1403 found to work: Escape stops the turn, Claude Code
-/// then refills the input box with the interrupted prompt, Ctrl-U empties it, and a
-/// follow-up prompt is typed and submitted. The pauses let the TUI settle between steps.
-const AFTER_ESCAPE: Duration = Duration::from_secs(2);
-const AFTER_CLEAR: Duration = Duration::from_secs(1);
-const BEFORE_ENTER: Duration = Duration::from_secs(1);
-/// Between keys typed in a row, so Claude Code redraws after each.
-const BETWEEN_KEYS: Duration = Duration::from_millis(400);
 /// Keystroke notices are rate-limited; one per burst of typing is enough.
 const KEYSTROKE_EVERY: Duration = Duration::from_millis(250);
 /// How long a killed process gets between SIGTERM and SIGKILL.
@@ -364,7 +358,7 @@ fn follow_commands(stream: UnixStream, writer: &Writer, pid: u32, claude_token: 
                 let _ = w.write_all(b"\r").and_then(|()| w.flush());
             }
             Ok(ToWrapper::Keys { keys, times }) => {
-                for _ in 0..times.min(8) {
+                for _ in 0..times.min(MOST_TIMES) {
                     let mut w = writer.lock().unwrap();
                     let _ = w.write_all(keys.as_bytes()).and_then(|()| w.flush());
                     drop(w);

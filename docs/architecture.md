@@ -133,10 +133,13 @@ node finds the hub gone, a session with a terminal is let go and not held again 
 is back; a spawned one waits, having nowhere else to ask. A hub that closes the link is found
 gone at once, one that vanishes by the link's pings, within 25 s.
 
-**At a dialog** nothing is typed but its answer: a prompt, a mode or a model switched is refused,
-since claude takes the keys for the answer ([[EXP-20261224-rb1yjt]]): `1` lets a call run, and an
-Enter picks a question's first option. The node looks at the requests it holds and at claude's
-registry entry as it types; a dialog that opens in the milliseconds after cannot be seen. A
+**At a dialog** nothing is typed but its answer: a prompt, a mode or a model switched is
+refused, since claude takes the keys for the answer ([[EXP-20261224-rb1yjt]]): `1` lets a call
+run, and an Enter picks a question's first option. An answer is typed once, and each of its keys
+only while its own question waits: a question alone takes its pick at once, and the next dialog
+would take what follows. A terminal is typed at in turns, one after the other: the node keeps
+the time a wrapper needs for what it was given, looks at the requests it holds and at claude's
+registry entry, and types. A dialog that opens in the milliseconds after cannot be seen. A
 queued prompt waits, and an interrupt refuses the dialog before the prompt that comes with it.
 
 **Prompts that wait** (ADR-0062). A prompt sent with `queue` to a busy session stays in the

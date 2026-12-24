@@ -464,9 +464,8 @@ pub(crate) async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path:
             let now = sessions.permission_mode(id).await;
             match presses(&now, &m.mode) {
                 Ok(0) => Ok(String::new()),
-                Ok(_) if wrappers.dialog(id).await.is_some() => Err(crate::wrapper::AT_DIALOG.into()),
                 Ok(times) => wrappers
-                    .command(id, ToWrapper::Keys { keys: SHIFT_TAB.into(), times })
+                    .type_no_answer(id, ToWrapper::Keys { keys: SHIFT_TAB.into(), times })
                     .await
                     .map(|()| "switching at its terminal: its next prompt confirms the mode".into()),
                 Err(e) => Err(e),
@@ -712,7 +711,7 @@ pub async fn type_switch(
     }
     let one_at_a_time = SWITCHING.lock().await;
     let mut defaults = crate::defaults::Switch::begin(settings, &model, &effort);
-    type_part(wrappers.type_prompt(&id, &first)).await?;
+    type_part(wrappers.type_no_answer(&id, ToWrapper::Prompt { text: first })).await?;
     tokio::spawn(async move {
         let _one_at_a_time = one_at_a_time;
         let mut typed = Ok(());
@@ -727,7 +726,9 @@ pub async fn type_switch(
             };
             if typed.is_ok() && !effort.is_empty() {
                 defaults.pause(TYPED_SWITCH_PAUSE).await;
-                typed = type_part(wrappers.type_prompt(&id, &format!("/effort {effort}"))).await;
+                typed =
+                    type_part(wrappers.type_no_answer(&id, ToWrapper::Prompt { text: format!("/effort {effort}") }))
+                        .await;
             }
         }
         defaults.pause(TYPED_SWITCH_PAUSE).await;
@@ -775,7 +776,7 @@ pub async fn deliver(
         spawner.prompt(id, text).await.map(|()| String::new())
     } else if sessions.is_wrapped(id).await {
         // Typed at the terminal, so Claude sees the person's own prompt (ADR-0027).
-        wrappers.type_prompt(id, text).await.map(|()| String::new())
+        wrappers.type_no_answer(id, ToWrapper::Prompt { text: text.into() }).await.map(|()| String::new())
     } else {
         prompt(sessions, id, text).await
     }
@@ -819,16 +820,34 @@ async fn answer_question(
         return Err("its question waits at its terminal: only a session under saarthi run can be answered from here once the node no longer holds it".into());
     }
     let path = sessions.transcript_path(id).await.ok_or("its transcript is not known")?;
-    let questions = tokio::task::spawn_blocking(move || crate::dialog::open_question(&path))
-        .await
-        .ok()
-        .flatten()
-        .ok_or("it has no question waiting")?;
+    let open = || {
+        let path = path.clone();
+        async { tokio::task::spawn_blocking(move || crate::dialog::open_question(&path)).await.ok().flatten() }
+    };
+    let mut turn = wrappers.turn(id).await?;
+    let (call, questions) = open().await.ok_or("it has no question waiting")?;
     let picks = answers.answers.into_iter().map(|(q, v)| (q, v.values)).collect();
     let keys = crate::dialog::keys(&questions, &picks)?;
-    // One step at a time: the wrapper pauses after each, so the dialog draws between them.
-    for k in keys {
-        wrappers.command(id, ToWrapper::Keys { keys: k, times: 1 }).await?;
+    if !wrappers.asks(id).await {
+        return Err("its question is not what waits at its terminal now".into());
+    }
+    if !turn.answers(&call) {
+        return Err("its question was answered from here already: if it still waits, answer it at its terminal".into());
+    }
+    for (n, k) in keys.into_iter().enumerate() {
+        // A question by itself takes its pick at once, and the Enter that hands several in would meet
+        // whatever came next.
+        turn.typed().await;
+        if n > 0 {
+            let waits = wrappers.asks(id).await;
+            if open().await.is_none_or(|(id, _)| id != call) {
+                break;
+            }
+            if !waits {
+                return Err("its question went from its terminal before the answer was typed whole".into());
+            }
+        }
+        wrappers.type_in(&mut turn, ToWrapper::Keys { keys: k, times: 1 }).await?;
     }
     Ok("typed into its terminal's dialog".into())
 }
