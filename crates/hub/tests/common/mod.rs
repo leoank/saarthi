@@ -278,7 +278,7 @@ async fn start_node_full(
         hub,
         token: token.to_string(),
         name: "test-node".to_string(),
-        buffer_cap: 10_000,
+        buffer_cap: 100_000,
         terminal: Some("/bin/sh".into()),
         shells: shells.clone(),
     };

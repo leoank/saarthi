@@ -130,7 +130,10 @@ facts come from hooks and the transcript, and the PTY is only a channel for inpu
   numbers them from the clock so a node restart never reuses a seq (ADR-0019). The
   registration carries the live sessions and the requests still held. Everything that is
   not an event (a command's answer, a session's state, a request) goes ahead of the events
-  still queued, so a backlog never keeps the hub waiting for an answer.
+  still queued, so a backlog never keeps the hub waiting for an answer. The hub's commands
+  run one at a time, in the order it sent them, on a task beside the stream: a slow one holds
+  up the commands behind it and nothing else, and one taken is carried out though the link
+  drops. A usage probe, which takes a model turn, runs apart from them.
 - **Spawner (phase 2, ADR-0034).** Starts headless sessions (`claude -p` with stream-json
   input and output, through the user's login shell for a terminal's PATH) in a directory
   under one of the node's `--spawn-root`s (created first when the spawn asks, ADR-0035),

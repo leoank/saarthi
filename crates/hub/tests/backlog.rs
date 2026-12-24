@@ -9,14 +9,14 @@ mod common;
 use std::sync::Arc;
 use std::time::Duration;
 
-use common::HubProc;
+use common::{HubProc, start_node};
 use saarthi_hub::db::Db;
 use saarthi_node::link;
 use saarthi_node::outbox::Outbox;
 use saarthi_node::pending::Pending;
 use saarthi_node::sessions::Sessions;
 use saarthi_proto::control::v1::control_service_client::ControlServiceClient;
-use saarthi_proto::control::v1::{ListNodesRequest, ListSessionsRequest, WatchRequest, update};
+use saarthi_proto::control::v1::{ListNodesRequest, ListSessionsRequest, ListShellsRequest, SetKeepAwakeRequest, WatchRequest, update};
 use saarthi_proto::event::v1::EventSource;
 
 const EVENTS: usize = 30_000;
@@ -205,4 +205,88 @@ async fn a_session_overtakes_a_backlog_of_events() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     panic!("the session never reached the hub");
+}
+
+/// The hub's id of its one node, once linked.
+async fn linked(c: &mut ControlServiceClient<tonic::transport::Channel>) -> String {
+    loop {
+        let nodes = c.list_nodes(req(ListNodesRequest {})).await.unwrap().into_inner().nodes;
+        if let Some(n) = nodes.into_iter().find(|n| n.connected) {
+            return n.id;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+/// A command's answer overtakes the backlog too, one the link carries out itself as much as a
+/// probe's: behind fifty thousand events it comes within a second.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_command_is_answered_within_a_second_behind_a_backlog() {
+    const QUEUED: usize = 50_000;
+    let dir = tempfile::tempdir().unwrap();
+    let addr = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().to_string();
+    let node = start_node(&addr, "t-node", &dir.path().join(".claude"), Duration::from_secs(5)).await;
+    let pad = "x".repeat(1_000);
+    for i in 0..QUEUED {
+        node.outbox.line("s1", EventSource::Transcript, "user", format!(r#"{{"type":"user","uuid":"u{i}","pad":"{pad}"}}"#), format!("u{i}")).await;
+    }
+    let db_path = dir.path().join("hub.db");
+    let (hub, _) = HubProc::start(&db_path, &addr);
+    let mut c = ControlServiceClient::connect(format!("http://{addr}")).await.unwrap();
+    let node_id = linked(&mut c).await;
+    let asked = std::time::Instant::now();
+    let r = c.set_keep_awake(req(SetKeepAwakeRequest { node_id, on: false })).await;
+    let took = asked.elapsed();
+    let pool = sqlx::SqlitePool::connect(&format!("sqlite://{}", db_path.display())).await.unwrap();
+    let stored: i64 = sqlx::query_scalar("SELECT count(*) FROM events").fetch_one(&pool).await.unwrap();
+    assert!(r.unwrap().into_inner().ok);
+    assert!(took < Duration::from_secs(1), "answered after {took:?}, with {stored} of {QUEUED} events stored");
+    assert!((stored as usize) < QUEUED, "nothing was queued any more");
+    hub.stop();
+}
+
+/// A command that takes its time holds up the commands behind it, which run in the order the
+/// hub sent them, and nothing else: the node's events, more than its outbox holds, go on.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_slow_command_keeps_the_order_and_does_not_stop_the_link() {
+    const EVENTS: usize = 3_000;
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("hub.db");
+    let (hub, addr) = HubProc::start(&db_path, "127.0.0.1:0");
+    let node = start_node(&addr, "t-node", &dir.path().join(".claude"), Duration::from_secs(5)).await;
+    let mut c = ControlServiceClient::connect(format!("http://{addr}")).await.unwrap();
+    let node_id = linked(&mut c).await;
+    // A shell holder that takes the call and says nothing, in the place of the node's.
+    while !node.shells.exists() {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    std::fs::remove_file(&node.shells).unwrap();
+    let silent = tokio::net::UnixListener::bind(&node.shells).unwrap();
+
+    let slow = tokio::spawn({
+        let (mut c, node_id) = (c.clone(), node_id.clone());
+        async move { c.list_shells(req(ListShellsRequest { node_id })).await }
+    });
+    let (held, _) = silent.accept().await.unwrap();
+    let next = tokio::spawn({
+        let (mut c, node_id) = (c.clone(), node_id.clone());
+        async move { c.set_keep_awake(req(SetKeepAwakeRequest { node_id, on: false })).await }
+    });
+
+    let pool = sqlx::SqlitePool::connect(&format!("sqlite://{}", db_path.display())).await.unwrap();
+    let flows = async {
+        for i in 0..EVENTS {
+            node.outbox.line("s1", EventSource::Transcript, "user", format!(r#"{{"type":"user","uuid":"u{i}"}}"#), format!("u{i}")).await;
+        }
+        while sqlx::query_scalar::<_, i64>("SELECT count(*) FROM events").fetch_one(&pool).await.unwrap() < EVENTS as i64 {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(10), flows).await.expect("the link stood still while a command ran");
+    assert!(!slow.is_finished(), "the holder answered");
+    assert!(!next.is_finished(), "a command overtook the one before it");
+    drop((held, silent));
+    slow.await.unwrap().unwrap_err();
+    assert!(next.await.unwrap().unwrap().into_inner().ok);
+    hub.stop();
 }
