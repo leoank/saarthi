@@ -80,7 +80,7 @@ pub(super) fn recorded_memory(line: &str) -> Option<String> {
 }
 
 /// `text` with every path of `moves` replaced where it stands as a whole path: followed by
-/// `/`, the end, or a character a path does not go on with (a quote, a space, a colon). In one
+/// `/`, the end, or a character a path does not go on with (a quote, a space, a full stop). In one
 /// pass, the longest path that stands at a place winning, so what was moved is not moved again.
 fn rewrite(text: &str, moves: &[(String, String)]) -> String {
     let mut out = String::with_capacity(text.len());
@@ -94,7 +94,9 @@ fn rewrite(text: &str, moves: &[(String, String)]) -> String {
     {
         let (from, to) = &moves[i];
         let end = start + from.len();
-        if text[end..].chars().next().is_none_or(|c| !(c.is_alphanumeric() || c == '-' || c == '_' || c == '.')) {
+        // A dot is of the path when it goes on after it; else it ends a sentence.
+        let next_char = text[end..].trim_start_matches('.').chars().next();
+        if next_char.is_none_or(|c| !(c.is_alphanumeric() || c == '-' || c == '_')) {
             out.push_str(&text[done..start]);
             out.push_str(to);
             done = end;
@@ -265,6 +267,15 @@ mod tests {
         assert_eq!(
             rewrite(line, &m),
             r#"{"cwd":"/home/ank/src/app","file":"/home/ank/src/app/src/x.rs","o":"/home/ank/workspace/apple","h":"/home/ank/.claude/x","d":"/Users/ankur"}"#
+        );
+        // ends of sentences, and names that only begin like it
+        assert_eq!(
+            rewrite("I'm in /Users/ank/workspace/app. Home is /Users/ank... /Users/ank/workspace/app.", &m),
+            "I'm in /home/ank/src/app. Home is /home/ank... /home/ank/src/app."
+        );
+        assert_eq!(
+            rewrite("/Users/ank/workspace/app.git /Users/ank/workspace/app..bak", &m),
+            "/home/ank/workspace/app.git /home/ank/workspace/app..bak"
         );
         // a temporary directory's two spellings
         let m = moves("/private/var/folders/x/a", "/tmp/b", "", "");
