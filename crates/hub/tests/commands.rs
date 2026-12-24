@@ -204,3 +204,71 @@ async fn an_answer_made_while_the_link_is_down_arrives_on_the_next() {
     assert_eq!(e.code(), tonic::Code::FailedPrecondition, "{e:?}");
     hub.stop();
 }
+
+/// A fork whose node takes longer than an ordinary command to fetch the conversation is waited
+/// for, and answered with the new session.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fork_that_fetches_for_long_is_waited_for() {
+    const FETCH: Duration = Duration::from_secs(17);
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let (log, fake) = (root.join("log"), root.join("claude"));
+    std::fs::write(&fake, NO_ANSWERS.replace("LOG", &format!("'{}'", log.display()))).unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let (work, claude) = (root.join("work"), root.join(".claude"));
+    std::fs::create_dir_all(&work).unwrap();
+    let (hub, addr) = HubProc::start(&root.join("hub.db"), "127.0.0.1:0");
+    // The node's link is its first connection; what it fetches comes over the next.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let through = listener.local_addr().unwrap().to_string();
+    tokio::spawn({
+        let addr = addr.clone();
+        async move {
+            let mut delay = Duration::ZERO;
+            loop {
+                let (mut from, _) = listener.accept().await.unwrap();
+                let addr = addr.clone();
+                tokio::spawn(async move {
+                    tokio::time::sleep(delay).await;
+                    let mut to = tokio::net::TcpStream::connect(addr).await.unwrap();
+                    let _ = tokio::io::copy_bidirectional(&mut from, &mut to).await;
+                });
+                delay = FETCH;
+            }
+        }
+    });
+    let _node = start_spawning_node(
+        &through,
+        "t-node",
+        &claude,
+        HOLD,
+        &fake.to_string_lossy(),
+        std::slice::from_ref(&work),
+        Default::default(),
+    )
+    .await;
+    let mut c = ControlServiceClient::connect(format!("http://{addr}")).await.unwrap();
+    let node_id = linked(&mut c).await;
+    let cwd = work.to_string_lossy().into_owned();
+    let spawn = SpawnRequest { node_id: node_id.clone(), cwd: cwd.clone(), ..Default::default() };
+    let session_id = c.spawn(req(spawn)).await.unwrap().into_inner().session_id;
+    let transcript = saarthi_node::sessions::transcript_path(&claude, &cwd, &session_id);
+    std::fs::create_dir_all(transcript.parent().unwrap()).unwrap();
+    let line = serde_json::json!({"type": "user", "uuid": "u1", "parentUuid": null, "cwd": cwd,
+        "sessionId": session_id, "message": {"role": "user", "content": "hello"}});
+    std::fs::write(&transcript, format!("{line}\n")).unwrap();
+
+    let asked = Instant::now();
+    let fork = ForkRequest {
+        node_id: node_id.clone(),
+        session_id,
+        to_node_id: node_id,
+        cwd,
+        prompt: "FORKED".into(),
+        ..Default::default()
+    };
+    let r = c.fork(req(fork)).await.expect("the fork went on after the hub gave up on it").into_inner();
+    assert!(r.ok && !r.session_id.is_empty(), "{r:?}");
+    assert!(asked.elapsed() >= FETCH, "the fetch was not slow: {:?}", asked.elapsed());
+    hub.stop();
+}

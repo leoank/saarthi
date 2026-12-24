@@ -14,6 +14,10 @@ use tonic::{Request, Response, Status, Streaming};
 
 use crate::link::HubAddr;
 
+/// How long a session's transcript may take to come from the hub, which waits a minute longer for what
+/// the node does with it (`CARRY_TIMEOUT` in its `live.rs`).
+const FETCH_WAIT: std::time::Duration = std::time::Duration::from_secs(3 * 60);
+
 pub struct HubClient {
     pub(crate) addr: HubAddr,
     token: String,
@@ -92,6 +96,11 @@ impl HubClient {
     /// A session's transcript lines as the hub kept them, in order: another node's for a fork the hub
     /// sent this one (ADR-0087), or, with `node_id` empty, this node's own.
     pub async fn transcript_of(&self, node_id: &str, session_id: &str) -> Answer<Vec<String>> {
+        let fetched = tokio::time::timeout(FETCH_WAIT, self.fetch_transcript(node_id, session_id)).await;
+        fetched.unwrap_or_else(|_| Err(format!("it was not all here after {} s", FETCH_WAIT.as_secs())))
+    }
+
+    async fn fetch_transcript(&self, node_id: &str, session_id: &str) -> Answer<Vec<String>> {
         let request = SessionTranscriptRequest { session_id: session_id.into(), node_id: node_id.into() };
         // A transcript line can be large (a screenshot, a whole file): no part limit here.
         let mut client = self.client().await?.max_decoding_message_size(usize::MAX);

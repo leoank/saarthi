@@ -13,10 +13,16 @@ use saarthi_proto::node::v1::{
     ServiceRequestHead, TerminalIn, TerminalOut, command, hub_message,
 };
 use tokio::sync::{Mutex, broadcast, mpsc, oneshot};
+use tokio::time::Instant;
 use tonic::Status;
 
 /// How long a client waits for a node to act on a command.
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// The same for a fork or a resume, whose node may have the whole conversation to fetch first
+/// (422 MB is the largest seen). The node gives that up after three minutes (`FETCH_WAIT` in its
+/// `hub_client.rs`), before it starts anything, so its answer comes first.
+pub const CARRY_TIMEOUT: Duration = Duration::from_secs(4 * 60);
 
 /// How long a service request waits for the node to dial its stream back (ADR-0052).
 const SERVICE_DIAL_TIMEOUT: Duration = Duration::from_secs(20);
@@ -314,7 +320,8 @@ impl Live {
         self.command_within(node_id, session_id, action, COMMAND_TIMEOUT).await
     }
 
-    /// The same, waiting up to `timeout`: a usage probe takes a model turn.
+    /// The same, waiting up to `timeout`: a usage probe takes a model turn, a fork fetches a
+    /// conversation. A node found away at one of the looks between is not waited for longer.
     pub async fn command_within(
         &self,
         node_id: &str,
@@ -333,14 +340,31 @@ impl Live {
         let sent = tx.send(Ok(HubMessage { body: Some(hub_message::Body::Command(cmd)) })).await;
         let outcome = match sent {
             Err(_) => Err(Status::unavailable("the node went away")),
-            Ok(()) => match tokio::time::timeout(timeout, result).await {
-                Ok(Ok(result)) => Ok(result),
-                Ok(Err(_)) => Err(Status::unavailable("the node went away")),
-                Err(_) => Err(Status::deadline_exceeded("the node did not answer in time")),
-            },
+            Ok(()) => self.answer(node_id, result, timeout).await,
         };
         self.waiting.lock().await.remove(&id);
         outcome
+    }
+
+    async fn answer(
+        &self,
+        node_id: &str,
+        mut result: oneshot::Receiver<CommandResult>,
+        timeout: Duration,
+    ) -> Result<CommandResult, Status> {
+        let until = Instant::now() + timeout;
+        loop {
+            let look = until.min(Instant::now() + COMMAND_TIMEOUT);
+            match tokio::time::timeout_at(look, &mut result).await {
+                Ok(result) => return result.map_err(|_| Status::unavailable("the node went away")),
+                Err(_) if look < until && self.nodes.lock().await.contains_key(node_id) => {}
+                Err(_) => {
+                    return Err(Status::deadline_exceeded(
+                        "the node did not answer in time; it may have been done all the same, so look before you ask again",
+                    ));
+                }
+            }
+        }
     }
 
     /// Hands a node's answer to the client waiting for it.
