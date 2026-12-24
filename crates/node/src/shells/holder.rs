@@ -19,7 +19,7 @@ use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
 use tonic::{Request, Response, Status, Streaming};
 
-use super::{connect, vt};
+use super::vt;
 
 /// Scrollback each shell keeps, in lines (ADR-0078).
 pub const SCROLLBACK: usize = 10_000;
@@ -275,18 +275,10 @@ impl Shells for Service {
 /// socket from an earlier holder replaced, a live one left alone (it is an error to start
 /// a second).
 pub async fn serve(socket: &Path) -> anyhow::Result<()> {
-    if let Some(dir) = socket.parent() {
-        std::fs::create_dir_all(dir)?;
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
-    }
-    if socket.exists() {
-        if connect(socket).await.is_ok() {
-            anyhow::bail!("a shell holder already listens on {}", socket.display());
-        }
-        std::fs::remove_file(socket)?;
-    }
-    let listener = tokio::net::UnixListener::bind(socket)?;
+    let listener = crate::sockets::bind_private(socket).map_err(|e| match e.kind() {
+        std::io::ErrorKind::AddrInUse => anyhow::anyhow!("a shell holder already listens on {}", socket.display()),
+        _ => e.into(),
+    })?;
     tracing::info!(socket = %socket.display(), "holding shells");
     tonic::transport::Server::builder()
         .add_service(ShellsServer::new(Service(Holder::new())))

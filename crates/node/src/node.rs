@@ -53,10 +53,6 @@ pub const HOOK_TIMEOUT_SECS: u32 = 600;
 #[cfg(feature = "tailnet")]
 const TAILNET_RETRY: Duration = Duration::from_secs(30);
 
-/// The most bytes a unix socket's path may have, its NUL not counted: 104 bytes of
-/// `sun_path` on macOS, 108 on Linux.
-const SOCKET_PATH_MAX: usize = if cfg!(target_os = "macos") { 103 } else { 107 };
-
 /// The hub a node links to: [`Hub::direct`], then its fields as wanted.
 #[non_exhaustive]
 pub struct Hub {
@@ -222,7 +218,7 @@ impl Node {
             .chain(api_dir.iter().map(|d| d.join(crate::claude_api::socket_name())))
             .max_by_key(|p| p.as_os_str().len())
             .expect("not empty");
-        check_socket_path(&longest)?;
+        crate::sockets::fits(&longest)?;
 
         let claude_dir = match &opts.machine {
             Some(m) => m.claude_dir.clone(),
@@ -385,8 +381,7 @@ impl Node {
             if let Some(dir) = hook_socket.parent() {
                 std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
             }
-            let _ = std::fs::remove_file(&hook_socket);
-            let listener = tokio::net::UnixListener::bind(&hook_socket)
+            let listener = crate::sockets::bind(&hook_socket)
                 .with_context(|| format!("binding the hook socket {}", hook_socket.display()))?;
             tracing::info!(socket = %hook_socket.display(), "hooks of sandboxed sessions");
             let app = hooks::router(outbox.clone(), sessions.clone(), hold);
@@ -482,17 +477,6 @@ async fn lock(state: &Path) -> Result<std::fs::File> {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     Ok(file)
-}
-
-fn check_socket_path(path: &Path) -> Result<()> {
-    let len = path.as_os_str().len();
-    if len > SOCKET_PATH_MAX {
-        bail!(
-            "{}: a socket's path would be {len} bytes, and {SOCKET_PATH_MAX} is the most this system takes; choose a shorter state directory",
-            path.display()
-        );
-    }
-    Ok(())
 }
 
 /// Makes an embedded node's Claude config directory: the user's files it was told to link,

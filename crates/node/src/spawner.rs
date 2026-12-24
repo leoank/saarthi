@@ -836,9 +836,7 @@ impl Spawner {
     fn api_socket(&self) -> std::io::Result<PathBuf> {
         match &self.contained.api_dir {
             Some(dir) => {
-                use std::os::unix::fs::PermissionsExt;
-                std::fs::create_dir_all(dir)?;
-                std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
+                crate::sockets::private_dir(dir)?;
                 Ok(dir.join(crate::claude_api::socket_name()))
             }
             None => crate::claude_api::host_socket(),

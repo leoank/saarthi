@@ -29,6 +29,7 @@ pub mod services;
 pub mod sessions;
 pub mod shells;
 pub mod sink;
+pub mod sockets;
 pub mod spawner;
 pub mod tasks;
 pub mod terminal;

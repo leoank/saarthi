@@ -33,12 +33,7 @@ pub fn state_dir() -> Result<PathBuf> {
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")))
         .context("HOME is not set")?;
     let dir = base.join("saarthi").join("cli");
-    std::fs::create_dir_all(&dir).with_context(|| format!("making {}", dir.display()))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))?;
-    }
+    saarthi_node::sockets::private_dir(&dir).with_context(|| format!("making {}", dir.display()))?;
     Ok(dir)
 }
 
@@ -96,8 +91,8 @@ pub async fn serve(authkey_file: Option<PathBuf>) -> Result<()> {
     .await
     .context("joining the hub's tailnet")?;
     let socket = dir.join("agent.sock");
-    let _ = std::fs::remove_file(&socket);
-    let listener = UnixListener::bind(&socket).with_context(|| format!("listening on {}", socket.display()))?;
+    let listener =
+        saarthi_node::sockets::bind(&socket).with_context(|| format!("listening on {}", socket.display()))?;
     tracing::info!(socket = %socket.display(), ips = %tailnet.ips(), "the agent is up");
     let open = Arc::new(AtomicUsize::new(0));
     let mut last = Instant::now();

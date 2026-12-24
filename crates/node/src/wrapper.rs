@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use saarthi_harness::fact::{Body, Mark, Reason};
 use saarthi_proto::event::v1::{EventSource, ReleaseReason};
 use serde::{Deserialize, Serialize};
@@ -246,15 +246,13 @@ impl Wrappers {
     /// another node still answers on is left to it, as an error: replacing it would leave that
     /// node running with no socket a `saarthi run` can reach (EXP-20261126-f3e5v3).
     pub fn bind(path: &Path) -> Result<UnixListener> {
-        use std::os::unix::fs::PermissionsExt;
-        let dir = path.parent().context("the wrapper socket needs a directory")?;
-        std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
-        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
-        if std::os::unix::net::UnixStream::connect(path).is_ok() {
-            anyhow::bail!("{}: another node answers there; give this one its own --wrapper-socket", path.display());
-        }
-        let _ = std::fs::remove_file(path);
-        UnixListener::bind(path).with_context(|| format!("binding {}", path.display()))
+        crate::sockets::bind_private(path).map_err(|e| match e.kind() {
+            std::io::ErrorKind::AddrInUse => anyhow::anyhow!(
+                "{}: another node answers there; give this one its own --wrapper-socket",
+                path.display()
+            ),
+            _ => anyhow::Error::from(e).context(format!("binding {}", path.display())),
+        })
     }
 
     pub async fn serve(self: Arc<Self>, listener: UnixListener) {

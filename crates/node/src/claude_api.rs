@@ -48,10 +48,8 @@ pub fn host_socket_dir() -> PathBuf {
 /// Makes [`host_socket_dir`] if missing, for this user only; the node does at start, so a
 /// sandbox can be denied it.
 pub fn make_host_socket_dir() -> std::io::Result<PathBuf> {
-    use std::os::unix::fs::PermissionsExt;
     let dir = host_socket_dir();
-    std::fs::create_dir_all(&dir)?;
-    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))?;
+    crate::sockets::private_dir(&dir)?;
     Ok(dir)
 }
 
@@ -106,13 +104,6 @@ impl Proxy {
     /// Serves on a new socket at `path` (any stale file there is replaced), sending every
     /// request to `upstream`. Needs a tokio runtime.
     pub fn start(path: &Path, upstream: Upstream) -> std::io::Result<Proxy> {
-        // The usual limit for a unix socket path is 104 bytes, its terminator included.
-        if path.as_os_str().len() > 103 {
-            return Err(std::io::Error::other(format!(
-                "the socket path {} is too long for a unix socket; use a shorter state_dir",
-                path.display()
-            )));
-        }
         let route = match upstream {
             Upstream::Hub { api, name } => Route::Hub { api, name: Arc::new(std::sync::RwLock::new(name)) },
             #[cfg(feature = "sandbox")]
@@ -130,8 +121,7 @@ impl Proxy {
             #[cfg(feature = "sandbox")]
             Route::Direct { .. } => None,
         };
-        let _ = std::fs::remove_file(path);
-        let listener = tokio::net::UnixListener::bind(path)?;
+        let listener = crate::sockets::bind(path)?;
         let app = axum::Router::new().fallback(forward).with_state(route);
         let task = tokio::spawn(async move {
             let _ = axum::serve(listener, app).await;
@@ -379,8 +369,8 @@ mod tests {
 
     #[test]
     fn a_socket_path_too_long_for_unix_is_refused_up_front() {
-        let long = PathBuf::from(format!("/tmp/{}/api.sock", "x".repeat(100)));
+        let long = PathBuf::from(format!("/tmp/{}/api.sock", "x".repeat(108)));
         let err = Proxy::start(&long, direct("t", UPSTREAM)).err().unwrap();
-        assert!(err.to_string().contains("too long"), "{err}");
+        assert!(err.to_string().contains("shorter state directory"), "{err}");
     }
 }
