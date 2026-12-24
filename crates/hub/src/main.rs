@@ -41,6 +41,15 @@ enum Task {
         /// failed is simply run again.
         new: PathBuf,
     },
+    /// Reads the lines and hooks the hub keeps again, after an upgrade that reads them better, with the
+    /// hub stopped.
+    Reindex {
+        /// The hub's database.
+        db: PathBuf,
+        /// This session's only, by its id.
+        #[arg(long)]
+        session: Option<String>,
+    },
 }
 
 #[derive(clap::Args)]
@@ -132,10 +141,21 @@ struct Serve {
 async fn main() -> Result<()> {
     tracing_subscriber::fmt().with_writer(std::io::stderr).with_ansi(std::io::stderr().is_terminal()).init();
     let cli = Cli::parse();
-    if let Some(Task::MigrateV1 { old, new }) = cli.task {
-        let report = saarthi_hub::migrate::run(&old, &new).await?;
-        print!("{report}");
-        return Ok(());
+    match cli.task {
+        Some(Task::MigrateV1 { old, new }) => {
+            let report = saarthi_hub::migrate::run(&old, &new).await?;
+            print!("{report}");
+            return Ok(());
+        }
+        Some(Task::Reindex { db, session }) => {
+            if !db.is_file() {
+                anyhow::bail!("there is no database at {}", db.display());
+            }
+            let (sessions, events) = saarthi_hub::reindex::run(&Db::open(&db).await?, session.as_deref()).await?;
+            println!("{sessions} sessions read again, {events} events say something else now");
+            return Ok(());
+        }
+        None => {}
     }
     let cli = cli.serve;
     let db = Db::open(&cli.db).await?;

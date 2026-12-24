@@ -10,10 +10,10 @@ use anyhow::{Context as _, Result, bail};
 use saarthi_harness::claude::past::{self, Past, PastTurn};
 use saarthi_harness::claude::{Claude, stream};
 use saarthi_harness::fact::{Body as Said, Ended as SaidEnded, Turn as SaidTurn};
-use saarthi_harness::{NoFiles, Observer, ParseState, Records, wire};
+use saarthi_harness::{NoFiles, Observer, ParseState, wire};
 use saarthi_proto::event::v2::{
-    CloseReason, Context, Event, Queue, Queued, Record, RecordKind, Request, RequestClosed, RequestKind, State, Title,
-    fact::Body,
+    CloseReason, Context, Event, Fact, Queue, Queued, Record, RecordKind, Request, RequestClosed, RequestKind, State,
+    Title, fact::Body,
 };
 use serde_json::Value;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteConnection, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
@@ -24,6 +24,7 @@ use tokio::task::JoinHandle;
 use crate::db::new_session_id;
 use crate::keep::{HEALTH_DAYS, inherit};
 use crate::record::{Arrival, Batch, line_along};
+use crate::reindex::{hook_items, line};
 
 /// Tables whose rows are the same in both, as far as both have a column.
 const SAME: [&str; 17] = [
@@ -347,8 +348,7 @@ struct Held {
     resolution: String,
 }
 
-fn step(time_ms: i64, facts: Vec<Body>, record: Option<Record>) -> Step {
-    let facts = facts.into_iter().map(wire::fact).collect();
+fn step(time_ms: i64, facts: Vec<Fact>, record: Option<Record>) -> Step {
     let event = Event { time_ms, facts, ..Default::default() };
     Step { arrival: Arrival { link_seq: 0, event, record }, decided: None }
 }
@@ -384,15 +384,11 @@ fn build(rows: Vec<Row1>, held: Vec<Held>, ended: bool) -> Built {
         match r.source.as_str() {
             "EVENT_SOURCE_TRANSCRIPT" => {
                 let id = if r.line_id.is_empty() { format!("line-{}", r.seq) } else { r.line_id };
-                let (mut facts, mut said) = (Vec::new(), Vec::new());
-                if let Some(line) = Claude.read(&r.payload, true) {
-                    facts = Claude.facts(&line, &mut st);
-                    said = wire::of_record(&line, &facts).into_iter().filter_map(|f| f.body).collect();
-                    if line.main {
-                        last.clone_from(&id);
-                    }
+                let (said, facts, at) = line(&Claude, &r.payload, &mut st);
+                time_ms = at.unwrap_or(time_ms);
+                if past::is_main(v) {
+                    last.clone_from(&id);
                 }
-                time_ms = facts.first().and_then(|f| f.time_ms).unwrap_or(time_ms);
                 counts.add("lines", 1);
                 let record = Record { kind: RecordKind::Line.into(), id, body: r.payload.clone().into() };
                 steps.push(step(time_ms, said, Some(record)));
@@ -405,8 +401,7 @@ fn build(rows: Vec<Row1>, held: Vec<Held>, ended: bool) -> Built {
             "EVENT_SOURCE_HOOK" => {
                 let id = format!("hook-{}", r.seq);
                 let hook = Claude.hook(v, &NoFiles).unwrap_or_default();
-                let items = hook.facts.iter().filter_map(|f| if let Said::Item(i) = &f.body { Some(i) } else { None });
-                let said: Vec<Body> = items.map(|i| Body::Item(wire::item(i, &id))).collect();
+                let said = hook_items(&hook.facts, &id);
                 if hook.keep {
                     counts.add("hooks kept whole", 1);
                     let record = Record { kind: RecordKind::Hook.into(), id, body: r.payload.clone().into() };
@@ -431,7 +426,7 @@ fn build(rows: Vec<Row1>, held: Vec<Held>, ended: bool) -> Built {
             _ => match reported(&r.kind, v) {
                 Some(state) => {
                     counts.add("other reports of the node's", 1);
-                    steps.push(step(time_ms, vec![Body::State(state)], None));
+                    steps.push(step(time_ms, vec![wire::fact(Body::State(state))], None));
                 }
                 None if matches!(r.kind.as_str(), "interrupted" | "killed") => {}
                 None => counts.add("events of a kind nothing knows, left behind", 1),
@@ -449,14 +444,17 @@ fn build(rows: Vec<Row1>, held: Vec<Held>, ended: bool) -> Built {
         let at = |t: i64| times.partition_point(|x| *x <= t);
         let kind = RequestKind::from_str_name(&h.kind.replace("PENDING_KIND", "REQUEST_KIND")).unwrap_or_default();
         let request = Request { id: h.id.clone(), kind: kind.into(), tool: h.tool, input_json: h.input };
-        asked.push((at(h.created_ms), step(h.created_ms, vec![Body::Request(request)], None)));
+        asked.push((at(h.created_ms), step(h.created_ms, vec![wire::fact(Body::Request(request))], None)));
         if let Some(closed_ms) = h.closed_ms {
             let reason = CloseReason::from_str_name(&h.reason.replace("RELEASE_REASON", "CLOSE_REASON"));
             let closed = RequestClosed { id: h.id, reason: reason.unwrap_or_default().into(), ..Default::default() };
             let v: Value = serde_json::from_str(&h.resolution).unwrap_or_default();
             let text = |k: &str| v[k].as_str().unwrap_or_default().to_string();
             let decided = Some((text("by"), text("decision")));
-            asked.push((at(closed_ms), Step { decided, ..step(closed_ms, vec![Body::Closed(closed)], None) }));
+            asked.push((
+                at(closed_ms),
+                Step { decided, ..step(closed_ms, vec![wire::fact(Body::Closed(closed))], None) },
+            ));
         }
     }
     asked.sort_by_key(|h| h.0);
@@ -470,7 +468,11 @@ fn build(rows: Vec<Row1>, held: Vec<Held>, ended: bool) -> Built {
             maybe_early: false,
         });
         let last = t.end.and_then(|e| last_line.get(e)).cloned().unwrap_or_default();
-        step(time_ms, vec![Body::Turn(wire::turn(&SaidTurn { id: t.id.clone(), at_ms: time_ms, ended }, &last))], None)
+        step(
+            time_ms,
+            vec![wire::fact(Body::Turn(wire::turn(&SaidTurn { id: t.id.clone(), at_ms: time_ms, ended }, &last)))],
+            None,
+        )
     };
     let (mut starts, mut ends) = (turns.iter().peekable(), turns.iter().filter(|t| t.end.is_some()).peekable());
     let mut asked = asked.into_iter().peekable();

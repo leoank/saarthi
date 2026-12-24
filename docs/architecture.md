@@ -441,6 +441,9 @@ One SQLite file in WAL mode. The tables are those of `crates/hub/migrations/`; t
   A session's turns are found with the whole of it in view (`harness/claude/past.rs`), and a fork
   inherits its first lines as far as its parent has them. The old file is only read
   ([[EXP-20261224-k2gsd2]]).
+- **Reading again.** `saarthi-hub reindex` (`reindex.rs`) reads the records it keeps with the harness
+  crate, puts the facts of each event in the place of the old at its seq, and makes what is kept of them
+  anew. What had no record, turns above all, stays as it was said.
 - **Lineage** (ADR-0099). `parent_id` is what History shows. A session with `inherits` reads its first
   events and records through that session, up to the seq `upto`, and numbers its own after it.
   Before a parent is deleted or thinned, its fork with the furthest point takes the lines, at the

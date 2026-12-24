@@ -70,7 +70,7 @@ fn seq_of(place: i64) -> u64 {
 
 /// Whom a session reads its events and records from, itself first: each ancestor up to the least
 /// point on the way.
-type Chain = Vec<(i64, u64)>;
+pub(crate) type Chain = Vec<(i64, u64)>;
 
 async fn chain(c: &mut SqliteConnection, n: i64) -> Result<Chain> {
     let mut out = vec![(n, u32::MAX.into())];
@@ -88,25 +88,25 @@ async fn chain(c: &mut SqliteConnection, n: i64) -> Result<Chain> {
 }
 
 /// A session some events of a batch are of.
-struct Open {
+pub(crate) struct Open {
     n: i64,
     id: String,
-    chain: Chain,
+    pub(crate) chain: Chain,
     last_seq: u64,
     lines: i64,
     title: (String, String),
     branch: String,
     parent: String,
-    first_prompt: String,
-    last_reply: String,
+    pub(crate) first_prompt: String,
+    pub(crate) last_reply: String,
     state: State,
     /// Its usage rows changed.
-    counted: bool,
+    pub(crate) counted: bool,
 }
 
 /// One batch, one transaction.
 pub(crate) struct Batch<'a> {
-    c: &'a mut SqliteConnection,
+    pub(crate) c: &'a mut SqliteConnection,
     node_id: &'a str,
     /// By id; `None` for one deleted.
     open: HashMap<String, Option<Open>>,
@@ -455,6 +455,11 @@ impl<'a> Batch<'a> {
         Self { c, node_id, open: HashMap::new() }
     }
 
+    /// A session changed by who opened it, to be written with the rest.
+    pub(crate) fn put(&mut self, s: Open) {
+        self.open.insert(s.id.clone(), Some(s));
+    }
+
     /// Who decided a request and how, for the fact that closes it.
     pub(crate) async fn decided(&mut self, id: &str, by: &str, decision: &str) -> Result<()> {
         decided(self.c, id, by, decision).await
@@ -472,7 +477,7 @@ impl<'a> Batch<'a> {
         stored
     }
 
-    async fn open(&mut self, id: &str, now_ms: i64) -> Result<Option<Open>> {
+    pub(crate) async fn open(&mut self, id: &str, now_ms: i64) -> Result<Option<Open>> {
         // An event may come before its session is heard of, as when the hub lost its database.
         sqlx::query(
             "INSERT INTO sessions (id, node_id, harness, harness_session, cwd, transcript_path, launch, pid,
@@ -728,7 +733,7 @@ impl<'a> Batch<'a> {
     }
 
     /// Keeps what queries ask of an event's items and usage.
-    async fn derive(&mut self, s: &mut Open, e: &Event) -> Result<()> {
+    pub(crate) async fn derive(&mut self, s: &mut Open, e: &Event) -> Result<()> {
         let (words, mut asked, mut reply) = (words_of(e), None, Vec::new());
         for body in e.facts.iter().filter_map(|f| f.body.as_ref()) {
             match body {
@@ -825,10 +830,11 @@ impl<'a> Batch<'a> {
                     "UPDATE sessions SET usage = (
                        SELECT json_group_object(model, json_object('messages', n, 'input_tokens', i, 'output_tokens', o,
                               'cache_read_input_tokens', r, 'cache_creation_input_tokens', w))
-                       FROM (SELECT model, count(*) n, sum(input) i, sum(output) o, sum(cache_read) r, sum(cache_write) w
+                       FROM (SELECT model, count(*) n, sum(i) i, sum(o) o, sum(r) r, sum(w) w FROM (
+                             SELECT u.model, max(u.input) i, max(u.output) o, max(u.cache_read) r, max(u.cache_write) w
                              FROM json_each(?2) c JOIN sessions a ON a.n = c.value ->> 0
                              JOIN usage_messages u ON u.session_id = a.id AND u.seq <= c.value ->> 1
-                             GROUP BY model)) WHERE n = ?1",
+                             GROUP BY u.message_id) GROUP BY model)) WHERE n = ?1",
                 )
                 .bind(s.n)
                 .bind(chain)

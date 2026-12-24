@@ -66,6 +66,11 @@ enum Mark {
     Duration(u64),
 }
 
+/// Whether a line is of the session's own thread.
+pub fn is_main(line: &Value) -> bool {
+    line["isSidechain"] != true
+}
+
 fn mark(e: &Past) -> Option<Mark> {
     let end = |reason| Some(Mark::End { reason, reply: String::new(), prompt: String::new() });
     match e {
@@ -85,7 +90,7 @@ fn mark(e: &Past) -> Option<Mark> {
                 _ => None,
             }
         }
-        Past::Line(v) if v["isSidechain"] == true => None,
+        Past::Line(v) if !is_main(v) => None,
         Past::Line(v) => {
             let (text, result) = (said(v), blocks(v).contains("tool_result"));
             match v["type"].as_str()? {

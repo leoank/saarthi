@@ -18,6 +18,7 @@ pub mod node_service;
 pub mod notify;
 pub mod people;
 pub mod record;
+pub mod reindex;
 pub mod search;
 pub mod services;
 pub mod stats;
