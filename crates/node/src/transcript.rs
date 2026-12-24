@@ -277,6 +277,32 @@ pub fn last_uuid(transcript: &str) -> Option<&str> {
     transcript.lines().rev().find_map(uuid_of)
 }
 
+/// The uuid of the last line of the transcript at `path` that the hub is sent, empty when it
+/// has none. Read from the end, as a transcript runs to hundreds of megabytes.
+pub fn last_kept(path: &Path) -> std::io::Result<String> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut file = std::fs::File::open(path)?;
+    let size = file.metadata()?.len();
+    let mut take = 1 << 20;
+    loop {
+        let from = size.saturating_sub(take);
+        file.seek(SeekFrom::Start(from))?;
+        let mut end = Vec::new();
+        file.by_ref().take(size - from).read_to_end(&mut end)?;
+        // A line cut at either end does not parse, and is passed over.
+        for raw in end.split(|b| *b == b'\n').rev() {
+            match classify(&String::from_utf8_lossy(raw), &mut Usage::default()) {
+                Line::Kept { uuid, .. } | Line::KeptWithUsage { uuid, .. } => return Ok(uuid),
+                Line::Dropped => {}
+            }
+        }
+        if from == 0 {
+            return Ok(String::new());
+        }
+        take *= 4;
+    }
+}
+
 /// Whether a node behind the hub catches up, from where, or the copies diverged.
 pub fn catch_up(hub_lines: &[String], node_last: Option<&str>) -> CatchUp {
     let Some(last) = node_last else {
@@ -552,6 +578,22 @@ mod tests {
         assert_eq!(catch_up(&hub, last_uuid(node)), CatchUp::From(2));
         assert_eq!(catch_up(&hub, Some("x")), CatchUp::Fork);
         assert_eq!(catch_up(&hub, None), CatchUp::From(0));
+    }
+
+    #[test]
+    fn the_last_line_the_hub_is_sent_is_found_from_the_end() {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let kept = |uuid: &str, pad: usize| format!("{{\"type\":\"user\",\"uuid\":\"{uuid}\",\"é\":\"{}\"}}\n", "x".repeat(pad));
+        let with = |text: String| {
+            std::fs::write(file.path(), text).unwrap();
+            last_kept(file.path()).unwrap()
+        };
+        // claude's own state lines and one still being written are passed over
+        let tail = "{\"type\":\"last-prompt\"}\n{\"type\":\"other\",\"uuid\":\"z\"}\n{\"type\":\"user\",\"uu";
+        assert_eq!(with(kept("a", 0) + &kept("b", 0) + tail), "b");
+        // a last line longer than what is read at first
+        assert_eq!(with(kept("a", 0) + &kept("b", 3 << 20) + tail), "b");
+        assert_eq!(with(tail.into()), "");
     }
 
     #[tokio::test]

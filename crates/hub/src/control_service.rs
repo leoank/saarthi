@@ -3,10 +3,11 @@
 //! authenticate with a pre-shared token, as nodes do, from their own token file.
 
 use std::pin::Pin;
+use std::time::{Duration, Instant};
 
 use saarthi_proto::control::v1::control_service_server::ControlService;
 use saarthi_proto::control::v1::*;
-use saarthi_proto::event::v1::{Event, resolution};
+use saarthi_proto::event::v1::{Event, SessionStatus, resolution};
 use saarthi_proto::node::v1::{
     self as node, CommandResult, Interrupt, Kill, KillShell, ListShells, Prompt, Resume, SetKeepAwake, ReadMemory, SetModel, SetPermissionMode, SwitchAccount, Spawn, StopTask, TaskOutput, Unqueue,
     command,
@@ -18,6 +19,9 @@ use tonic::{Request, Response, Status};
 use crate::authz::{Res, account_context, spawn_context};
 use crate::node_service::Hub;
 use serde_json::json;
+
+/// How long a fork waits for the last lines of its session to come from the node.
+const LINE_WAIT: Duration = Duration::from_secs(5);
 
 type Stream_<T> = Pin<Box<dyn Stream<Item = Result<T, Status>> + Send>>;
 
@@ -50,6 +54,21 @@ impl Hub {
     pub(crate) async fn may_session(&self, client: &str, action: &str, node: &str, id: &str, context: serde_json::Value) -> Result<(), Status> {
         self.know_session(node, id).await?;
         self.authz.check(client, action, Res::Session { node, id }, context)
+    }
+
+    /// Waits up to [`LINE_WAIT`] for a line of a session's transcript to reach the hub;
+    /// whether it did.
+    async fn holds_line(&self, node: &str, id: &str, line_id: &str) -> Result<bool, Status> {
+        let until = Instant::now() + LINE_WAIT;
+        loop {
+            if self.db.has_line(node, id, line_id).await.map_err(internal)? {
+                return Ok(true);
+            }
+            if Instant::now() >= until {
+                return Ok(false);
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
     }
 
     /// The policies in force, the bootstrap set and the stored ones (phase item 8).
@@ -891,20 +910,30 @@ impl ControlService for Hub {
         let claude_token = self.claude_token(&name, why)?;
         let model = self.model(r.model, &name).await?;
         self.authz.check(&client, "Spawn", Res::Node(&r.to_node_id), spawn_context(&r.to_node_id, "", &name, &model))?;
-        // The project's memory, from the session's own node if it is there to ask.
         let mut notes = Vec::new();
-        let memory = match self
+        if source.status() == SessionStatus::Busy && source.ended_ms.is_none() {
+            // Claude itself marks a call without a result as interrupted ([[EXP-20261224-g67txn]]).
+            notes.push("the session was working, so the fork ends inside its turn, with any tool call still running marked as interrupted".to_string());
+        }
+        // The project's memory and the session's last line, from its own node if it is there
+        // to ask.
+        let asked = self
             .live
             .command(&r.node_id, &r.session_id, command::Action::ReadMemory(ReadMemory { cwd: source.cwd.clone() }))
-            .await
-        {
-            Ok(m) if m.ok => m.memory,
-            Ok(m) => {
-                notes.push(format!("its memory stayed behind: {}", m.error));
-                Vec::new()
+            .await;
+        let memory = match asked {
+            Ok(m) if m.ok => {
+                // A turn's end is reported before its last lines arrive (ADR-0096).
+                if m.last_line_id.is_empty() {
+                    notes.push("its node did not say which line of the conversation is the last, so the newest may be missing".into());
+                } else if !self.holds_line(&r.node_id, &r.session_id, &m.last_line_id).await? {
+                    notes.push("the newest lines of the conversation had not reached the hub and are missing".into());
+                }
+                m.memory
             }
-            Err(e) => {
-                notes.push(format!("its memory stayed behind: {}", e.message()));
+            asked => {
+                let why = asked.map_or_else(|e| e.message().to_string(), |m| m.error);
+                notes.push(format!("its memory stayed behind, and the newest lines of the conversation may be missing: {why}"));
                 Vec::new()
             }
         };

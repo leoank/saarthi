@@ -376,6 +376,7 @@ async fn stream(
                                 output: String::new(),
                                 truncated: false,
                                 memory: Vec::new(),
+                                last_line_id: String::new(),
                             })
                             .await;
                     });
@@ -412,6 +413,7 @@ async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path::Path>) -> 
     let mut forked = String::new();
     let mut output = (String::new(), false);
     let mut memory = Vec::new();
+    let mut last_line_id = String::new();
     let Parts {
         sessions,
         pending,
@@ -452,6 +454,7 @@ async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path::Path>) -> 
         }
         Some(command::Action::ReadMemory(m)) => {
             memory = spawner.read_memory(&m.cwd);
+            last_line_id = spawner.last_line_id(id, &m.cwd);
             Ok(String::new())
         }
         Some(command::Action::Fork(f)) => spawner.fork(id, f).await,
@@ -629,6 +632,7 @@ async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path::Path>) -> 
         output: output.0,
         truncated: output.1,
         memory,
+        last_line_id,
     }
 }
 

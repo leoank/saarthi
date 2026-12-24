@@ -211,6 +211,18 @@ impl Db {
         Ok(id.unwrap_or_default())
     }
 
+    /// Whether the hub holds the transcript line `line_id` of a session.
+    pub async fn has_line(&self, node_id: &str, session_id: &str, line_id: &str) -> Result<bool> {
+        Ok(
+            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM events WHERE node_id = ?1 AND session_id = ?2 AND line_id = ?3)")
+                .bind(node_id)
+                .bind(session_id)
+                .bind(line_id)
+                .fetch_one(&self.pool)
+                .await?,
+        )
+    }
+
     /// Where a page of a session's record starts that ends before `before_seq` (0: at its
     /// end) and holds `lines` transcript lines: the seq of the first of them, or 0 when
     /// there are no more than that, so the page is the whole rest.

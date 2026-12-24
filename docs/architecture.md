@@ -407,12 +407,18 @@ One Rust binary, tonic for gRPC, sqlx on SQLite in WAL mode.
   new-session draft, in `drafts`; `SetDraft` writes one and sends it to every watcher as
   `Update.draft`, a sent prompt empties it, and clients take a change from elsewhere unless
   their box was typed in during the last two seconds.
-- **Forks onto another machine** (ADR-0087, [[EXP-20261214-rkr5d2]]). `Fork` makes a new
-  session on any node from the hub's copy of a session's conversation: the hub asks the
-  session's node for the project's memory files (`ReadMemory`), lets the target node read
-  the session's transcript for five minutes, and sends it `Fork`; the target rewrites the old
-  directory and home to its own in every line (left, they make claude take the old place for
-  the session's), adds the memory to the project's there without overwriting, and resumes it.
+- **Forks onto another machine** (ADR-0087, ADR-0096, [[EXP-20261224-g67txn]]). `Fork` makes a
+  new session on any node from the hub's copy of a session's conversation. The hub asks the
+  session's node for the project's memory files and the id of its transcript's last line
+  (`ReadMemory`), waits up to five seconds to hold that line, lets the target node read the
+  session's transcript for five minutes, and sends it `Fork`. The target moves the old directory
+  and home, and the names claude makes of them, to its own in every string of every line but
+  thinking and encoded data; leaves out the system prompt and the environment claude recorded,
+  which name the old place; adds the memory to the project's there without overwriting; and
+  resumes it. Into the session's own directory on its own machine the lines are written as they
+  are. A project's memory is under its repository's main directory, for a worktree too. A
+  working session is forked inside its turn, and the note says so, as it does when the node was
+  away or the last line did not come.
 - **Secrets.** Named Claude tokens and the tokens nodes and clients present, read from
   agenix files at start; the database holds only the Claude tokens' fingerprints, dates and
   the nodes' defaults. Tailnet auth keys later. See "Credentials".

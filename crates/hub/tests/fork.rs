@@ -1,8 +1,9 @@
-//! A session forked onto another node (ADR-0087, EXP-20261214-rkr5d2), end to end on loopback
-//! with two nodes: the new session's transcript on the target is the hub's copy of the
-//! conversation with the old directory and home moved to the new ones, the old project's
-//! memory is added to the project's memory there (what is there kept), and it resumes there
-//! with the prompt; a node may read another node's session only for a fork under way.
+//! A session forked onto another node (ADR-0087, ADR-0096), end to end on loopback with two
+//! nodes: the new session's transcript on the target is the hub's copy of the conversation with
+//! the old directory and home moved to the new ones, the old project's memory is added to the
+//! project's memory there (what is there kept), and it resumes there with the prompt; a node
+//! may read another node's session only for a fork under way. And when it is forked: while it
+//! works, before its last lines are in, and with its node away.
 
 mod common;
 
@@ -73,6 +74,11 @@ async fn a_session_forks_onto_another_node_with_its_paths_moved_and_its_memory()
     };
     let (claude_a, claude_b) = (home_a.join(".claude"), dir_path.join("home-b/.claude"));
 
+    // The session's directory is a worktree of a bare repository, which keeps its memory.
+    std::fs::create_dir_all(root_a.join(".bare/worktrees/repo")).unwrap();
+    std::fs::write(root_a.join(".bare/worktrees/repo/commondir"), "../..\n").unwrap();
+    std::fs::write(root_a.join("repo/.git"), format!("gitdir: {}\n", root_a.join(".bare/worktrees/repo").display())).unwrap();
+
     let (hub, addr) = HubProc::start(&dir_path.join("hub.db"), "127.0.0.1:0");
     let _a = start_spawning_node(&addr, "t-node", &claude_a, HOLD, &fake(&log_a, "claude-a"), std::slice::from_ref(&root_a), Default::default()).await;
     let _b = start_spawning_node(&addr, "t-node-2", &claude_b, HOLD, &fake(&log_b, "claude-b"), std::slice::from_ref(&root_b), Default::default()).await;
@@ -92,15 +98,17 @@ async fn a_session_forks_onto_another_node_with_its_paths_moved_and_its_memory()
     let transcript_a = saarthi_node::sessions::transcript_path(&claude_a, &cwd_a, &id);
     std::fs::create_dir_all(transcript_a.parent().unwrap()).unwrap();
     let home = home_a.to_string_lossy();
+    let memory_a = saarthi_node::sessions::transcript_path(&claude_a, &root_a.join(".bare").to_string_lossy(), "x").with_file_name("memory");
     let lines = [
         serde_json::json!({"type": "user", "uuid": "u1", "parentUuid": null, "cwd": cwd_a, "sessionId": id,
             "message": {"role": "user", "content": format!("read {cwd_a}/src/main.rs and {home}/notes.txt")}}),
-        serde_json::json!({"type": "assistant", "uuid": "a1", "parentUuid": "u1", "cwd": cwd_a, "sessionId": id,
+        serde_json::json!({"type": "attachment", "uuid": "p1", "parentUuid": "u1", "cwd": cwd_a, "sessionId": id,
+            "attachment": {"type": "prompt_snapshot", "systemPrompt": [format!("You have a memory at `{}/`.", memory_a.display())]}}),
+        serde_json::json!({"type": "assistant", "uuid": "a1", "parentUuid": "p1", "cwd": cwd_a, "sessionId": id,
             "message": {"id": "msg_1", "model": "claude-haiku-4-5", "role": "assistant",
-            "content": [{"type": "text", "text": "done"}], "usage": {"input_tokens": 100, "output_tokens": 20}}}),
+            "content": [{"type": "text", "text": format!("noted in {}/codeword.md", memory_a.display())}], "usage": {"input_tokens": 100, "output_tokens": 20}}}),
     ];
     std::fs::write(&transcript_a, lines.iter().map(|l| format!("{l}\n")).collect::<String>()).unwrap();
-    let memory_a = transcript_a.with_file_name("memory");
     std::fs::create_dir_all(&memory_a).unwrap();
     std::fs::write(memory_a.join("MEMORY.md"), "- [Codeword](codeword.md)\n").unwrap();
     std::fs::write(memory_a.join("codeword.md"), format!("LANTERN, in {cwd_a}\n")).unwrap();
@@ -143,6 +151,12 @@ async fn a_session_forks_onto_another_node_with_its_paths_moved_and_its_memory()
     assert_eq!(first["cwd"], cwd_b);
     assert_eq!(first["message"]["content"], format!("read {cwd_b}/src/main.rs and {target_home}/notes.txt"));
     let memory_b = transcript_b.with_file_name("memory");
+    // The recorded prompt, which names the old project's memory, stays behind, and where the
+    // conversation names it, it is this project's.
+    let answer: serde_json::Value = serde_json::from_str(moved.lines().nth(1).unwrap()).unwrap();
+    assert_eq!((answer["uuid"].as_str(), answer["parentUuid"].as_str()), (Some("a1"), Some("u1")), "{moved}");
+    let named = answer["message"]["content"][0]["text"].as_str().unwrap();
+    assert!(named.ends_with(&format!("/projects/{}/memory/codeword.md", saarthi_node::sessions::project_name(&cwd_b))), "{named}");
     assert_eq!(std::fs::read_to_string(memory_b.join("codeword.md")).unwrap(), format!("LANTERN, in {cwd_b}\n"));
     // It resumes there, with the prompt.
     let log = log_has(&log_b, "we are on another machine now").await;
@@ -196,5 +210,118 @@ async fn a_session_forks_onto_another_node_with_its_paths_moved_and_its_memory()
     assert!(r.groups.iter().any(|g| g.key == "beta") && !r.groups.iter().any(|g| g.key == "alpha"), "{r:?}");
     let bad = c.stats(req(StatsRequest { group_by: "colour".into(), ..Default::default() })).await.unwrap_err();
     assert_eq!(bad.code(), tonic::Code::InvalidArgument);
+    hub.stop();
+}
+
+/// A prompt with HANG in it is never answered: the session stays at work.
+const SLOW: &str = r#"#!/bin/sh
+while IFS= read -r line; do
+  case "$line" in
+    *HANG*) ;;
+    *'"type":"user"'*) echo '{"type":"result","subtype":"success"}' ;;
+  esac
+done
+"#;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fork_waits_for_the_last_lines_and_says_what_it_lacks() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir_path = dir.path().canonicalize().unwrap();
+    let root = dir_path.join("work");
+    std::fs::create_dir_all(root.join("repo")).unwrap();
+    let fake = dir_path.join("claude");
+    std::fs::write(&fake, SLOW).unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let fake = fake.to_string_lossy();
+    let (claude_a, claude_b) = (dir_path.join("a/.claude"), dir_path.join("b/.claude"));
+    let (hub, addr) = HubProc::start(&dir_path.join("hub.db"), "127.0.0.1:0");
+    let node_a = start_spawning_node(&addr, "t-node", &claude_a, HOLD, &fake, std::slice::from_ref(&root), Default::default()).await;
+    let _b = start_spawning_node(&addr, "t-node-2", &claude_b, HOLD, &fake, std::slice::from_ref(&root), Default::default()).await;
+    let mut c = ControlServiceClient::connect(format!("http://{addr}")).await.unwrap();
+    let (a, b) = node_ids(&mut c).await;
+
+    let cwd = root.join("repo").to_string_lossy().into_owned();
+    let id = c.spawn(req(SpawnRequest { node_id: a.clone(), cwd: cwd.clone(), ..Default::default() })).await.unwrap().into_inner().session_id;
+    let transcript = saarthi_node::sessions::transcript_path(&claude_a, &cwd, &id);
+    std::fs::create_dir_all(transcript.parent().unwrap()).unwrap();
+    let mut written = String::new();
+    let mut say = |uuid: &str, parent: &str, kind: &str| {
+        let attachment = if kind == "attachment" { r#","attachment":{"type":"environment"}"# } else { "" };
+        written += &format!(r#"{{"parentUuid":"{parent}","type":"{kind}","uuid":"{uuid}","cwd":"{cwd}","sessionId":"{id}"{attachment}}}"#);
+        written.push('\n');
+        std::fs::write(&transcript, &written).unwrap();
+        written.clone()
+    };
+    let fork = |to: &str| ForkRequest { node_id: a.clone(), session_id: id.clone(), to_node_id: to.into(), cwd: cwd.clone(), ..Default::default() };
+    let forked = |claude: &std::path::Path, new: &str| std::fs::read_to_string(saarthi_node::sessions::transcript_path(claude, &cwd, new)).unwrap();
+
+    // Forked at once after its last line is written, which the hub does not have yet; into
+    // the session's own directory, it is the conversation to the byte.
+    say("u1", "u0", "user");
+    say("e1", "u1", "attachment");
+    let whole = say("a1", "e1", "assistant");
+    let r = c.fork(req(fork(&a))).await.unwrap().into_inner();
+    assert!(r.ok, "{}", r.error);
+    assert_eq!(r.note, "forked; the old project had no memory to carry");
+    // (its first line's parent was never there)
+    assert_eq!(forked(&claude_a, &r.session_id).replace("\"parentUuid\":null", "\"parentUuid\":\"u0\""), whole);
+    // The same directory on another machine is another place: the environment stays behind.
+    let r = c.fork(req(fork(&b))).await.unwrap().into_inner();
+    assert!(r.ok, "{}", r.error);
+    assert!(!forked(&claude_b, &r.session_id).contains("environment"));
+
+    // While it works, the fork says that it cuts the turn.
+    c.prompt(req(PromptRequest { node_id: a.clone(), session_id: id.clone(), text: "HANG".into(), ..Default::default() })).await.unwrap();
+    for _ in 0..250 {
+        let all = c.list_sessions(req(ListSessionsRequest::default())).await.unwrap().into_inner().sessions;
+        if all.iter().any(|s| s.id == id && s.status() == saarthi_proto::event::v1::SessionStatus::Busy) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let r = c.fork(req(fork(&b))).await.unwrap().into_inner();
+    assert!(r.ok, "{}", r.error);
+    assert!(r.note.contains("the session was working"), "{}", r.note);
+
+    // A line the hub never gets, written once the session is over, is waited for and then
+    // forked without.
+    let killed = c.kill(req(KillRequest { node_id: a.clone(), session_id: id.clone() })).await.unwrap().into_inner();
+    assert!(killed.ok, "{}", killed.error);
+    for _ in 0..250 {
+        let all = c.list_sessions(req(ListSessionsRequest { include_ended: true, ..Default::default() })).await.unwrap().into_inner().sessions;
+        if all.iter().any(|s| s.id == id && s.ended_ms.is_some()) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    say("u2", "a1", "user");
+    let asked = std::time::Instant::now();
+    let r = c.fork(req(fork(&b))).await.unwrap().into_inner();
+    assert!(r.ok, "{}", r.error);
+    assert!(r.note.contains("the newest lines of the conversation had not reached the hub"), "{}", r.note);
+    assert!(!r.note.contains("was working"), "{}", r.note);
+    assert!(asked.elapsed() >= Duration::from_secs(5), "{:?}", asked.elapsed());
+
+    // A node that names no last line, as one older than the question does, or here one whose
+    // transcript is gone, is not waited for.
+    std::fs::remove_file(&transcript).unwrap();
+    let r = c.fork(req(fork(&b))).await.unwrap().into_inner();
+    assert!(r.ok, "{}", r.error);
+    assert!(r.note.contains("its node did not say which line of the conversation is the last"), "{}", r.note);
+
+    // With its node away it forks from what the hub has, and says so.
+    node_a.task.abort();
+    for _ in 0..250 {
+        let nodes = c.list_nodes(req(ListNodesRequest {})).await.unwrap().into_inner().nodes;
+        if nodes.iter().any(|n| n.id == a && !n.connected) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let r = c.fork(req(fork(&b))).await.unwrap().into_inner();
+    assert!(r.ok, "{}", r.error);
+    assert!(r.note.contains("its memory stayed behind, and the newest lines of the conversation may be missing: the node is not connected"), "{}", r.note);
+    assert_eq!(forked(&claude_b, &r.session_id).lines().count(), 2);
     hub.stop();
 }

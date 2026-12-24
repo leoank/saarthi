@@ -631,16 +631,17 @@ fn one_per_session(live: &[Record]) -> Vec<Record> {
     out
 }
 
+/// What claude names a directory's project: each character but letters and digits a dash.
+pub fn project_name(cwd: &str) -> String {
+    cwd.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect()
+}
+
 /// `<claude dir>/projects/<cwd with every non-alphanumeric replaced by "-">/<session>.jsonl`
 /// (EXP-0002), for sessions found in the registry before any hook named the path.
 pub fn transcript_path(claude_dir: &Path, cwd: &str, session_id: &str) -> PathBuf {
-    let dir: String = cwd
-        .chars()
-        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
-        .collect();
     claude_dir
         .join("projects")
-        .join(dir)
+        .join(project_name(cwd))
         .join(format!("{session_id}.jsonl"))
 }
 

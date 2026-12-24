@@ -435,4 +435,8 @@ message CommandResult {
   bool truncated = 11;
   // ReadMemory only: the project's memory files.
   repeated MemoryFile memory = 12;
+  // ReadMemory only: the uuid of the last line of the session's transcript that the node sends,
+  // for a fork to wait for (ADR-0096); empty from a node without the transcript, or an
+  // older one.
+  string last_line_id = 13;
 }

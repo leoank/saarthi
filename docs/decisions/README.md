@@ -101,7 +101,7 @@ spawns, with the owner's answers of 2026-11-07.
 | [ADR-0084](ADR-0084-ssh-and-scp-through-the-hub.md) | ssh and scp through the hub: `saarthi connect` and `saarthi cp`, over the terminal relay and a new `Exec` relay | accepted |
 | [ADR-0085](ADR-0085-the-cli-through-an-agent-on-the-tailnet.md) | The CLI reaches the hub through an agent holding its own tailnet identity, by default; `--direct` for the local network | accepted |
 | [ADR-0086](ADR-0086-a-session-switches-account-between-requests.md) | A session switches Claude account between two requests, through the hub's relay; the hub records each account's span | accepted |
-| [ADR-0087](ADR-0087-a-session-forks-onto-another-machine.md) | A session forks onto another machine from the hub's copy, its directory and home moved in every line and its project memory carried | accepted |
+| [ADR-0087](ADR-0087-a-session-forks-onto-another-machine.md) | A session forks onto another machine from the hub's copy, its directory and home moved in every line and its project memory carried | accepted, amended by ADR-0096 |
 | [ADR-0088](ADR-0088-labels-as-tags-and-statistics-from-the-hubs-record.md) | Labels are the tags, set on any session and given by directory rules; statistics by project, account, model and more from per-message rows the hub keeps | accepted |
 | [ADR-0089](ADR-0089-drafts-kept-on-the-hub.md) | A session's draft prompt is kept on the hub, one per session, shared live by every client, the last write winning; Ctrl-E edits it in `$EDITOR` in the TUI | accepted |
 | [ADR-0090](ADR-0090-a-node-resends-only-the-transcript-lines-the-hub-lacks.md) | A node remembers how far the hub has acknowledged each transcript and, restarted, resends only the lines past it | accepted |
@@ -110,6 +110,7 @@ spawns, with the owner's answers of 2026-11-07.
 | [ADR-0093](ADR-0093-the-model-pickers-follow-each-account-s-models-api-list.md) | The hub serves each account's models from the Models API; the pickers offer the aliases and every active model with its efforts; a typed switch is confirmed and leaves the user's default alone | accepted |
 | [ADR-0094](ADR-0094-the-node-s-heavy-parts-are-cargo-features.md) | libtailscale, yajna-serve, the sandbox and libghostty-vt are features of `saarthi-node`, all on for the daemon; an app embeds the node with `default-features = false` and names what it wants | accepted |
 | [ADR-0095](ADR-0095-the-changes-view-leaves-saarthi.md) | The changes view leaves saarthi: the app opens the service a node lists as `changes`, yajna's to serve, and has no entry without one | proposed |
+| [ADR-0096](ADR-0096-what-a-fork-takes-and-how-its-paths-move.md) | A fork finds the memory where the repository keeps it, moves paths string by string and leaves the recorded prompt and environment behind; it waits for the last line and may cut a turn, and its note says so | proposed |
 
 Each record:
 

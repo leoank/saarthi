@@ -628,6 +628,11 @@ pub struct CommandResult {
     /// ReadMemory only: the project's memory files.
     #[prost(message, repeated, tag = "12")]
     pub memory: ::prost::alloc::vec::Vec<MemoryFile>,
+    /// ReadMemory only: the uuid of the last line of the session's transcript that the node sends,
+    /// for a fork to wait for (ADR-0096); empty from a node without the transcript, or an
+    /// older one.
+    #[prost(string, tag = "13")]
+    pub last_line_id: ::prost::alloc::string::String,
 }
 /// Generated client implementations.
 pub mod node_service_client {

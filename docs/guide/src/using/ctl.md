@@ -144,6 +144,8 @@ it): the conversation with its paths moved to the new place and the project's me
 carried, running under the account the session last ran under unless `--claude-token` or
 `--own-login` picks another. What else changed is yours to say in the prompt. Quote a `~`
 meant for the other machine, or give the whole path, so your own shell does not expand it.
+What the fork lacks, such as the end of a turn still at work, it says on stderr; see
+[Forking a session](sessions.md#forking-a-session-onto-another-machine).
 
 `label`, `label-rule` and `stats` tag sessions and report on them; see
 [Labels and statistics](statistics.md).

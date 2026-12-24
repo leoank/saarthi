@@ -320,14 +320,24 @@ node's copy is left as it was, so nothing is merged or lost (ADR-0066).
 a directory there: the dialog of a new session, with the machine, the directory (made if it
 is missing), a first prompt, the model and the account. The new session has the whole
 conversation, with every path under the old directory, and under the old home, moved to the
-new ones, so Claude works in the new place; the old project's memory (what Claude Code
-remembers of the project) is added to the project's memory there, keeping what the new
-place already had. Anything else that differs (tools, the operating system, files not in
-the repository) is for you to say, in the first prompt. The old session is left as it was,
-and the new one lists under it (ADR-0087).
+new ones, so Claude works in the new place, and it is told the new machine's system and
+directory. The old project's memory (what Claude Code remembers of the project, which all the
+worktrees of a repository share) is added to the project's memory there, keeping what the new
+place already had. Anything else that differs (tools, files not in the repository, another
+commit checked out) is for you to say, in the first prompt. The old session is left as it was,
+and the new one lists under it (ADR-0087, ADR-0096).
 
-The memory comes from the old machine, so it must be online for it; without it the fork
-goes ahead and says the memory stayed behind.
+What Claude thought before the fork, as opposed to what it said and did, does not go to
+another place; a fork into the session's own directory on its own machine keeps it.
+
+You can fork a session while it works. The fork then ends inside the turn, and a tool call
+still running there counts as interrupted in it, its outcome unknown: Claude checks before it
+runs it again. The message after the fork says so.
+
+The memory comes from the old machine, so it must be online for it; without it the fork goes
+ahead and says the memory stayed behind, and that the newest lines of the conversation may be
+missing if they had not reached the hub. With the machine online, the fork waits up to five
+seconds for them, and says if they did not come.
 
 A session started from the app can be continued at a terminal on its machine too: end it
 here (*Kill session*), take its id with *Copy session id* in the menu, then run

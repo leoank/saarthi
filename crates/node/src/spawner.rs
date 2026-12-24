@@ -345,24 +345,35 @@ impl Spawner {
         .map(|()| None)
     }
 
+    /// This node's claude config directories: its own, then each sandboxed profile's.
+    fn config_dirs(&self) -> impl Iterator<Item = PathBuf> {
+        std::iter::once(self.sessions.claude_dir().to_path_buf()).chain(self.claude_dirs().into_iter().map(|(_, d)| d))
+    }
+
+    /// The transcript of session `id`, which ran in `cwd`, if this node has it.
+    fn transcript_here(&self, cwd: &str, id: &str) -> Option<PathBuf> {
+        self.config_dirs().map(|d| crate::sessions::transcript_path(&d, cwd, id)).find(|p| p.exists())
+    }
+
     /// The project memory of the directory `cwd`, from the config directory a session there
     /// ran in: this node's own, else a sandboxed profile's that has one (ADR-0087).
     pub fn read_memory(&self, cwd: &str) -> Vec<saarthi_proto::node::v1::MemoryFile> {
-        let dirs = std::iter::once(self.sessions.claude_dir().to_path_buf()).chain(self.claude_dirs().into_iter().map(|(_, d)| d));
-        for claude_dir in dirs {
-            let memory = crate::sessions::transcript_path(&claude_dir, cwd, "x").with_file_name("memory");
-            if memory.is_dir() {
-                return crate::fork::read_memory(&memory);
-            }
-        }
-        Vec::new()
+        let dir = self.config_dirs().map(|d| crate::fork::memory_dir(&d, Path::new(cwd))).find(|d| d.is_dir());
+        dir.map(|d| crate::fork::read_memory(&d)).unwrap_or_default()
+    }
+
+    /// The last line of session `id`'s transcript that the hub is sent, by its uuid, for a
+    /// fork to wait for (ADR-0096); empty when this node has no transcript of it.
+    pub fn last_line_id(&self, id: &str, cwd: &str) -> String {
+        self.transcript_here(cwd, id).and_then(|p| crate::transcript::last_kept(&p).ok()).unwrap_or_default()
     }
 
     /// Starts the new session `id` in `f.cwd`, forked from another session, here or on another
-    /// node (ADR-0087, [[EXP-20261214-rkr5d2]]): the hub's copy of its conversation written
-    /// as `id`'s transcript with the old directory and home moved to this node's, the old
-    /// project's memory added to this one's, then resumed on the host. Returns a note of what
-    /// was carried.
+    /// node (ADR-0087, ADR-0096): the hub's copy of its conversation written as `id`'s
+    /// transcript, moved to this place ([`crate::fork::Relocation`]), the old project's memory
+    /// added to this one's, then resumed on the host. Where the session itself ran, the lines
+    /// are written as they are: claude keeps its thinking and its prompt cache only while nothing
+    /// before them changed. Returns a note of what was carried.
     pub async fn fork(self: &Arc<Self>, id: &str, f: &saarthi_proto::node::v1::Fork) -> Result<String, String> {
         if uuid::Uuid::parse_str(id).is_err() || uuid::Uuid::parse_str(&f.from_session_id).is_err() {
             return Err("a session id is not a UUID".into());
@@ -378,14 +389,28 @@ impl Spawner {
             .transcript_of(&f.from_node_id, &f.from_session_id)
             .await
             .map_err(|e| format!("the hub's copy of the session did not come: {e}"))?;
-        let transcript = crate::transcript::rebuild(&lines);
+        let home = std::env::var("HOME").unwrap_or_default();
+        let to_cwd = dir.to_string_lossy();
+        let mut moves = crate::fork::moves(&f.from_cwd, &to_cwd, &f.from_home, &home);
+        moves.extend(crate::fork::name_moves(
+            crate::fork::recorded_memory(&lines).as_deref(),
+            &crate::fork::memory_root(&dir),
+            (&f.from_cwd, &f.from_session_id),
+            (&to_cwd, id),
+        ));
+        // The session's own transcript is only where it ran: this machine, this directory and
+        // this config directory.
+        let same_place = path.with_file_name(format!("{}.jsonl", f.from_session_id)).exists();
+        let transcript = if same_place {
+            crate::transcript::rebuild(&lines)
+        } else {
+            let mut to_here = crate::fork::Relocation::new(&moves);
+            crate::transcript::rebuild(&lines.iter().filter_map(|l| to_here.line(l)).collect::<Vec<_>>())
+        };
         if transcript.is_empty() {
             return Err("the hub holds no conversation of that session to fork".into());
         }
-        let home = std::env::var("HOME").unwrap_or_default();
-        let moves = crate::fork::moves(&f.from_cwd, &dir.to_string_lossy(), &f.from_home, &home);
-        let transcript = crate::fork::rewrite(&transcript, &moves);
-        let memory = path.with_file_name("memory");
+        let memory = crate::fork::memory_dir(&claude_dir, &dir);
         let write = async {
             if let Some(parent) = path.parent() {
                 tokio::fs::create_dir_all(parent).await?;
