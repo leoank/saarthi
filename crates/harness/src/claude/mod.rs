@@ -6,10 +6,10 @@ use serde_json::json;
 
 use crate::{AskTool, Caps, Driver, Harness, Invocation, Launch, Needs, Observer, Origin, Records, Terminal};
 
-pub mod defaults;
+mod defaults;
 pub mod facts;
 pub mod hooks;
-pub mod keys;
+mod keys;
 mod records;
 pub mod registry;
 pub mod restore;
@@ -117,6 +117,10 @@ impl Harness for Claude {
             env.push(("CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT".into(), ms));
         }
         Invocation { args, env }
+    }
+
+    fn stop_task_prompt(&self, task: &str) -> Option<String> {
+        Some(format!("Stop the background shell {task} with TaskStop, and do nothing else."))
     }
 
     fn api_env(&self, socket: &Path) -> Vec<(String, String)> {

@@ -10,7 +10,7 @@ pub mod fork;
 // A profile's sandbox runs only on macOS, with the feature.
 #[cfg_attr(not(all(target_os = "macos", feature = "sandbox")), allow(dead_code))]
 pub mod containment;
-pub mod defaults;
+pub mod control;
 pub mod dialog;
 pub mod disk;
 pub mod health;
@@ -19,7 +19,6 @@ pub mod link;
 pub mod node;
 pub mod outbox;
 pub mod pending;
-pub mod prompt;
 pub mod questions;
 pub mod queue;
 pub mod registry;

@@ -13,7 +13,7 @@ use axum::http::{StatusCode, header};
 use axum::response::IntoResponse;
 use axum::routing::post;
 use saarthi_harness::claude::Claude;
-use saarthi_harness::{Decision, HookEndpoint, Observer};
+use saarthi_harness::{Decision, HookEndpoint, Observer, Origin};
 use saarthi_proto::event::v1::{EventSource, ReleaseReason};
 use serde_json::{Value, json};
 
@@ -72,10 +72,9 @@ async fn hook(State(h): State<Hooks>, body: String) -> impl IntoResponse {
                 Decision::Allow
             } else {
                 // A spawned session has no terminal to fall through to (ADR-0034).
-                let terminal = !h.sessions.is_spawned(session).await;
-                let long = !terminal || h.sessions.is_wrapped(session).await;
-                let duration = if long { hold.wrapped_duration } else { hold.duration };
-                hold.pending.hold(session, gate, duration, terminal).await
+                let origin = h.sessions.origin(session).await;
+                let duration = if origin == Origin::Bare { hold.duration } else { hold.wrapped_duration };
+                hold.pending.hold(session, gate, duration, origin != Origin::Spawned).await
             };
             response = observer.decision(gate, &decision);
         }

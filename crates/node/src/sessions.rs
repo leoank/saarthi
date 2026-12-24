@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use saarthi_harness::claude::Claude;
 use saarthi_harness::fact::{Body, Status, TaskNews};
-use saarthi_harness::{Harness, HookEvent, Records};
+use saarthi_harness::{Harness, HookEvent, Origin, Records};
 use saarthi_proto::event::v1::{Launch, Session, SessionStatus};
 use serde_json::{Value, json};
 use tokio::sync::{Mutex, mpsc, watch};
@@ -101,6 +101,17 @@ impl Sessions {
 
     pub fn harness(&self) -> &Arc<dyn Harness> {
         &self.harness
+    }
+
+    /// How a session came to be, for what can be done with it.
+    pub async fn origin(&self, id: &str) -> Origin {
+        if self.is_spawned(id).await {
+            Origin::Spawned
+        } else if self.is_wrapped(id).await {
+            Origin::Wrapped
+        } else {
+            Origin::Bare
+        }
     }
 
     /// Takes what a spawned session's stream says of it: its state is kept and reported.

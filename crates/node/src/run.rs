@@ -13,16 +13,12 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use portable_pty::{CommandBuilder, PtySize, native_pty_system};
-use saarthi_harness::Harness;
 use saarthi_harness::claude::Claude;
+use saarthi_harness::{Harness, Intent, Step, Terminal, View};
 
 use crate::wrapper::{FromWrapper, ToWrapper, TokenReply};
 
-/// The interrupt sequence that EXP-20261016-rq1403 found to work: Escape stops the turn, Claude Code
-/// then refills the input box with the interrupted prompt, Ctrl-U empties it, and a
-/// follow-up prompt is typed and submitted. The pauses let the TUI settle between steps.
-const AFTER_ESCAPE: Duration = Duration::from_secs(2);
-const AFTER_CLEAR: Duration = Duration::from_secs(1);
+/// Between a prompt's text and its Enter, so the box takes it.
 const BEFORE_ENTER: Duration = Duration::from_secs(1);
 /// Between keys typed in a row, so Claude Code redraws after each.
 const BETWEEN_KEYS: Duration = Duration::from_millis(400);
@@ -345,34 +341,12 @@ fn follow_commands(stream: UnixStream, writer: &Writer, pid: u32, claude_token: 
         let Ok(line) = line else { return };
         match serde_json::from_str::<ToWrapper>(&line) {
             Ok(ToWrapper::Interrupt { then_prompt }) => {
-                let type_ = |bytes: &[u8]| {
-                    let mut w = writer.lock().unwrap();
-                    let _ = w.write_all(bytes).and_then(|()| w.flush());
-                };
-                type_(b"\x1b");
-                std::thread::sleep(AFTER_ESCAPE);
-                type_(b"\x15");
-                if let Some(text) = then_prompt.filter(|t| !t.is_empty()) {
-                    std::thread::sleep(AFTER_CLEAR);
-                    type_(text.as_bytes());
-                    std::thread::sleep(BEFORE_ENTER);
-                    type_(b"\r");
-                }
+                let intent = Intent::Interrupt { then: then_prompt.as_deref() };
+                let keys = Claude.keys(intent, &View::default());
+                keys.into_iter().flat_map(|k| k.steps).for_each(|step| type_step(step, writer));
             }
-            Ok(ToWrapper::Prompt { text }) => {
-                let mut w = writer.lock().unwrap();
-                let _ = w.write_all(text.as_bytes()).and_then(|()| w.flush());
-                std::thread::sleep(BEFORE_ENTER);
-                let _ = w.write_all(b"\r").and_then(|()| w.flush());
-            }
-            Ok(ToWrapper::Keys { keys, times }) => {
-                for _ in 0..times.min(8) {
-                    let mut w = writer.lock().unwrap();
-                    let _ = w.write_all(keys.as_bytes()).and_then(|()| w.flush());
-                    drop(w);
-                    std::thread::sleep(BETWEEN_KEYS);
-                }
-            }
+            Ok(ToWrapper::Prompt { text }) => type_step(Step::Submit(text), writer),
+            Ok(ToWrapper::Keys { keys, times }) => type_step(Step::Press { keys, times }, writer),
             Ok(ToWrapper::Account { name }) => *claude_token.lock().unwrap() = name,
             Ok(ToWrapper::Kill) => {
                 let pid = pid as libc::pid_t;
@@ -386,6 +360,28 @@ fn follow_commands(stream: UnixStream, writer: &Writer, pid: u32, claude_token: 
             }
             Err(_) => {}
         }
+    }
+}
+
+/// Types one step, the person's own typing kept out of a prompt until its Enter.
+fn type_step(step: Step, writer: &Writer) {
+    let put = |w: &mut Box<dyn Write + Send>, bytes: &[u8]| {
+        let _ = w.write_all(bytes).and_then(|()| w.flush());
+    };
+    match step {
+        Step::Submit(text) => {
+            let mut w = writer.lock().unwrap();
+            put(&mut w, text.as_bytes());
+            std::thread::sleep(BEFORE_ENTER);
+            put(&mut w, b"\r");
+        }
+        Step::Press { keys, times } => {
+            for _ in 0..times.min(8) {
+                put(&mut writer.lock().unwrap(), keys.as_bytes());
+                std::thread::sleep(BETWEEN_KEYS);
+            }
+        }
+        Step::Pause(d) => std::thread::sleep(d),
     }
 }
 

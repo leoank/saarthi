@@ -37,6 +37,9 @@ pub trait Harness: Send + Sync + 'static {
     /// The arguments and environment of a session the node starts.
     fn invocation(&self, launch: &Launch) -> Invocation;
 
+    /// What to ask the agent for, in a session with no request that stops a background task.
+    fn stop_task_prompt(&self, task: &str) -> Option<String>;
+
     /// What sends its API requests to the node's proxy on `socket`, with no credential in it.
     fn api_env(&self, socket: &Path) -> Vec<(String, String)>;
 

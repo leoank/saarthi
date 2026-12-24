@@ -16,7 +16,7 @@ use saarthi_proto::event::v1::{EventSource, ReleaseReason};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
-use tokio::sync::{Mutex, mpsc};
+use tokio::sync::{Mutex, OwnedMutexGuard, mpsc};
 
 use crate::outbox::Outbox;
 use crate::pending::Pending;
@@ -122,11 +122,19 @@ fn darwin_user_temp_dir() -> Option<PathBuf> {
     Some(PathBuf::from(std::ffi::OsString::from_vec(buf)))
 }
 
+/// A wrapper's connection.
+#[derive(Clone)]
+struct Connected {
+    commands: mpsc::Sender<ToWrapper>,
+    /// Held by whoever types at its terminal, over the pauses between their keys.
+    typing: Arc<Mutex<()>>,
+}
+
 pub struct Wrappers {
     sessions: Arc<Sessions>,
     pending: Arc<Pending>,
     outbox: Outbox,
-    by_pid: Mutex<HashMap<u32, mpsc::Sender<ToWrapper>>>,
+    by_pid: Mutex<HashMap<u32, Connected>>,
     /// The token name each wrapped program under one of the hub's tokens sends its API
     /// requests under, by pid, which a switch changes (ADR-0086).
     accounts: Mutex<HashMap<u32, crate::claude_api::AccountName>>,
@@ -303,7 +311,8 @@ impl Wrappers {
             self.accounts.lock().await.insert(pid, account);
         }
         let (tx, mut rx) = mpsc::channel::<ToWrapper>(8);
-        self.by_pid.lock().await.insert(pid, tx);
+        let connected = Connected { commands: tx, typing: Default::default() };
+        self.by_pid.lock().await.insert(pid, connected);
         self.sessions.set_wrapped(pid, true, &claude_token).await;
         tracing::info!(pid, claude_token = %claude_token, "wrapper connected");
 
@@ -398,13 +407,21 @@ impl Wrappers {
         Ok(())
     }
 
-    /// Sends an interrupt or a kill to the wrapper of a session.
-    pub async fn command(&self, session_id: &str, cmd: ToWrapper) -> Result<(), String> {
+    async fn connected(&self, session_id: &str) -> Result<Connected, String> {
         let pid = self.sessions.pid(session_id).await.unwrap_or(0);
-        let tx = self.by_pid.lock().await.get(&pid).cloned();
-        let Some(tx) = tx else {
-            return Err("this session is not under the saarthi wrapper".into());
-        };
+        let connected = self.by_pid.lock().await.get(&pid).cloned();
+        connected.ok_or_else(|| "this session is not under the saarthi wrapper".into())
+    }
+
+    /// A turn at typing at a session's terminal, once those before have finished: keys that come with
+    /// pauses between them, as a switch of model does, are not to have a prompt's among them.
+    pub async fn typing(&self, session_id: &str) -> Result<OwnedMutexGuard<()>, String> {
+        Ok(self.connected(session_id).await?.typing.lock_owned().await)
+    }
+
+    /// Sends a command to the wrapper of a session.
+    pub async fn command(&self, session_id: &str, cmd: ToWrapper) -> Result<(), String> {
+        let tx = self.connected(session_id).await?.commands;
         let kind = match &cmd {
             ToWrapper::Interrupt { .. } => Some("interrupted"),
             // A typed prompt shows in the transcript as the person's turn.

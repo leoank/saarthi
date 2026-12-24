@@ -83,3 +83,57 @@ fn peer_token(sessions: &Path, pid: u32, files: &dyn Files) -> Option<String> {
     let key: Value = serde_json::from_str(&files.head(&key, MAX)?).ok()?;
     key["peerToken"].as_str().map(str::to_string)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeMap;
+
+    struct Made(BTreeMap<PathBuf, String>);
+
+    impl Files for Made {
+        fn head(&self, path: &Path, _: usize) -> Option<String> {
+            self.0.get(path).cloned()
+        }
+        fn list(&self, dir: &Path) -> Vec<PathBuf> {
+            self.0.keys().filter(|p| p.parent() == Some(dir)).cloned().collect()
+        }
+    }
+
+    fn files(of: &[(&str, &str)]) -> Made {
+        Made(of.iter().map(|(name, text)| (Path::new("/c/sessions").join(name), text.to_string())).collect())
+    }
+
+    #[test]
+    fn an_entry_is_a_session_and_a_broken_one_none() {
+        let entry = r#"{"pid":7,"sessionId":"s","cwd":"/w","startedAt":1,"status":"busy","kind":"interactive",
+            "messagingSocketPath":"/tmp/cc-socks/7.sock"}"#;
+        let found =
+            discover(Path::new("/c"), &files(&[("7.json", entry), ("1.json", "{not json"), ("7.x.key", "secret")]));
+        let wanted = Found {
+            pid: 7,
+            session: "s".into(),
+            cwd: "/w".into(),
+            started_ms: 1,
+            status: Status::Busy,
+            mailbox: "/tmp/cc-socks/7.sock".into(),
+        };
+        assert_eq!(found, [wanted]);
+    }
+
+    #[test]
+    fn a_prompt_is_one_user_line_after_the_sessions_own_key() {
+        let to = Found { pid: 4242, session: "s1".into(), ..Default::default() };
+        let (ours, other) = (format!("4242.{}.key", "ab".repeat(32)), format!("42.{}.key", "cd".repeat(32)));
+        let keys = files(&[(&ours, r#"{"peerToken":"tok"}"#), (&other, r#"{"peerToken":"other"}"#)]);
+        let send = |mode, files: &Made| letter(&to, Path::new("/c"), mode, "run the tests", files).unwrap();
+        let sent = send("default", &keys);
+        let lines: Vec<Value> = sent.lines.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+        let user = json!({"type": "user", "session_id": "s1", "message": {"role": "user", "content": "run the tests"}});
+        assert_eq!(lines, [json!({"type": "auth", "token": "tok"}), user]);
+        assert!(sent.note.contains("from another session"), "{}", sent.note);
+        let held = send("bypassPermissions", &files(&[]));
+        assert_eq!(held.lines.lines().count(), 1, "no key, no auth");
+        assert!(held.note.contains("approved at the terminal"), "{}", held.note);
+    }
+}

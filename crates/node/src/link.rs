@@ -12,6 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
+use saarthi_harness::Origin;
 use saarthi_proto::event::v1::{Event, PendingKind};
 use saarthi_proto::node::v1::node_service_client::NodeServiceClient;
 use saarthi_proto::node::v1::{
@@ -22,11 +23,11 @@ use tokio_stream::wrappers::ReceiverStream;
 use tonic::Request;
 use tonic::transport::{Channel, Endpoint};
 
+use crate::control::Controls;
 use crate::pending::Pending;
-use crate::prompt;
 use crate::sessions::Sessions;
 use crate::spawner::Spawner;
-use crate::wrapper::{ToWrapper, Wrappers};
+use crate::wrapper::Wrappers;
 
 const MIN_BACKOFF: Duration = Duration::from_secs(1);
 const MAX_BACKOFF: Duration = Duration::from_secs(30);
@@ -60,6 +61,12 @@ pub struct Parts {
     /// Where photos sent to sessions on the host are saved, one directory per session
     /// (ADR-0071): the state directory's `uploads/` (ADR-0080).
     pub uploads: std::path::PathBuf,
+}
+
+impl Parts {
+    fn controls(&self) -> Controls {
+        Controls { sessions: self.sessions.clone(), spawner: self.spawner.clone(), wrappers: self.wrappers.clone() }
+    }
 }
 
 /// Runs until the outbox closes, which happens only when the node shuts down.
@@ -396,13 +403,14 @@ async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path::Path>) -> 
     let mut output = (String::new(), false);
     let mut memory = Vec::new();
     let mut last_line_id = String::new();
-    let Parts { sessions, pending, wrappers, spawner, keep_awake, queue, .. } = parts;
+    let Parts { sessions, pending, spawner, keep_awake, queue, .. } = parts;
+    let controls = parts.controls();
     let id = &cmd.session_id;
     let outcome = match &cmd.action {
         Some(command::Action::Resolve(r)) => pending.resolve(r).await.map(|()| String::new()),
-        // A question the node still holds is answered through its hook; one whose hold ended
-        // waits in Claude Code's dialog, answered by keys at a wrapped terminal (item 27).
-        Some(command::Action::AnswerQuestion(a)) => answer_question(sessions, pending, wrappers, id, a).await,
+        // A question the node still holds is answered through what opened it; one whose hold ended
+        // waits in the harness's own dialog (item 27).
+        Some(command::Action::AnswerQuestion(a)) => answer_question(&controls, pending, id, a).await,
         Some(command::Action::Prompt(p)) => match with_photos(sessions, spawner, &parts.uploads, id, p).await {
             Err(e) => Err(e),
             Ok(text) if p.queue && sessions.busy(id).await => {
@@ -410,22 +418,12 @@ async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path::Path>) -> 
                 queued = true;
                 Ok(String::new())
             }
-            Ok(text) => deliver(sessions, spawner, wrappers, id, &text).await,
+            Ok(text) => controls.of(id).await.prompt(&text).await,
         },
-        Some(command::Action::SetModel(m)) if !valid_model(&m.model) || !valid_effort(&m.effort) => {
+        Some(command::Action::SetModel(m)) if !sessions.harness().accepts(&m.model, &m.effort) => {
             Err(format!("not a model or effort Claude Code takes: {:?} {:?}", m.model, m.effort))
         }
-        Some(command::Action::SetModel(m)) if sessions.is_spawned(id).await => {
-            spawner.set_model(id, &m.model, &m.effort).await.map(|()| String::new())
-        }
-        // Typed at the terminal, as the person would (ADR-0027, ADR-0093).
-        Some(command::Action::SetModel(m)) if sessions.is_wrapped(id).await => {
-            let settings = sessions.claude_dir().join("settings.json");
-            type_switch(wrappers.clone(), settings, id.clone(), m.model.clone(), m.effort.clone()).await
-        }
-        Some(command::Action::SetModel(_)) => {
-            Err("the session was started outside saarthi run, so its model can only be changed at its terminal".into())
-        }
+        Some(command::Action::SetModel(m)) => controls.of(id).await.set_model(&m.model, &m.effort).await,
         Some(command::Action::ReadMemory(m)) => {
             memory = spawner.read_memory(&m.cwd);
             last_line_id = spawner.last_line_id(id, &m.cwd);
@@ -435,95 +433,36 @@ async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path::Path>) -> 
         Some(command::Action::SwitchAccount(a)) if a.claude_token.is_empty() => {
             Err("name one of the hub's Claude tokens to move the session to".into())
         }
-        Some(command::Action::SwitchAccount(a)) if sessions.is_spawned(id).await => {
-            spawner.switch_account(id, &a.claude_token).await.map(|()| String::new())
-        }
-        Some(command::Action::SwitchAccount(a)) if sessions.is_wrapped(id).await => {
-            wrappers.switch_account(id, &a.claude_token).await.map(|()| String::new())
-        }
-        Some(command::Action::SwitchAccount(_)) => Err(
-            "the session was started outside saarthi, under the machine's own login, so its account cannot be switched"
-                .into(),
-        ),
-        Some(command::Action::SetPermissionMode(m)) if !MODES.contains(&m.mode.as_str()) => {
+        Some(command::Action::SwitchAccount(a)) => controls.of(id).await.switch_account(&a.claude_token).await,
+        Some(command::Action::SetPermissionMode(m))
+            if !sessions.harness().caps(Origin::Spawned).modes.contains(&m.mode) =>
+        {
             Err(format!("not a permission mode Claude Code takes: {:?}", m.mode))
         }
-        Some(command::Action::SetPermissionMode(m)) if sessions.is_spawned(id).await => {
-            spawner.set_permission_mode(id, &m.mode).await.map(|()| String::new())
-        }
-        // Shift+Tab at the terminal, as the person would, until the cycle reaches the mode
-        // (EXP-20261209-m72qhj); the next hook says where it landed.
-        Some(command::Action::SetPermissionMode(m)) if sessions.is_wrapped(id).await => {
-            let now = sessions.permission_mode(id).await;
-            match presses(&now, &m.mode) {
-                Ok(0) => Ok(String::new()),
-                Ok(times) => wrappers
-                    .command(id, ToWrapper::Keys { keys: SHIFT_TAB.into(), times })
-                    .await
-                    .map(|()| "switching at its terminal: its next prompt confirms the mode".into()),
-                Err(e) => Err(e),
-            }
-        }
-        Some(command::Action::SetPermissionMode(_)) => {
-            Err("the session was started outside saarthi run, so its mode can only be changed at its terminal".into())
-        }
+        Some(command::Action::SetPermissionMode(m)) => controls.of(id).await.set_mode(&m.mode).await,
         Some(command::Action::TaskOutput(t)) if !crate::tasks::valid_id(&t.task_id) => {
             Err(format!("not a background shell's id: {:?}", t.task_id))
         }
         Some(command::Action::StopTask(t)) if !crate::tasks::valid_id(&t.task_id) => {
             Err(format!("not a background shell's id: {:?}", t.task_id))
         }
-        // The SDK's request for a spawned session, else the file its transcript names
-        // (EXP-20261209-m72qv9).
-        Some(command::Action::TaskOutput(t)) => {
-            let mut got = Err("no output of that background shell is known".to_string());
-            if sessions.is_spawned(id).await {
-                got = spawner.task_output(id, &t.task_id).await;
-            }
-            if got.is_err()
-                && let Some(path) = sessions.task_output_file(id, &t.task_id).await
-            {
-                got = crate::tasks::read_tail(&path);
-            }
-            got.map(|o| {
-                output = o;
-                String::new()
-            })
-        }
-        Some(command::Action::StopTask(t)) if sessions.is_spawned(id).await => {
-            spawner.stop_task(id, &t.task_id).await.map(|()| String::new())
-        }
-        // No request stops one at a terminal: Claude is asked to, with its TaskStop tool.
-        Some(command::Action::StopTask(t)) => {
-            let text = format!("Stop the background shell {} with TaskStop, and do nothing else.", t.task_id);
-            deliver(sessions, spawner, wrappers, id, &text).await.map(|note| {
-                if note.is_empty() { "asked Claude to stop it: its next turn does".to_string() } else { note }
-            })
-        }
+        Some(command::Action::TaskOutput(t)) => controls.of(id).await.task_output(&t.task_id).await.map(|o| {
+            output = o;
+            String::new()
+        }),
+        Some(command::Action::StopTask(t)) => controls.of(id).await.stop_task(&t.task_id).await,
         Some(command::Action::Unqueue(u)) => match queue.take(id, &u.queued_id).await {
-            Some(text) if u.send => deliver(sessions, spawner, wrappers, id, &text).await,
+            Some(text) if u.send => controls.of(id).await.prompt(&text).await,
             Some(_) => Ok(String::new()),
             None => Ok("it was no longer queued".into()),
         },
-        Some(command::Action::Interrupt(i)) if sessions.is_spawned(id).await => {
-            spawner.interrupt(id, i.then_prompt.as_deref()).await.map(|()| String::new())
-        }
-        Some(command::Action::Interrupt(i)) => {
-            let interrupt = ToWrapper::Interrupt { then_prompt: i.then_prompt.clone() };
-            wrappers.command(&cmd.session_id, interrupt).await.map(|()| String::new())
-        }
-        Some(command::Action::Kill(_)) if sessions.is_spawned(id).await => {
-            spawner.kill(id).await.map(|()| String::new())
-        }
-        Some(command::Action::Kill(_)) if sessions.is_wrapped(id).await => {
-            wrappers.command(id, ToWrapper::Kill).await.map(|()| String::new())
-        }
+        Some(command::Action::Interrupt(i)) => controls.of(id).await.interrupt(i.then_prompt.as_deref()).await,
         // Nothing of it runs here: the node restarted since, or it was never this node's.
         Some(command::Action::Kill(_)) if sessions.pid(id).await.is_none() => {
             gone = true;
             Ok("it was not running on this node any more; it is marked ended".into())
         }
-        Some(command::Action::Kill(_)) => terminate(sessions, id).await,
+        Some(command::Action::Kill(_)) => controls.of(id).await.kill().await,
         Some(command::Action::Spawn(s)) => spawner
             .spawn(id, &s.cwd, &s.prompt, &s.model, s.create, &s.permission_mode, &s.profile, s.claude_token.as_ref())
             .await
@@ -595,52 +534,6 @@ async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path::Path>) -> 
     }
 }
 
-/// Kills a bare session: SIGTERM to the pid the registry gave.
-async fn terminate(sessions: &Sessions, id: &str) -> Result<String, String> {
-    let Some(pid) = sessions.pid(id).await else {
-        return Err("no running process of this session is known".into());
-    };
-    if sessions.session_for_pid(pid).await.as_deref() != Some(id) {
-        return Err("the session has ended".into());
-    }
-    let pid = libc::pid_t::try_from(pid).map_err(|_| "bad pid".to_string())?;
-    if unsafe { libc::kill(pid, libc::SIGTERM) } != 0 {
-        return Err(format!("SIGTERM to {pid}: {}", std::io::Error::last_os_error()));
-    }
-    Ok(format!("sent SIGTERM to pid {pid}; the session ends when Claude Code exits"))
-}
-
-/// The permission modes Claude Code takes (EXP-20261209-m72qhj).
-const MODES: [&str; 5] = ["default", "acceptEdits", "plan", "auto", "bypassPermissions"];
-/// What Shift+Tab cycles through at its terminal, in order; bypass is not in it unless the
-/// session was started with it.
-const CYCLE: [&str; 4] = ["acceptEdits", "plan", "auto", "default"];
-const SHIFT_TAB: &str = "\x1b[Z";
-
-/// How many Shift+Tab presses take a terminal session from mode `now` to `to`.
-fn presses(now: &str, to: &str) -> Result<u32, String> {
-    let at = |m: &str| CYCLE.iter().position(|c| *c == m);
-    match (at(now), at(to)) {
-        (_, None) => Err(format!("{to} cannot be reached at a terminal: start the session in it")),
-        (None, _) if now.is_empty() => Err("its mode is not known yet: the node learns it at its next prompt".into()),
-        (None, _) => Err(format!("from {now}, Shift+Tab does not cycle as usual: change it at its terminal")),
-        (Some(a), Some(b)) => Ok(((b + CYCLE.len() - a) % CYCLE.len()) as u32),
-    }
-}
-
-#[cfg(test)]
-#[test]
-fn shift_tab_reaches_a_mode_by_the_cycle_and_names_what_it_cannot() {
-    assert_eq!(presses("acceptEdits", "plan"), Ok(1));
-    assert_eq!(presses("default", "acceptEdits"), Ok(1));
-    assert_eq!(presses("plan", "default"), Ok(2));
-    assert_eq!(presses("auto", "auto"), Ok(0));
-    assert!(presses("", "plan").is_err());
-    assert!(presses("plan", "bypassPermissions").is_err());
-}
-
-/// A model as `/model` and `set_model` take it: an alias or an id; nothing to type into a
-/// terminal beyond that.
 /// The prompt's text, with its photos saved where the session can read them and their paths
 /// added (ADR-0071).
 async fn with_photos(
@@ -667,104 +560,19 @@ async fn with_photos(
         .map_err(|e| e.to_string())?
 }
 
-/// After a typed `/model`, the wait before the Enter that confirms Claude Code's "Switch
-/// model?", and before the next command; Claude Code saves its defaults by then.
-const TYPED_SWITCH_PAUSE: std::time::Duration = std::time::Duration::from_millis(1500);
-
-/// Switches a wrapped session's model and effort as a person would at its terminal
-/// (EXP-20261222-e14df0, RUN-20261222-ebmn40): `/model`, an Enter after a pause, which takes
-/// "Switch model?" when Claude Code asks (after a first turn) and does nothing when it does
-/// not, then `/effort`. Claude Code saves both as the user's default for new sessions; the
-/// defaults found before are put back, so the switch is this session's only. The first
-/// command answers; the rest is typed after the answer.
-pub async fn type_switch(
-    wrappers: Arc<crate::wrapper::Wrappers>,
-    settings: std::path::PathBuf,
-    id: String,
-    model: String,
-    effort: String,
-) -> Result<String, String> {
-    let kept = crate::defaults::read(&settings);
-    let first = if model.is_empty() { format!("/effort {effort}") } else { format!("/model {model}") };
-    if model.is_empty() && effort.is_empty() {
-        return Ok(String::new());
-    }
-    wrappers.command(&id, ToWrapper::Prompt { text: first }).await?;
-    tokio::spawn(async move {
-        let mut typed = Ok(());
-        if !model.is_empty() {
-            tokio::time::sleep(TYPED_SWITCH_PAUSE).await;
-            typed = wrappers.command(&id, ToWrapper::Keys { keys: "\r".into(), times: 1 }).await;
-            if typed.is_ok() && !effort.is_empty() {
-                tokio::time::sleep(TYPED_SWITCH_PAUSE).await;
-                typed = wrappers.command(&id, ToWrapper::Prompt { text: format!("/effort {effort}") }).await;
-            }
-        }
-        tokio::time::sleep(TYPED_SWITCH_PAUSE).await;
-        if let Err(e) = typed {
-            tracing::warn!(session = %id, error = %e, "a typed model switch stopped short");
-        }
-        if let Err(e) = crate::defaults::restore(&settings, &kept) {
-            tracing::warn!(session = %id, error = %e, "could not put Claude Code's defaults back after a switch");
-        }
-    });
-    Ok(String::new())
-}
-
-fn valid_model(m: &str) -> bool {
-    m.len() <= 64 && m.chars().all(|c| c.is_ascii_alphanumeric() || "-_.[]".contains(c))
-}
-
-fn valid_effort(e: &str) -> bool {
-    matches!(e, "" | "low" | "medium" | "high" | "xhigh" | "max")
-}
-
 /// Starts delivering prompts queued while their sessions work, as each is next idle.
 pub fn run_queue(parts: &Parts) -> tokio::task::JoinHandle<()> {
-    let (sessions, spawner, wrappers) = (parts.sessions.clone(), parts.spawner.clone(), parts.wrappers.clone());
+    let controls = parts.controls();
     tokio::spawn(crate::queue::run(parts.queue.clone(), move |id: String, text: String| {
-        let (sessions, spawner, wrappers) = (sessions.clone(), spawner.clone(), wrappers.clone());
-        async move { deliver(&sessions, &spawner, &wrappers, &id, &text).await }
+        let controls = controls.clone();
+        async move { controls.of(&id).await.prompt(&text).await }
     }))
 }
 
-/// Hands a prompt to a session now, the way its kind takes one; Ok carries a note.
-pub async fn deliver(
-    sessions: &Sessions,
-    spawner: &Spawner,
-    wrappers: &Wrappers,
-    id: &str,
-    text: &str,
-) -> Result<String, String> {
-    if sessions.is_spawned(id).await {
-        spawner.prompt(id, text).await.map(|()| String::new())
-    } else if sessions.is_wrapped(id).await {
-        // Typed at the terminal, so Claude sees the person's own prompt (ADR-0027).
-        let typed = ToWrapper::Prompt { text: text.to_string() };
-        wrappers.command(id, typed).await.map(|()| String::new())
-    } else {
-        prompt(sessions, id, text).await
-    }
-}
-
-async fn prompt(sessions: &Sessions, session_id: &str, text: &str) -> Result<String, String> {
-    let target = sessions.prompt_target(session_id).await?;
-    match prompt::deliver(sessions.claude_dir(), session_id, &target, text).await? {
-        prompt::Delivery::Queued => Ok("sent over the messaging socket: the session was not started \
-            by saarthi run, so Claude sees it as a message from another session"
-            .to_string()),
-        prompt::Delivery::HeldForApproval => Ok("the session bypasses permissions, so Claude \
-            Code holds the prompt until it is approved at the terminal"
-            .to_string()),
-    }
-}
-
-/// Answers a session's open AskUserQuestion: the node's hold on it if it has one, else by
-/// typing into Claude Code's dialog through the session's wrapper (EXP-20261216-qbhtsh).
+/// Answers a session's open question: the node's hold on it if it has one, else at its terminal.
 async fn answer_question(
-    sessions: &Sessions,
+    controls: &Controls,
     pending: &Pending,
-    wrappers: &Wrappers,
     id: &str,
     a: &saarthi_proto::node::v1::AnswerQuestion,
 ) -> Result<String, String> {
@@ -777,22 +585,8 @@ async fn answer_question(
         };
         return pending.resolve(&r).await.map(|()| String::new());
     }
-    if !sessions.is_wrapped(id).await {
-        return Err("its question waits at its terminal: only a session under saarthi run can be answered from here once the node no longer holds it".into());
-    }
-    let path = sessions.transcript_path(id).await.ok_or("its transcript is not known")?;
-    let questions = tokio::task::spawn_blocking(move || crate::dialog::open_question(&path))
-        .await
-        .ok()
-        .flatten()
-        .ok_or("it has no question waiting")?;
     let picks = answers.answers.into_iter().map(|(q, v)| (q, v.values)).collect();
-    let keys = crate::dialog::keys(&questions, &picks)?;
-    // One step at a time: the wrapper pauses after each, so the dialog draws between them.
-    for k in keys {
-        wrappers.command(id, ToWrapper::Keys { keys: k, times: 1 }).await?;
-    }
-    Ok("typed into its terminal's dialog".into())
+    controls.of(id).await.answer(&picks).await
 }
 
 #[cfg(test)]

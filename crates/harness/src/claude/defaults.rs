@@ -6,7 +6,7 @@
 use serde_json::Value;
 
 /// The keys a typed `/model` and `/effort` save.
-pub const KEYS: [&str; 2] = ["model", "effortLevel"];
+const KEYS: [&str; 2] = ["model", "effortLevel"];
 
 /// `now` with the defaults of `before`; `None` when they are the same, or either text is not a JSON
 /// object. An empty `before` is a file that was not there.
@@ -25,7 +25,7 @@ pub fn restored(before: &str, now: &str) -> Option<String> {
 
 /// `text`, a JSON object, with its top-level `key` set to `value`, or removed for `None`;
 /// `None` when the result would not be the object meant.
-pub fn put(text: &str, key: &str, value: Option<&Value>) -> Option<String> {
+fn put(text: &str, key: &str, value: Option<&Value>) -> Option<String> {
     let mut obj: Value = serde_json::from_str(text).ok()?;
     let out = match (span(text, key), value) {
         (Some((_, at, end)), Some(v)) => format!("{}{}{}", &text[..at], v, &text[end..]),
@@ -129,5 +129,48 @@ fn value_end(b: &[u8], i: usize) -> Option<usize> {
                 .position(|c| matches!(c, b',' | b'}' | b']' | b'\n' | b' ' | b'\r' | b'\t'))
                 .unwrap_or(b.len() - i),
         ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    const SETTINGS: &str =
+        "{\n  \"permissions\": {\"model\": \"nested\"},\n  \"model\": \"claude-opus-5-6\",\n  \"theme\": \"dark\"\n}\n";
+
+    #[test]
+    fn a_value_is_put_back_in_place() {
+        let t = put(SETTINGS, "model", Some(&json!("opus"))).unwrap();
+        assert_eq!(t, SETTINGS.replace("\"claude-opus-5-6\"", "\"opus\""), "only the top-level value changes");
+    }
+
+    #[test]
+    fn a_key_claude_code_added_is_removed() {
+        let t = put(SETTINGS, "model", None).unwrap();
+        assert_eq!(t, "{\n  \"permissions\": {\"model\": \"nested\"},\n  \"theme\": \"dark\"\n}\n");
+        let last = put(SETTINGS, "theme", None).unwrap();
+        assert_eq!(last, "{\n  \"permissions\": {\"model\": \"nested\"},\n  \"model\": \"claude-opus-5-6\"\n}\n");
+    }
+
+    #[test]
+    fn a_key_claude_code_removed_comes_back() {
+        let t = put(SETTINGS, "effortLevel", Some(&json!("high"))).unwrap();
+        let v: Value = serde_json::from_str(&t).unwrap();
+        assert_eq!((v["effortLevel"].as_str(), v["theme"].as_str()), (Some("high"), Some("dark")));
+        assert_eq!(put("{}", "model", Some(&json!("opus"))).unwrap(), "{\n  \"model\": \"opus\"\n}");
+    }
+
+    #[test]
+    fn a_switch_leaves_the_defaults_as_they_were() {
+        let before = "{\n  \"model\": \"opus\",\n  \"env\": {}\n}\n";
+        // What Claude Code does on `/model claude-sonnet-5-6` and `/effort low`.
+        let now = "{\n  \"model\": \"claude-sonnet-5-6\",\n  \"env\": {},\n  \"effortLevel\": \"low\"\n}\n";
+        assert_eq!(restored(before, now).as_deref(), Some(before));
+        assert_eq!(restored(before, before), None, "nothing to write");
+        // No file before: nothing to put back but what Claude Code added.
+        assert_eq!(restored("", "{\"model\": \"haiku\"}").as_deref(), Some("{}"));
+        assert_eq!(restored("{not json", now), None);
     }
 }

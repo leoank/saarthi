@@ -115,7 +115,8 @@ what can be done with it.
 | Account switched while it runs | no | under a hub account | under a hub account | under a hub account | under a hub account |
 | Stop a background shell | by asking Claude | by asking Claude | control request | control request | as spawned |
 
-Refusals say why, and clients show the reason as it is.
+Refusals say why, and clients show the reason as it is. In the node the table's columns are three
+kinds of one trait (`SessionControl`, `control.rs`): spawned, wrapped and bare.
 
 **Starting one from a client** (`Spawn`). The hub checks the caller, picks the account and the
 model, chooses the session's id, writes a `launches` row (who, labels) and sends the command.
@@ -224,7 +225,7 @@ and the moving of a transcript are read by `crates/harness/claude`; the node ope
   ([[EXP-20261224-n6p7bs]]), and the messaging socket. An
   entry outlives its process, so the pid is checked. A `-p` session stays `busy` there; its
   state comes from its stream's `result` ([[EXP-20261106-37f79k]]).
-- **The messaging socket** (`prompt.rs`). One JSON line from the same user becomes a user turn,
+- **The messaging socket**. One JSON line from the same user becomes a user turn,
   but Claude is told it is from another session, of limited trust ([[RUN-20261025-166zqd]]); a
   session in bypass mode holds it for approval at the terminal, and the client is told
   (ADR-0014, 0022).
@@ -244,8 +245,10 @@ and the moving of a transcript are read by `crates/harness/claude`; the node ope
   and at a wrapped terminal the node types the answer (ADR-0091). `-p` has no such tool, so the
   node serves its sessions one over MCP on the hook port, with a bearer for each session
   (ADR-0061).
-- **A typed `/model` or `/effort`** is saved by Claude Code as the user's default, so the node
-  puts the old one back (ADR-0093).
+- **What is typed** at a wrapped terminal is keys and pauses the harness gives (`keys.rs`). One
+  thing is typed at a time: a prompt sent during a switch of model waits for its last key. A typed
+  `/model` or `/effort` is saved by Claude Code as the user's default, so the node puts the old one
+  back (ADR-0093).
 - **Background shells** ([[EXP-20261209-m72qv9]]): from a spawned session's stream, any session's
   Stop hook, and the transcript in mid-turn, kept as one list by the node (`tasks.rs`); the last word
   on a shell's end holds, and a shell a list leaves out has ended. Some ends leave no line, so every

@@ -10,10 +10,12 @@ use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use saarthi_node::control::Controls;
 use saarthi_node::outbox::Outbox;
 use saarthi_node::pending::Pending;
 use saarthi_node::registry::Record;
 use saarthi_node::sessions::Sessions;
+use saarthi_node::spawner::{Contained, Spawner};
 use saarthi_node::wrapper::{ToWrapper, Wrappers};
 
 async fn until(what: &str, mut done: impl AsyncFnMut() -> bool) {
@@ -94,7 +96,7 @@ async fn the_wrapper_types_interrupts_reports_keystrokes_and_kills() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_model_switch_is_typed_confirmed_and_leaves_the_users_default_alone() {
+async fn a_model_switch_is_typed_confirmed_with_no_prompt_among_its_keys_and_leaves_the_users_default_alone() {
     let dir = tempfile::tempdir().unwrap();
     let (outbox, _rx) = Outbox::new(1024);
     let sessions =
@@ -104,8 +106,9 @@ async fn a_model_switch_is_typed_confirmed_and_leaves_the_users_default_alone() 
     let socket = dir.path().join("w/node.sock");
     tokio::spawn(wrappers.clone().serve(Wrappers::bind(&socket).unwrap()));
 
-    // `/model claude-opus-5-6` and Enter, an Enter for "Switch model?", `/effort low` and Enter.
-    let want: &[u8] = b"/model claude-opus-5-6\r\r/effort low\r";
+    // `/model claude-opus-5-6` and Enter, an Enter for "Switch model?", `/effort low` and Enter, and only
+    // then the prompt sent as the switch began.
+    let want: &[u8] = b"/model claude-opus-5-6\r\r/effort low\rgo on\r";
     let (pid_file, got) = (dir.path().join("pid"), dir.path().join("got"));
     let script = format!(
         "echo $$ > {pid}; stty raw -echo; dd bs=1 count={n} of={got} 2>/dev/null; exec sleep 60",
@@ -139,14 +142,10 @@ async fn a_model_switch_is_typed_confirmed_and_leaves_the_users_default_alone() 
 
     let settings = dir.path().join("settings.json");
     std::fs::write(&settings, "{\n  \"model\": \"opus\",\n  \"theme\": \"dark\"\n}\n").unwrap();
-    let switch = saarthi_node::link::type_switch(
-        wrappers.clone(),
-        settings.clone(),
-        "s1".into(),
-        "claude-opus-5-6".into(),
-        "low".into(),
-    );
-    assert_eq!(switch.await, Ok(String::new()));
+    let spawner = Spawner::new("claude".into(), "sh".into(), &[], None, Contained::default(), sessions.clone());
+    let control = Controls { sessions: sessions.clone(), spawner, wrappers: wrappers.clone() }.of("s1").await;
+    assert_eq!(control.set_model("claude-opus-5-6", "low").await, Ok(String::new()));
+    let prompt = tokio::spawn(async move { control.prompt("go on").await });
     // What Claude Code saves on the typed commands, "as your default for new sessions".
     std::fs::write(
         &settings,
@@ -156,6 +155,7 @@ async fn a_model_switch_is_typed_confirmed_and_leaves_the_users_default_alone() 
     until("the program got the switch", async || std::fs::metadata(&got).is_ok_and(|m| m.len() == want.len() as u64))
         .await;
     assert_eq!(std::fs::read(&got).unwrap(), want);
+    assert_eq!(prompt.await.unwrap(), Ok(String::new()));
     until("the defaults were put back", async || {
         std::fs::read_to_string(&settings).unwrap() == "{\n  \"model\": \"opus\",\n  \"theme\": \"dark\"\n}\n"
     })

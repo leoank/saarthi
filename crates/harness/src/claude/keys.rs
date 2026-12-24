@@ -83,7 +83,7 @@ pub(super) fn accepts(model: &str, effort: &str) -> bool {
 }
 
 /// How many Shift+Tab presses take a terminal session from mode `now` to `to`.
-pub fn presses(now: &str, to: &str) -> Result<u32, String> {
+fn presses(now: &str, to: &str) -> Result<u32, String> {
     let at = |m: &str| CYCLE.iter().position(|c| *c == m);
     match (at(now), at(to)) {
         (_, None) => Err(format!("{to} cannot be reached at a terminal: start the session in it")),
@@ -97,7 +97,7 @@ pub fn presses(now: &str, to: &str) -> Result<u32, String> {
 /// one string per step. A single-select's pick is its option's number, which moves on; words of the
 /// person's own are the last option's number ("Type something else"), the words and Enter; a
 /// multi-select's picks are their numbers, then → to move on. Enter submits at the end.
-pub fn dialog(questions: &[Question], answers: &BTreeMap<String, Vec<String>>) -> Result<Vec<String>, String> {
+fn dialog(questions: &[Question], answers: &BTreeMap<String, Vec<String>>) -> Result<Vec<String>, String> {
     if questions.is_empty() {
         return Err("no question to answer".into());
     }
@@ -135,4 +135,72 @@ pub fn dialog(questions: &[Question], answers: &BTreeMap<String, Vec<String>>) -
     // the Submit tab, its first choice "Submit answers"
     out.push("\r".into());
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn shift_tab_reaches_a_mode_by_the_cycle_and_names_what_it_cannot() {
+        assert_eq!(presses("acceptEdits", "plan"), Ok(1));
+        assert_eq!(presses("default", "acceptEdits"), Ok(1));
+        assert_eq!(presses("plan", "default"), Ok(2));
+        assert_eq!(presses("auto", "auto"), Ok(0));
+        assert!(presses("", "plan").is_err());
+        assert!(presses("plan", "bypassPermissions").is_err());
+    }
+
+    fn asked() -> Vec<Question> {
+        let input = json!({"questions": [
+            {"question": "Pick a fruit", "multiSelect": false, "options": [{"label": "Apple"}, {"label": "Banana"}, {"label": "Cherry"}]},
+            {"question": "Pick colours", "multiSelect": true, "options": [{"label": "Red"}, {"label": "Green"}, {"label": "Blue"}]}
+        ]});
+        super::super::hooks::questions(&input)
+    }
+
+    fn answers(pairs: &[(&str, &[&str])]) -> BTreeMap<String, Vec<String>> {
+        pairs.iter().map(|(q, a)| (q.to_string(), a.iter().map(|s| s.to_string()).collect())).collect()
+    }
+
+    /// The two rounds of EXP-20261216-qbhtsh, as the keys that gave them.
+    #[test]
+    fn answers_become_the_keys_the_dialog_took() {
+        let k =
+            dialog(&asked(), &answers(&[("Pick a fruit", &["Banana"]), ("Pick colours", &["Red", "Blue"])])).unwrap();
+        assert_eq!(k, ["2", "1", "3", "\u{1b}[C", "\r"]);
+        let k = dialog(&asked(), &answers(&[("Pick a fruit", &["Mango"]), ("Pick colours", &["Green"])])).unwrap();
+        assert_eq!(k, ["4", "Mango", "\r", "2", "\u{1b}[C", "\r"]);
+    }
+
+    #[test]
+    fn what_the_keys_cannot_give_is_refused() {
+        assert!(dialog(&asked(), &answers(&[("Pick a fruit", &["Apple"])])).unwrap_err().contains("no answer to"));
+        let own_multi =
+            dialog(&asked(), &answers(&[("Pick a fruit", &["Apple"]), ("Pick colours", &["Teal"])])).unwrap_err();
+        assert!(own_multi.contains("at its terminal"), "{own_multi}");
+        assert!(dialog(&asked(), &answers(&[("Pick a fruit", &["a\nb"]), ("Pick colours", &["Red"])])).is_err());
+    }
+
+    #[test]
+    fn an_interrupt_empties_the_box_it_refills_and_a_switch_keeps_the_settings() {
+        let keys = |intent| Claude.keys(intent, &View::default()).unwrap();
+        let k = keys(Intent::Interrupt { then: Some("go on") });
+        let steps = [
+            press("\x1b"),
+            Step::Pause(AFTER_ESCAPE),
+            press("\x15"),
+            Step::Pause(AFTER_CLEAR),
+            Step::Submit("go on".into()),
+        ];
+        assert_eq!((k.steps.as_slice(), k.keep.is_none()), (steps.as_slice(), true));
+        let k = keys(Intent::Model { model: "opus", effort: "low" });
+        assert_eq!(k.steps[0], Step::Submit("/model opus".into()));
+        assert_eq!(k.steps[2], press("\r"), "for \"Switch model?\", when it asks");
+        assert_eq!(k.steps[4], Step::Submit("/effort low".into()));
+        assert_eq!(k.keep.map(|k| k.file), Some("settings.json"));
+        assert_eq!(keys(Intent::Model { model: "", effort: "" }), Keys::default());
+        assert!(accepts("claude-opus-5-5[1m]", "") && !accepts("opus; rm", "") && !accepts("opus", "most"));
+    }
 }
