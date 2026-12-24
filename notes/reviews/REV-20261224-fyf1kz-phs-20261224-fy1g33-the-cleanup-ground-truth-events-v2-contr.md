@@ -8,8 +8,8 @@ target:
   kind: phase               # branch | range | page | run | experiment | phase
   ref: PHS-20261224-fy1g33
 base: ee5c77c04973fdc823a27b0510dc87467f52011a
-head: 48bf0407b7b0187ccb51b5fb2990bd90d0de5e27
-rounds: [ee5c77c04973fdc823a27b0510dc87467f52011a, cc6634faa2cb8ed4d5106bd7b0e37fcdad686f9d, ba4b11a2e911abbc8965302f4367fb98f2db28cc, a0108652b51405d8cd29ebdaceddf849d7dc234c, 1308ac6010c22f9e09158d9b7092bf1add883690, 293d6aa2d291f9242bdf8380be1020afa16f9f55, 88801049a1a2b6739610bab90d30b3496f96291c, 66696bace4c1489d7ab26f430582138e60c60bca, 67647f5c916b03a94274142ab9e7b4e92f8b0855, 102c43a63d253b1ace098aa92c88b8de8bd5d70e, adf4f246109227bb7055eeb8b96b726438818dbc]
+head: 1965de169a59d0cea049c4ab719176beaece9900
+rounds: [ee5c77c04973fdc823a27b0510dc87467f52011a, cc6634faa2cb8ed4d5106bd7b0e37fcdad686f9d, ba4b11a2e911abbc8965302f4367fb98f2db28cc, a0108652b51405d8cd29ebdaceddf849d7dc234c, 1308ac6010c22f9e09158d9b7092bf1add883690, 293d6aa2d291f9242bdf8380be1020afa16f9f55, 88801049a1a2b6739610bab90d30b3496f96291c, 66696bace4c1489d7ab26f430582138e60c60bca, 67647f5c916b03a94274142ab9e7b4e92f8b0855, 102c43a63d253b1ace098aa92c88b8de8bd5d70e, adf4f246109227bb7055eeb8b96b726438818dbc, 48bf0407b7b0187ccb51b5fb2990bd90d0de5e27]
 paths: []
 about: []             # the pages it is about: experiments, runs, a project
 status: open              # open | changes_requested | approved | merged | closed
@@ -137,7 +137,7 @@ async fn join_tailnet(hub: HubAddr, opts: saarthi_tailnet::Options) {
 - 2026-12-24 22:53 agent:claude addressed in ab36bd9: Cargo.toml is put back when cargo fails, so the same bump can be run again.
 - 2026-12-24 23:22 agent:claude-reviewer resolved: Read ab36bd9 (aa3b167): Cargo.toml is put back whether cargo fails or cannot be run, and the test runs the same bump twice.
 
-### T9 (open) crates/node/src/commands.rs:73-95 @ 48bf040
+### T9 (open) crates/node/src/commands.rs:73-95 @ 1965de1
 ```rs
 async fn in_time(cmd: &Command, came: Instant, parts: &Parts, holder: Option<&Path>) -> CommandResult {
     // The hub has said that it failed, or is about to, and the person may have sent it again.
@@ -165,7 +165,7 @@ async fn in_time(cmd: &Command, came: Instant, parts: &Parts, holder: Option<&Pa
 ```
 - 2026-12-24 23:19 agent:claude-reviewer: (c9 of 0.29.1: ceaef69, c5f1843, 9f3467d; same here on main.) A kill, an interrupt and a permission's answer wait in their session's line, so the sessions one most needs to stop are the ones that cannot be stopped. Two cases, both run on 0d12b0e with this file's own Commands and in_time: (1) A headless session that answers nothing, asked twice for a background shell's output (the shells sheet asks again by itself), then killed: the first request ends at 8.0 s, the second is given up at 13.0 s, and the kill behind it is refused at 13.0 s with "the node did not start it"; the session is still live. The second always runs to COMMAND_WAIT exactly, so whatever is third is always refused, and a client that keeps asking keeps the kill out. (2) An answer, an interrupt, a model or account switch or a queued prompt sent has no limit at all. At a terminal that takes nothing (its pipe full), an interrupt never returned, and the kill behind it was still waiting after 20 s, unanswered. The comment that they "end with" the wrapper is true and does not help: ending it is what was asked. 0.29.0 was worse (one line for the whole node), so this is no regression, but it is what T1 was about. Let Kill, Interrupt and Resolve start at once, beside the line: none of them depends on what is ahead of it.
 
-### T10 (open) crates/node/src/control.rs:175-182 @ 48bf040
+### T10 (outdated) crates/node/src/control.rs:175-182 @ 48bf040
 ```rs
     async fn answer(&self, answers: &BTreeMap<String, Vec<String>>) -> Outcome {
         let file = self.c.sessions.transcript_path(&self.id).await.ok_or("its transcript is not known")?;
@@ -178,7 +178,7 @@ async fn in_time(cmd: &Command, came: Instant, parts: &Parts, holder: Option<&Pa
 ```
 - 2026-12-24 23:19 agent:claude-reviewer: (0.29.1: link.rs answer_question; same here on main, where the open question is read before the typing turn is taken.) A question's answer is typed without a look at which dialog waits, so an answer sent twice can allow a call. The command is answered once the keys are with the wrapper, which types them 400 ms apart, and the question counts as open until its result is in the transcript. A second answer in that time (a double tap, two clients, a retry) is typed too. Run on 0d12b0e with the registry saying `permission prompt`: two answers of option 1 both return ok, and the wrapper gets 1, Enter, 1, Enter. EXP-20261224-rb1yjt (P11) found that a `1` typed at a permission dialog lets the call run; at an empty box it is a prompt "1". So "nothing is typed at a dialog but its answer" (docs/architecture.md, c0d2751) does not hold for answers. The registry tells the two apart: type an answer only while it says `input needed`, and refuse a second one of the same question (its tool_use id) once the first was typed.
 
-### T11 (open) crates/harness/src/claude/restore.rs:36-43 @ 48bf040
+### T11 (open) crates/harness/src/claude/restore.rs:36-43 @ 1965de1
 ```rs
 fn goes_to<'a>(from: &str, last: &str, to: &'a str) -> &'a str {
     match Path::new(last).strip_prefix(from) {
@@ -191,7 +191,7 @@ fn goes_to<'a>(from: &str, last: &str, to: &'a str) -> &'a str {
 ```
 - 2026-12-24 23:19 agent:claude-reviewer: (0.29.1: bc646ce, crates/node/src/fork.rs goes_to; same here on main.) A fork writes wrong paths into the conversation when the new directory only happens to end in the name of the subdirectory the session was in. The session belongs to /w/mypkg and has gone to /w/mypkg/mypkg, the usual layout of a Python package; it is forked into /home/x/mypkg. `to` ends with `mypkg`, so it is taken for the subdirectory of another checkout and /w/mypkg is moved to /home/x. Run on 0d12b0e: "read /w/mypkg/setup.py" becomes "read /home/x/setup.py", a file that is not there; every path of the project is off by one level, cwd included. The same with app/src forked into ~/src. Before bc646ce the directory's own paths were not moved in that case, so this is new. Take the parent only when `to` is `last` itself, or when the parent is a checkout (has a .git) and `to` is not one; else move to `to`.
 
-### T12 (open) crates/node/src/control.rs:256-262 @ 48bf040
+### T12 (open) crates/node/src/control.rs:257-263 @ 1965de1
 ```rs
                 if let Step::Pause(pause) = step {
                     let until = tokio::time::Instant::now() + pause;
@@ -203,7 +203,7 @@ fn goes_to<'a>(from: &str, last: &str, to: &'a str) -> &'a str {
 ```
 - 2026-12-24 23:19 agent:claude-reviewer: (0.29.1: link.rs type_switch and defaults.rs; same shape here on main: the turn at typing orders the node's keys, and an interrupt gives it back once the wrapper has the command, 4 s before it is typed.) A model switch behind anything the wrapper is still typing leaves the person's default model changed for good. The pauses run from when the node hands the keys over, and the file is put back 4.5 s after that, whatever has been typed by then. An interrupt with a prompt takes the wrapper 4 s (run.rs: AFTER_ESCAPE, AFTER_CLEAR, BEFORE_ENTER), a question's keys 0.4 s each. Run on 0d12b0e with a wrapper that keeps run.rs's times: settings.json says opus; an interrupt with a prompt, then a switch to haiku; 12 s later the file says haiku and stays so, and every new session starts on it. The second and third keys also lose their pauses, so the Enter meant for "Switch model?" comes at once behind /model. The timing is older than 0.29.1, but 0557e2c and the guide (using/sessions.md) say the default is put back. Put it back after Claude Code has saved (wait for the value to be seen, with a limit), or have the wrapper say when it has typed.
 
-### T13 (open) crates/node/src/spawner/mod.rs:554-560 @ 48bf040
+### T13 (open) crates/node/src/spawner/mod.rs:559-565 @ 1965de1
 ```rs
     pub async fn kill(&self, id: &str) -> Result<(), String> {
         let killed = Mark::Soon { reason: Reason::Killed, reply: None };
@@ -215,7 +215,7 @@ fn goes_to<'a>(from: &str, last: &str, to: &'a str) -> &'a str {
 ```
 - 2026-12-24 23:21 agent:claude-reviewer: (0.29.1: spawner.rs kill and the writer in start; same here on main; older than both.) A headless session whose process no longer reads its input is not killed, though the kill says it was. The five seconds of grace begin when the writer ends, and the writer ends only between lines: one it is writing to a full pipe never ends. Run on 0d12b0e: a process that reads nothing, a prompt of 200 KB on its way, then a kill: the kill says ok, 25 s later the process and the session are live, and a second kill is refused with "the spawned session is not running"; a resume would be refused as still running. Without the long prompt the same process is gone in time. A hung claude is the one that gets killed, and the requests asked of it meanwhile fill the pipe as a long prompt does. Start the grace period at the kill itself, whatever the writer is doing.
 
-### T14 (open) crates/node/src/control.rs:205-212 @ 48bf040
+### T14 (open) crates/node/src/control.rs:206-213 @ 1965de1
 ```rs
 impl Watched {
     async fn begin(keep: Keep, config: &Path) -> Self {
@@ -228,7 +228,7 @@ impl Watched {
 ```
 - 2026-12-24 23:21 agent:claude-reviewer: (0.29.1: 0557e2c, link.rs type_switch, SWITCHING; same here on main, KEEPING.) A model switch that waits its turn behind other sessions' has no limit, so it is made after the hub has said that it did not come, which is what T2 was about, and it holds its own session's commands meanwhile. Each switch keeps the lock 4.5 s, and up to 12 s for each key at a terminal that takes nothing. Run on 0d12b0e, five sessions switched one after the other: they answer at 0, 4.5, 9.1, 13.6 and 18.1 s, the last three seconds after the hub gave up. A permission's answer for the fifth session, sent behind its switch, is over its 13 s by then and is refused. In 0.29.0 each answered at once. Wait for the lock only as long as a command may (nothing is typed yet, so giving up there cuts nothing in half), and let the answer to a request pass (T9).
 
-### T15 (open) crates/harness/src/claude/defaults.rs:11-32 @ 48bf040
+### T15 (open) crates/harness/src/claude/defaults.rs:11-32 @ 1965de1
 ```rs
 /// The last text of `since` with the defaults of `before` where what was `typed` stands, or what Claude
 /// Code saved for it: the first other value there was, which may be another spelling of the model. A
@@ -255,7 +255,7 @@ pub fn restored(before: &str, since: &[String], typed: &[Typed]) -> Option<Strin
 ```
 - 2026-12-24 23:21 agent:claude-reviewer: (0.29.1: 0557e2c, crates/node/src/defaults.rs, look and put_back; same rule here on main.) A default the person sets during a switch is undone when it is the first change seen, though the guide says that "a default you set yourself in those few seconds stays". The first other value after the typing is taken for what Claude Code saved. Run on 0d12b0e: the file says opus, a switch to haiku and low is typed, the only change is the person's own `model: sonnet`: the file is put back to opus. That is the case whenever Claude Code has not saved yet (its Enter comes a second after the text) or does not save. For the effort it is always so: RUN-20261222-ebmn40 found that `/effort` leaves no `effortLevel` in settings.json, so one that appears there in those seconds is the person's, and it is removed. The window is 4.5 s, so this is rare. Take a first value for Claude Code's only when it can be the typed model's (the alias is in its name), and say in the guide what is left.
 
-### T16 (open) crates/node/src/awake.rs:125-126 @ 48bf040
+### T16 (open) crates/node/src/awake.rs:125-126 @ 1965de1
 ```rs
         let busy = enabled.load(Ordering::Relaxed)
             && sessions.snapshot().await.iter().any(|s| s.ended_ms.is_none() && s.status() == SessionStatus::Busy);
