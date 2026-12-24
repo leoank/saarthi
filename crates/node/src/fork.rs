@@ -65,10 +65,13 @@ pub fn own_dir<T: AsRef<str>>(lines: impl IntoIterator<Item = T>, project: &str)
 
 /// Where the session's own directory `from` goes when it is forked into `to`: there, or, when the
 /// session was last in a directory `now` below its own and `to` is that same directory (which
-/// clients offer first) or its like in another checkout, to the one `to` is below.
+/// clients offer first) or its like in another checkout, to the one `to` is below. A `to` that only
+/// ends in the same name is no such thing: `/w/pkg/pkg` forked into `~/pkg`.
 pub fn goes_to<'a>(from: &str, now: &str, to: &'a Path) -> &'a Path {
-    match Path::new(now).strip_prefix(from) {
-        Ok(below) if to.ends_with(below) => to.ancestors().nth(below.components().count()).unwrap_or(to),
+    let Ok(below) = Path::new(now).strip_prefix(from) else { return to };
+    let checkout = |dir: &Path| dir.join(".git").exists();
+    match to.ancestors().nth(below.components().count()) {
+        Some(above) if to == Path::new(now) || (to.ends_with(below) && checkout(above) && !checkout(to)) => above,
         _ => to,
     }
 }
@@ -347,8 +350,19 @@ mod tests {
         assert_eq!(to("/w/app", "/w/app", "/v/new"), "/v/new");
         assert_eq!(to("/w/app", "/w/app/crates/node", "/v/new"), "/v/new");
         assert_eq!(to("/w/app", "/w/app/crates/node", "/w/app/crates/node"), "/w/app");
-        assert_eq!(to("/w/app", "/w/app/crates/node", "/v/new/crates/node"), "/v/new");
         assert_eq!(to("/w/app", "/elsewhere", "/elsewhere"), "/elsewhere");
+
+        // Of the same name below: another checkout's, or just a name.
+        let dir = tempfile::tempdir().unwrap();
+        let at = |p: &str| dir.path().join(p).to_string_lossy().into_owned();
+        std::fs::create_dir_all(at("co/.git")).unwrap();
+        std::fs::create_dir_all(at("co/pkg")).unwrap();
+        std::fs::create_dir_all(at("home/pkg")).unwrap();
+        assert_eq!(to("/w/pkg", "/w/pkg/pkg", &at("co/pkg")), at("co"));
+        assert_eq!(to("/w/pkg", "/w/pkg/pkg", &at("home/pkg")), at("home/pkg"));
+        assert_eq!(to("/w/pkg", "/w/pkg/pkg", "/w/pkg/pkg"), "/w/pkg");
+        std::fs::create_dir_all(at("co/pkg/.git")).unwrap();
+        assert_eq!(to("/w/pkg", "/w/pkg/pkg", &at("co/pkg")), at("co/pkg"), "a checkout of its own");
     }
 
     /// The kinds of directory of [[RUN-20261224-ggvwh8]], as git lays them out, and the

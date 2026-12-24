@@ -486,10 +486,16 @@ async fn a_fork_of_a_session_that_changed_directory_is_of_the_one_it_belongs_to(
     let (lines, _) = forked(&sub, &r.session_id);
     assert!(lines.contains(&format!("read {repo}/README.md")) && lines.contains(&format!("and {sub}/x.rs")), "{lines}");
     // And into the same one of another checkout, the checkouts correspond.
+    std::fs::create_dir_all(root.join("other/.git")).unwrap();
     let r = c.fork(req(fork(&path("other/crates/node")))).await.unwrap().into_inner();
     assert!(r.ok, "{}", r.error);
     let (lines, _) = forked(&path("other/crates/node"), &r.session_id);
     assert!(lines.contains(&format!("read {}/README.md", path("other"))), "{lines}");
+    // A directory that only ends like it is a new place for the whole project.
+    let r = c.fork(req(fork(&path("like/crates/node")))).await.unwrap().into_inner();
+    assert!(r.ok, "{}", r.error);
+    let (lines, _) = forked(&path("like/crates/node"), &r.session_id);
+    assert!(lines.contains(&format!("read {}/README.md", path("like/crates/node"))), "{lines}");
 
     // Out of the project altogether, its memory is still the project's.
     gone_to(&mut c, &elsewhere.to_string_lossy()).await;
