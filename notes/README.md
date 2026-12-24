@@ -49,6 +49,11 @@ landed and links the pages with the detail.
   SessionStart" in its debug log), so the daemon first hears of a session from its registry
   entry or its first other hook. Does anything in the daemon depend on SessionStart arriving?
 - Remaining after phase 0: see the end of `docs/architecture.md`.
+- The machine's socket of the cleanup plan (`docs/cleanup-plan.md`, 5.3) lets any process of
+  the node's user act as the owner at the hub, admin calls included, and an unconfined
+  session allow its own held request. Accepted for now (the owner, 2026-12-24); to be thought
+  through properly: whether admin calls belong on the socket, whether a caller can be told
+  apart by its process, and what the machine's client may do by default.
 - Rebrand to **saarthi**, "Guiding agents to victory" (the owner, 2026-11-06): done in
   this repo on 2026-11-11 (ADR-0040, [[AGS-20261111-ffkhjn]]): binaries, crates, protocol,
   app id and label, default paths, living docs, the notebook's namespace, and the code moved
