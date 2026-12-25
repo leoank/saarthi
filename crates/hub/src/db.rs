@@ -140,19 +140,28 @@ impl Db {
         Ok(())
     }
 
-    /// Which of the hub's accounts served the API answer `request_id` (item 22).
+    /// The node a session is on, whatever is known of it.
+    pub async fn node_of(&self, session_id: &str) -> Result<Option<String>> {
+        let of = sqlx::query_scalar("SELECT node_id FROM sessions WHERE id = ?1");
+        Ok(of.bind(session_id).fetch_optional(&self.pool).await?)
+    }
+
+    /// Which of the hub's accounts served the API answer `request_id` (item 22), and of which session.
     pub async fn record_answer_account(
         &self,
         request_id: &str,
         node_id: &str,
+        session_id: &str,
         account: &str,
         time_ms: i64,
     ) -> Result<()> {
         sqlx::query(
-            "INSERT OR IGNORE INTO answer_accounts (request_id, node_id, account, time_ms) VALUES (?1, ?2, ?3, ?4)",
+            "INSERT OR IGNORE INTO answer_accounts (request_id, node_id, session_id, account, time_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
         )
         .bind(request_id)
         .bind(node_id)
+        .bind(session_id)
         .bind(account)
         .bind(time_ms)
         .execute(&self.pool)

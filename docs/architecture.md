@@ -402,7 +402,8 @@ copy; saarthi never copies one ([[RUN-20261017-dssg3d]]).
 
 ```
 claude ──HTTP over a unix socket──► node's proxy ──ClaudeApi──► hub ──TLS + token──► api.anthropic.com
- (dummy token)                       (names the account)        (checks node and account)
+ (dummy token)                       (names the account,        (checks node, account
+                                      the session)               and session)
 ```
 
 - claude holds a dummy `CLAUDE_CODE_OAUTH_TOKEN`, which wins over the machine's login, with
@@ -410,6 +411,9 @@ claude ──HTTP over a unix socket──► node's proxy ──ClaudeApi──
 - The proxy is the session's own. It reads the account's name at each request, so a running
   session changes account between two requests without a restart (ADR-0086); a wrapped
   session's switch outlives a node restart (`switched-accounts.json`).
+- The proxy also says whose request it is: the session it was started for, or the one a program at a terminal
+  is in at that moment, by its process. Nothing in the request's own headers counts for that, and the hub refuses
+  a session of another node's.
 - Only `/v1/` is relayed, on both sides, with bodies up to 64 MB. Claude Code's other calls
   fail with the dummy, so these sessions have no remote settings and cannot read the account's
   default mode or model. They start in `auto` unless a mode is picked, and on the account's
@@ -429,8 +433,8 @@ headers of the answers the hub relays, and from `rate_limit` events (ADR-0042). 
 `--usage-probe-node`, one node runs a throwaway Haiku turn for each idle account about every
 half hour (ADR-0043).
 
-**Which account paid**: the relay notes the account behind each answer by its request id, which
-the transcript names too (ADR-0092); switch times are the fallback.
+**Which account paid**: the relay notes the account behind each answer, and the session it was for, by its
+request id, which the transcript names too (ADR-0092); switch times are the fallback.
 
 **A machine's own login** is used by bare sessions, and by host sessions with no account. Its
 windows are node health: polled from the usage endpoint every five minutes with
@@ -511,7 +515,7 @@ One SQLite file in WAL mode. The tables are those of `crates/hub/migrations/`; t
 | `usage_messages` | Tokens and tool calls of each API message, and the account that served it; a copy is marked |
 | `session_prompts` | Each prompt that starts a turn in the statistics; an agent's or another session's message is marked |
 | `session_accounts` | Which account a session ran under, from when |
-| `answer_accounts` | Which account served each API answer, for a week, until it is on the answer's row |
+| `answer_accounts` | Which account served each API answer, of which session, for a week, until it is on the answer's row |
 | `search_text` | Full-text index of prompts and replies |
 | `search_title` | Full-text index of titles and directories |
 | `accounts` | Each account: provider and kind, its token's fingerprint and dates, default model, latest windows, whether it is revoked; and the token, sealed, of one added on the admin page |

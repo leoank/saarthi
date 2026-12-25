@@ -62,6 +62,10 @@ pub struct ClaudeApiHead {
     pub path: ::prost::alloc::string::String,
     #[prost(message, repeated, tag = "4")]
     pub headers: ::prost::alloc::vec::Vec<HttpHeader>,
+    /// Whose request it is, by the hub's id, as the node knows it and not as the request's headers say; empty for a
+    /// probe, and for a program at a terminal of which the node has not heard a session yet.
+    #[prost(string, tag = "5")]
+    pub session: ::prost::alloc::string::String,
 }
 /// The response head in the first message only; then the body as it arrives.
 #[derive(Clone, PartialEq, ::prost::Message)]

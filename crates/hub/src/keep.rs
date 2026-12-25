@@ -438,7 +438,7 @@ mod tests {
         let mut answer = line("assistant", "m1");
         answer["requestId"] = "r1".into();
         put(&hub, &node, "s", "a", answer).await;
-        hub.record_answer_account("r1", &node, "work", now - 8 * DAY_MS).await.unwrap();
+        hub.record_answer_account("r1", &node, "s", "work", now - 8 * DAY_MS).await.unwrap();
         hub.sweep(now).await.unwrap();
         assert_eq!(hub.health_since(&node, 0).await.unwrap().len(), 2);
         assert!(hub.claim_usage_alert("old", &node, now).await.unwrap(), "forgotten");

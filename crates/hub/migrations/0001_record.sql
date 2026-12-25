@@ -297,11 +297,12 @@ CREATE TABLE session_accounts (
 );
 CREATE INDEX session_accounts_by_session ON session_accounts (session_id, from_ms);
 
--- Which account the relay saw serve each API answer, by the answer's `request-id` (ADR-0092), until it
--- is written on the answer's own row.
+-- Which account the relay saw serve each API answer, by the answer's `request-id` (ADR-0092), and of which
+-- session, as its node says, until the account is written on the answer's own row.
 CREATE TABLE answer_accounts (
   request_id   TEXT PRIMARY KEY,
   node_id      TEXT NOT NULL,
+  session_id   TEXT NOT NULL DEFAULT '',    -- empty for one that is not known, as a probe's
   account      TEXT NOT NULL,
   time_ms      INTEGER NOT NULL
 );

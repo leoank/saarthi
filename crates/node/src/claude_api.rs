@@ -68,10 +68,34 @@ pub fn socket_name() -> String {
 /// Where a proxy sends its requests.
 pub enum Upstream {
     /// To the hub, under the token it holds by this name (ADR-0051).
-    Hub { api: Arc<HubClient>, name: String },
+    Hub { api: Arc<HubClient>, name: String, of: Whose },
     /// To `base` with a token the node holds, a sandboxed profile's `token_file` (ADR-0050).
     #[cfg(feature = "sandbox")]
     Direct { base: String, token: String },
+}
+
+/// Which session a proxy's requests are of: the node says, and not the program.
+#[derive(Clone)]
+pub enum Whose {
+    /// A probe's, which is no session.
+    Nobody,
+    /// The one it was started for, by its harness's id.
+    Session(Arc<crate::sessions::Sessions>, String),
+    /// Whichever a program at a terminal is in, by its pid: it goes from one to another as it runs.
+    Program(Arc<crate::sessions::Sessions>, u32),
+}
+
+impl Whose {
+    /// As the hub calls it; empty when there is none.
+    async fn id(&self) -> String {
+        match self {
+            Self::Nobody => String::new(),
+            Self::Session(all, own) => all.outbox().ids().id(own),
+            Self::Program(all, pid) => {
+                all.session_for_pid(*pid).await.map(|own| all.outbox().ids().id(&own)).unwrap_or_default()
+            }
+        }
+    }
 }
 
 /// The name of the hub's token a proxy sends its requests under, which a switch of the
@@ -91,6 +115,7 @@ enum Route {
     Hub {
         api: Arc<HubClient>,
         name: AccountName,
+        of: Whose,
     },
     #[cfg(feature = "sandbox")]
     Direct {
@@ -105,7 +130,7 @@ impl Proxy {
     /// request to `upstream`. Needs a tokio runtime.
     pub fn start(path: &Path, upstream: Upstream) -> std::io::Result<Proxy> {
         let route = match upstream {
-            Upstream::Hub { api, name } => Route::Hub { api, name: Arc::new(std::sync::RwLock::new(name)) },
+            Upstream::Hub { api, name, of } => Route::Hub { api, name: Arc::new(std::sync::RwLock::new(name)), of },
             #[cfg(feature = "sandbox")]
             Upstream::Direct { base, token } => Route::Direct {
                 base: base.trim_end_matches('/').to_string(),
@@ -189,10 +214,10 @@ async fn forward(State(route): State<Route>, req: Request) -> Response {
     let mut headers = HeaderMap::new();
     copy(&parts.headers, &mut headers);
     match route {
-        Route::Hub { api, name } => {
+        Route::Hub { api, name, of } => {
             // Read per request: a switch takes effect from the next one.
             let name = name.read().expect("not poisoned").clone();
-            via_hub(&api, &name, method, path, headers, body).await
+            via_hub(&api, &name, of.id().await, method, path, headers, body).await
         }
         #[cfg(feature = "sandbox")]
         Route::Direct { base, bearer, client } => {
@@ -222,6 +247,7 @@ async fn forward(State(route): State<Route>, req: Request) -> Response {
 async fn via_hub(
     api: &HubClient,
     name: &str,
+    session: String,
     method: axum::http::Method,
     path: String,
     headers: HeaderMap,
@@ -235,6 +261,7 @@ async fn via_hub(
             .iter()
             .map(|(n, v)| HttpHeader { name: n.as_str().to_string(), value: v.as_bytes().to_vec() })
             .collect(),
+        session,
     });
     let mut pieces: Vec<ClaudeApiRequest> =
         body.chunks(PIECE).map(|c| ClaudeApiRequest { head: head.take(), body: c.to_vec() }).collect();
