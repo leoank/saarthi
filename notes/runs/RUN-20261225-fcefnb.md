@@ -12,7 +12,7 @@ status: done
 created: 2026-12-25
 author: agent:claude
 script: spikes/35-pi/run-2.sh
-commit: 96463627cd3f21f3a6acbdb2a16e92e0374386e7
+commit: fd00a9b9611a3a7c43f63c74ec38bccd0bf5a27a
 host: rogue
 outputs:
   - path: notes/runs/RUN-20261225-fcefnb/box-list-tcp-no-proxy.jsonl
