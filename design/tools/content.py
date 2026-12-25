@@ -111,4 +111,9 @@ HI = dict(
     sessions=("सत्र", "sessions"),
     prompt=("निर्देश", "your prompt"),
     window=("अवधि", "5 hours"),
+    # Proposed on the page `rest`, and not chosen yet.
+    notebooks=("पुस्तिका", "notebooks"),
+    hubs=("केंद्र", "hubs"),
+    look=("रूप", "look"),
+    notices=("सूचना", "notifications"),
 )

@@ -122,21 +122,21 @@ def fold(steps, g, open_=False, opened=()):
 
 
 # ---- the page round it
-def shell(g, w=W, h=H, name="", lit=None):
+def shell(g, w=W, h=H, name="", lit=None, low=None):
     s = S(DUSK, h, w, dict(M=g["M"], C=g["C"], T=g["T"], X=w / 2, R=w - g["R"]), name=name)
     foot = h - 36
     s.rect(0, 0, w, h, "shade", True, k="bar")
     s.rect(0, TOP, w, foot - TOP, "ground", True, k="bar")
     n = round((w - 32) / 10.56)
     for y in (TOP, foot):
-        band(s, y, 16, w - 16, n, lit=lit if y == TOP else None)
+        band(s, y, 16, w - 16, n, lit=lit if y == TOP else low)
         for x in (8, w - 8):
             tile(s, x, y)
             turn(s, x, y, y == TOP)
     s.text(g["M"], 28, ("4:09", "text-soft"))
     s.text(w - g["R"], 28, ("84%", "text-soft"), to="r")
     s.rect(w / 2 - 54, h - 8, 108, 4, "text-dim", k="bar")
-    s.at = foot
+    s.at, s.leaves = foot, n
     return s
 
 
@@ -433,7 +433,7 @@ def sections(p):
         + "</section>"
     )
     yield (
-        '<section id="steps"><h2>2. The steps of a task</h2><p>What makes them hard today, on this task: it is 12.7 screens long, some 13 swipes from the end to the beginning; 71% of that height is changed lines; four or five steps show at a time; a step that failed looks like any other until you are on it. Folded, the turn hides all 42 steps and what Claude said between them.</p>'
+        '<section id="steps"><h2>2. The steps of a task</h2><p>What makes them hard today, on this task: worked out from the design’s distances it is 12.7 screens long; 71% of that height is changed lines; four or five steps show at a time; a step that failed looks like any other until you are on it. Folded, the turn hides all 42 steps and what Claude said between them.</p>'
         + row(
             here("today-mid", "<b>Today, open.</b> A change shows its first 15 lines, each time."),
             here("today-done", "<b>Today, at the end.</b> The reply, with the last of its steps over it."),
