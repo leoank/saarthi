@@ -1,6 +1,6 @@
 # ADR-0038: Sandboxed spawns on seatbelt, under launch profiles from the node's config, with a long-lived token
 
-Status: accepted
+Status: accepted; amended by ADR-0105
 Date: 2026-11-07
 
 ## Context
