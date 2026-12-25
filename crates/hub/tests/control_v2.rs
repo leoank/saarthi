@@ -789,11 +789,20 @@ async fn a_watch_says_what_a_session_brings_and_which_machine_left() {
     }
     let set = SetLabelsRequest { sessions: vec![id.clone()], set: labels(&[("job", "1")]), remove: vec![] };
     c.set_labels(req(set)).await.unwrap();
-    let request = |t: Told| if let Told::Request(r) = t { Some(r.id) } else { None };
-    let draft = |t: Told| if let Told::Draft(d) = t { Some((d.session, d.text)) } else { None };
-    assert_eq!(told(&mut of_job, draft).await, (String::new(), "begin with".into()));
-    assert_eq!(told(&mut of_job, request).await, asked);
-    assert_eq!(told(&mut of_job, draft).await, (id.clone(), "and th".into()));
+    // In whatever order: a watcher that is behind finds the session in its filter with the first word of it.
+    let mut brought = std::collections::BTreeSet::new();
+    let expected = [asked.clone(), format!("{id}: and th"), ": begin with".into()].into();
+    while brought != expected {
+        brought.insert(
+            told(&mut of_job, |t| match t {
+                Told::Request(r) => Some(r.id),
+                Told::Draft(d) => Some(format!("{}: {}", d.session, d.text)),
+                _ => None,
+            })
+            .await,
+        );
+        assert!(brought.is_subset(&expected), "{brought:?}");
+    }
 
     // To whoever begins, all of it is said before `ready`.
     let mut anew = watches.watch(req(WatchRequest::default())).await.unwrap().into_inner();
