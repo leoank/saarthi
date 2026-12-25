@@ -528,15 +528,16 @@ private data class Entry(val item: Item, val result: Item?)
 
 /** The rows of an open session's view, fetched a page at a time as the list asks for them;
  *  made again whenever the view changes ([OpenSession.version]). */
-private class RowsWindow(private val view: ConversationView, val size: Int) {
+private class RowsWindow(private val view: ConversationView, val size: Int, private val fresh: () -> Boolean) {
     private val pages = HashMap<Int, List<Row>>()
 
-    operator fun get(i: Int): Row {
+    /** Null outside, and for what was not asked for before the view changed: the list may be measured between that
+     *  change and its next composition, and what stands in this row's place by then, or nothing, ends the app. */
+    fun getOrNull(i: Int): Row? {
         val p = i / PAGE
-        return pages.getOrPut(p) { view.rows((p * PAGE).toUInt(), PAGE.toUInt()) }[i - p * PAGE]
+        if (i !in 0 until size) return null
+        return (pages[p] ?: if (fresh()) view.rows((p * PAGE).toUInt(), PAGE.toUInt()).also { pages[p] = it } else null)?.getOrNull(i - p * PAGE)
     }
-
-    fun getOrNull(i: Int): Row? = if (i in 0 until size) get(i) else null
 
     private companion object { const val PAGE = 64 }
 }
@@ -559,7 +560,7 @@ private fun Conversation(
     // and each row's key stays with it as older pages come in above, so the list keeps its
     // place. The list is lazy: only the rows on screen are fetched and composed.
     val version = v.version
-    val rows = remember(version) { RowsWindow(v.view, v.rows) }
+    val rows = remember(version) { RowsWindow(v.view, v.rows) { v.version == version } }
     val sent = v.sending
     val waiting = model.pendingFor(s)
     val ended = model.conn.sessions.none { it.nodeId == s.nodeId && it.id == s.id }
@@ -631,8 +632,8 @@ private fun Conversation(
             verticalArrangement = Arrangement.spacedBy(4.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
-            items(rows.size, key = { i -> rows[i].key }) { i ->
-                val row = rows[i]
+            items(rows.size, key = { i -> rows.getOrNull(i)?.key ?: "not here $i" }) { i ->
+                val row = rows.getOrNull(i) ?: return@items
                 when (row.kind) {
                     RowKind.HEADER -> {
                         val summary = row.summary!!
