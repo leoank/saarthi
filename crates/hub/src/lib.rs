@@ -40,6 +40,7 @@ use saarthi_proto::control::v2::{
 };
 use saarthi_proto::node::v2::node_service_server::NodeServiceServer;
 use tokio::net::TcpListener;
+use tokio_stream::StreamExt;
 use tokio_stream::wrappers::TcpListenerStream;
 
 use crate::node_service::{Hub, now_ms};
@@ -76,7 +77,9 @@ fn router(hub: Hub) -> tonic::transport::server::Router<tower_layer::Stack<activ
 /// Serves both services on a TCP listener until the task is dropped: the host's own
 /// network, and so the host's tailscaled (ADR-0004).
 pub async fn serve(listener: TcpListener, hub: Hub) -> Result<()> {
-    router(hub).serve_with_incoming(TcpListenerStream::new(listener)).await?;
+    // An answer in several pieces waited 40 ms before its last, for the caller's word that it had the others.
+    let at_once = TcpListenerStream::new(listener).inspect(|c| drop(c.as_ref().map(|c| c.set_nodelay(true))));
+    router(hub).serve_with_incoming(at_once).await?;
     Ok(())
 }
 
