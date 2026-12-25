@@ -151,7 +151,8 @@ Agents, and in total on the line above the list.
 **Agents.** Where Claude starts an agent, the line says what for and how that agent stands: `⊕` *works* or
 *waits*, `◦` *reported*, `×` *failed* or *limit reached*, `■` *stopped*. What an agent sends Claude is after
 `←`, what Claude sends it after `→`, each with the agent's name and its first lines; Enter shows the rest.
-None of it is a prompt of yours. While any works, the list of them is beside the talk (in a window of 100
+The arrows are the same in the agent's own conversation: *→ Claude asked*, *← Its report*. None of it is a
+prompt of yours. While any works, the list of them is beside the talk (in a window of 100
 columns or more), those at work first, each with what it did last, its tokens, model and kind. Ctrl-A goes
 into the list, or shows it in a narrower window; Enter on an agent there, or on the line it was started at,
 opens its own conversation. That one you read: `[` and `]` go to the agent before and after, Esc back to

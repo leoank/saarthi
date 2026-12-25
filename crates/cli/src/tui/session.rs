@@ -241,18 +241,18 @@ fn standing(a: &Agent) -> (String, Style) {
     (agent_word(a.state), style)
 }
 
-/// Whose message it is, and whether it went from here: in the talk its agent's name says it; in an agent's own
-/// conversation it is whoever started that, or it itself.
+/// Whose message it is, and which way it went, `→` to the agent and `←` from it, on either page: in the talk its
+/// agent's name says it; in an agent's own conversation it is whoever started that, or it itself.
 fn whose(i: &Item, agents: &[Agent], of: Option<&str>) -> (&'static str, String) {
     let m = i.message.clone().unwrap_or_default();
     let name = |id: &str| agents.iter().find(|a| a.id == id).map(|a| a.name.clone()).unwrap_or("An agent".into());
     match (m.from, of) {
         (Sender::Session, _) => ("← ", "Another session".into()),
-        (Sender::Agent, Some(own)) if m.agent == own => ("→ ", if m.report { "Its report" } else { "It wrote" }.into()),
+        (Sender::Agent, Some(own)) if m.agent == own => ("← ", if m.report { "Its report" } else { "It wrote" }.into()),
         (Sender::Agent, _) => ("← ", name(&m.agent)),
         (Sender::Parent, Some(own)) if m.agent == own => {
             let by = agents.iter().find(|a| a.id == own).and_then(|a| agents.iter().find(|b| b.id == a.parent));
-            ("← ", by.map_or("Claude asked".into(), |b| format!("{} asked", b.name)))
+            ("→ ", by.map_or("Claude asked".into(), |b| format!("{} asked", b.name)))
         }
         (Sender::Parent, _) => ("→ ", name(&m.agent)),
     }

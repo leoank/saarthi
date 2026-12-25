@@ -460,6 +460,21 @@ fn an_agent_s_conversation_is_read_and_the_next_is_a_key_away() {
     assert!(matches!(&open, Some(Action::OpenAgent { id }) if id == "a1" || id == "a3"), "{open:?}");
     s.open_agent("a2");
     let o = saarthi_core::opened::OpenedSession::of_agent("r".into(), "s2".into(), "a2".into(), false);
+    let told = |seq: u64, from, report, text: &str| saarthi_core::Item {
+        id: seq.to_string(),
+        seq,
+        role: saarthi_core::Role::Message,
+        text: text.into(),
+        message: Some(saarthi_core::Message { from, agent: "a2".into(), report }),
+        ..Default::default()
+    };
+    use saarthi_core::Sender;
+    let rows = o.view().push(vec![
+        told(1, Sender::Parent, false, "Read the docs first."),
+        told(2, Sender::Agent, false, "Two so far."),
+        told(3, Sender::Agent, true, "It answers 308."),
+    ]);
+    s.screen.as_mut().unwrap().rows = rows as usize;
     let screen = shown(&s, Some(&o), 100, 24);
     for want in
         ["How servers answer", "agent of", "Explore · haiku-5-5", "⊕ works", "18 steps", "[ ] the agent before, after"]
@@ -467,6 +482,10 @@ fn an_agent_s_conversation_is_read_and_the_next_is_a_key_away() {
         assert!(screen.contains(want), "{want:?} missing from\n{screen}");
     }
     assert!(!screen.contains("type a prompt"), "{screen}");
+    // The arrows are the talk's: to the agent, and from it.
+    for want in ["→ Claude asked", "← It wrote", "← Its report"] {
+        assert!(screen.contains(want), "{want:?} missing from\n{screen}");
+    }
     assert_eq!(s.key(Key::Char('x')), None);
     assert!(s.screen.as_ref().unwrap().draft.is_empty(), "nobody writes in it");
     assert_eq!(s.key(Key::Char(']')), Some(Action::OpenAgent { id: "a4".into() }));
