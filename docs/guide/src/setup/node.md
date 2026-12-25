@@ -39,7 +39,8 @@ the socket of a node still answering on it stops with *another node answers ther
 than taking it. Keep the path short: a socket's path has at most 103 bytes on macOS, and
 the node refuses a state directory that would make one longer. Stopping the daemon (Ctrl-C, or
 its service stopping) ends the sessions it started from the app: their input closes, and
-any still running five seconds later are killed. Their transcripts stay, so they can be
+any still running five seconds later are killed. A turn under way is interrupted, so an update
+that restarts the daemon cuts short what works then. Their transcripts stay, so they can be
 resumed. Sessions you started yourself are not touched.
 
 Useful flags (all of them are in the [command line reference](../reference/cli.md)):
