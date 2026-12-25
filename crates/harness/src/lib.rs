@@ -113,6 +113,8 @@ pub struct Caps {
     pub suggestions: bool,
     /// It reports its account's quota windows.
     pub windows: bool,
+    /// A question can be answered at its terminal, once the node no longer holds it.
+    pub dialogs: bool,
 }
 
 /// A read the node does for a harness.

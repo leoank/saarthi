@@ -129,12 +129,8 @@ impl Sessions {
 
     /// A session as the hub is told of it.
     fn stated(&self, e: &Entry) -> Session {
-        let origin = match e.session.launch() {
-            Launch::Spawned => Origin::Spawned,
-            Launch::Wrapper => Origin::Wrapped,
-            Launch::Bare | Launch::Unspecified => Origin::Bare,
-        };
-        Session { caps: Some(wire::caps(&e.harness.caps(origin))), ..e.session.clone() }
+        let caps = e.harness.caps(wire::origin(e.session.launch()));
+        Session { caps: Some(wire::caps(&caps)), ..e.session.clone() }
     }
 
     /// Tells the hub how a session now stands, after a change to its entry.

@@ -26,7 +26,6 @@ pub mod services;
 pub mod stats;
 pub mod terminal;
 pub mod tokens;
-pub mod v1;
 
 use std::collections::HashMap;
 use std::time::Duration;

@@ -814,7 +814,7 @@ pub async fn run(route: &crate::route::Route, token: &str, cmd: Ctl) -> Result<(
                 HistoryRequest { node_id, before_ms: 0, limit, launched_by: by, labels: labels.into_iter().collect() };
             for h in c.history(req).await?.into_inner().sessions {
                 let s = h.session.unwrap_or_default();
-                let first = h.opening.iter().find_map(|e| first_prompt(&e.payload_json)).unwrap_or_default();
+                let first = h.first_prompt.lines().next().unwrap_or_default();
                 let state = if s.ended_ms.is_some() { "ended" } else { "live" };
                 println!("{}  {}  {}  {state}  {}  {first}", s.node_id, s.id, s.started_ms, s.cwd);
             }
@@ -938,18 +938,6 @@ fn report(r: CommandResponse) -> Result<()> {
         println!("ok: {}", r.note);
     }
     Ok(())
-}
-
-/// The typed text of a transcript `user` line, first line only, for a one-line listing;
-/// the app's core reads these lines in full.
-fn first_prompt(payload: &str) -> Option<String> {
-    let v: serde_json::Value = serde_json::from_str(payload).ok()?;
-    // Text for the model, or a compaction's summary: neither is the person's.
-    if v["isMeta"].as_bool().unwrap_or(false) || v["isCompactSummary"].as_bool().unwrap_or(false) {
-        return None;
-    }
-    let text = v["message"]["content"].as_str()?.trim();
-    (!text.is_empty() && !text.starts_with('<')).then(|| text.lines().next().unwrap_or(text).to_string())
 }
 
 /// The policies in force: the bootstrap set's source, then each stored one.

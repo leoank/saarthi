@@ -563,6 +563,6 @@ mod tests {
             .into_iter()
             .find(|h| h.0.id == "f1")
             .unwrap();
-        assert_eq!(serde_json::from_str::<serde_json::Value>(&usage).unwrap()["claude-opus-5-5"]["output_tokens"], 100);
+        assert_eq!((usage[0].model.as_str(), usage[0].output), ("claude-opus-5-5", 100));
     }
 }

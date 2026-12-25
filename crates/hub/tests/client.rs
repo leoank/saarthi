@@ -10,7 +10,8 @@ use std::time::Duration;
 use common::{HubProc, post_hook, req, start_node};
 use saarthi_proto::control::v1::control_service_client::ControlServiceClient;
 use saarthi_proto::control::v1::*;
-use saarthi_proto::event::v1::{EventSource, HealthSample, Metric};
+use saarthi_proto::event::v1::{HealthSample, Metric};
+use saarthi_proto::event::v2::{Event, Turn, fact::Body};
 use serde_json::json;
 
 type Got = Arc<Mutex<Vec<(String, String)>>>;
@@ -88,15 +89,18 @@ async fn a_client_streams_a_session_reads_health_and_is_notified() {
         .await
         .unwrap()
         .into_inner();
-    let mut kinds = Vec::new();
-    while kinds.len() < 2 {
-        kinds.push(stream.message().await.unwrap().unwrap().kind);
-    }
+    let begins = stream.message().await.unwrap().unwrap();
+    assert!(begins.seq == 0 && matches!(begins.facts[0].body, Some(Body::Before(_))), "{begins:?}");
+    // A turn's end, for want of a line that says so, comes two seconds after the Stop.
+    let ended = async |stream: &mut tonic::Streaming<Event>| loop {
+        let e = stream.message().await.unwrap().unwrap();
+        if e.facts.iter().any(|f| matches!(&f.body, Some(Body::Turn(Turn { ended: Some(_), .. })))) {
+            return e.seq;
+        }
+    };
+    ended(&mut stream).await;
     post_hook(node.hooks, hook("UserPromptSubmit", json!({"prompt": "two"}))).await;
     let live = stream.message().await.unwrap().unwrap();
-    kinds.push(live.kind.clone());
-    assert_eq!(kinds, ["UserPromptSubmit", "Stop", "UserPromptSubmit"]);
-    assert_eq!(live.source(), EventSource::Hook);
     // A stream that starts after a seq gets only what follows it.
     let mut later = c
         .stream_session(req(StreamSessionRequest {
@@ -108,6 +112,7 @@ async fn a_client_streams_a_session_reads_health_and_is_notified() {
         .await
         .unwrap()
         .into_inner();
+    assert_eq!(later.message().await.unwrap().unwrap().seq, live.seq - 1, "where it begins");
     assert_eq!(later.message().await.unwrap().unwrap().seq, live.seq);
 
     // Health history.

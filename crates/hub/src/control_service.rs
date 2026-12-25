@@ -412,7 +412,7 @@ impl ControlService for Hub {
         Ok(Response::new(stream))
     }
 
-    type StreamSessionStream = Stream_<saarthi_proto::event::v1::Event>;
+    type StreamSessionStream = Stream_<Event>;
 
     async fn stream_session(
         &self,
@@ -427,29 +427,30 @@ impl ControlService for Hub {
         let db = self.db.clone();
         let stream = async_stream(move |tx| async move {
             let id = r.session_id.as_str();
-            // A page: from its first line, after the reports it needs; a page asked for by
-            // its end stops there.
-            let paged = r.after_seq == 0 && (r.tail > 0 || r.before_seq > 0);
             let end = if r.before_seq > 0 { r.before_seq } else { u64::MAX };
             let begin = async {
-                let start = if paged { db.page_start(id, r.before_seq, r.tail).await? } else { 0 };
-                let last = r.after_seq.max(start.saturating_sub(1));
-                let shown = crate::v1::Shown::after(db.messages_before(id, last + 1).await?);
-                let state = if start > 0 && end == u64::MAX { db.session_state(id).await? } else { Default::default() };
-                let seeds = if start > 0 { shown.seeds(id, last, &state) } else { Vec::new() };
-                anyhow::Ok((last, shown, seeds))
+                // What a client has of an earlier reading may say something else now.
+                let goes_on = r.after_seq > 0 && (r.reading.is_none() || r.reading == Some(db.reading(id).await?));
+                let after = match goes_on {
+                    true => r.after_seq,
+                    // A page, from its first line; one asked for by its end stops there.
+                    false if r.tail > 0 || r.before_seq > 0 => {
+                        db.page_start(id, r.before_seq, r.tail).await?.saturating_sub(1)
+                    }
+                    false => 0,
+                };
+                db.before(id, after, end == u64::MAX).await
             };
-            let (mut last, mut shown, seeds) = match begin.await {
-                Ok(begun) => begun,
+            let before = match begin.await {
+                Ok(before) => before,
                 Err(e) => {
                     let _ = tx.send(Err(internal(e))).await;
                     return;
                 }
             };
-            for e in seeds {
-                if tx.send(Ok(e)).await.is_err() {
-                    return;
-                }
+            let mut last = before.seq;
+            if tx.send(Ok(before)).await.is_err() {
+                return;
             }
             loop {
                 let stored = match db.session_events(id, last, 500).await {
@@ -460,15 +461,13 @@ impl ControlService for Hub {
                     }
                 };
                 let done = stored.len() < 500;
-                for (e, record) in stored {
+                for (e, _) in stored {
                     if e.seq >= end {
                         return;
                     }
                     last = e.seq;
-                    for e in shown.show(&e, record.as_ref()) {
-                        if tx.send(Ok(e)).await.is_err() {
-                            return;
-                        }
+                    if tx.send(Ok(e)).await.is_err() {
+                        return;
                     }
                 }
                 if done {
@@ -483,10 +482,8 @@ impl ControlService for Hub {
                     Ok(s) => {
                         if s.event.session == id && s.event.seq > last {
                             last = s.event.seq;
-                            for e in shown.show(&s.event, s.record.as_ref()) {
-                                if tx.send(Ok(e)).await.is_err() {
-                                    return;
-                                }
+                            if tx.send(Ok(s.event.clone())).await.is_err() {
+                                return;
                             }
                         }
                     }
@@ -1068,12 +1065,11 @@ impl ControlService for Hub {
         let mut sessions = Vec::new();
         let filter = filter(r.launched_by, r.labels)?;
         let found = db.history(&r.node_id, before, limit.into(), &filter).await.map_err(internal)?;
-        for (session, first_prompt, usage_json) in found {
+        for (session, first_prompt, spent) in found {
             if !self.sees(&client, &session) {
                 continue;
             }
-            let opening = crate::v1::opening(&session.id, &first_prompt);
-            sessions.push(SessionHistory { session: Some(session), opening, usage_json });
+            sessions.push(SessionHistory { session: Some(session), first_prompt, spent });
         }
         Ok(Response::new(HistoryResponse { sessions }))
     }

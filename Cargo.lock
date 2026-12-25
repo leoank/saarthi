@@ -3370,6 +3370,7 @@ dependencies = [
  "saarthi-node",
  "saarthi-proto",
  "saarthi-tailnet",
+ "serde",
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
@@ -3477,6 +3478,7 @@ name = "saarthi-proto"
 version = "0.29.0"
 dependencies = [
  "prost",
+ "serde",
  "tempfile",
  "tokio",
  "tokio-stream",

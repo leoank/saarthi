@@ -14,7 +14,7 @@ use ratatui::widgets::Paragraph;
 use saarthi_core::markdown::{BlockKind, markdown_blocks, markdown_spans};
 use saarthi_core::opened::OpenedSession;
 use saarthi_core::rows::{Row, RowKind, tool_verb};
-use saarthi_core::{Item, Role};
+use saarthi_core::{Role, ToolKind, ToolResult};
 use saarthi_proto::event::v1::{PendingRequest, Session};
 use unicode_width::UnicodeWidthChar;
 
@@ -187,7 +187,7 @@ fn more(n: usize, width: usize) -> Vec<Line<'static>> {
 }
 
 /// What a tool returned, under its call: `⎿` and its first lines, or an error's in red.
-fn output(r: &Item, open: bool, width: usize) -> Vec<Line<'static>> {
+fn output(r: &ToolResult, open: bool, width: usize) -> Vec<Line<'static>> {
     let text = r.text.trim_end();
     let style = if r.error { Style::new().fg(Color::Red) } else { Style::new().dim() };
     let mut out = Vec::new();
@@ -277,7 +277,7 @@ fn row_lines(r: &Row, open: bool, working: bool, cwd: &str, width: usize, now_ms
                 Some(rel) if !cwd.is_empty() => rel.to_string(),
                 _ => item.text.clone(),
             };
-            let color = match &r.result {
+            let color = match &item.result {
                 Some(res) if res.error => Color::Red,
                 Some(_) => Color::Green,
                 None => Color::DarkGray,
@@ -300,16 +300,12 @@ fn row_lines(r: &Row, open: bool, working: bool, cwd: &str, width: usize, now_ms
             out.extend(call);
             // Three tools drawn as Claude Code draws them (item 25); their results are in the
             // drawing, not under it.
-            match item.tool.as_str() {
-                "AskUserQuestion" => {
-                    out.extend(questions(
-                        item.detail.as_deref().unwrap_or_default(),
-                        r.result.as_ref().map(|res| res.text.as_str()),
-                        width,
-                    ));
+            match item.kind {
+                ToolKind::Ask => {
+                    out.extend(questions(&item.questions, item.result.as_ref().map(|res| res.text.as_str()), width));
                     return out;
                 }
-                "TodoWrite" => {
+                ToolKind::Todo => {
                     out.extend(todos(item.detail.as_deref().unwrap_or_default(), width));
                     return out;
                 }
@@ -319,14 +315,14 @@ fn row_lines(r: &Row, open: bool, working: bool, cwd: &str, width: usize, now_ms
                 out.extend(whole(d, Style::new().dim(), width));
             }
             // A subagent's report, longer folded than a tool's output: it is what it found.
-            if item.tool == "Agent"
-                && let Some(res) = &r.result
+            if item.kind == ToolKind::Agent
+                && let Some(res) = &item.result
                 && !open
             {
                 out.extend(report(res, width));
                 return out;
             }
-            if let Some(res) = &r.result {
+            if let Some(res) = &item.result {
                 match &res.diff {
                     // An edit shows its diff at once, as Claude Code shows it.
                     Some(d) => {
@@ -342,7 +338,9 @@ fn row_lines(r: &Row, open: bool, working: bool, cwd: &str, width: usize, now_ms
                 }
             }
         }
-        Role::ToolResult => out.extend(output(item, open, width)),
+        Role::Output => {
+            out.extend(output(&ToolResult { text: item.text.clone(), ..Default::default() }, open, width));
+        }
         Role::Compaction => {
             out.push(Line::from(""));
             out.push(Line::from(vec![
@@ -359,7 +357,7 @@ fn row_lines(r: &Row, open: bool, working: bool, cwd: &str, width: usize, now_ms
             }
         }
         Role::System => out.extend(plain(&item.text, Style::new().dim(), width, "  ⎿  ")),
-        Role::Daemon => {
+        Role::Stopped => {
             out.push(Line::from(""));
             out.extend(wrap(
                 &[(item.text.to_uppercase(), Style::new().fg(Color::Red))],
@@ -367,6 +365,10 @@ fn row_lines(r: &Row, open: bool, working: bool, cwd: &str, width: usize, now_ms
                 dot(Color::Red),
                 Span::raw("  "),
             ));
+            // The error's own words.
+            if let Some(why) = &item.detail {
+                out.extend(plain(why, Style::new().fg(Color::Red), width, "  ⎿  "));
+            }
         }
         Role::Turn => out.push(Line::from(item.text.clone()).dim().right_aligned()),
     }
@@ -408,12 +410,12 @@ pub fn tail_lines(
     out
 }
 
-/// An AskUserQuestion's questions and options (its input, the core's detail), the options
+/// What a call asks, with the options, those
 /// picked for each marked ✔ once `result` has the answers, or a note that it waits for one.
-fn questions(detail: &str, result: Option<&str>, width: usize) -> Vec<Line<'static>> {
+fn questions(asked: &[Question], result: Option<&str>, width: usize) -> Vec<Line<'static>> {
     let answers = result.map(saarthi_core::conversation::question_answers).unwrap_or_default();
     let mut out = Vec::new();
-    for (k, q) in saarthi_core::lists::questions_of(detail).into_iter().enumerate() {
+    for (k, q) in asked.iter().enumerate() {
         if k > 0 {
             out.push(Line::from(""));
         }
@@ -485,7 +487,7 @@ fn todos(detail: &str, width: usize) -> Vec<Line<'static>> {
 const REPORT_LINES: usize = 8;
 
 /// A subagent's report under its call, its first lines as Markdown.
-fn report(res: &Item, width: usize) -> Vec<Line<'static>> {
+fn report(res: &ToolResult, width: usize) -> Vec<Line<'static>> {
     if res.error {
         return output(res, false, width);
     }
@@ -510,7 +512,7 @@ fn report(res: &Item, width: usize) -> Vec<Line<'static>> {
 /// The question at the end of a conversation that has no answer yet (item 26), as the core
 /// finds it.
 pub fn open_question(o: &OpenedSession) -> Option<Vec<Question>> {
-    let qs = saarthi_core::lists::questions_of(&o.view().open_question()?);
+    let qs = o.view().open_question();
     (!qs.is_empty()).then_some(qs)
 }
 
@@ -525,13 +527,13 @@ pub fn row_text(r: &Row) -> String {
         Role::User => format!("❯ {}", i.text),
         Role::Tool => {
             let mut t = format!("⏺ {} {}", tool_verb(i.tool.clone()), i.text);
-            if let Some(res) = &r.result {
+            if let Some(res) = &i.result {
                 t.push('\n');
                 t.push_str(res.diff.as_deref().unwrap_or(&res.text));
             }
             t
         }
-        _ => i.text.clone(),
+        _ => [Some(i.text.as_str()), i.detail.as_deref()].into_iter().flatten().collect::<Vec<_>>().join("\n"),
     }
 }
 
@@ -794,8 +796,8 @@ pub fn draw(
 ) {
     let width = area.width.saturating_sub(2) as usize;
     let suggestion = session.map(|s| s.prompt_suggestion.as_str()).unwrap_or_default();
-    let here = session.is_some_and(|s| s.launch() == saarthi_proto::event::v1::Launch::Wrapper);
-    let mut bottom = input_box(sc, waiting, mode, suggestion, session.is_none(), here, area.width as usize);
+    let caps = session.and_then(|s| s.caps.clone()).unwrap_or_default();
+    let mut bottom = input_box(sc, waiting, mode, suggestion, session.is_none(), caps.dialogs, area.width as usize);
     // the conversation keeps a few lines however tall the box
     bottom.truncate((area.height as usize).saturating_sub(6).max(3));
     let mut queued: Vec<Line<'static>> = sc
@@ -1070,6 +1072,7 @@ pub fn draw(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use saarthi_core::Item;
 
     fn text(lines: &[Line]) -> Vec<String> {
         lines.iter().map(|l| l.spans.iter().map(|s| s.content.as_ref()).collect::<String>()).collect()
@@ -1089,21 +1092,17 @@ mod tests {
     fn markdown_becomes_lines_and_a_tool_shows_the_first_lines_of_its_output() {
         let md = markdown("# Head\n- one\n```\ncode\n```", 40);
         assert_eq!(text(&md), vec!["Head", "", "• one", "", "│ code"]);
-        let item = |role, text: &str| Item {
-            seq: 1,
-            time_ms: 0,
-            role,
-            tool: "Bash".into(),
-            text: text.into(),
-            detail: None,
-            diff: None,
-            error: false,
-        };
         let row = Row {
             kind: RowKind::Shown,
-            key: "1-1".into(),
-            item: item(Role::Tool, "cargo test"),
-            result: Some(item(Role::ToolResult, "a\nb\nc\nd\ne")),
+            key: "1".into(),
+            item: Item {
+                role: Role::Tool,
+                kind: ToolKind::Shell,
+                tool: "Bash".into(),
+                text: "cargo test".into(),
+                result: Some(ToolResult { text: "a\nb\nc\nd\ne".into(), ..Default::default() }),
+                ..Default::default()
+            },
             turn_start: 1,
             open: false,
             summary: None,
@@ -1119,48 +1118,38 @@ mod tests {
     /// AskUserQuestion, TodoWrite and Agent as Claude Code draws them (item 25).
     #[test]
     fn a_question_a_todo_list_and_a_subagent_are_drawn_as_claude_code_draws_them() {
-        let call = |tool: &str, text: &str, detail: &str| Item {
-            seq: 1,
-            time_ms: 0,
+        let call = |kind: ToolKind, text: &str, detail: &str| Item {
             role: Role::Tool,
-            tool: tool.into(),
+            kind,
+            tool: format!("{kind:?}"),
             text: text.into(),
             detail: Some(detail.into()),
-            diff: None,
-            error: false,
+            ..Default::default()
         };
-        let result = |text: &str| Item {
-            seq: 2,
-            time_ms: 0,
-            role: Role::ToolResult,
-            tool: String::new(),
-            text: text.into(),
-            detail: None,
-            diff: None,
-            error: false,
-        };
-        let row = |item: Item, result: Option<Item>| Row {
+        let row = |item: Item, result: Option<&str>| Row {
             kind: RowKind::Shown,
-            key: "1-1".into(),
-            item,
-            result,
+            key: "1".into(),
+            item: Item { result: result.map(|t| ToolResult { text: t.into(), ..Default::default() }), ..item },
             turn_start: 1,
             open: false,
             summary: None,
             caption_ms: None,
         };
-        let ask = call(
-            "AskUserQuestion",
-            "Who?",
-            r#"{"questions":[{"header":"Principal","question":"Who?","options":[{"label":"Machine","description":"per backend"},{"label":"User"}]}]}"#,
-        );
+        let asked = Question {
+            question: "Who?".into(),
+            header: "Principal".into(),
+            multi_select: false,
+            options: vec!["Machine".into(), "User".into()],
+            descriptions: vec!["per backend".into(), String::new()],
+        };
+        let ask = Item { questions: vec![asked], ..call(ToolKind::Ask, "Who?", "") };
         let open = text(&row_lines(&row(ask.clone(), None), false, false, "", 60, 0));
         assert_eq!(
             open[2..],
             ["  ⎿  Principal: Who?", "       1. Machine — per backend", "       2. User", "     waiting for an answer"]
         );
         let done = text(&row_lines(
-            &row(ask, Some(result(r#"User has answered your questions: "Who?"="User". You can now continue."#))),
+            &row(ask, Some(r#"User has answered your questions: "Who?"="User". You can now continue."#)),
             false,
             false,
             "",
@@ -1169,7 +1158,7 @@ mod tests {
         ));
         assert_eq!(done[2..], ["  ⎿  Principal: Who?", "       1. Machine — per backend", "     ✔ 2. User"]);
         let todo = text(&row_lines(
-            &row(call("TodoWrite", "2 todos", "[x] read\n[~] write\n[ ] test"), Some(result("ok"))),
+            &row(call(ToolKind::Todo, "2 todos", "[x] read\n[~] write\n[ ] test"), Some("ok")),
             false,
             false,
             "",
@@ -1179,7 +1168,7 @@ mod tests {
         assert_eq!(todo[2..], ["  ⎿  ☒ read", "     ◼ write", "     ☐ test"]);
         let report = (1..=12).map(|k| format!("line {k}")).collect::<Vec<_>>().join("\n\n");
         let agent = text(&row_lines(
-            &row(call("Agent", "Find it", "the prompt"), Some(result(&report))),
+            &row(call(ToolKind::Agent, "Find it", "the prompt"), Some(&report)),
             false,
             false,
             "",

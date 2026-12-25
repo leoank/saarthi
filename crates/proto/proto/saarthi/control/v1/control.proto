@@ -5,6 +5,7 @@ syntax = "proto3";
 package saarthi.control.v1;
 
 import "saarthi/event/v1/event.proto";
+import "saarthi/event/v2/event.proto";
 import "saarthi/node/v2/node.proto";
 import "saarthi/shells/v1/shells.proto";
 
@@ -15,7 +16,7 @@ service ControlService {
   // Changes to nodes, sessions and pending requests, live, after the lists above.
   rpc Watch(WatchRequest) returns (stream Update);
   // A session's events after a seq, stored ones first, then live until the client cancels.
-  rpc StreamSession(StreamSessionRequest) returns (stream saarthi.event.v1.Event);
+  rpc StreamSession(StreamSessionRequest) returns (stream saarthi.event.v2.Event);
   // A turn's end and Claude's last reply, without following the stream (phase item 13):
   // waits for the first end after `after_seq`, up to a timeout.
   rpc AwaitTurn(AwaitTurnRequest) returns (AwaitTurnResponse);
@@ -263,11 +264,13 @@ message StreamSessionRequest {
   string session_id = 2;
   uint64 after_seq = 3;
   // Paging (phase PHS-20261117-f22kxe item 9). With after_seq 0, start with the last `tail`
-  // transcript lines rather than the whole record (0 for all of it), the node's latest
-  // usage, context and queue reports from before them first. With before_seq too, send only
-  // that page, the `tail` lines before before_seq, and end the stream.
+  // of the harness's lines rather than the whole record (0 for all of it). With before_seq too,
+  // send only that page, the `tail` lines before before_seq, and end the stream.
   uint32 tail = 4;
   uint64 before_seq = 5;
+  // The reading (`Before.reading`) of what the client has up to after_seq. When the hub has read the
+  // session again since, after_seq counts as 0.
+  optional uint32 reading = 6;
 }
 
 message GetHealthRequest {
@@ -550,11 +553,8 @@ message HistoryResponse {
 
 message SessionHistory {
   saarthi.event.v1.Session session = 1;
-  // The session's first few transcript `user` lines, for its first prompt.
-  repeated saarthi.event.v1.Event opening = 2;
-  // The daemon's latest usage totals by model, as its `usage` events carry them; empty
-  // when none were counted.
-  string usage_json = 3;
+  string first_prompt = 2;      // its opening; empty when nothing was asked
+  repeated saarthi.event.v2.Spent spent = 3; // by all its messages, by model
 }
 
 message SetKeepAwakeRequest {

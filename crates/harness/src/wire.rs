@@ -2,10 +2,11 @@
 //! wire is left out: a mark is made into a turn first, and what a session is (its mode, its tasks) goes
 //! with the session.
 
+use saarthi_proto::event::v1::Launch;
 use saarthi_proto::event::v2::{self, fact::Body as Wire};
 
 use crate::fact::{Body, Fact, Item, Reason, Role, Tool, ToolKind, ToolStatus, Turn, Usage, Window};
-use crate::{Caps, Record};
+use crate::{Caps, Origin, Record};
 
 /// What a record says, as the facts of one event. The same record gives the same facts again, so the
 /// hub can read it a second time and put them in the place of the first.
@@ -154,6 +155,15 @@ pub fn turn(t: &Turn, last: &str) -> v2::Turn {
     v2::Turn { id: t.id.clone(), ended }
 }
 
+/// How a session came to be, by what the node calls it.
+pub fn origin(launch: Launch) -> Origin {
+    match launch {
+        Launch::Spawned => Origin::Spawned,
+        Launch::Wrapper => Origin::Wrapped,
+        Launch::Bare | Launch::Unspecified => Origin::Bare,
+    }
+}
+
 pub fn caps(c: &Caps) -> v2::Caps {
     v2::Caps {
         interrupt: c.interrupt,
@@ -169,6 +179,7 @@ pub fn caps(c: &Caps) -> v2::Caps {
         stop_task: c.stop_task,
         suggestions: c.suggestions,
         windows: c.windows,
+        dialogs: c.dialogs,
     }
 }
 
@@ -223,6 +234,6 @@ mod tests {
         );
         let refused = json!({"type": "assistant", "uuid": "u3", "isApiErrorMessage": true, "message": {"id": "m2",
             "model": "<synthetic>", "usage": {"input_tokens": 0}, "content": [{"type": "text", "text": "no such model"}]}});
-        assert!(matches!(&said(refused)[..], [Wire::Item(_)]));
+        assert!(said(refused).is_empty(), "its turn's end says it");
     }
 }

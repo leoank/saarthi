@@ -1,12 +1,13 @@
 //! The hub's record: SQLite in WAL mode through sqlx, schema in `migrations/`. Queries are
 //! checked at run time, so building needs no database.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 use saarthi_proto::control::v1::ClaudeToken;
 use saarthi_proto::event::v1::{HealthSample, Launch, Metric, PendingKind, PendingRequest, Session, SessionStatus};
-use saarthi_proto::event::v2::{Caps, RequestKind};
+use saarthi_proto::event::v2::{Caps, RequestKind, Spent};
 use saarthi_proto::prost::Message;
 use sqlx::Row;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePoolOptions, SqliteRow};
@@ -672,7 +673,7 @@ impl Db {
         before_ms: i64,
         limit: i64,
         filter: &Filter,
-    ) -> Result<Vec<(Session, String, String)>> {
+    ) -> Result<Vec<(Session, String, Vec<Spent>)>> {
         let rows = sqlx::query(concat!(
             "SELECT * FROM sessions s WHERE (?1 = '' OR node_id = ?1) AND started_ms < ?2 AND lines > 0
                AND harness <> '' AND ",
@@ -686,7 +687,7 @@ impl Db {
         .bind(serde_json::to_string(&filter.labels)?)
         .fetch_all(&self.pool)
         .await?;
-        Ok(rows.iter().map(|r| (session_from(r), r.get("first_prompt"), r.get("usage"))).collect())
+        Ok(rows.iter().map(|r| (session_from(r), r.get("first_prompt"), spent(r.get("usage")))).collect())
     }
 
     /// One session as stored.
@@ -836,6 +837,23 @@ pub(crate) fn session_from(r: &sqlx::sqlite::SqliteRow) -> Session {
         harness_session: r.get("harness_session"),
         caps: Some(r.get::<&[u8], _>("caps")).filter(|c| !c.is_empty()).and_then(|c| Caps::decode(c).ok()),
     }
+}
+
+/// What a session's row says its messages cost, by model.
+fn spent(usage: &str) -> Vec<Spent> {
+    let models: BTreeMap<String, BTreeMap<String, u64>> = serde_json::from_str(usage).unwrap_or_default();
+    let one = |(model, n): (String, BTreeMap<String, u64>)| {
+        let n = |k: &str| n.get(k).copied().unwrap_or(0);
+        Spent {
+            model,
+            messages: n("messages"),
+            input: n("input_tokens"),
+            output: n("output_tokens"),
+            cache_read: n("cache_read_input_tokens"),
+            cache_write: n("cache_creation_input_tokens"),
+        }
+    };
+    models.into_iter().map(one).collect()
 }
 
 /// A session's background shells as the column keeps them: length-delimited, one after another.

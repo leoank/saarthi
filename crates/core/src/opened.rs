@@ -1,6 +1,6 @@
 //! A session a client has open (ADR-0083): its conversation in a [`ConversationView`], the
 //! stream that fills it from the last seq it holds, older pages, the prompts sent from this
-//! client until the transcript echoes them, the usage, and the cache on disk. The app and
+//! client until its events have them, the usage, and the cache on disk. The app and
 //! `saarthi tui` both open sessions through it; what is the client's own (when a session
 //! streams, how long it lingers, how many stay open) stays with the client.
 //!
@@ -13,13 +13,14 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use serde_json::{Value, json};
+use saarthi_proto::event::v2::{Event, fact::Body};
+use serde::{Deserialize, Serialize};
 
-use crate::conversation::{ContextUsage, ITEMS_VERSION, Item, ModelInUse, ModelTotals, QueuedPrompt, Role};
+use crate::conversation::{ContextUsage, Conversation, Item, ModelInUse, ModelTotals, QueuedPrompt, TurnProgress};
 use crate::rows::ConversationView;
-use crate::{CoreError, Hub, SessionListener, Subscription};
+use crate::{CoreError, EventListener, Hub, Subscription};
 
-/// How many transcript lines a first open brings, and each older page.
+/// How many of the harness's lines a first open brings, and each older page.
 const TAIL: u32 = 300;
 /// Only the last items go to the cache on disk.
 const KEPT: usize = 2000;
@@ -27,7 +28,7 @@ const KEPT: usize = 2000;
 /// list lands at the end instead of scrolling through the history as it arrives.
 const QUIET: Duration = Duration::from_millis(150);
 
-/// A prompt sent from this client, shown until the transcript echoes it.
+/// A prompt sent from this client, shown until it is in the session's events.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct SentPrompt {
     pub text: String,
@@ -54,7 +55,12 @@ pub trait OpenedListener: Send + Sync {
 #[derive(Default)]
 struct Inner {
     last_seq: u64,
+    /// The hub's reading of the session's records that what is held is of.
+    reading: u32,
+    conversation: Conversation,
     usage: Vec<ModelTotals>,
+    /// What the view holds is of an earlier reading, and goes with the next `apply`.
+    outdated: bool,
     /// Arrived, not yet in the view.
     pending: Vec<Item>,
     /// An older page, not yet in the view.
@@ -67,29 +73,14 @@ struct Inner {
     sending: Vec<SentPrompt>,
     delivered: Vec<String>,
     stream: Option<Arc<Subscription>>,
-    /// The turn under way as this saw it start (phase PHS-20261214-rk9bm8 item 30): when the
-    /// person's last prompt was written, and the output tokens counted before it.
-    turn: Option<(i64, u64)>,
-}
-
-/// How far the turn under way has gone: since when, and the output tokens it has used, when
-/// known (a session opened mid-turn does not know what came before it was opened).
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
-pub struct TurnProgress {
-    pub since_ms: i64,
-    pub output_tokens: Option<u64>,
-}
-
-fn output_tokens(usage: &[ModelTotals]) -> u64 {
-    usage.iter().map(|m| m.output_tokens).sum()
 }
 
 impl Inner {
-    /// A prompt of the person's in the transcript: the one sent from here it echoes, if any,
-    /// is delivered. With photos the node added their paths after the text.
+    /// A prompt of the person's arrived: the one sent from here it is, if any, is delivered. With photos
+    /// the node added their paths after the text.
     fn echo(&mut self, items: &[Item]) -> bool {
         let mut any = false;
-        for item in items.iter().filter(|i| i.role == Role::User) {
+        for item in items.iter().filter(|i| i.is_prompt()) {
             if let Some(k) =
                 self.sending.iter().position(|s| s.text == item.text || s.photos > 0 && item.text.starts_with(&s.text))
             {
@@ -117,39 +108,45 @@ struct Feed {
     listener: Arc<dyn OpenedListener>,
 }
 
-impl SessionListener for Feed {
-    fn on_items(&self, items: Vec<Item>, last_seq: u64) {
-        let loading = {
-            let mut i = self.inner.lock().unwrap();
-            i.echo(&items);
-            i.last_seq = last_seq;
-            // a prompt of the person's starts a turn: from here its tokens are counted
-            if let Some(p) = items.iter().rev().find(|it| it.role == Role::User) {
-                i.turn = Some((p.time_ms, output_tokens(&i.usage)));
+impl EventListener for Feed {
+    fn on_event(&self, e: Event) {
+        let mut i = self.inner.lock().unwrap();
+        if let Some(begins) = e.facts.iter().find_map(|f| match &f.body {
+            Some(Body::Before(b)) => Some(b),
+            _ => None,
+        }) {
+            if i.reading != begins.reading && i.last_seq > 0 {
+                // The hub read its records again since, and sends what they say now from the last page on.
+                (i.outdated, i.older_before, i.older_more) = (true, None, true);
+                i.pending.clear();
+                i.older.clear();
             }
-            i.pending.extend(items);
-            i.loading
-        };
-        if !loading {
+            i.reading = begins.reading;
+        }
+        let heard = i.conversation.push(&e);
+        i.last_seq = e.seq;
+        if let Some(usage) = &heard.usage {
+            i.usage.clone_from(usage);
+        }
+        i.echo(&heard.items);
+        let changed = !heard.items.is_empty() && !i.loading;
+        i.pending.extend(heard.items);
+        drop(i);
+        if changed {
             self.listener.on_changed();
         }
-    }
-
-    fn on_usage(&self, totals: Vec<ModelTotals>) {
-        self.inner.lock().unwrap().usage = totals.clone();
-        self.listener.on_usage(totals);
-    }
-
-    fn on_context(&self, context: ContextUsage) {
-        self.listener.on_context(context);
-    }
-
-    fn on_queue(&self, queued: Vec<QueuedPrompt>) {
-        self.listener.on_queue(queued);
-    }
-
-    fn on_model(&self, model: ModelInUse) {
-        self.listener.on_model(model);
+        if let Some(usage) = heard.usage {
+            self.listener.on_usage(usage);
+        }
+        if let Some(context) = heard.context {
+            self.listener.on_context(context);
+        }
+        if let Some(queue) = heard.queue {
+            self.listener.on_queue(queue);
+        }
+        if let Some(model) = heard.model {
+            self.listener.on_model(model);
+        }
     }
 
     fn on_error(&self, message: String) {
@@ -166,10 +163,11 @@ impl OpenedSession {
         let cache = cache_path.map(PathBuf::from);
         let view = Arc::new(ConversationView::new(open_all));
         let mut inner = Inner { older_more: true, ..Default::default() };
-        if let Some((items, usage, last_seq)) = cache.as_ref().and_then(load) {
-            view.push(items);
-            inner.usage = usage;
-            inner.last_seq = last_seq;
+        // One it cannot read is from another version of the app: the session is read from the hub again.
+        let kept = cache.as_ref().and_then(|path| std::fs::read(path).ok());
+        if let Some(kept) = kept.and_then(|text| serde_json::from_slice::<Kept>(&text).ok()) {
+            view.push(kept.items);
+            (inner.usage, inner.last_seq, inner.reading) = (kept.usage, kept.last_seq, kept.reading);
         }
         Arc::new(Self { node_id, session_id, view, cache, inner: Arc::new(Mutex::new(inner)) })
     }
@@ -181,13 +179,16 @@ impl OpenedSession {
     /// Moves what arrived into the view; returns its number of rows. Call it on the thread
     /// that draws, after `on_changed` or [`Self::load_older`].
     pub fn apply(&self) -> u32 {
-        let (older, pending) = {
+        let (outdated, older, pending) = {
             let mut i = self.inner.lock().unwrap();
             let pending = if i.loading { Vec::new() } else { std::mem::take(&mut i.pending) };
-            (std::mem::take(&mut i.older), pending)
+            (std::mem::take(&mut i.outdated), std::mem::take(&mut i.older), pending)
         };
+        if outdated {
+            return self.view.replace(pending);
+        }
         if !older.is_empty() {
-            self.view.prepend(older);
+            self.view.push(older);
         }
         if !pending.is_empty() {
             self.view.push(pending);
@@ -198,14 +199,14 @@ impl OpenedSession {
     /// Streams the session after the last item it holds (a first open: its last lines, and
     /// older pages on request), until [`Self::stop`]. A stream already running is replaced.
     pub async fn start(&self, hub: Arc<Hub>, listener: Arc<dyn OpenedListener>) -> Result<(), CoreError> {
-        let (after, usage) = {
+        let (after, reading) = {
             let mut i = self.inner.lock().unwrap();
             i.stream = None;
             if i.last_seq == 0 {
                 i.loading = true;
                 i.pending.clear();
             }
-            (i.last_seq, i.usage.clone())
+            (i.last_seq, (i.last_seq > 0).then_some(i.reading))
         };
         if after == 0 {
             let (inner, listener) = (self.inner.clone(), listener.clone());
@@ -227,8 +228,7 @@ impl OpenedSession {
             });
         }
         let feed = Arc::new(Feed { inner: self.inner.clone(), listener });
-        let tail = if after == 0 { TAIL } else { 0 };
-        let sub = hub.stream_session(self.node_id.clone(), self.session_id.clone(), after, tail, usage, feed).await?;
+        let sub = hub.stream_session(&self.node_id, &self.session_id, after, TAIL, reading, feed).await?;
         self.inner.lock().unwrap().stream = Some(sub);
         Ok(())
     }
@@ -258,12 +258,12 @@ impl OpenedSession {
             i.older_loading = true;
             before
         };
-        let page = hub.older(self.node_id.clone(), self.session_id.clone(), before, TAIL).await;
+        let page = hub.older(&self.node_id, &self.session_id, before, TAIL).await;
         let mut i = self.inner.lock().unwrap();
         i.older_loading = false;
         let page = page?;
-        i.older_before = Some(page.first_seq);
-        i.older_more = page.more && page.first_seq < before;
+        i.older_before = Some(page.after + 1);
+        i.older_more = page.after > 0;
         let mut older = page.items;
         older.append(&mut i.older);
         i.older = older;
@@ -278,35 +278,32 @@ impl OpenedSession {
         self.inner.lock().unwrap().older_loading
     }
 
-    /// A prompt sent from here: shown as sent until the transcript echoes it.
+    /// A prompt sent from here: shown as sent until it is in the session's events.
     pub fn expect(&self, sent: SentPrompt) {
         self.inner.lock().unwrap().sending.push(sent);
     }
 
-    /// Prompts sent from here the transcript has not echoed yet, oldest first.
+    /// Prompts sent from here that are not in the session's events yet, oldest first.
     pub fn sending(&self) -> Vec<SentPrompt> {
         self.inner.lock().unwrap().sending.clone()
     }
 
-    /// The texts of prompts sent from here that the transcript echoed.
+    /// The texts of prompts sent from here that came back in the session's events.
     pub fn delivered(&self) -> Vec<String> {
         self.inner.lock().unwrap().delivered.clone()
     }
 
-    /// The token totals by model, from the daemon's count.
+    /// The token totals by model.
     pub fn usage(&self) -> Vec<ModelTotals> {
         self.inner.lock().unwrap().usage.clone()
     }
 
-    /// The turn under way: since the person's last prompt, and the output tokens used since,
-    /// when this saw it arrive; else since the last prompt it holds, the tokens unknown. A
-    /// client shows it while the session works.
+    /// The turn under way, when this saw it begin; else since the last prompt it holds, the tokens
+    /// unknown. A client shows it while the session works.
     pub fn working(&self) -> Option<TurnProgress> {
-        let i = self.inner.lock().unwrap();
-        if let Some((since_ms, base)) = i.turn {
-            return Some(TurnProgress { since_ms, output_tokens: Some(output_tokens(&i.usage).saturating_sub(base)) });
+        if let Some(turn) = self.inner.lock().unwrap().conversation.working() {
+            return Some(turn);
         }
-        drop(i);
         let row = self.view.last_prompt_row()?;
         let r = self.view.rows(row, 1).pop()?;
         Some(TurnProgress { since_ms: r.item.time_ms, output_tokens: None })
@@ -321,129 +318,57 @@ impl OpenedSession {
         self.view.replace(items)
     }
 
-    /// Writes the cache: the last items, the usage and the last seq.
+    /// Writes the cache: the last items, the usage, the last seq and the hub's reading they are of.
     pub fn save(&self) -> Result<(), CoreError> {
         let Some(path) = &self.cache else {
             return Ok(());
         };
-        let (usage, last_seq) = {
+        let kept = {
             let i = self.inner.lock().unwrap();
-            (i.usage.clone(), i.last_seq)
+            let items = self.view.last_items(KEPT as u32);
+            if i.outdated || items.is_empty() {
+                return Ok(());
+            }
+            // What the stream brought and the view does not have yet is asked for again.
+            let last_seq = i.pending.first().map_or(i.last_seq, |p| p.seq - 1);
+            Kept { reading: i.reading, last_seq, usage: i.usage.clone(), items }
         };
-        let items = self.view.last_items(KEPT as u32);
-        let text = snapshot(&items, &usage, last_seq).to_string();
         let tmp = path.with_extension("tmp");
-        std::fs::write(&tmp, text)
+        serde_json::to_vec(&kept)
+            .map_err(std::io::Error::from)
+            .and_then(|text| std::fs::write(&tmp, text))
             .and_then(|_| std::fs::rename(&tmp, path))
             .map_err(|e| CoreError::Hub { reason: format!("{}: {e}", path.display()) })
     }
 }
 
-// The cache keeps the shape the app's Kotlin wrote, so a phone's caches carry over.
-
-fn role_name(r: &Role) -> &'static str {
-    match r {
-        Role::User => "USER",
-        Role::Assistant => "ASSISTANT",
-        Role::Thinking => "THINKING",
-        Role::Tool => "TOOL",
-        Role::ToolResult => "TOOL_RESULT",
-        Role::System => "SYSTEM",
-        Role::Compaction => "COMPACTION",
-        Role::Daemon => "DAEMON",
-        Role::Turn => "TURN",
-    }
-}
-
-fn role_of(name: &str) -> Option<Role> {
-    Some(match name {
-        "USER" => Role::User,
-        "ASSISTANT" => Role::Assistant,
-        "THINKING" => Role::Thinking,
-        "TOOL" => Role::Tool,
-        "TOOL_RESULT" => Role::ToolResult,
-        "SYSTEM" => Role::System,
-        "COMPACTION" => Role::Compaction,
-        "DAEMON" => Role::Daemon,
-        "TURN" => Role::Turn,
-        _ => return None,
-    })
-}
-
-fn snapshot(items: &[Item], usage: &[ModelTotals], last_seq: u64) -> Value {
-    json!({
-        "itemsVersion": ITEMS_VERSION,
-        "lastSeq": last_seq.to_string(),
-        "items": items.iter().map(|i| json!({
-            "seq": i.seq.to_string(), "timeMs": i.time_ms, "role": role_name(&i.role), "tool": i.tool,
-            "text": i.text, "detail": i.detail, "error": i.error, "diff": i.diff,
-        })).collect::<Vec<_>>(),
-        "usage": usage.iter().map(|u| json!({
-            "model": u.model, "messages": u.messages.to_string(), "input": u.input_tokens.to_string(),
-            "output": u.output_tokens.to_string(), "cacheRead": u.cache_read_tokens.to_string(),
-            "cacheWrite": u.cache_write_tokens.to_string(), "cost": u.cost_usd,
-        })).collect::<Vec<_>>(),
-    })
-}
-
-/// A cache, unless it is missing, unreadable or converted under another `ITEMS_VERSION` (a
-/// cache from before the stamp has none): then the session is read again from its start.
-fn load(path: &PathBuf) -> Option<(Vec<Item>, Vec<ModelTotals>, u64)> {
-    let v: Value = serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()?;
-    if v["itemsVersion"].as_u64().unwrap_or(1) != ITEMS_VERSION as u64 {
-        return None;
-    }
-    let num = |v: &Value| v.as_str().and_then(|s| s.parse::<u64>().ok());
-    let text = |v: &Value| v.as_str().map(String::from);
-    let items = v["items"]
-        .as_array()?
-        .iter()
-        .map(|i| {
-            Some(Item {
-                seq: num(&i["seq"])?,
-                time_ms: i["timeMs"].as_i64()?,
-                role: role_of(i["role"].as_str()?)?,
-                tool: text(&i["tool"]).unwrap_or_default(),
-                text: text(&i["text"]).unwrap_or_default(),
-                detail: text(&i["detail"]),
-                diff: text(&i["diff"]),
-                error: i["error"].as_bool().unwrap_or(false),
-            })
-        })
-        .collect::<Option<Vec<_>>>()?;
-    let usage = v["usage"]
-        .as_array()?
-        .iter()
-        .map(|u| {
-            Some(ModelTotals {
-                model: text(&u["model"])?,
-                messages: num(&u["messages"])?,
-                input_tokens: num(&u["input"])?,
-                output_tokens: num(&u["output"])?,
-                cache_read_tokens: num(&u["cacheRead"])?,
-                cache_write_tokens: num(&u["cacheWrite"])?,
-                cost_usd: u["cost"].as_f64()?,
-            })
-        })
-        .collect::<Option<Vec<_>>>()?;
-    Some((items, usage, num(&v["lastSeq"])?))
+/// The cache on disk.
+#[derive(Serialize, Deserialize)]
+struct Kept {
+    reading: u32,
+    last_seq: u64,
+    usage: Vec<ModelTotals>,
+    items: Vec<Item>,
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use saarthi_proto::event::v2::{self, Before, Ended, Fact, Role, Spent, Turn, Usage};
 
-    fn item(seq: u64, role: Role, text: &str) -> Item {
-        Item {
-            seq,
-            time_ms: seq as i64,
-            role,
-            tool: String::new(),
-            text: text.into(),
-            detail: Some("d".into()),
-            diff: None,
-            error: false,
-        }
+    fn event(seq: u64, facts: Vec<Body>) -> Event {
+        let facts = facts.into_iter().map(|body| Fact { body: Some(body) }).collect();
+        Event { seq, time_ms: seq as i64, facts, ..Default::default() }
+    }
+
+    fn says(seq: u64, role: Role, text: &str) -> Event {
+        let item = v2::Item { id: format!("i{seq}"), role: role.into(), text: text.into(), ..Default::default() };
+        event(seq, vec![Body::Item(item)])
+    }
+
+    fn begins(after: u64, reading: u32) -> Event {
+        let spent = vec![Spent { model: "m".into(), messages: 1, output: 500, ..Default::default() }];
+        event(after, vec![Body::Before(Before { spent, reading })])
     }
 
     struct Quiet;
@@ -456,78 +381,92 @@ mod tests {
         fn on_error(&self, _: String) {}
     }
 
-    /// The turn under way (item 30): since the prompt that began it, with the output tokens
-    /// used after it; a session opened mid-turn knows the time, not the tokens.
-    #[test]
-    fn a_turn_runs_from_its_prompt_and_counts_the_tokens_after_it() {
-        let totals = |out: u64| {
-            vec![ModelTotals {
-                model: "m".into(),
-                messages: 1,
-                input_tokens: 0,
-                output_tokens: out,
-                cache_read_tokens: 0,
-                cache_write_tokens: 0,
-                cost_usd: 0.0,
-            }]
-        };
-        let s = OpenedSession::new("n".into(), "s".into(), false, None);
+    fn open(cache: Option<&str>) -> (Arc<OpenedSession>, Feed) {
+        let s = OpenedSession::new("n".into(), "s".into(), false, cache.map(String::from));
         let feed = Feed { inner: s.inner.clone(), listener: Arc::new(Quiet) };
-        feed.on_usage(totals(500));
-        feed.on_items(vec![item(7, Role::User, "go")], 7);
-        feed.on_usage(totals(1_700));
-        assert_eq!(s.working(), Some(TurnProgress { since_ms: 7, output_tokens: Some(1_200) }));
+        (s, feed)
+    }
+
+    /// The turn under way (item 30): since it began, with the output tokens used after that; a session
+    /// opened mid-turn knows the time, not the tokens.
+    #[test]
+    fn a_turn_runs_from_its_beginning_and_counts_the_tokens_after_it() {
+        let (s, feed) = open(None);
+        feed.on_event(begins(6, 0));
+        let turn = |ended| Body::Turn(Turn { id: "t".into(), ended });
+        feed.on_event(event(7, vec![turn(None)]));
+        feed.on_event(says(8, Role::User, "go"));
+        let usage = Usage { message: "x".into(), model: "m".into(), output: 1200, ..Default::default() };
+        feed.on_event(event(9, vec![Body::Usage(usage)]));
+        assert_eq!(s.usage()[0].output_tokens, 1700);
+        assert_eq!(s.working(), Some(TurnProgress { since_ms: 7, output_tokens: Some(1200) }));
+        s.apply();
+        feed.on_event(event(10, vec![turn(Some(Ended::default()))]));
+        assert_eq!(s.working(), Some(TurnProgress { since_ms: 8, output_tokens: None }));
         // opened with the prompt already held: its time only
-        let late = OpenedSession::new("n".into(), "s".into(), false, None);
-        late.view().push(vec![item(9, Role::User, "go on")]);
+        let (late, feed) = open(None);
+        feed.on_event(says(9, Role::User, "go on"));
+        late.apply();
         assert_eq!(late.working(), Some(TurnProgress { since_ms: 9, output_tokens: None }));
     }
 
     #[test]
-    fn items_wait_for_apply_a_sent_prompt_is_delivered_by_its_echo_and_the_cache_comes_back() {
+    fn items_wait_for_apply_a_sent_prompt_is_delivered_by_its_event_and_the_cache_comes_back() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("s.json").to_string_lossy().to_string();
-        let s = OpenedSession::new("n".into(), "s".into(), false, Some(path.clone()));
+        let (s, feed) = open(Some(&path));
         s.expect(SentPrompt { text: "look".into(), time_ms: 1, note: None, photos: 0 });
         s.expect(SentPrompt { text: "see this".into(), time_ms: 2, note: None, photos: 1 });
-        let feed = Feed { inner: s.inner.clone(), listener: Arc::new(Quiet) };
-        feed.on_items(vec![item(5, Role::User, "look"), item(6, Role::Assistant, "ok")], 6);
+        feed.on_event(begins(4, 3));
+        feed.on_event(says(5, Role::User, "look"));
+        feed.on_event(says(6, Role::Assistant, "ok"));
         assert_eq!(s.view.items_len(), 0, "nothing moves until apply");
         assert_eq!(s.apply(), 2);
         assert_eq!(s.delivered(), vec!["look".to_string()]);
-        feed.on_items(vec![item(7, Role::User, "see this /tmp/p.jpg")], 7);
+        feed.on_event(says(7, Role::User, "see this /tmp/p.jpg"));
         s.apply();
         assert!(s.sending().is_empty());
-        feed.on_usage(vec![ModelTotals {
-            model: "m".into(),
-            messages: 1,
-            input_tokens: 2,
-            output_tokens: 3,
-            cache_read_tokens: 4,
-            cache_write_tokens: 5,
-            cost_usd: 0.5,
-        }]);
+        // One the view has not got is not in the cache, and is asked for again.
+        feed.on_event(says(9, Role::Assistant, "seen"));
         s.save().unwrap();
-        // a reopen has the items, the usage and where to resume
-        let again = OpenedSession::new("n".into(), "s".into(), false, Some(path.clone()));
+        let (again, feed) = open(Some(&path));
         assert_eq!(again.view.items_len(), 3);
-        assert_eq!(again.inner.lock().unwrap().last_seq, 7);
-        assert_eq!(again.usage()[0].cache_write_tokens, 5);
-        assert_eq!(again.view.rows(0, 9)[1].item.detail.as_deref(), Some("d"));
-        // a cache from another ITEMS_VERSION is not read
+        let at = |i: &Inner| (i.last_seq, i.reading);
+        assert_eq!(at(&again.inner.lock().unwrap()), (8, 3));
+        assert_eq!(again.usage()[0].output_tokens, 500);
+        // The hub goes on after it, and the event is there once.
+        feed.on_event(begins(8, 3));
+        feed.on_event(says(9, Role::Assistant, "seen"));
+        assert_eq!(again.apply(), 4);
+        // a cache of another shape is not read
         std::fs::write(&path, r#"{"itemsVersion": 1, "lastSeq": "7", "items": [], "usage": []}"#).unwrap();
-        assert_eq!(OpenedSession::new("n".into(), "s".into(), false, Some(path)).view.items_len(), 0);
+        assert_eq!(open(Some(&path)).0.view.items_len(), 0);
+    }
+
+    /// When the hub has read the session's records again since, it sends what they say now, and nothing
+    /// of the earlier reading stays.
+    #[test]
+    fn what_was_kept_of_an_earlier_reading_goes() {
+        let (s, feed) = open(None);
+        feed.on_event(begins(0, 0));
+        feed.on_event(says(1, Role::User, "one"));
+        feed.on_event(says(2, Role::Assistant, "two"));
+        s.apply();
+        feed.on_event(begins(1, 1));
+        feed.on_event(says(2, Role::Assistant, "two, better"));
+        assert_eq!(s.apply(), 1);
+        assert_eq!(s.view.rows(0, 9)[0].item.text, "two, better");
+        assert!(s.older_more(), "what is before it is there to load");
     }
 
     #[test]
     fn a_page_of_older_items_goes_above_and_a_first_open_gathers_until_quiet() {
-        let s = OpenedSession::new("n".into(), "s".into(), false, None);
-        let feed = Feed { inner: s.inner.clone(), listener: Arc::new(Quiet) };
+        let (s, feed) = open(None);
         s.inner.lock().unwrap().loading = true;
-        feed.on_items(vec![item(10, Role::User, "late")], 10);
+        feed.on_event(says(10, Role::User, "late"));
         assert_eq!(s.apply(), 0, "a first open's items wait while it loads");
         s.inner.lock().unwrap().loading = false;
-        s.inner.lock().unwrap().older = vec![item(1, Role::User, "early")];
+        s.inner.lock().unwrap().older = Conversation::default().push(&says(1, Role::User, "early")).items;
         s.apply();
         assert_eq!(s.view.rows(0, 9).iter().map(|r| r.item.seq).collect::<Vec<_>>(), vec![1, 10]);
     }

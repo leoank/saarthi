@@ -5,17 +5,18 @@
 //! (EXP-20261209-gmkec8: about 1 ms a change at 5 000 items, where rebuilding in the app's
 //! Kotlin took 3 to 8 ms and passing the whole list across about 150 ms).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
-use crate::conversation::{Item, Role};
+use crate::Question;
+use crate::conversation::{Item, Role, ToolKind};
 
 /// A caption with the time goes above a row that comes this long after the one before.
 const CAPTION_GAP_MS: i64 = 10 * 60_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, uniffi::Enum)]
 pub enum RowKind {
-    /// An item, with a tool call's result attached.
+    /// An item, a tool's call with its result.
     Shown,
     /// The header a foldable turn folds under.
     Header,
@@ -24,9 +25,9 @@ pub enum RowKind {
 /// What a turn did, for its header: "Worked for 2m 36s · 2 edits · 3 reads", failures apart.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct TurnSummary {
-    /// Claude Code wrote the turn's line, or another prompt followed.
+    /// It ended, or another prompt followed.
     pub finished: bool,
-    /// How long it worked, from the prompt to the turn's line: "45s", "2m 36s", "1h 4m".
+    /// How long it worked, from the prompt to its end: "45s", "2m 36s", "1h 4m".
     pub worked: String,
     /// "2 edits", "3 reads", "1 command", "2 searches", "1 other tool", the ones there are.
     pub parts: Vec<String>,
@@ -38,13 +39,11 @@ pub struct TurnSummary {
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct Row {
     pub kind: RowKind,
-    /// The list key, the same for the same row as rows come and go around it: `<seq>-<n>`
-    /// for an item (the n-th row of that seq), `turn-<start>` for a header.
+    /// The list key, the same for the same row as rows come and go around it: an item's id, or
+    /// `from-<start>` for a header.
     pub key: String,
     /// The item shown; for a header, its turn's first.
     pub item: Item,
-    /// A tool call's result.
-    pub result: Option<Item>,
     /// The seq the row's turn starts at: what [`ConversationView::set_open`] takes.
     pub turn_start: u64,
     /// For a header: whether its turn is open.
@@ -72,13 +71,10 @@ pub struct Found {
     pub hidden: bool,
 }
 
-/// Tools that change files: their call shows the edit.
-pub const EDIT_TOOLS: [&str; 4] = ["Edit", "Write", "NotebookEdit", "MultiEdit"];
-
-/// Whether a tool changes files.
+/// Whether a tool changes files: its call shows the edit.
 #[uniffi::export]
-pub fn is_edit_tool(tool: String) -> bool {
-    EDIT_TOOLS.contains(&tool.as_str())
+pub fn is_edit_tool(kind: ToolKind) -> bool {
+    kind.edits()
 }
 
 /// A tool call said as what it did: "Read", "Edited", "Ran"; an MCP tool as its server and
@@ -115,99 +111,64 @@ pub fn worked_for(ms: i64) -> String {
     }
 }
 
-#[derive(Clone, Copy)]
-struct Entry {
-    item: usize,
-    result: Option<usize>,
-}
-
+/// A turn by the places of its items.
 struct Turn {
-    prompt: Option<Entry>,
-    body: Vec<Entry>,
+    prompt: Option<usize>,
+    body: Vec<usize>,
     finished: bool,
 }
 
-/// Each item an entry, a tool call taking its result with it: the result follows its call,
-/// at most a notice or two in between, which then come after the call.
-fn entries(items: &[Item]) -> Vec<Entry> {
-    let mut out = Vec::with_capacity(items.len());
-    let mut i = 0;
-    while i < items.len() {
-        if items[i].role == Role::Tool {
-            let mut j = i + 1;
-            while j < items.len() && j <= i + 3 && items[j].role == Role::System {
-                j += 1;
+/// One prompt and what followed, up to the next prompt. Finished once it is said to have ended, or
+/// another prompt followed.
+fn turns(items: &[Item]) -> Vec<Turn> {
+    let mut out: Vec<Turn> = Vec::new();
+    for (i, item) in items.iter().enumerate().filter(|(_, i)| !i.unnamed()) {
+        if item.is_prompt() {
+            if let Some(t) = out.last_mut() {
+                t.finished = true;
             }
-            if j < items.len() && items[j].role == Role::ToolResult {
-                out.push(Entry { item: i, result: Some(j) });
-                out.extend((i + 1..j).map(|k| Entry { item: k, result: None }));
-                i = j + 1;
-                continue;
-            }
+            out.push(Turn { prompt: Some(i), body: Vec::new(), finished: false });
+            continue;
         }
-        out.push(Entry { item: i, result: None });
-        i += 1;
+        if out.is_empty() {
+            out.push(Turn { prompt: None, body: Vec::new(), finished: false });
+        }
+        let turn = out.last_mut().expect("not empty");
+        turn.finished |= matches!(item.role, Role::Turn | Role::Stopped);
+        turn.body.push(i);
     }
-    out
-}
-
-/// One prompt and what followed, up to the next prompt. Finished once Claude Code wrote the
-/// turn's line, or another prompt followed (an interrupted turn).
-fn turns(items: &[Item], entries: Vec<Entry>) -> Vec<Turn> {
-    let mut out = Vec::new();
-    let mut prompt: Option<Entry> = None;
-    let mut body = Vec::new();
-    let close = |out: &mut Vec<Turn>, prompt: Option<Entry>, body: Vec<Entry>, finished: bool| {
-        if prompt.is_some() || !body.is_empty() {
-            let finished = finished || body.iter().any(|e| items[e.item].role == Role::Turn);
-            out.push(Turn { prompt, body, finished });
-        }
-    };
-    for e in entries {
-        if items[e.item].role == Role::User {
-            close(&mut out, prompt.take(), std::mem::take(&mut body), true);
-            prompt = Some(e);
-        } else {
-            body.push(e);
-        }
-    }
-    close(&mut out, prompt, body, false);
     out
 }
 
 impl Turn {
-    fn first(&self) -> Entry {
+    fn first(&self) -> usize {
         self.prompt.unwrap_or_else(|| self.body[0])
     }
 
     /// Worth folding: a tool call, thinking, or more than one reply.
     fn foldable(&self, items: &[Item]) -> bool {
-        self.body.iter().any(|e| matches!(items[e.item].role, Role::Tool | Role::Thinking))
-            || self.body.iter().filter(|e| items[e.item].role == Role::Assistant).count() > 1
+        self.body.iter().any(|i| matches!(items[*i].role, Role::Tool | Role::Thinking))
+            || self.body.iter().filter(|i| items[**i].role == Role::Assistant).count() > 1
     }
 
-    /// Folded, a turn keeps its last reply, its turn line, its notices and a compaction's
+    /// Folded, a turn keeps its last reply, how it ended, its notices and a compaction's
     /// summary (itself folded, under the "Conversation compacted" notice) in view.
-    fn folded(&self, items: &[Item]) -> Vec<Entry> {
-        let reply = self.body.iter().rposition(|e| items[e.item].role == Role::Assistant);
-        self.body
-            .iter()
-            .enumerate()
-            .filter(|(i, e)| {
-                Some(*i) == reply
-                    || matches!(items[e.item].role, Role::Turn | Role::System | Role::Daemon | Role::Compaction)
-            })
-            .map(|(_, e)| *e)
-            .collect()
+    fn folded(&self, items: &[Item]) -> Vec<usize> {
+        let own = |i: &usize| items[*i].role == Role::Assistant && items[*i].parent.is_empty();
+        let reply = self.body.iter().rfind(|i| own(i));
+        let kept = |i: &&usize| {
+            Some(*i) == reply || matches!(items[**i].role, Role::Turn | Role::System | Role::Stopped | Role::Compaction)
+        };
+        self.body.iter().filter(kept).copied().collect()
     }
 
     fn summary(&self, items: &[Item]) -> TurnSummary {
-        let calls: Vec<&Entry> = self.body.iter().filter(|e| items[e.item].role == Role::Tool).collect();
-        let count = |names: &[&str]| calls.iter().filter(|e| names.contains(&items[e.item].tool.as_str())).count();
-        let edits = count(&EDIT_TOOLS);
-        let reads = count(&["Read"]);
-        let commands = count(&["Bash"]);
-        let searches = count(&["Grep", "Glob", "WebSearch", "WebFetch", "ToolSearch"]);
+        let calls: Vec<&Item> = self.body.iter().map(|i| &items[*i]).filter(|i| i.role == Role::Tool).collect();
+        let count = |of: fn(ToolKind) -> bool| calls.iter().filter(|i| of(i.kind)).count();
+        let edits = count(ToolKind::edits);
+        let reads = count(|k| k == ToolKind::Read);
+        let commands = count(|k| k == ToolKind::Shell);
+        let searches = count(|k| matches!(k, ToolKind::Search | ToolKind::Fetch));
         let other = calls.len() - edits - reads - commands - searches;
         let n = |k: usize, one: &str, many: &str| (k > 0).then(|| format!("{k} {}", if k == 1 { one } else { many }));
         let parts = [
@@ -220,36 +181,34 @@ impl Turn {
         .into_iter()
         .flatten()
         .collect();
-        let first = items[self.first().item].time_ms;
-        let last = self
-            .body
-            .iter()
-            .rev()
-            .find(|e| items[e.item].role == Role::Turn)
-            .or(self.body.last())
-            .map_or(first, |e| items[e.item].time_ms);
+        let first = items[self.first()].time_ms;
+        let ended = self.body.iter().rfind(|i| matches!(items[**i].role, Role::Turn | Role::Stopped));
+        let last = ended.or(self.body.last()).map_or(first, |i| items[*i].time_ms);
         TurnSummary {
             finished: self.finished,
             worked: worked_for(last - first),
             parts,
-            failed: calls.iter().filter(|e| e.result.is_some_and(|r| items[r].error)).count() as u32,
+            failed: calls.iter().filter(|i| i.result.as_ref().is_some_and(|r| r.error)).count() as u32,
         }
     }
 }
 
-/// A row by the place of its items, before they are copied out.
+/// A row by the place of its item, before it is copied out.
 struct Placed {
     kind: RowKind,
-    key: String,
     item: usize,
-    result: Option<usize>,
     turn: usize,
     open: bool,
     caption_ms: Option<i64>,
 }
 
 struct State {
+    /// In the order of their events.
     items: Vec<Item>,
+    /// Where each is, by its id.
+    at: HashMap<String, usize>,
+    /// The last event anything was said in.
+    last_seq: u64,
     /// Turns the person opened or closed, by their start; the rest are open while they run,
     /// or always with `open_all`.
     open: HashMap<u64, bool>,
@@ -260,61 +219,88 @@ struct State {
 }
 
 impl State {
+    /// Takes what events say: an item that is there gets what it lacked, another goes where its event has
+    /// it. Of an event that comes again, as read again, what it does not say now goes.
+    fn say(&mut self, said: Vec<Item>) {
+        let again: HashSet<u64> = said.iter().map(|i| i.seq).filter(|seq| *seq <= self.last_seq).collect();
+        if self.items.iter().any(|i| again.contains(&i.seq)) {
+            let now: HashSet<&str> = said.iter().map(|i| i.id.as_str()).collect();
+            self.items.retain(|i| !again.contains(&i.seq) || now.contains(i.id.as_str()));
+            self.find();
+        }
+        // From where on the items are to be put in order again.
+        let mut from = usize::MAX;
+        for mut item in said {
+            self.last_seq = self.last_seq.max(item.seq);
+            if let Some(at) = self.at.get(&item.id).copied() {
+                let held = &mut self.items[at];
+                if !held.unnamed() || item.unnamed() {
+                    held.add(item);
+                    continue;
+                }
+                // The call, after its result or how it was made: it is where it was called.
+                item.add(std::mem::take(held));
+                from = from.min(at);
+            }
+            if self.items.last().is_some_and(|last| last.seq > item.seq) {
+                from = from.min(self.items.partition_point(|i| i.seq <= item.seq));
+            }
+            self.at.insert(item.id.clone(), self.items.len());
+            self.items.push(item);
+        }
+        if from < self.items.len() {
+            let mut rest = self.items.split_off(from);
+            rest.retain(|i| !i.id.is_empty());
+            rest.sort_by_key(|i| i.seq);
+            self.at.extend(rest.iter().enumerate().map(|(n, i)| (i.id.clone(), from + n)));
+            self.items.append(&mut rest);
+        }
+    }
+
+    fn find(&mut self) {
+        self.at = self.items.iter().enumerate().map(|(n, i)| (i.id.clone(), n)).collect();
+    }
+
+    fn is_open(&self, t: &Turn) -> bool {
+        let start = self.items[t.first()].seq;
+        self.open.get(&start).copied().unwrap_or(!t.finished || self.open_all)
+    }
+
     fn rebuild(&mut self) {
+        self.turns = turns(&self.items);
         let items = &self.items;
-        self.turns = turns(items, entries(items));
         let mut rows: Vec<Placed> = Vec::new();
-        let mut seen: HashMap<u64, u32> = HashMap::new();
-        let shown = |rows: &mut Vec<Placed>, seen: &mut HashMap<u64, u32>, e: Entry, turn: usize| {
-            let item = &items[e.item];
-            let n = seen.entry(item.seq).or_insert(0);
-            *n += 1;
+        let shown = |rows: &mut Vec<Placed>, item: usize, turn: usize| {
+            let time_ms = items[item].time_ms;
             let caption_ms = match rows.last() {
-                None => Some(item.time_ms),
-                Some(p) if p.kind == RowKind::Shown && item.time_ms - items[p.item].time_ms > CAPTION_GAP_MS => {
-                    Some(item.time_ms)
+                None => Some(time_ms),
+                Some(p) if p.kind == RowKind::Shown && time_ms - items[p.item].time_ms > CAPTION_GAP_MS => {
+                    Some(time_ms)
                 }
                 _ => None,
             };
-            rows.push(Placed {
-                kind: RowKind::Shown,
-                key: format!("{}-{n}", item.seq),
-                item: e.item,
-                result: e.result,
-                turn,
-                open: false,
-                caption_ms,
-            });
+            rows.push(Placed { kind: RowKind::Shown, item, turn, open: false, caption_ms });
         };
         for (k, t) in self.turns.iter().enumerate() {
             if let Some(p) = t.prompt {
-                shown(&mut rows, &mut seen, p, k);
+                shown(&mut rows, p, k);
             }
             if !t.foldable(items) {
-                for e in &t.body {
-                    shown(&mut rows, &mut seen, *e, k);
-                }
+                t.body.iter().for_each(|i| shown(&mut rows, *i, k));
                 continue;
             }
-            let start = items[t.first().item].seq;
-            let open = self.open.get(&start).copied().unwrap_or(!t.finished || self.open_all);
-            rows.push(Placed {
-                kind: RowKind::Header,
-                key: format!("turn-{start}"),
-                item: t.first().item,
-                result: None,
-                turn: k,
-                open,
-                caption_ms: None,
-            });
-            for e in if open { t.body.clone() } else { t.folded(items) } {
-                shown(&mut rows, &mut seen, e, k);
+            let open = self.is_open(t);
+            rows.push(Placed { kind: RowKind::Header, item: t.first(), turn: k, open, caption_ms: None });
+            if open {
+                t.body.iter().for_each(|i| shown(&mut rows, *i, k));
+            } else {
+                t.folded(items).into_iter().for_each(|i| shown(&mut rows, i, k));
             }
         }
         self.prompts = rows
             .iter()
             .enumerate()
-            .filter(|(_, r)| r.kind == RowKind::Shown && items[r.item].role == Role::User)
+            .filter(|(_, r)| r.kind == RowKind::Shown && items[r.item].is_prompt())
             .map(|(i, r)| PromptAt { row: i as u32, text: items[r.item].text.clone() })
             .collect();
         self.rows = rows;
@@ -322,12 +308,13 @@ impl State {
 
     fn row(&self, p: &Placed) -> Row {
         let turn = &self.turns[p.turn];
+        let turn_start = self.items[turn.first()].seq;
+        let item = self.items[p.item].clone();
         Row {
             kind: p.kind,
-            key: p.key.clone(),
-            item: self.items[p.item].clone(),
-            result: p.result.map(|r| self.items[r].clone()),
-            turn_start: self.items[turn.first().item].seq,
+            key: if p.kind == RowKind::Header { format!("from-{turn_start}") } else { item.id.clone() },
+            item,
+            turn_start,
             open: p.open,
             summary: (p.kind == RowKind::Header).then(|| turn.summary(&self.items)),
             caption_ms: p.caption_ms,
@@ -353,6 +340,8 @@ impl ConversationView {
     pub fn new(open_all: bool) -> Self {
         Self(Mutex::new(State {
             items: Vec::new(),
+            at: HashMap::new(),
+            last_seq: 0,
             open: HashMap::new(),
             open_all,
             turns: Vec::new(),
@@ -361,23 +350,19 @@ impl ConversationView {
         }))
     }
 
-    /// Items that came after those it has. Returns the number of rows.
+    /// What events say, whole events at a time: new ones, an older page, or some it has already. Returns
+    /// the number of rows.
     pub fn push(&self, items: Vec<Item>) -> u32 {
-        self.change(|s| s.items.extend(items))
+        self.change(|s| s.say(items))
     }
 
-    /// Items that came before those it has: an older page.
-    pub fn prepend(&self, items: Vec<Item>) -> u32 {
-        self.change(|s| {
-            let mut all = items;
-            all.append(&mut s.items);
-            s.items = all;
-        })
-    }
-
-    /// Every item at once, those it had dropped.
+    /// These items and no other.
     pub fn replace(&self, items: Vec<Item>) -> u32 {
-        self.change(|s| s.items = items)
+        self.change(|s| {
+            (s.items, s.last_seq) = (Vec::new(), 0);
+            s.at.clear();
+            s.say(items);
+        })
     }
 
     /// Opens or closes a turn, by its start, as a tap on its header does.
@@ -418,14 +403,13 @@ impl ConversationView {
         self.0.lock().unwrap().items.first().map(|i| i.seq)
     }
 
-    /// The questions, as AskUserQuestion's input JSON (for `lists::questions_of`), of a
-    /// question at the end of the conversation with no answer yet: its last tool call is an
-    /// AskUserQuestion without a result (phase PHS-20261214-rk9bm8 item 26).
-    pub fn open_question(&self) -> Option<String> {
-        let n = self.len();
-        let rows = self.rows(n.saturating_sub(30), 30);
-        let last = rows.iter().rev().find(|r| r.kind != RowKind::Header && r.item.role == Role::Tool)?;
-        (last.item.tool == "AskUserQuestion" && last.result.is_none()).then(|| last.item.detail.clone()).flatten()
+    /// What a question at the end of the conversation with no answer yet asks: the last tool call of the
+    /// turn under way asks and has no result (phase PHS-20261214-rk9bm8 item 26). Empty when there is none.
+    pub fn open_question(&self) -> Vec<Question> {
+        let s = self.0.lock().unwrap();
+        let last = s.items.iter().rev().take(30);
+        let last = last.filter(|i| !i.unnamed()).find(|i| matches!(i.role, Role::Tool | Role::Turn | Role::Stopped));
+        last.filter(|i| i.result.is_none()).map(|i| i.questions.clone()).unwrap_or_default()
     }
 
     /// Up to `count` rows from `from`.
@@ -455,28 +439,24 @@ impl ConversationView {
         }
         let mut out = Vec::new();
         for t in &s.turns {
-            let start = s.items[t.first().item].seq;
-            let folds = t.foldable(&s.items);
-            let open = s.open.get(&start).copied().unwrap_or(!t.finished || s.open_all);
-            let kept: Vec<usize> =
-                if folds && !open { t.folded(&s.items).iter().map(|e| e.item).collect() } else { Vec::new() };
-            for e in t.prompt.iter().chain(t.body.iter()) {
-                let item = &s.items[e.item];
-                if item.text.to_lowercase().contains(&q) {
-                    let in_prompt = t.prompt.is_some_and(|p| p.item == e.item);
-                    let hidden = folds && !open && !in_prompt && !kept.contains(&e.item);
-                    out.push(Found { seq: item.seq, index: e.item as u32, turn_start: start, hidden });
+            let start = s.items[t.first()].seq;
+            let folded = (t.foldable(&s.items) && !s.is_open(t)).then(|| t.folded(&s.items));
+            for i in t.prompt.iter().chain(&t.body) {
+                let item = &s.items[*i];
+                let result = item.result.as_ref().map(|r| r.text.as_str());
+                if [Some(item.text.as_str()), result].into_iter().flatten().any(|t| t.to_lowercase().contains(&q)) {
+                    let hidden = t.prompt != Some(*i) && folded.as_ref().is_some_and(|kept| !kept.contains(i));
+                    out.push(Found { seq: item.seq, index: *i as u32, turn_start: start, hidden });
                 }
             }
         }
         out
     }
 
-    /// The row that shows the item at `index` (a tool call's row shows its result too).
+    /// The row that shows the item at `index`.
     pub fn row_of(&self, index: u32) -> Option<u32> {
         let s = self.0.lock().unwrap();
-        let i = index as usize;
-        s.rows.iter().position(|r| r.kind == RowKind::Shown && (r.item == i || r.result == Some(i))).map(|p| p as u32)
+        s.rows.iter().position(|r| r.kind == RowKind::Shown && r.item == index as usize).map(|p| p as u32)
     }
 }
 
@@ -492,35 +472,42 @@ impl ConversationView {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ToolResult;
 
     fn item(seq: u64, role: Role) -> Item {
         Item {
+            id: seq.to_string(),
             seq,
             time_ms: seq as i64 * 1000,
             role,
-            tool: String::new(),
             text: format!("text {seq}"),
-            detail: None,
-            diff: None,
-            error: false,
+            ..Default::default()
         }
     }
 
-    fn tool(seq: u64, name: &str) -> Item {
-        Item { tool: name.into(), ..item(seq, Role::Tool) }
+    fn call(seq: u64, kind: ToolKind) -> Item {
+        Item { id: format!("call{seq}"), kind, tool: format!("{kind:?}"), ..item(seq, Role::Tool) }
     }
 
-    /// A question with no answer yet is the open one; answered, or followed by another tool
-    /// call, it is not (phase PHS-20261214-rk9bm8 item 26).
+    /// What a call returned, said by an event after it.
+    fn result(seq: u64, of: u64, error: bool) -> Item {
+        let result = Some(ToolResult { text: format!("result {of}"), error, diff: None });
+        Item { id: format!("call{of}"), text: String::new(), result, ..item(seq, Role::Tool) }
+    }
+
+    /// A question with no answer yet is the open one; answered, or its turn over, it is not (phase
+    /// PHS-20261214-rk9bm8 item 26).
     #[test]
     fn the_open_question_is_an_unanswered_last_ask() {
         let v = ConversationView::new(false);
-        let mut ask = tool(2, "AskUserQuestion");
-        ask.detail = Some(r#"{"questions":[{"question":"Which?"}]}"#.into());
+        let questions = vec![Question { question: "Which?".into(), ..Default::default() }];
+        let ask = Item { questions: questions.clone(), ..call(2, ToolKind::Ask) };
         v.push(vec![item(1, Role::User), ask.clone()]);
-        assert_eq!(v.open_question().as_deref(), ask.detail.as_deref());
-        v.push(vec![Item { role: Role::ToolResult, ..item(3, Role::ToolResult) }]);
-        assert_eq!(v.open_question(), None, "answered");
+        assert_eq!(v.open_question(), questions);
+        v.push(vec![result(3, 2, false)]);
+        assert!(v.open_question().is_empty(), "answered");
+        v.replace(vec![item(1, Role::User), ask, item(3, Role::Stopped)]);
+        assert!(v.open_question().is_empty(), "stopped");
     }
 
     fn session() -> Vec<Item> {
@@ -528,22 +515,22 @@ mod tests {
         vec![
             item(1, User),
             item(2, Thinking),
-            tool(3, "Edit"),
+            call(3, ToolKind::Edit),
             item(4, System),
-            item(5, ToolResult),
-            tool(6, "Bash"),
-            Item { error: true, ..item(7, ToolResult) },
+            result(5, 3, false),
+            call(6, ToolKind::Shell),
+            result(7, 6, true),
             item(8, Assistant),
             item(9, Assistant),
             item(10, Turn),
             item(11, User),
-            tool(12, "Read"),
-            item(13, ToolResult),
+            call(12, ToolKind::Read),
+            result(13, 12, false),
         ]
     }
 
-    fn shape(v: &ConversationView) -> Vec<(RowKind, u64, Option<u64>, bool)> {
-        v.rows(0, 100).iter().map(|r| (r.kind, r.item.seq, r.result.as_ref().map(|i| i.seq), r.open)).collect()
+    fn shape(v: &ConversationView) -> Vec<(RowKind, u64, bool, bool)> {
+        v.rows(0, 100).iter().map(|r| (r.kind, r.item.seq, r.item.result.is_some(), r.open)).collect()
     }
 
     #[test]
@@ -554,19 +541,19 @@ mod tests {
         assert_eq!(
             shape(&v),
             vec![
-                (Shown, 1, None, false),
-                (Header, 1, None, false),
-                (Shown, 4, None, false),  // the notice between a call and its result
-                (Shown, 9, None, false),  // the last reply
-                (Shown, 10, None, false), // the turn's line
-                (Shown, 11, None, false),
-                (Header, 11, None, true), // running: open
-                (Shown, 12, Some(13), false),
+                (Shown, 1, false, false),
+                (Header, 1, false, false),
+                (Shown, 4, false, false),  // the notice between a call and its result
+                (Shown, 9, false, false),  // the last reply
+                (Shown, 10, false, false), // the turn's line
+                (Shown, 11, false, false),
+                (Header, 11, false, true), // running: open
+                (Shown, 12, true, false),
             ]
         );
         let rows = v.rows(0, 100);
-        assert_eq!(rows[1].key, "turn-1");
-        assert_eq!(rows[5].key, "11-1");
+        assert_eq!(rows[1].key, "from-1");
+        assert_eq!(rows[5].key, "11");
         let s = rows[1].summary.clone().unwrap();
         assert_eq!(
             (s.finished, s.parts.clone(), s.failed, s.worked.as_str()),
@@ -576,12 +563,30 @@ mod tests {
         assert_eq!(v.last_prompt_row(), Some(5));
         // opened by hand, every step shows, the call with its result
         assert_eq!(v.set_open(1, true), 12);
-        assert_eq!(
-            v.rows(2, 2).iter().map(|r| (r.item.seq, r.result.as_ref().map(|i| i.seq))).collect::<Vec<_>>(),
-            vec![(2, None), (3, Some(5))]
-        );
+        let steps: Vec<_> = v.rows(2, 2).iter().map(|r| (r.item.seq, r.item.result.is_some())).collect();
+        assert_eq!(steps, vec![(2, false), (3, true)]);
         assert_eq!(v.set_open_all(true), 12);
         assert_eq!(v.set_open(1, false), 8);
+    }
+
+    /// An interrupt ends the turn as its own line does; a subagent's prompt begins none, and its last
+    /// words are not the turn's.
+    #[test]
+    fn a_stopped_turn_is_over_and_a_subagent_s_words_are_within_it() {
+        let v = ConversationView::new(false);
+        let of = |i: Item| Item { parent: "agent:x".into(), ..i };
+        v.push(vec![
+            item(1, Role::User),
+            call(2, ToolKind::Agent),
+            item(3, Role::Assistant),
+            of(item(4, Role::User)),
+            of(item(5, Role::Assistant)),
+        ]);
+        assert_eq!((v.len(), v.prompts().len()), (6, 1));
+        v.push(vec![item(6, Role::Stopped)]);
+        let rows = v.rows(0, 9);
+        assert!(rows[1].summary.as_ref().unwrap().finished && !rows[1].open);
+        assert_eq!(rows.iter().map(|r| r.item.seq).collect::<Vec<_>>(), [1, 1, 3, 6]);
     }
 
     #[test]
@@ -590,12 +595,64 @@ mod tests {
         let all = session();
         v.push(all[10..].to_vec());
         let key = v.rows(0, 1)[0].key.clone();
-        v.prepend(all[..10].to_vec());
+        v.push(all[..10].to_vec());
         assert_eq!(v.rows(5, 1)[0].key, key);
         assert_eq!(v.first_seq(), Some(1));
         // a prompt with nothing after it yet (the experiment's run caught an eager body[0])
         v.replace(vec![item(1, Role::User), item(2, Role::Assistant), item(3, Role::User)]);
         assert_eq!(v.rows(0, 9).iter().map(|r| r.item.seq).collect::<Vec<_>>(), vec![1, 2, 3]);
+    }
+
+    /// Whatever comes first, of a call, how it was made and what it returned, the call is where it was made.
+    #[test]
+    fn a_call_is_one_row_in_its_own_place_whatever_is_heard_of_it_first() {
+        let shown = |v: &ConversationView| {
+            v.rows(0, 99)
+                .iter()
+                .filter(|r| r.kind == RowKind::Shown)
+                .map(|r| (r.item.seq, r.item.tool.clone(), r.item.result.clone().map(|r| r.text)))
+                .collect::<Vec<_>>()
+        };
+        let v = ConversationView::new(false);
+        // A page that begins between the two shows nothing of a call it does not know.
+        v.push(vec![result(7, 6, false), item(8, Role::Assistant)]);
+        assert_eq!(shown(&v), [(8, String::new(), None)]);
+        v.push(vec![item(5, Role::Assistant), call(6, ToolKind::Shell)]);
+        assert_eq!(
+            shown(&v),
+            [(5, "".into(), None), (6, "Shell".into(), Some("result 6".into())), (8, "".into(), None)]
+        );
+        // A hook ahead of the lines: what claude said before the call comes before it.
+        v.push(vec![Item { result: None, ..result(9, 11, false) }]);
+        v.push(vec![item(10, Role::Assistant)]);
+        v.push(vec![call(11, ToolKind::Read)]);
+        assert_eq!(shown(&v)[3..], [(10, "".into(), None), (11, "Read".into(), None)]);
+        v.push(vec![result(12, 11, true)]);
+        assert_eq!(shown(&v).len(), 5);
+        assert_eq!(v.find("result 11".into()).len(), 1, "a result is found in its call's row");
+    }
+
+    /// An event the hub has read again comes with the same seq and other facts, which are what it says.
+    #[test]
+    fn an_event_read_again_says_what_it_says_now() {
+        let v = ConversationView::new(true);
+        let more = Item { id: "2b".into(), ..item(2, Role::Assistant) };
+        v.push(vec![
+            item(1, Role::User),
+            item(2, Role::Assistant),
+            more,
+            call(3, ToolKind::Shell),
+            result(4, 3, false),
+        ]);
+        let better = Item { text: "better".into(), ..item(2, Role::Assistant) };
+        let new = Item { id: "2c".into(), ..item(2, Role::System) };
+        v.push(vec![better, new, call(3, ToolKind::Read)]);
+        let items = v.last_items(9);
+        assert_eq!(items.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(), ["1", "2", "2c", "call3"]);
+        assert_eq!(items[1].text, "better");
+        assert_eq!((items[3].kind, items[3].result.is_some()), (ToolKind::Read, true));
+        v.push(vec![result(4, 3, true), item(5, Role::Turn)]);
+        assert_eq!((v.items_len(), v.last_items(2)[0].result.as_ref().unwrap().error), (5, true));
     }
 
     #[test]
@@ -607,8 +664,6 @@ mod tests {
         assert_eq!(v.row_of(found[0].index), None);
         v.set_open(found[0].turn_start, true);
         assert_eq!(v.row_of(found[0].index), Some(2));
-        // a result is found in its call's row
-        assert_eq!(v.row_of(4), Some(3));
         assert!(!v.find("text 9".into())[0].hidden);
     }
 
@@ -627,7 +682,7 @@ mod tests {
         assert_eq!(tool_verb("Edit".into()), "Edited");
         assert_eq!(tool_verb("mcp__saarthi__ask_user_question".into()), "saarthi · ask_user_question");
         assert_eq!(tool_verb("Frobnicate".into()), "Frobnicate");
-        assert!(is_edit_tool("Write".into()));
+        assert!(is_edit_tool(ToolKind::Write) && !is_edit_tool(ToolKind::Read));
         assert_eq!(worked_for(156_000), "2m 36s");
         assert_eq!(worked_for(0), "1s");
         assert_eq!(worked_for(3_840_000), "1h 4m");

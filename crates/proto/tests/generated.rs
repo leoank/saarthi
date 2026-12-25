@@ -12,6 +12,9 @@ fn the_committed_code_is_what_the_definitions_give() {
     tonic_prost_build::configure()
         .out_dir(out.path())
         .emit_rerun_if_changed(false)
+        // What a session does is read and written as JSON too, as in the app's demo.
+        .type_attribute(".saarthi.event.v2", "#[derive(serde::Serialize, serde::Deserialize)]")
+        .message_attribute(".saarthi.event.v2", "#[serde(default)]")
         .compile_protos(
             &[("event", 1), ("event", 2), ("node", 2), ("control", 1), ("shells", 1)]
                 .map(|(p, v)| root.join(format!("proto/saarthi/{p}/v{v}/{p}.proto"))),

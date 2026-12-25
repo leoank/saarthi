@@ -105,7 +105,7 @@ pub struct Tool {
     pub name: String,
     pub input: String,
     pub detail: Option<String>,
-    /// A question's, whole: `detail` is cut at a screen or two.
+    /// What it asks a person, whole: `detail` is cut at a screen or two.
     pub questions: Vec<Question>,
     pub diff: Option<String>,
     pub status: ToolStatus,

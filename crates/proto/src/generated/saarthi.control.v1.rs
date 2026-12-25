@@ -214,13 +214,16 @@ pub struct StreamSessionRequest {
     #[prost(uint64, tag = "3")]
     pub after_seq: u64,
     /// Paging (phase PHS-20261117-f22kxe item 9). With after_seq 0, start with the last `tail`
-    /// transcript lines rather than the whole record (0 for all of it), the node's latest
-    /// usage, context and queue reports from before them first. With before_seq too, send only
-    /// that page, the `tail` lines before before_seq, and end the stream.
+    /// of the harness's lines rather than the whole record (0 for all of it). With before_seq too,
+    /// send only that page, the `tail` lines before before_seq, and end the stream.
     #[prost(uint32, tag = "4")]
     pub tail: u32,
     #[prost(uint64, tag = "5")]
     pub before_seq: u64,
+    /// The reading (`Before.reading`) of what the client has up to after_seq. When the hub has read the
+    /// session again since, after_seq counts as 0.
+    #[prost(uint32, optional, tag = "6")]
+    pub reading: ::core::option::Option<u32>,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct GetHealthRequest {
@@ -723,13 +726,12 @@ pub struct HistoryResponse {
 pub struct SessionHistory {
     #[prost(message, optional, tag = "1")]
     pub session: ::core::option::Option<super::super::event::v1::Session>,
-    /// The session's first few transcript `user` lines, for its first prompt.
-    #[prost(message, repeated, tag = "2")]
-    pub opening: ::prost::alloc::vec::Vec<super::super::event::v1::Event>,
-    /// The daemon's latest usage totals by model, as its `usage` events carry them; empty
-    /// when none were counted.
-    #[prost(string, tag = "3")]
-    pub usage_json: ::prost::alloc::string::String,
+    /// its opening; empty when nothing was asked
+    #[prost(string, tag = "2")]
+    pub first_prompt: ::prost::alloc::string::String,
+    /// by all its messages, by model
+    #[prost(message, repeated, tag = "3")]
+    pub spent: ::prost::alloc::vec::Vec<super::super::event::v2::Spent>,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SetKeepAwakeRequest {
@@ -1218,7 +1220,7 @@ pub mod control_service_client {
             request: impl tonic::IntoRequest<super::StreamSessionRequest>,
         ) -> std::result::Result<
             tonic::Response<
-                tonic::codec::Streaming<super::super::super::event::v1::Event>,
+                tonic::codec::Streaming<super::super::super::event::v2::Event>,
             >,
             tonic::Status,
         > {
@@ -2522,7 +2524,7 @@ pub mod control_service_server {
         /// Server streaming response type for the StreamSession method.
         type StreamSessionStream: tonic::codegen::tokio_stream::Stream<
                 Item = std::result::Result<
-                    super::super::super::event::v1::Event,
+                    super::super::super::event::v2::Event,
                     tonic::Status,
                 >,
             >
@@ -3136,7 +3138,7 @@ pub mod control_service_server {
                         T: ControlService,
                     > tonic::server::ServerStreamingService<super::StreamSessionRequest>
                     for StreamSessionSvc<T> {
-                        type Response = super::super::super::event::v1::Event;
+                        type Response = super::super::super::event::v2::Event;
                         type ResponseStream = T::StreamSessionStream;
                         type Future = BoxFuture<
                             tonic::Response<Self::ResponseStream>,

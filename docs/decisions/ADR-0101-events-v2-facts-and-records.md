@@ -51,6 +51,10 @@ message Event {
 - Clients page, resume and wait by it. A fork's own starts after its point (ADR-0099).
 - The link has a sequence of its own, per node and from the clock (ADR-0019), for acks alone; no client
   sees it. ADR-0090's marks work on it as before, for the lines.
+- A client's stream begins with an event of the hub's own at the seq it goes on from, its fact `Before`:
+  what the messages up to there cost by model, which a client that has only the last page could not add up,
+  and how often `reindex` has changed the session's events. A client that kept items of an earlier reading
+  is sent the last page and drops them. The messages just before are facts beside it, since one may go on.
 - A record is known by its kind and id along the line of descent (ADR-0099), which replaces `line_id`
   and its index (ADR-0020).
 - A node answering for itself has no `seq` to give: there a cursor is the last record seen.

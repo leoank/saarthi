@@ -26,7 +26,27 @@ message Fact {
     State state = 4;            // by what it sets
     Request request = 5;        // by its id
     RequestClosed closed = 6;   // by its request's
+    Before before = 7;          // the hub's own, first on a client's stream and stored nowhere
   }
+}
+
+// Where a client's stream begins: its event's `seq` is the one the others follow, 0 for a session's
+// first. Facts beside it say what stood there: the state, and the usage of the latest messages.
+message Before {
+  repeated Spent spent = 1;     // by all the messages up to there but those
+  // How often the hub has read the session's records again (`saarthi-hub reindex`). What a client kept
+  // of another reading may say something else now.
+  uint32 reading = 2;
+}
+
+// What one model's messages cost together.
+message Spent {
+  string model = 1;
+  uint64 messages = 2;
+  uint64 input = 3;
+  uint64 output = 4;
+  uint64 cache_read = 5;
+  uint64 cache_write = 6;
 }
 
 enum Role {
@@ -56,7 +76,7 @@ message Tool {
   string name = 2;              // as the harness says it
   string input = 3;             // one line of what it was given
   optional string detail = 4;
-  repeated Question questions = 5; // whole, where `detail` is cut at a screen or two
+  repeated Question questions = 5; // what it asks a person, whole
   optional string diff = 6;     // what it changed
   ToolStatus status = 7;
   optional string output = 8;
@@ -245,4 +265,5 @@ message Caps {
   bool stop_task = 11;          // and stopped by a request of their own
   bool suggestions = 12;
   bool windows = 13;            // it reports its account's quota windows
+  bool dialogs = 14;            // a question can be answered at its terminal, once the node holds it no longer
 }

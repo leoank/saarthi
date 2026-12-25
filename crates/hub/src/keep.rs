@@ -351,7 +351,7 @@ mod tests {
         let history = async || hub.history("", i64::MAX, 9, &Default::default()).await.unwrap().remove(0);
         let before = history().await;
         assert_eq!((before.1.as_str(), before.0.last_reply.as_str()), ("fix the tests", "Fixed."));
-        assert!(before.2.contains(r#""output_tokens":5"#), "{}", before.2);
+        assert_eq!(before.2[0].output, 5);
         assert_eq!(hub.prune(50).await.unwrap(), 0, "ended after the cutoff: untouched");
         assert_eq!(hub.prune(200).await.unwrap(), 3);
         let left = hub.session_events("old", 0, 100).await.unwrap();

@@ -130,7 +130,7 @@ async fn a_session_forks_onto_another_node_with_its_paths_moved_and_its_memory()
     // The hub has the conversation once the reply's usage is in.
     for _ in 0..250 {
         let h = c.history(req(HistoryRequest { limit: 10, ..Default::default() })).await.unwrap().into_inner().sessions;
-        if h.iter().any(|h| h.session.as_ref().is_some_and(|s| s.id == id) && !h.usage_json.is_empty()) {
+        if h.iter().any(|h| h.session.as_ref().is_some_and(|s| s.id == id) && !h.spent.is_empty()) {
             break;
         }
         tokio::time::sleep(Duration::from_millis(20)).await;

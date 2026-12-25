@@ -557,10 +557,10 @@ class AgentsModel(val conn: Connection) {
         }
     }
 
-    /** Whether a finished session can be resumed: its node is online and its directory is
-     *  under one of the node's spawn roots. */
+    /** Whether a finished session can be resumed: its harness can, its node is online and its
+     *  directory is under one of the node's spawn roots. */
     fun resumable(s: SessionInfo): Boolean =
-        conn.node(s.nodeId)?.let { n -> n.connected && n.spawnRoots.any { s.cwd == it || s.cwd.startsWith("$it/") } } ?: false
+        s.caps.resume && conn.node(s.nodeId)?.let { n -> n.connected && n.spawnRoots.any { s.cwd == it || s.cwd.startsWith("$it/") } } ?: false
 
     /** Continues a finished session in place (ADR-0036); its screen turns live when the
      *  watch reports it running. A blank prompt resumes it idle. */

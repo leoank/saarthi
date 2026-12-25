@@ -49,6 +49,7 @@ CREATE TABLE sessions (
   usage             TEXT NOT NULL DEFAULT '', -- token totals by model, JSON; outlive its lines
   state             BLOB NOT NULL DEFAULT X'', -- the saarthi.event.v2.State its patches add up to
   lines             INTEGER NOT NULL DEFAULT 0, -- how many it ever had: none, and History leaves it out
+  reading           INTEGER NOT NULL DEFAULT 0, -- how often `reindex` changed its events since they were first read
   last_seq          INTEGER NOT NULL DEFAULT 0, -- the last given to one of its events; none is given twice
   -- Lineage: `parent_id` is what History shows and outlives the rest. A fork reads its first events
   -- and records through `inherits`, up to the seq `upto`, and its own come after.

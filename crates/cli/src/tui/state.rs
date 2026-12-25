@@ -11,6 +11,7 @@ use saarthi_core::models::{ModelChoice, ModelInfo};
 use saarthi_core::{HealthPoint, HistoryItem, SearchHit};
 use saarthi_proto::control::v1::{ClaudeToken, Node, update};
 use saarthi_proto::event::v1::{BackgroundTask, PendingKind, PendingRequest, Session, SessionStatus};
+use saarthi_proto::event::v2::Caps;
 
 /// Permission modes offered: claude's `--permission-mode` values, empty for the user's.
 pub const MODES: [(&str, &str); 5] =
@@ -606,6 +607,9 @@ pub struct Listed {
     pub session: String,
     pub ended: bool,
     pub cwd: String,
+    /// Whether it can be resumed, and forked, from here.
+    pub resume: bool,
+    pub fork: bool,
 }
 
 impl State {
@@ -965,6 +969,8 @@ impl State {
             session: s.id.clone(),
             ended: s.ended_ms.is_some(),
             cwd: s.cwd.clone(),
+            resume: s.caps.resume,
+            fork: s.caps.fork,
         };
         if !self.history.query.is_empty() {
             return self.history.hits.iter().map(|h| it(&h.session)).collect();
@@ -1013,6 +1019,7 @@ impl State {
                 }
             }
             Key::Char('R') => match at {
+                Some(l) if l.ended && !l.resume => self.say("it cannot be resumed from here", true),
                 Some(l) if l.ended => {
                     return (
                         Mode::Resume { node: l.node, session: l.session, account: 0, prompt: String::new() },
@@ -1023,11 +1030,11 @@ impl State {
                 None => {}
             },
             // Onto a machine, this or another (ADR-0087).
-            Key::Char('F') => {
-                if let Some(l) = at {
-                    return (self.open_fork(l.node, l.session, l.cwd), None);
-                }
-            }
+            Key::Char('F') => match at {
+                Some(l) if l.fork => return (self.open_fork(l.node, l.session, l.cwd), None),
+                Some(_) => self.say("it cannot be forked from here", true),
+                None => {}
+            },
             Key::Char('L') => {
                 if let Some(l) = at {
                     return (self.labels_input(l.node, l.session), None);
@@ -1832,12 +1839,19 @@ impl State {
         }
     }
 
-    /// Whether a session's open question can be answered from here once its hold has ended:
-    /// it runs under `saarthi run`, whose wrapper types into Claude Code's dialog.
-    pub fn answered_here(&self, node: &str, session: &str) -> bool {
-        self.sessions
-            .get(&(node.to_string(), session.to_string()))
-            .is_some_and(|s| s.launch() == saarthi_proto::event::v1::Launch::Wrapper)
+    /// Whether something can be done with a session from here (`Session.caps`). One that is not among the
+    /// live ones is asked for all the same, and its node says.
+    fn can(&self, node: &str, session: &str, what: impl Fn(&Caps) -> bool) -> bool {
+        let s = self.sessions.get(&(node.to_string(), session.to_string()));
+        s.is_none_or(|s| s.caps.as_ref().is_some_and(what))
+    }
+
+    fn interrupt(&mut self, node: String, session: String) -> Option<Action> {
+        if self.can(&node, &session, |c| c.interrupt) {
+            return Some(Action::Interrupt { node, session });
+        }
+        self.say("it can only be interrupted at its terminal", true);
+        None
     }
 
     /// The session the Agents tab previews, when the preview shows: its conversation is
@@ -1975,7 +1989,7 @@ impl State {
             Key::Enter => (Mode::Normal, Some(Action::Open { node, session })),
             Key::Char('t') => self.account_mode(node, session),
             Key::Char('p') => (Mode::Input { purpose: Purpose::Prompt { node, session }, text: String::new() }, None),
-            Key::Char('i') => (Mode::Normal, Some(Action::Interrupt { node, session })),
+            Key::Char('i') => (Mode::Normal, self.interrupt(node, session)),
             Key::Char('x') => (Mode::ConfirmKill { node, session }, None),
             Key::Char('L') => (self.labels_input(node, session), None),
             Key::Char('a') | Key::Char('d') => {
@@ -2063,7 +2077,7 @@ impl State {
             && let Some(questions) = open
             && !matches!(key, Key::Esc | Key::Ctrl(_) | Key::PageUp | Key::PageDown | Key::Home | Key::End)
         {
-            if !self.answered_here(&node, &session) {
+            if !self.can(&node, &session, |c| c.dialogs) {
                 self.say(
                     "its question waits at its terminal: only a session under saarthi run is answered from here",
                     true,
@@ -2096,6 +2110,7 @@ impl State {
             .map(|s| s.prompt_suggestion.clone())
             .unwrap_or_default();
         let live = self.sessions.contains_key(&(node.clone(), session.clone()));
+        let models = self.can(&node, &session, |c| c.models);
         let sc = self.screen.as_mut().unwrap();
         let last = sc.rows.saturating_sub(1);
         let action = match key {
@@ -2108,8 +2123,12 @@ impl State {
             }
             // The keys, as Claude Code shows them, when the box is empty.
             Key::Char('?') if sc.draft.is_empty() => return (Mode::Help { scroll: 0 }, None),
-            Key::Ctrl('c') => Some(Action::Interrupt { node, session }),
+            Key::Ctrl('c') => return (Mode::Normal, self.interrupt(node, session)),
             Key::Ctrl('x') => return (Mode::ConfirmKill { node, session }, None),
+            Key::Ctrl('o') if !models => {
+                self.say("its model can only be changed at its terminal", true);
+                return (Mode::Normal, None);
+            }
             Key::Ctrl('o') => {
                 // the model it replies with ("Opus 5.6"), else its line's alias
                 let current = sc.model.clone();
@@ -2163,17 +2182,19 @@ impl State {
             },
             // As in Claude Code: the next permission mode in its cycle.
             Key::BackTab => {
-                let now = self
-                    .sessions
-                    .get(&(node.clone(), session.clone()))
-                    .map(|s| s.permission_mode.clone())
-                    .unwrap_or_default();
-                match MODE_CYCLE.iter().position(|m| *m == now) {
-                    Some(i) => Some(Action::SetPermissionMode {
-                        node,
-                        session,
-                        mode: MODE_CYCLE[(i + 1) % MODE_CYCLE.len()].into(),
-                    }),
+                let s = self.sessions.get(&(node.clone(), session.clone()));
+                let now = s.map(|s| s.permission_mode.clone()).unwrap_or_default();
+                let caps = s.and_then(|s| s.caps.clone()).unwrap_or_default();
+                let cycle: Vec<&str> = MODE_CYCLE.into_iter().filter(|m| caps.modes.iter().any(|c| c == m)).collect();
+                match cycle.iter().position(|m| *m == now) {
+                    _ if cycle.is_empty() => {
+                        self.say("its mode can only be changed at its terminal", true);
+                        None
+                    }
+                    Some(i) => {
+                        let mode = cycle[(i + 1) % cycle.len()].into();
+                        Some(Action::SetPermissionMode { node, session, mode })
+                    }
                     None if now.is_empty() => {
                         self.say("its mode is not known yet: the node learns it at its next prompt", false);
                         None
@@ -2330,6 +2351,10 @@ impl State {
 
     /// Opens the fork form for a session, onto its own node when that one can start sessions.
     fn open_fork(&mut self, node: String, session: String, cwd: String) -> Mode {
+        if !self.can(&node, &session, |c| c.fork) {
+            self.say("it cannot be forked from here", true);
+            return Mode::Normal;
+        }
         let nodes = self.spawnable();
         if nodes.is_empty() {
             self.say("no machine here starts sessions", true);
@@ -2691,6 +2716,7 @@ pub fn form_account(node: &Node, accounts: &[(String, Option<String>)], at: usiz
 #[cfg(test)]
 mod tests {
     use super::*;
+    use saarthi_harness::{Harness, Origin};
     use saarthi_proto::control::v1::{PendingClosedOnNode, PendingOnNode};
     use saarthi_proto::event::v1::PendingClosed;
 
@@ -2705,7 +2731,18 @@ mod tests {
     }
 
     fn session(node: &str, id: &str, started_ms: i64) -> Session {
-        Session { id: id.into(), node_id: node.into(), cwd: format!("/w/{id}"), started_ms, ..Default::default() }
+        Session {
+            id: id.into(),
+            node_id: node.into(),
+            cwd: format!("/w/{id}"),
+            started_ms,
+            caps: Some(caps(Origin::Wrapped)),
+            ..Default::default()
+        }
+    }
+
+    fn caps(origin: Origin) -> Caps {
+        saarthi_harness::wire::caps(&saarthi_harness::claude::Claude.caps(origin))
     }
 
     fn pending(id: &str, kind: PendingKind, input: &str) -> PendingRequest {
@@ -3153,25 +3190,10 @@ mod tests {
                 node_id: "a".into(),
                 id: id.into(),
                 cwd: "/w/repo".into(),
-                pid: 0,
-                busy: false,
-                wrapped: false,
-                spawned: false,
                 started_ms: at,
                 ended_ms: ended.then_some(at + 1),
-                profile: String::new(),
-                claude_token: String::new(),
-                title: String::new(),
-                title_source: String::new(),
-                git_branch: String::new(),
-                last_reply: String::new(),
-                parent_id: String::new(),
-                harness_session: String::new(),
-                launched_by: String::new(),
-                labels: Default::default(),
-                permission_mode: String::new(),
-                prompt_suggestion: String::new(),
-                background_tasks: Vec::new(),
+                caps: saarthi_core::Caps { resume: true, fork: true, ..Default::default() },
+                ..Default::default()
             };
             HistoryItem { session, title: String::new(), input_tokens: 0, output_tokens: 0, cost_usd: 0.0, messages: 0 }
         };
@@ -3179,7 +3201,14 @@ mod tests {
         assert!(s.history.more);
         assert_eq!(
             s.listed()[0],
-            Listed { node: "a".into(), session: "s0".into(), ended: false, cwd: "/w/repo".into() }
+            Listed {
+                node: "a".into(),
+                session: "s0".into(),
+                ended: false,
+                cwd: "/w/repo".into(),
+                resume: true,
+                fork: true
+            }
         );
         // the running one is neither resumed nor deleted
         assert_eq!(s.key(Key::Char('R')), None);
@@ -3378,13 +3407,13 @@ mod tests {
             r#"{"questions":[{"question":"Fruit?","options":[{"label":"Apple"},{"label":"Banana"}]}]}"#,
         );
         s.screen.as_mut().unwrap().open_question = Some(qs.clone());
+        s.sessions.get_mut(&("a".into(), "s2".into())).unwrap().caps = Some(caps(Origin::Bare));
         // not under saarthi run: said, nothing typed
         assert_eq!(s.key(Key::Char('2')), None);
         assert!(s.status.as_ref().is_some_and(|(t, e)| *e && t.contains("at its terminal")), "{:?}", s.status);
         assert_eq!(s.screen.as_ref().unwrap().draft, "", "not typed into the box either");
         // under saarthi run: 2 picks Banana and sends it
-        s.sessions.get_mut(&("a".into(), "s2".into())).unwrap().launch =
-            saarthi_proto::event::v1::Launch::Wrapper.into();
+        s.sessions.get_mut(&("a".into(), "s2".into())).unwrap().caps = Some(caps(Origin::Wrapped));
         assert_eq!(
             s.key(Key::Char('2')),
             Some(Action::AnswerQuestion {

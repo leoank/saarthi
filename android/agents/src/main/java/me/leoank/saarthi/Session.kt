@@ -169,6 +169,8 @@ import uniffi.saarthi_core.TurnSummary
 import uniffi.saarthi_core.isEditTool
 import uniffi.saarthi_core.toolVerb
 import uniffi.saarthi_core.Role
+import uniffi.saarthi_core.ToolKind
+import uniffi.saarthi_core.ToolResult
 import uniffi.saarthi_core.SessionInfo
 import uniffi.saarthi_core.typedAnswer
 import uniffi.saarthi_core.BackgroundTask
@@ -328,14 +330,14 @@ fun SessionScreen(
                                         model.conn.say("Session id copied: ${s.harnessSession}")
                                     },
                                 )
-                                if ((s.wrapped || s.spawned) && !ended) {
+                                if (s.caps.interrupt && !ended) {
                                     DropdownMenuItem(
                                         text = { Text("Interrupt") },
                                         onClick = { menu = false; model.interrupt(s, null) },
                                     )
                                 }
                                 // Onto a machine, this or another, in a directory there (ADR-0087).
-                                if (model.conn.nodes.any { it.connected && it.spawnRoots.isNotEmpty() }) {
+                                if (s.caps.fork && model.conn.nodes.any { it.connected && it.spawnRoots.isNotEmpty() }) {
                                     DropdownMenuItem(text = { Text("Fork to…") }, onClick = { menu = false; forking = true })
                                 }
                                 if (ended && model.resumable(s)) {
@@ -376,7 +378,7 @@ fun SessionScreen(
                         // A question its transcript shows open that the hub no longer holds
                         // (phase items 26 and 27).
                         val open = remember(v.version, v.rows) { v.view.openQuestion() }
-                        if (waiting.isEmpty() && open != null) {
+                        if (waiting.isEmpty() && open.isNotEmpty()) {
                             OpenQuestionCard(model, s, open, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), maxBody = maxBody)
                         }
                         // Prompts the node holds until this turn ends, oldest first.
@@ -389,7 +391,7 @@ fun SessionScreen(
                         }
                         PromptBar(
                             text, { text = it },
-                            stoppable = s.wrapped || s.spawned,
+                            stoppable = s.caps.interrupt,
                             busy = s.busy,
                             waiting = waiting.isNotEmpty(),
                             answering = asked != null,
@@ -397,10 +399,10 @@ fun SessionScreen(
                             modelInUse = model.modelOf(s),
                             mode = s.permissionMode,
                             suggestion = s.promptSuggestion,
-                            // Switched where the node can: spawned, or under saarthi run.
-                            pickMode = if ((s.wrapped || s.spawned) && !ended) ({ m -> model.setPermissionMode(s, m) }) else null,
-                            // A session started outside saarthi run: shown, not switched.
-                            pickModel = if (s.wrapped || s.spawned) ({ pickModel = true }) else null,
+                            // Shown, and switched where it can be.
+                            modes = switchModes.filter { it in s.caps.modes },
+                            pickMode = { m -> model.setPermissionMode(s, m) },
+                            pickModel = if (s.caps.models) ({ pickModel = true }) else null,
                             reconnecting = model.conn.reconnecting,
                             notSent = model.notSent["${s.nodeId}/${s.id}"],
                             photos = model.photosOf(s),
@@ -514,9 +516,6 @@ fun SessionScreen(
         )
     }
 }
-
-/** A row's item, with a tool call's result attached to it. */
-private data class Entry(val item: Item, val result: Item?)
 
 /** The rows of an open session's view, fetched a page at a time as the list asks for them;
  *  made again whenever the view changes ([OpenSession.version]). */
@@ -633,13 +632,13 @@ private fun Conversation(
                         }
                     }
                     RowKind.SHOWN -> {
-                        val e = Entry(row.item, row.result)
+                        val item = row.item
                         row.captionMs?.let { ms ->
                             Caption(whenLabel(ms), Modifier.padding(top = if (i == 0) 0.dp else 8.dp))
                         }
                         // The match shown, framed in amber; its words, and every other match's,
                         // are marked in the text.
-                        val marked = current != null && e.item.seq == current
+                        val marked = current != null && item.seq == current
                         Box(
                             if (marked) Modifier
                                 .background(Flame.soft(Flame.Hot, 0.08f), RoundedCornerShape(4.dp))
@@ -647,7 +646,7 @@ private fun Conversation(
                                 .padding(horizontal = 6.dp, vertical = 2.dp)
                             else Modifier,
                         ) {
-                            ConversationRow(e, s.cwd, delivered = e.item.role == Role.USER && e.item.text in v.delivered, edit = edit)
+                            ConversationRow(item, s.cwd, delivered = item.role == Role.USER && item.text in v.delivered, edit = edit)
                         }
                     }
                 }
@@ -841,8 +840,7 @@ private fun TurnHeader(summary: TurnSummary, open: Boolean, working: Boolean, to
  *  rendered markdown, a tool call as one line with its output folded beneath, thinking
  *  folded, notices as captions. */
 @Composable
-private fun ConversationRow(e: Entry, cwd: String, delivered: Boolean = false, edit: (String) -> Unit = {}) {
-    val item = e.item
+private fun ConversationRow(item: Item, cwd: String, delivered: Boolean = false, edit: (String) -> Unit = {}) {
     val clipboard = LocalClipboardManager.current
     when (item.role) {
         Role.USER -> Column(horizontalAlignment = Alignment.End, modifier = Modifier.fillMaxWidth()) {
@@ -891,10 +889,10 @@ private fun ConversationRow(e: Entry, cwd: String, delivered: Boolean = false, e
                 modifier = Modifier.padding(start = 24.dp, top = 4.dp),
             )
         }
-        Role.TOOL -> ToolCall(item, e.result, cwd)
-        Role.TOOL_RESULT -> {
-            var open by remember(item.seq) { mutableStateOf(false) }
-            Box(Modifier.fillMaxWidth().clickable { open = !open }) { Output(item, open) }
+        Role.TOOL -> ToolCall(item, cwd)
+        Role.OUTPUT -> {
+            var open by remember(item.id) { mutableStateOf(false) }
+            Box(Modifier.fillMaxWidth().clickable { open = !open }) { Output(ToolResult(item.text, null, false), open) }
         }
         // Claude Code's summary for itself after a compaction: folded, as it is not the person's.
         Role.COMPACTION -> Folded(
@@ -905,7 +903,11 @@ private fun ConversationRow(e: Entry, cwd: String, delivered: Boolean = false, e
             Markdown(item.text, Modifier.fillMaxWidth().padding(start = 24.dp, top = 4.dp))
         }
         Role.SYSTEM -> Caption(item.text)
-        Role.DAEMON -> Caption(item.text.uppercase(), color = MaterialTheme.colorScheme.error)
+        // What stopped the turn, with an error's own words under it.
+        Role.STOPPED -> Column {
+            Caption(item.text.uppercase(), color = MaterialTheme.colorScheme.error)
+            item.detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+        }
         Role.TURN -> Text(
             item.text,
             style = MaterialTheme.typography.labelSmall,
@@ -1115,11 +1117,11 @@ internal fun plainText(md: String): String = md.lines()
             .replace("`", "")
     }
 
-private fun toolIcon(tool: String): ImageVector = when (tool) {
-    "Bash", "Monitor" -> Icons.Filled.Terminal
-    "Edit", "Write", "NotebookEdit", "MultiEdit" -> Icons.Filled.Edit
-    "Read", "Grep", "Glob", "ToolSearch" -> Icons.Filled.Search
-    "WebFetch", "WebSearch" -> Icons.Filled.Language
+private fun toolIcon(kind: ToolKind): ImageVector = when (kind) {
+    ToolKind.SHELL -> Icons.Filled.Terminal
+    ToolKind.EDIT, ToolKind.WRITE -> Icons.Filled.Edit
+    ToolKind.READ, ToolKind.SEARCH -> Icons.Filled.Search
+    ToolKind.FETCH -> Icons.Filled.Language
     else -> Icons.Filled.Build
 }
 
@@ -1127,17 +1129,18 @@ private fun toolIcon(tool: String): ImageVector = when (tool) {
  *  error's first line; a tap opens the output and the call's detail. A tool's verb and
  *  whether it edits come from the core, as the terminal says them too. */
 @Composable
-private fun ToolCall(call: Item, result: Item?, cwd: String) {
+private fun ToolCall(call: Item, cwd: String) {
+    val result = call.result
     // The diff Claude Code computed for the files the call changed shows at once, as the
     // terminal does; without one, an edit's own old and new text or a multi-line command
     // (the file being written, usually) shows instead. Everything else folds until tapped.
     val diff = result?.diff
-    val script = call.tool == "Bash" && call.detail?.contains('\n') == true
-    var open by remember(call.seq) { mutableStateOf(diff == null && (isEditTool(call.tool) || script)) }
+    val script = call.kind == ToolKind.SHELL && call.detail?.contains('\n') == true
+    var open by remember(call.id) { mutableStateOf(diff == null && (isEditTool(call.kind) || script)) }
     // A path under the session's directory reads better without it.
     val headline = call.text.removePrefix(cwd.trimEnd('/') + "/")
     // A long call (a `git commit -m` with its message) shows its first lines until tapped.
-    val more = result != null || call.detail != null || headline.length > 80
+    val more = result != null || call.detail != null || call.questions.isNotEmpty() || headline.length > 80
     Column(
         Modifier
             .fillMaxWidth()
@@ -1146,7 +1149,7 @@ private fun ToolCall(call: Item, result: Item?, cwd: String) {
     ) {
         Row(verticalAlignment = Alignment.Top) {
             Icon(
-                toolIcon(call.tool), null,
+                toolIcon(call.kind), null,
                 tint = MaterialTheme.colorScheme.secondary,
                 modifier = Modifier.padding(top = 2.dp).size(16.dp),
             )
@@ -1172,21 +1175,21 @@ private fun ToolCall(call: Item, result: Item?, cwd: String) {
         if (diff != null) DiffBlock(diff, headline, Modifier.padding(start = 24.dp), cwd = cwd)
         if (open) call.detail?.let {
             when {
-                isEditTool(call.tool) && diff == null -> DiffBlock(it, headline, Modifier.padding(start = 24.dp))
-                isEditTool(call.tool) -> {}
+                isEditTool(call.kind) && diff == null -> DiffBlock(it, headline, Modifier.padding(start = 24.dp))
+                isEditTool(call.kind) -> {}
                 script -> ScriptBlock(it, headline, Modifier.padding(start = 24.dp))
-                // Its questions as asked, as JSON in the core's detail: listed with their options.
-                call.tool == "AskUserQuestion" -> CodeBlock(
-                    uniffi.saarthi_core.questionsOf(it).joinToString("\n\n") { q ->
-                        (if (q.header.isEmpty()) q.question else "${q.header}: ${q.question}") +
-                            q.options.mapIndexed { i, o -> "\n  ${i + 1}. $o" }.joinToString("")
-                    },
-                    Modifier.padding(start = 24.dp),
-                )
                 else -> CodeBlock(it, Modifier.padding(start = 24.dp))
             }
         }
-        if (result != null) Output(result, open && !isEditTool(call.tool) && diff == null)
+        // Its questions as asked, with their options.
+        if (open && call.questions.isNotEmpty()) CodeBlock(
+            call.questions.joinToString("\n\n") { q ->
+                (if (q.header.isEmpty()) q.question else "${q.header}: ${q.question}") +
+                    q.options.mapIndexed { i, o -> "\n  ${i + 1}. $o" }.joinToString("")
+            },
+            Modifier.padding(start = 24.dp),
+        )
+        if (result != null) Output(result, open && !isEditTool(call.kind) && diff == null)
     }
 }
 
@@ -1307,7 +1310,7 @@ private fun FullScreen(title: String, lines: List<String>, close: () -> Unit, li
 
 /** A tool's output: folded to "⎿ 12 lines" (or the error's first line), open as a block. */
 @Composable
-private fun Output(result: Item, open: Boolean) {
+private fun Output(result: ToolResult, open: Boolean) {
     val text = result.text.trim()
     val lines = if (text.isEmpty()) 0 else text.count { it == '\n' } + 1
     val color = if (result.error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
@@ -1390,9 +1393,10 @@ private fun PromptBar(
     /** Claude Code's suggested next prompt (EXP-20261209-krtvaq), shown dim in the empty bar
      *  with a chip that takes it; empty when there is none. */
     suggestion: String = "",
-    /** The permission mode in force, and how to switch it; null where it cannot be. */
+    /** The permission mode in force, those it can be switched to, and how. */
     mode: String = "",
-    pickMode: ((String) -> Unit)? = null,
+    modes: List<String> = emptyList(),
+    pickMode: (String) -> Unit = {},
     /** Photos in the prompt (ADR-0071), and how more are added and one taken out; null
      *  where a prompt takes none. */
     photos: List<Attached> = emptyList(),
@@ -1663,7 +1667,7 @@ private fun PromptBar(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth().padding(start = 4.dp, top = 2.dp),
             ) {
-                if (mode.isNotEmpty()) ModeChip(mode, pickMode)
+                if (mode.isNotEmpty()) ModeChip(mode, modes, pickMode)
                 if (mode.isNotEmpty() && model != null) Text("·", fontFamily = Mono, fontSize = 12.sp, color = Flame.Dim, modifier = Modifier.padding(horizontal = 2.dp))
                 model?.let { ModelChip(it, pickModel) }
             }
@@ -2016,21 +2020,21 @@ fun DeleteDialog(dismiss: () -> Unit, delete: () -> Unit) {
     )
 }
 
-/** The modes a session can be switched to, in Claude Code's Shift+Tab order; bypass only for
- *  a session started in it (EXP-20261209-m72qhj). */
+/** The modes offered to switch to, of those a session can be (`Caps.modes`), in Claude Code's
+ *  Shift+Tab order; not bypass, which is only for one started in it (EXP-20261209-m72qhj). */
 private val switchModes = listOf("acceptEdits", "plan", "auto", "default")
 
 /** The permission mode as Claude Code's terminal says it under its prompt, `⏵⏵ accept edits`;
  *  a tap offers the others where the node can switch it (phase PHS-20261209-gmam6v item 18). */
 @Composable
-private fun ModeChip(mode: String, pick: ((String) -> Unit)?) {
+private fun ModeChip(mode: String, modes: List<String>, pick: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .clip(RoundedCornerShape(4.dp))
-                .clickable(enabled = pick != null) { open = true }
+                .clickable(enabled = modes.isNotEmpty()) { open = true }
                 .semantics { contentDescription = "Permission mode: ${modeLabel(mode)}" }
                 .heightIn(min = STATUS_HEIGHT)
                 .padding(horizontal = 6.dp),
@@ -2038,16 +2042,16 @@ private fun ModeChip(mode: String, pick: ((String) -> Unit)?) {
             Text(modeMark(mode), fontFamily = Mono, fontSize = 12.sp, color = Flame.Core)
             Spacer(Modifier.width(5.dp))
             Text(modeLabel(mode), fontFamily = Mono, fontSize = 12.sp, color = Flame.Soft)
-            if (pick != null) Text(" ▾", fontFamily = Mono, fontSize = 11.sp, color = Flame.Dim)
+            if (modes.isNotEmpty()) Text(" ▾", fontFamily = Mono, fontSize = 11.sp, color = Flame.Dim)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            for (m in switchModes) {
+            for (m in modes) {
                 DropdownMenuItem(
                     text = { Text("${modeMark(m).padEnd(2)}  ${modeLabel(m)}", fontFamily = Mono, fontSize = 13.sp) },
                     enabled = m != mode,
                     onClick = {
                         open = false
-                        pick?.invoke(m)
+                        pick(m)
                     },
                 )
             }

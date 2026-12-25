@@ -10,11 +10,11 @@ crate-type = ["lib", "cdylib"]
 
 [dependencies]
 saarthi-client = { path = "../client" }
-saarthi-harness = { path = "../harness" }
 saarthi-proto = { path = "../proto" }
 saarthi-tailnet = { path = "../tailnet" }
 regex = "1.13.1"
 jiff = { version = "0.2.38", default-features = false, features = ["std"] }
+serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 thiserror = "2"
 tokio = { version = "1.53.3", features = ["macros", "rt-multi-thread", "sync", "time"] }
@@ -24,6 +24,7 @@ uniffi = { version = "0.32.2", features = ["tokio"] }
 
 [dev-dependencies]
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
+saarthi-harness = { path = "../harness" }
 saarthi-hub = { path = "../hub" }
 saarthi-node = { path = "../node" }
 tempfile = "3.27.0"

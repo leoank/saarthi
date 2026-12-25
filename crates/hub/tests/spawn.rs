@@ -284,7 +284,7 @@ async fn history_lists_a_session_with_its_first_prompt_and_usage_and_it_resumes_
             .into_inner()
             .sessions;
         if let Some(h) = h.into_iter().find(|h| {
-            h.session.as_ref().is_some_and(|s| s.id == id) && !h.usage_json.is_empty() && !h.opening.is_empty()
+            h.session.as_ref().is_some_and(|s| s.id == id) && !h.spent.is_empty() && !h.first_prompt.is_empty()
         }) {
             found = Some(h);
             break;
@@ -292,9 +292,8 @@ async fn history_lists_a_session_with_its_first_prompt_and_usage_and_it_resumes_
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     let h = found.expect("the session in history with its opening and usage");
-    assert!(h.opening[0].payload_json.contains("write the tests"));
-    let usage: serde_json::Value = serde_json::from_str(&h.usage_json).unwrap();
-    assert_eq!(usage["claude-haiku-4-5"]["output_tokens"], 20);
+    assert!(h.first_prompt.contains("write the tests"), "{}", h.first_prompt);
+    assert_eq!((h.spent[0].model.as_str(), h.spent[0].output), ("claude-haiku-4-5", 20));
 
     let resume = ResumeRequest {
         node_id: node.id.clone(),
@@ -378,7 +377,7 @@ async fn a_session_resumes_on_a_node_that_lost_its_transcript_from_the_hubs_copy
             .unwrap()
             .into_inner()
             .sessions;
-        if h.iter().any(|h| h.session.as_ref().is_some_and(|s| s.id == id) && !h.usage_json.is_empty()) {
+        if h.iter().any(|h| h.session.as_ref().is_some_and(|s| s.id == id) && !h.spent.is_empty()) {
             break;
         }
         tokio::time::sleep(Duration::from_millis(20)).await;

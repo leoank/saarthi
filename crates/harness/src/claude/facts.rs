@@ -192,9 +192,9 @@ fn kind_of(name: &str) -> ToolKind {
     match name {
         "Bash" => ToolKind::Shell,
         "Read" => ToolKind::Read,
-        "Edit" | "NotebookEdit" => ToolKind::Edit,
+        "Edit" | "MultiEdit" | "NotebookEdit" => ToolKind::Edit,
         "Write" => ToolKind::Write,
-        "Glob" | "Grep" => ToolKind::Search,
+        "Glob" | "Grep" | "ToolSearch" => ToolKind::Search,
         "WebFetch" | "WebSearch" => ToolKind::Fetch,
         "Agent" | "Task" => ToolKind::Agent,
         "TodoWrite" => ToolKind::Todo,
@@ -270,6 +270,8 @@ pub fn items(kind: &str, uuid: &str, v: &Value) -> Vec<Item> {
                 }
             }
         }
+        // The API's error is said by the turn it ended.
+        "assistant" if v["isApiErrorMessage"] == true => {}
         "assistant" => {
             for b in content.as_array().into_iter().flatten() {
                 match b["type"].as_str() {
@@ -359,8 +361,9 @@ fn user_text(s: &str, meta: bool) -> Option<(Role, String)> {
         let shown = [out, err].iter().filter(|x| !x.is_empty()).copied().collect::<Vec<_>>().join("\n");
         return (!shown.is_empty()).then(|| (Role::Output, clip(&shown, RESULT_CHARS)));
     }
-    if t.starts_with("[Request interrupted by user") {
-        return Some((Role::Notice, "Interrupted".into()));
+    // Its turn's end says so.
+    if t.starts_with(MARKER) {
+        return None;
     }
     // Reminders can be appended to what was typed; the person's words stay.
     let own = without_tagged(s, "system-reminder");
@@ -449,13 +452,8 @@ fn tool_use(block: &Value) -> (String, String, Option<String>) {
         "WebFetch" => (s("url"), s("prompt")),
         "WebSearch" => (s("query"), None),
         "Agent" => (s("description"), s("prompt")),
-        // Its questions as asked (phase PHS-20261214-rk9bm8 items 25 and 26), `{"questions":
-        // [...]}` for `lists::questions_of`: clients draw them with their options, and the TUI
-        // answers one still open from them.
-        "AskUserQuestion" => (
-            input["questions"][0]["question"].as_str().map(str::to_string),
-            input["questions"].is_array().then(|| serde_json::json!({ "questions": input["questions"] }).to_string()),
-        ),
+        // The questions go whole, beside this.
+        "AskUserQuestion" => (input["questions"][0]["question"].as_str().map(str::to_string), None),
         "Skill" => (s("skill"), s("args")),
         "SendMessage" => (s("summary").or_else(|| s("message")), s("message")),
         "TodoWrite" => {
@@ -493,8 +491,6 @@ fn tool_use(block: &Value) -> (String, String, Option<String>) {
         headline.map(|h| clip(h.lines().next().unwrap_or_default().trim(), HEADLINE_CHARS)).unwrap_or_default();
     let keep = match full {
         "Bash" | "Edit" | "Write" | "NotebookEdit" => EDIT_CHARS,
-        // JSON, which a client could not read cut short.
-        "AskUserQuestion" => usize::MAX,
         _ => DETAIL_CHARS,
     };
     let detail = detail.map(|d| clip(&d, keep)).filter(|d| !d.trim().is_empty());
@@ -581,6 +577,7 @@ fn clip(s: &str, max: usize) -> String {
 mod tests {
     use super::*;
     use crate::{Harness, NoFiles};
+    use serde_json::json;
 
     #[test]
     fn a_switch_is_read_from_the_command_s_answer_and_not_from_words_that_quote_it() {
@@ -640,5 +637,189 @@ mod tests {
         let facts = records.facts(&read, &mut ParseState::default());
         let [Fact { body: Body::Item(i), time_ms: Some(_) }] = &facts[..] else { panic!("{facts:?}") };
         assert_eq!((i.role, i.text.as_str()), (Role::Notice, "Forked: a to b."));
+    }
+
+    /// The items of a line of this kind.
+    fn read(kind: &str, line: Value) -> Vec<Item> {
+        items(kind, "u", &line)
+    }
+
+    fn user(content: Value) -> Value {
+        json!({"message": {"role": "user", "content": content}})
+    }
+
+    fn shown(line: Value) -> Vec<(Role, String)> {
+        read("user", line).into_iter().map(|i| (i.role, i.text)).collect()
+    }
+
+    fn call(name: &str, input: Value) -> Tool {
+        let line = json!({"message": {"content": [{"type": "tool_use", "id": "t", "name": name, "input": input}]}});
+        *read("assistant", line).remove(0).tool.unwrap()
+    }
+
+    #[test]
+    fn transcript_lines_become_a_conversation() {
+        assert_eq!(shown(user("run the tests".into())), [(Role::User, "run the tests".into())]);
+        let assistant = json!({"message": {"content": [
+            {"type": "thinking", "thinking": "hm"},
+            {"type": "text", "text": "Running them."},
+            {"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "cargo test", "description": "Run the suite"}}]}});
+        let items = read("assistant", assistant);
+        assert_eq!(items.iter().map(|i| i.role).collect::<Vec<_>>(), [Role::Thinking, Role::Assistant, Role::Tool]);
+        assert_eq!(
+            (items[1].id.as_str(), items[1].text.as_str(), items[2].id.as_str()),
+            ("u#1", "Running them.", "t1")
+        );
+        let bash = items[2].tool.as_ref().unwrap();
+        assert_eq!((bash.kind, bash.name.as_str(), bash.input.as_str()), (ToolKind::Shell, "Bash", "cargo test"));
+        assert_eq!(bash.detail.as_deref(), Some("Run the suite"));
+        let heredoc =
+            call("Bash", json!({"command": "cat > a.txt <<'EOF'\nalpha\nbeta\nEOF", "description": "Write a.txt"}));
+        assert_eq!(heredoc.input, "cat > a.txt <<'EOF'");
+        assert_eq!(heredoc.detail.as_deref(), Some("cat > a.txt <<'EOF'\nalpha\nbeta\nEOF"));
+        // Edits and scripts are kept whole well past other details, for the full-screen view.
+        let long = "line\n".repeat(2000);
+        let script = call("Bash", json!({"command": format!("cat > a <<'EOF'\n{long}EOF")}));
+        assert!(script.detail.unwrap().ends_with("line\nEOF"));
+        let write = call("Write", json!({"file_path": "a", "content": long}));
+        assert_eq!(write.detail.unwrap().lines().count(), 2000);
+        let other = call("Agent", json!({"description": "d", "prompt": long}));
+        assert_eq!(other.detail.unwrap().chars().count(), 4001);
+        // a long one-line command is kept whole
+        let long = format!("git commit -m \"{}\"", "x".repeat(600));
+        assert_eq!(call("Bash", json!({"command": long.clone()})).input, long);
+        let result =
+            json!([{"type": "tool_result", "tool_use_id": "t1", "content": "x".repeat(5000), "is_error": true}]);
+        let r = read("user", user(result)).remove(0);
+        let t = r.tool.unwrap();
+        assert_eq!((r.id.as_str(), t.status), ("t1", ToolStatus::Failed));
+        assert_eq!(t.output.unwrap().chars().count(), 4001);
+    }
+
+    #[test]
+    fn a_result_carries_the_diff_of_the_files_the_call_changed() {
+        let diff = |result: Value| {
+            let mut line = user(json!([{"type": "tool_result", "tool_use_id": "t", "content": "ok"}]));
+            line["toolUseResult"] = result;
+            read("user", line).remove(0).tool.unwrap().diff
+        };
+        let bash = json!({"stdout": "ok", "bashEditDiff": {"changedFiles": ["/w/a.rs"], "moreFiles": 1,
+            "files": [{"filePath": "/w/a.rs", "hunks": [{"oldStart": 3, "oldLines": 2, "newStart": 3, "newLines": 2,
+                "lines": [" fn main() {", "-    old();", "+    new();"]}]}]}});
+        assert_eq!(
+            diff(bash).as_deref(),
+            Some("=== /w/a.rs\n@@ -3,2 +3,2 @@\n fn main() {\n-    old();\n+    new();\n… 1 more files")
+        );
+        let edit = json!({"filePath": "/w/b.nix", "structuredPatch": [{"oldStart": 1, "oldLines": 1, "newStart": 1,
+            "newLines": 1, "lines": ["-x", "+y"]}]});
+        assert_eq!(diff(edit).as_deref(), Some("=== /w/b.nix\n@@ -1,1 +1,1 @@\n-x\n+y"));
+        assert_eq!(diff(json!({"stdout": "ok"})), None);
+    }
+
+    #[test]
+    fn tool_calls_name_what_matters() {
+        let said = |name: &str, input: Value| {
+            let t = call(name, input);
+            (t.name, t.input, t.detail)
+        };
+        // every question with its options, however long
+        let options: Vec<Value> =
+            (0..4).map(|n| json!({"label": format!("{n}"), "description": "d".repeat(1500)})).collect();
+        let ask = json!({"questions": [
+            {"header": "Principal", "question": "Who decides?", "multiSelect": false, "options": options},
+            {"question": "Which backends?", "multiSelect": true, "options": [{"label": "tailnet"}, {"label": "iroh"}]}]});
+        let ask = call("AskUserQuestion", ask);
+        assert_eq!((ask.kind, ask.input.as_str(), ask.detail), (ToolKind::Ask, "Who decides?", None));
+        let q = &ask.questions;
+        assert_eq!((q.len(), q[0].header.as_str(), q[0].options.len(), q[1].multi), (2, "Principal", 4, true));
+        assert_eq!(q[0].options[3].1.len(), 1500);
+        assert_eq!(
+            said("Edit", json!({"file_path": "a.rs", "old_string": "x\nz", "new_string": "y"})),
+            ("Edit".into(), "a.rs".into(), Some("- x\n- z\n+ y".into()))
+        );
+        assert_eq!(said("WebSearch", json!({"query": "tsnet android", "mode": "standard"})).1, "tsnet android");
+        assert_eq!(said("Grep", json!({"pattern": "fn main", "path": "src"})).1, "fn main in src");
+        let mcp = said("mcp__plugin_x_playwright__browser_navigate", json!({"url": "http://h"}));
+        assert_eq!((mcp.0.as_str(), mcp.1.as_str()), ("browser_navigate", "http://h"));
+        let todo = json!({"todos": [{"content": "a", "status": "completed"}, {"content": "b", "status": "pending"}]});
+        let todo = said("TodoWrite", todo);
+        assert_eq!((todo.1.as_str(), todo.2.as_deref()), ("2 todos", Some("[x] a\n[ ] b")));
+        let unknown = said("Frob", json!({"n": 3, "what": "thing"}));
+        assert_eq!(unknown.1, "thing");
+        assert!(unknown.2.is_some());
+    }
+
+    #[test]
+    fn what_claude_code_writes_into_user_lines_is_made_readable() {
+        let peer = "Another Claude session sent a message:\nReply with just the word osprey.\n\nThis came from another Claude session \u{2014} not typed by your user.";
+        assert_eq!(shown(user(peer.into())), [(Role::User, "Reply with just the word osprey.".into())]);
+        let note = "<task-notification>\n<task-id>a0</task-id>\n<status>completed</status>\n<summary>Agent \"Verify hooks\" finished</summary>\n<result>…</result>\n</task-notification>";
+        assert_eq!(
+            shown(user(note.into())),
+            [(Role::Notice, "Background task: Agent \"Verify hooks\" finished".into())]
+        );
+        let cmd = "<command-name>/model</command-name>\n            <command-message>model</command-message>\n            <command-args>haiku</command-args>";
+        assert_eq!(shown(user(cmd.into())), [(Role::Notice, "/model haiku".into())]);
+        let prompted = "<command-message>yajna:project</command-message>\n<command-name>/yajna:project</command-name>\n<command-args>green tea steeping</command-args>";
+        assert_eq!(shown(user(prompted.into())), [(Role::User, "/yajna:project green tea steeping".into())]);
+        assert!(shown(user("<local-command-stdout>(no content)</local-command-stdout>".into())).is_empty());
+        assert_eq!(
+            shown(user("<local-command-stdout>\u{1b}[2mCompacted\u{1b}[22m</local-command-stdout>".into())),
+            [(Role::Output, "Compacted".into())]
+        );
+        assert!(shown(user("<local-command-caveat>The command below…</local-command-caveat>".into())).is_empty());
+        assert_eq!(shown(user("<bash-input>pwd</bash-input>".into())), [(Role::User, "! pwd".into())]);
+        assert_eq!(
+            shown(user("<bash-stdout>/tmp</bash-stdout><bash-stderr></bash-stderr>".into())),
+            [(Role::Output, "/tmp".into())]
+        );
+        assert_eq!(
+            shown(user("fix it\n<system-reminder>be careful</system-reminder>".into())),
+            [(Role::User, "fix it".into())]
+        );
+        let mut meta = user(json!([{"type": "text", "text": "Base directory for this skill: /x"}]));
+        meta["isMeta"] = true.into();
+        assert!(shown(meta).is_empty());
+        let image = json!([{"type": "tool_result", "tool_use_id": "t",
+            "content": [{"type": "image", "source": {"data": "AAAA"}}, {"type": "text", "text": "ok"}]}]);
+        let image = read("user", user(image)).remove(0).tool.unwrap();
+        assert_eq!(image.output.as_deref(), Some("[image]\nok"));
+        // The summary of a compaction is Claude Code's, not a prompt (EXP-20261128-rjdjkt).
+        let mut summary = user("This session is being continued from a previous conversation.\n".into());
+        summary["isCompactSummary"] = true.into();
+        let told = "This session is being continued from a previous conversation.";
+        assert_eq!(shown(summary), [(Role::Summary, told.into())]);
+    }
+
+    #[test]
+    fn a_system_line_shows_only_where_it_adds_something() {
+        let shown = |line: Value| read("system", line).into_iter().map(|i| (i.role, i.text)).collect::<Vec<_>>();
+        assert!(shown(json!({"subtype": "turn_duration", "durationMs": 5})).is_empty());
+        assert!(shown(json!({"subtype": "away_summary", "content": "Planning…"})).is_empty());
+        let slash = "<command-name>/context</command-name>\n<command-args></command-args>";
+        assert_eq!(shown(json!({"subtype": "local_command", "content": slash})), [(Role::Notice, "/context".into())]);
+        assert_eq!(
+            shown(json!({"subtype": "compact_boundary", "content": "Conversation compacted"})),
+            [(Role::Notice, "Conversation compacted".into())]
+        );
+    }
+
+    /// What ended a turn is said by the turn, and once: neither the marker an interrupt leaves nor an
+    /// error of the API's is an item beside it.
+    #[test]
+    fn an_interrupt_and_an_api_error_end_the_turn_and_are_no_items() {
+        let bodies = |line: Value| {
+            let records = super::super::Claude.records().unwrap();
+            let raw = line.to_string();
+            let read = records.read(&raw, true).unwrap();
+            records.facts(&read, &mut ParseState::default()).into_iter().map(|f| f.body).collect::<Vec<_>>()
+        };
+        let marker = json!({"type": "user", "uuid": "a",
+            "message": {"content": [{"type": "text", "text": "[Request interrupted by user]"}]}});
+        assert!(matches!(&bodies(marker)[..], [Body::Mark(Mark::End { reason: Reason::Interrupted, .. })]));
+        let error = json!({"type": "assistant", "uuid": "b", "isApiErrorMessage": true, "message": {"model": "<synthetic>",
+            "content": [{"type": "text", "text": "API Error: 529 Overloaded"}]}});
+        let said = bodies(error);
+        assert!(matches!(&said[..], [Body::Mark(Mark::Failed { error })] if error.contains("529")), "{said:?}");
     }
 }

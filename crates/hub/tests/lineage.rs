@@ -155,9 +155,9 @@ impl Fleet {
         let mut out = Vec::new();
         // It goes on live: over when nothing more comes.
         while let Ok(Ok(Some(e))) = tokio::time::timeout(Duration::from_millis(700), stream.message()).await {
-            assert_eq!(e.session_id, id);
-            if !e.line_id.is_empty() {
-                out.push((e.seq, e.line_id));
+            assert_eq!(e.session, id);
+            if !e.from_record.is_empty() {
+                out.push((e.seq, e.from_record));
             }
         }
         out
@@ -285,8 +285,7 @@ async fn ten_forks_of_a_long_session_add_only_what_each_of_them_wrote() {
     let listed = f.c.clone().history(req(history)).await.unwrap().into_inner().sessions;
     let messages = |id: &str| {
         let h = listed.iter().find(|h| h.session.as_ref().unwrap().id == id).unwrap();
-        let usage: Value = serde_json::from_str(&h.usage_json).unwrap();
-        usage.as_object().unwrap().values().map(|m| m["messages"].as_u64().unwrap()).sum::<u64>()
+        h.spent.iter().map(|m| m.messages).sum::<u64>()
     };
     assert_eq!((messages(&parent), messages(&forks[0].2)), (TURNS as u64 * 2 + 1, TURNS as u64 * 2 + 2));
 

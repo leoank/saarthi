@@ -11,10 +11,12 @@ use saarthi_harness::claude::past::{self, Past, PastTurn};
 use saarthi_harness::claude::{Claude, stream};
 use saarthi_harness::fact::{Body as Said, Ended as SaidEnded, Turn as SaidTurn};
 use saarthi_harness::{NoFiles, Observer, ParseState, wire};
+use saarthi_proto::event::v1::Launch;
 use saarthi_proto::event::v2::{
     CloseReason, Context, Event, Fact, Queue, Queued, Record, RecordKind, Request, RequestClosed, RequestKind, State,
     Title, fact::Body,
 };
+use saarthi_proto::prost::Message;
 use serde_json::Value;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteConnection, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
 use sqlx::{AssertSqlSafe, Connection, Row, SqlitePool};
@@ -538,6 +540,17 @@ async fn write_session(c: &mut SqliteConnection, s: &Old, built: Built, report: 
     .bind(&s.id)
     .execute(&mut *c)
     .await?;
+    // What a client may offer for it, which its node no longer says.
+    let (harness, launch): (String, String) =
+        sqlx::query_as("SELECT harness, launch FROM main.sessions WHERE n = ?1").bind(s.n).fetch_one(&mut *c).await?;
+    if let Some(harness) = saarthi_harness::named(&harness) {
+        let origin = wire::origin(Launch::from_str_name(&launch).unwrap_or_default());
+        sqlx::query("UPDATE main.sessions SET caps = ?2 WHERE n = ?1")
+            .bind(s.n)
+            .bind(wire::caps(&harness.caps(origin)).encode_to_vec())
+            .execute(&mut *c)
+            .await?;
+    }
     let Built { mut steps, totals, counts } = built;
     counts.0.iter().for_each(|(what, n)| report.set(what, *n));
 

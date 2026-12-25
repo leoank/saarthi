@@ -17,10 +17,13 @@ use std::sync::Arc;
 use saarthi_proto::control::v1::*;
 use saarthi_proto::event::v1 as ev;
 use saarthi_proto::event::v1::resolution::Decision;
+use saarthi_proto::event::v2::{self, Event};
 use serde_json::Value;
 use tokio::sync::watch;
 
-pub use conversation::{ContextUsage, Conversation, Item, ModelInUse, ModelTotals, QueuedPrompt, Role, model_label};
+pub use conversation::{
+    ContextUsage, Conversation, Item, ModelInUse, ModelTotals, QueuedPrompt, Role, ToolKind, ToolResult, model_label,
+};
 pub use tailnet::TailnetLogin;
 
 uniffi::setup_scaffolding!();
@@ -294,18 +297,19 @@ pub struct ProfileInfo {
     pub sandboxed: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[derive(Debug, Clone, Default, PartialEq, uniffi::Record)]
 pub struct SessionInfo {
     pub node_id: String,
     pub id: String,
     pub cwd: String,
     pub pid: u32,
-    /// Busy or idle, as Claude Code's registry says.
+    /// Busy or idle, as its harness says.
     pub busy: bool,
-    /// Under `saarthi run`, so it can be interrupted.
+    /// At a terminal under `saarthi run`, or started headless by its node (ADR-0034). Said to the person;
+    /// what can be done with it is in `caps`.
     pub wrapped: bool,
-    /// Started headless by its node (ADR-0034), so it can be interrupted.
     pub spawned: bool,
+    pub caps: Caps,
     pub started_ms: i64,
     pub ended_ms: Option<i64>,
     /// The launch profile it runs under; empty for the host.
@@ -339,6 +343,23 @@ pub struct SessionInfo {
     /// The shells Claude runs in the background for it: the running ones and the latest that
     /// ended, oldest first (EXP-20261209-m72qv9).
     pub background_tasks: Vec<BackgroundTask>,
+}
+
+/// What a client may offer for a session (ADR-0100): by its harness, and how it was started.
+#[derive(Debug, Clone, Default, PartialEq, uniffi::Record)]
+pub struct Caps {
+    pub interrupt: bool,
+    /// The permission modes it can be switched to while it runs; none for not at all.
+    pub modes: Vec<String>,
+    /// Its model can be switched, and its effort to one of these.
+    pub models: bool,
+    pub efforts: Vec<String>,
+    pub resume: bool,
+    pub fork: bool,
+    /// Its background tasks are listed.
+    pub tasks: bool,
+    /// A question can be answered at its terminal, once the node holds it no longer.
+    pub dialogs: bool,
 }
 
 /// A shell Claude Code runs in the background for a session (phase PHS-20261209-gmam6v item 17).
@@ -402,13 +423,12 @@ pub struct Resumed {
     pub session_id: String,
 }
 
-/// A page of older conversation: its items, oldest first, and whether more may come before.
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+/// A page of older conversation: its items, oldest first, and the seq they come after, 0 when there is
+/// nothing before.
+#[derive(Debug, Clone, PartialEq)]
 pub struct OlderPage {
     pub items: Vec<Item>,
-    /// Where the page starts: the next older page ends before it.
-    pub first_seq: u64,
-    pub more: bool,
+    pub after: u64,
 }
 
 /// A session a search found: the words around its best match (empty when its title
@@ -434,7 +454,7 @@ pub struct HistoryItem {
     pub messages: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct Question {
     pub question: String,
     pub header: String,
@@ -525,13 +545,6 @@ pub fn core_version() -> String {
     env!("CARGO_PKG_VERSION").to_string()
 }
 
-/// How events become conversation items ([`conversation::ITEMS_VERSION`]): the app drops a
-/// session's cached items converted under another.
-#[uniffi::export]
-pub fn items_version() -> u32 {
-    conversation::ITEMS_VERSION
-}
-
 /// Receives the hub's changes to nodes, sessions and pending requests.
 #[uniffi::export(with_foreign)]
 pub trait WatchListener: Send + Sync {
@@ -551,19 +564,9 @@ pub trait NotificationListener: Send + Sync {
     fn on_error(&self, message: String);
 }
 
-/// Receives a session's conversation, stored items first, then live ones.
-#[uniffi::export(with_foreign)]
-pub trait SessionListener: Send + Sync {
-    /// Items in order; `last_seq` is where to resume after an error.
-    fn on_items(&self, items: Vec<Item>, last_seq: u64);
-    /// The session's token totals by model, whenever they change.
-    fn on_usage(&self, totals: Vec<ModelTotals>);
-    /// How full a spawned session's context is, after each of its turns.
-    fn on_context(&self, context: ContextUsage);
-    /// The prompts the node holds for the session, the whole list, whenever it changes.
-    fn on_queue(&self, queued: Vec<QueuedPrompt>);
-    /// The model and effort the session replies with, whenever they change.
-    fn on_model(&self, model: ModelInUse);
+/// Receives a session's events, first the one that says where they begin.
+pub trait EventListener: Send + Sync {
+    fn on_event(&self, event: Event);
     fn on_error(&self, message: String);
 }
 
@@ -1088,31 +1091,6 @@ impl Hub {
         Ok(r.sessions.into_iter().map(history_item).collect())
     }
 
-    /// The page of a session's conversation before `before_seq`: its last `lines` transcript
-    /// lines and what they show as, and whether there may be more before it.
-    pub async fn older(
-        &self,
-        node_id: String,
-        session_id: String,
-        before_seq: u64,
-        lines: u32,
-    ) -> Result<OlderPage, CoreError> {
-        let req = StreamSessionRequest { node_id, session_id, after_seq: 0, tail: lines, before_seq };
-        let mut stream = self.client.clone().stream_session(req).await?.into_inner();
-        let mut conversation = Conversation::paged();
-        let (mut items, mut transcript, mut first_seq) = (Vec::new(), 0u32, before_seq);
-        while let Some(e) = stream.message().await? {
-            if e.source() == ev::EventSource::Transcript {
-                if transcript == 0 {
-                    first_seq = e.seq;
-                }
-                transcript += 1;
-            }
-            items.extend(conversation.push(&e));
-        }
-        Ok(OlderPage { items, first_seq, more: transcript >= lines })
-    }
-
     /// Sessions whose transcript or title match `query`, best first, on one node or (empty)
     /// every node (ADR-0063), that `filter` keeps.
     pub async fn search(
@@ -1373,51 +1351,52 @@ impl Hub {
         });
         Ok(Arc::new(Subscription { stop }))
     }
+}
 
-    /// Calls the listener with a session's conversation after `after_seq`: what is stored,
-    /// then what happens, until the subscription is cancelled. `totals` seeds the usage
-    /// state when resuming after a cached part, so the next turn's line counts only its own
-    /// tokens.
-    ///
-    /// With `after_seq` 0 and `tail` above 0 it starts with only the last `tail` transcript
-    /// lines; [`Hub::older`] pages in what came before.
+impl Hub {
+    /// The page of a session's conversation before `before_seq`: the last `lines` lines of its harness's
+    /// before it.
+    pub async fn older(&self, node: &str, session: &str, before_seq: u64, lines: u32) -> Result<OlderPage, CoreError> {
+        let req = StreamSessionRequest {
+            node_id: node.into(),
+            session_id: session.into(),
+            tail: lines,
+            before_seq,
+            ..Default::default()
+        };
+        let mut stream = self.client.clone().stream_session(req).await?.into_inner();
+        let mut conversation = Conversation::default();
+        let (mut items, mut after) = (Vec::new(), None);
+        while let Some(e) = stream.message().await? {
+            after.get_or_insert(e.seq);
+            items.extend(conversation.push(&e).items);
+        }
+        Ok(OlderPage { items, after: after.unwrap_or(0) })
+    }
+
+    /// Calls the listener with a session's events after `after_seq`: what is stored, then what happens,
+    /// until the subscription is cancelled. With `after_seq` 0, or when the hub has read the session's
+    /// records again since `reading`, they begin with its last `tail` lines (0 for all); [`Hub::older`]
+    /// pages in what came before.
     pub async fn stream_session(
         &self,
-        node_id: String,
-        session_id: String,
+        node: &str,
+        session: &str,
         after_seq: u64,
         tail: u32,
-        totals: Vec<ModelTotals>,
-        listener: Arc<dyn SessionListener>,
+        reading: Option<u32>,
+        listener: Arc<dyn EventListener>,
     ) -> Result<Arc<Subscription>, CoreError> {
-        let paged = after_seq == 0 && tail > 0;
-        let req = StreamSessionRequest { node_id, session_id, after_seq, tail, before_seq: 0 };
+        let (node_id, session_id) = (node.into(), session.into());
+        let req = StreamSessionRequest { node_id, session_id, after_seq, tail, before_seq: 0, reading };
         let mut stream = self.client.clone().stream_session(req).await?.into_inner();
         let (stop, mut stopped) = watch::channel(false);
         tokio::spawn(async move {
-            let mut conversation = if paged { Conversation::paged() } else { Conversation::seeded(totals) };
             loop {
                 tokio::select! {
                     _ = stopped.changed() => return,
                     msg = stream.message() => match msg {
-                        Ok(Some(e)) => {
-                            let items = conversation.push(&e);
-                            if !items.is_empty() {
-                                listener.on_items(items, e.seq);
-                            }
-                            if let Some(totals) = conversation.take_totals() {
-                                listener.on_usage(totals);
-                            }
-                            if let Some(context) = conversation.take_context() {
-                                listener.on_context(context);
-                            }
-                            if let Some(queued) = conversation.take_queue() {
-                                listener.on_queue(queued);
-                            }
-                            if let Some(model) = conversation.take_model() {
-                                listener.on_model(model);
-                            }
-                        }
+                        Ok(Some(e)) => listener.on_event(e),
                         Ok(None) => return listener.on_error("the hub closed the stream".into()),
                         Err(s) => return listener.on_error(s.message().to_string()),
                     },
@@ -1426,9 +1405,7 @@ impl Hub {
         });
         Ok(Arc::new(Subscription { stop }))
     }
-}
 
-impl Hub {
     async fn resolve(&self, node_id: String, pending_id: String, decision: Decision) -> Result<String, CoreError> {
         let req = ResolveRequest { node_id, resolution: Some(ev::Resolution { pending_id, decision: Some(decision) }) };
         outcome(self.client.clone().resolve(req).await?.into_inner())
@@ -1492,34 +1469,23 @@ pub struct Demo {
     pub usage: Vec<ModelTotals>,
 }
 
-/// The demo from a recording: `{"node": name, "session": {id, cwd, title, git_branch},
-/// "events": [{seq, time_ms, source, kind, payload}]}`, its events read as a stream of the
-/// session would be and moved in time so it ended a few minutes before `now_ms`.
+/// The demo from a recording: `{"node": name, "session": {id, cwd, title, git_branch}, "events":
+/// [saarthi.event.v2.Event]}`, its events read as a stream of the session would be and moved in time so
+/// it ended a few minutes before `now_ms`.
 #[uniffi::export]
 pub fn demo(recording: String, now_ms: i64) -> Result<Demo, CoreError> {
     let bad = |what: &str| CoreError::Hub { reason: format!("the demo recording {what}") };
-    let v: Value = serde_json::from_str(&recording).map_err(|e| bad(&format!("is not JSON: {e}")))?;
-    let events = v["events"].as_array().ok_or_else(|| bad("has no events"))?;
-    let last = events.iter().filter_map(|e| e["time_ms"].as_i64()).max().unwrap_or(now_ms);
+    let mut v: Value = serde_json::from_str(&recording).map_err(|e| bad(&format!("is not JSON: {e}")))?;
+    let events: Vec<Event> = serde_json::from_value(v["events"].take()).map_err(|e| bad(&format!("has: {e}")))?;
+    let last = events.iter().map(|e| e.time_ms).max().ok_or_else(|| bad("has no events"))?;
     let shift = now_ms - 5 * 60_000 - last;
-    let mut conversation = Conversation::default();
-    let mut items = Vec::new();
-    let mut first = i64::MAX;
-    for e in events {
-        let time_ms = e["time_ms"].as_i64().unwrap_or(last) + shift;
-        first = first.min(time_ms);
-        let event = ev::Event {
-            seq: e["seq"].as_u64().unwrap_or_default(),
-            time_ms,
-            source: ev::EventSource::from_str_name(e["source"].as_str().unwrap_or_default()).unwrap_or_default().into(),
-            kind: e["kind"].as_str().unwrap_or_default().into(),
-            payload_json: e["payload"].as_str().unwrap_or_default().into(),
-            ..Default::default()
-        };
-        for mut item in conversation.push(&event) {
-            item.time_ms += shift;
-            items.push(item);
-        }
+    let first = events.iter().map(|e| e.time_ms).min().unwrap_or(last) + shift;
+    let (mut conversation, mut items, mut usage) = (Conversation::default(), Vec::new(), Vec::new());
+    for mut e in events {
+        e.time_ms += shift;
+        let heard = conversation.push(&e);
+        items.extend(heard.items);
+        usage = heard.usage.unwrap_or(usage);
     }
     let s = &v["session"];
     let text = |k: &str| s[k].as_str().unwrap_or_default().to_string();
@@ -1531,10 +1497,11 @@ pub fn demo(recording: String, now_ms: i64) -> Result<Demo, CoreError> {
         title_source: "ai".into(),
         git_branch: text("git_branch"),
         launch: ev::Launch::Spawned.into(),
+        caps: serde_json::from_value(s["caps"].clone()).ok(),
         status: ev::SessionStatus::Idle.into(),
         // as a session started from the app would show it
         permission_mode: "acceptEdits".into(),
-        started_ms: if first == i64::MAX { now_ms } else { first },
+        started_ms: first,
         last_reply: items.iter().rev().find(|i| i.role == Role::Assistant).map(|i| i.text.clone()).unwrap_or_default(),
         ..Default::default()
     });
@@ -1546,7 +1513,6 @@ pub fn demo(recording: String, now_ms: i64) -> Result<Demo, CoreError> {
         last_seen_ms: now_ms,
         ..Default::default()
     });
-    let usage = conversation.take_totals().unwrap_or_default();
     Ok(Demo { node, session, items, usage })
 }
 
@@ -1587,18 +1553,10 @@ fn claude_token(t: ClaudeToken) -> ClaudeTokenInfo {
 }
 
 fn history_item(h: SessionHistory) -> HistoryItem {
-    const TITLE_CHARS: usize = 300;
-    let title = h
-        .opening
-        .iter()
-        .flat_map(conversation::items)
-        .find(|i| i.role == Role::User)
-        .map(|i| i.text.chars().take(TITLE_CHARS).collect())
-        .unwrap_or_default();
-    let totals = conversation::totals(&h.usage_json);
+    let totals: Vec<ModelTotals> = h.spent.into_iter().map(Into::into).collect();
     HistoryItem {
         session: session(h.session.unwrap_or_default()),
-        title,
+        title: h.first_prompt,
         input_tokens: totals.iter().map(|t| t.input_tokens).sum(),
         output_tokens: totals.iter().map(|t| t.output_tokens).sum(),
         cost_usd: totals.iter().map(|t| t.cost_usd).sum(),
@@ -1616,6 +1574,7 @@ fn session(s: ev::Session) -> SessionInfo {
         busy: s.status() == ev::SessionStatus::Busy,
         wrapped: s.launch() == ev::Launch::Wrapper,
         spawned: s.launch() == ev::Launch::Spawned,
+        caps: s.caps.clone().map(caps).unwrap_or_default(),
         node_id: s.node_id,
         id: s.id,
         cwd: s.cwd,
@@ -1647,6 +1606,19 @@ fn session(s: ev::Session) -> SessionInfo {
                 ended_ms: t.ended_ms,
             })
             .collect(),
+    }
+}
+
+fn caps(c: v2::Caps) -> Caps {
+    Caps {
+        interrupt: c.interrupt,
+        modes: c.modes,
+        models: c.models,
+        efforts: c.efforts,
+        resume: c.resume,
+        fork: c.fork,
+        tasks: c.tasks,
+        dialogs: c.dialogs,
     }
 }
 
@@ -1703,32 +1675,13 @@ mod tests {
         assert!(matches!(notebooks("node", b"<html>"), Err(CoreError::Refused { .. })));
     }
 
-    fn user(seq: u64, content: serde_json::Value, meta: bool) -> ev::Event {
-        ev::Event {
-            seq,
-            source: ev::EventSource::Transcript.into(),
-            kind: "user".into(),
-            payload_json: serde_json::json!({"isMeta": meta, "message": {"role": "user", "content": content}})
-                .to_string(),
-            ..Default::default()
-        }
-    }
-
     #[test]
-    fn a_history_row_takes_the_first_typed_prompt_and_sums_the_usage() {
+    fn a_history_row_takes_the_first_prompt_and_sums_the_usage() {
+        let spent = |model: &str, input, output| v2::Spent { model: model.into(), input, output, ..Default::default() };
         let h = SessionHistory {
             session: Some(ev::Session { id: "s1".into(), ..Default::default() }),
-            opening: vec![
-                user(1, "<command-name>/model</command-name>".into(), false),
-                user(2, "Base directory for this skill: /x".into(), true),
-                user(3, "fix the flaky test\nin crates/hub".into(), false),
-                user(4, "and another".into(), false),
-            ],
-            usage_json: serde_json::json!({
-                "claude-haiku-4-5": {"input_tokens": 1000, "output_tokens": 200},
-                "claude-sonnet-4-5": {"input_tokens": 10, "output_tokens": 5},
-            })
-            .to_string(),
+            first_prompt: "fix the flaky test\nin crates/hub".into(),
+            spent: vec![spent("claude-haiku-4-5", 1000, 200), spent("claude-sonnet-4-5", 10, 5)],
         };
         let item = history_item(h);
         assert_eq!(item.title, "fix the flaky test\nin crates/hub");

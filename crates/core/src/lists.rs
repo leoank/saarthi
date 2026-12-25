@@ -344,30 +344,7 @@ mod tests {
     use super::*;
 
     fn session(node: &str, id: &str, started_ms: i64) -> SessionInfo {
-        SessionInfo {
-            node_id: node.into(),
-            id: id.into(),
-            cwd: String::new(),
-            pid: 0,
-            busy: false,
-            wrapped: false,
-            spawned: false,
-            started_ms,
-            ended_ms: None,
-            profile: String::new(),
-            claude_token: String::new(),
-            title: String::new(),
-            title_source: String::new(),
-            git_branch: String::new(),
-            last_reply: String::new(),
-            parent_id: String::new(),
-            harness_session: String::new(),
-            launched_by: String::new(),
-            labels: HashMap::new(),
-            permission_mode: String::new(),
-            prompt_suggestion: String::new(),
-            background_tasks: Vec::new(),
-        }
+        SessionInfo { node_id: node.into(), id: id.into(), started_ms, ..Default::default() }
     }
 
     fn item(s: SessionInfo) -> HistoryItem {

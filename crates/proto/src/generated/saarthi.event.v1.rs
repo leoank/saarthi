@@ -124,28 +124,6 @@ pub struct LaunchProfile {
     #[prost(bool, tag = "3")]
     pub sandboxed: bool,
 }
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct Event {
-    #[prost(string, tag = "1")]
-    pub session_id: ::prost::alloc::string::String,
-    /// per node, strictly increasing across restarts; acks and replay use it
-    #[prost(uint64, tag = "2")]
-    pub seq: u64,
-    #[prost(int64, tag = "3")]
-    pub time_ms: i64,
-    #[prost(enumeration = "EventSource", tag = "4")]
-    pub source: i32,
-    #[prost(string, tag = "5")]
-    pub kind: ::prost::alloc::string::String,
-    #[prost(string, tag = "6")]
-    pub payload_json: ::prost::alloc::string::String,
-    /// What the event records, when that has an id of its own: a transcript line's uuid, or
-    /// "usage:<message id>" for the usage a message adds. The hub stores one event per node,
-    /// session and line_id, so a node that re-reads its transcripts after a restart adds
-    /// nothing (EXP-20261019-ayya0c). Empty for events without one, such as hooks.
-    #[prost(string, tag = "7")]
-    pub line_id: ::prost::alloc::string::String,
-}
 /// A PermissionRequest hook the daemon is holding open.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct PendingRequest {
@@ -290,41 +268,6 @@ impl SessionStatus {
             "SESSION_STATUS_UNSPECIFIED" => Some(Self::Unspecified),
             "SESSION_STATUS_IDLE" => Some(Self::Idle),
             "SESSION_STATUS_BUSY" => Some(Self::Busy),
-            _ => None,
-        }
-    }
-}
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
-#[repr(i32)]
-pub enum EventSource {
-    Unspecified = 0,
-    /// kind is the hook_event_name, payload the hook input
-    Hook = 1,
-    /// kind is the line's type, payload the JSONL line
-    Transcript = 2,
-    /// facts only the daemon knows, such as an interrupted turn
-    Daemon = 3,
-}
-impl EventSource {
-    /// String value of the enum field names used in the ProtoBuf definition.
-    ///
-    /// The values are not transformed in any way and thus are considered stable
-    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
-    pub fn as_str_name(&self) -> &'static str {
-        match self {
-            Self::Unspecified => "EVENT_SOURCE_UNSPECIFIED",
-            Self::Hook => "EVENT_SOURCE_HOOK",
-            Self::Transcript => "EVENT_SOURCE_TRANSCRIPT",
-            Self::Daemon => "EVENT_SOURCE_DAEMON",
-        }
-    }
-    /// Creates an enum from field names used in the ProtoBuf definition.
-    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
-        match value {
-            "EVENT_SOURCE_UNSPECIFIED" => Some(Self::Unspecified),
-            "EVENT_SOURCE_HOOK" => Some(Self::Hook),
-            "EVENT_SOURCE_TRANSCRIPT" => Some(Self::Transcript),
-            "EVENT_SOURCE_DAEMON" => Some(Self::Daemon),
             _ => None,
         }
     }

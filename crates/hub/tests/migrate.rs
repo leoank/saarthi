@@ -201,11 +201,8 @@ async fn an_old_record_is_read_into_a_new_file_whole() {
         (one.last_reply.as_str(), one.labels["job"].as_str(), one.launched_by.as_str()),
         ("overloaded", "7", "node:mac")
     );
-    let usage: Value = serde_json::from_str(usage).unwrap();
-    assert_eq!(
-        (&usage["claude-opus-5-5"]["messages"], &usage["claude-opus-5-5"]["output_tokens"]),
-        (&json!(2), &json!(6))
-    );
+    assert_eq!((usage[0].model.as_str(), usage[0].messages, usage[0].output), ("claude-opus-5-5", 2, 6));
+    assert!(one.caps.as_ref().unwrap().resume, "a client may offer to resume it");
 
     // Its turns, each end after its last line; its records; what only a hook had.
     let events = db.session_events(&one.id, 0, 100).await.unwrap();
@@ -271,10 +268,8 @@ async fn an_old_record_is_read_into_a_new_file_whole() {
         [("own login", 2), ("personal", 1), ("work", 1)],
         "m1; m2 as the relay saw it; the fork's and the thinned one's"
     );
-    assert_eq!(
-        serde_json::from_str::<Value>(&named("thin").2).unwrap(),
-        json!({"claude-opus-5-5": {"messages": 3, "input_tokens": 30}})
-    );
+    let thin = &named("thin").2;
+    assert_eq!((thin[0].model.as_str(), thin[0].messages, thin[0].input), ("claude-opus-5-5", 3, 30));
     let found = |q: &'static str| {
         let db = db.clone();
         async move {
@@ -338,8 +333,7 @@ async fn what_a_thinned_session_was_counted_for_stays_its_own() {
     migrate::run(&old, &new).await.unwrap();
     let db = Db::open(&new).await.unwrap();
     for (s, _, usage) in db.history("", i64::MAX, 9, &Default::default()).await.unwrap() {
-        let usage: Value = serde_json::from_str(&usage).unwrap();
-        assert_eq!(usage["claude-opus-5-5"]["output_tokens"], 5, "{}", s.harness_session);
+        assert_eq!(usage[0].output, 5, "{}", s.harness_session);
     }
     let rows = db.stats_rows(&Scope { until_ms: i64::MAX, ..Default::default() }).await.unwrap();
     let counted: Vec<&str> = rows.sessions.iter().map(|s| s.harness_session.as_str()).collect();

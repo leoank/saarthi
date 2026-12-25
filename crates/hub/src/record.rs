@@ -7,10 +7,11 @@ use std::collections::HashMap;
 
 use anyhow::Result;
 use saarthi_proto::event::v2::{
-    Ended, Event, Fact, Item, Reason, Record, RecordKind, Request, RequestClosed, Role, State, Turn, Usage, Windows,
-    fact::Body,
+    Before, Ended, Event, Fact, Item, Reason, Record, RecordKind, Request, RequestClosed, Role, Spent, State, Turn,
+    Usage, Windows, fact::Body,
 };
 use saarthi_proto::prost::Message;
+use sqlx::sqlite::SqliteRow;
 use sqlx::{Row, SqliteConnection};
 
 use crate::db::Db;
@@ -21,6 +22,9 @@ pub(crate) const REPLY_CHARS: usize = 280;
 
 /// How long after it was sent a prompt may arrive: one queued waits for its session to be idle.
 const SENT_MS: i64 = 86_400_000;
+/// Within how many events all the lines of one message come: a few by itself, more when subagents write
+/// between them.
+const MESSAGE_LINES: u64 = 100;
 /// How far a node's clock may be behind the hub's.
 const CLOCKS_MS: i64 = 60_000;
 
@@ -302,27 +306,77 @@ impl Db {
         Ok(State::decode(state.unwrap_or_default().as_slice())?)
     }
 
-    /// The messages a session has before the seq `before`, each with its model and its tokens: input,
-    /// output, cache read and cache write.
-    pub async fn messages_before(&self, id: &str, before: u64) -> Result<Vec<(String, String, [u64; 4])>> {
+    /// How often the hub has read a session's records again and found that they say something else, those
+    /// a fork reads of its parent's too.
+    pub async fn reading(&self, id: &str) -> Result<u32> {
         let mut c = self.pool.acquire().await?;
-        let mut out = Vec::new();
-        for (n, upto) in self.chain_of(&mut c, id).await?.unwrap_or_default() {
-            let rows = sqlx::query(
-                "SELECT message_id, model, input, output, cache_read, cache_write FROM usage_messages
-                 WHERE session_id = (SELECT id FROM sessions WHERE n = ?1) AND seq < ?2 AND seq <= ?3",
-            )
-            .bind(n)
-            .bind(before.min(i64::MAX as u64) as i64)
-            .bind(upto as i64)
-            .fetch_all(&mut *c)
-            .await?;
-            out.extend(rows.iter().map(|r| {
-                let n = |c: &str| r.get::<i64, _>(c) as u64;
-                (r.get("message_id"), r.get("model"), [n("input"), n("output"), n("cache_read"), n("cache_write")])
-            }));
+        let chain = self.chain_of(&mut c, id).await?.unwrap_or_default();
+        Ok(sqlx::query_scalar(
+            "SELECT coalesce(sum(reading), 0) FROM json_each(?1) c JOIN sessions ON n = c.value ->> 0",
+        )
+        .bind(serde_json::to_string(&chain)?)
+        .fetch_one(&mut *c)
+        .await?)
+    }
+
+    /// What a stream begins with that goes on from the seq `after`: what the messages up to there cost,
+    /// and with `now` the state the session is in.
+    pub async fn before(&self, id: &str, after: u64, now: bool) -> Result<Event> {
+        let reading = self.reading(id).await?;
+        let mut c = self.pool.acquire().await?;
+        let chain = serde_json::to_string(&self.chain_of(&mut c, id).await?.unwrap_or_default())?;
+        // A message is written as several lines, the last with its last count. One that may go on after
+        // `after` is said by itself, so that a line of it there is known for the same.
+        let latest = after.saturating_sub(MESSAGE_LINES) as i64;
+        let spent = sqlx::query(
+            "SELECT model, count(*) n, sum(i) i, sum(o) o, sum(r) r, sum(w) w FROM (
+               SELECT u.model, max(u.input) i, max(u.output) o, max(u.cache_read) r, max(u.cache_write) w
+               FROM json_each(?1) c JOIN sessions a ON a.n = c.value ->> 0
+               JOIN usage_messages u ON u.session_id = a.id AND u.seq <= c.value ->> 1 AND u.seq <= ?2
+               GROUP BY u.message_id) GROUP BY model",
+        )
+        .bind(&chain)
+        .bind(latest)
+        .fetch_all(&mut *c)
+        .await?;
+        let n = |r: &SqliteRow, c: &str| r.get::<i64, _>(c) as u64;
+        let spent = spent.iter().map(|r| Spent {
+            model: r.get("model"),
+            messages: n(r, "n"),
+            input: n(r, "i"),
+            output: n(r, "o"),
+            cache_read: n(r, "r"),
+            cache_write: n(r, "w"),
+        });
+        let mut said = vec![Body::Before(Before { spent: spent.collect(), reading })];
+        if now {
+            said.push(Body::State(self.session_state(id).await?));
         }
-        Ok(out)
+        let rows = sqlx::query(
+            "SELECT u.* FROM json_each(?1) c JOIN sessions a ON a.n = c.value ->> 0
+             JOIN usage_messages u ON u.session_id = a.id AND u.seq <= c.value ->> 1 AND u.seq > ?2 AND u.seq <= ?3
+             ORDER BY u.seq",
+        )
+        .bind(&chain)
+        .bind(latest)
+        .bind(after.min(i64::MAX as u64) as i64)
+        .fetch_all(&mut *c)
+        .await?;
+        said.extend(rows.iter().map(|r| {
+            Body::Usage(Usage {
+                message: r.get("message_id"),
+                model: r.get("model"),
+                effort: r.get("effort"),
+                subagent: r.get("sidechain"),
+                input: n(r, "input"),
+                output: n(r, "output"),
+                cache_read: n(r, "cache_read"),
+                cache_write: n(r, "cache_write"),
+                ..Default::default()
+            })
+        }));
+        let facts = said.into_iter().map(|body| Fact { body: Some(body) }).collect();
+        Ok(Event { session: id.into(), seq: after, facts, ..Default::default() })
     }
 
     /// The seq a session's latest turn began at, 0 if it has had none.
@@ -428,7 +482,7 @@ fn is_inherited(body: &mut Body) -> bool {
             *s = State { context: s.context, model: s.model.take(), effort: s.effort.take(), ..Default::default() };
             *s != State::default()
         }
-        Body::Request(_) | Body::Closed(_) => false,
+        Body::Request(_) | Body::Closed(_) | Body::Before(_) => false,
     }
 }
 
@@ -566,7 +620,7 @@ impl<'a> Batch<'a> {
                 Some(Body::State(state)) => self.state(s, state, &mut stored).await?,
                 Some(Body::Request(r)) => self.request(s, r, event.time_ms).await?,
                 Some(Body::Closed(c)) => self.closed(c, event.time_ms).await?,
-                None => false,
+                Some(Body::Before(_)) | None => false,
             };
             if new {
                 facts.push(f);
@@ -770,6 +824,8 @@ impl<'a> Batch<'a> {
                 Body::Item(i) if i.text.is_empty() || !i.parent.is_empty() => {}
                 Body::Item(i) if i.role() == Role::User => asked = Some(i),
                 Body::Item(i) if i.role() == Role::Assistant => reply.push(i.text.as_str()),
+                // What a list shows of a turn the API refused.
+                Body::Turn(Turn { ended: Some(end), .. }) if !end.error.is_empty() => reply.push(&end.error),
                 _ => {}
             }
         }
@@ -913,6 +969,36 @@ mod tests {
             event: Event { session: "s".into(), time_ms: 5, facts, ..Default::default() },
             record: None,
         }
+    }
+
+    /// What a client is told where its stream begins: what came before it by model, but for the messages
+    /// that may go on after, which it is to know again.
+    #[tokio::test]
+    async fn a_stream_begins_with_what_the_messages_before_it_cost() {
+        let (_dir, db, node) = hub().await;
+        let usage = |message: String, output| {
+            Body::Usage(Usage { message, model: "m".into(), input: 1, output, ..Default::default() })
+        };
+        let fact = |body| Fact { body: Some(body) };
+        let mut arrivals: Vec<Arrival> =
+            (1..=MESSAGE_LINES + 10).map(|n| arrival(n, vec![fact(usage(format!("m{n}"), 1))])).collect();
+        // The last goes on, to its last count.
+        let last = MESSAGE_LINES + 10;
+        arrivals.push(arrival(last + 1, vec![fact(usage(format!("m{last}"), 7))]));
+        let context = State { context: Some(Context { used: 5, max: 9, percentage: 1.0 }), ..Default::default() };
+        arrivals.push(arrival(last + 2, vec![fact(Body::State(context.clone()))]));
+        db.ingest(&node, arrivals).await.unwrap();
+
+        let e = db.before("s", last, true).await.unwrap();
+        assert_eq!(e.seq, last);
+        let bodies: Vec<&Body> = e.facts.iter().filter_map(|f| f.body.as_ref()).collect();
+        let Body::Before(b) = bodies[0] else { panic!("{bodies:?}") };
+        assert_eq!((b.spent.len(), b.spent[0].messages, b.spent[0].output, b.reading), (1, 10, 10, 0));
+        assert!(matches!(bodies[1], Body::State(s) if s.context == context.context), "{:?}", bodies[1]);
+        assert_eq!(bodies.len() as u64, 2 + MESSAGE_LINES);
+        assert!(matches!(bodies.last(), Some(Body::Usage(u)) if u.message == format!("m{last}") && u.output == 7));
+        let page = db.before("s", 0, false).await.unwrap();
+        assert!(matches!(&page.facts[..], [Fact { body: Some(Body::Before(b)) }] if b.spent.is_empty()));
     }
 
     #[tokio::test]

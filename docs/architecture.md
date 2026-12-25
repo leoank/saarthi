@@ -217,8 +217,7 @@ report.
 
 ## 4. The harness
 
-`crates/harness` is to be the one place that knows Claude Code's words (ADR-0100). Until it is, its
-formats are read in `ctl` and the core too. Each session is of the harness named for it when it started
+`crates/harness` is the one place that knows Claude Code's words (ADR-0100). Each session is of the harness named for it when it started
 (`Session.harness`), of those its node registers; `claude-code` is the only one yet.
 
 ### Events
@@ -234,6 +233,7 @@ all the facts read from one record, or what the node alone knows. `seq` is the h
 | `Usage` | its message | tokens by kind, the largest output counting |
 | `State` | what it sets | title, branch, parent, context, queue, quota windows, a model switched to |
 | `Request`, `RequestClosed` | its id | a tool call held for a person, and how that ended |
+| `Before` | first on a client's stream, stored nowhere | what the messages before it cost, by model, and the hub's reading (section 7) |
 
 | Record | Its id | What |
 |---|---|---|
@@ -477,7 +477,9 @@ One SQLite file in WAL mode. The tables are those of `crates/hub/migrations/`; t
   ([[EXP-20261224-k2gsd2]]).
 - **Reading again.** `saarthi-hub reindex` (`reindex.rs`) reads the records it keeps with the harness
   crate, puts the facts of each event in the place of the old at its seq, and makes what is kept of them
-  anew. What had no record, turns above all, stays as it was said.
+  anew. What had no record, turns above all, stays as it was said. A session whose events say something
+  else then is of another `reading`, a count a client's stream begins with: a client that goes on from
+  what it kept of an earlier one is sent the last page instead, and drops what it had.
 - **Lineage** (ADR-0099). `parent_id` is what History shows. A session with `inherits` reads
   its first events and records through that session, up to the seq `upto`, and numbers its own
   after it. What it reads there is the conversation: not what its parent waited for, had queued
@@ -531,22 +533,26 @@ the last write wins, except over a box typed in within two seconds.
 
 All clients use the control service (`control.proto`, 50 calls) with their own token.
 `ListNodes`, `ListSessions` and `ListPending` give the state and `Watch` its changes; a
-client that falls behind is told to list again. `StreamSession` sends a session's events after a
-seq, or its last lines and older pages, then live.
+client that falls behind is told to list again. `StreamSession` sends a session's events, as nodes sent
+their facts, after a seq, or its last lines and older pages, then live; and first where they begin. What
+a client may offer for a session, an interrupt, another mode or model, a fork, is what `Session.caps`
+says, and never how the session was started; a session `migrate-v1` moved has them by the harness too.
 
-**The core** (`crates/core`, ADR-0009, 0083) turns events into what a person reads, once for
+**The core** (`crates/core`, ADR-0009, 0083) turns facts into what a person reads, once for
 the app and the TUI:
 
-- `conversation.rs`: events to items. What a transcript's line means is the harness crate's: the
-  prompt inside a peer banner is unwrapped, slash commands and notices become captions, text injected
-  for the model is dropped, a compaction's summary is an item of its own. The price table behind cost
-  estimates is here.
-- `rows.rs`: the rows to draw. A call sits with its result and a turn folds under a summary.
+- `conversation.rs`: what events add up to: the tokens by model, each message counted once however many
+  lines it is written as, what each turn took and cost, the model, the context, the queue. How a turn
+  ended is an item, once, whoever ended it: its time and tokens, *Interrupted*, *Killed*, or *Failed*
+  with the API's words. The price table behind cost estimates is here.
+- `rows.rs`: the items, put together by their ids, and the rows to draw. A call and its result are one
+  item; one of which only the later part is known is not shown until the call comes, with an older page
+  or behind its hook. A turn folds under a summary. An event that comes again replaces what it said.
   Rows are asked for by range, as passing the whole list to Kotlin costs about 150 ms at 5,000
   items ([[EXP-20261209-gmkec8]]).
-- `opened.rs`: a session a client has open: its stream, older pages, prompts not yet echoed,
-  and a cache on disk. The cache carries `ITEMS_VERSION`, raised when an event would become
-  other items.
+- `opened.rs`: a session a client has open: its stream, older pages, prompts sent and not yet back in
+  its events, and a cache on disk of the last 2,000 items, with the seq to go on from and the hub's
+  reading they are of.
 - `lists.rs`, `markdown.rs`, `models.rs`: the session filter and history by day, Markdown as
   blocks and runs, the model picker's choices.
 
@@ -653,8 +659,9 @@ Harness and events:
 - A node watches the files, hooks and registry of its first harness alone, and starts every one with the
   same program. It still speaks of Claude Code where the account does (the usage endpoint, the
   cached usage, the API proxy) and in what a profile or a command line names.
-- Clients interpret Claude Code's raw JSON, which control v1 still gives them (`hub/src/v1.rs`); a new
-  shape means new clients and a dropped cache.
+- A held request comes to clients with the tool's input as the harness has it, and the core finds what to
+  show of it, and a question's options, by Claude Code's names (`lists.rs`); so are an answered question's
+  picks read back from the words of its result.
 
 Identity:
 

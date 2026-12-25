@@ -1903,14 +1903,12 @@ mod tests {
         let (node, id) = s.selected_session().unwrap();
         let o = saarthi_core::opened::OpenedSession::new(node, id, false, None);
         let line = |seq: u64, role: saarthi_core::Role, text: &str| saarthi_core::Item {
+            id: seq.to_string(),
             seq,
             time_ms: seq as i64,
             role,
-            tool: String::new(),
             text: text.into(),
-            detail: None,
-            diff: None,
-            error: false,
+            ..Default::default()
         };
         let mut items = vec![line(1, saarthi_core::Role::User, "first prompt")];
         items.extend((2..60).map(|k| line(k, saarthi_core::Role::Assistant, &format!("reply {k}"))));
@@ -2074,25 +2072,27 @@ mod tests {
 
     #[test]
     fn an_open_session_shows_its_conversation_folded_with_the_cursor_on_the_last_row() {
-        use saarthi_core::{Item, Role};
+        use saarthi_core::{Item, Role, ToolKind, ToolResult};
         let mut s = sample();
-        let item = |seq: u64, role: Role, tool: &str, text: &str| Item {
+        let item = |seq: u64, role: Role, text: &str| Item {
+            id: seq.to_string(),
             seq,
             time_ms: 60_000 + seq as i64 * 1000,
             role,
-            tool: tool.into(),
             text: text.into(),
-            detail: None,
-            diff: None,
-            error: false,
+            ..Default::default()
         };
         let o = saarthi_core::opened::OpenedSession::new("a".into(), "s1".into(), false, None);
         let rows = o.view().push(vec![
-            item(1, Role::User, "", "fix the test"),
-            item(2, Role::Tool, "Bash", "cargo test"),
-            item(3, Role::ToolResult, "", "ok\nok"),
-            item(4, Role::Assistant, "", "It **passes** now."),
-            item(5, Role::Turn, "", "4 s · $0.01"),
+            item(1, Role::User, "fix the test"),
+            Item {
+                kind: ToolKind::Shell,
+                tool: "Bash".into(),
+                result: Some(ToolResult { text: "ok\nok".into(), ..Default::default() }),
+                ..item(2, Role::Tool, "cargo test")
+            },
+            item(4, Role::Assistant, "It **passes** now."),
+            item(5, Role::Turn, "4 s · $0.01"),
         ]);
         s.open("r", "s2", rows as usize);
         {

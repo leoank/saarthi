@@ -6,12 +6,13 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use saarthi_core::opened::{OpenedListener, OpenedSession, SentPrompt};
-use saarthi_core::{Change, CoreError, Hub, Item, Role, SessionListener, WatchListener};
+use saarthi_core::{Change, Conversation, CoreError, EventListener, Hub, Item, WatchListener};
 use saarthi_hub::tokens::Tokens;
 use saarthi_node::outbox::Outbox;
 use saarthi_node::pending::Pending;
 use saarthi_node::sessions::Sessions;
 use saarthi_node::wrapper::Wrappers;
+use saarthi_proto::event::v2::Event;
 
 #[derive(Default)]
 struct Changes(Mutex<Vec<Change>>);
@@ -24,18 +25,22 @@ impl WatchListener for Changes {
     }
 }
 
+/// A session's items as its events bring them.
 #[derive(Default)]
-struct Conversation(Mutex<Vec<Item>>);
-impl SessionListener for Conversation {
-    fn on_usage(&self, _totals: Vec<saarthi_core::ModelTotals>) {}
-    fn on_context(&self, _context: saarthi_core::ContextUsage) {}
-    fn on_queue(&self, _queued: Vec<saarthi_core::QueuedPrompt>) {}
-    fn on_model(&self, _model: saarthi_core::ModelInUse) {}
-    fn on_items(&self, items: Vec<Item>, _last_seq: u64) {
-        self.0.lock().unwrap().extend(items);
+struct Said(Mutex<(Conversation, Vec<Item>)>);
+impl EventListener for Said {
+    fn on_event(&self, e: Event) {
+        let mut s = self.0.lock().unwrap();
+        let heard = s.0.push(&e);
+        s.1.extend(heard.items);
     }
     fn on_error(&self, message: String) {
         panic!("stream ended: {message}");
+    }
+}
+impl Said {
+    fn prompts(&self) -> Vec<Item> {
+        self.0.lock().unwrap().1.iter().filter(|i| i.is_prompt()).cloned().collect()
     }
 }
 
@@ -197,13 +202,12 @@ async fn the_core_lists_watches_answers_and_streams() {
         serde_json::json!({"type": "user", "uuid": text, "message": {"role": "user", "content": text}}).to_string()
     };
     say_line(&outbox, line("first")).await;
-    let convo = Arc::new(Conversation::default());
+    let convo = Arc::new(Said::default());
     tokio::time::sleep(Duration::from_millis(200)).await;
-    let _stream = core.stream_session(node_id.clone(), "s1".into(), 0, 0, Vec::new(), convo.clone()).await.unwrap();
+    let _stream = core.stream_session(&node_id, "s1", 0, 0, None, convo.clone()).await.unwrap();
     say_line(&outbox, line("second")).await;
     let texts = until("both lines", || {
-        let items = convo.0.lock().unwrap();
-        let users: Vec<String> = items.iter().filter(|i| i.role == Role::User).map(|i| i.text.clone()).collect();
+        let users: Vec<String> = convo.prompts().into_iter().map(|i| i.text).collect();
         (users.len() == 2).then_some(users)
     })
     .await;
@@ -211,22 +215,17 @@ async fn the_core_lists_watches_answers_and_streams() {
 
     // Paged: a stream with a tail of one line starts at the last, and older pages bring in
     // what came before, until there is no more (phase PHS-20261117-f22kxe item 9).
-    let tail = Arc::new(Conversation::default());
-    let _tail = core.stream_session(node_id.clone(), "s1".into(), 0, 1, Vec::new(), tail.clone()).await.unwrap();
-    let shown = until("the last line", || {
-        let items = tail.0.lock().unwrap();
-        items.iter().find(|i| i.role == Role::User).cloned()
-    })
-    .await;
+    let tail = Arc::new(Said::default());
+    let _tail = core.stream_session(&node_id, "s1", 0, 1, None, tail.clone()).await.unwrap();
+    let shown = until("the last line", || tail.prompts().pop()).await;
     tokio::time::sleep(Duration::from_millis(200)).await;
-    assert_eq!(tail.0.lock().unwrap().iter().filter(|i| i.role == Role::User).count(), 1);
+    assert_eq!(tail.prompts().len(), 1);
     assert_eq!(shown.text, "second");
-    let page = core.older(node_id.clone(), "s1".into(), shown.seq, 1).await.unwrap();
-    let older: Vec<&str> = page.items.iter().filter(|i| i.role == Role::User).map(|i| i.text.as_str()).collect();
-    assert_eq!((older, page.more), (vec!["first"], true));
-    assert_eq!(page.first_seq, page.items.iter().find(|i| i.role == Role::User).unwrap().seq);
-    let none = core.older(node_id.clone(), "s1".into(), page.first_seq, 1).await.unwrap();
-    assert!(none.items.iter().all(|i| i.role != Role::User) && !none.more, "{none:?}");
+    let page = core.older(&node_id, "s1", shown.seq, 1).await.unwrap();
+    let older: Vec<&str> = page.items.iter().filter(|i| i.is_prompt()).map(|i| i.text.as_str()).collect();
+    assert_eq!(older, ["first"]);
+    let none = core.older(&node_id, "s1", page.after + 1, 1).await.unwrap();
+    assert!(none.items.iter().all(|i| !i.is_prompt()) && none.after == 0, "{none:?}");
 
     // An open session, as the app and the terminal hold one (ADR-0083): a first open shows
     // the stored lines in one piece once the stream is quiet, a prompt sent from here is

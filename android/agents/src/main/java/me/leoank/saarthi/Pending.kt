@@ -91,9 +91,7 @@ fun PendingCard(
  *  here for a session under saarthi run, by the node typing into Claude Code's dialog at its
  *  terminal (item 27); another's is answered at its terminal. */
 @Composable
-fun OpenQuestionCard(model: AgentsModel, s: SessionInfo, questionsJson: String, modifier: Modifier = Modifier, maxBody: Dp = Dp.Unspecified) {
-    val questions = remember(questionsJson) { uniffi.saarthi_core.questionsOf(questionsJson) }
-    if (questions.isEmpty()) return
+fun OpenQuestionCard(model: AgentsModel, s: SessionInfo, questions: List<Question>, modifier: Modifier = Modifier, maxBody: Dp = Dp.Unspecified) {
     Surface(
         modifier.fillMaxWidth(),
         shape = RoundedCornerShape(6.dp),
@@ -111,7 +109,7 @@ fun OpenQuestionCard(model: AgentsModel, s: SessionInfo, questionsJson: String, 
                 Text(" ──", fontFamily = Mono, fontSize = 11.sp, color = Flame.Hot.copy(alpha = 0.6f))
             }
             Text("Claude asks", style = MaterialTheme.typography.titleMedium)
-            if (s.wrapped) {
+            if (s.caps.dialogs) {
                 Text("at its terminal; your answer is typed there", style = MonoMeta, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 QuestionForm(questions, maxBody) { answers -> model.answerQuestion(s, answers) }
             } else {

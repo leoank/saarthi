@@ -148,6 +148,12 @@ async fn again(c: &mut SqliteConnection, n: i64, id: &str, node_id: &str, harnes
     s.counted = !gone && (s.counted || !counted.is_empty());
     batch.put(s);
     batch.close().await?;
+    // For whoever kept what they said.
+    sqlx::query("UPDATE sessions SET reading = reading + 1 WHERE n = ?1 AND ?2")
+        .bind(n)
+        .bind(changed > 0)
+        .execute(&mut *c)
+        .await?;
     // The copies first counted for nobody else are this session's again.
     let was: HashMap<&str, (bool, Option<&str>)> =
         paid.iter().map(|(m, copy, token)| (m.as_str(), (*copy, token.as_deref()))).collect();
@@ -268,8 +274,11 @@ mod tests {
             .execute(&db.pool)
             .await
             .unwrap();
+        let readings = async || (db.reading("p").await.unwrap(), db.reading("f").await.unwrap());
+        assert_eq!(readings().await, (0, 0), "nothing said otherwise so far");
         assert_eq!(run(&db, Some("p")).await.unwrap(), (1, 2));
         assert_eq!(run(&db, Some("f")).await.unwrap(), (1, 0));
+        assert_eq!(readings().await, (1, 1), "what a client kept of either is old: the fork reads its parent's");
         let after = kept(&db).await;
         let differ: Vec<_> = after.iter().filter(|l| !before.contains(l)).collect();
         // The fork's first prompt is its parent's as it was when it was forked.

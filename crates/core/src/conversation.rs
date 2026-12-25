@@ -1,50 +1,131 @@
-//! A session's events as a conversation a person reads: what they asked, what Claude said,
-//! thought and did, and what the daemon knows. What a transcript's line means is the harness's to
-//! say ([`saarthi_harness::claude::facts`]); hooks mostly repeat the transcript and are shown only
-//! where they add something (EXP-20261016-rq1402, EXP-20261017-rwda0a).
+//! What a session's facts come to for a person: its items as clients show them, its usage by model, what
+//! each turn took and cost, and the state it says of itself. A fact is in no harness's words
+//! (`saarthi.event.v2`, ADR-0101), so nothing here is.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
-use saarthi_harness::claude::facts;
-use saarthi_harness::fact::{self, ToolStatus};
-use saarthi_proto::event::v1::{Event, EventSource};
+use saarthi_proto::event::v2::{self, Ended, Event, Reason, Spent, State, fact::Body};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-/// How [`items`] turns events into items. The app keeps the items it has converted on disk
-/// and streams only the events after them, so raise this whenever an event would now become
-/// different items: the app drops a session's cache written under another number and reads
-/// the session again. 2: a compaction's summary is its own item, no longer a prompt. 3: a tool
-/// call's headline is kept whole, no longer cut at 200 characters. 4: an AskUserQuestion's
-/// detail is its questions with their options, as JSON. 5: that JSON is no longer cut at 4,000
-/// characters.
-pub const ITEMS_VERSION: u32 = 5;
+use crate::Question;
 
-#[derive(Debug, Clone, PartialEq, uniffi::Enum)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize, uniffi::Enum)]
 pub enum Role {
+    /// A prompt: the person's, or with a `parent` a subagent's.
+    #[default]
     User,
     Assistant,
     /// Claude's thinking, folded by default.
     Thinking,
-    /// Claude calling a tool: `tool` names it, `text` is the one input a person cares about,
-    /// `detail` the rest worth a look (an edit's diff, a file's content, an agent's prompt).
+    /// A tool's call, with its result once it has one: `tool` names it, `text` is the one input a person
+    /// cares about, `detail` the rest worth a look (an edit's diff, a file's content, an agent's prompt).
     Tool,
-    /// What a tool returned, clipped; `error` when the tool failed.
-    ToolResult,
-    /// Claude Code's own notices: slash commands, compaction, held messages, notifications.
+    /// What a command the person ran printed.
+    Output,
+    /// A notice of the harness's or the node's: slash commands, compaction, background tasks.
     System,
-    /// The summary Claude Code writes for itself when it compacts the conversation (a
-    /// `user` line with `isCompactSummary`, EXP-20261128-rjdjkt): not the person's, folded
-    /// by default.
+    /// The summary a harness writes for itself when it compacts the conversation: not the person's,
+    /// folded by default.
     Compaction,
-    /// Facts only the daemon knows, such as an interrupted turn.
-    Daemon,
-    /// A turn's time and tokens, after Claude's reply: "14 s · 3.2k in · 410 out · $0.01".
+    /// What stopped a turn: an interrupt, a kill, an error with the words of it in `detail`.
+    Stopped,
+    /// A finished turn's time and tokens, after its reply: "14 s · 3.2k in · 410 out · $0.01".
     Turn,
 }
 
-/// Token totals for one model over a session, as the daemon counts them (once per message
-/// id, subagents included), with a cost estimate from [`price`].
-#[derive(Debug, Clone, PartialEq, Default, uniffi::Record)]
+/// What a tool does, whatever its harness calls it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize, uniffi::Enum)]
+pub enum ToolKind {
+    #[default]
+    Other,
+    Shell,
+    Read,
+    Edit,
+    Write,
+    Search,
+    Fetch,
+    Agent,
+    Todo,
+    Ask,
+}
+
+impl ToolKind {
+    /// Whether it changes files, so that its call shows the edit.
+    pub fn edits(self) -> bool {
+        matches!(self, Self::Edit | Self::Write)
+    }
+}
+
+/// What a tool returned, clipped.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, uniffi::Record)]
+pub struct ToolResult {
+    pub text: String,
+    /// The unified diff of the files the call changed, one `=== path` header per file, hunks as `@@`
+    /// lines and ` `, `-`, `+` lines.
+    pub diff: Option<String>,
+    pub error: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, uniffi::Record)]
+pub struct Item {
+    /// What it is known by: said again under it, it is the same item with more to it.
+    pub id: String,
+    /// The event it came with.
+    pub seq: u64,
+    pub time_ms: i64,
+    pub role: Role,
+    /// For a call, what the tool does, which is what a client goes by, and its name to print.
+    pub kind: ToolKind,
+    pub tool: String,
+    pub text: String,
+    /// What a tap reveals, when there is more than the headline.
+    pub detail: Option<String>,
+    /// What a call asks a person.
+    pub questions: Vec<Question>,
+    /// None while the call runs.
+    pub result: Option<ToolResult>,
+    /// The subagent whose item it is; empty for the session's own.
+    pub parent: String,
+}
+
+impl Item {
+    /// Adds what is said of it again: the fields that has, the others staying as they were.
+    pub(crate) fn add(&mut self, said: Item) {
+        self.role = said.role;
+        if !said.tool.is_empty() {
+            (self.tool, self.kind) = (said.tool, said.kind);
+        }
+        if !said.text.is_empty() {
+            self.text = said.text;
+        }
+        if !said.questions.is_empty() {
+            self.questions = said.questions;
+        }
+        if !said.parent.is_empty() {
+            self.parent = said.parent;
+        }
+        self.detail = said.detail.or(self.detail.take());
+        if let Some(r) = said.result {
+            let diff = r.diff.or(self.result.take().and_then(|r| r.diff));
+            self.result = Some(ToolResult { diff, ..r });
+        }
+    }
+
+    /// Whether only what came after a call is known: its result, or how it was made. The call itself is in
+    /// an event before, or on its way.
+    pub(crate) fn unnamed(&self) -> bool {
+        self.role == Role::Tool && self.tool.is_empty()
+    }
+
+    /// Whether it is a prompt that begins a turn of the session's own.
+    pub fn is_prompt(&self) -> bool {
+        self.role == Role::User && self.parent.is_empty()
+    }
+}
+
+/// Token totals for one model over a session, subagents included, with a cost estimate from [`price`].
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, uniffi::Record)]
 pub struct ModelTotals {
     pub model: String,
     pub messages: u64,
@@ -71,37 +152,35 @@ fn price(model: &str) -> Option<[f64; 4]> {
     }
 }
 
-impl ModelTotals {
-    fn from_daemon(model: &str, v: &Value) -> Self {
-        let n = |k: &str| v[k].as_u64().unwrap_or(0);
-        let mut t = ModelTotals {
-            model: model.to_string(),
-            messages: n("messages"),
-            input_tokens: n("input_tokens"),
-            output_tokens: n("output_tokens"),
-            cache_read_tokens: n("cache_read_input_tokens"),
-            cache_write_tokens: n("cache_creation_input_tokens"),
+impl From<Spent> for ModelTotals {
+    fn from(s: Spent) -> Self {
+        Self {
+            model: s.model,
+            messages: s.messages,
+            input_tokens: s.input,
+            output_tokens: s.output,
+            cache_read_tokens: s.cache_read,
+            cache_write_tokens: s.cache_write,
             cost_usd: 0.0,
-        };
-        t.cost_usd = t.cost();
-        t
-    }
-
-    fn cost(&self) -> f64 {
-        match price(&self.model) {
-            Some([i, o, r, w]) => {
-                (self.input_tokens as f64 * i
-                    + self.output_tokens as f64 * o
-                    + self.cache_read_tokens as f64 * r
-                    + self.cache_write_tokens as f64 * w)
-                    / 1e6
-            }
-            None => 0.0,
         }
+        .priced()
+    }
+}
+
+impl ModelTotals {
+    fn priced(mut self) -> Self {
+        self.cost_usd = price(&self.model).map_or(0.0, |[i, o, r, w]| {
+            (self.input_tokens as f64 * i
+                + self.output_tokens as f64 * o
+                + self.cache_read_tokens as f64 * r
+                + self.cache_write_tokens as f64 * w)
+                / 1e6
+        });
+        self
     }
 
     fn minus(&self, before: &ModelTotals) -> ModelTotals {
-        let mut t = ModelTotals {
+        ModelTotals {
             model: self.model.clone(),
             messages: self.messages.saturating_sub(before.messages),
             input_tokens: self.input_tokens.saturating_sub(before.input_tokens),
@@ -109,43 +188,51 @@ impl ModelTotals {
             cache_read_tokens: self.cache_read_tokens.saturating_sub(before.cache_read_tokens),
             cache_write_tokens: self.cache_write_tokens.saturating_sub(before.cache_write_tokens),
             cost_usd: 0.0,
-        };
-        t.cost_usd = t.cost();
-        t
+        }
+        .priced()
     }
 }
 
-/// The daemon's usage totals by model, as a `usage` event's payload carries them.
-pub fn totals(usage_json: &str) -> Vec<ModelTotals> {
-    let v: Value = serde_json::from_str(usage_json).unwrap_or_default();
-    v.as_object().into_iter().flatten().map(|(m, t)| ModelTotals::from_daemon(m, t)).collect()
-}
+type Totals = BTreeMap<String, ModelTotals>;
 
-/// The running state a session's stream needs beyond one event: the daemon's usage
-/// totals, and where the current turn started, so each `turn_duration` line becomes a
-/// `Turn` item with that turn's time and tokens (EXP-20261025-25f8mm).
+/// What the events of a stream add up to, from its [`v2::Before`] on.
 #[derive(Debug, Default)]
 pub struct Conversation {
-    totals: BTreeMap<String, ModelTotals>,
-    turn_start: BTreeMap<String, ModelTotals>,
-    /// Whether `totals` changed since the last time they were taken.
-    changed: bool,
-    /// How full the context was when the node last asked, not yet taken (ADR-0061).
-    context: Option<ContextUsage>,
-    /// The session's queued prompts when the node last reported them, not yet taken.
-    queue: Option<Vec<QueuedPrompt>>,
-    /// The model and effort the session last replied with or was switched to, and what was
-    /// last handed on.
+    totals: Totals,
+    /// The output counted of each message since: it is said with every line the message is written as,
+    /// the largest counting.
+    counted: HashMap<String, u64>,
+    /// The totals when the last turn ended, or where the first stream began: the next turn's tokens count
+    /// from them.
+    settled: Option<Totals>,
+    /// The turn that ended last, and the totals it counted from: an end that came too early is said again.
+    last: Option<(String, Totals)>,
+    /// When each turn began, and the one under way with the output tokens counted before it.
+    began: HashMap<String, i64>,
+    under_way: Option<TurnProgress>,
     model: Option<ModelInUse>,
-    model_sent: Option<ModelInUse>,
-    /// A page that starts partway through the session: its first turn counts from the
-    /// totals the node reported before it, which come first, so the turn starts there.
-    unsettled: bool,
 }
 
-/// The model a session replies with and its reasoning effort, as its transcript says (phase
-/// PHS-20261117-f22kxe item 18): `label` as people say it ("Opus 5.5"), `effort` as Claude
-/// Code writes it (`low` to `max`), empty when not known.
+/// What one event brings, each when it does.
+#[derive(Debug, Default, PartialEq)]
+pub struct Heard {
+    pub items: Vec<Item>,
+    pub usage: Option<Vec<ModelTotals>>,
+    pub context: Option<ContextUsage>,
+    pub queue: Option<Vec<QueuedPrompt>>,
+    pub model: Option<ModelInUse>,
+}
+
+/// How far the turn under way has gone: since when, and the output tokens it has used, when
+/// known (a session opened mid-turn does not know what came before it was opened).
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct TurnProgress {
+    pub since_ms: i64,
+    pub output_tokens: Option<u64>,
+}
+
+/// The model a session replies with and its reasoning effort (phase PHS-20261117-f22kxe item 18):
+/// `label` as people say it ("Opus 5.5"), `effort` as the harness has it, empty when not known.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct ModelInUse {
     pub label: String,
@@ -178,8 +265,8 @@ pub struct QueuedPrompt {
     pub time_ms: i64,
 }
 
-/// How full a spawned session's context is, as Claude Code reports it after a turn: the
-/// tokens in use and the window before it compacts.
+/// How full a session's context is, as its harness says after a turn: the tokens in use and the
+/// window before it compacts.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct ContextUsage {
     pub used_tokens: u64,
@@ -187,135 +274,196 @@ pub struct ContextUsage {
 }
 
 impl Conversation {
-    /// A conversation resumed after a cached part: the totals so far are the start of the
-    /// next turn.
-    pub fn seeded(totals: Vec<ModelTotals>) -> Self {
-        let map: BTreeMap<String, ModelTotals> = totals.into_iter().map(|t| (t.model.clone(), t)).collect();
-        Self {
-            turn_start: map.clone(),
-            totals: map,
-            changed: false,
-            context: None,
-            queue: None,
-            model: None,
-            model_sent: None,
-            unsettled: false,
+    /// Takes the next event.
+    pub fn push(&mut self, e: &Event) -> Heard {
+        let mut out = Heard::default();
+        let bodies = || e.facts.iter().filter_map(|f| f.body.as_ref());
+        let begins = bodies().find_map(|b| if let Body::Before(b) = b { Some(b) } else { None });
+        if let Some(before) = begins {
+            let spent = before.spent.iter().cloned().map(ModelTotals::from);
+            self.totals = spent.map(|t| (t.model.clone(), t)).collect();
+            self.counted.clear();
         }
-    }
-
-    /// A conversation from a page partway through a session (phase PHS-20261117-f22kxe item
-    /// 9): the reports before its first line seed its totals.
-    pub fn paged() -> Self {
-        Self { unsettled: true, ..Self::default() }
-    }
-
-    /// The items one event shows as, with the turn and usage state applied.
-    pub fn push(&mut self, e: &Event) -> Vec<Item> {
-        if self.unsettled && e.source() != EventSource::Daemon {
-            self.unsettled = false;
-            self.turn_start = self.totals.clone();
-        }
-        if e.source() == EventSource::Daemon && e.kind == "context" {
-            let v: Value = serde_json::from_str(&e.payload_json).unwrap_or_default();
-            if let (Some(used), Some(max)) = (v["total_tokens"].as_u64(), v["max_tokens"].as_u64()) {
-                self.context = Some(ContextUsage { used_tokens: used, max_tokens: max });
+        let mut counted = begins.is_some();
+        let model = self.model.clone();
+        for body in bodies() {
+            match body {
+                Body::Item(i) => {
+                    let n = out.items.len();
+                    out.items.push(item(e, i, n));
+                }
+                Body::Usage(u) => {
+                    counted |= self.count(u);
+                    // A subagent may run on another.
+                    if !u.subagent {
+                        self.runs_on(Some(&u.model), Some(&u.effort).filter(|e| !e.is_empty()));
+                    }
+                }
+                Body::State(s) => self.state(s, &mut out),
+                Body::Turn(v2::Turn { id, ended: None }) => {
+                    self.began.insert(id.clone(), e.time_ms);
+                    self.under_way = Some(TurnProgress { since_ms: e.time_ms, output_tokens: Some(self.output()) });
+                }
+                Body::Turn(v2::Turn { id, ended: Some(end) }) => {
+                    let n = out.items.len();
+                    let ended = self.ended(e, id, end);
+                    out.items.push(Item { id: format!("turn-{}", named(id, e, n)), ..ended });
+                    self.under_way = None;
+                }
+                // Who watches the session's requests hears of them there.
+                Body::Request(_) | Body::Closed(_) | Body::Before(_) => {}
             }
-            return Vec::new();
         }
-        if e.source() == EventSource::Daemon && e.kind == "queue" {
-            let v: Value = serde_json::from_str(&e.payload_json).unwrap_or_default();
-            let items = v["items"].as_array().into_iter().flatten();
-            self.queue = Some(
-                items
-                    .map(|q| QueuedPrompt {
-                        id: q["id"].as_str().unwrap_or_default().to_string(),
-                        text: q["text"].as_str().unwrap_or_default().to_string(),
-                        time_ms: q["time_ms"].as_i64().unwrap_or_default(),
-                    })
-                    .collect(),
-            );
-            return Vec::new();
+        if begins.is_some() {
+            self.settled.get_or_insert_with(|| self.totals.clone());
         }
-        if e.source() == EventSource::Daemon && e.kind == "usage" {
-            let v: Value = serde_json::from_str(&e.payload_json).unwrap_or_default();
-            if let Some(map) = v.as_object() {
-                self.totals = map.iter().map(|(m, t)| (m.clone(), ModelTotals::from_daemon(m, t))).collect();
-                self.changed = true;
-            }
-            return Vec::new();
-        }
-        if e.source() == EventSource::Transcript {
-            let v: Value = serde_json::from_str(&e.payload_json).unwrap_or_default();
-            self.note_model(&e.kind, &v);
-            if e.kind == "system" && v["subtype"] == "turn_duration" {
-                let ms = v["durationMs"].as_u64().unwrap_or(0);
-                let spent: Vec<ModelTotals> = self
-                    .totals
-                    .values()
-                    .map(|t| t.minus(self.turn_start.get(&t.model).unwrap_or(&ModelTotals::default())))
-                    .filter(|t| t.messages > 0)
-                    .collect();
-                self.turn_start = self.totals.clone();
-                return vec![Item {
-                    seq: e.seq,
-                    time_ms: facts::written(&v).unwrap_or(e.time_ms),
-                    role: Role::Turn,
-                    tool: String::new(),
-                    text: turn_line(ms, &spent),
-                    detail: None,
-                    diff: None,
-                    error: false,
-                }];
-            }
-            return line_items(e, &v);
-        }
-        items(e)
+        out.usage = counted.then(|| self.totals.values().cloned().collect());
+        out.model = self.model.clone().filter(|_| self.model != model);
+        out
     }
 
-    /// How full the context is, when the node reported it since the last call.
-    pub fn take_context(&mut self) -> Option<ContextUsage> {
-        self.context.take()
+    fn output(&self) -> u64 {
+        self.totals.values().map(|t| t.output_tokens).sum()
     }
 
-    /// Keeps the model and effort a transcript line names.
-    fn note_model(&mut self, kind: &str, line: &Value) {
-        let Some((id, effort)) = facts::model(kind, line) else { return };
-        let current = self.model.take().unwrap_or(ModelInUse { label: String::new(), effort: String::new() });
-        self.model = Some(ModelInUse {
-            label: id.map(|id| model_label(&id)).unwrap_or(current.label),
-            effort: effort.unwrap_or(current.effort),
-        });
+    /// The turn under way, when it was seen to begin.
+    pub fn working(&self) -> Option<TurnProgress> {
+        let t = self.under_way.as_ref()?;
+        let used = t.output_tokens.map(|before| self.output().saturating_sub(before));
+        Some(TurnProgress { since_ms: t.since_ms, output_tokens: used })
     }
 
-    /// The model and effort, when they changed since the last call.
-    pub fn take_model(&mut self) -> Option<ModelInUse> {
-        let now = self.model.clone()?;
-        if self.model_sent.as_ref() == Some(&now) {
-            return None;
+    /// Counts a message; whether the totals changed.
+    fn count(&mut self, u: &v2::Usage) -> bool {
+        let said = self.counted.get(&u.message).copied();
+        if said.is_some_and(|output| u.output <= output) {
+            return false;
         }
-        self.model_sent = Some(now.clone());
-        Some(now)
-    }
-
-    /// The session's queued prompts, when the node reported them since the last call.
-    pub fn take_queue(&mut self) -> Option<Vec<QueuedPrompt>> {
-        self.queue.take()
-    }
-
-    /// The session's totals by model when they changed since the last call.
-    pub fn take_totals(&mut self) -> Option<Vec<ModelTotals>> {
-        if !self.changed {
-            return None;
+        self.counted.insert(u.message.clone(), u.output);
+        let t = self
+            .totals
+            .entry(u.model.clone())
+            .or_insert_with(|| ModelTotals { model: u.model.clone(), ..Default::default() });
+        t.output_tokens += u.output - said.unwrap_or(0);
+        if said.is_none() {
+            t.messages += 1;
+            t.input_tokens += u.input;
+            t.cache_read_tokens += u.cache_read;
+            t.cache_write_tokens += u.cache_write;
         }
-        self.changed = false;
-        Some(self.totals.values().cloned().collect())
+        *t = std::mem::take(t).priced();
+        true
+    }
+
+    fn state(&mut self, s: &State, out: &mut Heard) {
+        self.runs_on(s.model.as_ref(), s.effort.as_ref());
+        if let Some(c) = &s.context {
+            out.context = Some(ContextUsage { used_tokens: c.used, max_tokens: c.max });
+        }
+        if let Some(q) = &s.queue {
+            let queued = q.items.iter();
+            let queued = queued.map(|q| QueuedPrompt { id: q.id.clone(), text: q.text.clone(), time_ms: q.time_ms });
+            out.queue = Some(queued.collect());
+        }
+    }
+
+    fn runs_on(&mut self, model: Option<&String>, effort: Option<&String>) {
+        if model.is_none() && effort.is_none() {
+            return;
+        }
+        let now = self.model.get_or_insert_with(|| ModelInUse { label: String::new(), effort: String::new() });
+        if let Some(id) = model {
+            now.label = model_label(id);
+        }
+        if let Some(effort) = effort {
+            now.effort.clone_from(effort);
+        }
+    }
+
+    /// How a turn ended, as the item that says so: a finished one's time and tokens, or what stopped it.
+    fn ended(&mut self, e: &Event, id: &str, end: &Ended) -> Item {
+        let from = match self.last.take_if(|(last, _)| last == id) {
+            Some((_, from)) => from,
+            None => self.settled.take().unwrap_or_default(),
+        };
+        let none = ModelTotals::default();
+        let spent = self.totals.values().map(|t| t.minus(from.get(&t.model).unwrap_or(&none)));
+        let spent: Vec<ModelTotals> = spent.filter(|t| t.messages > 0 || t.output_tokens > 0).collect();
+        self.settled = Some(self.totals.clone());
+        self.last = Some((id.to_string(), from));
+        let took = end.duration_ms.or_else(|| Some((e.time_ms - self.began.get(id)?).max(0) as u64));
+        let (role, text, detail) = match end.reason() {
+            Reason::Done | Reason::Unspecified => (Role::Turn, turn_line(took, &spent), None),
+            Reason::Interrupted => (Role::Stopped, "Interrupted".into(), None),
+            Reason::Killed => (Role::Stopped, "Killed".into(), None),
+            Reason::Ended => (Role::Stopped, "The session ended".into(), None),
+            Reason::Error => (Role::Stopped, "Failed".into(), Some(end.error.clone()).filter(|e| !e.is_empty())),
+        };
+        Item { seq: e.seq, time_ms: e.time_ms, role, text, detail, ..Default::default() }
+    }
+}
+
+/// An id, or for what was said without one a name from its place.
+fn named(id: &str, e: &Event, n: usize) -> String {
+    if id.is_empty() { format!("{}#{n}", e.seq) } else { id.to_string() }
+}
+
+fn item(e: &Event, i: &v2::Item, n: usize) -> Item {
+    let role = match i.role() {
+        v2::Role::User => Role::User,
+        v2::Role::Assistant => Role::Assistant,
+        v2::Role::Thinking => Role::Thinking,
+        v2::Role::Tool => Role::Tool,
+        v2::Role::Notice | v2::Role::Unspecified => Role::System,
+        v2::Role::Summary => Role::Compaction,
+        v2::Role::Output => Role::Output,
+    };
+    let said = Item {
+        id: named(&i.id, e, n),
+        seq: e.seq,
+        time_ms: e.time_ms,
+        role,
+        text: i.text.clone(),
+        parent: i.parent.clone(),
+        ..Default::default()
+    };
+    let Some(t) = &i.tool else { return said };
+    let kind = match t.kind() {
+        v2::ToolKind::Unspecified => ToolKind::Other,
+        v2::ToolKind::Shell => ToolKind::Shell,
+        v2::ToolKind::Read => ToolKind::Read,
+        v2::ToolKind::Edit => ToolKind::Edit,
+        v2::ToolKind::Write => ToolKind::Write,
+        v2::ToolKind::Search => ToolKind::Search,
+        v2::ToolKind::Fetch => ToolKind::Fetch,
+        v2::ToolKind::Agent => ToolKind::Agent,
+        v2::ToolKind::Todo => ToolKind::Todo,
+        v2::ToolKind::Ask => ToolKind::Ask,
+    };
+    let over = t.status() != v2::ToolStatus::Unspecified || t.output.is_some();
+    let result = over.then(|| ToolResult {
+        text: t.output.clone().unwrap_or_default(),
+        diff: t.diff.clone(),
+        error: t.status() == v2::ToolStatus::Failed,
+    });
+    let questions = t.questions.iter().map(question).collect();
+    Item { kind, tool: t.name.clone(), text: t.input.clone(), detail: t.detail.clone(), questions, result, ..said }
+}
+
+fn question(q: &v2::Question) -> Question {
+    Question {
+        question: q.text.clone(),
+        header: q.header.clone(),
+        multi_select: q.multi,
+        options: q.options.iter().map(|o| o.label.clone()).collect(),
+        descriptions: q.options.iter().map(|o| o.description.clone()).collect(),
     }
 }
 
 /// "14 s · 22 in · 410 out · 48k cached · $0.01", with the words `/cost` uses: "in" is
 /// uncached input only; the cached context is its own figure.
-fn turn_line(ms: u64, spent: &[ModelTotals]) -> String {
-    let mut parts = vec![duration(ms)];
+fn turn_line(took: Option<u64>, spent: &[ModelTotals]) -> String {
+    let mut parts = vec![took.map_or_else(|| "Done".to_string(), duration)];
     let input: u64 = spent.iter().map(|t| t.input_tokens).sum();
     let output: u64 = spent.iter().map(|t| t.output_tokens).sum();
     let cached: u64 = spent.iter().map(|t| t.cache_read_tokens + t.cache_write_tokens).sum();
@@ -365,74 +513,6 @@ pub fn dollars(usd: f64) -> String {
     if usd < 0.01 { format!("${usd:.3}") } else { format!("${usd:.2}") }
 }
 
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
-pub struct Item {
-    pub seq: u64,
-    pub time_ms: i64,
-    pub role: Role,
-    /// The tool's short name for a `Tool` item; empty otherwise.
-    pub tool: String,
-    pub text: String,
-    /// What a tap reveals, when there is more than the headline.
-    pub detail: Option<String>,
-    /// For a tool result: the unified diff of the files the call changed, as Claude Code
-    /// computes it (`toolUseResult.bashEditDiff` for Bash, `structuredPatch` for an edit),
-    /// one `=== path` header per file, hunks as `@@` lines and ` `, `-`, `+` lines.
-    pub diff: Option<String>,
-    pub error: bool,
-}
-
-/// The items one event shows as; most events show as none or one.
-pub fn items(e: &Event) -> Vec<Item> {
-    let v: Value = serde_json::from_str(&e.payload_json).unwrap_or_default();
-    match (e.source(), e.kind.as_str()) {
-        (EventSource::Transcript, _) => line_items(e, &v),
-        (EventSource::Hook, "Notification") => {
-            // A permission prompt shows as the pending card and an idle prompt as the
-            // session's state; the other notifications (auth, elicitation) are news.
-            let routine = matches!(v["notification_type"].as_str(), Some("permission_prompt" | "idle_prompt"));
-            let news = v["message"].as_str().filter(|_| !routine);
-            news.map(|m| said(e, e.time_ms, Role::System, m.to_string())).into_iter().collect()
-        }
-        (EventSource::Daemon, "interrupted") => vec![said(e, e.time_ms, Role::Daemon, "Interrupted".into())],
-        (EventSource::Daemon, "killed") => vec![said(e, e.time_ms, Role::Daemon, "Killed".into())],
-        _ => Vec::new(),
-    }
-}
-
-fn said(e: &Event, time_ms: i64, role: Role, text: String) -> Item {
-    Item { seq: e.seq, time_ms, role, tool: String::new(), text, detail: None, diff: None, error: false }
-}
-
-/// The items of a transcript's line, a call and its result apart as the rows want them. The time is when
-/// Claude Code wrote it; the event's is when the node read it, which after a restart is late.
-fn line_items(e: &Event, line: &Value) -> Vec<Item> {
-    let time_ms = facts::written(line).unwrap_or(e.time_ms);
-    let item = |i: fact::Item| {
-        let role = match i.role {
-            fact::Role::User => Role::User,
-            fact::Role::Assistant => Role::Assistant,
-            fact::Role::Thinking => Role::Thinking,
-            fact::Role::Tool => Role::Tool,
-            fact::Role::Notice => Role::System,
-            fact::Role::Summary => Role::Compaction,
-            fact::Role::Output => Role::ToolResult,
-        };
-        match i.tool {
-            None => said(e, time_ms, role, i.text),
-            Some(t) if t.status == ToolStatus::Running => {
-                Item { tool: t.name, detail: t.detail, ..said(e, time_ms, role, t.input) }
-            }
-            Some(t) => Item {
-                diff: t.diff,
-                error: t.status == ToolStatus::Failed,
-                ..said(e, time_ms, Role::ToolResult, t.output.unwrap_or_default())
-            },
-        }
-    };
-    facts::items(&e.kind, &e.line_id, line).into_iter().map(item).collect()
-}
-
 /// The answers in an AskUserQuestion's result, as Claude Code writes them: `User has
 /// answered your questions: "question"="answer", "question"="answer". ...`; (question,
 /// answer) pairs, an answer of several picks joined by ", ".
@@ -471,152 +551,134 @@ pub fn key_input(input: &Value) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use saarthi_proto::event::v2::{Before, Context, Fact, Queue, Queued, Turn, Usage};
 
-    fn event(source: EventSource, kind: &str, payload: Value) -> Event {
-        Event {
-            seq: 7,
-            time_ms: 1,
-            source: source.into(),
-            kind: kind.into(),
-            payload_json: payload.to_string(),
-            ..Default::default()
-        }
+    fn event(seq: u64, facts: Vec<Body>) -> Event {
+        let facts = facts.into_iter().map(|body| Fact { body: Some(body) }).collect();
+        Event { seq, time_ms: seq as i64 * 1000, facts, ..Default::default() }
     }
 
-    fn user(content: Value) -> Event {
-        event(EventSource::Transcript, "user", serde_json::json!({"message": {"role": "user", "content": content}}))
+    fn began(id: &str) -> Body {
+        Body::Turn(Turn { id: id.into(), ended: None })
     }
 
-    fn shown(e: Event) -> Vec<(Role, String)> {
-        items(&e).into_iter().map(|i| (i.role, i.text)).collect()
+    fn ended(id: &str, reason: Reason, more: Ended) -> Body {
+        Body::Turn(Turn { id: id.into(), ended: Some(Ended { reason: reason.into(), ..more }) })
     }
 
-    #[test]
-    fn an_item_is_timed_by_when_claude_code_wrote_it() {
-        let mut e = event(
-            EventSource::Transcript,
-            "assistant",
-            serde_json::json!({"timestamp": "2026-10-25T10:59:10.637Z", "message": {"content": [{"type": "text", "text": "hi"}]}}),
-        );
-        e.time_ms = 9;
-        assert_eq!(items(&e)[0].time_ms, 1_792_925_950_637);
-        // A line without one keeps the time the node read it.
-        let mut e = event(
-            EventSource::Transcript,
-            "assistant",
-            serde_json::json!({"message": {"content": [{"type": "text", "text": "hi"}]}}),
-        );
-        e.time_ms = 9;
-        assert_eq!(items(&e)[0].time_ms, 9);
+    fn usage(message: &str, input: u64, output: u64) -> Body {
+        let model = "claude-haiku-4-5".into();
+        Body::Usage(Usage { message: message.into(), model, input, output, cache_read: 1000, ..Default::default() })
     }
 
-    /// A call as it shows: its short name, its one line and its detail.
-    fn tool_use(block: &Value) -> (String, String, Option<String>) {
-        let mut block = block.clone();
-        block["type"] = "tool_use".into();
-        let line = serde_json::json!({"message": {"content": [block]}});
-        let i = items(&event(EventSource::Transcript, "assistant", line)).remove(0);
-        (i.tool, i.text, i.detail)
+    fn one(heard: Heard) -> (Role, String, Option<String>) {
+        let [i] = &heard.items[..] else { panic!("{heard:?}") };
+        (i.role, i.text.clone(), i.detail.clone())
     }
 
     #[test]
-    fn transcript_lines_become_a_conversation() {
-        assert_eq!(shown(user("run the tests".into())), [(Role::User, "run the tests".into())]);
-        let assistant = event(
-            EventSource::Transcript,
-            "assistant",
-            serde_json::json!({"message": {"content": [
-                {"type": "thinking", "thinking": "hm"},
-                {"type": "text", "text": "Running them."},
-                {"type": "tool_use", "name": "Bash", "input": {"command": "cargo test", "description": "Run the suite"}}]}}),
-        );
-        let items = items(&assistant);
-        assert_eq!(items[0].role, Role::Thinking);
-        assert_eq!(items[1].text, "Running them.");
-        assert_eq!(
-            (items[2].role.clone(), items[2].tool.as_str(), items[2].text.as_str()),
-            (Role::Tool, "Bash", "cargo test")
-        );
-        assert_eq!(items[2].detail.as_deref(), Some("Run the suite"));
-        let heredoc = tool_use(
-            &serde_json::json!({"name": "Bash", "input": {"command": "cat > a.txt <<'EOF'\nalpha\nbeta\nEOF", "description": "Write a.txt"}}),
-        );
-        assert_eq!(heredoc.1, "cat > a.txt <<'EOF'");
-        assert_eq!(heredoc.2.as_deref(), Some("cat > a.txt <<'EOF'\nalpha\nbeta\nEOF"));
-        // Edits and scripts are kept whole well past other details, for the full-screen view.
-        let long = "line\n".repeat(2000);
-        let script =
-            tool_use(&serde_json::json!({"name": "Bash", "input": {"command": format!("cat > a <<'EOF'\n{long}EOF")}}));
-        assert!(script.2.unwrap().ends_with("line\nEOF"));
-        let write = tool_use(&serde_json::json!({"name": "Write", "input": {"file_path": "a", "content": long}}));
-        assert_eq!(write.2.unwrap().lines().count(), 2000);
-        let other = tool_use(&serde_json::json!({"name": "Agent", "input": {"description": "d", "prompt": long}}));
-        assert_eq!(other.2.unwrap().chars().count(), 4001);
-        // a long one-line command is kept whole
-        let long = format!("git commit -m \"{}\"", "x".repeat(600));
-        let (_, headline, _) = tool_use(&serde_json::json!({"name": "Bash", "input": {"command": long.clone()}}));
-        assert_eq!(headline, long);
-        let result = user(serde_json::json!([{"type": "tool_result", "content": "x".repeat(5000), "is_error": true}]));
-        let r = super::items(&result);
-        assert_eq!(r[0].role, Role::ToolResult);
-        assert!(r[0].error);
-        assert_eq!(r[0].text.chars().count(), 4001);
+    fn a_turn_has_its_time_and_the_tokens_of_its_messages_each_counted_once() {
+        let mut c = Conversation::default();
+        c.push(&event(1, vec![began("a"), usage("m1", 2000, 5)]));
+        // The message goes on for another line, with its last count.
+        let totals = c.push(&event(2, vec![usage("m1", 2000, 400)])).usage.unwrap();
+        assert_eq!((totals[0].messages, totals[0].input_tokens, totals[0].output_tokens), (1, 2000, 400));
+        assert!((totals[0].cost_usd - (2000.0 * 1.0 + 400.0 * 5.0 + 1000.0 * 0.1) / 1e6).abs() < 1e-9);
+        assert_eq!(c.push(&event(3, vec![usage("m1", 2000, 400)])).usage, None, "said again");
+        assert_eq!(c.working(), Some(TurnProgress { since_ms: 1000, output_tokens: Some(400) }));
+        let done = |ms| Ended { duration_ms: ms, ..Default::default() };
+        let line = one(c.push(&event(9, vec![ended("a", Reason::Done, done(Some(14_200)))])));
+        assert_eq!(line, (Role::Turn, "14.2 s · 2.0k in · 400 out · 1.0k cached · $0.004".into(), None));
+        assert_eq!(c.working(), None);
+        // The next counts only what it added, and is timed by its events when nothing says how long it took.
+        c.push(&event(10, vec![began("b")]));
+        c.push(&event(11, vec![usage("m2", 500, 50)]));
+        let early = c.push(&event(12, vec![ended("b", Reason::Done, done(None))]));
+        assert_eq!(early.items[0].id, "turn-b");
+        assert_eq!(one(early).1, "2.0 s · 500 in · 50 out · 1.0k cached · $0.001");
+        // Said again, as the first word came too early, it is the same item with all of the turn.
+        c.push(&event(13, vec![usage("m2", 500, 150)]));
+        let sure = c.push(&event(14, vec![ended("b", Reason::Done, done(Some(3000)))]));
+        assert_eq!(sure.items[0].id, "turn-b");
+        assert_eq!(one(sure).1, "3.0 s · 500 in · 150 out · 1.0k cached · $0.001");
     }
 
     #[test]
-    fn a_result_carries_the_diff_of_the_files_the_call_changed() {
-        let bash = event(
-            EventSource::Transcript,
-            "user",
-            serde_json::json!({"message": {"role": "user", "content": [{"type": "tool_result", "content": "ok"}]},
-                "toolUseResult": {"stdout": "ok", "bashEditDiff": {"changedFiles": ["/w/a.rs"], "moreFiles": 1,
-                    "files": [{"filePath": "/w/a.rs", "hunks": [{"oldStart": 3, "oldLines": 2, "newStart": 3, "newLines": 2,
-                        "lines": [" fn main() {", "-    old();", "+    new();"]}]}]}}}),
-        );
-        let r = items(&bash);
-        assert_eq!(
-            r[0].diff.as_deref(),
-            Some("=== /w/a.rs\n@@ -3,2 +3,2 @@\n fn main() {\n-    old();\n+    new();\n… 1 more files")
-        );
-        let edit = event(
-            EventSource::Transcript,
-            "user",
-            serde_json::json!({"message": {"role": "user", "content": [{"type": "tool_result", "content": "The file has been updated"}]},
-                "toolUseResult": {"filePath": "/w/b.nix", "structuredPatch": [{"oldStart": 1, "oldLines": 1, "newStart": 1, "newLines": 1,
-                    "lines": ["-x", "+y"]}]}}),
-        );
-        assert_eq!(items(&edit)[0].diff.as_deref(), Some("=== /w/b.nix\n@@ -1,1 +1,1 @@\n-x\n+y"));
-        let plain = event(
-            EventSource::Transcript,
-            "user",
-            serde_json::json!({"message": {"role": "user", "content": [{"type": "tool_result", "content": "ok"}]},
-                "toolUseResult": {"stdout": "ok"}}),
-        );
-        assert!(items(&plain)[0].diff.is_none());
+    fn what_stopped_a_turn_is_said_with_its_error() {
+        let mut c = Conversation::default();
+        let mut stopped = |reason, error: &str| {
+            let end = ended("t", reason, Ended { error: error.into(), ..Default::default() });
+            one(c.push(&event(5, vec![end])))
+        };
+        assert_eq!(stopped(Reason::Interrupted, ""), (Role::Stopped, "Interrupted".into(), None));
+        assert_eq!(stopped(Reason::Killed, ""), (Role::Stopped, "Killed".into(), None));
+        assert_eq!(stopped(Reason::Ended, ""), (Role::Stopped, "The session ended".into(), None));
+        let failed = stopped(Reason::Error, "API Error: 529 Overloaded");
+        assert_eq!(failed, (Role::Stopped, "Failed".into(), Some("API Error: 529 Overloaded".into())));
+    }
+
+    /// A stream that begins midway has what came before in its first event, and one that goes on after a
+    /// break has it again: neither loses the turn under way nor counts a message twice.
+    #[test]
+    fn a_stream_begins_with_what_came_before_it() {
+        let spent = Spent { model: "claude-haiku-4-5".into(), messages: 7, output: 1000, ..Default::default() };
+        let before = |seq, more: Vec<Body>| {
+            let before = Body::Before(Before { spent: vec![spent.clone()], reading: 0 });
+            event(seq, [vec![before], more].concat())
+        };
+        let mut c = Conversation::default();
+        let heard = c.push(&before(20, vec![usage("m8", 10, 60)]));
+        let total = &heard.usage.unwrap()[0];
+        assert_eq!((total.messages, total.output_tokens), (8, 1060));
+        assert!(heard.items.is_empty());
+        c.push(&event(21, vec![began("a"), usage("m8", 10, 60), usage("m9", 10, 40)]));
+        // The link went, and came back.
+        c.push(&before(21, vec![usage("m8", 10, 60), usage("m9", 10, 40)]));
+        assert_eq!(c.working().unwrap().output_tokens, Some(40));
+        let end = ended("a", Reason::Done, Ended { duration_ms: Some(1000), ..Default::default() });
+        assert_eq!(one(c.push(&event(22, vec![end]))).1, "1.0 s · 10 in · 40 out · 1.0k cached · $0.000");
     }
 
     #[test]
-    fn tool_calls_name_what_matters() {
-        let call = |name: &str, input: Value| tool_use(&serde_json::json!({"name": name, "input": input}));
-        // every question with its options (item 25), and the answers read back
-        let (_, headline, detail) = call(
-            "AskUserQuestion",
-            serde_json::json!({"questions": [
-            {"header": "Principal", "question": "Who decides?", "multiSelect": false, "options": [{"label": "This machine", "description": "per backend"}, {"label": "Machine + user"}]},
-            {"question": "Which backends?", "multiSelect": true, "options": [{"label": "tailnet"}, {"label": "iroh"}]}]}),
-        );
-        assert_eq!(headline, "Who decides?");
-        let qs = crate::lists::questions_of(detail.as_deref().unwrap());
-        assert_eq!(
-            (qs.len(), qs[0].header.as_str(), qs[0].options.len(), qs[1].multi_select),
-            (2, "Principal", 2, true)
-        );
-        // however long, as one cut short is no JSON (it was at 4,000 characters)
-        let options: Vec<Value> =
-            (0..4).map(|n| serde_json::json!({"label": format!("{n}"), "description": "d".repeat(1500)})).collect();
-        let (.., detail) =
-            call("AskUserQuestion", serde_json::json!({"questions": [{"question": "Which?", "options": options}]}));
-        assert_eq!(crate::lists::questions_of(detail.as_deref().unwrap())[0].options.len(), 4);
+    fn the_model_the_context_and_the_queue_are_said_when_they_change() {
+        assert_eq!(model_label("claude-opus-5-5"), "Opus 5.5");
+        assert_eq!(model_label("claude-haiku-4-5-20251001"), "Haiku 4.5");
+        assert_eq!(model_label("claude-sonnet-5-5[1m]"), "Sonnet 5.5");
+        assert_eq!(model_label("gpt-x"), "gpt-x");
+        let mut c = Conversation::default();
+        let replied = |message: &str, model: &str, effort: &str, subagent| {
+            Body::Usage(Usage {
+                message: message.into(),
+                model: model.into(),
+                effort: effort.into(),
+                subagent,
+                ..Default::default()
+            })
+        };
+        let in_use = |label: &str, effort: &str| Some(ModelInUse { label: label.into(), effort: effort.into() });
+        let mut say = |b: Body| c.push(&event(1, vec![b]));
+        assert_eq!(say(replied("1", "claude-opus-5-5", "high", false)).model, in_use("Opus 5.5", "high"));
+        assert_eq!(say(replied("2", "claude-opus-5-5", "high", false)).model, None, "unchanged");
+        assert_eq!(say(replied("3", "claude-haiku-4-5", "", true)).model, None, "a subagent's own");
+        // Switched, before a reply says so.
+        let to = State { model: Some("Sonnet 5.5".into()), ..Default::default() };
+        assert_eq!(say(Body::State(to)).model, in_use("Sonnet 5.5", "high"));
+        let to = State { effort: Some("low".into()), ..Default::default() };
+        assert_eq!(say(Body::State(to)).model, in_use("Sonnet 5.5", "low"));
+
+        let context = Context { used: 16804, max: 1_000_000, percentage: 2.0 };
+        let heard = say(Body::State(State { context: Some(context), ..Default::default() }));
+        assert_eq!(heard.context, Some(ContextUsage { used_tokens: 16804, max_tokens: 1_000_000 }));
+        assert_eq!(heard.queue, None);
+        let queue = |items| Body::State(State { queue: Some(Queue { items }), ..Default::default() });
+        let q = Queued { id: "q1".into(), text: "then this".into(), time_ms: 5 };
+        let held = QueuedPrompt { id: "q1".into(), text: "then this".into(), time_ms: 5 };
+        assert_eq!(say(queue(vec![q])).queue, Some(vec![held]));
+        assert_eq!(say(queue(vec![])).queue, Some(vec![]), "the whole of it");
+    }
+
+    #[test]
+    fn a_question_s_answers_are_read_back() {
         assert_eq!(
             question_answers(
                 r#"User has answered your questions: "Who decides?"="This machine", "Which backends?"="tailnet, iroh". You can now continue."#
@@ -626,218 +688,5 @@ mod tests {
                 ("Which backends?".to_string(), "tailnet, iroh".to_string())
             ]
         );
-        assert_eq!(
-            call("Edit", serde_json::json!({"file_path": "a.rs", "old_string": "x\nz", "new_string": "y"})),
-            ("Edit".into(), "a.rs".into(), Some("- x\n- z\n+ y".into()))
-        );
-        assert_eq!(
-            call("WebSearch", serde_json::json!({"query": "tsnet android", "mode": "standard"})).1,
-            "tsnet android"
-        );
-        assert_eq!(call("Grep", serde_json::json!({"pattern": "fn main", "path": "src"})).1, "fn main in src");
-        let mcp = call("mcp__plugin_x_playwright__browser_navigate", serde_json::json!({"url": "http://h"}));
-        assert_eq!((mcp.0.as_str(), mcp.1.as_str()), ("browser_navigate", "http://h"));
-        let todo = call(
-            "TodoWrite",
-            serde_json::json!({"todos": [{"content": "a", "status": "completed"}, {"content": "b", "status": "pending"}]}),
-        );
-        assert_eq!((todo.1.as_str(), todo.2.as_deref()), ("2 todos", Some("[x] a\n[ ] b")));
-        let unknown = call("Frob", serde_json::json!({"n": 3, "what": "thing"}));
-        assert_eq!(unknown.1, "thing");
-        assert!(unknown.2.is_some());
-    }
-
-    #[test]
-    fn what_claude_code_writes_into_user_lines_is_made_readable() {
-        let peer = "Another Claude session sent a message:\nReply with just the word osprey.\n\nThis came from another Claude session \u{2014} not typed by your user.";
-        assert_eq!(shown(user(peer.into())), [(Role::User, "Reply with just the word osprey.".into())]);
-        let note = "<task-notification>\n<task-id>a0</task-id>\n<status>completed</status>\n<summary>Agent \"Verify hooks\" finished</summary>\n<result>…</result>\n</task-notification>";
-        assert_eq!(
-            shown(user(note.into())),
-            [(Role::System, "Background task: Agent \"Verify hooks\" finished".into())]
-        );
-        let cmd = "<command-name>/model</command-name>\n            <command-message>model</command-message>\n            <command-args>haiku</command-args>";
-        assert_eq!(shown(user(cmd.into())), [(Role::System, "/model haiku".into())]);
-        let prompted = "<command-message>yajna:project</command-message>\n<command-name>/yajna:project</command-name>\n<command-args>green tea steeping</command-args>";
-        assert_eq!(shown(user(prompted.into())), [(Role::User, "/yajna:project green tea steeping".into())]);
-        assert!(shown(user("<local-command-stdout>(no content)</local-command-stdout>".into())).is_empty());
-        assert_eq!(
-            shown(user("<local-command-stdout>\u{1b}[2mCompacted\u{1b}[22m</local-command-stdout>".into())),
-            [(Role::ToolResult, "Compacted".into())]
-        );
-        assert!(shown(user("<local-command-caveat>The command below…</local-command-caveat>".into())).is_empty());
-        assert_eq!(shown(user("<bash-input>pwd</bash-input>".into())), [(Role::User, "! pwd".into())]);
-        assert_eq!(
-            shown(user("<bash-stdout>/tmp</bash-stdout><bash-stderr></bash-stderr>".into())),
-            [(Role::ToolResult, "/tmp".into())]
-        );
-        assert_eq!(
-            shown(user(serde_json::json!([{"type": "text", "text": "[Request interrupted by user]"}]))),
-            [(Role::System, "Interrupted".into())]
-        );
-        assert_eq!(
-            shown(user("fix it\n<system-reminder>be careful</system-reminder>".into())),
-            [(Role::User, "fix it".into())]
-        );
-        let meta = event(
-            EventSource::Transcript,
-            "user",
-            serde_json::json!({"isMeta": true, "message": {"role": "user", "content": [{"type": "text", "text": "Base directory for this skill: /x"}]}}),
-        );
-        assert!(shown(meta).is_empty());
-        let image = user(
-            serde_json::json!([{"type": "tool_result", "content": [{"type": "image", "source": {"data": "AAAA"}}, {"type": "text", "text": "ok"}]}]),
-        );
-        assert_eq!(shown(image), [(Role::ToolResult, "[image]\nok".into())]);
-    }
-
-    #[test]
-    fn turns_get_their_time_and_tokens_from_usage_and_turn_duration() {
-        let mut c = Conversation::default();
-        let usage = |seq: u64, input: u64, output: u64| Event {
-            seq,
-            payload_json: serde_json::json!({"claude-haiku-4-5": {"messages": seq, "input_tokens": input,
-                "output_tokens": output, "cache_read_input_tokens": 1000, "cache_creation_input_tokens": 0}})
-            .to_string(),
-            ..event(EventSource::Daemon, "usage", serde_json::json!({}))
-        };
-        assert!(c.push(&usage(1, 2000, 400)).is_empty());
-        let totals = c.take_totals().unwrap();
-        assert_eq!((totals[0].input_tokens, totals[0].output_tokens), (2000, 400));
-        assert!((totals[0].cost_usd - (2000.0 * 1.0 + 400.0 * 5.0 + 1000.0 * 0.1) / 1e6).abs() < 1e-9);
-        assert!(c.take_totals().is_none(), "unchanged since");
-        let context = Event {
-            payload_json: r#"{"total_tokens":16804,"max_tokens":1000000,"percentage":2.0}"#.into(),
-            ..event(EventSource::Daemon, "context", serde_json::json!({}))
-        };
-        assert!(c.push(&context).is_empty());
-        assert_eq!(c.take_context(), Some(ContextUsage { used_tokens: 16804, max_tokens: 1_000_000 }));
-        assert_eq!(c.take_context(), None);
-        let turn = c.push(&Event {
-            seq: 2,
-            ..event(
-                EventSource::Transcript,
-                "system",
-                serde_json::json!({"subtype": "turn_duration", "durationMs": 14_200}),
-            )
-        });
-        assert_eq!(turn[0].role, Role::Turn);
-        assert_eq!(turn[0].text, "14.2 s · 2.0k in · 400 out · 1.0k cached · $0.004");
-        // The next turn counts only what it added.
-        c.push(&usage(3, 2500, 450));
-        let turn = c.push(&Event {
-            seq: 4,
-            ..event(
-                EventSource::Transcript,
-                "system",
-                serde_json::json!({"subtype": "turn_duration", "durationMs": 900}),
-            )
-        });
-        assert_eq!(turn[0].text, "900 ms · 500 in · 50 out · $0.001");
-    }
-
-    #[test]
-    fn the_model_and_effort_come_from_replies_and_switches() {
-        assert_eq!(model_label("claude-opus-5-5"), "Opus 5.5");
-        assert_eq!(model_label("claude-haiku-4-5-20251001"), "Haiku 4.5");
-        assert_eq!(model_label("claude-sonnet-5-5[1m]"), "Sonnet 5.5");
-        assert_eq!(model_label("gpt-x"), "gpt-x");
-        let mut c = Conversation::default();
-        let line = |kind: &str, v: serde_json::Value| Event {
-            payload_json: v.to_string(),
-            ..event(EventSource::Transcript, kind, serde_json::json!({}))
-        };
-        c.push(&line("assistant", serde_json::json!({"type": "assistant", "effort": "high", "message": {"model": "claude-opus-5-5", "content": []}})));
-        assert_eq!(c.take_model(), Some(ModelInUse { label: "Opus 5.5".into(), effort: "high".into() }));
-        assert_eq!(c.take_model(), None, "unchanged since");
-        // A `/model` answer comes before the next reply; an `/effort` one keeps the model.
-        c.push(&line("user", serde_json::json!({"type": "user", "message": {"content": "<local-command-stdout>Set model to Sonnet 5.5 and saved as your default</local-command-stdout>"}})));
-        assert_eq!(c.take_model().unwrap().label, "Sonnet 5.5");
-        // As `set_model` in a headless session writes it.
-        c.push(&line("user", serde_json::json!({"type": "user", "message": {"content": "<local-command-stdout>Set model to `haiku (claude-haiku-5-5)`</local-command-stdout>"}})));
-        assert_eq!(c.take_model().unwrap().label, "Haiku 5.5");
-        c.push(&line("user", serde_json::json!({"type": "user", "message": {"content": "<local-command-stdout>Set model to Sonnet 5.5 and saved as your default</local-command-stdout>"}})));
-        c.take_model();
-        c.push(&line("system", serde_json::json!({"type": "system", "content": "<local-command-stdout>Set effort level to low: this session only</local-command-stdout>"})));
-        assert_eq!(c.take_model(), Some(ModelInUse { label: "Sonnet 5.5".into(), effort: "low".into() }));
-        // Another session's words quoted in a tool's result are not this one's switch.
-        let quoted = "<local-command-stdout>Set model to Opus 5.5 and saved as your default</local-command-stdout>";
-        let result = serde_json::json!([{"type": "tool_result", "tool_use_id": "t", "content": quoted}]);
-        c.push(&line("user", serde_json::json!({"type": "user", "message": {"content": result}})));
-        assert_eq!(c.take_model(), None);
-        // A synthetic reply (an error) names no model.
-        c.push(&line(
-            "assistant",
-            serde_json::json!({"type": "assistant", "message": {"model": "<synthetic>", "content": []}}),
-        ));
-        assert_eq!(c.take_model(), None);
-    }
-
-    #[test]
-    fn the_nodes_queue_report_is_the_whole_queue() {
-        let mut c = Conversation::default();
-        let report = |items: serde_json::Value| Event {
-            payload_json: serde_json::json!({ "items": items }).to_string(),
-            ..event(EventSource::Daemon, "queue", serde_json::json!({}))
-        };
-        assert!(c.push(&report(serde_json::json!([{"id": "q1", "text": "then this", "time_ms": 5}]))).is_empty());
-        assert_eq!(c.take_queue(), Some(vec![QueuedPrompt { id: "q1".into(), text: "then this".into(), time_ms: 5 }]));
-        assert_eq!(c.take_queue(), None);
-        c.push(&report(serde_json::json!([])));
-        assert_eq!(c.take_queue(), Some(vec![]));
-    }
-
-    #[test]
-    fn hooks_and_bookkeeping_show_only_where_they_add_something() {
-        let pre = event(EventSource::Hook, "PreToolUse", serde_json::json!({"tool_name": "Bash"}));
-        assert!(shown(pre).is_empty());
-        let note = event(
-            EventSource::Hook,
-            "Notification",
-            serde_json::json!({"message": "Claude needs your permission to use Bash", "notification_type": "permission_prompt"}),
-        );
-        assert!(shown(note).is_empty());
-        let auth = event(
-            EventSource::Hook,
-            "Notification",
-            serde_json::json!({"message": "Logged in", "notification_type": "auth_success"}),
-        );
-        assert_eq!(shown(auth)[0].0, Role::System);
-        let usage = event(EventSource::Daemon, "usage", serde_json::json!({}));
-        assert!(shown(usage).is_empty());
-        let interrupted = event(EventSource::Daemon, "interrupted", serde_json::json!({}));
-        assert_eq!(shown(interrupted), [(Role::Daemon, "Interrupted".into())]);
-        let duration =
-            event(EventSource::Transcript, "system", serde_json::json!({"subtype": "turn_duration", "durationMs": 5}));
-        assert!(shown(duration).is_empty());
-        let slash = event(
-            EventSource::Transcript,
-            "system",
-            serde_json::json!({"subtype": "local_command", "content": "<command-name>/context</command-name>\n<command-args></command-args>"}),
-        );
-        assert_eq!(shown(slash), [(Role::System, "/context".into())]);
-        let compact = event(
-            EventSource::Transcript,
-            "system",
-            serde_json::json!({"subtype": "compact_boundary", "content": "Conversation compacted"}),
-        );
-        assert_eq!(shown(compact), [(Role::System, "Conversation compacted".into())]);
-        // The summary after it is Claude Code's, not a prompt (EXP-20261128-rjdjkt).
-        let summary = event(
-            EventSource::Transcript,
-            "user",
-            serde_json::json!({"isCompactSummary": true, "isVisibleInTranscriptOnly": true,
-                               "message": {"role": "user", "content": "This session is being continued from a previous conversation.\n"}}),
-        );
-        assert_eq!(
-            shown(summary),
-            [(Role::Compaction, "This session is being continued from a previous conversation.".into())]
-        );
-        let away = event(
-            EventSource::Transcript,
-            "system",
-            serde_json::json!({"subtype": "away_summary", "content": "Planning…"}),
-        );
-        assert!(shown(away).is_empty());
     }
 }

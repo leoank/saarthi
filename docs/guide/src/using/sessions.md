@@ -97,7 +97,9 @@ Tap a session to open it. The conversation reads loosely like the terminal:
   of lines (or the error's first line) until you tap it;
 - an edit shows its diff, a long command its script: the first lines under the call, and
   the whole thing full screen when you tap *N more lines*;
-- notices from Claude Code and from saarthi (interrupted, killed, a slash command) as small
+- a turn that was interrupted or killed, and one the API refused, with its words, in red at the turn's
+  end;
+- notices from Claude Code and from saarthi (a slash command, a compaction) as small
   captions;
 - a compaction as the caption *Conversation compacted* and, folded under it, the summary
   Claude Code wrote for itself to carry on with, tapped to read; both stay in view when the

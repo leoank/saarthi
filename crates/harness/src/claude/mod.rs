@@ -71,10 +71,13 @@ impl Harness for Claude {
             stop_task: true,
             suggestions: true,
             windows: true,
+            dialogs: false,
         };
         match origin {
             Origin::Spawned => all,
-            Origin::Wrapped => Caps { modes: names(&keys::CYCLE), stop_task: false, windows: false, ..all },
+            Origin::Wrapped => {
+                Caps { modes: names(&keys::CYCLE), stop_task: false, windows: false, dialogs: true, ..all }
+            }
             Origin::Bare => Caps {
                 interrupt: false,
                 modes: Vec::new(),

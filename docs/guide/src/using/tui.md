@@ -89,7 +89,8 @@ lines of its output under it (an edit's diff at once), a question Claude asked
 for an answer*, a task list (TodoWrite) as ☒ done, ◼ under way and ☐ to do, a subagent's
 task with the first lines of its report, thinking as `✻ Thinking…`, and each
 finished turn folded under a line such as *✻ Worked for 2m 36s · 2 edits · 3 reads*,
-keeping its last reply in view. While Claude works, *✻ Working… (2m 14s · ↓ 3.4k tokens)*
+keeping its last reply in view. What stopped a turn is in red at its end: *INTERRUPTED*, *KILLED*,
+or *FAILED* with the API's words under it. While Claude works, *✻ Working… (2m 14s · ↓ 3.4k tokens)*
 under the last row says how long the turn has run and the tokens it has written. It follows the session live and stays at the end while you
 do; move up and it stays where you are. A reply taller than the window scrolls line by line.
 
@@ -181,6 +182,7 @@ status line still says what was sent.
 | | Ctrl-P, Ctrl-N | your previous or next prompt |
 | | Ctrl-C | interrupt Claude's turn (a terminal session needs `saarthi run`) |
 | | Ctrl-X | end the session, after a `y` |
+| | (what cannot be done) | a key for something the session does not take from here, such as an interrupt, another mode or another model for a plain `claude`, says so |
 | | Ctrl-O | switch the model it replies with (↑↓: a line's newest, or any model its account can use) and its thinking effort (←→: those the model takes, of low, medium, high, xhigh, max) |
 | | Ctrl-T | move it to another of the hub's accounts, from its next request, without a restart |
 | | Ctrl-F | fork it onto a machine, this or another, in a directory there, with its paths moved and its project memory |

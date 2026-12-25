@@ -1,6 +1,5 @@
 // Types shared by the node service and the control service. Times are milliseconds since
-// the Unix epoch. Payloads that come from the harness (hook input, transcript lines, tool
-// input) travel as the JSON the harness wrote, unparsed; the hub stores them as such.
+// the Unix epoch. What a session does is in `saarthi.event.v2`.
 syntax = "proto3";
 
 package saarthi.event.v1;
@@ -96,27 +95,6 @@ enum SessionStatus {
   SESSION_STATUS_UNSPECIFIED = 0;
   SESSION_STATUS_IDLE = 1;
   SESSION_STATUS_BUSY = 2;
-}
-
-enum EventSource {
-  EVENT_SOURCE_UNSPECIFIED = 0;
-  EVENT_SOURCE_HOOK = 1;        // kind is the hook_event_name, payload the hook input
-  EVENT_SOURCE_TRANSCRIPT = 2;  // kind is the line's type, payload the JSONL line
-  EVENT_SOURCE_DAEMON = 3;      // facts only the daemon knows, such as an interrupted turn
-}
-
-message Event {
-  string session_id = 1;
-  uint64 seq = 2;               // per node, strictly increasing across restarts; acks and replay use it
-  int64 time_ms = 3;
-  EventSource source = 4;
-  string kind = 5;
-  string payload_json = 6;
-  // What the event records, when that has an id of its own: a transcript line's uuid, or
-  // "usage:<message id>" for the usage a message adds. The hub stores one event per node,
-  // session and line_id, so a node that re-reads its transcripts after a restart adds
-  // nothing (EXP-20261019-ayya0c). Empty for events without one, such as hooks.
-  string line_id = 7;
 }
 
 enum PendingKind {
