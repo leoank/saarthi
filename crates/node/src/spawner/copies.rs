@@ -372,7 +372,7 @@ impl Spawner {
 
     /// How `dir` stands now. A session in a sandbox can write the configuration of the repository it is in,
     /// so nothing that runs what that names is asked of git there.
-    async fn standing(&self, dir: &Path, sandboxed: bool) -> Standing {
+    pub(super) async fn standing(&self, dir: &Path, sandboxed: bool) -> Standing {
         let mut out = Vec::new();
         // Through the login shell, as a session is started: the node itself may have no git.
         let git = tokio::process::Command::new(&self.shell)

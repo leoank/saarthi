@@ -1151,6 +1151,34 @@ echo closed >> LOG
         }
     }
 
+    /// What a fork is told of a directory. In a sandboxed session's nothing is run that its repository's
+    /// configuration names: here a filter, which git runs to see whether a file changed.
+    #[tokio::test]
+    async fn how_a_directory_stands_is_what_git_says_and_a_sandboxed_one_runs_nothing_of_its_own() {
+        let f = fixture();
+        let (repo, ran) = (f.root.join("repo"), f.root.join("ran"));
+        assert_eq!(f.spawner.standing(&repo, false).await.changed, None, "no repository");
+        let git = |args: &[&str]| {
+            let who = ["-c", "user.name=x", "-c", "user.email=x@x", "-c", "commit.gpgsign=false"];
+            let done = std::process::Command::new("git").current_dir(&repo).args(who).args(args).output().unwrap();
+            assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
+            String::from_utf8_lossy(&done.stdout).trim().to_string()
+        };
+        git(&["init", "-q", "-b", "trunk"]);
+        std::fs::write(repo.join("a"), "a").unwrap();
+        git(&["add", "a"]);
+        git(&["commit", "-qm", "a"]);
+        assert_eq!(f.spawner.standing(&repo, false).await.changed, Some(0));
+        std::fs::write(repo.join(".gitattributes"), "a filter=f\n").unwrap();
+        git(&["config", "filter.f.clean", &format!("touch '{}'; cat", ran.display())]);
+        std::fs::write(repo.join("a"), "b").unwrap();
+        let boxed = f.spawner.standing(&repo, true).await;
+        assert_eq!((boxed.branch.as_str(), boxed.changed, ran.exists()), ("trunk", None, false));
+        let now = f.spawner.standing(&repo, false).await;
+        assert_eq!((now.commit, now.changed), (git(&["rev-parse", "--short", "HEAD"]), Some(2)));
+        assert!(ran.exists(), "which counting the changes does run");
+    }
+
     /// A transcript that names only another directory than the one it is filed under is resumed
     /// where it is.
     #[tokio::test]
