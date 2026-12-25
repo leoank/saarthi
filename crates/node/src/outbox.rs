@@ -420,7 +420,12 @@ impl Outbox {
 
     /// What is said of a session with no record behind it.
     pub async fn said(&self, session: &str, facts: Vec<Fact>) {
-        self.arrival(session, now_ms(), facts, None, None).await;
+        self.said_at(session, facts, now_ms()).await;
+    }
+
+    /// The same of what happened at `time_ms`, and is read later.
+    pub async fn said_at(&self, session: &str, facts: Vec<Fact>, time_ms: i64) {
+        self.arrival(session, time_ms, facts, None, None).await;
     }
 
     /// A record of the harness's with what was read from it, written at `time_ms`. For a line, where it

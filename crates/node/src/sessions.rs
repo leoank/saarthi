@@ -1286,7 +1286,8 @@ mod tests {
             let file = PathBuf::from(&s.transcript_path);
             std::fs::create_dir_all(file.parent().unwrap()).unwrap();
             let mut file = std::fs::File::create(file).unwrap();
-            let at = |ms: i64| jiff::Timestamp::from_millisecond(now_ms() + ms).unwrap().to_string();
+            let wrote = now_ms();
+            let at = |ms: i64| jiff::Timestamp::from_millisecond(wrote + ms).unwrap().to_string();
             for (n, line) in [
                 serde_json::json!({"type": "user", "promptId": "p", "message": {"content": "go"}}),
                 serde_json::json!({"type": "assistant", "message": {"id": "m", "stop_reason": "end_turn",
@@ -1297,22 +1298,23 @@ mod tests {
             .enumerate()
             {
                 let mut line = line;
-                (line["uuid"], line["timestamp"]) = (format!("u{n}").into(), at(n as i64).into());
+                (line["uuid"], line["timestamp"]) = (format!("u{n}").into(), at(n as i64 * 1_000).into());
                 writeln!(file, "{line}").unwrap();
             }
             let ended = async {
                 loop {
                     if let Some(Body::Event(a)) = rx.recv().await.unwrap().body {
-                        for f in a.event.unwrap().facts {
+                        let event = a.event.unwrap();
+                        for f in event.facts {
                             if let Some(Fact::Turn(v2::Turn { ended: Some(e), .. })) = f.body {
-                                return (e.reason(), e.reply, e.duration_ms);
+                                return (e.reason(), e.reply, e.duration_ms, event.time_ms - wrote);
                             }
                         }
                     }
                 }
             };
             let ended = tokio::time::timeout(Duration::from_secs(5), ended).await.expect("its lines end it");
-            assert_eq!(ended, (v2::Reason::Done, "did it".into(), Some(9)), "by the registry: {registry}");
+            assert_eq!(ended, (v2::Reason::Done, "did it".into(), Some(9), 2_000), "by the registry: {registry}");
         }
     }
 

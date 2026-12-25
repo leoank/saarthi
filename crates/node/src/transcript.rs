@@ -372,7 +372,7 @@ impl Tailer {
         for t in said {
             if t.at_ms >= if news { self.state.began.min(self.state.since) } else { self.state.since } {
                 let turn = wire::turn(&t, &self.state.last);
-                self.outbox.said(&self.session_id, vec![wire::fact(Said::Turn(turn))]).await;
+                self.outbox.said_at(&self.session_id, vec![wire::fact(Said::Turn(turn))], t.at_ms).await;
             }
         }
     }
