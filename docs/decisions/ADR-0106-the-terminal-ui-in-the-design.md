@@ -1,4 +1,4 @@
-# ADR-0105: The TUI has the design in its cells, on the terminal's own ground unless a theme is asked for, and asks the terminal what it can draw
+# ADR-0106: The TUI has the design in its cells, on the terminal's own ground unless a theme is asked for, and asks the terminal what it can draw
 
 Status: proposed
 Date: 2026-12-25
@@ -26,7 +26,7 @@ is chosen, a rule, three steps of text) over the generated `tokens.rs`. No scree
 then weight, dimness and the signs carry it all.
 
 **3. The terminal is asked once, before the first drawing:** its ground, whether OSC 66 moves the cursor as it should, and last
-`CSI c`, which every terminal answers. That answer, or 200 ms, ends it. The Hindi is drawn only where the cursor moved. Nothing is
+`CSI c`, which every terminal answers. That answer, or a second, ends it, and an answer that comes later still is not taken for keys. The Hindi is drawn only where the cursor moved. Nothing is
 guessed from a terminal's name.
 
 **4. Where it is chosen:** `theme` and `hindi` in `ctl.toml`, and `SAARTHI_THEME` and `SAARTHI_HINDI` over them for a try. `saarthi
@@ -40,6 +40,6 @@ ctl` reads the same file and is not changed by them. There is no settings page i
 
 ## Consequences
 - A quiet ink of dusk can be under 4.5 to 1 on a ground lighter than dusk's. A theme asked for is within its limits always.
-- A terminal that answers nothing costs 200 ms at the start.
+- A terminal that answers nothing costs a second at the start.
 - An older `saarthi` refuses a `ctl.toml` with the new keys (`deny_unknown_fields`), so they are to be set once every `saarthi` on the
   machine is new.
