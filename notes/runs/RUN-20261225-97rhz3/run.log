@@ -1,0 +1,209 @@
+warning: use of deprecated function `rustls::crypto::ring::default_provider`: no support for post-quantum algorithms
+   --> /home/ank/exp-b4/src/crates/hub/src/admin/mod.rs:884:97
+    |
+884 |     let mut config = rustls::ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+    |                                                                                                 ^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+bcd5914f292a0d9d
+$ saarthi-hub migrate-v1 v1.db v2.db
+         7  tables the old file lacks
+      3683  turns
+    255477  lines
+     43449  reports of usage, which the lines add up to
+      8769  hooks kept whole
+     74062  hooks whose body the lines have or nothing reads
+       695  other reports of the node's
+       365  files before an edit, which no line has
+       222  requests
+    302577  events
+       306  sessions
+        15  forks that now read their first lines from their parent
+      5721  lines of those, stored once now
+       306  titles and directories to search
+   2073666  health samples, those of the last seven days
+took 78386 ms
+v1.db 3324821504
+v2.db 2115899392
+== compared
+$ moved-again compare v1.db v2.db was.txt
+== counts
+  Stops, old: 2806
+  forks that inherit: 15
+  items a fork shows now and did not: 0
+  items gone as meant: the API's error: 91
+  items gone as meant: the interrupt's marker: 43
+  items, new: 115313
+  items, old: 115313
+  lines searched, new: 17299
+  lines searched, old: 18959
+  messages counted, new: 41647
+  messages counted, old: 41647
+  prompts asked after: 3505
+  prompts counted as asked, new: 2871
+  prompts counted, old: 3123
+  prompts of other sessions, new: 68
+  questions whose options left the detail: 233
+  replies after a turn's end and before the next turn: 0
+  requests: 222
+  sessions: 306
+  sessions in History, new: 194
+  sessions in History, old: 194
+  shown: how a turn ended: 3682
+  turns finished, new: 3520
+  turns whose tokens are compared: 2796
+== differ, of 306 sessions
+  History's list: 0
+  History's tokens: 3
+  Stops and their replies, in order: 0
+  items: 0
+  items: a fork that lost one: 0
+  requests, and how each closed: 0
+  rows of activity: 0
+  rows of answer_accounts: 0
+  rows of calls: 0
+  rows of nodes: 0
+  rows of session_accounts: 0
+  rows of usage_alerts: 0
+  shown: calls: 0
+  shown: calls with their result: 0
+  shown: items that are no calls: 0
+  the last reply: 1
+  turn ends: 54
+  usage counted: 0
+== the differences, by kind
+  a last reply: a subagent's before: 1
+  a prompt counted now: <bash-input>: 6
+  a prompt counted now: <command-message>: 4
+  a prompt counted now: another session's message: 68
+  a prompt no longer counted: a compaction's summary: 161
+  a prompt no longer counted: a fork's copy: 101
+  a prompt's turn: ended before, error now: 48
+  a prompt's turn: ended before, interrupted now: 15
+  a prompt's turn: ended before, stopped now: 1
+  a prompt's turn: stopped before, error now: 46
+  a prompt's turn: stopped before, interrupted now: 49
+  a session's tokens, a fork's: +8 messages, +5247 output: 1
+  a session's tokens: +0 messages, +149181 output: 1
+  a session's tokens: +0 messages, +4431 output: 1
+  a turn's tokens: fewer messages now (-154 messages); the running gap after it is 0 messages: 2
+  a turn's tokens: fewer messages now (-54 messages); the running gap after it is 0 messages: 1
+  a turn's tokens: fewer messages now (-990 messages); the running gap after it is 0 messages: 1
+  a turn's tokens: more messages now (+154 messages); the running gap after it is 154 messages: 2
+  a turn's tokens: more messages now (+54 messages); the running gap after it is 54 messages: 1
+  a turn's tokens: more messages now (+990 messages); the running gap after it is 990 messages: 1
+  a turn's tokens: the same messages, other output (+0 messages); the running gap after it is 0 messages: 10
+  searched before and not now: <bash-stdout>: 6
+  searched before and not now: <command-name>: 63
+  searched before and not now: <local-command-stdout>: 57
+  searched before and not now: <task-notification>: 732
+  searched before and not now: plain text: 91
+  searched before and not now: the interrupt's marker: 43
+  searched now and not before: a line marked for the model alone: 68
+took 27154 ms
+== read again
+$ saarthi-hub reindex v2.db
+212 sessions read again, 0 events say something else now
+took 15931 ms
+$ saarthi-hub set-aside v2.db
+took 13 ms
+== thinned, every session that ended over 14 days before the last
+$ moved-again thin thin.db 14
+180 sessions thinned, 70698 events dropped
+took 66012 ms
+$ saarthi-hub migrate-v1 thin.db thin2.db
+         7  tables the old file lacks
+      2900  turns
+    209205  lines
+     34593  reports of usage, which the lines add up to
+       618  other reports of the node's
+       222  requests
+    251897  events
+       306  sessions
+     60437  hooks whose body the lines have or nothing reads
+      6902  hooks kept whole
+       292  files before an edit, which no line has
+        15  forks that now read their first lines from their parent
+       228  lines of those, stored once now
+      8912  answers counted of lines that are gone, carried over
+        77  sessions whose token totals are the node's last word, their lines gone
+       589  prompts counted of lines that are gone, carried over
+        76  sessions that retention thinned
+       306  titles and directories to search
+   2073666  health samples, those of the last seven days
+took 66057 ms
+$ moved-again compare thin.db thin2.db was.txt
+== counts
+  Stops, old: 2231
+  forks that inherit: 15
+  items a fork shows now and did not: 0
+  items gone as meant: the API's error: 77
+  items gone as meant: the interrupt's marker: 37
+  items, new: 92251
+  items, old: 92251
+  lines searched, new: 14258
+  lines searched, old: 15021
+  messages counted, new: 41647
+  messages counted, old: 41647
+  prompts asked after: 2774
+  prompts counted as asked, new: 2994
+  prompts counted, old: 3123
+  prompts of other sessions, new: 67
+  questions whose options left the detail: 165
+  replies after a turn's end and before the next turn: 0
+  requests: 222
+  sessions: 306
+  sessions in History, new: 194
+  sessions in History, old: 194
+  shown: how a turn ended: 2899
+  turns finished, new: 2687
+  turns whose tokens are compared: 2022
+== differ, of 306 sessions
+  History's list: 0
+  History's tokens: 3
+  Stops and their replies, in order: 0
+  items: 0
+  items: a fork that lost one: 0
+  requests, and how each closed: 0
+  rows of activity: 0
+  rows of answer_accounts: 0
+  rows of calls: 0
+  rows of nodes: 0
+  rows of session_accounts: 0
+  rows of usage_alerts: 0
+  shown: calls: 0
+  shown: calls with their result: 0
+  shown: items that are no calls: 0
+  the last reply: 1
+  turn ends: 38
+  usage counted: 0
+== the differences, by kind
+  a last reply: a subagent's before: 1
+  a prompt counted now: <bash-input>: 5
+  a prompt counted now: <command-message>: 4
+  a prompt counted now: another session's message: 67
+  a prompt no longer counted: a compaction's summary: 123
+  a prompt no longer counted: a fork's copy: 15
+  a prompt's turn: ended before, error now: 40
+  a prompt's turn: ended before, interrupted now: 10
+  a prompt's turn: ended before, stopped now: 1
+  a prompt's turn: stopped before, error now: 43
+  a prompt's turn: stopped before, interrupted now: 40
+  a session's tokens, a fork's: +8 messages, +5247 output: 1
+  a session's tokens: +0 messages, +149181 output: 1
+  a session's tokens: +0 messages, +4431 output: 1
+  a turn's tokens: fewer messages now (-154 messages); the running gap after it is 0 messages: 2
+  a turn's tokens: fewer messages now (-990 messages); the running gap after it is 0 messages: 1
+  a turn's tokens: more messages now (+154 messages); the running gap after it is 154 messages: 2
+  a turn's tokens: more messages now (+990 messages); the running gap after it is 990 messages: 1
+  a turn's tokens: the same messages, other output (+0 messages); the running gap after it is 0 messages: 10
+  searched before and not now: <bash-stdout>: 5
+  searched before and not now: <command-name>: 59
+  searched before and not now: <local-command-stdout>: 53
+  searched before and not now: <task-notification>: 570
+  searched before and not now: plain text: 77
+  searched before and not now: the interrupt's marker: 37
+  searched now and not before: a line marked for the model alone: 67
+took 15559 ms
+bcd5914f292a0d9d
