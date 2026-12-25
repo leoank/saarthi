@@ -31,6 +31,9 @@ subprojects {
             add("implementation", "androidx.lifecycle:lifecycle-viewmodel-compose:2.9.2")
             add("implementation", "androidx.lifecycle:lifecycle-runtime-compose:2.9.2")
             add("implementation", "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+            add("testImplementation", "junit:junit:4.13.2")
+            // Android's own is a stub in a test on the JVM.
+            add("testImplementation", "org.json:json:20240303")
         }
     }
 }

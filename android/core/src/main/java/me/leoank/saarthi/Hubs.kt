@@ -6,10 +6,6 @@ import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
-import org.json.JSONArray
-import org.json.JSONObject
-import uniffi.saarthi_core.Hub
-import uniffi.saarthi_core.TailnetLogin
 import java.io.File
 import java.security.KeyStore
 import java.util.UUID
@@ -17,6 +13,10 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import org.json.JSONArray
+import org.json.JSONObject
+import uniffi.saarthi_core.Hub
+import uniffi.saarthi_core.TailnetLogin
 
 /** One hub the phone can connect to. With a tailnet auth key the app reaches it through an
  *  identity of its own on the hub's tailnet (ADR-0016); without one, over the phone's own
@@ -74,10 +74,44 @@ data class HubProfile(
     }
 }
 
-/** The hubs and the active one, in the app's preferences. The active hub's address and
- *  token are mirrored under the keys the app used before it had a list. A phone with only
- *  those keys gets them as its one hub. Tailnet keys are stored encrypted under a key in
- *  the Android Keystore, which never leaves it. */
+/** The hubs as they are stored: tokens and tailnet keys sealed. */
+internal object HubsJson {
+    fun write(hubs: List<HubProfile>, seal: (String) -> String): String {
+        val arr = JSONArray()
+        for (h in hubs) {
+            val o = JSONObject().put("id", h.id).put("name", h.name).put("address", h.address)
+            // A phone whose Keystore will not seal keeps its hubs all the same.
+            runCatching { seal(h.token) }.onSuccess { o.put("token_sealed", it) }.onFailure { o.put("token", h.token) }
+            if (h.viaTailnet) {
+                o.put("tailnet_key", seal(h.tailnetKey)).put("tailnet_host", h.tailnetHost).put("tailnet_epoch", h.tailnetEpoch)
+            }
+            arr.put(o)
+        }
+        return arr.toString()
+    }
+
+    /** The hubs, and whether a token of them stands there in plain text, as it did before 0.30. */
+    fun read(json: String, open: (String) -> String): Pair<List<HubProfile>, Boolean> {
+        val arr = JSONArray(json)
+        var plain = false
+        val hubs = (0 until arr.length()).map { k ->
+            val o = arr.getJSONObject(k)
+            val sealed = o.optString("token_sealed")
+            if (sealed.isEmpty()) plain = true
+            HubProfile(
+                o.getString("id"), o.optString("name"), o.getString("address"), if (sealed.isEmpty()) o.getString("token") else open(sealed),
+                tailnetKey = o.optString("tailnet_key").takeIf { it.isNotEmpty() }?.let(open).orEmpty(),
+                tailnetHost = o.optString("tailnet_host"),
+                tailnetEpoch = o.optLong("tailnet_epoch"),
+            )
+        }
+        return hubs to plain
+    }
+}
+
+/** The hubs and the active one, in the app's preferences. Client tokens and tailnet keys are stored
+ *  encrypted under a key in the Android Keystore, which never leaves it. What an earlier app left in plain
+ *  text, a token in the list or the one hub it knew before it had a list, is sealed as it is first read. */
 class HubStore(private val prefs: SharedPreferences) {
     fun load(): List<HubProfile> {
         val json = prefs.getString(HUBS, null)
@@ -89,18 +123,9 @@ class HubStore(private val prefs: SharedPreferences) {
             save(listOf(only), only.id)
             return listOf(only)
         }
-        return runCatching {
-            val arr = JSONArray(json)
-            (0 until arr.length()).map { k ->
-                val o = arr.getJSONObject(k)
-                HubProfile(
-                    o.getString("id"), o.optString("name"), o.getString("address"), o.getString("token"),
-                    tailnetKey = o.optString("tailnet_key").takeIf { it.isNotEmpty() }?.let { Sealed.open(it) }.orEmpty(),
-                    tailnetHost = o.optString("tailnet_host"),
-                    tailnetEpoch = o.optLong("tailnet_epoch"),
-                )
-            }
-        }.getOrDefault(emptyList())
+        val (hubs, plain) = runCatching { HubsJson.read(json, Sealed::open) }.getOrDefault(emptyList<HubProfile>() to false)
+        if (plain || prefs.contains(TOKEN)) save(hubs, active(hubs))
+        return hubs
     }
 
     /** The active hub, as the notification actions find it. */
@@ -110,20 +135,12 @@ class HubStore(private val prefs: SharedPreferences) {
         prefs.getString(ACTIVE, null)?.takeIf { id -> hubs.any { it.id == id } } ?: hubs.firstOrNull()?.id
 
     fun save(hubs: List<HubProfile>, active: String?) {
-        val arr = JSONArray()
-        for (h in hubs) {
-            val o = JSONObject().put("id", h.id).put("name", h.name).put("address", h.address).put("token", h.token)
-            if (h.viaTailnet) {
-                o.put("tailnet_key", Sealed.seal(h.tailnetKey)).put("tailnet_host", h.tailnetHost).put("tailnet_epoch", h.tailnetEpoch)
-            }
-            arr.put(o)
-        }
-        val current = hubs.firstOrNull { it.id == active }
         prefs.edit()
-            .putString(HUBS, arr.toString())
-            .putString(ACTIVE, current?.id)
-            .putString(ADDRESS, current?.address)
-            .putString(TOKEN, current?.token)
+            .putString(HUBS, HubsJson.write(hubs, Sealed::seal))
+            .putString(ACTIVE, hubs.firstOrNull { it.id == active }?.id)
+            // Where the app had them before it had a list, in plain text.
+            .remove(ADDRESS)
+            .remove(TOKEN)
             .apply()
     }
 
