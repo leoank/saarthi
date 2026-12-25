@@ -39,7 +39,6 @@ fn main() {
     let authors = v["authors"].as_array().unwrap().iter().map(|a| (a["at"].as_u64().unwrap(), author(a))).collect();
     let source = restore::Source { file: PathBuf::from(s(&v, "file")), authors };
     let notice = restore::Notice {
-        id: s(&v, "notice_id"),
         at: s(&v, "at"),
         text: fork::notice(&standing(&v["was"]), &standing(&v["is"])),
     };

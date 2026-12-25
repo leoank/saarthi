@@ -39,12 +39,12 @@ def fork_to(name, parts, was, to, until):
         authors.append(author(p, pcwd, psid, len(text.encode()), to))
         text += "".join(l + "\n" for l in lines)
     open(f"{d}/hub", "w").write(text)
-    notice = new_id()
-    job = {"file": f"{d}/hub", "authors": authors, "out": f"{d}/fork.jsonl", "until": until, "notice_id": notice,
+    job = {"file": f"{d}/hub", "authors": authors, "out": f"{d}/fork.jsonl", "until": until,
            "at": time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime()), "was": was, "is": standing(to, cwd),
            "to": {"session": sid, "cwd": cwd, "home": to.home, "config": to.cfg, "project": cwd}}
     said = subprocess.run([WRITTEN], input=json.dumps(job), capture_output=True, text=True, check=True).stdout
     made = open(f"{d}/fork.jsonl").read()
+    notice = json.loads(made.splitlines()[-1])["uuid"]
     path = to.transcript(cwd, sid)
     to.put(path, made)
     r = to.turn(cwd, "--resume", sid, Q)
