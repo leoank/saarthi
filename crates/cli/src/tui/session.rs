@@ -794,6 +794,7 @@ pub fn draw(
     o: &OpenedSession,
     session: Option<&Session>,
     waiting: &[&PendingRequest],
+    unfiled: bool,
     now_ms: i64,
 ) {
     let width = area.width.saturating_sub(2) as usize;
@@ -819,6 +820,10 @@ pub fn draw(
         );
     }
     queued.truncate(4);
+    // Asked in a line, and not while the box asks something.
+    if unfiled && waiting.is_empty() {
+        queued.push(Line::from("  no project yet · ctrl-g files it").dim());
+    }
     let [title, body, held, boxed, keys] = ratatui::layout::Layout::vertical([
         ratatui::layout::Constraint::Length(1),
         ratatui::layout::Constraint::Min(1),

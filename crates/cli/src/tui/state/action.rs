@@ -39,6 +39,7 @@ pub enum Action {
         model: String,
         mode: String,
         token: Option<String>,
+        project: String,
     },
     /// Open a session full screen, and close it.
     Open {
@@ -87,6 +88,11 @@ pub enum Action {
         session: String,
         set: Vec<(String, String)>,
         remove: Vec<String>,
+    },
+    /// Files sessions under a project; an empty one takes it off.
+    SetProject {
+        sessions: Vec<(String, String)>,
+        project: String,
     },
     /// The Stats tab's numbers, as it is set.
     StatsLoad,

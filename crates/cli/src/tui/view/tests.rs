@@ -316,3 +316,21 @@ fn an_open_session_shows_its_conversation_folded_with_the_cursor_on_the_last_row
     let screen = shown(&s, Some(&o), 100, 30);
     assert!(screen.contains("⏺ Ran cargo test") && screen.contains("⎿  ok"), "{screen}");
 }
+
+#[test]
+fn a_session_with_no_project_says_so_and_the_box_asks_which() {
+    let mut s = sample();
+    s.key(Key::Down);
+    let screen = text(&s, 110, 30);
+    assert!(screen.contains("no project: P") && screen.contains("none yet · P files it"), "{screen}");
+    s.projects.known = vec!["atlas".into()];
+    s.key(Key::Char('P'));
+    let screen = text(&s, 110, 30);
+    for want in ["Which project is this session of?", "new, as its folder is called", "  atlas", "esc leaves it"] {
+        assert!(screen.contains(want), "{want:?} missing from\n{screen}");
+    }
+    s.key(Key::Esc);
+    s.key(Key::Char('n'));
+    let screen = text(&s, 110, 30);
+    assert!(screen.contains("Project  (none)"), "{screen}");
+}

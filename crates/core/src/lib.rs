@@ -12,6 +12,7 @@ pub mod lists;
 pub mod markdown;
 pub mod models;
 pub mod opened;
+pub mod projects;
 pub mod rows;
 mod streams;
 mod tailnet;

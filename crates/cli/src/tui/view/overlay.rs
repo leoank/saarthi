@@ -117,6 +117,7 @@ pub(super) fn overlay(f: &mut Frame, s: &State, now_ms: i64) {
             );
         }
         Mode::Filter { field, history, pick } => filter_overlay(f, s, *field, *history, pick.as_ref()),
+        Mode::Project { sessions, query, at } => project_overlay(f, s, sessions, query, *at),
         Mode::DefaultAccount { node, at } => {
             let lines: Vec<Line> = s
                 .default_choices()
@@ -224,6 +225,37 @@ fn filter_overlay(f: &mut Frame, s: &State, field: usize, history: bool, pick: O
     }
     let h = lines.len() as u16 + 2;
     popup(f, if history { "Show past sessions" } else { "Show sessions" }, lines, 72, h);
+}
+
+/// What to file sessions under.
+fn project_overlay(f: &mut Frame, s: &State, sessions: &[(String, String)], query: &str, at: usize) {
+    let rows = s.project_rows(sessions, query);
+    let mut lines = vec![Line::from(vec![Span::raw("  ").dim(), Span::raw(format!("{query}▏"))]), Line::from("")];
+    let start = at.saturating_sub(crate::tui::state::PICK_ROWS - 1);
+    for (k, row) in rows.iter().enumerate().skip(start).take(crate::tui::state::PICK_ROWS) {
+        let name = if row.name.is_empty() { "no project" } else { &row.name };
+        let mut spans = vec![Span::raw(if k == at { "▸ " } else { "  " }), Span::raw(name.to_string())];
+        if !row.note.is_empty() {
+            spans.push(Span::raw(format!("  {}", row.note)).dim());
+        }
+        let line = Line::from(spans);
+        lines.push(if k == at { line.fg(ACCENT).bold() } else { line });
+    }
+    let after = rows.len().saturating_sub(start + crate::tui::state::PICK_ROWS);
+    if after > 0 {
+        lines.push(Line::from(format!("  … {after} more: type to narrow")).dim());
+    }
+    if rows.is_empty() {
+        lines.push(Line::from("  type a project's name").dim());
+    }
+    lines.push(Line::from(""));
+    lines.push(Line::from("type to find one or to name a new one · ⏎ files it · esc leaves it").dim());
+    let title = match sessions.len() {
+        1 => "Which project is this session of?".to_string(),
+        n => format!("Which project are these {n} sessions of?"),
+    };
+    let h = lines.len() as u16 + 2;
+    popup(f, &title, lines, 72, h);
 }
 
 /// Lines being selected to copy.

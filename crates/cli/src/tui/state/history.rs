@@ -28,6 +28,8 @@ pub struct History {
     pub hits: Vec<SearchHit>,
     /// The session under the cursor, among those listed.
     pub row: usize,
+    /// Those marked, by node and id, to be filed together.
+    pub marked: std::collections::BTreeSet<(String, String)>,
 }
 
 /// A session the History tab lists, as the cursor moves over them.
@@ -96,6 +98,24 @@ impl State {
             }
             Key::PageUp => h.row = h.row.saturating_sub(PAGE_ROWS),
             Key::PageDown => h.row = (h.row + PAGE_ROWS).min(listed.len().saturating_sub(1)),
+            // Marked, and on to the next.
+            Key::Char(' ') => {
+                if let Some(l) = at {
+                    let key = (l.node, l.session);
+                    if !h.marked.remove(&key) {
+                        h.marked.insert(key);
+                    }
+                    h.row = (h.row + 1).min(listed.len().saturating_sub(1));
+                }
+            }
+            Key::Esc if !h.marked.is_empty() => h.marked.clear(),
+            Key::Char('P') => {
+                let these = match h.marked.is_empty() {
+                    true => at.map(|l| (l.node, l.session)).into_iter().collect(),
+                    false => h.marked.iter().cloned().collect(),
+                };
+                return (self.ask_project(these), None);
+            }
             Key::Char('/') => return (Mode::Input { purpose: Purpose::Search, text: h.query.clone() }, None),
             Key::Esc if !h.query.is_empty() => {
                 h.query.clear();

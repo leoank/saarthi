@@ -6,6 +6,7 @@ use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{List, ListItem, ListState, Paragraph};
 use saarthi_core::format::{ago, lasted};
+use saarthi_core::projects::project_of;
 use saarthi_core::vocabulary::{SessionState, state_sign, state_word};
 
 use super::{ACCENT, SELECTED};
@@ -27,6 +28,9 @@ pub(super) fn history(f: &mut Frame, area: Rect, s: &State, now_ms: i64) {
         said.push(Span::raw(" · all machines · f filter").dim());
     } else {
         said.push(Span::raw(format!(" · {} · f filter", phrases.join(" · "))).fg(ACCENT));
+    }
+    if !h.marked.is_empty() {
+        said.push(Span::raw(format!(" · {} marked · P files them", h.marked.len())).fg(ACCENT));
     }
     if h.loading {
         said.push(Span::raw(" · loading").fg(ACCENT));
@@ -58,7 +62,8 @@ pub(super) fn history(f: &mut Frame, area: Rect, s: &State, now_ms: i64) {
         let title = title.lines().next().unwrap_or_default().to_string();
         let used = 4 + indent.chars().count() + title.chars().count() + state.width();
         let first = Line::from(vec![
-            Span::raw(format!(" {indent}")),
+            Span::raw(if h.marked.contains(&(sess.node_id.clone(), sess.id.clone())) { "◆" } else { " " }).fg(ACCENT),
+            Span::raw(indent.to_string()),
             mark,
             Span::raw(format!(" {title}")).bold(),
             Span::raw(" ".repeat(width.saturating_sub(used + 2).max(2))),
@@ -72,6 +77,9 @@ pub(super) fn history(f: &mut Frame, area: Rect, s: &State, now_ms: i64) {
         let by = saarthi_core::lists::launcher_label(&sess.launched_by, "");
         if !by.is_empty() && !sess.launched_by.starts_with("node:") {
             info.push(format!("by {by}"));
+        }
+        if project_of(sess).is_empty() {
+            info.push("no project: P".into());
         }
         if !extra.is_empty() {
             info.push(extra);

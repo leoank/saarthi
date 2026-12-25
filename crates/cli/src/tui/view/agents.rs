@@ -6,6 +6,7 @@ use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Clear, List, ListItem, ListState, Padding, Paragraph};
 use saarthi_core::format::{ago, amount, short_path};
+use saarthi_core::projects::PROJECT;
 use saarthi_core::session_info;
 use saarthi_core::vocabulary::{SessionState, session_state, state_sign, state_word};
 use saarthi_proto::event::v1::{Launch, Session};
@@ -214,6 +215,9 @@ pub(super) fn preview(
     if !sess.permission_mode.is_empty() {
         head.push(field("mode", sess.permission_mode.clone()));
     }
+    if !sess.labels.contains_key(PROJECT) {
+        head.push(field("project", "none yet · P files it".into()).dim());
+    }
     if !sess.labels.is_empty() {
         let labels: std::collections::BTreeMap<_, _> = sess.labels.iter().collect();
         head.push(field("labels", labels.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(" ")));
@@ -342,6 +346,9 @@ fn session_card(s: &State, sess: &Session, now_ms: i64, width: usize) -> ListIte
     let mut info = vec![where_, machine, launch.to_string(), ago(sess.started_ms, now_ms)];
     if !sess.claude_token.is_empty() {
         info.push(sess.claude_token.clone());
+    }
+    if !sess.labels.contains_key(PROJECT) {
+        info.push("no project: P".into());
     }
     let mut lines = vec![first, Line::from(format!("   {}", info.join(" · "))).dim()];
     let reply: String = sess.last_reply.lines().find(|l| !l.trim().is_empty()).unwrap_or_default().trim().to_string();

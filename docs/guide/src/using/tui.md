@@ -137,6 +137,23 @@ opening it again shows it at once and reads only what is new. The folding, the M
 and the cache are the app's own (ADR-0083): the terminal and the phone show a session the
 same way.
 
+## Projects
+
+Every session should be of a [project](statistics.md#labels), so that history and statistics can
+be read by it. One that has none says so in a quiet line, and nothing more happens until you ask:
+
+- on its card in Agents and in the preview, *no project: P*; in an open session, *no project yet ·
+  ctrl-g files it* above the box;
+- `P`, or Ctrl-G in an open session, opens a box with the projects there are. The first is the likely
+  one: that of the last session in the same folder, else of the same path on another machine or the
+  same repository; where none is known, a new one called as the folder. Type to narrow the list or to
+  name a new project, Enter files the session, Esc leaves it as it is;
+- the same key corrects it later: the project it has is marked *now*, and *no project* takes it off;
+- in History, Space marks sessions and `P` files all that are marked.
+
+The form that starts a session has a *Project* field, filled in with the likely one: type another, or
+step through them with ←→. A fork has its session's.
+
 ## Copying
 
 The terminal's own selection works, since the TUI leaves the mouse alone, but it takes whole
@@ -166,6 +183,7 @@ status line still says what was sent.
 | | `p` | send the session a prompt |
 | | `i` | interrupt its turn (a terminal session needs `saarthi run`) |
 | | `x` | end it, after a `y` |
+| | `P` | the project the session is of (see *Projects*) |
 | | `f` | filter the list: ↑↓ a field, Enter its values (type to narrow, ↑↓ pick, Enter set, Esc back), Backspace any, `c` clear all |
 | | `v` | hide or show the preview of the session under the cursor |
 | | → or `l` | the preview has the keys: ↑↓ PgUp PgDn Home End scroll its conversation, `y` copies Claude's latest reply, `V` selects lines to copy; ← `h` or Esc back to the list |
@@ -186,6 +204,7 @@ status line still says what was sent.
 | | Ctrl-O | switch the model it replies with (↑↓: a line's newest, or any model its account can use) and its thinking effort (←→: those the model takes, of low, medium, high, xhigh, max) |
 | | Ctrl-T | move it to another of the hub's accounts, from its next request, without a restart |
 | | Ctrl-F | fork it onto a machine, this or another, in a directory there, with its paths moved and its project memory |
+| | Ctrl-G | the project it is of (see *Projects*) |
 | | Shift+Tab | the next permission mode, as in Claude Code: accept edits, plan, auto, ask; shown under the box |
 | | Ctrl-B | the shells Claude runs in the background, running first, the one under the cursor shown beside them (what Claude said it does, its command folded to two lines, its state and how long it ran, and the end of what it wrote, followed every three seconds while it runs): ↑↓ pick, Enter what it wrote (followed every three seconds while it runs, fetched in the background so keys keep working; ↑↓ PgUp PgDn scroll it, `r` fetch it again), → or `l` its detail, to scroll a long command (← back), `y` copy the command and `V` select from it (over its output, the output's), `e` the whole command, here and over its output, `s` stop it, Esc back |
 | | Ctrl-U, Ctrl-K | send the first queued prompt now, or drop it |
@@ -200,6 +219,7 @@ status line still says what was sent.
 | | `R` | resume an ended session: ←→ its account, type a prompt or none, Enter |
 | | `F` | fork the session onto a machine, this or another: the new-session form, its directory there prefilled |
 | | `L` | label the session: `key=value` sets one, `-key` takes it off (on the Agents tab too) |
+| | `P`, Space | the project the session is of; Space marks several, to file them together (see *Projects*) |
 | | `D` | delete an ended session from the hub, once you press `y` |
 | Machines | ↑↓, Enter | a machine, and its health of the last hour |
 | | `w` | keep-awake on or off |
@@ -207,7 +227,7 @@ status line still says what was sent.
 | Accounts | `e` | when the token expires: `YYYY-MM-DD`, or `clear` |
 | | `m` | the model its sessions start on |
 | anywhere | `1`–`5`, Tab, Shift-Tab | Agents, History, Machines, Accounts, Stats |
-| | `n` | start a session: machine, directory (made if missing), prompt, model, permissions and account; ←→ changes a choice |
+| | `n` | start a session: machine, directory (made if missing), prompt, model, permissions, account and project; ←→ changes a choice |
 | | `r` | reload everything, in the background, a spinner on the status line until it comes |
 | | `?` | every key, for every screen, the one you are on first; ↑↓ PgUp PgDn scroll it, Esc closes it |
 | | `q` | quit (Ctrl-C from a session) |

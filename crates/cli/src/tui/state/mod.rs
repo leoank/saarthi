@@ -12,6 +12,7 @@ mod form;
 mod history;
 mod input;
 mod machines;
+mod project;
 mod screen;
 mod select;
 mod shells;
@@ -38,6 +39,7 @@ pub use form::{FORM_FIELDS, NewForm, form_account};
 pub use history::History;
 pub use input::Purpose;
 use input::input;
+pub use project::Projects;
 pub use screen::{AccountUsage, Screen};
 use select::select_key;
 pub use shells::{running_shells, shells};
@@ -129,6 +131,12 @@ pub enum Mode {
         history: bool,
         pick: Option<Pick>,
     },
+    /// What to file sessions under (ADR-0088): one of [`State::project_rows`], narrowed by what is typed.
+    Project {
+        sessions: Vec<(String, String)>,
+        query: String,
+        at: usize,
+    },
     /// A machine's default account, picked from `default_choices` (phase item 10).
     DefaultAccount {
         node: String,
@@ -198,6 +206,7 @@ pub struct State {
     pub status_ms: i64,
     pub screen: Option<Screen>,
     pub history: History,
+    pub projects: Projects,
     /// The machine and the account under the cursor on their tabs (phase item 10).
     pub machine_row: usize,
     /// What the Agents tab shows (phase item 11), as the app's Home filters; this client's
@@ -483,6 +492,7 @@ impl State {
             Mode::Resume { node, session, account, prompt } => self.resume_key(node, session, account, prompt, key),
             Mode::Filter { field, history, pick: Some(pick) } => self.pick_key(field, history, pick, key),
             Mode::Filter { field, history, pick: None } => self.filter_key(field, history, key),
+            Mode::Project { sessions, query, at } => self.project_key(sessions, query, at, key),
             Mode::DefaultAccount { node, at } => self.default_account_key(node, at, key),
             Mode::AccountModel { name, at } => self.account_model_key(name, at, key),
             Mode::ConfirmDelete { node, session } => match key {

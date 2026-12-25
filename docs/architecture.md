@@ -574,6 +574,8 @@ the app and the TUI:
 - `hub.rs`, `types.rs`, `streams.rs`, `error.rs`: the calls, what they answer, what stays open, what goes wrong.
 - `lists.rs`, `markdown.rs`, `models.rs`: the session filter and history by day, Markdown as
   blocks and runs, the model picker's choices.
+- `projects.rs`: the project a session is of (its `project` label), the likely one for a folder and the ones to
+  pick from, told from the last 200 sessions and the hub's statistics by project. The TUI asks by it.
 - `format.rs`, `vocabulary.rs`: amounts, spans, ages and paths as a person reads them; the words and
   signs of a session's state, a shell's, a permission mode and a tool's kind, as the design has them. The
   command line and the TUI have none of their own; the app still has its copies.

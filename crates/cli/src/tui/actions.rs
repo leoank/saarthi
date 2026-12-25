@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use saarthi_core::opened::OpenedSession;
+use saarthi_core::projects::PROJECT;
 use saarthi_core::rows::RowKind;
 use saarthi_proto::control::v1::*;
 use saarthi_proto::event::v1::{AnswerValue, Answers, Deny, Resolution, resolution};
@@ -357,10 +358,48 @@ pub(super) fn copy_from(open: &Open, state: &mut State, action: Action) {
     }
 }
 
+/// Files sessions under a project, one after the other, as the hub labels one a call.
+async fn file(c: &mut Client, state: &mut State, sessions: Vec<(String, String)>, project: String) {
+    let of = |n: usize| if n == 1 { "1 session".to_string() } else { format!("{n} sessions") };
+    let (set, remove) = match project.is_empty() {
+        true => (Vec::new(), vec![PROJECT.to_string()]),
+        false => (vec![(PROJECT.to_string(), project.clone())], Vec::new()),
+    };
+    for (i, (node, session)) in sessions.iter().enumerate() {
+        let (node, session) = (node.clone(), session.clone());
+        let ask = Action::SetLabels {
+            node: node.clone(),
+            session: session.clone(),
+            set: set.clone(),
+            remove: remove.clone(),
+        };
+        if let Err(e) = in_time(tokio::time::timeout(CALL, call(c, ask)).await) {
+            return state.say(format!("{} of {} filed: {e}", i, of(sessions.len())), true);
+        }
+        state.relabel(&node, &session, &set, &remove);
+    }
+    let n = of(sessions.len());
+    state.say(if project.is_empty() { format!("{n} in no project") } else { format!("{n} in {project}") }, false);
+}
+
 pub(super) async fn perform(c: &mut Client, state: &mut State, action: Action) {
+    if let Action::SetProject { sessions, project } = action {
+        return file(c, state, sessions, project).await;
+    }
+    let labels = match &action {
+        Action::SetLabels { node, session, set, remove } => {
+            Some((node.clone(), session.clone(), set.clone(), remove.clone()))
+        }
+        _ => None,
+    };
     let outcome = tokio::time::timeout(CALL, call(c, action)).await;
     match outcome {
-        Ok(Ok(done)) => state.say(done, false),
+        Ok(Ok(done)) => {
+            if let Some((node, session, set, remove)) = labels {
+                state.relabel(&node, &session, &set, &remove);
+            }
+            state.say(done, false)
+        }
         Ok(Err(e)) => state.say(e, true),
         Err(_) => state.say("the hub did not answer in time", true),
     }
@@ -394,6 +433,7 @@ pub(super) async fn call(c: &mut Client, action: Action) -> Result<String, Strin
         }
         Action::TaskOutput { .. }
         | Action::EditDraft
+        | Action::SetProject { .. }
         | Action::Copy { .. }
         | Action::CopyPreview
         | Action::SelectPreview
@@ -492,7 +532,7 @@ pub(super) async fn call(c: &mut Client, action: Action) -> Result<String, Strin
             let req = KillRequest { node_id: node, session_id: session };
             report(c.kill(req).await, "ended")
         }
-        Action::Spawn { node, cwd, prompt, model, mode, token } => {
+        Action::Spawn { node, cwd, prompt, model, mode, token, project } => {
             let req = SpawnRequest {
                 node_id: node,
                 cwd,
@@ -502,7 +542,7 @@ pub(super) async fn call(c: &mut Client, action: Action) -> Result<String, Strin
                 permission_mode: mode,
                 profile: String::new(),
                 claude_token: token,
-                labels: Default::default(),
+                labels: [(PROJECT.to_string(), project)].into_iter().filter(|(_, p)| !p.is_empty()).collect(),
             };
             match c.spawn(req).await {
                 Ok(r) => {

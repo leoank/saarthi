@@ -30,6 +30,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("p", "send the session a prompt"),
             ("i / x", "interrupt it / end it (asks first)"),
             ("L", "label it: key=value sets one, -key takes it off"),
+            ("P", "the project it is of: one there is, or a new one typed"),
             ("f", "filter: machine, launcher, repository, label; ⏎ on one lists its values, typing narrows them"),
             ("v", "hide or show the preview of the session under the cursor"),
             (
@@ -50,6 +51,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("R", "resume an ended session: ←→ its account, a prompt or none, ⏎"),
             ("F", "fork the session onto a machine, this or another"),
             ("L", "label the session"),
+            ("P", "the project it is of; space marks several to file together, esc unmarks them"),
             ("D", "delete an ended session from the hub, after a y"),
         ],
     ),
@@ -101,6 +103,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("shift+tab", "the next permission mode: accept edits, plan, auto, ask"),
             ("ctrl-t", "the hub's account it runs under, from its next request"),
             ("ctrl-f", "fork it onto a machine, this or another"),
+            ("ctrl-g", "the project it is of"),
             (
                 "ctrl-b",
                 "its background shells: ↑↓ pick, ⏎ what one wrote (r again, s stop), → its detail to scroll, y copy its command, V select, e the whole command, esc back",

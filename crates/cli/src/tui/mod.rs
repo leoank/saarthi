@@ -26,7 +26,10 @@ use tokio::sync::mpsc;
 use actions::{
     act_in_session, act_with_hub, call, copy, copy_from, edit_in_editor, hub_action, perform, session_action,
 };
-use loads::{Loaded, MODELS_EVERY_MS, apply_loaded, fetch_models, fetch_output, reload, reload_in_background, tokens};
+use loads::{
+    Loaded, MODELS_EVERY_MS, apply_loaded, fetch_models, fetch_output, fetch_projects, reload, reload_in_background,
+    tokens,
+};
 use state::{Action, Key, State};
 use watch::{
     FromSession, Open, PreviewReady, Watched, cache_dir, cost, end_preview, preview_ready, sync_preview, watch,
@@ -124,6 +127,7 @@ pub async fn run(route: &crate::route::Route, token: &str) -> Result<()> {
                         Some(Action::Quit) => return anyhow::Ok(()),
                         Some(Action::Reload) => {
                             reload_in_background(&c, &mut state, &loaded_tx);
+                            fetch_projects(&c, &loaded_tx);
                             if state.tab == state::Tab::History && state.history.query.is_empty() {
                                 act_with_hub(hub, token, &mut open, &mut state, Action::HistoryLoad { more: false }, &loaded_tx).await;
                             }
@@ -265,7 +269,10 @@ pub async fn run(route: &crate::route::Route, token: &str) -> Result<()> {
                     None => {}
                 },
                 w = watched.recv() => match w {
-                    Some(Watched::Up) => reload(&mut c, &mut state).await,
+                    Some(Watched::Up) => {
+                        reload(&mut c, &mut state).await;
+                        fetch_projects(&c, &loaded_tx);
+                    }
                     Some(Watched::Update(body)) => state.apply(*body),
                     Some(Watched::Down(why)) => {
                         state.linked = false;

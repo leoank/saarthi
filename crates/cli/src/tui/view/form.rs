@@ -36,6 +36,15 @@ pub(super) fn form_overlay(f: &mut Frame, s: &State, form: &NewForm) {
             form.fork.is_none(),
         ),
         ("Account", account, true),
+        (
+            "Project",
+            match s.form_project(&node.id, form) {
+                _ if form.fork.is_some() => "as its session".into(),
+                p if p.is_empty() && form.field != 6 => "(none)".into(),
+                p => p,
+            },
+            form.fork.is_some(),
+        ),
     ];
     let mut lines = Vec::new();
     for (i, (label, value, choice)) in fields.into_iter().enumerate() {

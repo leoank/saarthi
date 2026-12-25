@@ -17,6 +17,8 @@ pub struct NewForm {
     /// [`State::resume_choices`].
     pub account: usize,
     pub field: usize,
+    /// The project typed; until then it is the likely one of its folder. A fork has its parent's.
+    pub project: Option<String>,
     /// The session this forks (ADR-0087); None for a new session.
     pub fork: Option<ForkOf>,
 }
@@ -29,7 +31,7 @@ pub struct ForkOf {
     pub cwd: String,
 }
 
-pub const FORM_FIELDS: usize = 6;
+pub const FORM_FIELDS: usize = 7;
 
 /// The account a new session's form starts it under, for its model list: the picked
 /// token, the node's default for "node default", none for the machine's own login.
@@ -60,6 +62,7 @@ impl State {
             mode: 0,
             account: 0,
             field: 1,
+            project: None,
             fork: None,
         }
     }
@@ -77,7 +80,17 @@ impl State {
             let root = node.spawn_roots.first().cloned().unwrap_or_default();
             format!("{}/{name}", root.trim_end_matches('/'))
         };
-        NewForm { node: index, cwd, prompt: String::new(), model: 0, mode: 0, account: 0, field: 0, fork: Some(of) }
+        NewForm {
+            node: index,
+            cwd,
+            prompt: String::new(),
+            model: 0,
+            mode: 0,
+            account: 0,
+            field: 0,
+            project: None,
+            fork: Some(of),
+        }
     }
 
     /// Opens the fork form for a session, onto its own node when that one can start sessions.
@@ -118,6 +131,11 @@ impl State {
         out
     }
 
+    /// The project the form would start under.
+    pub fn form_project(&self, node: &str, f: &NewForm) -> String {
+        f.project.clone().unwrap_or_else(|| self.likely_project(node, f.cwd.trim()))
+    }
+
     pub(super) fn new_form(&mut self, mut f: NewForm, key: Key) -> (Mode, Option<Action>) {
         let nodes = self.spawnable();
         if nodes.is_empty() {
@@ -153,6 +171,13 @@ impl State {
                     4 if f.fork.is_some() => {}
                     4 => f.mode = cycle(f.mode, MODES.len(), fwd),
                     5 => f.account = cycle(f.account, accounts.len(), fwd),
+                    6 if f.fork.is_none() => {
+                        let names = self.project_names(&node.id, f.cwd.trim());
+                        let now = self.form_project(&node.id, &f);
+                        let at = names.iter().position(|n| *n == now);
+                        let to = at.map_or(0, |i| cycle(i, names.len(), fwd));
+                        f.project = names.get(to).cloned().or(f.project);
+                    }
                     _ => {}
                 }
             }
@@ -186,6 +211,7 @@ impl State {
                         }),
                     );
                 }
+                let project = self.form_project(&node.id, &f).trim().to_string();
                 return (
                     Mode::Normal,
                     Some(Action::Spawn {
@@ -196,12 +222,19 @@ impl State {
                         // The first is the person's own setting, whatever that is.
                         mode: if f.mode == 0 { String::new() } else { MODES[f.mode].value.to_string() },
                         token,
+                        project,
                     }),
                 );
             }
             _ => match f.field {
                 1 => drop(typed(&mut f.cwd, key, false)),
                 2 => drop(typed(&mut f.prompt, key, false)),
+                6 if f.fork.is_none() => {
+                    let mut text = self.form_project(&node.id, &f);
+                    if typed(&mut text, key, false) {
+                        f.project = Some(text);
+                    }
+                }
                 _ => {}
             },
         }

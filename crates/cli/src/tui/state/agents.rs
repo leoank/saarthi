@@ -239,6 +239,10 @@ impl State {
             },
             Key::Char('a') => self.waiting_key(Key::Enter),
             Key::Char('d') => self.waiting_key(Key::Char('d')),
+            Key::Char('P') => {
+                let from = self.selected_session();
+                (self.ask_project(from.into_iter().collect()), None)
+            }
             _ => (Mode::Normal, None),
         }
     }
@@ -251,6 +255,7 @@ impl State {
             Key::Char('i') => (Mode::Normal, self.interrupt(node, session)),
             Key::Char('x') => (Mode::ConfirmKill { node, session }, None),
             Key::Char('L') => (self.labels_input(node, session), None),
+            Key::Char('P') => (self.ask_project(vec![(node, session)]), None),
             Key::Char('a') | Key::Char('d') => {
                 let first = self
                     .waiting()

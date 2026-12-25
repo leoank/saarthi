@@ -1,11 +1,12 @@
 //! What is fetched, most of it beside the event loop, and put into the state when it comes.
 
 use anyhow::Result;
+use saarthi_core::projects::PROJECT;
 use saarthi_proto::control::v1::*;
 use tokio::sync::mpsc;
 
 use super::CALL;
-use super::state::State;
+use super::state::{Projects, State};
 use crate::ctl::Client;
 
 /// What a load run in the background brought back, for the loop to apply: the history's
@@ -38,6 +39,8 @@ pub(super) enum Loaded {
         key: (String, String, String),
         got: Result<(String, bool), String>,
     },
+    /// What picking a project goes by.
+    Projects(Projects),
     /// How a fork went: what to tell the person.
     Forked(Result<String, String>),
     /// Each account's models, for the pickers (ADR-0093); an account the hub could not list
@@ -76,6 +79,7 @@ pub(super) fn apply_loaded(state: &mut State, l: Loaded) {
         Loaded::Output { node, session, task, got } => state.output_arrived(node, session, task, got),
         Loaded::Sheet { key, got } => state.sheet_arrived(key, got),
         Loaded::Models(m) if !m.is_empty() => state.models = m,
+        Loaded::Projects(p) => state.projects = p,
         Loaded::Forked(Ok(done)) => state.say(done, false),
         Loaded::Forked(Err(e)) => state.say(e, true),
         Loaded::Reloaded(got) => {
@@ -122,6 +126,28 @@ pub(super) fn fetch_models(c: &Client, state: &State, tx: &mpsc::UnboundedSender
             }
         }
         let _ = tx.send(Loaded::Models(got));
+    });
+}
+
+/// How many of the last sessions tell a folder's likely project.
+const RECENT: u32 = 200;
+
+/// The projects there are, and the last sessions, in the background. Without them the box offers what the
+/// live sessions have.
+pub(super) fn fetch_projects(c: &Client, tx: &mpsc::UnboundedSender<Loaded>) {
+    let (mut c, tx) = (c.clone(), tx.clone());
+    tokio::spawn(async move {
+        let mut got = Projects::default();
+        let all = StatsRequest { group_by: format!("label:{PROJECT}"), ..Default::default() };
+        if let Ok(Ok(r)) = tokio::time::timeout(CALL, c.stats(all)).await {
+            got.known = r.into_inner().groups.into_iter().map(|g| g.key).filter(|k| !k.is_empty()).collect();
+        }
+        let last = HistoryRequest { limit: RECENT, ..Default::default() };
+        if let Ok(Ok(r)) = tokio::time::timeout(CALL, c.history(last)).await {
+            let sessions = r.into_inner().sessions.into_iter().filter_map(|h| h.session);
+            got.recent = sessions.map(saarthi_core::session_info).collect();
+        }
+        let _ = tx.send(Loaded::Projects(got));
     });
 }
 

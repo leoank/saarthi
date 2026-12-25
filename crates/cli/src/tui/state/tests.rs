@@ -787,6 +787,101 @@ fn the_new_session_form_starts_on_a_spawnable_node_under_a_chosen_account() {
             model: "opus".into(),
             mode: "bypassPermissions".into(),
             token: Some("work".into()),
+            project: String::new(),
         })
     );
+}
+
+fn filed(mut s: Session, project: &str) -> Session {
+    s.labels.insert("project".into(), project.into());
+    s
+}
+
+#[test]
+fn a_session_with_no_project_is_filed_from_the_box_and_corrected_there() {
+    let mut s = state();
+    s.sessions.insert(("a".into(), "s0".into()), filed(session("a", "s0", 0), "atlas"));
+    s.projects.known = vec!["zebra".into()];
+    assert!(s.unfiled("a", "s2") && !s.unfiled("a", "s0") && !s.unfiled("a", "nobody"));
+    assert_eq!(s.selected_session(), Some(("b".into(), "s3".into())));
+    s.key(Key::Char('P'));
+    let of = |s: &State| -> Vec<(String, &'static str)> {
+        let Mode::Project { sessions, query, .. } = s.mode() else { panic!("{:?}", s.mode()) };
+        s.project_rows(sessions, query).into_iter().map(|r| (r.name, r.note)).collect()
+    };
+    let row = |name: &str, note| (name.to_string(), note);
+    assert_eq!(of(&s), [row("s3", "new, as its folder is called"), row("atlas", ""), row("zebra", "")]);
+    // narrowed, and a name none has
+    "at".chars().for_each(|c| drop(s.key(Key::Char(c))));
+    assert_eq!(of(&s), [row("atlas", ""), row("at", "new")]);
+    let to = |id: &str, project: &str| {
+        Some(Action::SetProject { sessions: vec![("b".into(), id.into())], project: project.into() })
+    };
+    assert_eq!(s.key(Key::Enter), to("s3", "atlas"));
+    // the hub took it: no line asks any more, and the box says what it has
+    s.relabel("b", "s3", &[("project".into(), "atlas".into())], &[]);
+    assert!(!s.unfiled("b", "s3"));
+    s.key(Key::Char('P'));
+    assert_eq!(of(&s), [row("atlas", "now"), row("zebra", ""), row("", "")]);
+    s.key(Key::End);
+    s.key(Key::PageDown);
+    assert_eq!(s.key(Key::Enter), to("s3", ""), "none again");
+    // left as it is
+    s.key(Key::Char('P'));
+    assert_eq!((s.key(Key::Esc), s.mode()), (None, &Mode::Normal));
+}
+
+#[test]
+fn a_project_is_asked_for_in_an_open_session_by_its_key_alone() {
+    let mut s = state();
+    s.open("a", "s1", 3);
+    "Plan".chars().for_each(|c| drop(s.key(Key::Char(c))));
+    assert_eq!(s.mode(), &Mode::Normal, "typing never opens it");
+    s.key(Key::Ctrl('g'));
+    assert!(matches!(s.mode(), Mode::Project { .. }));
+    s.key(Key::Esc);
+    assert_eq!(s.screen.as_ref().unwrap().draft, "Plan");
+}
+
+#[test]
+fn sessions_marked_in_history_are_filed_together() {
+    let mut s = state();
+    s.key(Key::Char('2'));
+    let item = |id: &str, at| {
+        let (node_id, id, cwd) = ("a".into(), id.to_string(), format!("/w/{id}"));
+        let session =
+            saarthi_core::SessionInfo { node_id, id, cwd, started_ms: at, ended_ms: Some(1), ..Default::default() };
+        HistoryItem { session, title: String::new(), input_tokens: 0, output_tokens: 0, cost_usd: 0.0, messages: 0 }
+    };
+    s.history_page(vec![item("x", 3), item("y", 2), item("z", 1)], false);
+    s.key(Key::Char(' '));
+    s.key(Key::Char(' '));
+    s.key(Key::Char('P'));
+    "one".chars().for_each(|c| drop(s.key(Key::Char(c))));
+    let both = vec![("a".to_string(), "x".to_string()), ("a".into(), "y".into())];
+    assert_eq!(s.key(Key::Enter), Some(Action::SetProject { sessions: both, project: "one".into() }));
+    assert!(s.history.marked.is_empty());
+    s.relabel("a", "x", &[("project".into(), "one".into())], &[]);
+    assert!(!s.unfiled("a", "x") && s.unfiled("a", "y"));
+    assert_eq!(s.history.days[0].groups[0].item.session.labels["project"], "one", "in the list as drawn");
+}
+
+#[test]
+fn a_new_session_starts_under_its_folders_project_until_another_is_named() {
+    let mut s = state();
+    s.sessions.insert(("a".into(), "s0".into()), filed(Session { cwd: "/w".into(), ..session("a", "s0", 0) }, "atlas"));
+    let started = |s: &mut State| match s.key(Key::Enter) {
+        Some(Action::Spawn { project, .. }) => project,
+        a => panic!("{a:?}"),
+    };
+    s.key(Key::Char('n'));
+    assert_eq!(started(&mut s), "atlas");
+    s.key(Key::Char('n'));
+    "/new".chars().for_each(|c| drop(s.key(Key::Char(c))));
+    assert_eq!(started(&mut s), "", "no session was there: nothing is made up");
+    s.key(Key::Char('n'));
+    s.key(Key::BackTab);
+    s.key(Key::BackTab);
+    s.key(Key::Char('2'));
+    assert_eq!(started(&mut s), "atlas2");
 }

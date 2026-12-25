@@ -16,7 +16,8 @@ session can have up to 16. They come from three places:
   the app, `ctl`, a terminal, `saarthi run`.
 - **You**, on any session, live or ended: *Labels* on *About this session* in the app, `L`
   on a session in the terminal app, or `saarthi ctl label`. A label you set wins over a
-  rule's.
+  rule's. The terminal app asks for the `project` of a session that has none
+  ([Projects](tui.md#projects)).
 
 ```console
 $ saarthi ctl label-rule saarthi ~/workspace/repos/leoank/saarthi project=saarthi

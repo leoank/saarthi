@@ -53,7 +53,8 @@ pub fn draw(
             .filter(|(n, p)| n == &sc.node && p.session_id == sc.session)
             .map(|(_, p)| p)
             .collect();
-        super::session::draw(f, main, sc, s.mode(), o, session, &waiting, now_ms);
+        let unfiled = s.unfiled(&sc.node, &sc.session);
+        super::session::draw(f, main, sc, s.mode(), o, session, &waiting, unfiled, now_ms);
         overlay(f, s, now_ms);
         return;
     }
@@ -208,6 +209,7 @@ fn keys_line(s: &State) -> String {
         Mode::Resume { .. } => " ←→ account  type a prompt (or none: idle)  ⏎ resume  esc cancel",
         Mode::ConfirmDelete { .. } => " y delete it, anything else cancels",
         Mode::DefaultAccount { .. } | Mode::AccountModel { .. } => " ↑↓ pick  ⏎ set  esc cancel",
+        Mode::Project { .. } => " type to find or name one  ↑↓ PgUp PgDn pick  ⏎ file it  esc leave it",
         Mode::Filter { pick: Some(_), .. } => " type to narrow  ↑↓ PgUp PgDn pick  ⏎ set it  ctrl-l clear  esc back",
         Mode::Filter { .. } => " ↑↓ field  ⏎ its values  ⌫ any  c clear all  esc done",
         Mode::Output { .. } => {

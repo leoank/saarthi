@@ -230,6 +230,7 @@ impl State {
             }
             // Another of the hub's accounts, from its next API request (ADR-0086).
             Key::Ctrl('t') => return self.account_mode(node, session),
+            Key::Ctrl('g') => return (self.ask_project(vec![(node, session)]), None),
             // Its background shells, as Claude Code lists them.
             Key::Ctrl('b') => {
                 if self.tasks(&node, &session).is_empty() {

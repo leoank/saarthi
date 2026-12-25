@@ -1423,6 +1423,12 @@ lane and not two, as C4's formatters are in the files that C6 splits.
   the tests, and answers a v1 call with "update the app". It waits for C5.
 - C8, in the hub's `labels.rs` and the admin page: its ADR, who set each label, rules by home and remote, the view.
 
+*For steps 6 and 7, from the TUI's asking for projects* (the owner, 2026-12-25), which does without: a list of the projects
+there are (today the keys of `Stats` by `label:project` over all time, which leaves out a project whose sessions had no
+answer); the sessions of a folder, for its likely project (today the last 200 of all are read); labels set on several
+sessions in one call (today one a session); an ended session's new labels told to a `Watch` (v2's filter begins with live
+ones, and a client shows ended ones too); and a fork given labels of its own.
+
 D3 needs of the node what [[EXP-20261225-4b44z6]] found missing: a turn's end kept after the hub has it, and a second reader
 of its outbox.
 
