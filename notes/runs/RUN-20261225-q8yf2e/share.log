@@ -1,0 +1,76 @@
+messages once over forks 41647 | worth by account: {'own login, this machine': 390, 'hub account 1': 3200, 'hub account 2': 809}
+
+== seven_day windows 8 readings 6667
+steps of at least 86400 s: 25
+  all                        worth       corr 0.21
+  all                        all tokens  corr 0.18
+  all                        output      corr 0.38
+  own login, this machine    worth       corr 0.07
+  own login, this machine    all tokens  corr 0.08
+  own login, this machine    output      corr 0.09
+  hub account 1              worth       corr 0.14
+  hub account 1              all tokens  corr 0.12
+  hub account 1              output      corr 0.28
+  hub account 2              worth       corr 0.29
+  hub account 2              all tokens  corr 0.24
+  hub account 2              output      corr 0.38
+  both own logins            worth       corr 0.07
+  both own logins            all tokens  corr 0.08
+  both own logins            output      corr 0.09
+  window 498155 110.6 h, rise  39 | $ a percent: {'all': 1.4, 'own login, this machine': 0.4, 'hub account 1': 1.0, 'both own logins': 0.4}
+  window 498323 167.6 h, rise  89 | $ a percent: {'all': 2.39, 'own login, this machine': 0.66, 'hub account 1': 1.71, 'hub account 2': 0.02, 'both own logins': 0.66}
+  window 498491 167.9 h, rise  72 | $ a percent: {'all': 3.47, 'own login, this machine': 1.22, 'hub account 1': 2.25, 'both own logins': 1.22}
+  window 498659   7.6 h, rise   4 | $ a percent: {}
+  window 498695 165.5 h, rise  57 | $ a percent: {'all': 10.44, 'own login, this machine': 0.0, 'hub account 1': 10.17, 'hub account 2': 0.26, 'both own logins': 0.0}
+  window 498863 167.9 h, rise 100 | $ a percent: {'all': 4.25, 'own login, this machine': 0.0, 'hub account 1': 2.68, 'hub account 2': 1.57, 'both own logins': 0.0}
+  window 499031   7.3 h, rise   7 | $ a percent: {'all': 6.18, 'hub account 1': 5.45, 'hub account 2': 0.72}
+
+== five_hour windows 116 readings 5371
+steps of at least 1800 s: 813
+  all                        worth       corr 0.33
+  all                        all tokens  corr 0.28
+  all                        output      corr 0.34
+  own login, this machine    worth       corr 0.14
+  own login, this machine    all tokens  corr 0.13
+  own login, this machine    output      corr 0.12
+  hub account 1              worth       corr 0.32
+  hub account 1              all tokens  corr 0.26
+  hub account 1              output      corr 0.34
+  hub account 2              worth       corr 0.05
+  hub account 2              all tokens  corr 0.05
+  hub account 2              output      corr 0.04
+  both own logins            worth       corr 0.14
+  both own logins            all tokens  corr 0.13
+  both own logins            output      corr 0.12
+  window 498058   4.8 h, rise  71 | $ a percent: {}
+  window 498063   3.4 h, rise  38 | $ a percent: {'all': 0.27, 'own login, this machine': 0.22, 'hub account 1': 0.05, 'both own logins': 0.22}
+  window 498079   4.7 h, rise  67 | $ a percent: {}
+  window 498080   4.8 h, rise  67 | $ a percent: {}
+  window 498160   4.1 h, rise  77 | $ a percent: {'all': 0.08, 'own login, this machine': 0.07, 'hub account 1': 0.01, 'both own logins': 0.07}
+  window 498179   4.8 h, rise  84 | $ a percent: {}
+  window 498180   4.8 h, rise  84 | $ a percent: {}
+  window 498229   4.9 h, rise  25 | $ a percent: {'all': 0.99, 'own login, this machine': 0.36, 'hub account 1': 0.64, 'both own logins': 0.36}
+  window 498259   4.8 h, rise  20 | $ a percent: {'all': 2.43, 'hub account 1': 2.43}
+  window 498296   4.9 h, rise  28 | $ a percent: {}
+  window 498303   4.3 h, rise  37 | $ a percent: {}
+  window 498320   4.9 h, rise  99 | $ a percent: {'all': 0.56, 'own login, this machine': 0.18, 'hub account 1': 0.38, 'both own logins': 0.18}
+  window 498325   4.9 h, rise  81 | $ a percent: {'all': 0.0, 'own login, this machine': 0.0, 'both own logins': 0.0}
+  window 498338   4.8 h, rise  20 | $ a percent: {'all': 1.7, 'own login, this machine': 0.91, 'hub account 1': 0.79, 'both own logins': 0.91}
+  window 498393   4.8 h, rise  25 | $ a percent: {}
+  window 498414   4.8 h, rise  31 | $ a percent: {}
+  window 498420   4.9 h, rise  26 | $ a percent: {}
+  window 498458   4.9 h, rise  42 | $ a percent: {'all': 1.26, 'own login, this machine': 0.72, 'hub account 1': 0.54, 'both own logins': 0.72}
+  window 498468   4.7 h, rise  34 | $ a percent: {}
+  window 498483   4.8 h, rise  51 | $ a percent: {'all': 1.13, 'hub account 1': 1.13}
+  window 498484   4.8 h, rise  45 | $ a percent: {'all': 1.27, 'hub account 1': 1.27}
+  window 498488   4.9 h, rise  32 | $ a percent: {}
+  window 498494   3.9 h, rise  20 | $ a percent: {}
+  window 498652   4.8 h, rise  51 | $ a percent: {'all': 0.45, 'hub account 1': 0.45}
+  window 498662   4.9 h, rise  33 | $ a percent: {'all': 0.39, 'hub account 1': 0.39}
+  window 498667   4.9 h, rise  25 | $ a percent: {'all': 0.44, 'hub account 1': 0.44}
+  window 498672   4.8 h, rise  53 | $ a percent: {'all': 0.65, 'own login, this machine': 0.0, 'hub account 1': 0.65, 'both own logins': 0.0}
+  window 498678   4.7 h, rise  60 | $ a percent: {'all': 1.11, 'own login, this machine': 0.0, 'hub account 1': 1.06, 'hub account 2': 0.05, 'both own logins': 0.0}
+  window 498688   4.9 h, rise  28 | $ a percent: {'all': 0.54, 'hub account 1': 0.54}
+  window 498750   4.4 h, rise  85 | $ a percent: {'all': 0.52, 'hub account 1': 0.52}
+  window 498831   3.8 h, rise  53 | $ a percent: {'all': 0.5, 'hub account 1': 0.25, 'hub account 2': 0.26}
+  window 498868   4.8 h, rise  24 | $ a percent: {'all': 1.43, 'hub account 1': 1.3, 'hub account 2': 0.13}

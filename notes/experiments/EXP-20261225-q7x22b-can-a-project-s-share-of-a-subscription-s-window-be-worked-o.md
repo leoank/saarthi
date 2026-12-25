@@ -4,10 +4,10 @@ type: experiment
 schema_version: 1
 title: Can a project's share of a subscription's window be worked out from its tokens
 asks: "whether the rise of an account's 5-hour and 7-day windows follows the tokens used meanwhile, well enough that a quota for a project or a client can be a share of the subscription"
-found: null               # what came of it, written when it is concluded
+found: "positive (draft): a share of the subscription can be held, by giving each rise of the account's reading to the sessions that used it meanwhile; not by a learnt price of a percent, and not for an account whose readings are of somebody else's use"
 project: PRJ-0001
-status: planned           # planned | active | paused | concluded | abandoned
-outcome: null             # null | positive | negative | inconclusive | infra
+status: concluded
+outcome: positive
 influenced_by: []
 created: 2026-12-25
 author: agent:claude
@@ -41,4 +41,15 @@ A share is good enough for a quota when, on the weeks held out, a week's reading
 Listed from each run's `asks:` and `found:`.
 
 ## Conclusion
-Open.
+*A draft, for the owner to approve.* From [[RUN-20261225-q8yf2e]]. One account, 12 windows of five hours and 4 of seven days: enough to choose a way, not to promise its error.
+
+- **P1 holds for the 5-hour window, not shown for the week.** Within a window each step of the reading follows the worth used meanwhile: 0.98 over 37 steps of 3 points or more, by output as well. Over whole windows it is 0.90 for five hours and 0.68 for the four weeks.
+- **P2 fails.** What a percent is worth changes: 0.39 to 1.47 dollars in a 5-hour window, 10.94 down to 4.81 in a week. A price learnt on the other windows is off by 3 to 86%. **A quota may not rest on a learnt price.**
+- **P3 holds roughly**: 5 to 11 dollars a percent of the week against 0.4 to 1.5 of five hours.
+- **P4 cannot be told** of this account: no step was without usage of ours. The other readings, of a machine's own login, rose by up to 84 points with nothing beside them.
+- **P5 stands differently**: with no learnt price to compare with, the weights were compared. A project of 5 points or more gets the same share of a week by worth and by output within 1.1 points on average, 3.0 at most; in five hours 2.3 and 8.4.
+- **P6 holds**: whole percents only. A quota under some 5 points of a week cannot be held well.
+
+**What follows for the quota.** The hub sees the reading in the headers of every answer it relays, so it need not guess: it gives each rise of the reading to the sessions whose answers came since the last one, by their worth, and a rise with nothing of ours beside it to *elsewhere*.
+A project's quota is then points of the account's week (and of its five hours, if wanted). That works for a subscription. An API key has no window, and there it is dollars. Not known yet: how it does with several sessions at once and use elsewhere, which the record of
+readings that the hub will keep from now on can show within two weeks.
