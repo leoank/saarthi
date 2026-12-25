@@ -121,6 +121,7 @@ plan's.
 - [ ] C7. The app on v2 through the core
 - [ ] C8. Projects on the admin page, where labels came from, rules; its ADR
 - [x] C9. Agents within a session: who said what from `origin`, the agents as facts, their conversations, in the TUI and the app
+- [ ] C10. Quotas for a project, a label or a client on an account: two experiments, an ADR, the relay, the page, the app
 
 ### D: identity
 - [x] D1. ADRs: invites and the local socket; apps and sessions as principals
