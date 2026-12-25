@@ -1,0 +1,33 @@
+        the call ["response:prompt", "agent_start", "turn_start", "message_start:system", "message_end:system", "message_start:user", "message_end:user", "message_start:assistant", "update:toolcall_start", "update:toolcall_delta", "update:toolcall_end", "message_end:assistant", "tool_execution_start", "tool_execution_end", "message_start:toolResult", "message_end:toolResult", "turn_end", "turn_start", "message_start:assistant", "update:text_start", "update:text_delta", "update:text_end", "message_end:assistant", "turn_end", "agent_end", "agent_settled"] [[false, "The person answered:\n- Which tea?\n  Sencha\n"]]
+        what the server heard [["initialize", "Bearer s3cret"], ["notifications/initialized", "Bearer s3cret"], ["tools/list", "Bearer s3cret"], ["tools/call", "Bearer s3cret"]]
+holds  P12 the question is asked with the session's bearer, held, and its answer is the call's result  ["tool", "The person answered:\n- Which tea?\n  Sencha\n"]
+        the tools the model is given ["read", "bash", "edit", "write", "mcp__saarthi__ask_user_question"]
+        the bearer in the shell's environment [[true, "0\n\n\nCommand exited with code 1"]]
+        an abort while it is asked true 0.0s ["tools/call", "notifications/cancelled"]
+holds  P12 an abort takes the question back
+        a timeout of two seconds, an answer after six, keepalives in between [[true, "MCP request timed out after 2000ms"]]
+        codemode: asked for [{"id": "toolu_8_0", "tool": "codemode", "input": {"code": "const r = await tools.bash({command: \"echo inner\"}); return r;"}}, {"id": "toolu_8_0/1", "tool": "bash", "input": {"command": "echo inner"}}]
+        its events [{"type": "tool_execution_start", "toolCallId": "toolu_8_0", "toolName": "codemode", "parentToolCallId": "None"}, {"type": "tool_execution_start", "toolCallId": "toolu_8_0/1", "toolName": "bash", "parentToolCallId": "toolu_8_0"}, {"type": "tool_execution_end", "toolCallId": "toolu_8_0/1", "toolName": "bash", "parentToolCallId": "toolu_8_0"}, {"type": "tool_execution_end", "toolCallId": "toolu_8_0", "toolName": "codemode", "parentToolCallId": "None"}]
+        in the file ["system", "user", "assistant", "codemode", "assistant"]
+holds  a call within a call is gated like any other  [[false, "Script completed\nWall time 0.0 seconds\nOutput:\n{\"output\":\"inner\\n\",\"truncated\":false,\"exit_code\":0,\"wall_time_seconds\":0}"]]
+        a gate that is missing exit 1 a tool null Error: Failed to load extension "ROOT/missing.ts": Extension path does not exist: ROOT/missing.ts
+Hint: Start without extensions using "pi -ne".
+
+holds  a gate that is missing: no tool runs
+        a gate that is syntax exit 1 a tool null Error: Failed to load extension "ROOT/syntax.ts": Failed to load extension: ParseError: Unexpected token  
+ ROOT/syntax.ts:1:30
+Hint: Start without extensions using "pi -ne".
+
+holds  a gate that is syntax: no tool runs
+        a gate that is throws exit 1 a tool null Error: Failed to load extension "ROOT/throws.ts": Failed to load extension: no
+Hint: Start without extensions using "pi -ne".
+
+holds  a gate that is throws: no tool runs
+holds  stdin closed at an open gate: it ends and the tool does not run  0  ["assistant", "toolResult", "assistant"]
+        the parent's events ["response:prompt", "agent_start", "turn_start", "message_start:system", "message_end:system", "message_start:user", "message_end:user", "message_start:assistant", "update:toolcall_start", "update:toolcall_delta", "update:toolcall_end", "message_end:assistant", "tool_execution_start", "tool_execution_update", "tool_execution_end", "message_start:toolResult", "message_end:toolResult", "turn_end", "turn_start", "message_start:assistant", "update:text_start", "update:text_delta", "update:text_end", "message_end:assistant", "turn_end", "agent_end", "agent_settled"]
+        the call's result {"content": "[{'type': 'text', 'text': 'the tools said: found'}]", "details": "{'mode': 'single', 'results': [{'agent': 'scout', 'agentSource': 'user', 'task': 'do: tool bash {\"command\": \"echo found; sleep 1\"}', 'status': 'completed', 'exitCode': 0, 'messages': [{'role': 'user', 'content': [{'type': 'text', 'text': 'Task: do: tool bash {\"command\": \"echo found; sleep 1\"}'}], 't"}
+        the keys of its details {"agent": "scout", "agentSource": "user", "task": "do: tool bash {\"command\": \"echo found; sleep 1\"}", "status": "completed", "exitCode": "0", "messages": "[{'role': 'user', 'content': [{'type': 'text', 'text': 'Task: do: tool bash {\"co", "stderr": "", "usage": "{'input': 400, 'output': 15, 'cacheRead': 14, 'cacheWrite': 6, 'cost': 0.0009678", "model": "anthropic/claude-sonnet-5", "stopReason": "stop"}
+        requests [["user", "do: tool subagent {\"agent\": \"scout\", \"task\": \"do: tool bash ", "claude-sonnet-5", ["read", "bash", "edit", "write", "subagent"]], ["user", "Task: do: tool bash {\"command\": \"echo found; sleep 1\"}", "claude-sonnet-5", ["read", "bash"]], ["user", "found\n", "claude-sonnet-5", ["read", "bash"]], ["user", "the tools said: found", "claude-sonnet-5", ["read", "bash", "edit", "write", "subagent"]]]
+holds  P10 a subagent is one call of the parent's  [[false, "the tools said: found"]]
+        its usage is in the parent's stats {"input": 400, "output": 12, "cacheRead": 14, "cacheWrite": 6, "total": 432} of the requests [[100, 10], [100, 10], [300, 5], [300, 2]]
+===RESULT=== {"holds": 8, "of": 8, "failed": []}

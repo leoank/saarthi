@@ -1,0 +1,44 @@
+holds  P6 the session has the id it was given  2026-12-25T13-53-06-766Z_e8b28b2e-c666-40b9-a3df-11148bcf47d7.jsonl
+holds  the file has the whole turn when agent_settled is read  [true, true, true]
+        the file ["session", "model_change", "thinking_level_change", "message:system", "message:user", "message:assistant", "message:user", "message:assistant", "message:toolResult", "message:assistant", "message:user", "message:assistant", "message:toolResult", "message:assistant", "message:toolResult", "message:toolResult", "message:assistant"]
+holds  every message of the stream is a line of the file, the same  14  14
+        a message in the stream has an id of its own [false, false, false] in the file ["e8b28b2e-c666-40b9-a3df-11148bcf47d7", "88e7dd67", "9d504dba", "2fe1d3e0"]
+        a result {"role": "toolResult", "toolCallId": "toolu_2_0", "toolName": "bash", "content": [{"type": "text", "text": "out\nerr\n\n\nCommand exited with code 3"}], "isError": true, "durationMs": 4}
+        a result {"role": "toolResult", "toolCallId": "toolu_4_0", "toolName": "write", "content": [{"type": "text", "text": "Successfully wrote to n.txt"}], "isError": false, "durationMs": 1}
+        a result {"role": "toolResult", "toolCallId": "toolu_5_0", "toolName": "edit", "content": [{"type": "text", "text": "Successfully replaced 1 block(s) in b.txt."}], "details": {"diff": " 1 one\n-2 two\n+2 2\n 3 three", "patch": "--- b.txt\n+++ b.txt\n@@ -1,3 +1,3 @@\n one\n-two\n+2\n three\n", "firstChangedLine": 2}, "isError": false, "durationMs": 3}
+        a result {"role": "toolResult", "toolCallId": "toolu_5_1", "toolName": "read", "content": [{"type": "text", "text": "one\n2\nthree\n"}], "isError": false, "durationMs": 3}
+        a call {"type": "toolCall", "id": "toolu_4_0", "name": "write", "arguments": {"path": "n.txt", "content": "new\n"}}
+        thinking [{"type": "thinking", "thinking": "why", "thinkingSignature": "c2lnbmVk"}]
+        tool_execution_end of the edit [{"type": "tool_execution_end", "toolCallId": "toolu_5_0", "toolName": "edit", "result": {"content": [{"type": "text", "text": "Successfully replaced 1 block(s) in b.txt."}], "details": {"diff": " 1 one\n-2 two\n+2 2\n 3 three", "patch": "--- b.txt\n+++ b.txt\n@@ -1,3 +1,3 @@\n one\n-two\n+2\n three\n", "firstChangedLine": 2}}, "isError": false, "durationMs": 3}]
+        the shell's environment ["PI_SESSION_ID", "PI_SESSION_FILE"]
+        ["tool", "AI_AGENT PI_CODING_AGENT PI_MODEL PI_OFFLINE PI_PROVIDER PI_REASONING_LEVEL PI_SESSION_FILE PI_SESSION_ID PI_SKIP_VERSION_CHECK "]
+holds  the leaf is the file's last line
+        exit 0
+holds  P6 the same arguments go on with it, in another process, its history sent  18  
+        said at the start of a resume, before any prompt ["response:get_state", "response:prompt", "agent_start"]
+        the same id from another directory 0 1 files Warning: No project session found with id 'e8b28b2e-c666-40b9-a3df-11148bcf47d7'; creating a new session with that id.
+
+        --session from another directory null null Session found in different project: ROOT/work
+Fork this session into current directory? [y/N] Aborted.
+
+        a fork's state {"sessionId": "fa85d143-d3fe-4cc4-99fa-fa6614688bcd", "messageCount": 20, "sessionFile": "ROOT/home/.pi/agent/sessions/--private-tmp-e35.dj3wkwxd-work--/2026-12-25T13-53-11-086Z_fa85d143-d3fe-4cc4-99fa-fa6614688bcd.jsonl"}
+        the fork's head {"type": "session", "version": 3, "id": "fa85d143-d3fe-4cc4-99fa-fa6614688bcd", "timestamp": "2026-12-25T13:53:11.086Z", "cwd": "ROOT/work", "parentSession": "ROOT/home/.pi/agent/sessions/--private-tmp-e35.dj3wkwxd-work--/2026-12-25T13-53-06-766Z_e8b28b2e-c666-40b9-a3df-11148bcf47d7.jsonl"} ["session", "model_change", "thinking_level_change", "message:system"]
+holds  P7 a fork: a file of its own that names its parent, its entries under their old ids, the parent as it was
+        fork over RPC at the second prompt {"id": "c14", "type": "response", "command": "fork", "success": true, "data": {"text": "do: tool bash {\"command\": \"echo out; echo err >&2; exit 3\"} ;; echo", "cancelled": false}} 3 2026-12-25T13-53-11-147Z_01a2ad7a-1dea-720f-8639-1328bce33d40.jsonl
+        at an answer Invalid entry ID for forking
+        clone {"cancelled": false} true 20
+holds  P7 a file cut by us at an answer, for another directory, is gone on with  ["message:assistant", "message:system", "message:user", "message:assistant"]
+        the system prompt after a move: its directory ["<cwd>\nROOT/work\n</cwd>", "<cwd>\nROOT/other\n</cwd>"]
+        cut in the middle of a call despite the open call [["assistant", ""], ["tool", "error: No result provided"], ["user", "do: say despite the open call"]]
+        nearly full ["response:prompt", "agent_start", "turn_start", "message_start:user", "message_end:user", "message_start:assistant", "update:text_start", "update:text_delta", "update:text_end", "message_end:assistant", "turn_end", "agent_end", "compaction_start", "compaction_end", "agent_settled"] [{"type": "compaction_start", "reason": "threshold"}]
+holds  P2 a compaction by itself comes after agent_end and before agent_settled
+        compact {"summary": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word ", "firstKeptEntryId": "5ca7a7fe", "tokensBefore": "12259", "estimatedTokensAfter": "91776", "usage": "{'input': 100, 'output': 67901, 'cacheRead': 7, 'cacheWrite': 3, 'totalTokens': 68011, 'cost': {'input': 0.00019999999999999998, 'output': 0.67901, 'cacheRead': 1.4000000000000001e-06, 'cacheWrite': 7", "details": "{'readFiles': [], 'modifiedFiles': ['b.txt', 'n.txt']}"} ["compaction_start", "compaction_end", "response:compact"]
+        its line {"type": "compaction", "id": "ce580920", "parentId": "ca12a5d5", "timestamp": "2026-12-25T13:53:12.558Z", "summary": "word word word word word word word word word word word word word word word word word word word word word word word word ", "firstKeptEntryId": "5ca7a7fe", "tokensBefore": "12259", "details": "{'readFiles': [], 'modifiedFiles': ['b.txt', 'n.txt']}", "usage": "{'input': 100, 'output': 67901, 'cacheRead': 7, 'cacheWrite': 3, 'totalTokens': 68011, 'cost': {'input': 0.0001999999999", "fromHook": "False", "systemMessage": "{'role': 'system', 'content': '', 'sections': {'preamble': 'You are a coding assistant running inside pi, a coding agent"}
+        process group of Pi 1 of its tools ["50944 50943 50943 sleep 35379", "50945 50943 50943 sleep 35380"]
+        killed: exit -9, its tools' processes live on last lines ["compaction", "message:user", "message:assistant"]
+holds  P13 killed, its tools' processes live on
+        gone on with after that [["assistant", ""], ["tool", "error: No result provided"], ["user", "do: say after that"]] ["response:prompt", "agent_start", "turn_start", "message_start:user", "message_end:user", "message_start:assistant", "update:text_start", "update:text_delta", "update:text_end", "message_end:assistant", "turn_end", "agent_end", "agent_settled"]
+        process group of Pi 1 of its tools ["51003 51002 51002 sleep 35379", "51004 51002 51002 sleep 35380"]
+        terminated: exit 143, its tools' processes gone last lines ["message:assistant", "message:toolResult", "message:assistant"]
+        gone on with after that [["assistant", ""], ["tool", "error: Command aborted"], ["user", "do: say after that"]] ["response:prompt", "agent_start", "turn_start", "message_start:user", "message_end:user", "message_start:assistant", "update:text_start", "update:text_delta", "update:text_end", "message_end:assistant", "turn_end", "agent_end", "agent_settled"]
+===RESULT=== {"holds": 9, "of": 9, "failed": []}

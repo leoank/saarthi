@@ -1,0 +1,19 @@
+        a session with nothing asked has a file []
+        the prompt's line is there while the model answers false the answer's line, after it was said 2.08s after the request
+        the file 2026-12-25T13-53-18-763Z_01a2ad7a-3baa-7283-aa5f-bd770a6f9202.jsonl ["session", "model_change", "thinking_level_change", "message", "message", "message"]
+holds  P9 its turns can be read from the file  [["user", null], ["assistant", "toolUse"], ["toolResult", null], ["assistant", "stop"]]
+        nothing in the file marks the turn's end but the last answer's stopReason message
+holds  P9 its tools ran with no question
+        a later prompt's line, against its request 0.35s answers since 0
+        Escape typed in a turn {"role": "assistant", "stopReason": "aborted", "errorMessage": "Operation aborted"}
+holds  Escape interrupts, and the file says so
+        /model typed {"provider": "anthropic", "modelId": "claude-opus-5"} saved as the default {
+  "lastChangelogVersion": "1.11.0"
+}
+        other traces of a running session ["auth.json", "extensions", "models-store.json", "models.json", "sessions", "settings.json", "node-compile-cache"]
+        ctrl-d: exit [0] the file's last line model_change
+        the first word {"name": "session_start", "session": "01a2ad7a-64d1-7586-87d1-7667f3d82495", "file": "ROOT/home/.pi/agent/sessions/--private-tmp-e35.vmksiez4-work--/2026-12-25T13-53-29-298Z_01a2ad7a-64d1-7586-87d1-7667f3d82495.jsonl", "cwd": "ROOT/work", "mode": "tui", "pid": "51347"}
+holds  an extension in the person's directory gates a session of theirs, with our words  ["tool", "error: Not from the phone."]
+holds  it takes a prompt and a stop from us  ["agent_start", "agent_settled"]  [["toolResult", null, "[{'type': 'text', 'text': 'Not from the phone.'}]"], ["assistant", "stop", "[{'type': 'text', 'text': 'the tools said: error: Not from t"], ["user", null, "[{'type': 'text', 'text': 'do: slow 15 from the phone'}]"], ["assistant", "aborted", "[{'type': 'text', 'text': 'from the phone3 4 5 6 7 8 '}]"]]
+        its last word session_shutdown
+===RESULT=== {"holds": 5, "of": 5, "failed": []}
