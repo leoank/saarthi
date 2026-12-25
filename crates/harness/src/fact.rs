@@ -125,6 +125,13 @@ pub struct Agent {
     pub error: String,
 }
 
+/// How long an agent at work can say nothing before it is no longer waited for: its end may have been lost
+/// ([[ADR-0104]]). Of 140 agents none was silent for more than 7 minutes between two calls.
+pub const SILENT_MS: i64 = 20 * 60_000;
+/// The same in the middle of a call, or while it waits for its own background work: the longest seen were 54 and
+/// 51 minutes.
+pub const SILENT_IN_CALL_MS: i64 = 2 * 3_600_000;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AgentState {
     Working,

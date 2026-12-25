@@ -273,7 +273,7 @@ async fn agents(db: &Db) -> BTreeMap<String, Vec<Agent>> {
         let mut agents = db.agents(&s.id).await.unwrap();
         for a in &mut agents {
             if matches!(a.state(), AgentState::Working | AgentState::Waiting | AgentState::Lost) {
-                (a.state, a.since_ms) = (AgentState::Working.into(), 0);
+                (a.state, a.since_ms, a.silent_ms) = (AgentState::Working.into(), 0, 0);
             }
         }
         if !agents.is_empty() {

@@ -41,7 +41,8 @@ async fn a_session_s_stream_tells_of_its_agents_and_an_agent_s_is_its_own() {
     let hook = |name: &str| json!({"hook_event_name": name, "session_id": "s1", "cwd": "/w"});
     post_hook(node.hooks, hook("UserPromptSubmit").to_string()).await;
     let say = async |id: &str, side: bool, mut line: Value| {
-        (line["uuid"], line["timestamp"]) = (id.into(), "2026-12-25T00:00:01Z".into());
+        // Now, as one that was last heard of long ago is not waited for.
+        (line["uuid"], line["timestamp"]) = (id.into(), jiff::Timestamp::now().to_string().into());
         if side {
             (line["isSidechain"], line["agentId"]) = (true.into(), ONE.into());
         }

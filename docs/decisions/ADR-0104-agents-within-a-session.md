@@ -91,6 +91,20 @@ agents work is *agents at work*: it takes a prompt, and is listed with the worki
 | statistics | turns are a person's prompts, as before. One that an agent's report began is counted apart, as another session's |
 | background tasks | shells alone |
 
+**An agent that says nothing for long is not waited for.** Its end can be lost, and then the push would be held back and the
+machine kept awake until the session ends. Over 140 agents and 50,948 silences between two of their lines, the longest was
+7.1 minutes with no call open. In one it can be long: 6.5 minutes in an agent, 54 in a session's own thread, a build in one `Bash`
+call, which an agent can make as well. One that waited for its own background work was silent for 51 minutes at most. So:
+
+- after **20 minutes** of silence, near three times the longest, when what it did last was not a call;
+- after **two hours**, twice the longest, when it was a call, which may still run, or when it waits for its own background work.
+  One that waits for an agent it started is as silent as that one is.
+
+Then it holds back no push and is in no count, and a client says *not heard of*, never *done*: nobody knows. Its next word sets all of that
+back. The push goes out at that moment, unless a turn has begun since. The node cannot tell an open call, so there it is two hours for
+all: a session whose agents were at work when it last said so, and of which no file was written since, keeps the machine awake no more,
+even if its terminal calls itself busy. A hub that is restarted meanwhile forgets the push it holds back, as it does an alert's hold.
+
 **6. What is stored.** `reindex` makes all of it from the lines and attachments that are kept: messages, prompts that were lost, agents and
 their ends, at the seqs those lines have. What it cannot make: who an agent started in the foreground by another was, for a session whose
 file is gone. A thinned session keeps its counts as they are. A client that kept items of the reading before is sent the page anew (ADR-0101).

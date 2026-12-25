@@ -107,6 +107,9 @@ message Agent {
   Tool last = 11;               // its latest call: `kind`, `name` and `input`
   uint32 steps = 12;            // how many calls it made
   uint64 tokens = 13;           // sent and written anew, not what was cached
+  // While it is at work: from here on it has been silent for longer than one that works is, and nothing
+  // waits for it. Its next word moves this on.
+  int64 silent_ms = 14;
 }
 
 enum AgentState {

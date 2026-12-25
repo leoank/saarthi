@@ -135,7 +135,9 @@ opens its own conversation. That one you read: `[` and `]` go to the agent befor
 the session.
 
 A session whose turn is over while agents work says so in the list, *2 agents at work*, and stands with the
-working ones: Claude goes on by itself when they are done. You can send a prompt meanwhile.
+working ones: Claude goes on by itself when they are done. You can send a prompt meanwhile. An agent that has
+said nothing for longer than one that works does (20 minutes, or two hours in the middle of a call) is *not heard
+of*: it may still work, or its end was lost, and nothing waits for it any more.
 
 An ended session opens the same way, read from the hub; a prompt typed in its box resumes
 it there, under the account it last ran on, and its conversation goes on live.

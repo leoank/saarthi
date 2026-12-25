@@ -22,6 +22,7 @@ use saarthi_proto::event::v1::{HealthSample, Metric, PendingKind, PendingRequest
 use saarthi_proto::event::v2::Reason;
 use serde_json::{Value, json};
 
+use crate::agents::is_waited_for;
 use crate::authz::Authz;
 use crate::db::Db;
 use crate::node_service::now_ms;
@@ -139,23 +140,44 @@ impl Notifier {
     }
 
     /// A turn that ended, begun at `began_ms`: alerted when it finished and ran for
-    /// [`Notifier::long_turn`] or more. Not while the session's agents work: it goes on when they are done, and
-    /// the last turn of those is the one to hear of, counted from what the person asked.
-    pub async fn turn(&self, node: &str, s: &Stored, began_ms: i64) {
+    /// [`Notifier::long_turn`] or more. While the session's agents work it is not over: it goes on when they are
+    /// done, and the last turn of those is the one to hear of, counted from what the person asked. One whose end
+    /// was lost holds that back until it has been silent for longer than one that works is.
+    pub async fn turn(self: &std::sync::Arc<Self>, node: &str, s: &Stored, began_ms: i64) {
         if s.ended().is_none_or(|e| e.reason() != Reason::Done) {
             return;
         }
-        let asked = self.db.asked_for_agents(&s.event.session, s.event.seq).await.ok().flatten();
+        let (id, seq) = (s.event.session.clone(), s.event.seq);
+        let asked = self.db.asked_for_agents(&id, seq).await.ok().flatten();
         let began_ms = asked.map_or(began_ms, |at| at.min(began_ms));
-        if s.event.time_ms - began_ms < self.long_turn.as_millis() as i64 {
+        let long = self.long_turn.as_millis() as i64;
+        let session = self.db.session(&s.node_id, &id).await.ok().flatten().unwrap_or_default();
+        let m = for_turn(node, &s.node_id, &id, &session.cwd);
+        if !session.agents.iter().any(|a| is_waited_for(a, now_ms())) {
+            if s.event.time_ms - began_ms >= long {
+                self.send(m);
+            }
             return;
         }
-        let session = self.db.session(&s.node_id, &s.event.session).await.ok().flatten().unwrap_or_default();
-        if !session.agents.is_empty() {
-            return;
-        }
-        let cwd = session.cwd;
-        self.send(for_turn(node, &s.node_id, &s.event.session, &cwd));
+        let (this, node_id) = (self.clone(), s.node_id.clone());
+        tokio::spawn(async move {
+            loop {
+                let Ok(Some(session)) = this.db.session(&node_id, &id).await else { return };
+                // The turn since then is told of in its own time, and so is the end.
+                if session.ended_ms.is_some() || this.db.latest_turn(&id).await.is_ok_and(|turn| turn > seq) {
+                    return;
+                }
+                let now = now_ms();
+                let Some(until) = session.agents.iter().filter(|a| is_waited_for(a, now)).map(|a| a.silent_ms).max()
+                else {
+                    if now - began_ms >= long {
+                        this.send(m);
+                    }
+                    return;
+                };
+                tokio::time::sleep(std::time::Duration::from_millis((until - now) as u64)).await;
+            }
+        });
     }
 
     /// Rate-limit alerts from a health sample, each sent once whichever node reports it.

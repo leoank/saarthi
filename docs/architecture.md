@@ -529,7 +529,9 @@ One SQLite file in WAL mode. The tables are those of `crates/hub/migrations/`; t
   beside the other and arrive in any order. So its row keeps the latest of each kind of word, its last end,
   its last own line, when it was last woken, and what it is follows from the row: the same words give the
   same agent whichever came first, live or read again. One that a session took with it is LOST, and one a
-  Stop hook no longer lists is done. Its steps and tokens are its own calls and usage. An event is in the
+  Stop hook no longer lists is done. An end can be lost all the same: from
+  `silent_ms` on, 20 minutes after its last word and two hours in the middle of a call, nothing waits for an
+  agent, neither a push, nor the count `AwaitTurn` gives, nor the node's keep-awake. Its steps and tokens are its own calls and usage. An event is in the
   conversation of one agent or of the session (`events.agent`), and a stream is of one of them.
 - **Deleted stays deleted** as long as the hub's own file knows it. One put back from before does not, and
   the nodes send such a session again: `saarthi-hub delete-again` (`keep.rs`) takes over what another file of the

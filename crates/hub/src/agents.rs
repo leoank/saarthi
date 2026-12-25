@@ -6,6 +6,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use anyhow::Result;
+use saarthi_harness::fact::{SILENT_IN_CALL_MS, SILENT_MS};
 use saarthi_proto::event::v1::Session;
 use saarthi_proto::event::v2::{Agent, AgentState, Item, Role, Tool};
 use saarthi_proto::prost::Message;
@@ -147,9 +148,16 @@ impl Row {
         (AgentState::Working, if self.woke_ms > 0 { self.woke_ms } else { self.started_ms })
     }
 
+    /// From when on it is not waited for. What it did last is a call that may run still, unless it spoke since.
+    fn silent_ms(&self, state: AgentState) -> i64 {
+        let in_call = state == AgentState::Waiting || self.last_ms > 0 && self.last_ms >= self.active_ms;
+        self.active_ms.max(self.waiting_ms) + if in_call { SILENT_IN_CALL_MS } else { SILENT_MS }
+    }
+
     fn agent(self, around: &Around, (steps, tokens): (i64, i64)) -> Agent {
         let (state, since_ms) = self.state(around);
         let failed = matches!(state, AgentState::Failed | AgentState::Limit) && self.failed_ms >= self.active_ms;
+        let silent_ms = if works(state) { self.silent_ms(state) } else { 0 };
         Agent {
             state: state.into(),
             since_ms,
@@ -164,6 +172,7 @@ impl Row {
             last: Tool::decode(self.last.as_slice()).ok().filter(|t| !t.name.is_empty()),
             steps: steps as u32,
             tokens: tokens as u64,
+            silent_ms,
         }
     }
 }
@@ -174,6 +183,11 @@ fn works(state: AgentState) -> bool {
 
 pub fn at_work(a: &Agent) -> bool {
     works(a.state())
+}
+
+/// Whether it is at work and was heard of lately.
+pub fn is_waited_for(a: &Agent, now_ms: i64) -> bool {
+    at_work(a) && a.silent_ms > now_ms
 }
 
 /// Adds what is said of an agent to its row in session `n`, and gives the id it is under.
@@ -286,14 +300,12 @@ pub(crate) async fn forget(c: &mut SqliteConnection, n: i64) -> Result<()> {
     Ok(())
 }
 
-/// The agents of session `n`, in the order they were started, `only` those named if any are.
-pub(crate) async fn of(c: &mut SqliteConnection, n: i64, only: Option<&HashSet<String>>) -> Result<Vec<Agent>> {
+/// The agents of session `n`, in the order they were started: those of which more than who they are is known.
+pub(crate) async fn of(c: &mut SqliteConnection, n: i64) -> Result<Vec<Agent>> {
     let rows: Vec<Row> = sqlx::query_as(
-        "SELECT * FROM agents WHERE session = ?1 AND id NOT LIKE 'call:%'
-         AND (?2 IS NULL OR id IN (SELECT value FROM json_each(?2))) ORDER BY started_ms, id",
+        "SELECT * FROM agents WHERE session = ?1 AND id NOT LIKE 'call:%' AND started_ms > 0 ORDER BY started_ms, id",
     )
     .bind(n)
-    .bind(only.map(serde_json::to_string).transpose()?)
     .fetch_all(&mut *c)
     .await?;
     if rows.is_empty() {
@@ -318,7 +330,19 @@ pub(crate) async fn of(c: &mut SqliteConnection, n: i64, only: Option<&HashSet<S
         .await?;
         out.push(row.agent(&around, spent));
     }
+    heard_through(&mut out);
     Ok(out)
+}
+
+/// One that waits for an agent it started says nothing meanwhile: it is as silent as that one is.
+fn heard_through(agents: &mut [Agent]) {
+    // The latest first, so that each has heard of its own before it is asked.
+    for k in (0..agents.len()).rev() {
+        let (parent, silent_ms) = (agents[k].parent.clone(), agents[k].silent_ms);
+        if let Some(p) = agents.iter_mut().find(|a| a.id == parent && a.silent_ms > 0) {
+            p.silent_ms = p.silent_ms.max(silent_ms);
+        }
+    }
 }
 
 /// Those at work, by id, to see whether that changes.
@@ -333,7 +357,7 @@ impl Db {
         let n: Option<i64> =
             sqlx::query_scalar("SELECT n FROM sessions WHERE id = ?1").bind(id).fetch_optional(&mut *c).await?;
         match n {
-            Some(n) => of(&mut c, n, None).await,
+            Some(n) => of(&mut c, n).await,
             None => Ok(Vec::new()),
         }
     }
@@ -354,7 +378,7 @@ impl Db {
         .await?;
         let mut by_id = HashMap::new();
         for (id, n) in have {
-            by_id.insert(id, of(&mut c, n, None).await?.into_iter().filter(at_work).collect::<Vec<_>>());
+            by_id.insert(id, of(&mut c, n).await?.into_iter().filter(at_work).collect::<Vec<_>>());
         }
         for s in sessions {
             s.agents = by_id.remove(&s.id).unwrap_or_default();
@@ -557,6 +581,40 @@ mod tests {
         for n in 0..300 {
             assert_eq!(db.agents(&format!("s{n}")).await.unwrap(), wanted);
         }
+    }
+
+    /// Between two calls an agent is silent for minutes, in one it may be for an hour; and one that waits for
+    /// another is as silent as that is.
+    #[tokio::test]
+    async fn an_agent_is_waited_for_as_long_as_one_that_works_can_be_silent() {
+        let (_dir, db, node) = hub().await;
+        session(&db, &node, "s", None).await;
+        let sources = [
+            Source::Lines(vec![
+                call(1, "Agent", "t1", json!({"description": "one"})),
+                result(2, "t1", json!({"status": "async_launched", "agentId": ONE})),
+            ]),
+            Source::Lines(vec![of_agent(ONE, call(100, "Agent", "t2", json!({"description": "two"})))]),
+            Source::Beside(meta(TWO, "two", "t2", ONE)),
+            Source::Lines(vec![of_agent(TWO, call(9_000, "Bash", "t3", json!({"command": "make"})))]),
+            Source::Lines(vec![of_agent(
+                TWO,
+                json!({"type": "assistant", "timestamp": at(9_100), "message": {"content": [{"type": "text", "text": "Made."}]}}),
+            )]),
+        ];
+        let mut silent = Vec::new();
+        for a in arrivals("s", &sources, &[0, 0, 1, 2, 3, 4]) {
+            db.ingest(&node, vec![a]).await.unwrap();
+            let agents = db.agents("s").await.unwrap();
+            silent.push(agents.iter().map(|a| (a.silent_ms - DAY) / 1000).collect::<Vec<_>>());
+            for a in &agents {
+                assert!(is_waited_for(a, a.silent_ms - 1) && !is_waited_for(a, a.silent_ms));
+            }
+        }
+        let (short, long) = (SILENT_MS / 1000, SILENT_IN_CALL_MS / 1000);
+        // The small file alone says nothing of when: that comes with the first line.
+        assert_eq!(silent[..3], [vec![], vec![2 + short], vec![100 + long]]);
+        assert_eq!(silent[4..], [vec![9_000 + long, 9_000 + long], vec![100 + long.max(9_000 + short), 9_100 + short]]);
     }
 
     /// A session's stream has no item of its agents', and a page of it is of its own lines; theirs are asked for

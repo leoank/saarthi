@@ -3,7 +3,7 @@
 use saarthi_core::Agent;
 use saarthi_core::agents::in_order;
 
-use super::{Key, Mode, Screen, State, action::Action};
+use super::{Key, Mode, State, action::Action};
 
 impl State {
     /// The agents of the open session, those at work first, each with how deep it is under whoever started it.
@@ -82,12 +82,5 @@ impl State {
             }
             _ => Some((Mode::Normal, None)),
         }
-    }
-}
-
-impl Screen {
-    /// How many of its agents are at work.
-    pub fn at_work(&self) -> u32 {
-        self.agents.iter().filter(|a| saarthi_core::agents::agent_works(a.state)).count() as u32
     }
 }

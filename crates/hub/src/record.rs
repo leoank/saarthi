@@ -1041,7 +1041,7 @@ impl<'a> Batch<'a> {
             return Ok(());
         }
         if s.agents.was.is_none() {
-            s.agents.was = Some(agents::busy(&agents::of(self.c, s.n, None).await?));
+            s.agents.was = Some(agents::busy(&agents::of(self.c, s.n).await?));
         }
         for body in bodies() {
             let of = match body {
@@ -1069,7 +1069,7 @@ impl<'a> Batch<'a> {
             let Some(was) = s.agents.was.take() else { continue };
             let Some(last) = out.iter_mut().rfind(|o| o.event.session == s.id) else { continue };
             let mut ids = std::mem::take(&mut s.agents.ids);
-            let all = agents::of(self.c, s.n, None).await?;
+            let all = agents::of(self.c, s.n).await?;
             let now = agents::busy(&all);
             last.shown |= now != was;
             // One that ended with its session, or was not listed, is new though nothing named it.

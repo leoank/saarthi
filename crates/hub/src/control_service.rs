@@ -17,7 +17,7 @@ use tokio::sync::broadcast::error::RecvError;
 use tokio_stream::Stream;
 use tonic::{Request, Response, Status};
 
-use crate::agents::at_work;
+use crate::agents::is_waited_for;
 use crate::authz::{Res, account_context, spawn_context};
 use crate::live::CARRY_TIMEOUT;
 use crate::node_service::Hub;
@@ -562,8 +562,10 @@ impl ControlService for Hub {
             0 => db.latest_turn(id).await.map_err(internal)?,
             n => n,
         };
-        let at_work =
-            async || Ok::<_, Status>(db.agents(id).await.map_err(internal)?.iter().filter(|a| at_work(a)).count());
+        let at_work = async || {
+            let (agents, now) = (db.agents(id).await.map_err(internal)?, crate::node_service::now_ms());
+            Ok::<_, Status>(agents.iter().filter(|a| is_waited_for(a, now)).count())
+        };
         let answer = async |e: &Event, end: &Ended| {
             let how = match end.reason() {
                 Reason::Done | Reason::Unspecified => "stopped",

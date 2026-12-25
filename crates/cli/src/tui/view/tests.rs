@@ -425,6 +425,15 @@ fn a_session_s_agents_are_in_its_talk_and_beside_it_while_they_work() {
     ] {
         assert!(screen.contains(want), "{want:?} missing from\n{screen}");
     }
+    // One that has said nothing for long may be over, and is not counted on.
+    for a in &mut s.screen.as_mut().unwrap().agents {
+        a.silent_ms = 9 * 60_000;
+    }
+    let silent = shown(&s, Some(&o), 120, 44);
+    for want in ["2 not heard of", "not heard of since: reads", "2 agents not heard of · ctrl+a"] {
+        assert!(silent.contains(want), "{want:?} missing from\n{silent}");
+    }
+    s.screen.as_mut().unwrap().agents.iter_mut().for_each(|a| a.silent_ms = 0);
     // Too narrow for the two, the list is a sheet that is asked for.
     let narrow = shown(&s, Some(&o), 80, 40);
     assert!(!narrow.contains("reads docs/tus.md") && narrow.contains("2 agents at work"), "{narrow}");

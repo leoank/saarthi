@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use saarthi_harness::claude::Claude;
-use saarthi_harness::fact::{Body, Status, TaskNews};
+use saarthi_harness::fact::{Body, SILENT_IN_CALL_MS, Status, TaskNews};
 use saarthi_harness::{Dialog, Files, Harness, HookEvent, Origin, Records, wire};
 use saarthi_proto::event::v1::{Launch, Session, SessionStatus};
 use saarthi_proto::event::v2;
@@ -49,7 +49,12 @@ pub struct Sessions {
     harnesses: Vec<Arc<dyn Harness>>,
 }
 
-/// A session with a turn under way.
+/// The agents that work, as a session has them: who they are the hub knows.
+fn at_work(ids: &[String]) -> Vec<v2::Agent> {
+    ids.iter().map(|id| v2::Agent { id: id.clone(), ..Default::default() }).collect()
+}
+
+/// A session with a turn under way, or with agents at work after it.
 pub struct Busy {
     pub id: String,
     /// It is at a dialog, for a person to answer.
@@ -208,10 +213,9 @@ impl Sessions {
                 };
                 self.change(id, apply).await;
             }
-            // For keep-awake: a session at a terminal calls itself busy while they work.
+            // For keep-awake: the stream of a session that the node drives says it is idle while they work.
             Body::AtWork(agents) => {
-                let agents: Vec<v2::Agent> =
-                    agents.into_iter().map(|id| v2::Agent { id, ..Default::default() }).collect();
+                let agents = at_work(&agents);
                 let apply = |e: &mut Entry| {
                     let changed = e.session.agents != agents;
                     e.session.agents = agents;
@@ -313,9 +317,14 @@ impl Sessions {
             let beside = e.harness.records().and_then(|r| r.beside(&own)).map(|dir| Disk.list(&dir));
             let files = std::iter::once(own).chain(beside.into_iter().flatten());
             let written_ms = files.filter_map(|f| crate::disk::written_ms(&f)).max();
-            Busy { id: e.session.id.clone(), waits: e.waits, written_ms }
+            // Agents that nobody has heard of for longer than one works in silence keep nothing awake: their end
+            // may have been lost, and a terminal calls itself busy for as long as it counts on them.
+            let silent = !e.session.agents.is_empty()
+                && !e.waits
+                && written_ms.is_some_and(|at| now_ms() - at > SILENT_IN_CALL_MS);
+            (!silent).then(|| Busy { id: e.session.id.clone(), waits: e.waits, written_ms })
         };
-        busy.map(one).collect()
+        busy.filter_map(one).collect()
     }
 
     /// The dialog that waits at its terminal, as the harness lists the session now, some 10 ms after the
@@ -563,6 +572,7 @@ impl Sessions {
                     let tasks = &mut entry.session.background_tasks;
                     crate::tasks::apply(tasks, &mut entry.task_outputs, news.clone(), now_ms(), 0);
                 }
+                Body::AtWork(agents) => entry.session.agents = at_work(agents),
                 _ => {}
             }
         }
@@ -982,6 +992,43 @@ mod tests {
             .apply_hook(&serde_json::json!({"hook_event_name": "UserPromptSubmit", "session_id": "s", "cwd": "/w"}))
             .await;
         assert_eq!(drain_sessions(&mut rx).last().unwrap().prompt_suggestion, "", "gone at the next prompt");
+    }
+
+    /// Agents at work are work, whether its harness calls the session busy or idle, until they have been silent
+    /// for longer than one that works is.
+    #[tokio::test]
+    async fn agents_at_work_keep_a_session_busy_until_they_are_heard_of_no_more() {
+        let dir = tempfile::tempdir().unwrap();
+        let (outbox, _rx) = Outbox::new(1000);
+        let sessions = Sessions::new(dir.path().to_path_buf(), outbox, Duration::from_millis(10), Vec::new());
+        let transcript = dir.path().join("s.jsonl");
+        std::fs::write(&transcript, "").unwrap();
+        let hook = |event: &str, agents: &[&str]| {
+            let list: Vec<_> = agents
+                .iter()
+                .map(|id| serde_json::json!({"id": id, "type": "subagent", "status": "running"}))
+                .collect();
+            serde_json::json!({"hook_event_name": event, "session_id": "s", "cwd": "/w",
+                "transcript_path": transcript.to_string_lossy(), "background_tasks": list})
+        };
+        let written = |ago_ms: i64| {
+            let at = std::time::SystemTime::now() - Duration::from_millis(ago_ms as u64);
+            std::fs::File::options().append(true).open(&transcript).unwrap().set_modified(at).unwrap();
+        };
+        let busy = async || sessions.busy_ones().await.len();
+        sessions.apply_hook(&hook("Stop", &["a1"])).await;
+        for status in [SessionStatus::Idle, SessionStatus::Busy] {
+            sessions.set_status("s", status).await;
+            for (ago_ms, holds) in [(0, 1), (SILENT_IN_CALL_MS - 60_000, 1), (SILENT_IN_CALL_MS + 60_000, 0)] {
+                written(ago_ms);
+                assert_eq!(busy().await, holds, "{status:?}, {ago_ms} ms ago");
+            }
+        }
+        // With none listed, a turn that says nothing for long works still, and an idle session does not.
+        sessions.apply_hook(&hook("Stop", &[])).await;
+        assert_eq!(busy().await, 1);
+        sessions.set_status("s", SessionStatus::Idle).await;
+        assert_eq!(busy().await, 0);
     }
 
     #[tokio::test]

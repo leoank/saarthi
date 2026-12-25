@@ -104,8 +104,9 @@ async fn a_finished_turn_is_told_of_when_the_agents_are_done_too() {
     let live = Session { id: "s".into(), harness: "h".into(), started_ms: 1, ..Default::default() };
     db.store_session(&node_id, &live).await.unwrap();
     let (url, got) = fake_ntfy().await;
-    let notifier = Notifier::new(Some(url), db.clone(), Vec::new()).quiet(Duration::ZERO, Duration::from_secs(60));
-    let t = 1_000_000;
+    let notifier =
+        Arc::new(Notifier::new(Some(url), db.clone(), Vec::new()).quiet(Duration::ZERO, Duration::from_secs(60)));
+    let t = saarthi_node::outbox::now_ms() - 200_000;
     let turn = |id: &str, ended: bool| {
         let ended = ended.then(|| Ended { reason: Reason::Done.into(), ..Default::default() });
         Body::Turn(Turn { id: id.into(), ended })
@@ -124,8 +125,8 @@ async fn a_finished_turn_is_told_of_when_the_agents_are_done_too() {
         (t + 100_000, turn("two", false)),
         (t + 105_000, turn("two", true)),
         // Nobody asked for this one, and it was short.
-        (t + 900_000, turn("three", false)),
-        (t + 901_000, turn("three", true)),
+        (t + 190_000, turn("three", false)),
+        (t + 191_000, turn("three", true)),
     ] {
         for s in db.said(&node_id, "s", time_ms, vec![Fact { body: Some(body) }]).await.unwrap() {
             if let Some(began) = s.turn_began_ms {
@@ -136,4 +137,42 @@ async fn a_finished_turn_is_told_of_when_the_agents_are_done_too() {
         }
     }
     assert_eq!(told, [0, 1, 1]);
+}
+
+/// The end of an agent can be lost. Then the turn is told of once that agent has been silent for longer than one
+/// that works is, unless the session went on by itself.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_whose_end_was_lost_does_not_hold_the_push_back_for_good() {
+    use saarthi_harness::fact::SILENT_MS;
+    use saarthi_proto::event::v2::{Agent, AgentState};
+    let dir = tempfile::tempdir().unwrap();
+    let db = Db::open(&dir.path().join("hub.db")).await.unwrap();
+    let (node_id, _) = db.register_node("n", "0", 1).await.unwrap();
+    let (url, got) = fake_ntfy().await;
+    let notifier =
+        Arc::new(Notifier::new(Some(url), db.clone(), Vec::new()).quiet(Duration::ZERO, Duration::from_secs(60)));
+    let turn = |id: &str, ended: bool| {
+        let ended = ended.then(|| Ended { reason: Reason::Done.into(), ..Default::default() });
+        Body::Turn(Turn { id: id.into(), ended })
+    };
+    for id in ["lost", "goes-on"] {
+        let live = Session { id: id.into(), harness: "h".into(), started_ms: 1, ..Default::default() };
+        db.store_session(&node_id, &live).await.unwrap();
+        // Last heard of so long ago that it is waited for a second more.
+        let heard = saarthi_node::outbox::now_ms() - SILENT_MS + 1_000;
+        let working = AgentState::Working.into();
+        let agent = Body::Agent(Agent { id: "a1".into(), state: working, since_ms: heard, ..Default::default() });
+        for body in [turn("one", false), agent, turn("one", true)] {
+            for s in db.said(&node_id, id, heard, vec![Fact { body: Some(body) }]).await.unwrap() {
+                if let Some(began) = s.turn_began_ms {
+                    notifier.turn("n", &s, began).await;
+                }
+            }
+        }
+    }
+    let again = saarthi_node::outbox::now_ms();
+    db.said(&node_id, "goes-on", again, vec![Fact { body: Some(turn("two", false)) }]).await.unwrap();
+    assert!(got.lock().unwrap().is_empty(), "it may work still");
+    tokio::time::sleep(Duration::from_millis(2_500)).await;
+    assert_eq!(*got.lock().unwrap(), ["n: turn finished"]);
 }
