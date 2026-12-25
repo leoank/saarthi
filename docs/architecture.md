@@ -251,6 +251,9 @@ took and in which mode, which go on the call's item.
   (`transcripts-acked.json`) and after a restart sends only the lines past it (ADR-0090,
   [[EXP-20261216-jbnhg2]]); and what is not acked, for a restart to send, in `unacked`, at most 64 MB,
   from which lines are left out first as they can be read again.
+- **Nothing stops a node's record.** A message holds up to 64 MB (`MESSAGE_MOST`), as a picture or a
+  document is in its line whole. What is larger the node leaves out: a notice in the conversation says so,
+  and the line stays in the transcript on its machine.
 - **Everything but events goes ahead of them** on the link: a command's answer, a session's
   state, a request.
 - **Commands run beside the link** (`commands.rs`), those of one session one at a time and in

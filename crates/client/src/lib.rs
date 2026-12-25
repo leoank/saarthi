@@ -109,7 +109,8 @@ impl Client {
     /// A client over a channel made otherwise, such as through a tailnet identity.
     pub fn with_channel(channel: Channel, token: &str) -> Result<Self, Error> {
         let bearer = format!("Bearer {}", token.trim()).parse().map_err(|_| Error::Token)?;
-        Ok(Self { control: ControlServiceClient::with_interceptor(channel, Bearer(bearer)) })
+        let control = ControlServiceClient::with_interceptor(channel, Bearer(bearer));
+        Ok(Self { control: control.max_decoding_message_size(proto::MESSAGE_MOST) })
     }
 
     /// A node's hub id from its name, or its id.

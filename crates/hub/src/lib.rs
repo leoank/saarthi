@@ -31,6 +31,7 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use anyhow::Result;
+use saarthi_proto::MESSAGE_MOST;
 use saarthi_proto::control::v1::control_service_server::ControlServiceServer;
 use saarthi_proto::node::v2::node_service_server::NodeServiceServer;
 use tokio::net::TcpListener;
@@ -52,7 +53,7 @@ fn router(hub: Hub) -> tonic::transport::server::Router<tower_layer::Stack<activ
         .http2_keepalive_timeout(Some(std::time::Duration::from_secs(10)))
         .tcp_keepalive(Some(std::time::Duration::from_secs(30)))
         .layer(noted)
-        .add_service(NodeServiceServer::new(hub.clone()))
+        .add_service(NodeServiceServer::new(hub.clone()).max_decoding_message_size(MESSAGE_MOST))
         .add_service(ControlServiceServer::new(hub))
 }
 

@@ -12,13 +12,16 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
-use saarthi_harness::Origin;
+use saarthi_harness::{Origin, wire};
+use saarthi_proto::MESSAGE_MOST;
 use saarthi_proto::event::v1::PendingKind;
+use saarthi_proto::event::v2::{self, RecordKind, fact::Body as Said};
 use saarthi_proto::node::v2::node_service_client::NodeServiceClient;
 use saarthi_proto::node::v2::{
     Arrival, Command, CommandResult, NodeMessage, ReadMemory, Register, Resume, command, hub_message,
     node_message::Body,
 };
+use saarthi_proto::prost::Message;
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 use tokio_stream::wrappers::ReceiverStream;
@@ -116,6 +119,48 @@ pub async fn run(cfg: Config, mut rx: mpsc::Receiver<NodeMessage>, parts: Parts)
     }
 }
 
+/// A message that the hub takes: one too large for it goes without what makes it so, and says that. The hub
+/// would break the link at it, and the node send it again on the next one, for ever.
+fn fitting(mut msg: NodeMessage) -> NodeMessage {
+    let size = msg.encoded_len();
+    if size <= MESSAGE_MOST {
+        return msg;
+    }
+    let mb = size >> 20;
+    match &mut msg.body {
+        Some(Body::Event(a)) => {
+            let what = match a.record.take().map(|r| r.kind()) {
+                Some(RecordKind::Line) => "A line of the transcript",
+                Some(RecordKind::Before) => "A file as it was before an edit",
+                _ => "Something that was reported",
+            };
+            let event = a.event.get_or_insert_default();
+            tracing::error!(session = %event.session, mb, "too large for the hub, and left out there: {what}");
+            // What was read from it is clipped, but for what a person or the agent said.
+            if event.encoded_len() > MESSAGE_MOST / 2 {
+                event.facts.clear();
+            }
+            event.facts.push(wire::fact(Said::Item(v2::Item {
+                id: format!("left-out-{}", a.seq),
+                role: v2::Role::Notice.into(),
+                text: format!("{what} is {mb} MB, too large for the hub: it is on this session's machine alone."),
+                ..Default::default()
+            })));
+        }
+        Some(Body::CommandResult(r)) => {
+            let (command_id, error) =
+                (std::mem::take(&mut r.command_id), format!("the answer is {mb} MB, too large to send"));
+            tracing::error!(id = %command_id, mb, "a command's answer is too large for the hub");
+            *r = CommandResult { command_id, error, ..Default::default() };
+        }
+        _ => {
+            tracing::error!(mb, "a message too large for the hub is left out");
+            msg.body = None;
+        }
+    }
+    msg
+}
+
 struct Buffer {
     events: VecDeque<Arrival>,
     log: Unacked,
@@ -131,6 +176,7 @@ impl Buffer {
     /// Keeps an event until it is acked, and a command's answer for a while; returns it as a
     /// message to send now. Other messages pass through unbuffered.
     fn keep(&mut self, msg: NodeMessage) -> NodeMessage {
+        let msg = fitting(msg);
         if let Some(Body::CommandResult(_)) = &msg.body {
             self.forget_old_answers();
             self.answers.push_back((Instant::now(), msg.clone()));

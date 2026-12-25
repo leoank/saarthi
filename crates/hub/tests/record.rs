@@ -10,7 +10,7 @@ use std::time::Duration;
 use common::{HubProc, say_line, start_node};
 use saarthi_hub::db::Db;
 use saarthi_node::outbox::{Outbox, now_ms};
-use saarthi_proto::event::v2::{Record, RecordKind};
+use saarthi_proto::event::v2::{Record, RecordKind, fact::Body};
 
 const HOLD: Duration = Duration::from_secs(5);
 
@@ -121,5 +121,36 @@ async fn an_unknown_token_is_refused_and_records_nothing() {
     emit(&outbox, 5).await;
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert!(seqs(&db).await.is_empty());
+    hub.stop();
+}
+
+/// A line with a picture or a document in it runs to megabytes, and one larger than any message may be is
+/// said to have stayed behind: neither stops what comes after it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_large_line_is_stored_and_one_too_large_is_passed_over() {
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("hub.db");
+    let (hub, addr) = HubProc::start(&db_path, "127.0.0.1:0");
+    let db = Db::open(&db_path).await.unwrap();
+    let node = start_node(&addr, "t-node", dir.path(), HOLD).await;
+    for (id, mb) in [("small", 0), ("large", 9), ("huge", 70), ("after", 0)] {
+        let line = serde_json::json!({"type": "user", "uuid": id, "message": {"content": [{"type": "tool_result",
+            "tool_use_id": id, "content": "x".repeat(mb << 20)}]}});
+        say_line(&node.outbox, "s1", line.to_string()).await;
+    }
+    wait_for(&db, 4).await;
+    let events = db.session_events("s1", 0, 9).await.unwrap();
+    let records: Vec<&str> = events.iter().map(|(e, _)| e.from_record.as_str()).collect();
+    assert_eq!(records, ["small", "large", "", "after"]);
+    let said: Vec<String> = events[2]
+        .0
+        .facts
+        .iter()
+        .filter_map(|f| match &f.body {
+            Some(Body::Item(i)) => Some(i.text.clone()),
+            _ => None,
+        })
+        .collect();
+    assert!(said.iter().any(|t| t.contains("70 MB")), "{said:?}");
     hub.stop();
 }
