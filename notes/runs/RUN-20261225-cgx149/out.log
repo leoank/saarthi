@@ -1,0 +1,5 @@
+one {"error": false, "said": "HERON\n\nThis comes from the memory index line \"the project's codeword is HERON.\" I didn't open the underlying `codeword.md` file, since you asked for no tools.", "session": "797c9edb-ef58-4c90-a1b6-81a5cabd441c"}
+two {"error": false, "said": "4711", "session": "797c9edb-ef58-4c90-a1b6-81a5cabd441c"}
+three {"error": false, "said": "NONE", "session": "52cf1dcc-b1ef-4476-97a2-226efd5117de"}
+in each config directory: {'one': ['.claude.json', 'backups', 'debug', 'plans', 'plugins', 'projects', 'sessions'], 'two': ['.claude.json', 'backups', 'debug', 'plans', 'plugins', 'projects', 'sessions'], 'three': ['.claude.json', 'backups', 'debug', 'plans', 'plugins', 'projects', 'sessions']}
+===RESULT=== {"memory_where_it_is": true, "same_id": true, "context_after_the_move": true, "memory_in_another": false}

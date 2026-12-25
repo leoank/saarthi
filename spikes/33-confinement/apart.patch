@@ -1,0 +1,331 @@
+diff --git a/crates/hub/tests/lineage.rs b/crates/hub/tests/lineage.rs
+index bca13d2..9edecd9 100644
+--- a/crates/hub/tests/lineage.rs
++++ b/crates/hub/tests/lineage.rs
+@@ -22,8 +22,9 @@ const HOLD: Duration = Duration::from_secs(30);
+ /// only written down. Its lines have whole seconds, so the first waits for one to pass: none may be from before
+ /// the session was started, as a copied one is.
+ const CLAUDE: &str = r##"#!/bin/sh
++config=${CLAUDE_CONFIG_DIR:-CONFIG/}
+ while [ $# -gt 0 ]; do case "$1" in --resume|--session-id) id=$2 ;; esac; shift; done
+-file="CONFIG/projects/$(pwd | sed 's/[^A-Za-z0-9]/-/g')/$id.jsonl"
++file="$config/projects/$(pwd | sed 's/[^A-Za-z0-9]/-/g')/$id.jsonl"
+ n=0
+ add() {
+   last=$(tail -1 "$file" 2>/dev/null | sed 's/.*"uuid":"\([^"]*\)".*/\1/')
+@@ -67,11 +68,11 @@ impl Fleet {
+             let home = dir.join(token);
+             std::fs::create_dir_all(home.join("work/app")).unwrap();
+             let claude = home.join("claude");
+-            let text = CLAUDE.replace("CONFIG", &home.join(".claude").to_string_lossy());
++            let text = CLAUDE.replace("CONFIG/", &home.join(".claude").to_string_lossy());
+             std::fs::write(&claude, text).unwrap();
+             std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
+             // The first has the profiles.
+-            let profiles = if i == 0 { profiles } else { "" };
++            let profiles = if i == 0 || profiles.contains("apart") { profiles } else { "" };
+             let contained = saarthi_node::spawner::Contained {
+                 profiles: saarthi_node::containment::Profiles::parse(profiles, &home).unwrap(),
+                 ..Default::default()
+@@ -487,3 +488,131 @@ async fn a_fork_stays_in_its_profile() {
+     assert!(r.ok, "{}", r.error);
+     f.hub.take().unwrap().stop();
+ }
++
++/// Sessions of one profile, each with a config directory of its own (EXP-20261225-bey3n3): none has another's transcript, and
++/// history, a resume in place, one from the hub's copy and one on another machine work as before.
++#[tokio::test(flavor = "multi_thread")]
++async fn sessions_of_a_profile_apart() {
++    let mut f =
++        Fleet::start(&["t-node", "t-node-2"], "[profiles.apart]\nbackend = \"host\"\nstate_dir = \"~/box\"\n").await;
++    let (a, b) = (f.node("test-node").await, f.node("other-node").await);
++    let cwd = f.app("t-node");
++    let mut ids = Vec::new();
++    for said in ["first", "second"] {
++        let spawn = SpawnRequest {
++            node_id: a.clone(),
++            cwd: cwd.clone(),
++            profile: "apart".into(),
++            prompt: said.into(),
++            ..Default::default()
++        };
++        let id = f.c.clone().spawn(req(spawn)).await.unwrap().into_inner().session_id;
++        f.has(&a, &id, 3).await;
++        ids.push((id.clone(), own_id(&mut f.c.clone(), &id).await));
++    }
++    let boxes = f.dir.join("t-node/box/sessions");
++    let file = |own: &str| saarthi_node::sessions::transcript_path(&boxes.join(own).join("claude"), &cwd, own);
++    for (_, own) in &ids {
++        let all: Vec<_> =
++            std::fs::read_dir(file(own).parent().unwrap()).unwrap().flatten().map(|e| e.file_name()).collect();
++        assert_eq!(all, [format!("{own}.jsonl").as_str()], "its own transcript alone");
++    }
++    assert!(!f.dir.join("t-node/box/claude").exists() && !f.dir.join("t-node/.claude/projects").exists());
++
++    // In history, under its profile; resumed in place, under its id and in its own file.
++    let (id, own) = ids[0].clone();
++    f.end(&a, &id).await;
++    let history = HistoryRequest { limit: 10, ..Default::default() };
++    let past = f.c.clone().history(req(history)).await.unwrap().into_inner().sessions;
++    let past = past.into_iter().find(|h| h.session.as_ref().unwrap().id == id).expect("in history");
++    assert_eq!((past.session.unwrap().profile.as_str(), past.first_prompt.as_str()), ("apart", "first"));
++    let resume = |prompt: &str| ResumeRequest {
++        node_id: a.clone(),
++        session_id: id.clone(),
++        prompt: prompt.into(),
++        ..Default::default()
++    };
++    let r = f.c.clone().resume(req(resume("third"))).await.unwrap().into_inner();
++    assert!(r.ok && r.session_id.is_empty(), "{r:?}");
++    f.has(&a, &id, 6).await;
++    assert_eq!(lines(&file(&own)).len(), 6);
++
++    // Its directory lost: the hub's copy goes into a new one of its own, and it is still in its profile.
++    f.end(&a, &id).await;
++    std::fs::remove_dir_all(boxes.join(&own)).unwrap();
++    let r = f.c.clone().resume(req(resume("fourth"))).await.unwrap().into_inner();
++    assert!(r.ok && r.session_id.is_empty(), "{r:?}");
++    f.has(&a, &id, 9).await;
++    assert_eq!(lines(&file(&own)).len(), 9);
++
++    // On another machine, as a fork that takes its place.
++    let fork = ForkRequest {
++        node_id: a.clone(),
++        session_id: id.clone(),
++        to_node_id: b.clone(),
++        cwd: f.app("t-node-2"),
++        prompt: "fifth".into(),
++        ..Default::default()
++    };
++    let r = f.fork(fork).await;
++    assert!(r.ok, "{}", r.error);
++    f.has(&b, &r.session_id, 4).await;
++    let there = own_id(&mut f.c.clone(), &r.session_id).await;
++    let path = f.dir.join("t-node-2/box/sessions").join(&there).join("claude");
++    assert_eq!(lines(&saarthi_node::sessions::transcript_path(&path, &f.app("t-node-2"), &there)).len(), 13);
++    f.hub.take().unwrap().stop();
++}
++
++/// What it costs to find them: the scan of the registries, every two seconds, and the list of every transcript.
++#[test]
++fn finding_sessions_apart() {
++    use saarthi_harness::{Harness, claude::Claude};
++    use std::io::Write;
++    let dir = tempfile::tempdir().unwrap();
++    let text = format!("[profiles.apart]\nbackend = \"host\"\nstate_dir = \"{}\"\n", dir.path().display());
++    let profiles = saarthi_node::containment::Profiles::parse(&text, dir.path()).unwrap();
++    let profile = profiles.get("apart").unwrap().unwrap();
++    let mut made = 0;
++    for n in [1, 100, 1000] {
++        let start = std::time::Instant::now();
++        for i in made..n {
++            let own = profile.of(&format!("s-{i}"));
++            own.prepare(dir.path()).unwrap();
++            let config = own.claude_dir().unwrap();
++            for d in ["sessions", "projects/-work-app", "projects/-work-lib"] {
++                std::fs::create_dir_all(config.join(d)).unwrap();
++            }
++            // One in ten was left by a session that did not end well.
++            if i % 10 == 0 {
++                let entry = format!(
++                    r#"{{"pid":99999{i},"sessionId":"s-{i}","cwd":"/work/app","startedAt":1,"status":"idle"}}"#
++                );
++                std::fs::write(config.join(format!("sessions/99999{i}.json")), entry).unwrap();
++            }
++            std::fs::write(config.join(format!("projects/-work-app/s-{i}.jsonl")), "{}\n").unwrap();
++        }
++        let making = start.elapsed().as_secs_f64() * 1000.0 / f64::from(n - made);
++        made = n;
++        let median = |f: &dyn Fn() -> usize| {
++            let mut took: Vec<f64> = (0..21)
++                .map(|_| {
++                    let start = std::time::Instant::now();
++                    assert!(f() < usize::MAX);
++                    start.elapsed().as_secs_f64() * 1000.0
++                })
++                .collect();
++            took.sort_by(f64::total_cmp);
++            took[10]
++        };
++        let scan = median(&|| {
++            profile.claude_dirs().iter().map(|d| saarthi_node::registry::running(&Claude, d, Some("apart")).len()).sum()
++        });
++        let list = median(&|| profile.claude_dirs().iter().map(|d| Claude.records().unwrap().all(d).len()).sum());
++        // Past the test's capture, for the build's log.
++        writeln!(
++            std::io::stderr(),
++            "APART {n} sessions: scan {scan:.2} ms, list {list:.2} ms, making one {making:.2} ms"
++        )
++        .unwrap();
++    }
++}
+diff --git a/crates/node/src/containment.rs b/crates/node/src/containment.rs
+index db9b72a..fc5290d 100644
+--- a/crates/node/src/containment.rs
++++ b/crates/node/src/containment.rs
+@@ -161,12 +161,23 @@ fn expand(p: &Path, home: &Path) -> PathBuf {
+ }
+ 
+ impl Profile {
++    /// The profile as session `id` has it: every directory of its state its own.
++    pub fn of(&self, id: &str) -> Self {
++        Self { state_dir: self.state_dir.as_ref().map(|s| s.join("sessions").join(id)), ..self.clone() }
++    }
++
++    /// The config directories of its sessions.
++    pub fn claude_dirs(&self) -> Vec<PathBuf> {
++        let sessions = self.state_dir.iter().filter_map(|s| std::fs::read_dir(s.join("sessions")).ok());
++        sessions.flatten().flatten().map(|d| d.path().join("claude")).collect()
++    }
++
+     /// Claude's config directory for sessions of this profile; `None` for one on the host,
+     /// which uses the node's own.
+     pub fn claude_dir(&self) -> Option<PathBuf> {
+         match self.backend {
+-            Backend::Host => None,
+-            Backend::Seatbelt => self.state_dir.as_ref().map(|s| s.join("claude")),
++            // For the experiment: one on the host with a state directory has sessions apart too.
++            Backend::Host | Backend::Seatbelt => self.state_dir.as_ref().map(|s| s.join("claude")),
+         }
+     }
+ 
+diff --git a/crates/node/src/node.rs b/crates/node/src/node.rs
+index 75a317f..f363539 100644
+--- a/crates/node/src/node.rs
++++ b/crates/node/src/node.rs
+@@ -297,7 +297,6 @@ impl Node {
+         );
+         spawner.set_prompt_suggestions(opts.prompt_suggestions);
+         let sandboxed = spawner.profiles().any_sandboxed();
+-        let profile_dirs = spawner.claude_dirs();
+         for p in spawner.profiles().all() {
+             tracing::info!(profile = %p.name, backend = ?p.backend, "launch profile");
+         }
+@@ -309,7 +308,7 @@ impl Node {
+         // The sessions running now, read before the hub link starts: the hub ends any
+         // session it has as live that the registration does not report.
+         if opts.machine.is_some() {
+-            sessions.apply_registry(&scan_registry(&sessions, &profile_dirs).await).await;
++            sessions.apply_registry(&scan_registry(&sessions, &spawner.claude_dirs()).await).await;
+         }
+         let mut hold = None;
+         let mut asking = None;
+@@ -398,7 +397,7 @@ impl Node {
+             None => (state.clone(), None, Duration::from_secs(2)),
+         };
+         if let Some(m) = opts.machine {
+-            let scan = sessions.clone();
++            let (scan, own) = (sessions.clone(), spawner.clone());
+             let every = m.registry_every;
+             tasks.push(tokio::spawn(async move {
+                 let mut tick = tokio::time::interval(every);
+@@ -406,7 +405,7 @@ impl Node {
+                 tick.tick().await;
+                 loop {
+                     tick.tick().await;
+-                    scan.apply_registry(&scan_registry(&scan, &profile_dirs).await).await;
++                    scan.apply_registry(&scan_registry(&scan, &own.claude_dirs()).await).await;
+                 }
+             }));
+             // With the usage polled the poller reports the same metrics live; Claude
+diff --git a/crates/node/src/spawner/copies.rs b/crates/node/src/spawner/copies.rs
+index 7de9a2d..d9fc87d 100644
+--- a/crates/node/src/spawner/copies.rs
++++ b/crates/node/src/spawner/copies.rs
+@@ -122,7 +122,7 @@ impl Spawner {
+         let local = if has(self.sessions.claude_dir()) {
+             Some(None)
+         } else {
+-            self.contained.profiles.all().find(|p| p.claude_dir().is_some_and(|d| has(&d))).map(|p| Some(p.clone()))
++            self.contained.profiles.all().map(|p| p.of(id)).find(|p| p.claude_dir().is_some_and(|d| has(&d))).map(Some)
+         };
+         let fork = |why: String| Resumed::Fork { cwd: dir.to_string_lossy().into_owned(), why };
+         let profile = match (local, here) {
+@@ -135,9 +135,12 @@ impl Spawner {
+                     dir.display()
+                 )));
+             }
+-            (None, None) => {
+-                self.contained.profiles.get(ran_in).map_err(|e| format!("the session ran in a sandbox: {e}"))?.cloned()
+-            }
++            (None, None) => self
++                .contained
++                .profiles
++                .get(ran_in)
++                .map_err(|e| format!("the session ran in a sandbox: {e}"))?
++                .map(|p| p.of(id)),
+         };
+         let (to, path) = self.place(&*harness, &dir, profile.as_ref(), id)?;
+         let records = harness.records().ok_or("its harness keeps no records to go on from")?;
+@@ -186,7 +189,7 @@ impl Spawner {
+         }
+         let harness = self.sessions.harness_called(&f.harness)?;
+         let records = harness.records().ok_or("its harness keeps no records to fork from")?;
+-        let profile = self.contained.profiles.get(&f.profile)?.cloned();
++        let profile = self.contained.profiles.get(&f.profile)?.map(|p| p.of(id));
+         let dir = self.allowed(&f.cwd, f.create)?;
+         if self.transcript_here(&f.cwd, id).await.is_some() {
+             return Err("a session with that id is already here".into());
+diff --git a/crates/node/src/spawner/mod.rs b/crates/node/src/spawner/mod.rs
+index 6cbae18..67cd575 100644
+--- a/crates/node/src/spawner/mod.rs
++++ b/crates/node/src/spawner/mod.rs
+@@ -167,7 +167,7 @@ impl Spawner {
+     /// Claude's config directories of the sandboxed profiles, with their profiles' names,
+     /// whose registries and transcripts the node watches beside its own.
+     pub fn claude_dirs(&self) -> Vec<(String, PathBuf)> {
+-        self.contained.profiles.all().filter_map(|p| Some((p.name.clone(), p.claude_dir()?))).collect()
++        self.contained.profiles.all().flat_map(|p| p.claude_dirs().into_iter().map(|d| (p.name.clone(), d))).collect()
+     }
+ 
+     /// The launch profiles, as the node registers them for the app to offer.
+@@ -208,7 +208,7 @@ impl Spawner {
+             return Err(format!("{mode} is not a permission mode claude knows"));
+         }
+         let harness = self.sessions.harness_called(harness)?;
+-        let profile = self.contained.profiles.get(profile)?.cloned();
++        let profile = self.contained.profiles.get(profile)?.map(|p| p.of(id));
+         let dir = self.allowed(cwd, create)?;
+         self.start(harness, id, &dir, prompt, model, mode, false, profile.as_ref(), claude_token).await
+     }
+@@ -268,7 +268,7 @@ impl Spawner {
+         }
+         let child = match contained {
+             // Inside, claude is found on the profile's PATH; no login shell runs there.
+-            Some(p) => containment::spawn_seatbelt(
++            Some(p) if p.backend == containment::Backend::Seatbelt => containment::spawn_seatbelt(
+                 p,
+                 hub,
+                 &self.claude,
+@@ -277,7 +277,12 @@ impl Spawner {
+                 &self.contained.user_claude,
+                 &self.contained.deny,
+             )?,
+-            None => self.host(&*harness, &invocation, dir, hub)?,
++            _ => {
++                if let Some(p) = contained {
++                    p.prepare(&self.contained.user_claude).map_err(|e| e.to_string())?;
++                }
++                self.host(&*harness, &invocation, dir, hub, contained.and_then(Profile::claude_dir))?
++            }
+         };
+         let Child { pid, mut stdin, stdout, stderr, proc: mut child } = child;
+         let profile_name = profile.map(|p| p.name.as_str()).unwrap_or("");
+@@ -388,6 +393,7 @@ impl Spawner {
+         invocation: &saarthi_harness::Invocation,
+         dir: &Path,
+         hub: Option<crate::claude_api::Upstream>,
++        config: Option<PathBuf>,
+     ) -> Result<Child, String> {
+         let mut command = tokio::process::Command::new(&self.shell);
+         command.envs(invocation.env.iter().map(|(k, v)| (k, v)));
+@@ -411,6 +417,9 @@ impl Spawner {
+         if let Some(own) = &self.contained.own_claude {
+             command.envs([harness.config_env(own)]);
+         }
++        if let Some(config) = config {
++            command.envs([harness.config_env(&config)]);
++        }
+         let mut child = command
+             .arg("-l")
+             .arg("-c")

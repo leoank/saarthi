@@ -36,7 +36,7 @@ has become of it since; the decision's own text is left as it was taken.
 | [ADR-0014](ADR-0014-prompts-over-the-messaging-socket.md) | Prompts go over Claude Code's messaging socket; interrupts over the PTY | accepted; amended by ADR-0027 and ADR-0034 |
 | [ADR-0015](ADR-0015-libtailscale-through-a-hand-written-sys-crate.md) | libtailscale is linked through a hand-written sys crate built by Nix | accepted; amended by ADR-0098 |
 | [ADR-0016](ADR-0016-the-phone-embeds-tsnet.md) | The phone embeds tsnet as well | accepted |
-| [ADR-0017](ADR-0017-sandbox-through-mxc.md) | Sandboxed sessions run through mxc behind a Containment trait | accepted; the trait is not built, mxc is called directly and for seatbelt only |
+| [ADR-0017](ADR-0017-sandbox-through-mxc.md) | Sandboxed sessions run through mxc behind a Containment trait | accepted; the trait is not built, mxc is called directly and for seatbelt only; superseded by ADR-0105 |
 | [ADR-0018](ADR-0018-credentials-as-leased-slots.md) | Agent credentials are grants the hub leases to nodes as slots | superseded by ADR-0039 |
 | [ADR-0019](ADR-0019-event-seq-from-the-clock.md) | A node numbers its events from the time in microseconds | accepted; amended by ADR-0101 |
 | [ADR-0020](ADR-0020-dedup-transcript-lines-by-id.md) | The hub stores a transcript line once per session by its uuid | accepted; amended by ADR-0090, ADR-0101 |
@@ -57,7 +57,7 @@ has become of it since; the decision's own text is left as it was taken.
 | [ADR-0035](ADR-0035-a-spawned-session-may-start-idle-and-in-a-new-directory.md) | A spawned session may start idle, and in a directory the spawn creates | accepted |
 | [ADR-0036](ADR-0036-history-and-resume-in-place.md) | Session history on one screen, and finished sessions resumed in place | accepted; amended by ADR-0059 |
 | [ADR-0037](ADR-0037-spawned-sessions-carry-the-node-hooks-and-a-permission-mode.md) | Spawned sessions carry the node's hooks, and a spawn picks a permission mode | accepted |
-| [ADR-0038](ADR-0038-sandboxed-spawns-on-seatbelt-with-a-long-lived-token.md) | Sandboxed spawns on seatbelt, under launch profiles from the node's config, with a long-lived token | accepted |
+| [ADR-0038](ADR-0038-sandboxed-spawns-on-seatbelt-with-a-long-lived-token.md) | Sandboxed spawns on seatbelt, under launch profiles from the node's config, with a long-lived token | accepted; amended by ADR-0105 |
 | [ADR-0039](ADR-0039-sessions-run-under-named-setup-tokens-the-hub-holds.md) | Sessions run under named `claude setup-token` tokens the hub holds, not leased slots | accepted; amended by ADR-0051, ADR-0079, ADR-0082 and ADR-0103 |
 | [ADR-0040](ADR-0040-the-project-is-renamed-saarthi.md) | The project is renamed saarthi, "Guiding agents to victory", all the way down | accepted |
 | [ADR-0041](ADR-0041-the-nix-modules-live-here-as-their-source-of-truth.md) | The hub and node Nix modules live in this repo as their source of truth | accepted |
@@ -69,7 +69,7 @@ has become of it since; the decision's own text is left as it was taken.
 | [ADR-0047](ADR-0047-a-terminal-dashboard-not-a-terminal-app.md) | A terminal dashboard, not a terminal app | superseded by ADR-0083 |
 | [ADR-0048](ADR-0048-the-hub-and-the-node-embed-tsnet-beside-plain-tcp.md) | The hub and the node embed tsnet beside plain TCP | accepted; amended by ADR-0080 and ADR-0098 |
 | [ADR-0049](ADR-0049-the-phone-holds-a-tailnet-identity-per-hub.md) | The phone holds a tailnet identity per hub | accepted |
-| [ADR-0050](ADR-0050-a-sandbox-reaches-the-claude-api-through-the-node-holding-a-dummy.md) | A sandbox reaches the Claude API through the node, holding a dummy token | accepted; amended by ADR-0051 |
+| [ADR-0050](ADR-0050-a-sandbox-reaches-the-claude-api-through-the-node-holding-a-dummy.md) | A sandbox reaches the Claude API through the node, holding a dummy token | accepted; amended by ADR-0051 and ADR-0105 |
 | [ADR-0051](ADR-0051-the-hub-adds-its-claude-tokens-and-never-hands-them-out.md) | The hub adds its Claude tokens and never hands them out | accepted |
 | [ADR-0052](ADR-0052-the-hub-relays-a-client-s-requests-to-a-node-s-local-services.md) | The hub relays a client's requests to a node's local services | accepted; amended by ADR-0057 |
 | [ADR-0053](ADR-0053-notebooks-in-the-saarthi-app.md) | Notebooks in the saarthi app | accepted; amended by ADR-0056 and ADR-0060 |
@@ -124,6 +124,7 @@ has become of it since; the decision's own text is left as it was taken.
 | [ADR-0102](ADR-0102-one-design-for-phone-terminal-and-hub.md) | One design for the phone, the terminal and the hub, chosen by the owner in seven rounds: four themes, a colour for each meaning, one signature; `docs/design` describes it and tools measure its limits | proposed |
 | [ADR-0103](ADR-0103-control-v2.md) | Control v2: a session by its one id, one way to fail with a typed reason, one filter, a watch that begins with all there is, what each caller may do, starts made once, and a node that can answer it while the hub is away | proposed; amended by ADR-0104 |
 | [ADR-0104](ADR-0104-agents-within-a-session.md) | Agents within a session are facts with a state and a conversation of their own; a line says who sent it, and only a person's is a prompt; a session is not ready while its agents work | proposed |
+| [ADR-0105](ADR-0105-confinement-as-three-properties.md) | Confinement is three properties, named apart; each session has a box and a state directory of its own behind one trait, seatbelt through mxc and `bwrap` directly; egress is decided by rules, by a TUN on Linux and a proxy on macOS; a list does not come with the Nix daemon | proposed |
 | [ADR-0106](ADR-0106-the-terminal-ui-in-the-design.md) | The TUI has the design in its cells, on the terminal's own ground unless a theme is asked for; it asks the terminal once what it can draw | proposed |
 
 Each record:

@@ -1,6 +1,6 @@
 # ADR-0017: Sandboxed sessions run through mxc behind a Containment trait
 
-Status: accepted
+Status: accepted; superseded by ADR-0105
 Date: 2026-10-17
 
 ## Context

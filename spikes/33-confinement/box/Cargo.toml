@@ -1,0 +1,15 @@
+# EXP-20261225-bey1k7 and those after it: a command under mxc's seatbelt (macOS) or bubblewrap (Linux) backend, asked for
+# as the node asks (crates/node/src/containment.rs). Throwaway; built by ../tools.nix.
+[package]
+name = "box"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+libc = "0.2"
+mxc-sdk = "=1.0.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
