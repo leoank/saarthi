@@ -24,7 +24,8 @@ If nobody answers, the request falls through to the terminal's dialog after the 
 | either, with the hub out of reach | 10 seconds from when the daemon finds the hub gone, then none until it is back |
 
 A hub that stops is found gone at once. One that vanishes, as when the network drops or its
-machine loses power, takes up to 25 seconds more to notice.
+machine loses power, takes up to 25 seconds more to notice. A request made while the hub was
+away and still held when it is back sends its push then.
 
 The request then disappears from the phone and the terminal works as usual. Nothing is
 ever decided for you.

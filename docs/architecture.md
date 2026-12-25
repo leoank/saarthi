@@ -134,7 +134,8 @@ it then answers the dialog, and no idle timer is needed ([[EXP-20261016-rq1401]]
 terminal's own replies to queries do not count as keystrokes (ADR-0023). Ten seconds after the
 node finds the hub gone, a session with a terminal is let go and not held again until the hub
 is back; a spawned one waits, having nowhere else to ask. A hub that closes the link is found
-gone at once, one that vanishes by the link's pings, within 25 s.
+gone at once, one that vanishes by the link's pings, within 25 s. The hub tells the clients and the phone
+of a request once, whether it hears of it as the node registers, by itself, or both.
 
 **At a dialog** nothing is typed but its answer: a prompt, a mode or a model switched is
 refused, since claude takes the keys for the answer ([[EXP-20261224-rb1yjt]]): `1` lets a call

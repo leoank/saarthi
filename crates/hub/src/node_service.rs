@@ -362,8 +362,7 @@ async fn serve_node(
         publish_session(hub, &node_id, s).await?;
     }
     for request in register.pending {
-        asked(hub, &node_id, name, &request).await?;
-        publish(hub, update::Body::Pending(PendingOnNode { node_id: node_id.clone(), request: Some(request) }));
+        asked(hub, &node_id, name, request).await?;
     }
     for (pending_id, session) in gone {
         closed(hub, &node_id, name, &session, &pending_id, ReleaseReason::Unspecified).await?;
@@ -430,9 +429,7 @@ async fn serve_link(
                 if db.is_deleted(node_id, &p.session_id) {
                     continue;
                 }
-                asked(hub, node_id, name, &p).await?;
-                hub.notifier.pending(name, node_id, &p);
-                publish(hub, update::Body::Pending(PendingOnNode { node_id: node_id.to_string(), request: Some(p) }));
+                asked(hub, node_id, name, p).await?;
             }
             Some(Body::PendingClosed(c)) => {
                 if let Some(p) = db.open_pending(node_id, &c.pending_id).await? {
@@ -547,8 +544,9 @@ async fn rename(db: &Db, node_id: &str, s: &mut Session) -> Result<Option<(Strin
     Ok(Some((std::mem::replace(&mut s.id, id), name)))
 }
 
-/// Keeps a request a node holds, as a fact of its session.
-async fn asked(hub: &Hub, node_id: &str, name: &str, p: &PendingRequest) -> Result<()> {
+/// Keeps a request a node holds, as a fact of its session, and tells of it once: one made while the node
+/// links comes with its registration and again by itself.
+async fn asked(hub: &Hub, node_id: &str, name: &str, p: PendingRequest) -> Result<()> {
     let kind = match p.kind() {
         PendingKind::Permission => v2::RequestKind::Permission,
         PendingKind::Question => v2::RequestKind::Question,
@@ -560,10 +558,14 @@ async fn asked(hub: &Hub, node_id: &str, name: &str, p: &PendingRequest) -> Resu
         tool: p.tool_name.clone(),
         input_json: p.tool_input_json.clone(),
     };
-    said(hub, node_id, name, &p.session_id, p.created_ms, v2::fact::Body::Request(request)).await
+    if said(hub, node_id, name, &p.session_id, p.created_ms, v2::fact::Body::Request(request)).await? {
+        hub.notifier.pending(name, node_id, &p);
+        publish(hub, update::Body::Pending(PendingOnNode { node_id: node_id.to_string(), request: Some(p) }));
+    }
+    Ok(())
 }
 
-async fn closed(hub: &Hub, node_id: &str, name: &str, session: &str, id: &str, why: ReleaseReason) -> Result<()> {
+async fn closed(hub: &Hub, node_id: &str, name: &str, session: &str, id: &str, why: ReleaseReason) -> Result<bool> {
     let reason = match why {
         ReleaseReason::Unspecified => v2::CloseReason::Unspecified,
         ReleaseReason::Resolved => v2::CloseReason::Resolved,
@@ -575,11 +577,14 @@ async fn closed(hub: &Hub, node_id: &str, name: &str, session: &str, id: &str, w
     said(hub, node_id, name, session, now_ms(), v2::fact::Body::Closed(closed)).await
 }
 
-async fn said(hub: &Hub, node_id: &str, name: &str, id: &str, time_ms: i64, body: v2::fact::Body) -> Result<()> {
-    for s in hub.db.said(node_id, id, time_ms, vec![v2::Fact { body: Some(body) }]).await? {
+/// Whether it was news.
+async fn said(hub: &Hub, node_id: &str, name: &str, id: &str, time_ms: i64, body: v2::fact::Body) -> Result<bool> {
+    let stored = hub.db.said(node_id, id, time_ms, vec![v2::Fact { body: Some(body) }]).await?;
+    let news = !stored.is_empty();
+    for s in stored {
         tell(hub, name, s).await?;
     }
-    Ok(())
+    Ok(news)
 }
 
 fn publish(hub: &Hub, body: update::Body) {

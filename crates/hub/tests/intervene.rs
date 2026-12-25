@@ -40,6 +40,20 @@ async fn pending(c: &mut ControlServiceClient<Channel>, n: usize) -> Vec<Pending
     panic!("never {n} open requests");
 }
 
+/// What a watcher is next told of a request.
+async fn told(watch: &mut tonic::Streaming<Update>) -> String {
+    loop {
+        match watch.message().await.unwrap().unwrap().body.unwrap() {
+            update::Body::Pending(p) => return format!("open {}", p.request.unwrap().id),
+            update::Body::PendingClosed(c) => {
+                let closed = c.closed.unwrap();
+                return format!("{:?} {}", closed.reason(), closed.pending_id);
+            }
+            _ => {}
+        }
+    }
+}
+
 fn resolve(p: &PendingOnNode, decision: resolution::Decision) -> ResolveRequest {
     ResolveRequest {
         node_id: p.node_id.clone(),
@@ -69,17 +83,7 @@ async fn a_client_allows_and_answers_what_the_node_holds() {
     pending(&mut c, 0).await;
 
     // The watcher saw it open and close as resolved.
-    let mut seen = Vec::new();
-    while seen.len() < 2 {
-        match watch.message().await.unwrap().unwrap().body.unwrap() {
-            update::Body::Pending(p) => seen.push(format!("open {}", p.request.unwrap().id)),
-            update::Body::PendingClosed(c) => {
-                let closed = c.closed.unwrap();
-                seen.push(format!("{:?} {}", closed.reason(), closed.pending_id))
-            }
-            _ => {}
-        }
-    }
+    let seen = [told(&mut watch).await, told(&mut watch).await];
     assert_eq!(seen, [format!("open {}", request.id), format!("{:?} {}", ReleaseReason::Resolved, request.id)]);
 
     // A question: answered with a label and a free-text answer.
@@ -151,6 +155,7 @@ async fn an_ignored_request_falls_through_and_a_held_one_survives_a_hub_restart(
     hub.stop();
     let (hub, _) = HubProc::start(&db, &addr);
     let mut c = client(&addr).await;
+    let mut watch = c.watch(req(WatchRequest::default())).await.unwrap().into_inner();
     let open = pending(&mut c, 1).await;
     assert_eq!(open[0].node_id, node_id);
     let deny = resolution::Decision::Deny(saarthi_proto::event::v1::Deny { message: "use the staging target".into() });
@@ -172,6 +177,9 @@ async fn an_ignored_request_falls_through_and_a_held_one_survives_a_hub_restart(
         reply["hookSpecificOutput"]["decision"],
         json!({"behavior": "deny", "message": "use the staging target"})
     );
+    // The node said again that it holds it, which was no news.
+    let id = &open[0].request.as_ref().unwrap().id;
+    assert_eq!(told(&mut watch).await, format!("{:?} {id}", ReleaseReason::Resolved));
     hub.stop();
 }
 
@@ -253,6 +261,8 @@ async fn a_prompt_reaches_the_sessions_messaging_socket() {
         tokio::time::sleep(Duration::from_millis(20)).await;
         nodes = c.list_nodes(req(ListNodesRequest {})).await.unwrap().into_inner().nodes;
     }
+    // Found after the node had begun to register, the session follows its registration.
+    common::own_id(&mut c, "s1").await;
     let prompt = PromptRequest {
         node_id: nodes[0].id.clone(),
         session_id: "s1".into(),
