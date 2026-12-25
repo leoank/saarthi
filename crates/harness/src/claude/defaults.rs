@@ -1,29 +1,43 @@
 //! The defaults Claude Code saves when `/model` or `/effort` is typed at its terminal
 //! (EXP-20261222-e14df0, RUN-20261222-e5n60a): "saved as your default for new sessions", the `model` and
 //! `effortLevel` of its `settings.json`. A switch typed for one session reads them before and puts them
-//! back after (ADR-0093), unless the person has set another since, value by value, so the person's own
-//! layout and key order stay as they were.
+//! back after (ADR-0093), or what the person has set since, value by value, so the person's own layout
+//! and key order stay as they were.
 
 use serde_json::Value;
 
 use crate::Typed;
 
-/// The last text of `since` with the defaults of `before` where what was `typed` stands, or what Claude
-/// Code saved for it: the first other value there was, which may be another spelling of the model. A
-/// later one is the person's, and so is a key that was not typed. `None` when nothing is to be written,
-/// or a text that counts is not a JSON object. An empty `before` is a file that was not there.
+fn object(text: &str) -> Option<serde_json::Map<String, Value>> {
+    serde_json::from_str(if text.is_empty() { "{}" } else { text }).ok()
+}
+
+/// Whether `value` is what Claude Code saves under `key` for what was `typed`: that, or the model an
+/// alias stands for, which has the alias in its name; for `default` none at all.
+fn is_typed(key: &str, typed: &str, value: Option<&Value>) -> bool {
+    // Without a window's size, `opus` of `opus[1m]`.
+    let alias = typed.split('[').next().unwrap_or_default();
+    match value.map(|v| v.as_str().unwrap_or_default()) {
+        None => typed == "default",
+        Some(v) => v == typed || key == "model" && v.starts_with("claude-") && v.contains(alias),
+    }
+}
+
+/// The last text of `since` with the person's own defaults where what was `typed` stands: those of
+/// `before`, or the last others there were since. A key that was not typed is not touched. `None` when
+/// nothing is to be written, or a text that counts is not a JSON object. An empty `before` is a file
+/// that was not there.
 pub fn restored(before: &str, since: &[String], typed: &[Typed]) -> Option<String> {
-    let object = |text: &str| serde_json::from_str::<serde_json::Map<String, Value>>(text).ok();
-    let kept = object(if before.is_empty() { "{}" } else { before })?;
+    let before = object(before)?;
     let last = since.last()?;
     let now = object(last)?;
     let since: Vec<_> = since.iter().filter_map(|text| object(text)).collect();
     let mut text = last.clone();
     for (key, typed) in typed {
-        let (was, is) = (kept.get(*key), now.get(*key));
-        let saved = since.iter().map(|o| o.get(*key)).find(|v| *v != was);
-        if is != was && (saved == Some(is) || is.is_some_and(|v| *v == typed.as_str())) {
-            text = put(&text, key, was)?;
+        let theirs = since.iter().map(|o| o.get(*key)).rfind(|v| !is_typed(key, typed, *v));
+        let (theirs, is) = (theirs.unwrap_or(before.get(*key)), now.get(*key));
+        if is != theirs && is_typed(key, typed, is) {
+            text = put(&text, key, theirs)?;
         }
     }
     (text != *last).then_some(text)
@@ -33,10 +47,15 @@ pub fn restored(before: &str, since: &[String], typed: &[Typed]) -> Option<Strin
 /// there by every version (RUN-20261222-ebmn40).
 pub fn saved(before: &str, since: &[String], typed: &[Typed]) -> bool {
     let Some((key, typed)) = typed.iter().find(|(key, _)| *key == "model") else { return true };
-    let model = |text: &str| serde_json::from_str::<Value>(text).ok().map(|v| v[*key].clone());
-    let was = model(if before.is_empty() { "{}" } else { before });
-    was.as_ref().is_none_or(|v| *v == typed.as_str())
-        || since.iter().any(|text| model(text).is_some_and(|v| Some(v) != was))
+    let Some(before) = object(before) else { return true };
+    let was = before.get(*key);
+    let is = |v: Option<&Value>| v.is_some_and(|v| *v == typed.as_str());
+    // The person's own may be the same model by another name.
+    is(was)
+        || since.iter().filter_map(|text| object(text)).any(|o| {
+            let v = o.get(*key);
+            is(v) || v != was && is_typed(key, typed, v)
+        })
 }
 
 /// `text`, a JSON object, with its top-level `key` set to `value`, or removed for `None`;
@@ -194,6 +213,9 @@ mod tests {
         assert_eq!(switched(before, "claude-sonnet-5-6", &[model, both]).as_deref(), Some(before));
         // An alias it saves as something else, and a text read while it was written.
         assert_eq!(switched(before, "sonnet", &["{\n  \"mod", both]).as_deref(), Some(before));
+        let long = both.replace("5-6", "5-6[1m]");
+        assert_eq!(switched(before, "sonnet[1m]", &[&long]).as_deref(), Some(before));
+        assert!(switched(before, "default", &["{\n  \"env\": {}\n}\n"]).unwrap().contains("opus"));
         assert_eq!(switched(before, "sonnet", &[]), None, "nothing to write");
         assert_eq!(switched(before, "sonnet", &[both, before]), None);
         // No file before: nothing to put back but what Claude Code added.
@@ -206,9 +228,27 @@ mod tests {
         let before = r#"{"model": "opus"}"#;
         let (ours, theirs) = (r#"{"model": "haiku"}"#, r#"{"model": "sonnet"}"#);
         assert_eq!(switched(before, "haiku", &[ours, theirs]), None);
-        // Set before Claude Code saved the switch's, it is lost to that, and the old one is back.
-        assert_eq!(switched(before, "haiku", &[theirs, ours]).as_deref(), Some(before));
+        // Set before Claude Code saves the switch's, or when it saves none, it is theirs too.
+        assert_eq!(switched(before, "haiku", &[theirs]), None);
+        assert_eq!(switched(before, "haiku", &[theirs, ours]).as_deref(), Some(theirs));
+        assert_eq!(switched(before, "haiku", &[theirs, r#"{"model": "claude-haiku-4-5"}"#]).as_deref(), Some(theirs));
+        // An effort is not saved there by 2.1.354 (RUN-20261222-ebmn40): another than the one typed is
+        // the person's.
+        assert_eq!(switched(before, "haiku", &[r#"{"model": "opus", "effortLevel": "high"}"#]), None);
         // A key that was not typed is no business of the switch.
         assert_eq!(switched(before, "", &[theirs]), None);
+    }
+
+    #[test]
+    fn a_model_is_saved_once_it_is_there_by_either_of_its_names() {
+        let is = |before: &str, model: &str, since: &[&str]| {
+            let since: Vec<String> = since.iter().map(|t| t.to_string()).collect();
+            saved(before, &since, &[("model", model.to_string())])
+        };
+        let (opus, haiku) = (r#"{"model": "opus"}"#, r#"{"model": "claude-haiku-4-5"}"#);
+        assert!(!is(opus, "haiku", &[]) && !is(opus, "haiku", &[r#"{"model": "sonnet"}"#]));
+        assert!(is(opus, "haiku", &[haiku]) && is(opus, "opus", &[]) && is(opus, "default", &["{}"]));
+        assert!(!is(haiku, "haiku", &[haiku]) && is(haiku, "haiku", &[r#"{"model": "haiku"}"#]));
+        assert!(saved(opus, &[], &[("effortLevel", "low".to_string())]));
     }
 }
