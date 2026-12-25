@@ -5,10 +5,11 @@ use ratatui::layout::Rect;
 use ratatui::style::{Color, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Wrap};
+use saarthi_core::format::{ago, short_path, until};
 use saarthi_proto::control::v1::Node;
 use std::collections::HashMap;
 
-use super::{ACCENT, ago, home, until};
+use super::ACCENT;
 use crate::tui::state::State;
 
 /// The machines the hub knows, with what the hub says of each now; their health and
@@ -141,7 +142,7 @@ fn machine_card(s: &State, n: &Node, now_ms: i64) -> Vec<Line<'static>> {
         lines.push(Line::from(format!("     {}", more.join(" · "))).dim());
     }
     if !n.spawn_roots.is_empty() {
-        let roots: Vec<String> = n.spawn_roots.iter().map(|r| home(r)).collect();
+        let roots: Vec<String> = n.spawn_roots.iter().map(|r| short_path(r)).collect();
         lines.push(Line::from(format!("     starts sessions under {}", roots.join(", "))).dim());
     }
     lines

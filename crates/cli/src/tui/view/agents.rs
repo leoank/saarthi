@@ -5,17 +5,20 @@ use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Clear, List, ListItem, ListState, Padding, Paragraph};
+use saarthi_core::format::{ago, amount, short_path};
+use saarthi_core::session_info;
+use saarthi_core::vocabulary::{SessionState, session_state, state_sign, state_word};
 use saarthi_proto::event::v1::{Launch, Session};
 
 use super::shells::fold;
-use super::{ACCENT, SELECTED, ago, home, line_text};
+use super::{ACCENT, SELECTED, line_text};
 use crate::tui::state::{PAGE_ROWS, Row, State, summary};
 
 /// The last part of a path, and the rest with the home directory as `~`.
 fn place(cwd: &str) -> (String, String) {
     let cwd = cwd.trim_end_matches('/');
     let name = cwd.rsplit('/').next().unwrap_or("session").to_string();
-    (name, home(cwd.rsplit_once('/').map(|(p, _)| p).unwrap_or("")))
+    (name, short_path(cwd.rsplit_once('/').map(|(p, _)| p).unwrap_or("")))
 }
 
 /// The agents, as the app's home: a line of counts, then what waits for you, then the
@@ -110,7 +113,10 @@ pub(super) fn agents(
                 let title = sess.map(card_title).unwrap_or_else(|| "a session".into());
                 let question = p.kind() == saarthi_proto::event::v1::PendingKind::Question;
                 ListItem::new(vec![
-                    Line::from(vec![Span::raw("  ! ").fg(Color::Yellow).bold(), Span::raw(summary(p)).bold()]),
+                    Line::from(vec![
+                        Span::raw(format!("  {} ", state_sign(SessionState::NeedsYou))).fg(Color::Yellow).bold(),
+                        Span::raw(summary(p)).bold(),
+                    ]),
                     Line::from(vec![
                         Span::raw(format!("    {title} · {machine} · {}", ago(p.created_ms, now_ms))).dim(),
                         Span::raw(if question {
@@ -171,13 +177,8 @@ pub(super) fn preview(
     };
     let width = inner.width as usize;
     let waiting = s.waiting_for(&node, &id);
-    let state = if waiting > 0 {
-        Span::raw("needs you").fg(Color::Yellow)
-    } else if crate::tui::state::at_work(sess) {
-        Span::raw("working").fg(ACCENT)
-    } else {
-        Span::raw("ready").fg(Color::Green)
-    };
+    let state = session_state(&session_info(sess.clone()), waiting as u32);
+    let state = Span::raw(state_word(state)).fg(state_color(state));
     // Everything item 5 showed, as it showed it (the owner, after item 12 shortened it).
     let field =
         |label: &str, value: String| Line::from(vec![Span::raw(format!("{label:<9} ")).dim(), Span::raw(value)]);
@@ -206,10 +207,8 @@ pub(super) fn preview(
     if let Some((_, usage)) = s.preview_usage.as_ref().filter(|(k, _)| k == &(node.clone(), id.clone()))
         && !usage.is_empty()
     {
-        let parts: Vec<String> = usage
-            .iter()
-            .map(|(a, i, o)| format!("{a} {} in · {} out", crate::ctl::amount(*i), crate::ctl::amount(*o)))
-            .collect();
+        let parts: Vec<String> =
+            usage.iter().map(|(a, i, o)| format!("{a} {} in · {} out", amount(*i), amount(*o))).collect();
         head.push(field("used", parts.join("; ")));
     }
     if !sess.permission_mode.is_empty() {
@@ -291,6 +290,15 @@ pub(super) fn preview(
     }
 }
 
+fn state_color(state: SessionState) -> Color {
+    match state {
+        SessionState::NeedsYou => Color::Yellow,
+        SessionState::Working => ACCENT,
+        SessionState::Ready => Color::Green,
+        SessionState::Ended => Color::DarkGray,
+    }
+}
+
 /// A session's title: its own, else its directory's name.
 fn card_title(sess: &Session) -> String {
     if sess.title.is_empty() { place(&sess.cwd).0 } else { sess.title.clone() }
@@ -300,13 +308,11 @@ fn card_title(sess: &Session) -> String {
 /// start of Claude's last reply.
 fn session_card(s: &State, sess: &Session, now_ms: i64, width: usize) -> ListItem<'static> {
     let waiting = s.waiting_for(&sess.node_id, &sess.id);
-    let (mark, state) = if waiting > 0 {
-        (Span::raw("!").fg(Color::Yellow).bold(), Span::raw("needs you").fg(Color::Yellow))
-    } else if crate::tui::state::at_work(sess) {
-        (Span::raw("◐").fg(ACCENT), Span::raw("working").fg(ACCENT))
-    } else {
-        (Span::raw("●").fg(Color::Green), Span::raw("ready").fg(Color::Green))
-    };
+    let state = session_state(&session_info(sess.clone()), waiting as u32);
+    let color = state_color(state);
+    let mark = Span::raw(state_sign(state)).fg(color);
+    let mark = if state == SessionState::NeedsYou { mark.bold() } else { mark };
+    let state = Span::raw(state_word(state)).fg(color);
     let title = card_title(sess);
     let launch = match sess.launch() {
         Launch::Wrapper => "terminal",

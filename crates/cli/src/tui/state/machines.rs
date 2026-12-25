@@ -14,13 +14,6 @@ pub fn expiry_ms(text: &str) -> Option<i64> {
     Some(d.to_zoned(jiff::tz::TimeZone::UTC).ok()?.timestamp().as_millisecond())
 }
 
-/// A time as the day it falls on in UTC, `YYYY-MM-DD`.
-pub(super) fn day(ms: i64) -> String {
-    jiff::Timestamp::from_millisecond(ms)
-        .map(|t| t.to_zoned(jiff::tz::TimeZone::UTC).date().to_string())
-        .unwrap_or_default()
-}
-
 impl State {
     /// A machine's default account: the hub's accounts, or its own login.
     pub fn default_choices(&self) -> Vec<(String, String)> {
@@ -83,7 +76,7 @@ impl State {
         let Some(t) = self.tokens.get(row) else { return (Mode::Normal, None) };
         match key {
             Key::Char('e') => {
-                let text = if t.expiry_set { day(t.expires_ms) } else { String::new() };
+                let text = if t.expiry_set { saarthi_core::format::date(t.expires_ms) } else { String::new() };
                 (Mode::Input { purpose: Purpose::Expiry { name: t.name.clone() }, text }, None)
             }
             Key::Char('m') => {

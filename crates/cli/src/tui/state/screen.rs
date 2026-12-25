@@ -5,10 +5,11 @@ use std::collections::{BTreeSet, HashSet};
 
 use saarthi_core::Question;
 use saarthi_core::models::ModelChoice;
+use saarthi_core::vocabulary::MODE_CYCLE;
 use saarthi_proto::event::v1::PendingKind;
 use saarthi_proto::event::v2::Caps;
 
-use super::{Key, MODE_CYCLE, Mode, PAGE_ROWS, State, action::Action, answer::answer, input::typed};
+use super::{Key, Mode, PAGE_ROWS, State, action::Action, answer::answer, input::typed};
 
 /// A session's tokens by the accounts that served it: the account, tokens in (the cache
 /// included) and out.

@@ -3,11 +3,12 @@
 use ratatui::Frame;
 use ratatui::style::Stylize;
 use ratatui::text::{Line, Span};
+use saarthi_core::format::short_path;
 
 use super::form::form_overlay;
 use super::help::help;
 use super::shells::{output_overlay, tasks_overlay};
-use super::{ACCENT, SELECTED, home, popup};
+use super::{ACCENT, SELECTED, popup};
 use crate::tui::state::{Mode, Pick, Purpose, State};
 
 pub(super) fn overlay(f: &mut Frame, s: &State, now_ms: i64) {
@@ -40,7 +41,11 @@ pub(super) fn overlay(f: &mut Frame, s: &State, now_ms: i64) {
             popup(
                 f,
                 "End this session?",
-                vec![Line::from(home(&name)), Line::from(""), Line::from("y ends it; any other key keeps it").dim()],
+                vec![
+                    Line::from(short_path(&name)),
+                    Line::from(""),
+                    Line::from("y ends it; any other key keeps it").dim(),
+                ],
                 60,
                 5,
             );

@@ -315,7 +315,6 @@ pub(crate) fn questions(input: &Value) -> Vec<Question> {
 }
 
 /// A request in one line, for a list: `Bash  git push`, `Question  Which one?`.
-#[uniffi::export]
 pub fn pending_line(tool_name: &str, input_json: &str) -> String {
     let input: Value = serde_json::from_str(input_json).unwrap_or_default();
     let question = input["questions"].is_array();

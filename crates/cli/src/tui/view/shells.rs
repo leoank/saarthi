@@ -5,27 +5,30 @@ use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Borders, Clear, Padding, Paragraph, Wrap};
+use saarthi_core::format::{ago, lasted};
+use saarthi_core::vocabulary::task_sign;
 
 use super::help::wrapped_rows;
-use super::{ACCENT, ago, line_text, popup, span};
+use super::{ACCENT, line_text, popup};
 use crate::tui::state::State;
 
-/// A shell's status as a mark and its colour.
-fn task_mark(status: &str) -> (&'static str, Color) {
-    match status {
-        "running" => ("●", ACCENT),
-        "completed" => ("✓", Color::Green),
-        "failed" => ("✗", Color::Red),
-        "killed" | "stopped" => ("■", Color::Yellow),
-        _ => ("○", Color::DarkGray),
-    }
+/// A shell's status as its sign and colour.
+fn task_mark(status: &str) -> (String, Color) {
+    let color = match status {
+        "running" => ACCENT,
+        "completed" => Color::Green,
+        "failed" => Color::Red,
+        "killed" | "stopped" => Color::Yellow,
+        _ => Color::DarkGray,
+    };
+    (task_sign(status), color)
 }
 
 /// How long a shell has run, or ran: `running 4m`, `ran 12s`, or when it started.
 fn task_took(t: &saarthi_proto::event::v1::BackgroundTask, now_ms: i64) -> String {
     match (t.status.as_str(), t.ended_ms) {
-        ("running", _) if t.started_ms > 0 => format!("running {}", span(now_ms - t.started_ms)),
-        (_, end) if end > 0 && t.started_ms > 0 => format!("ran {}", span(end - t.started_ms)),
+        ("running", _) if t.started_ms > 0 => format!("running {}", lasted(now_ms - t.started_ms)),
+        (_, end) if end > 0 && t.started_ms > 0 => format!("ran {}", lasted(end - t.started_ms)),
         _ if t.started_ms > 0 => format!("from {}", ago(t.started_ms, now_ms)),
         _ => String::new(),
     }

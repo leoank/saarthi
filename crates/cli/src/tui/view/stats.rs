@@ -5,6 +5,7 @@ use ratatui::layout::Rect;
 use ratatui::style::{Color, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Wrap};
+use saarthi_core::format::{amount, span};
 
 use super::ACCENT;
 use crate::tui::state::State;
@@ -12,7 +13,6 @@ use crate::tui::state::State;
 /// Usage and time by project, account, model, machine, directory or launcher (ADR-0088): a
 /// table of the groups, and under it the one under the cursor in full.
 pub(super) fn stats(f: &mut Frame, area: Rect, s: &State) {
-    use crate::ctl::{amount, span};
     let st = &s.stats;
     let (by, (range, _)) = (crate::tui::state::STATS_BY[st.by], crate::tui::state::STATS_RANGE[st.range]);
     let mut lines = vec![Line::from(vec![

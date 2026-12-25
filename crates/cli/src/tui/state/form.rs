@@ -1,9 +1,10 @@
 //! The form that starts a session, or forks one.
 
 use saarthi_core::models::ModelChoice;
+use saarthi_core::vocabulary::MODES;
 use saarthi_proto::control::v1::Node;
 
-use super::{Key, MODES, Mode, State, action::Action, input::typed, now_ms};
+use super::{Key, Mode, State, action::Action, input::typed, now_ms};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct NewForm {
@@ -192,7 +193,8 @@ impl State {
                         cwd: f.cwd.trim().to_string(),
                         prompt: f.prompt.trim().to_string(),
                         model: model.clone(),
-                        mode: MODES[f.mode].1.to_string(),
+                        // The first is the person's own setting, whatever that is.
+                        mode: if f.mode == 0 { String::new() } else { MODES[f.mode].value.to_string() },
                         token,
                     }),
                 );

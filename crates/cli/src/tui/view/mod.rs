@@ -25,6 +25,7 @@ use agents::agents;
 use history::history;
 use machines::{accounts, machines};
 use overlay::overlay;
+use saarthi_core::format::until;
 use stats::stats;
 
 /// The app's (ADR-0097).
@@ -142,16 +143,6 @@ pub fn line_text(l: &Line) -> String {
     l.spans.iter().map(|s| s.content.as_ref()).collect()
 }
 
-/// How long a session ran: `40 s`, `12 min`, `3 h 5 min`.
-fn span(ms: i64) -> String {
-    let s = ms.max(0) / 1000;
-    match s {
-        s if s < 60 => format!("{s} s"),
-        s if s < 3600 => format!("{} min", s / 60),
-        s => format!("{} h {} min", s / 3600, (s % 3600) / 60),
-    }
-}
-
 fn accounts_line(s: &State, now_ms: i64) -> Line<'static> {
     if s.tokens.is_empty() {
         return Line::from(Span::raw(" No Claude accounts on the hub").dim());
@@ -185,16 +176,6 @@ fn accounts_line(s: &State, now_ms: i64) -> Line<'static> {
         spans.push(if days < 30 { left.fg(Color::Red) } else { left.dim() });
     }
     Line::from(spans)
-}
-
-/// How long until a time, as short as it reads: 45m, 3h10m, 4d2h.
-fn until(ms: i64) -> String {
-    let m = (ms + 59_999) / 60_000;
-    match m {
-        0..60 => format!("{m}m"),
-        60..1440 => format!("{}h{:02}m", m / 60, m % 60),
-        _ => format!("{}d{}h", m / 1440, (m % 1440) / 60),
-    }
 }
 
 fn keys_line(s: &State) -> String {
@@ -256,25 +237,4 @@ fn popup(f: &mut Frame, title: &str, lines: Vec<Line>, width: u16, height: u16) 
     f.render_widget(Clear, rect);
     let p = Paragraph::new(lines).wrap(Wrap { trim: false }).block(block(title, true));
     f.render_widget(p, rect);
-}
-
-/// The home directory as `~`.
-fn home(path: &str) -> String {
-    let mut parts = path.splitn(4, '/');
-    match (parts.next(), parts.next(), parts.next(), parts.next()) {
-        (Some(""), Some("Users" | "home"), Some(_), rest) => {
-            format!("~/{}", rest.unwrap_or("")).trim_end_matches('/').to_string()
-        }
-        _ => path.to_string(),
-    }
-}
-
-pub fn ago(ms: i64, now_ms: i64) -> String {
-    let mins = (now_ms - ms).max(0) / 60_000;
-    match mins {
-        0 => "just now".into(),
-        m if m < 60 => format!("{m} min ago"),
-        m if m < 48 * 60 => format!("{} h ago", m / 60),
-        m => format!("{} d ago", m / (24 * 60)),
-    }
 }

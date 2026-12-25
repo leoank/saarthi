@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::Question;
+use crate::format::{dollars, duration, thousands};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize, uniffi::Enum)]
 pub enum Role {
@@ -479,38 +480,6 @@ fn turn_line(took: Option<u64>, spent: &[ModelTotals]) -> String {
         parts.push(dollars(cost));
     }
     parts.join(" · ")
-}
-
-pub fn duration(ms: u64) -> String {
-    match ms {
-        0..=999 => format!("{ms} ms"),
-        1000..=59_999 => format!("{:.1} s", ms as f64 / 1000.0),
-        _ => format!("{} min {} s", ms / 60_000, (ms % 60_000) / 1000),
-    }
-}
-
-/// A turn's time so far, in whole seconds as Claude Code counts it under its box: "45s",
-/// "2m 36s", "1h 4m" (phase PHS-20261214-rk9bm8 item 30).
-#[uniffi::export]
-pub fn elapsed(ms: u64) -> String {
-    let s = ms / 1000;
-    match s {
-        0..60 => format!("{s}s"),
-        60..3600 => format!("{}m {}s", s / 60, s % 60),
-        _ => format!("{}h {}m", s / 3600, (s % 3600) / 60),
-    }
-}
-
-pub fn thousands(n: u64) -> String {
-    match n {
-        0..=999 => n.to_string(),
-        1000..=999_999 => format!("{:.1}k", n as f64 / 1000.0),
-        _ => format!("{:.2}M", n as f64 / 1e6),
-    }
-}
-
-pub fn dollars(usd: f64) -> String {
-    if usd < 0.01 { format!("${usd:.3}") } else { format!("${usd:.2}") }
 }
 
 /// The answers in an AskUserQuestion's result, as Claude Code writes them: `User has

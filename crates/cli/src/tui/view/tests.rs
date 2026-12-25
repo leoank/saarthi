@@ -104,7 +104,7 @@ fn the_dashboard_shows_nodes_sessions_requests_and_accounts() {
     // the preview of the session under the cursor, beside the list (item 5)
     let screen = text(&s, 140, 30);
     for want in
-        ["preview · → scrolls · v hides", "machine   rogue · at a terminal", "account", "! Bash  nix flake check"]
+        ["preview · → scrolls · v hides", "machine   rogue · at a terminal", "account", "▸ Bash  nix flake check"]
     {
         assert!(screen.contains(want), "{want:?} missing from the preview\n{screen}");
     }
@@ -209,10 +209,10 @@ fn the_dashboard_shows_nodes_sessions_requests_and_accounts() {
         "4 Accounts",
         "2/3 machines up · 2 live sessions · 1 waiting for you",
         "── waiting for you",
-        "! Bash  nix flake check",
+        "▸ Bash  nix flake check",
         "⏎ open · a allow · d deny",
         "── working",
-        "◐ saarthi",
+        "⊕ saarthi",
         "saarthi · ghost001 · terminal",
         "needs you",
         "work 5h 3% · 7d 37%",
@@ -263,17 +263,6 @@ fn the_dashboard_shows_nodes_sessions_requests_and_accounts() {
             && form.contains("node default (work)"),
         "{form}"
     );
-}
-
-#[test]
-fn paths_and_ages_read_short() {
-    assert_eq!(home("/Users/me/workspace/x"), "~/workspace/x");
-    assert_eq!(home("/home/me"), "~");
-    assert_eq!(home("/srv/x"), "/srv/x");
-    assert_eq!(ago(0, 30_000), "just now");
-    assert_eq!(ago(0, 5 * 60_000), "5 min ago");
-    assert_eq!(ago(0, 3 * 3_600_000), "3 h ago");
-    assert_eq!(ago(0, 3 * 86_400_000), "3 d ago");
 }
 
 #[test]

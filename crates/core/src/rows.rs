@@ -78,7 +78,8 @@ pub fn is_edit_tool(kind: ToolKind) -> bool {
 }
 
 /// A tool call said as what it did: "Read", "Edited", "Ran"; an MCP tool as its server and
-/// tool, `mcp__saarthi__ask_user_question` as "saarthi · ask_user_question".
+/// tool, `mcp__saarthi__ask_user_question` as "saarthi · ask_user_question". By Claude Code's own names, for
+/// the app alone until it says a call by its kind, as [`crate::vocabulary::verb`] does.
 #[uniffi::export]
 pub fn tool_verb(tool: String) -> String {
     match tool.as_str() {
@@ -100,15 +101,9 @@ pub fn tool_verb(tool: String) -> String {
     }
 }
 
-/// A duration as a turn's header says it: "45s", "2m 36s", "1h 4m".
-#[uniffi::export]
-pub fn worked_for(ms: i64) -> String {
-    let s = (ms / 1000).max(1);
-    match s {
-        0..=59 => format!("{s}s"),
-        60..=3599 => format!("{}m {}s", s / 60, s % 60),
-        _ => format!("{}h {}m", s / 3600, (s % 3600) / 60),
-    }
+/// A turn's time as its header says it, a second at least: "45s", "2m 36s", "1h 4m".
+fn worked_for(ms: i64) -> String {
+    crate::format::elapsed(ms.max(1000) as u64)
 }
 
 /// A turn by the places of its items.
@@ -333,6 +328,24 @@ impl Default for ConversationView {
     }
 }
 
+impl ConversationView {
+    /// How many items it holds.
+    pub fn items_len(&self) -> u32 {
+        self.0.lock().unwrap().items.len() as u32
+    }
+
+    /// Its last `count` items, oldest first: what a cache keeps.
+    pub fn last_items(&self, count: u32) -> Vec<Item> {
+        let s = self.0.lock().unwrap();
+        s.items[s.items.len().saturating_sub(count as usize)..].to_vec()
+    }
+
+    /// The seq of its first item, where an older page ends.
+    pub fn first_seq(&self) -> Option<u64> {
+        self.0.lock().unwrap().items.first().map(|i| i.seq)
+    }
+}
+
 #[uniffi::export]
 impl ConversationView {
     /// `open_all`: finished turns open too, not only the running one.
@@ -385,22 +398,6 @@ impl ConversationView {
     /// Whether it has no rows.
     pub fn is_empty(&self) -> bool {
         self.0.lock().unwrap().rows.is_empty()
-    }
-
-    /// How many items it holds.
-    pub fn items_len(&self) -> u32 {
-        self.0.lock().unwrap().items.len() as u32
-    }
-
-    /// Its last `count` items, oldest first: what a cache keeps.
-    pub fn last_items(&self, count: u32) -> Vec<Item> {
-        let s = self.0.lock().unwrap();
-        s.items[s.items.len().saturating_sub(count as usize)..].to_vec()
-    }
-
-    /// The seq of its first item, where an older page ends.
-    pub fn first_seq(&self) -> Option<u64> {
-        self.0.lock().unwrap().items.first().map(|i| i.seq)
     }
 
     /// What a question at the end of the conversation with no answer yet asks: the last tool call of the

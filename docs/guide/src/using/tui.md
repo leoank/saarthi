@@ -16,11 +16,11 @@ $ saarthi tui
  ● 2/3 machines up · 2 live sessions · 1 waiting for you    f filter: all sessions
 
   ── waiting for you ───────────────────────────────────────────────────────────────── 1
-▌  ! Bash  nix flake check
+▌  ▸ Bash  nix flake check
      neusis · rogue · 10 min ago   ⏎ open · a allow · d deny
 
   ── working ───────────────────────────────────────────────────────────────────────── 1
-  ◐ Fix the word count test                                                     working
+  ⊕ Fix the word count test                                                     working
     tally:main · ghost001 · headless · 10 min ago · work
     The test now passes. python3 -m unittest runs 1 test with no failures.
  work 5h 3% ↻2h10m · 7d 37% ↻4d6h · 399d left

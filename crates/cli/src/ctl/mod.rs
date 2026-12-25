@@ -10,7 +10,6 @@ mod tests;
 
 pub use args::Ctl;
 pub use config::{Config, config_path};
-pub use print::{amount, span};
 pub use run::run;
 /// The hub's control service as this client: the crate apps use too (phase item 14).
 pub(crate) use saarthi_client::Client;

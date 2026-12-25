@@ -5,8 +5,10 @@ use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{List, ListItem, ListState, Paragraph};
+use saarthi_core::format::{ago, lasted};
+use saarthi_core::vocabulary::{SessionState, state_sign, state_word};
 
-use super::{ACCENT, SELECTED, ago, span};
+use super::{ACCENT, SELECTED};
 use crate::tui::state::State;
 
 /// Every session the hub has, newest first by day, or a search's hits (phase item 9).
@@ -34,9 +36,15 @@ pub(super) fn history(f: &mut Frame, area: Rect, s: &State, now_ms: i64) {
     // Each listed session as a card; days as rules between them.
     let card = |sess: &saarthi_core::SessionInfo, title: &str, extra: String, indent: &str| -> Vec<Line<'static>> {
         let (mark, state) = match sess.ended_ms {
-            Some(end) => (Span::raw("○").dim(), Span::raw(format!("ran {}", span(end - sess.started_ms))).dim()),
-            None if sess.busy => (Span::raw("◐").fg(ACCENT), Span::raw("working").fg(ACCENT)),
-            None => (Span::raw("●").fg(Color::Green), Span::raw("live").fg(Color::Green)),
+            Some(end) => (
+                Span::raw(state_sign(SessionState::Ended)).dim(),
+                Span::raw(format!("ran {}", lasted(end - sess.started_ms))).dim(),
+            ),
+            None if sess.busy => (
+                Span::raw(state_sign(SessionState::Working)).fg(ACCENT),
+                Span::raw(state_word(SessionState::Working)).fg(ACCENT),
+            ),
+            None => (Span::raw(state_sign(SessionState::Ready)).fg(Color::Green), Span::raw("live").fg(Color::Green)),
         };
         // What was first typed, else its own title, else its repository; cut to the line.
         let title = [title, sess.title.as_str()].into_iter().find(|t| !t.trim().is_empty()).map(str::to_string);

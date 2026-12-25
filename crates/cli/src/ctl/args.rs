@@ -249,7 +249,7 @@ pub enum Ctl {
     Mode {
         node: String,
         session_id: String,
-        #[arg(value_parser = ["default", "acceptEdits", "plan", "auto", "bypassPermissions"])]
+        #[arg(value_parser = saarthi_core::vocabulary::MODES.map(|m| m.value))]
         mode: String,
     },
     /// Move a session to another of the hub's Claude tokens (ADR-0086): a running one from its

@@ -43,25 +43,6 @@ use select::select_key;
 pub use shells::{running_shells, shells};
 pub use stats::{STATS_BY, STATS_RANGE, StatsView};
 
-/// Permission modes offered: claude's `--permission-mode` values, empty for the user's.
-pub const MODES: [(&str, &str); 5] =
-    [("ask", ""), ("accept edits", "acceptEdits"), ("plan", "plan"), ("auto", "auto"), ("bypass", "bypassPermissions")];
-
-/// What Shift+Tab cycles through in Claude Code's terminal, in order (EXP-20261209-m72qhj).
-pub const MODE_CYCLE: [&str; 4] = ["acceptEdits", "plan", "auto", "default"];
-
-/// A permission mode as Claude Code's terminal says it, with its mark.
-pub fn mode_label(mode: &str) -> Option<(&'static str, &'static str)> {
-    Some(match mode {
-        "default" => ("⏵", "ask before edits"),
-        "acceptEdits" => ("⏵⏵", "accept edits on"),
-        "plan" => ("⏸", "plan mode on"),
-        "auto" => ("⏵⏵", "auto mode on"),
-        "bypassPermissions" => ("⏵⏵", "bypass permissions on"),
-        _ => return None,
-    })
-}
-
 /// The app's places, as tabs along the top: the agents (home), the history of ended
 /// sessions, the machines and the Claude accounts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]

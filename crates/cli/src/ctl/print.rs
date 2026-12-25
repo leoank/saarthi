@@ -1,12 +1,8 @@
 //! What the hub answers, as lines for a person.
 
 use anyhow::{Result, bail};
+use saarthi_core::format::{amount, date, span};
 use saarthi_proto::control::v1::*;
-
-/// A Unix time in milliseconds as a UTC date.
-pub(super) fn date(ms: i64) -> String {
-    jiff::Timestamp::from_millisecond(ms).map(|t| t.strftime("%Y-%m-%d").to_string()).unwrap_or_else(|_| ms.to_string())
-}
 
 /// `work  expires 2027-11-11 (set)  model opus  5h 4%  7d 36%  (2 min ago)`
 pub(super) fn token_line(t: &ClaudeToken, now_ms: i64) -> String {
@@ -63,26 +59,6 @@ pub(super) fn rule_line(r: &LabelRule) -> String {
     let labels: std::collections::BTreeMap<_, _> = r.labels.iter().collect();
     let labels: Vec<String> = labels.iter().map(|(k, v)| format!("{k}={v}")).collect();
     format!("{}  {}  {}", r.id, r.cwd_prefix, labels.join(" "))
-}
-
-/// Tokens as people read them: 950, 12k, 4.2M, 1.8G.
-pub fn amount(n: u64) -> String {
-    match n {
-        0..1_000 => n.to_string(),
-        1_000..1_000_000 => format!("{:.0}k", n as f64 / 1e3),
-        1_000_000..1_000_000_000 => format!("{:.1}M", n as f64 / 1e6),
-        _ => format!("{:.1}G", n as f64 / 1e9),
-    }
-}
-
-/// A span as people read it: 45s, 12m, 3h 05m.
-pub fn span(ms: i64) -> String {
-    let s = ms.max(0) / 1000;
-    match s {
-        0..60 => format!("{s}s"),
-        60..3600 => format!("{}m", s / 60),
-        _ => format!("{}h {:02}m", s / 3600, s % 3600 / 60),
-    }
 }
 
 /// Each share of a split by output, the largest first: `mrclmb 80% · bodygram 20%`.

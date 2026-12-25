@@ -4,19 +4,17 @@ use saarthi_proto::control::v1::{StatsGroup, StatsResponse, StatsSplit, TokenCou
 
 use super::args::since_ms;
 use super::config::{Config, TAILNET_HUB};
-use super::print::{amount, span, stats_table};
+use super::print::stats_table;
 use super::run::pair_link;
 
 #[test]
-fn periods_amounts_and_the_stats_table_read_as_people_write_them() {
+fn periods_and_the_stats_table_read_as_people_write_them() {
     let now = 1_800_000_000_000;
     assert_eq!(since_ms("7d", now).unwrap(), now - 7 * 86_400_000);
     assert_eq!(since_ms("12h", now).unwrap(), now - 12 * 3_600_000);
     assert_eq!(since_ms("all", now).unwrap(), 0);
     assert_eq!(since_ms("2026-12-01", now).unwrap(), 1_796_083_200_000);
     assert!(since_ms("soon", now).is_err());
-    assert_eq!([amount(950), amount(12_345), amount(4_200_000), amount(1_800_000_000)], ["950", "12k", "4.2M", "1.8G"]);
-    assert_eq!([span(45_000), span(720_000), span(11_100_000)], ["45s", "12m", "3h 05m"]);
     let split = |k: &str, out: u64| StatsSplit {
         key: k.into(),
         messages: 1,

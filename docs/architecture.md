@@ -571,8 +571,12 @@ the app and the TUI:
 - `opened.rs`: a session a client has open: its stream, older pages, prompts sent and not yet back in
   its events, and a cache on disk of the last 2,000 items, with the seq to go on from and the hub's
   reading they are of.
+- `hub.rs`, `types.rs`, `streams.rs`, `error.rs`: the calls, what they answer, what stays open, what goes wrong.
 - `lists.rs`, `markdown.rs`, `models.rs`: the session filter and history by day, Markdown as
   blocks and runs, the model picker's choices.
+- `format.rs`, `vocabulary.rs`: amounts, spans, ages and paths as a person reads them; the words and
+  signs of a session's state, a shell's, a permission mode and a tool's kind, as the design has them. The
+  command line and the TUI have none of their own; the app still has its copies.
 
 **The app** (`android/`, ADR-0077): `:core` has the bindings, the native libraries and the one
 connection to the active hub; `:ui` the theme and shared pieces; `:agents`, `:yajna` and

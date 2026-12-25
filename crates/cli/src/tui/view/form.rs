@@ -3,9 +3,11 @@
 use ratatui::Frame;
 use ratatui::style::{Color, Modifier, Style, Stylize};
 use ratatui::text::{Line, Span};
+use saarthi_core::format::short_path;
+use saarthi_core::vocabulary::MODES;
 
-use super::{ACCENT, home, popup};
-use crate::tui::state::{FORM_FIELDS, MODES, NewForm, State};
+use super::{ACCENT, popup};
+use crate::tui::state::{FORM_FIELDS, NewForm, State};
 
 /// The form that starts a session, or forks one.
 pub(super) fn form_overlay(f: &mut Frame, s: &State, form: &NewForm) {
@@ -30,7 +32,7 @@ pub(super) fn form_overlay(f: &mut Frame, s: &State, form: &NewForm) {
         ),
         (
             "Permissions",
-            if form.fork.is_some() { "as it ran".into() } else { MODES[form.mode].0.to_string() },
+            if form.fork.is_some() { "as it ran".into() } else { MODES[form.mode].word.to_string() },
             form.fork.is_none(),
         ),
         ("Account", account, true),
@@ -48,10 +50,13 @@ pub(super) fn form_overlay(f: &mut Frame, s: &State, form: &NewForm) {
     }
     lines.push(Line::from(""));
     lines.push(
-        Line::from(format!("Under {}", node.spawn_roots.iter().map(|r| home(r)).collect::<Vec<_>>().join(" or ")))
-            .dim(),
+        Line::from(format!(
+            "Under {}",
+            node.spawn_roots.iter().map(|r| short_path(r)).collect::<Vec<_>>().join(" or ")
+        ))
+        .dim(),
     );
-    if MODES[form.mode].1 == "bypassPermissions" {
+    if MODES[form.mode].value == "bypassPermissions" {
         lines.push(Line::from("Every tool runs without asking.").fg(Color::Red));
     }
     if form.fork.is_some() {

@@ -11,15 +11,17 @@ use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
+use saarthi_core::format::{ago, amount, dollars, elapsed};
 use saarthi_core::markdown::{BlockKind, markdown_blocks, markdown_spans};
 use saarthi_core::opened::OpenedSession;
-use saarthi_core::rows::{Row, RowKind, tool_verb};
+use saarthi_core::rows::{Row, RowKind};
+use saarthi_core::vocabulary::{self, verb};
 use saarthi_core::{Role, ToolKind, ToolResult};
 use saarthi_proto::event::v1::{PendingRequest, Session};
 use unicode_width::UnicodeWidthChar;
 
 use super::state::{Mode, Question, Screen};
-use super::view::{ACCENT, ago};
+use super::view::ACCENT;
 
 /// Lines of a tool's output or a diff shown when a row is opened whole, at most.
 const WHOLE_LINES: usize = 400;
@@ -282,7 +284,7 @@ fn row_lines(r: &Row, open: bool, working: bool, cwd: &str, width: usize, now_ms
                 Some(_) => Color::Green,
                 None => Color::DarkGray,
             };
-            let verb = tool_verb(item.tool.clone());
+            let verb = verb(item.kind, &item.tool);
             let lead = Span::raw("⏺ ").fg(color);
             let mut call = wrap(
                 &[(format!("{verb} "), Style::new().bold()), (headline, Style::new())],
@@ -526,7 +528,7 @@ pub fn row_text(r: &Row) -> String {
     match i.role {
         Role::User => format!("❯ {}", i.text),
         Role::Tool => {
-            let mut t = format!("⏺ {} {}", tool_verb(i.tool.clone()), i.text);
+            let mut t = format!("⏺ {} {}", verb(i.kind, &i.tool), i.text);
             if let Some(res) = &i.result {
                 t.push('\n');
                 t.push_str(res.diff.as_deref().unwrap_or(&res.text));
@@ -837,10 +839,9 @@ pub fn draw(
         " ↑↓ or 1 2 choose · ⏎ decide · esc back · ? keys"
     };
     // The permission mode under the box, as Claude Code shows it.
-    let mode = session.and_then(|s| super::state::mode_label(&s.permission_mode));
-    let line = match mode {
-        Some((mark, label)) if waiting.is_empty() => Line::from(vec![
-            Span::raw(format!(" {mark} {label}")).fg(ACCENT),
+    let line = match session.and_then(|s| vocabulary::mode(&s.permission_mode)) {
+        Some(m) if waiting.is_empty() => Line::from(vec![
+            Span::raw(format!(" {} {}", m.sign, m.said)).fg(ACCENT),
             Span::raw(
                 " (shift+tab to cycle) · esc back · ⏎ send · ctrl-y copy · ctrl-v select · ctrl-c interrupt · ? keys",
             )
@@ -890,7 +891,7 @@ pub fn draw(
         facts.push(format!("{}% context", used * 100 / max));
     }
     if sc.cost > 0.0 {
-        facts.push(saarthi_core::conversation::dollars(sc.cost));
+        facts.push(dollars(sc.cost));
     }
     if !facts.is_empty() {
         head.push(Span::raw(format!(" {}", facts.join(" · "))).dim());
@@ -917,9 +918,9 @@ pub fn draw(
         // How long the turn has run and the tokens it has written, as Claude Code counts them
         // under its box (item 30).
         let progress = o.working().map(|p| {
-            let took = saarthi_core::conversation::elapsed((now_ms - p.since_ms).max(0) as u64);
+            let took = elapsed((now_ms - p.since_ms).max(0) as u64);
             match p.output_tokens {
-                Some(t) => format!(" ({took} · ↓ {} tokens)", crate::ctl::amount(t)),
+                Some(t) => format!(" ({took} · ↓ {} tokens)", amount(t)),
                 None => format!(" ({took})"),
             }
         });
