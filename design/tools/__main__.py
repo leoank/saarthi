@@ -18,6 +18,7 @@ STEPS = {
     "steps": "the page after the first build on the phone: a session's left side, its steps, its edge",
     "rest": "the page of the screens no round had drawn: history, notebooks, statistics, settings, a shell",
     "tabs": "the page of the chosen tab, three ways",
+    "talk": "the page after the third build in the hand: a conversation's frame, steps, a turn's line, the ways through it",
     "gallery": "the page of round 7, with what the steps before it found",
     "check": "derive, align, contrast and calm",
     "all": "check, views, tui, paths and gallery",
