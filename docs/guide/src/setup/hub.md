@@ -58,6 +58,10 @@ $ saarthi-hub reindex hub.db              # one session alone: --session s_…
 12 sessions read again, 340 events say something else now
 ```
 
+A release that reads the prompts you typed while Claude worked is one such: the earlier ones showed them
+nowhere, though the hub has their lines. Read again, they are in the conversation, in search and in the
+statistics.
+
 It works from the lines the hub keeps, so what `--retain-days` dropped stays as it was, and so do the
 statistics of it. It can be stopped and run again. The app and `saarthi tui` load a session that changed
 anew when you next open it; nothing is to be done on the machines.

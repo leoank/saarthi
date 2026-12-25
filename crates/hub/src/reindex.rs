@@ -218,6 +218,38 @@ mod tests {
         out
     }
 
+    /// Stored by a release that did not read it, a prompt typed during a turn is counted and found once the
+    /// record is read again, as it is when it arrives.
+    #[tokio::test]
+    async fn a_prompt_typed_during_a_turn_is_brought_back_from_the_record() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(&dir.path().join("hub.db")).await.unwrap();
+        let (node, _) = db.register_node("n", "0", 1).await.unwrap();
+        let s = Session { id: "p".into(), harness: "claude-code".into(), started_ms: 1, ..Default::default() };
+        db.store_session(&node, &s).await.unwrap();
+        put(&db, &node, "p", "1", json!({"type": "user", "message": {"content": "fix the parser"}})).await;
+        let queued = json!({"type": "queued_command", "commandMode": "prompt", "origin": {"kind": "human"},
+            "prompt": "and the tests"});
+        put(&db, &node, "p", "2", json!({"type": "attachment", "attachment": queued})).await;
+        let live = kept(&db).await;
+        assert!(live.iter().any(|l| l.starts_with(r#"["p","2","#)), "{live:#?}");
+        assert!(live.iter().any(|l| l.starts_with("tests in p at 2")), "{live:#?}");
+        assert_eq!(run(&db, None).await.unwrap(), (1, 0));
+        assert_eq!(kept(&db).await, live);
+
+        let body = "SELECT body FROM events WHERE id = (SELECT id FROM records WHERE name = '2')";
+        let body: Vec<u8> = sqlx::query_scalar(body).fetch_one(&db.pool).await.unwrap();
+        let less = Event { facts: Vec::new(), ..Event::decode(body.as_slice()).unwrap() }.encode_to_vec();
+        sqlx::query("UPDATE events SET body = ?1 WHERE id = (SELECT id FROM records WHERE name = '2')")
+            .bind(less)
+            .execute(&db.pool)
+            .await
+            .unwrap();
+        sqlx::raw_sql("DELETE FROM session_prompts WHERE line_id = '2'").execute(&db.pool).await.unwrap();
+        assert_eq!(run(&db, None).await.unwrap(), (1, 1));
+        assert_eq!(kept(&db).await, live);
+    }
+
     #[tokio::test]
     async fn reading_again_changes_nothing_but_what_reads_otherwise_now() {
         let dir = tempfile::tempdir().unwrap();

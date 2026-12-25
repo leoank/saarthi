@@ -494,6 +494,9 @@ One SQLite file in WAL mode. The tables are those of `crates/hub/migrations/`; t
   inherits its first lines as far as its parent has them. The old file is only read, and the way there
   and back is tried by a test that runs the guide's own commands
   ([[EXP-20261224-k2gsd2]]).
+- **A prompt typed during a turn** joins it, and Claude Code writes it in a `queued_command` attachment and
+  in no user line; one still queued when the turn ends is a user line and in no attachment
+  ([[EXP-20261225-8eskt4]]). Either is a prompt here, and only the second begins a turn.
 - **Reading again.** `saarthi-hub reindex` (`reindex.rs`) reads the records it keeps with the harness
   crate, puts the facts of each event in the place of the old at its seq, and makes what is kept of them
   anew. What had no record, turns above all, stays as it was said. A session whose events say something
