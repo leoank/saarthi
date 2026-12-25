@@ -341,3 +341,34 @@ pub async fn through_socket(socket: &std::path::Path, path: &str) -> (String, se
     };
     (status, json)
 }
+
+/// A claude that keeps a transcript and answers each prompt with what it was asked, slowly when it is asked for
+/// something slow; what it was started with and what it read is in LOG.
+pub const FAKE: &str = r#"#!/bin/sh
+for a in "$@"; do
+  case "$last" in
+    --session-id | --resume) sid=$a ;;
+    --mcp-config) config=$a ;;
+  esac
+  last=$a
+done
+echo "started $sid $* " >> LOG
+[ -f "$config" ] && echo "lent $LENT $(cat "$config")" >> LOG
+file=CLAUDE/projects/$(pwd -P | sed 's/[^A-Za-z0-9]/-/g')/$sid.jsonl
+mkdir -p "$(dirname "$file")"
+touch "$file"
+while IFS= read -r line; do
+  echo "$line" >> LOG
+  case "$line" in
+    *'"type":"user"'*)
+      text=$(printf %s "$line" | sed 's/.*"content":"\([^"]*\)".*/\1/')
+      n=$(wc -l < "$file" | tr -d ' ')
+      before=$([ "$n" -gt 0 ] && tail -1 "$file" | sed 's/.*"uuid":"\([^"]*\)".*/"\1"/' || echo null)
+      echo '{"type":"user","uuid":"'"$sid-$n"'","parentUuid":'"$before"',"sessionId":"'"$sid"'","message":{"role":"user","content":"'"$text"'"}}' >> "$file"
+      case "$text" in *slow*) sleep 2 ;; esac
+      echo '{"type":"assistant","uuid":"'"$sid-$n"'a","parentUuid":"'"$sid-$n"'","sessionId":"'"$sid"'","message":{"id":"m'"$sid-$n"'","model":"claude-opus-5-6","role":"assistant","content":[{"type":"text","text":"did: '"$text"'"}],"usage":{"input_tokens":10,"output_tokens":20}}}' >> "$file"
+      echo '{"type":"result","subtype":"success"}'
+      ;;
+  esac
+done
+"#;
