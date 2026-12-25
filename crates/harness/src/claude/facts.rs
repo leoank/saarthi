@@ -261,14 +261,14 @@ fn items(kind: &str, uuid: &str, v: &Value, st: &mut ParseState) -> Vec<Item> {
         "user" | "attachment" => {
             let meta = v["isMeta"] == true || v["attachment"]["isMeta"] == true;
             if let Value::String(s) = content
-                && let Some((role, t)) = user_text(s, meta)
+                && let Some((role, t)) = user_text(s, meta, agents::typed(v))
             {
                 out.say(role, t);
             }
             for b in content.as_array().into_iter().flatten() {
                 match b["type"].as_str() {
                     Some("text") => {
-                        if let Some((role, t)) = user_text(&text(&b["text"]), meta) {
+                        if let Some((role, t)) = user_text(&text(&b["text"]), meta, agents::typed(v)) {
                             out.say(role, t);
                         }
                     }
@@ -347,6 +347,9 @@ fn told(v: &Value, content: &Value, me: &str, out: &mut Out, st: &mut ParseState
     let origin = if out.joined { &v["attachment"]["origin"] } else { &v["origin"] };
     let words = content.as_str().or(content[0]["text"].as_str()).unwrap_or_default();
     let from = origin["kind"].as_str().unwrap_or_default();
+    if from == "human" {
+        return out.joined && v["attachment"]["commandMode"] != "prompt";
+    }
     if from == "peer" || words.starts_with(PEER) {
         let words = words.strip_prefix(PEER).and_then(|w| w.split_once(":\n")).map_or(words, |(_, w)| w);
         // Followed by a paragraph of advice to the model; the person reads only what was sent.
@@ -391,7 +394,7 @@ const PEER: &str = "Another Claude session sent a message";
 /// And how one to an agent at work does.
 const COORDINATOR: &str = "The coordinator sent a message while you were working:\n";
 
-fn user_text(s: &str, meta: bool) -> Option<(Role, String)> {
+fn user_text(s: &str, meta: bool, typed: bool) -> Option<(Role, String)> {
     if let Some(told) = restore::notice(s) {
         return Some((Role::Notice, told.to_string()));
     }
@@ -400,7 +403,11 @@ fn user_text(s: &str, meta: bool) -> Option<(Role, String)> {
         return None;
     }
     let t = s.trim_start();
-    if let Some(inner) = tagged(t, "task-notification") {
+    // One that somebody quotes is theirs.
+    if !typed
+        && t.starts_with("<task-notification>")
+        && let Some(inner) = tagged(t, "task-notification")
+    {
         let summary = tagged(inner, "summary").map(str::trim).filter(|x| !x.is_empty());
         return Some((
             Role::Notice,

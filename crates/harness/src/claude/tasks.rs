@@ -119,7 +119,7 @@ pub(super) fn in_line(raw: &str, v: &Value, st: &mut ParseState) -> Vec<TaskNews
             out.push(ended(id, "stopped"));
         }
     }
-    if raw.contains("task-notification") {
+    if raw.contains("task-notification") && !agents::typed(v) {
         let text = v.to_string();
         let tag = |t: &str, from: &str| -> Option<String> {
             let open = format!("<{t}>");

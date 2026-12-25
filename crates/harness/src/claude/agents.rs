@@ -133,8 +133,16 @@ pub(super) struct Note<'a> {
     pub result: &'a str,
 }
 
+/// Whether a line says that a person typed it: whatever is in it is theirs.
+pub(super) fn typed(v: &Value) -> bool {
+    v["origin"]["kind"] == "human" || v["attachment"]["origin"]["kind"] == "human"
+}
+
 /// Those in a line; a shell's are none.
 pub(super) fn notes(v: &Value) -> Vec<Note<'_>> {
+    if typed(v) {
+        return Vec::new();
+    }
     let content = v["message"]["content"].as_str().or(v["attachment"]["prompt"].as_str()).unwrap_or_default();
     let mut out = Vec::new();
     // One quoted in a prompt or a report is none.
@@ -352,6 +360,36 @@ mod tests {
             "isMeta": true, "origin": {"kind": "peer", "from": "unknown"}, "prompt": "and lint"}});
         let (_, items) = read(&[line]);
         assert_eq!(message(&items[0]), (Role::Message, "and lint", from(Sender::Session, "", false), true));
+    }
+
+    /// What a person typed is theirs, whatever it quotes or begins with; `origin` says who, where there is one.
+    #[test]
+    fn a_person_s_words_are_a_prompt_though_they_hold_a_notification_or_a_message() {
+        let (note, shell) = (note("completed", "x", "Seven."), note("completed", "x", "").replace(ONE, "b12345678"));
+        let peer = "Another Claude session sent a message:\nyes";
+        for text in [
+            format!("why was this shown as mine?\n{note}"),
+            format!("{note}\nwhy was this shown as mine?"),
+            format!("{shell}\nand this?"),
+            format!("{peer}\n\nwhat is this?"),
+        ] {
+            let origin = json!({"kind": "human"});
+            let own = json!({"type": "user", "origin": origin, "message": {"content": text}});
+            let joined = json!({"type": "attachment", "attachment": {"type": "queued_command", "commandMode": "prompt",
+                "origin": origin, "prompt": text}});
+            for line in [own, joined] {
+                let (agents, items) = read(&[line]);
+                assert_eq!(agents, [""; 0], "{text}");
+                assert_eq!(
+                    items.iter().map(|i| (i.role, i.text.as_str())).collect::<Vec<_>>(),
+                    [(Role::User, &text[..])]
+                );
+            }
+        }
+        // Without one, a notification is what begins as one.
+        let quoted = format!("why was this shown as mine?\n{shell}");
+        let (_, items) = read(&[json!({"type": "user", "message": {"content": quoted}})]);
+        assert_eq!((items[0].role, items[0].text.as_str()), (Role::User, &quoted[..]));
     }
 
     /// Words that quote a notification are somebody's, and a shell's has no agent.
