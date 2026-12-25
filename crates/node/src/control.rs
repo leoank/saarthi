@@ -231,8 +231,7 @@ struct Watched {
 }
 
 impl Watched {
-    async fn begin(keep: Keep, config: &Path) -> Self {
-        let _alone = KEEPING.lock().await;
+    fn begin(_alone: tokio::sync::MutexGuard<'static, ()>, keep: Keep, config: &Path) -> Self {
         let file = config.join(keep.file);
         let before = std::fs::read_to_string(&file).unwrap_or_default();
         Self { _alone, keep, file, before, since: Vec::new() }
@@ -242,6 +241,15 @@ impl Watched {
         let Ok(now) = std::fs::read_to_string(&self.file) else { return };
         if now != *self.since.last().unwrap_or(&self.before) {
             self.since.push(now);
+        }
+    }
+
+    /// Waits at most `limit` for the harness to have saved what was typed.
+    async fn saved(&mut self, limit: Duration) {
+        let until = tokio::time::Instant::now() + limit;
+        while !(self.keep.saved)(&self.before, &self.since, &self.keep.typed) && tokio::time::Instant::now() < until {
+            tokio::time::sleep(LOOK_EVERY).await;
+            self.look();
         }
     }
 
@@ -263,11 +271,13 @@ impl Watched {
 /// ([[EXP-20261224-rb1yjt]]). The keys are on their way within milliseconds of the look; a dialog that
 /// opens in those cannot be seen from here. A key after a pause may be for a menu the keys opened.
 async fn type_keys(wrappers: Arc<Wrappers>, config: PathBuf, id: String, keys: Keys) -> Outcome {
-    let mut turn = wrappers.turn(&id).await?;
-    let mut watched = match keys.keep {
-        Some(keep) => Some(Watched::begin(keep, &config).await),
+    // Waited for before the turn, which others need meanwhile.
+    let alone = match &keys.keep {
+        Some(_) => Some(KEEPING.lock().await),
         None => None,
     };
+    let mut turn = wrappers.turn(&id).await?;
+    let mut watched = alone.zip(keys.keep).map(|(alone, keep)| Watched::begin(alone, keep, &config));
     let pause = keys.steps.iter().position(|s| matches!(s, Step::Pause(_))).unwrap_or(keys.steps.len());
     let mut steps = keys.steps;
     let rest = steps.split_off(pause);
@@ -301,13 +311,19 @@ async fn type_keys(wrappers: Arc<Wrappers>, config: PathBuf, id: String, keys: K
                     break;
                 }
             }
-            if let Some(Err(e)) = watched.map(Watched::put_back) {
+            drop(turn);
+            let Some(mut watched) = watched else { return };
+            watched.saved(SAVED_WAIT).await;
+            if let Err(e) = watched.put_back() {
                 tracing::warn!(session = %id, error = %e, "could not put a harness's defaults back");
             }
         });
     }
     Ok(keys.note.to_string())
 }
+
+/// How long after the last key the harness is given to have saved what was typed.
+const SAVED_WAIT: Duration = Duration::from_secs(10);
 
 /// How often a watched file is looked at.
 const LOOK_EVERY: Duration = Duration::from_millis(50);

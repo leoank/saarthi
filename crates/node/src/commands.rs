@@ -140,6 +140,9 @@ mod tests {
     use saarthi_proto::node::v2::{Prompt, SetKeepAwake, SetModel};
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
+    /// Held by a test that switches a model: switches take turns in the whole process.
+    static SWITCHES: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
     /// A node's parts with nothing outside them, what they send dropped.
     fn parts(dir: &Path) -> Arc<Parts> {
         let (outbox, mut rx) = Outbox::new(8);
@@ -204,6 +207,7 @@ mod tests {
     /// whole once it moves, and the person's own default model is put back after it.
     #[tokio::test]
     async fn a_model_switch_is_not_cut_half_way() {
+        let _alone = SWITCHES.lock().await;
         let dir = tempfile::tempdir().unwrap();
         let settings = dir.path().join("settings.json");
         const BEFORE: &str = r#"{"model": "opus", "theme": "dark"}"#;
@@ -301,6 +305,7 @@ mod tests {
     /// model for the person's own default.
     #[tokio::test]
     async fn two_model_switches_at_once_leave_the_default_as_it_was() {
+        let _alone = SWITCHES.lock().await;
         const BEFORE: &str = r#"{"model": "opus", "theme": "dark"}"#;
         let dir = tempfile::tempdir().unwrap();
         let settings = dir.path().join("settings.json");
@@ -321,6 +326,7 @@ mod tests {
     /// A default the person sets while a switch is typed is theirs, and stays.
     #[tokio::test]
     async fn a_default_set_during_a_model_switch_stays() {
+        let _alone = SWITCHES.lock().await;
         let dir = tempfile::tempdir().unwrap();
         let settings = dir.path().join("settings.json");
         std::fs::write(&settings, r#"{"model": "opus"}"#).unwrap();
@@ -373,6 +379,7 @@ mod tests {
     /// but what is meant for it, though the node last saw the session idle.
     #[tokio::test]
     async fn nothing_but_an_answer_is_typed_at_a_dialog() {
+        let _alone = SWITCHES.lock().await;
         use saarthi_proto::node::v2::{Interrupt, SetPermissionMode, Unqueue};
         let dir = tempfile::tempdir().unwrap();
         let (parts, socket) = (parts(dir.path()), dir.path().join("w/node.sock"));
@@ -607,5 +614,49 @@ mod tests {
         // Once, whatever else was asked of it: the kill, the interrupts and its end each say one.
         while hear(Duration::from_secs(3)).await.is_some() {}
         assert_eq!(turns, [("p1".to_string(), Reason::Killed)]);
+    }
+
+    /// A switch behind an interrupt with a prompt: the wrapper takes four seconds over that before it
+    /// comes to the switch, and the person's default is put back after Claude Code has saved.
+    #[tokio::test]
+    async fn a_switch_behind_an_interrupt_leaves_the_default_as_it_was() {
+        let _alone = SWITCHES.lock().await;
+        const BEFORE: &str = r#"{"model": "opus"}"#;
+        let dir = tempfile::tempdir().unwrap();
+        let settings = dir.path().join("settings.json");
+        std::fs::write(&settings, BEFORE).unwrap();
+        let (parts, socket) = (parts(dir.path()), dir.path().join("w/node.sock"));
+        tokio::spawn(parts.wrappers.clone().serve(crate::wrapper::Wrappers::bind(&socket).unwrap()));
+        let mut wrapper = tokio::net::UnixStream::connect(&socket).await.unwrap();
+        wrapper.write_all(b"{\"type\":\"hello\",\"pid\":4252}\n").await.unwrap();
+        parts.sessions.apply_registry(&[record(4252, "s1", "idle")]).await;
+        while !parts.sessions.is_wrapped("s1").await {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let saved = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        tokio::spawn({
+            let (settings, saved) = (settings.clone(), saved.clone());
+            async move {
+                let mut lines = BufReader::new(wrapper).lines();
+                while let Ok(Some(line)) = lines.next_line().await {
+                    // As `run.rs` does it, and claude slower to save than usual.
+                    let interrupt = line.contains("interrupt");
+                    tokio::time::sleep(Duration::from_secs(if interrupt { 4 } else { 1 })).await;
+                    if line.contains("/model haiku") {
+                        let (settings, saved) = (settings.clone(), saved.clone());
+                        tokio::spawn(async move {
+                            tokio::time::sleep(Duration::from_secs(5)).await;
+                            save_model(&settings, "haiku");
+                            saved.store(true, std::sync::atomic::Ordering::Relaxed);
+                        });
+                    }
+                }
+            }
+        });
+        let interrupt = saarthi_proto::node::v2::Interrupt { then_prompt: Some("go on".into()) };
+        assert!(carry_out(&parts, command::Action::Interrupt(interrupt)).await.ok);
+        assert!(switch(&parts, "s1", "haiku").await.ok);
+        until("claude saved the model", || saved.load(std::sync::atomic::Ordering::Relaxed)).await;
+        until("the default is back", || std::fs::read_to_string(&settings).unwrap() == BEFORE).await;
     }
 }

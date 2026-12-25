@@ -29,6 +29,16 @@ pub fn restored(before: &str, since: &[String], typed: &[Typed]) -> Option<Strin
     (text != *last).then_some(text)
 }
 
+/// Whether the model typed, if one was, has been saved. An effort is not waited for: it is not saved
+/// there by every version (RUN-20261222-ebmn40).
+pub fn saved(before: &str, since: &[String], typed: &[Typed]) -> bool {
+    let Some((key, typed)) = typed.iter().find(|(key, _)| *key == "model") else { return true };
+    let model = |text: &str| serde_json::from_str::<Value>(text).ok().map(|v| v[*key].clone());
+    let was = model(if before.is_empty() { "{}" } else { before });
+    was.as_ref().is_none_or(|v| *v == typed.as_str())
+        || since.iter().any(|text| model(text).is_some_and(|v| Some(v) != was))
+}
+
 /// `text`, a JSON object, with its top-level `key` set to `value`, or removed for `None`;
 /// `None` when the result would not be the object meant.
 fn put(text: &str, key: &str, value: Option<&Value>) -> Option<String> {

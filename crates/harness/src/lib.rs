@@ -516,6 +516,9 @@ pub struct Keep {
     /// What to write in the end, if anything: from the text before, empty for no file, and each other it
     /// has had since, the last of them as it stands.
     pub restored: fn(before: &str, since: &[String], typed: &[Typed]) -> Option<String>,
+    /// Whether the harness has saved there what is waited for: put back before that, it would be written
+    /// over.
+    pub saved: fn(before: &str, since: &[String], typed: &[Typed]) -> bool,
 }
 
 impl PartialEq for Keep {

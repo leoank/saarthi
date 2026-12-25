@@ -103,7 +103,11 @@ fn switch(model: &str, effort: &str) -> Keys {
     steps.push(Step::Pause(AFTER_SWITCH));
     let typed = [("model", model), ("effortLevel", effort)].into_iter().filter(|(_, v)| !v.is_empty());
     let typed = typed.map(|(k, v)| (k, v.to_string())).collect();
-    Keys { steps, keep: Some(Keep { file: "settings.json", typed, restored: defaults::restored }), note: "" }
+    Keys {
+        steps,
+        keep: Some(Keep { file: "settings.json", typed, restored: defaults::restored, saved: defaults::saved }),
+        note: "",
+    }
 }
 
 /// A model as `/model` and `set_model` take it, an alias or an id, and nothing to type into a terminal
