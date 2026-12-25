@@ -1109,6 +1109,7 @@ mod tests {
             summary: None,
             steps: None,
             thread: saarthi_core::rows::Thread::Out,
+            like: Vec::new(),
             caption_ms: None,
         };
         assert_eq!(
@@ -1151,6 +1152,7 @@ mod tests {
             summary: None,
             steps: None,
             thread: saarthi_core::rows::Thread::Out,
+            like: Vec::new(),
             caption_ms: None,
         };
         let ask = call(
