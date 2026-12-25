@@ -59,7 +59,8 @@ impl Hub {
 
     /// Asks a node to do something, for one that is not there says which it is, and waits for its answer.
     pub(crate) async fn ask(&self, node: &str, session: &str, action: Action) -> Result<CommandResult, Status> {
-        self.away(node, self.live.command(node, session, action).await).await
+        let result = self.away(node, self.live.command(node, session, action).await).await?;
+        self.by_its_name(node, result).await
     }
 
     /// The same by an id of its own, waiting longer: a start may have a conversation to fetch.
@@ -72,12 +73,22 @@ impl Hub {
         within: Duration,
     ) -> Result<CommandResult, Status> {
         let asked = self.live.command_by(by.command.clone(), by.again, node, session, action, within);
-        self.away(node, asked.await).await
+        let result = self.away(node, asked.await).await?;
+        self.by_its_name(node, result).await
+    }
+
+    /// A node that says itself that it could do nothing now does not know what it is called.
+    async fn by_its_name(&self, node: &str, mut result: CommandResult) -> Result<CommandResult, Status> {
+        if let Some(Why::Away(away)) = result.failure.as_mut().and_then(|f| f.why.as_mut()) {
+            away.node = self.node_name(node).await?;
+        }
+        Ok(result)
     }
 
     /// Names the node in the failure that says that it is away.
     pub(crate) async fn away<T>(&self, node: &str, answer: Result<T, Status>) -> Result<T, Status> {
         match answer {
+            // Said by the hub, as the node is not linked.
             Err(e) if matches!(why(&e), Some(Why::Away(_))) => {
                 Err(fail(e.message(), Why::Away(Away { hub: false, node: self.node_name(node).await? })))
             }
@@ -178,4 +189,24 @@ where
     let (tx, rx) = tokio::sync::mpsc::channel(64);
     tokio::spawn(f(tx));
     Box::pin(tokio_stream::wrappers::ReceiverStream::new(rx))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tokens::Tokens;
+
+    /// The client is told which machine is away, though the node that says so does not know what it is called.
+    #[tokio::test]
+    async fn a_node_that_can_do_nothing_now_is_named() {
+        let dir = tempfile::tempdir().unwrap();
+        let none = || Tokens::parse("").unwrap();
+        let hub = Hub::build(crate::config::Config::new(dir.path().join("hub.db"), none(), none())).await.unwrap();
+        let (node, _) = hub.db.register_node("mac", "0", 1).await.unwrap();
+        let failure = saarthi_proto::control::v2::Failure { why: Some(Why::Away(Away::default())) };
+        let said = CommandResult { code: 14, failure: Some(failure), ..Default::default() };
+        let said = hub.by_its_name(&node, said).await.unwrap();
+        let named = Why::Away(Away { hub: false, node: "mac".into() });
+        assert_eq!(why(&saarthi_proto::failure::of(&said).unwrap()), Some(named));
+    }
 }

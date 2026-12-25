@@ -686,7 +686,7 @@ pub(crate) async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path:
         }
         Some(command::Action::Probe(_)) => Err("a probe is run apart".into()),
         Some(command::Action::ListShells(_)) | Some(command::Action::KillShell(_)) if holder.is_none() => {
-            Err("this node offers no terminal: it runs without --terminal".into())
+            Err(Refusal::unsupported("terminal", "this node offers no terminal: it runs without --terminal"))
         }
         // No holder answering holds no shells.
         Some(command::Action::ListShells(_)) => match crate::shells::connect(holder.unwrap()).await {

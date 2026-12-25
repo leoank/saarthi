@@ -666,6 +666,21 @@ mod tests {
         assert_eq!(parts.sessions.idle("s1").await, Some(true));
     }
 
+    /// What this node does not do at all it says so of, and not only in words.
+    #[tokio::test]
+    async fn a_node_without_a_terminal_has_no_shells_to_list_or_end() {
+        use saarthi_proto::control::v2::Unsupported;
+        use saarthi_proto::node::v2::{KillShell, ListShells};
+        let dir = tempfile::tempdir().unwrap();
+        let parts = parts(dir.path());
+        let kill = command::Action::KillShell(KillShell { shell_id: "x".into() });
+        for action in [command::Action::ListShells(ListShells {}), kill] {
+            let r = carry_out(&parts, action).await;
+            let why = r.failure.and_then(|f| f.why);
+            assert_eq!(why, Some(Why::Unsupported(Unsupported { what: "terminal".into() })), "{}", r.error);
+        }
+    }
+
     /// What was refused was not done: asked again by its id once it can be, it is.
     #[tokio::test]
     async fn a_prompt_refused_at_a_dialog_goes_when_it_is_asked_again() {
