@@ -312,6 +312,7 @@ CREATE TABLE tokens (
   name       TEXT NOT NULL,
   person     TEXT NOT NULL,
   app        TEXT NOT NULL DEFAULT '',       -- a node embedded in an app: the app's client name
+  device     TEXT NOT NULL DEFAULT '',       -- what a client is: phone, terminal, web or app; '' not said
   hash       TEXT NOT NULL UNIQUE,
   bootstrap  INTEGER NOT NULL,
   created_ms INTEGER NOT NULL,

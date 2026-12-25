@@ -577,6 +577,8 @@ struct NewToken {
     person: String,
     #[serde(default)]
     app: String,
+    #[serde(default)]
+    device: String,
 }
 
 /// A new client or node token, shown in the answer this once.
@@ -585,8 +587,23 @@ async fn add_token(State(a): S, headers: HeaderMap, Json(body): Json<NewToken>) 
     let kind = crate::people::Kind::parse(&body.kind)
         .ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, "a token is a client's or a node's"))?;
     may_change_token(&a, &person, kind, &body.person)?;
-    let (id, token) = crate::people::add_token(&a.hub, kind, &body.name, &body.person, &body.app, &by(&person)).await?;
+    let (id, token) =
+        crate::people::add_token(&a.hub, kind, &body.name, &body.person, &body.app, &body.device, &by(&person)).await?;
     ok(json!({"id": id, "token": token}))
+}
+
+#[derive(serde::Deserialize)]
+struct Device {
+    device: String,
+}
+
+/// What a client is, said later.
+async fn set_device(State(a): S, headers: HeaderMap, UrlPath(id): UrlPath<String>, Json(body): Json<Device>) -> Answer {
+    let person = a.person(&headers).await?;
+    let (kind, _, holder) = crate::people::token_owner(&a.hub.db, &id).await?;
+    may_change_token(&a, &person, kind, &holder)?;
+    crate::people::set_device(&a.hub, &id, &body.device).await?;
+    ok(json!({}))
 }
 
 async fn revoke_token(State(a): S, headers: HeaderMap, UrlPath(id): UrlPath<String>) -> Answer {
@@ -927,6 +944,7 @@ pub fn router(admin: Arc<Admin>) -> Router {
         .route("/api/people/{name}/link", post(person_link))
         .route("/api/people/{name}/offboard", post(offboard))
         .route("/api/tokens", post(add_token))
+        .route("/api/tokens/{id}/device", axum::routing::put(set_device))
         .route("/api/tokens/{id}/revoke", post(revoke_token))
         .route("/api/tokens/{id}/rotate", post(rotate_token))
         .route("/api/claude", post(add_claude))

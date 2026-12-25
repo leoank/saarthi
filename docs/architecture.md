@@ -470,7 +470,7 @@ One SQLite file in WAL mode. The tables are those of `crates/hub/migrations/`; t
 | `claude_secrets` | Accounts added on the admin page, sealed; and revocations of the file's |
 | `usage_alerts` | Rate-limit alerts already sent |
 | `people` | People besides the owner, with their role |
-| `tokens` | Client and node tokens, as hashes |
+| `tokens` | Client and node tokens, as hashes; what kind of thing a client is, when somebody said it |
 | `passkeys` | Passkeys for the admin page |
 | `enrolments` | One-time enrolment links, as hashes |
 | `admin_sessions` | Sign-ins to the admin page, as hashes |

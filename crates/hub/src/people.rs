@@ -347,6 +347,7 @@ pub async fn add_token(
     name: &str,
     person: &str,
     app: &str,
+    device: &str,
     by: &str,
 ) -> Result<(String, String), Status> {
     if !valid_name(name) {
@@ -355,6 +356,7 @@ pub async fn add_token(
     if kind == Kind::Client && !app.is_empty() {
         return Err(Status::invalid_argument("only a node is in an app"));
     }
+    check_device(kind, device)?;
     if !active_person(&hub.db, person).await? {
         return Err(Status::not_found(format!("no person {person}")));
     }
@@ -365,7 +367,29 @@ pub async fn add_token(
     if !app.is_empty() && !hub.client_tokens.names().iter().any(|n| n == app) {
         return Err(Status::not_found(format!("no client {app} for the node to be in")));
     }
-    issue(hub, kind, name, person, app, by).await
+    issue(hub, kind, name, person, app, device, by).await
+}
+
+/// What a client may be said to be; the empty one is not said.
+fn check_device(kind: Kind, device: &str) -> Result<(), Status> {
+    match device {
+        "" => Ok(()),
+        "phone" | "terminal" | "web" | "app" if kind == Kind::Client => Ok(()),
+        _ => Err(Status::invalid_argument("a client is a phone, a terminal, a web page (web) or an app")),
+    }
+}
+
+/// Says what a client is, for its badge on the admin page. A rotated token keeps it.
+pub async fn set_device(hub: &Hub, id: &str, device: &str) -> Result<(), Status> {
+    let (kind, ..) = live_token(&hub.db, id).await?;
+    check_device(kind, device)?;
+    sqlx::query("UPDATE tokens SET device = ?2 WHERE id = ?1")
+        .bind(id)
+        .bind(device)
+        .execute(&hub.db.pool)
+        .await
+        .map_err(internal)?;
+    Ok(())
 }
 
 async fn issue(
@@ -374,14 +398,15 @@ async fn issue(
     name: &str,
     person: &str,
     app: &str,
+    device: &str,
     by: &str,
 ) -> Result<(String, String), Status> {
     let token = mint(kind);
     let h = hash(&token);
     let id = uuid::Uuid::new_v4().simple().to_string();
     sqlx::query(
-        "INSERT INTO tokens (id, kind, name, person, app, hash, bootstrap, created_ms, created_by)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, ?7, ?8)",
+        "INSERT INTO tokens (id, kind, name, person, app, hash, bootstrap, created_ms, created_by, device)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, ?7, ?8, ?9)",
     )
     .bind(&id)
     .bind(kind.as_str())
@@ -391,6 +416,7 @@ async fn issue(
     .bind(&h)
     .bind(now_ms())
     .bind(by)
+    .bind(device)
     .execute(&hub.db.pool)
     .await
     .map_err(internal)?;
@@ -448,8 +474,13 @@ pub async fn revoke_token(hub: &Hub, id: &str, by: &str) -> Result<(), Status> {
 /// A new token for the same name and person in place of this one, which is revoked.
 pub async fn rotate_token(hub: &Hub, id: &str, by: &str) -> Result<(String, String), Status> {
     let (kind, name, person, app) = live_token(&hub.db, id).await?;
+    let device: String = sqlx::query_scalar("SELECT device FROM tokens WHERE id = ?1")
+        .bind(id)
+        .fetch_one(&hub.db.pool)
+        .await
+        .map_err(internal)?;
     revoke_token(hub, id, by).await?;
-    issue(hub, kind, &name, &person, &app, by).await
+    issue(hub, kind, &name, &person, &app, &device, by).await
 }
 
 /// A Claude token added from the page, sealed, for a person; needs the key.
@@ -561,7 +592,7 @@ pub async fn list(hub: &Hub) -> Result<Value, Status> {
         }));
     }
     let tokens: Vec<Value> = sqlx::query(
-        "SELECT id, kind, name, person, app, bootstrap, created_ms, created_by, revoked_ms, revoked_by FROM tokens
+        "SELECT id, kind, name, person, app, device, bootstrap, created_ms, created_by, revoked_ms, revoked_by FROM tokens
          ORDER BY kind, name, created_ms",
     )
     .fetch_all(db)
@@ -572,7 +603,7 @@ pub async fn list(hub: &Hub) -> Result<Value, Status> {
         json!({
             "id": r.get::<String, _>("id"), "kind": r.get::<String, _>("kind"), "name": r.get::<String, _>("name"),
             "person": r.get::<String, _>("person"), "app": r.get::<String, _>("app"),
-            "bootstrap": r.get::<i64, _>("bootstrap") == 1,
+            "device": r.get::<String, _>("device"), "bootstrap": r.get::<i64, _>("bootstrap") == 1,
             "created_ms": r.get::<i64, _>("created_ms"), "created_by": r.get::<String, _>("created_by"),
             "revoked_ms": r.get::<Option<i64>, _>("revoked_ms"), "revoked_by": r.get::<Option<String>, _>("revoked_by"),
         })

@@ -466,6 +466,34 @@ async fn people_onboarded_hold_their_own_tokens_and_offboarding_takes_everything
     );
     assert!(!all.to_string().contains(&phone_token));
 
+    // What a client is: said when it is added or later, one of four words, and by who may change the token.
+    let id = |all: &Value, name: &str| {
+        let all = all["tokens"].as_array().unwrap();
+        all.iter().find(|t| t["name"] == name && t["revoked_ms"].is_null()).unwrap()["id"].as_str().unwrap().to_string()
+    };
+    let put = reqwest::Method::PUT;
+    let (hers, files) = (
+        format!("/api/tokens/{}/device", id(&all, "ana-phone")),
+        format!("/api/tokens/{}/device", id(&all, "test-client")),
+    );
+    assert_eq!(listed("ana-phone")["device"], "");
+    assert_eq!(ana.call(put.clone(), &hers, Some(json!({"device": "phone"}))).await.0, StatusCode::OK);
+    assert_eq!(ana.call(put.clone(), &hers, Some(json!({"device": "fridge"}))).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(ana.call(put.clone(), &files, Some(json!({"device": "phone"}))).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(owner.call(put, &files, Some(json!({"device": "terminal"}))).await.0, StatusCode::OK);
+    let bot = json!({"kind": "client", "name": "bot", "person": "owner", "device": "app"});
+    let (_, bot) = owner.post("/api/tokens", bot).await;
+    owner.post(&format!("/api/tokens/{}/rotate", bot["id"].as_str().unwrap()), json!({})).await;
+    let (_, all) = owner.get("/api/people").await;
+    let device = |name: &str| {
+        let all = all["tokens"].as_array().unwrap();
+        all.iter().find(|t| t["name"] == name && t["revoked_ms"].is_null()).unwrap()["device"].clone()
+    };
+    assert_eq!(
+        (device("ana-phone"), device("test-client"), device("bot")),
+        (json!("phone"), json!("terminal"), json!("app"))
+    );
+
     // Her token calls as her, and holds a watch open.
     c.list_nodes(as_token(ListNodesRequest::default(), &phone_token)).await.unwrap();
     let mut watch = c.watch(as_token(WatchRequest::default(), &phone_token)).await.unwrap().into_inner();
