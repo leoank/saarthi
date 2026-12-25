@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use saarthi_proto::control::v2::failure::Why;
 use saarthi_proto::node::v2::{Command, CommandResult, command};
 use tokio::task::JoinSet;
 use tokio::time::Instant;
@@ -56,8 +57,25 @@ fn makes(cmd: &Command) -> bool {
 /// How long an answer is remembered: as long as the hub keeps what a client asked for by an id of its own.
 const REMEMBERED: Duration = Duration::from_secs(24 * 60 * 60);
 
-/// The commands that made something, by their ids, with when each came and its answer once there is one.
-type Asked = Arc<Mutex<HashMap<String, (Instant, Option<CommandResult>)>>>;
+/// What is known of a command that makes something.
+enum Known {
+    UnderWay,
+    /// What it came to, or what may have been done of it: that is said again.
+    Said(Box<CommandResult>),
+    /// It was refused, and nothing was done: asked again it is carried out.
+    NotDone,
+}
+
+impl Known {
+    fn of(r: &CommandResult) -> Self {
+        let unsure = matches!(r.failure.as_ref().and_then(|f| f.why.as_ref()), Some(Why::Unsure(_)));
+        // For a resume that cannot go on here the hub makes a fork, and by the same answer the same one.
+        if r.ok || unsure || !r.fork_in.is_empty() { Self::Said(Box::new(r.clone())) } else { Self::NotDone }
+    }
+}
+
+/// The commands that make something, by their ids, with when each came.
+type Asked = Arc<Mutex<HashMap<String, (Instant, Known)>>>;
 
 /// Commands under way and waiting; dropped, it stops them.
 pub(crate) struct Commands {
@@ -87,25 +105,23 @@ impl Commands {
             let mut asked = asked.lock().expect("not poisoned");
             asked.retain(|_, (came, _)| came.elapsed() < REMEMBERED);
             let answer = match asked.get(&cmd.id) {
-                Some((_, Some(result))) => result.clone(),
-                // It is under way, and its answer is this one's.
-                Some((_, None)) => return,
-                None if cmd.again => failed(
+                Some((_, Known::Said(result))) => Some(*result.clone()),
+                // Its answer is this one's.
+                Some((_, Known::UnderWay)) => return,
+                None if cmd.again => Some(failed(
                     &cmd,
                     Refusal::unsure(
                         "the node was restarted since it was asked for this: it may have been done, so look before \
                          you ask for it anew",
                     ),
-                ),
-                None => {
-                    asked.insert(cmd.id.clone(), (came, None));
-                    CommandResult::default()
-                }
+                )),
+                Some((_, Known::NotDone)) | None => None,
             };
-            if !answer.command_id.is_empty() {
+            if let Some(answer) = answer {
                 self.tasks.spawn(async move { parts.sessions.command_result(answer).await });
                 return;
             }
+            asked.insert(cmd.id.clone(), (came, Known::UnderWay));
         }
         let mut lines = self.lines.lock().expect("not poisoned");
         let line = lines.get_mut(&session);
@@ -128,8 +144,8 @@ impl Commands {
             let mut next = Some((cmd, came));
             while let Some((cmd, came)) = next {
                 let result = in_time(&cmd, came, &parts, holder.as_deref()).await;
-                if let Some((_, answer)) = asked.lock().expect("not poisoned").get_mut(&cmd.id) {
-                    *answer = Some(result.clone());
+                if let Some((_, known)) = asked.lock().expect("not poisoned").get_mut(&cmd.id) {
+                    *known = Known::of(&result);
                 }
                 parts.sessions.command_result(result).await;
                 let mut lines = lines.lock().expect("not poisoned");
@@ -610,7 +626,6 @@ mod tests {
     /// session has been said to work. One that a node before this one was asked for is not done.
     #[tokio::test]
     async fn a_prompt_asked_again_by_its_id_goes_once() {
-        use saarthi_proto::control::v2::failure::Why;
         use saarthi_proto::event::v1::SessionStatus;
         use saarthi_proto::node::v2::node_message::Body;
         let dir = tempfile::tempdir().unwrap();
@@ -649,6 +664,31 @@ mod tests {
         tokio::time::sleep(Duration::from_secs(4)).await;
         parts.sessions.apply_registry(&[record(4270, "s1", "idle")]).await;
         assert_eq!(parts.sessions.idle("s1").await, Some(true));
+    }
+
+    /// What was refused was not done: asked again by its id once it can be, it is.
+    #[tokio::test]
+    async fn a_prompt_refused_at_a_dialog_goes_when_it_is_asked_again() {
+        use saarthi_proto::node::v2::node_message::Body;
+        let dir = tempfile::tempdir().unwrap();
+        let (outbox, mut rx) = Outbox::new(1000);
+        let (parts, socket) = (parts_to(dir.path(), outbox), dir.path().join("w/node.sock"));
+        tokio::spawn(parts.wrappers.clone().serve(crate::wrapper::Wrappers::bind(&socket).unwrap()));
+        let typed = wrapped(&parts, &socket, 4271, "s1").await;
+        let mut commands = Commands::new(parts.clone(), None);
+        for (status, ok, again) in [("waiting", false, false), ("idle", true, true), ("idle", true, true)] {
+            registry_says(dir.path(), 4271, status, if ok { "" } else { "input needed" });
+            let action = Some(prompt("go on", false));
+            commands.take(Command { id: "c1".into(), session_id: "s1".into(), action, again });
+            let r = loop {
+                let said = tokio::time::timeout(Duration::from_secs(15), rx.recv()).await.expect("unanswered");
+                if let Some(Body::CommandResult(r)) = said.unwrap().body {
+                    break r;
+                }
+            };
+            assert_eq!(r.ok, ok, "{r:?}");
+        }
+        assert_eq!(typed.lock().unwrap().iter().filter(|l| l.contains("go on")).count(), 1);
     }
 
     /// At a terminal that takes nothing a session is killed all the same, and nothing asked of it

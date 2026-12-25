@@ -74,7 +74,13 @@ impl Hub {
                 it.clone()
             } else {
                 let attempt = match self.db.asked(&key).await.map_err(internal)? {
-                    Some((_, Some(answer))) => return came(&answer),
+                    Some((_, Some(answer))) => {
+                        // A refusal is told once: nothing was done, and asked again it may be.
+                        if answer.is_err() {
+                            self.db.forget_asked(&key).await.map_err(internal)?;
+                        }
+                        return came(&answer);
+                    }
                     Some((attempt, None)) => attempt,
                     None => Attempt::new(),
                 };
@@ -91,10 +97,12 @@ impl Hub {
                     let answer = doing.await.map(|a| a.encode_to_vec());
                     if !key.1.is_empty() {
                         let mut under_way = hub.once.0.lock().await;
-                        if let Err(e) = hub.db.keep_answer(&key, &answer).await {
+                        under_way.remove(&key);
+                        // Whoever waits is told now.
+                        let told = tx.receiver_count() > 0;
+                        if let Err(e) = hub.db.keep_answer(&key, &answer, told).await {
                             tracing::warn!(error = %format!("{e:#}"), "what a call came to is not kept");
                         }
-                        under_way.remove(&key);
                     }
                     let _ = tx.send(Some(answer));
                 });
@@ -143,21 +151,28 @@ impl crate::db::Db {
         Ok(())
     }
 
-    /// Keeps what a call came to. Of one that was not done, as its machine was away, nothing is kept, and one that
-    /// may have been done stays to be asked for.
-    async fn keep_answer(&self, (client, request): &Key, answer: &Answer) -> anyhow::Result<()> {
+    async fn forget_asked(&self, (client, request): &Key) -> anyhow::Result<()> {
+        sqlx::query("DELETE FROM asked WHERE client = ?1 AND request = ?2")
+            .bind(client)
+            .bind(request)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    /// Keeps what a call came to. One that was not done is forgotten, once its client is `told` why, and one that
+    /// may have been done stays to be asked for as the same.
+    async fn keep_answer(&self, key: &Key, answer: &Answer, told: bool) -> anyhow::Result<()> {
         let (failed, answer) = match answer {
             Ok(answer) => (false, answer.clone()),
             Err(e) => match why(e) {
                 Some(Why::Unsure(_)) => return Ok(()),
-                Some(Why::Away(_)) => {
-                    let gone = sqlx::query("DELETE FROM asked WHERE client = ?1 AND request = ?2");
-                    gone.bind(client).bind(request).execute(&self.pool).await?;
-                    return Ok(());
-                }
+                Some(Why::Away(_)) => return self.forget_asked(key).await,
+                _ if told => return self.forget_asked(key).await,
                 _ => (true, pack(e)),
             },
         };
+        let (client, request) = key;
         sqlx::query("UPDATE asked SET failed = ?3, answer = ?4 WHERE client = ?1 AND request = ?2")
             .bind(client)
             .bind(request)
@@ -200,7 +215,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_slow_start_is_waited_for_again_and_its_refusal_is_kept() {
+    async fn a_slow_start_is_waited_for_again_and_its_refusal_told_once() {
         let dir = tempfile::tempdir().unwrap();
         let hub_ = hub(dir.path()).await;
         let session = ask(&hub_, "a", 10, 300, Ok("made")).await.unwrap();
@@ -209,6 +224,10 @@ mod tests {
         assert_eq!(ask(&hub_, "a", 9000, 0, Ok("another")).await.unwrap(), "made false");
         assert!(ask(&hub_, "b", 10, 100, Err(Status::not_found("no such directory"))).await.is_ok());
         assert_eq!(ask(&hub_, "b", 9000, 0, Ok("made")).await.unwrap_err().message(), "no such directory");
+        // Once it was told, it is asked for anew: nothing was done.
+        assert_eq!(ask(&hub_, "b", 9000, 0, Ok("made")).await.unwrap(), "made false");
+        assert!(ask(&hub_, "f", 9000, 0, Err(Status::failed_precondition("at a dialog"))).await.is_err());
+        assert_eq!(ask(&hub_, "f", 9000, 0, Ok("made")).await.unwrap(), "made false");
         // Not done for want of its machine, it is done when that is back; what may have been done is asked for as
         // the same.
         let away = fail("away", Why::Away(Away::default()));
