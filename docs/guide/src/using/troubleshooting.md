@@ -85,7 +85,8 @@ another matter: that line is only in the transcript on the session's machine.
 
 The hub's database is damaged, as a failing disk can leave it. The hub takes nothing more and the nodes keep
 what they have to say, so stop the hub and put a backup of `hub.db` in its place: each node sees that the
-hub has less than it had and sends that again.
+hub has less than it had and sends that again. A session you deleted since that backup would come back too: where the
+damaged file can still be read, `saarthi-hub delete-again damaged.db hub.db` before the start deletes it again.
 
 ## No notifications
 

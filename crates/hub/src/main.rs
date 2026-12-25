@@ -44,6 +44,15 @@ enum Task {
         /// The hub's database.
         db: PathBuf,
     },
+    /// Deletes in a hub's database the sessions that were deleted in another of the same hub, with the hub stopped:
+    /// one that knew more, before a backup was put back or the record moved a second time. Their nodes would
+    /// send them again.
+    DeleteAgain {
+        /// The database that knows what was deleted; it is only read.
+        from: PathBuf,
+        /// The hub's database.
+        db: PathBuf,
+    },
     /// Reads the lines and hooks the hub keeps again, after an upgrade that reads them better, with the
     /// hub stopped.
     Reindex {
@@ -160,6 +169,11 @@ async fn main() -> Result<()> {
             for a in Db::open(&there(db)?).await?.set_aside().await? {
                 println!("{}  {}  {}  {} bytes  {}", a.time_ms, a.node, a.session, a.bytes, a.why);
             }
+            return Ok(());
+        }
+        Some(Task::DeleteAgain { from, db }) => {
+            let sessions = Db::open(&there(db)?).await?.delete_again(&there(from)?).await?;
+            println!("{sessions} sessions are deleted here too, and not taken from their nodes again");
             return Ok(());
         }
         Some(Task::Reindex { db, session }) => {

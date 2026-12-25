@@ -3,12 +3,14 @@
 //! it, so a node re-sending its lines cannot bring it back. Retention, when set, thins
 //! sessions that ended long ago to what their History row and search need.
 
+use std::path::Path;
 use std::time::Duration;
 
 use anyhow::Result;
 use saarthi_proto::event::v2::Event;
 use saarthi_proto::prost::Message;
-use sqlx::{Row, SqliteConnection};
+use sqlx::sqlite::SqliteConnectOptions;
+use sqlx::{Connection, Row, SqliteConnection};
 
 use crate::db::Db;
 
@@ -64,6 +66,47 @@ impl Db {
             d.insert((node_id.to_string(), session_id.to_string()));
         }
         Ok(Deleted::Done)
+    }
+
+    /// Deletes what was deleted in `from`, another database of this hub, by the names its sessions have on their
+    /// nodes; how many there are. One that is not here is remembered all the same.
+    pub async fn delete_again(&self, from: &Path) -> Result<usize> {
+        let options = SqliteConnectOptions::new().filename(from).read_only(true);
+        let mut other = SqliteConnection::connect_with(&options).await?;
+        let gone: Vec<(String, String, String, i64)> = sqlx::query_as(
+            "SELECT n.name, d.session_id, d.harness_session, d.deleted_ms FROM deleted_sessions d
+             JOIN nodes n ON n.id = d.node_id WHERE d.harness_session <> ''",
+        )
+        .fetch_all(&mut other)
+        .await?;
+        for (node, id, own, at) in &gone {
+            let node = match self.node_id(node).await? {
+                Some(id) => id,
+                None => self.register_node(node, "", *at).await?.0,
+            };
+            let here: Vec<String> =
+                sqlx::query_scalar("SELECT id FROM sessions WHERE node_id = ?1 AND harness_session = ?2")
+                    .bind(&node)
+                    .bind(own)
+                    .fetch_all(&self.pool)
+                    .await?;
+            for id in &here {
+                // Nothing runs while the hub is stopped, whatever its row says.
+                let ended = "UPDATE sessions SET ended_ms = coalesce(ended_ms, ?2) WHERE id = ?1";
+                sqlx::query(ended).bind(id).bind(at).execute(&self.pool).await?;
+                self.delete_session(&node, id, *at).await?;
+            }
+            if here.is_empty() {
+                sqlx::query("INSERT OR IGNORE INTO deleted_sessions (node_id, session_id, deleted_ms, harness_session) VALUES (?1, ?2, ?3, ?4)")
+                    .bind(&node)
+                    .bind(id)
+                    .bind(at)
+                    .bind(own)
+                    .execute(&self.pool)
+                    .await?;
+            }
+        }
+        Ok(gone.len())
     }
 
     /// Drops the records of sessions that ended before `ended_before_ms` and the facts read from them,

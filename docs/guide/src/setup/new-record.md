@@ -4,6 +4,10 @@ A hub of 0.30 or later keeps its record in another shape than one of 0.29 or ear
 start on an older database: it says so and names the command below. The move is made once, by hand, and
 the old file is only read, so it is also the way back.
 
+It has to be the very file that the old hub was stopped on, with its `hub.db-wal`, and never a copy from before, such
+as a backup or one you tried the command on: the nodes know what they sent the old hub and do not send it
+again, so what the copy lacks would be missing for good, and nothing would say so.
+
 Nodes and hub move together: a node of one side cannot link to a hub of the other. It is refused, says so in its
 log, tries again, and sends what it kept once the two are of one side.
 
@@ -52,8 +56,19 @@ Then start the old hub and nodes. The old nodes send the transcripts of the sess
 and the old hub keeps the lines it lacks. A session that ended in between it never hears of: that one is in the
 new file, and in its transcript on its machine.
 
-To move again later, do as the first time with a folder that is not there yet in the place of `v1`. Nothing
-is to be deleted at the nodes: a new node sees that an old one has run since it did, and sends every
+## Moving again
+
+As the first time, from the file the old hub was stopped on; and what you had deleted on the new record is deleted
+again, before a node that still has its transcript sends it:
+
+```console
+# systemctl stop saarthi-hub
+$ mkdir v3 && mv hub.db* v3/
+$ saarthi-hub migrate-v1 v3/hub.db hub.db
+$ saarthi-hub delete-again v2/hub.db hub.db
+```
+
+Nothing is to be deleted at the nodes: a new node sees that an old one has run since it did, and sends every
 transcript again that is still on its machine, of the sessions that ended too (Claude Code deletes them after a
 month, unless its `cleanupPeriodDays` says otherwise). So the new record has every conversation then. What is in
 no transcript stays in `v2/hub.db`: a name, a label or a draft given in between, who allowed a request, and

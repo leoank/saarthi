@@ -513,6 +513,9 @@ One SQLite file in WAL mode. The tables are those of `crates/hub/migrations/`; t
 - **A prompt typed during a turn** joins it, and Claude Code writes it in a `queued_command` attachment and
   in no user line; one still queued when the turn ends is a user line and in no attachment
   ([[EXP-20261225-8eskt4]]). Either is a prompt here, and only the second begins a turn.
+- **Deleted stays deleted** as long as the hub's own file knows it. One put back from before does not, and
+  the nodes send such a session again: `saarthi-hub delete-again` (`keep.rs`) takes over what another file of the
+  same hub had deleted.
 - **Reading again.** `saarthi-hub reindex` (`reindex.rs`) reads the records it keeps with the harness
   crate, puts the facts of each event in the place of the old at its seq, and makes what is kept of them
   anew. What had no record, turns above all, stays as it was said. A session whose events say something
