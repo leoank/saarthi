@@ -30,16 +30,17 @@ use anyhow::{Context, Result, bail};
 use tokio::task::JoinHandle;
 
 use crate::containment::Profiles;
+use crate::hub_client::HubClient;
 use crate::link::{self, HubAddr};
 use crate::outbox::Outbox;
 use crate::pending::Pending;
 use crate::services::Services;
 use crate::sessions::Sessions;
 use crate::spawner::{self, Contained, Spawner};
-use crate::wrapper::Wrappers;
-use crate::{awake, health, hooks, registry, sink};
 #[cfg(feature = "daemon")]
 use crate::usage;
+use crate::wrapper::Wrappers;
+use crate::{awake, health, hooks, registry, sink};
 
 /// A tailnet auth key, for [`Tailnet::authkey`].
 #[cfg(feature = "tailnet")]
@@ -51,10 +52,6 @@ pub const HOOK_TIMEOUT_SECS: u32 = 600;
 /// How often joining the hub's tailnet is tried again after it failed.
 #[cfg(feature = "tailnet")]
 const TAILNET_RETRY: Duration = Duration::from_secs(30);
-
-/// The most bytes a unix socket's path may have, its NUL not counted: 104 bytes of
-/// `sun_path` on macOS, 108 on Linux.
-const SOCKET_PATH_MAX: usize = if cfg!(target_os = "macos") { 103 } else { 107 };
 
 /// The hub a node links to: [`Hub::direct`], then its fields as wanted.
 #[non_exhaustive]
@@ -221,7 +218,7 @@ impl Node {
             .chain(api_dir.iter().map(|d| d.join(crate::claude_api::socket_name())))
             .max_by_key(|p| p.as_os_str().len())
             .expect("not empty");
-        check_socket_path(&longest)?;
+        crate::sockets::fits(&longest)?;
 
         let claude_dir = match &opts.machine {
             Some(m) => m.claude_dir.clone(),
@@ -233,16 +230,14 @@ impl Node {
         let (outbox, rx) = Outbox::new(1024);
         // How far the hub has each transcript, so a restart resends only what it lacks (item 20).
         outbox.remember_in(state.join("transcripts-acked.json"));
-        let sessions = Arc::new(Sessions::new(
-            claude_dir.clone(),
-            outbox.clone(),
-            opts.transcript_poll,
-            opts.ignore_cwd.clone(),
-        ));
+        outbox.ids().remember_in(state.join("session-ids"));
+        let sessions =
+            Arc::new(Sessions::new(claude_dir.clone(), outbox.clone(), opts.transcript_poll, opts.ignore_cwd.clone()));
         // Background shells as the transcripts show them, applied to their sessions.
         tokio::spawn(sessions.clone().follow_seen());
         let pending = Pending::new(outbox.clone());
-        let wrappers = Wrappers::new(sessions.clone(), pending.clone(), outbox.clone());
+        let hub = opts.hub.as_ref().map(|h| HubClient::new(h.addr.clone(), h.token.clone()));
+        let wrappers = Wrappers::new(sessions.clone(), pending.clone(), hub.clone());
         // Account switches of wrapped sessions, kept across a restart of this node.
         wrappers.remember_switches_in(state.join("switched-accounts.json")).await;
         let mut tasks = Vec::new();
@@ -297,6 +292,7 @@ impl Node {
             Some(hooks_block),
             contained,
             sessions.clone(),
+            hub.clone(),
         );
         spawner.set_prompt_suggestions(opts.prompt_suggestions);
         let sandboxed = spawner.profiles().any_sandboxed();
@@ -311,18 +307,15 @@ impl Node {
 
         // The sessions running now, read before the hub link starts: the hub ends any
         // session it has as live that the registration does not report.
-        let registry_dir = claude_dir.join("sessions");
         if opts.machine.is_some() {
-            sessions.apply_registry(&scan_registry(&registry_dir, &profile_dirs).await).await;
+            sessions.apply_registry(&scan_registry(&sessions, &profile_dirs).await).await;
         }
         let mut hold = None;
         let mut asking = None;
-        let link = match opts.hub {
+        let link = match hub {
             Some(hub) => {
-                wrappers.set_hub(hub.addr.clone(), hub.token.clone());
                 #[cfg(feature = "tailnet")]
-                if hub.addr.is_via_tailnet() {
-                    let t = hub.tailnet;
+                if let Some(Hub { addr, tailnet: t, .. }) = opts.hub.filter(|h| h.addr.is_via_tailnet()) {
                     let opts = saarthi_tailnet::Options {
                         name: "hub".to_string(),
                         dir: t.state.unwrap_or_else(|| state.join("tailnet")),
@@ -331,13 +324,13 @@ impl Node {
                         ephemeral: false,
                         give_up_after: None,
                     };
-                    tasks.push(tokio::spawn(join_tailnet(hub.addr.clone(), opts)));
+                    tasks.push(tokio::spawn(join_tailnet(addr, opts)));
                 }
                 let cfg = link::Config {
-                    hub: hub.addr,
-                    token: hub.token,
+                    hub,
                     name: opts.name.clone(),
                     buffer_cap: opts.buffer_events,
+                    unacked: Some(state.join("unacked")),
                     terminal: opts.machine.as_ref().and_then(|m| m.terminal.then(String::new)),
                     shells: match &opts.machine {
                         Some(m) => m.shells_socket.clone(),
@@ -349,9 +342,15 @@ impl Node {
                     duration: opts.hold,
                     wrapped_duration: opts.wrapped_hold,
                     upload_roots: std::iter::once(uploads.clone())
-                        .chain(spawner.profiles().all().filter_map(|p| p.state_dir.as_deref().map(crate::uploads::profile_root)))
+                        .chain(
+                            spawner
+                                .profiles()
+                                .all()
+                                .filter_map(|p| p.state_dir.as_deref().map(crate::uploads::profile_root)),
+                        )
                         .collect(),
                 });
+                spawner.hold_gates(pending.clone(), opts.wrapped_hold);
                 // Spawned sessions ask their questions through the hook port (ADR-0061).
                 let questions = spawner.questions();
                 questions.set_url(format!("http://{hook_addr}/mcp"));
@@ -384,8 +383,7 @@ impl Node {
             if let Some(dir) = hook_socket.parent() {
                 std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
             }
-            let _ = std::fs::remove_file(&hook_socket);
-            let listener = tokio::net::UnixListener::bind(&hook_socket)
+            let listener = crate::sockets::bind(&hook_socket)
                 .with_context(|| format!("binding the hook socket {}", hook_socket.display()))?;
             tracing::info!(socket = %hook_socket.display(), "hooks of sandboxed sessions");
             let app = hooks::router(outbox.clone(), sessions.clone(), hold);
@@ -407,7 +405,7 @@ impl Node {
                 tick.tick().await;
                 loop {
                     tick.tick().await;
-                    scan.apply_registry(&scan_registry(&registry_dir, &profile_dirs).await).await;
+                    scan.apply_registry(&scan_registry(&scan, &profile_dirs).await).await;
                 }
             }));
             // With the usage polled the poller reports the same metrics live; Claude
@@ -423,15 +421,7 @@ impl Node {
         let awake = keep_awake_parts(&sessions, &keep_awake, awake_every, &outbox, &mut tasks).await;
         tasks.push(tokio::spawn(sample_health(home, cached_usage, opts.health_every, awake, outbox.clone())));
 
-        Ok(Node {
-            hook_addr,
-            claude_dir,
-            spawner,
-            link,
-            tasks,
-            outbox: outbox.clone(),
-            _lock: lock,
-        })
+        Ok(Node { hook_addr, claude_dir, spawner, link, tasks, outbox: outbox.clone(), _lock: lock })
     }
 
     /// The hook endpoint, with the port it was given.
@@ -491,17 +481,6 @@ async fn lock(state: &Path) -> Result<std::fs::File> {
     Ok(file)
 }
 
-fn check_socket_path(path: &Path) -> Result<()> {
-    let len = path.as_os_str().len();
-    if len > SOCKET_PATH_MAX {
-        bail!(
-            "{}: a socket's path would be {len} bytes, and {SOCKET_PATH_MAX} is the most this system takes; choose a shorter state directory",
-            path.display()
-        );
-    }
-    Ok(())
-}
-
 /// Makes an embedded node's Claude config directory: the user's files it was told to link,
 /// and its hooks in `settings.json`, so a session started there reaches this node and no
 /// other. A `settings.json` linked from the user's is left alone.
@@ -525,15 +504,25 @@ fn prepare_claude_dir(dir: &Path, user_claude: &Path, files: &[String], hooks: &
 /// Joins the hub's tailnet, again every 30 s until it works: the auth key may arrive after
 /// the node starts (on macOS nothing orders the node's launchd agent after agenix's). Until
 /// then the link retries; a tailnet that cannot be joined costs the link, not the node
-/// (ADR-0044).
+/// (ADR-0044). Once the tailnet logs the identity out, it is joined again as soon as there is a
+/// key to do it with.
 #[cfg(feature = "tailnet")]
 async fn join_tailnet(hub: HubAddr, opts: saarthi_tailnet::Options) {
     let mut last = None::<String>;
     loop {
         match saarthi_tailnet::Tailnet::start(opts.clone()).await {
             Ok(t) => {
-                hub.tailnet_up(t);
-                return;
+                last = None;
+                hub.tailnet_up(t.clone());
+                t.logged_out().await;
+                tracing::error!(
+                    "the hub's tailnet has logged this node out; it joins again with the auth key, once there is one"
+                );
+                while !opts.authkey.as_ref().is_some_and(AuthKey::is_there) {
+                    tokio::time::sleep(TAILNET_RETRY).await;
+                }
+                hub.tailnet_down();
+                t.leave().await;
             }
             Err(e) => {
                 let e = format!("{e:#}");
@@ -547,17 +536,14 @@ async fn join_tailnet(hub: HubAddr, opts: saarthi_tailnet::Options) {
     }
 }
 
-/// The live sessions in Claude Code's registry, the host's and each launch profile's.
-async fn scan_registry(dir: &Path, profile_dirs: &[(String, PathBuf)]) -> Vec<registry::Record> {
-    let (dir, others) = (dir.to_path_buf(), profile_dirs.to_vec());
+/// The sessions the harness lists as running, the host's and each launch profile's.
+async fn scan_registry(sessions: &Sessions, profile_dirs: &[(String, PathBuf)]) -> Vec<registry::Record> {
+    let (harness, dir) = (sessions.harness().clone(), sessions.claude_dir().to_path_buf());
+    let others = profile_dirs.to_vec();
     tokio::task::spawn_blocking(move || {
-        let mut live = registry::live(&dir);
-        for (profile, claude_dir) in others {
-            live.extend(registry::live(&claude_dir.join("sessions")).into_iter().map(|mut r| {
-                r.claude_dir = Some(claude_dir.clone());
-                r.profile = profile.clone();
-                r
-            }));
+        let mut live = registry::running(&*harness, &dir, None);
+        for (profile, dir) in others {
+            live.extend(registry::running(&*harness, &dir, Some(&profile)));
         }
         live
     })
@@ -622,10 +608,7 @@ async fn sample_health(home: PathBuf, cached: Option<PathBuf>, every: Duration, 
         // Only where the machine can be held up: a client shows the switch when the metric
         // is there, so a node that cannot hold offers none.
         if let Some((enabled, held)) = &awake {
-            sample.metrics.push(saarthi_proto::event::v1::Metric {
-                name: "node.keep_awake".into(),
-                value: flag(held),
-            });
+            sample.metrics.push(saarthi_proto::event::v1::Metric { name: "node.keep_awake".into(), value: flag(held) });
             sample.metrics.push(saarthi_proto::event::v1::Metric {
                 name: "node.keep_awake_enabled".into(),
                 value: flag(enabled),

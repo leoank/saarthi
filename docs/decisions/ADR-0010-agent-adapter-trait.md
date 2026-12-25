@@ -1,6 +1,6 @@
 # ADR-0010: A thin agent adapter trait with Claude Code as its one implementation
 
-Status: accepted
+Status: accepted; superseded by ADR-0100
 Date: 2026-10-16
 
 ## Context

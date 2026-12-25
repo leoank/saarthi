@@ -9,24 +9,18 @@ mod common;
 use std::sync::Arc;
 use std::time::Duration;
 
-use common::{HubProc, start_node};
+use common::{HubProc, req, say_line, start_node};
 use saarthi_hub::db::Db;
 use saarthi_node::link;
 use saarthi_node::outbox::Outbox;
 use saarthi_node::pending::Pending;
 use saarthi_node::sessions::Sessions;
 use saarthi_proto::control::v1::control_service_client::ControlServiceClient;
-use saarthi_proto::control::v1::{ListNodesRequest, ListSessionsRequest, ListShellsRequest, SetKeepAwakeRequest, WatchRequest, update};
-use saarthi_proto::event::v1::EventSource;
+use saarthi_proto::control::v1::{
+    ListNodesRequest, ListSessionsRequest, ListShellsRequest, SetKeepAwakeRequest, WatchRequest, update,
+};
 
 const EVENTS: usize = 30_000;
-
-fn req<T>(body: T) -> tonic::Request<T> {
-    let mut r = tonic::Request::new(body);
-    r.metadata_mut()
-        .insert("authorization", "Bearer t-client".parse().unwrap());
-    r
-}
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_large_backlog_is_resent_on_one_link() {
@@ -34,31 +28,40 @@ async fn a_large_backlog_is_resent_on_one_link() {
     // A port with no hub on it yet: the node buffers everything until there is one.
     let addr = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().to_string();
     let (outbox, rx) = Outbox::new(1024);
-    let sessions = Arc::new(Sessions::new(dir.path().join(".claude"), outbox.clone(), Duration::from_millis(20), Vec::new()));
+    ["s1", "s2", "late"].iter().for_each(|s| outbox.ids().bind(s, s));
+    let sessions =
+        Arc::new(Sessions::new(dir.path().join(".claude"), outbox.clone(), Duration::from_millis(20), Vec::new()));
     let pending = Pending::new(outbox.clone());
+    let dialled = saarthi_node::hub_client::HubClient::new(format!("http://{addr}").into(), "t-node".into());
     let parts = link::Parts {
         sessions: sessions.clone(),
         pending: pending.clone(),
-        wrappers: saarthi_node::wrapper::Wrappers::new(sessions.clone(), pending.clone(), outbox.clone()),
-        spawner: saarthi_node::spawner::Spawner::new("claude".into(), "/bin/sh".into(), &[], None, Default::default(), sessions.clone()),
+        wrappers: saarthi_node::wrapper::Wrappers::new(sessions.clone(), pending.clone(), Some(dialled.clone())),
+        spawner: saarthi_node::spawner::Spawner::new(
+            "claude".into(),
+            "/bin/sh".into(),
+            &[],
+            None,
+            Default::default(),
+            sessions.clone(),
+            Some(dialled.clone()),
+        ),
         keep_awake: Default::default(),
         services: Default::default(),
         queue: saarthi_node::queue::Queue::new(sessions.clone()),
         uploads: std::env::temp_dir().join("saarthi-test-uploads"),
     };
     let cfg = link::Config {
-        hub: format!("http://{addr}").into(),
-        token: "t-node".into(),
+        hub: dialled.clone(),
         name: "test-node".into(),
         buffer_cap: 100_000,
+        unacked: None,
         terminal: None,
         shells: Default::default(),
     };
     tokio::spawn(link::run(cfg, rx, parts));
     for i in 0..EVENTS {
-        outbox
-            .line("s1", EventSource::Transcript, "user", format!(r#"{{"type":"user","uuid":"u{i}"}}"#), format!("u{i}"))
-            .await;
+        say_line(&outbox, "s1", format!(r#"{{"type":"user","uuid":"u{i}"}}"#)).await;
     }
 
     let db_path = dir.path().join("hub.db");
@@ -66,13 +69,13 @@ async fn a_large_backlog_is_resent_on_one_link() {
     let mut c = ControlServiceClient::connect(format!("http://{addr}")).await.unwrap();
     // Watch first, then wait for the node: any disconnect after it joined shows here.
     let mut watch = c.watch(req(WatchRequest::default())).await.unwrap().into_inner();
-    let node_id = loop {
+    loop {
         let nodes = c.list_nodes(req(ListNodesRequest {})).await.unwrap().into_inner().nodes;
-        if let Some(n) = nodes.into_iter().find(|n| n.connected) {
-            break n.id;
+        if nodes.iter().any(|n| n.connected) {
+            break;
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
-    };
+    }
     let dropped = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     tokio::spawn({
         let dropped = dropped.clone();
@@ -90,7 +93,7 @@ async fn a_large_backlog_is_resent_on_one_link() {
     let db = Db::open(&db_path).await.unwrap();
     let mut stored = 0;
     for _ in 0..600 {
-        stored = db.session_events(&node_id, "s1", 0, EVENTS as i64 + 1).await.unwrap().len();
+        stored = db.session_events("s1", 0, EVENTS + 1).await.unwrap().len();
         if stored == EVENTS {
             break;
         }
@@ -114,19 +117,37 @@ async fn resend_rate() {
     let db_path = dir.path().join("hub.db");
     let (hub, _) = HubProc::start(&db_path, &addr);
     let (outbox, rx) = Outbox::new(1024);
-    let sessions = Arc::new(Sessions::new(dir.path().join(".claude"), outbox.clone(), Duration::from_millis(20), Vec::new()));
+    ["s1", "s2", "late"].iter().for_each(|s| outbox.ids().bind(s, s));
+    let sessions =
+        Arc::new(Sessions::new(dir.path().join(".claude"), outbox.clone(), Duration::from_millis(20), Vec::new()));
     let pending = Pending::new(outbox.clone());
+    let dialled = saarthi_node::hub_client::HubClient::new(format!("http://{addr}").into(), "t-node".into());
     let parts = link::Parts {
         sessions: sessions.clone(),
         pending: pending.clone(),
-        wrappers: saarthi_node::wrapper::Wrappers::new(sessions.clone(), pending.clone(), outbox.clone()),
-        spawner: saarthi_node::spawner::Spawner::new("claude".into(), "/bin/sh".into(), &[], None, Default::default(), sessions.clone()),
+        wrappers: saarthi_node::wrapper::Wrappers::new(sessions.clone(), pending.clone(), Some(dialled.clone())),
+        spawner: saarthi_node::spawner::Spawner::new(
+            "claude".into(),
+            "/bin/sh".into(),
+            &[],
+            None,
+            Default::default(),
+            sessions.clone(),
+            Some(dialled.clone()),
+        ),
         keep_awake: Default::default(),
         services: Default::default(),
         queue: saarthi_node::queue::Queue::new(sessions.clone()),
         uploads: std::env::temp_dir().join("saarthi-test-uploads"),
     };
-    let cfg = link::Config { hub: format!("http://{addr}").into(), token: "t-node".into(), name: "test-node".into(), buffer_cap: 100_000, terminal: None, shells: Default::default() };
+    let cfg = link::Config {
+        hub: dialled.clone(),
+        name: "test-node".into(),
+        buffer_cap: 100_000,
+        unacked: None,
+        terminal: None,
+        shells: Default::default(),
+    };
     tokio::spawn(link::run(cfg, rx, parts));
     let pool = sqlx::SqlitePool::connect(&format!("sqlite://{}", db_path.display())).await.unwrap();
     // about the average transcript line on rogue (3.1 KB)
@@ -136,7 +157,11 @@ async fn resend_rate() {
         async move {
             let deadline = std::time::Instant::now() + Duration::from_secs(600);
             while std::time::Instant::now() < deadline {
-                let n: i64 = sqlx::query_scalar("SELECT count(*) FROM events WHERE line_id = ?1").bind(id).fetch_one(&pool).await.unwrap();
+                let n: i64 = sqlx::query_scalar("SELECT count(*) FROM records WHERE name = ?1")
+                    .bind(id)
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap();
                 if n > 0 {
                     return;
                 }
@@ -148,9 +173,9 @@ async fn resend_rate() {
     for (phase, end) in [("new", "end-new"), ("duplicate", "end-dup")] {
         let t = std::time::Instant::now();
         for i in 0..N {
-            outbox.line("s1", EventSource::Transcript, "user", format!(r#"{{"type":"user","uuid":"u{i}","pad":"{pad}"}}"#), format!("u{i}")).await;
+            say_line(&outbox, "s1", format!(r#"{{"type":"user","uuid":"u{i}","pad":"{pad}"}}"#)).await;
         }
-        outbox.line("s1", EventSource::Transcript, "user", format!(r#"{{"type":"user","uuid":"{end}"}}"#), end.to_string()).await;
+        say_line(&outbox, "s1", format!(r#"{{"type":"user","uuid":"{end}"}}"#)).await;
         stored(end).await;
         let s = t.elapsed().as_secs_f64();
         println!("{phase}: {N} events in {s:.2} s = {:.0}/s", N as f64 / s);
@@ -166,23 +191,41 @@ async fn a_session_overtakes_a_backlog_of_events() {
     let dir = tempfile::tempdir().unwrap();
     let addr = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().to_string();
     let (outbox, rx) = Outbox::new(1024);
-    let sessions = Arc::new(Sessions::new(dir.path().join(".claude"), outbox.clone(), Duration::from_millis(20), Vec::new()));
+    ["s1", "s2", "late"].iter().for_each(|s| outbox.ids().bind(s, s));
+    let sessions =
+        Arc::new(Sessions::new(dir.path().join(".claude"), outbox.clone(), Duration::from_millis(20), Vec::new()));
     let pending = Pending::new(outbox.clone());
+    let dialled = saarthi_node::hub_client::HubClient::new(format!("http://{addr}").into(), "t-node".into());
     let parts = link::Parts {
         sessions: sessions.clone(),
         pending: pending.clone(),
-        wrappers: saarthi_node::wrapper::Wrappers::new(sessions.clone(), pending.clone(), outbox.clone()),
-        spawner: saarthi_node::spawner::Spawner::new("claude".into(), "/bin/sh".into(), &[], None, Default::default(), sessions.clone()),
+        wrappers: saarthi_node::wrapper::Wrappers::new(sessions.clone(), pending.clone(), Some(dialled.clone())),
+        spawner: saarthi_node::spawner::Spawner::new(
+            "claude".into(),
+            "/bin/sh".into(),
+            &[],
+            None,
+            Default::default(),
+            sessions.clone(),
+            Some(dialled.clone()),
+        ),
         keep_awake: Default::default(),
         services: Default::default(),
         queue: saarthi_node::queue::Queue::new(sessions.clone()),
         uploads: std::env::temp_dir().join("saarthi-test-uploads"),
     };
-    let cfg = link::Config { hub: format!("http://{addr}").into(), token: "t-node".into(), name: "test-node".into(), buffer_cap: 100_000, terminal: None, shells: Default::default() };
+    let cfg = link::Config {
+        hub: dialled.clone(),
+        name: "test-node".into(),
+        buffer_cap: 100_000,
+        unacked: None,
+        terminal: None,
+        shells: Default::default(),
+    };
     tokio::spawn(link::run(cfg, rx, parts));
     let pad = "x".repeat(1_000);
     for i in 0..EVENTS {
-        outbox.line("s1", EventSource::Transcript, "user", format!(r#"{{"type":"user","uuid":"u{i}","pad":"{pad}"}}"#), format!("u{i}")).await;
+        say_line(&outbox, "s1", format!(r#"{{"type":"user","uuid":"u{i}","pad":"{pad}"}}"#)).await;
     }
 
     let db_path = dir.path().join("hub.db");
@@ -192,7 +235,13 @@ async fn a_session_overtakes_a_backlog_of_events() {
     while !c.list_nodes(req(ListNodesRequest {})).await.unwrap().into_inner().nodes.iter().any(|n| n.connected) {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    outbox.session(saarthi_proto::event::v1::Session { id: "late".into(), cwd: "/tmp".into(), ..Default::default() }).await;
+    outbox
+        .session(saarthi_proto::event::v1::Session {
+            harness_session: "late".into(),
+            cwd: "/tmp".into(),
+            ..Default::default()
+        })
+        .await;
     let pool = sqlx::SqlitePool::connect(&format!("sqlite://{}", db_path.display())).await.unwrap();
     for _ in 0..600 {
         let listed = c.list_sessions(req(ListSessionsRequest::default())).await.unwrap().into_inner().sessions;
@@ -219,16 +268,17 @@ async fn linked(c: &mut ControlServiceClient<tonic::transport::Channel>) -> Stri
 }
 
 /// A command's answer overtakes the backlog too, one the link carries out itself as much as a
-/// probe's: behind fifty thousand events it comes within a second.
+/// probe's: of fifty thousand events it comes before the first tenth is stored, within a second
+/// on a machine with nothing else to do.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_command_is_answered_within_a_second_behind_a_backlog() {
+async fn a_command_is_answered_ahead_of_a_backlog() {
     const QUEUED: usize = 50_000;
     let dir = tempfile::tempdir().unwrap();
     let addr = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().to_string();
     let node = start_node(&addr, "t-node", &dir.path().join(".claude"), Duration::from_secs(5)).await;
     let pad = "x".repeat(1_000);
     for i in 0..QUEUED {
-        node.outbox.line("s1", EventSource::Transcript, "user", format!(r#"{{"type":"user","uuid":"u{i}","pad":"{pad}"}}"#), format!("u{i}")).await;
+        say_line(&node.outbox, "s1", format!(r#"{{"type":"user","uuid":"u{i}","pad":"{pad}"}}"#)).await;
     }
     let db_path = dir.path().join("hub.db");
     let (hub, _) = HubProc::start(&db_path, &addr);
@@ -240,8 +290,11 @@ async fn a_command_is_answered_within_a_second_behind_a_backlog() {
     let pool = sqlx::SqlitePool::connect(&format!("sqlite://{}", db_path.display())).await.unwrap();
     let stored: i64 = sqlx::query_scalar("SELECT count(*) FROM events").fetch_one(&pool).await.unwrap();
     assert!(r.unwrap().into_inner().ok);
-    assert!(took < Duration::from_secs(1), "answered after {took:?}, with {stored} of {QUEUED} events stored");
-    assert!((stored as usize) < QUEUED, "nothing was queued any more");
+    eprintln!("answered after {took:?}, with {stored} of {QUEUED} events stored");
+    // Counted in events, as a loaded machine is slow at both; the time is a stop for one that
+    // stands still.
+    assert!((stored as usize) < QUEUED / 10, "answered after {took:?}, with {stored} of {QUEUED} events stored");
+    assert!(took < Duration::from_secs(5), "answered after {took:?}, with {stored} of {QUEUED} events stored");
     hub.stop();
 }
 
@@ -276,9 +329,11 @@ async fn a_slow_command_keeps_the_order_and_does_not_stop_the_link() {
     let pool = sqlx::SqlitePool::connect(&format!("sqlite://{}", db_path.display())).await.unwrap();
     let flows = async {
         for i in 0..EVENTS {
-            node.outbox.line("s1", EventSource::Transcript, "user", format!(r#"{{"type":"user","uuid":"u{i}"}}"#), format!("u{i}")).await;
+            say_line(&node.outbox, "s1", format!(r#"{{"type":"user","uuid":"u{i}"}}"#)).await;
         }
-        while sqlx::query_scalar::<_, i64>("SELECT count(*) FROM events").fetch_one(&pool).await.unwrap() < EVENTS as i64 {
+        while sqlx::query_scalar::<_, i64>("SELECT count(*) FROM events").fetch_one(&pool).await.unwrap()
+            < EVENTS as i64
+        {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
     };

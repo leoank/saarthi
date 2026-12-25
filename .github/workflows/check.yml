@@ -1,0 +1,24 @@
+# `nix flake check` on Linux and macOS at every push: the format, clippy, the workspace's tests,
+# the node as an app embeds it, the modules, the notebook and the guide. What it builds is kept
+# in the repository's own Actions cache, for the next run and nobody else.
+name: check
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: DeterminateSystems/nix-installer-action@v16
+      - uses: DeterminateSystems/magic-nix-cache-action@v9
+      - run: nix flake check -L

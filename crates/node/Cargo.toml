@@ -25,6 +25,7 @@ tailnet = ["dep:saarthi-tailnet"]
 
 [dependencies]
 anyhow = "1.0.104"
+async-trait = "0.1.92"
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio", "json"] }
 clap = { version = "4.6.7", features = ["derive", "env"], optional = true }
 glob = "0.3.1"
@@ -38,6 +39,7 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 sha2 = "0.10.9"
 libc = "0.2.191"
 portable-pty = { version = "0.9", optional = true }
+saarthi-harness = { path = "../harness" }
 saarthi-proto = { path = "../proto" }
 saarthi-tailnet = { path = "../tailnet", optional = true }
 serde = { version = "1.0.229", features = ["derive"] }

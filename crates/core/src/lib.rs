@@ -41,16 +41,14 @@ pub enum CoreError {
 impl From<tonic::Status> for CoreError {
     fn from(s: tonic::Status) -> Self {
         match s.code() {
-            tonic::Code::Unavailable | tonic::Code::Unknown => CoreError::Connection {
-                reason: s.message().to_string(),
-            },
+            tonic::Code::Unavailable | tonic::Code::Unknown => {
+                CoreError::Connection { reason: s.message().to_string() }
+            }
             // An older hub answers a call it lacks with no message at all.
             tonic::Code::Unimplemented => CoreError::Hub {
                 reason: "the hub is older than this app and cannot do this yet; update the hub".into(),
             },
-            _ => CoreError::Hub {
-                reason: s.message().to_string(),
-            },
+            _ => CoreError::Hub { reason: s.message().to_string() },
         }
     }
 }
@@ -325,6 +323,8 @@ pub struct SessionInfo {
     pub last_reply: String,
     /// The session this one continues (resumed or forked from); empty for none.
     pub parent_id: String,
+    /// Claude's own id for it, as `claude --resume` takes it at a terminal.
+    pub harness_session: String,
     /// Who launched it, as the hub stamped it (ADR-0082): `client:<name>` for a client's
     /// spawn, `node:<name>` for one started at its machine.
     pub launched_by: String,
@@ -471,6 +471,8 @@ pub struct HealthPoint {
     pub metrics: Vec<MetricValue>,
 }
 
+// The bindings take no box, and one is sent at a time.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq, uniffi::Enum)]
 pub enum Change {
     Node {
@@ -591,14 +593,14 @@ pub struct TerminalHandle {
 impl TerminalHandle {
     /// Bytes for the shell: typed text, or a key's sequence.
     pub fn input(&self, bytes: Vec<u8>) {
-        self.send(saarthi_proto::node::v1::TerminalIn { input: bytes, ..Default::default() });
+        self.send(saarthi_proto::node::v2::TerminalIn { input: bytes, ..Default::default() });
     }
 
     /// The window's new size in cells, and in pixels for programs that draw images (0 if
     /// unknown).
     pub fn resize(&self, cols: u32, rows: u32, width_px: u32, height_px: u32) {
         if cols > 0 && rows > 0 {
-            self.send(saarthi_proto::node::v1::TerminalIn { cols, rows, width_px, height_px, ..Default::default() });
+            self.send(saarthi_proto::node::v2::TerminalIn { cols, rows, width_px, height_px, ..Default::default() });
         }
     }
 
@@ -612,7 +614,7 @@ impl TerminalHandle {
 }
 
 impl TerminalHandle {
-    fn send(&self, m: saarthi_proto::node::v1::TerminalIn) {
+    fn send(&self, m: saarthi_proto::node::v2::TerminalIn) {
         if let Ok(up) = self.up.lock()
             && let Some(up) = up.as_ref()
         {
@@ -669,29 +671,22 @@ impl Hub {
         // A phone's link dies silently (sleep, a network change, the tailnet relay
         // moving): the client's endpoint pings it, so the streams end with an error the app
         // reconnects on, and a connect attempt gives up in seconds rather than hanging.
-        let endpoint = saarthi_client::endpoint(&address).map_err(|e| CoreError::Connection {
-            reason: e.to_string(),
-        })?;
+        let endpoint =
+            saarthi_client::endpoint(&address).map_err(|e| CoreError::Connection { reason: e.to_string() })?;
         let channel = match tailnet {
             None => endpoint.connect().await,
             Some(t) => tailnet::connect(&endpoint, &t).await,
         }
-        .map_err(|e| CoreError::Connection {
-            reason: format!("{address}: {}", error_chain(&e)),
-        })?;
+        .map_err(|e| CoreError::Connection { reason: format!("{address}: {}", error_chain(&e)) })?;
         Self::ready(channel, token).await
     }
 
     /// The hub over `channel`, its token checked.
     async fn ready(channel: tonic::transport::Channel, token: String) -> Result<Arc<Self>, CoreError> {
-        let client = saarthi_client::Client::with_channel(channel, &token).map_err(|e| CoreError::Hub {
-            reason: e.to_string(),
-        })?;
-        let hub = Self {
-            client,
-            tailnet: std::sync::Mutex::new(String::new()),
-            you: std::sync::Mutex::new(String::new()),
-        };
+        let client = saarthi_client::Client::with_channel(channel, &token)
+            .map_err(|e| CoreError::Hub { reason: e.to_string() })?;
+        let hub =
+            Self { client, tailnet: std::sync::Mutex::new(String::new()), you: std::sync::Mutex::new(String::new()) };
         // Fail now on a wrong token rather than at the first screen.
         hub.nodes().await?;
         Ok(Arc::new(hub))
@@ -720,12 +715,7 @@ impl Hub {
     }
 
     pub async fn nodes(&self) -> Result<Vec<NodeInfo>, CoreError> {
-        let r = self
-            .client
-            .clone()
-            .list_nodes(ListNodesRequest {})
-            .await?
-            .into_inner();
+        let r = self.client.clone().list_nodes(ListNodesRequest {}).await?.into_inner();
         *self.tailnet.lock().unwrap() = r.tailnet;
         *self.you.lock().unwrap() = r.you;
         Ok(r.nodes.into_iter().map(node).collect())
@@ -756,24 +746,12 @@ impl Hub {
     }
 
     pub async fn pending(&self) -> Result<Vec<PendingInfo>, CoreError> {
-        let r = self
-            .client
-            .clone()
-            .list_pending(ListPendingRequest {})
-            .await?;
-        Ok(r.into_inner()
-            .pending
-            .into_iter()
-            .filter_map(|p| Some(pending(p.node_id, p.request?)))
-            .collect())
+        let r = self.client.clone().list_pending(ListPendingRequest {}).await?;
+        Ok(r.into_inner().pending.into_iter().filter_map(|p| Some(pending(p.node_id, p.request?))).collect())
     }
 
     /// Health samples of a node since a time.
-    pub async fn health(
-        &self,
-        node_id: String,
-        since_ms: i64,
-    ) -> Result<Vec<HealthPoint>, CoreError> {
+    pub async fn health(&self, node_id: String, since_ms: i64) -> Result<Vec<HealthPoint>, CoreError> {
         let req = GetHealthRequest { node_id, since_ms };
         let r = self.client.clone().get_health(req).await?;
         Ok(r.into_inner()
@@ -781,33 +759,19 @@ impl Hub {
             .into_iter()
             .map(|s| HealthPoint {
                 time_ms: s.time_ms,
-                metrics: s
-                    .metrics
-                    .into_iter()
-                    .map(|m| MetricValue {
-                        name: m.name,
-                        value: m.value,
-                    })
-                    .collect(),
+                metrics: s.metrics.into_iter().map(|m| MetricValue { name: m.name, value: m.value }).collect(),
             })
             .collect())
     }
 
     /// Allows a held permission request. Returns the node's note, if any.
     pub async fn allow(&self, node_id: String, pending_id: String) -> Result<String, CoreError> {
-        self.resolve(node_id, pending_id, Decision::Allow(ev::Allow {}))
-            .await
+        self.resolve(node_id, pending_id, Decision::Allow(ev::Allow {})).await
     }
 
     /// Denies a held permission request; Claude sees the message.
-    pub async fn deny(
-        &self,
-        node_id: String,
-        pending_id: String,
-        message: String,
-    ) -> Result<String, CoreError> {
-        self.resolve(node_id, pending_id, Decision::Deny(ev::Deny { message }))
-            .await
+    pub async fn deny(&self, node_id: String, pending_id: String, message: String) -> Result<String, CoreError> {
+        self.resolve(node_id, pending_id, Decision::Deny(ev::Deny { message })).await
     }
 
     /// Answers a held question: for each question text, the chosen labels or one free-text
@@ -815,8 +779,14 @@ impl Hub {
     /// Answers a session's open question, whether the node still holds it or not (phase
     /// PHS-20261214-rk9bm8 item 27): through the hold, else by typing into Claude Code's dialog
     /// for a session under `saarthi run`; refused for another.
-    pub async fn answer_question(&self, node_id: String, session_id: String, answers: HashMap<String, Vec<String>>) -> Result<String, CoreError> {
-        let answers = ev::Answers { answers: answers.into_iter().map(|(q, values)| (q, ev::AnswerValue { values })).collect() };
+    pub async fn answer_question(
+        &self,
+        node_id: String,
+        session_id: String,
+        answers: HashMap<String, Vec<String>>,
+    ) -> Result<String, CoreError> {
+        let answers =
+            ev::Answers { answers: answers.into_iter().map(|(q, values)| (q, ev::AnswerValue { values })).collect() };
         let req = AnswerQuestionRequest { node_id, session_id, answers: Some(answers) };
         outcome(self.client.clone().answer_question(req).await?.into_inner())
     }
@@ -827,14 +797,9 @@ impl Hub {
         pending_id: String,
         answers: HashMap<String, Vec<String>>,
     ) -> Result<String, CoreError> {
-        let answers = ev::Answers {
-            answers: answers
-                .into_iter()
-                .map(|(q, values)| (q, ev::AnswerValue { values }))
-                .collect(),
-        };
-        self.resolve(node_id, pending_id, Decision::Answers(answers))
-            .await
+        let answers =
+            ev::Answers { answers: answers.into_iter().map(|(q, values)| (q, ev::AnswerValue { values })).collect() };
+        self.resolve(node_id, pending_id, Decision::Answers(answers)).await
     }
 
     /// Sends a prompt; with `queue`, the node holds it while the session works and it shows
@@ -855,7 +820,7 @@ impl Hub {
             queue,
             attachments: photos
                 .into_iter()
-                .map(|p| saarthi_proto::node::v1::Attachment { name: p.name, data: p.data })
+                .map(|p| saarthi_proto::node::v2::Attachment { name: p.name, data: p.data })
                 .collect(),
         };
         let r = self.client.clone().prompt(req).await?.into_inner();
@@ -867,12 +832,23 @@ impl Hub {
     pub async fn session_about(&self, node_id: String, session_id: String) -> Result<SessionAbout, CoreError> {
         let req = SessionAboutRequest { node_id, session_id };
         let r = self.client.clone().session_about(req).await?.into_inner();
-        Ok(SessionAbout { events: r.events, bytes: r.bytes, transcript_lines: r.transcript_lines, first_ms: r.first_ms, last_ms: r.last_ms })
+        Ok(SessionAbout {
+            events: r.events,
+            bytes: r.bytes,
+            transcript_lines: r.transcript_lines,
+            first_ms: r.first_ms,
+            last_ms: r.last_ms,
+        })
     }
 
     /// What a background shell of a session has written: its end (phase PHS-20261209-gmam6v
     /// item 17).
-    pub async fn task_output(&self, node_id: String, session_id: String, task_id: String) -> Result<TaskOutput, CoreError> {
+    pub async fn task_output(
+        &self,
+        node_id: String,
+        session_id: String,
+        task_id: String,
+    ) -> Result<TaskOutput, CoreError> {
         let req = TaskOutputRequest { node_id, session_id, task_id };
         let r = self.client.clone().task_output(req).await?.into_inner();
         Ok(TaskOutput { output: r.output, truncated: r.truncated })
@@ -888,7 +864,12 @@ impl Hub {
     /// Switches a session's permission mode (phase PHS-20261209-gmam6v item 18): a spawned
     /// session at once, one under `saarthi run` by Shift+Tab at its terminal (the next prompt
     /// confirms it), refused for others; bypass only for a session started in it.
-    pub async fn set_permission_mode(&self, node_id: String, session_id: String, mode: String) -> Result<String, CoreError> {
+    pub async fn set_permission_mode(
+        &self,
+        node_id: String,
+        session_id: String,
+        mode: String,
+    ) -> Result<String, CoreError> {
         let req = SetPermissionModeRequest { node_id, session_id, mode };
         outcome(self.client.clone().set_permission_mode(req).await?.into_inner())
     }
@@ -896,14 +877,25 @@ impl Hub {
     /// Moves a session to another of the hub's Claude tokens (ADR-0086): a running one from its
     /// next API request, with no restart; an ended one from its next resume. The note says
     /// which.
-    pub async fn switch_account(&self, node_id: String, session_id: String, claude_token: String) -> Result<String, CoreError> {
+    pub async fn switch_account(
+        &self,
+        node_id: String,
+        session_id: String,
+        claude_token: String,
+    ) -> Result<String, CoreError> {
         let req = SwitchAccountRequest { node_id, session_id, claude_token };
         outcome(self.client.clone().switch_account(req).await?.into_inner())
     }
 
     /// Switches a session's model and effort (phase PHS-20261117-f22kxe item 18); empty
     /// leaves one as it is.
-    pub async fn set_model(&self, node_id: String, session_id: String, model: String, effort: String) -> Result<String, CoreError> {
+    pub async fn set_model(
+        &self,
+        node_id: String,
+        session_id: String,
+        model: String,
+        effort: String,
+    ) -> Result<String, CoreError> {
         let req = SetModelRequest { node_id, session_id, model, effort };
         outcome(self.client.clone().set_model(req).await?.into_inner())
     }
@@ -921,7 +913,13 @@ impl Hub {
 
     /// Sets and removes labels on a session, any session (ADR-0088); its labels after, as
     /// `key=value` words.
-    pub async fn set_labels(&self, node_id: String, session_id: String, set: HashMap<String, String>, remove: Vec<String>) -> Result<String, CoreError> {
+    pub async fn set_labels(
+        &self,
+        node_id: String,
+        session_id: String,
+        set: HashMap<String, String>,
+        remove: Vec<String>,
+    ) -> Result<String, CoreError> {
         let req = SetLabelsRequest { node_id, session_id, set, remove };
         outcome(self.client.clone().set_labels(req).await?.into_inner())
     }
@@ -929,8 +927,14 @@ impl Hub {
     /// Usage and time since `since_ms` (0: all), grouped by `group_by` (`label:project`,
     /// `node`, `account`, `model`, `directory`, `launcher`), of the sessions with every one of
     /// `labels` (ADR-0088).
-    pub async fn stats(&self, since_ms: i64, group_by: String, labels: HashMap<String, String>) -> Result<StatsInfo, CoreError> {
-        let req = StatsRequest { since_ms, until_ms: 0, group_by, labels, node_id: String::new(), session_id: String::new() };
+    pub async fn stats(
+        &self,
+        since_ms: i64,
+        group_by: String,
+        labels: HashMap<String, String>,
+    ) -> Result<StatsInfo, CoreError> {
+        let req =
+            StatsRequest { since_ms, until_ms: 0, group_by, labels, node_id: String::new(), session_id: String::new() };
         let r = self.client.clone().stats(req).await?.into_inner();
         Ok(StatsInfo {
             groups: r.groups.into_iter().map(stats_group).collect(),
@@ -942,7 +946,14 @@ impl Hub {
     /// One session's usage over its whole life, a group per account that served it (phase
     /// PHS-20261214-rk9bm8 item 21): a switch midway shows as two.
     pub async fn session_usage(&self, node_id: String, session_id: String) -> Result<StatsInfo, CoreError> {
-        let req = StatsRequest { since_ms: 0, until_ms: 0, group_by: "account".into(), labels: HashMap::new(), node_id, session_id };
+        let req = StatsRequest {
+            since_ms: 0,
+            until_ms: 0,
+            group_by: "account".into(),
+            labels: HashMap::new(),
+            node_id,
+            session_id,
+        };
         let r = self.client.clone().stats(req).await?.into_inner();
         // A hub from before the session filter answers for every session of the node.
         if r.total.as_ref().is_some_and(|t| t.sessions > 1) {
@@ -979,25 +990,12 @@ impl Hub {
         session_id: String,
         then_prompt: Option<String>,
     ) -> Result<String, CoreError> {
-        let req = InterruptRequest {
-            node_id,
-            session_id,
-            then_prompt,
-        };
-        outcome(
-            self.client
-                .clone()
-                .interrupt(req)
-                .await?
-                .into_inner(),
-        )
+        let req = InterruptRequest { node_id, session_id, then_prompt };
+        outcome(self.client.clone().interrupt(req).await?.into_inner())
     }
 
     pub async fn kill(&self, node_id: String, session_id: String) -> Result<String, CoreError> {
-        let req = KillRequest {
-            node_id,
-            session_id,
-        };
+        let req = KillRequest { node_id, session_id };
         outcome(self.client.clone().kill(req).await?.into_inner())
     }
 
@@ -1047,13 +1045,7 @@ impl Hub {
         model: String,
         claude_token: Option<String>,
     ) -> Result<Resumed, CoreError> {
-        let req = ResumeRequest {
-            node_id,
-            session_id,
-            prompt,
-            model,
-            claude_token,
-        };
+        let req = ResumeRequest { node_id, session_id, prompt, model, claude_token };
         let r = self.client.clone().resume(req).await?.into_inner();
         let forked = r.session_id.clone();
         Ok(Resumed { note: outcome(r)?, session_id: forked })
@@ -1090,13 +1082,7 @@ impl Hub {
         limit: u32,
         filter: SessionFilter,
     ) -> Result<Vec<HistoryItem>, CoreError> {
-        let req = HistoryRequest {
-            node_id,
-            before_ms,
-            limit,
-            launched_by: filter.launched_by,
-            labels: filter.labels,
-        };
+        let req = HistoryRequest { node_id, before_ms, limit, launched_by: filter.launched_by, labels: filter.labels };
         let r = self.client.clone().history(req).await?.into_inner();
         Ok(r.sessions.into_iter().map(history_item).collect())
     }
@@ -1128,7 +1114,12 @@ impl Hub {
 
     /// Sessions whose transcript or title match `query`, best first, on one node or (empty)
     /// every node (ADR-0063), that `filter` keeps.
-    pub async fn search(&self, query: String, node_id: String, filter: SessionFilter) -> Result<Vec<SearchHit>, CoreError> {
+    pub async fn search(
+        &self,
+        query: String,
+        node_id: String,
+        filter: SessionFilter,
+    ) -> Result<Vec<SearchHit>, CoreError> {
         let req = SearchRequest { query, node_id, limit: 0, launched_by: filter.launched_by, labels: filter.labels };
         let r = self.client.clone().search(req).await?.into_inner();
         Ok(r.hits
@@ -1140,22 +1131,12 @@ impl Hub {
     /// Switches a node's keep-awake hold on or off (ADR-0031).
     pub async fn set_keep_awake(&self, node_id: String, on: bool) -> Result<String, CoreError> {
         let req = SetKeepAwakeRequest { node_id, on };
-        outcome(
-            self.client
-                .clone()
-                .set_keep_awake(req)
-                .await?
-                .into_inner(),
-        )
+        outcome(self.client.clone().set_keep_awake(req).await?.into_inner())
     }
 
     /// The named Claude tokens the hub holds, with their dates and latest usage.
     pub async fn claude_tokens(&self) -> Result<Vec<ClaudeTokenInfo>, CoreError> {
-        let r = self
-            .client
-            .clone()
-            .list_claude_tokens(ListClaudeTokensRequest {})
-            .await?;
+        let r = self.client.clone().list_claude_tokens(ListClaudeTokensRequest {}).await?;
         Ok(r.into_inner().tokens.into_iter().map(claude_token).collect())
     }
 
@@ -1167,11 +1148,7 @@ impl Hub {
         expires_ms: i64,
     ) -> Result<Vec<ClaudeTokenInfo>, CoreError> {
         let req = SetClaudeTokenExpiryRequest { name, expires_ms };
-        let r = self
-            .client
-            .clone()
-            .set_claude_token_expiry(req)
-            .await?;
+        let r = self.client.clone().set_claude_token_expiry(req).await?;
         Ok(r.into_inner().tokens.into_iter().map(claude_token).collect())
     }
 
@@ -1194,28 +1171,19 @@ impl Hub {
     /// the node's own login.
     pub async fn set_default_claude_token(&self, node_id: String, name: String) -> Result<(), CoreError> {
         let req = SetDefaultClaudeTokenRequest { node_id, name };
-        self.client
-            .clone()
-            .set_default_claude_token(req)
-            .await?;
+        self.client.clone().set_default_claude_token(req).await?;
         Ok(())
     }
 
     /// Has the hub post notifications to a UnifiedPush endpoint (ADR-0026).
     pub async fn register_push(&self, endpoint: String) -> Result<(), CoreError> {
-        let req = RegisterPushRequest {
-            endpoint,
-            unregister: false,
-        };
+        let req = RegisterPushRequest { endpoint, unregister: false };
         self.client.clone().register_push(req).await?;
         Ok(())
     }
 
     pub async fn unregister_push(&self, endpoint: String) -> Result<(), CoreError> {
-        let req = RegisterPushRequest {
-            endpoint,
-            unregister: true,
-        };
+        let req = RegisterPushRequest { endpoint, unregister: true };
         self.client.clone().register_push(req).await?;
         Ok(())
     }
@@ -1233,53 +1201,33 @@ impl Hub {
         headers: Vec<HeaderInfo>,
         body: Option<Vec<u8>>,
     ) -> Result<Arc<ServiceResponse>, CoreError> {
-        let head = saarthi_proto::node::v1::ServiceRequestHead {
+        let head = saarthi_proto::node::v2::ServiceRequestHead {
             service,
             method,
             path,
             headers: headers
                 .into_iter()
-                .map(|h| saarthi_proto::node::v1::HttpHeader {
-                    name: h.name,
-                    value: h.value.into_bytes(),
-                })
+                .map(|h| saarthi_proto::node::v2::HttpHeader { name: h.name, value: h.value.into_bytes() })
                 .collect(),
             has_body: body.is_some(),
         };
-        let mut parts = vec![ServiceRequestPart {
-            node_id,
-            head: Some(head),
-            body: Vec::new(),
-        }];
+        let mut parts = vec![ServiceRequestPart { node_id, head: Some(head), body: Vec::new() }];
         for piece in body.unwrap_or_default().chunks(SERVICE_PIECE) {
-            parts.push(ServiceRequestPart {
-                body: piece.to_vec(),
-                ..Default::default()
-            });
+            parts.push(ServiceRequestPart { body: piece.to_vec(), ..Default::default() });
         }
-        let mut stream = self
-            .client
-            .clone()
-            .service_request(tokio_stream::iter(parts))
-            .await?
-            .into_inner();
+        let mut stream = self.client.clone().service_request(tokio_stream::iter(parts)).await?.into_inner();
         let head = stream
             .message()
             .await?
             .and_then(|m| m.head)
-            .ok_or_else(|| CoreError::Hub {
-                reason: "the service's answer came without its head".into(),
-            })?;
+            .ok_or_else(|| CoreError::Hub { reason: "the service's answer came without its head".into() })?;
         let (stop, _) = watch::channel(false);
         Ok(Arc::new(ServiceResponse {
             status: head.status,
             headers: head
                 .headers
                 .into_iter()
-                .map(|h| HeaderInfo {
-                    name: h.name,
-                    value: String::from_utf8_lossy(&h.value).into_owned(),
-                })
+                .map(|h| HeaderInfo { name: h.name, value: String::from_utf8_lossy(&h.value).into_owned() })
                 .collect(),
             body: tokio::sync::Mutex::new(Some(stream)),
             stop,
@@ -1289,6 +1237,7 @@ impl Hub {
     /// A shell on a node (ADR-0054), `cols` by `rows`: a new one, or with `shell_id` one its
     /// holder keeps (ADR-0078). Its output goes to the listener until it ends or the stream
     /// drops; the handle takes what is typed.
+    #[allow(clippy::too_many_arguments)]
     pub async fn terminal(
         &self,
         node_id: String,
@@ -1300,12 +1249,12 @@ impl Hub {
         listener: Arc<dyn TerminalListener>,
     ) -> Result<Arc<TerminalHandle>, CoreError> {
         let (up, up_rx) = tokio::sync::mpsc::unbounded_channel();
-        let size = saarthi_proto::node::v1::TerminalIn { cols, rows, ..Default::default() };
+        let size = saarthi_proto::node::v2::TerminalIn { cols, rows, ..Default::default() };
         let _ = up.send(TerminalUp { node_id, r#in: Some(size), shell_id });
         // The hub opens the shell at the first message's cells; the pixels follow as a
         // resize, which the hub passes on as it is.
         if width_px > 0 && height_px > 0 {
-            let px = saarthi_proto::node::v1::TerminalIn { cols, rows, width_px, height_px, ..Default::default() };
+            let px = saarthi_proto::node::v2::TerminalIn { cols, rows, width_px, height_px, ..Default::default() };
             let _ = up.send(TerminalUp { node_id: String::new(), r#in: Some(px), shell_id: String::new() });
         }
         let mut stream = self
@@ -1341,7 +1290,14 @@ impl Hub {
         let r = self.client.clone().list_shells(ListShellsRequest { node_id }).await?.into_inner();
         Ok(r.shells
             .into_iter()
-            .map(|s| ShellInfo { id: s.id, started_ms: s.started_ms, clients: s.clients, cols: s.cols, rows: s.rows, title: s.title })
+            .map(|s| ShellInfo {
+                id: s.id,
+                started_ms: s.started_ms,
+                clients: s.clients,
+                cols: s.cols,
+                rows: s.rows,
+                title: s.title,
+            })
             .collect())
     }
 
@@ -1358,14 +1314,7 @@ impl Hub {
     /// `/api/notebooks`; the node starts the service if it is not running.
     pub async fn notebooks(&self, node_id: String) -> Result<Vec<NotebookInfo>, CoreError> {
         let r = self
-            .service_request(
-                node_id.clone(),
-                "yajna".into(),
-                "GET".into(),
-                "/api/notebooks".into(),
-                Vec::new(),
-                None,
-            )
+            .service_request(node_id.clone(), "yajna".into(), "GET".into(), "/api/notebooks".into(), Vec::new(), None)
             .await?;
         let mut body = Vec::new();
         while let Some(piece) = r.read().await? {
@@ -1373,11 +1322,7 @@ impl Hub {
         }
         if r.status != 200 {
             return Err(CoreError::Refused {
-                reason: format!(
-                    "yajna answered {}: {}",
-                    r.status,
-                    String::from_utf8_lossy(&body).trim()
-                ),
+                reason: format!("yajna answered {}: {}", r.status, String::from_utf8_lossy(&body).trim()),
             });
         }
         notebooks(&node_id, &body)
@@ -1385,16 +1330,8 @@ impl Hub {
 
     /// Calls the listener with every change to nodes, sessions and pending requests until
     /// the subscription is cancelled. List first, then watch.
-    pub async fn watch(
-        &self,
-        listener: Arc<dyn WatchListener>,
-    ) -> Result<Arc<Subscription>, CoreError> {
-        let mut stream = self
-            .client
-            .clone()
-            .watch(WatchRequest::default())
-            .await?
-            .into_inner();
+    pub async fn watch(&self, listener: Arc<dyn WatchListener>) -> Result<Arc<Subscription>, CoreError> {
+        let mut stream = self.client.clone().watch(WatchRequest::default()).await?.into_inner();
         let (stop, mut stopped) = watch::channel(false);
         tokio::spawn(async move {
             loop {
@@ -1417,16 +1354,8 @@ impl Hub {
 
     /// Holds the hub's notifications stream (ADR-0075): while held, the hub sends this
     /// client's notifications here instead of to its UnifiedPush endpoints.
-    pub async fn notifications(
-        &self,
-        listener: Arc<dyn NotificationListener>,
-    ) -> Result<Arc<Subscription>, CoreError> {
-        let mut stream = self
-            .client
-            .clone()
-            .notifications(NotificationsRequest {})
-            .await?
-            .into_inner();
+    pub async fn notifications(&self, listener: Arc<dyn NotificationListener>) -> Result<Arc<Subscription>, CoreError> {
+        let mut stream = self.client.clone().notifications(NotificationsRequest {}).await?.into_inner();
         let (stop, mut stopped) = watch::channel(false);
         tokio::spawn(async move {
             loop {
@@ -1461,19 +1390,8 @@ impl Hub {
         listener: Arc<dyn SessionListener>,
     ) -> Result<Arc<Subscription>, CoreError> {
         let paged = after_seq == 0 && tail > 0;
-        let req = StreamSessionRequest {
-            node_id,
-            session_id,
-            after_seq,
-            tail,
-            before_seq: 0,
-        };
-        let mut stream = self
-            .client
-            .clone()
-            .stream_session(req)
-            .await?
-            .into_inner();
+        let req = StreamSessionRequest { node_id, session_id, after_seq, tail, before_seq: 0 };
+        let mut stream = self.client.clone().stream_session(req).await?.into_inner();
         let (stop, mut stopped) = watch::channel(false);
         tokio::spawn(async move {
             let mut conversation = if paged { Conversation::paged() } else { Conversation::seeded(totals) };
@@ -1510,26 +1428,9 @@ impl Hub {
 }
 
 impl Hub {
-    async fn resolve(
-        &self,
-        node_id: String,
-        pending_id: String,
-        decision: Decision,
-    ) -> Result<String, CoreError> {
-        let req = ResolveRequest {
-            node_id,
-            resolution: Some(ev::Resolution {
-                pending_id,
-                decision: Some(decision),
-            }),
-        };
-        outcome(
-            self.client
-                .clone()
-                .resolve(req)
-                .await?
-                .into_inner(),
-        )
+    async fn resolve(&self, node_id: String, pending_id: String, decision: Decision) -> Result<String, CoreError> {
+        let req = ResolveRequest { node_id, resolution: Some(ev::Resolution { pending_id, decision: Some(decision) }) };
+        outcome(self.client.clone().resolve(req).await?.into_inner())
     }
 }
 
@@ -1538,9 +1439,8 @@ const SERVICE_PIECE: usize = 1 << 20;
 
 /// yajna's `/api/notebooks` answer: `{"notebooks": [{namespace, path, shape, url}]}`.
 fn notebooks(node_id: &str, body: &[u8]) -> Result<Vec<NotebookInfo>, CoreError> {
-    let bad = |why: &str| CoreError::Refused {
-        reason: format!("yajna's notebook list is not what this app reads: {why}"),
-    };
+    let bad =
+        |why: &str| CoreError::Refused { reason: format!("yajna's notebook list is not what this app reads: {why}") };
     let v: Value = serde_json::from_slice(body).map_err(|e| bad(&e.to_string()))?;
     let list = v["notebooks"].as_array().ok_or_else(|| bad("no notebooks"))?;
     let text = |n: &Value, k: &str| n[k].as_str().unwrap_or_default().to_string();
@@ -1572,11 +1472,7 @@ pub struct PromptSent {
 }
 
 fn outcome(r: CommandResponse) -> Result<String, CoreError> {
-    if r.ok {
-        Ok(r.note)
-    } else {
-        Err(CoreError::Refused { reason: r.error })
-    }
+    if r.ok { Ok(r.note) } else { Err(CoreError::Refused { reason: r.error }) }
 }
 
 /// A model id as people say it: "Opus 5.5" for `claude-opus-5-5`.
@@ -1664,11 +1560,7 @@ fn node(n: Node) -> NodeInfo {
         profiles: n
             .profiles
             .into_iter()
-            .map(|p| ProfileInfo {
-                name: p.name,
-                description: p.description,
-                sandboxed: p.sandboxed,
-            })
+            .map(|p| ProfileInfo { name: p.name, description: p.description, sandboxed: p.sandboxed })
             .collect(),
         default_claude_token: n.default_claude_token,
         services: n.services,
@@ -1736,6 +1628,7 @@ fn session(s: ev::Session) -> SessionInfo {
         git_branch: s.git_branch,
         last_reply: s.last_reply,
         parent_id: s.parent_id,
+        harness_session: s.harness_session,
         launched_by: s.launched_by,
         labels: s.labels,
         permission_mode: s.permission_mode,
@@ -1774,12 +1667,8 @@ fn pending(node_id: String, p: ev::PendingRequest) -> PendingInfo {
 fn change(body: update::Body) -> Option<Change> {
     Some(match body {
         update::Body::Node(n) => Change::Node { node: node(n) },
-        update::Body::Session(s) => Change::Session {
-            session: session(s),
-        },
-        update::Body::Pending(p) => Change::PendingOpened {
-            pending: pending(p.node_id, p.request?),
-        },
+        update::Body::Session(s) => Change::Session { session: session(s) },
+        update::Body::Pending(p) => Change::PendingOpened { pending: pending(p.node_id, p.request?) },
         update::Body::Draft(d) => Change::Draft { draft: draft(d) },
         update::Body::PendingClosed(c) => {
             let closed = c.closed?;
@@ -1827,10 +1716,7 @@ mod tests {
     #[test]
     fn a_history_row_takes_the_first_typed_prompt_and_sums_the_usage() {
         let h = SessionHistory {
-            session: Some(ev::Session {
-                id: "s1".into(),
-                ..Default::default()
-            }),
+            session: Some(ev::Session { id: "s1".into(), ..Default::default() }),
             opening: vec![
                 user(1, "<command-name>/model</command-name>".into(), false),
                 user(2, "Base directory for this skill: /x".into(), true),

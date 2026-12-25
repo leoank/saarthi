@@ -8,7 +8,7 @@
 use std::pin::Pin;
 
 use saarthi_proto::control::v1::ExecUp;
-use saarthi_proto::node::v1::{ExecIn, ExecOut};
+use saarthi_proto::node::v2::{ExecIn, ExecOut};
 use tokio::sync::mpsc;
 use tokio_stream::Stream;
 use tokio_stream::wrappers::ReceiverStream;

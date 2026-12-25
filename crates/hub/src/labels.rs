@@ -60,9 +60,10 @@ pub fn from_rules(rules: &[LabelRule], cwd: &str) -> HashMap<String, String> {
 
 impl Db {
     pub async fn label_rules(&self) -> Result<Vec<LabelRule>> {
-        let rows = sqlx::query("SELECT id, cwd_prefix, labels, set_by, set_ms FROM label_rules ORDER BY cwd_prefix, id")
-            .fetch_all(&self.pool)
-            .await?;
+        let rows =
+            sqlx::query("SELECT id, cwd_prefix, labels, set_by, set_ms FROM label_rules ORDER BY cwd_prefix, id")
+                .fetch_all(&self.pool)
+                .await?;
         Ok(rows
             .iter()
             .map(|r| LabelRule {
@@ -78,14 +79,16 @@ impl Db {
     /// Stores a rule under its id, replacing one there, and gives its labels to the sessions
     /// already under its directory that lack them; how many it changed.
     pub async fn set_label_rule(&self, rule: &LabelRule) -> Result<u32> {
-        sqlx::query("INSERT OR REPLACE INTO label_rules (id, cwd_prefix, labels, set_by, set_ms) VALUES (?1, ?2, ?3, ?4, ?5)")
-            .bind(&rule.id)
-            .bind(rule.cwd_prefix.trim_end_matches('/'))
-            .bind(serde_json::to_string(&rule.labels.iter().collect::<BTreeMap<_, _>>())?)
-            .bind(&rule.set_by)
-            .bind(rule.set_ms)
-            .execute(&self.pool)
-            .await?;
+        sqlx::query(
+            "INSERT OR REPLACE INTO label_rules (id, cwd_prefix, labels, set_by, set_ms) VALUES (?1, ?2, ?3, ?4, ?5)",
+        )
+        .bind(&rule.id)
+        .bind(rule.cwd_prefix.trim_end_matches('/'))
+        .bind(serde_json::to_string(&rule.labels.iter().collect::<BTreeMap<_, _>>())?)
+        .bind(&rule.set_by)
+        .bind(rule.set_ms)
+        .execute(&self.pool)
+        .await?;
         let prefix = rule.cwd_prefix.trim_end_matches('/');
         let rows = sqlx::query("SELECT node_id, id, cwd, labels FROM sessions WHERE cwd = ?1 OR substr(cwd, 1, length(?1) + 1) = ?1 || '/'")
             .bind(prefix)
@@ -173,8 +176,14 @@ mod tests {
 
     #[test]
     fn a_directory_is_under_itself_and_its_children_only() {
-        assert!(under("/w/app", "/w/app") && under("/w/app/src", "/w/app/") && !under("/w/apple", "/w/app") && !under("/w", ""));
-        let rules = [rule("a", "/w", &[("project", "work"), ("team", "x")]), rule("b", "/w/app", &[("project", "app")])];
+        assert!(
+            under("/w/app", "/w/app")
+                && under("/w/app/src", "/w/app/")
+                && !under("/w/apple", "/w/app")
+                && !under("/w", "")
+        );
+        let rules =
+            [rule("a", "/w", &[("project", "work"), ("team", "x")]), rule("b", "/w/app", &[("project", "app")])];
         let got = from_rules(&rules, "/w/app/crates");
         assert_eq!((got["project"].as_str(), got["team"].as_str()), ("app", "x"));
     }
@@ -203,7 +212,11 @@ mod tests {
         db.store_session(&node, &s("new", "/w/app")).await.unwrap();
         assert_eq!(labels("new").await.get("project").map(String::as_str), Some("app"));
         // Removed and changed by hand.
-        let after = db.set_labels(&node, "new", &[("job".into(), "7".into())].into(), &["project".into()]).await.unwrap().unwrap();
+        let after = db
+            .set_labels(&node, "new", &[("job".into(), "7".into())].into(), &["project".into()])
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(after, [("job".to_string(), "7".to_string())].into());
         assert!(db.set_labels(&node, "nope", &HashMap::new(), &[]).await.unwrap().is_none());
         // Over the limit: refused, and nothing written; a rule fills only what room is left.

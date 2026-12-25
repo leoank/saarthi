@@ -331,6 +331,7 @@ in
               "PostToolUse"
               "Notification"
               "Stop"
+              "StopFailure"
               "SubagentStop"
               "SessionEnd"
             ]

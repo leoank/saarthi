@@ -16,13 +16,21 @@ mod common;
 use std::os::unix::fs::PermissionsExt;
 use std::time::Duration;
 
-use common::{HubProc, fake_claude_api, start_spawning_node, through_socket};
+use common::{HubProc, fake_claude_api, own_id, req, start_spawning_node, through_socket};
 use saarthi_proto::control::v1::control_service_client::ControlServiceClient;
 use saarthi_proto::control::v1::*;
 use saarthi_proto::event::v1::Session;
 use tonic::transport::Channel;
 
 const HOLD: Duration = Duration::from_secs(30);
+/// A hub that probes the accounts through `test-node`: often, so that a test sees it; a second round may
+/// come.
+fn start_probing(dir: &std::path::Path) -> (HubProc, String) {
+    let claude_tokens = saarthi_hub::claude_tokens::ClaudeTokens::parse(TOKENS).unwrap();
+    let cfg = saarthi_hub::config::Config { claude_tokens, ..common::config(&dir.join("hub.db")) };
+    HubProc::start_as(cfg, "127.0.0.1:0", Some(("test-node".into(), Duration::from_secs(4))))
+}
+
 const TOKENS: &str = "work tok-work\npersonal tok-personal\n";
 const YEAR_MS: i64 = 365 * 24 * 3600 * 1000;
 
@@ -38,13 +46,6 @@ while IFS= read -r line; do
   esac
 done
 "#;
-
-fn req<T>(body: T) -> tonic::Request<T> {
-    let mut r = tonic::Request::new(body);
-    r.metadata_mut()
-        .insert("authorization", "Bearer t-client".parse().unwrap());
-    r
-}
 
 async fn connected(c: &mut ControlServiceClient<Channel>) -> Node {
     loop {
@@ -93,11 +94,7 @@ fn starts(log: &std::path::Path) -> Vec<Start> {
             let rest = l.strip_prefix("token=")?;
             let (token, rest) = rest.split_once(" socket=")?;
             let (socket, args) = rest.split_once(" args=")?;
-            Some(Start {
-                token: token.to_string(),
-                socket: socket.to_string(),
-                args: args.to_string(),
-            })
+            Some(Start { token: token.to_string(), socket: socket.to_string(), args: args.to_string() })
         })
         .collect()
 }
@@ -134,11 +131,7 @@ fn own_login(start: &Start) {
 }
 
 async fn tokens(c: &mut ControlServiceClient<Channel>) -> Vec<ClaudeToken> {
-    c.list_claude_tokens(req(ListClaudeTokensRequest {}))
-        .await
-        .unwrap()
-        .into_inner()
-        .tokens
+    c.list_claude_tokens(req(ListClaudeTokensRequest {})).await.unwrap().into_inner().tokens
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -199,19 +192,13 @@ async fn sessions_run_under_named_tokens_chosen_or_by_default_and_report_their_u
 
     // A default: every spawn that picks nothing runs under it.
     let unknown = c
-        .set_default_claude_token(req(SetDefaultClaudeTokenRequest {
-            node_id: node.id.clone(),
-            name: "nope".into(),
-        }))
+        .set_default_claude_token(req(SetDefaultClaudeTokenRequest { node_id: node.id.clone(), name: "nope".into() }))
         .await
         .unwrap_err();
     assert_eq!(unknown.code(), tonic::Code::NotFound);
-    c.set_default_claude_token(req(SetDefaultClaudeTokenRequest {
-        node_id: node.id.clone(),
-        name: "work".into(),
-    }))
-    .await
-    .unwrap();
+    c.set_default_claude_token(req(SetDefaultClaudeTokenRequest { node_id: node.id.clone(), name: "work".into() }))
+        .await
+        .unwrap();
     assert_eq!(connected(&mut c).await.default_claude_token, "work");
     let by_default = c.spawn(req(spawn(None))).await.unwrap().into_inner();
     assert!(by_default.ok, "{}", by_default.error);
@@ -260,13 +247,10 @@ async fn sessions_run_under_named_tokens_chosen_or_by_default_and_report_their_u
 
     // A resume keeps the token the session last ran under, unless another is picked.
     let id = by_default.session_id.clone();
-    let transcript = saarthi_node::sessions::transcript_path(&claude_dir, &cwd, &id);
+    let transcript = saarthi_node::sessions::transcript_path(&claude_dir, &cwd, &own_id(&mut c, &id).await);
     std::fs::create_dir_all(transcript.parent().unwrap()).unwrap();
     std::fs::write(&transcript, "").unwrap();
-    let kill = |id: &str| KillRequest {
-        node_id: node.id.clone(),
-        session_id: id.to_string(),
-    };
+    let kill = |id: &str| KillRequest { node_id: node.id.clone(), session_id: id.to_string() };
     assert!(c.kill(req(kill(&id))).await.unwrap().into_inner().ok);
     session(&mut c, &id, true).await;
     let resume = |claude_token: Option<&str>| ResumeRequest {
@@ -308,7 +292,8 @@ async fn sessions_run_under_named_tokens_chosen_or_by_default_and_report_their_u
         .into_inner()
         .tokens;
     assert_eq!((set[0].default_model.as_str(), set[1].default_model.as_str()), ("", "opus"));
-    let model = |start: &Start| start.args.split_once("--model ").map(|(_, m)| m.split(' ').next().unwrap().to_string());
+    let model =
+        |start: &Start| start.args.split_once("--model ").map(|(_, m)| m.split(' ').next().unwrap().to_string());
     let r = c.spawn(req(spawn(None))).await.unwrap().into_inner();
     assert!(r.ok, "{}", r.error);
     assert_eq!(model(&nth_start(&log, 6).await).as_deref(), Some("opus"));
@@ -337,30 +322,21 @@ async fn sessions_run_under_named_tokens_chosen_or_by_default_and_report_their_u
     // Expiry by hand, then cleared.
     let at = 1_900_000_000_000;
     let set = c
-        .set_claude_token_expiry(req(SetClaudeTokenExpiryRequest {
-            name: "work".into(),
-            expires_ms: at,
-        }))
+        .set_claude_token_expiry(req(SetClaudeTokenExpiryRequest { name: "work".into(), expires_ms: at }))
         .await
         .unwrap()
         .into_inner()
         .tokens;
     assert_eq!((set[1].expires_ms, set[1].expiry_set), (at, true));
     let cleared = c
-        .set_claude_token_expiry(req(SetClaudeTokenExpiryRequest {
-            name: "work".into(),
-            expires_ms: 0,
-        }))
+        .set_claude_token_expiry(req(SetClaudeTokenExpiryRequest { name: "work".into(), expires_ms: 0 }))
         .await
         .unwrap()
         .into_inner()
         .tokens;
     assert_eq!((cleared[1].expires_ms, cleared[1].expiry_set), (cleared[1].first_seen_ms + YEAR_MS, false));
     let missing = c
-        .set_claude_token_expiry(req(SetClaudeTokenExpiryRequest {
-            name: "nope".into(),
-            expires_ms: at,
-        }))
+        .set_claude_token_expiry(req(SetClaudeTokenExpiryRequest { name: "nope".into(), expires_ms: at }))
         .await
         .unwrap_err();
     assert_eq!(missing.code(), tonic::Code::NotFound);
@@ -438,15 +414,22 @@ async fn a_session_switches_account_between_requests_without_a_restart() {
     assert!(refused.error.contains("own login"), "{}", refused.error);
 
     // Ended: it resumes under the account it was moved to.
-    let transcript = saarthi_node::sessions::transcript_path(&claude_dir, &cwd, &id);
+    let transcript = saarthi_node::sessions::transcript_path(&claude_dir, &cwd, &own_id(&mut c, &id).await);
     std::fs::create_dir_all(transcript.parent().unwrap()).unwrap();
     std::fs::write(&transcript, "").unwrap();
-    assert!(c.kill(req(KillRequest { node_id: node.id.clone(), session_id: id.clone() })).await.unwrap().into_inner().ok);
+    assert!(
+        c.kill(req(KillRequest { node_id: node.id.clone(), session_id: id.clone() })).await.unwrap().into_inner().ok
+    );
     session(&mut c, &id, true).await;
     let later = c.switch_account(req(switch(&id, "work"))).await.unwrap().into_inner();
     assert!(later.ok && later.note.contains("resumes under work"), "{later:?}");
     let r = c
-        .resume(req(ResumeRequest { node_id: node.id.clone(), session_id: id.clone(), prompt: "go on".into(), ..Default::default() }))
+        .resume(req(ResumeRequest {
+            node_id: node.id.clone(),
+            session_id: id.clone(),
+            prompt: "go on".into(),
+            ..Default::default()
+        }))
         .await
         .unwrap()
         .into_inner();
@@ -455,11 +438,12 @@ async fn a_session_switches_account_between_requests_without_a_restart() {
     // The relay recorded which account served each answer, by its request id (item 22):
     // work, then personal after the switch, then work again after the resume.
     let pool = sqlx::SqlitePool::connect(&format!("sqlite://{}", dir.path().join("hub.db").display())).await.unwrap();
-    let served: Vec<String> = sqlx::query_scalar("SELECT claude_token FROM answer_accounts WHERE node_id = ?1 ORDER BY time_ms, rowid")
-        .bind(&node.id)
-        .fetch_all(&pool)
-        .await
-        .unwrap();
+    let served: Vec<String> =
+        sqlx::query_scalar("SELECT claude_token FROM answer_accounts WHERE node_id = ?1 ORDER BY time_ms, rowid")
+            .bind(&node.id)
+            .fetch_all(&pool)
+            .await
+            .unwrap();
     assert_eq!(served, ["work", "personal", "work"], "one per answer, under the account that served it");
     hub.stop();
 }
@@ -483,14 +467,7 @@ async fn usage_probes_keep_every_account_fresh_without_listing_a_session() {
     std::fs::write(&fake, PROBE_FAKE.replace("LOG", &format!("'{}'", log.display()))).unwrap();
     std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
 
-    let (hub, addr) = HubProc::start_probing(
-        &dir.path().join("hub.db"),
-        "127.0.0.1:0",
-        TOKENS,
-        "test-node",
-        // Short, so the loop ticks often enough for a test; a second round may come.
-        Duration::from_secs(4),
-    );
+    let (hub, addr) = start_probing(dir.path());
     let _node = start_spawning_node(
         &addr,
         "t-node",
@@ -522,11 +499,7 @@ async fn usage_probes_keep_every_account_fresh_without_listing_a_session() {
     lines.dedup();
     assert_eq!(lines, ["probe saarthi-proxied socket claude"]);
     let sessions = c
-        .list_sessions(req(ListSessionsRequest {
-            node_id: String::new(),
-            include_ended: true,
-            ..Default::default()
-        }))
+        .list_sessions(req(ListSessionsRequest { node_id: String::new(), include_ended: true, ..Default::default() }))
         .await
         .unwrap()
         .into_inner()
@@ -545,16 +518,11 @@ async fn usage_probes_keep_every_account_fresh_without_listing_a_session() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_node_without_spawn_roots_takes_no_probes() {
     let dir = tempfile::tempdir().unwrap();
-    let (hub, addr) = HubProc::start_probing(
-        &dir.path().join("hub.db"),
-        "127.0.0.1:0",
-        TOKENS,
-        "test-node",
-        Duration::from_secs(4),
-    );
+    let (hub, addr) = start_probing(dir.path());
     // The stand-in that would answer a probe, so only the missing roots can stop one.
     let fake = dir.path().join("claude");
-    std::fs::write(&fake, PROBE_FAKE.replace("LOG", &format!("'{}'", dir.path().join("probes.log").display()))).unwrap();
+    std::fs::write(&fake, PROBE_FAKE.replace("LOG", &format!("'{}'", dir.path().join("probes.log").display())))
+        .unwrap();
     std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
     let _node = start_spawning_node(
         &addr,
@@ -588,32 +556,31 @@ async fn a_terminal_session_runs_under_the_node_default_or_a_named_account() {
     let mut c = ControlServiceClient::connect(format!("http://{addr}")).await.unwrap();
     let id = connected(&mut c).await.id;
 
-    // The node's daemon, as `saarthi-node serve --hub` runs it.
-    let wrappers = saarthi_node::wrapper::Wrappers::new(
-        node.sessions.clone(),
-        node.pending.clone(),
-        node.outbox.clone(),
-    );
-    let socket = dir.path().join("w/node.sock");
-    tokio::spawn(wrappers.clone().serve(saarthi_node::wrapper::Wrappers::bind(&socket).unwrap()));
-    let ask = |account: Account| {
-        let socket = socket.clone();
+    // The node's daemon, as `saarthi-node serve` runs it, with --hub and without.
+    let daemon = |name: &str, hub| {
+        let wrappers = saarthi_node::wrapper::Wrappers::new(node.sessions.clone(), node.pending.clone(), hub);
+        let socket = dir.path().join(name).join("node.sock");
+        tokio::spawn(wrappers.clone().serve(saarthi_node::wrapper::Wrappers::bind(&socket).unwrap()));
+        (wrappers, socket)
+    };
+    let ask_at = |socket: &std::path::Path, account: Account| {
+        let socket = socket.to_path_buf();
         async move { tokio::task::spawn_blocking(move || account_token(&socket, &account)).await.unwrap() }
     };
 
     // Without a hub the node has nothing to give: the own login, and a name is refused.
-    assert_eq!(ask(Account::NodeDefault).await.unwrap(), None);
-    assert!(ask(Account::Named("work".into())).await.is_err());
+    let (_alone, alone) = daemon("alone", None);
+    assert_eq!(ask_at(&alone, Account::NodeDefault).await.unwrap(), None);
+    assert!(ask_at(&alone, Account::Named("work".into())).await.is_err());
 
-    wrappers.set_hub(format!("http://{addr}").into(), "t-node".into());
+    let hub_client = saarthi_node::hub_client::HubClient::new(format!("http://{addr}").into(), "t-node".into());
+    let (wrappers, socket) = daemon("w", Some(hub_client));
+    let ask = |account| ask_at(&socket, account);
     // No default yet: the own login.
     assert_eq!(ask(Account::NodeDefault).await.unwrap(), None);
-    c.set_default_claude_token(req(SetDefaultClaudeTokenRequest {
-        node_id: id.clone(),
-        name: "work".into(),
-    }))
-    .await
-    .unwrap();
+    c.set_default_claude_token(req(SetDefaultClaudeTokenRequest { node_id: id.clone(), name: "work".into() }))
+        .await
+        .unwrap();
     let dir_of = |s: &str| std::path::Path::new(s).parent().unwrap().to_path_buf();
     let work = ask(Account::NodeDefault).await.unwrap().unwrap();
     assert_eq!((work.name.as_str(), work.model.as_str()), ("work", ""));
@@ -700,7 +667,8 @@ async fn a_terminal_session_runs_under_the_node_default_or_a_named_account() {
     assert!(format!("{unknown:#}").contains("no Claude token named nope"), "{unknown:#}");
 
     // A wrong node token gets nothing.
-    let refused = saarthi_node::link::claude_token(&format!("http://{addr}").into(), "t-wrong", None)
+    let refused = saarthi_node::hub_client::HubClient::new(format!("http://{addr}").into(), "t-wrong".into())
+        .claude_token(None)
         .await
         .unwrap_err();
     assert!(refused.contains("unknown node token"), "{refused}");
@@ -751,4 +719,3 @@ async fn each_account_lists_its_models_from_the_models_api() {
     let err = c.list_models(list("nobody")).await.unwrap_err();
     assert!(matches!(err.code(), tonic::Code::NotFound | tonic::Code::PermissionDenied), "{err:?}");
 }
-

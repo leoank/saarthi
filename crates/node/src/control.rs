@@ -1,0 +1,422 @@
+//! What can be done with a session, by how it came to be: one the node started and drives
+//! ([`Spawned`]), one at a terminal under `saarthi run`, typed at ([`Wrapped`]), and one started by hand,
+//! which has a mailbox and a pid ([`Bare`]). Everything a harness has its own words for it says itself;
+//! what a kind cannot do it refuses, with why.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use async_trait::async_trait;
+use saarthi_harness::{Dialog, Found, Harness, Intent, Keep, Keys, Letter, Origin, Step, View};
+use tokio::io::AsyncWriteExt;
+use tokio::net::UnixStream;
+use tokio::time::Instant;
+
+use crate::disk::Disk;
+use crate::sessions::{PromptTarget, Sessions};
+use crate::spawner::Spawner;
+use crate::wrapper::{AT_DIALOG, ToWrapper, Turn, Wrappers};
+
+/// A note for the person, empty for none, or why it was refused.
+pub type Outcome = Result<String, String>;
+
+#[async_trait]
+pub trait SessionControl: Send + Sync {
+    async fn prompt(&self, text: &str) -> Outcome;
+
+    async fn interrupt(&self, then: Option<&str>) -> Outcome;
+
+    async fn kill(&self) -> Outcome;
+
+    async fn set_model(&self, _model: &str, _effort: &str) -> Outcome {
+        Err("the session was started outside saarthi run, so its model can only be changed at its terminal".into())
+    }
+
+    async fn set_mode(&self, _mode: &str) -> Outcome {
+        Err("the session was started outside saarthi run, so its mode can only be changed at its terminal".into())
+    }
+
+    async fn switch_account(&self, _name: &str) -> Outcome {
+        Err("the session was started outside saarthi, under the machine's own login, so its account cannot be switched"
+            .into())
+    }
+
+    /// Answers the question it has open at its terminal, once the node no longer holds it.
+    async fn answer(&self, _answers: &BTreeMap<String, Vec<String>>) -> Outcome {
+        Err("its question waits at its terminal: only a session under saarthi run can be answered from here once the node no longer holds it".into())
+    }
+
+    /// The end of a background shell's output, and whether more came before it.
+    async fn task_output(&self, id: &str) -> Result<(String, bool), String>;
+
+    fn harness(&self) -> &Arc<dyn Harness>;
+
+    /// No request stops one at a terminal: the agent is asked to.
+    async fn stop_task(&self, id: &str) -> Outcome {
+        let text =
+            self.harness().stop_task_prompt(id).ok_or("its background tasks can only be stopped at its terminal")?;
+        let note = self.prompt(&text).await?;
+        Ok(if note.is_empty() { "asked Claude to stop it: its next turn does".to_string() } else { note })
+    }
+}
+
+/// What a session is controlled through.
+#[derive(Clone)]
+pub struct Controls {
+    pub sessions: Arc<Sessions>,
+    pub spawner: Arc<Spawner>,
+    pub wrappers: Arc<Wrappers>,
+}
+
+impl Controls {
+    /// What is typed at a terminal through it begins by `by`, or is not.
+    pub async fn of(&self, id: &str, by: Instant) -> Box<dyn SessionControl> {
+        let (c, harness, id) = (self.clone(), self.sessions.harness_of(id).await, id.to_string());
+        match self.sessions.origin(&id).await {
+            Origin::Spawned => Box::new(Spawned { c, harness, id }),
+            Origin::Wrapped => Box::new(Wrapped { c, harness, id, by }),
+            Origin::Bare => Box::new(Bare { c, harness, id }),
+        }
+    }
+
+    /// A background shell's output from the file its session's records name.
+    async fn output_from_file(&self, id: &str, task: &str) -> Result<(String, bool), String> {
+        match self.sessions.task_output_file(id, task).await {
+            Some(path) => crate::tasks::read_tail(&path),
+            None => Err("no output of that background shell is known".into()),
+        }
+    }
+}
+
+struct Spawned {
+    c: Controls,
+    harness: Arc<dyn Harness>,
+    id: String,
+}
+
+#[async_trait]
+impl SessionControl for Spawned {
+    fn harness(&self) -> &Arc<dyn Harness> {
+        &self.harness
+    }
+    async fn prompt(&self, text: &str) -> Outcome {
+        self.c.spawner.prompt(&self.id, text).await.map(|()| String::new())
+    }
+    async fn interrupt(&self, then: Option<&str>) -> Outcome {
+        self.c.spawner.interrupt(&self.id, then).await.map(|()| String::new())
+    }
+    async fn kill(&self) -> Outcome {
+        self.c.spawner.kill(&self.id).await.map(|()| String::new())
+    }
+    async fn set_model(&self, model: &str, effort: &str) -> Outcome {
+        self.c.spawner.set_model(&self.id, model, effort).await.map(|()| String::new())
+    }
+    async fn set_mode(&self, mode: &str) -> Outcome {
+        self.c.spawner.set_permission_mode(&self.id, mode).await.map(|()| String::new())
+    }
+    async fn switch_account(&self, name: &str) -> Outcome {
+        self.c.spawner.switch_account(&self.id, name).await.map(|()| String::new())
+    }
+    async fn task_output(&self, task: &str) -> Result<(String, bool), String> {
+        match self.c.spawner.task_output(&self.id, task).await {
+            Ok(output) => Ok(output),
+            Err(e) => self.c.output_from_file(&self.id, task).await.map_err(|_| e),
+        }
+    }
+    async fn stop_task(&self, task: &str) -> Outcome {
+        self.c.spawner.stop_task(&self.id, task).await.map(|()| String::new())
+    }
+}
+
+struct Wrapped {
+    c: Controls,
+    harness: Arc<dyn Harness>,
+    id: String,
+    by: Instant,
+}
+
+impl Wrapped {
+    /// Types what the harness gives for `intent`.
+    async fn keys(&self, intent: Intent<'_>, view: View<'_>) -> Outcome {
+        let terminal = self.harness.terminal().ok_or("no keys are known for this harness's terminal")?;
+        let keys = terminal.keys(intent, &view)?;
+        let config = self.c.sessions.claude_dir().to_path_buf();
+        type_keys(self.c.wrappers.clone(), config, self.id.clone(), keys, self.by).await
+    }
+}
+
+#[async_trait]
+impl SessionControl for Wrapped {
+    fn harness(&self) -> &Arc<dyn Harness> {
+        &self.harness
+    }
+    /// Typed at the terminal, so the agent sees the person's own prompt (ADR-0027).
+    async fn prompt(&self, text: &str) -> Outcome {
+        self.keys(Intent::Prompt(text), View::default()).await
+    }
+    /// The wrapper types the sequence itself, as it is one that must not stop halfway.
+    async fn interrupt(&self, then: Option<&str>) -> Outcome {
+        let then_prompt = then.map(str::to_string);
+        self.c.wrappers.command(&self.id, ToWrapper::Interrupt { then_prompt }).await.map(|()| String::new())
+    }
+    async fn kill(&self) -> Outcome {
+        self.c.wrappers.kill(&self.id).await.map(|()| String::new())
+    }
+    async fn set_model(&self, model: &str, effort: &str) -> Outcome {
+        self.keys(Intent::Model { model, effort }, View::default()).await
+    }
+    async fn set_mode(&self, mode: &str) -> Outcome {
+        let now = self.c.sessions.permission_mode(&self.id).await;
+        self.keys(Intent::Mode(mode), View { mode: &now, ..Default::default() }).await
+    }
+    async fn switch_account(&self, name: &str) -> Outcome {
+        self.c.wrappers.switch_account(&self.id, name).await.map(|()| String::new())
+    }
+    async fn answer(&self, answers: &BTreeMap<String, Vec<String>>) -> Outcome {
+        let file = self.c.sessions.transcript_path(&self.id).await.ok_or("its transcript is not known")?;
+        let open = || {
+            let (harness, file) = (self.harness.clone(), file.clone());
+            let read = move || harness.records().and_then(|r| crate::dialog::open_questions(r, &file));
+            async { tokio::task::spawn_blocking(read).await.ok().flatten() }
+        };
+        let wrappers = &self.c.wrappers;
+        let mut turn = wrappers.turn(&self.id, self.by).await?;
+        let (call, questions) = open().await.ok_or("it has no question waiting")?;
+        let terminal = self.harness.terminal().ok_or("no keys are known for this harness's terminal")?;
+        let keys = terminal.keys(Intent::Answers(answers), &View { open: &questions, ..Default::default() })?;
+        if !wrappers.asks(&self.id).await {
+            return Err("its question is not what waits at its terminal now".into());
+        }
+        if wrappers.just_answered(&self.id) || !turn.answers(&call) {
+            return Err(
+                "its question was answered from here already: if it still waits, answer it at its terminal".into()
+            );
+        }
+        for (n, step) in keys.steps.into_iter().enumerate() {
+            // A question by itself takes its pick at once, and the Enter that hands several in would
+            // meet whatever came next.
+            turn.typed().await;
+            if n > 0 {
+                let waits = wrappers.asks(&self.id).await;
+                if open().await.is_none_or(|(id, _)| id != call) {
+                    break;
+                }
+                if !waits {
+                    return Err("its question went from its terminal before the answer was typed whole".into());
+                }
+            }
+            press(wrappers, &mut turn, step).await?;
+        }
+        Ok(keys.note.to_string())
+    }
+    async fn task_output(&self, task: &str) -> Result<(String, bool), String> {
+        self.c.output_from_file(&self.id, task).await
+    }
+}
+
+/// Held over keys that change a file of the person's, from before it is read until it is put back: keys
+/// begun in between would take what the first left there for the person's own, and leave it.
+static KEEPING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// A file that keys change, watched while they are typed.
+struct Watched {
+    _alone: tokio::sync::MutexGuard<'static, ()>,
+    keep: Keep,
+    file: PathBuf,
+    before: String,
+    since: Vec<String>,
+}
+
+impl Watched {
+    fn begin(_alone: tokio::sync::MutexGuard<'static, ()>, keep: Keep, config: &Path) -> Self {
+        let file = config.join(keep.file);
+        let before = std::fs::read_to_string(&file).unwrap_or_default();
+        Self { _alone, keep, file, before, since: Vec::new() }
+    }
+
+    fn look(&mut self) {
+        let Ok(now) = std::fs::read_to_string(&self.file) else { return };
+        if now != *self.since.last().unwrap_or(&self.before) {
+            self.since.push(now);
+        }
+    }
+
+    /// Waits at most `limit` for the harness to have saved what was typed.
+    async fn saved(&mut self, limit: Duration) {
+        let until = Instant::now() + limit;
+        while !(self.keep.saved)(&self.before, &self.since, &self.keep.typed) && Instant::now() < until {
+            tokio::time::sleep(LOOK_EVERY).await;
+            self.look();
+        }
+    }
+
+    fn put_back(mut self) -> std::io::Result<()> {
+        self.look();
+        match (self.keep.restored)(&self.before, &self.since, &self.keep.typed) {
+            Some(text) => std::fs::write(&self.file, text),
+            None => Ok(()),
+        }
+    }
+}
+
+/// Types `keys` into a wrapped session's terminal, after whatever is being typed there: up to the first
+/// pause before it answers, the rest after. A file they change that is to stay as it was, under the
+/// harness's directory `config`, is put back at the end.
+///
+/// While a dialog waits nothing is typed but its answer: the harness takes the keys for the answer,
+/// claude a `1` as leave for a call and an Enter as a question's first option
+/// ([[EXP-20261224-rb1yjt]]). The keys are on their way within milliseconds of the look; a dialog that
+/// opens in those cannot be seen from here. A key after a pause may be for a menu the keys opened.
+async fn type_keys(wrappers: Arc<Wrappers>, config: PathBuf, id: String, keys: Keys, by: Instant) -> Outcome {
+    // Waited for before the turn, which others need meanwhile.
+    let alone = match &keys.keep {
+        Some(_) => Some(tokio::time::timeout_at(by, KEEPING.lock()).await.map_err(
+            |_| "other sessions' models are being switched, one at a time: nothing was typed, try again in a moment",
+        )?),
+        None => None,
+    };
+    let mut turn = wrappers.turn(&id, by).await?;
+    let mut watched = alone.zip(keys.keep).map(|(alone, keep)| Watched::begin(alone, keep, &config));
+    let pause = keys.steps.iter().position(|s| matches!(s, Step::Pause(_))).unwrap_or(keys.steps.len());
+    let mut steps = keys.steps;
+    let rest = steps.split_off(pause);
+    for step in steps {
+        turn.typed().await;
+        if wrappers.dialog(&id).await.is_some() {
+            return Err(AT_DIALOG.into());
+        }
+        press(&wrappers, &mut turn, step).await?;
+    }
+    if !rest.is_empty() {
+        tokio::spawn(async move {
+            for step in rest {
+                if let Step::Pause(pause) = step {
+                    let until = Instant::now() + pause;
+                    while Instant::now() < until {
+                        tokio::time::sleep(LOOK_EVERY.min(pause)).await;
+                        watched.iter_mut().for_each(Watched::look);
+                    }
+                    continue;
+                }
+                turn.typed().await;
+                let sent = match wrappers.dialog(&id).await {
+                    Some(Dialog::Call | Dialog::Question) => Err(AT_DIALOG.into()),
+                    Some(Dialog::Menu) if matches!(step, Step::Submit(_)) => Err(AT_DIALOG.into()),
+                    _ => press(&wrappers, &mut turn, step).await,
+                };
+                // The file is put back all the same.
+                if let Err(e) = sent {
+                    tracing::warn!(session = %id, error = %e, "keys for a session stopped short");
+                    break;
+                }
+            }
+            drop(turn);
+            let Some(mut watched) = watched else { return };
+            watched.saved(SAVED_WAIT).await;
+            if let Err(e) = watched.put_back() {
+                tracing::warn!(session = %id, error = %e, "could not put a harness's defaults back");
+            }
+        });
+    }
+    Ok(keys.note.to_string())
+}
+
+/// How long after the last key the harness is given to have saved what was typed.
+const SAVED_WAIT: Duration = Duration::from_secs(10);
+
+/// How often a watched file is looked at.
+const LOOK_EVERY: Duration = Duration::from_millis(50);
+
+async fn press(wrappers: &Wrappers, turn: &mut Turn, step: Step) -> Result<(), String> {
+    let what = match step {
+        Step::Submit(text) => ToWrapper::Prompt { text },
+        Step::Press { keys, times } => ToWrapper::Keys { keys, times },
+        Step::Pause(d) => {
+            tokio::time::sleep(d).await;
+            return Ok(());
+        }
+    };
+    wrappers.type_in(turn, what).await
+}
+
+struct Bare {
+    c: Controls,
+    harness: Arc<dyn Harness>,
+    id: String,
+}
+
+#[async_trait]
+impl SessionControl for Bare {
+    fn harness(&self) -> &Arc<dyn Harness> {
+        &self.harness
+    }
+    async fn prompt(&self, text: &str) -> Outcome {
+        let target = self.c.sessions.prompt_target(&self.id).await?;
+        send_to_mailbox(&self.c.sessions, &self.id, &target, text).await
+    }
+    async fn interrupt(&self, _then: Option<&str>) -> Outcome {
+        Err("this session is not under the saarthi wrapper".into())
+    }
+    /// SIGTERM to the pid the harness gave.
+    async fn kill(&self) -> Outcome {
+        let Some(pid) = self.c.sessions.pid(&self.id).await else {
+            return Err("no running process of this session is known".into());
+        };
+        if self.c.sessions.session_for_pid(pid).await.as_deref() != Some(&self.id) {
+            return Err("the session has ended".into());
+        }
+        let pid = libc::pid_t::try_from(pid).map_err(|_| "bad pid".to_string())?;
+        if unsafe { libc::kill(pid, libc::SIGTERM) } != 0 {
+            return Err(format!("SIGTERM to {pid}: {}", std::io::Error::last_os_error()));
+        }
+        Ok(format!("sent SIGTERM to pid {pid}; the session ends when Claude Code exits"))
+    }
+    async fn task_output(&self, task: &str) -> Result<(String, bool), String> {
+        self.c.output_from_file(&self.id, task).await
+    }
+}
+
+/// Sends a prompt to the mailbox a session's harness lists for it.
+async fn send_to_mailbox(sessions: &Sessions, id: &str, target: &PromptTarget, text: &str) -> Outcome {
+    if text.trim().is_empty() {
+        return Err("the prompt is empty".into());
+    }
+    let to = Found { pid: target.pid, session: id.into(), mailbox: target.socket.clone(), ..Default::default() };
+    let harness = sessions.harness_of(id).await;
+    let observer = harness.observer();
+    let letter = observer
+        .and_then(|o| o.letter(&to, sessions.claude_dir(), &target.permission_mode, text, &Disk))
+        .ok_or("nothing from outside reaches a session of this harness")?;
+    post(&target.socket, &letter).await?;
+    Ok(letter.note.to_string())
+}
+
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+
+async fn post(mailbox: &Path, letter: &Letter) -> Result<(), String> {
+    let unreachable = |e: std::io::Error| format!("the session's messaging socket: {e}");
+    let mut stream = tokio::time::timeout(CONNECT_TIMEOUT, UnixStream::connect(mailbox))
+        .await
+        .map_err(|_| "the session's messaging socket did not accept in time".to_string())?
+        .map_err(unreachable)?;
+    stream.write_all(letter.lines.as_bytes()).await.map_err(unreachable)?;
+    stream.shutdown().await.map_err(unreachable)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::outbox::Outbox;
+
+    #[tokio::test]
+    async fn an_unreachable_mailbox_or_an_empty_prompt_is_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let sessions = Sessions::new(dir.path().into(), Outbox::new(1).0, CONNECT_TIMEOUT, Vec::new());
+        let target =
+            PromptTarget { pid: 4242, socket: dir.path().join("gone.sock"), permission_mode: "default".into() };
+        assert!(send_to_mailbox(&sessions, "s1", &target, "hi").await.unwrap_err().contains("messaging socket"));
+        assert!(send_to_mailbox(&sessions, "s1", &target, "  ").await.unwrap_err().contains("empty"));
+    }
+}

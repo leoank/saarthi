@@ -1,6 +1,6 @@
 # ADR-0055: Push to talk and spoken replies in the app
 
-Status: accepted
+Status: accepted; amended by ADR-0070
 Date: 2026-11-14
 
 ## Context

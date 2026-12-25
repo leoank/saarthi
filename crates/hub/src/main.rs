@@ -3,24 +3,55 @@
 use std::io::IsTerminal;
 use std::net::SocketAddr;
 use std::path::PathBuf;
-use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use clap::Parser;
 use saarthi_hub::claude_tokens::ClaudeTokens;
+use saarthi_hub::config::Config;
 use saarthi_hub::db::Db;
-use saarthi_hub::live::Live;
 use saarthi_hub::node_service::Hub;
-use saarthi_hub::notify::Notifier;
 use saarthi_hub::tokens::Tokens;
 
 #[derive(Parser)]
 #[command(
     name = "saarthi-hub",
     version,
-    about = "saarthi hub: records every node's sessions, events and health, and relays decisions"
+    about = "saarthi hub: records every node's sessions, events and health, and relays decisions",
+    args_conflicts_with_subcommands = true,
+    subcommand_negates_reqs = true
 )]
 struct Cli {
+    /// What to do with a database instead of serving it.
+    #[command(subcommand)]
+    task: Option<Task>,
+    #[command(flatten)]
+    serve: Option<Serve>,
+}
+
+#[derive(clap::Subcommand)]
+enum Task {
+    /// Reads the database of a hub from before 0.30 into a new file of this one's, with the hub stopped.
+    /// The old file is only read: to go back, start the old hub on it again.
+    MigrateV1 {
+        /// The old database.
+        old: PathBuf,
+        /// The new one, which must not be there yet. It is `<new>.part` until it is whole; a run that
+        /// failed is simply run again.
+        new: PathBuf,
+    },
+    /// Reads the lines and hooks the hub keeps again, after an upgrade that reads them better, with the
+    /// hub stopped.
+    Reindex {
+        /// The hub's database.
+        db: PathBuf,
+        /// This session's only, by its id.
+        #[arg(long)]
+        session: Option<String>,
+    },
+}
+
+#[derive(clap::Args)]
+struct Serve {
     /// Where nodes and clients connect over the host's own network.
     #[arg(long, default_value = "127.0.0.1:7700")]
     listen: SocketAddr,
@@ -106,65 +137,48 @@ struct Cli {
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    let cli = Cli::parse();
+    // A task says in counts what it did; that a statement took its time is no news of one.
+    let most = if cli.task.is_some() { tracing::Level::ERROR } else { tracing::Level::INFO };
     tracing_subscriber::fmt()
+        .with_max_level(most)
         .with_writer(std::io::stderr)
         .with_ansi(std::io::stderr().is_terminal())
         .init();
-    let cli = Cli::parse();
-    let db = Db::open(&cli.db).await?;
-    let claude_tokens = match &cli.claude_tokens {
+    match cli.task {
+        Some(Task::MigrateV1 { old, new }) => {
+            let report = saarthi_hub::migrate::run(&old, &new).await?;
+            print!("{report}");
+            return Ok(());
+        }
+        Some(Task::Reindex { db, session }) => {
+            if !db.is_file() {
+                anyhow::bail!("there is no database at {}", db.display());
+            }
+            let (sessions, events) = saarthi_hub::reindex::run(&Db::open(&db).await?, session.as_deref()).await?;
+            println!("{sessions} sessions read again, {events} events say something else now");
+            return Ok(());
+        }
+        None => {}
+    }
+    let cli = cli.serve.expect("clap asks for its arguments when no task is named");
+    let mut cfg = Config::new(cli.db.clone(), Tokens::load(&cli.node_tokens)?, Tokens::load(&cli.client_tokens)?);
+    if let Some(path) = &cli.claude_tokens {
         // A bad file costs the Claude tokens, not the hub: sessions run under each node's
         // own login until it is fixed and the hub restarted (ADR-0044).
-        Some(path) => ClaudeTokens::load(path).unwrap_or_else(|e| {
+        cfg.claude_tokens = ClaudeTokens::load(path).unwrap_or_else(|e| {
             tracing::error!(error = %format!("{e:#}"), "Claude tokens left out");
             ClaudeTokens::default()
-        }),
-        None => ClaudeTokens::default(),
-    };
-    let secrets_key = match &cli.secrets_key_file {
-        Some(path) => Some(Arc::new(saarthi_hub::people::SecretsKey::load(path)?)),
-        None => None,
-    };
-    let client_tokens = Tokens::load(&cli.client_tokens)?;
-    if !client_tokens.apps().is_empty() {
-        anyhow::bail!("{}: `app=` belongs on a node's line, in the node-token file", cli.client_tokens.display());
+        });
     }
-    let node_tokens = Tokens::load(&cli.node_tokens)?;
-    // A node embedded in an app (phase item 16) names the app's client.
-    for (node, app) in node_tokens.apps() {
-        if !client_tokens.names().contains(&app) {
-            tracing::warn!(%node, %app, "the node-token file names an app with no line in the client-token file");
-        }
+    if let Some(path) = &cli.secrets_key_file {
+        cfg.secrets_key = Some(saarthi_hub::people::SecretsKey::load(path)?);
     }
-    // Who may do what (ADR-0081): the default policies, the owner with every client in the
-    // client-token file as a device of theirs, and every node, session and account recorded.
-    let authz = saarthi_hub::authz::Authz::new(
-        saarthi_hub::authz::DEFAULT_POLICIES,
-        client_tokens.names().iter().map(String::as_str),
-        claude_tokens.names().iter().map(String::as_str),
-    )?;
-    // The people onboarded, the tokens added from the admin page beside the files' lines
-    // (less those revoked), and the Claude tokens sealed there (ADR-0082).
-    use saarthi_hub::people::{self, Kind};
-    people::load_people(&db, &authz).await?;
-    people::load_tokens(&db, Kind::Client, &client_tokens, &authz).await?;
-    people::load_tokens(&db, Kind::Node, &node_tokens, &authz).await?;
-    people::load_claude(&db, &claude_tokens, secrets_key.as_deref(), &authz).await?;
-    db.sync_claude_tokens(&claude_tokens.fingerprints(), saarthi_hub::node_service::now_ms())
-        .await?;
-    tracing::info!(names = ?claude_tokens, "Claude tokens");
-    authz.fill(&db).await?;
     if let Some(path) = &cli.policies {
         let text = std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
-        authz.set_bootstrap(&text, &path.display().to_string())?;
+        cfg.policies = Some((text, path.display().to_string()));
     }
-    // A stored policy that no longer fits keeps the hub from starting rather than going
-    // unenforced: a forbid dropped would allow what it forbade.
-    authz.load_stored(&db).await.with_context(|| {
-        format!("the stored policies; remove the one named with sqlite3 {} \"DELETE FROM policies WHERE id = '...'\"", cli.db.display())
-    })?;
-    authz.record_refusals(db.clone());
-    let authz = Arc::new(authz);
+    (cfg.ntfy, cfg.no_notify) = (cli.ntfy.clone(), cli.no_notify.clone());
     let admin_origin = match &cli.admin_origin {
         Some(o) => Some(saarthi_hub::admin::origin(o)?),
         None => None,
@@ -177,29 +191,17 @@ async fn main() -> Result<()> {
         && o.scheme() == "https"
         && admin_tls.is_none()
     {
-        anyhow::bail!("--admin-origin {} is HTTPS: give the page its certificate with --admin-cert and --admin-key", o.origin().ascii_serialization());
+        anyhow::bail!(
+            "--admin-origin {} is HTTPS: give the page its certificate with --admin-cert and --admin-key",
+            o.origin().ascii_serialization()
+        );
     }
-    let mut hub = Hub {
-        notifier: Arc::new(
-            Notifier::new(cli.ntfy.clone(), db.clone(), cli.no_notify.clone()).heard_by(authz.clone()),
-        ),
-        activity: saarthi_hub::activity::Activity::new(db.clone()),
-        secrets_key,
-        db,
-        node_tokens: Arc::new(node_tokens),
-        client_tokens: Arc::new(client_tokens),
-        authz,
-        claude_tokens: Arc::new(claude_tokens),
-        claude_api: Arc::new(saarthi_hub::claude_api::ClaudeApi::new(saarthi_hub::claude_api::UPSTREAM)),
-        live: Live::new(),
-        admin_origin: None,
-    };
-    hub.admin_origin = admin_origin.as_ref().map(|o| o.origin().ascii_serialization());
+    cfg.admin_origin = admin_origin.clone();
+    let hub = Hub::build(cfg).await?;
     if let (Some(addr), Some(origin)) = (cli.admin_listen, &admin_origin) {
         let admin = saarthi_hub::admin::Admin::new(hub.clone(), origin)?;
-        let listener = tokio::net::TcpListener::bind(addr)
-            .await
-            .with_context(|| format!("binding {addr} for the admin page"))?;
+        let listener =
+            tokio::net::TcpListener::bind(addr).await.with_context(|| format!("binding {addr} for the admin page"))?;
         tracing::info!(listen = %addr, %origin, "admin page serving");
         tokio::spawn(async move {
             if let Err(e) = saarthi_hub::admin::serve(listener, admin, admin_tls).await {
@@ -210,27 +212,20 @@ async fn main() -> Result<()> {
     if let Some(path) = cli.policies.clone() {
         tokio::spawn(saarthi_hub::authz::watch_file(hub.authz.clone(), path));
     }
-    let listener = tokio::net::TcpListener::bind(cli.listen)
-        .await
-        .with_context(|| format!("binding {}", cli.listen))?;
+    let listener =
+        tokio::net::TcpListener::bind(cli.listen).await.with_context(|| format!("binding {}", cli.listen))?;
     tracing::info!(listen = %cli.listen, db = %cli.db.display(), "hub serving");
     if let Some(node) = cli.usage_probe_node.clone() {
         tracing::info!(%node, minutes = cli.usage_probe_minutes, "usage probes");
         let every = std::time::Duration::from_secs(cli.usage_probe_minutes.max(1) * 60);
         // The first round after a start comes within five minutes, spread out.
         let first = every.min(std::time::Duration::from_secs(5 * 60));
-        tokio::spawn(saarthi_hub::run_usage_probes(
-            hub.clone(),
-            node,
-            every,
-            first,
-        ));
+        tokio::spawn(saarthi_hub::run_usage_probes(hub.clone(), node, every, first));
     }
-    tokio::spawn(saarthi_hub::search::run_index(hub.db.clone()));
     if let Some(days) = cli.retain_days {
         tracing::info!(days, "dropping transcripts of sessions ended longer ago");
-        tokio::spawn(saarthi_hub::keep::run_retention(hub.db.clone(), days));
     }
+    tokio::spawn(saarthi_hub::keep::run_retention(hub.db.clone(), cli.retain_days));
     // Who called the hub, written every minute (phase item 19).
     let activity = hub.activity.clone();
     tokio::spawn(async move {
@@ -252,9 +247,10 @@ async fn main() -> Result<()> {
             }
         }
     });
-    let state = cli.tailnet_state.clone().unwrap_or_else(|| {
-        cli.db.parent().unwrap_or(std::path::Path::new(".")).join("tailnet")
-    });
+    let state = cli
+        .tailnet_state
+        .clone()
+        .unwrap_or_else(|| cli.db.parent().unwrap_or(std::path::Path::new(".")).join("tailnet"));
     for spec in &cli.tailnets {
         let (name, key) = match spec.split_once('=') {
             Some((n, k)) => (n.to_string(), Some(PathBuf::from(k))),
@@ -293,5 +289,25 @@ async fn serve_tailnet(opts: saarthi_tailnet::Options, port: u16, hub: Hub) {
     tracing::info!(tailnet = %name, port, "hub serving on the tailnet");
     if let Err(e) = saarthi_hub::serve_tailnet(&tailnet, port, hub).await {
         tracing::error!(tailnet = %name, error = %format!("{e:#}"), "serving on the tailnet stopped");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn it_serves_unless_a_task_is_named_and_a_task_asks_for_no_token_files() {
+        let parse = |args: &str| Cli::try_parse_from(args.split(' '));
+        let c = parse("saarthi-hub --db a --node-tokens b --client-tokens c").unwrap();
+        assert!(c.task.is_none() && c.serve.unwrap().retain_days.is_none());
+        assert!(parse("saarthi-hub --db a").is_err());
+        assert!(parse("saarthi-hub").is_err());
+        let c = parse("saarthi-hub migrate-v1 a b").unwrap();
+        assert!(matches!(c.task, Some(Task::MigrateV1 { old, new }) if old.ends_with("a") && new.ends_with("b")));
+        assert!(matches!(
+            parse("saarthi-hub reindex a --session s_1").unwrap().task,
+            Some(Task::Reindex { session: Some(_), .. })
+        ));
     }
 }

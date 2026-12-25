@@ -1,0 +1,248 @@
+// What a session does, in no harness's words (ADR-0101): a node's adapter turns what its
+// harness writes and says into facts, and the hub and every client read those. Times are
+// milliseconds since the Unix epoch.
+syntax = "proto3";
+
+package saarthi.event.v2;
+
+// One arrival at the hub: a record with every fact read from it, or facts the node alone
+// knows. A better parser that finds two facts where there was one moves no cursor.
+message Event {
+  string session = 1;
+  // The hub's, per session, given on arrival: rising, never reused. Clients page, resume and
+  // wait by it. A fork's own start after its point (ADR-0099). 0 from a node.
+  uint64 seq = 2;
+  int64 time_ms = 3;            // when the harness wrote it, else when it was read
+  string from_record = 4;       // the record's id; empty for what the node alone knows
+  repeated Fact facts = 5;      // none for a record that says nothing to a person
+}
+
+// Each is an upsert by a key of its own, so one that arrives twice changes nothing.
+message Fact {
+  oneof body {
+    Item item = 1;              // by its id
+    Turn turn = 2;              // by its id
+    Usage usage = 3;            // by its message
+    State state = 4;            // by what it sets
+    Request request = 5;        // by its id
+    RequestClosed closed = 6;   // by its request's
+  }
+}
+
+enum Role {
+  ROLE_UNSPECIFIED = 0;
+  ROLE_USER = 1;
+  ROLE_ASSISTANT = 2;
+  ROLE_THINKING = 3;
+  ROLE_TOOL = 4;
+  ROLE_NOTICE = 5;              // of the harness's or the node's own
+  ROLE_SUMMARY = 6;             // a compaction's
+  ROLE_OUTPUT = 7;              // of a command the person ran
+}
+
+// Something a person reads. Said again it adds the fields it has and leaves the others: a
+// call, its result and what a hook knew of it are three facts of one item.
+message Item {
+  string id = 1;                // its record's and its place in it; a call's, for a tool
+  Role role = 2;
+  string text = 3;
+  Tool tool = 4;
+  string parent = 5;            // the subagent whose item it is
+  bool peer = 6;                // a prompt that came as another session's message
+}
+
+message Tool {
+  ToolKind kind = 1;            // what clients switch on
+  string name = 2;              // as the harness says it
+  string input = 3;             // one line of what it was given
+  optional string detail = 4;
+  repeated Question questions = 5; // whole, where `detail` is cut at a screen or two
+  optional string diff = 6;     // what it changed
+  ToolStatus status = 7;
+  optional string output = 8;
+  Made made = 9;
+}
+
+enum ToolKind {
+  TOOL_KIND_UNSPECIFIED = 0;    // any other tool, or a fact that does not say
+  TOOL_KIND_SHELL = 1;
+  TOOL_KIND_READ = 2;
+  TOOL_KIND_EDIT = 3;
+  TOOL_KIND_WRITE = 4;
+  TOOL_KIND_SEARCH = 5;
+  TOOL_KIND_FETCH = 6;
+  TOOL_KIND_AGENT = 7;
+  TOOL_KIND_TODO = 8;
+  TOOL_KIND_ASK = 9;
+}
+
+enum ToolStatus {
+  TOOL_STATUS_UNSPECIFIED = 0;  // running, until another fact says how it ended
+  TOOL_STATUS_OK = 1;
+  TOOL_STATUS_FAILED = 2;
+}
+
+message Question {
+  string text = 1;
+  string header = 2;
+  bool multi = 3;
+  repeated Option options = 4;
+}
+
+message Option {
+  string label = 1;
+  string description = 2;
+}
+
+// What only the harness's hook says of a call.
+message Made {
+  optional uint64 duration_ms = 1;
+  string mode = 2;              // the permission mode it was made in
+  string context_json = 3;      // the context window then, as the harness has it; nothing reads it yet
+}
+
+message Turn {
+  string id = 1;
+  Ended ended = 2;              // absent: it started
+}
+
+// Once a turn, after every item of its own thread, so whoever reads it has the whole of it.
+// An end that proves to have been said too early is said again under the same id.
+message Ended {
+  Reason reason = 1;
+  string reply = 2;             // whole, when it is done
+  string error = 3;             // what the request failed with
+  optional uint64 duration_ms = 4;
+  bool maybe_early = 5;         // nothing said so for certain in time
+  string last_record = 6;       // the turn's last record, where a fork cuts
+}
+
+enum Reason {
+  REASON_UNSPECIFIED = 0;
+  REASON_DONE = 1;
+  REASON_INTERRUPTED = 2;
+  REASON_ERROR = 3;
+  REASON_KILLED = 4;
+  REASON_ENDED = 5;             // the session ended in the middle of it
+}
+
+// One message of a model's. It is written as several lines, each with a fact: the largest
+// output counts, and the tool calls add up.
+message Usage {
+  string message = 1;
+  string model = 2;
+  string effort = 3;
+  bool subagent = 4;
+  uint64 input = 5;
+  uint64 output = 6;
+  uint64 cache_read = 7;
+  uint64 cache_write = 8;
+  uint32 tool_uses = 9;
+  string request = 10;          // the API's, by which the hub knows the account that paid
+}
+
+// A patch: what is absent is as it was.
+message State {
+  Title title = 1;
+  optional string branch = 2;
+  optional string parent = 3;   // the harness's id of the session its first records came from
+  Context context = 4;
+  Queue queue = 5;
+  Windows windows = 6;
+  optional string model = 7;    // switched to, before an answer says so
+  optional string effort = 8;
+}
+
+message Title {
+  string text = 1;
+  string source = 2;            // "name", "ai-title" or "summary"
+}
+
+message Context {
+  uint64 used = 1;
+  uint64 max = 2;
+  double percentage = 3;
+}
+
+// The prompts the node holds for the session, the whole list.
+message Queue {
+  repeated Queued items = 1;
+}
+
+message Queued {
+  string id = 1;
+  string text = 2;
+  int64 time_ms = 3;
+}
+
+// The quota windows of the account the session runs under.
+message Windows {
+  repeated Window windows = 1;
+}
+
+message Window {
+  string name = 1;              // "five_hour", "seven_day"
+  optional double used_pct = 2;
+  optional int64 resets_s = 3;
+}
+
+enum RequestKind {
+  REQUEST_KIND_UNSPECIFIED = 0;
+  REQUEST_KIND_PERMISSION = 1;
+  REQUEST_KIND_QUESTION = 2;
+}
+
+// A tool call held for a person.
+message Request {
+  string id = 1;
+  RequestKind kind = 2;
+  string tool = 3;
+  string input_json = 4;
+}
+
+message RequestClosed {
+  string id = 1;
+  CloseReason reason = 2;
+  string by = 3;                // who decided, when a client did; the hub's to say
+  string decision = 4;          // "allow", "deny" or "answers"
+}
+
+enum CloseReason {
+  CLOSE_REASON_UNSPECIFIED = 0; // it was gone when the node came back
+  CLOSE_REASON_RESOLVED = 1;
+  CLOSE_REASON_KEYSTROKE = 2;   // at its terminal
+  CLOSE_REASON_TIMEOUT = 3;
+  CLOSE_REASON_SESSION_ENDED = 4;
+}
+
+// What the harness itself wrote, opaque: kept for a restore and for reading again when a
+// parser improves. No client is sent one.
+message Record {
+  RecordKind kind = 1;
+  string id = 2;                // with the kind, the record's name along its session's descent
+  bytes body = 3;
+}
+
+enum RecordKind {
+  RECORD_KIND_UNSPECIFIED = 0;
+  RECORD_KIND_LINE = 1;         // a line the conversation is chained through; its own id
+  RECORD_KIND_HOOK = 2;         // a hook's body, for facts no line has; the node's id
+  RECORD_KIND_BEFORE = 3;       // a file before an edit whose line lacks it; the call's id
+}
+
+// What a client may offer for a session (ADR-0100), from its harness and how it was started.
+message Caps {
+  bool interrupt = 1;
+  bool steer = 2;               // a prompt can be sent while it works
+  bool gate = 3;                // tool calls can be held for a person
+  bool questions = 4;
+  repeated string modes = 5;    // the permission modes it can be switched to while it runs
+  bool models = 6;
+  repeated string efforts = 7;
+  bool resume = 8;
+  bool fork = 9;
+  bool tasks = 10;              // background tasks are listed
+  bool stop_task = 11;          // and stopped by a request of their own
+  bool suggestions = 12;
+  bool windows = 13;            // it reports its account's quota windows
+}

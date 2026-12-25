@@ -1,0 +1,46 @@
+== onekey
+-- run one key; the registry says {'status': 'idle'}
+    0.53  hook UserPromptSubmit 
+    0.54  REGISTRY {'status': 'busy'}
+    0.65  line user 
+    1.33  hook PreToolUse Bash
+    1.34  hook PermissionRequest Bash
+    1.34    the hook answers {}
+    1.35  REGISTRY {'status': 'waiting', 'waitingFor': 'permission prompt'}
+    1.44  line assistant 
+    4.35    key: 1
+    4.38  REGISTRY {'status': 'busy'}
+    4.97  hook PostToolUse Bash
+    5.08  line user 
+    5.35    key: enter
+    5.49  hook Stop 
+    5.50  REGISTRY {'status': 'idle'}
+    5.59  line assistant 
+    5.59  line system stop_hook_summary
+    5.59  line system turn_duration
+   17.36  == ran
+   17.46  == prompt not sent
+   17.46    key: ctrl-u to go on
+-- run one key; the registry says {'status': 'idle'}
+    0.53  hook UserPromptSubmit 
+    0.53  REGISTRY {'status': 'busy'}
+    0.63  line user 
+    1.18  hook PreToolUse Bash
+    1.19  hook PermissionRequest Bash
+    1.19    the hook answers {}
+    1.20  REGISTRY {'status': 'waiting', 'waitingFor': 'permission prompt'}
+    1.29  line assistant 
+    4.20    key: 1
+    4.23  REGISTRY {'status': 'busy'}
+    4.26  hook PostToolUse Bash
+    4.37  line user 
+    4.75  hook Stop 
+    4.77  REGISTRY {'status': 'idle'}
+    4.85  line assistant 
+    4.85  line system stop_hook_summary
+    4.85  line system turn_duration
+    5.21    key: enter
+   17.21  == ran
+   17.31  == prompt not sent
+   17.31    key: ctrl-u to go on
+   19.01  hook SessionEnd 

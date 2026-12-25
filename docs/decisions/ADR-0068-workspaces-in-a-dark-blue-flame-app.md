@@ -1,6 +1,6 @@
 # ADR-0068: Workspaces in a dark, blue-flame app
 
-Status: accepted
+Status: accepted; amended by ADR-0069 and ADR-0076
 Date: 2026-11-18
 
 ## Context

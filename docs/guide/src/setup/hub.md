@@ -67,8 +67,7 @@ $ saarthi-hub … --tailnet home=/run/secrets/home-tailnet-key --tailnet work=/r
 | `--tailnet-port` | The port it serves on each tailnet. Default 7700. |
 | `--tailnet-state` | Where each identity keeps its state, a directory per name. Default `tailnet/` beside the database. Back it up with the database: losing it costs a new key and a new machine on the tailnet. |
 
-`--listen` keeps serving the host's own network beside them, which is how the phone and
-`saarthi ctl` reach the hub for now. The log says `on the tailnet` once each has joined,
+`--listen` keeps serving the host's own network beside them. The log says `on the tailnet` once each has joined,
 and `node linked over a tailnet` with who the tailnet says the caller is; `saarthi ctl
 nodes` shows it too. It is recorded, not checked: the node token is still what admits a
 node.

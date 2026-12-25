@@ -1,7 +1,11 @@
 # ADR-0042: A Claude token's usage comes from the sessions that run under it
 
-Status: accepted
+Status: accepted; amended by ADR-0043 and ADR-0051
 Date: 2026-11-11
+
+Note, 2026-12-24: the probe turn this leaves aside is ADR-0043's, asked for the same day.
+Since ADR-0051 the windows also come with every answer the hub relays, whether or not the
+session reports them.
 
 ## Context
 ADR-0039 has the hub hold named `claude setup-token` tokens. The owner now has two Claude

@@ -1,0 +1,17 @@
+turns: {'hand': 41, 'spawned': 35, 'wrapped': 31} 107
+hand: 31 Stops; the reply's line in the file already at 2; a line with a uuid still to come at 31; turn_duration after 31, 102 to 123 ms after the hook, median 105; an earlier answer with the same text and this one not there yet: 11
+spawned: 27 Stops; the reply's line in the file already at 27; a line with a uuid still to come at 27; turn_duration after 0; an earlier answer with the same text and this one not there yet: 0
+wrapped: 25 Stops; the reply's line in the file already at 0; a line with a uuid still to come at 25; turn_duration after 25, 102 to 110 ms after the hook, median 105; an earlier answer with the same text and this one not there yet: 8
+the rule, over ten phases of the poll: how each turn's end was known, and ms from the last item's writing to the end being said (median, most)
+  hand: api error: 1 turns, 235, 460
+  hand: interrupted, by the registry: 2 turns, 2097, 2109
+  hand: marker: 5 turns, 253, 495
+  hand: the next prompt: 2 turns, 9880, 10122
+  hand: turn_duration: 31 turns, 264, 614
+  spawned: result error_during_execution, error: 7 turns, 1, 2
+  spawned: result success: 27 turns, 5, 14
+  spawned: result success, error: 1 turns, 2, 2
+  wrapped: api error: 1 turns, 231, 456
+  wrapped: marker: 5 turns, 250, 499
+  wrapped: turn_duration: 25 turns, 250, 500
+turns misplaced or ended other than once: 0 of 1070

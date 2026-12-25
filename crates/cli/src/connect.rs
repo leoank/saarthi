@@ -12,7 +12,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use ratatui::crossterm::terminal;
 use saarthi_client::Client;
 use saarthi_proto::control::v1::{ExecUp, ListShellsRequest, TerminalUp};
-use saarthi_proto::node::v1::{ExecIn, TerminalIn};
+use saarthi_proto::node::v2::{ExecIn, TerminalIn};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
@@ -61,18 +61,29 @@ pub async fn connect(mut client: Client, c: Connect) -> Result<i32> {
     }
     if !c.command.is_empty() {
         let stdin = tokio::io::stdin();
-        return exec(&mut client, &node_id, &c.command.join(" "), Some(stdin), &mut tokio::io::stdout(), &mut tokio::io::stderr()).await;
+        return exec(
+            &mut client,
+            &node_id,
+            &c.command.join(" "),
+            Some(stdin),
+            &mut tokio::io::stdout(),
+            &mut tokio::io::stderr(),
+        )
+        .await;
     }
     let shell_id = match c.attach.as_deref() {
         None => String::new(),
         Some("") => {
             let shells = client.list_shells(ListShellsRequest { node_id: node_id.clone() }).await?.into_inner().shells;
-            shells
-                .into_iter()
-                .filter(|s| s.clients == 0)
-                .max_by_key(|s| s.started_ms)
-                .map(|s| s.id)
-                .ok_or_else(|| anyhow!("{} keeps no shell that no one is on; `saarthi connect {} --list` lists them", c.host, c.host))?
+            shells.into_iter().filter(|s| s.clients == 0).max_by_key(|s| s.started_ms).map(|s| s.id).ok_or_else(
+                || {
+                    anyhow!(
+                        "{} keeps no shell that no one is on; `saarthi connect {} --list` lists them",
+                        c.host,
+                        c.host
+                    )
+                },
+            )?
         }
         Some(id) => id.to_string(),
     };
@@ -108,7 +119,8 @@ async fn shell(client: &mut Client, node_id: &str, host: &str, shell_id: String)
             };
             let (pass, quit) = escape.feed(&buf[..n]);
             if !pass.is_empty() {
-                let up = TerminalUp { r#in: Some(TerminalIn { input: pass, ..Default::default() }), ..Default::default() };
+                let up =
+                    TerminalUp { r#in: Some(TerminalIn { input: pass, ..Default::default() }), ..Default::default() };
                 if keys.send(up).await.is_err() {
                     return;
                 }
@@ -124,10 +136,15 @@ async fn shell(client: &mut Client, node_id: &str, host: &str, shell_id: String)
     {
         let resizes = tx.clone();
         tokio::spawn(async move {
-            let Ok(mut winch) = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::window_change()) else { return };
+            let Ok(mut winch) = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::window_change()) else {
+                return;
+            };
             while winch.recv().await.is_some() {
                 if let Ok((cols, rows)) = terminal::size() {
-                    let up = TerminalUp { r#in: Some(TerminalIn { cols: cols.into(), rows: rows.into(), ..Default::default() }), ..Default::default() };
+                    let up = TerminalUp {
+                        r#in: Some(TerminalIn { cols: cols.into(), rows: rows.into(), ..Default::default() }),
+                        ..Default::default()
+                    };
                     if resizes.send(up).await.is_err() {
                         return;
                     }
@@ -167,14 +184,18 @@ async fn shell(client: &mut Client, node_id: &str, host: &str, shell_id: String)
     match ended {
         // `exit` and its kin: the shell is gone, as an ssh session would be, with its status.
         Some(why) if why == "the shell exited" => Ok(0),
-        Some(why) if why.starts_with("the shell exited with ") => Ok(why.rsplit(' ').next().and_then(|c| c.parse().ok()).unwrap_or(1)),
+        Some(why) if why.starts_with("the shell exited with ") => {
+            Ok(why.rsplit(' ').next().and_then(|c| c.parse().ok()).unwrap_or(1))
+        }
         Some(why) => {
             eprintln!("\r\nsaarthi: {why}");
             Ok(1)
         }
         None => {
             if !attached.is_empty() {
-                eprintln!("\r\nsaarthi: left the shell; it goes on on {host}: `saarthi connect {host} --attach {attached}` rejoins it");
+                eprintln!(
+                    "\r\nsaarthi: left the shell; it goes on on {host}: `saarthi connect {host} --attach {attached}` rejoins it"
+                );
             }
             Ok(0)
         }
@@ -380,8 +401,11 @@ async fn download(client: &mut Client, node_id: &str, recursive: bool, srcs: &[&
         for src in srcs {
             let name = Path::new(src).file_name().map(|n| n.to_owned()).unwrap_or_else(|| "file".into());
             let target: PathBuf = if into_dir { dst.join(name) } else { dst.to_path_buf() };
-            let mut file = tokio::fs::File::create(&target).await.with_context(|| format!("writing {}", target.display()))?;
-            let code = exec(client, node_id, &format!("cat {}", quote(src)), None::<tokio::io::Empty>, &mut file, &mut err).await?;
+            let mut file =
+                tokio::fs::File::create(&target).await.with_context(|| format!("writing {}", target.display()))?;
+            let code =
+                exec(client, node_id, &format!("cat {}", quote(src)), None::<tokio::io::Empty>, &mut file, &mut err)
+                    .await?;
             file.flush().await?;
             if code != 0 {
                 let _ = tokio::fs::remove_file(&target).await;
@@ -410,7 +434,9 @@ async fn download(client: &mut Client, node_id: &str, recursive: bool, srcs: &[&
         .spawn()
         .context("running tar")?;
     let mut into = tar.stdin.take().expect("piped");
-    let code = exec(client, node_id, &format!("tar -cf - {}", parts.join(" ")), None::<tokio::io::Empty>, &mut into, &mut err).await?;
+    let code =
+        exec(client, node_id, &format!("tar -cf - {}", parts.join(" ")), None::<tokio::io::Empty>, &mut into, &mut err)
+            .await?;
     into.shutdown().await.ok();
     drop(into);
     if !tar.wait().await?.success() {

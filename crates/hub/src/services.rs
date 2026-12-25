@@ -7,10 +7,10 @@
 use std::pin::Pin;
 
 use saarthi_proto::control::v1::{ServiceRequestPart, ServiceResponsePart};
-use saarthi_proto::node::v1::{ServiceDown, ServiceUp};
+use saarthi_proto::node::v2::{ServiceDown, ServiceUp};
 use tokio::sync::mpsc;
-use tokio_stream::wrappers::ReceiverStream;
 use tokio_stream::Stream;
+use tokio_stream::wrappers::ReceiverStream;
 use tonic::{Status, Streaming};
 
 use crate::node_service::Hub;
@@ -40,13 +40,8 @@ pub async fn request(
     client: &str,
     mut inbound: Streaming<ServiceRequestPart>,
 ) -> Result<ToClientStream, Status> {
-    let first = inbound
-        .message()
-        .await?
-        .ok_or_else(|| Status::invalid_argument("an empty request"))?;
-    let mut head = first
-        .head
-        .ok_or_else(|| Status::invalid_argument("the first message carries the request head"))?;
+    let first = inbound.message().await?.ok_or_else(|| Status::invalid_argument("an empty request"))?;
+    let mut head = first.head.ok_or_else(|| Status::invalid_argument("the first message carries the request head"))?;
     hub.authz.check(client, "ServiceRequest", crate::authz::Res::Node(&first.node_id), serde_json::json!({}))?;
     if !head.path.starts_with('/') {
         return Err(Status::invalid_argument("the path must start with /"));
@@ -83,22 +78,13 @@ pub async fn request(
     } else {
         drop(body_tx);
     }
-    hub.live
-        .open_service(&first.node_id, head, body_rx, to_client)
-        .await?;
+    hub.live.open_service(&first.node_id, head, body_rx, to_client).await?;
     Ok(Box::pin(ReceiverStream::new(from_node)))
 }
 
 /// Serves a node's `ServiceStream` for the node `node_id`.
-pub async fn stream(
-    hub: &Hub,
-    node_id: &str,
-    mut inbound: Streaming<ServiceUp>,
-) -> Result<ToNodeStream, Status> {
-    let first = inbound
-        .message()
-        .await?
-        .ok_or_else(|| Status::invalid_argument("an empty stream"))?;
+pub async fn stream(hub: &Hub, node_id: &str, mut inbound: Streaming<ServiceUp>) -> Result<ToNodeStream, Status> {
+    let first = inbound.message().await?.ok_or_else(|| Status::invalid_argument("an empty stream"))?;
     let Some(pending) = hub.live.take_service(&first.id, node_id).await else {
         return Err(Status::not_found("no such service request is waiting"));
     };
@@ -117,10 +103,7 @@ pub async fn stream(
             let part = match m {
                 Ok(m) if !m.error.is_empty() => Err(Status::unavailable(m.error)),
                 Ok(m) if m.head.is_none() && m.body.is_empty() => continue,
-                Ok(m) => Ok(ServiceResponsePart {
-                    head: m.head,
-                    body: m.body,
-                }),
+                Ok(m) => Ok(ServiceResponsePart { head: m.head, body: m.body }),
                 Err(e) => Err(e),
             };
             let end = part.is_err();

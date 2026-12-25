@@ -4,23 +4,27 @@
 //!
 //! A session is wrapped when its pid in Claude Code's registry is a wrapper's child. For a
 //! wrapped session a keystroke releases any permission request held for it, since Claude
-//! Code queues that keystroke until the hook returns (EXP-0001), and the hold itself may
+//! Code queues that keystroke until the hook returns (EXP-20261016-rq1401), and the hold itself may
 //! last as long as the hook allows.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use anyhow::{Context, Result};
-use saarthi_proto::event::v1::{EventSource, ReleaseReason};
+use anyhow::Result;
+use saarthi_harness::fact::{Body, Mark, Reason};
+use saarthi_harness::{Dialog, Harness, Intent, Step, View};
+use saarthi_proto::event::v1::ReleaseReason;
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
-use tokio::sync::{Mutex, mpsc};
+use tokio::sync::{Mutex, OwnedMutexGuard, mpsc};
+use tokio::time::{Duration, Instant};
 
-use crate::outbox::Outbox;
+use crate::hub_client::HubClient;
 use crate::pending::Pending;
 use crate::sessions::Sessions;
+use crate::transcript::Read;
 
 /// From a wrapper to the daemon.
 #[derive(Debug, Serialize, Deserialize, PartialEq)]
@@ -49,16 +53,25 @@ pub enum FromWrapper {
 #[derive(Debug, Serialize, Deserialize, PartialEq, Clone)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ToWrapper {
-    Interrupt { then_prompt: Option<String> },
+    Interrupt {
+        then_prompt: Option<String>,
+    },
     /// Typed into the terminal, text then Enter, as if the person had (ADR-0027).
-    Prompt { text: String },
+    Prompt {
+        text: String,
+    },
     /// Keys typed `times` times with a pause between, no Enter: Shift+Tab to cycle the
     /// permission mode (EXP-20261209-m72qhj).
-    Keys { keys: String, times: u32 },
+    Keys {
+        keys: String,
+        times: u32,
+    },
     Kill,
     /// The session now runs under the hub's token `name` (ADR-0086): the wrapper names it in
     /// its hello from then on, so a restarted daemon relays under it.
-    Account { name: String },
+    Account {
+        name: String,
+    },
 }
 
 /// The daemon's answer to [`FromWrapper::ClaudeToken`]: the name of one of the hub's tokens
@@ -79,9 +92,7 @@ pub struct TokenReply {
 
 /// Where the daemon listens for wrappers unless told otherwise: under [`user_dir`].
 pub fn default_socket() -> PathBuf {
-    user_dir()
-        .join(format!("saarthi-{}", unsafe { libc::getuid() }))
-        .join("node.sock")
+    user_dir().join(format!("saarthi-{}", unsafe { libc::getuid() })).join("node.sock")
 }
 
 /// A directory only this user can enter, where the daemon and the wrappers find each
@@ -115,11 +126,93 @@ fn darwin_user_temp_dir() -> Option<PathBuf> {
     Some(PathBuf::from(std::ffi::OsString::from_vec(buf)))
 }
 
+/// Between a prompt's text and its Enter, so the box takes it.
+pub(crate) const BEFORE_ENTER: Duration = Duration::from_secs(1);
+/// Between keys typed in a row, so the harness redraws after each, and how many times at most.
+pub(crate) const BETWEEN_KEYS: Duration = Duration::from_millis(400);
+pub(crate) const MOST_TIMES: u32 = 8;
+
+/// How long a wrapper takes over `cmd`. It does not say when it is done, and one that runs may be older
+/// than this node, so the node keeps the time; an older one is no slower.
+fn takes(cmd: &ToWrapper, harness: &dyn Harness) -> Duration {
+    let pressed = |times: u32| BETWEEN_KEYS * times.min(MOST_TIMES);
+    match cmd {
+        ToWrapper::Interrupt { then_prompt } => {
+            let interrupt = Intent::Interrupt { then: then_prompt.as_deref() };
+            let keys = harness.terminal().and_then(|t| t.keys(interrupt, &View::default()).ok());
+            let steps = keys.map(|k| k.steps).unwrap_or_default();
+            let step = |s| match s {
+                Step::Submit(_) => BEFORE_ENTER,
+                Step::Press { times, .. } => pressed(times),
+                Step::Pause(d) => d,
+            };
+            steps.into_iter().map(step).sum()
+        }
+        ToWrapper::Prompt { .. } => BEFORE_ENTER,
+        ToWrapper::Keys { times, .. } => pressed(*times),
+        ToWrapper::Kill | ToWrapper::Account { .. } => Duration::ZERO,
+    }
+}
+
+/// How long a wrapper has to accept a command. One whose terminal takes nothing accepts some more, and
+/// then none.
+const HAND_WAIT: Duration = Duration::from_secs(2);
+
+/// How long a killed process gets between SIGTERM and SIGKILL, and then to be gone.
+const KILL_GRACE: Duration = Duration::from_secs(5);
+const KILLED_WAIT: Duration = Duration::from_secs(2);
+
+/// How long a turn at a terminal is waited for.
+pub const TURN_WAIT: Duration = Duration::from_secs(8);
+
+/// A wrapper's connection.
+#[derive(Clone)]
+struct Connected {
+    commands: mpsc::Sender<ToWrapper>,
+    typing: Arc<Mutex<Typing>>,
+}
+
+#[derive(Default)]
+struct Typing {
+    /// Until when the wrapper types what it was given.
+    until: Option<Instant>,
+    /// The last question answered by keys, by its call's id.
+    answered: String,
+}
+
+/// A turn at typing at a session's terminal: the wrapper has typed all it was given before, so what
+/// the terminal shows now is what the next keys meet, and nobody else's come between this turn's.
+pub struct Turn {
+    session: String,
+    commands: mpsc::Sender<ToWrapper>,
+    typing: OwnedMutexGuard<Typing>,
+}
+
+impl Turn {
+    /// Returns once the wrapper has typed what it was given.
+    pub async fn typed(&self) {
+        if let Some(until) = self.typing.until {
+            tokio::time::sleep_until(until).await;
+        }
+    }
+
+    /// Marks the question of call `id` as answered; whether it was not yet.
+    pub fn answers(&mut self, id: &str) -> bool {
+        std::mem::replace(&mut self.typing.answered, id.to_string()) != id
+    }
+}
+
+/// Why nothing is typed at a dialog.
+pub const AT_DIALOG: &str = "claude is waiting at a dialog: answer it, or queue the prompt";
+
+/// How often, and how far apart, a dialog is looked at before it is taken for one that waits.
+const DIALOG_LOOKS: u32 = 4;
+const DIALOG_LOOK: Duration = Duration::from_millis(50);
+
 pub struct Wrappers {
     sessions: Arc<Sessions>,
     pending: Arc<Pending>,
-    outbox: Outbox,
-    by_pid: Mutex<HashMap<u32, mpsc::Sender<ToWrapper>>>,
+    by_pid: Mutex<HashMap<u32, Connected>>,
     /// The token name each wrapped program under one of the hub's tokens sends its API
     /// requests under, by pid, which a switch changes (ADR-0086).
     accounts: Mutex<HashMap<u32, crate::claude_api::AccountName>>,
@@ -131,33 +224,30 @@ pub struct Wrappers {
     switch_file: std::sync::OnceLock<std::path::PathBuf>,
     /// What each connected wrapper said at its hello, by pid.
     said: Mutex<HashMap<u32, String>>,
-    /// The hub's address and this node's token, once the node links to a hub: where a
-    /// wrapper's Claude token comes from.
-    hub: std::sync::OnceLock<(crate::link::HubAddr, String)>,
-    /// The same hub, relaying the API requests of wrapped programs under its tokens.
-    hub_api: std::sync::OnceLock<Arc<crate::claude_api::HubApi>>,
+    /// The hub, when the node links to one: where a wrapper's Claude token comes from, and what relays
+    /// the API requests of programs under its tokens.
+    hub: Option<Arc<HubClient>>,
 }
 
 impl Wrappers {
-    pub fn new(sessions: Arc<Sessions>, pending: Arc<Pending>, outbox: Outbox) -> Arc<Self> {
+    pub fn new(sessions: Arc<Sessions>, pending: Arc<Pending>, hub: Option<Arc<HubClient>>) -> Arc<Self> {
         Arc::new(Self {
             sessions,
             pending,
-            outbox,
             by_pid: Mutex::new(HashMap::new()),
             accounts: Mutex::new(HashMap::new()),
             switched: Mutex::new(HashMap::new()),
             switch_file: std::sync::OnceLock::new(),
             said: Mutex::new(HashMap::new()),
-            hub: std::sync::OnceLock::new(),
-            hub_api: std::sync::OnceLock::new(),
+            hub,
         })
     }
 
     /// Keeps account switches in `file`, reading those an earlier run kept for programs still
     /// running.
     pub async fn remember_switches_in(&self, file: std::path::PathBuf) {
-        let kept: HashMap<u32, (String, String)> = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let kept: HashMap<u32, (String, String)> =
+            std::fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
         // SAFETY: kill with signal 0 only asks whether the process exists.
         let alive = |pid: u32| unsafe { libc::kill(pid as i32, 0) == 0 };
         *self.switched.lock().await = kept.into_iter().filter(|(pid, _)| alive(*pid)).collect();
@@ -167,7 +257,9 @@ impl Wrappers {
 
     async fn save_switches(&self) {
         let Some(file) = self.switch_file.get() else { return };
-        let json = serde_json::to_vec(&*self.switched.lock().await).unwrap_or_default();
+        // Held until the file is there: two sessions may be moved at once.
+        let switched = self.switched.lock().await;
+        let json = serde_json::to_vec(&*switched).unwrap_or_default();
         let tmp = file.with_extension("json.tmp");
         if std::fs::write(&tmp, json).is_ok() {
             let _ = std::fs::rename(&tmp, file);
@@ -191,14 +283,8 @@ impl Wrappers {
         said.to_string()
     }
 
-    /// Where to ask for a wrapper's Claude token: the hub this node links to.
-    pub fn set_hub(&self, hub: crate::link::HubAddr, token: String) {
-        let _ = self.hub_api.set(crate::claude_api::HubApi::new(hub.clone(), token.clone()));
-        let _ = self.hub.set((hub, token));
-    }
-
     async fn claude_token(&self, name: Option<String>) -> TokenReply {
-        let Some((hub, token)) = self.hub.get() else {
+        let Some(hub) = &self.hub else {
             return match name {
                 None => TokenReply::default(),
                 Some(name) => TokenReply {
@@ -207,24 +293,23 @@ impl Wrappers {
                 },
             };
         };
-        match crate::link::claude_token(hub, token, name).await {
-            Ok(saarthi_proto::node::v1::ClaudeTokenReply { claude_token: Some(t), model }) => match crate::claude_api::host_socket() {
-                Ok(socket) => TokenReply {
-                    name: t.name,
-                    socket: Some(socket.to_string_lossy().into_owned()),
-                    error: None,
-                    model,
-                },
-                Err(e) => TokenReply {
-                    error: Some(format!("the Claude API socket's directory: {e}")),
-                    ..Default::default()
-                },
-            },
+        match hub.claude_token(name).await {
+            Ok(saarthi_proto::node::v2::ClaudeTokenReply { claude_token: Some(t), model }) => {
+                match crate::claude_api::host_socket() {
+                    Ok(socket) => TokenReply {
+                        name: t.name,
+                        socket: Some(socket.to_string_lossy().into_owned()),
+                        error: None,
+                        model,
+                    },
+                    Err(e) => TokenReply {
+                        error: Some(format!("the Claude API socket's directory: {e}")),
+                        ..Default::default()
+                    },
+                }
+            }
             Ok(_) => TokenReply::default(),
-            Err(e) => TokenReply {
-                error: Some(e),
-                ..Default::default()
-            },
+            Err(e) => TokenReply { error: Some(e), ..Default::default() },
         }
     }
 
@@ -232,17 +317,13 @@ impl Wrappers {
     /// another node still answers on is left to it, as an error: replacing it would leave that
     /// node running with no socket a `saarthi run` can reach (EXP-20261126-f3e5v3).
     pub fn bind(path: &Path) -> Result<UnixListener> {
-        use std::os::unix::fs::PermissionsExt;
-        let dir = path
-            .parent()
-            .context("the wrapper socket needs a directory")?;
-        std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
-        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
-        if std::os::unix::net::UnixStream::connect(path).is_ok() {
-            anyhow::bail!("{}: another node answers there; give this one its own --wrapper-socket", path.display());
-        }
-        let _ = std::fs::remove_file(path);
-        UnixListener::bind(path).with_context(|| format!("binding {}", path.display()))
+        crate::sockets::bind_private(path).map_err(|e| match e.kind() {
+            std::io::ErrorKind::AddrInUse => anyhow::anyhow!(
+                "{}: another node answers there; give this one its own --wrapper-socket",
+                path.display()
+            ),
+            _ => anyhow::Error::from(e).context(format!("binding {}", path.display())),
+        })
     }
 
     pub async fn serve(self: Arc<Self>, listener: UnixListener) {
@@ -251,9 +332,7 @@ impl Wrappers {
                 continue;
             };
             // The directory keeps other users out; this makes it explicit.
-            let same_user = stream
-                .peer_cred()
-                .is_ok_and(|c| c.uid() == unsafe { libc::getuid() });
+            let same_user = stream.peer_cred().is_ok_and(|c| c.uid() == unsafe { libc::getuid() });
             if !same_user {
                 continue;
             }
@@ -273,11 +352,7 @@ impl Wrappers {
             return Ok(());
         };
         let (pid, claude_token, api_socket) = match serde_json::from_str(&first)? {
-            FromWrapper::Hello {
-                pid,
-                claude_token,
-                api_socket,
-            } => (pid, claude_token, api_socket),
+            FromWrapper::Hello { pid, claude_token, api_socket } => (pid, claude_token, api_socket),
             FromWrapper::ClaudeToken { name } => {
                 let reply = self.claude_token(name).await;
                 if let Some(e) = &reply.error {
@@ -304,7 +379,8 @@ impl Wrappers {
             self.accounts.lock().await.insert(pid, account);
         }
         let (tx, mut rx) = mpsc::channel::<ToWrapper>(8);
-        self.by_pid.lock().await.insert(pid, tx);
+        let connected = Connected { commands: tx, typing: Default::default() };
+        self.by_pid.lock().await.insert(pid, connected);
         self.sessions.set_wrapped(pid, true, &claude_token).await;
         tracing::info!(pid, claude_token = %claude_token, "wrapper connected");
 
@@ -352,14 +428,11 @@ impl Wrappers {
             tracing::warn!(socket, "refused a wrapper's API socket outside the node's directory");
             return None;
         }
-        let Some(api) = self.hub_api.get() else {
+        let Some(api) = &self.hub else {
             tracing::warn!(claude_token = %name, "no hub to relay a wrapped session's API requests");
             return None;
         };
-        let upstream = crate::claude_api::Upstream::Hub {
-            api: api.clone(),
-            name: name.to_string(),
-        };
+        let upstream = crate::claude_api::Upstream::Hub { api: api.clone(), name: name.to_string() };
         match crate::claude_api::Proxy::start(path, upstream) {
             Ok(p) => Some(p),
             Err(e) => {
@@ -371,9 +444,7 @@ impl Wrappers {
 
     async fn keystroke(&self, pid: u32) {
         if let Some(session_id) = self.sessions.session_for_pid(pid).await {
-            self.pending
-                .release_session(&session_id, ReleaseReason::Keystroke)
-                .await;
+            self.pending.release_session(&session_id, ReleaseReason::Keystroke).await;
         }
     }
 
@@ -404,32 +475,122 @@ impl Wrappers {
         Ok(())
     }
 
-    /// Sends an interrupt or a kill to the wrapper of a session.
-    pub async fn command(&self, session_id: &str, cmd: ToWrapper) -> Result<(), String> {
+    /// The dialog that waits at a session's terminal: a request this node holds, or what the harness
+    /// lists. One just answered stands there for up to 50 ms more, and is looked at again.
+    pub async fn dialog(&self, session_id: &str) -> Option<Dialog> {
+        for _ in 0..DIALOG_LOOKS {
+            if self.pending.holds(session_id).await {
+                return Some(Dialog::Call);
+            }
+            self.sessions.dialog(session_id).await?;
+            tokio::time::sleep(DIALOG_LOOK).await;
+        }
+        self.sessions.dialog(session_id).await
+    }
+
+    /// Whether the dialog that waits is a question's, of which the node holds no request.
+    pub async fn asks(&self, session_id: &str) -> bool {
+        for _ in 0..DIALOG_LOOKS {
+            if let Some(dialog) = self.sessions.dialog(session_id).await {
+                return dialog == Dialog::Question && !self.pending.holds(session_id).await;
+            }
+            // Between two of its questions, perhaps.
+            tokio::time::sleep(DIALOG_LOOK).await;
+        }
+        false
+    }
+
+    /// Whether a question of the session was answered just now, though not by keys.
+    pub fn just_answered(&self, session_id: &str) -> bool {
+        self.pending.just_answered(session_id)
+    }
+
+    async fn connected(&self, session_id: &str) -> Result<Connected, String> {
         let pid = self.sessions.pid(session_id).await.unwrap_or(0);
-        let tx = self.by_pid.lock().await.get(&pid).cloned();
-        let Some(tx) = tx else {
-            return Err("this session is not under the saarthi wrapper".into());
+        let connected = self.by_pid.lock().await.get(&pid).cloned();
+        connected.ok_or_else(|| "this session is not under the saarthi wrapper".into())
+    }
+
+    /// The next turn at typing at a session's terminal, if it comes by `by`.
+    pub async fn turn(&self, session_id: &str, by: Instant) -> Result<Turn, String> {
+        let Connected { commands, typing } = self.connected(session_id).await?;
+        let turn = async {
+            let turn = Turn { session: session_id.into(), commands, typing: typing.lock_owned().await };
+            turn.typed().await;
+            turn
         };
-        let kind = match &cmd {
-            ToWrapper::Interrupt { .. } => Some("interrupted"),
-            // A typed prompt shows in the transcript as the person's turn.
-            ToWrapper::Prompt { .. } => None,
-            // The next hook reports the mode it reached.
-            ToWrapper::Keys { .. } => None,
-            ToWrapper::Account { .. } => None,
-            ToWrapper::Kill => Some("killed"),
+        let turn = tokio::time::timeout_at(by, turn).await;
+        turn.map_err(|_| "something else is still being typed at its terminal: nothing was typed".into())
+    }
+
+    /// Hands `what` to the wrapper to type, once it has typed what it was given before.
+    pub async fn type_in(&self, turn: &mut Turn, what: ToWrapper) -> Result<(), String> {
+        turn.typed().await;
+        let harness = self.sessions.harness_of(&turn.session).await;
+        let takes = takes(&what, &*harness);
+        self.hand(&turn.session, &turn.commands, what).await?;
+        turn.typing.until = Some(Instant::now() + takes);
+        Ok(())
+    }
+
+    /// Sends a command to the wrapper of a session; one it types for has its turn.
+    pub async fn command(&self, session_id: &str, cmd: ToWrapper) -> Result<(), String> {
+        if matches!(cmd, ToWrapper::Kill | ToWrapper::Account { .. }) {
+            let commands = self.connected(session_id).await?.commands;
+            return self.hand(session_id, &commands, cmd).await;
+        }
+        let mut turn = self.turn(session_id, Instant::now() + TURN_WAIT).await?;
+        self.type_in(&mut turn, cmd).await
+    }
+
+    /// Kills the program of a wrapped session, as its wrapper would, and waits until it is gone. Not
+    /// through the wrapper: one whose terminal takes nothing never comes to it.
+    pub async fn kill(&self, session_id: &str) -> Result<(), String> {
+        self.connected(session_id).await?;
+        let pid = self.sessions.pid(session_id).await.unwrap_or(0);
+        let signal = |signal| {
+            let pid = libc::pid_t::try_from(pid).ok().filter(|p| *p > 0);
+            // SAFETY: a plain syscall on the pid of a program whose wrapper, its parent, is connected.
+            pid.is_some_and(|pid| unsafe { libc::kill(pid, signal) } == 0)
         };
-        tx.send(cmd)
-            .await
-            .map_err(|_| "the session's wrapper went away".to_string())?;
-        let Some(kind) = kind else {
+        let ends = async |within| {
+            let gone = async {
+                // Its wrapper goes with it, and the pid is nobody else's until then.
+                while self.by_pid.lock().await.contains_key(&pid) && signal(0) {
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+            };
+            tokio::time::timeout(within, gone).await.is_ok()
+        };
+        // Said before it is done: what the program says as it goes is of a killed session.
+        let killed = Mark::Soon { reason: Reason::Killed, reply: None };
+        self.sessions.tell(session_id, vec![Body::Mark(killed)], Read::After).await;
+        signal(libc::SIGTERM);
+        if ends(KILL_GRACE).await || (signal(libc::SIGKILL) && ends(KILLED_WAIT).await) {
+            return Ok(());
+        }
+        Err(format!("pid {pid} was killed and is still there"))
+    }
+
+    async fn hand(&self, session_id: &str, tx: &mpsc::Sender<ToWrapper>, cmd: ToWrapper) -> Result<(), String> {
+        let ends = match &cmd {
+            ToWrapper::Interrupt { .. } => Some(Reason::Interrupted),
+            ToWrapper::Kill => Some(Reason::Killed),
+            // A typed prompt shows in the transcript as the person's turn, and the next hook reports the
+            // mode that keys reached.
+            ToWrapper::Prompt { .. } | ToWrapper::Keys { .. } | ToWrapper::Account { .. } => None,
+        };
+        match tokio::time::timeout(HAND_WAIT, tx.send(cmd)).await {
+            Ok(Ok(())) => {}
+            Ok(Err(_)) => return Err("the session's wrapper went away".into()),
+            Err(_) => return Err("its terminal takes nothing that is typed there".into()),
+        }
+        let Some(reason) = ends else {
             return Ok(());
         };
-        // No Stop hook fires for an interrupted turn (EXP-0003), so the daemon records it.
-        self.outbox
-            .event(session_id, EventSource::Daemon, kind, "{}".into())
-            .await;
+        // No Stop hook fires for either (EXP-20261016-rq1403): its lines may say more of the turn's end,
+        // or nothing.
+        self.sessions.tell(session_id, vec![Body::Mark(Mark::Soon { reason, reply: None })], Read::After).await;
         Ok(())
     }
 }
@@ -437,8 +598,8 @@ impl Wrappers {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::outbox::Outbox;
     use crate::registry::Record;
-    use std::time::Duration;
 
     /// A switch outlives a restart of the node: a wrapper that says the account it was moved
     /// from at its hello is put back on the one it was moved to; one started again under a
@@ -447,12 +608,17 @@ mod tests {
     async fn an_account_switch_is_kept_across_a_restart_of_the_node() {
         let dir = tempfile::tempdir().unwrap();
         let (outbox, _rx) = Outbox::new(16);
-        let sessions = Arc::new(Sessions::new(dir.path().join(".claude"), outbox.clone(), Duration::from_millis(50), Vec::new()));
+        let sessions =
+            Arc::new(Sessions::new(dir.path().join(".claude"), outbox.clone(), Duration::from_millis(50), Vec::new()));
         let pending = Pending::new(outbox.clone());
         let me = std::process::id();
         let file = dir.path().join("switched.json");
-        std::fs::write(&file, serde_json::json!({ me.to_string(): ["bodygram", "mrclmb"], "999999": ["a", "b"] }).to_string()).unwrap();
-        let w = Wrappers::new(sessions, pending, outbox);
+        std::fs::write(
+            &file,
+            serde_json::json!({ me.to_string(): ["bodygram", "mrclmb"], "999999": ["a", "b"] }).to_string(),
+        )
+        .unwrap();
+        let w = Wrappers::new(sessions, pending, None);
         w.remember_switches_in(file.clone()).await;
         assert_eq!(w.switched.lock().await.len(), 1, "a gone program's switch is dropped");
         assert_eq!(w.after_switch(me, "bodygram").await, "mrclmb", "an old wrapper says its first account");
@@ -504,24 +670,15 @@ mod tests {
         })
         .unwrap();
         assert_eq!(hello, r#"{"type":"hello","pid":7}"#);
-        let named = FromWrapper::Hello {
-            pid: 7,
-            claude_token: "work".into(),
-            api_socket: "/run/s.sock".into(),
-        };
+        let named = FromWrapper::Hello { pid: 7, claude_token: "work".into(), api_socket: "/run/s.sock".into() };
         assert_eq!(
             serde_json::to_string(&named).unwrap(),
             r#"{"type":"hello","pid":7,"claude_token":"work","api_socket":"/run/s.sock"}"#
         );
         let ask = serde_json::to_string(&FromWrapper::ClaudeToken { name: None }).unwrap();
         assert_eq!(ask, r#"{"type":"claude_token","name":null}"#);
-        let interrupt = ToWrapper::Interrupt {
-            then_prompt: Some("go on".into()),
-        };
-        assert_eq!(
-            serde_json::to_string(&interrupt).unwrap(),
-            r#"{"type":"interrupt","then_prompt":"go on"}"#
-        );
+        let interrupt = ToWrapper::Interrupt { then_prompt: Some("go on".into()) };
+        assert_eq!(serde_json::to_string(&interrupt).unwrap(), r#"{"type":"interrupt","then_prompt":"go on"}"#);
         let typed = ToWrapper::Prompt { text: "hello".into() };
         assert_eq!(serde_json::to_string(&typed).unwrap(), r#"{"type":"prompt","text":"hello"}"#);
     }
@@ -530,14 +687,10 @@ mod tests {
     async fn a_wrapper_gets_commands_and_its_keystrokes_release_holds() {
         let dir = tempfile::tempdir().unwrap();
         let (outbox, _rx) = Outbox::new(256);
-        let sessions = Arc::new(Sessions::new(
-            dir.path().to_path_buf(),
-            outbox.clone(),
-            Duration::from_millis(10),
-            Vec::new(),
-        ));
+        let sessions =
+            Arc::new(Sessions::new(dir.path().to_path_buf(), outbox.clone(), Duration::from_millis(10), Vec::new()));
         let pending = Pending::new(outbox.clone());
-        let wrappers = Wrappers::new(sessions.clone(), pending.clone(), outbox);
+        let wrappers = Wrappers::new(sessions.clone(), pending.clone(), None);
         let socket = dir.path().join("w/node.sock");
         tokio::spawn(wrappers.clone().serve(Wrappers::bind(&socket).unwrap()));
 
@@ -552,18 +705,12 @@ mod tests {
             profile: String::new(),
         };
         sessions.apply_registry(&[record]).await;
-        assert!(
-            wrappers.command("s1", ToWrapper::Kill).await.is_err(),
-            "not wrapped yet"
-        );
+        assert!(wrappers.command("s1", ToWrapper::Kill).await.is_err(), "not wrapped yet");
 
         let stream = UnixStream::connect(&socket).await.unwrap();
         let (read, mut write) = stream.into_split();
         let mut from_daemon = BufReader::new(read).lines();
-        write
-            .write_all(b"{\"type\":\"hello\",\"pid\":4242}\n")
-            .await
-            .unwrap();
+        write.write_all(b"{\"type\":\"hello\",\"pid\":4242}\n").await.unwrap();
         while !sessions.is_wrapped("s1").await {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
@@ -574,19 +721,16 @@ mod tests {
         assert_eq!(serde_json::from_str::<ToWrapper>(&line).unwrap(), interrupt);
 
         // A request held for the session is released by a keystroke at its terminal.
-        let input = serde_json::json!({"session_id": "s1", "tool_name": "Bash", "tool_input": {}});
+        let gate = saarthi_harness::Gate { tool: "Bash".into(), ..Default::default() };
         let hold = {
             let pending = pending.clone();
-            tokio::spawn(async move { pending.hold(&input, Duration::from_secs(30), true).await })
+            tokio::spawn(async move { pending.hold("s1", &gate, Duration::from_secs(30), true).await })
         };
         while pending.snapshot().await.is_empty() {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
-        write
-            .write_all(b"{\"type\":\"keystroke\"}\n")
-            .await
-            .unwrap();
-        assert_eq!(hold.await.unwrap(), serde_json::json!({}));
+        write.write_all(b"{\"type\":\"keystroke\"}\n").await.unwrap();
+        assert_eq!(hold.await.unwrap(), saarthi_harness::Decision::Leave);
 
         drop(write);
         drop(from_daemon);

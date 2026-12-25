@@ -13,6 +13,7 @@
 - [A node](setup/node.md)
 - [The Android app](setup/app.md)
 - [Notifications](setup/notifications.md)
+- [Moving a hub to the new record](setup/new-record.md)
 
 # Using saarthi
 
@@ -40,6 +41,5 @@
 
 # Design
 
-- [Architecture](design/architecture.md)
 - [Decision records](design/decisions/README.md)
 <!-- ADRS -->

@@ -67,9 +67,9 @@ session, and the terminal's dialog takes over.
   The app and `saarthi ctl` say so.
 - If Claude was working, a prompt waits until the current turn ends.
 
-## Interrupt and Kill are missing
+## Interrupt is missing
 
-They exist only for sessions started with `saarthi run`. When `saarthi run` starts, it says
+It exists only for sessions started with `saarthi run` or from a client. When `saarthi run` starts, it says
 `no node daemon at …` if it could not reach the daemon; that session cannot be steered.
 Check that the daemon is running and that both use the same `--wrapper-socket`, if you
 set one.

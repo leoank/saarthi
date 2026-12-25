@@ -1,6 +1,6 @@
 //! `saarthi run`: Claude Code under a PTY this process owns, mirrored to the terminal it was
 //! started from, so the daemon can interrupt or kill the session and learns when a person
-//! types at it (EXP-0003). The wrapper never reads meaning from the terminal output; hooks
+//! types at it (EXP-20261016-rq1403). The wrapper never reads meaning from the terminal output; hooks
 //! and the transcript stay the only sources of truth.
 //!
 //! Plain threads rather than async: every stream here is a blocking file descriptor.
@@ -13,17 +13,11 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use portable_pty::{CommandBuilder, PtySize, native_pty_system};
+use saarthi_harness::claude::Claude;
+use saarthi_harness::{Harness, Intent, Step, Terminal, View};
 
-use crate::wrapper::{FromWrapper, ToWrapper, TokenReply};
+use crate::wrapper::{BEFORE_ENTER, BETWEEN_KEYS, FromWrapper, MOST_TIMES, ToWrapper, TokenReply};
 
-/// The interrupt sequence that EXP-0003 found to work: Escape stops the turn, Claude Code
-/// then refills the input box with the interrupted prompt, Ctrl-U empties it, and a
-/// follow-up prompt is typed and submitted. The pauses let the TUI settle between steps.
-const AFTER_ESCAPE: Duration = Duration::from_secs(2);
-const AFTER_CLEAR: Duration = Duration::from_secs(1);
-const BEFORE_ENTER: Duration = Duration::from_secs(1);
-/// Between keys typed in a row, so Claude Code redraws after each.
-const BETWEEN_KEYS: Duration = Duration::from_millis(400);
 /// Keystroke notices are rate-limited; one per burst of typing is enough.
 const KEYSTROKE_EVERY: Duration = Duration::from_millis(250);
 /// How long a killed process gets between SIGTERM and SIGKILL.
@@ -78,8 +72,7 @@ pub fn account_token(socket: &std::path::Path, account: &Account) -> Result<Opti
         Account::Named(name) => Some(name.clone()),
     };
     let asked = (|| -> Result<TokenReply> {
-        let mut s = UnixStream::connect(socket)
-            .with_context(|| format!("no node daemon at {}", socket.display()))?;
+        let mut s = UnixStream::connect(socket).with_context(|| format!("no node daemon at {}", socket.display()))?;
         s.set_read_timeout(Some(TOKEN_WAIT))?;
         send(&mut s, &FromWrapper::ClaudeToken { name: name.clone() })?;
         let mut line = String::new();
@@ -87,7 +80,9 @@ pub fn account_token(socket: &std::path::Path, account: &Account) -> Result<Opti
         serde_json::from_str(&line).context("the node daemon's answer")
     })();
     let failed = match asked {
-        Ok(TokenReply { name, socket: Some(api), error: None, model }) => return Ok(Some(HubAccount { name, api, model })),
+        Ok(TokenReply { name, socket: Some(api), error: None, model }) => {
+            return Ok(Some(HubAccount { name, api, model }));
+        }
         Ok(TokenReply { error: None, .. }) if name.is_none() => return Ok(None),
         Ok(TokenReply { error: Some(e), .. }) => e,
         Ok(_) => "the hub sent no token".to_string(),
@@ -96,7 +91,9 @@ pub fn account_token(socket: &std::path::Path, account: &Account) -> Result<Opti
     match name {
         Some(name) => anyhow::bail!("no Claude token {name}: {failed}"),
         None => {
-            eprintln!("saarthi run: the node's default Claude account could not be had ({failed}); running under this machine's own login");
+            eprintln!(
+                "saarthi run: the node's default Claude account could not be had ({failed}); running under this machine's own login"
+            );
             Ok(None)
         }
     }
@@ -116,20 +113,20 @@ pub fn run(opts: Options) -> Result<i32> {
         anyhow::bail!("executing {}: {err}", opts.command);
     }
     let account = account_token(&opts.socket, &opts.account)?;
-    let pty = native_pty_system()
-        .openpty(terminal_size())
-        .context("opening a PTY")?;
+    let pty = native_pty_system().openpty(terminal_size()).context("opening a PTY")?;
     let mut cmd = CommandBuilder::new(&opts.command);
-    if account.is_some() && wants_auto(&opts.command, &opts.args) {
-        // The dummy cannot read the account's default mode ([[EXP-20261114-d82rcz]]).
-        cmd.args(["--permission-mode", "auto"]);
+    let env = |name: &str| std::env::var(name).ok();
+    let launch = account.as_ref().map(|a| Claude.launch(&opts.args, &a.model, &env)).unwrap_or_default();
+    let program = std::path::Path::new(&opts.command).file_name().and_then(|n| n.to_str());
+    if program.is_some_and(|p| Claude.programs().contains(&p)) {
+        cmd.args(&launch.args);
     }
     cmd.args(&opts.args);
     cmd.cwd(std::env::current_dir()?);
     // A session started from inside another must not be taken for its child.
     for (name, _) in std::env::vars_os() {
         let name = name.to_string_lossy();
-        if name.starts_with("CLAUDE") || name == "AI_AGENT" {
+        if Claude.marks_child(&name) {
             cmd.env_remove(name.as_ref());
         }
     }
@@ -138,37 +135,30 @@ pub fn run(opts: Options) -> Result<i32> {
     // hub, which adds the token (ADR-0051).
     let (token_name, api_socket) = match &account {
         Some(HubAccount { name, api, model }) => {
-            for (k, v) in crate::claude_api::env(std::path::Path::new(api)) {
+            for (k, v) in Claude.api_env(std::path::Path::new(api)) {
                 cmd.env(k, v);
             }
-            // The account's model, which Claude Code cannot read under the dummy (ADR-0079,
-            // EXP-20261124-gfp268): beneath `--model` and `/model`, and not over a model
-            // this environment already names.
-            let model = (!model.is_empty() && std::env::var_os("ANTHROPIC_MODEL").is_none()).then_some(model);
-            if let Some(model) = model {
-                cmd.env("ANTHROPIC_MODEL", model);
+            for (k, v) in &launch.env {
+                cmd.env(k, v);
             }
-            match model {
-                Some(model) => eprintln!("saarthi run: Claude account {name}, model {model}\r"),
-                None => eprintln!("saarthi run: Claude account {name}\r"),
+            match launch.env.is_empty() {
+                false => eprintln!("saarthi run: Claude account {name}, model {model}\r"),
+                true => eprintln!("saarthi run: Claude account {name}\r"),
             }
-            if let Some(home) = std::env::var_os("HOME") {
-                skip_first_run(&PathBuf::from(home).join(".claude.json"));
+            if let (Some(home), Some(edit)) = (std::env::var_os("HOME"), Claude.set_up()) {
+                edit_file(&PathBuf::from(home).join(edit.file), edit.edited);
             }
             (name.clone(), api.clone())
         }
         None => {
-            for name in crate::claude_api::inherited() {
+            for name in Claude.proxied(&env) {
                 cmd.env_remove(name);
             }
             (String::new(), String::new())
         }
     };
     cmd.env("SAARTHI_RUN", "1");
-    let mut child = pty
-        .slave
-        .spawn_command(cmd)
-        .with_context(|| format!("starting {}", opts.command))?;
+    let mut child = pty.slave.spawn_command(cmd).with_context(|| format!("starting {}", opts.command))?;
     drop(pty.slave);
     let pid = child.process_id().context("the child has no pid")?;
     let writer: Writer = Arc::new(Mutex::new(pty.master.take_writer()?));
@@ -241,44 +231,34 @@ pub fn run(opts: Options) -> Result<i32> {
     Ok(status.exit_code() as i32)
 }
 
+/// Changes a file, or makes it. A failure is only reported: the program then asks what it asks.
+fn edit_file(file: &std::path::Path, edited: fn(&str) -> Option<String>) {
+    // A link (one a configuration manager keeps) is not replaced by a file.
+    if std::fs::symlink_metadata(file).is_ok_and(|m| m.file_type().is_symlink()) {
+        return;
+    }
+    let now = match std::fs::read_to_string(file) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(_) => return,
+    };
+    let Some(text) = edited(&now) else { return };
+    let write = || -> std::io::Result<()> {
+        use std::os::unix::fs::OpenOptionsExt;
+        let tmp = file.with_extension("json.saarthi");
+        let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&tmp)?;
+        f.write_all(text.as_bytes())?;
+        std::fs::rename(&tmp, file)
+    };
+    if let Err(e) = write() {
+        eprintln!("saarthi run: could not mark the first-run setup done in {}: {e}\r", file.display());
+    }
+}
+
 /// Says hello to the daemon and follows its commands for as long as the process runs:
 /// when the daemon goes away (a restart, an upgrade) the wrapper says hello again to the
 /// next one, which otherwise would take the session for one started by hand. Without a
 /// daemon the session runs anyway, unreachable until one appears.
-/// Marks Claude Code's first-run setup done in `.claude.json` (creating it if need be), as
-/// it is not on a machine whose home was wiped: interactive claude otherwise asks for a
-/// theme and then how to sign in, though the account's token is in its environment.
-/// Headless sessions never ask. A failure is only reported: claude then asks as before.
-fn skip_first_run(config: &std::path::Path) {
-    // A link (one a configuration manager keeps) is not replaced by a file.
-    if std::fs::symlink_metadata(config).is_ok_and(|m| m.file_type().is_symlink()) {
-        return;
-    }
-    let mut doc: serde_json::Value = match std::fs::read(config) {
-        Ok(bytes) => match serde_json::from_slice(&bytes) {
-            Ok(v) => v,
-            Err(_) => return, // not ours to repair
-        },
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => serde_json::json!({}),
-        Err(_) => return,
-    };
-    let Some(obj) = doc.as_object_mut() else { return };
-    if obj.get("hasCompletedOnboarding") == Some(&serde_json::Value::Bool(true)) {
-        return;
-    }
-    obj.insert("hasCompletedOnboarding".into(), true.into());
-    let write = || -> std::io::Result<()> {
-        use std::os::unix::fs::OpenOptionsExt;
-        let tmp = config.with_extension("json.saarthi");
-        let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&tmp)?;
-        f.write_all(serde_json::to_string_pretty(&doc)?.as_bytes())?;
-        std::fs::rename(&tmp, config)
-    };
-    if let Err(e) = write() {
-        eprintln!("saarthi run: could not mark Claude Code's first-run setup done in {}: {e}\r", config.display());
-    }
-}
-
 fn follow_daemon(
     socket: &std::path::Path,
     pid: u32,
@@ -320,19 +300,6 @@ fn follow_daemon(
     }
 }
 
-/// Whether `saarthi run` adds `--permission-mode auto` before the program's arguments: when
-/// the program is Claude Code and the arguments choose no permission mode of their own.
-pub fn wants_auto(command: &str, args: &[String]) -> bool {
-    let program = std::path::Path::new(command).file_name().and_then(|n| n.to_str());
-    program == Some("claude")
-        && !args.iter().any(|a| {
-            a == "--permission-mode"
-                || a.starts_with("--permission-mode=")
-                || a == "--dangerously-skip-permissions"
-                || a == "--allow-dangerously-skip-permissions"
-        })
-}
-
 fn send(stream: &mut UnixStream, msg: &FromWrapper) -> std::io::Result<()> {
     let mut line = serde_json::to_string(msg)?;
     line.push('\n');
@@ -345,34 +312,12 @@ fn follow_commands(stream: UnixStream, writer: &Writer, pid: u32, claude_token: 
         let Ok(line) = line else { return };
         match serde_json::from_str::<ToWrapper>(&line) {
             Ok(ToWrapper::Interrupt { then_prompt }) => {
-                let type_ = |bytes: &[u8]| {
-                    let mut w = writer.lock().unwrap();
-                    let _ = w.write_all(bytes).and_then(|()| w.flush());
-                };
-                type_(b"\x1b");
-                std::thread::sleep(AFTER_ESCAPE);
-                type_(b"\x15");
-                if let Some(text) = then_prompt.filter(|t| !t.is_empty()) {
-                    std::thread::sleep(AFTER_CLEAR);
-                    type_(text.as_bytes());
-                    std::thread::sleep(BEFORE_ENTER);
-                    type_(b"\r");
-                }
+                let intent = Intent::Interrupt { then: then_prompt.as_deref() };
+                let keys = Claude.keys(intent, &View::default());
+                keys.into_iter().flat_map(|k| k.steps).for_each(|step| type_step(step, writer));
             }
-            Ok(ToWrapper::Prompt { text }) => {
-                let mut w = writer.lock().unwrap();
-                let _ = w.write_all(text.as_bytes()).and_then(|()| w.flush());
-                std::thread::sleep(BEFORE_ENTER);
-                let _ = w.write_all(b"\r").and_then(|()| w.flush());
-            }
-            Ok(ToWrapper::Keys { keys, times }) => {
-                for _ in 0..times.min(8) {
-                    let mut w = writer.lock().unwrap();
-                    let _ = w.write_all(keys.as_bytes()).and_then(|()| w.flush());
-                    drop(w);
-                    std::thread::sleep(BETWEEN_KEYS);
-                }
-            }
+            Ok(ToWrapper::Prompt { text }) => type_step(Step::Submit(text), writer),
+            Ok(ToWrapper::Keys { keys, times }) => type_step(Step::Press { keys, times }, writer),
             Ok(ToWrapper::Account { name }) => *claude_token.lock().unwrap() = name,
             Ok(ToWrapper::Kill) => {
                 let pid = pid as libc::pid_t;
@@ -386,6 +331,28 @@ fn follow_commands(stream: UnixStream, writer: &Writer, pid: u32, claude_token: 
             }
             Err(_) => {}
         }
+    }
+}
+
+/// Types one step, the person's own typing kept out of a prompt until its Enter.
+fn type_step(step: Step, writer: &Writer) {
+    let put = |w: &mut Box<dyn Write + Send>, bytes: &[u8]| {
+        let _ = w.write_all(bytes).and_then(|()| w.flush());
+    };
+    match step {
+        Step::Submit(text) => {
+            let mut w = writer.lock().unwrap();
+            put(&mut w, text.as_bytes());
+            std::thread::sleep(BEFORE_ENTER);
+            put(&mut w, b"\r");
+        }
+        Step::Press { keys, times } => {
+            for _ in 0..times.min(MOST_TIMES) {
+                put(&mut writer.lock().unwrap(), keys.as_bytes());
+                std::thread::sleep(BETWEEN_KEYS);
+            }
+        }
+        Step::Pause(d) => std::thread::sleep(d),
     }
 }
 
@@ -424,17 +391,10 @@ pub fn is_human(input: &[u8]) -> bool {
             // OSC, DCS, APC and PM strings run to BEL or ESC \ and are always replies.
             b']' | b'P' | b'_' | b'^' => {
                 let mut j = i + 2;
-                while j < input.len()
-                    && input[j] != 0x07
-                    && !(input[j] == 0x1b && input.get(j + 1) == Some(&b'\\'))
-                {
+                while j < input.len() && input[j] != 0x07 && !(input[j] == 0x1b && input.get(j + 1) == Some(&b'\\')) {
                     j += 1;
                 }
-                i = if input.get(j) == Some(&0x07) {
-                    j + 1
-                } else {
-                    j + 2
-                };
+                i = if input.get(j) == Some(&0x07) { j + 1 } else { j + 2 };
             }
             _ => return true, // Alt with a key
         }
@@ -446,12 +406,7 @@ fn terminal_size() -> PtySize {
     let mut ws: libc::winsize = unsafe { std::mem::zeroed() };
     let ok = unsafe { libc::ioctl(libc::STDOUT_FILENO, libc::TIOCGWINSZ, &mut ws) } == 0;
     if ok && ws.ws_row > 0 && ws.ws_col > 0 {
-        PtySize {
-            rows: ws.ws_row,
-            cols: ws.ws_col,
-            pixel_width: ws.ws_xpixel,
-            pixel_height: ws.ws_ypixel,
-        }
+        PtySize { rows: ws.ws_row, cols: ws.ws_col, pixel_width: ws.ws_xpixel, pixel_height: ws.ws_ypixel }
     } else {
         PtySize::default()
     }
@@ -486,33 +441,19 @@ impl Drop for RawMode {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_human, skip_first_run, wants_auto};
+    use super::{edit_file, is_human};
 
     #[test]
-    fn first_run_setup_is_marked_done_and_the_rest_kept() {
+    fn a_file_is_edited_or_made_and_a_link_left_alone() {
         let dir = tempfile::tempdir().unwrap();
-        let config = dir.path().join(".claude.json");
-        let read = || serde_json::from_slice::<serde_json::Value>(&std::fs::read(&config).unwrap()).unwrap();
-        skip_first_run(&config);
-        assert_eq!(read(), serde_json::json!({"hasCompletedOnboarding": true}));
-        std::fs::write(&config, r#"{"projects": {"/w": {}}, "hasCompletedOnboarding": false}"#).unwrap();
-        skip_first_run(&config);
-        assert_eq!(read(), serde_json::json!({"projects": {"/w": {}}, "hasCompletedOnboarding": true}));
-        // A file claude would not read either is left alone.
-        std::fs::write(&config, "not json").unwrap();
-        skip_first_run(&config);
-        assert_eq!(std::fs::read_to_string(&config).unwrap(), "not json");
-    }
-
-    #[test]
-    fn claude_starts_in_auto_unless_its_arguments_choose_a_mode() {
-        let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        assert!(wants_auto("claude", &[]));
-        assert!(wants_auto("/nix/store/x/bin/claude", &args(&["--resume", "abc"])));
-        assert!(!wants_auto("claude", &args(&["--permission-mode", "plan"])));
-        assert!(!wants_auto("claude", &args(&["--permission-mode=plan"])));
-        assert!(!wants_auto("claude", &args(&["--dangerously-skip-permissions"])));
-        assert!(!wants_auto("sh", &[]));
+        let (file, link) = (dir.path().join("a.json"), dir.path().join("b.json"));
+        let read = || std::fs::read_to_string(&file).unwrap();
+        edit_file(&file, |now| Some(format!("{now}x")));
+        edit_file(&file, |now| Some(format!("{now}y")));
+        edit_file(&file, |_| None);
+        std::os::unix::fs::symlink(&file, &link).unwrap();
+        edit_file(&link, |_| Some("z".into()));
+        assert_eq!(read(), "xy");
     }
 
     #[test]

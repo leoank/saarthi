@@ -90,7 +90,9 @@ impl Inner {
     fn echo(&mut self, items: &[Item]) -> bool {
         let mut any = false;
         for item in items.iter().filter(|i| i.role == Role::User) {
-            if let Some(k) = self.sending.iter().position(|s| s.text == item.text || s.photos > 0 && item.text.starts_with(&s.text)) {
+            if let Some(k) =
+                self.sending.iter().position(|s| s.text == item.text || s.photos > 0 && item.text.starts_with(&s.text))
+            {
                 self.sending.remove(k);
                 self.delivered.push(item.text.clone());
                 any = true;
@@ -432,7 +434,16 @@ mod tests {
     use super::*;
 
     fn item(seq: u64, role: Role, text: &str) -> Item {
-        Item { seq, time_ms: seq as i64, role, tool: String::new(), text: text.into(), detail: Some("d".into()), diff: None, error: false }
+        Item {
+            seq,
+            time_ms: seq as i64,
+            role,
+            tool: String::new(),
+            text: text.into(),
+            detail: Some("d".into()),
+            diff: None,
+            error: false,
+        }
     }
 
     struct Quiet;
@@ -449,7 +460,17 @@ mod tests {
     /// used after it; a session opened mid-turn knows the time, not the tokens.
     #[test]
     fn a_turn_runs_from_its_prompt_and_counts_the_tokens_after_it() {
-        let totals = |out: u64| vec![ModelTotals { model: "m".into(), messages: 1, input_tokens: 0, output_tokens: out, cache_read_tokens: 0, cache_write_tokens: 0, cost_usd: 0.0 }];
+        let totals = |out: u64| {
+            vec![ModelTotals {
+                model: "m".into(),
+                messages: 1,
+                input_tokens: 0,
+                output_tokens: out,
+                cache_read_tokens: 0,
+                cache_write_tokens: 0,
+                cost_usd: 0.0,
+            }]
+        };
         let s = OpenedSession::new("n".into(), "s".into(), false, None);
         let feed = Feed { inner: s.inner.clone(), listener: Arc::new(Quiet) };
         feed.on_usage(totals(500));
@@ -477,7 +498,15 @@ mod tests {
         feed.on_items(vec![item(7, Role::User, "see this /tmp/p.jpg")], 7);
         s.apply();
         assert!(s.sending().is_empty());
-        feed.on_usage(vec![ModelTotals { model: "m".into(), messages: 1, input_tokens: 2, output_tokens: 3, cache_read_tokens: 4, cache_write_tokens: 5, cost_usd: 0.5 }]);
+        feed.on_usage(vec![ModelTotals {
+            model: "m".into(),
+            messages: 1,
+            input_tokens: 2,
+            output_tokens: 3,
+            cache_read_tokens: 4,
+            cache_write_tokens: 5,
+            cost_usd: 0.5,
+        }]);
         s.save().unwrap();
         // a reopen has the items, the usage and where to resume
         let again = OpenedSession::new("n".into(), "s".into(), false, Some(path.clone()));

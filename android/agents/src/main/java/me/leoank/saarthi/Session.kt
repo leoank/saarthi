@@ -324,8 +324,8 @@ fun SessionScreen(
                                     text = { Text("Copy session id") },
                                     onClick = {
                                         menu = false
-                                        clipboard.setText(AnnotatedString(s.id))
-                                        model.conn.say("Session id copied: ${s.id}")
+                                        clipboard.setText(AnnotatedString(s.harnessSession))
+                                        model.conn.say("Session id copied: ${s.harnessSession}")
                                     },
                                 )
                                 if ((s.wrapped || s.spawned) && !ended) {

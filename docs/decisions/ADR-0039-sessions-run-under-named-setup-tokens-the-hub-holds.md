@@ -1,7 +1,8 @@
 # ADR-0039: Sessions run under named `claude setup-token` tokens the hub holds, not leased slots
 
-Status: accepted
+Status: accepted; amended by ADR-0051, ADR-0079 and ADR-0082
 Date: 2026-11-10
+Supersedes: ADR-0018
 
 ## Context
 ADR-0018 made an account a set of slots, each one OAuth login, leased to one node at a

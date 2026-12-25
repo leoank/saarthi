@@ -10,6 +10,7 @@ crate-type = ["lib", "cdylib"]
 
 [dependencies]
 saarthi-client = { path = "../client" }
+saarthi-harness = { path = "../harness" }
 saarthi-proto = { path = "../proto" }
 saarthi-tailnet = { path = "../tailnet" }
 regex = "1.13.1"

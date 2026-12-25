@@ -10,10 +10,12 @@ use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use saarthi_node::control::Controls;
 use saarthi_node::outbox::Outbox;
 use saarthi_node::pending::Pending;
 use saarthi_node::registry::Record;
 use saarthi_node::sessions::Sessions;
+use saarthi_node::spawner::{Contained, Spawner};
 use saarthi_node::wrapper::{ToWrapper, Wrappers};
 
 async fn until(what: &str, mut done: impl AsyncFnMut() -> bool) {
@@ -28,14 +30,10 @@ async fn until(what: &str, mut done: impl AsyncFnMut() -> bool) {
 async fn the_wrapper_types_interrupts_reports_keystrokes_and_kills() {
     let dir = tempfile::tempdir().unwrap();
     let (outbox, _rx) = Outbox::new(1024);
-    let sessions = Arc::new(Sessions::new(
-        dir.path().to_path_buf(),
-        outbox.clone(),
-        Duration::from_millis(10),
-            Vec::new(),
-        ));
+    let sessions =
+        Arc::new(Sessions::new(dir.path().to_path_buf(), outbox.clone(), Duration::from_millis(10), Vec::new()));
     let pending = Pending::new(outbox.clone());
-    let wrappers = Wrappers::new(sessions.clone(), pending.clone(), outbox);
+    let wrappers = Wrappers::new(sessions.clone(), pending.clone(), None);
     let socket = dir.path().join("w/node.sock");
     tokio::spawn(wrappers.clone().serve(Wrappers::bind(&socket).unwrap()));
 
@@ -55,11 +53,7 @@ async fn the_wrapper_types_interrupts_reports_keystrokes_and_kills() {
         .spawn()
         .unwrap();
 
-    let pid = async || {
-        std::fs::read_to_string(&pid_file)
-            .ok()
-            .and_then(|s| s.trim().parse::<u32>().ok())
-    };
+    let pid = async || std::fs::read_to_string(&pid_file).ok().and_then(|s| s.trim().parse::<u32>().ok());
     until("the program started", async || pid().await.is_some()).await;
     let record = Record {
         pid: pid().await.unwrap(),
@@ -72,64 +66,49 @@ async fn the_wrapper_types_interrupts_reports_keystrokes_and_kills() {
         profile: String::new(),
     };
     sessions.apply_registry(&[record]).await;
-    until("the wrapper said hello", async || {
-        sessions.is_wrapped("s1").await
-    })
-    .await;
+    until("the wrapper said hello", async || sessions.is_wrapped("s1").await).await;
 
     // A person types while a request is held: the key reaches the program and the hold ends.
-    let input = serde_json::json!({"session_id": "s1", "tool_name": "Bash", "tool_input": {}});
+    let gate = saarthi_harness::Gate { tool: "Bash".into(), ..Default::default() };
     let hold = {
         let pending = pending.clone();
-        tokio::spawn(async move { pending.hold(&input, Duration::from_secs(30), true).await })
+        tokio::spawn(async move { pending.hold("s1", &gate, Duration::from_secs(30), true).await })
     };
-    until("the request was held", async || {
-        !pending.snapshot().await.is_empty()
-    })
-    .await;
+    until("the request was held", async || !pending.snapshot().await.is_empty()).await;
     let mut stdin = wrapper.stdin.take().unwrap();
     stdin.write_all(b"x").unwrap();
     stdin.flush().unwrap();
-    assert_eq!(hold.await.unwrap(), serde_json::json!({}));
+    assert_eq!(hold.await.unwrap(), saarthi_harness::Decision::Leave);
 
-    let interrupt = ToWrapper::Interrupt {
-        then_prompt: Some("hi".into()),
-    };
+    let interrupt = ToWrapper::Interrupt { then_prompt: Some("hi".into()) };
     wrappers.command("s1", interrupt).await.unwrap();
-    until("the program got six bytes", async || {
-        std::fs::metadata(&got).is_ok_and(|m| m.len() == 6)
-    })
-    .await;
+    until("the program got six bytes", async || std::fs::metadata(&got).is_ok_and(|m| m.len() == 6)).await;
     assert_eq!(std::fs::read(&got).unwrap(), b"x\x1b\x15hi\r");
 
     wrappers.command("s1", ToWrapper::Kill).await.unwrap();
     let start = Instant::now();
     while wrapper.try_wait().unwrap().is_none() {
-        assert!(
-            start.elapsed() < Duration::from_secs(10),
-            "the wrapper outlived the kill"
-        );
+        assert!(start.elapsed() < Duration::from_secs(10), "the wrapper outlived the kill");
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    until("the wrapper disconnected", async || {
-        !sessions.is_wrapped("s1").await
-    })
-    .await;
+    until("the wrapper disconnected", async || !sessions.is_wrapped("s1").await).await;
     assert!(wrappers.command("s1", ToWrapper::Kill).await.is_err());
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_model_switch_is_typed_confirmed_and_leaves_the_users_default_alone() {
+async fn a_model_switch_is_typed_confirmed_with_no_prompt_among_its_keys_and_leaves_the_users_default_alone() {
     let dir = tempfile::tempdir().unwrap();
     let (outbox, _rx) = Outbox::new(1024);
-    let sessions = Arc::new(Sessions::new(dir.path().to_path_buf(), outbox.clone(), Duration::from_millis(10), Vec::new()));
+    let sessions =
+        Arc::new(Sessions::new(dir.path().to_path_buf(), outbox.clone(), Duration::from_millis(10), Vec::new()));
     let pending = Pending::new(outbox.clone());
-    let wrappers = Wrappers::new(sessions.clone(), pending.clone(), outbox);
+    let wrappers = Wrappers::new(sessions.clone(), pending.clone(), None);
     let socket = dir.path().join("w/node.sock");
     tokio::spawn(wrappers.clone().serve(Wrappers::bind(&socket).unwrap()));
 
-    // `/model claude-opus-5-6` and Enter, an Enter for "Switch model?", `/effort low` and Enter.
-    let want: &[u8] = b"/model claude-opus-5-6\r\r/effort low\r";
+    // `/model claude-opus-5-6` and Enter, an Enter for "Switch model?", `/effort low` and Enter, and only
+    // then the prompt sent as the switch began.
+    let want: &[u8] = b"/model claude-opus-5-6\r\r/effort low\rgo on\r";
     let (pid_file, got) = (dir.path().join("pid"), dir.path().join("got"));
     let script = format!(
         "echo $$ > {pid}; stty raw -echo; dd bs=1 count={n} of={got} 2>/dev/null; exec sleep 60",
@@ -163,12 +142,21 @@ async fn a_model_switch_is_typed_confirmed_and_leaves_the_users_default_alone() 
 
     let settings = dir.path().join("settings.json");
     std::fs::write(&settings, "{\n  \"model\": \"opus\",\n  \"theme\": \"dark\"\n}\n").unwrap();
-    let switch = saarthi_node::link::type_switch(wrappers.clone(), settings.clone(), "s1".into(), "claude-opus-5-6".into(), "low".into());
-    assert_eq!(switch.await, Ok(String::new()));
+    let spawner = Spawner::new("claude".into(), "sh".into(), &[], None, Contained::default(), sessions.clone(), None);
+    let control = Controls { sessions: sessions.clone(), spawner, wrappers: wrappers.clone() };
+    let control = control.of("s1", tokio::time::Instant::now() + Duration::from_secs(9)).await;
+    assert_eq!(control.set_model("claude-opus-5-6", "low").await, Ok(String::new()));
+    let prompt = tokio::spawn(async move { control.prompt("go on").await });
     // What Claude Code saves on the typed commands, "as your default for new sessions".
-    std::fs::write(&settings, "{\n  \"model\": \"claude-opus-5-6\",\n  \"theme\": \"dark\",\n  \"effortLevel\": \"low\"\n}\n").unwrap();
-    until("the program got the switch", async || std::fs::metadata(&got).is_ok_and(|m| m.len() == want.len() as u64)).await;
+    std::fs::write(
+        &settings,
+        "{\n  \"model\": \"claude-opus-5-6\",\n  \"theme\": \"dark\",\n  \"effortLevel\": \"low\"\n}\n",
+    )
+    .unwrap();
+    until("the program got the switch", async || std::fs::metadata(&got).is_ok_and(|m| m.len() == want.len() as u64))
+        .await;
     assert_eq!(std::fs::read(&got).unwrap(), want);
+    assert_eq!(prompt.await.unwrap(), Ok(String::new()));
     until("the defaults were put back", async || {
         std::fs::read_to_string(&settings).unwrap() == "{\n  \"model\": \"opus\",\n  \"theme\": \"dark\"\n}\n"
     })
@@ -207,14 +195,10 @@ async fn a_wrapper_says_hello_again_to_a_restarted_daemon() {
 
     // The new daemon on the same path.
     let (outbox, _rx) = Outbox::new(1024);
-    let sessions = Arc::new(Sessions::new(
-        dir.path().to_path_buf(),
-        outbox.clone(),
-        Duration::from_millis(10),
-        Vec::new(),
-    ));
+    let sessions =
+        Arc::new(Sessions::new(dir.path().to_path_buf(), outbox.clone(), Duration::from_millis(10), Vec::new()));
     let pending = Pending::new(outbox.clone());
-    let wrappers = Wrappers::new(sessions.clone(), pending, outbox);
+    let wrappers = Wrappers::new(sessions.clone(), pending, None);
     // A child another test forks holds a copy of the first's descriptor until it execs.
     let mut second = None;
     until("the socket was free", async || {
@@ -223,11 +207,7 @@ async fn a_wrapper_says_hello_again_to_a_restarted_daemon() {
     })
     .await;
     tokio::spawn(wrappers.clone().serve(second.unwrap()));
-    let pid = || {
-        std::fs::read_to_string(&pid_file)
-            .ok()
-            .and_then(|s| s.trim().parse::<u32>().ok())
-    };
+    let pid = || std::fs::read_to_string(&pid_file).ok().and_then(|s| s.trim().parse::<u32>().ok());
     until("the program started", async || pid().is_some()).await;
     let record = Record {
         pid: pid().unwrap(),
@@ -240,18 +220,12 @@ async fn a_wrapper_says_hello_again_to_a_restarted_daemon() {
         profile: String::new(),
     };
     sessions.apply_registry(&[record]).await;
-    until("the wrapper said hello to the new daemon", async || {
-        sessions.is_wrapped("s1").await
-    })
-    .await;
+    until("the wrapper said hello to the new daemon", async || sessions.is_wrapped("s1").await).await;
 
     wrappers.command("s1", ToWrapper::Kill).await.unwrap();
     let start = Instant::now();
     while wrapper.try_wait().unwrap().is_none() {
-        assert!(
-            start.elapsed() < Duration::from_secs(10),
-            "the wrapper outlived the kill"
-        );
+        assert!(start.elapsed() < Duration::from_secs(10), "the wrapper outlived the kill");
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
 }
@@ -295,9 +269,7 @@ fn the_wrapper_runs_its_program_under_the_account_the_daemon_gives() {
         let mut line = String::new();
         std::io::BufReader::new(&asked).read_line(&mut line).unwrap();
         assert_eq!(line.trim(), r#"{"type":"claude_token","name":null}"#);
-        (&asked)
-            .write_all(b"{\"name\":\"work\",\"socket\":\"/run/api.sock\",\"model\":\"opus\"}\n")
-            .unwrap();
+        (&asked).write_all(b"{\"name\":\"work\",\"socket\":\"/run/api.sock\",\"model\":\"opus\"}\n").unwrap();
         drop(asked);
 
         let (hello, _) = daemon.accept().unwrap();
@@ -321,9 +293,7 @@ fn the_wrapper_runs_its_program_under_the_account_the_daemon_gives() {
         let mut line = String::new();
         std::io::BufReader::new(&asked).read_line(&mut line).unwrap();
         assert!(line.contains(r#""name":"nope""#), "{line}");
-        (&asked)
-            .write_all(b"{\"error\":\"the hub holds no Claude token named nope\"}\n")
-            .unwrap();
+        (&asked).write_all(b"{\"error\":\"the hub holds no Claude token named nope\"}\n").unwrap();
     });
     let out = Command::new(env!("CARGO_BIN_EXE_saarthi"))
         .env_remove("SAARTHI_RUN")

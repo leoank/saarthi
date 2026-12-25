@@ -1,0 +1,276 @@
+//! Claude Code.
+
+use std::path::{Path, PathBuf};
+
+use serde_json::json;
+
+use crate::{AskTool, Caps, Driver, Harness, Invocation, Launch, Needs, Observer, Origin, Records, Terminal};
+
+mod defaults;
+pub mod facts;
+pub mod hooks;
+mod keys;
+pub mod past;
+mod records;
+pub mod registry;
+pub mod restore;
+pub mod stream;
+mod tasks;
+
+pub use records::project_name;
+
+pub struct Claude;
+
+/// What `CLAUDE_CODE_OAUTH_TOKEN` holds in a session whose requests the node sends on: never a credential.
+pub const DUMMY_TOKEN: &str = "saarthi-proxied";
+/// What `ANTHROPIC_BASE_URL` holds: plain HTTP over the socket, the TLS done outside.
+pub const BASE_URL: &str = "http://api.anthropic.com";
+
+/// The variables that send its requests to the node ([`Harness::api_env`]).
+pub const TOKEN: &str = "CLAUDE_CODE_OAUTH_TOKEN";
+const API_SOCKET: &str = "ANTHROPIC_UNIX_SOCKET";
+const API_BASE: &str = "ANTHROPIC_BASE_URL";
+
+/// The name of a session's proxy socket, told apart by `id`.
+pub fn proxy_name(id: &str) -> String {
+    format!("claude-api-{id}.sock")
+}
+
+fn is_proxy(socket: &Path) -> bool {
+    let name = socket.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+    name.starts_with("claude-api-") && name.ends_with(".sock")
+}
+
+/// The permission modes it takes (EXP-20261209-m72qhj).
+pub const MODES: [&str; 5] = ["default", "acceptEdits", "plan", "auto", "bypassPermissions"];
+/// Those it can be started in: `manual` is what a running session calls `default`.
+pub const LAUNCH_MODES: [&str; 6] = ["acceptEdits", "auto", "bypassPermissions", "manual", "dontAsk", "plan"];
+pub const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
+
+/// Other sessions' messaging sockets: a sandboxed session must not prompt them.
+pub const CC_SOCKS: &str = "/private/tmp/cc-socks";
+
+impl Harness for Claude {
+    fn id(&self) -> &'static str {
+        "claude-code"
+    }
+
+    fn caps(&self, origin: Origin) -> Caps {
+        let names = |l: &[&str]| l.iter().map(|m| m.to_string()).collect::<Vec<_>>();
+        let all = Caps {
+            interrupt: true,
+            steer: true,
+            gate: true,
+            questions: true,
+            modes: names(&MODES),
+            models: true,
+            efforts: names(&EFFORTS),
+            resume: true,
+            fork: true,
+            tasks: true,
+            stop_task: true,
+            suggestions: true,
+            windows: true,
+        };
+        match origin {
+            Origin::Spawned => all,
+            Origin::Wrapped => Caps { modes: names(&keys::CYCLE), stop_task: false, windows: false, ..all },
+            Origin::Bare => Caps {
+                interrupt: false,
+                modes: Vec::new(),
+                models: false,
+                efforts: Vec::new(),
+                stop_task: false,
+                windows: false,
+                ..all
+            },
+        }
+    }
+
+    fn accepts(&self, model: &str, effort: &str) -> bool {
+        keys::accepts(model, effort)
+    }
+
+    fn probe_model(&self) -> Option<&'static str> {
+        Some("haiku")
+    }
+
+    /// `-p` serves many turns over stream-json. Under a dummy it cannot read its account's default
+    /// mode, so it runs in auto unless one is named ([[EXP-20261114-d82rcz]]).
+    fn invocation(&self, l: &Launch) -> Invocation {
+        let how = if l.resume { "--resume" } else { "--session-id" };
+        let mut args: Vec<String> =
+            ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", how, l.id]
+                .map(String::from)
+                .into();
+        let mut env = Vec::new();
+        let mut add = |more: &[&str]| args.extend(more.iter().map(|a| a.to_string()));
+        if let Some(settings) = l.settings {
+            add(&["--settings", settings]);
+        }
+        match l.mode {
+            "" if l.proxied => add(&["--permission-mode", "auto"]),
+            "" => {}
+            mode => add(&["--permission-mode", mode]),
+        }
+        if !l.model.is_empty() {
+            add(&["--model", l.model]);
+        }
+        // Claude Code makes a suggestion only with the variable set as well (EXP-20261209-krtvaq).
+        if l.suggest {
+            add(&["--prompt-suggestions"]);
+            env.push(("CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION".into(), "1".into()));
+        }
+        // `-p` has no AskUserQuestion (EXP-20261016-rq1404): the node's tool stands in for it.
+        if let Some(ask) = &l.ask {
+            let server =
+                json!({"type": "http", "url": ask.url, "headers": {"Authorization": format!("Bearer {}", ask.bearer)}});
+            let config = json!({"mcpServers": {ask.server: server}}).to_string();
+            let tool = mcp_name(ask);
+            add(&["--mcp-config", &config, "--allowedTools", &tool, "--append-system-prompt", &ask_prompt(&tool)]);
+            let ms = ask.hold.as_millis().to_string();
+            env.push(("MCP_TOOL_TIMEOUT".into(), ms.clone()));
+            env.push(("CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT".into(), ms));
+        }
+        Invocation { args, env }
+    }
+
+    fn stop_task_prompt(&self, task: &str) -> Option<String> {
+        Some(format!("Stop the background shell {task} with TaskStop, and do nothing else."))
+    }
+
+    fn api_env(&self, socket: &Path) -> Vec<(String, String)> {
+        [
+            (TOKEN, DUMMY_TOKEN.to_string()),
+            (API_SOCKET, socket.to_string_lossy().into_owned()),
+            (API_BASE, BASE_URL.to_string()),
+        ]
+        .map(|(k, v)| (k.to_string(), v))
+        .into()
+    }
+
+    fn proxied(&self, env: &dyn Fn(&str) -> Option<String>) -> Vec<&'static str> {
+        let mut names = Vec::new();
+        if env(API_SOCKET).is_some_and(|s| is_proxy(Path::new(&s))) {
+            names.push(API_SOCKET);
+            if env(API_BASE).is_some_and(|v| v == BASE_URL) {
+                names.push(API_BASE);
+            }
+        }
+        if env(TOKEN).is_some_and(|v| v == DUMMY_TOKEN) {
+            names.push(TOKEN);
+        }
+        names
+    }
+
+    fn config_env(&self, config: &Path) -> (String, String) {
+        ("CLAUDE_CONFIG_DIR".into(), config.to_string_lossy().into_owned())
+    }
+
+    fn marks_child(&self, variable: &str) -> bool {
+        variable.starts_with("CLAUDE") || variable == "AI_AGENT"
+    }
+
+    /// The binary, or its Nix wrapper's target.
+    fn programs(&self) -> &'static [&'static str] {
+        &["claude", ".claude-wrapped"]
+    }
+
+    fn needs(&self, state: &Path) -> Needs {
+        let s = |p: PathBuf| p.to_string_lossy().into_owned();
+        Needs {
+            env: vec![
+                self.config_env(&state.join("claude")),
+                // It ignores TMPDIR for its own files.
+                ("CLAUDE_CODE_TMPDIR".into(), s(state.join("tmp"))),
+            ],
+            denied: vec![CC_SOCKS.into()],
+        }
+    }
+
+    fn driver(&self, _: &Launch) -> Box<dyn Driver> {
+        Box::new(stream::Stream::default())
+    }
+
+    fn records(&self) -> Option<&dyn Records> {
+        Some(self)
+    }
+
+    fn observer(&self) -> Option<&dyn Observer> {
+        Some(self)
+    }
+
+    fn terminal(&self) -> Option<&dyn Terminal> {
+        Some(self)
+    }
+}
+
+/// An MCP tool's name as the session sees it.
+fn mcp_name(ask: &AskTool) -> String {
+    format!("mcp__{}__{}", ask.server, ask.tool)
+}
+
+/// What the session is told of it, appended to its system prompt.
+fn ask_prompt(tool: &str) -> String {
+    format!(
+        "The person running this session is on another device and answers through saarthi. AskUserQuestion is not \
+         available in this session: whenever you would ask with AskUserQuestion, call the {tool} tool instead (load it \
+         with ToolSearch first if it is deferred), with the same input: one to four questions, each with a short \
+         header, two to four options with a label and a description, and multiSelect. It returns the person's answers \
+         when they have answered, which can take a while; do not ask in plain text what this tool can ask."
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn only_what_the_node_gave_a_session_is_kept_from_the_next() {
+        let of = |vars: &[(&str, &str)]| {
+            let vars: Vec<(String, String)> = vars.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+            Claude.proxied(&|name| vars.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone()))
+        };
+        let ours = format!("/run/x/{}", proxy_name("0a1b"));
+        assert_eq!(
+            of(&[(API_SOCKET, &ours), (API_BASE, BASE_URL), (TOKEN, DUMMY_TOKEN)]),
+            [API_SOCKET, API_BASE, TOKEN]
+        );
+        assert!(of(&[(API_SOCKET, "/their/own.sock"), (API_BASE, BASE_URL), (TOKEN, "sk-theirs")]).is_empty());
+        assert!(Claude.marks_child("CLAUDECODE") && Claude.marks_child("AI_AGENT") && !Claude.marks_child("PATH"));
+    }
+
+    #[test]
+    fn a_launch_becomes_arguments_and_environment() {
+        let plain = Claude.invocation(&Launch { id: "s1", ..Default::default() });
+        let stream = "-p --input-format stream-json --output-format stream-json --verbose";
+        assert_eq!((plain.args.join(" "), plain.env.len()), (format!("{stream} --session-id s1"), 0));
+        let ask =
+            AskTool { url: "http://h/mcp", bearer: "b", server: "saarthi", tool: "ask", hold: Duration::from_secs(1) };
+        let all = Claude.invocation(&Launch {
+            id: "s1",
+            resume: true,
+            model: "haiku",
+            settings: Some("{}"),
+            ask: Some(ask),
+            proxied: true,
+            suggest: true,
+            ..Default::default()
+        });
+        let args = all.args.join(" ");
+        assert!(
+            args.starts_with(&format!("{stream} --resume s1 --settings {{}} --permission-mode auto --model haiku")),
+            "{args}"
+        );
+        assert!(
+            args.contains("--prompt-suggestions --mcp-config") && args.contains("--allowedTools mcp__saarthi__ask")
+        );
+        assert!(args.contains("Bearer b") && args.contains("call the mcp__saarthi__ask tool instead"), "{args}");
+        assert!(all.env.contains(&("MCP_TOOL_TIMEOUT".into(), "1000".into())), "{:?}", all.env);
+        assert!(all.env.contains(&("CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION".into(), "1".into())));
+        // Asked for, a mode is what it runs in, hub or not.
+        let plan = Claude.invocation(&Launch { id: "s1", mode: "plan", proxied: true, ..Default::default() });
+        assert!(plan.args.join(" ").ends_with("--permission-mode plan"));
+    }
+}

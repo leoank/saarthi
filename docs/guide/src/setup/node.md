@@ -80,9 +80,11 @@ $ saarthi-node serve --hub http://saarthi-hub:7700 --token-file ~/.config/saarth
 
 Every connection to the hub then goes through that machine, named `saarthi-<name>`
 (`--tailnet-hostname` to change it), with its state in `~/.local/state/saarthi/tailnet`
-(`--tailnet-state`). The key is needed for the first join; you can delete it after, but
-if the tailnet ever logs the machine out, the node waits for a login until you give it a
-key again.
+(`--tailnet-state`). The key is needed for the first join, and again if the tailnet ever
+logs the machine out (its key expired, or you removed it): the node sees that within half a
+minute and joins again by itself when the key file is there and its key still good, so keep a
+reusable one in place. Without the file, or with a key the tailnet no longer takes, it says so
+in its log and waits for another; that goes for a node started while it is logged out too.
 The log says `on the tailnet` once it has joined; until then, and for a moment after a
 restart, the link reports `not on the tailnet yet` or a name it cannot resolve, and
 retries. A join that fails (the key file not there yet, the control server out of reach)
@@ -94,8 +96,9 @@ picked up without a restart.
 Claude Code has to be told to send its events to the daemon. `saarthi-node hooks` prints
 the block to merge into `~/.claude/settings.json`; it registers one HTTP hook per event
 (`SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PermissionRequest`,
-`Notification`, `Stop`, `SubagentStop`, `SessionEnd`), all pointing at
-`http://127.0.0.1:7777/hook`.
+`Notification`, `Stop`, `StopFailure`, `SubagentStop`, `SessionEnd`), all pointing at
+`http://127.0.0.1:7777/hook`. A block from before `StopFailure` was added goes on
+working.
 
 ```console
 $ saarthi-node hooks                     # print the block

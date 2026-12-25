@@ -8,16 +8,18 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize, native_pty_system};
+use saarthi_harness::Harness;
+use saarthi_harness::claude::Claude;
 use saarthi_proto::shells::v1::shells_server::{Shells, ShellsServer};
 use saarthi_proto::shells::v1::{
-    AttachIn, AttachOut, Attached, KillRequest, KillResponse, ListRequest, ListResponse, Open, Resize, Shell as ShellInfo,
-    attach_in, attach_out,
+    AttachIn, AttachOut, Attached, KillRequest, KillResponse, ListRequest, ListResponse, Open, Resize,
+    Shell as ShellInfo, attach_in, attach_out,
 };
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
 use tonic::{Request, Response, Status, Streaming};
 
-use super::{connect, vt};
+use super::vt;
 
 /// Scrollback each shell keeps, in lines (ADR-0078).
 pub const SCROLLBACK: usize = 10_000;
@@ -133,7 +135,8 @@ impl Holder {
         let pty = native_pty_system()
             .openpty(PtySize { rows, cols, pixel_width: 0, pixel_height: 0 })
             .map_err(|e| format!("could not open a PTY: {e}"))?;
-        let mut cmd = if program.is_empty() { CommandBuilder::new_default_prog() } else { CommandBuilder::new(program) };
+        let mut cmd =
+            if program.is_empty() { CommandBuilder::new_default_prog() } else { CommandBuilder::new(program) };
         // portable-pty would otherwise start it in `$HOME` itself, and fail there when that
         // is not a directory (unset, or a build sandbox's `/homeless-shelter`).
         match std::env::var_os("HOME").filter(|h| Path::new(h).is_dir()) {
@@ -142,10 +145,10 @@ impl Holder {
         }
         cmd.env("TERM", "xterm-256color");
         cmd.env("COLORTERM", "truecolor");
-        // Nothing of a Claude session the holder was started from leaks into the shell.
+        // Nothing of a session the holder was started from leaks into the shell.
         for (name, _) in std::env::vars_os() {
             let name = name.to_string_lossy();
-            if name.starts_with("CLAUDE") || name == "AI_AGENT" {
+            if Claude.marks_child(&name) {
                 cmd.env_remove(name.as_ref());
             }
         }
@@ -222,7 +225,9 @@ impl Shells for Service {
 
     async fn attach(&self, request: Request<Streaming<AttachIn>>) -> Result<Response<Self::AttachStream>, Status> {
         let mut inbound = request.into_inner();
-        let Some(AttachIn { body: Some(attach_in::Body::Open(Open { id, program, size })) }) = inbound.message().await? else {
+        let Some(AttachIn { body: Some(attach_in::Body::Open(Open { id, program, size })) }) =
+            inbound.message().await?
+        else {
             return Err(Status::invalid_argument("an attach starts with Open"));
         };
         let size = size.unwrap_or_default();
@@ -270,18 +275,10 @@ impl Shells for Service {
 /// socket from an earlier holder replaced, a live one left alone (it is an error to start
 /// a second).
 pub async fn serve(socket: &Path) -> anyhow::Result<()> {
-    if let Some(dir) = socket.parent() {
-        std::fs::create_dir_all(dir)?;
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
-    }
-    if socket.exists() {
-        if connect(socket).await.is_ok() {
-            anyhow::bail!("a shell holder already listens on {}", socket.display());
-        }
-        std::fs::remove_file(socket)?;
-    }
-    let listener = tokio::net::UnixListener::bind(socket)?;
+    let listener = crate::sockets::bind_private(socket).map_err(|e| match e.kind() {
+        std::io::ErrorKind::AddrInUse => anyhow::anyhow!("a shell holder already listens on {}", socket.display()),
+        _ => e.into(),
+    })?;
     tracing::info!(socket = %socket.display(), "holding shells");
     tonic::transport::Server::builder()
         .add_service(ShellsServer::new(Service(Holder::new())))

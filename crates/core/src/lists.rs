@@ -67,7 +67,8 @@ pub fn filter_matches(filter: &SessionsFilter, session: &SessionInfo, you: Strin
 /// The filter as the app keeps it in its preferences.
 #[uniffi::export]
 pub fn filter_to_json(filter: &SessionsFilter) -> String {
-    json!({"node": filter.node_id, "repo": filter.repo, "launcher": filter.launcher, "labels": filter.labels}).to_string()
+    json!({"node": filter.node_id, "repo": filter.repo, "launcher": filter.launcher, "labels": filter.labels})
+        .to_string()
 }
 
 #[uniffi::export]
@@ -184,8 +185,20 @@ pub struct HistoryGroup {
 }
 
 const WEEKDAYS: [&str; 7] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
-const MONTHS: [&str; 12] =
-    ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const MONTHS: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
 
 fn local_date(ms: i64, offset_s: i32) -> jiff::civil::Date {
     let offset = jiff::tz::Offset::from_seconds(offset_s).unwrap_or(jiff::tz::Offset::UTC);
@@ -217,7 +230,8 @@ fn label(d: jiff::civil::Date, today: jiff::civil::Date) -> String {
 pub fn history_days(items: Vec<HistoryItem>, now_ms: i64, offset_s: i32) -> Vec<HistoryDay> {
     let key = |s: &SessionInfo, id: &str| format!("{}/{id}", s.node_id);
     let loaded: std::collections::HashSet<String> = items.iter().map(|h| key(&h.session, &h.session.id)).collect();
-    let nested = |h: &HistoryItem| !h.session.parent_id.is_empty() && loaded.contains(&key(&h.session, &h.session.parent_id));
+    let nested =
+        |h: &HistoryItem| !h.session.parent_id.is_empty() && loaded.contains(&key(&h.session, &h.session.parent_id));
     let mut children: HashMap<String, Vec<&HistoryItem>> = HashMap::new();
     for h in items.iter().filter(|h| nested(h)) {
         children.entry(key(&h.session, &h.session.parent_id)).or_default().push(h);
@@ -228,7 +242,8 @@ pub fn history_days(items: Vec<HistoryItem>, now_ms: i64, offset_s: i32) -> Vec<
         seen: &mut std::collections::HashSet<String>,
     ) -> Vec<HistoryItem> {
         let mut out = Vec::new();
-        let mut direct: Vec<&HistoryItem> = children.get(&format!("{}/{}", h.session.node_id, h.session.id)).cloned().unwrap_or_default();
+        let mut direct: Vec<&HistoryItem> =
+            children.get(&format!("{}/{}", h.session.node_id, h.session.id)).cloned().unwrap_or_default();
         direct.sort_by_key(|c| c.session.started_ms);
         for c in direct {
             if seen.insert(format!("{}/{}", c.session.node_id, c.session.id)) {
@@ -283,13 +298,17 @@ pub(crate) fn questions(input: &Value) -> Vec<Question> {
         .into_iter()
         .flatten()
         .map(|q| {
-            let options: Vec<&Value> = q["options"].as_array().into_iter().flatten().filter(|o| o["label"].is_string()).collect();
+            let options: Vec<&Value> =
+                q["options"].as_array().into_iter().flatten().filter(|o| o["label"].is_string()).collect();
             Question {
                 question: q["question"].as_str().unwrap_or_default().into(),
                 header: q["header"].as_str().unwrap_or_default().into(),
                 multi_select: q["multiSelect"].as_bool().unwrap_or(false),
                 options: options.iter().map(|o| o["label"].as_str().unwrap_or_default().to_string()).collect(),
-                descriptions: options.iter().map(|o| o["description"].as_str().unwrap_or_default().to_string()).collect(),
+                descriptions: options
+                    .iter()
+                    .map(|o| o["description"].as_str().unwrap_or_default().to_string())
+                    .collect(),
             }
         })
         .collect()
@@ -315,7 +334,8 @@ pub fn typed_answer(p: &PendingInfo, text: &str) -> Option<HashMap<String, Vec<S
         return None;
     }
     let text = text.trim();
-    let option = text.trim_end_matches('.').parse::<usize>().ok().and_then(|n| n.checked_sub(1)).and_then(|i| q.options.get(i));
+    let option =
+        text.trim_end_matches('.').parse::<usize>().ok().and_then(|n| n.checked_sub(1)).and_then(|i| q.options.get(i));
     Some(HashMap::from([(q.question.clone(), vec![option.cloned().unwrap_or_else(|| text.to_string())])]))
 }
 
@@ -341,6 +361,7 @@ mod tests {
             git_branch: String::new(),
             last_reply: String::new(),
             parent_id: String::new(),
+            harness_session: String::new(),
             launched_by: String::new(),
             labels: HashMap::new(),
             permission_mode: String::new(),
@@ -360,7 +381,8 @@ mod tests {
         s.git_branch = "main".into();
         s.launched_by = "client:phone".into();
         s.labels.insert("job".into(), "12".into());
-        let mut f = SessionsFilter { node_id: "n1".into(), repo: "saarthi".into(), launcher: YOU.into(), ..Default::default() };
+        let mut f =
+            SessionsFilter { node_id: "n1".into(), repo: "saarthi".into(), launcher: YOU.into(), ..Default::default() };
         assert!(filter_matches(&f, &s, "client:phone".into(), true));
         assert!(!filter_matches(&f, &s, "".into(), true), "this client's name not known yet");
         f.launcher = "client:".into();
@@ -372,7 +394,10 @@ mod tests {
         assert_eq!(filter_count(&f, false), 3);
         assert_eq!(filter_from_json(&filter_to_json(&f)), Some(f.clone()));
         assert_eq!(filter_from_scope("node:n2").node_id, "n2");
-        assert_eq!(filter_phrases(&f, "ghost".into(), String::new(), true), ["ghost", "saarthi", "by clients", "job=13"]);
+        assert_eq!(
+            filter_phrases(&f, "ghost".into(), String::new(), true),
+            ["ghost", "saarthi", "by clients", "job=13"]
+        );
     }
 
     #[test]
@@ -380,7 +405,13 @@ mod tests {
         let mut s = session("n", "s", 0);
         assert!(!session_working(&s));
         let shell = |status: &str| crate::BackgroundTask {
-            id: "b".into(), kind: "shell".into(), status: status.into(), description: String::new(), command: String::new(), started_ms: 0, ended_ms: 0,
+            id: "b".into(),
+            kind: "shell".into(),
+            status: status.into(),
+            description: String::new(),
+            command: String::new(),
+            started_ms: 0,
+            ended_ms: 0,
         };
         s.background_tasks = vec![shell("completed")];
         assert!(!session_working(&s));
@@ -408,9 +439,17 @@ mod tests {
         let day = 86_400_000;
         let mut copy = session("n", "c", now - 1000);
         copy.parent_id = "a".into();
-        let items = vec![item(copy), item(session("n", "a", now - 2000)), item(session("n", "b", now - day)), item(session("n", "d", now - 3 * day))];
+        let items = vec![
+            item(copy),
+            item(session("n", "a", now - 2000)),
+            item(session("n", "b", now - day)),
+            item(session("n", "d", now - 3 * day)),
+        ];
         let days = history_days(items.clone(), now, 3600);
-        assert_eq!(days.iter().map(|d| d.label.as_str()).collect::<Vec<_>>(), ["Today", "Yesterday", "Sunday 6 December"]);
+        assert_eq!(
+            days.iter().map(|d| d.label.as_str()).collect::<Vec<_>>(),
+            ["Today", "Yesterday", "Sunday 6 December"]
+        );
         assert_eq!(days[0].groups.len(), 1);
         assert_eq!(days[0].groups[0].continued[0].session.id, "c");
         assert_eq!(history_before(&items, true), now - 3 * day);
@@ -421,7 +460,10 @@ mod tests {
     fn a_question_is_read_summed_up_and_answered_by_number_or_in_words() {
         let input = r#"{"questions":[{"question":"Which?","header":"Pick","options":[{"label":"A","description":"first"},{"label":"B"}]}]}"#;
         let qs = questions_of(input);
-        assert_eq!((qs[0].options.clone(), qs[0].descriptions.clone()), (vec!["A".to_string(), "B".into()], vec!["first".to_string(), String::new()]));
+        assert_eq!(
+            (qs[0].options.clone(), qs[0].descriptions.clone()),
+            (vec!["A".to_string(), "B".into()], vec!["first".to_string(), String::new()])
+        );
         assert_eq!(pending_line("AskUserQuestion", input), "Question  Which?");
         assert_eq!(pending_line("Bash", r#"{"command":"git push\nmore"}"#), "Bash  git push");
         let p = PendingInfo {
@@ -435,6 +477,9 @@ mod tests {
             created_ms: 0,
         };
         assert_eq!(typed_answer(&p, "2."), Some(HashMap::from([("Which?".to_string(), vec!["B".to_string()])])));
-        assert_eq!(typed_answer(&p, "neither"), Some(HashMap::from([("Which?".to_string(), vec!["neither".to_string()])])));
+        assert_eq!(
+            typed_answer(&p, "neither"),
+            Some(HashMap::from([("Which?".to_string(), vec!["neither".to_string()])]))
+        );
     }
 }

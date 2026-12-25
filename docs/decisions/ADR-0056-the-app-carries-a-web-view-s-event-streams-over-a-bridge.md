@@ -1,6 +1,6 @@
 # ADR-0056: The app carries a web view's event streams over a bridge
 
-Status: accepted
+Status: accepted; amended by ADR-0058
 Date: 2026-11-15
 Amends: ADR-0053
 

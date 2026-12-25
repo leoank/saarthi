@@ -1,6 +1,6 @@
 # ADR-0052: The hub relays a client's requests to a node's local services
 
-Status: accepted
+Status: accepted; amended by ADR-0057
 Date: 2026-11-14
 
 ## Context

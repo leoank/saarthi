@@ -6,10 +6,10 @@ title: "Phase 3 confinement: sandboxed spawned sessions on seatbelt with a long-
 model: claude-opus-5-5
 harness: claude-code
 started: 2026-11-07T03:40+00:00
-finished: null
+finished: 2026-11-07T06:52+00:00
 created_entities: [EXP-20261107-413q6m, EXP-20261107-413q82, RUN-20261107-438rq0, RUN-20261107-44gt73, RUN-20261107-4dxwmx, RUN-20261107-4dxw07]
 edited_entities: [PRJ-0001, PHS-20261106-3702q3]
-outcome: pending          # done | failed | aborted | pending
+outcome: done
 created: 2026-11-07
 author: agent:claude
 ---

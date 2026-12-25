@@ -1,6 +1,6 @@
 # ADR-0096: What a fork takes, and how its paths move
 
-Status: proposed
+Status: proposed; amended by ADR-0099
 Date: 2026-12-24
 Amends: ADR-0087
 

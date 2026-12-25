@@ -9,9 +9,28 @@ use serde_json::{Map, Value};
 
 /// Every colour role, in the order the outputs list them; a token file has all of them.
 const ROLES: [&str; 22] = [
-    "bg", "surface-0", "surface-1", "surface-2", "surface-3", "line", "line-strong", "text", "text-soft", "text-dim",
-    "accent", "accent-core", "on-accent", "attention", "ok", "bad", "code-bg", "selection", "agents", "yajna",
-    "machines", "nitya",
+    "bg",
+    "surface-0",
+    "surface-1",
+    "surface-2",
+    "surface-3",
+    "line",
+    "line-strong",
+    "text",
+    "text-soft",
+    "text-dim",
+    "accent",
+    "accent-core",
+    "on-accent",
+    "attention",
+    "ok",
+    "bad",
+    "code-bg",
+    "selection",
+    "agents",
+    "yajna",
+    "machines",
+    "nitya",
 ];
 const TYPE: [&str; 8] = ["title", "body", "body-s", "caption", "mono-title", "mono-body", "mono-meta", "mono-label"];
 const EXT: &str = "me.leoank.saarthi";
@@ -44,7 +63,8 @@ fn outputs(t: &Value) -> Result<[(&'static str, String); 4], String> {
 /// map gives them, which is the file's or the alphabet's as `serde_json` was built.
 fn group<'a>(t: &'a Value, name: &str) -> Result<Vec<(&'a str, &'a Value)>, String> {
     let g: &Map<String, Value> = t[name].as_object().ok_or(format!("no group {name}"))?;
-    let mut all: Vec<_> = g.iter().filter(|(k, _)| !k.starts_with('$')).map(|(k, v)| (k.as_str(), &v["$value"])).collect();
+    let mut all: Vec<_> =
+        g.iter().filter(|(k, _)| !k.starts_with('$')).map(|(k, v)| (k.as_str(), &v["$value"])).collect();
     all.sort_by(|a, b| size(a.1).total_cmp(&size(b.1)).then(a.0.cmp(b.0)));
     Ok(all)
 }
@@ -57,7 +77,11 @@ fn size(v: &Value) -> f64 {
 /// A colour's hex digits. The format wants the components as well, so the two must agree.
 fn hex(t: &Value, set: &str, role: &str) -> Result<String, String> {
     let v = &t[set][role]["$value"];
-    let hex = v["hex"].as_str().and_then(|h| h.strip_prefix('#')).filter(|h| h.len() == 6).ok_or(format!("{set}.{role} has no hex"))?;
+    let hex = v["hex"]
+        .as_str()
+        .and_then(|h| h.strip_prefix('#'))
+        .filter(|h| h.len() == 6)
+        .ok_or(format!("{set}.{role} has no hex"))?;
     let bytes = u32::from_str_radix(hex, 16).map_err(|e| format!("{set}.{role}: {e}"))?.to_be_bytes();
     for (i, b) in bytes[1..].iter().enumerate() {
         let c = v["components"][i].as_f64().ok_or(format!("{set}.{role} has no components"))?;
@@ -90,7 +114,12 @@ fn kotlin(t: &Value) -> Result<String, String> {
         }
         writeln!(o, "    val {} = Color(0xFF{})", pascal(role), hex(t, "color", role)?).unwrap();
     }
-    writeln!(o, "\n    /** The accent on a light surface. */\n    val LightAccent = Color(0xFF{})", hex(t, "light", "accent")?).unwrap();
+    writeln!(
+        o,
+        "\n    /** The accent on a light surface. */\n    val LightAccent = Color(0xFF{})",
+        hex(t, "light", "accent")?
+    )
+    .unwrap();
     o += "\n    /** How much of a colour a tint has. */\n    object Tint {\n";
     for (name, v) in group(t, "tint")? {
         writeln!(o, "        const val {} = {}f", pascal(name), size(v)).unwrap();
@@ -100,7 +129,12 @@ fn kotlin(t: &Value) -> Result<String, String> {
         let v = &t["type"][name]["$value"];
         let face = if name.starts_with("mono") { "fontFamily = Mono, " } else { "" };
         let (fs, w, lh) = (size(&v["fontSize"]), &v["fontWeight"], &v["lineHeight"]);
-        writeln!(o, "        val {} = TextStyle({face}fontSize = {fs}.sp, fontWeight = FontWeight.W{w}, lineHeight = {lh}.em)", pascal(name)).unwrap();
+        writeln!(
+            o,
+            "        val {} = TextStyle({face}fontSize = {fs}.sp, fontWeight = FontWeight.W{w}, lineHeight = {lh}.em)",
+            pascal(name)
+        )
+        .unwrap();
     }
     o += "    }\n\n    object Space {\n";
     for (name, v) in group(t, "space")? {
@@ -117,7 +151,14 @@ fn kotlin(t: &Value) -> Result<String, String> {
     let ext = &t["$extensions"][EXT];
     for name in ["spatial", "effects"] {
         let s = &ext["springs"][name];
-        writeln!(o, "        const val {0}Damping = {1}f\n        const val {0}Stiffness = {2}f", pascal(name), s["damping"], s["stiffness"]).unwrap();
+        writeln!(
+            o,
+            "        const val {0}Damping = {1}f\n        const val {0}Stiffness = {2}f",
+            pascal(name),
+            s["damping"],
+            s["stiffness"]
+        )
+        .unwrap();
     }
     o += "    }\n\n    object Glyph {\n";
     for (name, v) in glyphs(ext)? {
@@ -169,7 +210,14 @@ fn rust(t: &Value) -> Result<String, String> {
             writeln!(o, "/// {d}").unwrap();
         }
         let name = role.replace('-', "_").to_uppercase();
-        writeln!(o, "pub const {name}: Role = Role {{ rgb: Color::Rgb(0x{}, 0x{}, 0x{}), ansi: Color::{ansi} }};", &h[..2], &h[2..4], &h[4..]).unwrap();
+        writeln!(
+            o,
+            "pub const {name}: Role = Role {{ rgb: Color::Rgb(0x{}, 0x{}, 0x{}), ansi: Color::{ansi} }};",
+            &h[..2],
+            &h[2..4],
+            &h[4..]
+        )
+        .unwrap();
     }
     let ext = &t["$extensions"][EXT];
     o.push('\n');
@@ -194,9 +242,23 @@ fn css(t: &Value) -> Result<String, String> {
     }
     for name in TYPE {
         let v = &t["type"][name]["$value"];
-        let faces: Vec<_> = v["fontFamily"].as_array().ok_or(format!("type.{name} has no faces"))?.iter().filter_map(Value::as_str).collect();
-        let faces: Vec<_> = faces.iter().map(|f| if f.contains(' ') { format!("\"{f}\"") } else { f.to_string() }).collect();
-        writeln!(o, "  --type-{name}: {} {}px/{} {};", v["fontWeight"], size(&v["fontSize"]), v["lineHeight"], faces.join(", ")).unwrap();
+        let faces: Vec<_> = v["fontFamily"]
+            .as_array()
+            .ok_or(format!("type.{name} has no faces"))?
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        let faces: Vec<_> =
+            faces.iter().map(|f| if f.contains(' ') { format!("\"{f}\"") } else { f.to_string() }).collect();
+        writeln!(
+            o,
+            "  --type-{name}: {} {}px/{} {};",
+            v["fontWeight"],
+            size(&v["fontSize"]),
+            v["lineHeight"],
+            faces.join(", ")
+        )
+        .unwrap();
     }
     for (set, unit) in [("space", "px"), ("radius", "px"), ("motion", "ms")] {
         for (name, v) in group(t, set)? {
@@ -261,7 +323,10 @@ mod tests {
                         assert!(r >= 4.5, "{}: {set}.{a} on {b} is {r:.2}", path.display());
                     }
                 };
-                reads(&["text", "text-soft", "text-dim"], &["bg", "surface-0", "surface-1", "surface-2", "code-bg", "selection"]);
+                reads(
+                    &["text", "text-soft", "text-dim"],
+                    &["bg", "surface-0", "surface-1", "surface-2", "code-bg", "selection"],
+                );
                 let said = ["accent", "accent-core", "attention", "ok", "bad", "agents", "yajna", "machines", "nitya"];
                 reads(&said, &["bg", "surface-0", "surface-1"]);
                 reads(&["ok", "bad"], &["code-bg"]);

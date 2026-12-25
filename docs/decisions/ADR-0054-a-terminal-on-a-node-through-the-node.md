@@ -1,6 +1,6 @@
 # ADR-0054: A terminal on a node through the node
 
-Status: accepted
+Status: accepted; amended by ADR-0078
 Date: 2026-11-14
 
 ## Context

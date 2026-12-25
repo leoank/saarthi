@@ -21,13 +21,13 @@ use anyhow::{Context, Result, bail};
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full};
 use hyper_util::rt::TokioIo;
-use saarthi_proto::node::v1::{HttpHeader, HttpStatus, OpenService, ServiceUp};
+use saarthi_proto::node::v2::{HttpHeader, HttpStatus, OpenService, ServiceUp};
 use serde::Deserialize;
 use tokio::process::{Child, Command};
 use tokio::sync::{Mutex, mpsc};
 use tokio_stream::wrappers::ReceiverStream;
 
-use crate::claude_api::HubApi;
+use crate::hub_client::HubClient;
 
 /// A body goes up in pieces of at most this.
 const PIECE: usize = 1 << 20;
@@ -270,14 +270,9 @@ fn passes(name: &str) -> bool {
 
 /// Serves one `OpenService` from the hub: dials `ServiceStream` back naming it and, at the
 /// same time, sends the request to the service; the answer goes up the stream.
-pub async fn open(services: Arc<Services>, api: Arc<HubApi>, open: OpenService) {
+pub async fn open(services: Arc<Services>, api: Arc<HubClient>, open: OpenService) {
     let (up, up_rx) = mpsc::channel::<ServiceUp>(8);
-    let _ = up
-        .send(ServiceUp {
-            id: open.id.clone(),
-            ..Default::default()
-        })
-        .await;
+    let _ = up.send(ServiceUp { id: open.id.clone(), ..Default::default() }).await;
     let head = open.head.unwrap_or_default();
     // The stream back to the hub; its downward half carries the request's body, if any.
     let (body_tx, body_rx) = mpsc::channel::<Vec<u8>>(8);
@@ -304,10 +299,7 @@ pub async fn open(services: Arc<Services>, api: Arc<HubApi>, open: OpenService) 
             }
         })
     };
-    let error = |why: String| ServiceUp {
-        error: why,
-        ..Default::default()
-    };
+    let error = |why: String| ServiceUp { error: why, ..Default::default() };
     let Some(service) = services.get(&head.service) else {
         let _ = up.send(error(format!("the node has no service named {}", head.service))).await;
         return;
@@ -325,7 +317,7 @@ pub async fn open(services: Arc<Services>, api: Arc<HubApi>, open: OpenService) 
 
 async fn forward(
     service: &Service,
-    head: saarthi_proto::node::v1::ServiceRequestHead,
+    head: saarthi_proto::node::v2::ServiceRequestHead,
     mut body_rx: mpsc::Receiver<Vec<u8>>,
     up: &mpsc::Sender<ServiceUp>,
 ) -> Result<()> {
@@ -343,18 +335,14 @@ async fn forward(
     tokio::spawn(async move {
         let _ = conn.await;
     });
-    let mut req = hyper::Request::builder()
-        .method(head.method.as_str())
-        .uri(&head.path);
+    let mut req = hyper::Request::builder().method(head.method.as_str()).uri(&head.path);
     for h in &head.headers {
         if passes(&h.name) {
             req = req.header(h.name.as_str(), h.value.as_slice());
         }
     }
     // A loopback name, which a server guarding against DNS rebinding accepts.
-    let req = req
-        .header(hyper::header::HOST, "localhost")
-        .body(Full::new(Bytes::from(body)))?;
+    let req = req.header(hyper::header::HOST, "localhost").body(Full::new(Bytes::from(body)))?;
     let resp = sender.send_request(req).await?;
     let status = HttpStatus {
         status: resp.status().as_u16() as u32,
@@ -362,31 +350,16 @@ async fn forward(
             .headers()
             .iter()
             .filter(|(n, _)| passes(n.as_str()) || n.as_str() == "content-length")
-            .map(|(n, v)| HttpHeader {
-                name: n.as_str().to_string(),
-                value: v.as_bytes().to_vec(),
-            })
+            .map(|(n, v)| HttpHeader { name: n.as_str().to_string(), value: v.as_bytes().to_vec() })
             .collect(),
     };
     let sent = |r: Result<(), _>| r.map_err(|_| anyhow::anyhow!("the hub closed the stream"));
-    sent(
-        up.send(ServiceUp {
-            head: Some(status),
-            ..Default::default()
-        })
-        .await,
-    )?;
+    sent(up.send(ServiceUp { head: Some(status), ..Default::default() }).await)?;
     let mut b = resp.into_body();
     while let Some(frame) = b.frame().await {
         if let Ok(data) = frame?.into_data() {
             for piece in data.chunks(PIECE) {
-                sent(
-                    up.send(ServiceUp {
-                        body: piece.to_vec(),
-                        ..Default::default()
-                    })
-                    .await,
-                )?;
+                sent(up.send(ServiceUp { body: piece.to_vec(), ..Default::default() }).await)?;
             }
         }
     }

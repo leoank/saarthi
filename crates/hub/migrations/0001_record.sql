@@ -1,47 +1,223 @@
--- Phase 1 step 3: what the hub records from its nodes (architecture.md, "Data model").
--- accounts, credentials, grants, profiles and pending come with the steps that need them.
+-- The hub's record since `saarthi.event.v2` (ADR-0099, ADR-0101). A database from before it, whose
+-- history is in `migrations-v1/`, is read once, by `saarthi-hub migrate-v1`, into a new file made here.
+-- What a payload says is read out of it as it arrives (`record.rs`); no trigger and no query does.
 
 CREATE TABLE nodes (
-  id            TEXT PRIMARY KEY,          -- hub-assigned
-  name          TEXT NOT NULL UNIQUE,      -- from the node's token, not its own claim
-  version       TEXT NOT NULL,
-  first_seen_ms INTEGER NOT NULL,
-  last_seen_ms  INTEGER NOT NULL
+  id                   TEXT PRIMARY KEY,     -- hub-assigned
+  name                 TEXT NOT NULL UNIQUE, -- from the node's token, not its own claim
+  version              TEXT NOT NULL,
+  first_seen_ms        INTEGER NOT NULL,
+  last_seen_ms         INTEGER NOT NULL,
+  -- The node's own numbering on its link (ADR-0019): what it sends again up to here is passed over.
+  last_seq             INTEGER NOT NULL DEFAULT 0,
+  -- The account its spawned sessions run under when none is picked; empty for its own login.
+  default_claude_token TEXT NOT NULL DEFAULT '',
+  tailnet              TEXT NOT NULL DEFAULT '',
+  tailnet_peer         TEXT NOT NULL DEFAULT '',
+  app                  TEXT NOT NULL DEFAULT '' -- `client:<name>` for one embedded in an app
 );
 
 CREATE TABLE sessions (
-  node_id         TEXT NOT NULL REFERENCES nodes(id),
-  id              TEXT NOT NULL,           -- the harness's session id
-  harness         TEXT NOT NULL,
-  cwd             TEXT NOT NULL,
-  transcript_path TEXT NOT NULL,
-  launch          TEXT NOT NULL,
-  pid             INTEGER NOT NULL,
-  account_label   TEXT NOT NULL,
-  status          TEXT NOT NULL,
-  started_ms      INTEGER NOT NULL,
-  ended_ms        INTEGER,
-  PRIMARY KEY (node_id, id)
+  n                 INTEGER PRIMARY KEY AUTOINCREMENT, -- names its events and records, below
+  id                TEXT NOT NULL UNIQUE,    -- its one id, `s_…`
+  node_id           TEXT NOT NULL REFERENCES nodes(id),
+  harness           TEXT NOT NULL,
+  harness_session   TEXT NOT NULL,           -- the harness's own id for it
+  cwd               TEXT NOT NULL,
+  transcript_path   TEXT NOT NULL,
+  launch            TEXT NOT NULL,
+  pid               INTEGER NOT NULL,
+  account_label     TEXT NOT NULL,
+  status            TEXT NOT NULL,
+  started_ms        INTEGER NOT NULL,
+  ended_ms          INTEGER,
+  profile           TEXT NOT NULL DEFAULT '', -- the launch profile (ADR-0038); empty for the host
+  claude_token      TEXT NOT NULL DEFAULT '',
+  permission_mode   TEXT NOT NULL DEFAULT '',
+  prompt_suggestion TEXT NOT NULL DEFAULT '',
+  background_tasks  BLOB NOT NULL DEFAULT X'', -- length-delimited saarthi.event.v1.BackgroundTask
+  caps              BLOB NOT NULL DEFAULT X'', -- a saarthi.event.v2.Caps
+  -- The hub's own.
+  launched_by       TEXT NOT NULL DEFAULT '', -- `client:<name>` or `node:<name>` (ADR-0082)
+  labels            TEXT NOT NULL DEFAULT '{}',
+  -- Kept as facts arrive.
+  title             TEXT NOT NULL DEFAULT '',
+  title_source      TEXT NOT NULL DEFAULT '',
+  git_branch        TEXT NOT NULL DEFAULT '',
+  first_prompt      TEXT NOT NULL DEFAULT '', -- its opening
+  last_reply        TEXT NOT NULL DEFAULT '', -- the opening of the latest
+  usage             TEXT NOT NULL DEFAULT '', -- token totals by model, JSON; outlive its lines
+  state             BLOB NOT NULL DEFAULT X'', -- the saarthi.event.v2.State its patches add up to
+  lines             INTEGER NOT NULL DEFAULT 0, -- how many it ever had: none, and History leaves it out
+  last_seq          INTEGER NOT NULL DEFAULT 0, -- the last given to one of its events; none is given twice
+  -- Lineage: `parent_id` is what History shows and outlives the rest. A fork reads its first events
+  -- and records through `inherits`, up to the seq `upto`, and its own come after.
+  parent_id         TEXT NOT NULL DEFAULT '',
+  inherits          INTEGER,
+  upto              INTEGER NOT NULL DEFAULT 0
+);
+CREATE UNIQUE INDEX sessions_by_harness ON sessions (node_id, harness, harness_session) WHERE harness_session <> '';
+CREATE INDEX sessions_by_inherits ON sessions (inherits) WHERE inherits IS NOT NULL;
+
+-- A session's `n` and an event's `seq` in one number, `n << 32 | seq`: a session's lie together and
+-- in order.
+CREATE TABLE events (
+  id      INTEGER PRIMARY KEY,
+  time_ms INTEGER NOT NULL,
+  body    BLOB NOT NULL                      -- a saarthi.event.v2.Event, for its record's id and its facts
 );
 
--- Append-only. (node_id, seq) is the node's own numbering, so a replay after a reconnect
--- is ignored instead of stored twice. line_id (a transcript line's uuid) catches the other
--- replay: a restarted node re-reading its transcripts under new seqs. It is unique per
--- session, not per node, since a resumed or forked session repeats lines (EXP-0012).
-CREATE TABLE events (
-  node_id    TEXT NOT NULL REFERENCES nodes(id),
-  seq        INTEGER NOT NULL,
-  session_id TEXT NOT NULL,
-  time_ms    INTEGER NOT NULL,
-  source     TEXT NOT NULL,
-  kind       TEXT NOT NULL,
-  payload    TEXT NOT NULL,
-  line_id    TEXT,
-  PRIMARY KEY (node_id, seq)
+-- What a harness itself wrote, under the id of the event that has the facts read from it. No client
+-- is sent one.
+CREATE TABLE records (
+  id      INTEGER PRIMARY KEY,
+  kind    INTEGER NOT NULL,                  -- a saarthi.event.v2.RecordKind
+  name    TEXT NOT NULL,                     -- the record's own id
+  body    BLOB NOT NULL
 );
-CREATE INDEX events_by_session ON events (node_id, session_id, seq);
-CREATE UNIQUE INDEX events_by_line ON events (node_id, session_id, line_id)
-  WHERE line_id IS NOT NULL;
+CREATE UNIQUE INDEX records_by_name ON records (id >> 32, kind, name);
+
+-- A session's turns, by seq: what waiting for one reads.
+CREATE TABLE turns (
+  session    INTEGER NOT NULL,               -- a session's n
+  id         TEXT NOT NULL,
+  started    INTEGER NOT NULL,
+  started_ms INTEGER NOT NULL,
+  ended      INTEGER,                        -- where its end was first said
+  early      INTEGER NOT NULL DEFAULT 0,     -- said without a sure word, so it may be said again
+  PRIMARY KEY (session, id)
+) WITHOUT ROWID;
+CREATE INDEX turns_by_end ON turns (session, ended);
+
+-- Permission requests and questions a node holds, and how each ended.
+CREATE TABLE requests (
+  id         TEXT PRIMARY KEY,               -- the node's
+  node_id    TEXT NOT NULL,
+  session_id TEXT NOT NULL,
+  kind       TEXT NOT NULL,
+  tool       TEXT NOT NULL,
+  input      TEXT NOT NULL,
+  created_ms INTEGER NOT NULL,
+  closed_ms  INTEGER,                        -- open while NULL
+  reason     TEXT NOT NULL DEFAULT '',
+  by         TEXT NOT NULL DEFAULT '',       -- the client that decided, once the node took it
+  decision   TEXT NOT NULL DEFAULT ''        -- allow, deny or answers
+);
+CREATE INDEX requests_open ON requests (closed_ms) WHERE closed_ms IS NULL;
+CREATE INDEX requests_by_session ON requests (session_id);
+
+-- Prompts sent to a session that takes them as another session's message, until they arrive: then
+-- they count as what the person asked. Each is for one message of its session, with its very words, from
+-- the day after it was sent.
+CREATE TABLE sent_prompts (
+  session_id TEXT NOT NULL,
+  text       TEXT NOT NULL,
+  photos     INTEGER NOT NULL,               -- its node adds their paths after the text
+  time_ms    INTEGER NOT NULL
+);
+CREATE INDEX sent_prompts_by_session ON sent_prompts (session_id);
+
+-- Who launched a session the hub starts and its labels, until the node first reports it.
+CREATE TABLE launches (
+  node_id     TEXT NOT NULL,
+  session_id  TEXT NOT NULL,
+  launched_by TEXT NOT NULL,
+  labels      TEXT NOT NULL DEFAULT '{}',
+  PRIMARY KEY (node_id, session_id)
+);
+
+-- So nothing a node sends for one later brings it back (ADR-0065).
+CREATE TABLE deleted_sessions (
+  node_id         TEXT NOT NULL,
+  session_id      TEXT NOT NULL,
+  deleted_ms      INTEGER NOT NULL,
+  harness_session TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY (node_id, session_id)
+);
+
+-- What is typed in a session's box and not sent; a person's new-session form under node '' and
+-- session 'new:<person>'.
+CREATE TABLE drafts (
+  node_id    TEXT NOT NULL,
+  session_id TEXT NOT NULL,
+  text       TEXT NOT NULL,
+  updated_ms INTEGER NOT NULL,
+  updated_by TEXT NOT NULL,
+  PRIMARY KEY (node_id, session_id)
+);
+
+CREATE TABLE label_rules (
+  id         TEXT PRIMARY KEY,
+  cwd_prefix TEXT NOT NULL,
+  labels     TEXT NOT NULL,                  -- a JSON object of strings
+  set_by     TEXT NOT NULL,
+  set_ms     INTEGER NOT NULL
+);
+
+-- What the statistics are computed from (ADR-0088). They outlive the lines they came from.
+
+-- One row a model's message, once, for the session that first had it: a fork made before forks
+-- inherited (ADR-0099) has its parent's again.
+CREATE TABLE usage_messages (
+  node_id     TEXT NOT NULL,
+  session_id  TEXT NOT NULL,
+  message_id  TEXT NOT NULL,
+  seq         INTEGER NOT NULL,              -- of its first line
+  copy        INTEGER NOT NULL DEFAULT 0,    -- another session's already: in this one's totals alone
+  time_ms     INTEGER NOT NULL,
+  model       TEXT NOT NULL,
+  effort      TEXT NOT NULL,
+  sidechain   INTEGER NOT NULL,              -- a subagent's
+  input       INTEGER NOT NULL,
+  output      INTEGER NOT NULL,
+  cache_read  INTEGER NOT NULL,
+  cache_write INTEGER NOT NULL,
+  tool_uses   INTEGER NOT NULL,
+  request_id  TEXT NOT NULL DEFAULT '',
+  claude_token TEXT,                         -- from `answer_accounts`, which keeps a week
+  PRIMARY KEY (session_id, message_id)
+);
+CREATE INDEX usage_messages_by_time ON usage_messages (time_ms);
+CREATE INDEX usage_messages_by_message ON usage_messages (message_id);
+CREATE INDEX usage_messages_by_request ON usage_messages (request_id);
+
+-- One row a prompt, which starts a turn.
+CREATE TABLE session_prompts (
+  node_id    TEXT NOT NULL,
+  session_id TEXT NOT NULL,
+  line_id    TEXT NOT NULL,
+  time_ms    INTEGER NOT NULL,
+  peer       INTEGER NOT NULL DEFAULT 0,     -- another session's message, counted apart
+  PRIMARY KEY (session_id, line_id)
+);
+CREATE INDEX session_prompts_by_time ON session_prompts (time_ms);
+
+-- Which account a session ran under, from when (ADR-0086); the machine's own login is an empty name.
+CREATE TABLE session_accounts (
+  node_id      TEXT NOT NULL,
+  session_id   TEXT NOT NULL,
+  claude_token TEXT NOT NULL,
+  from_ms      INTEGER NOT NULL
+);
+CREATE INDEX session_accounts_by_session ON session_accounts (session_id, from_ms);
+
+-- Which account the relay saw serve each API answer, by the answer's `request-id` (ADR-0092), until it
+-- is written on the answer's own row.
+CREATE TABLE answer_accounts (
+  request_id   TEXT PRIMARY KEY,
+  node_id      TEXT NOT NULL,
+  claude_token TEXT NOT NULL,
+  time_ms      INTEGER NOT NULL
+);
+
+-- Search (ADR-0063): FTS5 that keeps no text of its own. `search_text` has a row for each event with
+-- a prompt or a reply, under the event's id; `search_title` one a session, under its n.
+CREATE VIRTUAL TABLE search_text USING fts5(
+  body, content = '', contentless_delete = 1, tokenize = 'unicode61 remove_diacritics 2'
+);
+CREATE VIRTUAL TABLE search_title USING fts5(
+  title, cwd, content = '', contentless_delete = 1, tokenize = 'unicode61 remove_diacritics 2'
+);
 
 CREATE TABLE health (
   node_id TEXT NOT NULL REFERENCES nodes(id),
@@ -50,3 +226,132 @@ CREATE TABLE health (
   value   REAL NOT NULL
 );
 CREATE INDEX health_by_node ON health (node_id, time_ms);
+
+-- The accounts whose tokens the hub holds: never the token.
+CREATE TABLE claude_tokens (
+  name               TEXT PRIMARY KEY,
+  fingerprint        TEXT NOT NULL,
+  first_seen_ms      INTEGER NOT NULL,       -- restarts when the fingerprint changes
+  expires_ms         INTEGER,                -- set by hand; NULL for a year after first seen
+  reminded_ms        INTEGER,                -- when the expiry reminder went out
+  usage_ms           INTEGER,                -- when a session last reported its windows
+  five_hour_pct      REAL,
+  five_hour_resets_s INTEGER,
+  seven_day_pct      REAL,
+  seven_day_resets_s INTEGER,
+  default_model      TEXT NOT NULL DEFAULT '' -- empty for the harness's own default (ADR-0079)
+);
+
+-- Rate-limit alerts sent, so each goes out once (ADR-0032).
+CREATE TABLE usage_alerts (
+  key        TEXT PRIMARY KEY,               -- <window>:<reset minute>:<rule>
+  node_id    TEXT NOT NULL,
+  created_ms INTEGER NOT NULL
+);
+
+-- Accounts added on the admin page, sealed with XChaCha20-Poly1305 under `--secrets-key-file`, the
+-- name as associated data; and the revocations of the token file's, by fingerprint.
+CREATE TABLE claude_secrets (
+  name        TEXT PRIMARY KEY,
+  person      TEXT NOT NULL,
+  bootstrap   INTEGER NOT NULL,
+  fingerprint TEXT NOT NULL,
+  nonce       BLOB NOT NULL,
+  sealed      BLOB NOT NULL,
+  created_ms  INTEGER NOT NULL,
+  created_by  TEXT NOT NULL,
+  revoked_ms  INTEGER,
+  revoked_by  TEXT
+);
+
+-- People besides the owner, who always is (ADR-0082). An offboarded one stays, for their sessions'
+-- history, holding nothing.
+CREATE TABLE people (
+  name          TEXT PRIMARY KEY,
+  role          TEXT NOT NULL,
+  created_ms    INTEGER NOT NULL,
+  created_by    TEXT NOT NULL,
+  offboarded_ms INTEGER,
+  offboarded_by TEXT
+);
+
+-- Client and node tokens, as SHA-256: those added on the admin page, and the token files' lines
+-- (`bootstrap`), whose revocation holds while the line stays.
+CREATE TABLE tokens (
+  id         TEXT PRIMARY KEY,
+  kind       TEXT NOT NULL,
+  name       TEXT NOT NULL,
+  person     TEXT NOT NULL,
+  app        TEXT NOT NULL DEFAULT '',       -- a node embedded in an app: the app's client name
+  hash       TEXT NOT NULL UNIQUE,
+  bootstrap  INTEGER NOT NULL,
+  created_ms INTEGER NOT NULL,
+  created_by TEXT NOT NULL,
+  revoked_ms INTEGER,
+  revoked_by TEXT
+);
+CREATE INDEX tokens_person ON tokens (person);
+
+-- The admin page's sign-in: passkeys, the one-time links that register one, and the sessions signing
+-- in gives. A link's code and a cookie are kept as their SHA-256 alone.
+CREATE TABLE passkeys (
+  id           TEXT PRIMARY KEY,             -- the credential id, base64url
+  person       TEXT NOT NULL,
+  user_id      TEXT NOT NULL,                -- the WebAuthn user handle, one a person
+  passkey      TEXT NOT NULL,                -- webauthn-rs's Passkey as JSON: public key and counter
+  created_ms   INTEGER NOT NULL,
+  last_used_ms INTEGER
+);
+CREATE INDEX passkeys_person ON passkeys (person);
+CREATE TABLE enrolments (
+  hash       TEXT PRIMARY KEY,
+  person     TEXT NOT NULL,
+  created_by TEXT NOT NULL,                  -- Saarthi::Client::"phone", Saarthi::Person::"owner"
+  created_ms INTEGER NOT NULL,
+  expires_ms INTEGER NOT NULL,
+  used_ms    INTEGER
+);
+CREATE TABLE admin_sessions (
+  hash       TEXT PRIMARY KEY,
+  person     TEXT NOT NULL,
+  created_ms INTEGER NOT NULL,
+  expires_ms INTEGER NOT NULL
+);
+
+-- Cedar policies stored beside the bootstrap set (ADR-0081), and the latest calls refused.
+CREATE TABLE policies (
+  id         TEXT PRIMARY KEY,
+  text       TEXT NOT NULL,
+  updated_ms INTEGER NOT NULL,
+  updated_by TEXT NOT NULL
+);
+CREATE TABLE refusals (
+  id        INTEGER PRIMARY KEY AUTOINCREMENT,
+  time_ms   INTEGER NOT NULL,
+  principal TEXT NOT NULL,
+  action    TEXT NOT NULL,
+  resource  TEXT NOT NULL,
+  reason    TEXT NOT NULL
+);
+
+-- Who calls the hub: each caller's last call, and its calls an hour for 30 days. `principal` is
+-- `client:<name>` or `node:<name>`.
+CREATE TABLE activity (
+  principal TEXT PRIMARY KEY,
+  last_ms   INTEGER NOT NULL,
+  last_call TEXT NOT NULL,
+  address   TEXT NOT NULL
+);
+CREATE TABLE calls (
+  principal TEXT NOT NULL,
+  hour_ms   INTEGER NOT NULL,
+  count     INTEGER NOT NULL,
+  PRIMARY KEY (principal, hour_ms)
+);
+
+-- UnifiedPush endpoints, by the client that registered each.
+CREATE TABLE push_endpoints (
+  endpoint   TEXT PRIMARY KEY,
+  client     TEXT NOT NULL,
+  created_ms INTEGER NOT NULL
+);

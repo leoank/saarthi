@@ -46,32 +46,33 @@ fn wrap(pieces: &[(String, Style)], width: usize, first: Span<'static>, rest: Sp
             }
             // words with the space before them, so a line keeps its spacing
             let mut word = String::new();
-            let flush = |word: &mut String, line: &mut Vec<Span<'static>>, lines: &mut Vec<Line<'static>>, used: &mut usize| {
-                if word.is_empty() {
-                    return;
-                }
-                let w: usize = word.chars().map(|c| c.width().unwrap_or(0)).sum();
-                if *used + w > room && *used > 0 {
-                    start(line, lines, used);
-                    let trimmed = word.trim_start().to_string();
-                    *word = trimmed;
-                }
-                let mut chunk = String::new();
-                let mut cw = 0;
-                for c in word.chars() {
-                    let w = c.width().unwrap_or(0);
-                    if *used + cw + w > room && *used + cw > 0 {
-                        line.push(Span::styled(std::mem::take(&mut chunk), *style));
-                        start(line, lines, used);
-                        cw = 0;
+            let flush =
+                |word: &mut String, line: &mut Vec<Span<'static>>, lines: &mut Vec<Line<'static>>, used: &mut usize| {
+                    if word.is_empty() {
+                        return;
                     }
-                    chunk.push(c);
-                    cw += w;
-                }
-                *used += cw;
-                line.push(Span::styled(chunk, *style));
-                word.clear();
-            };
+                    let w: usize = word.chars().map(|c| c.width().unwrap_or(0)).sum();
+                    if *used + w > room && *used > 0 {
+                        start(line, lines, used);
+                        let trimmed = word.trim_start().to_string();
+                        *word = trimmed;
+                    }
+                    let mut chunk = String::new();
+                    let mut cw = 0;
+                    for c in word.chars() {
+                        let w = c.width().unwrap_or(0);
+                        if *used + cw + w > room && *used + cw > 0 {
+                            line.push(Span::styled(std::mem::take(&mut chunk), *style));
+                            start(line, lines, used);
+                            cw = 0;
+                        }
+                        chunk.push(c);
+                        cw += w;
+                    }
+                    *used += cw;
+                    line.push(Span::styled(chunk, *style));
+                    word.clear();
+                };
             for c in part.chars() {
                 if c == ' ' && !word.is_empty() && !word.ends_with(' ') {
                     flush(&mut word, &mut line, &mut lines, &mut used);
@@ -123,8 +124,12 @@ fn markdown(text: &str, width: usize) -> Vec<Line<'static>> {
                 .collect()
         };
         match b.kind {
-            BlockKind::Paragraph => out.extend(wrap(&spans(&b.text, Style::new()), width, Span::raw(""), Span::raw(""))),
-            BlockKind::Heading => out.extend(wrap(&spans(&b.text, Style::new().bold()), width, Span::raw(""), Span::raw(""))),
+            BlockKind::Paragraph => {
+                out.extend(wrap(&spans(&b.text, Style::new()), width, Span::raw(""), Span::raw("")))
+            }
+            BlockKind::Heading => {
+                out.extend(wrap(&spans(&b.text, Style::new().bold()), width, Span::raw(""), Span::raw("")))
+            }
             BlockKind::ListItem => {
                 let lead = format!("{}{} ", "  ".repeat(b.level as usize), b.marker);
                 let pad = " ".repeat(lead.chars().count());
@@ -208,7 +213,12 @@ fn row_lines(r: &Row, open: bool, working: bool, cwd: &str, width: usize, now_ms
     }
     let dot = |c: Color| Span::raw("⏺ ").fg(c);
     if r.kind == RowKind::Header {
-        let s = r.summary.clone().unwrap_or(saarthi_core::rows::TurnSummary { finished: true, worked: String::new(), parts: Vec::new(), failed: 0 });
+        let s = r.summary.clone().unwrap_or(saarthi_core::rows::TurnSummary {
+            finished: true,
+            worked: String::new(),
+            parts: Vec::new(),
+            failed: 0,
+        });
         let mut spans = vec![Span::raw("✻ ").fg(ACCENT)];
         if working && !s.finished {
             spans.push(Span::raw("Working…").fg(ACCENT).italic());
@@ -232,7 +242,12 @@ fn row_lines(r: &Row, open: bool, working: bool, cwd: &str, width: usize, now_ms
     match item.role {
         Role::User => {
             out.push(Line::from(""));
-            let lines = wrap(&[(item.text.clone(), Style::new().fg(Color::White).bg(BAND))], width, Span::raw("❯ ").fg(ACCENT).bold().bg(BAND), Span::raw("  ").bg(BAND));
+            let lines = wrap(
+                &[(item.text.clone(), Style::new().fg(Color::White).bg(BAND))],
+                width,
+                Span::raw("❯ ").fg(ACCENT).bold().bg(BAND),
+                Span::raw("  ").bg(BAND),
+            );
             // the band runs the window's width
             out.extend(lines.into_iter().map(|mut l| {
                 let pad = width.saturating_sub(l.width());
@@ -269,7 +284,12 @@ fn row_lines(r: &Row, open: bool, working: bool, cwd: &str, width: usize, now_ms
             };
             let verb = tool_verb(item.tool.clone());
             let lead = Span::raw("⏺ ").fg(color);
-            let mut call = wrap(&[(format!("{verb} "), Style::new().bold()), (headline, Style::new())], width, lead, Span::raw("  "));
+            let mut call = wrap(
+                &[(format!("{verb} "), Style::new().bold()), (headline, Style::new())],
+                width,
+                lead,
+                Span::raw("  "),
+            );
             // A long call folds to its first lines until opened, as the app folds it.
             if !open && call.len() > HEADLINE_LINES {
                 call.truncate(HEADLINE_LINES);
@@ -282,7 +302,11 @@ fn row_lines(r: &Row, open: bool, working: bool, cwd: &str, width: usize, now_ms
             // drawing, not under it.
             match item.tool.as_str() {
                 "AskUserQuestion" => {
-                    out.extend(questions(item.detail.as_deref().unwrap_or_default(), r.result.as_ref().map(|res| res.text.as_str()), width));
+                    out.extend(questions(
+                        item.detail.as_deref().unwrap_or_default(),
+                        r.result.as_ref().map(|res| res.text.as_str()),
+                        width,
+                    ));
                     return out;
                 }
                 "TodoWrite" => {
@@ -291,9 +315,7 @@ fn row_lines(r: &Row, open: bool, working: bool, cwd: &str, width: usize, now_ms
                 }
                 _ => {}
             }
-            if open
-                && let Some(d) = &item.detail
-            {
+            if open && let Some(d) = &item.detail {
                 out.extend(whole(d, Style::new().dim(), width));
             }
             // A subagent's report, longer folded than a tool's output: it is what it found.
@@ -323,7 +345,11 @@ fn row_lines(r: &Row, open: bool, working: bool, cwd: &str, width: usize, now_ms
         Role::ToolResult => out.extend(output(item, open, width)),
         Role::Compaction => {
             out.push(Line::from(""));
-            out.push(Line::from(vec![Span::raw("✻ ").dim(), Span::raw("Conversation compacted").dim(), Span::raw("  (⏎ for its summary)").dim()]));
+            out.push(Line::from(vec![
+                Span::raw("✻ ").dim(),
+                Span::raw("Conversation compacted").dim(),
+                Span::raw("  (⏎ for its summary)").dim(),
+            ]));
             if open {
                 out.extend(markdown(&item.text, width.saturating_sub(4)).into_iter().map(|l| {
                     let mut spans = vec![Span::raw("    ")];
@@ -335,7 +361,12 @@ fn row_lines(r: &Row, open: bool, working: bool, cwd: &str, width: usize, now_ms
         Role::System => out.extend(plain(&item.text, Style::new().dim(), width, "  ⎿  ")),
         Role::Daemon => {
             out.push(Line::from(""));
-            out.extend(wrap(&[(item.text.to_uppercase(), Style::new().fg(Color::Red))], width, dot(Color::Red), Span::raw("  ")));
+            out.extend(wrap(
+                &[(item.text.to_uppercase(), Style::new().fg(Color::Red))],
+                width,
+                dot(Color::Red),
+                Span::raw("  "),
+            ));
         }
         Role::Turn => out.push(Line::from(item.text.clone()).dim().right_aligned()),
     }
@@ -345,7 +376,13 @@ fn row_lines(r: &Row, open: bool, working: bool, cwd: &str, width: usize, now_ms
 /// The end of a conversation, as many lines as `want` (or all it has), oldest first, drawn
 /// as the open session draws it with every row folded: the Agents tab's preview (phase
 /// PHS-20261214-rk9bm8 item 12). Claude at work shows after the last row.
-pub fn tail_lines(o: &OpenedSession, session: Option<&Session>, width: usize, want: usize, now_ms: i64) -> Vec<Line<'static>> {
+pub fn tail_lines(
+    o: &OpenedSession,
+    session: Option<&Session>,
+    width: usize,
+    want: usize,
+    now_ms: i64,
+) -> Vec<Line<'static>> {
     let view = o.view();
     let working = session.is_some_and(super::state::busy);
     let cwd = session.map(|s| s.cwd.clone()).unwrap_or_default();
@@ -380,19 +417,38 @@ fn questions(detail: &str, result: Option<&str>, width: usize) -> Vec<Line<'stat
         if k > 0 {
             out.push(Line::from(""));
         }
-        let picked: Vec<String> = answers.iter().filter(|(aq, _)| *aq == q.question).flat_map(|(_, a)| a.split(", ").map(str::to_string)).collect();
+        let picked: Vec<String> = answers
+            .iter()
+            .filter(|(aq, _)| *aq == q.question)
+            .flat_map(|(_, a)| a.split(", ").map(str::to_string))
+            .collect();
         let head = if q.header.is_empty() { q.question.clone() } else { format!("{}: {}", q.header, q.question) };
         let head = if q.multi_select { format!("{head} (any of them)") } else { head };
         out.extend(wrap(&[(head, Style::new().bold())], width, Span::raw("  ⎿  ").dim(), Span::raw("     ")));
         for (i, (label, desc)) in q.options.iter().zip(&q.descriptions).enumerate() {
             let chosen = picked.iter().any(|p| p == label);
-            let (mark, style) = if chosen { ("✔ ", Style::new().fg(Color::Green).bold()) } else { ("  ", Style::new().dim()) };
-            let text = if desc.is_empty() || desc == label { format!("{}. {label}", i + 1) } else { format!("{}. {label} — {desc}", i + 1) };
-            out.extend(wrap(&[(text, style)], width, Span::styled(format!("     {mark}"), style), Span::raw("       ")));
+            let (mark, style) =
+                if chosen { ("✔ ", Style::new().fg(Color::Green).bold()) } else { ("  ", Style::new().dim()) };
+            let text = if desc.is_empty() || desc == label {
+                format!("{}. {label}", i + 1)
+            } else {
+                format!("{}. {label} — {desc}", i + 1)
+            };
+            out.extend(wrap(
+                &[(text, style)],
+                width,
+                Span::styled(format!("     {mark}"), style),
+                Span::raw("       "),
+            ));
         }
         // an answer in the person's own words, not one of the options
         for own in picked.iter().filter(|p| !q.options.contains(p)) {
-            out.extend(wrap(&[(own.clone(), Style::new().fg(Color::Green).bold())], width, Span::raw("     ✔ ").fg(Color::Green), Span::raw("       ")));
+            out.extend(wrap(
+                &[(own.clone(), Style::new().fg(Color::Green).bold())],
+                width,
+                Span::raw("     ✔ ").fg(Color::Green),
+                Span::raw("       "),
+            ));
         }
     }
     if result.is_none() {
@@ -415,7 +471,12 @@ fn todos(detail: &str, width: usize) -> Vec<Line<'static>> {
                 ("☐ ", l.strip_prefix("[ ] ").unwrap_or(l), Style::new())
             };
             let lead = if k == 0 { "  ⎿  " } else { "     " };
-            wrap(&[(text.to_string(), style)], width, Span::styled(format!("{lead}{mark}"), style), Span::raw("       "))
+            wrap(
+                &[(text.to_string(), style)],
+                width,
+                Span::styled(format!("{lead}{mark}"), style),
+                Span::raw("       "),
+            )
         })
         .collect()
 }
@@ -540,11 +601,20 @@ pub fn question_lines(
     let Some(q) = questions.get(at) else { return Vec::new() };
     let mut out = Vec::new();
     let count = if questions.len() > 1 { format!("  ({} of {})", at + 1, questions.len()) } else { String::new() };
-    out.extend(wrap(&[(q.question.clone(), Style::new().bold()), (count, Style::new().dim())], width, Span::raw(""), Span::raw("")));
+    out.extend(wrap(
+        &[(q.question.clone(), Style::new().bold()), (count, Style::new().dim())],
+        width,
+        Span::raw(""),
+        Span::raw(""),
+    ));
     out.push(Line::from(""));
     for (i, (label, desc)) in q.options.iter().zip(&q.descriptions).enumerate() {
         let on = i == cursor;
-        let tick = if q.multi_select { if picks.get(at).is_some_and(|p| p.contains(&i)) { "[x] " } else { "[ ] " } } else { "" };
+        let tick = if q.multi_select {
+            if picks.get(at).is_some_and(|p| p.contains(&i)) { "[x] " } else { "[ ] " }
+        } else {
+            ""
+        };
         let style = if on { Style::new().fg(ACCENT).bold() } else { Style::new() };
         out.extend(wrap(
             &[(format!("{}. {tick}{label}", i + 1), style)],
@@ -570,16 +640,30 @@ pub fn question_lines(
     }
     out.extend(wrap(&pieces, width, Span::styled(if typing { "❯ " } else { "  " }, style), Span::raw("     ")));
     out.push(Line::from(""));
-    let keys = if q.multi_select { "↑↓ move · space or a number ticks · ⏎ next · esc back" } else { "↑↓ move · a number or ⏎ picks · esc back" };
+    let keys = if q.multi_select {
+        "↑↓ move · space or a number ticks · ⏎ next · esc back"
+    } else {
+        "↑↓ move · a number or ⏎ picks · esc back"
+    };
     out.push(Line::from(keys).dim());
     out
 }
 
 /// The box at the bottom: the prompt being typed, as in Claude Code, or a request of the
 /// session's waiting for an answer.
-fn input_box(sc: &Screen, waiting: &[&PendingRequest], mode: &Mode, suggestion: &str, ended: bool, here: bool, width: usize) -> Vec<Line<'static>> {
+fn input_box(
+    sc: &Screen,
+    waiting: &[&PendingRequest],
+    mode: &Mode,
+    suggestion: &str,
+    ended: bool,
+    here: bool,
+    width: usize,
+) -> Vec<Line<'static>> {
     let inner = width.saturating_sub(4);
-    let edge = |l: &str, r: &str, c: Color| Line::from(Span::raw(format!("{l}{}{r}", "─".repeat(width.saturating_sub(2)))).fg(c));
+    let edge = |l: &str, r: &str, c: Color| {
+        Line::from(Span::raw(format!("{l}{}{r}", "─".repeat(width.saturating_sub(2)))).fg(c))
+    };
     let side = |l: Line<'static>, c: Color| {
         let pad = inner.saturating_sub(l.width());
         let mut spans = vec![Span::raw("│ ").fg(c)];
@@ -592,7 +676,9 @@ fn input_box(sc: &Screen, waiting: &[&PendingRequest], mode: &Mode, suggestion: 
     // A question: answered in the box, as it is asked, or shown there before the first key.
     let question = waiting.first().filter(|p| p.kind() == saarthi_proto::event::v1::PendingKind::Question);
     let answering = match mode {
-        Mode::Answer { pending, questions, at, cursor, picks, own, .. } if question.is_some_and(|p| &p.id == pending) => {
+        Mode::Answer { pending, questions, at, cursor, picks, own, .. }
+            if question.is_some_and(|p| &p.id == pending) =>
+        {
             Some(question_lines(questions, *at, *cursor, picks, own, inner))
         }
         _ => None,
@@ -618,7 +704,9 @@ fn input_box(sc: &Screen, waiting: &[&PendingRequest], mode: &Mode, suggestion: 
         && let Some(qs) = &sc.open_question
     {
         let lines = match mode {
-            Mode::Answer { pending, questions, at, cursor, picks, own, .. } if pending.is_empty() => question_lines(questions, *at, *cursor, picks, own, inner),
+            Mode::Answer { pending, questions, at, cursor, picks, own, .. } if pending.is_empty() => {
+                question_lines(questions, *at, *cursor, picks, own, inner)
+            }
             _ => {
                 let picks = vec![Default::default(); qs.len()];
                 let own = vec![String::new(); qs.len()];
@@ -631,7 +719,10 @@ fn input_box(sc: &Screen, waiting: &[&PendingRequest], mode: &Mode, suggestion: 
             out.push(side(l, c));
         }
         if !here {
-            out.push(side(Line::from("Answer it at its terminal: this session is not under saarthi run.").fg(Color::Yellow), c));
+            out.push(side(
+                Line::from("Answer it at its terminal: this session is not under saarthi run.").fg(Color::Yellow),
+                c,
+            ));
         }
         out.push(edge("╰", "╯", c));
         return out;
@@ -644,7 +735,11 @@ fn input_box(sc: &Screen, waiting: &[&PendingRequest], mode: &Mode, suggestion: 
             out.push(side(l, c));
         }
         out.push(side(Line::from(if question { "Claude has a question." } else { "Do you want to proceed?" }), c));
-        let choices = if question { ["Answer it", "Decline, and tell Claude what to do instead"] } else { ["Yes", "No, and tell Claude what to do differently"] };
+        let choices = if question {
+            ["Answer it", "Decline, and tell Claude what to do instead"]
+        } else {
+            ["Yes", "No, and tell Claude what to do differently"]
+        };
         for (k, text) in choices.iter().enumerate() {
             let on = sc.choice.min(1) == k;
             let l = Line::from(vec![
@@ -706,10 +801,18 @@ pub fn draw(
     let mut queued: Vec<Line<'static>> = sc
         .queued
         .iter()
-        .map(|(_, text)| Line::from(vec![Span::raw("  ⏳ ").dim(), Span::raw(text.lines().next().unwrap_or_default().to_string()).dim()]))
+        .map(|(_, text)| {
+            Line::from(vec![
+                Span::raw("  ⏳ ").dim(),
+                Span::raw(text.lines().next().unwrap_or_default().to_string()).dim(),
+            ])
+        })
         .collect();
     if !queued.is_empty() {
-        queued.insert(0, Line::from("  queued, for when Claude is next idle (ctrl-u sends the first now, ctrl-k drops it)").dim());
+        queued.insert(
+            0,
+            Line::from("  queued, for when Claude is next idle (ctrl-u sends the first now, ctrl-k drops it)").dim(),
+        );
     }
     queued.truncate(4);
     let [title, body, held, boxed, keys] = ratatui::layout::Layout::vertical([
@@ -736,7 +839,10 @@ pub fn draw(
     let line = match mode {
         Some((mark, label)) if waiting.is_empty() => Line::from(vec![
             Span::raw(format!(" {mark} {label}")).fg(ACCENT),
-            Span::raw(" (shift+tab to cycle) · esc back · ⏎ send · ctrl-y copy · ctrl-v select · ctrl-c interrupt · ? keys").dim(),
+            Span::raw(
+                " (shift+tab to cycle) · esc back · ⏎ send · ctrl-y copy · ctrl-v select · ctrl-c interrupt · ? keys",
+            )
+            .dim(),
         ]),
         _ => Line::from(hint).dim(),
     };
@@ -825,7 +931,9 @@ pub fn draw(
     let tail: Vec<Line<'static>> = tail.into_iter().map(|l| placed(l, width, Span::raw("  "))).collect();
 
     if sc.rows == 0 {
-        let mut lines = vec![Line::from("  Nothing here yet: the conversation appears as the session's transcript is written.").dim()];
+        let mut lines = vec![
+            Line::from("  Nothing here yet: the conversation appears as the session's transcript is written.").dim(),
+        ];
         lines.extend(tail);
         f.render_widget(Paragraph::new(lines), body);
         return;
@@ -981,7 +1089,16 @@ mod tests {
     fn markdown_becomes_lines_and_a_tool_shows_the_first_lines_of_its_output() {
         let md = markdown("# Head\n- one\n```\ncode\n```", 40);
         assert_eq!(text(&md), vec!["Head", "", "• one", "", "│ code"]);
-        let item = |role, text: &str| Item { seq: 1, time_ms: 0, role, tool: "Bash".into(), text: text.into(), detail: None, diff: None, error: false };
+        let item = |role, text: &str| Item {
+            seq: 1,
+            time_ms: 0,
+            role,
+            tool: "Bash".into(),
+            text: text.into(),
+            detail: None,
+            diff: None,
+            error: false,
+        };
         let row = Row {
             kind: RowKind::Shown,
             key: "1-1".into(),
@@ -1002,18 +1119,76 @@ mod tests {
     /// AskUserQuestion, TodoWrite and Agent as Claude Code draws them (item 25).
     #[test]
     fn a_question_a_todo_list_and_a_subagent_are_drawn_as_claude_code_draws_them() {
-        let call = |tool: &str, text: &str, detail: &str| Item { seq: 1, time_ms: 0, role: Role::Tool, tool: tool.into(), text: text.into(), detail: Some(detail.into()), diff: None, error: false };
-        let result = |text: &str| Item { seq: 2, time_ms: 0, role: Role::ToolResult, tool: String::new(), text: text.into(), detail: None, diff: None, error: false };
-        let row = |item: Item, result: Option<Item>| Row { kind: RowKind::Shown, key: "1-1".into(), item, result, turn_start: 1, open: false, summary: None, caption_ms: None };
-        let ask = call("AskUserQuestion", "Who?", r#"{"questions":[{"header":"Principal","question":"Who?","options":[{"label":"Machine","description":"per backend"},{"label":"User"}]}]}"#);
+        let call = |tool: &str, text: &str, detail: &str| Item {
+            seq: 1,
+            time_ms: 0,
+            role: Role::Tool,
+            tool: tool.into(),
+            text: text.into(),
+            detail: Some(detail.into()),
+            diff: None,
+            error: false,
+        };
+        let result = |text: &str| Item {
+            seq: 2,
+            time_ms: 0,
+            role: Role::ToolResult,
+            tool: String::new(),
+            text: text.into(),
+            detail: None,
+            diff: None,
+            error: false,
+        };
+        let row = |item: Item, result: Option<Item>| Row {
+            kind: RowKind::Shown,
+            key: "1-1".into(),
+            item,
+            result,
+            turn_start: 1,
+            open: false,
+            summary: None,
+            caption_ms: None,
+        };
+        let ask = call(
+            "AskUserQuestion",
+            "Who?",
+            r#"{"questions":[{"header":"Principal","question":"Who?","options":[{"label":"Machine","description":"per backend"},{"label":"User"}]}]}"#,
+        );
         let open = text(&row_lines(&row(ask.clone(), None), false, false, "", 60, 0));
-        assert_eq!(open[2..], ["  ⎿  Principal: Who?", "       1. Machine — per backend", "       2. User", "     waiting for an answer"]);
-        let done = text(&row_lines(&row(ask, Some(result(r#"User has answered your questions: "Who?"="User". You can now continue."#))), false, false, "", 60, 0));
+        assert_eq!(
+            open[2..],
+            ["  ⎿  Principal: Who?", "       1. Machine — per backend", "       2. User", "     waiting for an answer"]
+        );
+        let done = text(&row_lines(
+            &row(ask, Some(result(r#"User has answered your questions: "Who?"="User". You can now continue."#))),
+            false,
+            false,
+            "",
+            60,
+            0,
+        ));
         assert_eq!(done[2..], ["  ⎿  Principal: Who?", "       1. Machine — per backend", "     ✔ 2. User"]);
-        let todo = text(&row_lines(&row(call("TodoWrite", "2 todos", "[x] read\n[~] write\n[ ] test"), Some(result("ok"))), false, false, "", 60, 0));
+        let todo = text(&row_lines(
+            &row(call("TodoWrite", "2 todos", "[x] read\n[~] write\n[ ] test"), Some(result("ok"))),
+            false,
+            false,
+            "",
+            60,
+            0,
+        ));
         assert_eq!(todo[2..], ["  ⎿  ☒ read", "     ◼ write", "     ☐ test"]);
         let report = (1..=12).map(|k| format!("line {k}")).collect::<Vec<_>>().join("\n\n");
-        let agent = text(&row_lines(&row(call("Agent", "Find it", "the prompt"), Some(result(&report))), false, false, "", 60, 0));
-        assert!(agent.contains(&"  ⎿  line 1".to_string()) && agent.last().unwrap().contains("(⏎ to expand)"), "{agent:?}");
+        let agent = text(&row_lines(
+            &row(call("Agent", "Find it", "the prompt"), Some(result(&report))),
+            false,
+            false,
+            "",
+            60,
+            0,
+        ));
+        assert!(
+            agent.contains(&"  ⎿  line 1".to_string()) && agent.last().unwrap().contains("(⏎ to expand)"),
+            "{agent:?}"
+        );
     }
 }

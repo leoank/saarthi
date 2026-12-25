@@ -42,7 +42,11 @@ impl Db {
     /// Keeps `text` under `key`, or forgets the draft when it is empty.
     pub async fn set_draft(&self, key: &(String, String), text: &str, by: &str, now_ms: i64) -> Result<()> {
         if text.is_empty() {
-            sqlx::query("DELETE FROM drafts WHERE node_id = ?1 AND session_id = ?2").bind(&key.0).bind(&key.1).execute(&self.pool).await?;
+            sqlx::query("DELETE FROM drafts WHERE node_id = ?1 AND session_id = ?2")
+                .bind(&key.0)
+                .bind(&key.1)
+                .execute(&self.pool)
+                .await?;
         } else {
             sqlx::query(
                 "INSERT INTO drafts (node_id, session_id, text, updated_ms, updated_by) VALUES (?1, ?2, ?3, ?4, ?5)
@@ -75,7 +79,10 @@ mod tests {
         let d = db.draft(&k, "n1", "s1").await.unwrap();
         assert_eq!((d.text.as_str(), d.updated_ms, d.by.as_str()), ("fix the tests", 20, "tui"));
         db.set_draft(&k, "", "tui", 30).await.unwrap();
-        assert_eq!(db.draft(&k, "n1", "s1").await.unwrap(), Draft { node_id: "n1".into(), session_id: "s1".into(), ..Default::default() });
+        assert_eq!(
+            db.draft(&k, "n1", "s1").await.unwrap(),
+            Draft { node_id: "n1".into(), session_id: "s1".into(), ..Default::default() }
+        );
         assert_eq!(key("", "", "ank"), (String::new(), "new:ank".to_string()));
         assert_ne!(key("", "", "ank"), key("", "", "ana"));
     }

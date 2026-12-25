@@ -1,0 +1,11 @@
+== libtailscale.so for Android with sandhi's three Go files
+21778408 /nix/store/dlc6hi5lxd6fv24lgib8db1jxbsbf03h-libtailscale-android-0-unstable-2026-10-30/lib/libtailscale.so
+21792552 /nix/store/saxq31pgr1mrjvx11yvmwb4qx29ixpnp-libtailscale-android-0-unstable-2026-10-30/lib/libtailscale.so
+exported: TsnetPing exported: TsnetPingJSON exported: tailscale_accept exported: tailscale_android_set_logs_dir exported: tailscale_close exported: tailscale_dial exported: tailscale_errmsg exported: tailscale_getips exported: tailscale_getremoteaddr exported: tailscale_listen exported: tailscale_new exported: tailscale_set_authkey exported: tailscale_set_dir exported: tailscale_set_ephemeral exported: tailscale_set_hostname exported: tailscale_set_logfd exported: tailscale_status_json exported: tailscale_up
+== the core on sandhi's crate, bare
+    Finished `release` profile [optimized] target(s) in 20.49s
+needs: libdl.so libm.so libc.so
+== the core on sandhi's crate, phone
+    Finished `release` profile [optimized] target(s) in 20.76s
+needs: libtailscale.so libdl.so libm.so libc.so
+tailscale_android_set_logs_dir tailscale_close tailscale_dial tailscale_errmsg tailscale_getips tailscale_new tailscale_set_authkey tailscale_set_dir tailscale_set_ephemeral tailscale_set_hostname tailscale_set_logfd tailscale_status_json tailscale_up

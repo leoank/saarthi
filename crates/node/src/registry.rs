@@ -1,46 +1,56 @@
-//! Claude Code's session registry: `<claude dir>/sessions/<pid>.json`, one record per
-//! interactive session (EXP-0005). Records outlive their process, so each is checked against
-//! a live pid before it counts.
+//! The sessions a harness itself lists as running (EXP-20261016-rq1405). An entry can outlive its
+//! process, so each is checked against a live pid before it counts.
 
 use std::path::Path;
 
-use serde::Deserialize;
+use saarthi_harness::fact::Status;
+use saarthi_harness::{Found, Harness};
 
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(rename_all = "camelCase")]
+use crate::disk::Disk;
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct Record {
     pub pid: u32,
     pub session_id: String,
     pub cwd: String,
-    #[serde(default)]
     pub started_at: i64,
-    #[serde(default)]
     pub status: String,
     /// The session's cross-session messaging socket, where a prompt can be delivered.
-    #[serde(default)]
     pub messaging_socket_path: String,
     /// The config directory whose registry holds the record, when it is not the node's own
     /// (a sandboxed profile's).
-    #[serde(skip)]
     pub claude_dir: Option<std::path::PathBuf>,
     /// The launch profile that config directory belongs to; empty for the node's own.
-    #[serde(skip)]
     pub profile: String,
 }
 
-/// Every record in the registry whose process is alive. Unreadable records are skipped.
-pub fn live(sessions_dir: &Path) -> Vec<Record> {
-    let Ok(entries) = std::fs::read_dir(sessions_dir) else {
-        return Vec::new();
-    };
-    entries
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|e| e == "json"))
-        .filter_map(|p| std::fs::read(&p).ok())
-        .filter_map(|bytes| serde_json::from_slice::<Record>(&bytes).ok())
-        .filter(|r| alive(r.pid))
-        .collect()
+impl Record {
+    /// An entry of the registry in the harness's directory `dir`, of the launch `profile`.
+    fn of(found: Found, dir: Option<&Path>, profile: &str) -> Self {
+        Self {
+            pid: found.pid,
+            session_id: found.session,
+            cwd: found.cwd,
+            started_at: found.started_ms,
+            status: match found.status {
+                Status::Idle => "idle",
+                Status::Busy => "busy",
+                Status::Waiting => "waiting",
+                Status::Unknown => "",
+            }
+            .into(),
+            messaging_socket_path: found.mailbox.to_string_lossy().into_owned(),
+            claude_dir: dir.map(Path::to_path_buf),
+            profile: profile.into(),
+        }
+    }
+}
+
+/// Every session listed under the harness's directory `config` whose process is alive.
+pub fn running(harness: &dyn Harness, config: &Path, profile: Option<&str>) -> Vec<Record> {
+    let Some(observer) = harness.observer() else { return Vec::new() };
+    let found = observer.discover(config, &Disk).into_iter().filter(|f| alive(f.pid));
+    found.map(|f| Record::of(f, profile.map(|_| config), profile.unwrap_or_default())).collect()
 }
 
 fn alive(pid: u32) -> bool {
@@ -58,7 +68,9 @@ mod tests {
 
     #[test]
     fn reads_live_records_and_skips_dead_and_unreadable_ones() {
-        let dir = tempfile::tempdir().unwrap();
+        let config = tempfile::tempdir().unwrap();
+        let dir = config.path().join("sessions");
+        std::fs::create_dir(&dir).unwrap();
         let me = std::process::id();
         let record = |pid: u32| {
             format!(
@@ -66,23 +78,16 @@ mod tests {
                     "kind":"interactive","messagingSocketPath":"/tmp/cc-socks/{pid}.sock"}}"#
             )
         };
-        std::fs::write(dir.path().join(format!("{me}.json")), record(me)).unwrap();
+        std::fs::write(dir.join(format!("{me}.json")), record(me)).unwrap();
         // pid_max is far below this on macOS and Linux, so it is never alive.
-        std::fs::write(dir.path().join("99999999.json"), record(99_999_999)).unwrap();
-        std::fs::write(dir.path().join("1.json"), "{not json").unwrap();
-        std::fs::write(
-            dir.path().join(format!("{me}.{}.key", "0".repeat(64))),
-            "secret",
-        )
-        .unwrap();
+        std::fs::write(dir.join("99999999.json"), record(99_999_999)).unwrap();
+        std::fs::write(dir.join("1.json"), "{not json").unwrap();
+        std::fs::write(dir.join(format!("{me}.{}.key", "0".repeat(64))), "secret").unwrap();
 
-        let live = live(dir.path());
+        let live = running(&saarthi_harness::claude::Claude, config.path(), None);
         assert_eq!(live.len(), 1);
         assert_eq!(live[0].session_id, format!("s-{me}"));
         assert_eq!(live[0].status, "busy");
-        assert_eq!(
-            live[0].messaging_socket_path,
-            format!("/tmp/cc-socks/{me}.sock")
-        );
+        assert_eq!(live[0].messaging_socket_path, format!("/tmp/cc-socks/{me}.sock"));
     }
 }

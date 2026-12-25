@@ -9,7 +9,8 @@ use std::io;
 use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, Weak};
 use std::task::{Context, Poll};
 
 use anyhow::{Context as _, Result, bail};
@@ -17,7 +18,7 @@ use hyper_util::rt::TokioIo;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::UnixStream;
 use tokio::sync::mpsc;
-use tokio_stream::wrappers::ReceiverStream;
+use tokio_stream::Stream;
 use tonic::transport::Uri;
 use tonic::transport::server::Connected;
 
@@ -35,7 +36,8 @@ pub struct Options {
     /// The tailnet removes the machine soon after it goes offline: for tests.
     pub ephemeral: bool,
     /// How long a join may take before [`Tailnet::start`] gives up, or None to wait as long
-    /// as tsnet does. A join the tailnet will not let through without a person (a login,
+    /// as tsnet does, saying in the log when it waits for a person, and to take a new auth key
+    /// when one is there. A join the tailnet will not let through without a person (a login,
     /// an admin's approval) is given up within seconds either way when this is set. tsnet
     /// cannot be stopped mid-join, so the given-up join keeps running in the background:
     /// a caller that sets this tries again with a new state directory, not the same one.
@@ -52,6 +54,24 @@ pub enum AuthKey {
     Value(String),
 }
 
+impl AuthKey {
+    fn read(&self) -> io::Result<String> {
+        let key = match self {
+            AuthKey::File(p) => std::fs::read_to_string(p)?,
+            AuthKey::Value(key) => key.clone(),
+        };
+        Ok(key.trim().to_string())
+    }
+
+    /// Whether there is a key to join with now: a file may be gone after the first join.
+    pub fn is_there(&self) -> bool {
+        match self {
+            AuthKey::File(p) => p.exists(),
+            AuthKey::Value(_) => true,
+        }
+    }
+}
+
 impl std::fmt::Debug for AuthKey {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -61,10 +81,19 @@ impl std::fmt::Debug for AuthKey {
     }
 }
 
-/// One tailnet identity. Dropping the last handle leaves the tailnet.
+/// How often [`Tailnet::logged_out`] looks.
+const LOGIN_CHECK: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// How often a join without a limit looks whether it waits for a person.
+const JOIN_CHECK: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// One tailnet identity. Dropping the last handle leaves the tailnet; a connection accepted on
+/// it is a handle too, a listener is not.
 pub struct Tailnet {
     name: String,
     sd: ffi::Server,
+    closed: AtomicBool,
+    listeners: Mutex<Vec<Weak<OwnedFd>>>,
 }
 
 impl std::fmt::Debug for Tailnet {
@@ -116,23 +145,27 @@ impl Tailnet {
     /// Joins the tailnet and waits until it is usable. The first join needs the auth key;
     /// later starts use the state in `dir`.
     pub async fn start(opts: Options) -> Result<Arc<Tailnet>> {
+        loop {
+            if let Some(joined) = Self::join(&opts).await? {
+                return Ok(joined);
+            }
+        }
+    }
+
+    /// One try; None when it was left for another with a key that has come.
+    async fn join(opts: &Options) -> Result<Option<Arc<Tailnet>>> {
         std::fs::create_dir_all(&opts.dir).with_context(|| format!("creating {}", opts.dir.display()))?;
         restrict(&opts.dir)?;
         // tsnet uses the key only when the identity has to log in: the first join, or
         // after the tailnet logged it out. A file may be gone after the first join.
         let authkey = match &opts.authkey {
-            Some(AuthKey::Value(key)) => Some(key.trim().to_string()),
-            Some(AuthKey::File(file)) => match std::fs::read_to_string(file) {
-                Ok(key) => Some(key.trim().to_string()),
+            Some(key) => match key.read() {
+                Ok(key) => Some(key),
                 Err(_) if joined(&opts.dir) => None,
-                Err(e) => return Err(e).with_context(|| format!("reading {}", file.display())),
+                Err(e) => return Err(e).with_context(|| format!("reading {key:?}")),
             },
             None if joined(&opts.dir) => None,
-            None => bail!(
-                "tailnet {}: {} holds no state and no auth key was given",
-                opts.name,
-                opts.dir.display()
-            ),
+            None => bail!("tailnet {}: {} holds no state and no auth key was given", opts.name, opts.dir.display()),
         };
         // tsnet logs a lot; it goes to a file beside its state, not to ours.
         let log = std::fs::OpenOptions::new()
@@ -147,19 +180,45 @@ impl Tailnet {
         if let Some(parent) = opts.dir.parent().and_then(|p| p.to_str()) {
             ffi::set_logs_dir(parent)?;
         }
-        let sd = ffi::Server::new(
-            dir,
-            &opts.hostname,
-            authkey.as_deref(),
-            opts.ephemeral,
-            std::os::fd::IntoRawFd::into_raw_fd(log),
-        )
+        let sd = ffi::Server::new(dir, &opts.hostname, authkey.as_deref(), opts.ephemeral, log.into())
             .with_context(|| format!("tailnet {}", opts.name))?;
-        let tailnet = Arc::new(Tailnet { name: opts.name.clone(), sd });
+        let tailnet = Tailnet::over(opts.name.clone(), sd);
         let up = tailnet.clone();
-        let mut joining = tokio::task::spawn_blocking(move || up.sd.up());
+        // A thread of its own, not the runtime's: this may never end, and a runtime waits for its own.
+        let (done, mut joining) = tokio::sync::oneshot::channel();
+        std::thread::Builder::new().name(format!("tailnet-up-{}", opts.name)).spawn(move || {
+            let _ = done.send(up.sd.up());
+        })?;
         match opts.give_up_after {
-            None => joining.await?.with_context(|| format!("joining tailnet {}", opts.name))?,
+            None => {
+                let mut said = None;
+                loop {
+                    tokio::select! {
+                        r = &mut joining => {
+                            r?.with_context(|| format!("joining tailnet {}", opts.name))?;
+                            break;
+                        }
+                        _ = tokio::time::sleep(JOIN_CHECK) => {
+                            let why = waits_for_a_person(&tailnet.sd);
+                            if why == Some(LOG_IN)
+                                && let Some(Ok(key)) = opts.authkey.as_ref().map(AuthKey::read)
+                                && authkey.as_ref() != Some(&key)
+                            {
+                                tracing::info!(tailnet = %opts.name, "joining again with the auth key that is there now");
+                                tailnet.leave().await;
+                                return Ok(None);
+                            }
+                            if let Some(why) = why
+                                && said != Some(why)
+                            {
+                                let key = if authkey.is_none() { "; there is no auth key to log in with" } else { "" };
+                                tracing::error!(tailnet = %opts.name, "not on the tailnet: {why}{key}; waiting for it");
+                                said = Some(why);
+                            }
+                        }
+                    }
+                }
+            }
             Some(limit) => {
                 let deadline = tokio::time::Instant::now() + limit;
                 // When the tailnet first asked for a person, so a login with the key that is
@@ -175,7 +234,8 @@ impl Tailnet {
                             if let Some(why) = waits_for_a_person(&tailnet.sd) {
                                 let since = *asked.get_or_insert_with(tokio::time::Instant::now);
                                 if since.elapsed() >= std::time::Duration::from_secs(3) {
-                                    bail!("joining tailnet {}: {why}", opts.name);
+                                    let anew = "; forget this device's tailnet identity and join with a new key";
+                                    bail!("joining tailnet {}: {why}{}", opts.name, if why == LOG_IN { anew } else { "" });
                                 }
                             } else {
                                 asked = None;
@@ -189,7 +249,11 @@ impl Tailnet {
             }
         }
         tracing::info!(tailnet = %opts.name, hostname = %opts.hostname, ips = %tailnet.sd.ips().unwrap_or_default(), "on the tailnet");
-        Ok(tailnet)
+        Ok(Some(tailnet))
+    }
+
+    fn over(name: String, sd: ffi::Server) -> Arc<Tailnet> {
+        Arc::new(Tailnet { name, sd, closed: Default::default(), listeners: Default::default() })
     }
 
     pub fn name(&self) -> &str {
@@ -202,34 +266,39 @@ impl Tailnet {
     }
 
     /// Connections accepted on `port`, for tonic's `serve_with_incoming`. The stream ends
-    /// when accepting fails.
-    pub fn incoming(self: &Arc<Self>, port: u16) -> Result<ReceiverStream<io::Result<Conn>>> {
-        let listener = self.sd.listen(&format!(":{port}"))?;
+    /// when accepting fails or the identity is closed; it does not keep the identity, which
+    /// the caller holds for as long as it serves. Dropping the stream frees the port.
+    pub fn incoming(self: &Arc<Self>, port: u16) -> Result<Incoming> {
+        let listener = Arc::new(self.sd.listen(&format!(":{port}"))?);
+        let mut listeners = self.listeners.lock().unwrap();
+        listeners.retain(|l| l.strong_count() > 0);
+        listeners.push(Arc::downgrade(&listener));
+        drop(listeners);
         let (tx, rx) = mpsc::channel(16);
-        let me = self.clone();
+        let incoming = Incoming { rx, listener: listener.clone() };
+        let (me, name) = (Arc::downgrade(self), self.name.clone());
         let rt = tokio::runtime::Handle::current();
         // `tailscale_accept` blocks, so it gets a thread of its own.
-        std::thread::Builder::new()
-            .name(format!("tailnet-accept-{}", self.name))
-            .spawn(move || {
-                let _rt = rt.enter();
-                loop {
-                    let conn = match ffi::accept(listener) {
-                        Ok((fd, addr)) => stream(fd).map(|io| Conn {
-                            io,
-                            remote: Remote { tailnet: me.clone(), addr },
-                        }),
-                        Err(e) => {
-                            tracing::warn!(tailnet = %me.name, error = %format!("{e:#}"), "accepting stopped");
-                            return;
+        std::thread::Builder::new().name(format!("tailnet-accept-{}", self.name)).spawn(move || {
+            let _rt = rt.enter();
+            loop {
+                let accepted = ffi::accept(&listener);
+                let Some(tailnet) = me.upgrade() else { return };
+                let conn = match accepted {
+                    Ok((fd, addr)) => stream(fd).map(|io| Conn { io, remote: Remote { tailnet, addr } }),
+                    Err(e) => {
+                        if !tx.is_closed() && !tailnet.closed.load(Ordering::SeqCst) {
+                            tracing::warn!(tailnet = %name, error = %format!("{e:#}"), "accepting stopped");
                         }
-                    };
-                    if tx.blocking_send(conn).is_err() {
                         return;
                     }
+                };
+                if tx.blocking_send(conn).is_err() {
+                    return;
                 }
-            })?;
-        Ok(ReceiverStream::new(rx))
+            }
+        })?;
+        Ok(incoming)
     }
 
     /// A TCP connection to `host:port` on the tailnet. Right after a start from saved
@@ -273,17 +342,49 @@ impl Tailnet {
         let status = tokio::task::spawn_blocking(move || me.sd.status()).await.ok()?.ok()?;
         peer_in(&status, addr)
     }
+
+    /// Returns once the tailnet has logged this identity out: its node key expired, or the
+    /// machine was removed. tsnet then stays off the tailnet for good, whatever key it was
+    /// started with; an identity closed and started again on the same state joins again with
+    /// the key ([[EXP-20261224-hd4vct]]).
+    pub async fn logged_out(self: &Arc<Self>) {
+        loop {
+            tokio::time::sleep(LOGIN_CHECK).await;
+            let me = self.clone();
+            let status = tokio::task::spawn_blocking(move || me.sd.status()).await;
+            if status.is_ok_and(|s| s.is_ok_and(|s| s["BackendState"] == "NeedsLogin")) {
+                return;
+            }
+        }
+    }
+
+    /// Leaves the tailnet now, whoever still holds a handle: two identities on one state
+    /// displace each other ([[EXP-20261211-j444nn]]), so the old one goes before a new one
+    /// starts.
+    pub async fn leave(self: Arc<Self>) {
+        let _ = tokio::task::spawn_blocking(move || self.close()).await;
+    }
+
+    fn close(&self) {
+        if self.closed.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        for listener in self.listeners.lock().unwrap().iter().filter_map(Weak::upgrade) {
+            ffi::stop_listening(&listener);
+        }
+        self.sd.close();
+    }
 }
+
+const LOG_IN: &str = "the tailnet wants this device to log in again: its auth key was not accepted (revoked, expired \
+    or used up), its login expired or the device was removed";
 
 /// Why a join is stuck waiting for a person, from tsnet's status: a login it cannot do with
 /// the key it has, or an admin's approval. None while it is getting on with it.
 fn waits_for_a_person(sd: &ffi::Server) -> Option<&'static str> {
     let status = sd.status().ok()?;
     match status["BackendState"].as_str()? {
-        "NeedsLogin" if status["AuthURL"].as_str().is_some_and(|u| !u.is_empty()) => Some(
-            "the tailnet wants this device to log in again: its auth key was not accepted (revoked, expired or used up) \
-             or the device was removed; forget this device's tailnet identity and join with a new key",
-        ),
+        "NeedsLogin" if status["AuthURL"].as_str().is_some_and(|u| !u.is_empty()) => Some(LOG_IN),
         "NeedsMachineAuth" => Some("the tailnet's admin has to approve this device first"),
         _ => None,
     }
@@ -291,7 +392,7 @@ fn waits_for_a_person(sd: &ffi::Server) -> Option<&'static str> {
 
 impl Drop for Tailnet {
     fn drop(&mut self) {
-        self.sd.close();
+        self.close();
     }
 }
 
@@ -316,9 +417,7 @@ fn peer_in(status: &serde_json::Value, addr: &str) -> Option<Peer> {
         .map(|a| a.ip().to_string())
         .unwrap_or_else(|_| addr.trim_matches(['[', ']']).to_string());
     let peer = status["Peer"].as_object()?.values().find(|p| {
-        p["TailscaleIPs"]
-            .as_array()
-            .is_some_and(|ips| ips.iter().any(|i| i.as_str() == Some(ip.as_str())))
+        p["TailscaleIPs"].as_array().is_some_and(|ips| ips.iter().any(|i| i.as_str() == Some(ip.as_str())))
     })?;
     let tags: Vec<&str> = peer["Tags"].as_array().into_iter().flatten().filter_map(|t| t.as_str()).collect();
     let login = if tags.is_empty() {
@@ -326,10 +425,26 @@ fn peer_in(status: &serde_json::Value, addr: &str) -> Option<Peer> {
     } else {
         tags.join(",")
     };
-    Some(Peer {
-        host: peer["HostName"].as_str().unwrap_or_default().to_string(),
-        login,
-    })
+    Some(Peer { host: peer["HostName"].as_str().unwrap_or_default().to_string(), login })
+}
+
+/// Connections as they are accepted on a tailnet's port ([`Tailnet::incoming`]).
+pub struct Incoming {
+    rx: mpsc::Receiver<io::Result<Conn>>,
+    listener: Arc<OwnedFd>,
+}
+
+impl Stream for Incoming {
+    type Item = io::Result<Conn>;
+    fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        self.rx.poll_recv(cx)
+    }
+}
+
+impl Drop for Incoming {
+    fn drop(&mut self) {
+        ffi::stop_listening(&self.listener);
+    }
 }
 
 /// A connection accepted on a tailnet.
@@ -367,6 +482,49 @@ impl AsyncWrite for Conn {
 mod tests {
     use super::*;
     use serde_json::json;
+    use tokio_stream::StreamExt;
+
+    /// Held by a test that makes a server: libtailscale numbers them for the whole process.
+    pub static HANDLES: Mutex<()> = Mutex::new(());
+
+    /// A listener needs no join: tsnet listens before it is on the tailnet.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_listener_goes_with_its_stream_and_with_its_tailnet() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = std::fs::File::create(dir.path().join("tsnet.log")).unwrap();
+        let tailnet = {
+            let _alone = HANDLES.lock().unwrap();
+            let sd = ffi::Server::new(dir.path().to_str().unwrap(), "saarthi-test", None, true, log.into()).unwrap();
+            sd.set_control_url("http://127.0.0.1:1").unwrap();
+            Tailnet::over("test".into(), sd)
+        };
+        let ends = |mut incoming: Incoming| async move {
+            tokio::time::timeout(std::time::Duration::from_secs(10), incoming.next()).await.expect("still listening")
+        };
+
+        // The port is taken for as long as the stream is there, and free soon after.
+        let first = tailnet.incoming(7700).unwrap();
+        assert!(tailnet.incoming(7700).is_err());
+        drop(first);
+        let mut again = tailnet.incoming(7700);
+        for _ in 0..100 {
+            if again.is_ok() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            again = tailnet.incoming(7700);
+        }
+        let incoming = again.expect("the port was never freed");
+
+        // Nobody holds the tailnet but this: it leaves, and its listener with it.
+        let listener = Arc::downgrade(&incoming.listener);
+        assert_eq!(Arc::strong_count(&tailnet), 1, "a listener holds its tailnet");
+        tokio::task::spawn_blocking(move || drop(tailnet)).await.unwrap();
+        assert!(ends(incoming).await.is_none());
+        while listener.upgrade().is_some() {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    }
 
     fn status() -> serde_json::Value {
         json!({
@@ -426,8 +584,7 @@ mod tests {
             give_up_after: Some(std::time::Duration::from_secs(30)),
         })
         .await
-        .err()
-        .expect("a made-up key is refused");
+        .expect_err("a made-up key is refused");
         let took = started.elapsed();
         eprintln!("given up after {took:?}: {err:#}");
         assert!(took < std::time::Duration::from_secs(35), "took {took:?}");

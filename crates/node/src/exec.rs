@@ -7,19 +7,19 @@
 use std::process::Stdio;
 use std::sync::Arc;
 
-use saarthi_proto::node::v1::{ExecIn, ExecOut, OpenExec};
+use saarthi_proto::node::v2::{ExecIn, ExecOut, OpenExec};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::process::Command;
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
 
-use crate::claude_api::HubApi;
+use crate::hub_client::HubClient;
 
 /// The most of its output one message carries.
 const CHUNK: usize = 64 * 1024;
 
 /// Serves one `OpenExec`; `allowed` is whether the node runs with `--terminal`.
-pub async fn open(api: Arc<HubApi>, open: OpenExec, allowed: bool) {
+pub async fn open(api: Arc<HubClient>, open: OpenExec, allowed: bool) {
     let (up, up_rx) = mpsc::channel::<ExecOut>(64);
     let _ = up.send(ExecOut { id: open.id.clone(), ..Default::default() }).await;
     let down = match api.exec_stream(ReceiverStream::new(up_rx)).await {
@@ -119,7 +119,11 @@ async fn pipe(mut from: impl AsyncRead + Unpin, up: mpsc::Sender<ExecOut>, stder
             Ok(0) | Err(_) => return,
             Ok(n) => {
                 let bytes = buf[..n].to_vec();
-                let m = if stderr { ExecOut { stderr: bytes, ..Default::default() } } else { ExecOut { stdout: bytes, ..Default::default() } };
+                let m = if stderr {
+                    ExecOut { stderr: bytes, ..Default::default() }
+                } else {
+                    ExecOut { stdout: bytes, ..Default::default() }
+                };
                 if up.send(m).await.is_err() {
                     return;
                 }
@@ -138,7 +142,10 @@ async fn refuse(up: mpsc::Sender<ExecOut>, down: tonic::Streaming<ExecIn>, why: 
 /// Dropping the call at once would cancel it before the end went out: it is held until the
 /// hub, having passed the end on, closes it.
 async fn linger(mut down: tonic::Streaming<ExecIn>) {
-    let _ = tokio::time::timeout(std::time::Duration::from_secs(5), async { while let Ok(Some(_)) = down.message().await {} }).await;
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while let Ok(Some(_)) = down.message().await {}
+    })
+    .await;
 }
 
 fn dirs_home() -> std::path::PathBuf {

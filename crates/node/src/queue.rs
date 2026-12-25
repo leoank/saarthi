@@ -1,19 +1,20 @@
 //! Prompts queued while a session works (phase PHS-20261117-f22kxe item 7). A client sends a
 //! prompt with `queue` set; if the session is busy the node holds it here instead of handing
 //! it to Claude Code, whose own queue nobody could see or take back, and delivers the oldest
-//! when the session is next idle, one per turn. Each change goes out as the session's daemon
-//! `queue` event, the whole list, so a client shows it from the conversation it streams. A
+//! when the session is next idle, one per turn. Each change goes out as the session's state,
+//! the whole list, so a client shows it from the conversation it streams. A
 //! queued prompt can be sent at once (Claude Code takes it at its next step) or discarded.
 //!
 //! The queue is in memory, as the node's other session state: after a restart the last
-//! `queue` event may list prompts the node no longer holds, and taking one of them sends the
+//! `queue` may list prompts the node no longer holds, and taking one of them sends the
 //! queue as it is now, which clears the client's.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use serde::Serialize;
+use saarthi_harness::wire;
+use saarthi_proto::event::v2::{self as event, fact::Body as Fact};
 use tokio::sync::Mutex;
 
 use crate::sessions::Sessions;
@@ -24,7 +25,7 @@ const TICK: Duration = Duration::from_secs(1);
 /// that started and ended between two looks would otherwise hold the queue for good.
 const SETTLE: Duration = Duration::from_secs(15);
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Queued {
     pub id: String,
     pub text: String,
@@ -64,12 +65,17 @@ impl Queue {
 
     /// Takes queued prompt `queued_id` off session `id`'s queue. When it is not there (sent
     /// already, or lost with a restart) the queue as it is goes out again.
-    pub async fn take(&self, id: &str, queued_id: &str) -> Option<String> {
+    pub async fn take(&self, id: &str, queued_id: &str) -> Option<Queued> {
         let mut lines = self.lines.lock().await;
         let line = lines.entry(id.to_string()).or_default();
         let found = line.items.iter().position(|q| q.id == queued_id).and_then(|i| line.items.remove(i));
         self.report(id, &line.items).await;
-        found.map(|q| q.text)
+        found
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn first(&self, id: &str) -> Option<String> {
+        self.lines.lock().await.get(id)?.items.front().map(|q| q.id.clone())
     }
 
     /// The prompts due now: the oldest of each live, idle session's queue, if the last one
@@ -89,6 +95,8 @@ impl Queue {
                 }
                 Some(false) => line.delivered = None,
                 Some(true) if line.items.is_empty() => {}
+                // Idle at the last scan, and at a dialog since.
+                Some(true) if self.sessions.dialog(id).await.is_some() => line.delivered = None,
                 Some(true) if line.delivered.is_some_and(|t| t.elapsed() < SETTLE) => {}
                 Some(true) => {
                     let q = line.items.pop_front().expect("not empty");
@@ -103,16 +111,19 @@ impl Queue {
     }
 
     /// Puts back a prompt whose delivery failed, at the front, for the person to see.
-    async fn unshift(&self, id: &str, q: Queued) {
+    pub async fn unshift(&self, id: &str, q: Queued) {
         let mut lines = self.lines.lock().await;
         let line = lines.entry(id.to_string()).or_default();
         line.items.push_front(q);
+        line.delivered = None;
         self.report(id, &line.items).await;
     }
 
     async fn report(&self, id: &str, items: &VecDeque<Queued>) {
-        let payload = serde_json::json!({ "items": items }).to_string();
-        self.sessions.daemon_event(id, "queue", payload).await;
+        let queued = |q: &Queued| event::Queued { id: q.id.clone(), text: q.text.clone(), time_ms: q.time_ms };
+        let queue = event::Queue { items: items.iter().map(queued).collect() };
+        let state = event::State { queue: Some(queue), ..Default::default() };
+        self.sessions.outbox().said(id, vec![wire::fact(Fact::State(state))]).await;
     }
 }
 
@@ -177,7 +188,7 @@ mod tests {
 
         // Taken off: sent now or discarded, and gone from the queue either way.
         let three = queue.push("s", "three").await;
-        assert_eq!(queue.take("s", &three).await.as_deref(), Some("three"));
+        assert_eq!(queue.take("s", &three).await.map(|q| q.text).as_deref(), Some("three"));
         assert_eq!(queue.take("s", &three).await, None);
 
         // A session that ends loses its queue.

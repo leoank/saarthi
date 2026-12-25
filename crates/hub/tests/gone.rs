@@ -6,17 +6,10 @@ mod common;
 
 use std::time::Duration;
 
-use common::{HubProc, start_node};
+use common::{HubProc, req, start_node};
 use saarthi_proto::control::v1::control_service_client::ControlServiceClient;
-use saarthi_proto::control::v1::ListSessionsRequest;
+use saarthi_proto::control::v1::{DeleteSessionRequest, ListSessionsRequest};
 use saarthi_proto::event::v1::Session;
-
-fn req<T>(body: T) -> tonic::Request<T> {
-    let mut r = tonic::Request::new(body);
-    r.metadata_mut()
-        .insert("authorization", "Bearer t-client".parse().unwrap());
-    r
-}
 
 fn record(id: &str) -> saarthi_node::registry::Record {
     saarthi_node::registry::Record {
@@ -35,7 +28,11 @@ async fn session(addr: &str, id: &str, ended: bool) -> Session {
     let mut c = ControlServiceClient::connect(format!("http://{addr}")).await.unwrap();
     for _ in 0..250 {
         let all = c
-            .list_sessions(req(ListSessionsRequest { node_id: String::new(), include_ended: true, ..Default::default() }))
+            .list_sessions(req(ListSessionsRequest {
+                node_id: String::new(),
+                include_ended: true,
+                ..Default::default()
+            }))
             .await
             .unwrap()
             .into_inner()
@@ -71,6 +68,54 @@ async fn a_session_the_node_lost_ends_when_it_registers_again() {
     hub.stop();
 }
 
+/// A session has one id for good: a node that lost its state calls it by a new one, and is told.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_node_that_lost_its_state_learns_its_sessions_ids_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let (hub, addr) = HubProc::start(&dir.path().join("hub.db"), "127.0.0.1:0");
+    let mut c = ControlServiceClient::connect(format!("http://{addr}")).await.unwrap();
+    let claude_dir = dir.path().join(".claude");
+    let start = || start_node(&addr, "t-node", &claude_dir, Duration::from_secs(30));
+    let mut before: Vec<(String, String)> = Vec::new();
+    for _ in 0..2 {
+        // Its ids are kept nowhere here, so each start makes its own.
+        let node = start().await;
+        node.sessions.apply_registry(&[record("found"), record("gone")]).await;
+        node.sessions
+            .apply_hook(&serde_json::json!({"session_id": "found", "hook_event_name": "UserPromptSubmit"}))
+            .await;
+        let mut ids = Vec::new();
+        for own in ["found", "gone"] {
+            let id = loop {
+                let all = ListSessionsRequest { include_ended: true, ..Default::default() };
+                let all = c.list_sessions(req(all)).await.unwrap().into_inner().sessions;
+                assert!(all.len() <= 2, "{all:?}");
+                match all.into_iter().find(|s| s.harness_session == own && s.ended_ms.is_none()) {
+                    Some(s) if node.outbox.ids().id(own) == s.id => break s.id,
+                    _ => tokio::time::sleep(Duration::from_millis(20)).await,
+                }
+            };
+            assert!(id.starts_with("s_"), "{id}");
+            ids.push((own.to_string(), id));
+        }
+        assert!(before.is_empty() || before == ids, "{before:?} {ids:?}");
+        before = ids;
+        node.task.abort();
+    }
+    // Deleted, it stays deleted though a node finds it again under yet another id.
+    let node = start().await;
+    let ended = session(&addr, &before[1].1, true).await;
+    let delete = DeleteSessionRequest { node_id: ended.node_id, session_id: ended.id };
+    assert!(c.delete_session(req(delete)).await.unwrap().into_inner().ok);
+    node.sessions.apply_registry(&[record("found"), record("gone")]).await;
+    session(&addr, &before[0].1, false).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let all = ListSessionsRequest { include_ended: true, ..Default::default() };
+    let all = c.list_sessions(req(all)).await.unwrap().into_inner().sessions;
+    assert_eq!(all.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), [before[0].1.as_str()]);
+    hub.stop();
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn killing_a_session_its_node_no_longer_runs_ends_it() {
     let dir = tempfile::tempdir().unwrap();
@@ -79,7 +124,8 @@ async fn killing_a_session_its_node_no_longer_runs_ends_it() {
     let _node = start_node(&addr, "t-node", &dir.path().join(".claude"), Duration::from_secs(30)).await;
     let mut c = ControlServiceClient::connect(format!("http://{addr}")).await.unwrap();
     let node_id = loop {
-        let nodes = c.list_nodes(req(saarthi_proto::control::v1::ListNodesRequest {})).await.unwrap().into_inner().nodes;
+        let nodes =
+            c.list_nodes(req(saarthi_proto::control::v1::ListNodesRequest {})).await.unwrap().into_inner().nodes;
         if let Some(n) = nodes.into_iter().find(|n| n.connected) {
             break n.id;
         }
@@ -128,14 +174,22 @@ async fn a_session_carries_its_title_and_branch_from_its_transcript() {
         tokio::time::sleep(Duration::from_millis(20)).await;
         s = session(&addr, "titled", false).await;
     }
-    assert_eq!((s.title.as_str(), s.title_source.as_str(), s.git_branch.as_str()), ("Parser rework", "name", "feat/parser"));
+    assert_eq!(
+        (s.title.as_str(), s.title_source.as_str(), s.git_branch.as_str()),
+        ("Parser rework", "name", "feat/parser")
+    );
     assert_eq!(s.last_reply, "Fixed it: the parser now handles tabs.");
     assert_eq!(s.parent_id, "earlier");
     // Search finds it by a word of the reply, once the index has caught up (ADR-0063).
     let mut c = ControlServiceClient::connect(format!("http://{addr}")).await.unwrap();
     let mut hits = Vec::new();
     for _ in 0..250 {
-        let q = saarthi_proto::control::v1::SearchRequest { query: "handles ta".into(), node_id: String::new(), limit: 0, ..Default::default() };
+        let q = saarthi_proto::control::v1::SearchRequest {
+            query: "handles ta".into(),
+            node_id: String::new(),
+            limit: 0,
+            ..Default::default()
+        };
         hits = c.search(req(q)).await.unwrap().into_inner().hits;
         if !hits.is_empty() {
             break;
@@ -147,7 +201,10 @@ async fn a_session_carries_its_title_and_branch_from_its_transcript() {
     assert!(hits[0].snippet.contains("handles tabs"), "{}", hits[0].snippet);
     // What the hub holds of it, for About this session.
     let about = c
-        .session_about(req(saarthi_proto::control::v1::SessionAboutRequest { node_id: s.node_id.clone(), session_id: "titled".into() }))
+        .session_about(req(saarthi_proto::control::v1::SessionAboutRequest {
+            node_id: s.node_id.clone(),
+            session_id: "titled".into(),
+        }))
         .await
         .unwrap()
         .into_inner();

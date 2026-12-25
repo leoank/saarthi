@@ -7,7 +7,7 @@ project: PRJ-0001
 status: active
 since: ee5c77c04973fdc823a27b0510dc87467f52011a
 until: null               # the commit it finished at: yajna phase done
-commits: [1d8a27ec8fc6267a19f662da455984d8ca849643, ded0abcf22752811376f0f837bc15f57658909ff, 7faa5b0cfc8d6776a8a7e7e7d5ca4e29ae86c25e, 8b3eada68024cf9b68beab060df9c73a4fdb290f, 5b064f4bfb9b422659a7ad1664d173b584d32d47, cc6634faa2cb8ed4d5106bd7b0e37fcdad686f9d, dd8c582ef2ec4c612740575030c81e3e99b2b9e4, fb5017f60d5422790802725130e1c6b931d238e7, ba4b11a2e911abbc8965302f4367fb98f2db28cc, d5d485e504059d8c7ae0deed60fc7d1b5af265c8, 9e1ab73c3bcb590352bde90495d143f07592cdb5, 2deff944006e6ae340f45c1f390cc020fa0bcd8e, e9116d236109eaf8f146bce6eeb56256e77cb1d3, 8a7d8d448018ede3459c770c16d757484b1dec96, e4c71834b52d61bd67bdbbdf011b07f0700d496f, a0108652b51405d8cd29ebdaceddf849d7dc234c]
+commits: [1d8a27ec8fc6267a19f662da455984d8ca849643, ded0abcf22752811376f0f837bc15f57658909ff, 7faa5b0cfc8d6776a8a7e7e7d5ca4e29ae86c25e, 8b3eada68024cf9b68beab060df9c73a4fdb290f, 5b064f4bfb9b422659a7ad1664d173b584d32d47, cc6634faa2cb8ed4d5106bd7b0e37fcdad686f9d, dd8c582ef2ec4c612740575030c81e3e99b2b9e4, fb5017f60d5422790802725130e1c6b931d238e7, ba4b11a2e911abbc8965302f4367fb98f2db28cc, d5d485e504059d8c7ae0deed60fc7d1b5af265c8, 9e1ab73c3bcb590352bde90495d143f07592cdb5, 2deff944006e6ae340f45c1f390cc020fa0bcd8e, e9116d236109eaf8f146bce6eeb56256e77cb1d3, 8a7d8d448018ede3459c770c16d757484b1dec96, e4c71834b52d61bd67bdbbdf011b07f0700d496f, a0108652b51405d8cd29ebdaceddf849d7dc234c, a3f2dc6a59a7ea5504b8f49b2f73638db913dd0e, 9d1f7882e5f79e7f7f383f93afa1b44cce78c4f7, 42f33d563dcfd56e204a198c19033fe22e827147, 3547d589b2cf07994274ca18e5298bda9a496316, 0e6069e5fa1e615639dc2c9275e0551e7107166e, bda3bc9b7792aea2ac0d4cfba52d51819dea349e, 8a67ccddaadfbc13cb92f4ed2c0bf83849f0eafa, ea24fbd3e9a48f9b91da35b72d7be9d100cd8eb6, 53d75419acb884cbdc208b4bfb87436c9d7e8156, dcb9911bebc590c56d739a88e8e44594c7ad5020, 7a414ff3af82d93bdba3eee40c355df7351bc287, 0d0b8f23b722ee85c6fbb577541789feb5694197, 42e684008f4e4ec24e1719ffe7cae2b81dcdd71f, 9db4f35f32c8e251fee05ceb1511446a687afc14, 1931545b8605e6172142325ae90000f66b5edaa3, b1aebe9f8d3aae961904e9b4c2f1cd6bf18ddc2e, 9fc96e05aaf675b874f0926bd7d623f77d441bd8, f00b239197d3f89000bfeadba9e1ceddd1b50df4, f737ddf19a28295e4896226f4ded53d5e207a0af, 95269dfd70f83298888364513b8e69fd80b78eeb, c10dcfbfa69790695a90746dea6ba501fa3b7140, 8acbcdccce035026ab11a5da10003eb2edb5a277, aab673ef84bc4e18c39ce1c9e61441fcc3de3a5c, 177397a1a97185d3bee9f8d2309d8180f133adf1, 1308ac6010c22f9e09158d9b7092bf1add883690, 4878c067d84e670dd419f35a09aa69e13b43d04b, 114febeb288a8fad8ff502a1a6c8b8617fc4dcae, 37e6c8467970b7b58c999657d9bcbee45dda18b6, 7120290efbe091a4366b3d826912abf2b8165a2d, f90aceb17d5567514a3536ad9c3002f64a4737fe, 29f25b7aefec9293f0a07e662fcc91cac215e7ab, 691f9450559d473a749c14854ed20cdcb1c17a37, 3efc0bfffc1a4bf24fda40761a7138a872643f5f, 293d6aa2d291f9242bdf8380be1020afa16f9f55, 88801049a1a2b6739610bab90d30b3496f96291c, 66696bace4c1489d7ab26f430582138e60c60bca, ab5fa79fe3330ab0ffed28767608fa530f7c057d, 67647f5c916b03a94274142ab9e7b4e92f8b0855, 054fdafe60a8761188ac052a822a4025c9dff11c, a794042cd3ac6fe8f36fddb7813f62343ae678ba, 102c43a63d253b1ace098aa92c88b8de8bd5d70e, 8c594eb994cc9d3b73896c73f10d04aa32b3f453, 68be6d3392475a49485565ef5a61dcdd7c896a44, 52687bf570d27b51793f4fd47555d354c9916ff1, c5615189da13a3f9b8634ad7ffc265b4c4f37461, 324a68836b7ab6b8f0d0ace285e38118507e52fb, 43f43b5269f1e3dae80dceb61cd0b3b5c729d4be, 8d3616e44d3c673b7bc9405b48e272e9c583b094, bdeb25cac5086e46e475379b88f089f5e7f12936, 4cd11ddb4e645fcb34710b96cad002be2db6c0e3, 81910fd29439e905cafc2617ace6f0af5f0d3d0b, 90f022279b28240fff944cda3ba6b1d13ccc045a, 873b8336e802ac55bf18c0645dc2127cafcacd8d, ef34548c69618f6f729e49987a8f31c81f8a2a73, 94233de143f78e2b525c67a5ba2a35b2338dec56, b865a04d8e07703ebe0cb262b4659e84ae923214, 116ea17130ff39a4e6df116c942cb4277f3c75e9, adf4f246109227bb7055eeb8b96b726438818dbc, cb8391aecb9538b2ad65406a6ea9e6af01772612, d18c47ca7812a04155ab5e353025fa5af996919a, c390b57bdba005ee752f3531c40441e5cfcd1c12, 6550b0e76590aee49bef09dbe4008e9c436eed32, 1549dff2b4bdda94e79683a4bcf7981f4ac68cbb, 6105562b46c4e1a99d5c100c08b5bc882c05e76e, beceeb1f68a8ef85d1fd22561f0b239adf39c0ae, 6f35eff52fec24b23b84174a84cb7cc20aa6b926, e6cb5ba23e2ba8671191378085c5c048d2d08a5a, 6c3ac4cb2aca2657047a03f43124e83265b7c01d, d9ad33a5ed8b340168b91eb86dd73201f83a4108, 2b372441ce37a90fa44460dd0a4743ee28fdaafc, 4f1ab7b8d46af85c07e7d671a6a8ef76fce38d47, 296332e2ea5c901515e2f97b784c24e7cd2847a3, ab36bd93ce28184abd164c08b0d7ad40ba3f9fb6, 0d5a54b207a68d6cbae084ec31bf9a9f346a2d6a, e5f3494c4171a37af1cce712c52db71367770055, 27cd62ac4b64484041fdb688a303725221b28347, cafa3598c8c158b721fc5b606944f54a79030375, 48bf0407b7b0187ccb51b5fb2990bd90d0de5e27, 576bb9e244b8ffbfd0dc81ebc5d64d9f7d1344d7, aa971356c246e2cc6497fb4e541378f7fd2368d4, cc1b08d3a0184a66feee6a310f9074b2d2e8ddc2, e618b620df7db2279a0c63aebe5f1b0b8e4125ba, 72d06537f38d85819f82ba770b01fe2218184f0a, 1965de169a59d0cea049c4ab719176beaece9900, ae7e9dad4f4f55b7147f6a3c25916be7dacb106b, 05677c7fb20212c8aed722f702ee633fc3149261, 6ad640815f59b875e536aee077844d6099f210bc, 5d9058ff034348df5cc8b0057dc8da6fbaefc63b, 3c57b82896310f92434218442494caafe80360cb, 9285e46aafe93c1cf9812229c0f1c27e77450111, 23295b3e99eaa3ef230a704e871eb9d9d669abac, 2988a5aff15556e16faf5ae41ae5ac9b47930331, ff942a0ab055651bc143dec5c421da3d82a106a5, 858b6a4ba5dfbc0db28b6d3f06b21f2c7e223300, 6cd3c426bea827c2359b666c0136536830d4e442, eb898d672e4fb42eaa597db00576db9bf51b9126, 9b6baf7e697ff2940b7d628d2ccda9aade348aa0, ac12997a47736d09cb328c09770e828426f9d8c5, 6dc8a44c039ef3c8cabb26a61657e9a91989aa41, 1ef1345287282d74514751a16721288d6d171bb8, 8d9e9c98ada579a2eccf09d057c41c8eae3cd816, a351ad8710a293a74ce4afe2487c71f12484cbc8, fd6559f98c03afdb19221bb7a9218e4cc141b4e5, fa7186ee213d97ee7da33f6f3c43e17b14ef56e4]
 created: 2026-12-24
 author: agent:claude
 tags: []
@@ -36,25 +36,64 @@ plan's.
   name; the note to yajna is docs/handoffs/yajna-changes.md.
 - [x] A4. The version from one place: `xtask bump`, with a flake check
   Built in e9116d2.
-- [ ] A5. CI on every push, `fmt` and `clippy` in the check, waits on events in place of fixed sleeps
-- [ ] A6. `.envrc`, `.gitignore`, the generated proto code committed, every crate `publish = false`
-- [ ] A7. EXP-A1, the shared tailnet crate; defect 12; its ADR and the note to sandhi
-- [ ] A8. The record: `docs/architecture.md` rewritten, the guide, the ADR index, the experiment ids in comments, the list for the owner
+- [x] A5. CI on every push, `fmt` and `clippy` in the check, waits on events in place of fixed sleeps
+  Built in a3f2dc6 to 0e6069e, and made to hold on Linux and on busy machines in 8a67ccd,
+  b1aebe9, 9fc96e0, 95269df and c10dcfb: nix flake check passes on this Mac, x86_64-linux and
+  aarch64-linux. At the first push the guide published and Linux passed on main; the tag's failed on a test's race with a slow runner, since fixed, and GitHub had no macOS runner to give within 15 minutes.
+- [x] A6. `.envrc`, `.gitignore`, the generated proto code committed, every crate `publish = false`
+  Built in 8a7d8d4: a test writes the generated code again and fails where it differs.
+  saarthi-client builds with no protoc.
+- [x] A7. EXP-A1, the shared tailnet crate; defect 12; its ADR and the note to sandhi
+  [[EXP-20261224-hd4vct]] stays active for the owner's part (X5); ADR-0098, defect 12 in 1931545, the ask in
+  docs/handoffs/sandhi-tailnet-crate.md. Phase A closes on saarthi's own crate, as the plan allows. With it,
+  dcb9911: a command waits for the agent's first join.
+- [x] A8. The record: `docs/architecture.md` rewritten, the guide, the ADR index, the experiment ids in comments, the list for the owner
+  Built in 4878c06, 114febe, 37e6c84, 7120290 and f90aceb: 568 lines in place of 1,075, a check
+  that its table list and the migrations agree, and the guide with no copy of it. nix flake
+  check passes on 29f25b7 on macOS and on both Linux systems.
 - [x] A9. EXP-A2, the fork on real machines; defects 15, 16 and 17; its ADR
   [[EXP-20261224-g67txn]] and ADR-0096, built in e4c7183; its output resumed with the real
   claude on ghost001 and back ([[RUN-20261224-gqg1ce]]). Beyond the three defects, claude's
   recorded system prompt is left out when the place changes.
 
 ### B: events v2 and the harness seam
-- [ ] B1. EXP-B1, the migration reproduces the record
-- [ ] B2. EXP-B2, the trait fits Claude Code
-- [ ] B3. EXP-B3, where a turn ends
-- [ ] B4. EXP-B4, what a fork costs and what inheriting must survive
-- [ ] B5. ADRs: the harness seam, events v2, one restore and a fork that inherits
-- [ ] B6. `crates/harness` with `claude/`
-- [ ] B7. The node on it: `SessionControl`, typed decisions, the spawner split
-- [ ] B8. `saarthi.event.v2` and `saarthi.node.v2`, the session id, caps and the turn invariant (defects 5, 13)
-- [ ] B9. The hub's ingest: `events` and `records`, `reindex`, `migrate-v1`, retention, `Hub::build` (defects 9, 18)
+- [x] B1. EXP-B1, the migration reproduces the record
+  [[EXP-20261224-k2gsd2]], on the owner's copy: all equal but 161 turn ends, where today's hub
+  is wrong; the owner accepted the new ones and decided what a prompt is, health kept seven days
+  and the tool hooks' duplicates dropped.
+- [x] B2. EXP-B2, the trait fits Claude Code
+  [[EXP-20261224-mey4tg]]: both suites pass with no test changed, the trait eleven changes away
+  from the plan's; the spike is in spikes/24-harness-trait for B6 and B7 to start from.
+- [x] B3. EXP-B3, where a turn ends
+  [[EXP-20261224-j0e9jr]], 107 turns: turn_duration closes a terminal's turn, the result line a
+  spawned one, and an interrupt before any answer leaves no line at all. Its conclusion has the
+  rule.
+- [x] B4. EXP-B4, what a fork costs and what inheriting must survive
+  [[EXP-20261224-j0eeyq]], on a copy of the live hub's database the owner took: 15 forks repeat 3.56% of the transcripts'
+  bytes, and a child that inherits stays whole through each case.
+- [x] B5. ADRs: the harness seam, events v2, one restore and a fork that inherits
+  ADR-0099 (one restore, a fork that inherits), ADR-0100 (the harness seam) and ADR-0101 (events
+  v2), all proposed.
+- [x] B6. `crates/harness` with `claude/`
+  Built in 8c594eb and 68be6d3 on ADR-0100, with its parts taken into use by the node's commits
+  after them.
+- [x] B7. The node on it: `SessionControl`, typed decisions, the spawner split
+  Built in 52687bf to 116ea17. With it: a session at a dialog is busy (a queued prompt was typed
+  into the dialog), a node with a full outbox no longer hangs when its link comes back, and an
+  interrupt is recorded whoever made it. nix flake check and both Linux checks pass on adf4f24.
+  Left for B8 and B9: the hub reading StopFailure, a harness per session, and unacked events
+  kept over a restart.
+- [x] B8. `saarthi.event.v2` and `saarthi.node.v2`, the session id, caps and the turn invariant (defects 5, 13)
+  Built in 576bb9e to 1965de1, with the store half of B9: facts and records, lineage, ingest in
+  batches (7,843 new events a second against 2,973 one by one, on loopback). A turn the API
+  refuses now ends AwaitTurn. Control v1 answers in today's shape from the new store until B11.
+  The hub refuses a v1 database until B9's migrate-v1.
+- [x] B9. The hub's ingest: `events` and `records`, `reindex`, `migrate-v1`, retention, `Hub::build` (defects 9, 18)
+  Built in ae7e9da to 3c57b82, cc1b08d and what followed the comparison: migrate-v1, reindex,
+  one Hub::build, ingest in batches. On the live record's copy (RUN-20261224-t53h63) items,
+  usage, requests and History are the same for all 306 sessions and 159 of 3,505 turn ends
+  differ, as the owner accepted; 75 s warm, 0.64 times the size. Its way back is written and not
+  tried.
 - [ ] B10. One restore, lineage, forks that inherit, the guards and the notice
 - [ ] B11. The clients on facts
 
@@ -127,8 +166,21 @@ plan's.
 - [ ] X1. The live hub's database, on a copy, through every migration of B to D
 - [ ] X2. A rehearsal with one scratch node
 - [ ] X3. Verified by the owner, for phase A: a quote's bar on the phone, and a fork between rogue and ghost001 with the deployed build
+- [ ] X5. The owner's part of [[EXP-20261224-hd4vct]]: an auth key for a real tailnet, and the phone
 - [ ] X4. Verified by the owner: the release deployed, machines joined, the phone paired, a day of use
 
 ## Notes
 - Built by an orchestrating session ([[AGS-20261224-fy1fj1]]) that hands items to at most two
   agents at a time (the owner, 2026-12-24).
+- Found while building A, for B: interrupting a spawned session records no `interrupted` event, so `AwaitTurn` never
+  sees that turn end (read in the code, for B7 and B8); unacked events that are not transcript lines are lost when the
+  node restarts (B7); the live database holds 890 MB of health rows and 575 MB of hook bodies (B9).
+- For the owner to close or approve, listed by A8: eleven agent sessions of November and December never finished; the
+  phases [[PHS-20261114-rbv2fs]] and [[PHS-20261126-f3e51h]] still `planned` with items ticked; the conclusions of
+  [[EXP-20261224-g67txn]], [[EXP-20261224-j0e9jr]] and [[EXP-20261224-j0eeyq]]; stale lines of the project page (25, 26, 53,
+  62 to 65, 74 to 76, 100 and 101).
+- 0.29.1, from v0.29.0 on the branch release/0.29 (the owner agreed to it): the pre-review's eight threads and what was
+  found beside them. The fleet stays on 0.28.x until neusis is free, and 0.29.0 is not to be deployed.
+- 0.29.1 is ready at be08db8 on release/0.29 (2026-12-25): reviewed twice, its checks green on macOS and both Linux
+  systems, the owner's to tag, push and deploy. Its fixes are on main (2988a5a to fa7186e).
+- For the owner to decide: T16 of the review, whether a session left at a dialog keeps its machine awake.

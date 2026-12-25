@@ -15,7 +15,7 @@ GitHub repo `leoank/saarthi`, whose contents (a skills scaffold from May) go to 
 ## Decision
 - Binaries `saarthi` (node, `run`, `ctl`) and `saarthi-hub`; crates `saarthi-proto`,
   `saarthi-node`, `saarthi-hub`, `saarthi-core`; Nix packages and checks likewise.
-- Protocol packages `saarthi.event.v1`, `saarthi.node.v1`, `saarthi.control.v1`. The hub,
+- Protocol packages `saarthi.event.v1`, `saarthi.node.v2`, `saarthi.control.v1`. The hub,
   the nodes and the app must be updated together: the gRPC paths change.
 - The app is `me.leoank.saarthi`, labelled saarthi; the client core's bindings are
   `uniffi.saarthi_core`.

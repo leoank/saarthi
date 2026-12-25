@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::pin::Pin;
 
 use saarthi_proto::control::v1::Model;
-use saarthi_proto::node::v1::{ClaudeApiRequest, ClaudeApiResponse, ClaudeApiStatus, HttpHeader};
+use saarthi_proto::node::v2::{ClaudeApiRequest, ClaudeApiResponse, ClaudeApiStatus, HttpHeader};
 use tokio_stream::{Stream, StreamExt};
 use tonic::{Status, Streaming};
 
@@ -189,28 +189,20 @@ pub fn windows(headers: &reqwest::header::HeaderMap, time_ms: i64) -> Option<Win
 }
 
 /// Serves one `ClaudeApi` stream for the node `node`.
-pub async fn relay(
-    hub: &Hub,
-    node: &str,
-    mut inbound: Streaming<ClaudeApiRequest>,
-) -> Result<ResponseStream, Status> {
-    let first = inbound
-        .message()
-        .await?
-        .ok_or_else(|| Status::invalid_argument("an empty request"))?;
-    let head = first
-        .head
-        .ok_or_else(|| Status::invalid_argument("the first message carries the request head"))?;
+pub async fn relay(hub: &Hub, node: &str, mut inbound: Streaming<ClaudeApiRequest>) -> Result<ResponseStream, Status> {
+    let first = inbound.message().await?.ok_or_else(|| Status::invalid_argument("an empty request"))?;
+    let head = first.head.ok_or_else(|| Status::invalid_argument("the first message carries the request head"))?;
     let Some(token) = hub.claude_tokens.get(&head.claude_token) else {
-        return Err(Status::not_found(format!(
-            "the hub holds no Claude token named {}",
-            head.claude_token
-        )));
+        return Err(Status::not_found(format!("the hub holds no Claude token named {}", head.claude_token)));
     };
     // Under the accounts this node may use (phase item 9).
     let node_id = hub.registered(node).await?;
-    hub.authz
-        .check_node(&node_id, "UseClaudeApi", crate::authz::Res::Account(&head.claude_token), serde_json::json!({}))?;
+    hub.authz.check_node(
+        &node_id,
+        "UseClaudeApi",
+        crate::authz::Res::Account(&head.claude_token),
+        serde_json::json!({}),
+    )?;
     if !head.path.starts_with("/v1/") {
         tracing::warn!(%node, path = %head.path, "refused a Claude API request outside /v1/");
         return Err(Status::permission_denied("the hub relays only the Claude API's /v1/"));
@@ -274,23 +266,14 @@ pub async fn relay(
             .headers()
             .iter()
             .filter(|(n, _)| passes(n.as_str()))
-            .map(|(n, v)| HttpHeader {
-                name: n.as_str().to_string(),
-                value: v.as_bytes().to_vec(),
-            })
+            .map(|(n, v)| HttpHeader { name: n.as_str().to_string(), value: v.as_bytes().to_vec() })
             .collect(),
     };
-    let head = tokio_stream::once(Ok(ClaudeApiResponse {
-        head: Some(out),
-        body: Vec::new(),
-    }));
+    let head = tokio_stream::once(Ok(ClaudeApiResponse { head: Some(out), body: Vec::new() }));
     let node = node.to_string();
     // A piece as hyper reads it, well under the node's message limit.
     let body = resp.bytes_stream().map(move |chunk| match chunk {
-        Ok(bytes) => Ok(ClaudeApiResponse {
-            head: None,
-            body: bytes.to_vec(),
-        }),
+        Ok(bytes) => Ok(ClaudeApiResponse { head: None, body: bytes.to_vec() }),
         Err(e) => {
             tracing::warn!(node = %node, error = %e, "the Claude API's answer broke off");
             Err(Status::unavailable(format!("the Claude API's answer broke off: {e}")))
@@ -410,7 +393,11 @@ mod tests {
         ]});
         let m = models_of(&body);
         let ids: Vec<&str> = m.iter().map(|m| m.id.as_str()).collect();
-        assert_eq!(ids, ["claude-opus-5-6", "claude-sonnet-4-6", "claude-haiku-4-5-20251001"], "active only, newest first");
+        assert_eq!(
+            ids,
+            ["claude-opus-5-6", "claude-sonnet-4-6", "claude-haiku-4-5-20251001"],
+            "active only, newest first"
+        );
         assert_eq!((m[0].display_name.as_str(), m[0].line.as_str()), ("Claude Opus 5.6", "opus"));
         assert_eq!(m[0].efforts, ["low", "medium", "high", "xhigh", "max"]);
         assert_eq!(m[1].efforts, ["low", "medium", "high", "max"], "only the levels it takes");

@@ -1,6 +1,6 @@
 # ADR-0073: Push to talk after all
 
-Status: accepted
+Status: accepted; amended by ADR-0074
 Date: 2026-11-21
 Amends: ADR-0070
 

@@ -1,6 +1,6 @@
 # ADR-0088: Labels are the tags, rules give them by directory, and statistics come from the hub's record
 
-Status: accepted (ank, 2026-12-24)
+Status: accepted (ank, 2026-12-24); amended by ADR-0101
 Date: 2026-12-14
 
 ## Context

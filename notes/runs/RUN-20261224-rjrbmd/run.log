@@ -1,0 +1,212 @@
+== others
+-- run interrupt; the registry says {'status': 'idle'}
+    0.53  hook UserPromptSubmit 
+    0.53  REGISTRY {'status': 'busy'}
+    0.65  line user 
+    1.54  hook PreToolUse Bash
+    1.55  hook PermissionRequest Bash
+    1.55    the hook answers {}
+    1.56  REGISTRY {'status': 'waiting', 'waitingFor': 'permission prompt'}
+    1.64  line assistant 
+    4.56    key: escape
+    4.64  REGISTRY {'status': 'idle'}
+    4.74  line user 
+    4.74  line user  MARKER
+    6.57    key: ctrl-u
+    7.57    key: text
+    8.57    key: enter
+    8.59  hook UserPromptSubmit  (the typed prompt)
+    8.59  REGISTRY {'status': 'busy'}
+    8.70  line user 
+    9.21  hook Stop 
+    9.23  REGISTRY {'status': 'idle'}
+    9.31  line assistant 
+    9.31  line system stop_hook_summary
+    9.31  line system turn_duration
+   20.68  == did not run
+   20.68  == prompt sent
+   20.68    key: ctrl-u to go on
+-- ask interrupt; the registry says {'status': 'idle'}
+    0.53  hook UserPromptSubmit 
+    0.53  REGISTRY {'status': 'busy'}
+    0.63  line user 
+    1.49  hook PreToolUse AskUserQuestion
+    1.50  hook PermissionRequest AskUserQuestion
+    1.50    the hook answers {}
+    1.51  REGISTRY {'status': 'waiting', 'waitingFor': 'input needed'}
+    1.59  line assistant 
+    4.51    key: escape
+    4.58  REGISTRY {'status': 'idle'}
+    4.68  line user 
+    4.68  line user  MARKER
+    6.51    key: ctrl-u
+    7.52    key: text
+    8.52    key: enter
+    8.54  hook UserPromptSubmit  (the typed prompt)
+    8.55  REGISTRY {'status': 'busy'}
+    8.64  line user 
+    9.11  hook Stop 
+    9.12  REGISTRY {'status': 'idle'}
+    9.21  line assistant 
+    9.21  line system stop_hook_summary
+    9.21  line system turn_duration
+   20.63  == did not run
+   20.63  == prompt sent
+   20.63    key: ctrl-u to go on
+-- run shift+tab; the registry says {'status': 'idle'}
+    0.52  hook UserPromptSubmit 
+    0.53  REGISTRY {'status': 'busy'}
+    0.63  line user 
+    1.60  hook PreToolUse Bash
+    1.61  hook PermissionRequest Bash
+    1.61    the hook answers {}
+    1.61  REGISTRY {'status': 'waiting', 'waitingFor': 'permission prompt'}
+    1.70  line assistant 
+    1.70  line assistant 
+    4.62    key: shift+tab
+   13.61  hook Notification permission_prompt
+   16.73  == did not run
+   16.83  == prompt not sent
+   16.83    key: escape to go on
+   16.91  REGISTRY {'status': 'idle'}
+   17.00  line user 
+   17.00  line user  MARKER
+   19.83    key: ctrl-u to go on
+-- model; the registry says {'status': 'idle'}
+    1.03  REGISTRY {'status': 'waiting', 'waitingFor': 'dialog open'}
+    5.01    key: escape
+    5.09  REGISTRY {'status': 'idle'}
+    5.19  line system local_command
+    5.19  line system local_command
+    8.69  hook SessionEnd 
+== prompts
+-- run prompt; the registry says {'status': 'idle'}
+    0.53  hook UserPromptSubmit 
+    0.53  REGISTRY {'status': 'busy'}
+    0.65  line user 
+    2.10  hook PreToolUse Bash
+    2.12  hook PermissionRequest Bash
+    2.12    the hook answers {}
+    2.12  REGISTRY {'status': 'waiting', 'waitingFor': 'permission prompt'}
+    2.21  line assistant 
+    5.12    key: text
+    6.13    key: enter
+    6.15  hook UserPromptSubmit  (the typed prompt)
+   12.85  hook Notification permission_prompt
+   18.23  == did not run
+   18.23  == prompt sent
+   18.23    key: escape to go on
+   18.32  REGISTRY {'status': 'busy'}
+   18.41  line user 
+   18.41  line user  MARKER
+   18.41  line user 
+   19.13  hook Stop 
+   19.15  REGISTRY {'status': 'idle'}
+   19.24  line assistant 
+   19.24  line system stop_hook_summary
+   19.24  line system turn_duration
+   21.24    key: ctrl-u to go on
+-- run held prompt; the registry says {'status': 'idle'}
+    0.53  hook UserPromptSubmit 
+    0.53  REGISTRY {'status': 'busy'}
+    0.63  line user 
+    1.59  hook PreToolUse Bash
+    1.60  hook PermissionRequest Bash
+    1.60  REGISTRY {'status': 'waiting', 'waitingFor': 'permission prompt'}
+    1.70  line assistant 
+    4.60    key: text
+    5.61    key: enter
+    5.63  hook UserPromptSubmit  (the typed prompt)
+    9.61    the hook answers {}
+   12.33  hook Notification permission_prompt
+   17.72  == did not run
+   17.72  == prompt sent
+   17.72    key: escape to go on
+   17.81  REGISTRY {'status': 'busy'}
+   17.89  line user 
+   17.89  line user  MARKER
+   17.89  line user 
+   18.88  hook Stop 
+   18.90  REGISTRY {'status': 'idle'}
+   18.98  line assistant 
+   18.98  line system stop_hook_summary
+   18.98  line system turn_duration
+   20.72    key: ctrl-u to go on
+-- ask prompt; the registry says {'status': 'idle'}
+    0.52  hook UserPromptSubmit 
+    0.52  REGISTRY {'status': 'busy'}
+    0.63  line user 
+    1.98  hook PreToolUse AskUserQuestion
+    1.99  hook PermissionRequest AskUserQuestion
+    1.99    the hook answers {}
+    1.99  REGISTRY {'status': 'waiting', 'waitingFor': 'input needed'}
+    2.08  line assistant 
+    2.08  line assistant 
+    5.00    key: text
+    6.00    key: enter
+    6.02  hook PostToolUse AskUserQuestion
+    6.03  REGISTRY {'status': 'busy'}
+    6.13  line user 
+    7.03  hook Stop 
+    7.04  REGISTRY {'status': 'idle'}
+    7.14  line assistant 
+    7.14  line system stop_hook_summary
+    7.14  line system turn_duration
+   18.00  == ran
+   18.11  == prompt not sent
+   18.11    key: ctrl-u to go on
+-- run early text; the registry says {'status': 'idle'}
+    0.52  hook UserPromptSubmit 
+    0.53  REGISTRY {'status': 'busy'}
+    0.63  line user 
+    1.83  hook PreToolUse Bash
+    1.84    key: text
+    1.84  hook PermissionRequest Bash
+    1.84    the hook answers {}
+    1.85  REGISTRY {'status': 'waiting', 'waitingFor': 'permission prompt'}
+    1.94  line assistant 
+    1.94  line assistant 
+    2.84    key: enter
+    2.86  hook UserPromptSubmit  (the typed prompt)
+    9.56  hook Notification permission_prompt
+   14.95  == did not run
+   14.95  == prompt sent
+   14.95    key: escape to go on
+   15.04  REGISTRY {'status': 'busy'}
+   15.12  line user 
+   15.12  line user  MARKER
+   15.12  line user 
+   15.90  hook Stop 
+   15.91  REGISTRY {'status': 'idle'}
+   16.00  line assistant 
+   16.00  line system stop_hook_summary
+   16.00  line system turn_duration
+   17.96    key: ctrl-u to go on
+-- run early text; the registry says {'status': 'idle'}
+    0.52  hook UserPromptSubmit 
+    0.52  REGISTRY {'status': 'busy'}
+    0.62  line user 
+    1.89  hook PreToolUse Bash
+    1.89    key: text
+    1.90  hook PermissionRequest Bash
+    1.90    the hook answers {}
+    1.91  REGISTRY {'status': 'waiting', 'waitingFor': 'permission prompt'}
+    1.99  line assistant 
+    1.99  line assistant 
+    2.90    key: enter
+    2.91  hook UserPromptSubmit  (the typed prompt)
+    9.62  hook Notification permission_prompt
+   15.01  == did not run
+   15.01  == prompt sent
+   15.01    key: escape to go on
+   15.11  REGISTRY {'status': 'busy'}
+   15.19  line user 
+   15.19  line user  MARKER
+   15.19  line user 
+   15.92  hook Stop 
+   15.93  REGISTRY {'status': 'idle'}
+   16.02  line assistant 
+   16.02  line system stop_hook_summary
+   16.02  line system turn_duration
+   18.01    key: ctrl-u to go on
+   19.70  hook SessionEnd 

@@ -1,18 +1,17 @@
 //! Node health, one sample per interval: CPU, memory, the disk holding the home directory,
-//! network since the last sample, running claude processes, the GPU on macOS (EXP-0009),
+//! network since the last sample, running claude processes, the GPU on macOS (EXP-20261016-rq1409),
 //! the battery where there is one, and the account's usage utilization as `/usage` last
-//! cached it (EXP-0002).
+//! cached it (EXP-20261016-rq1402).
 
 use std::path::{Path, PathBuf};
 
+use saarthi_harness::Harness;
+use saarthi_harness::claude::Claude;
 use saarthi_proto::event::v1::{HealthSample, Metric};
 use serde_json::Value;
 use sysinfo::{Disks, Networks, ProcessRefreshKind, ProcessesToUpdate, System};
 
 use crate::outbox::now_ms;
-
-/// Process names of Claude Code: the binary, or its Nix wrapper's target.
-const CLAUDE_NAMES: [&str; 2] = ["claude", ".claude-wrapped"];
 
 pub struct Sampler {
     system: System,
@@ -39,20 +38,11 @@ impl Sampler {
 
     pub fn sample(&mut self) -> HealthSample {
         let mut metrics = Vec::new();
-        let mut put = |name: &str, value: f64| {
-            metrics.push(Metric {
-                name: name.to_string(),
-                value,
-            })
-        };
+        let mut put = |name: &str, value: f64| metrics.push(Metric { name: name.to_string(), value });
 
         self.system.refresh_cpu_usage();
         self.system.refresh_memory();
-        self.system.refresh_processes_specifics(
-            ProcessesToUpdate::All,
-            true,
-            ProcessRefreshKind::nothing(),
-        );
+        self.system.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
         put("cpu.util_pct", self.system.global_cpu_usage() as f64);
         put("cpu.load_1m", System::load_average().one);
         put("mem.used_bytes", self.system.used_memory() as f64);
@@ -66,27 +56,17 @@ impl Sampler {
             .filter(|d| self.home.starts_with(d.mount_point()))
             .max_by_key(|d| d.mount_point().as_os_str().len())
         {
-            put(
-                "disk.used_bytes",
-                (disk.total_space() - disk.available_space()) as f64,
-            );
+            put("disk.used_bytes", (disk.total_space() - disk.available_space()) as f64);
             put("disk.total_bytes", disk.total_space() as f64);
         }
 
         self.networks.refresh(true);
-        let (rx, tx) = self
-            .networks
-            .values()
-            .fold((0, 0), |(r, t), n| (r + n.received(), t + n.transmitted()));
+        let (rx, tx) = self.networks.values().fold((0, 0), |(r, t), n| (r + n.received(), t + n.transmitted()));
         put("net.rx_bytes", rx as f64);
         put("net.tx_bytes", tx as f64);
 
-        let claude = self
-            .system
-            .processes()
-            .values()
-            .filter(|p| CLAUDE_NAMES.iter().any(|n| p.name() == *n))
-            .count();
+        let ours = |p: &sysinfo::Process| Claude.programs().iter().any(|n| p.name() == *n);
+        let claude = self.system.processes().values().filter(|p| ours(p)).count();
         put("claude.processes", claude as f64);
 
         for (name, value) in gpu::sample() {
@@ -100,10 +80,7 @@ impl Sampler {
                 put(name, value);
             }
         }
-        HealthSample {
-            time_ms: now_ms(),
-            metrics,
-        }
+        HealthSample { time_ms: now_ms(), metrics }
     }
 }
 
@@ -130,9 +107,11 @@ fn cached_usage(claude_json: &Path, now: i64) -> Vec<(&'static str, f64)> {
 /// resets in Unix seconds: the 5-hour and 7-day windows, and the Fable week, which has no
 /// key of its own but a `weekly_scoped` entry in `limits`. The hub alerts on them (ADR-0032).
 pub fn usage_windows(utilization: &Value) -> Vec<(&'static str, f64)> {
-    let fable = utilization["limits"].as_array().into_iter().flatten().find(|l| {
-        l["kind"] == "weekly_scoped" && l["scope"]["model"]["display_name"] == "Fable"
-    });
+    let fable = utilization["limits"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|l| l["kind"] == "weekly_scoped" && l["scope"]["model"]["display_name"] == "Fable");
     let none = &Value::Null;
     let windows = [
         ("usage.five_hour_pct", "usage.five_hour_resets_s", &utilization["five_hour"], "utilization"),
@@ -152,7 +131,7 @@ pub fn usage_windows(utilization: &Value) -> Vec<(&'static str, f64)> {
 
 #[cfg(target_os = "macos")]
 mod gpu {
-    //! IOKit `IOAccelerator` `PerformanceStatistics`, no sudo, under 100 µs (EXP-0009).
+    //! IOKit `IOAccelerator` `PerformanceStatistics`, no sudo, under 100 µs (EXP-20261016-rq1409).
 
     use core_foundation::base::{CFType, TCFType, kCFAllocatorDefault};
     use core_foundation::dictionary::CFDictionary;
@@ -160,8 +139,8 @@ mod gpu {
     use core_foundation::string::CFString;
     use io_kit_sys::types::{io_iterator_t, io_object_t};
     use io_kit_sys::{
-        IOIteratorNext, IOObjectRelease, IORegistryEntryCreateCFProperty,
-        IOServiceGetMatchingServices, IOServiceMatching, kIOMasterPortDefault,
+        IOIteratorNext, IOObjectRelease, IORegistryEntryCreateCFProperty, IOServiceGetMatchingServices,
+        IOServiceMatching, kIOMasterPortDefault,
     };
 
     /// Highest device utilization and total memory in use across accelerators.
@@ -183,15 +162,9 @@ mod gpu {
                     break;
                 }
                 let key = CFString::from_static_string("PerformanceStatistics");
-                let raw = IORegistryEntryCreateCFProperty(
-                    svc,
-                    key.as_concrete_TypeRef(),
-                    kCFAllocatorDefault,
-                    0,
-                );
+                let raw = IORegistryEntryCreateCFProperty(svc, key.as_concrete_TypeRef(), kCFAllocatorDefault, 0);
                 if !raw.is_null() {
-                    let stats: CFDictionary<CFString, CFType> =
-                        CFDictionary::wrap_under_create_rule(raw as _);
+                    let stats: CFDictionary<CFString, CFType> = CFDictionary::wrap_under_create_rule(raw as _);
                     let get = |k: &'static str| {
                         stats
                             .find(CFString::from_static_string(k))
@@ -211,10 +184,7 @@ mod gpu {
         if !found {
             return Vec::new();
         }
-        vec![
-            ("gpu.util_pct", util as f64),
-            ("gpu.mem_used_bytes", mem as f64),
-        ]
+        vec![("gpu.util_pct", util as f64), ("gpu.mem_used_bytes", mem as f64)]
     }
 }
 
@@ -274,16 +244,14 @@ mod battery {
     use core_foundation::number::CFNumber;
     use core_foundation::string::CFString;
     use io_kit_sys::{
-        IOObjectRelease, IORegistryEntryCreateCFProperty, IOServiceGetMatchingService,
-        IOServiceMatching, kIOMasterPortDefault,
+        IOObjectRelease, IORegistryEntryCreateCFProperty, IOServiceGetMatchingService, IOServiceMatching,
+        kIOMasterPortDefault,
     };
 
     pub fn sample() -> Vec<(&'static str, f64)> {
         unsafe {
-            let svc = IOServiceGetMatchingService(
-                kIOMasterPortDefault,
-                IOServiceMatching(c"AppleSmartBattery".as_ptr()),
-            );
+            let svc =
+                IOServiceGetMatchingService(kIOMasterPortDefault, IOServiceMatching(c"AppleSmartBattery".as_ptr()));
             if svc == 0 {
                 return Vec::new();
             }
@@ -338,9 +306,10 @@ mod battery {
             .filter(|p| text(p, "type").as_deref() == Some("Mains"))
             .map(|p| num(p, "online") == Some(1.0))
             .reduce(|a, b| a || b);
-        let Some(bat) = supplies.iter().find(|p| {
-            text(p, "type").as_deref() == Some("Battery") && text(p, "scope").as_deref() != Some("Device")
-        }) else {
+        let Some(bat) = supplies
+            .iter()
+            .find(|p| text(p, "type").as_deref() == Some("Battery") && text(p, "scope").as_deref() != Some("Device"))
+        else {
             return super::Battery::default();
         };
         // Energy (µWh) where the battery reports it, else charge (µAh).
@@ -403,14 +372,7 @@ mod tests {
         )
         .unwrap();
         let got = cached_usage(&path, 61_000);
-        assert_eq!(
-            got,
-            [
-                ("usage.age_s", 60.0),
-                ("usage.five_hour_pct", 23.0),
-                ("usage.seven_day_pct", 41.5)
-            ]
-        );
+        assert_eq!(got, [("usage.age_s", 60.0), ("usage.five_hour_pct", 23.0), ("usage.seven_day_pct", 41.5)]);
         assert!(cached_usage(&dir.path().join("missing"), 0).is_empty());
     }
 
@@ -444,8 +406,17 @@ mod tests {
             }
         };
         put("AC", &[("type", "Mains"), ("online", "1")]);
-        put("BAT0", &[("type", "Battery"), ("capacity", "80"), ("status", "Charging"),
-            ("energy_full", "45000000"), ("energy_full_design", "50000000"), ("cycle_count", "12")]);
+        put(
+            "BAT0",
+            &[
+                ("type", "Battery"),
+                ("capacity", "80"),
+                ("status", "Charging"),
+                ("energy_full", "45000000"),
+                ("energy_full_design", "50000000"),
+                ("cycle_count", "12"),
+            ],
+        );
         put("hidpp_battery_0", &[("type", "Battery"), ("scope", "Device"), ("capacity", "5")]);
         let m: std::collections::HashMap<_, _> = battery::read(dir.path()).metrics().into_iter().collect();
         assert_eq!(m["battery.charge_pct"], 80.0);
@@ -458,19 +429,8 @@ mod tests {
     fn a_sample_has_the_core_metrics() {
         let home = std::env::temp_dir();
         let mut sampler = Sampler::new(home.clone(), Some(home.join("no-such-claude.json")));
-        let names: Vec<String> = sampler
-            .sample()
-            .metrics
-            .into_iter()
-            .map(|m| m.name)
-            .collect();
-        for n in [
-            "cpu.util_pct",
-            "mem.used_bytes",
-            "mem.total_bytes",
-            "net.rx_bytes",
-            "claude.processes",
-        ] {
+        let names: Vec<String> = sampler.sample().metrics.into_iter().map(|m| m.name).collect();
+        for n in ["cpu.util_pct", "mem.used_bytes", "mem.total_bytes", "net.rx_bytes", "claude.processes"] {
             assert!(names.iter().any(|m| m == n), "{n} missing from {names:?}");
         }
     }

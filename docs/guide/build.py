@@ -3,8 +3,8 @@
     python3 docs/guide/build.py <repo root> <out dir>
 
 Copies docs/guide/ to a temporary directory, adds what is generated so it cannot drift from
-the code (the command-line reference from `saarthi --help`, `saarthi-node --help` and `saarthi-hub --help`, the design
-documents from docs/ with one sidebar entry per ADR, the design tokens' CSS), turns the notebook's `[[ID]]` links
+the code (the command-line reference from `saarthi --help`, `saarthi-node --help` and `saarthi-hub --help`, the decision
+records from docs/decisions/ with one sidebar entry each, the design tokens' CSS), turns the notebook's `[[ID]]` links
 into links to the page on GitHub, checks every relative link, and runs `mdbook build` into
 <out dir>. Needs `saarthi`, `saarthi-node`, `saarthi-hub` and `mdbook` on PATH; `nix build .#docs` provides
 them.
@@ -68,10 +68,9 @@ walk(["saarthi-node"], 2)
 walk(["saarthi-hub"], 2)
 (src / "reference/cli.md").write_text("\n".join(cli))
 
-# --- design documents ------------------------------------------------------------------
+# --- decision records ------------------------------------------------------------------
 design = src / "design"
 (design / "decisions").mkdir(parents=True, exist_ok=True)
-shutil.copyfile(root / "docs/architecture.md", design / "architecture.md")
 adrs = []
 for path in sorted((root / "docs/decisions").glob("*.md")):
     shutil.copyfile(path, design / "decisions" / path.name)
@@ -82,7 +81,7 @@ summary = src / "SUMMARY.md"
 summary.write_text(summary.read_text().replace("<!-- ADRS -->", "\n".join(adrs)))
 
 # --- notebook links --------------------------------------------------------------------
-# The design documents cite the project's notebook as `[[ID]]`; on the site each becomes a
+# The decision records cite the project's notebook as `[[ID]]`; on the site each becomes a
 # link to that page on GitHub, or plain code when the page lives in another notebook.
 pages = {}
 for path in (root / "notes").rglob("*.md"):

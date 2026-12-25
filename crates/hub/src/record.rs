@@ -1,0 +1,1036 @@
+//! What sessions did, as their nodes said it (ADR-0101): the facts of each event, the harness's own
+//! records beside them, and what is kept of both as they arrive, so that no query reads a payload. An
+//! event is stored once: by its node's numbering on the link, by its record's name along the
+//! session's line of descent (ADR-0099), and a fact with no record by a key of its own.
+
+use std::collections::HashMap;
+
+use anyhow::Result;
+use saarthi_proto::event::v2::{
+    Ended, Event, Fact, Item, Reason, Record, RecordKind, Request, RequestClosed, Role, State, Turn, Usage, Windows,
+    fact::Body,
+};
+use saarthi_proto::prost::Message;
+use sqlx::{Row, SqliteConnection};
+
+use crate::db::Db;
+
+/// How much of a first prompt and of a reply a list shows.
+const PROMPT_CHARS: usize = 300;
+const REPLY_CHARS: usize = 280;
+
+/// How long after it was sent a prompt may arrive: one queued waits for its session to be idle.
+const SENT_MS: i64 = 86_400_000;
+/// How far a node's clock may be behind the hub's.
+const CLOCKS_MS: i64 = 60_000;
+
+/// An event as it came over a node's link.
+#[derive(Debug, Clone, Default)]
+pub struct Arrival {
+    /// The link's own number, 0 for what the hub says itself.
+    pub link_seq: u64,
+    pub event: Event,
+    pub record: Option<Record>,
+}
+
+/// An event the hub did not have, as it stored it.
+#[derive(Debug, Clone, Default)]
+pub struct Stored {
+    pub node_id: String,
+    pub event: Event,
+    pub record: Option<Record>,
+    /// A turn ended with it, said for the first time: when it began, 0 when nothing said so.
+    pub turn_began_ms: Option<i64>,
+    /// What a list shows of the session changed with it.
+    pub shown: bool,
+}
+
+impl Stored {
+    pub fn facts(&self) -> impl Iterator<Item = &Body> {
+        self.event.facts.iter().filter_map(|f| f.body.as_ref())
+    }
+
+    pub fn ended(&self) -> Option<&Ended> {
+        self.facts().find_map(|b| if let Body::Turn(Turn { ended: Some(e), .. }) = b { Some(e) } else { None })
+    }
+
+    pub fn windows(&self) -> Option<&Windows> {
+        self.facts().find_map(|b| if let Body::State(s) = b { s.windows.as_ref() } else { None })
+    }
+}
+
+/// An event's place in its table: its session's number and its own seq.
+pub(crate) fn place(n: i64, seq: u64) -> i64 {
+    n << 32 | seq.min(u32::MAX.into()) as i64
+}
+
+fn seq_of(place: i64) -> u64 {
+    (place & 0xffff_ffff) as u64
+}
+
+/// Whom a session reads its events and records from, itself first: each ancestor up to the least
+/// point on the way.
+pub(crate) type Chain = Vec<(i64, u64)>;
+
+async fn chain(c: &mut SqliteConnection, n: i64) -> Result<Chain> {
+    let mut out = vec![(n, u32::MAX.into())];
+    loop {
+        let (at, upto): (i64, u64) = *out.last().expect("not empty");
+        let from: Option<(Option<i64>, i64)> =
+            sqlx::query_as("SELECT inherits, upto FROM sessions WHERE n = ?1").bind(at).fetch_optional(&mut *c).await?;
+        match from {
+            Some((Some(from), point)) if !out.iter().any(|(n, _)| *n == from) => {
+                out.push((from, upto.min(point as u64)));
+            }
+            _ => return Ok(out),
+        }
+    }
+}
+
+/// A session some events of a batch are of.
+pub(crate) struct Open {
+    n: i64,
+    id: String,
+    pub(crate) chain: Chain,
+    last_seq: u64,
+    lines: i64,
+    title: (String, String),
+    branch: String,
+    parent: String,
+    pub(crate) first_prompt: String,
+    pub(crate) last_reply: String,
+    state: State,
+    /// Its usage rows changed.
+    pub(crate) counted: bool,
+}
+
+/// One batch, one transaction.
+pub(crate) struct Batch<'a> {
+    pub(crate) c: &'a mut SqliteConnection,
+    node_id: &'a str,
+    /// By id; `None` for one deleted.
+    open: HashMap<String, Option<Open>>,
+}
+
+impl Db {
+    /// Stores what a node sent, in its order and in one transaction, and gives back what is new. Once
+    /// this returns the node may be told that the hub has all of it.
+    pub async fn ingest(&self, node_id: &str, arrivals: Vec<Arrival>) -> Result<Vec<Stored>> {
+        // Not deferred: a read that turns into a write fails at once where another wrote in between.
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let had: i64 = sqlx::query_scalar("SELECT last_seq FROM nodes WHERE id = ?1")
+            .bind(node_id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .unwrap_or(0);
+        let mut last = had as u64;
+        let mut batch = Batch::new(&mut tx, node_id);
+        let mut out = Vec::new();
+        for a in arrivals {
+            if a.link_seq > 0 {
+                if a.link_seq <= last {
+                    continue;
+                }
+                last = a.link_seq;
+            }
+            if self.is_deleted(node_id, &a.event.session) {
+                continue;
+            }
+            out.extend(batch.take(a).await?);
+        }
+        batch.close().await?;
+        sqlx::query("UPDATE nodes SET last_seq = ?2 WHERE id = ?1")
+            .bind(node_id)
+            .bind(last as i64)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(out)
+    }
+
+    /// The number of the session called `id`, and whom it reads from.
+    async fn chain_of(&self, c: &mut SqliteConnection, id: &str) -> Result<Option<Chain>> {
+        let n: Option<i64> =
+            sqlx::query_scalar("SELECT n FROM sessions WHERE id = ?1").bind(id).fetch_optional(&mut *c).await?;
+        Ok(match n {
+            Some(n) => Some(chain(c, n).await?),
+            None => None,
+        })
+    }
+
+    /// A session's events after a seq, oldest first, at most `limit`, each with its record.
+    pub async fn session_events(&self, id: &str, after: u64, limit: usize) -> Result<Vec<(Event, Option<Record>)>> {
+        let mut c = self.pool.acquire().await?;
+        let mut out = Vec::new();
+        for (n, upto) in self.chain_of(&mut c, id).await?.unwrap_or_default().into_iter().rev() {
+            let rows = sqlx::query(
+                "SELECT e.id, e.body, r.kind, r.name, r.body AS record FROM events e LEFT JOIN records r ON r.id = e.id
+                 WHERE e.id > ?1 AND e.id <= ?2 ORDER BY e.id LIMIT ?3",
+            )
+            .bind(place(n, after))
+            .bind(place(n, upto))
+            .bind((limit - out.len()) as i64)
+            .fetch_all(&mut *c)
+            .await?;
+            for r in rows {
+                let event = Event {
+                    session: id.to_string(),
+                    seq: seq_of(r.get("id")),
+                    ..Event::decode(r.get::<&[u8], _>("body"))?
+                };
+                let record = r.get::<Option<i32>, _>("kind").map(|kind| Record {
+                    kind,
+                    id: r.get("name"),
+                    body: r.get("record"),
+                });
+                out.push((event, record));
+            }
+            if out.len() >= limit {
+                break;
+            }
+        }
+        Ok(out)
+    }
+
+    /// Where a page of a session starts that ends before `before` (0: at its end) and holds `lines` of
+    /// its harness's lines: the seq of the first of them, or 0 when there are no more than that.
+    pub async fn page_start(&self, id: &str, before: u64, lines: u32) -> Result<u64> {
+        let mut c = self.pool.acquire().await?;
+        let mut left = i64::from(lines.max(1));
+        let last = if before == 0 { u64::MAX } else { before - 1 };
+        for (n, upto) in self.chain_of(&mut c, id).await?.unwrap_or_default() {
+            let ids: Vec<i64> = sqlx::query_scalar(
+                "SELECT id FROM records WHERE id > ?1 AND id <= ?2 AND kind = ?3 ORDER BY id DESC LIMIT ?4",
+            )
+            .bind(place(n, 0))
+            .bind(place(n, upto.min(last)))
+            .bind(RecordKind::Line as i32)
+            .bind(left)
+            .fetch_all(&mut *c)
+            .await?;
+            left -= ids.len() as i64;
+            if left == 0 {
+                return Ok(ids.last().map_or(0, |id| seq_of(*id)));
+            }
+        }
+        Ok(0)
+    }
+
+    /// A page of the lines a session's harness wrote, after a seq, in order: each with its seq, to ask
+    /// for the next page from.
+    pub async fn transcript(&self, id: &str, after: u64, limit: usize) -> Result<Vec<(u64, String)>> {
+        let mut c = self.pool.acquire().await?;
+        let mut out = Vec::new();
+        for (n, upto) in self.chain_of(&mut c, id).await?.unwrap_or_default().into_iter().rev() {
+            let rows: Vec<(i64, Vec<u8>)> = sqlx::query_as(
+                "SELECT id, body FROM records WHERE id > ?1 AND id <= ?2 AND kind = ?3 ORDER BY id LIMIT ?4",
+            )
+            .bind(place(n, after))
+            .bind(place(n, upto))
+            .bind(RecordKind::Line as i32)
+            .bind((limit - out.len()) as i64)
+            .fetch_all(&mut *c)
+            .await?;
+            out.extend(rows.into_iter().map(|(id, b)| (seq_of(id), String::from_utf8_lossy(&b).into_owned())));
+            if out.len() >= limit {
+                break;
+            }
+        }
+        Ok(out)
+    }
+
+    /// The name of the last line the hub holds of a session, empty when none.
+    pub async fn last_line_id(&self, id: &str) -> Result<String> {
+        let mut c = self.pool.acquire().await?;
+        for (n, upto) in self.chain_of(&mut c, id).await?.unwrap_or_default() {
+            let name: Option<String> = sqlx::query_scalar(
+                "SELECT name FROM records WHERE id > ?1 AND id <= ?2 AND kind = ?3 ORDER BY id DESC LIMIT 1",
+            )
+            .bind(place(n, 0))
+            .bind(place(n, upto))
+            .bind(RecordKind::Line as i32)
+            .fetch_optional(&mut *c)
+            .await?;
+            if let Some(name) = name {
+                return Ok(name);
+            }
+        }
+        Ok(String::new())
+    }
+
+    /// Whether the hub holds the line `name` of a session.
+    pub async fn has_line(&self, id: &str, name: &str) -> Result<bool> {
+        let mut c = self.pool.acquire().await?;
+        let chain = self.chain_of(&mut c, id).await?.unwrap_or_default();
+        known(&mut c, &chain, RecordKind::Line as i32, name).await
+    }
+
+    /// How much the hub holds of a session itself: events, their records' bytes, its harness's lines,
+    /// and the times of the first and last.
+    pub async fn session_about(&self, id: &str) -> Result<(u64, u64, u64, i64, i64)> {
+        let r = sqlx::query(
+            "SELECT count(*) AS n, coalesce(sum(length(r.body)), 0) AS bytes, coalesce(sum(r.kind = ?2), 0) AS lines,
+                    coalesce(min(e.time_ms), 0) AS first, coalesce(max(e.time_ms), 0) AS last
+             FROM sessions s JOIN events e ON e.id > s.n << 32 AND e.id < s.n + 1 << 32 LEFT JOIN records r ON r.id = e.id
+             WHERE s.id = ?1",
+        )
+        .bind(id)
+        .bind(RecordKind::Line as i32)
+        .fetch_one(&self.pool)
+        .await?;
+        let n = |c: &str| r.get::<i64, _>(c) as u64;
+        Ok((n("n"), n("bytes"), n("lines"), r.get("first"), r.get("last")))
+    }
+
+    /// The state a session's patches add up to.
+    pub async fn session_state(&self, id: &str) -> Result<State> {
+        let state: Option<Vec<u8>> =
+            sqlx::query_scalar("SELECT state FROM sessions WHERE id = ?1").bind(id).fetch_optional(&self.pool).await?;
+        Ok(State::decode(state.unwrap_or_default().as_slice())?)
+    }
+
+    /// The messages a session has before the seq `before`, each with its model and its tokens: input,
+    /// output, cache read and cache write.
+    pub async fn messages_before(&self, id: &str, before: u64) -> Result<Vec<(String, String, [u64; 4])>> {
+        let mut c = self.pool.acquire().await?;
+        let mut out = Vec::new();
+        for (n, upto) in self.chain_of(&mut c, id).await?.unwrap_or_default() {
+            let rows = sqlx::query(
+                "SELECT message_id, model, input, output, cache_read, cache_write FROM usage_messages
+                 WHERE session_id = (SELECT id FROM sessions WHERE n = ?1) AND seq < ?2 AND seq <= ?3",
+            )
+            .bind(n)
+            .bind(before.min(i64::MAX as u64) as i64)
+            .bind(upto as i64)
+            .fetch_all(&mut *c)
+            .await?;
+            out.extend(rows.iter().map(|r| {
+                let n = |c: &str| r.get::<i64, _>(c) as u64;
+                (r.get("message_id"), r.get("model"), [n("input"), n("output"), n("cache_read"), n("cache_write")])
+            }));
+        }
+        Ok(out)
+    }
+
+    /// The seq a session's latest turn began at, 0 if it has had none.
+    pub async fn latest_turn(&self, id: &str) -> Result<u64> {
+        let seq: Option<i64> =
+            sqlx::query_scalar("SELECT max(started) FROM turns WHERE session = (SELECT n FROM sessions WHERE id = ?1)")
+                .bind(id)
+                .fetch_one(&self.pool)
+                .await?;
+        Ok(seq.unwrap_or(0) as u64)
+    }
+
+    /// Whether a turn of the session that began at `since` or later runs, as far as the hub was told.
+    pub async fn in_a_turn(&self, id: &str, since: u64) -> Result<bool> {
+        Ok(sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM turns WHERE session = (SELECT n FROM sessions WHERE id = ?1)
+             AND started >= ?2 AND ended IS NULL)",
+        )
+        .bind(id)
+        .bind(since as i64)
+        .fetch_one(&self.pool)
+        .await?)
+    }
+
+    /// The first event after `after` that ended a turn of the session.
+    pub async fn turn_end_after(&self, id: &str, after: u64) -> Result<Option<(Event, Ended)>> {
+        let body: Option<(i64, Vec<u8>)> = sqlx::query_as(
+            "SELECT id, body FROM events WHERE id = (SELECT t.session << 32 | t.ended FROM turns t
+             WHERE t.session = (SELECT n FROM sessions WHERE id = ?1) AND t.ended > ?2 ORDER BY t.ended LIMIT 1)",
+        )
+        .bind(id)
+        .bind(after as i64)
+        .fetch_optional(&self.pool)
+        .await?;
+        let Some((at, body)) = body else { return Ok(None) };
+        let event = Event { session: id.into(), seq: seq_of(at), ..Event::decode(body.as_slice())? };
+        let ended = event.facts.iter().find_map(|f| match &f.body {
+            Some(Body::Turn(Turn { ended: Some(e), .. })) => Some(e.clone()),
+            _ => None,
+        });
+        Ok(ended.map(|e| (event, e)))
+    }
+
+    /// Ends the turns a session still runs as far as the hub was told, for one its node no longer has:
+    /// nobody else will.
+    pub async fn end_turns(&self, node_id: &str, id: &str, now_ms: i64) -> Result<Vec<Stored>> {
+        let open: Vec<String> = sqlx::query_scalar(
+            "SELECT id FROM turns WHERE session = (SELECT n FROM sessions WHERE id = ?1) AND ended IS NULL",
+        )
+        .bind(id)
+        .fetch_all(&self.pool)
+        .await?;
+        let ended = Ended { reason: Reason::Ended.into(), ..Default::default() };
+        let end = |turn| Fact { body: Some(Body::Turn(Turn { id: turn, ended: Some(ended.clone()) })) };
+        let facts: Vec<Fact> = open.into_iter().map(end).collect();
+        if facts.is_empty() {
+            return Ok(Vec::new());
+        }
+        self.said(node_id, id, now_ms, facts).await
+    }
+
+    /// Stores what the hub itself, or a node beside its events, says of a session.
+    pub async fn said(&self, node_id: &str, id: &str, time_ms: i64, facts: Vec<Fact>) -> Result<Vec<Stored>> {
+        let event = Event { session: id.into(), time_ms, facts, ..Default::default() };
+        self.ingest(node_id, vec![Arrival { event, ..Default::default() }]).await
+    }
+
+    /// A prompt that was sent to a session which takes it as another session's message: when it
+    /// arrives it is what the person asked.
+    pub async fn note_sent(&self, id: &str, text: &str, photos: bool, now_ms: i64) -> Result<i64> {
+        let done = sqlx::query("INSERT INTO sent_prompts (session_id, text, time_ms, photos) VALUES (?1, ?2, ?3, ?4)")
+            .bind(id)
+            .bind(text.trim())
+            .bind(now_ms)
+            .bind(photos)
+            .execute(&self.pool)
+            .await?;
+        Ok(done.last_insert_rowid())
+    }
+
+    pub async fn forget_sent(&self, note: i64) -> Result<()> {
+        sqlx::query("DELETE FROM sent_prompts WHERE rowid = ?1").bind(note).execute(&self.pool).await?;
+        Ok(())
+    }
+}
+
+pub(crate) async fn decided(c: &mut SqliteConnection, id: &str, by: &str, decision: &str) -> Result<()> {
+    sqlx::query("UPDATE requests SET by = ?2, decision = ?3 WHERE id = ?1")
+        .bind(id)
+        .bind(by)
+        .bind(decision)
+        .execute(c)
+        .await?;
+    Ok(())
+}
+
+/// Where the line `name` is in what session `n` reads.
+pub(crate) async fn line_along(c: &mut SqliteConnection, n: i64, name: &str) -> Result<Option<u64>> {
+    let chain = chain(c, n).await?;
+    find(c, &chain, RecordKind::Line as i32, name).await
+}
+
+/// Whether a record is held along a line of descent, at or before each point.
+async fn known(c: &mut SqliteConnection, chain: &Chain, kind: i32, name: &str) -> Result<bool> {
+    Ok(find(c, chain, kind, name).await?.is_some())
+}
+
+async fn find(c: &mut SqliteConnection, chain: &Chain, kind: i32, name: &str) -> Result<Option<u64>> {
+    for (n, upto) in chain {
+        let at: Option<i64> =
+            sqlx::query_scalar("SELECT id FROM records WHERE id >> 32 = ?1 AND kind = ?2 AND name = ?3")
+                .bind(n)
+                .bind(kind)
+                .bind(name)
+                .fetch_optional(&mut *c)
+                .await?;
+        if let Some(seq) = at.map(seq_of).filter(|seq| seq <= upto) {
+            return Ok(Some(seq));
+        }
+    }
+    Ok(None)
+}
+
+/// What of an event is searched: its prompts and replies.
+pub(crate) fn words_of(e: &Event) -> Vec<&str> {
+    let bodies = e.facts.iter().filter_map(|f| f.body.as_ref());
+    let said = bodies.filter_map(|b| if let Body::Item(i) = b { Some(i) } else { None });
+    let words = said.filter(|i| matches!(i.role(), Role::User | Role::Assistant)).map(|i| i.text.as_str());
+    words.filter(|t| !t.is_empty()).collect()
+}
+
+/// The start of a text on one line.
+fn opening(text: &str, chars: usize) -> String {
+    let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    match flat.char_indices().nth(chars) {
+        Some((at, _)) => format!("{}…", &flat[..at]),
+        None => flat,
+    }
+}
+
+impl<'a> Batch<'a> {
+    pub(crate) fn new(c: &'a mut SqliteConnection, node_id: &'a str) -> Self {
+        Self { c, node_id, open: HashMap::new() }
+    }
+
+    /// A session changed by who opened it, to be written with the rest.
+    pub(crate) fn put(&mut self, s: Open) {
+        self.open.insert(s.id.clone(), Some(s));
+    }
+
+    /// Who decided a request and how, for the fact that closes it.
+    pub(crate) async fn decided(&mut self, id: &str, by: &str, decision: &str) -> Result<()> {
+        decided(self.c, id, by, decision).await
+    }
+
+    pub(crate) async fn take(&mut self, a: Arrival) -> Result<Option<Stored>> {
+        let id = a.event.session.clone();
+        if !self.open.contains_key(&id) {
+            let open = self.open(&id, a.event.time_ms).await?;
+            self.open.insert(id.clone(), open);
+        }
+        let Some(mut s) = self.open.get_mut(&id).and_then(Option::take) else { return Ok(None) };
+        let stored = self.store(&mut s, a).await;
+        self.open.insert(id, Some(s));
+        stored
+    }
+
+    pub(crate) async fn open(&mut self, id: &str, now_ms: i64) -> Result<Option<Open>> {
+        // An event may come before its session is heard of, as when the hub lost its database.
+        sqlx::query(
+            "INSERT INTO sessions (id, node_id, harness, harness_session, cwd, transcript_path, launch, pid,
+                                   account_label, status, started_ms, ended_ms)
+             VALUES (?1, ?2, '', '', '', '', '', 0, '', '', ?3, ?3) ON CONFLICT DO NOTHING",
+        )
+        .bind(id)
+        .bind(self.node_id)
+        .bind(now_ms)
+        .execute(&mut *self.c)
+        .await?;
+        let r = sqlx::query(
+            "SELECT n, node_id, last_seq, upto, lines, title, title_source, git_branch, parent_id, first_prompt,
+                    last_reply, state FROM sessions WHERE id = ?1",
+        )
+        .bind(id)
+        .fetch_one(&mut *self.c)
+        .await?;
+        if r.get::<String, _>("node_id") != self.node_id {
+            tracing::warn!(session = %id, node = %self.node_id, "events of another node's session are left out");
+            return Ok(None);
+        }
+        let n = r.get("n");
+        Ok(Some(Open {
+            n,
+            id: id.to_string(),
+            chain: chain(self.c, n).await?,
+            last_seq: r.get::<i64, _>("last_seq").max(r.get("upto")) as u64,
+            lines: r.get("lines"),
+            title: (r.get("title"), r.get("title_source")),
+            branch: r.get("git_branch"),
+            parent: r.get("parent_id"),
+            first_prompt: r.get("first_prompt"),
+            last_reply: r.get("last_reply"),
+            state: State::decode(r.get::<&[u8], _>("state"))?,
+            counted: false,
+        }))
+    }
+
+    async fn store(&mut self, s: &mut Open, a: Arrival) -> Result<Option<Stored>> {
+        let Arrival { mut event, record, .. } = a;
+        if let Some(r) = &record
+            && known(self.c, &s.chain, r.kind, &r.id).await?
+        {
+            return Ok(None);
+        }
+        event.from_record = record.as_ref().map(|r| r.id.clone()).unwrap_or_default();
+        event.seq = s.last_seq + 1;
+        let mut stored = Stored { node_id: self.node_id.into(), ..Default::default() };
+        let mut facts = Vec::with_capacity(event.facts.len());
+        for mut f in std::mem::take(&mut event.facts) {
+            let new = match &mut f.body {
+                Some(Body::Item(i)) => {
+                    self.origin(s, i, event.time_ms).await?;
+                    true
+                }
+                Some(Body::Usage(_)) => true,
+                Some(Body::Turn(t)) => self.turn(s, t, &event, &mut stored).await?,
+                Some(Body::State(state)) => self.state(s, state, &mut stored).await?,
+                Some(Body::Request(r)) => self.request(s, r, event.time_ms).await?,
+                Some(Body::Closed(c)) => self.closed(c, event.time_ms).await?,
+                None => false,
+            };
+            if new {
+                facts.push(f);
+            }
+        }
+        if facts.is_empty() && record.is_none() {
+            return Ok(None);
+        }
+        event.facts = facts;
+        s.last_seq = event.seq;
+        let at = place(s.n, event.seq);
+        let body = Event { session: String::new(), seq: 0, ..event.clone() }.encode_to_vec();
+        sqlx::query("INSERT INTO events (id, time_ms, body) VALUES (?1, ?2, ?3)")
+            .bind(at)
+            .bind(event.time_ms)
+            .bind(body)
+            .execute(&mut *self.c)
+            .await?;
+        if let Some(r) = &record {
+            sqlx::query("INSERT INTO records (id, kind, name, body) VALUES (?1, ?2, ?3, ?4)")
+                .bind(at)
+                .bind(r.kind)
+                .bind(&r.id)
+                .bind(&r.body)
+                .execute(&mut *self.c)
+                .await?;
+            s.lines += i64::from(r.kind() == RecordKind::Line);
+        }
+        self.derive(s, &event).await?;
+        (stored.event, stored.record) = (event, record);
+        Ok(Some(stored))
+    }
+
+    /// A message from another session that is a prompt of the hub's own is what the person asked. Short words
+    /// are said by others too, so it is one with the very words of a prompt sent to this session within the
+    /// day before, and each prompt is one message. Should both come, which is which may be swapped, and as
+    /// many count as asked.
+    async fn origin(&mut self, s: &Open, i: &mut Item, time_ms: i64) -> Result<()> {
+        if !i.peer {
+            return Ok(());
+        }
+        let sent: Option<i64> = sqlx::query_scalar(
+            "SELECT rowid FROM sent_prompts WHERE session_id = ?1 AND time_ms - ?4 <= ?3 AND ?3 < time_ms + ?5
+             AND (text = ?2 OR photos AND substr(?2, 1, length(text) + 1) = text || char(10)) ORDER BY rowid LIMIT 1",
+        )
+        .bind(&s.id)
+        .bind(i.text.trim())
+        .bind(time_ms)
+        .bind(CLOCKS_MS)
+        .bind(SENT_MS)
+        .fetch_optional(&mut *self.c)
+        .await?;
+        if let Some(row) = sent {
+            sqlx::query("DELETE FROM sent_prompts WHERE rowid = ?1").bind(row).execute(&mut *self.c).await?;
+            i.peer = false;
+        }
+        Ok(())
+    }
+
+    /// Whether what is said of a turn is new. One a harness gave no id has one of its place.
+    async fn turn(&mut self, s: &Open, t: &mut Turn, e: &Event, stored: &mut Stored) -> Result<bool> {
+        if t.id.is_empty() && t.ended.is_some() {
+            let open: Option<String> = sqlx::query_scalar(
+                "SELECT id FROM turns WHERE session = ?1 AND ended IS NULL ORDER BY started DESC LIMIT 1",
+            )
+            .bind(s.n)
+            .fetch_optional(&mut *self.c)
+            .await?;
+            t.id = open.unwrap_or_default();
+        }
+        if t.id.is_empty() {
+            t.id = format!("#{}", e.seq);
+        }
+        let row: Option<(i64, Option<i64>, bool)> =
+            sqlx::query_as("SELECT started_ms, ended, early FROM turns WHERE session = ?1 AND id = ?2")
+                .bind(s.n)
+                .bind(&t.id)
+                .fetch_optional(&mut *self.c)
+                .await?;
+        let Some(ended) = &t.ended else {
+            if row.is_none() {
+                self.write_turn(s, &t.id, e, None, false).await?;
+            }
+            return Ok(row.is_none());
+        };
+        match row {
+            Some((_, Some(_), false)) => return Ok(false),
+            // Where it was first said to end is what somebody waited for.
+            Some((_, Some(_), true)) => self.write_turn(s, &t.id, e, None, ended.maybe_early).await?,
+            row => {
+                stored.turn_began_ms = Some(row.map_or(0, |r| r.0));
+                stored.shown = true;
+                self.write_turn(s, &t.id, e, Some(e.seq), ended.maybe_early).await?;
+            }
+        }
+        Ok(true)
+    }
+
+    async fn write_turn(&mut self, s: &Open, id: &str, e: &Event, ended: Option<u64>, early: bool) -> Result<()> {
+        sqlx::query(
+            "INSERT INTO turns (session, id, started, started_ms, ended, early) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT (session, id) DO UPDATE SET ended = coalesce(ended, excluded.ended), early = excluded.early",
+        )
+        .bind(s.n)
+        .bind(id)
+        .bind(e.seq as i64)
+        .bind(e.time_ms)
+        .bind(ended.map(|seq| seq as i64))
+        .bind(early)
+        .execute(&mut *self.c)
+        .await?;
+        Ok(())
+    }
+
+    /// Takes off a patch what the session has already; whether something is left.
+    async fn state(&mut self, s: &mut Open, p: &mut State, stored: &mut Stored) -> Result<bool> {
+        let title = p.title.as_ref().map(|t| (t.text.clone(), t.source.clone()));
+        match title {
+            Some(title) if title != s.title => {
+                sqlx::query("INSERT OR REPLACE INTO search_title (rowid, title, cwd) SELECT n, ?2, cwd FROM sessions WHERE n = ?1")
+                    .bind(s.n)
+                    .bind(&title.0)
+                    .execute(&mut *self.c)
+                    .await?;
+                (s.title, stored.shown) = (title, true);
+            }
+            _ => p.title = None,
+        }
+        match &p.branch {
+            Some(b) if *b != s.branch => (s.branch, stored.shown) = (b.clone(), true),
+            _ => p.branch = None,
+        }
+        // Whom it inherits from is the hub's own record.
+        if s.chain.len() > 1 {
+            p.parent = None;
+        }
+        if let Some(own) = &p.parent {
+            let known: Option<String> = sqlx::query_scalar(
+                "SELECT id FROM sessions WHERE harness_session = ?2 AND n <> ?3 ORDER BY node_id <> ?1 LIMIT 1",
+            )
+            .bind(self.node_id)
+            .bind(own)
+            .bind(s.n)
+            .fetch_optional(&mut *self.c)
+            .await?;
+            let parent = known.unwrap_or_else(|| own.clone());
+            if parent == s.parent {
+                p.parent = None;
+            } else {
+                (s.parent, stored.shown) = (parent, true);
+            }
+        }
+        let now = &mut s.state;
+        now.context = p.context.or(now.context);
+        now.queue = p.queue.clone().or(now.queue.take());
+        now.model = p.model.clone().or(now.model.take());
+        now.effort = p.effort.clone().or(now.effort.take());
+        Ok(*p != State::default())
+    }
+
+    async fn request(&mut self, s: &Open, r: &Request, time_ms: i64) -> Result<bool> {
+        let done = sqlx::query(
+            "INSERT INTO requests (id, node_id, session_id, kind, tool, input, created_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) ON CONFLICT DO NOTHING",
+        )
+        .bind(&r.id)
+        .bind(self.node_id)
+        .bind(&s.id)
+        .bind(r.kind().as_str_name())
+        .bind(&r.tool)
+        .bind(&r.input_json)
+        .bind(time_ms)
+        .execute(&mut *self.c)
+        .await?;
+        Ok(done.rows_affected() == 1)
+    }
+
+    /// Closes a request, and puts who decided it on the fact, which the hub alone knows.
+    async fn closed(&mut self, c: &mut RequestClosed, now_ms: i64) -> Result<bool> {
+        let row: Option<(String, String)> = sqlx::query_as(
+            "UPDATE requests SET closed_ms = ?2, reason = ?3 WHERE id = ?1 AND closed_ms IS NULL RETURNING by, decision",
+        )
+        .bind(&c.id)
+        .bind(now_ms)
+        .bind(c.reason().as_str_name())
+        .fetch_optional(&mut *self.c)
+        .await?;
+        let Some((by, decision)) = row else { return Ok(false) };
+        (c.by, c.decision) = (by, decision);
+        Ok(true)
+    }
+
+    /// Keeps what queries ask of an event's items and usage.
+    pub(crate) async fn derive(&mut self, s: &mut Open, e: &Event) -> Result<()> {
+        let (words, mut asked, mut reply) = (words_of(e), None, Vec::new());
+        for body in e.facts.iter().filter_map(|f| f.body.as_ref()) {
+            match body {
+                Body::Usage(u) => self.usage(s, u, e).await?,
+                Body::Item(i) if i.text.is_empty() || !i.parent.is_empty() => {}
+                Body::Item(i) if i.role() == Role::User => asked = Some(i),
+                Body::Item(i) if i.role() == Role::Assistant => reply.push(i.text.as_str()),
+                _ => {}
+            }
+        }
+        if !words.is_empty() {
+            sqlx::query("INSERT INTO search_text (rowid, body) VALUES (?1, ?2)")
+                .bind(place(s.n, e.seq))
+                .bind(words.join("\n"))
+                .execute(&mut *self.c)
+                .await?;
+        }
+        if !reply.is_empty() {
+            s.last_reply = opening(&reply.join("\n\n"), REPLY_CHARS);
+        }
+        if let Some(i) = asked {
+            if s.first_prompt.is_empty() {
+                s.first_prompt = i.text.chars().take(PROMPT_CHARS).collect();
+            }
+            sqlx::query(
+                "INSERT OR IGNORE INTO session_prompts (node_id, session_id, line_id, time_ms, peer)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+            )
+            .bind(self.node_id)
+            .bind(&s.id)
+            .bind(if e.from_record.is_empty() { &i.id } else { &e.from_record })
+            .bind(e.time_ms)
+            .bind(i.peer)
+            .execute(&mut *self.c)
+            .await?;
+        }
+        Ok(())
+    }
+
+    async fn usage(&mut self, s: &mut Open, u: &Usage, e: &Event) -> Result<()> {
+        s.counted = true;
+        sqlx::query(
+            "INSERT INTO usage_messages (node_id, session_id, message_id, seq, copy, time_ms, model, effort, sidechain,
+                                         input, output, cache_read, cache_write, tool_uses, request_id)
+             VALUES (?1, ?2, ?3, ?4, EXISTS (SELECT 1 FROM usage_messages WHERE message_id = ?3 AND session_id <> ?2),
+                     ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+             ON CONFLICT (session_id, message_id) DO UPDATE SET
+               tool_uses = tool_uses + excluded.tool_uses,
+               -- the last line of a message has its final count
+               output = max(output, excluded.output),
+               request_id = CASE WHEN request_id = '' THEN excluded.request_id ELSE request_id END",
+        )
+        .bind(self.node_id)
+        .bind(&s.id)
+        .bind(&u.message)
+        .bind(e.seq as i64)
+        .bind(e.time_ms)
+        .bind(&u.model)
+        .bind(&u.effort)
+        .bind(u.subagent)
+        .bind(u.input as i64)
+        .bind(u.output as i64)
+        .bind(u.cache_read as i64)
+        .bind(u.cache_write as i64)
+        .bind(u.tool_uses)
+        .bind(&u.request)
+        .execute(&mut *self.c)
+        .await?;
+        Ok(())
+    }
+
+    /// Writes what the batch changed of each session.
+    pub(crate) async fn close(self) -> Result<()> {
+        for s in self.open.into_values().flatten() {
+            sqlx::query(
+                "UPDATE sessions SET last_seq = ?2, lines = ?3, title = ?4, title_source = ?5, git_branch = ?6,
+                                     parent_id = ?7, first_prompt = ?8, last_reply = ?9, state = ?10 WHERE n = ?1",
+            )
+            .bind(s.n)
+            .bind(s.last_seq as i64)
+            .bind(s.lines)
+            .bind(&s.title.0)
+            .bind(&s.title.1)
+            .bind(&s.branch)
+            .bind(&s.parent)
+            .bind(&s.first_prompt)
+            .bind(&s.last_reply)
+            .bind(s.state.encode_to_vec())
+            .execute(&mut *self.c)
+            .await?;
+            if s.counted {
+                let chain = serde_json::to_string(&s.chain)?;
+                sqlx::query(
+                    "UPDATE sessions SET usage = (
+                       SELECT json_group_object(model, json_object('messages', n, 'input_tokens', i, 'output_tokens', o,
+                              'cache_read_input_tokens', r, 'cache_creation_input_tokens', w))
+                       FROM (SELECT model, count(*) n, sum(i) i, sum(o) o, sum(r) r, sum(w) w FROM (
+                             SELECT u.model, max(u.input) i, max(u.output) o, max(u.cache_read) r, max(u.cache_write) w
+                             FROM json_each(?2) c JOIN sessions a ON a.n = c.value ->> 0
+                             JOIN usage_messages u ON u.session_id = a.id AND u.seq <= c.value ->> 1
+                             GROUP BY u.message_id) GROUP BY model)) WHERE n = ?1",
+                )
+                .bind(s.n)
+                .bind(chain)
+                .execute(&mut *self.c)
+                .await?;
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::testing::put;
+    use super::*;
+    use saarthi_proto::event::v1::Session;
+    use saarthi_proto::event::v2::{Context, Title};
+    use serde_json::json;
+
+    async fn hub() -> (tempfile::TempDir, Db, String) {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(&dir.path().join("hub.db")).await.unwrap();
+        let (node, _) = db.register_node("n", "0", 1).await.unwrap();
+        let s = Session { id: "s".into(), harness: "h".into(), cwd: "/w".into(), started_ms: 1, ..Default::default() };
+        db.store_session(&node, &s).await.unwrap();
+        (dir, db, node)
+    }
+
+    fn turn(id: &str, ended: Option<(Reason, &str, bool)>) -> Fact {
+        let ended = ended.map(|(reason, reply, maybe_early)| Ended {
+            reason: reason.into(),
+            reply: reply.into(),
+            maybe_early,
+            ..Default::default()
+        });
+        Fact { body: Some(Body::Turn(Turn { id: id.into(), ended })) }
+    }
+
+    fn arrival(link_seq: u64, facts: Vec<Fact>) -> Arrival {
+        Arrival {
+            link_seq,
+            event: Event { session: "s".into(), time_ms: 5, facts, ..Default::default() },
+            record: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn what_a_node_sends_again_changes_nothing() {
+        let (_dir, db, node) = hub().await;
+        let first =
+            vec![arrival(10, vec![turn("a", None)]), arrival(11, vec![turn("a", Some((Reason::Done, "ok", false)))])];
+        assert_eq!(db.ingest(&node, first.clone()).await.unwrap().len(), 2);
+        assert!(db.ingest(&node, first.clone()).await.unwrap().is_empty(), "the same numbers");
+        assert_eq!(db.register_node("n", "0", 2).await.unwrap().1, 11);
+        // A node that starts again numbers on, and says what it finds.
+        let again = first.into_iter().map(|a| Arrival { link_seq: a.link_seq + 10, ..a }).collect();
+        assert!(db.ingest(&node, again).await.unwrap().is_empty(), "the same facts");
+        assert_eq!(db.register_node("n", "0", 2).await.unwrap().1, 21, "and they were taken");
+        let line = json!({"type": "user", "message": {"content": "hello"}});
+        assert_eq!(put(&db, &node, "s", "u1", line.clone()).await.len(), 1);
+        assert!(put(&db, &node, "s", "u1", line).await.is_empty(), "the same record");
+        assert_eq!(db.session_about("s").await.unwrap().0, 3);
+    }
+
+    #[tokio::test]
+    async fn a_turn_ends_once_for_who_waits_and_its_end_may_be_said_better() {
+        let (_dir, db, node) = hub().await;
+        let say = async |facts| db.ingest(&node, vec![arrival(0, facts)]).await.unwrap();
+        say(vec![turn("a", None)]).await;
+        assert_eq!((db.latest_turn("s").await.unwrap(), db.in_a_turn("s", 1).await.unwrap()), (1, true));
+        assert_eq!(say(vec![turn("a", Some((Reason::Done, "ok", true)))]).await[0].turn_began_ms, Some(5));
+        let sure = say(vec![turn("a", Some((Reason::Done, "ok", false)))]).await;
+        assert!(sure.len() == 1 && sure[0].turn_began_ms.is_none(), "{sure:?}");
+        assert!(say(vec![turn("a", Some((Reason::Done, "ok", false)))]).await.is_empty());
+        let (e, end) = db.turn_end_after("s", 1).await.unwrap().unwrap();
+        assert_eq!((e.seq, end.reply.as_str()), (2, "ok"));
+        assert!(db.turn_end_after("s", 2).await.unwrap().is_none(), "the next turn's");
+        // A harness that names none: each start is a turn, and an end is the open one's.
+        say(vec![turn("", None)]).await;
+        let end = say(vec![turn("", Some((Reason::Error, "", false)))]).await;
+        assert!(matches!(&end[0].event.facts[0].body, Some(Body::Turn(t)) if t.id == "#4"), "{end:?}");
+        // One nobody ends is ended with its session.
+        say(vec![turn("b", None)]).await;
+        assert_eq!(db.end_turns(&node, "s", 9).await.unwrap().len(), 1);
+        assert_eq!(db.turn_end_after("s", 6).await.unwrap().unwrap().1.reason(), Reason::Ended);
+        assert!(db.end_turns(&node, "s", 9).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_patch_keeps_what_is_new_and_a_request_closes_once_with_who_decided() {
+        let (_dir, db, node) = hub().await;
+        let say = async |body| {
+            let mut stored = db.said(&node, "s", 1, vec![Fact { body: Some(body) }]).await.unwrap();
+            stored.pop().and_then(|s| s.event.facts.into_iter().next()?.body)
+        };
+        let title = Some(Title { text: "Parser".into(), source: "name".into() });
+        let patch = State { title, branch: Some("main".into()), ..Default::default() };
+        assert!(say(Body::State(patch.clone())).await.is_some());
+        assert_eq!(say(Body::State(patch.clone())).await, None);
+        let moved = State { branch: Some("dev".into()), ..patch };
+        let only = State { branch: Some("dev".into()), ..Default::default() };
+        assert_eq!(say(Body::State(moved)).await, Some(Body::State(only)));
+        let context = Some(Context { used: 1, max: 2, percentage: 50.0 });
+        say(Body::State(State { context, ..Default::default() })).await;
+        say(Body::State(State { model: Some("opus".into()), ..Default::default() })).await;
+        let state = db.session_state("s").await.unwrap();
+        assert_eq!((state.context, state.model.as_deref()), (context, Some("opus")));
+
+        let request = Request { id: "r".into(), tool: "Bash".into(), input_json: "{}".into(), ..Default::default() };
+        assert!(say(Body::Request(request.clone())).await.is_some());
+        assert_eq!(say(Body::Request(request)).await, None);
+        db.record_resolution("r", "phone", "allow").await.unwrap();
+        let close = || Body::Closed(RequestClosed { id: "r".into(), ..Default::default() });
+        let Some(Body::Closed(c)) = say(close()).await else { panic!("not closed") };
+        assert_eq!((c.by.as_str(), c.decision.as_str()), ("phone", "allow"));
+        assert_eq!(say(close()).await, None);
+    }
+
+    /// "yes" from the phone, and from other sessions: which of them the person asked.
+    #[tokio::test]
+    async fn a_prompt_the_hub_sent_is_asked_though_it_comes_as_another_sessions() {
+        let (_dir, db, node) = hub().await;
+        let other = Session { id: "t".into(), harness: "h".into(), started_ms: 1, ..Default::default() };
+        db.store_session(&node, &other).await.unwrap();
+        // 2026-12-24T12:00:00Z
+        const NOON: i64 = 1_798_113_600_000;
+        const MINUTE: i64 = 60_000;
+        let ids = std::cell::Cell::new(0);
+        let comes = async |session: &str, text: &str, time_ms: i64| {
+            ids.set(ids.get() + 1);
+            let at = jiff::Timestamp::from_millisecond(time_ms).unwrap().to_string();
+            let line = json!({"type": "user", "timestamp": at,
+                "message": {"content": format!("Another Claude session sent a message:\n{text}")}});
+            let stored = put(&db, &node, session, &ids.get().to_string(), line).await;
+            let Some(Body::Item(i)) = &stored[0].event.facts[0].body else { panic!("{stored:?}") };
+            assert_eq!((i.text.as_str(), stored[0].event.time_ms), (text, time_ms));
+            !i.peer
+        };
+        db.note_sent("s", "yes", false, NOON).await.unwrap();
+        assert!(!comes("t", "yes", NOON).await, "another session's");
+        assert!(!comes("s", "yes, and push it", NOON).await, "not its words");
+        assert!(!comes("s", "yes", NOON - 2 * MINUTE).await, "said before it was sent");
+        assert!(comes("s", "yes", NOON - MINUTE / 2).await, "a clock a little behind");
+        assert!(!comes("s", "yes", NOON).await, "once for each sent");
+        // One that never came is not waited for longer than a day.
+        db.note_sent("s", "continue", false, NOON).await.unwrap();
+        assert!(!comes("s", "continue", NOON + 25 * 60 * MINUTE).await);
+        // Two sent are two.
+        db.note_sent("s", "continue", false, NOON + 26 * 60 * MINUTE).await.unwrap();
+        for wanted in [true, false] {
+            assert_eq!(comes("s", "continue", NOON + 26 * 60 * MINUTE).await, wanted);
+        }
+        db.note_sent("s", "look", true, NOON).await.unwrap();
+        assert!(!comes("s", "look here", NOON).await);
+        assert!(comes("s", "look\n\n/up/photo.jpg", NOON).await);
+        let asked: i64 = sqlx::query_scalar("SELECT count(*) FROM session_prompts WHERE peer = 0")
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+        assert_eq!(asked, 3);
+    }
+
+    #[tokio::test]
+    async fn an_event_waits_for_no_session_and_belongs_to_one_node() {
+        let (_dir, db, node) = hub().await;
+        let line = json!({"type": "user", "message": {"content": "early"}});
+        assert_eq!(put(&db, &node, "later", "1", line.clone()).await.len(), 1);
+        assert!(db.sessions("", false, &Default::default()).await.unwrap().iter().all(|s| s.id != "later"));
+        assert!(db.history("", i64::MAX, 9, &Default::default()).await.unwrap().is_empty());
+        let s = Session { id: "later".into(), harness: "h".into(), started_ms: 3, ..Default::default() };
+        db.store_session(&node, &s).await.unwrap();
+        let listed = db.history("", i64::MAX, 9, &Default::default()).await.unwrap().remove(0);
+        assert_eq!((listed.1.as_str(), listed.0.launched_by.as_str(), listed.0.ended_ms), ("early", "node:n", None));
+        let (other, _) = db.register_node("other", "0", 1).await.unwrap();
+        assert!(put(&db, &other, "s", "9", line).await.is_empty(), "another node's");
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod testing {
+    use super::*;
+    use saarthi_harness::{Harness, claude::Claude, wire};
+
+    /// Stores a line of Claude Code's as its node would send it.
+    pub(crate) async fn put(db: &Db, node: &str, session: &str, id: &str, mut line: serde_json::Value) -> Vec<Stored> {
+        line["uuid"] = id.into();
+        let (raw, records) = (line.to_string(), Claude.records().unwrap());
+        let read = records.read(&raw, true).unwrap();
+        let facts = records.facts(&read, &mut Default::default());
+        let event = Event {
+            session: session.into(),
+            time_ms: facts.first().and_then(|f| f.time_ms).unwrap_or(1),
+            facts: wire::of_record(&read, &facts),
+            ..Default::default()
+        };
+        let record = Record { kind: RecordKind::Line.into(), id: id.into(), body: raw.clone().into() };
+        db.ingest(node, vec![Arrival { link_seq: 0, event, record: Some(record) }]).await.unwrap()
+    }
+}

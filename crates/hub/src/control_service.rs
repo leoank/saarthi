@@ -7,16 +7,18 @@ use std::time::{Duration, Instant};
 
 use saarthi_proto::control::v1::control_service_server::ControlService;
 use saarthi_proto::control::v1::*;
-use saarthi_proto::event::v1::{Event, SessionStatus, resolution};
-use saarthi_proto::node::v1::{
-    self as node, CommandResult, Interrupt, Kill, KillShell, ListShells, Prompt, Resume, SetKeepAwake, ReadMemory, SetModel, SetPermissionMode, SwitchAccount, Spawn, StopTask, TaskOutput, Unqueue,
-    command,
+use saarthi_proto::event::v1::{Launch, SessionStatus, resolution};
+use saarthi_proto::event::v2::{Ended, Event, Reason};
+use saarthi_proto::node::v2::{
+    self as node, CommandResult, Interrupt, Kill, KillShell, ListShells, Prompt, ReadMemory, Resume, SetKeepAwake,
+    SetModel, SetPermissionMode, Spawn, StopTask, SwitchAccount, TaskOutput, Unqueue, command,
 };
 use tokio::sync::broadcast::error::RecvError;
 use tokio_stream::Stream;
 use tonic::{Request, Response, Status};
 
 use crate::authz::{Res, account_context, spawn_context};
+use crate::live::CARRY_TIMEOUT;
 use crate::node_service::Hub;
 use serde_json::json;
 
@@ -27,14 +29,8 @@ type Stream_<T> = Pin<Box<dyn Stream<Item = Result<T, Status>> + Send>>;
 
 impl Hub {
     fn client<T>(&self, request: &Request<T>) -> Result<String, Status> {
-        let auth = request
-            .metadata()
-            .get("authorization")
-            .and_then(|v| v.to_str().ok())
-            .unwrap_or_default();
-        self.client_tokens
-            .name_for(auth)
-            .ok_or_else(|| Status::unauthenticated("unknown client token"))
+        let auth = request.metadata().get("authorization").and_then(|v| v.to_str().ok()).unwrap_or_default();
+        self.client_tokens.name_for(auth).ok_or_else(|| Status::unauthenticated("unknown client token"))
     }
 }
 
@@ -51,23 +47,54 @@ impl Hub {
 
     /// Whether `client` may do `action` on a session (ADR-0081); a session the entity set
     /// lacks yet joins it from its record first.
-    pub(crate) async fn may_session(&self, client: &str, action: &str, node: &str, id: &str, context: serde_json::Value) -> Result<(), Status> {
+    pub(crate) async fn may_session(
+        &self,
+        client: &str,
+        action: &str,
+        node: &str,
+        id: &str,
+        context: serde_json::Value,
+    ) -> Result<(), Status> {
         self.know_session(node, id).await?;
+        // The id alone names a session: with another node's beside it, a rule for one would be asked of
+        // the other.
+        if !self.authz.knows_session(node, id) {
+            return Err(Status::not_found("no such session on this node"));
+        }
         self.authz.check(client, action, Res::Session { node, id }, context)
     }
 
     /// Waits up to [`LINE_WAIT`] for a line of a session's transcript to reach the hub;
     /// whether it did.
-    async fn holds_line(&self, node: &str, id: &str, line_id: &str) -> Result<bool, Status> {
+    async fn holds_line(&self, id: &str, line_id: &str) -> Result<bool, Status> {
         let until = Instant::now() + LINE_WAIT;
         loop {
-            if self.db.has_line(node, id, line_id).await.map_err(internal)? {
+            if self.db.has_line(id, line_id).await.map_err(internal)? {
                 return Ok(true);
             }
             if Instant::now() >= until {
                 return Ok(false);
             }
             tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+
+    /// Notes a prompt about to be sent to a session started by hand, which takes it as another session's
+    /// message (ADR-0014): when it comes back in its lines it is what the person asked.
+    async fn sending(&self, node: &str, id: &str, text: &str, photos: bool) -> Result<Option<i64>, Status> {
+        match self.db.session(node, id).await.map_err(internal)? {
+            Some(s) if s.launch() == Launch::Bare && !text.trim().is_empty() => {
+                self.db.note_sent(id, text, photos, crate::node_service::now_ms()).await.map(Some).map_err(internal)
+            }
+            _ => Ok(None),
+        }
+    }
+
+    /// Forgets the note of a prompt that did not go.
+    async fn sent(&self, note: Option<i64>, result: &Result<CommandResult, Status>) -> Result<(), Status> {
+        match note {
+            Some(note) if !result.as_ref().is_ok_and(|r| r.ok) => self.db.forget_sent(note).await.map_err(internal),
+            _ => Ok(()),
         }
     }
 
@@ -87,12 +114,14 @@ impl Hub {
 
     /// Puts `stored` in force, then records the change in the database; a change that does
     /// not fit the schema is refused, and one the database does not take is undone.
-    async fn change_policies(&self, stored: Vec<(String, String)>, write: impl std::future::Future<Output = anyhow::Result<()>>) -> Result<(), Status> {
+    async fn change_policies(
+        &self,
+        stored: Vec<(String, String)>,
+        write: impl std::future::Future<Output = anyhow::Result<()>>,
+    ) -> Result<(), Status> {
         let before: Vec<(String, String)> =
             self.db.policies().await.map_err(internal)?.into_iter().map(|(id, text, ..)| (id, text)).collect();
-        self.authz
-            .set_stored(stored)
-            .map_err(|e| Status::invalid_argument(format!("{e:#}")))?;
+        self.authz.set_stored(stored).map_err(|e| Status::invalid_argument(format!("{e:#}")))?;
         if let Err(e) = write.await {
             let _ = self.authz.set_stored(before);
             return Err(internal(e));
@@ -146,16 +175,8 @@ impl Hub {
 
     /// A node as clients see it: its record, and what its live link registered.
     pub(crate) async fn node_view(&self, row: crate::db::NodeRow) -> Node {
-        let crate::db::NodeRow {
-            id,
-            name,
-            version,
-            last_seen_ms,
-            default_claude_token,
-            tailnet,
-            tailnet_peer,
-            app,
-        } = row;
+        let crate::db::NodeRow { id, name, version, last_seen_ms, default_claude_token, tailnet, tailnet_peer, app } =
+            row;
         let spawning = self.live.spawning(&id).await;
         let connected = spawning.is_some();
         let (spawn_roots, profiles) = spawning.unwrap_or_default();
@@ -186,13 +207,8 @@ impl Hub {
             return Ok(None);
         }
         match self.claude_tokens.get(name) {
-            Some(_) => Ok(Some(node::ClaudeToken {
-                name: name.to_string(),
-                token: String::new(),
-            })),
-            None => Err(Status::failed_precondition(format!(
-                "the hub holds no Claude token named {name} ({why})"
-            ))),
+            Some(_) => Ok(Some(node::ClaudeToken { name: name.to_string(), token: String::new() })),
+            None => Err(Status::failed_precondition(format!("the hub holds no Claude token named {name} ({why})"))),
         }
     }
 
@@ -241,7 +257,13 @@ impl Hub {
         let key = crate::drafts::key(node_id, session_id, &self.person(client));
         let now = crate::node_service::now_ms();
         self.db.set_draft(&key, text, client, now).await.map_err(internal)?;
-        let draft = Draft { node_id: node_id.into(), session_id: session_id.into(), text: text.into(), updated_ms: now, by: client.into() };
+        let draft = Draft {
+            node_id: node_id.into(),
+            session_id: session_id.into(),
+            text: text.into(),
+            updated_ms: now,
+            by: client.into(),
+        };
         self.live.publish(Update { body: Some(update::Body::Draft(draft.clone())) });
         Ok(draft)
     }
@@ -251,7 +273,9 @@ impl Hub {
 /// alone would skip the session's check (pre-review T8).
 fn draft_ids(node_id: &str, session_id: &str) -> Result<(), Status> {
     if node_id.is_empty() != session_id.is_empty() {
-        return Err(Status::invalid_argument("a draft names a session by its node and id, or the new-session form by neither"));
+        return Err(Status::invalid_argument(
+            "a draft names a session by its node and id, or the new-session form by neither",
+        ));
     }
     Ok(())
 }
@@ -260,6 +284,12 @@ fn draft_ids(node_id: &str, session_id: &str) -> Result<(), Status> {
 /// projects/…`); empty when its config directory is elsewhere, and its home not rewritten.
 fn home_of(transcript_path: &str) -> String {
     transcript_path.find("/.claude/projects/").map(|i| transcript_path[..i].to_string()).unwrap_or_default()
+}
+
+/// The name of the directory a session's transcript is in (`…/projects/<name>/<id>.jsonl`).
+fn project_of(transcript_path: &str) -> String {
+    let dir = std::path::Path::new(transcript_path).parent().and_then(|d| d.file_name());
+    dir.map(|d| d.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
 fn response(r: CommandResult) -> Response<CommandResponse> {
@@ -274,10 +304,7 @@ fn response(r: CommandResult) -> Response<CommandResponse> {
 
 #[tonic::async_trait]
 impl ControlService for Hub {
-    async fn list_nodes(
-        &self,
-        request: Request<ListNodesRequest>,
-    ) -> Result<Response<ListNodesResponse>, Status> {
+    async fn list_nodes(&self, request: Request<ListNodesRequest>) -> Result<Response<ListNodesResponse>, Status> {
         let client = self.client(&request)?;
         let tailnet = request
             .extensions()
@@ -300,15 +327,8 @@ impl ControlService for Hub {
         let client = self.client(&request)?;
         let r = request.into_inner();
         let filter = filter(r.launched_by, r.labels)?;
-        let mut sessions = self
-            .db
-            .sessions(&r.node_id, r.include_ended, &filter)
-            .await
-            .map_err(internal)?;
+        let mut sessions = self.db.sessions(&r.node_id, r.include_ended, &filter).await.map_err(internal)?;
         sessions.retain(|s| self.sees(&client, s));
-        for s in &mut sessions {
-            s.last_reply = self.db.last_reply(&s.node_id, &s.id).await.map_err(internal)?;
-        }
         Ok(Response::new(ListSessionsResponse { sessions }))
     }
 
@@ -321,7 +341,12 @@ impl ControlService for Hub {
         for (node_id, request) in self.db.open_pendings().await.map_err(internal)? {
             // A request is seen by those who may see its session; one left out is no refusal.
             if self.know_session(&node_id, &request.session_id).await.is_ok()
-                && self.authz.allows(&client, "ViewSession", Res::Session { node: &node_id, id: &request.session_id }, json!({}))
+                && self.authz.allows(
+                    &client,
+                    "ViewSession",
+                    Res::Session { node: &node_id, id: &request.session_id },
+                    json!({}),
+                )
             {
                 pending.push(PendingOnNode { node_id, request: Some(request) });
             }
@@ -331,10 +356,7 @@ impl ControlService for Hub {
 
     type WatchStream = Stream_<Update>;
 
-    async fn watch(
-        &self,
-        request: Request<WatchRequest>,
-    ) -> Result<Response<Self::WatchStream>, Status> {
+    async fn watch(&self, request: Request<WatchRequest>) -> Result<Response<Self::WatchStream>, Status> {
         let client = self.client(&request)?;
         let r = request.into_inner();
         let filter = filter(r.launched_by, r.labels)?;
@@ -345,17 +367,24 @@ impl ControlService for Hub {
         let stream = async_stream(move |tx| async move {
             // Only what the client may see (ADR-0081): a node it may view, a session or a
             // request on a session it may view.
-            let sees = |node: &str, session: &str| authz.allows(&client, "ViewSession", Res::Session { node, id: session }, json!({}));
+            let sees = |node: &str, session: &str| {
+                authz.allows(&client, "ViewSession", Res::Session { node, id: session }, json!({}))
+            };
             loop {
                 match updates.recv().await {
                     // Sessions the filter leaves out are not sent; nodes and requests are.
-                    Ok(Update { body: Some(update::Body::Session(s)) }) if !filter.matches(&s) || !sees(&s.node_id, &s.id) => {}
-                    Ok(Update { body: Some(update::Body::Node(n)) }) if !authz.allows(&client, "ViewNode", Res::Node(&n.id), json!({})) => {}
+                    Ok(Update { body: Some(update::Body::Session(s)) })
+                        if !filter.matches(&s) || !sees(&s.node_id, &s.id) => {}
+                    Ok(Update { body: Some(update::Body::Node(n)) })
+                        if !authz.allows(&client, "ViewNode", Res::Node(&n.id), json!({})) => {}
                     Ok(Update { body: Some(update::Body::Pending(p)) })
-                        if !sees(&p.node_id, p.request.as_ref().map(|r| r.session_id.as_str()).unwrap_or_default()) => {}
+                        if !sees(&p.node_id, p.request.as_ref().map(|r| r.session_id.as_str()).unwrap_or_default()) => {
+                    }
                     // A session's draft to those who see it; a new-session form's to its person's clients.
                     Ok(Update { body: Some(update::Body::Draft(d)) })
-                        if (d.node_id.is_empty() && d.session_id.is_empty() && person_of(&d.by) != person_of(&client))
+                        if (d.node_id.is_empty()
+                            && d.session_id.is_empty()
+                            && person_of(&d.by) != person_of(&client))
                             || (!d.session_id.is_empty() && !sees(&d.node_id, &d.session_id)) => {}
                     Ok(u) => {
                         if tx.send(Ok(u)).await.is_err() {
@@ -365,9 +394,7 @@ impl ControlService for Hub {
                     // A client too slow for the stream lists again and resubscribes.
                     Err(RecvError::Lagged(n)) => {
                         tracing::info!(%client, missed = n, "watcher lagged");
-                        let _ = tx
-                            .send(Err(Status::data_loss("missed updates; list again")))
-                            .await;
+                        let _ = tx.send(Err(Status::data_loss("missed updates; list again"))).await;
                         return;
                     }
                     Err(RecvError::Closed) => return,
@@ -418,7 +445,7 @@ impl ControlService for Hub {
         Ok(Response::new(stream))
     }
 
-    type StreamSessionStream = Stream_<Event>;
+    type StreamSessionStream = Stream_<saarthi_proto::event::v1::Event>;
 
     async fn stream_session(
         &self,
@@ -432,37 +459,33 @@ impl ControlService for Hub {
         let mut live = self.live.subscribe_events();
         let db = self.db.clone();
         let stream = async_stream(move |tx| async move {
-            let mut last = r.after_seq;
+            let id = r.session_id.as_str();
             // A page: from its first line, after the reports it needs; a page asked for by
             // its end stops there.
             let paged = r.after_seq == 0 && (r.tail > 0 || r.before_seq > 0);
             let end = if r.before_seq > 0 { r.before_seq } else { u64::MAX };
-            if paged {
-                let seeded = async {
-                    let start = db.page_start(&r.node_id, &r.session_id, r.before_seq, r.tail).await?;
-                    let seeds = if start > 0 { db.page_seeds(&r.node_id, &r.session_id, start).await? } else { Vec::new() };
-                    anyhow::Ok((start, seeds))
-                };
-                match seeded.await {
-                    Ok((start, seeds)) => {
-                        last = start.saturating_sub(1);
-                        for e in seeds {
-                            if tx.send(Ok(e)).await.is_err() {
-                                return;
-                            }
-                        }
-                    }
-                    Err(e) => {
-                        let _ = tx.send(Err(internal(e))).await;
-                        return;
-                    }
+            let begin = async {
+                let start = if paged { db.page_start(id, r.before_seq, r.tail).await? } else { 0 };
+                let last = r.after_seq.max(start.saturating_sub(1));
+                let shown = crate::v1::Shown::after(db.messages_before(id, last + 1).await?);
+                let state = if start > 0 && end == u64::MAX { db.session_state(id).await? } else { Default::default() };
+                let seeds = if start > 0 { shown.seeds(id, last, &state) } else { Vec::new() };
+                anyhow::Ok((last, shown, seeds))
+            };
+            let (mut last, mut shown, seeds) = match begin.await {
+                Ok(begun) => begun,
+                Err(e) => {
+                    let _ = tx.send(Err(internal(e))).await;
+                    return;
+                }
+            };
+            for e in seeds {
+                if tx.send(Ok(e)).await.is_err() {
+                    return;
                 }
             }
             loop {
-                let stored = match db
-                    .session_events(&r.node_id, &r.session_id, last, 500)
-                    .await
-                {
+                let stored = match db.session_events(id, last, 500).await {
                     Ok(stored) => stored,
                     Err(e) => {
                         let _ = tx.send(Err(internal(e))).await;
@@ -470,13 +493,15 @@ impl ControlService for Hub {
                     }
                 };
                 let done = stored.len() < 500;
-                for e in stored {
+                for (e, record) in stored {
                     if e.seq >= end {
                         return;
                     }
                     last = e.seq;
-                    if tx.send(Ok(e)).await.is_err() {
-                        return;
+                    for e in shown.show(&e, record.as_ref()) {
+                        if tx.send(Ok(e)).await.is_err() {
+                            return;
+                        }
                     }
                 }
                 if done {
@@ -488,20 +513,18 @@ impl ControlService for Hub {
             }
             loop {
                 match live.recv().await {
-                    Ok((node_id, e)) => {
-                        if node_id == r.node_id && e.session_id == r.session_id && e.seq > last {
-                            last = e.seq;
-                            if tx.send(Ok(e)).await.is_err() {
-                                return;
+                    Ok(s) => {
+                        if s.event.session == id && s.event.seq > last {
+                            last = s.event.seq;
+                            for e in shown.show(&s.event, s.record.as_ref()) {
+                                if tx.send(Ok(e)).await.is_err() {
+                                    return;
+                                }
                             }
                         }
                     }
                     Err(RecvError::Lagged(_)) => {
-                        let _ = tx
-                            .send(Err(Status::data_loss(
-                                "fell behind; stream again from the last seq",
-                            )))
-                            .await;
+                        let _ = tx.send(Err(Status::data_loss("fell behind; stream again from the last seq"))).await;
                         return;
                     }
                     Err(RecvError::Closed) => return,
@@ -521,95 +544,95 @@ impl ControlService for Hub {
         });
         // Subscribe before reading the record, so an end stored in between is not missed.
         let (mut events, mut updates) = (self.live.subscribe_events(), self.live.subscribe());
+        let (db, id) = (&self.db, r.session_id.as_str());
         let after = match r.after_seq {
-            0 => self.db.latest_prompt_seq(&r.node_id, &r.session_id).await.map_err(internal)?,
+            0 => db.latest_turn(id).await.map_err(internal)?,
             n => n,
         };
-        let db = &self.db;
-        let answer = async |e: Event| -> Result<Response<AwaitTurnResponse>, Status> {
-            let end = crate::db::turn_end(&e).unwrap_or_default();
-            let mut reply = String::new();
-            if end == "stopped" {
-                // The Stop hook carries the reply whole; the transcript's latest is the fallback.
-                let input: serde_json::Value = serde_json::from_str(&e.payload_json).unwrap_or_default();
-                reply = match input["last_assistant_message"].as_str() {
-                    Some(text) => text.to_string(),
-                    None => db.last_reply_text(&r.node_id, &r.session_id).await.map_err(internal)?,
-                };
-            }
-            Ok(Response::new(AwaitTurnResponse { done: true, end: end.into(), reply, seq: e.seq, time_ms: e.time_ms }))
+        let answer = |e: &Event, end: &Ended| {
+            let how = match end.reason() {
+                Reason::Done | Reason::Unspecified => "stopped",
+                Reason::Interrupted => "interrupted",
+                Reason::Error => "error",
+                Reason::Killed => "killed",
+                Reason::Ended => "ended",
+            };
+            Response::new(AwaitTurnResponse {
+                done: true,
+                end: how.into(),
+                reply: end.reply.clone(),
+                error: end.error.clone(),
+                seq: e.seq,
+                time_ms: e.time_ms,
+            })
         };
-        let ended = |after: u64, time_ms: i64| {
-            Response::new(AwaitTurnResponse { done: true, end: "ended".into(), seq: after, time_ms, ..Default::default() })
+        let ended = |time_ms: i64| {
+            let end = "ended".into();
+            Response::new(AwaitTurnResponse { done: true, end, seq: after, time_ms, ..Default::default() })
         };
-        if let Some(e) = self.db.turn_end_after(&r.node_id, &r.session_id, after).await.map_err(internal)? {
-            return answer(e).await;
+        if let Some((e, end)) = db.turn_end_after(id, after).await.map_err(internal)? {
+            return Ok(answer(&e, &end));
         }
-        let session = self.db.session(&r.node_id, &r.session_id).await.map_err(internal)?;
-        if let Some(ended_ms) = session.and_then(|s| s.ended_ms) {
-            return Ok(ended(after, ended_ms));
+        // A session's end comes ahead of its last lines, and of the end of the turn it was in.
+        let session = db.session(&r.node_id, id).await.map_err(internal)?;
+        let mut over = session.and_then(|s| s.ended_ms);
+        if over.is_some() && !db.in_a_turn(id, after).await.map_err(internal)? {
+            return Ok(ended(over.unwrap_or_default()));
         }
         let deadline = tokio::time::sleep(timeout);
-        tokio::pin!(deadline);
+        let last_words = tokio::time::sleep(LINE_WAIT);
+        tokio::pin!(deadline, last_words);
         loop {
             tokio::select! {
                 e = events.recv() => match e {
-                    Ok((node, e)) if node == r.node_id && e.session_id == r.session_id && e.seq > after && crate::db::turn_end(&e).is_some() => {
-                        return answer(e).await;
+                    Ok(s) => {
+                        // An end said again is not another turn's.
+                        if s.event.session == id && s.event.seq > after && s.turn_began_ms.is_some()
+                            && let Some(end) = s.ended()
+                        {
+                            return Ok(answer(&s.event, end));
+                        }
                     }
-                    Ok(_) => {}
                     // Behind: the record has whatever was missed.
                     Err(RecvError::Lagged(_)) => {
-                        if let Some(e) = self.db.turn_end_after(&r.node_id, &r.session_id, after).await.map_err(internal)? {
-                            return answer(e).await;
+                        if let Some((e, end)) = db.turn_end_after(id, after).await.map_err(internal)? {
+                            return Ok(answer(&e, &end));
                         }
                     }
                     Err(RecvError::Closed) => return Err(Status::unavailable("the hub is stopping")),
                 },
-                u = updates.recv() => {
+                u = updates.recv(), if over.is_none() => {
                     // A session that ends without its SessionEnd hook, as a process that dies.
                     if let Ok(Update { body: Some(update::Body::Session(s)) }) = u
-                        && s.node_id == r.node_id && s.id == r.session_id
+                        && s.id == id
                         && let Some(ended_ms) = s.ended_ms
                     {
-                        return Ok(ended(after, ended_ms));
+                        if !db.in_a_turn(id, after).await.map_err(internal)? {
+                            return Ok(ended(ended_ms));
+                        }
+                        over = Some(ended_ms);
+                        last_words.as_mut().reset(tokio::time::Instant::now() + LINE_WAIT);
                     }
                 }
+                _ = &mut last_words, if over.is_some() => return Ok(ended(over.unwrap_or_default())),
                 _ = &mut deadline => return Ok(Response::new(AwaitTurnResponse { seq: after, ..Default::default() })),
             }
         }
     }
 
-    async fn get_health(
-        &self,
-        request: Request<GetHealthRequest>,
-    ) -> Result<Response<GetHealthResponse>, Status> {
+    async fn get_health(&self, request: Request<GetHealthRequest>) -> Result<Response<GetHealthResponse>, Status> {
         let client = self.client(&request)?;
         let r = request.into_inner();
         self.authz.check(&client, "GetHealth", Res::Node(&r.node_id), json!({}))?;
-        let samples = self
-            .db
-            .health_since(&r.node_id, r.since_ms)
-            .await
-            .map_err(internal)?;
+        let samples = self.db.health_since(&r.node_id, r.since_ms).await.map_err(internal)?;
         Ok(Response::new(GetHealthResponse { samples }))
     }
 
-    async fn resolve(
-        &self,
-        request: Request<ResolveRequest>,
-    ) -> Result<Response<CommandResponse>, Status> {
+    async fn resolve(&self, request: Request<ResolveRequest>) -> Result<Response<CommandResponse>, Status> {
         let client = self.client(&request)?;
         let r = request.into_inner();
-        let resolution = r
-            .resolution
-            .ok_or_else(|| Status::invalid_argument("no resolution"))?;
-        let Some(pending) = self
-            .db
-            .open_pending(&r.node_id, &resolution.pending_id)
-            .await
-            .map_err(internal)?
-        else {
+        let resolution = r.resolution.ok_or_else(|| Status::invalid_argument("no resolution"))?;
+        let Some(pending) = self.db.open_pending(&r.node_id, &resolution.pending_id).await.map_err(internal)? else {
             return Err(Status::not_found("no such open request"));
         };
         self.may_session(&client, "Resolve", &r.node_id, &pending.session_id, json!({})).await?;
@@ -619,37 +642,23 @@ impl ControlService for Hub {
             Some(resolution::Decision::Answers(_)) => "answers",
             None => "none",
         };
-        let result = self
-            .live
-            .command(
-                &r.node_id,
-                &pending.session_id,
-                command::Action::Resolve(resolution.clone()),
-            )
-            .await?;
+        let result =
+            self.live.command(&r.node_id, &pending.session_id, command::Action::Resolve(resolution.clone())).await?;
         if result.ok {
-            let json = serde_json::json!({ "by": client, "decision": decision }).to_string();
-            self.db
-                .record_resolution(&r.node_id, &resolution.pending_id, &json)
-                .await
-                .map_err(internal)?;
+            self.db.record_resolution(&resolution.pending_id, &client, decision).await.map_err(internal)?;
         }
         Ok(response(result))
     }
 
-    async fn prompt(
-        &self,
-        request: Request<PromptRequest>,
-    ) -> Result<Response<CommandResponse>, Status> {
+    async fn prompt(&self, request: Request<PromptRequest>) -> Result<Response<CommandResponse>, Status> {
         let client = self.client(&request)?;
         let r = request.into_inner();
         self.may_session(&client, "Prompt", &r.node_id, &r.session_id, json!({})).await?;
-        let action = command::Action::Prompt(Prompt {
-            text: r.text,
-            queue: r.queue,
-            attachments: r.attachments,
-        });
-        let result = self.live.command(&r.node_id, &r.session_id, action).await?;
+        let note = self.sending(&r.node_id, &r.session_id, &r.text, !r.attachments.is_empty()).await?;
+        let action = command::Action::Prompt(Prompt { text: r.text, queue: r.queue, attachments: r.attachments });
+        let result = self.live.command(&r.node_id, &r.session_id, action).await;
+        self.sent(note, &result).await?;
+        let result = result?;
         // Sent: the box is empty everywhere (item 7).
         if result.ok {
             self.write_draft(&client, &r.node_id, &r.session_id, "").await?;
@@ -660,27 +669,23 @@ impl ControlService for Hub {
     /// A session's open question answered (item 27): the node answers through its hold on
     /// the question's hook, or types into the dialog of a session under `saarthi run`. Allowed
     /// as resolving the session's requests is.
-    async fn answer_question(&self, request: Request<AnswerQuestionRequest>) -> Result<Response<CommandResponse>, Status> {
-        let client = self.client(&request)?;
-        let r = request.into_inner();
-        self.may_session(&client, "Resolve", &r.node_id, &r.session_id, json!({})).await?;
-        let action = command::Action::AnswerQuestion(saarthi_proto::node::v1::AnswerQuestion { answers: r.answers });
-        Ok(response(self.live.command(&r.node_id, &r.session_id, action).await?))
-    }
-
-    async fn interrupt(
+    async fn answer_question(
         &self,
-        request: Request<InterruptRequest>,
+        request: Request<AnswerQuestionRequest>,
     ) -> Result<Response<CommandResponse>, Status> {
         let client = self.client(&request)?;
         let r = request.into_inner();
+        self.may_session(&client, "Resolve", &r.node_id, &r.session_id, json!({})).await?;
+        let action = command::Action::AnswerQuestion(saarthi_proto::node::v2::AnswerQuestion { answers: r.answers });
+        Ok(response(self.live.command(&r.node_id, &r.session_id, action).await?))
+    }
+
+    async fn interrupt(&self, request: Request<InterruptRequest>) -> Result<Response<CommandResponse>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
         self.may_session(&client, "Interrupt", &r.node_id, &r.session_id, json!({})).await?;
-        let action = command::Action::Interrupt(Interrupt {
-            then_prompt: r.then_prompt,
-        });
-        Ok(response(
-            self.live.command(&r.node_id, &r.session_id, action).await?,
-        ))
+        let action = command::Action::Interrupt(Interrupt { then_prompt: r.then_prompt });
+        Ok(response(self.live.command(&r.node_id, &r.session_id, action).await?))
     }
 
     async fn delete_session(
@@ -691,7 +696,8 @@ impl ControlService for Hub {
         let r = request.into_inner();
         self.may_session(&client, "DeleteSession", &r.node_id, &r.session_id, json!({})).await?;
         let refused = |error: &str| CommandResponse { ok: false, error: error.into(), ..Default::default() };
-        let done = self.db.delete_session(&r.node_id, &r.session_id, crate::node_service::now_ms()).await.map_err(internal)?;
+        let done =
+            self.db.delete_session(&r.node_id, &r.session_id, crate::node_service::now_ms()).await.map_err(internal)?;
         Ok(Response::new(match done {
             crate::keep::Deleted::Done => {
                 tracing::info!(node = %r.node_id, session = %r.session_id, "session deleted");
@@ -702,12 +708,15 @@ impl ControlService for Hub {
         }))
     }
 
-    async fn session_about(&self, request: Request<SessionAboutRequest>) -> Result<Response<SessionAboutResponse>, Status> {
+    async fn session_about(
+        &self,
+        request: Request<SessionAboutRequest>,
+    ) -> Result<Response<SessionAboutResponse>, Status> {
         let client = self.client(&request)?;
         let r = request.into_inner();
         self.may_session(&client, "SessionAbout", &r.node_id, &r.session_id, json!({})).await?;
         let (events, bytes, transcript_lines, first_ms, last_ms) =
-            self.db.session_about(&r.node_id, &r.session_id).await.map_err(internal)?;
+            self.db.session_about(&r.session_id).await.map_err(internal)?;
         Ok(Response::new(SessionAboutResponse { events, bytes, transcript_lines, first_ms, last_ms }))
     }
 
@@ -719,7 +728,10 @@ impl ControlService for Hub {
         Ok(response(self.live.command(&r.node_id, &r.session_id, action).await?))
     }
 
-    async fn set_permission_mode(&self, request: Request<SetPermissionModeRequest>) -> Result<Response<CommandResponse>, Status> {
+    async fn set_permission_mode(
+        &self,
+        request: Request<SetPermissionModeRequest>,
+    ) -> Result<Response<CommandResponse>, Status> {
         let client = self.client(&request)?;
         let r = request.into_inner();
         self.may_session(&client, "SetPermissionMode", &r.node_id, &r.session_id, json!({})).await?;
@@ -727,7 +739,10 @@ impl ControlService for Hub {
         Ok(response(self.live.command(&r.node_id, &r.session_id, action).await?))
     }
 
-    async fn switch_account(&self, request: Request<SwitchAccountRequest>) -> Result<Response<CommandResponse>, Status> {
+    async fn switch_account(
+        &self,
+        request: Request<SwitchAccountRequest>,
+    ) -> Result<Response<CommandResponse>, Status> {
         let client = self.client(&request)?;
         let r = request.into_inner();
         if r.claude_token.is_empty() {
@@ -739,7 +754,11 @@ impl ControlService for Hub {
         self.may_session(&client, "SwitchAccount", &r.node_id, &r.session_id, account_context(&r.claude_token)).await?;
         self.claude_token(&r.claude_token, "picked")?;
         if session.claude_token == r.claude_token {
-            return Ok(Response::new(CommandResponse { ok: true, note: format!("already under {}", r.claude_token), ..Default::default() }));
+            return Ok(Response::new(CommandResponse {
+                ok: true,
+                note: format!("already under {}", r.claude_token),
+                ..Default::default()
+            }));
         }
         // An ended session runs under it from its next resume, which takes the last token.
         if session.ended_ms.is_some() {
@@ -780,23 +799,15 @@ impl ControlService for Hub {
         Ok(response(self.live.command(&r.node_id, &r.session_id, action).await?))
     }
 
-    async fn unqueue(
-        &self,
-        request: Request<UnqueueRequest>,
-    ) -> Result<Response<CommandResponse>, Status> {
+    async fn unqueue(&self, request: Request<UnqueueRequest>) -> Result<Response<CommandResponse>, Status> {
         let client = self.client(&request)?;
         let r = request.into_inner();
         self.may_session(&client, "Unqueue", &r.node_id, &r.session_id, json!({})).await?;
         let action = command::Action::Unqueue(Unqueue { queued_id: r.queued_id, send: r.send });
-        Ok(response(
-            self.live.command(&r.node_id, &r.session_id, action).await?,
-        ))
+        Ok(response(self.live.command(&r.node_id, &r.session_id, action).await?))
     }
 
-    async fn kill(
-        &self,
-        request: Request<KillRequest>,
-    ) -> Result<Response<CommandResponse>, Status> {
+    async fn kill(&self, request: Request<KillRequest>) -> Result<Response<CommandResponse>, Status> {
         let client = self.client(&request)?;
         let r = request.into_inner();
         self.may_session(&client, "Kill", &r.node_id, &r.session_id, json!({})).await?;
@@ -809,17 +820,17 @@ impl ControlService for Hub {
         {
             session.ended_ms = Some(crate::node_service::now_ms());
             self.db.store_session(&r.node_id, &session).await.map_err(internal)?;
+            let now = crate::node_service::now_ms();
+            for s in self.db.end_turns(&r.node_id, &r.session_id, now).await.map_err(internal)? {
+                self.live.publish_event(std::sync::Arc::new(s));
+            }
             session.node_id = r.node_id.clone();
-            session.last_reply = self.db.last_reply(&r.node_id, &r.session_id).await.map_err(internal)?;
             self.live.publish(Update { body: Some(update::Body::Session(session)) });
         }
         Ok(response(result))
     }
 
-    async fn list_shells(
-        &self,
-        request: Request<ListShellsRequest>,
-    ) -> Result<Response<ListShellsResponse>, Status> {
+    async fn list_shells(&self, request: Request<ListShellsRequest>) -> Result<Response<ListShellsResponse>, Status> {
         let client = self.client(&request)?;
         let r = request.into_inner();
         self.authz.check(&client, "ListShells", Res::Node(&r.node_id), json!({}))?;
@@ -830,10 +841,7 @@ impl ControlService for Hub {
         Ok(Response::new(ListShellsResponse { shells: result.shells }))
     }
 
-    async fn kill_shell(
-        &self,
-        request: Request<KillShellRequest>,
-    ) -> Result<Response<CommandResponse>, Status> {
+    async fn kill_shell(&self, request: Request<KillShellRequest>) -> Result<Response<CommandResponse>, Status> {
         let client = self.client(&request)?;
         let r = request.into_inner();
         self.authz.set_shell(&r.node_id, &r.shell_id).map_err(internal)?;
@@ -842,10 +850,7 @@ impl ControlService for Hub {
         Ok(response(self.live.command(&r.node_id, "", action).await?))
     }
 
-    async fn spawn(
-        &self,
-        request: Request<SpawnRequest>,
-    ) -> Result<Response<CommandResponse>, Status> {
+    async fn spawn(&self, request: Request<SpawnRequest>) -> Result<Response<CommandResponse>, Status> {
         let client = self.client(&request)?;
         let r = request.into_inner();
         check_labels(&r.labels)?;
@@ -853,22 +858,20 @@ impl ControlService for Hub {
         let (name, why) = match r.claude_token {
             Some(name) => (name, "picked"),
             None => {
-                let default = self
-                    .db
-                    .default_claude_token(&r.node_id)
-                    .await
-                    .map_err(internal)?;
-                (
-                    default.unwrap_or_default(),
-                    "the node's default; pick another or change it",
-                )
+                let default = self.db.default_claude_token(&r.node_id).await.map_err(internal)?;
+                (default.unwrap_or_default(), "the node's default; pick another or change it")
             }
         };
         let claude_token = self.claude_token(&name, why)?;
         let model = self.model(r.model, &name).await?;
-        self.authz.check(&client, "Spawn", Res::Node(&r.node_id), spawn_context(&r.node_id, &r.profile, &name, &model))?;
+        self.authz.check(
+            &client,
+            "Spawn",
+            Res::Node(&r.node_id),
+            spawn_context(&r.node_id, &r.profile, &name, &model),
+        )?;
         // The hub names the session, so the client can open it as soon as this returns.
-        let session_id = uuid::Uuid::new_v4().to_string();
+        let session_id = crate::db::new_session_id();
         self.db
             .record_launch(&r.node_id, &session_id, &format!("client:{client}"), &r.labels)
             .await
@@ -881,14 +884,12 @@ impl ControlService for Hub {
             permission_mode: r.permission_mode,
             profile: r.profile,
             claude_token,
+            harness: String::new(),
         });
         let result = self.live.command(&r.node_id, &session_id, action).await?;
         let mut response = response(result);
         if response.get_ref().ok {
-            self.db
-                .set_session_claude_token(&r.node_id, &session_id, &name)
-                .await
-                .map_err(internal)?;
+            self.db.set_session_claude_token(&r.node_id, &session_id, &name).await.map_err(internal)?;
             response.get_mut().session_id = session_id;
         }
         Ok(response)
@@ -909,7 +910,12 @@ impl ControlService for Hub {
         self.may_session(&client, "Resume", &r.node_id, &r.session_id, account_context(&name)).await?;
         let claude_token = self.claude_token(&name, why)?;
         let model = self.model(r.model, &name).await?;
-        self.authz.check(&client, "Spawn", Res::Node(&r.to_node_id), spawn_context(&r.to_node_id, "", &name, &model))?;
+        self.authz.check(
+            &client,
+            "Spawn",
+            Res::Node(&r.to_node_id),
+            spawn_context(&r.to_node_id, "", &name, &model),
+        )?;
         let mut notes = Vec::new();
         if source.status() == SessionStatus::Busy && source.ended_ms.is_none() {
             // Claude itself marks a call without a result as interrupted ([[EXP-20261224-g67txn]]).
@@ -919,25 +925,37 @@ impl ControlService for Hub {
         // to ask.
         let asked = self
             .live
-            .command(&r.node_id, &r.session_id, command::Action::ReadMemory(ReadMemory { cwd: source.cwd.clone() }))
+            .command(
+                &r.node_id,
+                &r.session_id,
+                command::Action::ReadMemory(ReadMemory {
+                    cwd: source.cwd.clone(),
+                    harness_session: source.harness_session.clone(),
+                }),
+            )
             .await;
         let memory = match asked {
             Ok(m) if m.ok => {
                 // A turn's end is reported before its last lines arrive (ADR-0096).
                 if m.last_line_id.is_empty() {
-                    notes.push("its node did not say which line of the conversation is the last, so the newest may be missing".into());
-                } else if !self.holds_line(&r.node_id, &r.session_id, &m.last_line_id).await? {
+                    notes.push(
+                        "its node did not say which line of the conversation is the last, so the newest may be missing"
+                            .into(),
+                    );
+                } else if !self.holds_line(&r.session_id, &m.last_line_id).await? {
                     notes.push("the newest lines of the conversation had not reached the hub and are missing".into());
                 }
                 m.memory
             }
             asked => {
                 let why = asked.map_or_else(|e| e.message().to_string(), |m| m.error);
-                notes.push(format!("its memory stayed behind, and the newest lines of the conversation may be missing: {why}"));
+                notes.push(format!(
+                    "its memory stayed behind, and the newest lines of the conversation may be missing: {why}"
+                ));
                 Vec::new()
             }
         };
-        let session_id = uuid::Uuid::new_v4().to_string();
+        let session_id = crate::db::new_session_id();
         // A fork carries on the session's work, under its labels; the forker launched it.
         self.db
             .record_launch(&r.to_node_id, &session_id, &format!("client:{client}"), &source.labels)
@@ -946,6 +964,8 @@ impl ControlService for Hub {
         self.live.grant_fork(&r.to_node_id, &r.node_id, &r.session_id, crate::node_service::now_ms());
         let action = command::Action::Fork(node::Fork {
             from_session_id: r.session_id.clone(),
+            from_harness_session: source.harness_session.clone(),
+            harness: source.harness.clone(),
             from_node_id: r.node_id.clone(),
             from_cwd: source.cwd.clone(),
             from_home: home_of(&source.transcript_path),
@@ -955,14 +975,12 @@ impl ControlService for Hub {
             model,
             claude_token,
             memory,
+            from_project: project_of(&source.transcript_path),
         });
-        let result = self.live.command(&r.to_node_id, &session_id, action).await?;
+        let result = self.live.command_within(&r.to_node_id, &session_id, action, CARRY_TIMEOUT).await?;
         let mut response = response(result);
         if response.get_ref().ok {
-            self.db
-                .set_session_claude_token(&r.to_node_id, &session_id, &name)
-                .await
-                .map_err(internal)?;
+            self.db.set_session_claude_token(&r.to_node_id, &session_id, &name).await.map_err(internal)?;
             let r = response.get_mut();
             r.session_id = session_id;
             notes.insert(0, std::mem::take(&mut r.note));
@@ -979,13 +997,14 @@ impl ControlService for Hub {
         let labels = match self.db.set_labels(&r.node_id, &r.session_id, &r.set, &r.remove).await {
             Ok(Some(labels)) => labels,
             Ok(None) => return Err(Status::not_found("no such session on this node")),
-            Err(e) if e.downcast_ref::<crate::labels::TooMany>().is_some() => return Err(Status::invalid_argument(e.to_string())),
+            Err(e) if e.downcast_ref::<crate::labels::TooMany>().is_some() => {
+                return Err(Status::invalid_argument(e.to_string()));
+            }
             Err(e) => return Err(internal(e)),
         };
         // Everyone watching sees them at once.
         if let Some(mut session) = self.db.session(&r.node_id, &r.session_id).await.map_err(internal)? {
             session.node_id = r.node_id.clone();
-            session.last_reply = self.db.last_reply(&r.node_id, &r.session_id).await.map_err(internal)?;
             let _ = self.authz.set_session(&r.node_id, &session);
             self.live.publish(Update { body: Some(update::Body::Session(session)) });
         }
@@ -1018,14 +1037,20 @@ impl ControlService for Hub {
         Ok(Response::new(self.write_draft(&client, &r.node_id, &r.session_id, &r.text).await?))
     }
 
-    async fn list_label_rules(&self, request: Request<ListLabelRulesRequest>) -> Result<Response<ListLabelRulesResponse>, Status> {
+    async fn list_label_rules(
+        &self,
+        request: Request<ListLabelRulesRequest>,
+    ) -> Result<Response<ListLabelRulesResponse>, Status> {
         let client = self.client(&request)?;
         self.authz.check(&client, "ViewLabelRules", Res::Hub, json!({}))?;
         let rules = self.db.label_rules().await.map_err(internal)?;
         Ok(Response::new(ListLabelRulesResponse { rules, applied: 0 }))
     }
 
-    async fn set_label_rule(&self, request: Request<SetLabelRuleRequest>) -> Result<Response<ListLabelRulesResponse>, Status> {
+    async fn set_label_rule(
+        &self,
+        request: Request<SetLabelRuleRequest>,
+    ) -> Result<Response<ListLabelRulesResponse>, Status> {
         let client = self.client(&request)?;
         let r = request.into_inner();
         self.authz.check(&client, "ManageLabelRules", Res::Hub, json!({}))?;
@@ -1045,7 +1070,10 @@ impl ControlService for Hub {
         Ok(Response::new(ListLabelRulesResponse { rules, applied }))
     }
 
-    async fn delete_label_rule(&self, request: Request<DeleteLabelRuleRequest>) -> Result<Response<ListLabelRulesResponse>, Status> {
+    async fn delete_label_rule(
+        &self,
+        request: Request<DeleteLabelRuleRequest>,
+    ) -> Result<Response<ListLabelRulesResponse>, Status> {
         let client = self.client(&request)?;
         let r = request.into_inner();
         self.authz.check(&client, "ManageLabelRules", Res::Hub, json!({}))?;
@@ -1061,9 +1089,7 @@ impl ControlService for Hub {
         let r = request.into_inner();
         check_labels(&r.labels)?;
         let Some(by) = crate::stats::GroupBy::parse(&r.group_by) else {
-            return Err(Status::invalid_argument(
-                "group by label:<key>, node, account, model, directory or launcher",
-            ));
+            return Err(Status::invalid_argument("group by label:<key>, node, account, model, directory or launcher"));
         };
         let scope = crate::stats::Scope {
             since_ms: r.since_ms,
@@ -1081,19 +1107,11 @@ impl ControlService for Hub {
         Ok(Response::new(crate::stats::compute(&rows, &by)))
     }
 
-    async fn resume(
-        &self,
-        request: Request<ResumeRequest>,
-    ) -> Result<Response<CommandResponse>, Status> {
+    async fn resume(&self, request: Request<ResumeRequest>) -> Result<Response<CommandResponse>, Status> {
         let client = self.client(&request)?;
         let r = request.into_inner();
         // The node may have restarted since the session ran, so the hub says where it ran.
-        let Some(session) = self
-            .db
-            .session(&r.node_id, &r.session_id)
-            .await
-            .map_err(internal)?
-        else {
+        let Some(session) = self.db.session(&r.node_id, &r.session_id).await.map_err(internal)? else {
             return Err(Status::not_found("no such session on this node"));
         };
         if session.ended_ms.is_none() {
@@ -1109,7 +1127,7 @@ impl ControlService for Hub {
         let model = self.model(r.model, &name).await?;
         // A fork carries on the session's work, under its labels.
         let labels = session.labels;
-        let last_line_id = self.db.last_line_id(&r.node_id, &r.session_id).await.map_err(internal)?;
+        let last_line_id = self.db.last_line_id(&r.session_id).await.map_err(internal)?;
         let action = command::Action::Resume(Resume {
             cwd: session.cwd,
             prompt: r.prompt,
@@ -1117,21 +1135,17 @@ impl ControlService for Hub {
             claude_token,
             profile: session.profile,
             last_line_id,
+            harness_session: session.harness_session,
+            harness: session.harness,
         });
-        let result = self.live.command(&r.node_id, &r.session_id, action).await?;
+        let result = self.live.command_within(&r.node_id, &r.session_id, action, CARRY_TIMEOUT).await?;
         let forked = result.session_id.clone();
         // A resume keeps its session's launcher; a fork is a new session, the resumer's.
         if result.ok && !forked.is_empty() {
-            self.db
-                .record_launch(&r.node_id, &forked, &format!("client:{client}"), &labels)
-                .await
-                .map_err(internal)?;
+            self.db.record_launch(&r.node_id, &forked, &format!("client:{client}"), &labels).await.map_err(internal)?;
         }
         if result.ok {
-            self.db
-                .set_session_claude_token(&r.node_id, &r.session_id, &name)
-                .await
-                .map_err(internal)?;
+            self.db.set_session_claude_token(&r.node_id, &r.session_id, &name).await.map_err(internal)?;
         }
         let mut response = response(result);
         // A resume that forked (ADR-0066) names the new session.
@@ -1157,16 +1171,7 @@ impl ControlService for Hub {
         }))
     }
 
-    async fn history(
-        &self,
-        request: Request<HistoryRequest>,
-    ) -> Result<Response<HistoryResponse>, Status> {
-        /// User lines to look through for a first prompt: the first few can be slash
-        /// commands, skill bodies or reminders rather than anything typed.
-        const OPENING: i64 = 8;
-        /// A prompt pasted longer than this is passed over for the title; it keeps a page of
-        /// fifty sessions well under the client's 4 MB message limit.
-        const OPENING_BYTES: i64 = 16 * 1024;
+    async fn history(&self, request: Request<HistoryRequest>) -> Result<Response<HistoryResponse>, Status> {
         let client = self.client(&request)?;
         let r = request.into_inner();
         let before = if r.before_ms > 0 { r.before_ms } else { i64::MAX };
@@ -1174,32 +1179,18 @@ impl ControlService for Hub {
         let db = &self.db;
         let mut sessions = Vec::new();
         let filter = filter(r.launched_by, r.labels)?;
-        for session in db.history(&r.node_id, before, limit.into(), &filter).await.map_err(internal)? {
+        let found = db.history(&r.node_id, before, limit.into(), &filter).await.map_err(internal)?;
+        for (session, first_prompt, usage_json) in found {
             if !self.sees(&client, &session) {
                 continue;
             }
-            let opening = db
-                .opening(&session.node_id, &session.id, OPENING, OPENING_BYTES)
-                .await
-                .map_err(internal)?;
-            let usage_json = db
-                .last_usage(&session.node_id, &session.id)
-                .await
-                .map_err(internal)?
-                .unwrap_or_default();
-            sessions.push(SessionHistory {
-                session: Some(session),
-                opening,
-                usage_json,
-            });
+            let opening = crate::v1::opening(&session.id, &first_prompt);
+            sessions.push(SessionHistory { session: Some(session), opening, usage_json });
         }
         Ok(Response::new(HistoryResponse { sessions }))
     }
 
-    async fn set_keep_awake(
-        &self,
-        request: Request<SetKeepAwakeRequest>,
-    ) -> Result<Response<CommandResponse>, Status> {
+    async fn set_keep_awake(&self, request: Request<SetKeepAwakeRequest>) -> Result<Response<CommandResponse>, Status> {
         let client = self.client(&request)?;
         let r = request.into_inner();
         self.authz.check(&client, "SetKeepAwake", Res::Node(&r.node_id), json!({}))?;
@@ -1223,16 +1214,10 @@ impl ControlService for Hub {
         let r = request.into_inner();
         self.authz.check(&client, "SetClaudeTokenExpiry", Res::Account(&r.name), json!({}))?;
         if self.claude_tokens.get(&r.name).is_none() {
-            return Err(Status::not_found(format!(
-                "the hub holds no Claude token named {}",
-                r.name
-            )));
+            return Err(Status::not_found(format!("the hub holds no Claude token named {}", r.name)));
         }
         let expires = (r.expires_ms > 0).then_some(r.expires_ms);
-        self.db
-            .set_claude_token_expiry(&r.name, expires)
-            .await
-            .map_err(internal)?;
+        self.db.set_claude_token_expiry(&r.name, expires).await.map_err(internal)?;
         tracing::info!(%client, token = %r.name, expires_ms = r.expires_ms, "Claude token expiry set");
         self.token_list(&client).await
     }
@@ -1245,22 +1230,12 @@ impl ControlService for Hub {
         let r = request.into_inner();
         self.authz.check(&client, "SetClaudeTokenModel", Res::Account(&r.name), json!({}))?;
         if !valid_model(&r.model) {
-            return Err(Status::invalid_argument(format!(
-                "not a model Claude Code takes: {:?}",
-                r.model
-            )));
+            return Err(Status::invalid_argument(format!("not a model Claude Code takes: {:?}", r.model)));
         }
         if self.claude_tokens.get(&r.name).is_none()
-            || !self
-                .db
-                .set_claude_token_model(&r.name, &r.model)
-                .await
-                .map_err(internal)?
+            || !self.db.set_claude_token_model(&r.name, &r.model).await.map_err(internal)?
         {
-            return Err(Status::not_found(format!(
-                "the hub holds no Claude token named {}",
-                r.name
-            )));
+            return Err(Status::not_found(format!("the hub holds no Claude token named {}", r.name)));
         }
         tracing::info!(%client, token = %r.name, model = %r.model, "Claude token default model set");
         self.token_list(&client).await
@@ -1298,25 +1273,15 @@ impl ControlService for Hub {
         let r = request.into_inner();
         self.authz.check(&client, "SetDefaultClaudeToken", Res::Node(&r.node_id), account_context(&r.name))?;
         if !r.name.is_empty() && self.claude_tokens.get(&r.name).is_none() {
-            return Err(Status::not_found(format!(
-                "the hub holds no Claude token named {}",
-                r.name
-            )));
+            return Err(Status::not_found(format!("the hub holds no Claude token named {}", r.name)));
         }
-        if !self
-            .db
-            .set_default_claude_token(&r.node_id, &r.name)
-            .await
-            .map_err(internal)?
-        {
+        if !self.db.set_default_claude_token(&r.node_id, &r.name).await.map_err(internal)? {
             return Err(Status::not_found("no such node"));
         }
         tracing::info!(%client, node = %r.node_id, token = %r.name, "default Claude token set");
         if let Some(row) = self.db.node(&r.node_id).await.map_err(internal)? {
             let node = self.node_view(row).await;
-            self.live.publish(Update {
-                body: Some(update::Body::Node(node)),
-            });
+            self.live.publish(Update { body: Some(update::Body::Node(node)) });
         }
         Ok(Response::new(SetDefaultClaudeTokenResponse {}))
     }
@@ -1328,23 +1293,15 @@ impl ControlService for Hub {
         let client = self.client(&request)?;
         self.authz.check(&client, "RegisterPush", Res::Hub, json!({}))?;
         let r = request.into_inner();
-        let url = reqwest::Url::parse(&r.endpoint)
-            .map_err(|_| Status::invalid_argument("the endpoint is not a URL"))?;
+        let url =
+            reqwest::Url::parse(&r.endpoint).map_err(|_| Status::invalid_argument("the endpoint is not a URL"))?;
         if !matches!(url.scheme(), "http" | "https") {
-            return Err(Status::invalid_argument(
-                "the endpoint must be http or https",
-            ));
+            return Err(Status::invalid_argument("the endpoint must be http or https"));
         }
         if r.unregister {
-            self.db
-                .remove_push_endpoint(&r.endpoint)
-                .await
-                .map_err(internal)?;
+            self.db.remove_push_endpoint(&r.endpoint).await.map_err(internal)?;
         } else {
-            self.db
-                .add_push_endpoint(&client, &r.endpoint, crate::node_service::now_ms())
-                .await
-                .map_err(internal)?;
+            self.db.add_push_endpoint(&client, &r.endpoint, crate::node_service::now_ms()).await.map_err(internal)?;
         }
         tracing::info!(%client, unregister = r.unregister, "push endpoint");
         Ok(Response::new(RegisterPushResponse {}))
@@ -1357,9 +1314,7 @@ impl ControlService for Hub {
         request: Request<tonic::Streaming<TerminalUp>>,
     ) -> Result<Response<Self::TerminalStream>, Status> {
         let client = self.client(&request)?;
-        crate::terminal::open(self, &client, request.into_inner())
-            .await
-            .map(Response::new)
+        crate::terminal::open(self, &client, request.into_inner()).await.map(Response::new)
     }
 
     type ExecStream = crate::exec::ToClientStream;
@@ -1376,12 +1331,13 @@ impl ControlService for Hub {
         request: Request<tonic::Streaming<ServiceRequestPart>>,
     ) -> Result<Response<Self::ServiceRequestStream>, Status> {
         let client = self.client(&request)?;
-        crate::services::request(self, &client, request.into_inner())
-            .await
-            .map(Response::new)
+        crate::services::request(self, &client, request.into_inner()).await.map(Response::new)
     }
 
-    async fn list_refusals(&self, request: Request<ListRefusalsRequest>) -> Result<Response<ListRefusalsResponse>, Status> {
+    async fn list_refusals(
+        &self,
+        request: Request<ListRefusalsRequest>,
+    ) -> Result<Response<ListRefusalsResponse>, Status> {
         let client = self.client(&request)?;
         self.authz.check(&client, "ViewAudit", Res::Hub, json!({}))?;
         let r = request.into_inner();
@@ -1408,7 +1364,9 @@ impl ControlService for Hub {
         let client = self.client(&request)?;
         self.authz.check(&client, "ManagePeople", Res::Hub, json!({}))?;
         let Some(origin) = &self.admin_origin else {
-            return Err(Status::failed_precondition("this hub serves no admin page: start it with --admin-listen and --admin-origin"));
+            return Err(Status::failed_precondition(
+                "this hub serves no admin page: start it with --admin-listen and --admin-origin",
+            ));
         };
         let person = request.into_inner().person;
         if !self.authz.is_person(&person) {
@@ -1423,7 +1381,10 @@ impl ControlService for Hub {
         Ok(Response::new(EnrolAdminResponse { link, expires_ms }))
     }
 
-    async fn list_policies(&self, request: Request<ListPoliciesRequest>) -> Result<Response<ListPoliciesResponse>, Status> {
+    async fn list_policies(
+        &self,
+        request: Request<ListPoliciesRequest>,
+    ) -> Result<Response<ListPoliciesResponse>, Status> {
         let client = self.client(&request)?;
         self.authz.check(&client, "ManagePolicies", Res::Hub, json!({}))?;
         self.policy_list().await
@@ -1437,7 +1398,10 @@ impl ControlService for Hub {
         self.policy_list().await
     }
 
-    async fn delete_policy(&self, request: Request<DeletePolicyRequest>) -> Result<Response<ListPoliciesResponse>, Status> {
+    async fn delete_policy(
+        &self,
+        request: Request<DeletePolicyRequest>,
+    ) -> Result<Response<ListPoliciesResponse>, Status> {
         let client = self.client(&request)?;
         self.authz.check(&client, "ManagePolicies", Res::Hub, json!({}))?;
         let r = request.into_inner();
@@ -1469,13 +1433,14 @@ fn check_labels(labels: &std::collections::HashMap<String, String>) -> Result<()
         return Err(Status::invalid_argument("at most 16 labels"));
     }
     for (k, v) in labels {
-        let key_ok = (1..=64).contains(&k.len())
-            && k.chars().all(|c| c.is_ascii_alphanumeric() || "_.-/".contains(c));
+        let key_ok = (1..=64).contains(&k.len()) && k.chars().all(|c| c.is_ascii_alphanumeric() || "_.-/".contains(c));
         if !key_ok {
             return Err(Status::invalid_argument(format!("label key {k:?}: 1 to 64 letters, digits or _.-/")));
         }
         if v.chars().count() > 256 || v.chars().any(char::is_control) {
-            return Err(Status::invalid_argument(format!("label {k}: at most 256 characters, none of them control characters")));
+            return Err(Status::invalid_argument(format!(
+                "label {k}: at most 256 characters, none of them control characters"
+            )));
         }
     }
     Ok(())

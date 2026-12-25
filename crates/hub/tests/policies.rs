@@ -9,16 +9,10 @@ mod common;
 
 use std::time::Duration;
 
-use common::{HubProc, fake_claude_api, post_hook, start_node, through_socket};
+use common::{HubProc, fake_claude_api, post_hook, req, start_node, through_socket};
 use saarthi_proto::control::v1::control_service_client::ControlServiceClient;
 use saarthi_proto::control::v1::*;
 use tonic::transport::Channel;
-
-fn req<T>(body: T) -> tonic::Request<T> {
-    let mut r = tonic::Request::new(body);
-    r.metadata_mut().insert("authorization", "Bearer t-client".parse().unwrap());
-    r
-}
 
 async fn node_id(c: &mut ControlServiceClient<Channel>) -> String {
     for _ in 0..250 {
@@ -54,12 +48,22 @@ async fn stored_policies_apply_at_once_are_checked_and_outlive_a_restart() {
     assert_ne!(shells(&mut c).await, Err(tonic::Code::PermissionDenied));
 
     // Taken, and in force for the next call.
-    let set = c.set_policy(req(SetPolicyRequest { id: "no-shells".into(), text: NO_SHELLS.into() })).await.unwrap().into_inner();
-    assert_eq!(set.stored.iter().map(|p| (p.id.as_str(), p.updated_by.as_str())).collect::<Vec<_>>(), [("no-shells", "test-client")]);
+    let set = c
+        .set_policy(req(SetPolicyRequest { id: "no-shells".into(), text: NO_SHELLS.into() }))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(
+        set.stored.iter().map(|p| (p.id.as_str(), p.updated_by.as_str())).collect::<Vec<_>>(),
+        [("no-shells", "test-client")]
+    );
     assert_eq!(shells(&mut c).await, Err(tonic::Code::PermissionDenied));
 
     // One that does not fit the schema is refused, and nothing changes.
-    let bad = SetPolicyRequest { id: "bad".into(), text: "forbid (principal, action, resource) when { resource.nope };".into() };
+    let bad = SetPolicyRequest {
+        id: "bad".into(),
+        text: "forbid (principal, action, resource) when { resource.nope };".into(),
+    };
     let e = c.set_policy(req(bad)).await.unwrap_err();
     assert_eq!(e.code(), tonic::Code::InvalidArgument);
     assert!(e.message().starts_with("policy bad:"), "{}", e.message());
@@ -91,7 +95,9 @@ async fn stored_policies_apply_at_once_are_checked_and_outlive_a_restart() {
     hub.stop();
 }
 
-#[tokio::test(flavor = "multi_thread")]
+/// On tokio's own clock, which stands still while a file is read and otherwise goes to the next
+/// timer at once: the file is looked at every five seconds.
+#[tokio::test(start_paused = true)]
 async fn the_bootstrap_file_is_read_again_when_it_changes() {
     use saarthi_hub::authz::{Authz, DEFAULT_POLICIES, Res};
     let dir = tempfile::tempdir().unwrap();
@@ -104,11 +110,7 @@ async fn the_bootstrap_file_is_read_again_when_it_changes() {
     let lists = || authz.allows("phone", "ListShells", Res::Node("n1"), serde_json::json!({}));
     assert!(lists());
     std::fs::write(&file, format!("{DEFAULT_POLICIES}\n{NO_SHELLS}")).unwrap();
-    let mut waited = 0;
-    while lists() && waited < 80 {
-        tokio::time::sleep(Duration::from_millis(100)).await;
-        waited += 1;
-    }
+    tokio::time::sleep(Duration::from_secs(6)).await;
     assert!(!lists(), "the changed file applied");
     // A broken edit is refused; the set in force stays.
     std::fs::write(&file, "permit (principal, action, resource").unwrap();
@@ -126,25 +128,29 @@ async fn a_node_runs_only_under_the_accounts_policies_give_it() {
         when { resource == Saarthi::ClaudeAccount::"personal" };
     "#;
     let policies = format!("{}\n{not_personal}", saarthi_hub::authz::DEFAULT_POLICIES);
-    let (hub, addr) = HubProc::start_relaying_with_policies(
-        &dir.path().join("hub.db"),
+    let (hub, addr) = HubProc::start_as(
+        saarthi_hub::config::Config {
+            claude_tokens: saarthi_hub::claude_tokens::ClaudeTokens::parse("work tok-work\npersonal tok-personal\n")
+                .unwrap(),
+            upstream: fake_claude_api().await,
+            policies: Some((policies, "the test".into())),
+            ..common::config(&dir.path().join("hub.db"))
+        },
         "127.0.0.1:0",
-        "work tok-work\npersonal tok-personal\n",
-        &fake_claude_api().await,
-        &policies,
+        None,
     );
     let _node = start_node(&addr, "t-node", &dir.path().join(".claude"), Duration::from_secs(5)).await;
     let mut c = ControlServiceClient::connect(format!("http://{addr}")).await.unwrap();
     node_id(&mut c).await;
-    let hub_addr: saarthi_node::link::HubAddr = format!("http://{addr}").into();
-    let ask = |name: &str| saarthi_node::link::claude_token(&hub_addr, "t-node", Some(name.to_string()));
+    let node_s = saarthi_node::hub_client::HubClient::new(format!("http://{addr}").into(), "t-node".into());
+    let ask = |name: &str| node_s.claude_token(Some(name.to_string()));
     assert!(ask("work").await.unwrap().claude_token.is_some());
     let refused = ask("personal").await.unwrap_err();
     assert!(refused.contains("not allowed: GetClaudeToken on this Claude account"), "{refused}");
 
     // Through a proxy to the hub, as a session's requests go (ADR-0051).
     let api = |name: &str| {
-        let api = saarthi_node::claude_api::HubApi::new(hub_addr.clone(), "t-node".into());
+        let api = node_s.clone();
         let socket = dir.path().join(format!("{name}.sock"));
         let proxy = saarthi_node::claude_api::Proxy::start(
             &socket,
@@ -191,7 +197,12 @@ async fn a_refused_call_is_recorded_for_the_admin() {
     let r = &got[0];
     assert_eq!(
         (r.principal.as_str(), r.action.as_str(), r.resource.as_str(), r.reason.as_str()),
-        (r#"Saarthi::Client::"test-client""#, "ListShells", format!(r#"Saarthi::Node::"{node}""#).as_str(), "refused by the policies")
+        (
+            r#"Saarthi::Client::"test-client""#,
+            "ListShells",
+            format!(r#"Saarthi::Node::"{node}""#).as_str(),
+            "refused by the policies"
+        )
     );
     assert!(got[0].id > got[1].id && got[0].time_ms >= got[1].time_ms);
     // A page at a time, older than the last one seen.
@@ -221,7 +232,9 @@ async fn a_request_left_out_of_the_list_is_no_refusal() {
     while list(&mut c).await.len() < 2 {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    let text = format!(r#"forbid (principal, action == Saarthi::Action::"ViewSession", resource == Saarthi::Session::"{id}/theirs");"#);
+    let text = format!(
+        r#"forbid (principal, action == Saarthi::Action::"ViewSession", resource == Saarthi::Session::"{id}/theirs");"#
+    );
     c.set_policy(req(SetPolicyRequest { id: "not-theirs".into(), text })).await.unwrap();
     for _ in 0..3 {
         assert_eq!(list(&mut c).await, ["mine"]);
@@ -230,7 +243,8 @@ async fn a_request_left_out_of_the_list_is_no_refusal() {
     c.set_policy(req(SetPolicyRequest { id: "no-shells".into(), text: NO_SHELLS.into() })).await.unwrap();
     c.list_shells(req(ListShellsRequest { node_id: id })).await.unwrap_err();
     let refused = loop {
-        let got = c.list_refusals(req(ListRefusalsRequest { before_id: 0, limit: 0 })).await.unwrap().into_inner().refusals;
+        let got =
+            c.list_refusals(req(ListRefusalsRequest { before_id: 0, limit: 0 })).await.unwrap().into_inner().refusals;
         if got.iter().any(|r| r.action == "ListShells") {
             break got;
         }

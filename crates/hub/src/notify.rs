@@ -14,16 +14,18 @@
 //! owner (phase item 10); the usage and expiry alerts are about no session and go to all.
 //!
 //! The PermissionRequest itself is the trigger, since Claude Code's own Notification hook
-//! arrives only after it returns (EXP-0001). Sending never blocks the node's stream: each
+//! arrives only after it returns (EXP-20261016-rq1401). Sending never blocks the node's stream: each
 //! message goes out on its own task and a failure is only logged; an endpoint that answers
 //! 404 or 410 is gone and forgotten, as UnifiedPush servers signal it.
 
-use saarthi_proto::event::v1::{Event, EventSource, HealthSample, Metric, PendingKind, PendingRequest, Session};
+use saarthi_proto::event::v1::{HealthSample, Metric, PendingKind, PendingRequest, Session};
+use saarthi_proto::event::v2::Reason;
 use serde_json::{Value, json};
 
 use crate::authz::Authz;
 use crate::db::Db;
 use crate::node_service::now_ms;
+use crate::record::Stored;
 
 /// How much of a command or question goes into a notification.
 const BODY_CHARS: usize = 200;
@@ -105,11 +107,7 @@ impl Notifier {
     /// Holds the notifications stream for `client` until the returned hold is dropped.
     pub fn hold(self: &std::sync::Arc<Self>, client: &str) -> Held {
         *self.holding.lock().expect("the holders' lock").entry(client.to_string()).or_default() += 1;
-        Held {
-            notifier: self.clone(),
-            client: client.to_string(),
-            messages: self.live.subscribe(),
-        }
+        Held { notifier: self.clone(), client: client.to_string(), messages: self.live.subscribe() }
     }
 
     /// Other delays than 10 s for a held request and a minute for a turn; zero for both
@@ -140,23 +138,16 @@ impl Notifier {
         });
     }
 
-    /// A finished turn, alerted when it ran for [`Notifier::long_turn`] or more, timed from
-    /// the session's last prompt; a turn whose start is unknown is alerted.
-    pub fn event(self: &std::sync::Arc<Self>, node: &str, node_id: &str, e: &Event) {
-        let Some(m) = for_event(node, node_id, e) else {
+    /// A turn that ended, begun at `began_ms`: alerted when it finished and ran for
+    /// [`Notifier::long_turn`] or more.
+    pub async fn turn(&self, node: &str, s: &Stored, began_ms: i64) {
+        let long = s.event.time_ms - began_ms >= self.long_turn.as_millis() as i64;
+        if !long || s.ended().is_none_or(|e| e.reason() != Reason::Done) {
             return;
-        };
-        if self.long_turn.is_zero() {
-            return self.send(m);
         }
-        let (this, node_id, e) = (self.clone(), node_id.to_string(), e.clone());
-        tokio::spawn(async move {
-            let started = this.db.turn_started(&node_id, &e.session_id, e.seq).await.ok().flatten();
-            let long = started.is_none_or(|t| e.time_ms - t >= this.long_turn.as_millis() as i64);
-            if long {
-                this.send(m);
-            }
-        });
+        let session = self.db.session(&s.node_id, &s.event.session).await.ok().flatten();
+        let cwd = session.map(|s| s.cwd).unwrap_or_default();
+        self.send(for_turn(node, &s.node_id, &s.event.session, &cwd));
     }
 
     /// Rate-limit alerts from a health sample, each sent once whichever node reports it.
@@ -214,9 +205,8 @@ impl Notifier {
                 }
             }
             let endpoints = db.push_endpoints_by_client().await.unwrap_or_default();
-            let endpoints = endpoints
-                .into_iter()
-                .filter(|(_, c)| !skip.contains(c) && hears(authz.as_deref(), Some(c), &m.push));
+            let endpoints =
+                endpoints.into_iter().filter(|(_, c)| !skip.contains(c) && hears(authz.as_deref(), Some(c), &m.push));
             for (endpoint, _) in endpoints {
                 match client.post(&endpoint).body(body.clone()).send().await {
                     Ok(r) if r.status() == 404 || r.status() == 410 => {
@@ -245,9 +235,7 @@ pub fn for_pending(node: &str, node_id: &str, p: &PendingRequest) -> Message {
     let input: Value = serde_json::from_str(&p.tool_input_json).unwrap_or_default();
     let question = p.kind() == PendingKind::Question;
     let (title, body) = if question {
-        let q = input["questions"][0]["question"]
-            .as_str()
-            .unwrap_or("a question");
+        let q = input["questions"][0]["question"].as_str().unwrap_or("a question");
         (format!("{node}: Claude asks"), clip(q))
     } else {
         // The part of the input a person decides on: the command, or the file it touches.
@@ -263,12 +251,7 @@ pub fn for_pending(node: &str, node_id: &str, p: &PendingRequest) -> Message {
         "node_id": node_id, "node": node, "pending_id": p.id, "session_id": p.session_id,
         "tool": p.tool_name, "title": title, "body": body,
     });
-    Message {
-        title,
-        body,
-        priority: 4,
-        push,
-    }
+    Message { title, body, priority: 4, push }
 }
 
 /// A session that ended: the person may be waiting for it, or it may have died.
@@ -279,32 +262,18 @@ pub fn for_ended(node: &str, node_id: &str, s: &Session) -> Message {
         "kind": "ended", "node_id": node_id, "node": node, "session_id": s.id,
         "title": title, "body": body,
     });
-    Message {
-        title,
-        body,
-        priority: 3,
-        push,
-    }
+    Message { title, body, priority: 3, push }
 }
 
-/// A finished turn: the Stop hook. Other events do not notify.
-pub fn for_event(node: &str, node_id: &str, e: &Event) -> Option<Message> {
-    if e.source() != EventSource::Hook || e.kind != "Stop" {
-        return None;
-    }
-    let input: Value = serde_json::from_str(&e.payload_json).unwrap_or_default();
+/// A finished turn.
+pub fn for_turn(node: &str, node_id: &str, session_id: &str, cwd: &str) -> Message {
     let title = format!("{node}: turn finished");
-    let body = clip(input["cwd"].as_str().unwrap_or(&e.session_id));
+    let body = clip(if cwd.is_empty() { session_id } else { cwd });
     let push = json!({
-        "kind": "turn", "node_id": node_id, "node": node, "session_id": e.session_id,
+        "kind": "turn", "node_id": node_id, "node": node, "session_id": session_id,
         "title": title, "body": body,
     });
-    Some(Message {
-        title,
-        body,
-        priority: 3,
-        push,
-    })
+    Message { title, body, priority: 3, push }
 }
 
 /// The rate-limit windows the node reports: the metric's middle, its name in a message, its
@@ -337,9 +306,19 @@ pub fn for_usage(node: &str, node_id: &str, metrics: &[Metric], now_s: i64) -> V
             continue;
         }
         let alert = if pct >= 100.0 {
-            Some(("hit".to_string(), format!("{node}: Claude {label} reached"), format!("Resets in {}.", span(left)), 5))
+            Some((
+                "hit".to_string(),
+                format!("{node}: Claude {label} reached"),
+                format!("Resets in {}.", span(left)),
+                5,
+            ))
         } else if let Some(near) = NEAR.iter().find(|n| pct >= **n) {
-            Some((format!("near{near}"), format!("{node}: Claude {label} at {pct:.0}%"), format!("Resets in {}.", span(left)), 4))
+            Some((
+                format!("near{near}"),
+                format!("{node}: Claude {label} at {pct:.0}%"),
+                format!("Resets in {}.", span(left)),
+                4,
+            ))
         } else if pace && pct >= PACE_FROM {
             // At the rate so far, the time until the rest is used.
             let elapsed = (length - left).max(1);
@@ -369,31 +348,17 @@ pub fn for_usage(node: &str, node_id: &str, metrics: &[Metric], now_s: i64) -> V
 
 /// The alerts of `for_usage` for the account behind a Claude token: titled with the token's
 /// name and keyed by it, so two accounts whose windows reset together alert separately.
-pub fn for_token_usage(
-    name: &str,
-    node_id: &str,
-    w: &crate::db::Windows,
-    now_s: i64,
-) -> Vec<(String, Message)> {
+pub fn for_token_usage(name: &str, node_id: &str, w: &crate::db::Windows, now_s: i64) -> Vec<(String, Message)> {
     let mut metrics = Vec::new();
     let mut add = |n: &str, v: Option<f64>| {
         if let Some(value) = v {
-            metrics.push(Metric {
-                name: n.to_string(),
-                value,
-            });
+            metrics.push(Metric { name: n.to_string(), value });
         }
     };
     add("usage.five_hour_pct", w.five_hour_pct);
-    add(
-        "usage.five_hour_resets_s",
-        w.five_hour_resets_s.map(|s| s as f64),
-    );
+    add("usage.five_hour_resets_s", w.five_hour_resets_s.map(|s| s as f64));
     add("usage.seven_day_pct", w.seven_day_pct);
-    add(
-        "usage.seven_day_resets_s",
-        w.seven_day_resets_s.map(|s| s as f64),
-    );
+    add("usage.seven_day_resets_s", w.seven_day_resets_s.map(|s| s as f64));
     for_usage(&format!("{name} account"), node_id, &metrics, now_s)
         .into_iter()
         .map(|(key, mut m)| {
@@ -411,8 +376,7 @@ pub fn for_token_expiry(name: &str, expires_ms: i64, now_ms: i64) -> Message {
     let (title, body) = if left > 0 {
         (
             format!("Claude token {name} expires in {}", span(left)),
-            "Make a new one with `claude setup-token` and replace it in the hub's token file."
-                .to_string(),
+            "Make a new one with `claude setup-token` and replace it in the hub's token file.".to_string(),
         )
     } else {
         (
@@ -425,12 +389,7 @@ pub fn for_token_expiry(name: &str, expires_ms: i64, now_ms: i64) -> Message {
         "key": format!("token-expiry:{name}:{expires_ms}"),
         "title": title, "body": body,
     });
-    Message {
-        title,
-        body,
-        priority: 4,
-        push,
-    }
+    Message { title, body, priority: 4, push }
 }
 
 /// "3 days" (to the nearest day), "1 day 4 h", "2 h 20 min", "40 min".
@@ -511,7 +470,10 @@ mod tests {
             ("usage.seven_day_resets_s", (now - 60) as f64),
         ]);
         let got = for_usage("rogue", "n1", &m, now);
-        let shown: Vec<_> = got.iter().map(|(k, m)| (k.rsplit(':').next().unwrap(), m.title.as_str(), m.body.as_str(), m.priority)).collect();
+        let shown: Vec<_> = got
+            .iter()
+            .map(|(k, m)| (k.rsplit(':').next().unwrap(), m.title.as_str(), m.body.as_str(), m.priority))
+            .collect();
         assert_eq!(
             shown,
             [
@@ -523,12 +485,7 @@ mod tests {
 
     #[test]
     fn an_ended_session_is_a_message_of_its_own_kind() {
-        let s = Session {
-            id: "s9".into(),
-            cwd: "/w/saarthi".into(),
-            ended_ms: Some(5),
-            ..Default::default()
-        };
+        let s = Session { id: "s9".into(), cwd: "/w/saarthi".into(), ended_ms: Some(5), ..Default::default() };
         let m = for_ended("mac", "n1", &s);
         assert_eq!((m.title.as_str(), m.body.as_str()), ("mac: session ended", "/w/saarthi"));
         assert_eq!(m.push["kind"], json!("ended"));
@@ -537,58 +494,24 @@ mod tests {
 
     #[test]
     fn messages_say_what_waits_and_where() {
-        let p = pending(
-            PendingKind::Permission,
-            "Bash",
-            r#"{"command":"make deploy"}"#,
-        );
+        let p = pending(PendingKind::Permission, "Bash", r#"{"command":"make deploy"}"#);
         let m = for_pending("mac", "n1", &p);
-        assert_eq!(
-            (m.title.as_str(), m.body.as_str(), m.priority),
-            ("mac: allow Bash?", "make deploy", 4)
-        );
+        assert_eq!((m.title.as_str(), m.body.as_str(), m.priority), ("mac: allow Bash?", "make deploy", 4));
         assert_eq!(
             m.push,
             json!({"kind": "permission", "node_id": "n1", "node": "mac", "pending_id": "p1",
                    "session_id": "s1", "tool": "Bash", "title": "mac: allow Bash?",
                    "body": "make deploy"})
         );
-        let q = pending(
-            PendingKind::Question,
-            "AskUserQuestion",
-            r#"{"questions":[{"question":"Ship it?"}]}"#,
-        );
+        let q = pending(PendingKind::Question, "AskUserQuestion", r#"{"questions":[{"question":"Ship it?"}]}"#);
         let m = for_pending("mac", "n1", &q);
-        assert_eq!(
-            (m.body.as_str(), &m.push["kind"]),
-            ("Ship it?", &json!("question"))
-        );
+        assert_eq!((m.body.as_str(), &m.push["kind"]), ("Ship it?", &json!("question")));
         let long = format!(r#"{{"command":"{}"}}"#, "x".repeat(500));
-        let clipped = for_pending(
-            "mac",
-            "n1",
-            &pending(PendingKind::Permission, "Bash", &long),
-        )
-        .body;
+        let clipped = for_pending("mac", "n1", &pending(PendingKind::Permission, "Bash", &long)).body;
         assert_eq!(clipped.chars().count(), BODY_CHARS + 1);
 
-        let stop = Event {
-            session_id: "s1".into(),
-            source: EventSource::Hook.into(),
-            kind: "Stop".into(),
-            payload_json: r#"{"cwd":"/w/saarthi"}"#.into(),
-            ..Default::default()
-        };
-        let m = for_event("mac", "n1", &stop).unwrap();
-        assert_eq!(
-            (m.body.as_str(), &m.push["kind"]),
-            ("/w/saarthi", &json!("turn"))
-        );
-        let other = Event {
-            kind: "PreToolUse".into(),
-            ..stop
-        };
-        assert!(for_event("mac", "n1", &other).is_none());
+        let m = for_turn("mac", "n1", "s1", "/w/saarthi");
+        assert_eq!((m.body.as_str(), &m.push["kind"]), ("/w/saarthi", &json!("turn")));
     }
 
     #[test]
@@ -618,9 +541,6 @@ mod tests {
         let m = for_token_expiry("work", 30 * day, 0);
         assert_eq!(m.title, "Claude token work expires in 30 days");
         assert_eq!(m.push["kind"], "token");
-        assert_eq!(
-            for_token_expiry("work", 0, day).title,
-            "Claude token work has expired"
-        );
+        assert_eq!(for_token_expiry("work", 0, day).title, "Claude token work has expired");
     }
 }

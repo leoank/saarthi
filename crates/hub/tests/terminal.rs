@@ -7,18 +7,12 @@ mod common;
 
 use std::time::Duration;
 
-use common::{HubProc, start_node};
+use common::{HubProc, req, start_node};
 use saarthi_proto::control::v1::control_service_client::ControlServiceClient;
 use saarthi_proto::control::v1::{KillShellRequest, ListNodesRequest, ListShellsRequest, TerminalUp};
-use saarthi_proto::node::v1::TerminalIn;
+use saarthi_proto::node::v2::TerminalIn;
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
-
-fn req<T>(body: T) -> tonic::Request<T> {
-    let mut r = tonic::Request::new(body);
-    r.metadata_mut().insert("authorization", "Bearer t-client".parse().unwrap());
-    r
-}
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_client_runs_a_shell_on_a_node() {
@@ -39,10 +33,18 @@ async fn a_client_runs_a_shell_on_a_node() {
     let size = |cols, rows| TerminalIn { cols, rows, ..Default::default() };
     up.send(TerminalUp { node_id: node.id.clone(), r#in: Some(size(80, 24)), shell_id: String::new() }).await.unwrap();
     let mut down = c.terminal(req(ReceiverStream::new(up_rx))).await.unwrap().into_inner();
-    let typed = |s: &str| TerminalUp { node_id: String::new(), r#in: Some(TerminalIn { input: s.as_bytes().to_vec(), ..Default::default() }), shell_id: String::new() };
+    let typed = |s: &str| TerminalUp {
+        node_id: String::new(),
+        r#in: Some(TerminalIn { input: s.as_bytes().to_vec(), ..Default::default() }),
+        shell_id: String::new(),
+    };
     let mut seen = String::new();
     // Reads until `want` has come, or the shell ended; the end's reason is returned.
-    async fn until(down: &mut tonic::Streaming<saarthi_proto::node::v1::TerminalOut>, seen: &mut String, want: &str) -> Option<String> {
+    async fn until(
+        down: &mut tonic::Streaming<saarthi_proto::node::v2::TerminalOut>,
+        seen: &mut String,
+        want: &str,
+    ) -> Option<String> {
         let wait = tokio::time::timeout(Duration::from_secs(10), async {
             while !seen.contains(want) {
                 let m = down.message().await.unwrap()?;
@@ -82,12 +84,25 @@ async fn a_client_hanging_up_leaves_the_shell_running() {
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     };
-    let marker = dir.path().join("still-running");
+    let (go, marker) = (dir.path().join("go"), dir.path().join("still-running"));
     let (up, up_rx) = mpsc::channel(8);
-    up.send(TerminalUp { node_id, r#in: Some(TerminalIn { cols: 80, rows: 24, ..Default::default() }), shell_id: String::new() }).await.unwrap();
+    up.send(TerminalUp {
+        node_id,
+        r#in: Some(TerminalIn { cols: 80, rows: 24, ..Default::default() }),
+        shell_id: String::new(),
+    })
+    .await
+    .unwrap();
     let mut down = c.terminal(req(ReceiverStream::new(up_rx))).await.unwrap().into_inner();
-    let line = format!("echo started; sleep 2; touch {}\n", marker.display());
-    up.send(TerminalUp { node_id: String::new(), r#in: Some(TerminalIn { input: line.into_bytes(), ..Default::default() }), shell_id: String::new() }).await.unwrap();
+    let line =
+        format!("echo started; until [ -e {} ]; do sleep 0.05; done; touch {}\n", go.display(), marker.display());
+    up.send(TerminalUp {
+        node_id: String::new(),
+        r#in: Some(TerminalIn { input: line.into_bytes(), ..Default::default() }),
+        shell_id: String::new(),
+    })
+    .await
+    .unwrap();
     let mut seen = String::new();
     let mut shell = String::new();
     while !seen.contains("started\r\n") {
@@ -98,14 +113,29 @@ async fn a_client_hanging_up_leaves_the_shell_running() {
         }
     }
     assert!(!shell.is_empty(), "the node names the shell it attached to");
-    // The client hangs up while the shell sleeps: the shell goes on, and the file comes.
+    // The client hangs up while the shell waits: once the holder has nobody on it, the shell
+    // is still there, and goes on.
     drop(up);
     drop(down);
-    tokio::time::sleep(Duration::from_secs(4)).await;
-    assert!(marker.exists(), "the shell went with its client");
     let mut holder = saarthi_node::shells::connect(&node.shells).await.unwrap();
-    let held = holder.list(saarthi_proto::shells::v1::ListRequest {}).await.unwrap().into_inner().shells;
-    assert_eq!((held.len(), held[0].id.as_str(), held[0].clients), (1, shell.as_str(), 0));
+    let left = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let held = holder.list(saarthi_proto::shells::v1::ListRequest {}).await.unwrap().into_inner().shells;
+            assert_eq!(held.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), [shell.as_str()]);
+            if held[0].clients == 0 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    });
+    left.await.expect("the holder never let the client go");
+    std::fs::write(&go, "").unwrap();
+    let went_on = tokio::time::timeout(Duration::from_secs(10), async {
+        while !marker.exists() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    });
+    assert!(went_on.await.is_ok(), "the shell went with its client");
     hub.stop();
 }
 
@@ -135,7 +165,7 @@ async fn a_client_lists_attaches_again_and_kills_a_shell() {
         shell: &str,
         typed: Option<&str>,
         want: &str,
-    ) -> (String, String, mpsc::Sender<TerminalUp>, tonic::Streaming<saarthi_proto::node::v1::TerminalOut>) {
+    ) -> (String, String, mpsc::Sender<TerminalUp>, tonic::Streaming<saarthi_proto::node::v2::TerminalOut>) {
         let (up, up_rx) = mpsc::channel(8);
         let size = TerminalIn { cols: 80, rows: 24, ..Default::default() };
         up.send(TerminalUp { node_id: node_id.into(), r#in: Some(size), shell_id: shell.into() }).await.unwrap();
@@ -171,7 +201,11 @@ async fn a_client_lists_attaches_again_and_kills_a_shell() {
     assert!(seen.contains("kept-42"));
 
     // Killed from the client: the stream says so, and the shell is gone.
-    let r = c.kill_shell(req(KillShellRequest { node_id: node_id.clone(), shell_id: id.clone() })).await.unwrap().into_inner();
+    let r = c
+        .kill_shell(req(KillShellRequest { node_id: node_id.clone(), shell_id: id.clone() }))
+        .await
+        .unwrap()
+        .into_inner();
     assert!(r.ok, "{}", r.error);
     let ended = tokio::time::timeout(Duration::from_secs(10), async {
         loop {

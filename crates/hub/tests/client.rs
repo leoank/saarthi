@@ -7,18 +7,11 @@ mod common;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use common::{HubProc, post_hook, start_node};
+use common::{HubProc, post_hook, req, start_node};
 use saarthi_proto::control::v1::control_service_client::ControlServiceClient;
 use saarthi_proto::control::v1::*;
 use saarthi_proto::event::v1::{EventSource, HealthSample, Metric};
 use serde_json::json;
-
-fn req<T>(body: T) -> tonic::Request<T> {
-    let mut r = tonic::Request::new(body);
-    r.metadata_mut()
-        .insert("authorization", "Bearer t-client".parse().unwrap());
-    r
-}
 
 type Got = Arc<Mutex<Vec<(String, String)>>>;
 
@@ -56,41 +49,30 @@ async fn fake_ntfy() -> (String, Got) {
 async fn a_client_streams_a_session_reads_health_and_is_notified() {
     let dir = tempfile::tempdir().unwrap();
     let (ntfy_url, pushed) = fake_ntfy().await;
-    let (hub, addr) = HubProc::start_with(
-        &dir.path().join("hub.db"),
-        "127.0.0.1:0",
-        Some(ntfy_url.clone()),
-    );
+    let (hub, addr) = HubProc::start_with(&dir.path().join("hub.db"), "127.0.0.1:0", Some(ntfy_url.clone()));
     let node = start_node(&addr, "t-node", dir.path(), Duration::from_millis(500)).await;
-    let mut c = ControlServiceClient::connect(format!("http://{addr}"))
-        .await
-        .unwrap();
+    let mut c = ControlServiceClient::connect(format!("http://{addr}")).await.unwrap();
 
     let hook = |kind: &str, extra: serde_json::Value| {
         let mut v = json!({"hook_event_name": kind, "session_id": "s1", "cwd": "/w/saarthi"});
-        v.as_object_mut()
-            .unwrap()
-            .extend(extra.as_object().unwrap().clone());
+        v.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
         v.to_string()
     };
-    post_hook(
-        node.hooks,
-        hook("UserPromptSubmit", json!({"prompt": "one"})),
-    )
-    .await;
+    post_hook(node.hooks, hook("UserPromptSubmit", json!({"prompt": "one"}))).await;
     post_hook(node.hooks, hook("Stop", json!({}))).await;
     let node_id = loop {
-        let nodes = c
-            .list_nodes(req(ListNodesRequest {}))
-            .await
-            .unwrap()
-            .into_inner()
-            .nodes;
+        let nodes = c.list_nodes(req(ListNodesRequest {})).await.unwrap().into_inner().nodes;
         if let Some(n) = nodes.into_iter().find(|n| n.connected) {
             break n.id;
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     };
+    // The node is linked before what it buffered is stored, and a client opens what is listed.
+    let start = std::time::Instant::now();
+    while c.list_sessions(req(ListSessionsRequest::default())).await.unwrap().into_inner().sessions.is_empty() {
+        assert!(start.elapsed() < Duration::from_secs(10), "the session is not listed");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
     // Over plain TCP the hub names no tailnet for the call (ADR-0076).
     let listed = c.list_nodes(req(ListNodesRequest {})).await.unwrap().into_inner();
     assert_eq!(listed.tailnet, "");
@@ -110,11 +92,7 @@ async fn a_client_streams_a_session_reads_health_and_is_notified() {
     while kinds.len() < 2 {
         kinds.push(stream.message().await.unwrap().unwrap().kind);
     }
-    post_hook(
-        node.hooks,
-        hook("UserPromptSubmit", json!({"prompt": "two"})),
-    )
-    .await;
+    post_hook(node.hooks, hook("UserPromptSubmit", json!({"prompt": "two"}))).await;
     let live = stream.message().await.unwrap().unwrap();
     kinds.push(live.kind.clone());
     assert_eq!(kinds, ["UserPromptSubmit", "Stop", "UserPromptSubmit"]);
@@ -136,22 +114,13 @@ async fn a_client_streams_a_session_reads_health_and_is_notified() {
     let sample = HealthSample {
         time_ms: 1_000,
         metrics: vec![
-            Metric {
-                name: "cpu.util_pct".into(),
-                value: 12.5,
-            },
-            Metric {
-                name: "mem.used_bytes".into(),
-                value: 2e9,
-            },
+            Metric { name: "cpu.util_pct".into(), value: 12.5 },
+            Metric { name: "mem.used_bytes".into(), value: 2e9 },
         ],
     };
     node.outbox.health(sample.clone()).await;
     let samples = loop {
-        let req_ = GetHealthRequest {
-            node_id: node_id.clone(),
-            since_ms: 0,
-        };
+        let req_ = GetHealthRequest { node_id: node_id.clone(), since_ms: 0 };
         let s = c.get_health(req(req_)).await.unwrap().into_inner().samples;
         if !s.is_empty() {
             break s;
@@ -162,15 +131,9 @@ async fn a_client_streams_a_session_reads_health_and_is_notified() {
 
     // A phone registers its UnifiedPush endpoint; a bad one is refused.
     let up = ntfy_url.replace("/saarthi", "/up");
-    let bad = RegisterPushRequest {
-        endpoint: "not a url".into(),
-        unregister: false,
-    };
+    let bad = RegisterPushRequest { endpoint: "not a url".into(), unregister: false };
     assert!(c.register_push(req(bad)).await.is_err());
-    let register = RegisterPushRequest {
-        endpoint: up.clone(),
-        unregister: false,
-    };
+    let register = RegisterPushRequest { endpoint: up.clone(), unregister: false };
     c.register_push(req(register)).await.unwrap();
 
     // A held request and the finished turn went to the topic, and the request to the phone.
@@ -178,32 +141,21 @@ async fn a_client_streams_a_session_reads_health_and_is_notified() {
                       "tool_name": "Bash", "tool_input": {"command": "make deploy"}});
     assert_eq!(post_hook(node.hooks, held.to_string()).await, "{}");
     let start = std::time::Instant::now();
-    while pushed.lock().unwrap().len() < 3 {
-        assert!(
-            start.elapsed() < Duration::from_secs(10),
-            "{:?}",
-            pushed.lock().unwrap()
-        );
+    // Each push is on its way by itself, so in no order: the turn's may come to the phone too, or first.
+    let to_phone = loop {
+        assert!(start.elapsed() < Duration::from_secs(10), "{:?}", pushed.lock().unwrap());
+        let got = pushed.lock().unwrap().clone();
+        let phone = got.iter().filter(|(t, _)| t == "up").map(|(_, b)| serde_json::from_str(b).unwrap());
+        let request = phone.into_iter().find(|p: &serde_json::Value| p["kind"] == "permission");
+        let topic = [("test-node: turn finished", "/w/saarthi"), ("test-node: allow Bash?", "make deploy")];
+        if let Some(request) = request
+            && topic.iter().all(|(t, b)| got.contains(&(t.to_string(), b.to_string())))
+        {
+            break request;
+        }
         tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    let got = pushed.lock().unwrap().clone();
-    assert!(
-        got.contains(&("test-node: turn finished".into(), "/w/saarthi".into())),
-        "{got:?}"
-    );
-    assert!(
-        got.contains(&("test-node: allow Bash?".into(), "make deploy".into())),
-        "{got:?}"
-    );
-    let to_phone: serde_json::Value = got
-        .iter()
-        .find(|(t, _)| t == "up")
-        .map(|(_, b)| serde_json::from_str(b).unwrap())
-        .unwrap();
-    assert_eq!(
-        (&to_phone["kind"], &to_phone["tool"], &to_phone["node_id"]),
-        (&json!("permission"), &json!("Bash"), &json!(node_id))
-    );
+    };
+    assert_eq!((&to_phone["tool"], &to_phone["node_id"]), (&json!("Bash"), &json!(node_id)));
 
     // Holding the notifications stream (ADR-0075), the phone gets the request there and
     // nothing at its endpoint; let go, the endpoint gets them again.
@@ -232,10 +184,7 @@ async fn a_client_streams_a_session_reads_health_and_is_notified() {
     }
 
     // Unregistered, the phone gets nothing more.
-    let unregister = RegisterPushRequest {
-        endpoint: up,
-        unregister: true,
-    };
+    let unregister = RegisterPushRequest { endpoint: up, unregister: true };
     c.register_push(req(unregister)).await.unwrap();
     pushed.lock().unwrap().clear();
     post_hook(node.hooks, held.to_string()).await;
@@ -290,7 +239,8 @@ async fn a_notification_goes_only_where_the_policies_let_it_be_heard() {
     };
 
     // The phone silenced: the owner's topic still has it.
-    let phone = r#"forbid (principal == Saarthi::Client::"test-client", action == Saarthi::Action::"Notify", resource);"#;
+    let phone =
+        r#"forbid (principal == Saarthi::Client::"test-client", action == Saarthi::Action::"Notify", resource);"#;
     assert_eq!(only("quiet-phone", phone).await, (true, false));
     // The topic silenced: the phone still has it.
     let topic = r#"forbid (principal == Saarthi::Person::"owner", action == Saarthi::Action::"Notify", resource);"#;

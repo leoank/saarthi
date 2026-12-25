@@ -1,0 +1,55 @@
+== between
+-- ask early text; the registry says {'status': 'idle'}
+    0.53  hook UserPromptSubmit 
+    0.54  REGISTRY {'status': 'busy'}
+    0.65  line user 
+    1.37  hook PreToolUse ToolSearch
+    1.37    key: text
+    1.37  hook PostToolUse ToolSearch
+    1.47  line assistant 
+    1.47  line user 
+    2.29  hook PreToolUse AskUserQuestion
+    2.30  hook PermissionRequest AskUserQuestion
+    2.30    the hook answers {}
+    2.30  REGISTRY {'status': 'waiting', 'waitingFor': 'input needed'}
+    2.38    key: enter
+    2.39  hook UserPromptSubmit  (the typed prompt)
+    2.40  line assistant 
+    9.09  hook Notification permission_prompt
+   14.38  == ran
+   14.38  == prompt sent
+   14.38    key: escape to go on
+   14.45  REGISTRY {'status': 'busy'}
+   14.54  line user 
+   14.54  line user  MARKER
+   14.54  line user 
+   15.36  hook Stop 
+   15.37  REGISTRY {'status': 'idle'}
+   15.47  line assistant 
+   15.47  line system stop_hook_summary
+   15.47  line system turn_duration
+   17.38    key: ctrl-u to go on
+-- ask early text; the registry says {'status': 'idle'}
+    0.51  hook UserPromptSubmit 
+    0.52  REGISTRY {'status': 'busy'}
+    0.62  line user 
+    2.10  hook PreToolUse AskUserQuestion
+    2.11    key: text
+    2.11  hook PermissionRequest AskUserQuestion
+    2.11    the hook answers {}
+    2.12  REGISTRY {'status': 'waiting', 'waitingFor': 'input needed'}
+    2.22  line assistant 
+    2.22  line assistant 
+    3.11    key: enter
+    3.12  hook PostToolUse AskUserQuestion
+    3.13  REGISTRY {'status': 'busy'}
+    3.23  line user 
+    4.06  hook Stop 
+    4.07  REGISTRY {'status': 'idle'}
+    4.17  line assistant 
+    4.17  line system stop_hook_summary
+    4.17  line system turn_duration
+   15.11  == ran
+   15.22  == prompt not sent
+   15.22    key: ctrl-u to go on
+   16.88  hook SessionEnd 

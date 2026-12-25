@@ -5,11 +5,12 @@
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use saarthi_proto::event::v1::{
-    Event, EventSource, HealthSample, PendingClosed, PendingRequest, ReleaseReason, Session,
-};
-use saarthi_proto::node::v1::{CommandResult, NodeMessage, node_message::Body};
+use saarthi_proto::event::v1::{HealthSample, PendingClosed, PendingRequest, ReleaseReason, Session};
+use saarthi_proto::event::v2::{Event, Fact, Record};
+use saarthi_proto::node::v2::{Arrival, CommandResult, NodeMessage, node_message::Body};
 use tokio::sync::{Mutex, mpsc};
+
+use crate::ids::Ids;
 
 #[derive(Clone)]
 pub struct Outbox {
@@ -17,6 +18,7 @@ pub struct Outbox {
     // Held from numbering to sending, so events enter the channel in seq order.
     seq: Arc<Mutex<u64>>,
     marks: Arc<std::sync::Mutex<Marks>>,
+    ids: Arc<Ids>,
 }
 
 /// How far into each transcript file the hub has acknowledged lines (phase PHS-20261214-rk9bm8
@@ -39,9 +41,12 @@ impl Marks {
         if !self.dirty {
             return;
         }
-        let map: std::collections::BTreeMap<String, u64> = self.acked.iter().map(|(p, o)| (p.to_string_lossy().into_owned(), *o)).collect();
+        let map: std::collections::BTreeMap<String, u64> =
+            self.acked.iter().map(|(p, o)| (p.to_string_lossy().into_owned(), *o)).collect();
         let tmp = file.with_extension("json.tmp");
-        if std::fs::write(&tmp, serde_json::to_vec(&map).unwrap_or_default()).is_ok() && std::fs::rename(&tmp, file).is_ok() {
+        if std::fs::write(&tmp, serde_json::to_vec(&map).unwrap_or_default()).is_ok()
+            && std::fs::rename(&tmp, file).is_ok()
+        {
             self.dirty = false;
         }
     }
@@ -51,23 +56,18 @@ impl Marks {
 /// every seq it sent before (unless the clock went back or it sent over a million events a
 /// second), and the hub's "already stored" check by seq stays correct across restarts.
 fn first_seq() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_micros() as u64)
-        .unwrap_or(0)
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_micros() as u64).unwrap_or(0)
 }
 
 impl Outbox {
     pub fn new(capacity: usize) -> (Self, mpsc::Receiver<NodeMessage>) {
         let (tx, rx) = mpsc::channel(capacity);
-        (
-            Self {
-                tx,
-                seq: Arc::new(Mutex::new(first_seq())),
-                marks: Default::default(),
-            },
-            rx,
-        )
+        (Self { tx, seq: Arc::new(Mutex::new(first_seq())), marks: Default::default(), ids: Default::default() }, rx)
+    }
+
+    /// What its sessions are called at the hub: here they still go by their harness's ids.
+    pub fn ids(&self) -> &Ids {
+        &self.ids
     }
 
     /// Keeps how far the hub has acknowledged each transcript in `file`, reading what an
@@ -123,56 +123,39 @@ impl Outbox {
         self.marks.lock().unwrap().save();
     }
 
-    pub async fn event(
+    /// What is said of a session with no record behind it.
+    pub async fn said(&self, session: &str, facts: Vec<Fact>) {
+        self.arrival(session, now_ms(), facts, None, None).await;
+    }
+
+    /// A record of the harness's with what was read from it, written at `time_ms`. For a line, where it
+    /// ends in which file: its acknowledgement moves how far the hub has that file (`acked_to`).
+    pub async fn record(
         &self,
-        session_id: &str,
-        source: EventSource,
-        kind: &str,
-        payload_json: String,
+        session: &str,
+        record: Record,
+        facts: Vec<Fact>,
+        time_ms: i64,
+        line: Option<(&std::path::Path, u64)>,
     ) {
-        self.line(session_id, source, kind, payload_json, String::new())
-            .await;
+        self.arrival(session, time_ms, facts, Some(record), line).await;
     }
 
-    /// A transcript line, `end` its end in `path`: its acknowledgement moves how far the hub
-    /// has that file (`acked_to`).
-    pub async fn transcript_line(&self, session_id: &str, kind: &str, payload_json: String, line_id: String, path: &std::path::Path, end: u64) {
-        let mut seq = self.seq.lock().await;
-        *seq += 1;
-        self.marks.lock().unwrap().sent.push_back((*seq, path.to_path_buf(), end));
-        let event = Event {
-            session_id: session_id.to_string(),
-            seq: *seq,
-            time_ms: now_ms(),
-            source: EventSource::Transcript.into(),
-            kind: kind.to_string(),
-            payload_json,
-            line_id,
-        };
-        self.send(Body::Event(event)).await;
-    }
-
-    /// An event the hub stores once per session and `line_id`, however often it is sent.
-    pub async fn line(
+    async fn arrival(
         &self,
-        session_id: &str,
-        source: EventSource,
-        kind: &str,
-        payload_json: String,
-        line_id: String,
+        session: &str,
+        time_ms: i64,
+        facts: Vec<Fact>,
+        record: Option<Record>,
+        line: Option<(&std::path::Path, u64)>,
     ) {
         let mut seq = self.seq.lock().await;
         *seq += 1;
-        let event = Event {
-            session_id: session_id.to_string(),
-            seq: *seq,
-            time_ms: now_ms(),
-            source: source.into(),
-            kind: kind.to_string(),
-            payload_json,
-            line_id,
-        };
-        self.send(Body::Event(event)).await;
+        if let Some((path, end)) = line {
+            self.marks.lock().unwrap().sent.push_back((*seq, path.to_path_buf(), end));
+        }
+        let event = Event { session: session.into(), time_ms, facts, ..Default::default() };
+        self.send(Body::Event(Arrival { seq: *seq, event: Some(event), record })).await;
     }
 
     pub async fn session(&self, session: Session) {
@@ -188,11 +171,8 @@ impl Outbox {
     }
 
     pub async fn pending_closed(&self, pending_id: &str, reason: ReleaseReason) {
-        self.send(Body::PendingClosed(PendingClosed {
-            pending_id: pending_id.to_string(),
-            reason: reason.into(),
-        }))
-        .await;
+        self.send(Body::PendingClosed(PendingClosed { pending_id: pending_id.to_string(), reason: reason.into() }))
+            .await;
     }
 
     pub async fn command_result(&self, result: CommandResult) {
@@ -206,8 +186,5 @@ impl Outbox {
 }
 
 pub fn now_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
 }

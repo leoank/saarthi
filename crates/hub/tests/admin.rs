@@ -6,8 +6,7 @@
 
 mod common;
 
-use std::sync::Arc;
-
+use common::req;
 use openssl::bn::{BigNum, BigNumContext};
 use openssl::ec::{EcGroup, EcKey};
 use openssl::ecdsa::EcdsaSig;
@@ -15,8 +14,6 @@ use openssl::nid::Nid;
 use openssl::pkey::Private;
 use reqwest::StatusCode;
 use saarthi_hub::claude_tokens::ClaudeTokens;
-use saarthi_hub::db::Db;
-use saarthi_hub::live::Live;
 use saarthi_hub::node_service::Hub;
 use saarthi_hub::tokens::Tokens;
 use saarthi_proto::control::v1::control_service_client::ControlServiceClient;
@@ -75,7 +72,10 @@ impl Authenticator {
     /// `options`, attested with "none".
     fn create(options: &Value, origin: &str) -> (Self, Value) {
         let pk = &options["publicKey"];
-        assert_eq!(pk["authenticatorSelection"]["residentKey"], "required", "sign-in without a name needs a discoverable credential");
+        assert_eq!(
+            pk["authenticatorSelection"]["residentKey"], "required",
+            "sign-in without a name needs a discoverable credential"
+        );
         assert_eq!(pk["authenticatorSelection"]["userVerification"], "required");
         let rp_id = pk["rp"]["id"].as_str().unwrap().to_string();
         let group = EcGroup::from_curve_name(Nid::X9_62_PRIME256V1).unwrap();
@@ -88,22 +88,24 @@ impl Authenticator {
         // COSE_Key: kty EC2, alg ES256, crv P-256, x, y.
         let cose = [
             head(5, 5),
-            head(0, 1), head(0, 2),
-            head(0, 3), neg(-7),
-            neg(-1), head(0, 1),
-            neg(-2), bstr(&x.to_vec_padded(32).unwrap()),
-            neg(-3), bstr(&y.to_vec_padded(32).unwrap()),
+            head(0, 1),
+            head(0, 2),
+            head(0, 3),
+            neg(-7),
+            neg(-1),
+            head(0, 1),
+            neg(-2),
+            bstr(&x.to_vec_padded(32).unwrap()),
+            neg(-3),
+            bstr(&y.to_vec_padded(32).unwrap()),
         ]
         .concat();
-        let auth_data = [
-            a.auth_data(0x40 | UP_UV),
-            vec![0; 16],
-            (a.id.len() as u16).to_be_bytes().to_vec(),
-            a.id.clone(),
-            cose,
-        ]
-        .concat();
-        let attestation = [head(5, 3), tstr("fmt"), tstr("none"), tstr("attStmt"), head(5, 0), tstr("authData"), bstr(&auth_data)].concat();
+        let auth_data =
+            [a.auth_data(0x40 | UP_UV), vec![0; 16], (a.id.len() as u16).to_be_bytes().to_vec(), a.id.clone(), cose]
+                .concat();
+        let attestation =
+            [head(5, 3), tstr("fmt"), tstr("none"), tstr("attStmt"), head(5, 0), tstr("authData"), bstr(&auth_data)]
+                .concat();
         let cred = json!({
             "id": b64(&a.id), "rawId": b64(&a.id), "type": "public-key",
             "response": {
@@ -126,7 +128,10 @@ impl Authenticator {
     fn get(&mut self, options: &Value, origin: &str) -> Value {
         let pk = &options["publicKey"];
         assert_eq!(pk["rpId"], self.rp_id.as_str());
-        assert!(pk["allowCredentials"].as_array().is_none_or(|a| a.is_empty()), "a sign-in by passkey names no credentials");
+        assert!(
+            pk["allowCredentials"].as_array().is_none_or(|a| a.is_empty()),
+            "a sign-in by passkey names no credentials"
+        );
         self.counter += 1;
         let client_data = Self::client_data("webauthn.get", options, origin);
         let auth_data = self.auth_data(UP_UV);
@@ -183,12 +188,6 @@ impl Page {
     }
 }
 
-fn req<T>(body: T) -> tonic::Request<T> {
-    let mut r = tonic::Request::new(body);
-    r.metadata_mut().insert("authorization", "Bearer t-client".parse().unwrap());
-    r
-}
-
 /// A hub with its admin page on loopback, the token files loaded as at start; `key`, a
 /// secrets key, lets it keep Claude tokens added from the page.
 struct Setup {
@@ -203,28 +202,17 @@ async fn setup(key: Option<&str>) -> Setup {
     let dir = tempfile::tempdir().unwrap();
     let admin_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let origin = format!("http://localhost:{}", admin_listener.local_addr().unwrap().port());
-    let db = Db::open(&dir.path().join("hub.db")).await.unwrap();
-    let authz = saarthi_hub::authz::Authz::new(saarthi_hub::authz::DEFAULT_POLICIES, Tokens::parse(common::CLIENT_TOKENS).unwrap().names().iter().map(String::as_str), []).unwrap();
-    authz.record_refusals(db.clone());
-    let hub = Hub {
-        notifier: Arc::new(saarthi_hub::notify::Notifier::new(None, db.clone(), Vec::new())),
-        activity: saarthi_hub::activity::Activity::new(db.clone()),
-        secrets_key: key.map(|k| Arc::new(saarthi_hub::people::SecretsKey::parse(k).unwrap())),
-        db: db.clone(),
-        node_tokens: Arc::new(Tokens::parse(common::TOKENS).unwrap()),
-        client_tokens: Arc::new(Tokens::parse(common::CLIENT_TOKENS).unwrap()),
-        claude_tokens: Arc::new(ClaudeTokens::parse("").unwrap()),
-        claude_api: Arc::new(saarthi_hub::claude_api::ClaudeApi::new(saarthi_hub::claude_api::UPSTREAM)),
-        live: Live::new(),
-        admin_origin: Some(origin.clone()),
-        authz: Arc::new(authz),
-    };
+    let url = saarthi_hub::admin::origin(&origin).unwrap();
+    let hub = Hub::build(saarthi_hub::config::Config {
+        secrets_key: key.map(|k| saarthi_hub::people::SecretsKey::parse(k).unwrap()),
+        admin_origin: Some(url.clone()),
+        ..common::config(&dir.path().join("hub.db"))
+    })
+    .await
+    .unwrap();
     let control = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let control_addr = control.local_addr().unwrap();
-    let admin = saarthi_hub::admin::Admin::new(hub.clone(), &saarthi_hub::admin::origin(&origin).unwrap()).unwrap();
-    use saarthi_hub::people::{Kind, load_tokens};
-    load_tokens(&hub.db, Kind::Client, &hub.client_tokens, &hub.authz).await.unwrap();
-    load_tokens(&hub.db, Kind::Node, &hub.node_tokens, &hub.authz).await.unwrap();
+    let admin = saarthi_hub::admin::Admin::new(hub.clone(), &url).unwrap();
     tokio::spawn(saarthi_hub::serve(control, hub.clone()));
     tokio::spawn(saarthi_hub::admin::serve(admin_listener, admin, None));
     let c = ControlServiceClient::connect(format!("http://{control_addr}")).await.unwrap();
@@ -246,7 +234,11 @@ async fn a_passkey_enrolled_from_a_one_time_link_signs_the_owner_in_and_the_page
 
     // A link for the owner from a client of theirs; none for a person the hub does not know.
     let link = c.enrol_admin(req(EnrolAdminRequest { person: "owner".into() })).await.unwrap().into_inner();
-    let code = link.link.strip_prefix(&format!("{origin}/enrol#")).expect("a link to the page with the code after #").to_string();
+    let code = link
+        .link
+        .strip_prefix(&format!("{origin}/enrol#"))
+        .expect("a link to the page with the code after #")
+        .to_string();
     let stranger = c.enrol_admin(req(EnrolAdminRequest { person: "ana".into() })).await.unwrap_err();
     assert_eq!(stranger.code(), tonic::Code::NotFound);
 
@@ -254,7 +246,8 @@ async fn a_passkey_enrolled_from_a_one_time_link_signs_the_owner_in_and_the_page
     let (status, start) = page.post("/api/enrol/start", json!({"code": code})).await;
     assert_eq!(status, StatusCode::OK, "{start}");
     let (mut phone, cred) = Authenticator::create(&start["options"], &origin);
-    let (status, done) = page.post("/api/enrol/finish", json!({"ceremony": start["ceremony"], "credential": cred})).await;
+    let (status, done) =
+        page.post("/api/enrol/finish", json!({"ceremony": start["ceremony"], "credential": cred})).await;
     assert_eq!((status, done["person"].as_str()), (StatusCode::OK, Some("owner")), "{done}");
     let (status, me) = page.get("/api/me").await;
     assert_eq!((status, me["person"].as_str()), (StatusCode::OK, Some("owner")));
@@ -275,7 +268,8 @@ async fn a_passkey_enrolled_from_a_one_time_link_signs_the_owner_in_and_the_page
     let mut sig = unb64(forged["response"]["signature"].as_str().unwrap());
     *sig.last_mut().unwrap() ^= 1;
     forged["response"]["signature"] = b64(&sig).into();
-    let (status, _) = page.post("/api/signin/finish", json!({"ceremony": start["ceremony"], "credential": forged})).await;
+    let (status, _) =
+        page.post("/api/signin/finish", json!({"ceremony": start["ceremony"], "credential": forged})).await;
     assert_eq!((status, page.cookie.is_none()), (StatusCode::BAD_REQUEST, true));
     let (_, start) = page.post("/api/signin/start", json!({})).await;
     let (mut other, _) = Authenticator::create(
@@ -283,18 +277,25 @@ async fn a_passkey_enrolled_from_a_one_time_link_signs_the_owner_in_and_the_page
             "authenticatorSelection": {"residentKey": "required", "userVerification": "required"}}}),
         &origin,
     );
-    let (status, _) = page.post("/api/signin/finish", json!({"ceremony": start["ceremony"], "credential": other.get(&start["options"], &origin)})).await;
+    let (status, _) = page
+        .post(
+            "/api/signin/finish",
+            json!({"ceremony": start["ceremony"], "credential": other.get(&start["options"], &origin)}),
+        )
+        .await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 
     let (_, start) = page.post("/api/signin/start", json!({})).await;
     let assertion = phone.get(&start["options"], &origin);
-    let (status, done) = page.post("/api/signin/finish", json!({"ceremony": start["ceremony"], "credential": assertion})).await;
+    let (status, done) =
+        page.post("/api/signin/finish", json!({"ceremony": start["ceremony"], "credential": assertion})).await;
     assert_eq!((status, done["person"].as_str()), (StatusCode::OK, Some("owner")), "{done}");
     let (_, me) = page.get("/api/me").await;
     assert!(me["passkeys"][0]["last_used_ms"].as_i64().is_some());
 
     // A replayed assertion is not taken: its ceremony is gone.
-    let (status, _) = page.post("/api/signin/finish", json!({"ceremony": start["ceremony"], "credential": assertion})).await;
+    let (status, _) =
+        page.post("/api/signin/finish", json!({"ceremony": start["ceremony"], "credential": assertion})).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 
     // A call from another site's page is refused, and the last passkey stays.
@@ -330,7 +331,10 @@ async fn a_passkey_enrolled_from_a_one_time_link_signs_the_owner_in_and_the_page
         .map(|n| (n["name"].as_str().unwrap(), n["last_ms"].as_i64().unwrap(), n["connected"].as_bool().unwrap()))
         .collect();
     assert_eq!(nodes, [("app-node", 0, false), ("other-node", 0, false), ("test-node", 0, false)]);
-    assert_eq!((seen["people"][0]["person"].as_str(), seen["people"][0]["passkeys"].as_i64()), (Some("owner"), Some(1)));
+    assert_eq!(
+        (seen["people"][0]["person"].as_str(), seen["people"][0]["passkeys"].as_i64()),
+        (Some("owner"), Some(1))
+    );
     // The stream closed, nothing is open.
     drop(watch);
     let mut open = 1;
@@ -364,7 +368,8 @@ async fn enrol_with(page: &mut Page, link: &str, origin: &str) -> Authenticator 
     let (status, start) = page.post("/api/enrol/start", json!({"code": code})).await;
     assert_eq!(status, StatusCode::OK, "{start}");
     let (key, cred) = Authenticator::create(&start["options"], origin);
-    let (status, done) = page.post("/api/enrol/finish", json!({"ceremony": start["ceremony"], "credential": cred})).await;
+    let (status, done) =
+        page.post("/api/enrol/finish", json!({"ceremony": start["ceremony"], "credential": cred})).await;
     assert_eq!(status, StatusCode::OK, "{done}");
     key
 }
@@ -393,23 +398,39 @@ async fn people_onboarded_hold_their_own_tokens_and_offboarding_takes_everything
     enrol_with(&mut ana, made["link"].as_str().unwrap(), &origin).await;
     let (_, me) = ana.get("/api/me").await;
     assert_eq!(me["person"], "ana");
-    assert_eq!((me["may"]["people"].as_bool(), me["may"]["tokens"].as_bool(), me["may"]["own_clients"].as_bool()), (Some(false), Some(false), Some(true)));
+    assert_eq!(
+        (me["may"]["people"].as_bool(), me["may"]["tokens"].as_bool(), me["may"]["own_clients"].as_bool()),
+        (Some(false), Some(false), Some(true))
+    );
 
     // She adds a client of her own, shown once; not one of the owner's, and no node.
-    let (status, phone) = ana.post("/api/tokens", json!({"kind": "client", "name": "ana-phone", "person": "ana"})).await;
+    let (status, phone) =
+        ana.post("/api/tokens", json!({"kind": "client", "name": "ana-phone", "person": "ana"})).await;
     assert_eq!(status, StatusCode::OK, "{phone}");
     let phone_token = phone["token"].as_str().unwrap().to_string();
     assert!(phone_token.starts_with("sc_"));
-    assert_eq!(ana.post("/api/tokens", json!({"kind": "client", "name": "x", "person": "owner"})).await.0, StatusCode::FORBIDDEN);
-    assert_eq!(ana.post("/api/tokens", json!({"kind": "node", "name": "ana-mac", "person": "ana"})).await.0, StatusCode::FORBIDDEN);
-    assert_eq!(ana.post("/api/tokens", json!({"kind": "client", "name": "ana-phone", "person": "ana"})).await.0, StatusCode::CONFLICT);
+    assert_eq!(
+        ana.post("/api/tokens", json!({"kind": "client", "name": "x", "person": "owner"})).await.0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        ana.post("/api/tokens", json!({"kind": "node", "name": "ana-mac", "person": "ana"})).await.0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        ana.post("/api/tokens", json!({"kind": "client", "name": "ana-phone", "person": "ana"})).await.0,
+        StatusCode::CONFLICT
+    );
     // She sees herself and her own tokens; the owner sees everyone's, the files' lines as such.
     let (_, hers) = ana.get("/api/people").await;
     assert_eq!(hers["people"].as_array().unwrap().len(), 1);
     assert!(hers["tokens"].as_array().unwrap().iter().all(|t| t["person"] == "ana"));
     let (_, all) = owner.get("/api/people").await;
     let listed = |name: &str| all["tokens"].as_array().unwrap().iter().find(|t| t["name"] == name).cloned().unwrap();
-    assert_eq!((listed("test-client")["bootstrap"].as_bool(), listed("ana-phone")["bootstrap"].as_bool()), (Some(true), Some(false)));
+    assert_eq!(
+        (listed("test-client")["bootstrap"].as_bool(), listed("ana-phone")["bootstrap"].as_bool()),
+        (Some(true), Some(false))
+    );
     assert!(!all.to_string().contains(&phone_token));
 
     // Her token calls as her, and holds a watch open.
@@ -422,19 +443,27 @@ async fn people_onboarded_hold_their_own_tokens_and_offboarding_takes_everything
     assert_eq!(status, StatusCode::OK, "{rotated}");
     let new_mac = rotated["token"].as_str().unwrap();
     assert_eq!(hub.node_tokens.name_for(&format!("Bearer {}", mac["token"].as_str().unwrap())), None);
-    assert_eq!(hub.node_tokens.holder(&format!("Bearer {new_mac}")).map(|h| (h.name, h.person)), Some(("ana-mac".into(), "ana".into())));
+    assert_eq!(
+        hub.node_tokens.holder(&format!("Bearer {new_mac}")).map(|h| (h.name, h.person)),
+        Some(("ana-mac".into(), "ana".into()))
+    );
     // A token file's line, revoked from the page, stops.
-    let file_node = all["tokens"].as_array().unwrap().iter().find(|t| t["name"] == "other-node").unwrap()["id"].as_str().unwrap().to_string();
+    let file_node = all["tokens"].as_array().unwrap().iter().find(|t| t["name"] == "other-node").unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
     assert_eq!(owner.post(&format!("/api/tokens/{file_node}/revoke"), json!({})).await.0, StatusCode::OK);
     assert_eq!(hub.node_tokens.name_for("Bearer t-node-2"), None);
 
     // Claude accounts: kept sealed under the key, relayed, and stopped.
-    let (status, added) = owner.post("/api/claude", json!({"name": "team", "token": "sk-ant-oat01-team", "person": "ana"})).await;
+    let (status, added) =
+        owner.post("/api/claude", json!({"name": "team", "token": "sk-ant-oat01-team", "person": "ana"})).await;
     assert_eq!(status, StatusCode::OK, "{added}");
     owner.post("/api/claude", json!({"name": "kept", "token": "sk-ant-oat01-kept", "person": "owner"})).await;
     assert_eq!(hub.claude_tokens.get("team").as_deref(), Some("sk-ant-oat01-team"));
     let file = sqlx::SqlitePool::connect(&format!("sqlite://{}", dir.path().join("hub.db").display())).await.unwrap();
-    let sealed: Vec<u8> = sqlx::query_scalar("SELECT sealed FROM claude_secrets WHERE name = 'team'").fetch_one(&file).await.unwrap();
+    let sealed: Vec<u8> =
+        sqlx::query_scalar("SELECT sealed FROM claude_secrets WHERE name = 'team'").fetch_one(&file).await.unwrap();
     assert!(!sealed.windows(6).any(|w| w == b"sk-ant"));
 
     // Ana offboarded: her watch closes, her token fails, her sign-in ends, her account stops.
@@ -464,7 +493,10 @@ async fn people_onboarded_hold_their_own_tokens_and_offboarding_takes_everything
     use saarthi_hub::people::{Kind, SecretsKey, load_claude, load_tokens};
     let nodes = Tokens::parse(common::TOKENS).unwrap();
     load_tokens(&hub.db, Kind::Node, &nodes, &hub.authz).await.unwrap();
-    assert_eq!((nodes.name_for("Bearer t-node-2"), nodes.name_for("Bearer t-node").as_deref()), (None, Some("test-node")));
+    assert_eq!(
+        (nodes.name_for("Bearer t-node-2"), nodes.name_for("Bearer t-node").as_deref()),
+        (None, Some("test-node"))
+    );
     assert_eq!(nodes.name_for(&format!("Bearer {new_mac}")), None);
     let claude = ClaudeTokens::parse("").unwrap();
     load_claude(&hub.db, &claude, Some(&SecretsKey::parse(KEY).unwrap()), &hub.authz).await.unwrap();
@@ -490,7 +522,12 @@ async fn policies_are_checked_tried_and_saved_from_the_page_and_apply_to_clients
     assert!(p["entities"]["Client"].as_array().unwrap().iter().any(|c| c == "test-client"));
 
     // A draft that does not fit the schema is said so; one that does, fits.
-    let (_, bad) = owner.post("/api/policies/check", json!({"id": "bad", "text": "permit (principal, action, resource) when { resource.nope };"})).await;
+    let (_, bad) = owner
+        .post(
+            "/api/policies/check",
+            json!({"id": "bad", "text": "permit (principal, action, resource) when { resource.nope };"}),
+        )
+        .await;
     assert_eq!(bad["fits"], false);
     assert!(bad["error"].as_str().unwrap().contains("policy bad"));
     let forbid = r#"@id("no-policy-changes") forbid (principal == Saarthi::Client::"test-client", action == Saarthi::Action::"ManagePolicies", resource);"#;
@@ -498,9 +535,7 @@ async fn policies_are_checked_tried_and_saved_from_the_page_and_apply_to_clients
     assert_eq!(fits["fits"], true);
 
     // Tried: allowed now by the bootstrap's admin policy, refused with the draft by it.
-    let ask = |draft: Value| {
-        json!({"principal": {"type": "Client", "id": "test-client"}, "action": "ManagePolicies", "resource": {"type": "Hub", "id": "hub"}, "draft": draft})
-    };
+    let ask = |draft: Value| json!({"principal": {"type": "Client", "id": "test-client"}, "action": "ManagePolicies", "resource": {"type": "Hub", "id": "hub"}, "draft": draft});
     let (status, tried) = owner.post("/api/policies/try", ask(json!({"id": "lock", "text": forbid}))).await;
     assert_eq!(status, StatusCode::OK, "{tried}");
     assert_eq!(tried["now"]["allowed"], true);
@@ -521,7 +556,17 @@ async fn policies_are_checked_tried_and_saved_from_the_page_and_apply_to_clients
     let (_, p) = owner.get("/api/policies").await;
     let lock = p["stored"].as_array().unwrap().iter().find(|s| s["id"] == "lock").unwrap().clone();
     assert_eq!(lock["updated_by"], "Saarthi::Person::\"owner\"");
-    assert_eq!(owner.call(reqwest::Method::PUT, "/api/policies/bad", Some(json!({"text": "permit (principal, action, resource) when { resource.nope };"}))).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        owner
+            .call(
+                reqwest::Method::PUT,
+                "/api/policies/bad",
+                Some(json!({"text": "permit (principal, action, resource) when { resource.nope };"}))
+            )
+            .await
+            .0,
+        StatusCode::BAD_REQUEST
+    );
     assert_eq!(owner.call(reqwest::Method::DELETE, "/api/policies/lock", None).await.0, StatusCode::OK);
     c.set_policy(req(SetPolicyRequest { id: "harmless".into(), text: "".into() })).await.unwrap();
     assert_eq!(owner.call(reqwest::Method::DELETE, "/api/policies/lock", None).await.0, StatusCode::NOT_FOUND);
@@ -532,5 +577,8 @@ async fn policies_are_checked_tried_and_saved_from_the_page_and_apply_to_clients
     enrol_with(&mut ana, made["link"].as_str().unwrap(), &origin).await;
     assert_eq!(ana.get("/api/policies").await.0, StatusCode::FORBIDDEN);
     assert_eq!(ana.post("/api/policies/try", ask(Value::Null)).await.0, StatusCode::FORBIDDEN);
-    assert_eq!(ana.call(reqwest::Method::PUT, "/api/policies/x", Some(json!({"text": ""}))).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(
+        ana.call(reqwest::Method::PUT, "/api/policies/x", Some(json!({"text": ""}))).await.0,
+        StatusCode::FORBIDDEN
+    );
 }

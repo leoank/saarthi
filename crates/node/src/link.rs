@@ -1,10 +1,10 @@
 //! The hub link: one outbound `Link` stream, reconnected with backoff. Events stay in a
-//! buffer until the hub acks them, so a hub restart or an outage loses nothing; on every
+//! buffer until the hub acks them, on disk too, so a restart of either or an outage loses nothing; on every
 //! (re)connect the node registers with its current sessions and resends what the hub has not
 //! stored. Sessions, pending requests and health are not buffered: the registration carries
 //! the sessions and the requests still held, and health samples taken while disconnected are
-//! dropped. Commands from the hub are acted on here, one at a time beside the stream, and
-//! answered with a `CommandResult`.
+//! dropped. Commands from the hub are acted on here, beside the stream (`commands.rs`), and
+//! answered with a `CommandResult`, sent again when the link broke at about that time.
 
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -12,32 +12,42 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
-use saarthi_proto::event::v1::Event;
-use saarthi_proto::node::v1::node_service_client::NodeServiceClient;
-use saarthi_proto::node::v1::{
-    Command, CommandResult, NodeMessage, Register, command, hub_message, node_message::Body,
+use saarthi_harness::Origin;
+use saarthi_proto::event::v1::PendingKind;
+use saarthi_proto::node::v2::node_service_client::NodeServiceClient;
+use saarthi_proto::node::v2::{
+    Arrival, Command, CommandResult, NodeMessage, ReadMemory, Register, Resume, command, hub_message,
+    node_message::Body,
 };
 use tokio::sync::mpsc;
+use tokio::time::Instant;
 use tokio_stream::wrappers::ReceiverStream;
-use tonic::Request;
 use tonic::transport::{Channel, Endpoint};
 
+use crate::commands::Commands;
+use crate::control::Controls;
+use crate::hub_client::HubClient;
+use crate::ids::Ids;
 use crate::pending::Pending;
-use crate::prompt;
 use crate::sessions::Sessions;
 use crate::spawner::Spawner;
-use crate::wrapper::{ToWrapper, Wrappers};
+use crate::unacked::Unacked;
+use crate::wrapper::{TURN_WAIT, Wrappers};
 
 const MIN_BACKOFF: Duration = Duration::from_secs(1);
 const MAX_BACKOFF: Duration = Duration::from_secs(30);
 
+/// How long a command's answer is kept to be sent again on a new link: about what it takes to
+/// notice that the old one is dead and to be back.
+const ANSWER_KEPT: Duration = Duration::from_secs(60);
+
 pub struct Config {
-    /// The hub's node service, `http://host:port`, and how it is reached.
-    pub hub: HubAddr,
-    pub token: String,
+    pub hub: Arc<HubClient>,
     pub name: String,
     /// Unacked events kept at most; the oldest are dropped beyond it.
     pub buffer_cap: usize,
+    /// Where they are kept over a restart too; `None` for not at all.
+    pub unacked: Option<std::path::PathBuf>,
     /// Whether clients may open a shell on this node (`--terminal`, ADR-0054), and which:
     /// None for no terminal, an empty string for the owner's login shell, else that program.
     pub terminal: Option<String>,
@@ -62,39 +72,28 @@ pub struct Parts {
     pub uploads: std::path::PathBuf,
 }
 
+impl Parts {
+    fn controls(&self) -> Controls {
+        Controls { sessions: self.sessions.clone(), spawner: self.spawner.clone(), wrappers: self.wrappers.clone() }
+    }
+}
+
 /// Runs until the outbox closes, which happens only when the node shuts down.
 pub async fn run(cfg: Config, mut rx: mpsc::Receiver<NodeMessage>, parts: Parts) {
-    // Sessions under the hub's tokens reach the Claude API through it (ADR-0051).
-    let api = crate::claude_api::HubApi::new(cfg.hub.clone(), cfg.token.clone());
-    parts.spawner.set_hub_api(api.clone());
-    // The hub's commands run one at a time, in the order they came, on a task of their own:
-    // the link alone empties the outbox, so waiting for a command there stopped the node's
-    // events, and for good when the command had something to send and the outbox was full. The
-    // answer follows what the command itself sent. Kept across connections, so a command
-    // taken is carried out though the link drops; dropped, and so stopped, with this function.
+    // The hub's commands run on tasks of their own: the link alone empties the outbox, so waiting
+    // for a command there stopped the node's events, and for good when the command had something
+    // to send and the outbox was full. Kept across connections, so a command taken is carried out
+    // though the link drops.
     let parts = Arc::new(parts);
-    let (commands, mut taken) = mpsc::unbounded_channel::<Command>();
-    let mut worker = tokio::task::JoinSet::new();
-    worker.spawn({
-        let parts = parts.clone();
-        let holder = cfg.terminal.is_some().then(|| cfg.shells.clone());
-        async move {
-            while let Some(cmd) = taken.recv().await {
-                let result = act(&cmd, &parts, holder.as_deref()).await;
-                parts.sessions.command_result(result).await;
-            }
-        }
-    });
-    let mut buffer = Buffer {
-        events: VecDeque::new(),
-        cap: cfg.buffer_cap,
-        dropped: 0,
-    };
+    let holder = cfg.terminal.is_some().then(|| cfg.shells.clone());
+    let mut commands = Commands::new(parts.clone(), holder);
+    let (log, unacked) = Unacked::open(cfg.unacked.as_ref());
+    let mut buffer = Buffer { events: unacked.into(), log, answers: VecDeque::new(), cap: cfg.buffer_cap, dropped: 0 };
     let mut backoff = MIN_BACKOFF;
     // Down until `stream` has registered.
     parts.pending.linked(false);
     loop {
-        match stream(&cfg, &mut rx, &parts, &commands, &api, &mut buffer, &mut backoff).await {
+        match stream(&cfg, &mut rx, &parts, &mut commands, &mut buffer, &mut backoff).await {
             Ok(()) => return,
             Err(e) => {
                 parts.pending.linked(false);
@@ -118,34 +117,50 @@ pub async fn run(cfg: Config, mut rx: mpsc::Receiver<NodeMessage>, parts: Parts)
 }
 
 struct Buffer {
-    events: VecDeque<Event>,
+    events: VecDeque<Arrival>,
+    log: Unacked,
+    /// The answers of the last [`ANSWER_KEPT`], with when each was made: one made or on its way
+    /// when the link broke would be lost, and its command told to have failed. The hub passes
+    /// over one that nobody waits for.
+    answers: VecDeque<(Instant, NodeMessage)>,
     cap: usize,
     dropped: u64,
 }
 
 impl Buffer {
-    /// Keeps an event until it is acked; returns it as a message to send now. Other messages
-    /// pass through unbuffered.
+    /// Keeps an event until it is acked, and a command's answer for a while; returns it as a
+    /// message to send now. Other messages pass through unbuffered.
     fn keep(&mut self, msg: NodeMessage) -> NodeMessage {
+        if let Some(Body::CommandResult(_)) = &msg.body {
+            self.forget_old_answers();
+            self.answers.push_back((Instant::now(), msg.clone()));
+        }
         if let Some(Body::Event(e)) = &msg.body {
             if self.events.len() == self.cap {
                 self.events.pop_front();
                 self.dropped += 1;
                 if self.dropped.is_power_of_two() {
-                    tracing::warn!(
-                        dropped = self.dropped,
-                        "event buffer full, dropping the oldest"
-                    );
+                    tracing::warn!(dropped = self.dropped, "event buffer full, dropping the oldest");
                 }
             }
             self.events.push_back(e.clone());
+            self.log.add(e, self.events.iter());
         }
         msg
+    }
+
+    fn forget_old_answers(&mut self) {
+        while self.answers.front().is_some_and(|(made, _)| made.elapsed() > ANSWER_KEPT) {
+            self.answers.pop_front();
+        }
     }
 
     fn ack(&mut self, seq: u64) {
         while self.events.front().is_some_and(|e| e.seq <= seq) {
             self.events.pop_front();
+        }
+        if self.events.is_empty() {
+            self.log.clear();
         }
     }
 }
@@ -157,9 +172,9 @@ impl Buffer {
 #[derive(Clone)]
 pub struct HubAddr {
     url: String,
-    /// `Some` when the hub is reached through a tailnet; the identity arrives when it has joined.
+    /// `Some` when the hub is reached through a tailnet; the identity is there while it is on it.
     #[cfg(feature = "tailnet")]
-    tailnet: Option<Arc<std::sync::OnceLock<Arc<saarthi_tailnet::Tailnet>>>>,
+    tailnet: Option<Arc<std::sync::RwLock<Option<Arc<saarthi_tailnet::Tailnet>>>>>,
 }
 
 impl HubAddr {
@@ -183,7 +198,15 @@ impl HubAddr {
     #[cfg(feature = "tailnet")]
     pub fn tailnet_up(&self, tailnet: Arc<saarthi_tailnet::Tailnet>) {
         if let Some(slot) = &self.tailnet {
-            let _ = slot.set(tailnet);
+            *slot.write().unwrap() = Some(tailnet);
+        }
+    }
+
+    /// The node's tailnet identity has left: until another is up, connecting fails.
+    #[cfg(feature = "tailnet")]
+    pub fn tailnet_down(&self) {
+        if let Some(slot) = &self.tailnet {
+            *slot.write().unwrap() = None;
         }
     }
 
@@ -209,7 +232,8 @@ impl HubAddr {
             .keep_alive_while_idle(true);
         #[cfg(feature = "tailnet")]
         if let Some(slot) = &self.tailnet {
-            let Some(tailnet) = slot.get() else {
+            let tailnet = slot.read().unwrap().clone();
+            let Some(tailnet) = tailnet else {
                 bail!("not on the tailnet yet");
             };
             return endpoint
@@ -217,10 +241,7 @@ impl HubAddr {
                 .await
                 .with_context(|| format!("connecting to {hub} over tailnet {}", tailnet.name()));
         }
-        endpoint
-            .connect()
-            .await
-            .with_context(|| format!("connecting to {hub}"))
+        endpoint.connect().await.with_context(|| format!("connecting to {hub}"))
     }
 }
 
@@ -230,75 +251,46 @@ impl From<String> for HubAddr {
     }
 }
 
-/// Asks the hub for the Claude token a session started at this machine's terminal runs
-/// under (ADR-0046): `name`, or the node's default without one, with the account's default
-/// model (ADR-0079). No token is the node's own login. The error is the hub's or the
-/// network's, for the person at the terminal.
-pub async fn claude_token(
-    hub: &HubAddr,
-    token: &str,
-    name: Option<String>,
-) -> Result<saarthi_proto::node::v1::ClaudeTokenReply, String> {
-    let channel = hub.dial().await.map_err(|e| format!("{e:#}"))?;
-    let mut client = NodeServiceClient::new(channel);
-    let mut request = Request::new(saarthi_proto::node::v1::ClaudeTokenRequest { name });
-    let bearer = format!("Bearer {token}")
-        .parse()
-        .map_err(|_| "the node token is not valid in a header".to_string())?;
-    request.metadata_mut().insert("authorization", bearer);
-    match client.claude_token(request).await {
-        Ok(reply) => Ok(reply.into_inner()),
-        Err(status) => Err(status.message().to_string()),
-    }
-}
-
 /// One connection: register, resend what the hub lacks, then stream live until it breaks.
 /// Ok means the outbox closed.
 async fn stream(
     cfg: &Config,
     rx: &mut mpsc::Receiver<NodeMessage>,
     parts: &Parts,
-    commands: &mpsc::UnboundedSender<Command>,
-    api: &Arc<crate::claude_api::HubApi>,
+    commands: &mut Commands,
     buffer: &mut Buffer,
     backoff: &mut Duration,
 ) -> Result<()> {
-    let mut client = NodeServiceClient::new(cfg.hub.dial().await?);
+    let mut client = NodeServiceClient::new(cfg.hub.addr.dial().await?);
     let (tx, outbound) = mpsc::channel(256);
+    let outbox = parts.sessions.outbox().clone();
+    let (mut sessions, mut pending) = (parts.sessions.snapshot().await, parts.pending.snapshot().await);
+    sessions.iter_mut().for_each(|s| s.id = outbox.ids().id(&s.harness_session));
+    pending.iter_mut().for_each(|p| p.session_id = outbox.ids().id(&p.session_id));
     let register = Register {
         name: cfg.name.clone(),
         version: env!("CARGO_PKG_VERSION").to_string(),
-        sessions: parts.sessions.snapshot().await,
-        pending: parts.pending.snapshot().await,
+        sessions,
+        pending,
         spawn_roots: parts.spawner.roots(),
         profiles: parts.spawner.launch_profiles(),
         services: parts.services.names(),
         terminal: cfg.terminal.is_some(),
+        harnesses: parts.sessions.harnesses(),
     };
-    tx.send(NodeMessage {
-        body: Some(Body::Register(register)),
-    })
-    .await?;
-    let mut request = Request::new(ReceiverStream::new(outbound));
-    let bearer = format!("Bearer {}", cfg.token)
-        .parse()
-        .context("token is not valid in a header")?;
-    request.metadata_mut().insert("authorization", bearer);
-    let mut inbound = client
-        .link(request)
-        .await
-        .context("opening the link")?
-        .into_inner();
+    tx.send(NodeMessage { body: Some(Body::Register(register)) }).await?;
+    let request = cfg.hub.authed(ReceiverStream::new(outbound)).map_err(|e| anyhow!(e))?;
+    let mut inbound = client.link(request).await.context("opening the link")?.into_inner();
 
-    let Some(hub_message::Body::Registered(registered)) =
-        inbound.message().await?.and_then(|m| m.body)
-    else {
+    let Some(hub_message::Body::Registered(registered)) = inbound.message().await?.and_then(|m| m.body) else {
         bail!("the hub did not answer the registration");
     };
     buffer.ack(registered.last_seq);
+    for name in &registered.names {
+        outbox.ids().bind(&name.harness_session, &name.id);
+    }
     // How far the hub has each transcript (item 20): nothing at all of this node, a new or
     // emptied hub, means every line goes again.
-    let outbox = parts.sessions.outbox().clone();
     if registered.last_seq == 0 {
         outbox.forget_all();
     } else {
@@ -312,23 +304,19 @@ async fn stream(
     // What is to go to the hub, in order: the buffer's events first, then whatever the
     // outbox brings. It is sent while the hub's acks are read: a node that resent a large
     // buffer before reading any let the acks pile up until the link broke, every time.
-    let mut queue: VecDeque<NodeMessage> = buffer
-        .events
-        .iter()
-        .map(|e| NodeMessage {
-            body: Some(Body::Event(e.clone())),
-        })
-        .collect();
+    let mut queue: VecDeque<NodeMessage> =
+        buffer.events.iter().map(|e| NodeMessage { body: Some(Body::Event(e.clone())) }).collect();
     // Everything but events goes ahead of them: a command's answer, a session's state, a
     // request waiting on the person. Behind a backlog of transcript lines (55,850 after an
     // upgrade) an account switch's answer came after the hub had stopped waiting for it.
-    let mut urgent: VecDeque<NodeMessage> = VecDeque::new();
+    buffer.forget_old_answers();
+    let mut urgent: VecDeque<NodeMessage> = buffer.answers.iter().map(|(_, msg)| msg.clone()).collect();
     loop {
         tokio::select! {
             permit = tx.reserve(), if !urgent.is_empty() || !queue.is_empty() => {
                 let permit = permit.map_err(|_| anyhow!("the link closed"))?;
                 let next = urgent.pop_front().or_else(|| queue.pop_front()).expect("not empty");
-                permit.send(next);
+                permit.send(named(next, outbox.ids()));
             }
             msg = rx.recv() => {
                 let Some(msg) = msg else {
@@ -358,9 +346,9 @@ async fn stream(
                         if let Err(e) = &outcome {
                             tracing::info!(id = %cmd.id, error = %e, "usage probe failed");
                         }
-                        let (ok, probe_json, error) = match outcome {
-                            Ok(json) => (true, json, String::new()),
-                            Err(e) => (false, String::new(), e),
+                        let (ok, windows, error) = match outcome {
+                            Ok(windows) => (true, Some(windows), String::new()),
+                            Err(e) => (false, None, e),
                         };
                         sessions
                             .command_result(CommandResult {
@@ -368,7 +356,7 @@ async fn stream(
                                 ok,
                                 error,
                                 note: String::new(),
-                                probe_json,
+                                windows,
                                 gone: false,
                                 queued: false,
                                 session_id: String::new(),
@@ -381,21 +369,20 @@ async fn stream(
                             .await;
                     });
                 }
-                Some(hub_message::Body::Command(cmd)) => {
-                    commands.send(cmd).expect("the commands' task runs as long as the link");
-                }
+                Some(hub_message::Body::Command(cmd)) => commands.take(own(cmd, outbox.ids())),
+                Some(hub_message::Body::SessionName(name)) => outbox.ids().bind(&name.harness_session, &name.id),
                 // A client's request to a local service: answered over a stream of its own,
                 // so the link keeps flowing (ADR-0052).
                 Some(hub_message::Body::OpenService(open)) => {
-                    tokio::spawn(crate::services::open(parts.services.clone(), api.clone(), open));
+                    tokio::spawn(crate::services::open(parts.services.clone(), cfg.hub.clone(), open));
                 }
                 // A client's shell, on a stream of its own (ADR-0054).
                 Some(hub_message::Body::OpenTerminal(open)) => {
-                    tokio::spawn(crate::terminal::open(api.clone(), open, cfg.terminal.clone(), cfg.shells.clone()));
+                    tokio::spawn(crate::terminal::open(cfg.hub.clone(), open, cfg.terminal.clone(), cfg.shells.clone()));
                 }
                 // A client's command, as `ssh host command` runs one (ADR-0084).
                 Some(hub_message::Body::OpenExec(open)) => {
-                    tokio::spawn(crate::exec::open(api.clone(), open, cfg.terminal.is_some()));
+                    tokio::spawn(crate::exec::open(cfg.hub.clone(), open, cfg.terminal.is_some()));
                 }
                 Some(hub_message::Body::Registered(_)) => bail!("registered twice on one stream"),
                 None => bail!("the hub closed the link"),
@@ -404,9 +391,40 @@ async fn stream(
     }
 }
 
+/// A message with its session called as the hub does. Done as it is sent and not before: an event
+/// kept from before the hub said what a session is called goes under that name.
+fn named(mut msg: NodeMessage, ids: &Ids) -> NodeMessage {
+    match &mut msg.body {
+        Some(Body::Session(s)) => s.id = ids.id(&s.harness_session),
+        Some(Body::Event(Arrival { event: Some(e), .. })) => e.session = ids.id(&e.session),
+        Some(Body::Pending(p)) => p.session_id = ids.id(&p.session_id),
+        Some(Body::CommandResult(r)) if !r.session_id.is_empty() => r.session_id = ids.id(&r.session_id),
+        _ => {}
+    }
+    msg
+}
+
+/// A command with its session called as its harness does. One that is to start gets such an id here; a
+/// session this node does not know keeps the hub's, and the command says that there is none.
+fn own(mut cmd: Command, ids: &Ids) -> Command {
+    use command::Action;
+    match &cmd.action {
+        Some(Action::Spawn(_) | Action::Fork(_)) => ids.bind(&uuid::Uuid::new_v4().to_string(), &cmd.session_id),
+        Some(
+            Action::Resume(Resume { harness_session, .. }) | Action::ReadMemory(ReadMemory { harness_session, .. }),
+        ) if !harness_session.is_empty() => ids.bind(harness_session, &cmd.session_id),
+        _ => {}
+    }
+    if let Some(own) = ids.own(&cmd.session_id) {
+        cmd.session_id = own;
+    }
+    cmd
+}
+
 /// Carries out one command from the hub. Ok carries a note for the person, if any. `holder`
 /// is the shell holder's socket when the node offers a terminal (ADR-0078).
-async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path::Path>) -> CommandResult {
+/// What waits before it begins, and is not cut once it has, begins by `by` or not at all.
+pub(crate) async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path::Path>, by: Instant) -> CommandResult {
     let mut gone = false;
     let mut shells = Vec::new();
     let mut queued = false;
@@ -414,150 +432,75 @@ async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path::Path>) -> 
     let mut output = (String::new(), false);
     let mut memory = Vec::new();
     let mut last_line_id = String::new();
-    let Parts {
-        sessions,
-        pending,
-        wrappers,
-        spawner,
-        keep_awake,
-        queue,
-        ..
-    } = parts;
+    let Parts { sessions, pending, wrappers, spawner, keep_awake, queue, .. } = parts;
+    let controls = parts.controls();
     let id = &cmd.session_id;
     let outcome = match &cmd.action {
         Some(command::Action::Resolve(r)) => pending.resolve(r).await.map(|()| String::new()),
-        // A question the node still holds is answered through its hook; one whose hold ended
-        // waits in Claude Code's dialog, answered by keys at a wrapped terminal (item 27).
-        Some(command::Action::AnswerQuestion(a)) => answer_question(sessions, pending, wrappers, id, a).await,
+        // A question the node still holds is answered through what opened it; one whose hold ended
+        // waits in the harness's own dialog (item 27).
+        Some(command::Action::AnswerQuestion(a)) => answer_question(&controls, pending, id, a, by).await,
         Some(command::Action::Prompt(p)) => match with_photos(sessions, spawner, &parts.uploads, id, p).await {
             Err(e) => Err(e),
-            Ok(text) if p.queue && sessions.busy(id).await => {
+            Ok(text) if p.queue && (sessions.busy(id).await || wrappers.dialog(id).await.is_some()) => {
                 queue.push(id, &text).await;
                 queued = true;
                 Ok(String::new())
             }
-            Ok(text) => deliver(sessions, spawner, wrappers, id, &text).await,
+            Ok(text) => controls.of(id, by).await.prompt(&text).await,
         },
-        Some(command::Action::SetModel(m)) if !valid_model(&m.model) || !valid_effort(&m.effort) => {
+        Some(command::Action::SetModel(m)) if !sessions.harness_of(id).await.accepts(&m.model, &m.effort) => {
             Err(format!("not a model or effort Claude Code takes: {:?} {:?}", m.model, m.effort))
         }
-        Some(command::Action::SetModel(m)) if sessions.is_spawned(id).await => {
-            spawner.set_model(id, &m.model, &m.effort).await.map(|()| String::new())
-        }
-        // Typed at the terminal, as the person would (ADR-0027, ADR-0093).
-        Some(command::Action::SetModel(m)) if sessions.is_wrapped(id).await => {
-            let settings = sessions.claude_dir().join("settings.json");
-            type_switch(wrappers.clone(), settings, id.clone(), m.model.clone(), m.effort.clone()).await
-        }
-        Some(command::Action::SetModel(_)) => {
-            Err("the session was started outside saarthi run, so its model can only be changed at its terminal".into())
-        }
+        Some(command::Action::SetModel(m)) => controls.of(id, by).await.set_model(&m.model, &m.effort).await,
         Some(command::Action::ReadMemory(m)) => {
-            memory = spawner.read_memory(&m.cwd);
-            last_line_id = spawner.last_line_id(id, &m.cwd);
+            (memory, last_line_id) = spawner.for_a_fork(id, &m.cwd).await;
             Ok(String::new())
         }
         Some(command::Action::Fork(f)) => spawner.fork(id, f).await,
         Some(command::Action::SwitchAccount(a)) if a.claude_token.is_empty() => {
             Err("name one of the hub's Claude tokens to move the session to".into())
         }
-        Some(command::Action::SwitchAccount(a)) if sessions.is_spawned(id).await => {
-            spawner.switch_account(id, &a.claude_token).await.map(|()| String::new())
-        }
-        Some(command::Action::SwitchAccount(a)) if sessions.is_wrapped(id).await => {
-            wrappers.switch_account(id, &a.claude_token).await.map(|()| String::new())
-        }
-        Some(command::Action::SwitchAccount(_)) => {
-            Err("the session was started outside saarthi, under the machine's own login, so its account cannot be switched".into())
-        }
-        Some(command::Action::SetPermissionMode(m)) if !MODES.contains(&m.mode.as_str()) => {
+        Some(command::Action::SwitchAccount(a)) => controls.of(id, by).await.switch_account(&a.claude_token).await,
+        Some(command::Action::SetPermissionMode(m))
+            if !sessions.harness_of(id).await.caps(Origin::Spawned).modes.contains(&m.mode) =>
+        {
             Err(format!("not a permission mode Claude Code takes: {:?}", m.mode))
         }
-        Some(command::Action::SetPermissionMode(m)) if sessions.is_spawned(id).await => {
-            spawner.set_permission_mode(id, &m.mode).await.map(|()| String::new())
-        }
-        // Shift+Tab at the terminal, as the person would, until the cycle reaches the mode
-        // (EXP-20261209-m72qhj); the next hook says where it landed.
-        Some(command::Action::SetPermissionMode(m)) if sessions.is_wrapped(id).await => {
-            let now = sessions.permission_mode(id).await;
-            match presses(&now, &m.mode) {
-                Ok(0) => Ok(String::new()),
-                Ok(times) => wrappers
-                    .command(id, ToWrapper::Keys { keys: SHIFT_TAB.into(), times })
-                    .await
-                    .map(|()| "switching at its terminal: its next prompt confirms the mode".into()),
-                Err(e) => Err(e),
-            }
-        }
-        Some(command::Action::SetPermissionMode(_)) => {
-            Err("the session was started outside saarthi run, so its mode can only be changed at its terminal".into())
-        }
+        Some(command::Action::SetPermissionMode(m)) => controls.of(id, by).await.set_mode(&m.mode).await,
         Some(command::Action::TaskOutput(t)) if !crate::tasks::valid_id(&t.task_id) => {
             Err(format!("not a background shell's id: {:?}", t.task_id))
         }
         Some(command::Action::StopTask(t)) if !crate::tasks::valid_id(&t.task_id) => {
             Err(format!("not a background shell's id: {:?}", t.task_id))
         }
-        // The SDK's request for a spawned session, else the file its transcript names
-        // (EXP-20261209-m72qv9).
-        Some(command::Action::TaskOutput(t)) => {
-            let mut got = Err("no output of that background shell is known".to_string());
-            if sessions.is_spawned(id).await {
-                got = spawner.task_output(id, &t.task_id).await;
-            }
-            if got.is_err()
-                && let Some(path) = sessions.task_output_file(id, &t.task_id).await
-            {
-                got = crate::tasks::read_tail(&path);
-            }
-            got.map(|o| {
-                output = o;
-                String::new()
-            })
-        }
-        Some(command::Action::StopTask(t)) if sessions.is_spawned(id).await => {
-            spawner.stop_task(id, &t.task_id).await.map(|()| String::new())
-        }
-        // No request stops one at a terminal: Claude is asked to, with its TaskStop tool.
-        Some(command::Action::StopTask(t)) => {
-            let text = format!("Stop the background shell {} with TaskStop, and do nothing else.", t.task_id);
-            deliver(sessions, spawner, wrappers, id, &text).await.map(|note| {
-                if note.is_empty() { "asked Claude to stop it: its next turn does".to_string() } else { note }
-            })
-        }
+        Some(command::Action::TaskOutput(t)) => controls.of(id, by).await.task_output(&t.task_id).await.map(|o| {
+            output = o;
+            String::new()
+        }),
+        Some(command::Action::StopTask(t)) => controls.of(id, by).await.stop_task(&t.task_id).await,
         Some(command::Action::Unqueue(u)) => match queue.take(id, &u.queued_id).await {
-            Some(text) if u.send => deliver(sessions, spawner, wrappers, id, &text).await,
+            Some(q) if u.send => {
+                let sent = tokio::time::timeout_at(by, async { controls.of(id, by).await.prompt(&q.text).await }).await;
+                let sent = sent.unwrap_or_else(|_| Err("it could not be sent in time, and is still queued".into()));
+                if sent.is_err() {
+                    queue.unshift(id, q).await;
+                }
+                sent
+            }
             Some(_) => Ok(String::new()),
             None => Ok("it was no longer queued".into()),
         },
-        Some(command::Action::Interrupt(i)) if sessions.is_spawned(id).await => spawner
-            .interrupt(id, i.then_prompt.as_deref())
-            .await
-            .map(|()| String::new()),
-        Some(command::Action::Interrupt(i)) => {
-            let interrupt = ToWrapper::Interrupt {
-                then_prompt: i.then_prompt.clone(),
-            };
-            wrappers
-                .command(&cmd.session_id, interrupt)
-                .await
-                .map(|()| String::new())
-        }
-        Some(command::Action::Kill(_)) if sessions.is_spawned(id).await => {
-            spawner.kill(id).await.map(|()| String::new())
-        }
-        Some(command::Action::Kill(_)) if sessions.is_wrapped(id).await => wrappers
-            .command(id, ToWrapper::Kill)
-            .await
-            .map(|()| String::new()),
+        Some(command::Action::Interrupt(i)) => controls.of(id, by).await.interrupt(i.then_prompt.as_deref()).await,
         // Nothing of it runs here: the node restarted since, or it was never this node's.
         Some(command::Action::Kill(_)) if sessions.pid(id).await.is_none() => {
             gone = true;
             Ok("it was not running on this node any more; it is marked ended".into())
         }
-        Some(command::Action::Kill(_)) => terminate(sessions, id).await,
+        Some(command::Action::Kill(_)) => controls.of(id, by).await.kill().await,
         Some(command::Action::Spawn(s)) => spawner
             .spawn(
+                &s.harness,
                 id,
                 &s.cwd,
                 &s.prompt,
@@ -570,7 +513,7 @@ async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path::Path>) -> 
             .await
             .map(|()| String::new()),
         Some(command::Action::Resume(r)) => spawner
-            .resume(id, &r.cwd, &r.prompt, &r.model, r.claude_token.as_ref(), &r.profile, &r.last_line_id)
+            .resume(&r.harness, id, &r.cwd, &r.prompt, &r.model, r.claude_token.as_ref(), &r.profile, &r.last_line_id)
             .await
             .map(|fork| match fork {
                 Some(fork) => {
@@ -624,7 +567,7 @@ async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path::Path>) -> 
         ok,
         error,
         note,
-        probe_json: String::new(),
+        windows: None,
         gone,
         queued,
         session_id: forked,
@@ -636,55 +579,15 @@ async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path::Path>) -> 
     }
 }
 
-/// Kills a bare session: SIGTERM to the pid the registry gave.
-async fn terminate(sessions: &Sessions, id: &str) -> Result<String, String> {
-    let Some(pid) = sessions.pid(id).await else {
-        return Err("no running process of this session is known".into());
-    };
-    if sessions.session_for_pid(pid).await.as_deref() != Some(id) {
-        return Err("the session has ended".into());
-    }
-    let pid = libc::pid_t::try_from(pid).map_err(|_| "bad pid".to_string())?;
-    if unsafe { libc::kill(pid, libc::SIGTERM) } != 0 {
-        return Err(format!("SIGTERM to {pid}: {}", std::io::Error::last_os_error()));
-    }
-    Ok(format!("sent SIGTERM to pid {pid}; the session ends when Claude Code exits"))
-}
-
-/// The permission modes Claude Code takes (EXP-20261209-m72qhj).
-const MODES: [&str; 5] = ["default", "acceptEdits", "plan", "auto", "bypassPermissions"];
-/// What Shift+Tab cycles through at its terminal, in order; bypass is not in it unless the
-/// session was started with it.
-const CYCLE: [&str; 4] = ["acceptEdits", "plan", "auto", "default"];
-const SHIFT_TAB: &str = "\x1b[Z";
-
-/// How many Shift+Tab presses take a terminal session from mode `now` to `to`.
-fn presses(now: &str, to: &str) -> Result<u32, String> {
-    let at = |m: &str| CYCLE.iter().position(|c| *c == m);
-    match (at(now), at(to)) {
-        (_, None) => Err(format!("{to} cannot be reached at a terminal: start the session in it")),
-        (None, _) if now.is_empty() => Err("its mode is not known yet: the node learns it at its next prompt".into()),
-        (None, _) => Err(format!("from {now}, Shift+Tab does not cycle as usual: change it at its terminal")),
-        (Some(a), Some(b)) => Ok(((b + CYCLE.len() - a) % CYCLE.len()) as u32),
-    }
-}
-
-#[cfg(test)]
-#[test]
-fn shift_tab_reaches_a_mode_by_the_cycle_and_names_what_it_cannot() {
-    assert_eq!(presses("acceptEdits", "plan"), Ok(1));
-    assert_eq!(presses("default", "acceptEdits"), Ok(1));
-    assert_eq!(presses("plan", "default"), Ok(2));
-    assert_eq!(presses("auto", "auto"), Ok(0));
-    assert!(presses("", "plan").is_err());
-    assert!(presses("plan", "bypassPermissions").is_err());
-}
-
-/// A model as `/model` and `set_model` take it: an alias or an id; nothing to type into a
-/// terminal beyond that.
 /// The prompt's text, with its photos saved where the session can read them and their paths
 /// added (ADR-0071).
-async fn with_photos(sessions: &Sessions, spawner: &Spawner, uploads: &std::path::Path, id: &str, p: &saarthi_proto::node::v1::Prompt) -> Result<String, String> {
+async fn with_photos(
+    sessions: &Sessions,
+    spawner: &Spawner,
+    uploads: &std::path::Path,
+    id: &str,
+    p: &saarthi_proto::node::v2::Prompt,
+) -> Result<String, String> {
     if p.attachments.is_empty() {
         return Ok(p.text.clone());
     }
@@ -694,120 +597,33 @@ async fn with_photos(sessions: &Sessions, spawner: &Spawner, uploads: &std::path
     let profile = sessions.profile(id).await;
     let state = spawner.profiles().get(&profile).ok().flatten().and_then(|p| p.state_dir.clone());
     let dir = crate::uploads::dir(uploads, state.as_deref(), id);
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+    let now =
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
     let (text, photos) = (p.text.clone(), p.attachments.clone());
     tokio::task::spawn_blocking(move || crate::uploads::save(&dir, &text, &photos, now))
         .await
         .map_err(|e| e.to_string())?
 }
 
-/// After a typed `/model`, the wait before the Enter that confirms Claude Code's "Switch
-/// model?", and before the next command; Claude Code saves its defaults by then.
-const TYPED_SWITCH_PAUSE: std::time::Duration = std::time::Duration::from_millis(1500);
-
-/// Switches a wrapped session's model and effort as a person would at its terminal
-/// (EXP-20261222-e14df0, RUN-20261222-ebmn40): `/model`, an Enter after a pause, which takes
-/// "Switch model?" when Claude Code asks (after a first turn) and does nothing when it does
-/// not, then `/effort`. Claude Code saves both as the user's default for new sessions; the
-/// defaults found before are put back, so the switch is this session's only. The first
-/// command answers; the rest is typed after the answer.
-pub async fn type_switch(
-    wrappers: Arc<crate::wrapper::Wrappers>,
-    settings: std::path::PathBuf,
-    id: String,
-    model: String,
-    effort: String,
-) -> Result<String, String> {
-    let kept = crate::defaults::read(&settings);
-    let first = if model.is_empty() { format!("/effort {effort}") } else { format!("/model {model}") };
-    if model.is_empty() && effort.is_empty() {
-        return Ok(String::new());
-    }
-    wrappers.command(&id, ToWrapper::Prompt { text: first }).await?;
-    tokio::spawn(async move {
-        let mut typed = Ok(());
-        if !model.is_empty() {
-            tokio::time::sleep(TYPED_SWITCH_PAUSE).await;
-            typed = wrappers.command(&id, ToWrapper::Keys { keys: "\r".into(), times: 1 }).await;
-            if typed.is_ok() && !effort.is_empty() {
-                tokio::time::sleep(TYPED_SWITCH_PAUSE).await;
-                typed = wrappers.command(&id, ToWrapper::Prompt { text: format!("/effort {effort}") }).await;
-            }
-        }
-        tokio::time::sleep(TYPED_SWITCH_PAUSE).await;
-        if let Err(e) = typed {
-            tracing::warn!(session = %id, error = %e, "a typed model switch stopped short");
-        }
-        if let Err(e) = crate::defaults::restore(&settings, &kept) {
-            tracing::warn!(session = %id, error = %e, "could not put Claude Code's defaults back after a switch");
-        }
-    });
-    Ok(String::new())
-}
-
-fn valid_model(m: &str) -> bool {
-    m.len() <= 64 && m.chars().all(|c| c.is_ascii_alphanumeric() || "-_.[]".contains(c))
-}
-
-fn valid_effort(e: &str) -> bool {
-    matches!(e, "" | "low" | "medium" | "high" | "xhigh" | "max")
-}
-
 /// Starts delivering prompts queued while their sessions work, as each is next idle.
 pub fn run_queue(parts: &Parts) -> tokio::task::JoinHandle<()> {
-    let (sessions, spawner, wrappers) = (parts.sessions.clone(), parts.spawner.clone(), parts.wrappers.clone());
+    let controls = parts.controls();
     tokio::spawn(crate::queue::run(parts.queue.clone(), move |id: String, text: String| {
-        let (sessions, spawner, wrappers) = (sessions.clone(), spawner.clone(), wrappers.clone());
-        async move { deliver(&sessions, &spawner, &wrappers, &id, &text).await }
+        let controls = controls.clone();
+        async move { controls.of(&id, Instant::now() + TURN_WAIT).await.prompt(&text).await }
     }))
 }
 
-/// Hands a prompt to a session now, the way its kind takes one; Ok carries a note.
-pub async fn deliver(
-    sessions: &Sessions,
-    spawner: &Spawner,
-    wrappers: &Wrappers,
-    id: &str,
-    text: &str,
-) -> Result<String, String> {
-    if sessions.is_spawned(id).await {
-        spawner.prompt(id, text).await.map(|()| String::new())
-    } else if sessions.is_wrapped(id).await {
-        // Typed at the terminal, so Claude sees the person's own prompt (ADR-0027).
-        let typed = ToWrapper::Prompt { text: text.to_string() };
-        wrappers.command(id, typed).await.map(|()| String::new())
-    } else {
-        prompt(sessions, id, text).await
-    }
-}
-
-async fn prompt(sessions: &Sessions, session_id: &str, text: &str) -> Result<String, String> {
-    let target = sessions.prompt_target(session_id).await?;
-    match prompt::deliver(sessions.claude_dir(), session_id, &target, text).await? {
-        prompt::Delivery::Queued => Ok("sent over the messaging socket: the session was not started \
-            by saarthi run, so Claude sees it as a message from another session"
-            .to_string()),
-        prompt::Delivery::HeldForApproval => Ok("the session bypasses permissions, so Claude \
-            Code holds the prompt until it is approved at the terminal"
-            .to_string()),
-    }
-}
-
-/// Answers a session's open AskUserQuestion: the node's hold on it if it has one, else by
-/// typing into Claude Code's dialog through the session's wrapper (EXP-20261216-qbhtsh).
+/// Answers a session's open question: the node's hold on it if it has one, else at its terminal.
 async fn answer_question(
-    sessions: &Sessions,
+    controls: &Controls,
     pending: &Pending,
-    wrappers: &Wrappers,
     id: &str,
-    a: &saarthi_proto::node::v1::AnswerQuestion,
+    a: &saarthi_proto::node::v2::AnswerQuestion,
+    by: Instant,
 ) -> Result<String, String> {
     let answers = a.answers.clone().unwrap_or_default();
-    let held = pending
-        .snapshot()
-        .await
-        .into_iter()
-        .find(|p| p.session_id == id && p.tool_name == crate::pending::QUESTION_TOOL);
+    let held = pending.snapshot().await.into_iter().find(|p| p.session_id == id && p.kind() == PendingKind::Question);
     if let Some(p) = held {
         let r = saarthi_proto::event::v1::Resolution {
             pending_id: p.id,
@@ -815,22 +631,8 @@ async fn answer_question(
         };
         return pending.resolve(&r).await.map(|()| String::new());
     }
-    if !sessions.is_wrapped(id).await {
-        return Err("its question waits at its terminal: only a session under saarthi run can be answered from here once the node no longer holds it".into());
-    }
-    let path = sessions.transcript_path(id).await.ok_or("its transcript is not known")?;
-    let questions = tokio::task::spawn_blocking(move || crate::dialog::open_question(&path))
-        .await
-        .ok()
-        .flatten()
-        .ok_or("it has no question waiting")?;
     let picks = answers.answers.into_iter().map(|(q, v)| (q, v.values)).collect();
-    let keys = crate::dialog::keys(&questions, &picks)?;
-    // One step at a time: the wrapper pauses after each, so the dialog draws between them.
-    for k in keys {
-        wrappers.command(id, ToWrapper::Keys { keys: k, times: 1 }).await?;
-    }
-    Ok("typed into its terminal's dialog".into())
+    controls.of(id, by).await.answer(&picks).await
 }
 
 #[cfg(test)]
@@ -856,28 +658,17 @@ mod tests {
     }
 
     fn event(seq: u64) -> NodeMessage {
-        NodeMessage {
-            body: Some(Body::Event(Event {
-                seq,
-                ..Default::default()
-            })),
-        }
+        NodeMessage { body: Some(Body::Event(Arrival { seq, ..Default::default() })) }
     }
 
     #[test]
     fn buffer_drops_acked_and_oldest() {
-        let mut b = Buffer {
-            events: VecDeque::new(),
-            cap: 3,
-            dropped: 0,
-        };
+        let mut b =
+            Buffer { events: VecDeque::new(), log: Default::default(), answers: VecDeque::new(), cap: 3, dropped: 0 };
         for seq in 1..=4 {
             b.keep(event(seq));
         }
-        assert_eq!(
-            b.events.iter().map(|e| e.seq).collect::<Vec<_>>(),
-            [2, 3, 4]
-        );
+        assert_eq!(b.events.iter().map(|e| e.seq).collect::<Vec<_>>(), [2, 3, 4]);
         assert_eq!(b.dropped, 1);
         b.ack(3);
         assert_eq!(b.events.iter().map(|e| e.seq).collect::<Vec<_>>(), [4]);

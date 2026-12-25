@@ -1,6 +1,6 @@
 # ADR-0036: Session history on one screen, and finished sessions resumed in place
 
-Status: accepted
+Status: accepted; amended by ADR-0059
 Date: 2026-11-06
 
 ## Context

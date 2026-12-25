@@ -8,10 +8,10 @@ harness: claude-code
 session_id: 32014fe5-0c5e-48f5-95c0-1b2d51a8bee4
 host: rogue
 started: 2026-12-22T12:46+00:00
-finished: null
+finished: 2026-12-22T15:46+00:00
 created_entities: [EXP-20261222-e14df0, RUN-20261222-e1g04a, RUN-20261222-e1gcwz, RUN-20261222-e5n60a, RUN-20261222-ebmn40]
 edited_entities: []
-outcome: pending          # done | failed | aborted | pending
+outcome: done
 created: 2026-12-22
 author: agent:claude
 ---

@@ -22,30 +22,17 @@ use serde_json::{Value, json};
 use tokio::sync::{Mutex, mpsc};
 use tokio_stream::wrappers::ReceiverStream;
 
-use crate::pending::{Pending, QUESTION_TOOL};
+use saarthi_harness::claude::hooks::{QUESTION_TOOL, gate};
+use saarthi_harness::{AskTool, Decision};
 
-/// The tool's name as the session sees it: server `saarthi`, tool `ask_user_question`.
-pub const TOOL: &str = "mcp__saarthi__ask_user_question";
+use crate::pending::Pending;
+
+/// The MCP server's name, as the session sees it.
+const SERVER: &str = "saarthi";
 const NAME: &str = "ask_user_question";
-/// How long a question may wait for the person, and Claude Code's MCP tool timeouts with it.
+/// How long a question may wait for the person, and a harness's own timeouts with it.
 pub const HOLD: Duration = Duration::from_secs(24 * 3600);
 const KEEPALIVE: Duration = Duration::from_secs(20);
-
-/// What the session is told, appended to its system prompt.
-pub const PROMPT: &str = "The person running this session is on another device and answers \
-through saarthi. AskUserQuestion is not available in this session: whenever you would ask \
-with AskUserQuestion, call the mcp__saarthi__ask_user_question tool instead (load it with \
-ToolSearch first if it is deferred), with the same input: one to four questions, each with \
-a short header, two to four options with a label and a description, and multiSelect. It \
-returns the person's answers when they have answered, which can take a while; do not ask \
-in plain text what this tool can ask.";
-
-/// The Claude Code environment for a session with the tool: its MCP calls may wait as long
-/// as a question does.
-pub fn env() -> [(&'static str, String); 2] {
-    let ms = HOLD.as_millis().to_string();
-    [("MCP_TOOL_TIMEOUT", ms.clone()), ("CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT", ms)]
-}
 
 /// The bearer tokens of the sessions that may ask, by token.
 #[derive(Default)]
@@ -60,14 +47,17 @@ impl Questions {
         let _ = self.url.set(url);
     }
 
-    /// A new token for session `id`, and the `--mcp-config` that hands it to claude; none
-    /// while the node has no URL (no hub link to answer through).
+    /// A new token for session `id`; none while the node has no URL (no hub link to answer through).
     pub async fn register(&self, id: &str) -> Option<String> {
-        let url = self.url.get()?;
+        self.url.get()?;
         let token = uuid::Uuid::new_v4().simple().to_string();
         self.tokens.lock().await.insert(token.clone(), id.to_string());
-        let server = json!({"type": "http", "url": url, "headers": {"Authorization": format!("Bearer {token}")}});
-        Some(json!({"mcpServers": {"saarthi": server}}).to_string())
+        Some(token)
+    }
+
+    /// The tool as a session with the token `bearer` is given it.
+    pub fn tool<'a>(&'a self, bearer: &'a str) -> Option<AskTool<'a>> {
+        Some(AskTool { url: self.url.get()?, bearer, server: SERVER, tool: NAME, hold: HOLD })
     }
 
     /// Session `id` is gone: its token stops working.
@@ -76,11 +66,7 @@ impl Questions {
     }
 
     async fn session(&self, headers: &HeaderMap) -> Option<String> {
-        let token = headers
-            .get(header::AUTHORIZATION)?
-            .to_str()
-            .ok()?
-            .strip_prefix("Bearer ")?;
+        let token = headers.get(header::AUTHORIZATION)?.to_str().ok()?.strip_prefix("Bearer ")?;
         self.tokens.lock().await.get(token).cloned()
     }
 }
@@ -165,18 +151,24 @@ async fn mcp(State(m): State<Mcp>, headers: HeaderMap, body: String) -> Response
     match method {
         "initialize" => {
             let version = msg["params"]["protocolVersion"].as_str().unwrap_or("2025-06-18");
-            json_response(rpc(&id, json!({
-                "protocolVersion": version,
-                "capabilities": {"tools": {}},
-                "serverInfo": {"name": "saarthi", "version": env!("CARGO_PKG_VERSION")},
-            })))
+            json_response(rpc(
+                &id,
+                json!({
+                    "protocolVersion": version,
+                    "capabilities": {"tools": {}},
+                    "serverInfo": {"name": SERVER, "version": env!("CARGO_PKG_VERSION")},
+                }),
+            ))
         }
         "ping" => json_response(rpc(&id, json!({}))),
         "tools/list" => json_response(rpc(&id, json!({"tools": [tool()]}))),
         "tools/call" if msg["params"]["name"] == NAME => {
             let input = msg["params"]["arguments"].clone();
             if input["questions"].as_array().is_none_or(|q| q.is_empty()) {
-                return json_response(rpc(&id, text("No questions to ask: pass one to four in `questions`.".into(), true)));
+                return json_response(rpc(
+                    &id,
+                    text("No questions to ask: pass one to four in `questions`.".into(), true),
+                ));
             }
             ask(m.pending, session, id, input)
         }
@@ -190,15 +182,15 @@ async fn mcp(State(m): State<Mcp>, headers: HeaderMap, body: String) -> Response
 fn ask(pending: Arc<Pending>, session: String, id: Value, input: Value) -> Response {
     let (tx, rx) = mpsc::channel::<Result<String, Infallible>>(4);
     tokio::spawn(async move {
-        let hook = json!({"session_id": session, "tool_name": QUESTION_TOOL, "tool_input": input});
-        let hold = pending.hold(&hook, HOLD, false);
+        let gate = gate("", QUESTION_TOOL, &input);
+        let hold = pending.hold(&session, &gate, HOLD, false);
         tokio::pin!(hold);
         let mut tick = tokio::time::interval(KEEPALIVE);
         tick.tick().await;
         loop {
             tokio::select! {
                 released = &mut hold => {
-                    let reply = rpc(&id, outcome(&released));
+                    let reply = rpc(&id, result(&released));
                     let _ = tx.send(Ok(format!("event: message\ndata: {reply}\n\n"))).await;
                     return;
                 }
@@ -218,30 +210,22 @@ fn ask(pending: Arc<Pending>, session: String, id: Value, input: Value) -> Respo
         .into_response()
 }
 
-/// The tool's result from how the hold ended: the hook-shaped response `Pending` gives.
-fn outcome(released: &Value) -> Value {
-    let decision = &released["hookSpecificOutput"]["decision"];
-    match decision["behavior"].as_str() {
-        Some("allow") => {
-            let answers = &decision["updatedInput"]["answers"];
+/// The tool's result from how the hold ended.
+fn result(decision: &Decision) -> Value {
+    match decision {
+        Decision::Answers(answers) => {
             let mut out = String::from("The person answered:\n");
-            for (question, answer) in answers.as_object().into_iter().flatten() {
-                let answer = match answer {
-                    Value::Array(a) => a.iter().filter_map(Value::as_str).collect::<Vec<_>>().join("; "),
-                    other => other.as_str().unwrap_or_default().to_string(),
-                };
-                out.push_str(&format!("- {question}\n  {answer}\n"));
+            for (question, answer) in answers {
+                out.push_str(&format!("- {question}\n  {}\n", answer.join("; ")));
             }
             text(out, false)
         }
-        Some("deny") => text(
-            format!(
-                "The person declined to answer{}",
-                decision["message"].as_str().filter(|m| !m.is_empty()).map(|m| format!(": {m}")).unwrap_or_default()
-            ),
-            false,
-        ),
-        _ => text("No answer came: the question was released without one.".into(), true),
+        Decision::Allow => text("The person answered:\n".into(), false),
+        Decision::Deny(message) => {
+            let why = if message.is_empty() { String::new() } else { format!(": {message}") };
+            text(format!("The person declined to answer{why}"), false)
+        }
+        Decision::Leave => text("No answer came: the question was released without one.".into(), true),
     }
 }
 
@@ -251,14 +235,14 @@ mod tests {
 
     #[test]
     fn answers_become_the_tools_result() {
-        let released = json!({"hookSpecificOutput": {"decision": {"behavior": "allow", "updatedInput": {
-            "questions": [], "answers": {"Which tea?": "Sencha", "Measures?": ["taste", "colour"]}}}}});
-        let r = outcome(&released);
+        let picks = [("Which tea?", vec!["Sencha"]), ("Measures?", vec!["taste", "colour"])];
+        let picks = picks.map(|(q, a)| (q.to_string(), a.into_iter().map(String::from).collect()));
+        let r = result(&Decision::Answers(picks.into()));
         let t = r["content"][0]["text"].as_str().unwrap();
         assert!(t.contains("- Which tea?\n  Sencha") && t.contains("- Measures?\n  taste; colour"), "{t}");
         assert_eq!(r["isError"], false);
-        let denied = outcome(&json!({"hookSpecificOutput": {"decision": {"behavior": "deny", "message": "later"}}}));
+        let denied = result(&Decision::Deny("later".into()));
         assert_eq!(denied["content"][0]["text"], "The person declined to answer: later");
-        assert_eq!(outcome(&json!({}))["isError"], true);
+        assert_eq!(result(&Decision::Leave)["isError"], true);
     }
 }

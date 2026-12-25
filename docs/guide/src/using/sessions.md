@@ -85,7 +85,7 @@ profile's token), as `claude -p` with its input and output owned by the node, so
   waits for your answer (in a sandbox profile it has none, and asks in its messages);
 - after each turn the header shows how full its context is (*context 12%*);
 - it ends if the node daemon stops, and you cannot attach a terminal to it while it
-  runs. Afterwards `claude --resume <session id>` in its directory continues it.
+  runs. Afterwards `claude --resume` in its directory continues it.
 
 ## A session
 
@@ -180,7 +180,9 @@ seconds; sending the prompt empties it everywhere. The new-session sheet's promp
 of yours the same way. What happens when you send depends on the session:
 
 - **Under `saarthi run`**: the prompt is typed into the session's terminal, exactly as if
-  you had typed it.
+  you had typed it. While Claude waits there for a permission or an answer, a prompt sent at
+  once is refused, as its keys could be taken for the answer: answer first, or queue it.
+  Switching the model or the mode is refused there too.
 - **Started from the app**: the prompt goes to the process's input as your next turn.
 - **Started with plain `claude`**: the prompt goes through Claude Code's own messaging
   socket and arrives as a message from another session; Claude sees it that way. The
@@ -196,9 +198,11 @@ just answered). Tap them to switch either, to a line's newest or to any model th
 can use; the efforts offered are those the picked model takes. A session started from the
 app switches at once, through Claude Code's own controls; one under `saarthi run` gets
 `/model`, the Enter that confirms Claude Code's *Switch model?*, and `/effort` typed at its
-terminal. Claude Code saves a typed `/model` and `/effort` as your default for new
-sessions; saarthi puts the `model` and `effortLevel` in `~/.claude/settings.json` back as
-they were, so the switch changes that session only. The next reply is the new model's. A
+terminal. Claude Code saves a typed `/model` and `/effort` as your default for new sessions;
+saarthi puts the `model` and `effortLevel` in `~/.claude/settings.json` back as they were,
+so the switch changes that session only; a default you set yourself in those few seconds
+stays, unless it is the very model you switch to. Sessions switched at the same time take
+turns, and one that would wait too long is refused. The next reply is the new model's. A
 session started with plain `claude` shows its model but cannot be switched from here.
 
 After a turn the empty prompt bar may show, dim, the prompt Claude Code expects next,
@@ -226,9 +230,8 @@ of what it wrote (the last 64 KB), followed every three seconds while it runs; *
 shows long lines as a terminal does, *Again* fetches it anew, and *Stop* stops it. A session started from the app stops it at
 once; any other is sent a prompt asking Claude to stop it, as Claude Code offers no other way
 in from outside its terminal, so it stops at Claude's next turn. The list keeps the running
-shells and the latest ten that ended; a terminal session lists one only once Claude has
-finished a turn after starting it, and one that ended shows *ended* there when its node did
-not hear how.
+shells and the latest ten that ended; one of a terminal session shows *ended* when its node
+did not hear how it ended.
 
 While Claude is working, send becomes *Queue* (a clock) and the stop button turns red.
 A queued prompt waits on the node, not in Claude Code, and shows as a bubble above the
@@ -298,6 +301,8 @@ directory is under one of the node's spawn roots (see
 terminal. Its screen then keeps the prompt bar: type and send, and the node runs
 `claude --resume` on it in its directory, headless, with your text as the next turn.
 *Resume* in the menu resumes it without a prompt, waiting for one.
+Its directory is the one it started in, also when Claude had changed to another since; if that
+one is gone, it is the one it was last in.
 
 It continues in place: the same session, the same conversation, with everything Claude
 knew before, under the Claude account it last ran under. From then on it is like a session started from the app: prompts, interrupt
@@ -327,6 +332,11 @@ place already had. Anything else that differs (tools, files not in the repositor
 commit checked out) is for you to say, in the first prompt. The old session is left as it was,
 and the new one lists under it (ADR-0087, ADR-0096).
 
+The old directory is the one the session belongs to, where it started, also when Claude has
+changed to another since. Forked into a directory below it that Claude had gone to, which the
+dialog offers, or the same one in another checkout of a repository, the old directory's paths
+go to the directory at the same height there.
+
 What Claude thought before the fork, as opposed to what it said and did, does not go to
 another place; a fork into the session's own directory on its own machine keeps it.
 
@@ -339,8 +349,13 @@ ahead and says the memory stayed behind, and that the newest lines of the conver
 missing if they had not reached the hub. With the machine online, the fork waits up to five
 seconds for them, and says if they did not come.
 
+The new machine fetches the whole conversation from the hub first, which takes a while when it
+is long and the network slow. After three minutes it gives up and says so, and nothing was
+started. If the machine itself does not answer, the message says that the fork may still have
+been made: look for it in the list before you fork again.
+
 A session started from the app can be continued at a terminal on its machine too: end it
-here (*Kill session*), take its id with *Copy session id* in the menu, then run
+here (*Kill session*), take Claude's id for it with *Copy session id* in the menu, then run
 `claude --resume <id>` in its directory. Killing a session whose process is already gone
 (its machine restarted) just marks it ended.
 

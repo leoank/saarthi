@@ -1,6 +1,6 @@
 # ADR-0066: A resume catches up or forks, never merges
 
-Status: accepted
+Status: accepted; amended by ADR-0099
 Date: 2026-11-18
 Amends: ADR-0059
 

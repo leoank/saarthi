@@ -66,9 +66,7 @@ pub(crate) async fn identity(login: TailnetLogin) -> Result<Arc<Tailnet>, CoreEr
         give_up_after: Some(JOIN_LIMIT),
     })
     .await
-    .map_err(|e| CoreError::Connection {
-        reason: format!("tailnet: {e:#}"),
-    })?;
+    .map_err(|e| CoreError::Connection { reason: format!("tailnet: {e:#}") })?;
     *slot = Some(t.clone());
     Ok(t)
 }

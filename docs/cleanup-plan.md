@@ -73,6 +73,10 @@ or by a sub-review whose citation the reviewer spot-checked; **[I]** inferred, n
 | Design work | G1 to G4 beside the main line, in a yajna worktree. Candidates are shown and iterated in the Paper app on rogue, over its MCP server. |
 | A token at the node | Kept, against 1.5's first proposal: sessions must have a way to run while the hub is down, on a manual `claude` login or on a `claude setup-token` token the machine holds and sessions saarthi starts reuse. |
 | A machine's identity | Both ways: the owner's fleet, deployed by neusis, takes it from one agenix secret a machine (`identityFile`); `saarthi join` is for the people the owner onboards. |
+| Turn ends of the old record | The migrated ones, which follow the transcript, over today's: 161 of 3,505 prompts were given a later turn's end ([[EXP-20261224-k2gsd2]]). |
+| What a prompt is, in statistics | Only what was asked: not a compaction's summary nor a fork's copy; a message from another session is counted apart. Past totals move with it. |
+| Health rows | Kept seven days, at full resolution. |
+| Tool hooks' bodies | Not stored where the transcript has the same: PreToolUse and PostToolUse keep only what no line has, as fields of the call's item (duration, permission mode, context window) and the file before an edit where the line's `originalFile` is null. |
 | Waiting on the owner | The agent reports a phase ready and goes on; it does not wait for a push, CI or a deploy (0.1). |
 | Order | Ground truth first, then events and the harness seam, then the API and SDK, identity, harnesses, confinement, release. The design system runs as a parallel session. |
 
@@ -489,6 +493,13 @@ message Item {
   gives `Await`, notifications, history titles, search and stats one fact to read each. API
   errors are `Turn.ended{reason: ERROR, error}`, so no caller scrapes for
   `isApiErrorMessage`.
+  **What EXP-B3 found** ([[EXP-20261224-j0e9jr]], run 2026-12-24; its conclusion has the rule, and it
+  holds over the design above): `turn_duration` closes every finished turn of a terminal session and
+  is never written by a spawned one, whose `result` line comes after all of its lines. The node must
+  register `StopFailure`, without which a turn the API refuses never ends. An interrupt before any
+  answer leaves no line, so the registry's `idle` with no Stop for two seconds ends it. The reply's
+  text alone never places an end: in 19 of 56 turns an earlier answer had the same text. A
+  background subagent's items come after its turn's end, so the invariant covers the main thread.
 - **Records.** What a harness itself wrote still travels, as `Record{kind, id, bytes}`: a
   transcript line or a hook's body. The hub needs the lines to restore a transcript on
   another node (ADR-0059, 0087), and both to re-derive facts when a parser improves. Clients
@@ -507,6 +518,11 @@ message Item {
   reindex: v1's transcript and hook events become records and the facts read from them; v1's
   daemon events become facts with no record; the `pending` table becomes requests with how
   each closed; the derived rows of sessions with no lines left are carried over untouched.
+- **What EXP-B1 found** ([[EXP-20261224-k2gsd2]], on a copy of the live record, 2026-12-24): items,
+  replies, usage, prompts and requests equal for all 306 sessions; the move takes 145 s cold and about a
+  minute with the file in the page cache, so nothing is migrated beforehand; it writes a new file and
+  needs 3 GB free. History's token totals must be carried onto the session's row, since a thinned
+  session has no lines to add up. Its three additions to EXP-B3's rule for a turn's end hold too.
 - Why at the node and not the hub: Pi and ACP give a stream of typed updates and, for ACP, no
   file the hub could re-read. The node is where the harness is driven, so it is where its
   dialect ends. The hub links the crate only to read records again: for `reindex`, and once

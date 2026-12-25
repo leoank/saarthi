@@ -87,7 +87,12 @@ mod tests {
     use super::*;
 
     fn m(id: &str, name: &str, line: &str, efforts: &[&str]) -> ModelInfo {
-        ModelInfo { id: id.into(), display_name: name.into(), line: line.into(), efforts: efforts.iter().map(|e| e.to_string()).collect() }
+        ModelInfo {
+            id: id.into(),
+            display_name: name.into(),
+            line: line.into(),
+            efforts: efforts.iter().map(|e| e.to_string()).collect(),
+        }
     }
 
     #[test]
@@ -99,7 +104,8 @@ mod tests {
             m("claude-haiku-4-5-20251001", "Claude Haiku 4.5", "haiku", &[]),
         ];
         let c = model_choices(models);
-        let lines: Vec<(&str, &str, &str)> = c.iter().map(|c| (c.value.as_str(), c.label.as_str(), c.detail.as_str())).collect();
+        let lines: Vec<(&str, &str, &str)> =
+            c.iter().map(|c| (c.value.as_str(), c.label.as_str(), c.detail.as_str())).collect();
         assert_eq!(
             lines,
             [

@@ -8,6 +8,7 @@ use std::path::Path;
 use std::sync::RwLock;
 
 use anyhow::{Context, Result, bail};
+use saarthi_proto::event::v2;
 use sha2::{Digest, Sha256};
 
 /// A year, the life of a `setup-token` token, from when the hub first reads it.
@@ -30,8 +31,7 @@ impl std::fmt::Debug for ClaudeTokens {
 
 impl ClaudeTokens {
     pub fn load(path: &Path) -> Result<Self> {
-        let text =
-            std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+        let text = std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
         Self::parse(&text)
     }
 
@@ -82,10 +82,7 @@ impl ClaudeTokens {
 }
 
 pub fn valid_name(name: &str) -> bool {
-    !name.is_empty()
-        && name
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
 /// The first 16 hex digits of the token's SHA-256: enough to tell a renewed token from the
@@ -95,24 +92,16 @@ pub fn fingerprint(token: &str) -> String {
     hash.iter().take(8).map(|b| format!("{b:02x}")).collect()
 }
 
-/// The windows of a `rate_limit_event`'s `rate_limit_info`, as the node forwards it:
-/// `unifiedWindows.{five_hour,seven_day}` with `utilization` from 0 to 1 and `resetsAt` in
-/// Unix seconds (EXP-20261016-rq1402). None when it carries neither window.
-pub fn windows(payload_json: &str, time_ms: i64) -> Option<crate::db::Windows> {
-    let v: serde_json::Value = serde_json::from_str(payload_json).ok()?;
-    let w = &v["unifiedWindows"];
-    let pct = |k: &str| {
-        w[k]["utilization"]
-            .as_f64()
-            .map(|u| (u * 1000.0).round() / 10.0)
-    };
-    let resets = |k: &str| w[k]["resetsAt"].as_i64();
+/// The windows the hub keeps of those a session or a probe reported; none when it told neither.
+pub fn windows(said: &v2::Windows, time_ms: i64) -> Option<crate::db::Windows> {
+    let get = |name: &str| said.windows.iter().find(|w| w.name == name);
+    let (five, seven) = (get("five_hour"), get("seven_day"));
     let out = crate::db::Windows {
         time_ms,
-        five_hour_pct: pct("five_hour"),
-        five_hour_resets_s: resets("five_hour"),
-        seven_day_pct: pct("seven_day"),
-        seven_day_resets_s: resets("seven_day"),
+        five_hour_pct: five.and_then(|w| w.used_pct),
+        five_hour_resets_s: five.and_then(|w| w.resets_s),
+        seven_day_pct: seven.and_then(|w| w.used_pct),
+        seven_day_resets_s: seven.and_then(|w| w.resets_s),
     };
     (out.five_hour_pct.is_some() || out.seven_day_pct.is_some()).then_some(out)
 }
@@ -132,31 +121,5 @@ mod tests {
         for bad in ["work", "a b c", "a t\na u", "a t\nb t", "wo/rk t"] {
             assert!(ClaudeTokens::parse(bad).is_err(), "{bad}");
         }
-    }
-
-    #[test]
-    fn reads_the_windows_of_a_rate_limit_event() {
-        let info = r#"{"status": "allowed", "resetsAt": 1792255200, "rateLimitType": "five_hour",
-            "unifiedWindows": {"five_hour": {"utilization": 0.39, "resetsAt": 1792255200},
-                               "seven_day": {"utilization": 0.17, "resetsAt": 1792753200}}}"#;
-        let w = windows(info, 5).unwrap();
-        assert_eq!(
-            (
-                w.time_ms,
-                w.five_hour_pct,
-                w.five_hour_resets_s,
-                w.seven_day_pct,
-                w.seven_day_resets_s
-            ),
-            (
-                5,
-                Some(39.0),
-                Some(1792255200),
-                Some(17.0),
-                Some(1792753200)
-            )
-        );
-        assert!(windows(r#"{"status": "allowed"}"#, 5).is_none());
-        assert!(windows("not json", 5).is_none());
     }
 }

@@ -2,6 +2,7 @@
 
 Status: accepted
 Date: 2026-11-11
+Supersedes: ADR-0012
 
 ## Context
 ADR-0012 put the modules in the project until they moved to neusis, the owner's fleet

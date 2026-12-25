@@ -1,7 +1,10 @@
 # ADR-0023: Wrappers reach the daemon over a per-user unix socket, and terminal replies are not keystrokes
 
-Status: accepted
+Status: accepted; amended by ADR-0034
 Date: 2026-10-19
+
+Note, 2026-12-24: "Kill is wrapped-only" held until ADR-0034, which kills any session: a
+spawned one by closing its input, one started by hand by SIGTERM.
 
 ## Context
 `rc2s2 run` must tell the daemon which session it runs and when a person types, and take

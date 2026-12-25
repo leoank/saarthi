@@ -44,9 +44,7 @@ impl Hold {
             return None;
         }
         let path = std::env::var_os("PATH")?;
-        let inhibit = std::env::split_paths(&path)
-            .map(|d| d.join("systemd-inhibit"))
-            .find(|p| p.is_file())?;
+        let inhibit = std::env::split_paths(&path).map(|d| d.join("systemd-inhibit")).find(|p| p.is_file())?;
         Self::check(inhibit).await
     }
 
@@ -92,10 +90,7 @@ impl Hold {
             }
             Self::Inhibit(inhibit) => {
                 let mut c = tokio::process::Command::new(inhibit);
-                c.args(INHIBIT)
-                    .arg("a Claude Code session is working")
-                    .arg("cat")
-                    .stdin(Stdio::piped());
+                c.args(INHIBIT).arg("a Claude Code session is working").arg("cat").stdin(Stdio::piped());
                 c
             }
         };
@@ -128,11 +123,7 @@ pub async fn keep(
         }
         tick.tick().await;
         let busy = enabled.load(Ordering::Relaxed)
-            && sessions
-                .snapshot()
-                .await
-                .iter()
-                .any(|s| s.ended_ms.is_none() && s.status() == SessionStatus::Busy);
+            && sessions.snapshot().await.iter().any(|s| s.ended_ms.is_none() && s.status() == SessionStatus::Busy);
         match (busy, child.as_mut()) {
             (true, None) => match hold.spawn() {
                 Ok(c) => {
@@ -236,12 +227,8 @@ exec "$@"
         let dir = tempfile::tempdir().unwrap();
         let hold = held_by(fake(dir.path())).await;
         let (outbox, _rx) = Outbox::new(64);
-        let sessions = Arc::new(Sessions::new(
-            dir.path().join(".claude"),
-            outbox,
-            Duration::from_millis(10),
-            Vec::new(),
-        ));
+        let sessions =
+            Arc::new(Sessions::new(dir.path().join(".claude"), outbox, Duration::from_millis(10), Vec::new()));
         let (enabled, held) = (Arc::new(AtomicBool::new(true)), Held::default());
         let (report, mut reports) = Outbox::new(64);
         tokio::spawn(keep(
@@ -291,7 +278,7 @@ exec "$@"
         // Every change went out at once as (switched on, held).
         let mut seen = Vec::new();
         while let Ok(m) = reports.try_recv() {
-            if let Some(saarthi_proto::node::v1::node_message::Body::Health(h)) = m.body {
+            if let Some(saarthi_proto::node::v2::node_message::Body::Health(h)) = m.body {
                 let get = |n: &str| h.metrics.iter().find(|m| m.name == n).unwrap().value == 1.0;
                 seen.push((get("node.keep_awake_enabled"), get("node.keep_awake")));
             }

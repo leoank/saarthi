@@ -5,7 +5,7 @@ syntax = "proto3";
 package saarthi.control.v1;
 
 import "saarthi/event/v1/event.proto";
-import "saarthi/node/v1/node.proto";
+import "saarthi/node/v2/node.proto";
 import "saarthi/shells/v1/shells.proto";
 
 service ControlService {
@@ -106,14 +106,14 @@ service ControlService {
   // A shell on a node (ADR-0054): the first message names the node and the window size,
   // then keystrokes and resizes go up and the shell's output comes down, until either side
   // closes; the stream ending ends the shell.
-  rpc Terminal(stream TerminalUp) returns (stream saarthi.node.v1.TerminalOut);
+  rpc Terminal(stream TerminalUp) returns (stream saarthi.node.v2.TerminalOut);
   // The shells a node's holder keeps, to attach to again (ADR-0078), and ending one.
   rpc ListShells(ListShellsRequest) returns (ListShellsResponse);
   rpc KillShell(KillShellRequest) returns (CommandResponse);
   // A command on a node with no terminal (ADR-0084), as `ssh host command`: the first
   // message names the node and the command; then its stdin. Down come its stdout, stderr
   // and how it ended. What `saarthi connect host -- command` and `saarthi cp` use.
-  rpc Exec(stream ExecUp) returns (stream saarthi.node.v1.ExecOut);
+  rpc Exec(stream ExecUp) returns (stream saarthi.node.v2.ExecOut);
   // The policies the hub decides by (ADR-0081, phase PHS-20261126-f3e51h item 8): the
   // bootstrap set from its policies file (or its built-in defaults), read-only here, and
   // the stored ones, added, replaced and removed by id. A change is checked against the
@@ -249,12 +249,13 @@ message AwaitTurnRequest {
 
 message AwaitTurnResponse {
   bool done = 1;                // false: the timeout passed; ask again with `seq`
-  // How the turn ended: "stopped" (Claude finished), "interrupted", "killed", or "ended"
-  // (the session itself ended).
+  // How the turn ended: "stopped" (Claude finished), "interrupted", "killed", "error" (the API
+  // refused it) or "ended" (the session itself ended). Everything the turn said is stored by then.
   string end = 2;
   string reply = 3;             // Claude's last reply, whole, when it stopped
   uint64 seq = 4;               // the end's seq, the after_seq for the next turn
   int64 time_ms = 5;
+  string error = 6;             // what the API said, when it refused
 }
 
 message StreamSessionRequest {
@@ -294,7 +295,7 @@ message PromptRequest {
   string session_id = 2;
   string text = 3;
   bool queue = 4;               // hold it while the session works (node Prompt.queue)
-  repeated saarthi.node.v1.Attachment attachments = 5;  // photos, saved on the node (ADR-0071)
+  repeated saarthi.node.v2.Attachment attachments = 5;  // photos, saved on the node (ADR-0071)
 }
 
 message DeleteSessionRequest {
@@ -489,6 +490,8 @@ message StatsGroup {
   uint64 tool_uses = 18;
   int64 first_ms = 19;
   int64 last_ms = 20;
+  // Turns that another session's message began: in `active_ms`, and in nothing else of the turns'.
+  uint32 peer_turns = 21;
 }
 
 message StatsResponse {
@@ -626,7 +629,7 @@ message CommandResponse {
 
 message TerminalUp {
   string node_id = 1;                               // the first message only
-  saarthi.node.v1.TerminalIn in = 2;                // its size in the first; then keys, resizes
+  saarthi.node.v2.TerminalIn in = 2;                // its size in the first; then keys, resizes
   // The first message only: the shell to attach to (ADR-0078); empty for a new one. The
   // first message down names the shell attached to, and the screen as it is follows.
   string shell_id = 3;
@@ -635,7 +638,7 @@ message TerminalUp {
 message ExecUp {
   string node_id = 1;                               // the first message only
   string command = 2;                               // the first message only
-  saarthi.node.v1.ExecIn in = 3;
+  saarthi.node.v2.ExecIn in = 3;
 }
 
 message ListShellsRequest {
@@ -653,12 +656,12 @@ message KillShellRequest {
 
 message ServiceRequestPart {
   string node_id = 1;                               // the first message only
-  saarthi.node.v1.ServiceRequestHead head = 2;      // the first message only
+  saarthi.node.v2.ServiceRequestHead head = 2;      // the first message only
   bytes body = 3;
 }
 
 message ServiceResponsePart {
-  saarthi.node.v1.HttpStatus head = 1;              // the first message only
+  saarthi.node.v2.HttpStatus head = 1;              // the first message only
   bytes body = 2;
 }
 

@@ -6,10 +6,10 @@ title: "Build the hub's credential store: named setup-tokens, per-node defaults,
 model: claude-opus-5-5
 harness: claude-code
 started: 2026-11-11T21:06+00:00
-finished: null
+finished: 2026-11-11T22:06+00:00
 created_entities: [EXP-20261111-q6sgt8, RUN-20261111-q60gf1, RUN-20261111-q6afjv, RUN-20261111-q6t69j, RUN-20261111-q7np8h]
 edited_entities: [PHS-20261106-3702ke, EXP-20261110-g5mht5, EXP-20261110-g5mh7g]
-outcome: pending          # done | failed | aborted | pending
+outcome: done
 created: 2026-11-11
 author: agent:claude
 ---

@@ -1,0 +1,48 @@
+== forks
+sessions 18, with a parent named 16, the parent held for 15, on the same node for 12
+transcript lines 27488, 27.4 MB; ids in more than one session 2051, copies past the first 25216 lines, 25.2 MB, 92.01% of the lines' bytes
+pairs of sessions sharing lines 108: 17 in one line of descent, 89 with an ancestor in common only, 2 with no link the hub knows (lines shared: [30, 15])
+each fork whose parent is held: its lines and bytes; those the parent holds; of the parent's main lines; with the same bytes but for the session id; another directory; another node
+  44, 0.0 MB; 40, 0.0 MB; of 2016; same 40; False; True
+  2020, 2.0 MB; 2016, 2.0 MB; of 2016; same 2016; False; True
+  1006, 1.0 MB; 1000, 1.0 MB; of 2010; same 1000; False; False
+  122, 0.1 MB; 20, 0.0 MB; of 20; same 20; False; False
+  2012, 2.0 MB; 2010, 2.0 MB; of 2010; same 2010; False; False
+  2012, 2.0 MB; 2010, 2.0 MB; of 2010; same 2010; False; False
+  2012, 2.0 MB; 2010, 2.0 MB; of 2010; same 2010; False; False
+  2012, 2.0 MB; 2010, 2.0 MB; of 2010; same 2010; False; False
+  2012, 2.0 MB; 2010, 2.0 MB; of 2010; same 2010; False; False
+  2012, 2.0 MB; 2010, 2.0 MB; of 2010; same 2010; False; False
+  2012, 2.0 MB; 2010, 2.0 MB; of 2010; same 2010; False; False
+  2012, 2.0 MB; 2010, 2.0 MB; of 2010; same 2010; False; False
+  2012, 2.0 MB; 2010, 2.0 MB; of 2010; same 2010; False; False
+  2012, 2.0 MB; 2010, 2.0 MB; of 2010; same 2010; False; False
+  2016, 2.0 MB; 2010, 2.0 MB; of 2010; same 0; True; True
+== cases
+15 forks of 3 parents, built in 0.4 s
+  inherited lines whose bytes are not the parent's: 4060
+  forks that inherit: 15
+  forks' lines: 25328
+  inherited: 25167
+  not inherited though the parent holds them: 19
+  forks' bytes: 25.3 MB
+  inherited bytes: 25.1 MB
+inheriting: 15 of 15 whole; lines of a parent's they did not show before: 1252, 1252 of them a subagent's
+  their lines sent again: 0 stored, 12 us a line
+then: 15 of 15 whole; lines of a parent's they did not show before: 1252, 1252 of them a subagent's
+a parent's line stored after the fork: stored for the parent, for the child, and for the child again: [True, True, False] ; the child reads it 1 time
+control, parents deleted and nothing given (0 lines given): 0 of 14 whole; lines of a parent's they did not show before: 0, 0 of them a subagent's
+parents thinned (26419 lines given): 14 of 14 whole; lines of a parent's they did not show before: 1152, 1152 of them a subagent's
+  seqs as they were: True ; their lines sent again: 0 stored; the parents': 4086 stored
+  then: 14 of 14 whole; lines of a parent's they did not show before: 1152, 1152 of them a subagent's
+parents deleted, the eldest first (26419 lines given): 14 of 14 whole; lines of a parent's they did not show before: 1152, 1152 of them a subagent's
+  seqs as they were: True ; their lines sent again: 0 stored; the parents': 0 stored
+  then: 14 of 14 whole; lines of a parent's they did not show before: 1152, 1152 of them a subagent's
+parents deleted, the youngest first (24309 lines given): 14 of 14 whole; lines of a parent's they did not show before: 1152, 1152 of them a subagent's
+  seqs as they were: True ; their lines sent again: 0 stored; the parents': 0 stored
+  then: 14 of 14 whole; lines of a parent's they did not show before: 1152, 1152 of them a subagent's
+parents thinned, then deleted (26419 lines given): 14 of 14 whole; lines of a parent's they did not show before: 1152, 1152 of them a subagent's
+  seqs as they were: True ; their lines sent again: 0 stored; the parents': 0 stored
+  then: 14 of 14 whole; lines of a parent's they did not show before: 1152, 1152 of them a subagent's
+the longest fork, 2120 records 2 deep: whole 2.1 ms, a page of 500 from its middle 0.4 ms; of its own copy 1.9 and 0.4 ms
+./run-1.sh $S  7.92s user 2.84s system 95% cpu 11.274 total

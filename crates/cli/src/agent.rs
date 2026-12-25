@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, anyhow, bail};
 use saarthi_tailnet::{AuthKey, Options, Tailnet};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::net::{UnixListener, UnixStream};
+use tokio::net::UnixStream;
 
 /// How long the agent stays with no connection before it exits.
 const IDLE: Duration = Duration::from_secs(10 * 60);
@@ -33,12 +33,7 @@ pub fn state_dir() -> Result<PathBuf> {
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")))
         .context("HOME is not set")?;
     let dir = base.join("saarthi").join("cli");
-    std::fs::create_dir_all(&dir).with_context(|| format!("making {}", dir.display()))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))?;
-    }
+    saarthi_node::sockets::private_dir(&dir).with_context(|| format!("making {}", dir.display()))?;
     Ok(dir)
 }
 
@@ -79,7 +74,9 @@ pub async fn serve(authkey_file: Option<PathBuf>) -> Result<()> {
     let joined_before = std::fs::read_dir(&identity).map(|mut d| d.next().is_some()).unwrap_or(false);
     let authkey = authkey_file.filter(|f| f.exists()).map(AuthKey::File);
     if !joined_before && authkey.is_none() {
-        bail!("the CLI has not joined the hub's tailnet yet and has no auth key: set `tailnet_authkey_file` in ctl.toml, or use --direct");
+        bail!(
+            "the CLI has not joined the hub's tailnet yet and has no auth key: set `tailnet_authkey_file` in ctl.toml, or use --direct"
+        );
     }
     let hostname = device_name();
     tracing::info!(%hostname, joined_before, "the agent starts its tailnet identity");
@@ -94,8 +91,8 @@ pub async fn serve(authkey_file: Option<PathBuf>) -> Result<()> {
     .await
     .context("joining the hub's tailnet")?;
     let socket = dir.join("agent.sock");
-    let _ = std::fs::remove_file(&socket);
-    let listener = UnixListener::bind(&socket).with_context(|| format!("listening on {}", socket.display()))?;
+    let listener =
+        saarthi_node::sockets::bind(&socket).with_context(|| format!("listening on {}", socket.display()))?;
     tracing::info!(socket = %socket.display(), ips = %tailnet.ips(), "the agent is up");
     let open = Arc::new(AtomicUsize::new(0));
     let mut last = Instant::now();
@@ -167,18 +164,19 @@ async fn carry(conn: UnixStream, tailnet: &Arc<Tailnet>, stop: &tokio::sync::mps
     Ok(())
 }
 
+/// A connection to the agent, started if it is not running; its first join is waited for.
+pub async fn up(authkey_file: Option<&Path>) -> Result<UnixStream> {
+    let socket = socket_path()?;
+    match UnixStream::connect(&socket).await {
+        Ok(c) => Ok(c),
+        Err(_) => wait_for(&socket, start(authkey_file)?).await,
+    }
+}
+
 /// A connection to `host:port` on the tailnet through the agent, started if it is not
 /// running.
 pub async fn dial(addr: &str, authkey_file: Option<&Path>) -> std::io::Result<UnixStream> {
-    let socket = socket_path().map_err(std::io::Error::other)?;
-    let conn = match UnixStream::connect(&socket).await {
-        Ok(c) => c,
-        Err(_) => {
-            let agent = start(authkey_file).map_err(std::io::Error::other)?;
-            wait_for(&socket, agent).await.map_err(std::io::Error::other)?
-        }
-    };
-    let mut conn = BufReader::new(conn);
+    let mut conn = BufReader::new(up(authkey_file).await.map_err(std::io::Error::other)?);
     conn.get_mut().write_all(format!("dial {addr}\n").as_bytes()).await?;
     let mut reply = String::new();
     conn.read_line(&mut reply).await?;

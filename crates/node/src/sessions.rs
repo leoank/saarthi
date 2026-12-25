@@ -1,22 +1,25 @@
-//! The node's view of its sessions, merged from two sources: hooks, which name the session
-//! and its transcript, and the session registry, which adds the pid and idle or busy status
-//! and finds sessions that predate the node. Each known session has a transcript tailer.
+//! The node's view of its sessions, merged from what their harness says in hooks, which name the
+//! session and its transcript, in its own list of what runs, which adds the pid and idle or busy status
+//! and finds sessions that predate the node, and in the stream of one the node started. Each known
+//! session has a transcript tailer.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
+use saarthi_harness::claude::Claude;
+use saarthi_harness::fact::{Body, Status, TaskNews};
+use saarthi_harness::{Dialog, Harness, HookEvent, Origin, Records, wire};
 use saarthi_proto::event::v1::{Launch, Session, SessionStatus};
 use serde_json::Value;
 use tokio::sync::{Mutex, mpsc, watch};
 use tokio::task::JoinHandle;
 
+use crate::disk::Disk;
 use crate::outbox::{Outbox, now_ms};
 use crate::registry::Record;
-use crate::tasks::Seen;
-use crate::transcript::{self, TailState};
-
-const HARNESS: &str = "claude-code";
+use crate::transcript::{self, Read, TailState, Told};
 
 pub struct Sessions {
     /// Working directories whose sessions are not tracked at all (ADR-0028).
@@ -24,24 +27,31 @@ pub struct Sessions {
     claude_dir: PathBuf,
     outbox: Outbox,
     poll: Duration,
+    /// Never held while anything is sent: the link reads it as it connects, before it takes from the
+    /// outbox, so a full outbox would stop both for good.
     entries: Mutex<HashMap<String, Entry>>,
+    /// One report at a time, so that the last one sent is of the latest state.
+    reporting: Mutex<()>,
     /// Pids running under an `saarthi run` wrapper.
     wrapped: Mutex<HashSet<u32>>,
     /// The named Claude token each wrapped pid runs under (ADR-0046); absent for its own login.
     wrapped_tokens: Mutex<HashMap<u32, String>>,
     /// What the transcripts' tailers see of background shells, applied by `follow_seen`.
-    seen: mpsc::UnboundedSender<(String, Seen)>,
-    seen_rx: std::sync::Mutex<Option<mpsc::UnboundedReceiver<(String, Seen)>>>,
+    seen: mpsc::UnboundedSender<(String, TaskNews)>,
+    seen_rx: std::sync::Mutex<Option<mpsc::UnboundedReceiver<(String, TaskNews)>>>,
+    /// Those a session can be of; the first is the one of a session that names none.
+    harnesses: Vec<Arc<dyn Harness>>,
 }
 
 struct Entry {
     session: Session,
+    harness: Arc<dyn Harness>,
     /// Seen in the registry, so leaving it means the process is gone.
     in_registry: bool,
     /// From the registry: where a prompt can be delivered.
     socket: String,
-    /// From the latest hook: `default`, `plan`, `acceptEdits` or `bypassPermissions`.
-    permission_mode: String,
+    /// The harness's directory whose registry lists it, once seen there.
+    config: PathBuf,
     /// Started by the node's spawner, which owns its input and knows idle from busy; the
     /// registry's status of such a session stays `busy` (EXP-20261106-37f79k).
     spawned: bool,
@@ -59,6 +69,7 @@ pub struct PromptTarget {
 }
 
 struct Tail {
+    tell: mpsc::UnboundedSender<Told>,
     stop: watch::Sender<bool>,
     task: JoinHandle<TailState>,
 }
@@ -83,8 +94,105 @@ impl Sessions {
             outbox,
             poll,
             entries: Mutex::new(HashMap::new()),
+            reporting: Mutex::new(()),
             wrapped: Mutex::new(HashSet::new()),
             wrapped_tokens: Mutex::new(HashMap::new()),
+            harnesses: vec![Arc::new(Claude)],
+        }
+    }
+
+    /// With another harness, before the ones it has.
+    pub fn with_harness(mut self, harness: Arc<dyn Harness>) -> Self {
+        self.harnesses.insert(0, harness);
+        self
+    }
+
+    /// The harness whose own files, hooks and registry the node watches.
+    pub fn harness(&self) -> &Arc<dyn Harness> {
+        &self.harnesses[0]
+    }
+
+    pub fn harnesses(&self) -> Vec<String> {
+        self.harnesses.iter().map(|h| h.id().to_string()).collect()
+    }
+
+    /// The one called `name`; the first when it is empty.
+    pub fn harness_called(&self, name: &str) -> Result<Arc<dyn Harness>, String> {
+        let known = self.harnesses.iter().find(|h| name.is_empty() || h.id() == name);
+        known.cloned().ok_or_else(|| format!("this node runs no sessions of {name}"))
+    }
+
+    /// The harness of a session.
+    pub async fn harness_of(&self, id: &str) -> Arc<dyn Harness> {
+        self.entries.lock().await.get(id).map_or_else(|| self.harness().clone(), |e| e.harness.clone())
+    }
+
+    /// A session as the hub is told of it.
+    fn stated(&self, e: &Entry) -> Session {
+        let origin = match e.session.launch() {
+            Launch::Spawned => Origin::Spawned,
+            Launch::Wrapper => Origin::Wrapped,
+            Launch::Bare | Launch::Unspecified => Origin::Bare,
+        };
+        Session { caps: Some(wire::caps(&e.harness.caps(origin))), ..e.session.clone() }
+    }
+
+    /// Tells the hub how a session now stands, after a change to its entry.
+    async fn report(&self, id: &str) {
+        let _turn = self.reporting.lock().await;
+        let session = self.entries.lock().await.get(id).map(|e| self.stated(e));
+        if let Some(session) = session {
+            self.outbox.session(session).await;
+        }
+    }
+
+    /// Changes a known session's entry with `change`, and reports it when that says it did.
+    async fn change(&self, id: &str, change: impl FnOnce(&mut Entry) -> bool) {
+        let changed = self.entries.lock().await.get_mut(id).is_some_and(change);
+        if changed {
+            self.report(id).await;
+        }
+    }
+
+    /// How a session came to be, for what can be done with it.
+    pub async fn origin(&self, id: &str) -> Origin {
+        if self.is_spawned(id).await {
+            Origin::Spawned
+        } else if self.is_wrapped(id).await {
+            Origin::Wrapped
+        } else {
+            Origin::Bare
+        }
+    }
+
+    /// Tells a session's tailer what another source says of its turns.
+    pub async fn tell(&self, id: &str, facts: Vec<Body>, read: Read) {
+        if let Some(entry) = self.entries.lock().await.get(id) {
+            entry.tell(facts, read);
+        }
+    }
+
+    /// Takes what a spawned session's stream says of it: its state is kept and reported, and what
+    /// concerns its turn goes to its tailer.
+    pub async fn take(&self, id: &str, fact: Body) {
+        match fact {
+            Body::Mark(_) => self.tell(id, vec![fact], Read::Before).await,
+            Body::Status(s) => self.set_status(id, status(s)).await,
+            Body::Mode(m) => self.set_permission_mode(id, &m).await,
+            Body::Suggestion(text) => self.set_suggestion(id, &text).await,
+            // What its records say of the conversation comes from them.
+            Body::Item(_) | Body::Usage(_) if self.harness_of(id).await.records().is_some() => {}
+            // The hub keeps the windows per account (ADR-0042).
+            Body::Item(_) | Body::Usage(_) | Body::Context { .. } | Body::Windows(_) => {
+                self.outbox.said(id, wire::said(&fact).into_iter().collect()).await;
+            }
+            Body::Task(news) => {
+                let apply = |e: &mut Entry| {
+                    crate::tasks::apply(&mut e.session.background_tasks, &mut e.task_outputs, news, now_ms(), 0)
+                };
+                self.change(id, apply).await;
+            }
+            _ => {}
         }
     }
 
@@ -95,12 +203,7 @@ impl Sessions {
 
     /// Every session the node knows, for the registration message after a (re)connect.
     pub async fn snapshot(&self) -> Vec<Session> {
-        self.entries
-            .lock()
-            .await
-            .values()
-            .map(|e| e.session.clone())
-            .collect()
+        self.entries.lock().await.values().map(|e| self.stated(e)).collect()
     }
 
     /// Marks a pid as running under a wrapper, or no longer, and updates its session; a
@@ -119,36 +222,28 @@ impl Sessions {
                 tokens.remove(&pid);
             }
         }
-        let mut entries = self.entries.lock().await;
-        for entry in entries.values_mut().filter(|e| e.session.pid == pid) {
-            let launch = if wrapped {
-                Launch::Wrapper
-            } else {
-                Launch::Bare
-            };
+        let mut changed = Vec::new();
+        for entry in self.entries.lock().await.values_mut().filter(|e| e.session.pid == pid) {
+            let launch = if wrapped { Launch::Wrapper } else { Launch::Bare };
             let token_changed = wrapped && !claude_token.is_empty() && entry.session.claude_token != claude_token;
             if token_changed {
                 entry.session.claude_token = claude_token.to_string();
             }
             if entry.session.launch() != launch || token_changed {
                 entry.session.launch = launch.into();
-                self.outbox.session(entry.session.clone()).await;
+                changed.push(entry.session.id.clone());
             }
+        }
+        for id in changed {
+            self.report(&id).await;
         }
     }
 
     /// The hub's token a session now runs under, after a switch (ADR-0086); reported.
     pub async fn set_claude_token(&self, id: &str, name: &str) {
-        let pid = {
-            let mut entries = self.entries.lock().await;
-            let Some(entry) = entries.get_mut(id) else { return };
-            if entry.session.claude_token == name {
-                return;
-            }
-            entry.session.claude_token = name.to_string();
-            self.outbox.session(entry.session.clone()).await;
-            entry.session.pid
-        };
+        let set = |e: &mut Entry| std::mem::replace(&mut e.session.claude_token, name.to_string()) != name;
+        self.change(id, set).await;
+        let Some(pid) = self.pid(id).await else { return };
         // A wrapped session's name is kept by pid too, for the registry's next read.
         if let Some(t) = self.wrapped_tokens.lock().await.get_mut(&pid) {
             *t = name.to_string();
@@ -178,27 +273,21 @@ impl Sessions {
     /// Whether a live session is working on a turn.
     pub async fn busy(&self, id: &str) -> bool {
         let entries = self.entries.lock().await;
-        entries
-            .get(id)
-            .is_some_and(|e| e.session.ended_ms.is_none() && e.session.status() == SessionStatus::Busy)
+        entries.get(id).is_some_and(|e| e.session.ended_ms.is_none() && e.session.status() == SessionStatus::Busy)
+    }
+
+    /// The dialog that waits at its terminal, as the harness lists the session now, some 10 ms after the
+    /// dialog's hook ([[EXP-20261224-n6p7bs]]); the last scan may be two seconds old.
+    pub async fn dialog(&self, id: &str) -> Option<Dialog> {
+        let (pid, config) = self.entries.lock().await.get(id).map(|e| (e.session.pid, e.config.clone()))?;
+        let listed = self.harness().observer()?.discover(&config, &Disk);
+        listed.into_iter().find(|f| f.session == id && f.pid == pid)?.dialog
     }
 
     /// The permission mode in force, as the latest hook (or a spawned session's stream) said;
     /// empty when none has yet.
     pub async fn permission_mode(&self, id: &str) -> String {
         self.entries.lock().await.get(id).map(|e| e.session.permission_mode.clone()).unwrap_or_default()
-    }
-
-    /// Applies a spawned session's stream message about its background shells
-    /// (EXP-20261209-m72qv9); the hub hears of a change.
-    pub async fn task_message(&self, id: &str, msg: &Value) {
-        let mut entries = self.entries.lock().await;
-        let Some(entry) = entries.get_mut(id) else { return };
-        let before = entry.session.background_tasks.clone();
-        crate::tasks::apply_stream(&mut entry.session.background_tasks, &mut entry.task_outputs, msg, now_ms());
-        if entry.session.background_tasks != before {
-            self.outbox.session(entry.session.clone()).await;
-        }
     }
 
     /// Applies what the transcripts' tailers see of background shells, for as long as the node
@@ -212,13 +301,12 @@ impl Sessions {
         loop {
             tokio::select! {
                 got = rx.recv() => {
-                    let Some((id, seen)) = got else { return };
-                    let mut entries = self.entries.lock().await;
-                    let Some(entry) = entries.get_mut(&id) else { continue };
-                    let since = entry.session.started_ms;
-                    if crate::tasks::apply_seen(&mut entry.session.background_tasks, &mut entry.task_outputs, seen, since) {
-                        self.outbox.session(entry.session.clone()).await;
-                    }
+                    let Some((id, news)) = got else { return };
+                    let apply = |e: &mut Entry| {
+                        let since = e.session.started_ms;
+                        crate::tasks::apply(&mut e.session.background_tasks, &mut e.task_outputs, news, now_ms(), since)
+                    };
+                    self.change(&id, apply).await;
                 }
                 _ = sweep.tick() => self.sweep_shells().await,
             }
@@ -248,22 +336,16 @@ impl Sessions {
         })
         .await
         .unwrap_or_default();
-        let mut entries = self.entries.lock().await;
         let mut by_session: HashMap<String, HashMap<String, Option<bool>>> = HashMap::new();
         for (s, t, held) in checked {
             by_session.entry(s).or_default().insert(t, held);
         }
         for (s, checks) in by_session {
-            if let Some(entry) = entries.get_mut(&s)
-                && crate::tasks::end_unheld(&mut entry.session.background_tasks, &checks, now_ms())
-            {
-                self.outbox.session(entry.session.clone()).await;
-            }
+            let end = |e: &mut Entry| crate::tasks::end_unheld(&mut e.session.background_tasks, &checks, now_ms());
+            self.change(&s, end).await;
         }
     }
 
-    /// The output file of a background shell of the session: as its stream named it, or as
-    /// its transcript does.
     /// A session's main transcript, as the node knows it.
     pub async fn transcript_path(&self, id: &str) -> Option<PathBuf> {
         let entries = self.entries.lock().await;
@@ -271,45 +353,36 @@ impl Sessions {
         (!path.is_empty()).then(|| PathBuf::from(path))
     }
 
+    /// The output file of a background shell of the session: as its stream named it, or as
+    /// its transcript does.
     pub async fn task_output_file(&self, id: &str, task_id: &str) -> Option<PathBuf> {
-        let transcript = {
+        let (transcript, harness) = {
             let entries = self.entries.lock().await;
             let entry = entries.get(id)?;
             if let Some(path) = entry.task_outputs.get(task_id) {
                 return Some(PathBuf::from(path));
             }
-            entry.session.transcript_path.clone()
+            (entry.session.transcript_path.clone(), entry.harness.clone())
         };
         let path = tokio::task::spawn_blocking({
             let task_id = task_id.to_string();
-            move || crate::tasks::output_file(Path::new(&transcript), &task_id)
+            move || crate::tasks::output_file(harness.records()?, Path::new(&transcript), &task_id)
         });
         path.await.ok().flatten().map(PathBuf::from)
     }
 
     /// Records the next prompt a spawned session's stream suggests, or clears it ("").
     pub async fn set_suggestion(&self, id: &str, text: &str) {
-        let mut entries = self.entries.lock().await;
-        let Some(entry) = entries.get_mut(id) else { return };
         let text = text.trim();
-        if entry.session.prompt_suggestion == text {
-            return;
-        }
-        entry.session.prompt_suggestion = text.to_string();
-        self.outbox.session(entry.session.clone()).await;
+        let set = |e: &mut Entry| std::mem::replace(&mut e.session.prompt_suggestion, text.to_string()) != text;
+        self.change(id, set).await;
     }
 
     /// Records the mode a spawned session's stream reports, or one just switched to; the hub
     /// hears of a change.
     pub async fn set_permission_mode(&self, id: &str, mode: &str) {
-        let mut entries = self.entries.lock().await;
-        let Some(entry) = entries.get_mut(id) else { return };
-        if entry.session.permission_mode == mode {
-            return;
-        }
-        entry.permission_mode = mode.to_string();
-        entry.session.permission_mode = mode.to_string();
-        self.outbox.session(entry.session.clone()).await;
+        let set = |e: &mut Entry| std::mem::replace(&mut e.session.permission_mode, mode.to_string()) != mode;
+        self.change(id, set).await;
     }
 
     pub async fn is_spawned(&self, id: &str) -> bool {
@@ -325,6 +398,7 @@ impl Sessions {
     #[allow(clippy::too_many_arguments)]
     pub async fn add_spawned(
         &self,
+        harness: Arc<dyn Harness>,
         id: &str,
         pid: u32,
         cwd: &str,
@@ -333,64 +407,44 @@ impl Sessions {
         claude_token: &str,
         busy: bool,
     ) {
-        let mut entries = self.entries.lock().await;
-        let entry = entries.entry(id.to_string()).or_insert_with(|| Entry::new(id));
-        entry.spawned = true;
-        let s = &mut entry.session;
-        s.launch = Launch::Spawned.into();
-        s.pid = pid;
-        s.cwd = cwd.to_string();
-        s.transcript_path = transcript_path(claude_dir, cwd, id)
-            .to_string_lossy()
-            .into_owned();
-        s.status = if busy { SessionStatus::Busy } else { SessionStatus::Idle }.into();
-        s.profile = profile.to_string();
-        s.claude_token = claude_token.to_string();
-        s.ended_ms = None;
-        self.ensure_tail(entry).await;
-        self.outbox.session(entry.session.clone()).await;
-    }
-
-    /// A fact about a session only the daemon knows, such as a spawned session's rate-limit
-    /// windows from its stream.
-    pub async fn daemon_event(&self, id: &str, kind: &str, payload_json: String) {
-        self.outbox
-            .event(
-                id,
-                saarthi_proto::event::v1::EventSource::Daemon,
-                kind,
-                payload_json,
-            )
-            .await;
+        {
+            let mut entries = self.entries.lock().await;
+            let entry = entries.entry(id.to_string()).or_insert_with(|| Entry::new(id, harness.clone()));
+            entry.spawned = true;
+            let s = &mut entry.session;
+            s.launch = Launch::Spawned.into();
+            s.pid = pid;
+            s.cwd = cwd.to_string();
+            s.transcript_path = records_path(&*harness, claude_dir, cwd, id);
+            s.status = if busy { SessionStatus::Busy } else { SessionStatus::Idle }.into();
+            s.profile = profile.to_string();
+            s.claude_token = claude_token.to_string();
+            s.ended_ms = None;
+            self.ensure_tail(entry);
+        }
+        self.report(id).await;
     }
 
     /// The result of a command answered later than it arrived, such as a usage probe.
-    pub async fn command_result(&self, result: saarthi_proto::node::v1::CommandResult) {
+    pub async fn command_result(&self, result: saarthi_proto::node::v2::CommandResult) {
         self.outbox.command_result(result).await;
     }
 
     /// Sets an open session's status, as the spawner reads it from the stream.
     pub async fn set_status(&self, id: &str, status: SessionStatus) {
-        let mut entries = self.entries.lock().await;
-        let Some(entry) = entries.get_mut(id) else {
-            return;
+        let set = |e: &mut Entry| {
+            let changes = e.session.ended_ms.is_none() && e.session.status() != status;
+            if changes {
+                e.session.status = status.into();
+            }
+            changes
         };
-        if entry.session.ended_ms.is_none() && entry.session.status() != status {
-            entry.session.status = status.into();
-            self.outbox.session(entry.session.clone()).await;
-        }
+        self.change(id, set).await;
     }
 
     /// Ends a session whose process the node saw exit, if nothing has ended it yet.
     pub async fn finish(&self, id: &str) {
-        let mut entries = self.entries.lock().await;
-        let Some(entry) = entries.get_mut(id) else {
-            return;
-        };
-        if entry.session.ended_ms.is_none() {
-            self.end(entry).await;
-            self.outbox.session(entry.session.clone()).await;
-        }
+        self.change(id, Entry::end).await;
     }
 
     /// The launch profile the session runs under; empty for the host or an unknown session.
@@ -408,10 +462,7 @@ impl Sessions {
     /// The open session a pid belongs to.
     pub async fn session_for_pid(&self, pid: u32) -> Option<String> {
         let entries = self.entries.lock().await;
-        entries
-            .values()
-            .find(|e| e.session.pid == pid && e.session.ended_ms.is_none())
-            .map(|e| e.session.id.clone())
+        entries.values().find(|e| e.session.pid == pid && e.session.ended_ms.is_none()).map(|e| e.session.id.clone())
     }
 
     pub fn claude_dir(&self) -> &Path {
@@ -433,58 +484,60 @@ impl Sessions {
         Ok(PromptTarget {
             pid: e.session.pid,
             socket: PathBuf::from(&e.socket),
-            permission_mode: e.permission_mode.clone(),
+            permission_mode: e.session.permission_mode.clone(),
         })
     }
 
-    /// Updates the session a hook input names. SessionEnd ends it; any other hook on an
-    /// ended session reopens it, as `--resume` does.
+    /// Updates the session a hook of the harness's names.
     pub async fn apply_hook(&self, input: &Value) {
-        let Some(id) = input["session_id"].as_str() else {
-            return;
-        };
-        if self.ignored(input["cwd"].as_str().unwrap_or_default()) {
+        if let Some(event) = self.harness().observer().and_then(|o| o.hook(input, &Disk)) {
+            self.apply(&event).await;
+        }
+    }
+
+    /// Updates the session a hook is about. One that says its end ends it; any other hook on an
+    /// ended session reopens it, as a resume does.
+    pub async fn apply(&self, event: &HookEvent) {
+        if self.ignored(event.cwd.as_deref().unwrap_or_default()) {
             return;
         }
         let mut entries = self.entries.lock().await;
-        let entry = entries
-            .entry(id.to_string())
-            .or_insert_with(|| Entry::new(id));
+        let entry =
+            entries.entry(event.session.clone()).or_insert_with(|| Entry::new(&event.session, self.harness().clone()));
         let before = entry.session.clone();
-        let s = &mut entry.session;
-        if let Some(cwd) = input["cwd"].as_str() {
-            s.cwd = cwd.to_string();
+        if let Some(cwd) = &event.cwd {
+            entry.session.cwd.clone_from(cwd);
         }
-        if let Some(path) = input["transcript_path"].as_str() {
-            s.transcript_path = path.to_string();
+        if let Some(file) = &event.file {
+            entry.session.transcript_path = file.to_string_lossy().into_owned();
         }
-        if let Some(mode) = input["permission_mode"].as_str() {
-            entry.permission_mode = mode.to_string();
-            entry.session.permission_mode = mode.to_string();
-        }
-        // A suggestion holds until the next prompt (EXP-20261209-krtvaq): Claude Code makes it
-        // as a subagent of no type whose last message it is, in a terminal session.
-        match input["hook_event_name"].as_str() {
-            Some("UserPromptSubmit") => entry.session.prompt_suggestion.clear(),
-            // the running background shells, with their commands (EXP-20261209-m72qv9)
-            Some("Stop") => {
-                crate::tasks::apply_hook(&mut entry.session.background_tasks, input, now_ms());
-            }
-            Some("SubagentStop") => {
-                if let Some(text) = suggestion(input) {
-                    entry.session.prompt_suggestion = text;
+        let mut marks = Vec::new();
+        for fact in &event.facts {
+            match &fact.body {
+                Body::Mark(_) => marks.push(fact.body.clone()),
+                Body::Mode(mode) => entry.session.permission_mode.clone_from(mode),
+                Body::Suggestion(text) => entry.session.prompt_suggestion.clone_from(text),
+                Body::Task(news) => {
+                    let tasks = &mut entry.session.background_tasks;
+                    crate::tasks::apply(tasks, &mut entry.task_outputs, news.clone(), now_ms(), 0);
                 }
+                _ => {}
             }
-            _ => {}
         }
-        if input["hook_event_name"] == "SessionEnd" {
-            self.end(entry).await;
+        if event.ended {
+            entry.end();
         } else {
             entry.session.ended_ms = None;
-            self.ensure_tail(entry).await;
+            self.ensure_tail(entry);
+            marks.extend(event.before.clone().map(|(call, text)| Body::Before { call, text }));
+            if !marks.is_empty() || event.read_now {
+                entry.tell(marks, if event.read_now { Read::After } else { Read::Later });
+            }
         }
-        if entry.session != before {
-            self.outbox.session(entry.session.clone()).await;
+        let changed = entry.session != before;
+        drop(entries);
+        if changed {
+            self.report(&event.session).await;
         }
     }
 
@@ -492,14 +545,16 @@ impl Sessions {
     /// registry and has left it has ended.
     pub async fn apply_registry(&self, live: &[Record]) {
         let one_each = one_per_session(live);
+        let mut changed = Vec::new();
         let mut entries = self.entries.lock().await;
         for record in one_each.iter().filter(|r| !self.ignored(&r.cwd)) {
-            let entry = entries
-                .entry(record.session_id.clone())
-                .or_insert_with(|| Entry::new(&record.session_id));
+            let new = || Entry::new(&record.session_id, self.harness().clone());
+            let entry = entries.entry(record.session_id.clone()).or_insert_with(new);
             let before = entry.session.clone();
             entry.in_registry = true;
             entry.socket = record.messaging_socket_path.clone();
+            let claude_dir = record.claude_dir.as_deref().unwrap_or(&self.claude_dir);
+            entry.config = claude_dir.to_path_buf();
             let wrapped = self.wrapped.lock().await.contains(&record.pid);
             let s = &mut entry.session;
             s.pid = record.pid;
@@ -509,18 +564,16 @@ impl Sessions {
                     s.claude_token = name.clone();
                 }
             }
+            let said = saarthi_harness::claude::registry::status(&record.status);
             if !entry.spawned {
-                s.status = status(&record.status).into();
+                s.status = status(said).into();
             }
             if s.cwd.is_empty() {
                 s.cwd = record.cwd.clone();
             }
             if s.transcript_path.is_empty() {
                 let claude_dir = record.claude_dir.as_deref().unwrap_or(&self.claude_dir);
-                s.transcript_path =
-                    transcript_path(claude_dir, &record.cwd, &record.session_id)
-                        .to_string_lossy()
-                        .into_owned();
+                s.transcript_path = records_path(&**self.harness(), claude_dir, &record.cwd, &record.session_id);
             }
             if record.started_at > 0 {
                 s.started_ms = record.started_at;
@@ -529,70 +582,98 @@ impl Sessions {
                 s.profile = record.profile.clone();
             }
             s.ended_ms = None;
-            self.ensure_tail(entry).await;
+            self.ensure_tail(entry);
+            // At every scan, as a turn may start and be taken back between two.
+            if !entry.spawned {
+                entry.tell(vec![Body::Status(said)], Read::Later);
+            }
             if entry.session != before {
-                self.outbox.session(entry.session.clone()).await;
+                changed.push(record.session_id.clone());
             }
         }
-        for entry in entries.values_mut() {
-            let gone = entry.in_registry && !live.iter().any(|r| r.session_id == entry.session.id);
-            if gone && entry.session.ended_ms.is_none() {
-                self.end(entry).await;
-                self.outbox.session(entry.session.clone()).await;
+        for (id, entry) in entries.iter_mut() {
+            let gone = entry.in_registry && !live.iter().any(|r| r.session_id == *id);
+            if gone && entry.end() {
+                changed.push(id.clone());
             }
+        }
+        drop(entries);
+        for id in changed {
+            self.report(&id).await;
         }
     }
 
-    async fn ensure_tail(&self, entry: &mut Entry) {
-        if entry.session.transcript_path.is_empty() {
-            return;
-        }
-        let state = match entry.tail.take() {
-            Some(tail) if !*tail.stop.borrow() => {
-                entry.tail = Some(tail);
+    /// Has a session's records followed, from where they were left when they were before.
+    fn ensure_tail(&self, entry: &mut Entry) {
+        if entry.session.transcript_path.is_empty() && entry.harness.records().is_some() {
+            if entry.session.cwd.is_empty() {
                 return;
             }
-            Some(tail) => tail.task.await.unwrap_or_default(),
-            None => TailState::default(),
-        };
-        let (stop, stop_rx) = watch::channel(false);
-        let task = tokio::spawn(transcript::tail(
-            entry.session.id.clone(),
-            PathBuf::from(&entry.session.transcript_path),
-            self.outbox.clone(),
-            self.poll,
-            stop_rx,
-            state,
-            self.seen.clone(),
-        ));
-        entry.tail = Some(Tail { stop, task });
-    }
-
-    async fn end(&self, entry: &mut Entry) {
-        entry.session.ended_ms.get_or_insert_with(now_ms);
-        entry.session.status = SessionStatus::Unspecified.into();
-        entry.in_registry = false;
-        if let Some(tail) = &entry.tail {
-            // The tailer reads once more before it stops, so the last lines are not lost.
-            let _ = tail.stop.send(true);
+            entry.session.transcript_path =
+                records_path(&*entry.harness, &self.claude_dir, &entry.session.cwd, &entry.session.id);
         }
+        if entry.tail.as_ref().is_some_and(|t| !*t.stop.borrow()) {
+            return;
+        }
+        let (stop, stop_rx) = watch::channel(false);
+        let (tell, told) = mpsc::unbounded_channel();
+        let before = entry.tail.take();
+        let fresh = TailState::new(entry.harness.clone(), entry.session.started_ms);
+        let driven_from = entry.spawned.then(now_ms);
+        let (id, file) = (entry.session.id.clone(), PathBuf::from(&entry.session.transcript_path));
+        let (outbox, poll, seen) = (self.outbox.clone(), self.poll, self.seen.clone());
+        let task = tokio::spawn(async move {
+            // The last one may still be sending what it read.
+            let mut state = match before {
+                Some(tail) => tail.task.await.unwrap_or(fresh),
+                None => fresh,
+            };
+            if let Some(from) = driven_from {
+                state.drive(from);
+            }
+            transcript::tail(id, file, outbox, poll, stop_rx, told, state, seen).await
+        });
+        entry.tail = Some(Tail { tell, stop, task });
     }
 }
 
 impl Entry {
-    fn new(id: &str) -> Self {
+    /// The session is over; whether it was not before.
+    fn end(&mut self) -> bool {
+        if self.session.ended_ms.is_some() {
+            return false;
+        }
+        self.session.ended_ms = Some(now_ms());
+        self.session.status = SessionStatus::Unspecified.into();
+        self.in_registry = false;
+        if let Some(tail) = &self.tail {
+            // The tailer reads once more before it stops, so the last lines are not lost.
+            let _ = tail.stop.send(true);
+        }
+        true
+    }
+
+    fn tell(&self, facts: Vec<Body>, read: Read) {
+        if let Some(tail) = &self.tail {
+            let _ = tail.tell.send(Told { facts, read });
+        }
+    }
+
+    fn new(id: &str, harness: Arc<dyn Harness>) -> Self {
         let session = Session {
             id: id.to_string(),
-            harness: HARNESS.to_string(),
+            harness_session: id.to_string(),
+            harness: harness.id().into(),
             launch: Launch::Bare.into(),
             started_ms: now_ms(),
             ..Default::default()
         };
         Self {
             session,
+            harness,
             in_registry: false,
             socket: String::new(),
-            permission_mode: String::new(),
+            config: PathBuf::new(),
             spawned: false,
             tail: None,
             task_outputs: HashMap::new(),
@@ -600,30 +681,37 @@ impl Entry {
     }
 }
 
-fn status(registry_status: &str) -> SessionStatus {
-    match registry_status {
-        "idle" => SessionStatus::Idle,
-        "busy" => SessionStatus::Busy,
-        _ => SessionStatus::Unspecified,
+/// Where a harness keeps the records of session `id`; empty for one that keeps none.
+fn records_path(harness: &dyn Harness, config: &Path, cwd: &str, id: &str) -> String {
+    harness.records().map(|r| r.path(config, cwd, id).to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+fn status(said: Status) -> SessionStatus {
+    match said {
+        Status::Idle => SessionStatus::Idle,
+        // At a dialog a turn is running all the same: taken for idle, a queued prompt would be typed into
+        // the dialog, where its Enter allows the call ([[EXP-20261224-n6p7bs]]).
+        Status::Busy | Status::Waiting => SessionStatus::Busy,
+        Status::Unknown => SessionStatus::Unspecified,
     }
 }
 
 /// One record per session. Two processes can have one session open (`claude --resume` of a
 /// session still running in another terminal), each with a record of its own; taken one
 /// after the other they flipped the session's pid, start and status on every scan, and every
-/// flip went to the clients. The newest process stands for the session, busy if either is.
+/// flip went to the clients. The newest process stands for the session, working if either is.
 fn one_per_session(live: &[Record]) -> Vec<Record> {
     let mut out: Vec<Record> = Vec::new();
     for r in live {
         match out.iter_mut().find(|o| o.session_id == r.session_id) {
             None => out.push(r.clone()),
             Some(o) => {
-                let busy = o.status == "busy" || r.status == "busy";
+                let working = ["busy", "waiting"].into_iter().find(|s| o.status == *s || r.status == *s);
                 if (r.started_at, r.pid) > (o.started_at, o.pid) {
                     *o = r.clone();
                 }
-                if busy {
-                    o.status = "busy".into();
+                if let Some(status) = working {
+                    o.status = status.into();
                 }
             }
         }
@@ -631,49 +719,20 @@ fn one_per_session(live: &[Record]) -> Vec<Record> {
     out
 }
 
-/// What claude names a directory's project: each character but letters and digits a dash.
-pub fn project_name(cwd: &str) -> String {
-    cwd.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect()
-}
+pub use saarthi_harness::claude::project_name;
 
-/// `<claude dir>/projects/<cwd with every non-alphanumeric replaced by "-">/<session>.jsonl`
-/// (EXP-0002), for sessions found in the registry before any hook named the path.
+/// Where Claude Code keeps the records of a session (EXP-20261016-rq1402).
 pub fn transcript_path(claude_dir: &Path, cwd: &str, session_id: &str) -> PathBuf {
-    claude_dir
-        .join("projects")
-        .join(project_name(cwd))
-        .join(format!("{session_id}.jsonl"))
-}
-
-/// What Claude Code's suggestion subagent tells it to answer with, in its own transcript's
-/// first lines (EXP-20261209-krtvaq): the mark that a typeless subagent is the suggestion.
-const SUGGESTION_MARK: &str = "Reply with ONLY the suggestion";
-
-/// The suggested next prompt a `SubagentStop` hook carries: the last message of a subagent of
-/// no type, short and on one line, whose transcript is the suggestion's.
-fn suggestion(input: &Value) -> Option<String> {
-    if input["agent_type"].as_str() != Some("") {
-        return None;
-    }
-    let text = input["last_assistant_message"].as_str()?.trim();
-    if text.is_empty() || text.len() > 200 || text.contains('\n') {
-        return None;
-    }
-    let path = input["agent_transcript_path"].as_str()?;
-    let mut head = vec![0u8; 64 * 1024];
-    let n = std::io::Read::read(&mut std::fs::File::open(path).ok()?, &mut head).ok()?;
-    String::from_utf8_lossy(&head[..n]).contains(SUGGESTION_MARK).then(|| text.to_string())
+    Claude.path(claude_dir, cwd, session_id)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use saarthi_proto::node::v1::node_message::Body;
+    use saarthi_proto::node::v2::node_message::Body;
     use tokio::sync::mpsc;
 
-    fn drain_sessions(
-        rx: &mut mpsc::Receiver<saarthi_proto::node::v1::NodeMessage>,
-    ) -> Vec<Session> {
+    fn drain_sessions(rx: &mut mpsc::Receiver<saarthi_proto::node::v2::NodeMessage>) -> Vec<Session> {
         let mut out = Vec::new();
         while let Ok(msg) = rx.try_recv() {
             if let Some(Body::Session(s)) = msg.body {
@@ -701,7 +760,11 @@ mod tests {
         let (old, new) = (record(93263, 100, "idle"), record(50259, 200, "idle"));
         sessions.apply_registry(&[old.clone(), new.clone()]).await;
         let first = drain_sessions(&mut rx);
-        assert_eq!((first.last().unwrap().pid, first.last().unwrap().started_ms), (50259, 200), "the newest stands for it");
+        assert_eq!(
+            (first.last().unwrap().pid, first.last().unwrap().started_ms),
+            (50259, 200),
+            "the newest stands for it"
+        );
         // The same two in the other order, scan after scan: nothing changes, nothing is sent.
         for _ in 0..3 {
             sessions.apply_registry(&[new.clone(), old.clone()]).await;
@@ -711,6 +774,10 @@ mod tests {
         // Either one working makes the session busy.
         sessions.apply_registry(&[record(93263, 100, "busy"), new.clone()]).await;
         assert_eq!(drain_sessions(&mut rx).last().unwrap().status(), SessionStatus::Busy);
+        // So does a dialog that waits, in which a prompt from the queue has no place.
+        sessions.apply_registry(&[old, new.clone()]).await;
+        sessions.apply_registry(&[Record { status: "waiting".into(), ..new }]).await;
+        assert_eq!((sessions.busy("s").await, sessions.idle("s").await), (true, Some(false)));
     }
 
     #[tokio::test]
@@ -719,7 +786,8 @@ mod tests {
         let (outbox, mut rx) = Outbox::new(100);
         let sessions = Sessions::new(dir.path().to_path_buf(), outbox, Duration::from_secs(60), Vec::new());
         let agent = dir.path().join("agent.jsonl");
-        std::fs::write(&agent, "{\"message\": \"... Reply with ONLY the suggestion, no quotes or explanation.\"}\n").unwrap();
+        std::fs::write(&agent, "{\"message\": \"... Reply with ONLY the suggestion, no quotes or explanation.\"}\n")
+            .unwrap();
         let other = dir.path().join("other.jsonl");
         std::fs::write(&other, "{\"message\": \"Summarise the session\"}\n").unwrap();
         let stop = |path: &std::path::Path, kind: &str, text: &str| {
@@ -731,7 +799,9 @@ mod tests {
         assert!(drain_sessions(&mut rx).iter().all(|s| s.prompt_suggestion.is_empty()), "not a suggestion's");
         sessions.apply_hook(&stop(&agent, "", "commit this")).await;
         assert_eq!(drain_sessions(&mut rx).last().unwrap().prompt_suggestion, "commit this");
-        sessions.apply_hook(&serde_json::json!({"hook_event_name": "UserPromptSubmit", "session_id": "s", "cwd": "/w"})).await;
+        sessions
+            .apply_hook(&serde_json::json!({"hook_event_name": "UserPromptSubmit", "session_id": "s", "cwd": "/w"}))
+            .await;
         assert_eq!(drain_sessions(&mut rx).last().unwrap().prompt_suggestion, "", "gone at the next prompt");
     }
 
@@ -739,12 +809,15 @@ mod tests {
     async fn a_terminal_sessions_background_shell_shows_mid_turn_from_its_transcript() {
         let dir = tempfile::tempdir().unwrap();
         let (outbox, mut rx) = Outbox::new(1000);
-        let sessions = std::sync::Arc::new(Sessions::new(dir.path().to_path_buf(), outbox, Duration::from_millis(10), Vec::new()));
+        let sessions =
+            std::sync::Arc::new(Sessions::new(dir.path().to_path_buf(), outbox, Duration::from_millis(10), Vec::new()));
         tokio::spawn(sessions.clone().follow_seen());
         let transcript = dir.path().join("s.jsonl");
         std::fs::write(&transcript, "").unwrap();
-        let hook = |event: &str| serde_json::json!({"hook_event_name": event, "session_id": "s", "cwd": "/w",
-            "transcript_path": transcript.to_string_lossy()});
+        let hook = |event: &str| {
+            serde_json::json!({"hook_event_name": event, "session_id": "s", "cwd": "/w",
+            "transcript_path": transcript.to_string_lossy()})
+        };
         sessions.apply_hook(&hook("UserPromptSubmit")).await;
         // the turn goes on: a shell started, no Stop yet
         let now = jiff::Timestamp::now().to_string();
@@ -770,10 +843,37 @@ mod tests {
     #[test]
     fn transcript_path_encodes_the_cwd() {
         let p = transcript_path(Path::new("/h/.claude"), "/Users/ank/work.dir", "abc");
-        assert_eq!(
-            p,
-            Path::new("/h/.claude/projects/-Users-ank-work-dir/abc.jsonl")
-        );
+        assert_eq!(p, Path::new("/h/.claude/projects/-Users-ank-work-dir/abc.jsonl"));
+    }
+
+    /// The link reads the sessions as it connects, before it takes anything from the outbox.
+    #[tokio::test]
+    async fn the_sessions_can_be_read_while_the_outbox_is_full() {
+        let dir = tempfile::tempdir().unwrap();
+        let (outbox, mut rx) = Outbox::new(1);
+        let poll = Duration::from_millis(10);
+        let sessions = Arc::new(Sessions::new(dir.path().to_path_buf(), outbox, poll, Vec::new()));
+        let hook = |name: &str| {
+            serde_json::json!({"hook_event_name": name, "session_id": "s", "cwd": "/w",
+            "transcript_path": dir.path().join("s.jsonl"), "permission_mode": name})
+        };
+        sessions.apply_hook(&hook("SessionStart")).await;
+        // Ended, reopened and changed with nobody taking what is said of it.
+        for name in ["SessionEnd", "UserPromptSubmit", "Stop"] {
+            let (sessions, hook) = (sessions.clone(), hook(name));
+            tokio::spawn(async move { sessions.apply_hook(&hook).await });
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let read = tokio::time::timeout(Duration::from_secs(5), sessions.snapshot()).await;
+        assert_eq!(read.expect("the sessions were held by a full outbox")[0].permission_mode, "Stop");
+        // The last that is said is how it stands.
+        let mut last = None;
+        while let Ok(Some(m)) = tokio::time::timeout(Duration::from_millis(200), rx.recv()).await {
+            if let Some(Body::Session(s)) = m.body {
+                last = Some(s);
+            }
+        }
+        assert_eq!(last.unwrap().permission_mode, "Stop");
     }
 
     #[tokio::test]
@@ -811,10 +911,7 @@ mod tests {
             "cwd": "/w", "transcript_path": dir.path().join("s1.jsonl"),
             "permission_mode": "bypassPermissions"});
         sessions.apply_hook(&start).await;
-        assert!(
-            sessions.prompt_target("s1").await.is_err(),
-            "no socket known yet"
-        );
+        assert!(sessions.prompt_target("s1").await.is_err(), "no socket known yet");
         let record = Record {
             pid: 42,
             session_id: "s1".into(),
@@ -838,10 +935,7 @@ mod tests {
         sessions.apply_registry(&[record]).await;
         // The process left the registry: the session ended.
         sessions.apply_registry(&[]).await;
-        assert_eq!(
-            sessions.prompt_target("s1").await.unwrap_err(),
-            "the session has ended"
-        );
+        assert_eq!(sessions.prompt_target("s1").await.unwrap_err(), "the session has ended");
 
         let seen = drain_sessions(&mut rx);
         assert_eq!(seen.len(), 3);

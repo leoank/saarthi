@@ -1,6 +1,6 @@
 # ADR-0065: Deleted sessions stay deleted, and old transcripts can be dropped
 
-Status: accepted
+Status: accepted; amended by ADR-0099, ADR-0101
 Date: 2026-11-18
 
 ## Context

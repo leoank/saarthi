@@ -1,0 +1,227 @@
+== cold
+$ migrate v1.db v2.db 3 7 keep
+records 338308, facts 167294, lines searched 18126, health rows 2; tool hooks kept: true
+odd: Odd { durations_unclaimed: 0, overlapping: 0, items_after_end: 17, unasked: 0 }
+carried tables 0.8 s, health 54.8 s, sessions 55.6 s, indexes 0.6 s, sync 33.6 s; in all 145.5 s
+of the sessions' time: 3 readers reading 140.4 s, building 5.3 s; the writer writing 15.0 s, 3.5 s of it the search index
+size 2755.8 MB, was 3324.8 MB: 0.83 times
+== cold
+$ migrate v1.db v2.db 3 7 keep
+records 338308, facts 167294, lines searched 18126, health rows 2; tool hooks kept: true
+odd: Odd { durations_unclaimed: 0, overlapping: 0, items_after_end: 17, unasked: 0 }
+carried tables 0.4 s, health 53.5 s, sessions 53.9 s, indexes 2.4 s, sync 33.7 s; in all 144.4 s
+of the sessions' time: 3 readers reading 134.0 s, building 5.1 s; the writer writing 16.4 s, 4.1 s of it the search index
+size 2755.9 MB, was 3324.8 MB: 0.83 times
+== warm
+$ migrate v1.db v2.db 3 7 keep
+records 338308, facts 167294, lines searched 18126, health rows 2; tool hooks kept: true
+odd: Odd { durations_unclaimed: 0, overlapping: 0, items_after_end: 17, unasked: 0 }
+carried tables 0.1 s, health 2.6 s, sessions 14.2 s, indexes 0.6 s, sync 46.4 s; in all 64.4 s
+of the sessions' time: 3 readers reading 4.8 s, building 5.4 s; the writer writing 13.2 s, 3.7 s of it the search index
+size 2755.6 MB, was 3324.8 MB: 0.83 times
+== warm, one reader
+$ migrate v1.db v2.db 1 7 keep
+records 338308, facts 167294, lines searched 18126, health rows 2; tool hooks kept: true
+odd: Odd { durations_unclaimed: 0, overlapping: 0, items_after_end: 17, unasked: 0 }
+carried tables 0.1 s, health 2.6 s, sessions 17.7 s, indexes 0.6 s, sync 44.5 s; in all 65.9 s
+of the sessions' time: 1 readers reading 2.9 s, building 5.0 s; the writer writing 12.0 s, 3.6 s of it the search index
+size 2754.8 MB, was 3324.8 MB: 0.83 times
+$ compare v1.db v2.db
+== counts
+    answered the same: 3344
+    of those with no request id today: 35852
+    of those, a copy in another session (defect 18): 115
+    taken by a turn: 3241
+  Stops today: 2806
+  daemon facts kept, context: 227
+  daemon facts kept, meta: 193
+  daemon facts kept, queue: 12
+  daemon facts kept, rate_limit: 263
+  ends the lines alone say: 868
+  interrupts and kills shown: 3
+  items after: 115447
+  items today: 115447
+  messages the hub counts: 41647
+  messages with a fact and not counted by the hub: 0
+  prompts asked after: 3505
+  prompts by the facts: a person's own items: 3040
+  prompts the hub counts: 3123
+  requests: 222
+  sessions: 306
+  sessions with lines: 194
+  turn_duration lines: 3243
+  turns whose tokens are compared: 2063
+== sessions that differ, of 306
+  items: 0
+  turn ends: 54
+  Stops and their replies, in order: 0
+  turn durations, in order: 2
+  usage counted: 0
+  prompts counted: 0
+  requests: 0
+  History's title: 1
+  the last reply: 0
+  History's usage: 3
+== the differences, by kind
+  a prompt counted by the facts only: a plain string: 68
+  a prompt counted by the facts only: starts <bash-input: 6
+  a prompt counted by the facts only: starts <command-message: 4
+  a prompt counted by the hub only: a compaction's summary: 161
+  a session's usage: messages, input, output, cache read, cache write: 1
+  a session's usage: output: 2
+  a turn's tokens: messages, input, output, cache read, cache write: 12
+  a turn's tokens: output: 1
+  title: none today, one after: 1
+  turn end: today ended, which is a later turn's or the session's; after `error`: an API error's line: 48
+  turn end: today ended, which is a later turn's or the session's; after `interrupted`: the interrupt's marker: 15
+  turn end: today ended, which is a later turn's or the session's; after `stopped`: a finished answer and no Stop: 1
+  turn end: today stopped, which is a later turn's or the session's; after `error`: an API error's line: 46
+  turn end: today stopped, which is a later turn's or the session's; after `interrupted`: taken back: the next prompt has its parent: 30
+  turn end: today stopped, which is a later turn's or the session's; after `interrupted`: the interrupt's marker: 21
+$ carried v1.db v2.db
+usage_messages: 41647 rows, 0 lost, 0 added
+session_prompts: 3123 rows, 0 lost, 0 added
+session_accounts: 302 rows, 0 lost, 0 added
+answer_accounts: 7650 rows, 0 lost, 0 added
+pending: 222 rows, 0 lost, 0 added
+== all of the health
+$ migrate v1.db v2.db 3 100000 keep
+records 338308, facts 167294, lines searched 18126, health rows 2; tool hooks kept: true
+odd: Odd { durations_unclaimed: 0, overlapping: 0, items_after_end: 17, unasked: 0 }
+carried tables 0.1 s, health 6.9 s, sessions 15.4 s, indexes 0.7 s, sync 53.5 s; in all 77.0 s
+of the sessions' time: 3 readers reading 5.4 s, building 5.3 s; the writer writing 14.4 s, 4.0 s of it the search index
+size 3339.5 MB, was 3324.8 MB: 1.00 times
+== without the bodies of PreToolUse and PostToolUse
+$ migrate v1.db v2.db 3 7 drop
+records 266845, facts 167294, lines searched 18126, health rows 2; tool hooks kept: false
+odd: Odd { durations_unclaimed: 0, overlapping: 0, items_after_end: 17, unasked: 0 }
+carried tables 0.1 s, health 2.6 s, sessions 12.3 s, indexes 0.5 s, sync 38.7 s; in all 54.7 s
+of the sessions' time: 3 readers reading 4.7 s, building 5.9 s; the writer writing 11.3 s, 2.1 s of it the search index
+size 2156.0 MB, was 3324.8 MB: 0.65 times
+== thinned: every session that ended over 14 days before the last (98 of them)
+$ prune thin.db 14
+events dropped: 70698
+== again, with the last usage report carried over: thinned
+records 276544, facts 133648, lines searched 14364, health rows 2; tool hooks kept: true
+odd: Odd { durations_unclaimed: 0, overlapping: 0, items_after_end: 17, unasked: 0 }
+carried tables 0.1 s, health 15.0 s, sessions 14.3 s, indexes 1.3 s, sync 36.3 s; in all 67.3 s
+of the sessions' time: 3 readers reading 8.8 s, building 4.4 s; the writer writing 10.5 s, 1.9 s of it the search index
+size 2061.3 MB, was 3324.8 MB: 0.62 times
+usage_messages: 41647 rows, 0 lost, 0 added
+session_prompts: 3123 rows, 0 lost, 0 added
+session_accounts: 302 rows, 0 lost, 0 added
+answer_accounts: 7650 rows, 0 lost, 0 added
+pending: 222 rows, 0 lost, 0 added
+== counts
+    answered the same: 2638
+    of those with no request id today: 35852
+    of those, a copy in another session (defect 18): 115
+    taken by a turn: 2467
+  Stops today: 2231
+  daemon facts kept, context: 212
+  daemon facts kept, meta: 177
+  daemon facts kept, queue: 10
+  daemon facts kept, rate_limit: 219
+  ends the lines alone say: 663
+  interrupts and kills shown: 2
+  items after: 92365
+  items today: 92365
+  messages the hub counts: 41647
+  messages with a fact and not counted by the hub: 0
+  prompts asked after: 2774
+  prompts by the facts: a person's own items: 2487
+  prompts the hub counts: 3123
+  requests: 222
+  sessions: 306
+  sessions with lines: 194
+  turn_duration lines: 2469
+  turns whose tokens are compared: 1289
+== sessions that differ, of 306
+  items: 0
+  turn ends: 38
+  Stops and their replies, in order: 0
+  turn durations, in order: 2
+  usage counted: 76
+  prompts counted: 22
+  requests: 0
+  History's title: 1
+  the last reply: 0
+  History's usage: 0
+  History's usage, added up from the facts: 80
+== the differences, by kind
+  a counted message: no fact: 8912
+  a prompt counted by the facts only: a plain string: 67
+  a prompt counted by the facts only: starts <bash-input: 5
+  a prompt counted by the facts only: starts <command-message: 4
+  a prompt counted by the hub only: a compaction's summary: 123
+  a prompt counted by the hub only: its line was dropped: 589
+  a session's usage: messages, input, output, cache read, cache write: 78
+  a session's usage: output: 2
+  a turn's tokens: messages, input, output, cache read, cache write: 10
+  a turn's tokens: output: 1
+  title: none today, one after: 1
+  turn end: today ended, which is a later turn's or the session's; after `error`: an API error's line: 40
+  turn end: today ended, which is a later turn's or the session's; after `interrupted`: the interrupt's marker: 10
+  turn end: today ended, which is a later turn's or the session's; after `stopped`: a finished answer and no Stop: 1
+  turn end: today stopped, which is a later turn's or the session's; after `error`: an API error's line: 43
+  turn end: today stopped, which is a later turn's or the session's; after `interrupted`: taken back: the next prompt has its parent: 26
+  turn end: today stopped, which is a later turn's or the session's; after `interrupted`: the interrupt's marker: 16
+== whole
+records 338308, facts 167294, lines searched 18126, health rows 2; tool hooks kept: true
+odd: Odd { durations_unclaimed: 0, overlapping: 0, items_after_end: 17, unasked: 0 }
+carried tables 0.1 s, health 9.2 s, sessions 49.3 s, indexes 0.6 s, sync 25.2 s; in all 84.5 s
+of the sessions' time: 3 readers reading 114.4 s, building 5.2 s; the writer writing 15.4 s, 3.0 s of it the search index
+size 2755.8 MB, was 3324.8 MB: 0.83 times
+== counts
+    answered the same: 3344
+    of those with no request id today: 35852
+    of those, a copy in another session (defect 18): 115
+    taken by a turn: 3241
+  Stops today: 2806
+  daemon facts kept, context: 227
+  daemon facts kept, meta: 193
+  daemon facts kept, queue: 12
+  daemon facts kept, rate_limit: 263
+  ends the lines alone say: 868
+  interrupts and kills shown: 3
+  items after: 115447
+  items today: 115447
+  messages the hub counts: 41647
+  messages with a fact and not counted by the hub: 0
+  prompts asked after: 3505
+  prompts by the facts: a person's own items: 3040
+  prompts the hub counts: 3123
+  requests: 222
+  sessions: 306
+  sessions with lines: 194
+  turn_duration lines: 3243
+  turns whose tokens are compared: 2063
+== sessions that differ, of 306
+  items: 0
+  turn ends: 54
+  Stops and their replies, in order: 0
+  turn durations, in order: 2
+  usage counted: 0
+  prompts counted: 0
+  requests: 0
+  History's title: 1
+  the last reply: 0
+  History's usage: 0
+  History's usage, added up from the facts: 3
+== the differences, by kind
+  a prompt counted by the facts only: a plain string: 68
+  a prompt counted by the facts only: starts <bash-input: 6
+  a prompt counted by the facts only: starts <command-message: 4
+  a prompt counted by the hub only: a compaction's summary: 161
+  a session's usage: messages, input, output, cache read, cache write: 1
+  a session's usage: output: 2
+  a turn's tokens: messages, input, output, cache read, cache write: 12
+  a turn's tokens: output: 1
+  title: none today, one after: 1
+  turn end: today ended, which is a later turn's or the session's; after `error`: an API error's line: 48
+  turn end: today ended, which is a later turn's or the session's; after `interrupted`: the interrupt's marker: 15
+  turn end: today ended, which is a later turn's or the session's; after `stopped`: a finished answer and no Stop: 1
+  turn end: today stopped, which is a later turn's or the session's; after `error`: an API error's line: 46
+  turn end: today stopped, which is a later turn's or the session's; after `interrupted`: taken back: the next prompt has its parent: 30
+  turn end: today stopped, which is a later turn's or the session's; after `interrupted`: the interrupt's marker: 21
+== done

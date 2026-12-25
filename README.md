@@ -22,8 +22,7 @@ notification.
   them on a node they embed with the Rust library.
 
 saarthi is in active development, built for one person's own machines on their tailnets.
-Claude Code is the only agent and Android the only phone client so far; authorization by
-policy, other people and a web admin page for the hub are being built.
+Claude Code is the only agent and Android the only phone client so far.
 
 ## Try it
 
@@ -58,7 +57,7 @@ $ nix develop                         # Rust toolchain and protoc
 $ cargo test --workspace
 $ cargo xtask bump 0.29.0             # the version of the hub, the node and the app
 $ cargo xtask tokens                  # after editing design/tokens.json
-$ nix flake check                     # the workspace built and tested, the guide built
+$ nix flake check                     # format, clippy, the tests, the guide; CI runs it on Linux and macOS
 $ nix build .#docs                    # the guide, into result/
 $ nix develop .#android               # Android SDK, NDK, Gradle (several GB)
 $ cd android && gradle assembleDebug

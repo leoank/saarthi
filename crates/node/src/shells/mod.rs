@@ -35,7 +35,9 @@ pub async fn connect(socket: &Path) -> anyhow::Result<ShellsClient<tonic::transp
     let channel = tonic::transport::Endpoint::from_static("http://shells.saarthi")
         .connect_with_connector(tower::service_fn(move |_: tonic::transport::Uri| {
             let path = path.clone();
-            async move { Ok::<_, std::io::Error>(hyper_util::rt::TokioIo::new(tokio::net::UnixStream::connect(path).await?)) }
+            async move {
+                Ok::<_, std::io::Error>(hyper_util::rt::TokioIo::new(tokio::net::UnixStream::connect(path).await?))
+            }
         }))
         .await?;
     Ok(ShellsClient::new(channel))

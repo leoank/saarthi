@@ -8,11 +8,10 @@ mod common;
 use std::os::unix::fs::PermissionsExt;
 use std::time::Duration;
 
-use common::{HubProc, start_spawning_node};
+use common::{HubProc, req, start_spawning_node};
 use saarthi_hub::db::Db;
 use saarthi_proto::control::v1::control_service_client::ControlServiceClient;
 use saarthi_proto::control::v1::*;
-use serde_json::Value;
 
 /// Logs every input line; answers a `user` line with a `result` at once, or for one that
 /// says "slow" only once the file GO exists. Exits on EOF.
@@ -29,12 +28,6 @@ while IFS= read -r line; do
 done
 "#;
 
-fn req<T>(body: T) -> tonic::Request<T> {
-    let mut r = tonic::Request::new(body);
-    r.metadata_mut().insert("authorization", "Bearer t-client".parse().unwrap());
-    r
-}
-
 async fn until<T>(what: &str, mut f: impl AsyncFnMut() -> Option<T>) -> T {
     for _ in 0..400 {
         if let Some(v) = f().await {
@@ -45,19 +38,10 @@ async fn until<T>(what: &str, mut f: impl AsyncFnMut() -> Option<T>) -> T {
     panic!("never {what}");
 }
 
-/// The texts in the session's latest `queue` event, with their ids.
-async fn queued(db: &Db, node_id: &str, id: &str) -> Option<Vec<(String, String)>> {
-    let events = db.session_events(node_id, id, 0, 10_000).await.unwrap();
-    let last = events.iter().rev().find(|e| e.kind == "queue")?;
-    let v: Value = serde_json::from_str(&last.payload_json).unwrap();
-    Some(
-        v["items"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|q| (q["id"].as_str().unwrap().to_string(), q["text"].as_str().unwrap().to_string()))
-            .collect(),
-    )
+/// The texts in the session's queue as last reported, with their ids.
+async fn queued(db: &Db, id: &str) -> Option<Vec<(String, String)>> {
+    let queue = db.session_state(id).await.unwrap().queue?;
+    Some(queue.items.into_iter().map(|q| (q.id, q.text)).collect())
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -113,17 +97,18 @@ async fn prompts_queued_while_a_session_works_go_when_it_is_idle() {
         assert!(r.ok && r.queued, "{} queued={}", r.error, r.queued);
     }
     let db = Db::open(&db_path).await.unwrap();
-    let held = until("both listed", async || queued(&db, &node_id, &id).await.filter(|q| q.len() == 2)).await;
+    let held = until("both listed", async || queued(&db, &id).await.filter(|q| q.len() == 2)).await;
     assert_eq!(held.iter().map(|q| q.1.as_str()).collect::<Vec<_>>(), ["then the docs", "and a changelog"]);
     assert!(!read().contains("then the docs"), "held, not handed to claude");
 
     // Discard the second; the first goes when the turn ends.
-    let discard = UnqueueRequest { node_id: node_id.clone(), session_id: id.clone(), queued_id: held[1].0.clone(), send: false };
+    let discard =
+        UnqueueRequest { node_id: node_id.clone(), session_id: id.clone(), queued_id: held[1].0.clone(), send: false };
     let r = c.unqueue(req(discard.clone())).await.unwrap().into_inner();
     assert!(r.ok && r.note.is_empty(), "{} {}", r.error, r.note);
     std::fs::write(&go, "").unwrap();
     until("the queued prompt reached claude", async || read().contains("then the docs").then_some(())).await;
-    until("the queue emptied", async || queued(&db, &node_id, &id).await.filter(|q| q.is_empty())).await;
+    until("the queue emptied", async || queued(&db, &id).await.filter(|q| q.is_empty())).await;
     assert!(!read().contains("and a changelog"), "the discarded prompt never goes");
 
     // Taking it again: not there any more, and the person is told so.

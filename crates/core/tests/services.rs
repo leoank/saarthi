@@ -8,8 +8,6 @@ use std::time::Duration;
 use axum::body::Body;
 use axum::routing::{get, post};
 use saarthi_core::{CoreError, HeaderInfo, Hub};
-use saarthi_hub::db::Db;
-use saarthi_hub::live::Live;
 use saarthi_hub::tokens::Tokens;
 use saarthi_node::outbox::Outbox;
 use saarthi_node::pending::Pending;
@@ -24,9 +22,7 @@ fn yajna() -> axum::Router {
     axum::Router::new()
         .route(
             "/api/notebooks",
-            get(|| async {
-                r#"{"notebooks":[{"namespace":"lab","path":"/w/lab","shape":"lab","url":"/n/lab/"}]}"#
-            }),
+            get(|| async { r#"{"notebooks":[{"namespace":"lab","path":"/w/lab","shape":"lab","url":"/n/lab/"}]}"# }),
         )
         .route(
             "/n/lab/api/reviews/r/comment",
@@ -58,34 +54,22 @@ async fn the_core_reads_a_nodes_notebooks_and_streams_its_answers() {
 
     let tcp = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = tcp.local_addr().unwrap();
-    let db = Db::open(&dir.path().join("hub.db")).await.unwrap();
-    let hub = saarthi_hub::node_service::Hub {
-        notifier: Arc::new(saarthi_hub::notify::Notifier::new(None, db.clone(), Vec::new())),
-        activity: saarthi_hub::activity::Activity::new(db.clone()),
-        secrets_key: None,
-        db,
-        node_tokens: Arc::new(Tokens::parse("mac t-node").unwrap()),
-        client_tokens: Arc::new(Tokens::parse("phone t-phone").unwrap()),
-        claude_tokens: Default::default(),
-        claude_api: Arc::new(saarthi_hub::claude_api::ClaudeApi::new(saarthi_hub::claude_api::UPSTREAM)),
-        live: Live::new(),
-        admin_origin: None,
-        authz: Arc::new(saarthi_hub::authz::Authz::new(saarthi_hub::authz::DEFAULT_POLICIES, ["phone"], []).unwrap()),
-    };
+    let tokens = |text| Tokens::parse(text).unwrap();
+    let cfg =
+        saarthi_hub::config::Config::new(dir.path().join("hub.db"), tokens("mac t-node"), tokens("phone t-phone"));
+    let hub = saarthi_hub::node_service::Hub::build(cfg).await.unwrap();
     tokio::spawn(saarthi_hub::serve(tcp, hub));
 
     let (outbox, rx) = Outbox::new(256);
     let sessions = Arc::new(Sessions::new(dir.path().into(), outbox.clone(), Duration::from_millis(20), Vec::new()));
     let pending = Pending::new(outbox.clone());
-    let services = Services::parse(
-        &format!("[services.yajna]\nsocket = \"{}\"\n", socket.display()),
-        dir.path(),
-    )
-    .unwrap();
+    let services =
+        Services::parse(&format!("[services.yajna]\nsocket = \"{}\"\n", socket.display()), dir.path()).unwrap();
+    let hub = saarthi_node::hub_client::HubClient::new(format!("http://{addr}").into(), "t-node".into());
     let parts = saarthi_node::link::Parts {
         sessions: sessions.clone(),
         pending: pending.clone(),
-        wrappers: Wrappers::new(sessions.clone(), pending.clone(), outbox.clone()),
+        wrappers: Wrappers::new(sessions.clone(), pending.clone(), Some(hub.clone())),
         spawner: saarthi_node::spawner::Spawner::new(
             "claude".into(),
             "/bin/sh".into(),
@@ -93,6 +77,7 @@ async fn the_core_reads_a_nodes_notebooks_and_streams_its_answers() {
             None,
             Default::default(),
             sessions.clone(),
+            Some(hub.clone()),
         ),
         keep_awake: Default::default(),
         services: Arc::new(services),
@@ -100,10 +85,10 @@ async fn the_core_reads_a_nodes_notebooks_and_streams_its_answers() {
         uploads: std::env::temp_dir().join("saarthi-test-uploads"),
     };
     let cfg = saarthi_node::link::Config {
-        hub: format!("http://{addr}").into(),
-        token: "t-node".into(),
+        hub: hub.clone(),
         name: "mac".into(),
         buffer_cap: 1000,
+        unacked: None,
         terminal: None,
         shells: Default::default(),
     };
@@ -147,9 +132,16 @@ async fn the_core_reads_a_nodes_notebooks_and_streams_its_answers() {
     // An event stream: the first event arrives while the stream stays open, and a cancel
     // ends a read that is waiting.
     let r = Arc::new(
-        core.service_request(node.id.clone(), "yajna".into(), "GET".into(), "/n/lab/api/events".into(), Vec::new(), None)
-            .await
-            .unwrap(),
+        core.service_request(
+            node.id.clone(),
+            "yajna".into(),
+            "GET".into(),
+            "/n/lab/api/events".into(),
+            Vec::new(),
+            None,
+        )
+        .await
+        .unwrap(),
     );
     assert!(r.headers().iter().any(|h| h.name == "content-type" && h.value == "text/event-stream"));
     let first = tokio::time::timeout(Duration::from_secs(5), r.read()).await.expect("the first event held back");

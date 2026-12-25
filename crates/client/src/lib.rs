@@ -125,10 +125,16 @@ impl Client {
     /// Waits as long as it takes for the first turn end after `after_seq` (0 for the turn after
     /// the session's latest prompt), asking again each time the hub's wait times out. The
     /// answer's `seq` is the `after_seq` for the next turn.
-    pub async fn collect_turn(&mut self, node_id: &str, session_id: &str, after_seq: u64) -> Result<AwaitTurnResponse, Error> {
+    pub async fn collect_turn(
+        &mut self,
+        node_id: &str,
+        session_id: &str,
+        after_seq: u64,
+    ) -> Result<AwaitTurnResponse, Error> {
         let mut after_seq = after_seq;
         loop {
-            let ask = AwaitTurnRequest { node_id: node_id.into(), session_id: session_id.into(), after_seq, timeout_s: 0 };
+            let ask =
+                AwaitTurnRequest { node_id: node_id.into(), session_id: session_id.into(), after_seq, timeout_s: 0 };
             let r = self.control.await_turn(ask).await?.into_inner();
             if r.done {
                 return Ok(r);

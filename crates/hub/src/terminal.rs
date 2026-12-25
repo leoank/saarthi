@@ -8,10 +8,10 @@
 use std::pin::Pin;
 
 use saarthi_proto::control::v1::TerminalUp;
-use saarthi_proto::node::v1::{TerminalIn, TerminalOut};
+use saarthi_proto::node::v2::{TerminalIn, TerminalOut};
 use tokio::sync::mpsc;
-use tokio_stream::wrappers::ReceiverStream;
 use tokio_stream::Stream;
+use tokio_stream::wrappers::ReceiverStream;
 use tonic::{Status, Streaming};
 
 use crate::node_service::Hub;
@@ -21,10 +21,7 @@ pub type ToNodeStream = Pin<Box<dyn Stream<Item = Result<TerminalIn, Status>> + 
 
 /// Serves a client's `Terminal`.
 pub async fn open(hub: &Hub, client: &str, mut inbound: Streaming<TerminalUp>) -> Result<ToClientStream, Status> {
-    let first = inbound
-        .message()
-        .await?
-        .ok_or_else(|| Status::invalid_argument("an empty stream"))?;
+    let first = inbound.message().await?.ok_or_else(|| Status::invalid_argument("an empty stream"))?;
     hub.authz.check(client, "Terminal", crate::authz::Res::Node(&first.node_id), serde_json::json!({}))?;
     let size = first.r#in.unwrap_or_default();
     if size.cols == 0 || size.rows == 0 {
@@ -54,19 +51,14 @@ pub async fn open(hub: &Hub, client: &str, mut inbound: Streaming<TerminalUp>) -
             }
         }
     });
-    hub.live
-        .open_terminal(&first.node_id, size.cols, size.rows, first.shell_id.clone(), input_rx, to_client)
-        .await?;
+    hub.live.open_terminal(&first.node_id, size.cols, size.rows, first.shell_id.clone(), input_rx, to_client).await?;
     tracing::info!(%client, node_id = %first.node_id, shell = %first.shell_id, cols = size.cols, rows = size.rows, "a terminal opened");
     Ok(Box::pin(ReceiverStream::new(from_node)))
 }
 
 /// Serves a node's `TerminalStream` for the node `node_id`.
 pub async fn stream(hub: &Hub, node_id: &str, mut inbound: Streaming<TerminalOut>) -> Result<ToNodeStream, Status> {
-    let first = inbound
-        .message()
-        .await?
-        .ok_or_else(|| Status::invalid_argument("an empty stream"))?;
+    let first = inbound.message().await?.ok_or_else(|| Status::invalid_argument("an empty stream"))?;
     let Some(pending) = hub.live.take_terminal(&first.id, node_id).await else {
         return Err(Status::not_found("no such terminal is waiting"));
     };

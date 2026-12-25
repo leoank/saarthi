@@ -9,28 +9,17 @@ mod common;
 
 use std::time::Duration;
 
-use common::{HubProc, post_hook, start_node};
+use common::{HubProc, post_hook, req, start_node};
 use saarthi_proto::control::v1::control_service_client::ControlServiceClient;
 use saarthi_proto::control::v1::*;
-use saarthi_proto::event::v1::{
-    AnswerValue, Answers, PendingKind, ReleaseReason, Resolution, resolution,
-};
+use saarthi_proto::event::v1::{AnswerValue, Answers, PendingKind, ReleaseReason, Resolution, resolution};
 use serde_json::{Value, json};
 use tonic::transport::Channel;
 
 const LONG_HOLD: Duration = Duration::from_secs(30);
 
 async fn client(addr: &str) -> ControlServiceClient<Channel> {
-    ControlServiceClient::connect(format!("http://{addr}"))
-        .await
-        .unwrap()
-}
-
-fn req<T>(body: T) -> tonic::Request<T> {
-    let mut r = tonic::Request::new(body);
-    r.metadata_mut()
-        .insert("authorization", "Bearer t-client".parse().unwrap());
-    r
+    ControlServiceClient::connect(format!("http://{addr}")).await.unwrap()
 }
 
 fn permission(session: &str) -> String {
@@ -42,12 +31,7 @@ fn permission(session: &str) -> String {
 /// The open requests, once there are `n` of them.
 async fn pending(c: &mut ControlServiceClient<Channel>, n: usize) -> Vec<PendingOnNode> {
     for _ in 0..200 {
-        let p = c
-            .list_pending(req(ListPendingRequest {}))
-            .await
-            .unwrap()
-            .into_inner()
-            .pending;
+        let p = c.list_pending(req(ListPendingRequest {})).await.unwrap().into_inner().pending;
         if p.len() == n {
             return p;
         }
@@ -59,10 +43,7 @@ async fn pending(c: &mut ControlServiceClient<Channel>, n: usize) -> Vec<Pending
 fn resolve(p: &PendingOnNode, decision: resolution::Decision) -> ResolveRequest {
     ResolveRequest {
         node_id: p.node_id.clone(),
-        resolution: Some(Resolution {
-            pending_id: p.request.as_ref().unwrap().id.clone(),
-            decision: Some(decision),
-        }),
+        resolution: Some(Resolution { pending_id: p.request.as_ref().unwrap().id.clone(), decision: Some(decision) }),
     }
 }
 
@@ -78,19 +59,13 @@ async fn a_client_allows_and_answers_what_the_node_holds() {
     let hook = tokio::spawn(post_hook(node.hooks, permission("s1")));
     let open = pending(&mut c, 1).await;
     let request = open[0].request.clone().unwrap();
-    assert_eq!(
-        (request.kind(), request.tool_name.as_str()),
-        (PendingKind::Permission, "Bash")
-    );
+    assert_eq!((request.kind(), request.tool_name.as_str()), (PendingKind::Permission, "Bash"));
     assert!(!hook.is_finished(), "answered before the client decided");
     let allow = resolve(&open[0], resolution::Decision::Allow(Default::default()));
     let r = c.resolve(req(allow)).await.unwrap().into_inner();
     assert!(r.ok, "{}", r.error);
     let reply: Value = serde_json::from_str(&hook.await.unwrap()).unwrap();
-    assert_eq!(
-        reply["hookSpecificOutput"]["decision"],
-        json!({"behavior": "allow"})
-    );
+    assert_eq!(reply["hookSpecificOutput"]["decision"], json!({"behavior": "allow"}));
     pending(&mut c, 0).await;
 
     // The watcher saw it open and close as resolved.
@@ -105,13 +80,7 @@ async fn a_client_allows_and_answers_what_the_node_holds() {
             _ => {}
         }
     }
-    assert_eq!(
-        seen,
-        [
-            format!("open {}", request.id),
-            format!("{:?} {}", ReleaseReason::Resolved, request.id)
-        ]
-    );
+    assert_eq!(seen, [format!("open {}", request.id), format!("{:?} {}", ReleaseReason::Resolved, request.id)]);
 
     // A question: answered with a label and a free-text answer.
     let question = json!({"hook_event_name": "PermissionRequest", "session_id": "s1",
@@ -120,45 +89,16 @@ async fn a_client_allows_and_answers_what_the_node_holds() {
              "options": [{"label": "yes"}, {"label": "no"}]}]}});
     let hook = tokio::spawn(post_hook(node.hooks, question.to_string()));
     let open = pending(&mut c, 1).await;
-    assert_eq!(
-        open[0].request.as_ref().unwrap().kind(),
-        PendingKind::Question
-    );
-    let wrong = Answers {
-        answers: [(
-            "Ship?".to_string(),
-            AnswerValue {
-                values: vec!["yes".into()],
-            },
-        )]
-        .into(),
-    };
-    let r = c
-        .resolve(req(resolve(&open[0], resolution::Decision::Answers(wrong))))
-        .await
-        .unwrap()
-        .into_inner();
+    assert_eq!(open[0].request.as_ref().unwrap().kind(), PendingKind::Question);
+    let wrong = Answers { answers: [("Ship?".to_string(), AnswerValue { values: vec!["yes".into()] })].into() };
+    let r = c.resolve(req(resolve(&open[0], resolution::Decision::Answers(wrong)))).await.unwrap().into_inner();
     assert!(!r.ok && r.error.contains("no answer"), "{}", r.error);
-    let right = Answers {
-        answers: [(
-            "Ship it?".to_string(),
-            AnswerValue {
-                values: vec!["after lunch".into()],
-            },
-        )]
-        .into(),
-    };
-    let r = c
-        .resolve(req(resolve(&open[0], resolution::Decision::Answers(right))))
-        .await
-        .unwrap()
-        .into_inner();
+    let right =
+        Answers { answers: [("Ship it?".to_string(), AnswerValue { values: vec!["after lunch".into()] })].into() };
+    let r = c.resolve(req(resolve(&open[0], resolution::Decision::Answers(right)))).await.unwrap().into_inner();
     assert!(r.ok, "{}", r.error);
     let reply: Value = serde_json::from_str(&hook.await.unwrap()).unwrap();
-    assert_eq!(
-        reply["hookSpecificOutput"]["decision"]["updatedInput"]["answers"],
-        json!({"Ship it?": "after lunch"})
-    );
+    assert_eq!(reply["hookSpecificOutput"]["decision"]["updatedInput"]["answers"], json!({"Ship it?": "after lunch"}));
 
     // Commands the node cannot carry out yet are refused with a reason.
     let prompt = PromptRequest {
@@ -173,9 +113,7 @@ async fn a_client_allows_and_answers_what_the_node_holds() {
 
     // An unknown client is turned away.
     let mut stranger = tonic::Request::new(ListPendingRequest {});
-    stranger
-        .metadata_mut()
-        .insert("authorization", "Bearer nope".parse().unwrap());
+    stranger.metadata_mut().insert("authorization", "Bearer nope".parse().unwrap());
     let refused = c.list_pending(stranger).await.unwrap_err();
     assert_eq!(refused.code(), tonic::Code::Unauthenticated);
     hub.stop();
@@ -188,19 +126,22 @@ async fn an_ignored_request_falls_through_and_a_held_one_survives_a_hub_restart(
     let (hub, addr) = HubProc::start(&db, "127.0.0.1:0");
     let short = start_node(&addr, "t-node", dir.path(), Duration::from_millis(300)).await;
     let mut c = client(&addr).await;
+    // The hold is shorter than a slow machine takes to link, and nothing would be held before.
+    let linked = async {
+        loop {
+            let nodes = c.list_nodes(req(ListNodesRequest {})).await.unwrap().into_inner().nodes;
+            if let [node] = nodes.as_slice() {
+                return node.id.clone();
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    let node_id = tokio::time::timeout(Duration::from_secs(10), linked).await.expect("the node links");
 
     // Nobody decides: the dialog is left to the terminal, and resolving it later fails.
     assert_eq!(post_hook(short.hooks, permission("s1")).await, "{}");
     let gone = pending(&mut c, 0).await;
     assert!(gone.is_empty());
-    let mut list = c
-        .list_nodes(req(ListNodesRequest {}))
-        .await
-        .unwrap()
-        .into_inner()
-        .nodes;
-    assert_eq!(list.len(), 1);
-    let node_id = list.remove(0).id;
     short.task.abort();
 
     // A request held across a hub restart is still open afterwards and can be denied.
@@ -212,9 +153,7 @@ async fn an_ignored_request_falls_through_and_a_held_one_survives_a_hub_restart(
     let mut c = client(&addr).await;
     let open = pending(&mut c, 1).await;
     assert_eq!(open[0].node_id, node_id);
-    let deny = resolution::Decision::Deny(saarthi_proto::event::v1::Deny {
-        message: "use the staging target".into(),
-    });
+    let deny = resolution::Decision::Deny(saarthi_proto::event::v1::Deny { message: "use the staging target".into() });
     let mut answered = None;
     for _ in 0..100 {
         // Until the node has re-linked, the hub cannot reach it.
@@ -223,9 +162,7 @@ async fn an_ignored_request_falls_through_and_a_held_one_survives_a_hub_restart(
                 answered = Some(r.into_inner());
                 break;
             }
-            Err(s) if s.code() == tonic::Code::Unavailable => {
-                tokio::time::sleep(Duration::from_millis(100)).await
-            }
+            Err(s) if s.code() == tonic::Code::Unavailable => tokio::time::sleep(Duration::from_millis(100)).await,
             Err(s) => panic!("{s}"),
         }
     }
@@ -247,7 +184,8 @@ async fn a_terminal_gets_its_dialogs_back_while_the_hub_is_away() {
     let db = dir.path().join("hub.db");
     let (hub, addr) = HubProc::start(&db, "127.0.0.1:0");
     let node = start_node(&addr, "t-node", dir.path(), LONG_HOLD).await;
-    node.sessions.add_spawned("spawned", std::process::id(), "/w", dir.path(), "", "", true).await;
+    let harness = node.sessions.harness().clone();
+    node.sessions.add_spawned(harness, "spawned", std::process::id(), "/w", dir.path(), "", "", true).await;
     let mut c = client(&addr).await;
     let held = tokio::spawn(post_hook(node.hooks, permission("s1")));
     let spawned = tokio::spawn(post_hook(node.hooks, permission("spawned")));
@@ -271,7 +209,16 @@ async fn a_terminal_gets_its_dialogs_back_while_the_hub_is_away() {
     }
     let open = pending(&mut c, 1).await;
     assert_eq!(open[0].request.as_ref().unwrap().session_id, "spawned");
-    let again = tokio::spawn(post_hook(node.hooks, permission("s1")));
+    let back = std::time::Instant::now();
+    // The hub lists the node as linked a moment before the node has heard so, and one asked in
+    // between is let go as before: ask until one is held.
+    let again = loop {
+        let mut asked = tokio::spawn(post_hook(node.hooks, permission("s1")));
+        if tokio::time::timeout(Duration::from_millis(200), &mut asked).await.is_err() {
+            break asked;
+        }
+        assert!(back.elapsed() < Duration::from_secs(10), "not held with the hub back");
+    };
     pending(&mut c, 2).await;
     assert!(!again.is_finished());
     hub.stop();
@@ -304,12 +251,7 @@ async fn a_prompt_reaches_the_sessions_messaging_socket() {
     let mut nodes = Vec::new();
     while !nodes.first().is_some_and(|n: &Node| n.connected) {
         tokio::time::sleep(Duration::from_millis(20)).await;
-        nodes = c
-            .list_nodes(req(ListNodesRequest {}))
-            .await
-            .unwrap()
-            .into_inner()
-            .nodes;
+        nodes = c.list_nodes(req(ListNodesRequest {})).await.unwrap().into_inner().nodes;
     }
     let prompt = PromptRequest {
         node_id: nodes[0].id.clone(),

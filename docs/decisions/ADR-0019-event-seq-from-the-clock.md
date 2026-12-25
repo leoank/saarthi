@@ -1,6 +1,6 @@
 # ADR-0019: A node numbers its events from the time in microseconds
 
-Status: accepted
+Status: accepted; amended by ADR-0101
 Date: 2026-10-19
 
 ## Context

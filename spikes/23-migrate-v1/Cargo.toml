@@ -1,0 +1,23 @@
+[package]
+name = "migrate-v1"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# EXP-20261224-k2gsd2 (EXP-B1): the v1 record as events v2, and what the hub and the core say of each.
+[dependencies]
+anyhow = "1.0.104"
+jiff = { version = "0.2.38", default-features = false, features = ["std"] }
+prost = "0.14.4"
+saarthi-core = { path = "../../crates/core" }
+saarthi-hub = { path = "../../crates/hub" }
+saarthi-proto = { path = "../../crates/proto" }
+serde_json = "1.0.154"
+sqlx = { version = "0.9.0", default-features = false, features = ["sqlite", "runtime-tokio"] }
+tokio = { version = "1.53.3", features = ["macros", "rt-multi-thread", "sync", "time"] }
+uuid = { version = "1.28.0", features = ["v4"] }
+
+[profile.release]
+debug = false
+
+[workspace]
