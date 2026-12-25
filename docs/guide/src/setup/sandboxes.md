@@ -12,7 +12,7 @@ Three things are kept apart, and a profile may have the one without the other:
 
 | | Keeps | By |
 |---|---|---|
-| **No credential in reach** | your Claude tokens | the node: Claude holds a dummy, and its requests go through the node and the hub, which add the token (ADR-0050, ADR-0051). So for every session under a hub account, sandboxed or not |
+| **No credential in reach** | the hub's Claude accounts | the node: Claude holds a dummy, and its requests go through the node and the hub, which add the token (ADR-0050, ADR-0051). So for every session under a hub account, sandboxed or not. The machine's own Claude login is another matter: a session on the host can read it, as any program of yours can, and one in a sandbox cannot |
 | **Bounds** | your files, keys and programs, and other sessions | the profile's `backend` |
 | **Egress** | data from leaving | the profile's `network` |
 
@@ -24,6 +24,7 @@ Three things are kept apart, and a profile may have the one without the other:
 | reaches what listens on this machine's ports | yes | no, by none of the addresses its interfaces have | no by `localhost`; by another address of the machine's, as any other host of that network does |
 | sees your other programs | yes | their arguments **and their environment** | no |
 | leaves programs running when it is killed | those that made a session of their own | the same | no |
+| your own Claude Code: its login, `~/.claude.json`, its conversations | reaches them | the first two never; of `~/.claude` only what the profile names in it | the same |
 | saarthi's own files and sockets | reaches them | does not, whatever the profile grants | the same |
 
 In plain words:
@@ -35,6 +36,8 @@ In plain words:
   `nix = true` beside it that is no longer so: the Nix daemon downloads any address it is asked for, and an address can carry data.
 - **What it writes into the project, you run.** A build script, a git hook, an `.envrc` that a session left in
   its working directory has all your rights when you or a tool of yours starts it outside.
+  Git runs what the project's `.git/config` and `.git/hooks` name, and an editor or `cargo build` what the project says. Look at what
+  changed before you run it, those files too, which `git diff` does not show.
 - **The Nix daemon builds outside the sandbox**, as its own users. If you are one of its `trusted-users`, whoever speaks to it
   as you may do anything on the machine: write `nix = false` for a session that you do not trust with that.
 - **On macOS keep secrets out of the environment** of programs that run for long: the system shows it to
@@ -76,7 +79,14 @@ network = "open"                                 # the default; or "none"
   Nix store, which is always readable. On Linux what `path` names is readable by that, such as `/run/current-system/sw/bin` and
   `~/.nix-profile/bin`.
 - `readwrite` and `denied` add and take away; what is denied is, however it was granted. A path is written
-  whole, without `..`.
+  whole, without `..`. On Linux name a directory in `denied` and not a file: a file that is replaced outside while the session
+  runs, as many programs save one, is seen by it from then on.
+- Your own `~/.claude` is not meant by a grant of your home, nor by naming it: name what in it the session is to have, such as
+  `~/.claude/plugins`, or use `claude_files`. `.credentials.json` in it and `~/.claude.json`, which hold your login and the keys of your MCP
+  servers, are out of reach however they are named.
+- **On Linux the home itself cannot be granted**, nor a session started in it: a single file cannot be kept from a sandbox that has the
+  directory around it, and `~/.claude.json` is one. The session is refused and the refusal names the file. Grant the directories in it. The same goes for the directory of a
+  [local service](node.md#local-services)'s socket.
 - `claude_files` links those entries of `~/.claude` into the session's config directory, so it
   follows your `CLAUDE.md` and has your skills.
 - `env` adds variables. With `SSH_AUTH_SOCK` naming your agent's socket, the session can
@@ -140,7 +150,7 @@ What a profile written for 0.29 means now, option by option. Nothing that was cl
 | | 0.29 | Now |
 |---|---|---|
 | `state_dir` | one config directory, scratch and home for all its sessions | one for each. The old sessions stay in History, and one that you resume is moved to its own. A `settings.json`, `.claude.json` or anything else that you put into the shared `claude/` by hand is not read any more (name it in `claude_files`, from `~/.claude`), and the caches of the shared `home/` are fetched again |
-| `readonly`, `readwrite` | as written | the same, but for what is saarthi's own: its state directory, `~/.config/saarthi`, where it listens. That stays shut |
+| `readonly`, `readwrite` | as written | the same, but for what is saarthi's own (its state directory, `~/.config/saarthi`, where it listens) and your own login and `~/.claude` but for what is named in it. That stays shut |
 | `denied` | as written; a denied socket could be reached by moving a directory above it, and what a link led to was not denied | holds against both. `denied = ["~/.local/state/saarthi/shells.sock"]` is no longer needed |
 | `env` | variables | the same, and the sockets that it names are the ones the session may use |
 | sockets of other programs | every one that was not denied | none but those that `env` or `readwrite` name, and the Nix daemon's |

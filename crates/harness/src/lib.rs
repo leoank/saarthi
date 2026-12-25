@@ -81,6 +81,12 @@ pub trait Harness: Send + Sync + 'static {
     /// What a sandbox gives it, with its state under `state`.
     fn needs(&self, state: &Path) -> Needs;
 
+    /// The files in which it keeps a login or another secret, of a user whose home is `home` and whose directory of it is
+    /// `config`.
+    fn secrets(&self, _home: &Path, _config: &Path) -> Vec<PathBuf> {
+        Vec::new()
+    }
+
     /// The two ends of a session the node started, over its stdin and stdout. It is told of the launch, as
     /// some take on their stream what others take as arguments.
     fn driver(&self, launch: &Launch) -> Box<dyn Driver>;

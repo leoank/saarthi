@@ -283,6 +283,7 @@ impl Node {
             home,
             sockets: machine.chain(services.sockets()).collect(),
             files: opts.tokens.clone(),
+            harness: vec![opts.user_claude.clone()],
         };
         let contained = Contained {
             hooks: Some(hooks::socket_settings(&hooks::curl(), HOOK_TIMEOUT_SECS)),

@@ -39,7 +39,7 @@ fn text(at: &Prepared) -> String {
     for r in &at.rules {
         let path = quoted(&rooted(&r.path));
         let _ = match r.may {
-            May::Nothing => {
+            May::Never | May::Nothing => {
                 writeln!(out, "(deny file-read* file-read-metadata file-write* {SOCKETS} (subpath {path}))")
             }
             May::Read => writeln!(
@@ -68,8 +68,8 @@ fn developer_dir() -> Option<PathBuf> {
 
 /// The directories above what is allowed inside something that is not: a program that follows a path looks at each.
 fn on_the_way(rules: &[Rule]) -> BTreeSet<PathBuf> {
-    let shut = |p: &Path| rules.iter().any(|r| r.may == May::Nothing && p.starts_with(rooted(&r.path)));
-    let open = rules.iter().filter(|r| r.may != May::Nothing).map(|r| rooted(&r.path));
+    let shut = |p: &Path| rules.iter().any(|r| r.may.is_shut() && p.starts_with(rooted(&r.path)));
+    let open = rules.iter().filter(|r| !r.may.is_shut()).map(|r| rooted(&r.path));
     open.flat_map(|p| p.ancestors().skip(1).map(Path::to_path_buf).collect::<Vec<_>>()).filter(|p| shut(p)).collect()
 }
 

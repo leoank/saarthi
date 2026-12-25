@@ -26,7 +26,11 @@ impl Seen {
 
 /// The mounts that make what `rules` say. A directory above one of them that the session may write in is mounted on itself, as
 /// what something is mounted on cannot be renamed: moved away, what is hidden in it would be in the open for the next box.
-fn mounts(rules: &[Rule]) -> Vec<String> {
+///
+/// A file cannot be kept for good: the mount over it is gone as soon as somebody outside puts another in its place, as
+/// Claude Code does with its login ([[EXP-20261225-rwyvtp]]). Where one that is never to be seen lies in what the session is
+/// given, there is no box.
+fn mounts(rules: &[Rule]) -> Result<Vec<String>, String> {
     let text = |p: &Path| p.to_string_lossy().into_owned();
     let mut out: Vec<String> = SYSTEM.iter().flat_map(|p| ["--ro-bind-try", p, p]).map(String::from).collect();
     let mut seen = Seen(SYSTEM.iter().map(|p| (p.into(), May::Read)).collect());
@@ -41,17 +45,28 @@ fn mounts(rules: &[Rule]) -> Vec<String> {
         }
     };
     for r in rules {
+        if r.may == May::Never && !r.path.is_dir() {
+            let dir = super::real(r.path.parent().unwrap_or(Path::new("/")));
+            if !seen.may(&dir).is_shut() || !seen.may(&r.path).is_shut() {
+                return Err(format!(
+                    "{} is not for a sandbox, and lies in {}, which this one is given: on Linux a single file cannot be \
+                     kept from it. Give it the directories there that it is to have, and not the one around them",
+                    r.path.display(),
+                    dir.display()
+                ));
+            }
+        }
         // What is not there cannot be mounted.
         let Ok(real) = r.path.canonicalize() else { continue };
-        if r.may == May::Nothing {
+        if r.may.is_shut() {
             // What it leads to has a rule of its own.
-            if real == r.path && seen.may(&real) != May::Nothing {
+            if real == r.path && !seen.may(&real).is_shut() {
                 hold(&real, &seen, &mut held, &mut out);
                 match real.is_dir() {
                     true => out.extend(["--tmpfs".into(), text(&real)]),
                     false => out.extend(["--ro-bind".into(), "/dev/null".into(), text(&real)]),
                 }
-                seen.0.push((real, May::Nothing));
+                seen.0.push((real, r.may));
             }
             continue;
         }
@@ -65,17 +80,17 @@ fn mounts(rules: &[Rule]) -> Vec<String> {
             out.extend([how.into(), text(&real), text(&real)]);
             seen.0.push((real.clone(), r.may));
         }
-        if real != r.path && seen.may(&r.path) == May::Nothing {
+        if real != r.path && seen.may(&r.path).is_shut() {
             out.extend(["--symlink".into(), text(&real), text(&r.path)]);
             seen.0.push((r.path.clone(), r.may));
         }
     }
-    out
+    Ok(out)
 }
 
 /// All that `bwrap` is told but the program, for a descriptor: in its arguments anybody of the machine could read the
 /// environment.
-fn arguments(at: &Prepared) -> Vec<String> {
+fn arguments(at: &Prepared) -> Result<Vec<String>, String> {
     let mut out: Vec<String> = [
         // The network's too, whatever it is to have.
         "--unshare-user",
@@ -99,9 +114,9 @@ fn arguments(at: &Prepared) -> Vec<String> {
     for (name, value) in &at.env {
         out.extend(["--setenv".into(), name.clone(), value.clone()]);
     }
-    out.extend(mounts(&at.rules));
+    out.extend(mounts(&at.rules)?);
     out.extend(["--chdir".into(), at.cwd.to_string_lossy().into_owned()]);
-    out
+    Ok(out)
 }
 
 /// A program on the node's own `PATH`, by the name it has there: `pasta` is a link, and tells by it what it is to be.
@@ -173,7 +188,7 @@ impl Containment for Bubblewrap {
         let open = at.network == Network::Open;
         let (mut told, info) = std::io::pipe().map_err(failed("a pipe"))?;
         let (held, mut go) = std::io::pipe().map_err(failed("a pipe"))?;
-        let mut given = arguments(at);
+        let mut given = arguments(at)?;
         given.extend(["--info-fd".into(), info.as_raw_fd().to_string()]);
         given.extend(["--block-fd".into(), held.as_raw_fd().to_string()]);
         let mut handed = vec![info.as_raw_fd(), held.as_raw_fd()];
@@ -341,12 +356,22 @@ mod tests {
             rule("h/deep/er/kept", May::Nothing),
             rule("h/deep/er/too", May::Read),
             rule("h/st/box/s/1", May::Write),
-        ]);
+        ])
+        .unwrap();
         let made: Vec<String> =
             made[SYSTEM.len() * 3..].iter().map(|a| a.replace(&*dir.to_string_lossy(), "")).collect();
         let is = "--ro-bind /store /store --bind /h /h --symlink /store/tool /current --tmpfs /h/st \
                   --ro-bind /dev/null /h/token --bind /h/deep /h/deep --bind /h/deep/er /h/deep/er \
                   --tmpfs /h/deep/er/kept --ro-bind /h/deep/er/too /h/deep/er/too --bind /h/st/box/s/1 /h/st/box/s/1";
         assert_eq!(made.join(" "), is);
+
+        // What is never to be seen: a directory is hidden, and a file in what is hidden or not given need not be.
+        for (never, may) in
+            [("h/st", true), ("h/st/token", true), ("secret/x", true), ("h/token", false), ("h/later", false)]
+        {
+            let all = [rule("h", May::Write), rule("h/st", May::Never), rule(never, May::Never)];
+            assert_eq!(mounts(&all).is_ok(), may, "{never}");
+        }
+        assert!(mounts(&[rule("h/token", May::Read), rule("h/token", May::Never)]).is_err(), "given by itself");
     }
 }

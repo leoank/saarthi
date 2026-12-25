@@ -744,8 +744,8 @@ A launch profile (`--profiles`, ADR-0038) is a named way to start a session: `ho
 a kind of network (`containment/rules.rs`), and each backend behind the `Containment` trait makes it its own. The node registers its profiles, and a client names one in a
 spawn. One that asks for what the node cannot do is refused by its name, at a resume too, and never started with less.
 
-What holds everywhere: **no account's token is in a session's reach**, only the dummy, for every
-session under a hub account (section 5).
+What holds everywhere: **no account's token of the hub's is in a session's reach**, only the dummy, for every
+session under a hub account (section 5). The machine's own login is in reach on the host, and in no sandbox.
 
 What a sandbox adds:
 
@@ -762,7 +762,9 @@ What a sandbox adds:
   `nix = true`, as it fetches from any host for whoever asks; the node tells clients of both (`LaunchProfile`).
 - What is saarthi's own is kept from every box whatever its profile grants (`containment/kept.rs`): the node's state
   directory, `~/.config/saarthi`, where the wrappers, the API proxies and the shell holder listen, every profile's state
-  directory but one's own, the token files. No directory above these can be renamed from inside, on macOS by
+  directory but one's own, the token files. So are the harness's own directory in the home, but for what a profile names in it, and
+  whatever it names the files with the user's login (`Harness::secrets`). On Linux a session whose grants show the directory of a *file* of these is
+  refused, as a mount over a file goes when the file is replaced ([[EXP-20261225-rwyvtp]]). No directory above these can be renamed from inside, on macOS by
   a rule, on Linux as it is mounted on itself: moved, what is denied would be in the open under another name.
 - Terminals: only one that was made inside can be opened.
 - Environment: only the profile's, not the node's.

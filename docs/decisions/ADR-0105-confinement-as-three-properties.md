@@ -62,6 +62,9 @@ stay in it, and one that made a link of the directory itself, or of the three in
 
 **4. What is kept from every box comes from one register** (`containment/kept.rs`), **of directories and not of sockets**: the node's state directory, the user's configuration of saarthi, where
 the wrappers, the API proxies and the shell holder listen, every profile's state directory, and the files that hold a token. It holds whatever a profile grants, the home itself too.
+In it are also the files with the user's own login, and the harness's directory in the home with every conversation. Of that a profile has what it names in it, as `claude_files` does: to grant the home, or `~/.claude`
+whole, does not say that other sessions' words are meant. On Linux a file cannot be kept, as the mount over it goes when it is replaced, which Claude Code does with its login ([[EXP-20261225-rwyvtp]]):
+a session whose grants show the directory of one is refused, the home itself among them (the owner, 2026-12-25: where the sockets cannot be guarded, the session is refused).
 A test starts a node, asks the system which sockets it has bound, and tries each from inside, so one that is added elsewhere fails it.
 Neither a denied socket nor a denied directory holds by itself: a directory above it is moved, when the profile may write there, and what was denied lies in the open, for the next session at the latest. So the directories above what
 a rule names cannot be renamed: on macOS by a rule for each, on Linux as each is mounted on itself. Nor can a directory be cloned there on macOS, as one call (`clonefile`) copies all that is in it past

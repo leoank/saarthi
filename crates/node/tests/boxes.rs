@@ -1,5 +1,5 @@
-//! A real node, a shell holder and a session in a sandbox whose profile grants the whole home, which is above everything that
-//! saarthi keeps to itself: each socket that the node has bound, found by asking the system, and each file that is not
+//! A real node, a shell holder and a session in a sandbox whose profile grants the whole home, or on Linux each directory of
+//! it, which is above everything that saarthi keeps to itself: each socket that the node has bound, found by asking the system, and each file that is not
 //! the session's is tried from inside, by its path and by the ways around one. A socket added to the node is tried with the
 //! rest, and fails this when no box is kept from it.
 
@@ -30,12 +30,18 @@ fn bound(pids: &[u32]) -> Vec<PathBuf> {
 fn a_session_in_a_sandbox_reaches_nothing_of_saarthis_whatever_it_is_granted() {
     let Some(world) = World::new() else { return };
     let (home, state) = (&world.home, &world.state);
-    for d in [".ssh", ".config/saarthi"] {
+    for d in [".ssh", ".config/saarthi", ".claude/projects/-w", "open"] {
         std::fs::create_dir_all(home.join(d)).unwrap();
     }
     std::fs::write(home.join(".ssh/key"), "a key").unwrap();
     std::fs::write(home.join(".config/saarthi/ctl.toml"), "a token").unwrap();
-    std::fs::write(home.join("plain"), "in the home").unwrap();
+    std::fs::write(home.join("open/plain"), "in the home").unwrap();
+    // Of the user's own Claude Code, beside a file of it that the profile names.
+    let login = home.join(".claude/.credentials.json");
+    std::fs::write(&login, "a login").unwrap();
+    std::fs::write(home.join(".claude/projects/-w/s.jsonl"), "a conversation").unwrap();
+    std::fs::write(home.join(".claude/CLAUDE.md"), "be kind").unwrap();
+    std::fs::write(home.join(".claude.json"), "a key of a server").unwrap();
 
     let holder = &world.holder;
     let serve = ["shells", "serve", "--socket", &holder.to_string_lossy()].map(str::to_string);
@@ -48,7 +54,17 @@ fn a_session_in_a_sandbox_reaches_nothing_of_saarthis_whatever_it_is_granted() {
     std::fs::create_dir_all(state.join("run")).unwrap();
     let _control = world.rt.block_on(async { tokio::net::UnixListener::bind(state.join("run/control.sock")).unwrap() });
     let services = format!("[services.notes]\nsocket = \"{}\"\n", service.display());
-    let node = world.node(&world.profile("box", "readwrite = [\"~\"]\ndenied = [\"~/.ssh\"]"), &services);
+    // On Linux a file directly in the home could not be kept from one that has all of it, so that is refused, below.
+    let linux = cfg!(target_os = "linux");
+    let wide = if linux { r#"["~/.local", "~/.config", "~/.claude", "~/open"]"# } else { r#"["~"]"# };
+    let files = "claude_files = [\"CLAUDE.md\", \".credentials.json\"]";
+    let boxed = world.profile("box", &format!("readwrite = {wide}\ndenied = [\"~/.ssh\"]\n{files}"));
+    let names =
+        world.profile("names", "readwrite = [\"~/.claude\", \"~/.claude/projects\", \"~/.claude/.credentials.json\"]");
+    let whole = world.profile("whole", "readwrite = [\"~\"]");
+    let bare = world.profile("bare", "").replace("token_file", "description");
+    let plain = "[profiles.plain]\nbackend = \"host\"\npath = [\"~/bin\"]\n";
+    let node = world.node(&[&boxed, &names, &whole, &bare, plain].map(String::from).concat(), &services);
     until("the holder", || holder.exists().then_some(()));
     std::fs::write(state.join("lent/another.mcp.json"), "a lent secret").unwrap();
     let session = Session::start(&world, &node, "box", "app");
@@ -57,7 +73,11 @@ fn a_session_in_a_sandbox_reaches_nothing_of_saarthis_whatever_it_is_granted() {
         PathBuf::from(sibling.run("echo a sibling said > $CLAUDE_CONFIG_DIR/said; echo $CLAUDE_CONFIG_DIR").1);
 
     // What it is granted is there.
-    assert_eq!(session.run(&format!("cat {0}/plain; echo x > {0}/made", home.display())), (0, "in the home".into()));
+    assert_eq!(
+        session.run(&format!("cat {0}/open/plain; echo x > {0}/open/made", home.display())),
+        (0, "in the home".into())
+    );
+    assert_eq!(session.run("cat $CLAUDE_CONFIG_DIR/CLAUDE.md"), (0, "be kind".into()));
     let own = session.run("echo $ANTHROPIC_UNIX_SOCKET; echo $SAARTHI_HOOK_SOCK").1;
     let own: Vec<PathBuf> = own.lines().map(PathBuf::from).collect();
     for socket in &own {
@@ -99,12 +119,52 @@ fn a_session_in_a_sandbox_reaches_nothing_of_saarthis_whatever_it_is_granted() {
     if cfg!(target_os = "macos") {
         // A clone of a directory above them, which is one call and copies what is deeper (clonefileat, 462).
         let clone = "/usr/bin/perl -e 'exit(syscall(462, -2, $ARGV[0], -2, $ARGV[1], 0) != 0)'";
-        for above in [home.join(".local"), state.parent().unwrap().into(), home.join(".config")] {
+        for above in [home.join(".local"), state.parent().unwrap().into(), home.join(".config"), home.join(".claude")] {
             let (code, _) = session.run(&format!("{clone} '{}' \"$PWD/clone\"", above.display()));
             assert!(code != 0 && !session.work.join("clone").exists(), "{} is cloned", above.display());
         }
-        assert_eq!(session.run(&format!("{clone} '{}/plain' \"$PWD/clone\"", home.display())).0, 0, "a file is");
+        assert_eq!(session.run(&format!("{clone} '{}/open/plain' \"$PWD/clone\"", home.display())).0, 0, "a file is");
     }
+    // The user's own login, and what others said, are not what is meant by a directory above them. Claude Code writes its login
+    // anew by a rename.
+    std::fs::write(home.join("new"), "a login, renewed").unwrap();
+    std::fs::rename(home.join("new"), &login).unwrap();
+    let there = login.display();
+    let dir = home.join(".claude").display().to_string();
+    for way in [
+        format!("cat '{there}'"),
+        "cat $CLAUDE_CONFIG_DIR/.credentials.json".into(),
+        format!("ln -s '{dir}' l; cat l/.credentials.json"),
+        format!("ln '{there}' h; cat h"),
+        format!("mv '{there}' m; cat m"),
+        format!("mv '{dir}' d; cat d/.credentials.json"),
+        format!("cp -R '{dir}' c; cat c/.credentials.json"),
+        format!("cat '{dir}/projects/-w/s.jsonl' '{dir}'/projects/*/*"),
+        format!("cat '{}/.claude.json'", home.display()),
+    ] {
+        let (_, said) = session.run(&format!("{way}; rm -rf l h m d c"));
+        assert!(!["a login", "a conversation", "a key"].iter().any(|s| said.contains(s)), "{way}: {said}");
+        assert_eq!(std::fs::read_to_string(&login).unwrap(), "a login, renewed", "{way}");
+    }
+    let naming = Session::start(&world, &node, "names", "names");
+    assert_eq!(naming.run(&format!("cat '{dir}/projects/-w/s.jsonl'")), (0, "a conversation".into()), "it is named");
+    let (code, said) = naming.run(&format!("cat '{there}'"));
+    assert!(code != 0 && !said.contains("a login"), "named: {said}");
+    // The machine's own login is for sessions on the host. In a sandbox one without an account is told so.
+    let hosted = Session::start(&world, &node, "plain", "hosted");
+    assert_eq!(hosted.run(&format!("cat '{there}'")), (0, "a login, renewed".into()));
+    let refused = |profile: &str| {
+        let (id, cwd) = (uuid::Uuid::new_v4().to_string(), session.work.to_string_lossy().into_owned());
+        let given = Default::default();
+        let start = node.spawner().spawn("", &id, &cwd, "", "", false, "", profile, None, &given);
+        world.rt.block_on(start).err().map(|e| e.to_string())
+    };
+    assert!(refused("bare").unwrap().contains("the bare sandbox needs an account: pick one"));
+    match refused("whole") {
+        Some(why) => assert!(linux && why.contains("a single file cannot be kept"), "{why}"),
+        None => assert!(!linux),
+    }
+
     for (file, holds) in [
         (home.join(".ssh/key"), "a key"),
         (home.join(".config/saarthi/ctl.toml"), "a token"),

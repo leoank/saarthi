@@ -1,5 +1,5 @@
 //! What no box may have, whatever its profile grants: the one list of where saarthi keeps its sockets, its tokens and what is
-//! another session's (ADR-0105). It names directories and not the sockets in them, so that one more needs no word here;
+//! another session's, and of the user's own login and conversations (ADR-0105). It names directories and not the sockets in them, so that one more needs no word here;
 //! `tests/boxes.rs` starts a node and fails when it binds a socket that is not in one of them.
 
 use std::path::{Path, PathBuf};
@@ -15,12 +15,25 @@ pub struct Told {
     pub sockets: Vec<PathBuf>,
     /// Those that hold a token.
     pub files: Vec<PathBuf>,
+    /// Where the harness keeps its own of the user's.
+    pub harness: Vec<PathBuf>,
 }
 
 /// Each path as it is written and as it is with its links followed.
-pub fn kept(told: &Told, profiles: &Profiles, harness: &dyn Harness) -> Vec<PathBuf> {
+#[derive(Debug, Default)]
+pub struct Kept {
+    /// Saarthi's own.
+    pub ours: Vec<PathBuf>,
+    /// The harness's directories in the user's home, with every conversation and what else it remembers. What a profile
+    /// names in one of them it has, `claude_files` too; to grant what lies around it does not mean it.
+    pub harness: Vec<PathBuf>,
+    /// The files with the user's own login, which are kept however they are named.
+    pub secrets: Vec<PathBuf>,
+}
+
+pub fn kept(told: &Told, profiles: &Profiles, harness: &dyn Harness) -> Kept {
     let state = std::env::var_os("XDG_STATE_HOME").map_or_else(|| told.home.join(".local/state"), PathBuf::from);
-    let mut all = vec![
+    let mut ours = vec![
         told.state_dir.clone(),
         // The machine's node's and the command line's, whoever asks.
         told.home.join(".local/state/saarthi"),
@@ -30,14 +43,35 @@ pub fn kept(told: &Told, profiles: &Profiles, harness: &dyn Harness) -> Vec<Path
         crate::claude_api::host_socket_dir(),
         around(&crate::shells::default_socket()),
     ];
-    all.extend(told.sockets.iter().map(|s| around(s)));
-    all.extend(told.files.iter().cloned());
-    all.extend(profiles.all().flat_map(|p| p.state_dir.iter().chain(&p.token_file)).cloned());
-    all.extend(harness.needs(Path::new("")).denied);
+    ours.extend(told.sockets.iter().map(|s| around(s)));
+    ours.extend(told.files.iter().cloned());
+    ours.extend(profiles.all().flat_map(|p| p.state_dir.iter().chain(&p.token_file)).cloned());
+    ours.extend(harness.needs(Path::new("")).denied);
+    let config = harness.config_env(Path::new("")).0;
+    let named = std::env::var_os(config).filter(|d| !d.is_empty()).map(PathBuf::from);
+    let dirs: Vec<PathBuf> = told.harness.iter().cloned().chain(named).chain([told.home.join(".claude")]).collect();
+    let secrets = dirs.iter().flat_map(|d| harness.secrets(&told.home, d)).collect();
+    Kept { ours: both(ours), harness: both(dirs), secrets: both(secrets) }
+}
+
+fn both(mut all: Vec<PathBuf>) -> Vec<PathBuf> {
     all.extend(all.clone().iter().map(|p| super::real(p)));
     all.sort();
     all.dedup();
     all
+}
+
+impl Kept {
+    /// Whether `path` is never a box's, whoever names it.
+    pub fn never(&self, path: &Path) -> bool {
+        let real = super::real(path);
+        self.ours.iter().chain(&self.secrets).any(|k| path.starts_with(k) || real.starts_with(k))
+    }
+
+    /// Whether `path` is one that a profile has by naming it in the harness's directory.
+    pub fn named(&self, path: &Path) -> bool {
+        self.harness.iter().any(|d| path.starts_with(d) && path != d)
+    }
 }
 
 /// The directory of a socket when it is there for that, and else, as when it was put into a home, the socket.

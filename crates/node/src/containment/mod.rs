@@ -30,7 +30,7 @@ use serde::Deserialize;
 
 use bubblewrap::Bubblewrap;
 pub use host::Host;
-pub use kept::{Told, kept};
+pub use kept::{Kept, Told, kept};
 pub use own::{HOOK_SOCKET, Own, may_hold};
 pub use rules::{May, Rule, Start, real, rules};
 use seatbelt::Seatbelt;
@@ -308,15 +308,28 @@ impl Profile {
     }
 
     /// What it names that comes to nothing, for the log at the start.
-    pub fn void(&self, kept: &[PathBuf]) -> Vec<String> {
+    pub fn void(&self, kept: &Kept) -> Vec<String> {
         let paths = self.readonly.iter().chain(&self.readwrite);
         if self.backend == Backend::Host {
             let (own, denied) = (self.state_dir.iter().chain(&self.token_file), &self.denied);
             let all = paths.chain(denied).chain(own);
             return all.map(|p| format!("{} means nothing without a sandbox", p.display())).collect();
         }
-        let shut = paths.filter(|p| kept.iter().any(|k| p.starts_with(k)) && !self.shares(p));
-        shut.map(|p| format!("{} is saarthi's own and stays out of reach", p.display())).collect()
+        let shut = paths.filter_map(|p| {
+            let at = p.display();
+            if kept.ours.iter().any(|k| p.starts_with(k)) && !self.shares(p) {
+                Some(format!("{at} is saarthi's own and stays out of reach"))
+            } else if kept.secrets.contains(p) {
+                Some(format!("{at} holds your own login and stays out of reach"))
+            } else if kept.harness.contains(p) {
+                Some(format!(
+                    "{at} has every conversation in it and stays out of reach: name what of it is to be there"
+                ))
+            } else {
+                None
+            }
+        });
+        shut.collect()
     }
 
     /// The token of a session that runs under none of the hub's: the profile's token file.
@@ -602,11 +615,15 @@ backend = "host"
     #[test]
     fn the_last_rule_of_a_path_is_the_one_that_is_meant() {
         let p: Profile = toml::from_str(
-            "backend = \"seatbelt\"\nstate_dir = \"/h/st/box\"\nreadonly = [\"/h/w/ref\", \"/h\"]\n\
+            "backend = \"seatbelt\"\nstate_dir = \"/h/st/box\"\nreadonly = [\"/h/w/ref\", \"/h\", \"/h/.claude\", \"/h/.claude/projects\", \"/h/.claude/.credentials.json\"]\n\
              readwrite = [\"/h/w\", \"/h/st\", \"/h/st/box/caches\"]\ndenied = [\"/h/w/ref/key\"]\nclaude_files = [\"CLAUDE.md\"]\n",
         )
         .unwrap();
-        let kept = [PathBuf::from("/h/st")];
+        let kept = Kept {
+            ours: vec!["/h/st".into()],
+            harness: vec!["/h/.claude".into()],
+            secrets: vec!["/h/.claude/.credentials.json".into(), "/h/.claude.json".into()],
+        };
         let start = |cwd: &'static str| Start {
             cwd: Path::new(cwd),
             own: Path::new("/h/st/box/s/1"),
@@ -621,23 +638,31 @@ backend = "host"
             ("/h/w/a", Some(May::Write)),
             ("/h/w/ref/a", Some(May::Read)),
             ("/h/w/ref/key", Some(May::Nothing)),
-            ("/h/st/run/control.sock", Some(May::Nothing)),
+            ("/h/st/run/control.sock", Some(May::Never)),
+            ("/h/.claude/history.jsonl", Some(May::Never)),
+            ("/h/.claude/projects/-w/x.jsonl", Some(May::Read)),
+            ("/h/.claude/.credentials.json", Some(May::Never)),
+            ("/h/.claude.json", Some(May::Never)),
             ("/h/st/box/s/1/claude/x", Some(May::Write)),
-            ("/h/st/box/s/2/claude/x", Some(May::Nothing)),
-            ("/h/st/box/claude/projects/-h-w/x.jsonl", Some(May::Nothing)),
+            ("/h/st/box/s/2/claude/x", Some(May::Never)),
+            ("/h/st/box/claude/projects/-h-w/x.jsonl", Some(May::Never)),
             ("/h/st/box/claude/projects/-h-w/memory/a.md", Some(May::Write)),
             ("/h/st/box/caches/npm", Some(May::Write)),
-            ("/h/st/box/token", Some(May::Nothing)),
+            ("/h/st/box/token", Some(May::Never)),
             ("/u/.claude/CLAUDE.md", Some(May::Read)),
             ("/u/.claude/history.jsonl", None),
             ("/nix/var/nix/daemon-socket/socket", Some(May::Connect)),
         ] {
             assert_eq!(may(path), is, "{path}");
         }
-        assert_eq!(p.void(&kept), ["/h/st is saarthi's own and stays out of reach"]);
+        let void = p.void(&kept);
+        assert_eq!(void.len(), 3, "{void:?}");
+        assert!(void[0].contains("every conversation") && void[1].contains("your own login"), "{void:?}");
+        assert_eq!(void[2], "/h/st is saarthi's own and stays out of reach");
         let host = Profile { backend: Backend::Host, ..p.clone() };
-        assert_eq!(host.void(&kept).len(), 7);
+        assert_eq!(host.void(&kept).len(), 10);
         assert!(rules(&p, &start("/h/st/uploads")).unwrap_err().contains("start the session elsewhere"));
+        assert!(rules(&p, &start("/h/.claude")).unwrap_err().contains("start the session elsewhere"));
     }
 
     /// Whether a seatbelt sandbox can start here: not inside another one, such as the

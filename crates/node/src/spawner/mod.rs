@@ -35,7 +35,7 @@ use tokio::sync::{Mutex, mpsc, oneshot};
 pub use copies::{Carried, ForFork, Resumed};
 
 use crate::claude_api::{Proxy, Upstream};
-use crate::containment::{Child, Containment, Host, Own, Prepared, Profile, Profiles, Start, rules};
+use crate::containment::{Child, Containment, Host, Kept, Own, Prepared, Profile, Profiles, Start, rules};
 use crate::hooks::{Hooks, Served};
 use crate::hub_client::HubClient;
 use crate::pending::Pending;
@@ -113,7 +113,7 @@ pub struct Contained {
     /// The user's own Claude config directory, which the profiles' Claude files come from.
     pub user_claude: PathBuf,
     /// What no sandbox may have ([`crate::containment::kept`]).
-    pub kept: Vec<PathBuf>,
+    pub kept: Kept,
     /// The Claude config directory sessions on the host run in, an embedded node's own
     /// (ADR-0080); `None` leaves them the user's. It has no login, so every session in it
     /// runs under one of the hub's tokens.
@@ -188,7 +188,7 @@ impl Spawner {
         &self.sessions
     }
 
-    pub fn kept(&self) -> &[PathBuf] {
+    pub fn kept(&self) -> &Kept {
         &self.contained.kept
     }
 

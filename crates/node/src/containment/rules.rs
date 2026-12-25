@@ -2,16 +2,24 @@
 
 use std::path::{Path, PathBuf};
 
-use super::{Backend, Network, Profile};
+use super::{Backend, Kept, Network, Profile};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum May {
+    /// Not even see it, whatever becomes of it outside.
+    Never,
     /// Not even see it.
     Nothing,
     Read,
     /// Speak to the sockets there.
     Connect,
     Write,
+}
+
+impl May {
+    pub fn is_shut(self) -> bool {
+        matches!(self, Self::Never | Self::Nothing)
+    }
 }
 
 /// Of the rules that a path is under the last one holds.
@@ -30,14 +38,20 @@ pub struct Start<'a> {
     pub memory: Option<&'a Path>,
     pub user_claude: &'a Path,
     /// What no box may have ([`super::kept`]).
-    pub kept: &'a [PathBuf],
+    pub kept: &'a Kept,
 }
 
 /// The profile's grants, a deeper one before the one it is in, then what is kept from every box, then what is the
 /// session's own, which lies in what is kept from the others, and last what the profile denies.
 pub fn rules(p: &Profile, s: &Start) -> Result<Vec<Rule>, String> {
     let rule = |may: May| move |path: PathBuf| Rule { path, may };
-    if let Some(k) = s.kept.iter().find(|k| s.cwd.starts_with(k)) {
+    if s.kept.harness.iter().any(|k| s.cwd == k) {
+        return Err(format!(
+            "{} has every conversation in it and is kept from every sandbox: start the session elsewhere",
+            s.cwd.display()
+        ));
+    }
+    if let Some(k) = s.kept.ours.iter().find(|k| s.cwd.starts_with(k)) {
         return Err(format!(
             "{} is saarthi's own ({}) and kept from every sandbox: start the session elsewhere",
             s.cwd.display(),
@@ -52,15 +66,19 @@ pub fn rules(p: &Profile, s: &Start) -> Result<Vec<Rule>, String> {
     let write = std::iter::once(s.cwd.to_path_buf()).chain(p.readwrite.iter().cloned());
     // Of a path that is named twice the lesser holds.
     let mut out: Vec<Rule> = write.map(rule(May::Write)).chain(read.map(rule(May::Read))).collect();
+    // Not granted first and then hidden: what is mounted over a file is gone when somebody replaces the file.
+    out.retain(|r| p.shares(&r.path) || !s.kept.never(&r.path));
     out.sort_by_key(|r| real(&r.path).components().count());
     let granted = out.clone();
     // Of the machine's sockets those that the profile's own environment names, as an SSH agent's. Whoever answers there may be
     // on the network, so without one it has to be among what is granted.
     let named = p.env.values().map(PathBuf::from).filter(|v| v.is_absolute() && is_socket(v));
-    out.extend(named.filter(|_| p.network == Network::Open).map(|v| rule(May::Connect)(real(&v))));
+    let named = named.filter(|v| p.network == Network::Open && !s.kept.never(v));
+    out.extend(named.map(|v| rule(May::Connect)(real(&v))));
     out.push(rule(if p.nix() { May::Connect } else { May::Nothing })(NIX_DAEMON.into()));
-    out.extend(s.kept.iter().cloned().map(rule(May::Nothing)));
-    out.extend(granted.into_iter().filter(|r| p.shares(&r.path)));
+    out.extend(s.kept.ours.iter().chain(&s.kept.harness).cloned().map(rule(May::Never)));
+    out.extend(granted.into_iter().filter(|r| p.shares(&r.path) || s.kept.named(&r.path)));
+    out.extend(s.kept.secrets.iter().cloned().map(rule(May::Never)));
     // By the path it is told, too, where a link leads to the home.
     let its = s.memory.into_iter().chain([s.own]).flat_map(|p| [real(p), p.to_path_buf()]);
     out.extend(its.map(rule(May::Write)));
