@@ -8,7 +8,7 @@ harness: claude-code
 session_id: 6e3f698c-7c9a-4cc9-b37d-8e5593ad313e
 host: rogue
 started: 2026-12-25T05:16+00:00
-active: 2026-12-25T06:43+00:00
+active: 2026-12-25T07:24+00:00
 finished: null
 created_entities: [ART-20261225-6std5t]
 edited_entities: []
@@ -40,6 +40,15 @@ The words are in `docs/design/history.md`. Built into `crates/hub/src/admin`, no
 - Decided without asking: two of the seven strokes, an H and a T, are drawn anew for all classes; a client's badge has no painted pattern any more; what the page says after an act stands at the lower right, since who is here has the list's foot; without the Hindi the choice of list is grey.
 - Tried on a hub of my own with a passkey made in a headless browser: enrol, add a client, say what it is, revoke it, settings, sign out, with the page's content policy and no complaint.
 
+## The owner looked at it as built
+
+Three things to mend; the words are in `docs/design/history.md`, *As built*.
+
+- **Sideways** had two causes, both measured with real scrollbars: the scrollbar took 15 px when the page began to scroll, and the browser worked the columns out from what opened, 20 to 36 px. Now `scrollbar-gutter: stable`, `table-layout: fixed` with widths, and a cell that spans no column that is not shown.
+- **Down**: one function, `glide`, takes a height from what it is to what it will be; rows, questions and messages use it. The height itself is animated, not a transform: two that move at once add up, and the end is the page as it stands. A revoked row's place is closed by moving what is below it from where it was.
+- `opens` and `badges` are new steps of `design -- check`. On the page as it was before, `opens` fails for each table.
+- Decided without asking: the name chooses a client's object, not its kind, as with machines and people; several rows can be open at once, as before; between 760 and 1000 px the columns that a phone leaves out are left out too; the only passkey opens and says why it cannot be removed.
+
 ## Waits for the owner
 
-A look at the page as built, then the merge. The app has its own copy of the seals' shapes and still draws a pot, a boat and the two old strokes.
+The merge. The app has its own copy of the seals' shapes and still draws a pot, a boat and the two old strokes.
