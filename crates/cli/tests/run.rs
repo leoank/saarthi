@@ -143,7 +143,8 @@ async fn a_model_switch_is_typed_confirmed_with_no_prompt_among_its_keys_and_lea
     let settings = dir.path().join("settings.json");
     std::fs::write(&settings, "{\n  \"model\": \"opus\",\n  \"theme\": \"dark\"\n}\n").unwrap();
     let spawner = Spawner::new("claude".into(), "sh".into(), &[], None, Contained::default(), sessions.clone(), None);
-    let control = Controls { sessions: sessions.clone(), spawner, wrappers: wrappers.clone() }.of("s1").await;
+    let control = Controls { sessions: sessions.clone(), spawner, wrappers: wrappers.clone() };
+    let control = control.of("s1", tokio::time::Instant::now() + Duration::from_secs(9)).await;
     assert_eq!(control.set_model("claude-opus-5-6", "low").await, Ok(String::new()));
     let prompt = tokio::spawn(async move { control.prompt("go on").await });
     // What Claude Code saves on the typed commands, "as your default for new sessions".

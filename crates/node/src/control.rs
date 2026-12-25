@@ -12,6 +12,7 @@ use async_trait::async_trait;
 use saarthi_harness::{Dialog, Found, Harness, Intent, Keep, Keys, Letter, Origin, Step, View};
 use tokio::io::AsyncWriteExt;
 use tokio::net::UnixStream;
+use tokio::time::Instant;
 
 use crate::disk::Disk;
 use crate::sessions::{PromptTarget, Sessions};
@@ -70,11 +71,12 @@ pub struct Controls {
 }
 
 impl Controls {
-    pub async fn of(&self, id: &str) -> Box<dyn SessionControl> {
+    /// What is typed at a terminal through it begins by `by`, or is not.
+    pub async fn of(&self, id: &str, by: Instant) -> Box<dyn SessionControl> {
         let (c, harness, id) = (self.clone(), self.sessions.harness_of(id).await, id.to_string());
         match self.sessions.origin(&id).await {
             Origin::Spawned => Box::new(Spawned { c, harness, id }),
-            Origin::Wrapped => Box::new(Wrapped { c, harness, id }),
+            Origin::Wrapped => Box::new(Wrapped { c, harness, id, by }),
             Origin::Bare => Box::new(Bare { c, harness, id }),
         }
     }
@@ -132,6 +134,7 @@ struct Wrapped {
     c: Controls,
     harness: Arc<dyn Harness>,
     id: String,
+    by: Instant,
 }
 
 impl Wrapped {
@@ -140,7 +143,7 @@ impl Wrapped {
         let terminal = self.harness.terminal().ok_or("no keys are known for this harness's terminal")?;
         let keys = terminal.keys(intent, &view)?;
         let config = self.c.sessions.claude_dir().to_path_buf();
-        type_keys(self.c.wrappers.clone(), config, self.id.clone(), keys).await
+        type_keys(self.c.wrappers.clone(), config, self.id.clone(), keys, self.by).await
     }
 }
 
@@ -179,7 +182,7 @@ impl SessionControl for Wrapped {
             async { tokio::task::spawn_blocking(read).await.ok().flatten() }
         };
         let wrappers = &self.c.wrappers;
-        let mut turn = wrappers.turn(&self.id).await?;
+        let mut turn = wrappers.turn(&self.id, self.by).await?;
         let (call, questions) = open().await.ok_or("it has no question waiting")?;
         let terminal = self.harness.terminal().ok_or("no keys are known for this harness's terminal")?;
         let keys = terminal.keys(Intent::Answers(answers), &View { open: &questions, ..Default::default() })?;
@@ -213,10 +216,6 @@ impl SessionControl for Wrapped {
     }
 }
 
-/// How long a wrapper may take to accept a key: one that stands still would keep every other session's
-/// switch waiting. Less than the hub waits for the answer.
-const PRESS_WAIT: Duration = Duration::from_secs(12);
-
 /// Held over keys that change a file of the person's, from before it is read until it is put back: keys
 /// begun in between would take what the first left there for the person's own, and leave it.
 static KEEPING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
@@ -246,8 +245,8 @@ impl Watched {
 
     /// Waits at most `limit` for the harness to have saved what was typed.
     async fn saved(&mut self, limit: Duration) {
-        let until = tokio::time::Instant::now() + limit;
-        while !(self.keep.saved)(&self.before, &self.since, &self.keep.typed) && tokio::time::Instant::now() < until {
+        let until = Instant::now() + limit;
+        while !(self.keep.saved)(&self.before, &self.since, &self.keep.typed) && Instant::now() < until {
             tokio::time::sleep(LOOK_EVERY).await;
             self.look();
         }
@@ -270,13 +269,15 @@ impl Watched {
 /// claude a `1` as leave for a call and an Enter as a question's first option
 /// ([[EXP-20261224-rb1yjt]]). The keys are on their way within milliseconds of the look; a dialog that
 /// opens in those cannot be seen from here. A key after a pause may be for a menu the keys opened.
-async fn type_keys(wrappers: Arc<Wrappers>, config: PathBuf, id: String, keys: Keys) -> Outcome {
+async fn type_keys(wrappers: Arc<Wrappers>, config: PathBuf, id: String, keys: Keys, by: Instant) -> Outcome {
     // Waited for before the turn, which others need meanwhile.
     let alone = match &keys.keep {
-        Some(_) => Some(KEEPING.lock().await),
+        Some(_) => Some(tokio::time::timeout_at(by, KEEPING.lock()).await.map_err(
+            |_| "other sessions' models are being switched, one at a time: nothing was typed, try again in a moment",
+        )?),
         None => None,
     };
-    let mut turn = wrappers.turn(&id).await?;
+    let mut turn = wrappers.turn(&id, by).await?;
     let mut watched = alone.zip(keys.keep).map(|(alone, keep)| Watched::begin(alone, keep, &config));
     let pause = keys.steps.iter().position(|s| matches!(s, Step::Pause(_))).unwrap_or(keys.steps.len());
     let mut steps = keys.steps;
@@ -292,8 +293,8 @@ async fn type_keys(wrappers: Arc<Wrappers>, config: PathBuf, id: String, keys: K
         tokio::spawn(async move {
             for step in rest {
                 if let Step::Pause(pause) = step {
-                    let until = tokio::time::Instant::now() + pause;
-                    while tokio::time::Instant::now() < until {
+                    let until = Instant::now() + pause;
+                    while Instant::now() < until {
                         tokio::time::sleep(LOOK_EVERY.min(pause)).await;
                         watched.iter_mut().for_each(Watched::look);
                     }
@@ -337,8 +338,7 @@ async fn press(wrappers: &Wrappers, turn: &mut Turn, step: Step) -> Result<(), S
             return Ok(());
         }
     };
-    let sent = tokio::time::timeout(PRESS_WAIT, wrappers.type_in(turn, what)).await;
-    sent.unwrap_or_else(|_| Err("its terminal takes nothing that is typed there".into()))
+    wrappers.type_in(turn, what).await
 }
 
 struct Bare {

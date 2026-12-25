@@ -54,6 +54,11 @@ fn node(harness: Arc<dyn Harness>, agent: &str) -> Node {
     Node { dir, root, controls: Controls { sessions, spawner, wrappers }, pending, out }
 }
 
+/// By when what is typed at a terminal is to begin.
+fn soon() -> tokio::time::Instant {
+    tokio::time::Instant::now() + Duration::from_secs(9)
+}
+
 impl Node {
     async fn next(&mut self) -> node_message::Body {
         let next = tokio::time::timeout(Duration::from_secs(10), self.out.recv()).await;
@@ -149,7 +154,7 @@ esac; done
     let id = uuid::Uuid::new_v4().to_string();
     let cwd = n.root.to_string_lossy().into_owned();
     n.controls.spawner.spawn("", &id, &cwd, "go", "", false, "", "", None).await.unwrap();
-    let control = n.controls.of(&id).await;
+    let control = n.controls.of(&id, soon()).await;
     control.interrupt(None).await.unwrap();
     assert_eq!(n.events(event::Reason::Interrupted).await, ["p begins", "u", "m", "p Interrupted after m"]);
     // Killed in its next turn, it is not said to have been interrupted, though claude says the same.
@@ -324,7 +329,7 @@ esac; done
     assert!(prompt.contains("theirs"), "the prompt waited for the agent's name for the session: {got}");
     assert!(got.contains(r#""outcome":"allowed""#), "{got}");
     // What it cannot do is refused in the driver's own words.
-    let control = n.controls.of(&id).await;
+    let control = n.controls.of(&id, soon()).await;
     assert_eq!(control.set_mode("plan").await.unwrap_err(), "this agent cannot do that");
     control.kill().await.unwrap();
 }
@@ -343,7 +348,7 @@ async fn a_session_is_of_the_harness_named_for_it() {
         assert_eq!(sessions.transcript_path(&id).await.is_some(), is == "claude-code");
         let listed = sessions.snapshot().await.into_iter().find(|s| s.id == id).unwrap();
         assert_eq!((listed.harness.as_str(), listed.caps.unwrap().models), (is, is == "claude-code"));
-        n.controls.of(&id).await.kill().await.unwrap();
+        n.controls.of(&id, soon()).await.kill().await.unwrap();
     }
     let id = uuid::Uuid::new_v4().to_string();
     let err = spawner.spawn("codex", &id, &cwd, "", "", false, "", "", None).await.unwrap_err();
@@ -356,7 +361,7 @@ async fn a_session_started_by_hand_refuses_what_its_caps_leave_out() {
     let n = node(Arc::new(Claude), "");
     let hook = json!({"hook_event_name": "UserPromptSubmit", "session_id": "s", "cwd": "/w"});
     n.controls.sessions.apply_hook(&hook).await;
-    let (caps, control) = (Claude.caps(Origin::Bare), n.controls.of("s").await);
+    let (caps, control) = (Claude.caps(Origin::Bare), n.controls.of("s", soon()).await);
     assert_eq!(caps.interrupt, control.interrupt(None).await.is_ok());
     assert_eq!(caps.models, control.set_model("opus", "").await.is_ok());
     assert_eq!(!caps.modes.is_empty(), control.set_mode("plan").await.is_ok());

@@ -32,7 +32,7 @@ use crate::pending::Pending;
 use crate::sessions::Sessions;
 use crate::spawner::Spawner;
 use crate::unacked::Unacked;
-use crate::wrapper::Wrappers;
+use crate::wrapper::{TURN_WAIT, Wrappers};
 
 const MIN_BACKOFF: Duration = Duration::from_secs(1);
 const MAX_BACKOFF: Duration = Duration::from_secs(30);
@@ -423,7 +423,8 @@ fn own(mut cmd: Command, ids: &Ids) -> Command {
 
 /// Carries out one command from the hub. Ok carries a note for the person, if any. `holder`
 /// is the shell holder's socket when the node offers a terminal (ADR-0078).
-pub(crate) async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path::Path>) -> CommandResult {
+/// What waits before it begins, and is not cut once it has, begins by `by` or not at all.
+pub(crate) async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path::Path>, by: Instant) -> CommandResult {
     let mut gone = false;
     let mut shells = Vec::new();
     let mut queued = false;
@@ -438,7 +439,7 @@ pub(crate) async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path:
         Some(command::Action::Resolve(r)) => pending.resolve(r).await.map(|()| String::new()),
         // A question the node still holds is answered through what opened it; one whose hold ended
         // waits in the harness's own dialog (item 27).
-        Some(command::Action::AnswerQuestion(a)) => answer_question(&controls, pending, id, a).await,
+        Some(command::Action::AnswerQuestion(a)) => answer_question(&controls, pending, id, a, by).await,
         Some(command::Action::Prompt(p)) => match with_photos(sessions, spawner, &parts.uploads, id, p).await {
             Err(e) => Err(e),
             Ok(text) if p.queue && (sessions.busy(id).await || wrappers.dialog(id).await.is_some()) => {
@@ -446,12 +447,12 @@ pub(crate) async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path:
                 queued = true;
                 Ok(String::new())
             }
-            Ok(text) => controls.of(id).await.prompt(&text).await,
+            Ok(text) => controls.of(id, by).await.prompt(&text).await,
         },
         Some(command::Action::SetModel(m)) if !sessions.harness_of(id).await.accepts(&m.model, &m.effort) => {
             Err(format!("not a model or effort Claude Code takes: {:?} {:?}", m.model, m.effort))
         }
-        Some(command::Action::SetModel(m)) => controls.of(id).await.set_model(&m.model, &m.effort).await,
+        Some(command::Action::SetModel(m)) => controls.of(id, by).await.set_model(&m.model, &m.effort).await,
         Some(command::Action::ReadMemory(m)) => {
             (memory, last_line_id) = spawner.for_a_fork(id, &m.cwd).await;
             Ok(String::new())
@@ -460,27 +461,28 @@ pub(crate) async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path:
         Some(command::Action::SwitchAccount(a)) if a.claude_token.is_empty() => {
             Err("name one of the hub's Claude tokens to move the session to".into())
         }
-        Some(command::Action::SwitchAccount(a)) => controls.of(id).await.switch_account(&a.claude_token).await,
+        Some(command::Action::SwitchAccount(a)) => controls.of(id, by).await.switch_account(&a.claude_token).await,
         Some(command::Action::SetPermissionMode(m))
             if !sessions.harness_of(id).await.caps(Origin::Spawned).modes.contains(&m.mode) =>
         {
             Err(format!("not a permission mode Claude Code takes: {:?}", m.mode))
         }
-        Some(command::Action::SetPermissionMode(m)) => controls.of(id).await.set_mode(&m.mode).await,
+        Some(command::Action::SetPermissionMode(m)) => controls.of(id, by).await.set_mode(&m.mode).await,
         Some(command::Action::TaskOutput(t)) if !crate::tasks::valid_id(&t.task_id) => {
             Err(format!("not a background shell's id: {:?}", t.task_id))
         }
         Some(command::Action::StopTask(t)) if !crate::tasks::valid_id(&t.task_id) => {
             Err(format!("not a background shell's id: {:?}", t.task_id))
         }
-        Some(command::Action::TaskOutput(t)) => controls.of(id).await.task_output(&t.task_id).await.map(|o| {
+        Some(command::Action::TaskOutput(t)) => controls.of(id, by).await.task_output(&t.task_id).await.map(|o| {
             output = o;
             String::new()
         }),
-        Some(command::Action::StopTask(t)) => controls.of(id).await.stop_task(&t.task_id).await,
+        Some(command::Action::StopTask(t)) => controls.of(id, by).await.stop_task(&t.task_id).await,
         Some(command::Action::Unqueue(u)) => match queue.take(id, &u.queued_id).await {
             Some(q) if u.send => {
-                let sent = controls.of(id).await.prompt(&q.text).await;
+                let sent = tokio::time::timeout_at(by, async { controls.of(id, by).await.prompt(&q.text).await }).await;
+                let sent = sent.unwrap_or_else(|_| Err("it could not be sent in time, and is still queued".into()));
                 if sent.is_err() {
                     queue.unshift(id, q).await;
                 }
@@ -489,13 +491,13 @@ pub(crate) async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path:
             Some(_) => Ok(String::new()),
             None => Ok("it was no longer queued".into()),
         },
-        Some(command::Action::Interrupt(i)) => controls.of(id).await.interrupt(i.then_prompt.as_deref()).await,
+        Some(command::Action::Interrupt(i)) => controls.of(id, by).await.interrupt(i.then_prompt.as_deref()).await,
         // Nothing of it runs here: the node restarted since, or it was never this node's.
         Some(command::Action::Kill(_)) if sessions.pid(id).await.is_none() => {
             gone = true;
             Ok("it was not running on this node any more; it is marked ended".into())
         }
-        Some(command::Action::Kill(_)) => controls.of(id).await.kill().await,
+        Some(command::Action::Kill(_)) => controls.of(id, by).await.kill().await,
         Some(command::Action::Spawn(s)) => spawner
             .spawn(
                 &s.harness,
@@ -608,7 +610,7 @@ pub fn run_queue(parts: &Parts) -> tokio::task::JoinHandle<()> {
     let controls = parts.controls();
     tokio::spawn(crate::queue::run(parts.queue.clone(), move |id: String, text: String| {
         let controls = controls.clone();
-        async move { controls.of(&id).await.prompt(&text).await }
+        async move { controls.of(&id, Instant::now() + TURN_WAIT).await.prompt(&text).await }
     }))
 }
 
@@ -618,6 +620,7 @@ async fn answer_question(
     pending: &Pending,
     id: &str,
     a: &saarthi_proto::node::v2::AnswerQuestion,
+    by: Instant,
 ) -> Result<String, String> {
     let answers = a.answers.clone().unwrap_or_default();
     let held = pending.snapshot().await.into_iter().find(|p| p.session_id == id && p.kind() == PendingKind::Question);
@@ -629,7 +632,7 @@ async fn answer_question(
         return pending.resolve(&r).await.map(|()| String::new());
     }
     let picks = answers.answers.into_iter().map(|(q, v)| (q, v.values)).collect();
-    controls.of(id).await.answer(&picks).await
+    controls.of(id, by).await.answer(&picks).await
 }
 
 #[cfg(test)]
