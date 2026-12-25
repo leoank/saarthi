@@ -169,7 +169,7 @@ plan's.
   was tried in headless Chrome alone. The clients' badges, a third set, are for the owner to
   look at still.
   The guide is done and on main, looked at and approved by the owner on 2026-12-25; the decision records stay in the
-  printed book. The admin page is built and waits for the owner to look.
+  printed book.
 - [ ] G9. Motion and touch
 - [ ] G10. Identity: one mark
 - [ ] G11. A sweep over what D, E and F added
