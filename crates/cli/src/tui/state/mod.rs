@@ -1,0 +1,549 @@
+//! What the dashboard shows and where the cursor is: the hub's nodes, live sessions, held
+//! requests and Claude accounts, kept current from `Watch`, the session open full screen,
+//! and the mode the keyboard is in. No I/O here; keys become [`Action`]s the event loop
+//! carries out.
+
+mod action;
+mod agents;
+mod answer;
+mod drafts;
+mod filter;
+mod form;
+mod history;
+mod input;
+mod machines;
+mod screen;
+mod select;
+mod shells;
+mod stats;
+#[cfg(test)]
+mod tests;
+
+use std::cell::Cell;
+use std::collections::{BTreeSet, HashMap};
+
+use saarthi_core::HealthPoint;
+/// One question of an AskUserQuestion, as the core reads it (phase item 6).
+pub use saarthi_core::Question;
+use saarthi_core::lists::SessionsFilter;
+use saarthi_core::models::ModelInfo;
+use saarthi_proto::control::v1::{ClaudeToken, Node, update};
+use saarthi_proto::event::v1::{PendingRequest, Session, SessionStatus};
+
+pub use action::Action;
+pub use agents::{Row, summary};
+use answer::answer;
+pub use filter::{FILTER_FIELDS, PICK_ROWS, Pick};
+pub use form::{FORM_FIELDS, NewForm, form_account};
+pub use history::History;
+pub use input::Purpose;
+use input::input;
+pub use screen::{AccountUsage, Screen};
+use select::select_key;
+pub use shells::{running_shells, shells};
+pub use stats::{STATS_BY, STATS_RANGE, StatsView};
+
+/// Permission modes offered: claude's `--permission-mode` values, empty for the user's.
+pub const MODES: [(&str, &str); 5] =
+    [("ask", ""), ("accept edits", "acceptEdits"), ("plan", "plan"), ("auto", "auto"), ("bypass", "bypassPermissions")];
+
+/// What Shift+Tab cycles through in Claude Code's terminal, in order (EXP-20261209-m72qhj).
+pub const MODE_CYCLE: [&str; 4] = ["acceptEdits", "plan", "auto", "default"];
+
+/// A permission mode as Claude Code's terminal says it, with its mark.
+pub fn mode_label(mode: &str) -> Option<(&'static str, &'static str)> {
+    Some(match mode {
+        "default" => ("⏵", "ask before edits"),
+        "acceptEdits" => ("⏵⏵", "accept edits on"),
+        "plan" => ("⏸", "plan mode on"),
+        "auto" => ("⏵⏵", "auto mode on"),
+        "bypassPermissions" => ("⏵⏵", "bypass permissions on"),
+        _ => return None,
+    })
+}
+
+/// The app's places, as tabs along the top: the agents (home), the history of ended
+/// sessions, the machines and the Claude accounts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Tab {
+    #[default]
+    Agents,
+    History,
+    Machines,
+    Accounts,
+    Stats,
+}
+
+impl Tab {
+    pub const ALL: [Tab; 5] = [Tab::Agents, Tab::History, Tab::Machines, Tab::Accounts, Tab::Stats];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Tab::Agents => "Agents",
+            Tab::History => "History",
+            Tab::Machines => "Machines",
+            Tab::Accounts => "Accounts",
+            Tab::Stats => "Stats",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Mode {
+    Normal,
+    /// Every key, the screen's first (phase PHS-20261214-rk9bm8 item 6), scrolled `scroll`
+    /// lines down.
+    Help {
+        scroll: u16,
+    },
+    /// A line of text for `purpose`.
+    Input {
+        purpose: Purpose,
+        text: String,
+    },
+    /// Kill a session, once confirmed.
+    ConfirmKill {
+        node: String,
+        session: String,
+    },
+    Answer {
+        node: String,
+        pending: String,
+        questions: Vec<Question>,
+        at: usize,
+        /// On an option, or one past the last: the person's own answer.
+        cursor: usize,
+        picks: Vec<BTreeSet<usize>>,
+        /// What the person typed as their own answer to each question.
+        own: Vec<String>,
+    },
+    New(NewForm),
+    /// The model an open session replies with, picked from [`State::session_choices`], and
+    /// its thinking effort from the efforts that model takes (item 29, ADR-0093).
+    Model {
+        node: String,
+        session: String,
+        at: usize,
+        effort: usize,
+    },
+    /// The hub's account an open session runs under, picked from its tokens (ADR-0086).
+    Account {
+        node: String,
+        session: String,
+        at: usize,
+    },
+    /// Resume an ended session (phase item 9): under one of `resume_choices`, with a prompt or
+    /// idle.
+    Resume {
+        node: String,
+        session: String,
+        account: usize,
+        prompt: String,
+    },
+    /// The Agents tab's filter, or with `history` the History tab's, a field of
+    /// [`FILTER_FIELDS`] under the cursor; with `pick`, its values listed to pick one from
+    /// (item 14). Each change applies at once.
+    Filter {
+        field: usize,
+        history: bool,
+        pick: Option<Pick>,
+    },
+    /// A machine's default account, picked from `default_choices` (phase item 10).
+    DefaultAccount {
+        node: String,
+        at: usize,
+    },
+    /// An account's default model, from [`State::model_choices`] (ADR-0093).
+    AccountModel {
+        name: String,
+        at: usize,
+    },
+    /// Delete an ended session from the hub, once confirmed.
+    ConfirmDelete {
+        node: String,
+        session: String,
+    },
+    /// The open session's background shells, one under the cursor (phase item 17).
+    Tasks {
+        node: String,
+        session: String,
+        at: usize,
+    },
+    /// What a background shell wrote, its end; `back` lines scrolled up from the end.
+    Output {
+        node: String,
+        session: String,
+        task: String,
+        text: String,
+        truncated: bool,
+        back: usize,
+    },
+    /// Lines being selected to copy (item 13): a snapshot of what was in view as plain text,
+    /// from `anchor` to the cursor `at`; `back` is where Esc or the copy returns.
+    Select {
+        title: String,
+        lines: Vec<String>,
+        anchor: usize,
+        at: usize,
+        back: Box<Mode>,
+    },
+}
+
+/// Rows a page key moves.
+pub const PAGE_ROWS: usize = 10;
+
+/// Now, in milliseconds since the epoch.
+fn now_ms() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
+}
+
+#[derive(Default)]
+pub struct State {
+    /// Each account's models as the hub lists them (ADR-0093), by account; empty until they
+    /// come, and then the pickers offer the aliases only.
+    pub models: std::collections::BTreeMap<String, Vec<ModelInfo>>,
+    pub hub: String,
+    pub linked: bool,
+    pub nodes: HashMap<String, Node>,
+    pub sessions: HashMap<(String, String), Session>,
+    pub pending: Vec<(String, PendingRequest)>,
+    pub tokens: Vec<ClaudeToken>,
+    pub tab: Tab,
+    pub row: usize,
+    pub waiting: usize,
+    pub mode: Option<Mode>,
+    /// The last outcome, and whether it was an error, and when it was said.
+    pub status: Option<(String, bool)>,
+    pub status_ms: i64,
+    pub screen: Option<Screen>,
+    pub history: History,
+    /// The machine and the account under the cursor on their tabs (phase item 10).
+    pub machine_row: usize,
+    /// What the Agents tab shows (phase item 11), as the app's Home filters; this client's
+    /// own launcher name, as the hub said it, for "by you".
+    pub filter: SessionsFilter,
+    pub you: String,
+    pub account_row: usize,
+    /// Each machine's health samples of the last hour, as last fetched.
+    pub health: HashMap<String, Vec<HealthPoint>>,
+    /// Where the person is, east of UTC in seconds, for the history's days.
+    pub offset_s: i32,
+    pub stats: StatsView,
+    /// The Agents tab's preview pane hidden (`v`, phase PHS-20261214-rk9bm8 item 5).
+    pub no_preview: bool,
+    /// The preview has the keys (Tab, item 12): ↑↓ scroll it; lines scrolled up from its
+    /// end, 0 following it; and the furthest it scrolls, as last drawn.
+    pub preview_focus: bool,
+    pub preview_back: Cell<usize>,
+    pub preview_max: Cell<usize>,
+    /// Whether the window had room for the preview, as last drawn: none is followed, and Tab
+    /// gives it no keys, when it is not shown (pre-review T13).
+    pub preview_shown: Cell<bool>,
+    /// The previewed session's tokens by the accounts that served it, in and out (item 21).
+    pub preview_usage: Option<((String, String), AccountUsage)>,
+    /// When a shell's output shown in full was last fetched.
+    pub output_fetched_ms: i64,
+    /// The shell whose output is being fetched, off the event loop (item 10): its answer opens
+    /// or moves the output only while the person still waits for it; one fetch at a time.
+    pub output_asked: Option<(String, String, String)>,
+    /// Background shells' commands shown whole rather than folded (`e`, item 11).
+    pub shell_whole: bool,
+    /// When `r` asked for everything again, until it came (a spinner on the status line).
+    pub reloading_since: Option<i64>,
+    /// What the shell under the sheet's cursor wrote, shown in its detail pane (item 28): the
+    /// shell, its output's end, when it was fetched, and the shell being fetched now.
+    pub sheet_output: Option<((String, String, String), String)>,
+    pub sheet_fetched_ms: i64,
+    pub sheet_asked: Option<(String, String, String)>,
+    /// The shells sheet's detail pane has the keys (→ or l), scrolled this many lines.
+    pub sheet_focus: bool,
+    pub sheet_scroll: Cell<usize>,
+    /// The furthest the keys window scrolls, as last drawn: a scroll is kept within it, so
+    /// ↑ answers at once after End or PgDn past the bottom (pre-review T11).
+    pub help_max: Cell<u16>,
+    /// The new-session form's draft prompt as the hub keeps it for this person (item 7), what
+    /// it was last told, and when the form's prompt was last typed in here.
+    pub new_draft: String,
+    pub new_draft_saved: String,
+    pub new_draft_edited_ms: i64,
+}
+
+impl State {
+    pub fn new(hub: &str) -> Self {
+        Self { hub: hub.to_string(), mode: Some(Mode::Normal), ..Default::default() }
+    }
+
+    pub fn mode(&self) -> &Mode {
+        self.mode.as_ref().unwrap_or(&Mode::Normal)
+    }
+
+    /// Everything at once, after (re)connecting.
+    pub fn load(
+        &mut self,
+        nodes: Vec<Node>,
+        sessions: Vec<Session>,
+        pending: Vec<(String, PendingRequest)>,
+        tokens: Vec<ClaudeToken>,
+    ) {
+        self.nodes = nodes.into_iter().map(|n| (n.id.clone(), n)).collect();
+        self.sessions = sessions
+            .into_iter()
+            .filter(|s| s.ended_ms.is_none())
+            .map(|s| ((s.node_id.clone(), s.id.clone()), s))
+            .collect();
+        self.pending = pending;
+        self.tokens = tokens;
+        self.linked = true;
+        self.clamp();
+    }
+
+    pub fn apply(&mut self, body: update::Body) {
+        match body {
+            update::Body::Node(n) => {
+                self.nodes.insert(n.id.clone(), n);
+            }
+            update::Body::Draft(d) => self.apply_draft(d, now_ms()),
+            update::Body::Session(s) => {
+                let key = (s.node_id.clone(), s.id.clone());
+                if s.ended_ms.is_some() {
+                    self.sessions.remove(&key);
+                } else {
+                    self.sessions.insert(key, s);
+                }
+            }
+            update::Body::Pending(p) => {
+                if let Some(r) = p.request {
+                    self.pending.retain(|(n, q)| !(n == &p.node_id && q.id == r.id));
+                    self.pending.push((p.node_id, r));
+                }
+            }
+            update::Body::PendingClosed(c) => {
+                if let Some(closed) = c.closed {
+                    self.pending.retain(|(n, q)| !(n == &c.node_id && q.id == closed.pending_id));
+                    // An answer screen for a request that went away has nothing to answer.
+                    if let Mode::Answer { node, pending, .. } = self.mode()
+                        && node == &c.node_id
+                        && pending == &closed.pending_id
+                    {
+                        self.mode = Some(Mode::Normal);
+                        self.say("answered elsewhere", false);
+                    }
+                }
+            }
+        }
+        self.clamp();
+    }
+
+    /// The last outcome while it is fresh: six seconds, an error twelve; then the keys show
+    /// again in its place.
+    pub fn fresh_status(&self, now_ms: i64) -> Option<(&str, bool)> {
+        let (text, error) = self.status.as_ref()?;
+        let keep = if *error { 12_000 } else { 6_000 };
+        (now_ms - self.status_ms < keep).then_some((text.as_str(), *error))
+    }
+
+    /// Something asked of the hub is on its way: a reload, a page of history, the numbers.
+    pub fn loading(&self) -> bool {
+        self.reloading_since.is_some() || self.history.loading || self.stats.loading
+    }
+
+    pub fn say(&mut self, text: impl Into<String>, error: bool) {
+        self.status = Some((text.into(), error));
+        self.status_ms = now_ms();
+    }
+
+    /// A key in the current mode; Some when the event loop has work to do.
+    pub fn key(&mut self, key: Key) -> Option<Action> {
+        // What is typed is remembered as typed, for the drafts the hub keeps (item 7).
+        let box_before = self.screen.as_ref().map(|sc| sc.draft.clone());
+        let form_before = match self.mode() {
+            Mode::New(f) if f.fork.is_none() => Some(f.prompt.clone()),
+            _ => None,
+        };
+        let action = match self.key_inner(key) {
+            // An answer to the question the transcript shows open, not one the hub holds.
+            Some(Action::Answer { node, pending, answers }) if pending.is_empty() => {
+                let session = self.screen.as_ref().map(|sc| sc.session.clone()).unwrap_or_default();
+                Some(Action::AnswerQuestion { node, session, answers })
+            }
+            a => a,
+        };
+        let now = now_ms();
+        if let (Some(before), Some(sc)) = (box_before, self.screen.as_mut())
+            && sc.draft != before
+        {
+            sc.draft_edited_ms = now;
+        }
+        if let (Some(before), Mode::New(f)) = (form_before, self.mode())
+            && f.prompt != before
+        {
+            self.new_draft = f.prompt.clone();
+            self.new_draft_edited_ms = now;
+        }
+        action
+    }
+
+    /// A scroll of the keys window kept within what was last drawn; as asked before any
+    /// drawing, which then keeps it within the window.
+    fn help_within(&self, scroll: u16) -> u16 {
+        match self.help_max.get() {
+            0 => scroll,
+            max => scroll.min(max),
+        }
+    }
+
+    fn normal(&mut self, key: Key) -> (Mode, Option<Action>) {
+        if self.tab == Tab::Agents && self.preview_focus {
+            if self.preview_wanted().is_none() {
+                self.preview_focus = false;
+            } else if let Some(done) = self.preview_key(key) {
+                return done;
+            }
+        }
+        // → or l gives the preview the keys, when there is one (item 12; the owner's choice of
+        // 2026-12-16, so Tab changes tabs again).
+        if self.tab == Tab::Agents
+            && matches!(key, Key::Right | Key::Char('l'))
+            && !self.preview_focus
+            && self.preview_wanted().is_some()
+        {
+            self.preview_focus = true;
+            return (Mode::Normal, None);
+        }
+        match key {
+            Key::Char('q') | Key::Ctrl('c') | Key::Ctrl('q') => return (Mode::Normal, Some(Action::Quit)),
+            Key::Char('?') => return (Mode::Help { scroll: 0 }, None),
+            Key::Char('r') if self.tab == Tab::Stats => return (Mode::Normal, Some(Action::StatsLoad)),
+            Key::Char('r') => return (Mode::Normal, Some(Action::Reload)),
+            Key::Char(c @ '1'..='5') => {
+                self.tab = Tab::ALL[c as usize - '1' as usize];
+                self.preview_focus = false;
+                return (Mode::Normal, self.first_history());
+            }
+            Key::Tab | Key::BackTab => {
+                self.preview_focus = false;
+                let i = Tab::ALL.iter().position(|t| *t == self.tab).unwrap_or(0);
+                let n = Tab::ALL.len();
+                self.tab = Tab::ALL[if key == Key::Tab { (i + 1) % n } else { (i + n - 1) % n }];
+                return (Mode::Normal, self.first_history());
+            }
+            Key::Char('n') => {
+                if self.spawnable().is_empty() {
+                    self.say("no connected machine allows starting sessions", true);
+                    return (Mode::Normal, None);
+                }
+                return (Mode::New(self.form(0)), None);
+            }
+            _ => {}
+        }
+        match self.tab {
+            Tab::History => return self.history_key(key),
+            Tab::Machines => return self.machine_key(key),
+            Tab::Accounts => return self.account_key(key),
+            Tab::Stats => return self.stats_key(key),
+            Tab::Agents => {}
+        }
+        if self.tab != Tab::Agents {
+            return (Mode::Normal, None);
+        }
+        match key {
+            Key::Up | Key::Char('k') => {
+                self.step(false);
+                self.preview_back.set(0);
+            }
+            Key::Down | Key::Char('j') => {
+                self.step(true);
+                self.preview_back.set(0);
+            }
+            Key::Char('f') => return (Mode::Filter { field: 0, history: false, pick: None }, None),
+            Key::Char('v') => {
+                self.no_preview = !self.no_preview;
+                return (Mode::Normal, None);
+            }
+            _ => {}
+        }
+        let action = match self.rows().get(self.row).cloned() {
+            Some(Row::Waiting(node, id)) => self.request_key(node, id, key),
+            Some(Row::Session(node, session)) => self.session_key(node, session, key),
+            _ => (Mode::Normal, None),
+        };
+        self.clamp();
+        action
+    }
+
+    fn key_inner(&mut self, key: Key) -> Option<Action> {
+        let mode = self.mode.take().unwrap_or(Mode::Normal);
+        let (mode, action) = match mode {
+            Mode::Normal if self.screen.is_some() => self.screen_key(key),
+            Mode::Normal => self.normal(key),
+            Mode::Help { scroll } => match key {
+                Key::Up | Key::Char('k') => (Mode::Help { scroll: scroll.saturating_sub(1) }, None),
+                Key::Down | Key::Char('j') => (Mode::Help { scroll: self.help_within(scroll.saturating_add(1)) }, None),
+                Key::PageUp => (Mode::Help { scroll: scroll.saturating_sub(PAGE_ROWS as u16) }, None),
+                Key::PageDown | Key::Char(' ') => {
+                    (Mode::Help { scroll: self.help_within(scroll.saturating_add(PAGE_ROWS as u16)) }, None)
+                }
+                Key::Home => (Mode::Help { scroll: 0 }, None),
+                Key::End => (Mode::Help { scroll: self.help_within(u16::MAX) }, None),
+                Key::Esc | Key::Enter | Key::Char('q' | '?') => (Mode::Normal, None),
+                _ => (Mode::Help { scroll }, None),
+            },
+            Mode::Input { purpose, text } => input(purpose, text, key),
+            Mode::ConfirmKill { node, session } => match key {
+                Key::Char('y') => (Mode::Normal, Some(Action::Kill { node, session })),
+                _ => (Mode::Normal, None),
+            },
+            Mode::Answer { node, pending, questions, at, cursor, picks, own } => {
+                answer(node, pending, questions, at, cursor, picks, own, key)
+            }
+            Mode::New(form) => self.new_form(form, key),
+            Mode::Model { node, session, at, effort } => self.model_key(node, session, at, effort, key),
+            Mode::Account { node, session, at } => self.account_pick(node, session, at, key),
+            Mode::Resume { node, session, account, prompt } => self.resume_key(node, session, account, prompt, key),
+            Mode::Filter { field, history, pick: Some(pick) } => self.pick_key(field, history, pick, key),
+            Mode::Filter { field, history, pick: None } => self.filter_key(field, history, key),
+            Mode::DefaultAccount { node, at } => self.default_account_key(node, at, key),
+            Mode::AccountModel { name, at } => self.account_model_key(name, at, key),
+            Mode::ConfirmDelete { node, session } => match key {
+                Key::Char('y') => (Mode::Normal, Some(Action::DeleteSession { node, session })),
+                _ => (Mode::Normal, None),
+            },
+            Mode::Tasks { node, session, at } => self.tasks_key(node, session, at, key),
+            Mode::Select { title, lines, anchor, at, back } => select_key(title, lines, anchor, at, back, key),
+            Mode::Output { node, session, task, text, truncated, back } => {
+                self.output_key(node, session, task, text, truncated, back, key)
+            }
+        };
+        self.mode = Some(mode);
+        action
+    }
+}
+
+/// Working, as the core counts it: on a turn, or with shells running in the background.
+pub fn at_work(s: &Session) -> bool {
+    saarthi_core::lists::session_working(&saarthi_core::session_info(s.clone()))
+}
+
+pub fn busy(s: &Session) -> bool {
+    s.status() == SessionStatus::Busy
+}
+
+/// The keys the dashboard reads, independent of the terminal library.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Key {
+    Char(char),
+    Ctrl(char),
+    Enter,
+    Esc,
+    Tab,
+    BackTab,
+    Backspace,
+    Up,
+    Down,
+    Left,
+    Right,
+    PageUp,
+    PageDown,
+    Home,
+    End,
+}

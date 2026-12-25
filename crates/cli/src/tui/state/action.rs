@@ -1,0 +1,179 @@
+//! What the event loop is asked to do.
+
+/// What the event loop is asked to do.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Action {
+    Quit,
+    Reload,
+    Allow {
+        node: String,
+        pending: String,
+    },
+    Deny {
+        node: String,
+        pending: String,
+        message: String,
+    },
+    Answer {
+        node: String,
+        pending: String,
+        answers: Vec<(String, Vec<String>)>,
+    },
+    Prompt {
+        node: String,
+        session: String,
+        text: String,
+    },
+    Interrupt {
+        node: String,
+        session: String,
+    },
+    Kill {
+        node: String,
+        session: String,
+    },
+    Spawn {
+        node: String,
+        cwd: String,
+        prompt: String,
+        model: String,
+        mode: String,
+        token: Option<String>,
+    },
+    /// Open a session full screen, and close it.
+    Open {
+        node: String,
+        session: String,
+    },
+    Close,
+    /// Enter on a row of the open session: a header folds or opens its turn, another row is
+    /// shown whole or folded again.
+    Activate {
+        row: usize,
+    },
+    /// The page before what the open session holds.
+    Older,
+    /// The open session's previous or next prompt of the person's.
+    JumpPrompt {
+        forward: bool,
+    },
+    /// A queued prompt delivered now, or dropped.
+    Unqueue {
+        node: String,
+        session: String,
+        id: String,
+        send: bool,
+    },
+    SetModel {
+        node: String,
+        session: String,
+        model: String,
+        effort: String,
+    },
+    SetPermissionMode {
+        node: String,
+        session: String,
+        mode: String,
+    },
+    /// Moves a session to another of the hub's accounts (ADR-0086).
+    SwitchAccount {
+        node: String,
+        session: String,
+        account: String,
+    },
+    /// Sets and removes a session's labels (ADR-0088).
+    SetLabels {
+        node: String,
+        session: String,
+        set: Vec<(String, String)>,
+        remove: Vec<String>,
+    },
+    /// The Stats tab's numbers, as it is set.
+    StatsLoad,
+    /// The open session's prompt, edited in `$EDITOR` (item 7).
+    EditDraft,
+    /// Forks a session onto node `to`, in `cwd` there (ADR-0087).
+    Fork {
+        node: String,
+        session: String,
+        to: String,
+        cwd: String,
+        prompt: String,
+        model: String,
+        token: Option<String>,
+    },
+    /// The history's first page (again), or with `more` the next older one.
+    HistoryLoad {
+        more: bool,
+    },
+    Search {
+        query: String,
+    },
+    /// `account` as the core's resume takes it: None for the one it last ran under.
+    Resume {
+        node: String,
+        session: String,
+        prompt: String,
+        account: Option<String>,
+    },
+    DeleteSession {
+        node: String,
+        session: String,
+    },
+    /// The filter changed: kept for the next run.
+    FilterChanged,
+    /// A machine's health of the last hour.
+    Health {
+        node: String,
+    },
+    SetKeepAwake {
+        node: String,
+        on: bool,
+    },
+    /// `name` empty for the machine's own login.
+    SetDefaultAccount {
+        node: String,
+        name: String,
+    },
+    /// `expires_ms` 0 goes back to a year after the token was first seen.
+    SetExpiry {
+        name: String,
+        expires_ms: i64,
+    },
+    SetAccountModel {
+        name: String,
+        model: String,
+    },
+    /// Fetch what a background shell wrote, and show it.
+    TaskOutput {
+        node: String,
+        session: String,
+        task: String,
+    },
+    /// The open session's question answered, held or not (item 27).
+    AnswerQuestion {
+        node: String,
+        session: String,
+        answers: Vec<(String, Vec<String>)>,
+    },
+    /// Text to the clipboard, by OSC 52 (item 13); `what` says what it was.
+    Copy {
+        text: String,
+        what: String,
+    },
+    /// The previewed session's latest reply copied, or its conversation selected from.
+    CopyPreview,
+    SelectPreview,
+    /// The open session's row copied, or its conversation selected from that row.
+    CopyRow {
+        row: usize,
+    },
+    SelectFrom {
+        row: usize,
+    },
+    StopTask {
+        node: String,
+        session: String,
+        task: String,
+    },
+}
