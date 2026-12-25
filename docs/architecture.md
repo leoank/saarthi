@@ -465,6 +465,8 @@ an entity set that follows nodes, sessions, accounts and people.
 - Lists, search, history, statistics and the watch leave out what the caller may not see. Who
   is notified of a session (`Notify`) and who may answer for it (`Resolve`) are policy too.
 - A refusal names the action and the kind of thing, and is recorded (the last 10,000).
+- What goes on for long ends with the right that it was begun by: a session's events, a wait and a tunnel are
+  asked for again when the policies change, and when the session's labels do, and a `Watch` looks at all it shows.
 
 **The admin page** (`admin/`) is a page and a JSON API on a listener of its own, over HTTPS, or
 plain on `localhost`. People sign in with passkeys, enrolled by a one-time link good for 24

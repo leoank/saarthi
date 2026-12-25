@@ -151,13 +151,14 @@ impl Live {
     }
 
     /// Asks a node to open something for a client: it waits under a fresh id until the node dials its
-    /// tunnel back, and is answered with a failure if it does not in time.
+    /// tunnel back, and is answered with a failure if it does not in time. What the node says comes, and beside it
+    /// something else may be said to the client while the tunnel stands.
     pub async fn open_tunnel(
         self: &Arc<Self>,
         node_id: &str,
         what: What,
         down: FromClient,
-    ) -> Result<FromNode, Status> {
+    ) -> Result<(FromNode, mpsc::WeakSender<Result<tunnel_up::Body, Status>>), Status> {
         let tx = match self.nodes.lock().await.get(node_id) {
             None => return Err(away("the node is not connected")),
             Some(n) => match &what {
@@ -175,6 +176,7 @@ impl Live {
         };
         let id = uuid::Uuid::new_v4().simple().to_string();
         let (to_client, from_node) = mpsc::channel(64);
+        let also = to_client.downgrade();
         self.tunnels.lock().await.insert(
             id.clone(),
             Waiting { node_id: node_id.to_string(), down, to_client, exec: matches!(what, What::Exec(_)) },
@@ -191,7 +193,7 @@ impl Live {
                 let _ = w.to_client.send(Err(Status::deadline_exceeded("the node did not open it in time"))).await;
             }
         });
-        Ok(from_node)
+        Ok((from_node, also))
     }
 
     /// The tunnel a node dialled back, if it is waiting and is that node's.

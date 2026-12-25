@@ -4,6 +4,9 @@
 //! What the client sends goes down the node's stream, what the node has comes up it. Either side closing
 //! ends both: the client's going away closes the node's, which ends the command and leaves the shell to its holder.
 
+use std::pin::Pin;
+use std::task::{Context, Poll};
+
 use saarthi_proto::control::v2::failure::Why;
 use saarthi_proto::control::v2::{Unsure, exec_down, terminal_down};
 use saarthi_proto::failure::fail;
@@ -15,7 +18,6 @@ use tokio_stream::{Stream, StreamExt};
 use tonic::{Status, Streaming};
 
 use crate::authz::Res;
-use crate::live::FromNode;
 use crate::node_service::Hub;
 
 pub type ToNodeStream = ReceiverStream<Result<TunnelDown, Status>>;
@@ -47,6 +49,26 @@ fn last(m: &tunnel_up::Body) -> bool {
     }
 }
 
+/// What the node says of what was opened, for as long as the client listens and may.
+pub struct Opened {
+    from_node: ReceiverStream<Result<tunnel_up::Body, Status>>,
+    watch: tokio::task::AbortHandle,
+}
+
+impl Stream for Opened {
+    type Item = Result<tunnel_up::Body, Status>;
+
+    fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        Pin::new(&mut self.from_node).poll_next(cx)
+    }
+}
+
+impl Drop for Opened {
+    fn drop(&mut self) {
+        self.watch.abort();
+    }
+}
+
 /// Opens something on `node` for a client. `down` is what the client sends after it; what waits there until
 /// the node is there goes to it then.
 pub async fn open(
@@ -55,7 +77,7 @@ pub async fn open(
     node: &str,
     mut what: What,
     mut down: impl Stream<Item = Result<tunnel_down::Body, Status>> + Send + Unpin + 'static,
-) -> Result<FromNode, Status> {
+) -> Result<Opened, Status> {
     let refused = |why: &str| Err(Status::invalid_argument(why));
     let action = match &mut what {
         What::Terminal(_) => "Terminal",
@@ -74,7 +96,17 @@ pub async fn open(
     }
     let more = !matches!(&what, What::Service(s) if !s.has_body);
     let (tx, rx) = mpsc::channel(32);
-    let from_node = hub.away(node, hub.live.open_tunnel(node, what, rx).await).await?;
+    let news = hub.live.subscribe();
+    let (from_node, to_client) = hub.away(node, hub.live.open_tunnel(node, what, rx).await).await?;
+    let lost = hub.clone().until_lost(news, client.into(), action, node.into(), String::new());
+    let watch = tokio::spawn(async move {
+        let refused = lost.await;
+        // It ends with that, and so does what was opened.
+        if let Some(to_client) = to_client.upgrade() {
+            let _ = to_client.send(Err(refused)).await;
+        }
+    })
+    .abort_handle();
     tracing::info!(%client, %node, action, "opened on a node");
     if more {
         // The client going away drops `tx`, which ends the node's stream.
@@ -87,7 +119,7 @@ pub async fn open(
             }
         });
     }
-    Ok(from_node)
+    Ok(Opened { from_node: ReceiverStream::new(from_node), watch })
 }
 
 /// Serves a node's `Tunnel` for the node `node_id`.

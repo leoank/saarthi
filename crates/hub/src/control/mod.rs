@@ -19,6 +19,7 @@ mod v2;
 use std::pin::Pin;
 use std::time::Duration;
 
+use saarthi_proto::control::v1::update;
 use saarthi_proto::control::v2::Away;
 use saarthi_proto::control::v2::failure::Why;
 use saarthi_proto::event::v1::Session;
@@ -26,11 +27,13 @@ use saarthi_proto::failure::{fail, why};
 use saarthi_proto::node::v2::CommandResult;
 use saarthi_proto::node::v2::command::Action;
 use serde_json::json;
+use tokio::sync::broadcast::{self, error::RecvError};
 use tokio_stream::Stream;
 use tonic::{Request, Status};
 
 use crate::authz::Res;
 use crate::db::Filter;
+use crate::live::News;
 use crate::node_service::Hub;
 
 pub(crate) use admin::Caller;
@@ -127,6 +130,33 @@ impl Hub {
             return Err(Status::not_found("no such session on this node"));
         }
         self.authz.check(client, action, Res::Session { node, id }, context)
+    }
+
+    /// Comes with the refusal once `client` may no more what it began something by: `action` on a session of a node, or
+    /// on the node itself without one. The policies may be others since, or the session's labels.
+    pub(crate) async fn until_lost(
+        self,
+        mut news: broadcast::Receiver<News>,
+        client: String,
+        action: &'static str,
+        node: String,
+        session: String,
+    ) -> Status {
+        let on = match session.as_str() {
+            "" => Res::Node(&node),
+            id => Res::Session { node: &node, id },
+        };
+        loop {
+            let asks = match news.recv().await {
+                Ok(News::Rights) | Err(RecvError::Lagged(_)) => true,
+                Ok(News::Is(u)) => matches!(u.body, Some(update::Body::Session(s)) if s.id == session),
+                Ok(_) => false,
+                Err(RecvError::Closed) => std::future::pending().await,
+            };
+            if asks && let Err(refused) = self.authz.check(&client, action, on, json!({})) {
+                return refused;
+            }
+        }
     }
 
     /// Whether nothing of a session that ended is still to come. The end goes ahead of its last events, a

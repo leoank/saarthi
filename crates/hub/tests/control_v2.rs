@@ -991,3 +991,58 @@ async fn what_a_caller_may_not_see_is_not_there_for_it() {
     assert_eq!(c.list(req(ListRequest::default())).await.unwrap().into_inner(), ListResponse::default());
     m.hub.unwrap().stop();
 }
+
+/// What goes on for long ends with the right it was begun by, whether the policies are others or the session is.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stream_ends_with_the_right_to_it() {
+    let m = Machine::start().await;
+    let mut c = m.sessions().await;
+    let mut nodes = NodesClient::new(channel(&m.addr).await);
+    let mut admin = AdminClient::new(channel(&m.addr).await);
+    let id = c.start(req(m.asked("begin"))).await.unwrap().into_inner().session;
+    until(&mut c, &id, |s| s.last_turn.is_some() && s.state() == State::Idle).await;
+    let place =
+        c.wait(req(WaitRequest { session: id.clone(), ..Default::default() })).await.unwrap().into_inner().cursor;
+    let mut follow = async || {
+        let r = EventsRequest { session: id.clone(), follow: true, after: place.clone(), ..Default::default() };
+        c.events(req(r)).await.unwrap().into_inner()
+    };
+    let (mut one, mut two) = (follow().await, follow().await);
+    let mut waiting = m.sessions().await;
+    let wait = WaitRequest { session: id.clone(), after: place.clone(), timeout_s: 20, or_request: false };
+    let waiting = tokio::spawn(async move { waiting.wait(req(wait)).await });
+    let (up, rx) = mpsc::channel(8);
+    let open = exec_up::Open { node: "test-node".into(), command: "echo on; sleep 30".into() };
+    up.send(ExecUp { body: Some(exec_up::Body::Open(open)) }).await.unwrap();
+    let mut command = nodes.exec(req(ReceiverStream::new(rx))).await.unwrap().into_inner();
+    assert!(command.message().await.unwrap().is_some());
+
+    let refused = |e: tonic::Status, action: &str| {
+        assert!(matches!(why(&e), Some(Why::Refused(r)) if r.action == action), "{e:?}");
+    };
+    async fn over<T>(stream: &mut tonic::Streaming<T>) -> tonic::Status {
+        let end = async {
+            loop {
+                match stream.message().await {
+                    Ok(m) => assert!(m.is_some(), "it ended as if well"),
+                    Err(e) => return e,
+                }
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(10), end).await.expect("it goes on")
+    }
+    // By a label the session was given.
+    let text = r#"forbid (principal, action == Saarthi::Action::"StreamSession", resource) when { resource.hasTag("private") };"#;
+    let set = |id: &str, text: &str| req(SetPolicyRequest { id: id.into(), text: text.into() });
+    admin.set_policy(set("private", text)).await.unwrap();
+    let label = SetLabelsRequest { sessions: vec![id.clone()], set: labels(&[("private", "yes")]), remove: vec![] };
+    m.sessions().await.set_labels(req(label)).await.unwrap();
+    refused(over(&mut one).await, "StreamSession");
+    refused(over(&mut two).await, "StreamSession");
+    // By the policies.
+    let text = r#"forbid (principal, action in [Saarthi::Action::"AwaitTurn", Saarthi::Action::"Exec"], resource);"#;
+    admin.set_policy(set("no", text)).await.unwrap();
+    refused(waiting.await.unwrap().unwrap_err(), "AwaitTurn");
+    refused(over(&mut command).await, "Exec");
+    m.hub.unwrap().stop();
+}

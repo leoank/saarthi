@@ -14,7 +14,6 @@ use saarthi_proto::node::v2::{CommandResult, ExecOut, HttpHeader, HttpStatus, Te
 use serde_json::json;
 use tokio::sync::broadcast::error::RecvError;
 use tokio_stream::StreamExt;
-use tokio_stream::wrappers::ReceiverStream;
 use tonic::{Request, Response, Status};
 
 use super::events::{Span, Waited};
@@ -614,7 +613,7 @@ impl ControlService for Hub {
             [resize, (!m.input.is_empty()).then(|| up(v2::terminal_up::Body::Input(m.input)))]
         });
         let up = crate::tunnel::open(self, &client, &first.node_id, What::Terminal(open), down).await?;
-        Ok(Response::new(Box::pin(ReceiverStream::new(up).filter_map(|m| {
+        Ok(Response::new(Box::pin(up.filter_map(|m| {
             use v2::terminal_down::Body::*;
             let out = match m {
                 Ok(Up::Terminal(m)) => match m.body? {
@@ -645,7 +644,7 @@ impl ControlService for Hub {
         });
         let what = What::Exec(v2::exec_up::Open { command: first.command, ..Default::default() });
         let up = crate::tunnel::open(self, &client, &first.node_id, what, down).await?;
-        Ok(Response::new(Box::pin(ReceiverStream::new(up).filter_map(|m| {
+        Ok(Response::new(Box::pin(up.filter_map(|m| {
             use v2::exec_down::Body::*;
             let out = match m {
                 Ok(Up::Exec(m)) => match m.body? {
@@ -684,7 +683,7 @@ impl ControlService for Hub {
             .chain(inbound.map(|m| m.map(|m| m.body)))
             .map(|m| m.map(|b| Down::Service(v2::ServiceUp { body: Some(v2::service_up::Body::BodyPiece(b)) })));
         let up = crate::tunnel::open(self, &client, &first.node_id, what, down).await?;
-        Ok(Response::new(Box::pin(ReceiverStream::new(up).filter_map(|m| {
+        Ok(Response::new(Box::pin(up.filter_map(|m| {
             use v2::service_down::Body::*;
             let part = match m {
                 Ok(Up::Service(m)) => match m.body? {

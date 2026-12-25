@@ -4,7 +4,6 @@ use saarthi_proto::control::v2::*;
 use saarthi_proto::node::v2::open_tunnel::What;
 use saarthi_proto::node::v2::{tunnel_down, tunnel_up};
 use serde_json::json;
-use tokio_stream::wrappers::ReceiverStream;
 use tokio_stream::{Stream, StreamExt};
 use tonic::{Request, Response, Status, Streaming};
 
@@ -12,8 +11,9 @@ use super::super::Stream_;
 use super::{called, done};
 use crate::authz::{Res, account_context, spawn_context};
 use crate::db::NodeRow;
-use crate::live::{FromNode, Offers};
+use crate::live::Offers;
 use crate::node_service::Hub;
+use crate::tunnel::Opened;
 
 impl Hub {
     /// A node as `client` is told of it, with what this one may do there now.
@@ -60,8 +60,8 @@ impl Hub {
 }
 
 /// What a node's tunnel brings, as `part` takes it out; why it failed is the call's failure.
-fn answers<T: 'static>(up: FromNode, part: fn(tunnel_up::Body) -> Option<T>) -> Stream_<T> {
-    Box::pin(ReceiverStream::new(up).filter_map(move |m| match m {
+fn answers<T: 'static>(up: Opened, part: fn(tunnel_up::Body) -> Option<T>) -> Stream_<T> {
+    Box::pin(up.filter_map(move |m| match m {
         Ok(tunnel_up::Body::Failed(why)) => Some(Err(Status::failed_precondition(why))),
         Ok(m) => part(m).map(Ok),
         Err(e) => Some(Err(e)),

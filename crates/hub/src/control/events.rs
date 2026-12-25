@@ -62,6 +62,8 @@ impl Hub {
         // Subscribe before reading the record, so nothing stored in between is missed; the
         // live part skips what the stored part already sent.
         let mut live = self.live.subscribe_events();
+        let lost =
+            self.clone().until_lost(self.live.subscribe(), client.into(), "StreamSession", node.into(), id.into());
         let (db, id) = (self.db.clone(), id.to_string());
         let stream = async_stream(move |tx| async move {
             let (id, agent) = (id.as_str(), from.agent.as_str());
@@ -137,8 +139,17 @@ impl Hub {
             {
                 return;
             }
+            tokio::pin!(lost);
             loop {
-                match live.recv().await {
+                let heard = tokio::select! {
+                    biased;
+                    refused = &mut lost => {
+                        let _ = tx.send(Err(refused)).await;
+                        return;
+                    }
+                    heard = live.recv() => heard,
+                };
+                match heard {
                     Ok(s) => {
                         // One with no seq says only what became of agents as time passed.
                         if s.event.session == id && s.event.seq == 0 {
@@ -181,6 +192,23 @@ impl Hub {
         timeout: Duration,
     ) -> Result<(u64, Waited), Status> {
         self.may_session(client, "AwaitTurn", node, id, json!({})).await?;
+        let news = self.live.subscribe();
+        let lost = self.clone().until_lost(news, client.into(), "AwaitTurn", node.into(), id.into());
+        tokio::select! {
+            biased;
+            refused = lost => Err(refused),
+            waited = self.first_end(node, id, after, or_asked, timeout) => waited,
+        }
+    }
+
+    async fn first_end(
+        &self,
+        node: &str,
+        id: &str,
+        after: Option<u64>,
+        or_asked: bool,
+        timeout: Duration,
+    ) -> Result<(u64, Waited), Status> {
         // Subscribe before reading the record, so an end stored in between is not missed.
         let (mut events, mut updates) = (self.live.subscribe_events(), self.live.subscribe());
         let db = &self.db;
