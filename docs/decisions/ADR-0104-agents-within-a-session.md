@@ -94,7 +94,8 @@ agents work is *agents at work*: it takes a prompt, and is listed with the worki
 **6. What is stored.** `reindex` makes all of it from the lines and attachments that are kept: messages, prompts that were lost, agents and
 their ends, at the seqs those lines have. What it cannot make: who an agent started in the foreground by another was, for a session whose
 file is gone. A thinned session keeps its counts as they are. A client that kept items of the reading before is sent the page anew (ADR-0101).
-The node sends the small files of the sessions it follows, once, after the upgrade.
+The node sends the small files of the sessions it knows, those that ended too, once, after the upgrade; one that the hub never took is
+owed like a line.
 
 **Another harness.** Nothing here is Claude Code's but where it is read. One whose agents are sessions of their own gives the fact with a session's
 id; one that has none gives none, and no client shows a list. `Caps.agents` says whether a client may expect them.

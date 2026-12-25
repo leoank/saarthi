@@ -1,5 +1,6 @@
 //! Whatever is killed and when, the hub has in the end every line that a transcript has, each file's in its
-//! order. The hub and a node run as processes of their own and are killed with SIGKILL at random, the hub's
+//! order, and with them the same of the agents that work within the sessions, live and when it reads its record
+//! again. The hub and a node run as processes of their own and are killed with SIGKILL at random, the hub's
 //! database is put back to an earlier one, and sessions begin, go on and end meanwhile, some while no node
 //! runs. `STEPS=2000 cargo test -p saarthi-hub --test nothing_is_lost` runs it for longer, `SEED=` with
 //! the choices of an earlier run.
@@ -13,11 +14,16 @@ use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 use std::time::Duration;
 
+use saarthi_harness::{Harness, ParseState, claude::Claude, wire};
 use saarthi_hub::db::Db;
+use saarthi_hub::record::Arrival;
 use saarthi_node::outbox::Outbox;
 use saarthi_node::registry::Record;
 use saarthi_node::sessions::Sessions;
+use saarthi_node::transcript::line_record;
 use saarthi_node::{link, pending::Pending};
+use saarthi_proto::event::v1::Session;
+use saarthi_proto::event::v2::{Agent, AgentState, Event, Record as Kept, RecordKind};
 use serde_json::{Value, json};
 
 /// A node that lives until it is killed: this program again, told by its environment to run
@@ -113,39 +119,168 @@ impl Dice {
 #[derive(Default)]
 struct Said {
     files: BTreeMap<String, (PathBuf, Vec<String>)>,
+    now_ms: i64,
+}
+
+/// The id of a session's `k`th agent.
+fn agent(session: &str, k: usize) -> String {
+    format!("a{:0>12x}{k:04x}", session[1..].parse::<u64>().unwrap())
 }
 
 impl Said {
-    /// Writes `n` lines more to a transcript, some not for the hub, one of them in two halves.
-    fn write(&mut self, dir: &Path, session: &str, sub: Option<usize>, n: usize, dice: &mut Dice) {
+    /// Writes lines to a transcript, one of them in two halves, each under an id of its own unless it is not for
+    /// the hub.
+    fn append(&mut self, dir: &Path, session: &str, sub: Option<usize>, lines: Vec<Value>, dice: &mut Dice) {
         let (name, path) = match sub {
             None => (session.to_string(), format!("{session}.jsonl")),
-            Some(k) => (format!("{session}.{k}"), format!("{session}/subagents/agent-{k}.jsonl")),
+            Some(k) => (format!("{session}.{k}"), format!("{session}/subagents/agent-{}.jsonl", agent(session, k))),
         };
         let path = dir.join(".claude/projects/-w").join(path);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         let (path, ids) = self.files.entry(name.clone()).or_insert((path, Vec::new()));
         let mut file = std::fs::OpenOptions::new().create(true).append(true).open(path).unwrap();
-        for i in 0..n {
-            let id = format!("{name}/{}", ids.len());
-            let size = if dice.roll(40) == 0 { 300_000 } else { dice.roll(300) };
-            let mut line = json!({"type": "user", "uuid": id, "sessionId": session, "cwd": "/w",
-                "isSidechain": sub.is_some(), "message": {"content": "x".repeat(size)}});
-            // A transcript begins with what was asked, by which the node knows where its session is.
-            if dice.roll(6) == 0 && !ids.is_empty() {
-                line = json!({"type": "file-history-snapshot", "messageId": id});
-            } else {
+        let half = lines.len() / 2;
+        for (i, mut line) in lines.into_iter().enumerate() {
+            if line["type"] != "file-history-snapshot" {
+                let id = format!("{name}/{}", ids.len());
+                if line["type"] == "assistant" {
+                    line["message"]["id"] = id.clone().into();
+                }
+                // Each a little later than the last, as no two are written at once.
+                self.now_ms = (self.now_ms + 1).max(saarthi_node::outbox::now_ms());
+                line["timestamp"] = jiff::Timestamp::from_millisecond(self.now_ms).unwrap().to_string().into();
+                (line["uuid"], line["sessionId"], line["cwd"]) = (id.clone().into(), session.into(), "/w".into());
+                if let Some(k) = sub {
+                    (line["isSidechain"], line["agentId"]) = (true.into(), agent(session, k).into());
+                }
                 ids.push(id);
             }
             let line = format!("{line}\n");
             let (a, b) = line.split_at(line.len() / 2);
             file.write_all(a.as_bytes()).unwrap();
-            if i == n / 2 {
+            if i == half {
                 std::thread::sleep(Duration::from_millis(dice.roll(15) as u64));
             }
             file.write_all(b.as_bytes()).unwrap();
         }
     }
+
+    /// `n` lines more of a session or of an agent of it, which is started by its first; some are not for the hub.
+    fn write(&mut self, dir: &Path, session: &str, sub: Option<usize>, n: usize, dice: &mut Dice) {
+        let name = sub.map_or(session.to_string(), |k| format!("{session}.{k}"));
+        // A transcript begins with what was asked, by which the node knows where its session is.
+        let mut first = !self.files.contains_key(&name);
+        if let Some(k) = sub.filter(|_| first) {
+            let (call, id) = (format!("start-{k}"), agent(session, k));
+            let beside = dir.join(".claude/projects/-w").join(session).join("subagents");
+            std::fs::create_dir_all(&beside).unwrap();
+            // Its model is said here alone.
+            let about = json!({"agentType": "Explore", "model": "haiku", "toolUseId": call});
+            std::fs::write(beside.join(format!("agent-{id}.meta.json")), about.to_string()).unwrap();
+            let input = json!({"description": format!("the {k}th"), "subagent_type": "Explore"});
+            let result = json!({"status": "async_launched", "agentId": id});
+            let start = vec![called("Agent", &call, input), returned(&call, result)];
+            self.append(dir, session, None, start, dice);
+        }
+        let mut lines = Vec::new();
+        for _ in 0..n {
+            let size = if dice.roll(40) == 0 { 300_000 } else { dice.roll(300) };
+            lines.push(match dice.roll(6) {
+                0 if !first => json!({"type": "file-history-snapshot", "messageId": "f"}),
+                1 if !first => called("Bash", &format!("{name}-{}", dice.roll(1 << 30)), json!({"command": "ls"})),
+                _ => json!({"type": "user", "message": {"content": "x".repeat(size)}}),
+            });
+            first = false;
+        }
+        self.append(dir, session, sub, lines, dice);
+    }
+
+    /// Something becomes of an agent, which is said in its session's own lines.
+    fn becomes(&mut self, dir: &Path, session: &str, k: usize, dice: &mut Dice) -> &'static str {
+        let id = agent(session, k);
+        let note = |status: &str, summary: &str| {
+            let text = format!(
+                "<task-notification><task-id>{id}</task-id><status>{status}</status><summary>{summary}</summary><result>So.</result></task-notification>"
+            );
+            json!({"type": "user", "origin": {"kind": "task-notification"}, "message": {"content": text}})
+        };
+        let (what, lines) = match dice.roll(5) {
+            0 => ("is woken", vec![returned("wake", json!({"resumedAgentId": id}))]),
+            1 => ("waits", vec![note("completed", "it is waiting on its own background work")]),
+            2 => ("fails", vec![note("failed", "it failed")]),
+            _ => ("is done", vec![note("completed", "it finished")]),
+        };
+        self.append(dir, session, None, lines, dice);
+        what
+    }
+
+    /// The agents of every session, by their files read one after the other, whole and in no hurry.
+    async fn agents(&self, dir: &Path) -> BTreeMap<String, Vec<Agent>> {
+        let db = Db::open(&dir.join("wanted.db")).await.unwrap();
+        let (node, _) = db.register_node("n", "0", 1).await.unwrap();
+        let records = Claude.records().unwrap();
+        let mut states: BTreeMap<String, ParseState> = BTreeMap::new();
+        for (name, (path, _)) in &self.files {
+            let (session, sub) = name.split_once('.').map_or((name.as_str(), None), |(s, k)| (s, Some(k)));
+            let live =
+                Session { id: session.into(), harness: "claude-code".into(), started_ms: 1, ..Default::default() };
+            db.store_session(&node, &live).await.unwrap();
+            let st = states.entry(session.to_string()).or_default();
+            let of = |time_ms, facts, record| Arrival {
+                event: Event { session: session.into(), time_ms, facts, ..Default::default() },
+                record: Some(record),
+                ..Default::default()
+            };
+            let mut all = Vec::new();
+            for raw in std::fs::read_to_string(path).unwrap().lines() {
+                let line = records.read(raw, sub.is_none()).unwrap();
+                let facts = records.facts(&line, st);
+                let time_ms = facts.first().and_then(|f| f.time_ms).unwrap_or(1);
+                if line.kept {
+                    all.push(of(time_ms, wire::of_record(&line, &facts), line_record(&line)));
+                }
+            }
+            if let Some(k) = sub {
+                let id = agent(session, k.parse().unwrap());
+                let about = std::fs::read_to_string(path.with_extension("meta.json")).unwrap();
+                let fact = wire::of_agent(&records.agent(&id, &about).unwrap()).unwrap();
+                all.push(of(1, vec![fact], Kept { kind: RecordKind::Agent.into(), id, body: about.into() }));
+            }
+            db.ingest(&node, all).await.unwrap();
+        }
+        let out = agents(&db).await;
+        db.close().await;
+        out
+    }
+}
+
+fn called(name: &str, id: &str, input: Value) -> Value {
+    let usage = json!({"input_tokens": 3, "output_tokens": 5});
+    let call = json!([{"type": "tool_use", "id": id, "name": name, "input": input}]);
+    json!({"type": "assistant", "message": {"model": "claude-haiku-5-5", "usage": usage, "content": call}})
+}
+
+fn returned(id: &str, more: Value) -> Value {
+    let result = json!([{"type": "tool_result", "tool_use_id": id, "content": "ok"}]);
+    json!({"type": "user", "toolUseResult": more, "message": {"content": result}})
+}
+
+/// What the hub at `db` says of the agents of each session, by the harness's name for that. That its session
+/// ended first, and when, no line says.
+async fn agents(db: &Db) -> BTreeMap<String, Vec<Agent>> {
+    let mut out = BTreeMap::new();
+    for s in db.sessions("", true, &Default::default()).await.unwrap() {
+        let mut agents = db.agents(&s.id).await.unwrap();
+        for a in &mut agents {
+            if matches!(a.state(), AgentState::Working | AgentState::Waiting | AgentState::Lost) {
+                (a.state, a.since_ms) = (AgentState::Working.into(), 0);
+            }
+        }
+        if !agents.is_empty() {
+            out.insert(if s.harness_session.is_empty() { s.id } else { s.harness_session }, agents);
+        }
+    }
+    out
 }
 
 /// What the hub at `db` has, by each transcript's name.
@@ -241,6 +376,16 @@ async fn the_hub_has_every_line_in_the_end_whatever_was_killed() {
                 std::fs::write(dir.join("live"), live.join("\n")).unwrap();
                 format!("{id} ends and is gone on with")
             }
+            12..=13 => {
+                // Of one whose session goes on: nothing writes in another's transcript.
+                let of = |name: &String| name.split_once('.').is_some_and(|(s, _)| live.iter().any(|l| l == s));
+                let all: Vec<String> = said.files.keys().filter(|name| of(name)).cloned().collect();
+                if all.is_empty() {
+                    continue;
+                }
+                let (id, k) = all[dice.roll(all.len())].split_once('.').unwrap();
+                format!("{id} Some({k}) {}", said.becomes(dir, id, k.parse().unwrap(), &mut dice))
+            }
             _ if !live.is_empty() => {
                 let id = live[dice.roll(live.len())].clone();
                 let sub = (dice.roll(3) == 0).then(|| dice.roll(3));
@@ -254,7 +399,8 @@ async fn the_hub_has_every_line_in_the_end_whatever_was_killed() {
         tokio::time::sleep(Duration::from_millis([0, 5, 20, 100, 250][dice.roll(5)])).await;
     }
     let _node = a_node.unwrap_or_else(|| node(dir, &addr));
-    let _hub = a_hub.unwrap_or_else(|| hub(dir, &addr));
+    let last_hub = a_hub.unwrap_or_else(|| hub(dir, &addr));
+    let wanted = said.agents(dir).await;
     let all: BTreeMap<String, Vec<String>> = said
         .files
         .iter()
@@ -269,8 +415,34 @@ async fn the_hub_has_every_line_in_the_end_whatever_was_killed() {
             db.close().await;
         }
         if has == all {
-            return;
+            break;
         }
+    }
+    if has == all {
+        // Its files beside the lines may come after those.
+        let mut has = BTreeMap::new();
+        for _ in 0..50 {
+            let db = Db::open(&dir.join("db/hub.db")).await.unwrap();
+            has = agents(&db).await;
+            db.close().await;
+            if has == wanted {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        let same = |has: &BTreeMap<String, Vec<Agent>>, when: &str| {
+            let sessions: std::collections::BTreeSet<&String> = has.keys().chain(wanted.keys()).collect();
+            let wrong = sessions.into_iter().filter(|s| has.get(*s) != wanted.get(*s));
+            let wrong = wrong.map(|s| format!("{s} has {:#?}\nwanted {:#?}", has.get(s), wanted.get(s)));
+            let wrong: Vec<String> = wrong.collect();
+            assert!(wrong.is_empty(), "{when}, SEED={seed}\n{}\n{}", did.join("\n"), wrong.join("\n"));
+        };
+        same(&has, "live");
+        drop(last_hub);
+        let db = Db::open(&dir.join("db/hub.db")).await.unwrap();
+        saarthi_hub::reindex::run(&db, None).await.unwrap();
+        same(&agents(&db).await, "read again");
+        return;
     }
     let wrong = all.iter().filter_map(|(file, ids)| {
         let has = has.get(file).cloned().unwrap_or_default();

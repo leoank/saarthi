@@ -197,9 +197,14 @@ pub fn owed(records: &dyn Records, files: &HashMap<PathBuf, u64>, whole: impl Fn
     };
     let beside = |file: &Path| {
         let dir = records.beside(file).and_then(|dir| std::fs::read_dir(dir).ok());
-        dir.into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "jsonl"))
+        dir.into_iter().flatten().flatten().map(|e| e.path())
     };
-    mains.into_iter().filter(|f| lacks(f, true) || beside(f).any(|sub| lacks(&sub, false))).collect()
+    // An agent's lines, or the small file about it.
+    let of_agent = |path: PathBuf| match records.agent_of(&path) {
+        Some(_) => files.get(&path).is_none_or(|has| *has == 0),
+        None => path.extension().is_some_and(|e| e == "jsonl") && lacks(&path, false),
+    };
+    mains.into_iter().filter(|f| lacks(f, true) || beside(f).any(of_agent)).collect()
 }
 
 /// Whether a complete line past `from` is one of `these`, else where the last one ends. A file shorter than that
@@ -378,18 +383,22 @@ impl Tailer {
         self.outbox.record(&self.session_id, record, Vec::new(), time_ms, None).await;
     }
 
-    /// Sends what a harness keeps of an agent beside its lines, once by each that reads them: the hub passes over
-    /// one that it has.
+    /// Sends what a harness keeps of an agent beside its lines, once: unlike a line it is whole or not there, and
+    /// says the same when it is written again.
     async fn agent(&mut self, records: &dyn Records, id: String, path: &Path) {
         let Ok(said) = tokio::fs::read_to_string(path).await else { return };
         // Not whole yet.
         let Some(fact) = records.agent(&id, &said) else { return };
         self.state.agents.insert(id.clone());
+        if self.outbox.acked_to(path) > 0 {
+            return;
+        }
+        let end = said.len() as u64;
         let record = Record { kind: RecordKind::Agent.into(), id, body: said.into() };
         let facts = wire::of_agent(&fact).into_iter().collect();
         // As old as the file is: what the hub thinned it does not take again.
         let time_ms = crate::disk::written_ms(path).unwrap_or_else(now_ms);
-        self.outbox.record(&self.session_id, record, facts, time_ms, None).await;
+        self.outbox.record(&self.session_id, record, facts, time_ms, Some((path, end))).await;
     }
 
     /// Reads what was written since the last time.

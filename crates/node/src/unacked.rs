@@ -122,7 +122,7 @@ impl Unacked {
 
 /// Whether it is read again from the harness's own file.
 pub(crate) fn again(a: &Arrival) -> bool {
-    a.record.as_ref().is_some_and(|r| r.kind() == RecordKind::Line)
+    a.record.as_ref().is_some_and(|r| matches!(r.kind(), RecordKind::Line | RecordKind::Agent))
 }
 
 #[cfg(test)]
