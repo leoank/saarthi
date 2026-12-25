@@ -165,6 +165,49 @@ async fn a_request_that_is_closed_says_who_decided_it_whatever_its_node_says_fir
     hub.stop();
 }
 
+/// A node that was restarted knows no more of what it was at: it is asked again as soon as it is back, by the same
+/// command, and whoever waits for a start is told then and not when the time for a slow one is over.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_node_was_asked_for_is_asked_again_over_its_new_link() {
+    use saarthi_proto::control::v2::{StartRequest, sessions_client::SessionsClient};
+    use saarthi_proto::node::v2::{Command, CommandResult};
+    let dir = tempfile::tempdir().unwrap();
+    let (hub, addr) = HubProc::start(&dir.path().join("hub.db"), "127.0.0.1:0");
+    let link = async || {
+        let mut c = NodeServiceClient::connect(format!("http://{addr}")).await.unwrap();
+        let (tx, rx) = tokio::sync::mpsc::channel(8);
+        let register = Register { name: "test-node".into(), ..Default::default() };
+        tx.send(NodeMessage { body: Some(Body::Register(register)) }).await.unwrap();
+        let mut request = tonic::Request::new(tokio_stream::wrappers::ReceiverStream::new(rx));
+        request.metadata_mut().insert("authorization", "Bearer t-node".parse().unwrap());
+        (tx, c.link(request).await.unwrap().into_inner())
+    };
+    let asked = async |commands: &mut tonic::Streaming<_>| -> Command {
+        loop {
+            let message: saarthi_proto::node::v2::HubMessage = commands.message().await.unwrap().unwrap();
+            if let Some(hub_message::Body::Command(cmd)) = message.body {
+                return cmd;
+            }
+        }
+    };
+    let (tx, mut commands) = link().await;
+    let registered = commands.message().await.unwrap().unwrap();
+    assert!(matches!(registered.body, Some(hub_message::Body::Registered(_))));
+    let mut c = SessionsClient::connect(format!("http://{addr}")).await.unwrap();
+    let start =
+        StartRequest { request_id: "r".into(), node: "test-node".into(), cwd: "/w".into(), ..Default::default() };
+    let started = tokio::spawn(async move { c.start(req(start)).await });
+    let first = asked(&mut commands).await;
+    drop((tx, commands));
+    let (tx, mut commands) = link().await;
+    let again = tokio::time::timeout(Duration::from_secs(8), asked(&mut commands)).await.expect("not asked again");
+    assert_eq!((&again.id, first.again, again.again), (&first.id, false, true));
+    let done = CommandResult { command_id: again.id, ok: true, ..Default::default() };
+    tx.send(NodeMessage { body: Some(Body::CommandResult(done)) }).await.unwrap();
+    assert_eq!(started.await.unwrap().unwrap().into_inner().session, first.session_id);
+    hub.stop();
+}
+
 /// A session has one id for good: a node that lost its state calls it by a new one, and is told.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_node_that_lost_its_state_learns_its_sessions_ids_back() {

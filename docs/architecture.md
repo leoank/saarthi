@@ -629,7 +629,8 @@ asked again within the day by the same id it is waited for again, or answered as
 once and not kept, as nothing was done. After a restart
 of the hub its node is asked by the same command, which knows whether it has done it, also when it was restarted
 (`asked.rs` in the node, `asked` in its state directory); as long as that cannot be asked, the answer is that it may have
-been done. The command's id is made of the caller, the call and the client's id, so a call that the node was asked for by
+been done. A node that links anew while it is waited for is asked again as well, as it may have been restarted and know
+nothing of it: a fork or a resume would be waited for four minutes else. The command's id is made of the caller, the call and the client's id, so a call that the node was asked for by
 itself, or that a hub lost its record of, is known too, and answered with the session that it made. In v2 a session is one record
 with its state (idle, busy, waiting for a person, ended), how its last turn ended, its model, and what this
 caller may do with it now, which the policies, the harness and the state are asked for together.
