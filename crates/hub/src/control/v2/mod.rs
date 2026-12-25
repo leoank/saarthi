@@ -7,6 +7,7 @@ mod nodes;
 mod requests;
 mod rest;
 mod sessions;
+mod watch;
 
 use saarthi_proto::control::v2::failure::Why;
 use saarthi_proto::control::v2::{Filter, Life, Unsupported};

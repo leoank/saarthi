@@ -11,6 +11,7 @@ use tonic::{Request, Response, Status};
 
 use super::{done, internal};
 use crate::control::requests::Decision;
+use crate::db::Asked;
 use crate::node_service::Hub;
 
 fn answers(a: Answers) -> v1::Answers {
@@ -69,7 +70,7 @@ impl Requests for Hub {
                 return Err(Status::invalid_argument("a session's question is answered; a request is named by its id"));
             }
             (Some(Which::Request(id)), Some(how)) => {
-                let Some((node, closed)) = self.db.request(&id).await.map_err(internal)? else {
+                let Some(Asked { node, closed, .. }) = self.db.request(&id).await.map_err(internal)? else {
                     return Err(Status::not_found("no such request"));
                 };
                 if let Some(closed) = closed {

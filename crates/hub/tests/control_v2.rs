@@ -22,7 +22,10 @@ use saarthi_proto::control::v2::notifications_client::NotificationsClient;
 use saarthi_proto::control::v2::requests_client::RequestsClient;
 use saarthi_proto::control::v2::sessions_client::SessionsClient;
 use saarthi_proto::control::v2::stats_client::StatsClient;
+use saarthi_proto::control::v2::update::Body as Told;
+use saarthi_proto::control::v2::watch_client::WatchClient;
 use saarthi_proto::control::v2::*;
+use saarthi_proto::event::v2::{Event, Reason, fact::Body as Said};
 use saarthi_proto::failure::why;
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
@@ -560,5 +563,202 @@ async fn sessions_are_listed_by_a_filter_in_pages_and_labelled_together() {
         }
     };
     assert!(matches!(why(&e), Some(Why::Closed(c)) if c.by == "test-client" && c.decision == "allow"), "{e:?}");
+    m.hub.unwrap().stop();
+}
+
+/// Every event a call gives, until it ends.
+async fn events(c: &mut SessionsClient<Channel>, r: EventsRequest) -> Vec<Event> {
+    let mut stream = c.events(req(r)).await.unwrap().into_inner();
+    let mut all = Vec::new();
+    while let Some(e) = tokio::time::timeout(Duration::from_secs(20), stream.message()).await.expect("in time").unwrap()
+    {
+        all.push(e);
+    }
+    all
+}
+
+fn texts(events: &[Event]) -> Vec<String> {
+    let facts = events.iter().flat_map(|e| &e.facts);
+    facts.filter_map(|f| if let Some(Said::Item(i)) = &f.body { Some(i.text.clone()) } else { None }).collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_prompts_own_turn_is_waited_for_and_events_go_on_from_where_a_client_is() {
+    let m = Machine::start().await;
+    let mut c = m.sessions().await;
+    let one = c.start(req(m.asked("one"))).await.unwrap().into_inner();
+    let id = one.session.clone();
+    let wait = |after: &Option<Cursor>, timeout_s| {
+        req(WaitRequest { session: id.clone(), after: after.clone(), timeout_s, or_request: true })
+    };
+    let reply = |w: &WaitResponse| match w.what.clone().expect("no end came") {
+        wait_response::What::Turn(t) => t.ended.unwrap().reply,
+        wait_response::What::Request(r) => r.id,
+    };
+    let first = c.wait(wait(&one.cursor, 20)).await.unwrap().into_inner();
+    assert_eq!(reply(&first), "did: one");
+    // Without a cursor the latest prompt's, at once; after its end the time runs out, and can be waited on from.
+    assert_eq!(reply(&c.wait(wait(&None, 20)).await.unwrap().into_inner()), "did: one");
+    let none = c.wait(wait(&first.cursor, 1)).await.unwrap().into_inner();
+    assert!(none.what.is_none() && none.cursor == first.cursor);
+
+    // Right after a prompt it is that prompt's own turn, though nothing of it is recorded yet.
+    for text in ["slow two", "three"] {
+        let sent = SendRequest { session: id.clone(), text: text.into(), ..Default::default() };
+        let sent = c.send(req(sent)).await.unwrap().into_inner();
+        let end = c.wait(wait(&sent.cursor, 20)).await.unwrap().into_inner();
+        assert_eq!(reply(&end), format!("did: {text}"));
+    }
+
+    // Events: all, from a place, before one, the last lines, and from what a node gave.
+    let of = || EventsRequest { session: id.clone(), ..Default::default() };
+    let all = events(&mut c, of()).await;
+    assert_eq!(texts(&all), ["one", "did: one", "slow two", "did: slow two", "three", "did: three"]);
+    assert!(matches!(all[0].facts[0].body, Some(Said::Before(_))) && all[0].seq == 0);
+    let place = |text: &str| {
+        let at = all.iter().find(|e| texts(std::slice::from_ref(e)) == [text]).unwrap();
+        (Cursor { seq: at.seq, ..Default::default() }, at.from_record.clone())
+    };
+    let (two, record) = place("did: slow two");
+    let on = events(&mut c, EventsRequest { after: Some(two.clone()), ..of() }).await;
+    assert_eq!((on[0].seq, texts(&on)), (two.seq, vec!["three".to_string(), "did: three".into()]));
+    let node = Cursor { record: record.clone(), ..Default::default() };
+    let on = events(&mut c, EventsRequest { after: Some(node), ..of() }).await;
+    assert_eq!((on[0].from_record.as_str(), texts(&on).len()), (record.as_str(), 2));
+    let elsewhere = Cursor { record: "nobody has this".into(), ..Default::default() };
+    let on = events(&mut c, EventsRequest { after: Some(elsewhere), ..of() }).await;
+    assert!(on[0].from_record.is_empty() && on[0].seq == 0 && texts(&on).len() == 6);
+    let page = events(&mut c, EventsRequest { before: Some(two), tail: 2, ..of() }).await;
+    assert_eq!(texts(&page), ["did: one", "slow two"]);
+    assert_eq!(texts(&events(&mut c, EventsRequest { tail: 1, ..of() }).await), ["did: three"]);
+    // One that stays hears what comes.
+    let at = Some(Cursor { seq: all.last().unwrap().seq, ..Default::default() });
+    let mut stream = c.events(req(EventsRequest { after: at, follow: true, ..of() })).await.unwrap().into_inner();
+    c.send(req(SendRequest { session: id.clone(), text: "four".into(), ..Default::default() })).await.unwrap();
+    let mut came = Vec::new();
+    while !texts(&came).contains(&"did: four".to_string()) {
+        came.push(stream.message().await.unwrap().unwrap());
+    }
+
+    // A request ends a wait that asked for it.
+    let own = c.get(req(GetRequest { session: id.clone() })).await.unwrap().into_inner().session.unwrap();
+    let last = c.wait(wait(&None, 20)).await.unwrap().into_inner();
+    let ask = serde_json::json!({"session_id": own.harness_session, "hook_event_name": "PermissionRequest",
+        "tool_name": "Bash", "cwd": "/w", "tool_input": {"command": "make"}});
+    let held = tokio::spawn(post_hook(m.node.hooks, ask.to_string()));
+    let asked = c.wait(wait(&last.cursor, 20)).await.unwrap().into_inner();
+    let Some(wait_response::What::Request(r)) = asked.what else { panic!("{asked:?}") };
+    assert_eq!((r.session.as_str(), asked.cursor), (id.as_str(), last.cursor.clone()));
+    // Killed, its last turn and it are over: that ends a wait too.
+    c.kill(req(KillRequest { session: id.clone() })).await.unwrap();
+    held.abort();
+    let not = WaitRequest { session: id.clone(), after: last.cursor, timeout_s: 20, or_request: false };
+    let end = c.wait(req(not)).await.unwrap().into_inner();
+    let Some(wait_response::What::Turn(t)) = end.what else { panic!("{end:?}") };
+    assert_eq!(t.ended.unwrap().reason(), Reason::Ended);
+    m.hub.unwrap().stop();
+}
+
+/// What a watch says next that `f` takes something from.
+async fn told<T>(w: &mut tonic::Streaming<Update>, f: impl Fn(Told) -> Option<T>) -> T {
+    let next = async {
+        loop {
+            if let Some(t) = f(w.message().await.unwrap().expect("it ended").body.unwrap()) {
+                return t;
+            }
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(20), next).await.expect("never told")
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_watch_is_all_there_is_and_then_what_changes() {
+    let m = Machine::start().await;
+    let mut c = m.sessions().await;
+    let start = async |c: &mut SessionsClient<Channel>, prompt: &str, job: &str| {
+        let r = StartRequest { labels: labels(&[("job", job)]), ..m.asked(prompt) };
+        c.start(req(r)).await.unwrap().into_inner().session
+    };
+    let (one, two) = (start(&mut c, "one", "1").await, start(&mut c, "two", "2").await);
+    for id in [&one, &two] {
+        until(&mut c, id, |s| s.last_turn.is_some() && s.state() == State::Idle).await;
+    }
+    c.kill(req(KillRequest { session: two.clone() })).await.unwrap();
+    until(&mut c, &two, |s| s.state() == State::Ended).await;
+
+    let mut watches = WatchClient::new(channel(&m.addr).await);
+    let mut watch =
+        async |filter: Filter| watches.watch(req(WatchRequest { filter: Some(filter) })).await.unwrap().into_inner();
+    // The whole of now: the machine, the sessions, `ready`.
+    let whole = async |w: &mut tonic::Streaming<Update>| {
+        let (mut nodes, mut sessions) = (0, Vec::new());
+        loop {
+            match w.message().await.unwrap().unwrap().body.unwrap() {
+                Told::Node(n) => nodes += usize::from(n.connected),
+                Told::Session(s) => sessions.push(s.id),
+                Told::Ready(_) => return (nodes, sessions),
+                other => panic!("{other:?}"),
+            }
+        }
+    };
+    let mut all = watch(Filter::default()).await;
+    assert_eq!(whole(&mut all).await, (1, vec![one.clone()]));
+    let both = Filter { life: Life::Both.into(), labels: labels(&[("job", "2")]), ..Default::default() };
+    let mut of_two = watch(both).await;
+    assert_eq!(whole(&mut of_two).await, (1, vec![two.clone()]));
+
+    // By the time a prompt is answered for, the session was said to be at work.
+    let sent = SendRequest { session: one.clone(), text: "slow".into(), ..Default::default() };
+    c.send(req(sent)).await.unwrap();
+    let session = |id: &str| {
+        let id = id.to_string();
+        move |t: Told| if let Told::Session(s) = t { (s.id == id).then_some(s) } else { None }
+    };
+    assert_eq!(told(&mut all, session(&one)).await.state(), State::Busy);
+    let s = told(&mut all, |t| session(&one)(t).filter(|s| s.state() == State::Idle)).await;
+    assert!(s.can().any(|a| a == Act::Send));
+    // An ended one's new labels are told of, and to who watched by the old ones it has left.
+    let set = SetLabelsRequest { sessions: vec![two.clone()], set: labels(&[("job", "3")]), remove: vec![] };
+    c.set_labels(req(set)).await.unwrap();
+    let s = told(&mut all, session(&two)).await;
+    assert_eq!((s.state(), s.labels["job"].value.as_str()), (State::Ended, "3"));
+    let left = |t: Told| if let Told::Left(id) = t { Some(id) } else { None };
+    assert_eq!(told(&mut of_two, left).await, two);
+
+    // A request, with the session waiting; then how it was closed.
+    let own = c.get(req(GetRequest { session: one.clone() })).await.unwrap().into_inner().session.unwrap();
+    let ask = serde_json::json!({"session_id": own.harness_session, "hook_event_name": "PermissionRequest",
+        "tool_name": "Bash", "cwd": "/w", "tool_input": {"command": "make"}});
+    let held = tokio::spawn(post_hook(m.node.hooks, ask.to_string()));
+    told(&mut all, |t| session(&one)(t).filter(|s| s.state() == State::Waiting)).await;
+    let asked = told(&mut all, |t| if let Told::Request(r) = t { Some(r) } else { None }).await;
+    assert_eq!(asked.tool.unwrap().input, "make");
+    let resolve = ResolveRequest {
+        which: Some(resolve_request::Which::Request(asked.id.clone())),
+        decision: Some(resolve_request::Decision::Deny(Deny { message: "no".into() })),
+    };
+    RequestsClient::new(channel(&m.addr).await).resolve(req(resolve)).await.unwrap();
+    held.await.unwrap();
+    let closed = told(&mut all, |t| if let Told::Closed(c) = t { Some(c) } else { None }).await;
+    assert_eq!((closed.id, closed.by.as_str(), closed.decision.as_str()), (asked.id, "test-client", "deny"));
+
+    let draft = SetDraftRequest { session: one.clone(), text: "and th".into() };
+    c.set_draft(req(draft)).await.unwrap();
+    let draft = told(&mut all, |t| if let Told::Draft(d) = t { Some(d) } else { None }).await;
+    assert_eq!((draft.session.as_str(), draft.text.as_str()), (one.as_str(), "and th"));
+
+    // With the policies others, what the caller may do is said again, and what it may not see has left.
+    let mut admin = AdminClient::new(channel(&m.addr).await);
+    let mut forbid = async |id: &str, action: &str| {
+        let text = format!(r#"forbid (principal, action == Saarthi::Action::"{action}", resource);"#);
+        admin.set_policy(req(SetPolicyRequest { id: id.into(), text })).await.unwrap();
+    };
+    forbid("no-kill", "Kill").await;
+    let s = told(&mut all, |t| session(&one)(t).filter(|s| s.state() == State::Idle)).await;
+    assert!(!s.can().any(|a| a == Act::Kill) && s.can().any(|a| a == Act::Send));
+    c.delete(req(DeleteRequest { session: two.clone() })).await.unwrap();
+    assert_eq!(told(&mut all, left).await, two);
+    forbid("no-sight", "ViewSession").await;
+    assert_eq!(told(&mut all, left).await, one);
     m.hub.unwrap().stop();
 }

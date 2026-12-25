@@ -344,20 +344,22 @@ impl Db {
         Ok(row.map(|r| pending_from_row(&r)))
     }
 
-    /// Which node holds or held a request; and how it was closed, once it was.
-    pub async fn request(&self, id: &str) -> Result<Option<(String, Option<RequestClosed>)>> {
-        let row = sqlx::query("SELECT node_id, closed_ms, reason, by, decision FROM requests WHERE id = ?1")
-            .bind(id)
-            .fetch_optional(&self.pool)
-            .await?;
-        Ok(row.map(|r| {
-            let closed = r.get::<Option<i64>, _>("closed_ms").map(|_| RequestClosed {
+    /// A request, open or closed.
+    pub async fn request(&self, id: &str) -> Result<Option<Asked>> {
+        let row =
+            sqlx::query("SELECT node_id, session_id, closed_ms, reason, by, decision FROM requests WHERE id = ?1")
+                .bind(id)
+                .fetch_optional(&self.pool)
+                .await?;
+        Ok(row.map(|r| Asked {
+            node: r.get("node_id"),
+            session: r.get("session_id"),
+            closed: r.get::<Option<i64>, _>("closed_ms").map(|_| RequestClosed {
                 id: id.into(),
                 reason: CloseReason::from_str_name(r.get("reason")).unwrap_or_default().into(),
                 by: r.get("by"),
                 decision: r.get("decision"),
-            });
-            (r.get("node_id"), closed)
+            }),
         }))
     }
 
@@ -850,6 +852,14 @@ pub struct Known {
     pub spent: Vec<Spent>,
     /// By which a page goes on: when it started, and which row it is.
     pub at: (i64, i64),
+}
+
+/// A request that a node holds or held.
+pub struct Asked {
+    pub node: String,
+    pub session: String,
+    /// How it was closed, once it was.
+    pub closed: Option<RequestClosed>,
 }
 
 fn known_from(r: &SqliteRow) -> Known {

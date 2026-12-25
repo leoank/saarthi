@@ -9,6 +9,7 @@ use tonic::Status;
 
 use super::internal;
 use crate::authz::{Refusal, Res, Trial};
+use crate::live::News;
 use crate::node_service::{Hub, now_ms};
 
 /// Hours of calls that are shown, ending with the current one.
@@ -145,6 +146,7 @@ impl Hub {
             let _ = self.authz.set_stored(before);
             return Err(internal(e));
         }
+        self.live.tell(News::Rights);
         Ok(())
     }
 

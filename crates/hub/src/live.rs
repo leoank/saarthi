@@ -52,6 +52,18 @@ pub struct Waiting {
     pub to_client: mpsc::Sender<Result<tunnel_up::Body, Status>>,
 }
 
+/// What the hub tells whoever watches it.
+#[derive(Clone)]
+pub enum News {
+    Is(Box<Update>),
+    /// A session is no more.
+    Gone(String),
+    /// The policies are others: who may see and do what is to be asked anew.
+    Rights,
+    /// Let go of by each watcher as it comes to it, which nobody sends anything through ([`Live::heard`]).
+    Heard(mpsc::Sender<()>),
+}
+
 pub struct Live {
     nodes: Mutex<HashMap<String, NodeLink>>,
     waiting: Mutex<HashMap<String, oneshot::Sender<CommandResult>>>,
@@ -59,7 +71,7 @@ pub struct Live {
     links: AtomicU64,
     /// The stream each node is served on, by its token's name, to be over before the next one's registration is taken.
     serving: Mutex<HashMap<String, Serving>>,
-    updates: broadcast::Sender<Update>,
+    news: broadcast::Sender<News>,
     /// Newly stored events, for session streams.
     events: broadcast::Sender<Arc<Stored>>,
 }
@@ -98,7 +110,7 @@ impl Live {
             tunnels: Mutex::new(HashMap::new()),
             links: AtomicU64::new(0),
             serving: Mutex::new(HashMap::new()),
-            updates: broadcast::channel(1024).0,
+            news: broadcast::channel(1024).0,
             events: broadcast::channel(4096).0,
         })
     }
@@ -264,12 +276,24 @@ impl Live {
     }
 
     pub fn publish(&self, update: Update) {
-        // No subscribers is fine.
-        let _ = self.updates.send(update);
+        self.tell(News::Is(Box::new(update)));
     }
 
-    pub fn subscribe(&self) -> broadcast::Receiver<Update> {
-        self.updates.subscribe()
+    pub fn tell(&self, news: News) {
+        // No subscribers is fine.
+        let _ = self.news.send(news);
+    }
+
+    pub fn subscribe(&self) -> broadcast::Receiver<News> {
+        self.news.subscribe()
+    }
+
+    /// Returns once every watcher has heard what was told so far, or a moment later: one that cannot keep up
+    /// holds nobody up.
+    pub async fn heard(&self) {
+        let (heard, mut all) = mpsc::channel(1);
+        self.tell(News::Heard(heard));
+        let _ = tokio::time::timeout(Duration::from_secs(1), all.recv()).await;
     }
 
     pub fn publish_event(&self, event: Arc<Stored>) {

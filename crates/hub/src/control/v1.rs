@@ -17,10 +17,11 @@ use tokio_stream::StreamExt;
 use tokio_stream::wrappers::ReceiverStream;
 use tonic::{Request, Response, Status};
 
-use super::events::Span;
+use super::events::{Span, Waited};
 use super::{Attempt, Begin, Begun, Onward, Outgoing, Stream_, async_stream, filter, internal};
 use crate::authz::Res;
 use crate::db::Filter;
+use crate::live::News;
 use crate::node_service::{Hub, now_ms};
 
 /// A draft names a session by both its ids, or the new-session form by neither; one id
@@ -175,7 +176,14 @@ impl ControlService for Hub {
                 authz.allows(&client, "ViewSession", Res::Session { node, id: session }, json!({}))
             };
             loop {
-                match updates.recv().await {
+                let news = updates.recv().await;
+                let update = match news {
+                    Ok(News::Is(update)) => Ok(*update),
+                    // Which v1 has no word for.
+                    Ok(News::Gone(_) | News::Rights | News::Heard(_)) => continue,
+                    Err(e) => Err(e),
+                };
+                match update {
                     // Sessions the filter leaves out are not sent; nodes and requests are.
                     Ok(Update { body: Some(update::Body::Session(s)) })
                         if !filter.matches(&s) || !sees(&s.node_id, &s.id) => {}
@@ -227,7 +235,14 @@ impl ControlService for Hub {
     ) -> Result<Response<Self::StreamSessionStream>, Status> {
         let client = self.client(&request)?;
         let r = request.into_inner();
-        let from = Span { after: r.after_seq, reading: r.reading, before: r.before_seq, tail: r.tail, agent: r.agent };
+        let from = Span {
+            after: r.after_seq,
+            reading: r.reading,
+            before: r.before_seq,
+            tail: r.tail,
+            agent: r.agent,
+            ends: false,
+        };
         self.events(&client, &r.node_id, &r.session_id, from).await.map(Response::new)
     }
 
@@ -238,8 +253,9 @@ impl ControlService for Hub {
             0 => 300,
             n => n.min(3600).into(),
         });
-        let (after, turned) = self.await_end(&client, &r.node_id, &r.session_id, r.after_seq, timeout).await?;
-        let Some(t) = turned else {
+        let from = Some(r.after_seq).filter(|seq| *seq > 0);
+        let (after, waited) = self.await_end(&client, &r.node_id, &r.session_id, from, false, timeout).await?;
+        let Waited::For(t) = waited else {
             return Ok(Response::new(AwaitTurnResponse { seq: after, ..Default::default() }));
         };
         let how = t.end.as_ref().map_or("ended", |end| match end.reason() {

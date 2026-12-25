@@ -115,6 +115,7 @@ async fn a_session_s_stream_tells_of_its_agents_and_an_agent_s_is_its_own() {
 #[tokio::test(flavor = "multi_thread")]
 async fn that_an_agent_is_silent_is_said_as_time_passes_and_taken_back_when_it_speaks() {
     use saarthi_harness::fact::SILENT_MS;
+    use saarthi_hub::live::News;
     use saarthi_hub::node_service::{Hub, tell_of_silence};
     use saarthi_proto::event::v1::Session;
     use saarthi_proto::event::v2::{Fact, Item, Role};
@@ -133,7 +134,9 @@ async fn that_an_agent_is_silent_is_said_as_time_passes_and_taken_back_when_it_s
     let mut cards = || {
         let mut out = Vec::new();
         while let Ok(u) = watch.try_recv() {
-            if let Some(update::Body::Session(s)) = u.body {
+            if let News::Is(u) = u
+                && let Some(update::Body::Session(s)) = u.body
+            {
                 out.extend(s.agents.iter().map(|a| a.silent));
             }
         }

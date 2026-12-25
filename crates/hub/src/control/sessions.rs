@@ -17,7 +17,7 @@ use tonic::Status;
 
 use super::{Attempt, check_labels, internal};
 use crate::authz::{Res, account_context, spawn_context};
-use crate::live::{CARRY_TIMEOUT, COMMAND_TIMEOUT};
+use crate::live::{CARRY_TIMEOUT, COMMAND_TIMEOUT, News};
 use crate::node_service::{Hub, now_ms};
 
 /// A new session, as somebody asks for it. Of `account`, none is the node's usual one and an empty name the
@@ -306,6 +306,7 @@ impl Hub {
         }
         if session.ended_ms.is_some() {
             self.db.set_session_account(node, id, account).await.map_err(internal)?;
+            self.show(node, Session { account: account.into(), ..session });
             return done(format!("it resumes under {account}"));
         }
         if account.is_empty() {
@@ -354,6 +355,7 @@ impl Hub {
         Ok(match self.db.delete_session(node, id, now_ms()).await.map_err(internal)? {
             crate::keep::Deleted::Done => {
                 tracing::info!(%node, session = %id, "session deleted");
+                self.live.tell(News::Gone(id.into()));
                 CommandResult { ok: true, ..Default::default() }
             }
             crate::keep::Deleted::Live => refused("the session is still running: end it first"),

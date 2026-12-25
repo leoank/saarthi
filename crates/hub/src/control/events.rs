@@ -2,7 +2,8 @@
 
 use std::time::Duration;
 
-use saarthi_proto::control::v1::{Update, update};
+use saarthi_proto::control::v1::update;
+use saarthi_proto::event::v1::PendingRequest;
 use saarthi_proto::event::v2::{self, Ended, Event};
 use serde_json::json;
 use tokio::sync::broadcast::error::RecvError;
@@ -10,6 +11,7 @@ use tonic::Status;
 
 use super::{LINE_WAIT, Stream_, async_stream, internal};
 use crate::agents::is_waited_for;
+use crate::live::News;
 use crate::node_service::Hub;
 
 /// Which of a session's events, and of which conversation.
@@ -24,12 +26,24 @@ pub(crate) struct Span {
     pub tail: u32,
     /// The agent's own conversation; empty for the session's.
     pub agent: String,
+    /// Not staying for what comes.
+    pub ends: bool,
+}
+
+/// What somebody waited for.
+pub(crate) enum Waited {
+    For(Turned),
+    /// The session waits for a person.
+    Asked(PendingRequest),
+    /// The time is over.
+    Not,
 }
 
 /// How a turn ended; with no `end` it is the session that did.
 #[derive(Default)]
 pub(crate) struct Turned {
     pub seq: u64,
+    pub turn: String,
     pub time_ms: i64,
     pub end: Option<Ended>,
     /// How many of its agents are still at work, which begin another turn when they end.
@@ -106,7 +120,7 @@ impl Hub {
                     break;
                 }
             }
-            if end != u64::MAX {
+            if end != u64::MAX || from.ends {
                 return;
             }
             // Read after the last of those, so that what is said of an agent from here on is newer.
@@ -155,27 +169,33 @@ impl Hub {
         Ok(stream)
     }
 
-    /// The first end after `after`, which is the latest prompt when it is 0, and what it was; none when the time
-    /// is over first.
+    /// The first end after `after`, or without it of the turn after the latest prompt, and after what it was; or a
+    /// request that opens first or is open, when `or_asked`.
     pub(crate) async fn await_end(
         &self,
         client: &str,
         node: &str,
         id: &str,
-        after: u64,
+        after: Option<u64>,
+        or_asked: bool,
         timeout: Duration,
-    ) -> Result<(u64, Option<Turned>), Status> {
+    ) -> Result<(u64, Waited), Status> {
         self.may_session(client, "AwaitTurn", node, id, json!({})).await?;
         // Subscribe before reading the record, so an end stored in between is not missed.
         let (mut events, mut updates) = (self.live.subscribe_events(), self.live.subscribe());
         let db = &self.db;
         let after = match after {
-            0 => db.latest_turn(id).await.map_err(internal)?,
-            n => n,
+            None => db.latest_turn(id).await.map_err(internal)?,
+            Some(seq) => seq,
         };
         let answer = async |e: &Event, end: &Ended| {
             let agents = db.agents(id).await.map_err(internal)?.iter().filter(|a| is_waited_for(a)).count() as u32;
-            Ok::<_, Status>(Turned { seq: e.seq, time_ms: e.time_ms, end: Some(end.clone()), agents })
+            let of = |f: &v2::Fact| match &f.body {
+                Some(v2::fact::Body::Turn(t)) if t.ended.is_some() => Some(t.id.clone()),
+                _ => None,
+            };
+            let turn = e.facts.iter().find_map(of).unwrap_or_default();
+            Ok::<_, Status>(Turned { seq: e.seq, turn, time_ms: e.time_ms, end: Some(end.clone()), agents })
         };
         let ended = |time_ms: i64| Turned { seq: after, time_ms, ..Default::default() };
         // The answer as the record stands, and when the session ended if it has.
@@ -194,7 +214,13 @@ impl Hub {
         };
         let (now, mut over) = stands().await?;
         if let Some(now) = now {
-            return Ok((after, Some(now)));
+            return Ok((after, Waited::For(now)));
+        }
+        if or_asked {
+            let open = db.open_pendings().await.map_err(internal)?;
+            if let Some((_, p)) = open.into_iter().find(|(_, p)| p.session_id == id) {
+                return Ok((after, Waited::Asked(p)));
+            }
         }
         let deadline = tokio::time::sleep(timeout);
         let last_words = tokio::time::sleep(LINE_WAIT);
@@ -207,36 +233,44 @@ impl Hub {
                         if s.event.session == id && s.event.seq > after && s.turn_began_ms.is_some()
                             && let Some(end) = s.ended()
                         {
-                            return Ok((after, Some(answer(&s.event, end).await?)));
+                            return Ok((after, Waited::For(answer(&s.event, end).await?)));
                         }
                         // The last word of an end, unless it goes on since.
                         if s.event.session == id
                             && s.facts().any(|b| matches!(b, v2::fact::Body::State(v2::State { ended_ms: Some(_), .. })))
                             && let (Some(now), _) = stands().await?
                         {
-                            return Ok((after, Some(now)));
+                            return Ok((after, Waited::For(now)));
                         }
                     }
                     // Behind: the record has whatever was missed.
                     Err(RecvError::Lagged(_)) => {
                         if let (Some(now), _) = stands().await? {
-                            return Ok((after, Some(now)));
+                            return Ok((after, Waited::For(now)));
                         }
                     }
                     Err(RecvError::Closed) => return Err(Status::unavailable("the hub is stopping")),
                 },
                 u = updates.recv(), if over.is_none() => {
-                    // A session that ends without its SessionEnd hook, as a process that dies.
-                    if let Ok(Update { body: Some(update::Body::Session(s)) }) = u
-                        && s.id == id
-                        && let Some(ended_ms) = s.ended_ms
-                    {
-                        over = Some(ended_ms);
-                        last_words.as_mut().reset(tokio::time::Instant::now() + LINE_WAIT);
+                    let Ok(News::Is(update)) = u else { continue };
+                    match update.body {
+                        // A session that ends without its SessionEnd hook, as a process that dies.
+                        Some(update::Body::Session(s)) if s.id == id => {
+                            if let Some(ended_ms) = s.ended_ms {
+                                over = Some(ended_ms);
+                                last_words.as_mut().reset(tokio::time::Instant::now() + LINE_WAIT);
+                            }
+                        }
+                        Some(update::Body::Pending(p)) if or_asked => {
+                            if let Some(p) = p.request.filter(|p| p.session_id == id) {
+                                return Ok((after, Waited::Asked(p)));
+                            }
+                        }
+                        _ => {}
                     }
                 }
-                _ = &mut last_words, if over.is_some() => return Ok((after, Some(ended(over.unwrap_or_default())))),
-                _ = &mut deadline => return Ok((after, None)),
+                _ = &mut last_words, if over.is_some() => return Ok((after, Waited::For(ended(over.unwrap_or_default())))),
+                _ = &mut deadline => return Ok((after, Waited::Not)),
             }
         }
     }

@@ -555,6 +555,18 @@ impl Db {
         Ok(seq.unwrap_or(0) as u64)
     }
 
+    /// The seq of the event that has the facts of a record, among those the session reads.
+    pub async fn seq_of_record(&self, id: &str, record: &str) -> Result<Option<u64>> {
+        let mut c = self.pool.acquire().await?;
+        let chain = self.chain_of(&mut c, id).await?.unwrap_or_default();
+        for kind in [RecordKind::Line, RecordKind::Hook, RecordKind::Before, RecordKind::Agent] {
+            if let Some(seq) = find(&mut c, &chain, kind as i32, record).await? {
+                return Ok(Some(seq));
+            }
+        }
+        Ok(None)
+    }
+
     /// Whether a turn of the session that began at `since` or later runs, as far as the hub was told.
     pub async fn in_a_turn(&self, id: &str, since: u64) -> Result<bool> {
         Ok(sqlx::query_scalar(
@@ -853,7 +865,9 @@ impl<'a> Batch<'a> {
                 .await?;
             s.lines += i64::from(r.kind() == RecordKind::Line);
         }
+        let ran_on = (s.model.clone(), s.effort.clone());
         self.derive(s, &event).await?;
+        stored.shown |= ran_on != (s.model.clone(), s.effort.clone());
         if self.news {
             self.work(s, &event, &stored).await?;
         }

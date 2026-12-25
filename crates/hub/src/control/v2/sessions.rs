@@ -6,14 +6,17 @@ use saarthi_proto::control::v1::{self, ForkRequest};
 use saarthi_proto::control::v2::failure::Why;
 use saarthi_proto::control::v2::*;
 use saarthi_proto::event::v1::{BackgroundTask, Launch, SessionStatus};
-use saarthi_proto::event::v2::{Caps, Event};
+use saarthi_proto::event::v2::{Caps, Ended, Event, Reason, Turn};
 use saarthi_proto::failure::fail;
 use saarthi_proto::node::v2::CommandResult;
 use serde_json::json;
-use tonic::{Request, Response, Status};
+use tokio_stream::StreamExt;
+use tonic::{Code, Request, Response, Status};
 
+use super::watch::again;
 use super::{called, done, internal, picked, unsupported};
 use crate::authz::{Res, account_context};
+use crate::control::events::{Span, Waited};
 use crate::control::{Attempt, Begin, Begun, Came, Onward, Outgoing, Stream_};
 use crate::db::{Filter as Kept, Known};
 use crate::node_service::{Hub, now_ms};
@@ -175,6 +178,21 @@ impl Hub {
         Ok(cursor(self.db.cursor(id).await.map_err(internal)?))
     }
 
+    /// Where a cursor is among the hub's events; none for one of a node's that the hub does not have.
+    async fn seq_of(&self, id: &str, c: &Cursor) -> Result<Option<u64>, Status> {
+        if c.seq > 0 || c.record.is_empty() {
+            return Ok(Some(c.seq));
+        }
+        self.db.seq_of_record(id, &c.record).await.map_err(internal)
+    }
+
+    /// Lets whoever watches hear that a session was prompted before its prompt is answered for.
+    async fn told(&self, prompted: bool) {
+        if prompted {
+            self.live.heard().await;
+        }
+    }
+
     async fn start_new(&self, client: &str, by: &Attempt, r: StartRequest) -> Result<Begun, Status> {
         let begin = Begin {
             node: self.node_called(&r.node).await?,
@@ -255,10 +273,12 @@ impl sessions_server::Sessions for Hub {
         let id = Some(std::mem::take(&mut r.request_id)).filter(|id| !id.is_empty());
         let id = id.map(|id| format!("Start {id}")).unwrap_or_default();
         let act = |by: Attempt| async move {
+            let prompted = !r.prompt.is_empty();
             let begun = match r.from.take() {
                 None => hub.start_new(&who, &by, r).await?,
                 Some(from) => hub.start_from(&who, &by, from, r).await?,
             };
+            hub.told(prompted).await;
             started("", begun)
         };
         Ok(or_starting(self.once(&client, id, ANSWERS_IN, act).await?, None))
@@ -274,6 +294,7 @@ impl sessions_server::Sessions for Hub {
         let id = if r.request_id.is_empty() { String::new() } else { format!("Resume {}", r.request_id) };
         let act = |by: Attempt| async move {
             let node = hub.found(&r.session).await?.session.node_id;
+            let prompted = !r.prompt.is_empty();
             let on = Onward {
                 node,
                 session: r.session.clone(),
@@ -282,6 +303,7 @@ impl sessions_server::Sessions for Hub {
                 account: picked(r.account),
             };
             let begun = hub.resume_session(&who, &by, on).await?;
+            hub.told(prompted).await;
             started(&r.session, begun)
         };
         Ok(or_starting(self.once(&client, id, ANSWERS_IN, act).await?, Some(session)))
@@ -309,6 +331,7 @@ impl sessions_server::Sessions for Hub {
                 hub.send_prompt(&who, node, id, &by, Outgoing { text: r.text, queue, attachments }).await
             };
             let result = done(result)?;
+            hub.told(result.queued.is_empty()).await;
             Ok(SendResponse { queued: result.queued, note: result.note, cursor })
         };
         match self.once(&client, id, ANSWERS_IN, act).await? {
@@ -480,12 +503,76 @@ impl sessions_server::Sessions for Hub {
 
     type EventsStream = Stream_<Event>;
 
-    async fn events(&self, _: Request<EventsRequest>) -> Result<Response<Self::EventsStream>, Status> {
-        Err(Status::unimplemented("not served yet"))
+    async fn events(&self, request: Request<EventsRequest>) -> Result<Response<Self::EventsStream>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        let node = self.found(&r.session).await?.session.node_id;
+        let after = r.after.unwrap_or_default();
+        let from = Span {
+            after: self.seq_of(&r.session, &after).await?.unwrap_or_default(),
+            // One that a node gave says of no reading.
+            reading: (after.seq > 0).then_some(after.reading),
+            before: match &r.before {
+                Some(c) => self.seq_of(&r.session, c).await?.ok_or_else(|| Status::not_found("no such place"))?,
+                None => 0,
+            },
+            tail: r.tail,
+            agent: r.agent,
+            ends: !r.follow,
+        };
+        let by_record = Some(after.record).filter(|record| after.seq == 0 && !record.is_empty());
+        let went_on = from.after;
+        let events = Hub::events(self, &client, &node, &r.session, from).await?;
+        let mut first = true;
+        Ok(Response::new(Box::pin(events.map(move |e| match e {
+            // The first is the hub's own, and says to a client that came from a node by what it went on.
+            Ok(mut e) if std::mem::take(&mut first) => {
+                if e.seq == went_on && went_on > 0 {
+                    e.from_record = by_record.clone().unwrap_or_default();
+                }
+                Ok(e)
+            }
+            Err(e) if e.code() == Code::DataLoss => Err(again("it fell behind: go on from the last event")),
+            e => e,
+        }))))
     }
 
-    async fn wait(&self, _: Request<WaitRequest>) -> Result<Response<WaitResponse>, Status> {
-        Err(Status::unimplemented("not served yet"))
+    async fn wait(&self, request: Request<WaitRequest>) -> Result<Response<WaitResponse>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        let session = self.found(&r.session).await?.session;
+        let timeout = Duration::from_secs(if r.timeout_s == 0 { 300 } else { r.timeout_s.min(3600).into() });
+        let after = match &r.after {
+            Some(c) => Some(self.seq_of(&r.session, c).await?.ok_or_else(|| Status::not_found("no such place"))?),
+            None => None,
+        };
+        let waited = self.await_end(&client, &session.node_id, &r.session, after, r.or_request, timeout);
+        let (after, waited) = waited.await?;
+        let reading = self.db.reading(&r.session).await.map_err(internal)?;
+        Ok(Response::new(match waited {
+            Waited::For(t) => {
+                let over = || Ended { reason: Reason::Ended.into(), ..Default::default() };
+                let turn = Turn { id: t.turn, ended: Some(t.end.unwrap_or_else(over)) };
+                WaitResponse {
+                    what: Some(wait_response::What::Turn(turn)),
+                    cursor: cursor((t.seq, reading)),
+                    time_ms: t.time_ms,
+                    agents: t.agents,
+                }
+            }
+            Waited::Asked(p) => WaitResponse {
+                time_ms: p.created_ms,
+                what: Some(wait_response::What::Request(self.request_for(
+                    &client,
+                    &session.node_id,
+                    &session.harness,
+                    p,
+                ))),
+                cursor: cursor((after, reading)),
+                ..Default::default()
+            },
+            Waited::Not => WaitResponse { cursor: cursor((after, reading)), ..Default::default() },
+        }))
     }
 
     async fn ask(&self, _: Request<AskRequest>) -> Result<Response<AskResponse>, Status> {
