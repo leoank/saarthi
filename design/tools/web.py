@@ -117,15 +117,23 @@ def sprite():
 # ---- fonts
 
 
-def fonts(text):
-    """{file name: (family, weight, style, bytes)}: Plex and Anek cut to `text`. Plex's name is reserved for the whole font,
-    so the cut one has another."""
+def fonts(text, sans=False):
+    """{file name: (family, weight, style, bytes)}: Plex Mono and Anek cut to `text`, and Plex Sans for a page of prose.
+    Plex's name is reserved for the whole font, so the cut one has another."""
     text += "".join(map(chr, range(0x20, 0x7F)))
     made = {}
     for path, family, weight, style in (
         (PLEX / "IBMPlexMono-Regular.ttf", "Saarthi Mono", 400, "normal"),
         (PLEX / "IBMPlexMono-SemiBold.ttf", "Saarthi Mono", 600, "normal"),
-        (PLEX / "IBMPlexMono-Italic.ttf", "Saarthi Mono", 400, "italic"),
+        *(
+            (
+                (PLEX / "IBMPlexSans-Regular.ttf", "Saarthi Sans", 400, "normal"),
+                (PLEX / "IBMPlexSans-SemiBold.ttf", "Saarthi Sans", 600, "normal"),
+                (PLEX / "IBMPlexSans-Italic.ttf", "Saarthi Sans", 400, "italic"),
+            )
+            if sans
+            else ()
+        ),
         (ANEK / "AnekDevanagari.woff2", "Anek Devanagari", 600, "normal"),
     ):
         font = TTFont(path, recalcTimestamp=False)
@@ -143,7 +151,7 @@ def fonts(text):
         if not hindi:
             for record in font["name"].names:
                 if record.nameID in (1, 3, 4, 6):
-                    record.string = str(record).replace("IBM Plex Mono", family).replace("IBMPlexMono", family.replace(" ", ""))
+                    record.string = re.sub(r"IBM ?Plex ?(Mono|Sans)", r"Saarthi \1", str(record))
         font.flavor = "woff2"
         data = io.BytesIO()
         font.save(data)
@@ -174,7 +182,7 @@ def kept():
 
     text = "".join(word for word, _ in HI.values()) + re.sub("[^\u0900-\u097f]", "", (WEB / "page.css").read_text())
     latin = "".join(map(chr, range(0xA0, 0x180))) + "–—‘’“”…←→↑↓−✓"  # names, a policy's text and what the page says
-    cut = {n: f for n, f in fonts(text + latin).items() if not n.endswith("i.woff2")}  # the hub's page has no italics
+    cut = fonts(text + latin)
     css = "/* Written by `nix run .#design -- web --write`. */\n"
     css += "".join(face(n, *f[:3], f"/{n}") for n, f in cut.items())
     css += ":root {\n" + "".join(f"  --{n}: url('/{n}.svg');\n" for n in masks()) + "}\n"

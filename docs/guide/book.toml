@@ -21,7 +21,7 @@ git-repository-url = "https://github.com/leoank/saarthi"
 # What a system that asks for light gets, and every other. The reader's choice comes first.
 default-theme = "day"
 preferred-dark-theme = "dusk"
-additional-js = ["theme/guide.js"]
+additional-js = ["theme/guide.js", "theme/press.js"]
 no-section-label = true
 # Keep `--flag` from turning into an en dash in prose.
 smart-punctuation = false

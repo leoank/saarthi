@@ -18,14 +18,14 @@ import web  # noqa: E402
 
 def tokens():
     """design/tokens.css with mdBook's class for a theme beside the attribute, the system's choice for a reader without
-    scripts, and paper in day's ink."""
+    scripts, and day's ink on paper where no script makes the pages (theme/press.js)."""
     css = (ROOT / "design/tokens.css").read_text()
     block = {name: re.search(rf'\[data-theme="{name}"\] {{(.*?)}}', css, re.S)[1] for name in theme.THEMES}
     css = re.sub(r'\[data-theme="(\w+)"\]', r'[data-theme="\1"], .\1', css)
     return (
         css
         + f"html:not(.js) {{{block['dusk']}}}\n@media (prefers-color-scheme: light) {{ html:not(.js) {{{block['day']}}} }}\n"
-        + f"@media print {{ html:root {{{block['day']}  --theme-ground: #ffffff;\n}} }}\n"
+        + f"@media print {{ html:not(.press) {{{block['day']}  --theme-ground: #ffffff;\n}} }}\n"
     )
 
 
@@ -67,11 +67,15 @@ def write(book):
     page = (web.WEB / "page.css").read_text()
     (look / "css/variables.css").write_text(f"{tokens()}:root {{\n{masks}}}\n{page}")
     index = look / "index.hbs"
-    index.write_text(index.read_text().replace("<!-- LIT -->", web.lit()))
+    wheel = f'<svg viewBox="-50 -50 100 100"><path fill-rule="evenodd" d="{shapes.geom_d(shapes.wheel(600).simplify(0.005))}"/></svg>'
+    x0, y0, x1, y1 = art.BW.bounds
+    box, path = f"{x0:g} {y0:g} {x1 - x0:g} {y1 - y0:g}", shapes.geom_d(art.BW)
+    word = f'<svg class="word" role="img" aria-label="saarthi" viewBox="{box}"><path fill-rule="evenodd" d="{path}"/></svg>'
+    index.write_text(index.read_text().replace("<!-- LIT -->", web.lit()).replace("<!-- WHEEL -->", wheel).replace("<!-- WORD -->", word).replace("<!-- LEAF -->", art.LEAF))
     shown = "".join(p.read_text() for p in (*src.rglob("*.md"), *look.rglob("*.css"), *look.glob("*.hbs")))
     (look / "fonts").mkdir()
     css = ""
-    for name, (*what, data) in web.fonts(shown).items():
+    for name, (*what, data) in web.fonts(shown, sans=True).items():
         (look / "fonts" / name).write_bytes(data)
         css += web.face(name, *what, f'{{{{ resource "fonts/{name}" }}}}')
     (look / "fonts/fonts.css").write_text(css)

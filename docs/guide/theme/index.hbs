@@ -22,7 +22,7 @@
         <link rel="stylesheet" href="{{ resource "css/general.css" }}">
         <link rel="stylesheet" href="{{ resource "css/chrome.css" }}">
         <link rel="stylesheet" href="{{ resource "highlight.css" }}">
-        <link rel="stylesheet" href="{{ resource "css/print.css" }}" media="print">
+        <link rel="stylesheet" href="{{ resource "css/print.css" }}">
         <!-- book.js switches these off and on; the colours of code are the theme's -->
         <style id="mdbook-highlight-css"></style>
         <style id="mdbook-tomorrow-night-css"></style>
@@ -78,7 +78,7 @@
         <div class="frame" aria-hidden="true">
             <i class="top"></i><i class="foot"></i><i class="left"></i><i class="right"></i>
             <b class="top left"></b><b class="top right"></b><b class="foot left"></b><b class="foot right"></b>
-            <svg id="lit" width="24" height="24" viewBox="0 0 24 24" hidden><!-- LIT --></svg>
+            <svg id="lit" data-leaf="<!-- LEAF -->" width="24" height="24" viewBox="0 0 24 24" hidden><!-- LIT --></svg>
         </div>
 
         <header id="mdbook-menu-bar">
@@ -86,8 +86,12 @@
                 <span class="wheel"></span><span class="saarthi"></span><span>guide</span>
             </a>
             <div class="tools">
-                <label id="mdbook-sidebar-toggle" for="mdbook-sidebar-toggle-anchor" aria-controls="mdbook-sidebar">chapters</label>
-                <button id="mdbook-search-toggle" type="button" aria-expanded="false" aria-keyshortcuts="/ s" aria-controls="mdbook-searchbar">search</button>
+                {{#if is_print}}
+                <button data-paper="A4" type="button">A4</button>
+                <button data-paper="Letter" type="button">Letter</button>
+                <button id="print" type="button">print</button>
+                {{/if}}
+                <button id="mdbook-search-toggle" type="button"{{#if is_print}} hidden{{/if}} aria-expanded="false" aria-keyshortcuts="/ s" aria-controls="mdbook-searchbar">search</button>
                 <button id="mdbook-theme-toggle" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="mdbook-theme-list">theme</button>
                 <ul id="mdbook-theme-list" class="menu" aria-label="Themes" role="menu">
                     <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-dusk">dusk</button></li>
@@ -99,6 +103,17 @@
                 </ul>
             </div>
         </header>
+
+        <!-- The way to the chapters: at the head of their list, and on a phone the line over the lower border. -->
+        <div class="bar">
+            {{#if previous}}
+            <a class="step back" href="{{ path_to_root }}{{ previous.link }}" title="{{ previous.title }}" aria-label="the chapter before, {{ previous.title }}"></a>
+            {{/if}}
+            <label id="mdbook-sidebar-toggle" for="mdbook-sidebar-toggle-anchor" title="chapters" aria-controls="mdbook-sidebar"><span class="word">chapters</span><span class="here">{{#if chapter_title}}{{ chapter_title }}{{else}}chapters{{/if}}</span></label>
+            {{#if next}}
+            <a class="step on" href="{{ path_to_root }}{{ next.link }}" title="{{ next.title }}" aria-label="the next chapter, {{ next.title }}"></a>
+            {{/if}}
+        </div>
 
         <nav id="mdbook-sidebar" class="sidebar" aria-label="Chapters">
             <mdbook-sidebar-scrollbox class="sidebar-scrollbox"></mdbook-sidebar-scrollbox>
@@ -127,6 +142,9 @@
                 });
             </script>
 
+            {{#if is_print}}
+            <p class="print-hint">The guide as a book, in the theme you see: choose the paper, then print, or save as PDF. Where the browser's print dialog asks, choose the same paper, no margins, no headers, and backgrounds.</p>
+            {{/if}}
             <div id="mdbook-content" class="content">
                 <main data-chapter="{{ path }}">
                     {{{ content }}}
@@ -142,11 +160,14 @@
                 </nav>
                 <footer>
                     <a href="{{ git_repository_url }}">source</a>
-                    <a href="{{ path_to_root }}print.html">the whole guide, to print</a>
+                    <a href="{{ path_to_root }}print.html">the guide as a book, to print or save</a>
                 </footer>
             </div>
         </div>
 
+        {{#if is_print}}
+        <template id="cover"><!-- WHEEL --><!-- WORD --><h1>The guide</h1><p>{{ description }}</p></template>
+        {{/if}}
         <template id=fa-eye>show</template>
         <template id=fa-eye-slash>hide</template>
         <template id=fa-copy></template>
@@ -177,11 +198,6 @@
         <script src="{{ resource this }}"></script>
         {{/each}}
 
-        {{#if is_print}}
-        <script>
-            window.addEventListener('load', function () { window.setTimeout(window.print, 100); });
-        </script>
-        {{/if}}
         {{#if fragment_map}}
         <script>
             document.addEventListener('DOMContentLoaded', function () {

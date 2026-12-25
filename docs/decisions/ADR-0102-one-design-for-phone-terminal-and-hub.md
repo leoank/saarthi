@@ -22,7 +22,8 @@ in `docs/design/history.md`. This record says what it changes.
   is where the person is. The workspaces lose their hues, and the accent goes.
 - **One signature.** The wheel, सारथी cut like brick, a border of leaves with a lit one, a seal for each
   machine, and a Hindi word at the head of each pane with the English beside it. A setting leaves the Hindi out.
-- **One face for reading**, IBM Plex Mono, and Anek Devanagari for the Hindi.
+- **One face for reading**, IBM Plex Mono, and Anek Devanagari for the Hindi. The guide's prose is the one exception
+  (see *Consequences*).
 - **`design/tokens.json` has the four themes**, and today's roles stay beside them until each surface is rebuilt.
 
 What this replaces:
@@ -49,4 +50,6 @@ Primer, Flexoki), a flat plum, a watercolour, a teal one, and lac on every surfa
 ## Consequences
 - Every screen is drawn again. Until it is, today's look stays: no code reads the new roles yet.
 - The app carries two more fonts, both under the OFL.
+- The guide's prose is in IBM Plex Sans: the owner saw both faces on the page and chose it for long reading (2026-12-25).
+  Its code, headings and lists of chapters stay in Plex Mono, and the exception holds for no other surface.
 - Nobody has seen the design on a phone yet. What does not hold there is changed in the page and here.

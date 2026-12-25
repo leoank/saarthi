@@ -1,5 +1,6 @@
-// The lit leaf: beside the open chapter while the chapters stand at the side, else in the upper border at how far the page
-// has been read. In the border above it moves a leaf at a time. There is never more than one.
+// The lit leaf: beside the open chapter while the chapters stand at the side; beside the sign that opens them when they are
+// folded; on a narrow window in the upper border, a leaf at a time, at how far the page has been read. There is never more than
+// one.
 (function () {
   const root = document.documentElement;
   const frame = document.querySelector(".frame");
@@ -11,11 +12,15 @@
   function place() {
     root.style.setProperty("--head", `${head.offsetHeight}px`);
     const box = frame.getBoundingClientRect();
-    const beside = root.classList.contains("sidebar-visible") && !narrow.matches;
-    const active = beside && chapters.querySelector("a.active");
-    const length = (beside ? box.height : box.width) - 16;
+    const beside = !narrow.matches;
+    const active = root.classList.contains("sidebar-visible") && chapters.querySelector("a.active");
+    const length = box.width - 16;
     let middle;
-    if (active) {
+    if (beside && !root.classList.contains("sidebar-visible")) {
+      const sign = document.getElementById("mdbook-sidebar-toggle").getBoundingClientRect();
+      middle = sign.top + sign.height / 2 - box.top;
+      lit.removeAttribute("hidden");
+    } else if (beside && active) {
       const line = active.getBoundingClientRect();
       const shown = chapters.getBoundingClientRect();
       middle = line.top + 14;
@@ -28,7 +33,7 @@
       const at = rest > 0 ? Math.round((window.scrollY / rest) * (count - 1)) : 0;
       middle = 8 + ((at + 0.5) * length) / count;
     }
-    lit.style.translate = active ? `-12px ${middle - 12}px` : `${middle - 12}px -12px`;
+    lit.style.translate = beside ? `-12px ${middle - 12}px` : `${middle - 12}px -12px`;
   }
 
   document.addEventListener("scroll", place, { passive: true, capture: true });

@@ -5,8 +5,10 @@
 :root {
   --mono: "Saarthi Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --hindi: "Anek Devanagari", sans-serif;
+  --sans: "Saarthi Sans", ui-sans-serif, system-ui, sans-serif; /* for reading, and here alone */
   --size: 0.875rem;
-  --measure: 70ch;
+  --prose: 0.9375rem;
+  --measure: 39.2em; /* about seventy letters, with the code among them */
   --column: 840px; /* a hundred letters: what a help text or a table takes */
   --pad: 20px;
   color-scheme: dark;
@@ -57,9 +59,16 @@ main {
 main > :first-child {
   margin-top: 0;
 }
+main :is(p, li, dd, dt, td, th) {
+  font-family: var(--sans);
+  font-size: var(--prose);
+}
 main :is(p, ul, ol, dl) {
   max-width: var(--measure);
   margin: 0 0 16px;
+}
+main :is(ul, ol, dl) {
+  font-size: var(--prose);
 }
 main strong {
   font-weight: 600;
@@ -111,7 +120,7 @@ main :is(h4, h5, h6) {
 
 /* A Hindi word of the design (docs/design/README.md, "The words") at the head of the chapter that is about its thing, and of
  * no other. Its headline and the rule are one line: the rule stops where the word begins and goes on after it. */
-main:is(
+:is(
     [data-chapter="index.md"],
     [data-chapter="introduction.md"],
     [data-chapter="setup/node.md"],
@@ -163,7 +172,7 @@ main:is(
 }
 
 /* a decision's status, date and what it amends: a line each, as they are written */
-main[data-chapter^="design/decisions/ADR-"] > h1 + p {
+[data-chapter^="design/decisions/ADR-"] > h1 + p {
   white-space: pre-line;
   color: var(--theme-text-soft);
 }
@@ -182,10 +191,10 @@ main a:not(.header):hover {
 /* ---- lists */
 
 main :is(ul, ol) {
-  padding-left: 2ch;
+  padding-left: 1.1em;
 }
 main ol {
-  padding-left: 4ch;
+  padding-left: 2em;
 }
 main li {
   margin-bottom: 8px;
@@ -197,7 +206,7 @@ main ul {
   list-style: "·";
 }
 main ul > li {
-  padding-left: 1ch;
+  padding-left: 0.6em;
 }
 main li::marker {
   color: var(--theme-text-soft);
@@ -216,17 +225,22 @@ kbd,
 pre {
   font: inherit;
 }
+main code {
+  font: 400 var(--size) / 1.25rem var(--mono);
+}
+main strong code {
+  font-weight: 600;
+}
 main :not(pre) > code {
+  padding: 1px 4px;
   background: var(--theme-surface);
-  box-shadow:
-    -3px 0 var(--theme-surface),
-    3px 0 var(--theme-surface);
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
 }
 main .header code {
+  padding: 0;
   background: none;
-  box-shadow: none;
+  font: inherit;
 }
 main pre {
   position: relative;
@@ -321,6 +335,7 @@ main blockquote.blockquote-tag {
 }
 main .blockquote-tag-title {
   margin: 0;
+  font: 400 var(--size) / 1.5rem var(--mono);
   color: var(--tone);
   text-transform: lowercase;
 }
@@ -372,13 +387,23 @@ kbd {
   font-weight: 600;
 }
 
+/* a phone is read at arm's length: one size up. Not on paper, whatever the window. */
 @media (max-width: 759px) {
-  main :is(td, th) {
-    min-width: 0;
-    padding-right: 24px;
-  }
-  main table:has(th:nth-child(3)) {
-    width: max-content;
-    max-width: 640px;
+  html:not(.press) {
+    --prose: 1.0625rem;
+    & main :is(p, li, dd, dt) {
+      line-height: 1.75rem;
+    }
+    & main :is(p, li, dd, dt) code {
+      font-size: 0.9375rem;
+    }
+    & main :is(td, th) {
+      min-width: 0;
+      padding-right: 24px;
+    }
+    & main table:has(th:nth-child(3)) {
+      width: max-content;
+      max-width: 640px;
+    }
   }
 }
