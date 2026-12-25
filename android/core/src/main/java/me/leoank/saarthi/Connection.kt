@@ -353,6 +353,9 @@ class Connection(val app: Application, val scope: CoroutineScope) {
 
     fun node(id: String): NodeInfo? = nodes.firstOrNull { it.id == id }
 
+    /** The app a session is of: it runs on that app's own node, or the app began it. Empty for a person's. */
+    fun appOf(s: SessionInfo): String = nodes.firstOrNull { it.app.isNotEmpty() && (it.id == s.nodeId || s.launchedBy == "client:" + it.appName) }?.appName.orEmpty()
+
     fun session(nodeId: String, id: String): SessionInfo? = sessions.firstOrNull { it.nodeId == nodeId && it.id == id }
 
     /** Starts a headless session on a node (ADR-0034), idle when [prompt] is blank and in a
@@ -488,3 +491,6 @@ fun <T> MutableList<T>.upsert(item: T, same: (T) -> Boolean) {
     val i = indexOfFirst(same)
     if (i >= 0) this[i] = item else add(item)
 }
+
+/** The name of the app a node is embedded in; empty for a machine's. */
+val NodeInfo.appName: String get() = app.removePrefix("client:")

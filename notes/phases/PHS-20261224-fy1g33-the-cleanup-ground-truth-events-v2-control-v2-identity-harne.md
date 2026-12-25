@@ -190,7 +190,7 @@ plan's.
   screens yet (C9).
 - [x] G7. The TUI's theme
   Built on ADR-0106 and [[EXP-20261225-c28vgz]]: `theme.rs`, one mark for what is chosen, one prompt, 24-bit, 256, 16 and no
-  colours. Of two answers, drawn from the program's own cells, the first is built; the owner has not judged it.
+  colours. Of two answers, drawn from the program's own cells, the first is built, and the owner took our picks.
 - [x] G8. The admin page and the guide on `tokens.css`
   The guide with its printed book and the hub's page after two rounds with the owner; the page
   was tried in headless Chrome alone. The clients' badges, a third set, are for the owner to

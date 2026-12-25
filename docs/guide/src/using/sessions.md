@@ -29,6 +29,10 @@ The wheel at the top is a dial: how much of the five-hour window is used, of the
 used the most. Tap it for all of them. At the end of the list, *earlier sessions* opens
 [History](#history).
 
+What an **app** began, such as [yajna](notebooks.md) teaching a lesson, or runs on a node of its own, is not among them: it is
+folded under *begun by yajna* at the end of the list, and in History under the same words after your projects. When
+such a session asks for something it comes up under *needs you* like any other.
+
 ### Filtering
 
 The line under the name says what the list shows and of how many machines, *all 6 sessions, 3 of 4
@@ -52,10 +56,10 @@ once when a prompt you sent is waiting on it.
 
 ## Starting a session
 
-The *new session* line over the tabs starts Claude Code on a node, headless.
+*new session*, over the tabs, starts Claude Code on a node, headless.
 It can be used when a connected node allows it: the node must run
 with at least one `--spawn-root` (see [A node](../setup/node.md#starting-sessions-from-the-app)).
-Tap the line, or draw it upwards, and a sheet rises from it: write what the session should do and
+Tap it, or draw it upwards, and a sheet rises from it: write what the session should do and
 touch *start it*. It starts on the machine and in the folder shown, those of the last one you started. A drag
 down, a tap beside the sheet or back closes it and keeps what you wrote. In it you choose:
 
@@ -126,14 +130,22 @@ Tap a session to open it. The conversation reads loosely like the terminal:
   start a turn, count as your last prompt, title a session in History or turn up in search.
 
 Opened, the steps hang from a line with a sign for what each did: a command, reading, an edit, a new file, a
-search, the web, an agent, a list of things to do, or another tool.
+search, the web, an agent, a list of things to do, or another tool. Steps of one kind that follow each other are one
+line, *queue.rs ×2, job.rs +100 −6* or *git log, cargo test 2 commands*, which opens to them; what failed, what still
+runs and an agent always stand alone.
 
 Over each turn stands a line with how many **steps** it took and how many failed. It stays at the top while
 you read that turn, with your prompt on it once that has scrolled away: a tap on the prompt's words goes
-back to it, one on the rest shows the steps in a list, with what Claude said between
-them: *edits*, *failed* and *agents* sift them, and *failure before* and *next failure* go from one to the
-next and open it. (*To try: the steps' line scrolls*, in the settings under *agents*, leaves each line at its
-place in the conversation instead.) On an unfolded phone what you choose from a list, a machine, a notebook or an earlier session, stands at the
+back to it, one on the rest opens the **steps** of the whole conversation at that turn.
+
+They are the conversation as what was done, turn by turn: your prompt at the head of each, its steps, and between
+them what Claude said on one line, which a tap shows whole, as it does the prompt. Going up brings in what is older;
+the top says how far back it knows of any (*since 14:05*, or *of the whole talk*). *edits*, *failed* and *agents*
+sift them, *failure before* and *next failure* go from one to the next and open it, and the line at the top searches:
+files, commands, what was changed, what came back and what was said, every word of it, through the whole conversation
+as it is fetched.
+
+On an unfolded phone what you choose from a list, a machine, a notebook or an earlier session, stands at the
 right of that list; *hide list* gives it the whole width. A session chosen from the home screen has the whole width, the conversation at the left
 and its steps at the right, and a stretch of steps you tap in the conversation is gone to there. *hide
 steps* gives the conversation the whole width, and *split* puts the session beside another
@@ -327,7 +339,7 @@ from the hub for good: its conversation goes, and its machine cannot send it bac
 Code's own transcript on that machine stays, so `claude --resume` still works there. A
 running session has to be ended first. Tap a row to read the whole conversation.
 
-*search every session*, over the tabs here and under *more*, searches them all: what you typed, what Claude replied, and
+*search every session*, over the tabs here, searches them all: what you typed, what Claude replied, and
 session titles and folders (not tool output). Every word must match; the last may be the
 start of one, so results come as you type. Sessions come best match first, a match in a
 title counting most and older sessions lower, each with the words around its match. Tap

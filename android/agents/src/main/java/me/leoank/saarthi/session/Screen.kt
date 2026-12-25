@@ -37,6 +37,7 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
+import uniffi.saarthi_core.NodeInfo
 import uniffi.saarthi_core.SessionInfo
 import uniffi.saarthi_core.typedAnswer
 
@@ -124,8 +125,8 @@ fun SessionScreen(
 
     val reading = remember(v) { Reading() }
     val place = remember(v) { StepsPlace() }
-    // The turn whose steps are in the sheet, and its prompt.
-    var sheet by remember(v) { mutableStateOf<Pair<ULong, String>?>(null) }
+    // The turn at which the sheet with the steps began.
+    var sheet by remember(v) { mutableStateOf<ULong?>(null) }
     val beside = wide && model.stepsBeside
     val turn = reading.turn
 
@@ -145,21 +146,21 @@ fun SessionScreen(
                 },
                 node, others = model.conn.pending.map { it.nodeId to it.sessionId }.distinct().count { it != nodeId to sessionId }, off = ended || model.conn.node(nodeId)?.connected != true, back = back, more = { menu = true }, tight = tight,
                 // Asked for quietly, and not while something waits on the person.
-                project = if (model.projects.of(s).isEmpty() && waiting.isEmpty()) ({ askProject = true }) else null,
+                project = if (model.projects.of(s).isEmpty() && model.conn.appOf(s).isEmpty() && waiting.isEmpty()) ({ askProject = true }) else null,
                 // What changes how one goes on is said without being asked for.
                 full = contextFull(model, s)?.takeIf { it >= FULL_CONTEXT && !ended }, about = { model.loadAbout(s); showUsage = true },
             )
-            Box(Modifier.weight(1f).padding(bottom = LEDGE)) {
+            Box(Modifier.weight(1f)) {
                 // *Edit* puts a prompt back on the line, and asks before it takes the place of something.
                 Conversation(
                     model, v, s, Modifier, edit = { if (text.isBlank() || text == it) write(it) else instead = it },
-                    reading = reading, beside = if (beside) ({ place.asked = it }) else null, stays = !model.lineScrolls,
-                    steps = if (beside) null else ({ start, prompt -> if (wide) model.showStepsBeside(true) else sheet = start to prompt }),
+                    reading = reading, beside = if (beside) ({ place.asked = it }) else null,
+                    steps = if (beside) null else ({ start -> if (wide) model.showStepsBeside(true) else sheet = start }),
                     find = find, findAt = findAt, found = { n -> findCount = n; if ((findAt ?: 0) >= n) findAt = null },
                 )
                 Notices(snackbar, Modifier.align(Alignment.TopCenter))
             }
-            if (!ended) CompositionLocalProvider(LocalGround provides WALLED) { Column(Modifier.within(if (low()) 1f else 0.75f).rises().walls(edgeOf(waiting.isNotEmpty() || open.isNotEmpty()))) {
+            if (!ended) Column(Modifier.within(if (low()) 1f else 0.75f).rises().rim(asks = waiting.isNotEmpty() || open.isNotEmpty())) {
                 // What waits on the person stands over the line, not in the scroll, in the height that is left.
                 val settling = remember { Settling(SystemClock::uptimeMillis) }
                 settling.show(waiting.map { it.id } + asking?.id.orEmpty())
@@ -205,7 +206,7 @@ fun SessionScreen(
                     },
                     stop = { confirmStop = true },
                 )
-            } } else if (model.resumable(s)) Column(Modifier.walls(edgeOf(false))) {
+            } else if (model.resumable(s)) Column(Modifier.rim(asks = false)) {
                 // Sending resumes the session in place with the text as its next turn.
                 PromptBar(
                     text, ::write,
@@ -214,6 +215,7 @@ fun SessionScreen(
                     waiting = false,
                     resuming = true,
                     outgoing = resuming,
+                    mode = modeOf(s),
                     send = {
                         val said = text
                         resuming = true
@@ -225,10 +227,10 @@ fun SessionScreen(
         } } }
         if (beside) {
             Box(Modifier.width(1.dp).fillMaxHeight().background(paint.rule))
-            Box(Modifier.weight(1f)) { Half { if (turn != null) StepsList(v, turn, reading.prompt, s.busy && !ended, place, Modifier.fillMaxSize()) } }
+            Box(Modifier.weight(1f)) { Half { if (turn != null) StepsList(model, v, turn, s.busy && !ended, place, Modifier.fillMaxSize()) } }
         }
         }
-        sheet?.let { (of, prompt) -> Sheet({ sheet = null }) { StepsList(v, of, prompt, s.busy && !ended && of == turn, place, Modifier.fillMaxHeight(0.84f)) { sheet = null } } }
+        sheet?.let { of -> Sheet({ sheet = null }) { StepsList(model, v, of, s.busy && !ended, place, Modifier.fillMaxHeight(0.92f)) { sheet = null } } }
     }
 
     if (menu) Sheet({ menu = false }) {
@@ -255,7 +257,7 @@ fun SessionScreen(
             Hairline()
             if (s.caps.interrupt && !ended && s.busy) Act("interrupt", "asks first", icon = "stop", onClick = then { confirmStop = true })
             // Onto a machine, this or another, in a directory there (ADR-0087).
-            if (s.caps.fork && model.conn.nodes.any { it.connected && it.spawnRoots.isNotEmpty() }) Act("fork", "here, or to a machine", icon = "fork", onClick = then { forking = true })
+            if (s.caps.fork && model.conn.nodes.any { it.takes(s) }) Act("fork", "here, or to a machine", icon = "fork", onClick = then { forking = true })
             if (ended && model.resumable(s)) Act("resume", "in place", icon = "prompt", onClick = then { model.resume(s, "", forked = openSession) })
             Hairline()
             if (!ended) Act("end the session", "asks first", icon = "close", bad = true, onClick = then { confirmKill = true })
@@ -289,7 +291,7 @@ fun SessionScreen(
     }
 
     if (forking) {
-        val spawnable = model.conn.nodes.filter { it.connected && it.spawnRoots.isNotEmpty() }
+        val spawnable = model.conn.nodes.filter { it.takes(s) }
         if (spawnable.isEmpty()) forking = false
         else ForkSheet(model, s, spawnable, dismiss = { forking = false }) { c ->
             val project = c.projectOr(s)
@@ -339,6 +341,9 @@ fun SessionScreen(
         keep = "keep it", go = "end it", dismiss = { confirmKill = false },
     ) { confirmKill = false; model.kill(s); back() }
 }
+
+/** Whether a session's copy can go there: to a machine, or to the app's own node it is on. */
+private fun NodeInfo.takes(s: SessionInfo) = connected && spawnRoots.isNotEmpty() && (app.isEmpty() || id == s.nodeId)
 
 /** At most a [part] of the height that is left: what was said before a request stays in sight over it. */
 private fun Modifier.within(part: Float) = layout { m, c ->

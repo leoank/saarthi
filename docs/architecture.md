@@ -655,8 +655,8 @@ the app and the TUI:
 - `rows.rs`: the items, put together by their ids, and the rows to draw. A call and its result are one
   item; one of which only the later part is known is not shown until the call comes, with an older page
   or behind its hook. A turn folds under a summary
-  or, for the app, the steps between two things Claude said fold under a count; a turn's steps can also be
-  asked for as a list. An event that comes again replaces what it said.
+  or, for the app, the steps between two things Claude said fold under a count, like ones that
+  follow each other as one row; the whole talk can also be asked for as its steps, sifted and searched. An event that comes again replaces what it said.
   Rows are asked for by range, as passing the whole list to Kotlin costs about 150 ms at 5,000
   items ([[EXP-20261209-gmkec8]]).
 - `opened.rs`: a session a client has open: its stream, older pages, prompts sent and not yet back in

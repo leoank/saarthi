@@ -77,10 +77,11 @@ fun FilterSheet(model: AgentsModel, withRepo: Boolean, dismiss: () -> Unit) = Sh
             if (conn.nodes.size > 1 || f.nodeId.isNotEmpty()) {
                 Part("machine")
                 choice("any machine", f.nodeId.isEmpty(), f.copy(nodeId = ""))
-                // The person's machines, then the nodes embedded in apps (phase PHS-20261126-f3e51h item 16).
-                for (n in conn.nodes.sortedBy { it.name }.sortedBy { it.app.isNotEmpty() }) {
-                    choice(n.name, f.nodeId == n.id, f.copy(nodeId = n.id), if (n.app.isEmpty()) "" else "in ${n.app.removePrefix("client:")}", n.name to SealKind.Machine, off = !n.connected)
-                }
+                val (apps, machines) = conn.nodes.sortedBy { it.name }.partition { it.app.isNotEmpty() }
+                for (n in machines) choice(n.name, f.nodeId == n.id, f.copy(nodeId = n.id), "", n.name to SealKind.Machine, off = !n.connected)
+                // A node that lives in an app is no machine (phase PHS-20261126-f3e51h item 16).
+                if (apps.isNotEmpty()) Part("app")
+                for (n in apps) choice(n.appName, f.nodeId == n.id, f.copy(nodeId = n.id), n.name, n.name to SealKind.Machine, off = !n.connected)
             }
             val repos = if (!withRepo) emptyList() else known.map { it.repo() }.filter { it.isNotBlank() }.groupingBy { it }.eachCount().entries.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key }).map { it.key }
             if (repos.size > 1 || withRepo && f.repo.isNotEmpty()) {

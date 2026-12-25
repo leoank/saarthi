@@ -45,7 +45,7 @@ class NewProject(val model: YajnaModel, val spawned: (nodeId: String, sessionId:
         val lab = here?.let { (node, url) -> labs.firstOrNull { it.nodeId == node && it.url == url } } ?: labs.firstOrNull { it.key() == book } ?: labs.firstOrNull()
         return Deed(
             "project", Pane.NewProject, "Begin a project", deep = if (here != null) 1 else 0, enabled = lab != null,
-            note = { if (!LocalNarrow.current) Words(lab?.namespace ?: "no lab yet", color = paint.textDim) },
+            why = "no lab yet",
         ) { r -> if (lab != null) Form(labs, lab, r) }
     }
 

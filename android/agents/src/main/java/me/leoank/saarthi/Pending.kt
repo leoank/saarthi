@@ -64,8 +64,7 @@ fun PendingCard(
     val tight = bounded && tight()
     val act = { what: () -> Unit -> if (!taken && settling.ready()) what() }
     Column(modifier.alpha(if (taken) 0.45f else 1f).then(if (taken) Modifier.semantics { disabled() } else Modifier)) {
-        if (tight) Shoulders(if (question) Pane.Asks else Pane.NeedsYou)
-        else if (headline) Headline(if (question) Pane.Asks else Pane.NeedsYou, Modifier.padding(top = if (edge) 0.dp else 16.dp), note = if (taken) "taken" else shortAge(p.createdMs), count = false, edge = edge)
+        if (!tight && headline) Headline(if (question) Pane.Asks else Pane.NeedsYou, Modifier.padding(top = if (edge) 0.dp else 16.dp), note = if (taken) "taken" else shortAge(p.createdMs), count = false, edge = edge)
         if (!where.isNullOrEmpty()) Lines { Line(Modifier.step(20.dp)) { Words("$where, ${if (taken) "taken" else shortAge(p.createdMs)}", color = paint.textDim) } }
         if (question) QuestionForm(p.questions, model.reply(p.id), bounded, niche && !tight, own = !prompt, act) { model.answer(p, it) }
         else PermissionForm(p, model.reply(p.id), bounded, niche && !tight, act, allow = { model.allow(p) }, deny = { model.deny(p, it) })
@@ -83,7 +82,7 @@ fun OpenQuestionCard(model: AgentsModel, s: SessionInfo, questions: List<Questio
     val settling = remember { Settling(SystemClock::uptimeMillis) }
     settling.show(questions.map { it.question })
     Column(modifier) {
-        if (tight()) Shoulders(Pane.Asks) else Headline(Pane.Asks, edge = true, note = if (LocalNarrow.current) "terminal" else "at its terminal")
+        if (!tight()) Headline(Pane.Asks, edge = true, note = if (LocalNarrow.current) "terminal" else "at its terminal")
         if (s.caps.dialogs) QuestionForm(questions, model.reply("${s.nodeId}/${s.id}/${questions.hashCode()}"), bounded = true, niche = true, own = true, act = { if (settling.ready()) it() }) { model.answerQuestion(s, it) }
         else Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
             questions.forEachIndexed { i, q -> Asked(q.question, first = i == 0, niche = i == 0) }
@@ -96,7 +95,7 @@ fun OpenQuestionCard(model: AgentsModel, s: SessionInfo, questions: List<Questio
  *  it is about, and whether [several] answers may be chosen. */
 @Composable
 private fun Asked(text: String, first: Boolean, niche: Boolean, about: String = "", several: Boolean = false) = Lines(foot = if (tight()) 5.dp else 19.dp) {
-    Row(Modifier.step(if (first && !tight()) 35.dp else 21.dp).padding(end = Guide.Right - Guide.Bearing), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.step(if (first && !tight()) (if (niche) 46.dp else 35.dp) else 21.dp).padding(end = Guide.Right - Guide.Bearing), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.width((if (niche) Guide.BroadText else Guide.Text) - Guide.Bearing).centredOn(if (niche) Guide.Broad else Guide.Sign)) { if (niche) Niche() else if (first) SignMark(Sign.NeedsYou) }
         Column(Modifier.weight(1f)) {
             val over = listOf(about.trim().lowercase(), if (several) "pick several" else "").filter { it.isNotEmpty() }.joinToString(", ")

@@ -24,6 +24,8 @@ pub enum RowKind {
     /// With [`ConversationView::set_stretches`]: the line a stretch of steps folds under, between
     /// one thing Claude said and the next.
     Steps,
+    /// In an opened stretch: steps of one kind that follow each other, as one line that opens to them.
+    Like,
 }
 
 /// Where a row stands among the steps of an opened stretch.
@@ -46,16 +48,51 @@ pub struct StepCount {
     pub agents: u32,
 }
 
-/// A step of a turn, or what was said between steps, for a list of them; its item is asked for with
-/// [`ConversationView::item`] as it is shown.
+/// A step, for a list of them; its item is asked for with [`ConversationView::item`] as it is shown.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct Step {
     pub seq: u64,
-    /// What was said, its first line; nothing for a step.
-    pub said: Option<String>,
+    /// Its item's id.
+    pub key: String,
     pub kind: ToolKind,
     pub failed: bool,
     pub item: u32,
+}
+
+/// A line of the list of a whole conversation's steps.
+#[derive(Debug, Clone, Copy, PartialEq, uniffi::Enum)]
+pub enum ListedKind {
+    /// A turn begins, with the prompt that began it if that is loaded.
+    Turn,
+    /// What was said: by Claude, by an agent, by the person meanwhile, or asked of them.
+    Said,
+    /// A step, or several of one kind that follow each other.
+    Steps,
+}
+
+/// What the list is sifted by.
+#[derive(Debug, Clone, Copy, PartialEq, uniffi::Enum)]
+pub enum Sift {
+    All,
+    Edits,
+    Failed,
+    Agents,
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct Listed {
+    pub kind: ListedKind,
+    /// The list key, the same for the same line as others come and go around it.
+    pub key: String,
+    /// The seq its turn starts at.
+    pub turn: u64,
+    /// The first line of what was said, or of the prompt.
+    pub said: String,
+    /// The item that was said; for a turn its first.
+    pub item: u32,
+    pub time_ms: i64,
+    /// The steps, one or more; for something Claude asked, the call.
+    pub steps: Vec<Step>,
 }
 
 /// What a turn did, for its header: "Worked for 2m 36s · 2 edits · 3 reads", failures apart.
@@ -76,7 +113,7 @@ pub struct TurnSummary {
 pub struct Row {
     pub kind: RowKind,
     /// The list key, the same for the same row as rows come and go around it: an item's id,
-    /// `from-<start>` for a header, or `steps-<its first item's>` for a stretch.
+    /// `from-<its first item's>` for a header, `steps-…` for a stretch and `like-…` for like steps.
     pub key: String,
     /// The item shown; for a header, its turn's first, and for a stretch, the stretch's.
     pub item: Item,
@@ -90,6 +127,8 @@ pub struct Row {
     pub steps: Option<StepCount>,
     /// Where it stands in an opened stretch, for the line that is drawn down one.
     pub thread: Thread,
+    /// The steps that stand as this one line, with [`RowKind::Like`].
+    pub like: Vec<Step>,
     /// A time to caption the row with: the first row, and a row long after the one before.
     pub caption_ms: Option<i64>,
 }
@@ -258,6 +297,39 @@ fn stretches(items: &[Item], body: &[usize]) -> Vec<(bool, Vec<usize>)> {
     out
 }
 
+/// Items that stand as one line: steps that are over, went well and are of one kind, with the thinking between them. An
+/// agent, a failure and what still runs stand alone, as everything else does.
+fn alike(items: &[Item], run: &[usize]) -> Vec<Vec<usize>> {
+    let fits = |i: usize| {
+        let item = &items[i];
+        let well = is_step(item) && item.kind != ToolKind::Agent && item.result.as_ref().is_some_and(|r| !r.error);
+        well.then_some(match item.kind {
+            ToolKind::Write => (ToolKind::Edit, ""),
+            // Of a tool that is of no kind only itself is like it.
+            ToolKind::Other => (ToolKind::Other, item.tool.as_str()),
+            kind => (kind, ""),
+        })
+    };
+    let mut out: Vec<Vec<usize>> = Vec::new();
+    let mut at = 0;
+    while at < run.len() {
+        let (mut last, mut next) = (at, at + 1);
+        if let Some(like) = fits(run[at]) {
+            while next < run.len() {
+                if fits(run[next]) == Some(like) {
+                    last = next;
+                } else if items[run[next]].role != Role::Thinking {
+                    break;
+                }
+                next += 1;
+            }
+        }
+        out.push(run[at..=last].to_vec());
+        at = last + 1;
+    }
+    out
+}
+
 /// A row by the place of its item, before it is copied out.
 struct Placed {
     kind: RowKind,
@@ -267,6 +339,7 @@ struct Placed {
     caption_ms: Option<i64>,
     steps: Option<StepCount>,
     thread: Thread,
+    like: Vec<usize>,
 }
 
 struct State {
@@ -280,6 +353,8 @@ struct State {
     /// or always with `open_all`.
     open: HashMap<u64, bool>,
     open_all: bool,
+    /// Lines of like steps the person opened, by the first one's id.
+    open_like: HashSet<String>,
     /// Steps fold by stretches, and turns do not.
     stretches: bool,
     turns: Vec<Turn>,
@@ -344,6 +419,11 @@ impl State {
         self.turns.iter().find(|t| self.items[t.first()].seq == start)
     }
 
+    fn step(&self, i: usize) -> Step {
+        let item = &self.items[i];
+        Step { seq: item.seq, key: item.id.clone(), kind: item.kind, failed: failed(item), item: i as u32 }
+    }
+
     fn rebuild(&mut self) {
         self.turns = turns(&self.items);
         let items = &self.items;
@@ -360,11 +440,12 @@ impl State {
                 _ => None,
             };
             let (steps, thread) = (None, Thread::Out);
-            rows.push(Placed { kind: RowKind::Shown, item, turn, open: false, caption_ms, steps, thread });
+            let like = Vec::new();
+            rows.push(Placed { kind: RowKind::Shown, item, turn, open: false, caption_ms, steps, thread, like });
         };
         let line = |kind, item, turn, open, steps| {
             let (caption_ms, thread) = (None, Thread::Out);
-            Placed { kind, item, turn, open, caption_ms, steps, thread }
+            Placed { kind, item, turn, open, caption_ms, steps, thread, like: Vec::new() }
         };
         for (k, t) in self.turns.iter().enumerate() {
             if self.stretches {
@@ -380,10 +461,22 @@ impl State {
                         rows.push(line(RowKind::Steps, run[0], k, open, Some(count_steps(items, &run))));
                     }
                     // Folded, its notices stay in view.
-                    for i in run.iter().filter(|i| open || items[**i].role == Role::System) {
-                        shown(&mut rows, *i, k);
-                        if folds && open {
-                            rows.last_mut().expect("just shown").thread = Thread::On;
+                    if !open {
+                        let notices = run.iter().filter(|i| items[**i].role == Role::System);
+                        notices.for_each(|i| shown(&mut rows, *i, k));
+                    } else {
+                        for group in alike(items, &run) {
+                            let from = rows.len();
+                            let like = group.len() > 1;
+                            let opened = !like || self.open_like.contains(&items[group[0]].id);
+                            if like {
+                                rows.push(line(RowKind::Like, group[0], k, opened, None));
+                                rows[from].like = group.iter().filter(|i| is_step(&items[**i])).copied().collect();
+                            }
+                            group.iter().filter(|_| opened).for_each(|i| shown(&mut rows, *i, k));
+                            for r in rows[from..].iter_mut().filter(|_| folds) {
+                                r.thread = Thread::On;
+                            }
                         }
                     }
                     if folds && open {
@@ -420,8 +513,9 @@ impl State {
         Row {
             kind: p.kind,
             key: match p.kind {
-                RowKind::Header => format!("from-{turn_start}"),
+                RowKind::Header => format!("from-{}", item.id),
                 RowKind::Steps => format!("steps-{}", item.id),
+                RowKind::Like => format!("like-{}", item.id),
                 RowKind::Shown => item.id.clone(),
             },
             item,
@@ -430,6 +524,7 @@ impl State {
             summary: (p.kind == RowKind::Header).then(|| turn.summary(&self.items)),
             steps: p.steps.clone(),
             thread: p.thread,
+            like: p.like.iter().map(|i| self.step(*i)).collect(),
             caption_ms: p.caption_ms,
         }
     }
@@ -475,6 +570,7 @@ impl ConversationView {
             last_seq: 0,
             open: HashMap::new(),
             open_all,
+            open_like: HashSet::new(),
             stretches: false,
             turns: Vec::new(),
             rows: Vec::new(),
@@ -515,21 +611,105 @@ impl ConversationView {
         self.change(|s| s.stretches = stretches)
     }
 
-    /// The steps of the turn that starts at `turn_start`, with what was said between them.
-    pub fn steps(&self, turn_start: u64) -> Vec<Step> {
+    /// Opens or closes a line of like steps, by its first one's key.
+    pub fn set_like_open(&self, first: String, open: bool) -> u32 {
+        self.change(|s| {
+            if open {
+                s.open_like.insert(first);
+            } else {
+                s.open_like.remove(&first);
+            }
+        })
+    }
+
+    /// Opens what the item at `index` is folded in.
+    pub fn reveal(&self, index: u32) -> u32 {
+        let i = index as usize;
+        self.change(|s| {
+            let (mut opens, mut like) = (None, None);
+            for t in s.turns.iter().filter(|t| t.body.contains(&i)) {
+                if !s.stretches {
+                    opens = Some(s.items[t.first()].seq);
+                }
+                for (_, run) in stretches(&s.items, &t.body).iter().filter(|(_, run)| s.stretches && run.contains(&i)) {
+                    opens = Some(s.items[run[0]].seq);
+                    let group = alike(&s.items, run).into_iter().find(|g| g.len() > 1 && g.contains(&i));
+                    like = group.map(|g| s.items[g[0]].id.clone());
+                }
+            }
+            s.open.extend(opens.map(|o| (o, true)));
+            s.open_like.extend(like);
+        })
+    }
+
+    /// The whole conversation as its steps, turn by turn, with what was said between them: those `sift` keeps, and
+    /// that have every word of `query` in what was asked, done or came back. Like steps that follow each other are one
+    /// line, but where they are searched for. A turn has a line only if something of it does.
+    pub fn listed(&self, sift: Sift, query: String) -> Vec<Listed> {
         let s = self.0.lock().unwrap();
-        let step = |i: &usize| {
-            let item = &s.items[*i];
-            let talk = item.role == Role::Assistant && item.parent.is_empty();
-            (talk || is_step(item)).then(|| Step {
-                seq: item.seq,
-                said: talk.then(|| item.text.trim().lines().next().unwrap_or_default().to_string()),
-                kind: item.kind,
-                failed: failed(item),
-                item: *i as u32,
-            })
+        let words: Vec<String> = query.to_lowercase().split_whitespace().map(str::to_string).collect();
+        let has = |i: usize| {
+            let item = &s.items[i];
+            let result = item.result.as_ref();
+            let parts =
+                [Some(&item.text), item.detail.as_ref(), result.map(|r| &r.text), result.and_then(|r| r.diff.as_ref())];
+            let all: String = parts.into_iter().flatten().map(|p| p.to_lowercase() + " ").collect();
+            words.iter().all(|w| all.contains(w))
         };
-        s.turn(turn_start).map_or_else(Vec::new, |t| t.body.iter().filter_map(step).collect())
+        // Every call of the session's own, a question too, and all that is said.
+        let of_talk = |i: usize| {
+            let item = &s.items[i];
+            let talk = matches!(item.role, Role::Tool | Role::Assistant | Role::Message | Role::User);
+            talk && item.parent.is_empty() && !item.unnamed()
+        };
+        let keeps = |i: usize| {
+            let item = &s.items[i];
+            (match sift {
+                Sift::All => of_talk(i),
+                Sift::Edits => is_step(item) && item.kind.edits(),
+                Sift::Failed => is_step(item) && failed(item),
+                Sift::Agents => is_step(item) && item.kind == ToolKind::Agent,
+            }) && (words.is_empty() || has(i))
+        };
+        let mut out = Vec::new();
+        for t in &s.turns {
+            let first = t.first();
+            let all: Vec<usize> = t.body.iter().copied().filter(|i| of_talk(*i)).collect();
+            // Alike as they follow each other in the talk, and only then sifted.
+            let groups = if words.is_empty() { alike(&s.items, &all) } else { all.iter().map(|i| vec![*i]).collect() };
+            let kept: Vec<Vec<usize>> = groups.into_iter().filter(|g| keeps(g[0])).collect();
+            let asked = t.prompt.is_some_and(|p| sift == Sift::All && (words.is_empty() || has(p)));
+            if kept.is_empty() && !asked {
+                continue;
+            }
+            let line = |kind, key: String, item: usize, steps, said| Listed {
+                kind,
+                key,
+                turn: s.items[first].seq,
+                said,
+                item: item as u32,
+                time_ms: s.items[item].time_ms,
+                steps,
+            };
+            let prompt = t.prompt.map(|p| first_line(&s.items[p].text)).unwrap_or_default();
+            out.push(line(ListedKind::Turn, format!("turn-{}", s.items[first].id), first, Vec::new(), prompt));
+            for g in kept {
+                let item = &s.items[g[0]];
+                let calls = if item.role == Role::Tool { g.iter().map(|i| s.step(*i)).collect() } else { Vec::new() };
+                let (kind, said) = match is_step(item) {
+                    true => (ListedKind::Steps, String::new()),
+                    false => (ListedKind::Said, first_line(&item.text)),
+                };
+                out.push(line(kind, item.id.clone(), g[0], calls, said));
+            }
+        }
+        out
+    }
+
+    /// How many steps there are in all that is loaded.
+    pub fn count_all(&self) -> StepCount {
+        let s = self.0.lock().unwrap();
+        count_steps(&s.items, &(0..s.items.len()).collect::<Vec<_>>())
     }
 
     /// How many steps that turn took.
@@ -597,7 +777,7 @@ impl ConversationView {
         heads
             .map(|(i, r)| {
                 let t = &s.turns[r.turn];
-                let key = format!("from-{}", s.items[t.first()].seq);
+                let key = format!("from-{}", s.items[t.first()].id);
                 let prompt = t.prompt.filter(|p| s.items[*p].is_prompt());
                 TurnAt { row: i as u32, key, prompt: prompt.map(|p| s.items[p].text.clone()) }
             })
@@ -655,6 +835,11 @@ impl ConversationView {
         let s = self.0.lock().unwrap();
         s.rows.iter().position(|r| r.kind == RowKind::Shown && r.item == index as usize).map(|p| p as u32)
     }
+}
+
+/// The first line of what was said that says something, and no more of it than a line holds.
+fn first_line(text: &str) -> String {
+    text.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or_default().chars().take(200).collect()
 }
 
 impl ConversationView {
@@ -849,36 +1034,119 @@ mod tests {
         let seqs = |v: &ConversationView| v.rows(0, 99).iter().map(|r| r.item.seq).collect::<Vec<_>>();
         assert_eq!(seqs(&v), [1, 1, 2, 6]);
         assert_eq!(v.count_steps(1).steps, 1);
-        assert_eq!(v.steps(1).iter().map(|s| s.seq).collect::<Vec<_>>(), [2, 6]);
+        assert_eq!(
+            v.listed(Sift::All, String::new()).iter().map(|l| l.key.as_str()).collect::<Vec<_>>(),
+            ["turn-1", "call2", "6"]
+        );
         v.set_open(2, true);
         assert_eq!(seqs(&v), [1, 1, 2, 2, 3, 4, 5, 6]);
     }
 
     #[test]
-    fn a_turns_steps_are_listed_with_what_was_said_between_them() {
+    fn what_a_session_does_now_is_the_call_that_is_still_open() {
         let v = ConversationView::new(false);
         assert!(!v.has_steps());
         v.push(session());
         assert!(v.has_steps());
-        let steps = v.steps(1);
-        assert_eq!(
-            steps.iter().map(|s| (s.seq, s.kind, s.failed, s.said.as_deref())).collect::<Vec<_>>(),
-            [
-                (3, ToolKind::Edit, false, None),
-                (6, ToolKind::Shell, true, None),
-                (8, ToolKind::Other, false, Some("text 8")),
-                (9, ToolKind::Other, false, Some("text 9")),
-            ]
-        );
-        assert_eq!(v.item(steps[1].item).unwrap().result.unwrap().text, "result 6");
-        assert_eq!(v.steps(11)[0].kind, ToolKind::Read);
         assert_eq!(v.doing(), None);
         v.push(vec![call(14, ToolKind::Shell)]);
         assert_eq!(v.doing().unwrap().seq, 14);
         v.push(vec![Item { within: true, ..item(15, Role::Message) }]);
         assert_eq!(v.doing().unwrap().seq, 14);
-        assert!(v.steps(99).is_empty());
         assert_eq!(v.count_steps(99).steps, 0);
+    }
+
+    /// A turn with like steps: two reads with a thought between, two edits of which one failed, and a question.
+    fn working() -> Vec<Item> {
+        use Role::*;
+        vec![
+            item(1, User),
+            call(2, ToolKind::Read),
+            result(3, 2, false),
+            item(4, Thinking),
+            call(5, ToolKind::Read),
+            result(6, 5, false),
+            item(7, Thinking),
+            call(8, ToolKind::Edit),
+            result(9, 8, false),
+            call(10, ToolKind::Write),
+            result(11, 10, true),
+            call(12, ToolKind::Ask),
+            result(13, 12, false),
+            item(14, Assistant),
+            item(20, User),
+            call(21, ToolKind::Edit),
+            result(22, 21, false),
+            call(23, ToolKind::Write),
+            result(24, 23, false),
+            call(25, ToolKind::Shell),
+        ]
+    }
+
+    #[test]
+    fn like_steps_that_follow_each_other_are_one_line_and_a_failure_stands_alone() {
+        use RowKind::*;
+        let v = ConversationView::new(true);
+        v.set_stretches(true);
+        v.push(working());
+        let of = |from, n| v.rows(from, n).iter().map(|r| (r.kind, r.item.seq, r.like.len())).collect::<Vec<_>>();
+        assert_eq!(
+            of(2, 6),
+            [(Steps, 2, 0), (Like, 2, 2), (Shown, 7, 0), (Shown, 8, 0), (Shown, 10, 0), (Shown, 12, 0)]
+        );
+        assert_eq!(v.rows(3, 4).iter().map(|r| r.thread).collect::<Vec<_>>(), {
+            use Thread::*;
+            [On, On, On, End]
+        });
+        // opened, they are there with the thought between them, and are still one line over them
+        v.set_like_open("call2".into(), true);
+        assert_eq!(of(3, 4), [(Like, 2, 2), (Shown, 2, 0), (Shown, 4, 0), (Shown, 5, 0)]);
+        v.set_like_open("call2".into(), false);
+        // the one that still runs is like no other
+        assert_eq!(of(11, 3), [(Steps, 21, 0), (Like, 21, 2), (Shown, 25, 0)]);
+        // what is found opens all it is folded in
+        v.set_open_all(false);
+        let found = v.find("result 5".into()).remove(0);
+        assert_eq!(v.row_of(found.index), None);
+        v.reveal(found.index);
+        assert_eq!(v.rows(v.row_of(found.index).unwrap(), 1)[0].item.seq, 5);
+    }
+
+    #[test]
+    fn a_whole_conversation_is_listed_by_its_steps_and_searched() {
+        use ListedKind::*;
+        let v = ConversationView::new(false);
+        v.push(working());
+        let of = |sift, q: &str| {
+            let l = v.listed(sift, q.into());
+            l.iter().map(|l| (l.kind, l.steps.iter().map(|s| s.seq).collect::<Vec<_>>())).collect::<Vec<_>>()
+        };
+        assert_eq!(
+            of(Sift::All, ""),
+            [
+                (Turn, vec![]),
+                (Steps, vec![2, 5]),
+                (Steps, vec![8]),
+                (Steps, vec![10]),
+                (Said, vec![12]),
+                (Said, vec![]),
+                (Turn, vec![]),
+                (Steps, vec![21, 23]),
+                (Steps, vec![25]),
+            ]
+        );
+        assert_eq!(of(Sift::Failed, ""), [(Turn, vec![]), (Steps, vec![10])]);
+        assert_eq!(
+            of(Sift::Edits, ""),
+            [(Turn, vec![]), (Steps, vec![8]), (Steps, vec![10]), (Turn, vec![]), (Steps, vec![21, 23])]
+        );
+        // by what came back too, each alone, and the prompt that has the words with nothing under it
+        assert_eq!(of(Sift::All, "RESULT 23"), [(Turn, vec![]), (Steps, vec![23])]);
+        assert_eq!(of(Sift::All, "text 20"), [(Turn, vec![])]);
+        assert!(of(Sift::All, "nobody").is_empty());
+        let l = v.listed(Sift::All, String::new());
+        assert_eq!((l[0].said.as_str(), l[0].turn, l[6].turn, l[5].said.as_str()), ("text 1", 1, 20, "text 14"));
+        assert_eq!(v.count_all(), StepCount { steps: 7, edits: 4, failed: 1, agents: 0 });
     }
 
     /// An interrupt ends the turn as its own line does; a subagent's prompt begins none, and its last

@@ -316,6 +316,28 @@ Drawn for the hub by another agent, beside each other in all states.
 - **Our mistake:** the ways to the prompt before and to the end were lost when the strip went that had killed
   the edge. A way to move is not an ornament of the place it stood in.
 
+## On the phone: the sixth build in the hand
+
+- **The owner:** *"Feedback for the app: The main call to action in the "more section" should be search settings and
+  not search old session. I think we can remove the white boundary around the prompt box and replace it with how we
+  have in the home page around the main call to action there: the ornate border. And on the homepage, the prompt style
+  call to action is not really working there. It works on the web but not on the app. it reads more like a text field.
+  change it. The steps sheet now look nice. I'll go with variant C. But also, it doesn't show me all the steps in the
+  sessoin but only the last msg. I was thinking of the sheet as the "steps view" of the whole transcript. It can start
+  with the last msg. Maybe also add a search bar there? And also the msgs should be expandable in the sheet view as
+  well. Now in the machine tabs I can see "yajna-rogue-node" which is not a machine but an app. We need to show them
+  grouped separately. Same with the sessions launched by the apps. The permission icon is missing sometimes is some
+  dialogs, for example in the fork this session dialog and in a new session with no msgs. Rest of things looks good.
+  Good job."* And: *"badges looks good."* Of the terminal's two answers: *"For TUI: go with your picks."*
+- **Chosen:** steps in variant C, like ones together and a failure always alone. The line of a turn stays at the head
+  of the talk. The screens no round had drawn, and the badges, are good as they are.
+- **Turned down:** the line that folds round the prompt's pane; a word with a cursor as the act over the tabs.
+- **The act over the tabs**, three answers on all four tabs, folded and unfolded, drawn by the app
+  ([script](../../design/tools/area.py)): **A, the keystone**, a tile in the middle of the border with the act's sign and its words
+  under it; **B, the plate**, a full ground from margin to margin; **C, the seal**, a square at the right with the words before
+  it. A is in the seventh build. B is louder than what needs you; C pushes its words into a corner.
+- **New:** the steps of the whole conversation in one sheet, with a search, and what was said opens in it. What an app
+  runs, its node and its sessions, stands apart from the person's own.
 ## Round 8: the terminal
 
 [ART-20261225-cmdb7v](../../notes/artifacts/ART-20261225-cmdb7v-the-design-s-gallery-round-8-the-terminal.md)
@@ -333,8 +355,9 @@ Drawn for the hub by another agent, beside each other in all states.
 - **Thrown out before anybody saw it:** Hindi as tight as its word (कोष lost its last letter: another font, another width); the page's
   keys under a sheet's keys, twice the same; rules that broke where a word had been taken off; a table 200 cells wide with
   nothing between a title and its machine.
-- **Open:** whose ground; two lines or one; a step's output at once or when it is opened; an edge or a lit line. The page has our pick and our
-  doubt for each. We doubt the third most: B's talk is calmer.
+- **Asked with it:** whose ground; two lines or one; a step's output at once or when it is opened; an edge or a lit line, each with our
+  pick and our doubt.
+- **The owner:** *"For TUI: go with your picks."* So A, with the terminal's own ground, two lines, the output at once and the edge.
 - **Learned:** drawing the program itself, with a test that writes its cells, showed in an hour what a drawing of it had hidden:
   narrow windows, long titles, a sheet over a heading.
 

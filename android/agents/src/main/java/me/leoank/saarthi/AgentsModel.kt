@@ -189,16 +189,6 @@ class AgentsModel(val conn: Connection) {
     var stepsBeside by mutableStateOf(prefs.getBoolean("steps_beside", true))
         private set
 
-    /** To be tried beside the other (docs/design/history.md): the line over a turn scrolls with the talk
-     *  and does not stay at its head. */
-    var lineScrolls by mutableStateOf(prefs.getBoolean("turn_line_scrolls", false))
-        private set
-
-    fun letLineScroll(on: Boolean) {
-        lineScrolls = on
-        prefs.edit().putBoolean("turn_line_scrolls", on).apply()
-    }
-
     fun showStepsBeside(on: Boolean) {
         stepsBeside = on
         prefs.edit().putBoolean("steps_beside", on).apply()
@@ -214,6 +204,12 @@ class AgentsModel(val conn: Connection) {
         turnsOpened["${s.nodeId}/${s.id}/$turn"] = open
         opened(s.nodeId, s.id)?.let { v -> v.changed(v.view.setOpen(turn, open)) }
     }
+
+    /** Opens or folds a line of like steps, by its first one. */
+    fun openLike(v: OpenSession, first: String, open: Boolean) = v.changed(v.view.setLikeOpen(first, open))
+
+    /** Opens what an item is folded in. */
+    fun reveal(v: OpenSession, item: UInt) = v.changed(v.view.reveal(item))
 
     /** Unsent drafts by node and session, kept across screens and launches. */
     private val drafts: MutableMap<String, String> = runCatching {

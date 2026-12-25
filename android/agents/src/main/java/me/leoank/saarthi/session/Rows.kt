@@ -89,11 +89,11 @@ internal fun ConversationRow(item: Item, cwd: String, gap: Dp, thread: Thread = 
             Line(Modifier.step(gap)) { Words(item.text, color = p.bad, lines = MANY) }
             item.detail?.let { Line(Modifier.step(20.dp)) { Words(it, color = p.bad, lines = MANY) } }
         }
-        Role.TURN -> Lines { Line(Modifier.step(gap)) { Words(item.text, color = p.textDim, lines = MANY) } }
+        Role.TURN -> TurnEnd(item.text, gap)
     }
 }
 
-private fun messageLabel(m: Message?): String = when (m?.from) {
+internal fun messageLabel(m: Message?): String = when (m?.from) {
     Sender.AGENT -> if (m.report) "an agent's report" else "a message from an agent"
     Sender.PARENT -> "a message to an agent"
     else -> "a message from another session"
@@ -105,6 +105,21 @@ private fun Opening(label: String, gap: Dp, hang: Boolean = false, content: @Com
     val opened = LocalOpened.current
     Fold(open, if (open) "Fold it" else "Open it", gap, { open = !open; if (open) opened() }) { Words(label, color = paint.textDim) }
     if (open) Lines(hang = hang, content = content)
+}
+
+/** The time and the cost of a turn that is over; a tap adds the tokens. */
+@Composable
+private fun TurnEnd(text: String, gap: Dp) {
+    var whole by remember(text) { mutableStateOf(false) }
+    Lines(Modifier.press(if (whole) "Show less" else "Show its tokens too") { whole = !whole }) { Line(Modifier.step(gap)) { Words(if (whole) text else turnEnd(text), color = paint.textDim, lines = MANY) } }
+}
+
+/** "14.2 s · $0.004" of the core's "14.2 s · 2.0k in · 400 out · 1.0k cached · $0.004"; one whose time is not known says only what
+ *  it cost, or that it is done. */
+internal fun turnEnd(text: String): String {
+    val parts = text.split(" · ")
+    val cost = parts.last().takeIf { it.startsWith("$") }
+    return listOfNotNull(parts[0].takeIf { it != "Done" || cost == null }, cost.takeIf { parts.size > 1 }).joinToString(" · ")
 }
 
 /** Under a reply: its time, and *copy*, which asks how. */

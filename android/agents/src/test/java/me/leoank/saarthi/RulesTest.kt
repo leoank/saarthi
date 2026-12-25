@@ -101,4 +101,12 @@ class RulesTest {
         assertEquals(listOf(2, 4), failed)
         assertEquals("no 2", why?.message)
     }
+
+    @Test
+    fun `a turn's line says its time and its cost, and its cost alone while the time is not known`() {
+        assertEquals("14.2 s · $0.004", turnEnd("14.2 s · 2.0k in · 400 out · 1.0k cached · $0.004"))
+        assertEquals("$0.31", turnEnd("Done · 225.0k in · 1.1k out · $0.31"))
+        assertEquals("900 ms", turnEnd("900 ms · 500 in"))
+        assertEquals("Done", turnEnd("Done · 500 in"))
+    }
 }

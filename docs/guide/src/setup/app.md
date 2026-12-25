@@ -82,7 +82,9 @@ reaches a hub; adding a hub leaves it.
 
 ## Settings
 
-*settings*, under the *more* tab, has four parts, *general*, *agents*, *yajna* and *machines*. A word at the
+*settings*, under the *more* tab, has four parts, *general*, *agents*, *yajna* and *machines*. *search settings*, over the tabs
+there, finds one by its name, by what it does or by another word for it (*dark* finds the theme), switches it if it is on or off, and opens it if
+not. A word at the
 right says how a thing is set: a tap switches what is *on* or *off*, and the rest opens. In *general*:
 
 - **Hubs**: every hub you have added, with a leaf beside the one the app connects to and how that

@@ -47,6 +47,7 @@ fun HomeScreen(
     // from the person's machines and counted on its own.
     val machines = conn.nodes.filter { it.app.isEmpty() }
     var refreshing by remember { mutableStateOf(false) }
+    var appsOpen by rememberSaveable { mutableStateOf(false) }
     if (refreshing) {
         LaunchedEffect(Unit) {
             conn.pull()
@@ -64,8 +65,11 @@ fun HomeScreen(
             }
             // The one that has waited longest first.
             val asking = live.filter { model.pendingFor(it).isNotEmpty() }.sortedBy { s -> model.pendingFor(s).minOf { it.createdMs } }
-            val working = live.filter { sessionWorking(it) && it !in asking }.sortedByDescending { it.startedMs }
-            val ready = live.filter { !sessionWorking(it) && it !in asking }.sortedByDescending { it.startedMs }
+            // What an app runs is the app's: out of the way of the person's own, unless it asks for something.
+            val (ours, apps) = live.partition { conn.appOf(it).isEmpty() }
+            val working = ours.filter { sessionWorking(it) && it !in asking }.sortedByDescending { it.startedMs }
+            val ready = ours.filter { !sessionWorking(it) && it !in asking }.sortedByDescending { it.startedMs }
+            val theirs = apps.filter { it !in asking }.sortedByDescending { it.startedMs }.sortedByDescending(::sessionWorking)
             // Only a request whose session this phone does not know shows here in full.
             val orphans = waiting.filter { p -> live.none { it.id == p.sessionId && it.nodeId == p.nodeId } }
             val settling = remember { Settling(SystemClock::uptimeMillis) }
@@ -75,7 +79,7 @@ fun HomeScreen(
                     val near = conn.claudeTokens.filter { it.fiveHourPct != null }.maxByOrNull { it.fiveHourPct!! }
                     PageTop(near?.let { (it.fiveHourPct!! / 100).toFloat() }, near?.name.orEmpty(), openAccounts)
                 }
-                item(key = "shown") { Shown(model, live.size, machines, openSettings) }
+                item(key = "shown") { Shown(model, ours.size, machines, openSettings) }
                 if (asking.isNotEmpty() || orphans.isNotEmpty()) {
                     item(key = "waiting") { Section(Pane.NeedsYou, asking.size + orphans.size) }
                     items(asking, key = { "a" + it.nodeId + it.id }) { s ->
@@ -93,9 +97,22 @@ fun HomeScreen(
                         SessionRow(model, s, sign, s.startedMs, lastLine(s)) { openSession(s) }
                     }
                 }
-                if (live.isEmpty() && waiting.isEmpty()) item(key = "quiet") { if (conn.link == Link.Connected) Nobody(model) else Away(model) }
+                if (ours.isEmpty() && waiting.isEmpty()) item(key = "quiet") { if (conn.link == Link.Connected) Nobody(model) else Away(model) }
+                item(key = "line") { Hairline(Modifier.padding(top = 19.dp)) }
+                if (theirs.isNotEmpty()) {
+                    // The filter may have asked for just these.
+                    val open = appsOpen || ours.isEmpty() && model.filter.count() > 0
+                    item(key = "apps") {
+                        val working = theirs.count(::sessionWorking)
+                        Lines(Modifier.press(if (open) "Fold them" else "Show what apps run") { appsOpen = !open }, foot = 19.dp) {
+                            Line(Modifier.step(29.dp), sign = { GlyphSign(if (open) "down" else "next", paint.textDim) }, end = { Words("${theirs.size}" + if (working > 0) ", $working at work" else "", color = paint.textDim) }) {
+                                Words("begun by " + theirs.map(conn::appOf).distinct().sorted().joinToString(", "), color = paint.textSoft)
+                            }
+                        }
+                    }
+                    if (open) items(theirs, key = { "s" + it.nodeId + it.id }) { s -> SessionRow(model, s, if (sessionWorking(s)) Sign.Works else Sign.Ready, s.startedMs, lastLine(s)) { openSession(s) } }
+                }
                 item(key = "earlier") {
-                    Hairline(Modifier.padding(top = 19.dp))
                     Act("earlier sessions", "by project", icon = "find", onClick = openHistory)
                 }
             }
@@ -123,7 +140,7 @@ private fun Shown(model: AgentsModel, live: Int, machines: List<NodeInfo>, openS
     }
     Box {
         Lines(Modifier.press("Choose what is shown") { if (down) openSettings() else open = true }, foot = 13.dp) {
-            Line(Modifier.step(25.dp), sign = { GlyphSign("prompt", p.textDim) }, end = { Glyph(if (down) "next" else "down", p.textDim, Modifier.padding(end = Guide.Bearing).alpha(if (filtered) 0f else 1f).beside()) }) {
+            Line(Modifier.step(25.dp), sign = { GlyphSign("sift", p.textDim) }, end = { Glyph(if (down) "next" else "down", p.textDim, Modifier.padding(end = Guide.Bearing).alpha(if (filtered) 0f else 1f).beside()) }) {
                 Words(text, color = if (down) p.bad else if (filtered) p.text else p.textSoft, lines = 2)
             }
         }

@@ -407,7 +407,7 @@ internal fun modeIcon(mode: String): String = when (mode) {
     "auto" -> "auto"
     "bypassPermissions" -> "bypass"
     "default" -> "ask"
-    else -> "prompt"
+    else -> "unsaid"
 }
 
 /** Under the line: how freely it goes at the left, which model and how hard it thinks at the
@@ -420,11 +420,11 @@ internal fun Controls(mode: String, pickMode: (() -> Unit)?, modeChanged: Boolea
         Hairline()
         Row(Modifier.height(48.dp * grown).then(LocalFoot.current)) {
             Box(Modifier.fillMaxHeight().weight(1f).press(if (pickMode != null) "Change it" else null, enabled = pickMode != null) { pickMode?.invoke() }) {
-                if (mode.isNotEmpty()) {
-                    val c = if (modeChanged) p.text else p.textSoft
-                    Lines(Modifier.semantics(mergeDescendants = true) { contentDescription = "Permission mode: ${modeWord(mode)}" }) {
-                        ButtonLine(Modifier.step(27.dp), sign = { GlyphSign(modeIcon(mode), c) }, buttons = {}) { Words(modeWord(mode), color = c, strong = modeChanged) }
-                    }
+                // Its place is never empty: a session says its mode with its first prompt, not before.
+                val c = if (modeChanged) p.text else if (mode.isEmpty()) p.textDim else p.textSoft
+                val said = modeWord(mode).ifEmpty { "not known yet" }
+                Lines(Modifier.semantics(mergeDescendants = true) { contentDescription = "Permission mode: $said" }) {
+                    ButtonLine(Modifier.step(27.dp), sign = { GlyphSign(modeIcon(mode), c) }, buttons = {}) { Words(said, color = c, strong = modeChanged) }
                 }
             }
             val level = EFFORTS.indexOf(model?.effort)

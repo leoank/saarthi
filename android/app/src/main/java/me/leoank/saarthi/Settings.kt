@@ -18,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,18 +55,21 @@ fun SettingsScreen(
     /** Usage and time by project, account, model or machine (ADR-0088). */
     openStats: () -> Unit = {},
     wide: Boolean = false,
+    /** What was gone to by its name, to be opened at once, and what is told when it is. */
+    goal: String? = null,
+    reached: () -> Unit = {},
 ) {
     // Null for *general*.
-    var part by remember(start) { mutableStateOf(start) }
+    var part by remember(start, goal) { mutableStateOf(start) }
     val parts = listOf<Workspace?>(null) + (Workspace.entries - Workspace.More)
     val head = @Composable {
         if (back != null) PageHead("settings", back = back) else Lines(foot = 16.dp) { Line(Modifier.step(34.dp)) { Words("settings", strong = true) } }
     }
     val body = @Composable {
         when (part) {
-            null -> General(model, tryDemo)
+            null -> General(model, tryDemo, goal, reached)
             Workspace.Agents -> Agents(model, openAccounts, openStats)
-            Workspace.Machines -> Machines(model)
+            Workspace.Machines -> Machines(model, goal, reached)
             else -> Lines { Line(Modifier.step(31.dp)) { Words("Nothing to set yet. Which notebook a new project begins in, and how, will stand here; a notebook keeps its own settings itself.", color = paint.textDim, lines = 6) } }
         }
         Spacer(Modifier.height(24.dp))
@@ -97,7 +101,7 @@ fun SettingsScreen(
 private fun Section(pane: Pane, note: String = "") = Headline(pane, Modifier.padding(top = 25.dp, bottom = 10.dp), note = note)
 
 @Composable
-private fun General(model: HubModel, tryDemo: () -> Unit) {
+private fun General(model: HubModel, tryDemo: () -> Unit, goal: String?, reached: () -> Unit) {
     val conn = model.conn
     val p = paint
     val context = LocalContext.current
@@ -106,6 +110,15 @@ private fun General(model: HubModel, tryDemo: () -> Unit) {
     // A first start shows its three ways in (add, pair, demo) rather than the form.
     var adding by remember { mutableStateOf(false) }
     var theme by remember { mutableStateOf(false) }
+    LaunchedEffect(goal) {
+        when {
+            goal == "theme" -> theme = true
+            goal == "add" -> adding = true
+            goal?.startsWith("hub ") == true -> editing = conn.hubs.firstOrNull { it.id == goal.removePrefix("hub ") }
+            else -> return@LaunchedEffect
+        }
+        reached()
+    }
     Section(Pane.Hubs, if (conn.hubs.isEmpty()) "" else "${conn.hubs.size}")
     for (h in conn.hubs) HubLines(model, h) { editing = h }
     if (conn.hubs.isEmpty()) Lines(foot = 11.dp) {
@@ -184,12 +197,12 @@ private fun Agents(model: HubModel, openAccounts: () -> Unit, openStats: () -> U
     Section(Pane.Sessions)
     OnOff("wrap long lines", agents.wrap, "Code, changes and output; off, they scroll sideways.") { agents.toggleWrap() }
     OnOff("show every step", agents.openTurns, "Off, those between two things Claude said are one line.") { agents.toggleOpenTurns() }
-    OnOff("to try: the steps' line scrolls", agents.lineScrolls, "On, each turn's line is at its place in the talk. Off, the one you read stays at the top.") { agents.letLineScroll(!agents.lineScrolls) }
 }
 
 @Composable
-private fun Machines(model: HubModel) {
+private fun Machines(model: HubModel, goal: String?, reached: () -> Unit) {
     var keys by remember { mutableStateOf(false) }
+    LaunchedEffect(goal) { if (goal == "keys") { keys = true; reached() } }
     Section(Pane.Shells)
     Act("keys over the keyboard", "${KeyBar.keys(model.machines.keyBar).size}", leads = true, hang = false) { keys = true }
     if (keys) KeyBarEditor(model.machines.keyBar, model.machines::changeKeyBar) { keys = false }
