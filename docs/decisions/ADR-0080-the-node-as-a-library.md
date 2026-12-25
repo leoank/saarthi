@@ -1,6 +1,6 @@
 # ADR-0080: The node as a library
 
-Status: accepted; amended by ADR-0094
+Status: accepted; amended by ADR-0094, ADR-0110
 Date: 2026-11-26
 Amends: ADR-0003, ADR-0048
 

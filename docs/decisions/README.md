@@ -99,9 +99,9 @@ has become of it since; the decision's own text is left as it was taken.
 | [ADR-0077](ADR-0077-the-app-in-modules.md) | The app in modules | accepted |
 | [ADR-0078](ADR-0078-shells-that-persist.md) | Shells that persist | accepted |
 | [ADR-0079](ADR-0079-a-default-model-per-claude-account.md) | A default model per Claude account | accepted; amended by ADR-0108 |
-| [ADR-0080](ADR-0080-the-node-as-a-library.md) | The node as a library | accepted; amended by ADR-0094 |
-| [ADR-0081](ADR-0081-authorization-with-cedar.md) | Authorization with Cedar | accepted |
-| [ADR-0082](ADR-0082-identity-and-secrets.md) | Identity and secrets | accepted; amended by ADR-0109 |
+| [ADR-0080](ADR-0080-the-node-as-a-library.md) | The node as a library | accepted; amended by ADR-0094, ADR-0110 |
+| [ADR-0081](ADR-0081-authorization-with-cedar.md) | Authorization with Cedar | accepted; amended by ADR-0110 |
+| [ADR-0082](ADR-0082-identity-and-secrets.md) | Identity and secrets | accepted; amended by ADR-0109, ADR-0110 |
 | [ADR-0083](ADR-0083-a-terminal-app-sharing-the-app-s-logic-through-the-core.md) | A terminal app with conversations, sharing the app's logic through the core | accepted |
 | [ADR-0084](ADR-0084-ssh-and-scp-through-the-hub.md) | ssh and scp through the hub: `saarthi connect` and `saarthi cp`, over the terminal relay and a new `Exec` relay | accepted |
 | [ADR-0085](ADR-0085-the-cli-through-an-agent-on-the-tailnet.md) | The CLI reaches the hub through an agent holding its own tailnet identity, by default; `--direct` for the local network | accepted; amended by ADR-0109 |
@@ -113,7 +113,7 @@ has become of it since; the decision's own text is left as it was taken.
 | [ADR-0091](ADR-0091-an-open-question-is-answered-by-keys-at-a-wrapped-terminal.md) | A question whose hold has ended is found in the transcript and answered from the TUI and the app by the node typing into Claude Code's dialog at a `saarthi run` terminal | accepted |
 | [ADR-0092](ADR-0092-each-answer-is-charged-to-the-account-the-relay-saw-serve-it.md) | The hub's relay records the account that served each answer by its request id, which the transcript names too; statistics charge answers by it, switch times as the fallback | accepted; amended by ADR-0108 |
 | [ADR-0093](ADR-0093-the-model-pickers-follow-each-account-s-models-api-list.md) | The hub serves each account's models from the Models API; the pickers offer the aliases and every active model with its efforts; a typed switch is confirmed and leaves the user's default alone | accepted; amended by ADR-0108 |
-| [ADR-0094](ADR-0094-the-node-s-heavy-parts-are-cargo-features.md) | libtailscale, yajna-serve, the sandbox and libghostty-vt are features of `saarthi-node`, all on for the daemon; an app embeds the node with `default-features = false` and names what it wants | accepted; amended by ADR-0095 |
+| [ADR-0094](ADR-0094-the-node-s-heavy-parts-are-cargo-features.md) | libtailscale, yajna-serve, the sandbox and libghostty-vt are features of `saarthi-node`, all on for the daemon; an app embeds the node with `default-features = false` and names what it wants | accepted; amended by ADR-0095, ADR-0110 |
 | [ADR-0095](ADR-0095-the-changes-view-leaves-saarthi.md) | The changes view leaves saarthi: the app opens the service a node lists as `changes`, yajna's to serve, and has no entry without one | proposed |
 | [ADR-0096](ADR-0096-what-a-fork-takes-and-how-its-paths-move.md) | A fork finds the memory where the repository keeps it, moves paths string by string and leaves the recorded prompt and environment behind; it waits for the last line and may cut a turn, and its note says so | proposed; amended by ADR-0099 |
 | [ADR-0097](ADR-0097-one-file-of-design-tokens.md) | One file of design tokens, `design/tokens.json`, from which `cargo xtask tokens` writes the app's, the TUI's and the web's copies; a test holds them together | proposed; amended by ADR-0102 |
@@ -122,13 +122,14 @@ has become of it since; the decision's own text is left as it was taken.
 | [ADR-0100](ADR-0100-one-harness-trait-with-its-parts-behind-options.md) | A harness is one trait in a crate with no IO, what it may lack behind options, and a session is controlled in one of three ways by how it came to be | proposed; amended by ADR-0108 |
 | [ADR-0101](ADR-0101-events-v2-facts-and-records.md) | A node sends facts, each an upsert, with the harness's own lines beside them as records; `seq` numbers arrivals; a turn's end follows every item of its own thread | proposed; amended by ADR-0104 |
 | [ADR-0102](ADR-0102-one-design-for-phone-terminal-and-hub.md) | One design for the phone, the terminal and the hub, chosen by the owner in seven rounds: four themes, a colour for each meaning, one signature; `docs/design` describes it and tools measure its limits | proposed |
-| [ADR-0103](ADR-0103-control-v2.md) | Control v2: a session by its one id, one way to fail with a typed reason, one filter, a watch that begins with all there is, what each caller may do, starts made once, and a node that can answer it while the hub is away | proposed; amended by ADR-0104, ADR-0109 |
+| [ADR-0103](ADR-0103-control-v2.md) | Control v2: a session by its one id, one way to fail with a typed reason, one filter, a watch that begins with all there is, what each caller may do, starts made once, and a node that can answer it while the hub is away | proposed; amended by ADR-0104, ADR-0109, ADR-0110 |
 | [ADR-0104](ADR-0104-agents-within-a-session.md) | Agents within a session are facts with a state and a conversation of their own; a line says who sent it, and only a person's is a prompt; a session is not ready while its agents work | proposed |
 | [ADR-0105](ADR-0105-confinement-as-three-properties.md) | Confinement is three properties, named apart; each session has a box and a state directory of its own behind one trait, seatbelt through mxc and `bwrap` directly; egress is decided by rules, by a TUN on Linux and a proxy on macOS; a list does not come with the Nix daemon | proposed |
 | [ADR-0106](ADR-0106-the-terminal-ui-in-the-design.md) | The TUI has the design in its cells, on the terminal's own ground unless a theme is asked for; it asks the terminal once what it can draw | proposed |
 | [ADR-0107](ADR-0107-a-tag-makes-a-draft-release.md) | A tag makes a draft release: static programs for Linux, ad hoc signed ones for macOS, the app under the owner's key, checksums and where each file was built; the owner publishes it | proposed |
 | [ADR-0108](ADR-0108-accounts-by-provider.md) | An account is one provider's, of one kind; what a provider needs is a row of a table at the hub; a harness says which accounts it takes, and a Claude subscription's token goes to Claude Code alone; a default account is a harness's at a node | proposed |
 | [ADR-0109](ADR-0109-invites-and-the-machine-s-own-socket.md) | An invite makes every credential, and whoever joins makes the secret itself; the hub's own machine makes the first; a machine keeps its two in one file, `saarthi join`'s or `identityFile`; its node answers `control.v2` on a socket of the user's, through the hub or, while that is away, by itself | proposed |
+| [ADR-0110](ADR-0110-apps-and-sessions-as-principals.md) | An app acts within its grant and a session on itself and those it started, by a socket and with no credential; every call is asked of all whom the caller acts for; a session starts another only as it is itself, and answers no request; who holds what, and what a leak costs | proposed |
 
 Each record:
 

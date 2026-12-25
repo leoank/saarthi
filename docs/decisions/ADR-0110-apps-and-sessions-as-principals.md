@@ -1,0 +1,115 @@
+# ADR-0110: An app and a session are callers of their own, each held to no more than whom it acts for
+
+Status: proposed
+Date: 2026-12-25
+Amends: ADR-0080, ADR-0081, ADR-0082, ADR-0094, ADR-0103
+
+## Context
+ADR-0081 wrote policies for apps and ADR-0082 a prefix, `sa_`, for their credentials. Neither was built: an app has a client's credential and may do all that its person may, and the policies match nothing. An agent that is to start another session has no way but its person's own.
+
+`docs/cleanup-plan.md`, 5.4 and 5.5: an app acts within a grant, and an agent calls as its session, may start sessions, and sees and steers those alone.
+
+[[EXP-20261225-fwr6fy]] put both into the hub's schema and policies. A session can be principal and resource, and stand *in* the one that started it, so that `resource in principal` is itself and all below it. None of 7,839 requests of today's principals is decided otherwise. **One request does not hold an app to its person**: a
+`forbid` made for ana did not touch her app, and the app went on spending an account that ana had lost. Asked of each in turn it held. A decision costs 24 µs on a busy Mac.
+
+## Decision
+**1. A caller is allowed what everybody it acts for is allowed.** Each call is asked of a chain, and one refusal refuses it:
+
+| Caller | Asked of |
+|---|---|
+| a person, or their client | itself, as now |
+| an app | the app, then its owner |
+| a session | the session, then the app that it is of, if any, then the person it is for |
+
+So a grant cannot give what its owner has not, on the day of the call and not only when it was made; an offboarded person's apps and sessions stop with them; and whoever writes a rule for a person has written it for what acts for them. A refusal names the one in the chain that did not have it.
+
+**2. An app** is a row of its own with an owner, a grant and an `sa_` credential, which an invite makes (ADR-0109).
+
+```
+Grant { nodes, profiles, accounts, terminal: Bool, bounds: Bool, extras: Bool }
+```
+
+- It sees and steers the sessions that it launched, and all that those started. It answers their requests, and puts questions on them (`Ask`).
+- It starts sessions on the granted nodes, in the granted profiles, under a granted account and never under the machine's own login.
+- `terminal`, `bounds` (ADR-0103's prompt and tools) and `extras` (variables and servers) are off unless given.
+- **Whoever may answer for an app's session may let it run anything.** So a grant of the profile `host` is a grant of the machine's user, and the page says so where it is ticked. Without a terminal it is one step further and no wall.
+- A grant is changed on the page or with `saarthi admin app`, by whoever may invite it, and holds from the next call. Without `--nodes` an invite is refused: there is no grant of everything.
+
+**3. An app's own node.** A node that links with an `sa_` credential is that app's, called `<app>/<name>` by the name that the app gives it. There is no node's credential and no `app=` line. On it the app starts what it likes, in any profile and under the machine's own way too, as the machine is where the app runs. Two under one name
+at the same time are refused, the second one, so that an app started twice hears of it.
+- `Node::start` returns once the node is registered, with its id and a client: `node.client().start(…)`.
+- `Options` loses `user_claude`, `shell` and the daemon's tuning. The machine's parts go into `machine.rs`, behind `daemon` (ADR-0094).
+- A session on the host starts from a cleared environment, on every node: `HOME`, `USER`, `LANG`, `TERM`, `SHELL` and what the login shell sets. What the node was started with, its own secrets among it, stays behind.
+
+**4. A session has no credential.** The node gives each that it starts, and each under `saarthi run`, a socket of its own, named by `SAARTHI_SOCKET`: `<state>/sessions/<id>/control.sock`, where a sandbox has it granted (ADR-0105). A call on it the node carries to the hub with its **own** credential and `saarthi-session: <id>`.
+- The hub takes that header from a node's or an app's credential alone, and only for a session that is live and on that node. A node's credential without it opens nothing of `control.v2`.
+- One that a caller sent is taken off, on every socket.
+- Under `saarthi run` the socket is there before the session is known. Until it is, a call on it says to ask again.
+- A session that somebody started by hand, without `saarthi run`, has none: what it calls, it calls as the machine's owner.
+- With the hub away it is refused.
+
+**5. What a session may do, unless a policy says otherwise.**
+
+| | To itself | To those below it | To others |
+|---|---|---|---|
+| read: events, `Wait`, `List` | yes | yes | no |
+| label | yes | yes | no |
+| prompt, interrupt, kill, stop a task, unqueue | no | yes | no |
+| resume, fork | fork | yes, on the account it has | no |
+| **answer a request** | **no** | **no** | no |
+| change the mode, the model, the account; delete | no | no | no |
+
+It starts another **as it is itself**: on its own machine, in its own profile, its own mode and its own account, and with its own `Bounds`. It may add a prompt and forbid tools, and not allow tools or lend anything. At most 8 below the same first session live at once, 3 deep.
+
+The reason is one: **a session must not get by another's hand what it is refused itself.** A child in a looser mode, or outside the box, or whose held call its parent allows, would each be a way round the person. So a request of a child is a person's to answer, and shows on the phone as any other, with the session that asked for the child.
+
+Its machine it sees by name, and no other. No account, policy, person or invite is within its reach.
+
+**6. `launched_by` is `app:<name>` or `session:<id>`**, the hub's word as ever. What a session starts has its owner and its app. The filter `me` is, for a session, what it started itself; without a filter it is shown itself and all below.
+
+**7. `can` is by the caller**, as ADR-0103's rule 9 has it, asked of the whole chain. A list is narrowed by the hub's query first: an app's sessions by its id, a session's by those below it, a member's by owner and node. A page of 50 with 13 acts takes 16 ms for a client, 34 for an app and at worst 51 for a session, on that same Mac.
+
+**8. In the schema**: `Session` is a principal of what the table has, is in its parent, and gains `profile`, `account` and `mode`; `Grant` gains `bounds` and `extras`; a `Spawn`'s context gains `mode`, `depth` and `live`. The texts tried are in `spikes/37-identity/cedar/`. A policy that somebody stored goes on to hold as it is.
+
+**9. An agent uses it** through `saarthi start … --wait` and `saarthi mcp`, which find `SAARTHI_SOCKET` by themselves. saarthi writes neither into a session's settings: whoever wants it, adds it.
+
+## Who holds what
+
+For the guide. "Ends" is what is done when it leaks.
+
+| Holder | What, and where it lies | What it opens | When it leaks | How it ends |
+|---|---|---|---|---|
+| **A person** | a passkey, in their device or its keychain; a cookie of 12 hours in that browser | the admin page as that person: for an admin everything | the passkey does not leave its device; a cookie that is taken opens the page until it is over | remove the passkey, or sign out; offboard the person, which ends all they hold at once |
+| **A phone, a laptop** | `sc_…`, in the Android Keystore or a file of mode 0600; perhaps a tailnet identity | what its person may, from any network that has the hub: for the owner all machines, and a shell where there is a terminal | everything of that person's, until somebody sees it. The page has each one's last call and address | revoke it on the page: its next call fails and its streams close. Take the device off the tailnet. Look at what it invited |
+| **A machine** | `sn_…` and `sc_…`, in `identity.toml` or its secret | `sn_…`: to say what its sessions did, to spend its owner's accounts, to read its own sessions' transcripts, to call as one of its sessions. `sc_…`: as a phone's | with `sn_…` a stranger can take the machine's place and spend quota; with `sc_…` they are the owner. The accounts' tokens are not there | revoke both; `saarthi invite machine <name> --replace`, by hand or as a new secret. Its sessions go on by themselves on the machine's own way |
+| **An app** | `sa_…`, where the app keeps it | its grant, and of that no more than its owner has: its own sessions on the granted nodes. With the profile `host` that is the machine's user | sessions on those nodes, at the cost of those accounts | revoke it, or take from its grant, which holds from the next call; its sessions are listed and can be ended |
+| **A session** | nothing: a socket that the node knows it by | itself and what it started, on its own machine. **On the host, whatever its user may, the machine's socket included** | there is nothing to leak. An agent that is talked into something has this much | end it, and those below it. The node ends the socket with the session |
+| **The hub's own socket** | nothing: a file that the hub's user and root can open | one call, an invite of any kind, and so the owner's place | who has it is root at the hub, and has the database and the secrets' key | an invite not used is withdrawn on the page; each is recorded as `hub:socket`'s |
+| **The machine's socket** | nothing: a directory of the user's | the owner at the hub; with the hub away the machine's own sessions | whoever runs as that user, an agent on the host too | revoke the machine's client: the node goes on, and the socket has its own sessions alone |
+| **An invite** | a code, on a screen for a while | one credential of its kind, once, within ten minutes | whoever is first has it, and the other is told that it was used | withdraw it; revoke what it made, which the page shows with its name and address |
+| **The tailnet's key in an invite** | in the link, when asked for | the network, as far as its tag goes, **after the code is dead too** | a stranger's device that reaches the hub's port and has no credential there | revoke the key at the tailnet, and give the hub another |
+| **A setup token at a machine** | a file of mode 0600, named by the node's configuration | that Claude account's quota, for a year | the quota, from anywhere | revoke it at Anthropic |
+
+What none of this holds against: root on a machine, root at the hub, and an agent on the host that wants to be its user. For the last there is the sandbox.
+
+## Alternatives considered
+- **A grant checked once, when it is given**: cheaper, and it goes stale with the first account taken back.
+- **The app *in* its person, with `forbid`s for what it may not**: what is forgotten is allowed.
+- **A credential in the session's environment**: every tool of its sees it and can take it along. A socket cannot be taken along.
+- **A session as its person, but for a list of what it may not**: the same as for apps.
+- **A child may be stricter than its parent**, as in `plan`: harmless, and needs an order among a harness's modes that no harness tells. It can be a policy once one does.
+- **A parent answers for its children**: convenient for an agent that runs many. It is the way round the person that 5 is there to close, unless the parent runs in a mode that asks for nothing, and then its children do not ask either.
+- **No limit on children, as each costs a call that the person allowed**: in `auto` nobody is asked.
+- **The hub asks by the whole line of sessions above**, not of the first alone: each is as its parent, so the answer is the same.
+- **The credential of an app's node apart from the app's**, as today's `app=` line: two secrets to give one program.
+
+## Consequences
+- Three questions for a session's call and two for an app's. For an app with long lists this is what to look at first.
+- A session's mode and account are attributes now, so the live set follows each switch.
+- `Authz` takes a chain where it took a client's name, in some fifty places. That is the layer of D7 (5.6 of the plan), which should come first for this alone.
+- **Sessions that an app started before it was one** are its person's and stay so. yajna's older lessons are not shown to its new credential.
+- An app that used what its person has (all nodes, a terminal) is refused until its grant says so: yajna and nitya need theirs written at the cut-over.
+- A guard for the sandbox, a habit on the host: said in the guide in these words.
+- Not tried: the header through a real node; two nodes of one app; a session's socket granted inside seatbelt under a real profile, which waits for phase F's directory a session; what an agent makes of `saarthi mcp`.
+
+**What the owner might decide otherwise**: that a session has its socket only when its start asks for it, and not always; the numbers 8 and 3; that a parent may answer its children's requests; that an app's sessions may be prompted by its owner, which they may here.
