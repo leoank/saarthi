@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -36,6 +37,9 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.semantics.Role
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -176,6 +180,25 @@ fun PageTop(used: Float?, account: String, openAccounts: () -> Unit) {
             },
         ) { Wordmark(Modifier.padding(start = Guide.Bearing)) }
     }
+}
+
+/** The head of a page one goes into: the way back, and the page's own word with its [name]; at its end
+ *  what [end] says. 50 high; it stays while the page moves under it. */
+@Composable
+fun PageHead(name: String, pane: Pane? = null, back: () -> Unit, end: (@Composable () -> Unit)? = null) = Box {
+    val p = paint
+    Lines(foot = 16.dp) {
+        Line(Modifier.step(34.dp), sign = { GlyphSign("back", p.text) }, end = end) {
+            Row {
+                if (pane != null && LocalHindi.current) {
+                    HindiInLine(pane.hindi, p.text, Modifier.padding(start = Guide.Bearing).alignByBaseline())
+                    Spacer(Modifier.width(11.dp))
+                }
+                Words(name, Modifier.alignByBaseline(), strong = true)
+            }
+        }
+    }
+    Box(Modifier.size(64.dp, 50.dp).press("Back", onClick = back).semantics { contentDescription = "Back" })
 }
 
 /** What was said of something just done, on `surface` over the foot of the page. */
@@ -379,6 +402,68 @@ fun Sheet(dismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
 fun Quiet(word: String, label: String? = null, modifier: Modifier = Modifier, on: Boolean = false, onClick: () -> Unit) =
     Words(word, modifier.press(label, onClick = onClick), color = if (on) paint.text else paint.textDim, strong = on)
 
+/** How much an [Ask]ed word does: the one act of a page or sheet, another act, one that cannot be undone,
+ *  and that one where it is asked for the second time. */
+enum class Weight { Main, Less, End, Sure }
+
+/** What does something: a word behind the prompt's chevron (docs/design, *Acts*). The [Weight.Main] one is a
+ *  line to write on from edge to edge, with a cursor that waits and a quiet [hint] of what it will do.
+ *  Pressed it lies on a ground; while it [works] the wheel turns in the chevron's place; what is not
+ *  [enabled] is dim, and the main one's edge is dashed. 48 high to touch, 56 the main one. */
+@Composable
+fun Ask(word: String, weight: Weight = Weight.Less, hint: String = "", works: Boolean = false, enabled: Boolean = true, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val p = paint
+    val main = weight == Weight.Main
+    val touches = remember { MutableInteractionSource() }
+    val pressed by touches.collectIsPressedAsState()
+    val ink = when {
+        !enabled -> p.textDim
+        works -> p.textSoft
+        weight == Weight.End || weight == Weight.Sure -> p.bad
+        else -> p.text
+    }
+    val ground = when {
+        !enabled -> Color.Transparent
+        main -> if (pressed) p.rule else p.surface
+        weight == Weight.Sure && !works -> if (pressed) lerp(p.badWash, p.bad, 0.34f) else p.badWash
+        else -> if (pressed) p.rule else Color.Transparent
+    }
+    val sign = @Composable { if (works) SignMark(Sign.Works) else GlyphSign("prompt", ink) }
+    val touch = Modifier.clickable(touches, indication = null, enabled = enabled && !works, role = Role.Button, onClick = onClick)
+    if (main) {
+        Lines(
+            modifier.then(touch).drawBehind {
+                drawRect(ground)
+                val y = 0.5.dp.toPx()
+                if (enabled) drawRect(p.textSoft, size = Size(size.width, 1.dp.toPx()))
+                else drawLine(p.ruleStrong, Offset(0f, y), Offset(size.width, y), 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx())))
+            },
+            foot = 23.dp,
+        ) {
+            Line(Modifier.step(33.dp), sign = sign, end = if (hint.isEmpty()) null else ({ Words(hint, color = p.textDim) })) {
+                Row {
+                    Words(word, Modifier.alignByBaseline(), color = ink, strong = true)
+                    if (enabled && !works) Box(Modifier.alignByBaseline().padding(start = 7.dp).width(8.dp).cursor(null, 0, p.text)) { Words("") }
+                }
+            }
+        }
+        return
+    }
+    // The ground is 32 high in a target of 48.
+    Box(modifier.height(48.dp * grown).then(touch).drawBehind { val h = 34.dp.toPx() * grown(); drawRect(ground, Offset(0f, (size.height - h) / 2), Size(size.width, h)) }, contentAlignment = Alignment.CenterStart) {
+        Row(Modifier.padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.width(Guide.Text - Guide.Margin - Guide.Bearing).centredOn(Guide.Sign - Guide.Margin)) { sign() }
+            Words(word, color = ink, strong = weight == Weight.Sure)
+        }
+    }
+}
+
+/** Acts beside one another, or under where they do not fit, their chevrons beginning on the signs' line. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun Acts(modifier: Modifier = Modifier, content: @Composable () -> Unit) =
+    FlowRow(modifier.fillMaxWidth().padding(start = Guide.Margin, end = Guide.Right), horizontalArrangement = Arrangement.spacedBy(12.dp)) { content() }
+
 /** Asks before what cannot be taken back, in a sheet: what it does, the way out, and it in pink. */
 @Composable
 fun AsksFirst(what: String, why: String, keep: String, go: String, dismiss: () -> Unit, then: () -> Unit) = Sheet(dismiss) {
@@ -386,9 +471,10 @@ fun AsksFirst(what: String, why: String, keep: String, go: String, dismiss: () -
         Line(Modifier.step(34.dp), sign = { GlyphSign("close", paint.bad) }) { Words(what, strong = true) }
         Line(Modifier.step(20.dp)) { Words(why, color = paint.textSoft, lines = MANY) }
     }
-    Act(keep, onClick = dismiss)
-    Act(go, bad = true, onClick = then)
-    Spacer(Modifier.height(16.dp))
+    Acts(Modifier.padding(bottom = 16.dp)) {
+        Ask(keep, onClick = dismiss)
+        Ask(go, Weight.Sure, onClick = then)
+    }
 }
 
 /** What can be changed, in the one form for it: its icon on the signs' line, its name, its value,

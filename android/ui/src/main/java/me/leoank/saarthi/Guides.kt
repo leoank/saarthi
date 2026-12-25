@@ -1,6 +1,6 @@
 package me.leoank.saarthi
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
@@ -214,12 +214,13 @@ fun Words(
 
 /** What can be touched: it lies on `surface` while it is pressed, and nothing else moves.
  *  [label] says to a screen reader what a tap does. */
-fun Modifier.press(label: String? = null, enabled: Boolean = true, role: Role? = Role.Button, onClick: () -> Unit): Modifier = composed {
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+fun Modifier.press(label: String? = null, enabled: Boolean = true, role: Role? = Role.Button, onHold: (() -> Unit)? = null, onClick: () -> Unit): Modifier = composed {
     val touches = remember { MutableInteractionSource() }
     val pressed by touches.collectIsPressedAsState()
     val under = paint.surface
     drawBehind { if (pressed) drawRect(under) }
-        .clickable(touches, indication = null, enabled = enabled, onClickLabel = label, role = role, onClick = onClick)
+        .combinedClickable(touches, indication = null, enabled = enabled, onClickLabel = label, role = role, onLongClick = onHold, onClick = onClick)
 }
 
 /** A hairline from margin to margin, in the middle of whose dp it lies. */

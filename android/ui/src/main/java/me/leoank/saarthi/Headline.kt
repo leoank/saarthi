@@ -52,6 +52,14 @@ enum class Pane(val hindi: String, val english: String) {
     Sessions("सत्र", "sessions"),
     Shells("टर्मिनल", "shells"),
     RunsWith("विन्यास", "runs with"),
+    History("इतिहास", "history"),
+    Usage("उपयोग", "usage"),
+    Notebooks("पुस्तिका", "notebooks"),
+    Hubs("केंद्र", "hubs"),
+    Accounts("कोष", "accounts"),
+    Look("रूप", "look"),
+    Notices("सूचना", "notifications"),
+    About("परिचय", "about"),
 }
 
 /** How high Anek's headline stands over the baseline, in ems: the word is as large as it takes for
