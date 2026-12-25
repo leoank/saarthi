@@ -115,11 +115,15 @@ impl EventListener for Feed {
             Some(Body::Before(b)) => Some(b),
             _ => None,
         }) {
-            if i.reading != begins.reading && i.last_seq > 0 {
+            let outdated = i.reading != begins.reading && i.last_seq > 0;
+            if outdated {
                 // The hub read its records again since, and sends what they say now from the last page on.
-                (i.outdated, i.older_before, i.older_more) = (true, None, true);
+                i.outdated = true;
                 i.pending.clear();
                 i.older.clear();
+            }
+            if outdated || i.last_seq == 0 {
+                (i.older_before, i.older_more) = (Some(e.seq + 1), e.seq > 0);
             }
             i.reading = begins.reading;
         }

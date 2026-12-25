@@ -351,13 +351,10 @@ pub struct Caps {
     pub interrupt: bool,
     /// The permission modes it can be switched to while it runs; none for not at all.
     pub modes: Vec<String>,
-    /// Its model can be switched, and its effort to one of these.
+    /// Its model and effort can be switched.
     pub models: bool,
-    pub efforts: Vec<String>,
     pub resume: bool,
     pub fork: bool,
-    /// Its background tasks are listed.
-    pub tasks: bool,
     /// A question can be answered at its terminal, once the node holds it no longer.
     pub dialogs: bool,
 }
@@ -1614,10 +1611,8 @@ fn caps(c: v2::Caps) -> Caps {
         interrupt: c.interrupt,
         modes: c.modes,
         models: c.models,
-        efforts: c.efforts,
         resume: c.resume,
         fork: c.fork,
-        tasks: c.tasks,
         dialogs: c.dialogs,
     }
 }
