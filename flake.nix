@@ -418,6 +418,9 @@
             touch $out
           '';
 
+          # What the last release's protos said still holds, but for what is broken on purpose.
+          checks.protos = import ./nix/protos.nix { inherit pkgs; protos = ./crates/proto/proto; };
+
           # The guide builds and every relative link in it resolves.
           checks.docs = config.packages.docs;
 
