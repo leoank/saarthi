@@ -251,7 +251,10 @@ impl State {
         match key {
             Key::Enter => (Mode::Normal, Some(Action::Open { node, session })),
             Key::Char('t') => self.account_mode(node, session),
-            Key::Char('p') => (Mode::Input { purpose: Purpose::Prompt { node, session }, text: String::new() }, None),
+            Key::Char('p') => {
+                let text = self.draft(&(node.clone(), session.clone())).text.clone();
+                (Mode::Input { purpose: Purpose::Prompt { node, session }, text }, None)
+            }
             Key::Char('i') => (Mode::Normal, self.interrupt(node, session)),
             Key::Char('x') => (Mode::ConfirmKill { node, session }, None),
             Key::Char('L') => (self.labels_input(node, session), None),

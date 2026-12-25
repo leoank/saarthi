@@ -6,6 +6,7 @@
 pub mod agents;
 pub mod conversation;
 mod demo;
+pub mod draft;
 mod error;
 pub mod format;
 mod hub;
@@ -40,14 +41,6 @@ pub use types::{
 };
 
 uniffi::setup_scaffolding!();
-
-/// Whether a draft that came from the hub replaces what this client's box holds (item 7):
-/// the last write wins, but not over typing of the last two seconds here, and not when it
-/// is what the box holds already (this client's own write coming back).
-#[uniffi::export]
-pub fn draft_replaces(incoming: &str, local: &str, local_edited_ms: i64, now_ms: i64) -> bool {
-    incoming != local && now_ms - local_edited_ms >= 2_000
-}
 
 /// This library's version, the workspace's: the app shows it at start.
 #[uniffi::export]

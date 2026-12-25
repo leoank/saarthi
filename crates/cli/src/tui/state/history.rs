@@ -138,10 +138,9 @@ impl State {
             Key::Char('R') => match at {
                 Some(l) if l.ended && !l.resume => self.say("it cannot be resumed from here", true),
                 Some(l) if l.ended => {
-                    return (
-                        Mode::Resume { node: l.node, session: l.session, account: 0, prompt: String::new() },
-                        None,
-                    );
+                    let key = (l.node, l.session);
+                    let prompt = self.draft(&key).text.clone();
+                    return (Mode::Resume { node: key.0, session: key.1, account: 0, prompt }, None);
                 }
                 Some(_) => self.say("it is running: open it to prompt it", false),
                 None => {}

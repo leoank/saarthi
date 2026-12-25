@@ -2,9 +2,10 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::Duration;
 
 use anyhow::Result;
-use saarthi_core::opened::OpenedSession;
+use saarthi_core::opened::{OpenedSession, SentPrompt};
 use saarthi_core::projects::PROJECT;
 use saarthi_core::rows::RowKind;
 use saarthi_proto::control::v1::*;
@@ -13,7 +14,7 @@ use tokio::sync::mpsc;
 
 use super::CALL;
 use super::loads::{Loaded, in_time};
-use super::state::{Action, State};
+use super::state::{Action, DraftKey, State};
 use super::watch::{FromSession, Listen, Open, cache_dir, cost, end_preview};
 use crate::ctl::Client;
 
@@ -24,7 +25,6 @@ pub(super) fn hub_action(a: &Action) -> bool {
         Action::HistoryLoad { .. }
             | Action::StatsLoad
             | Action::Search { .. }
-            | Action::Resume { .. }
             | Action::DeleteSession { .. }
             | Action::Health { .. }
             | Action::SetKeepAwake { .. }
@@ -51,7 +51,7 @@ async fn core_hub(
     open.hub.clone()
 }
 
-/// Loads, searches, resumes or deletes (phase item 9); a resume that forked names the fork.
+/// Loads, searches or deletes (phase item 9).
 /// Loads and searches run in the background and come back as [`Loaded`].
 pub(super) async fn act_with_hub(
     address: &crate::route::Route,
@@ -60,8 +60,8 @@ pub(super) async fn act_with_hub(
     state: &mut State,
     action: Action,
     loaded: &mpsc::UnboundedSender<Loaded>,
-) -> Option<(String, String)> {
-    let hub = core_hub(address, token, open, state).await?;
+) {
+    let Some(hub) = core_hub(address, token, open, state).await else { return };
     let hf = &state.history.filter;
     let filter = saarthi_core::SessionFilter {
         launched_by: saarthi_core::lists::filter_launcher(hf, state.you.clone()),
@@ -105,7 +105,7 @@ pub(super) async fn act_with_hub(
             state.history.asked_gen += 1;
             if query.is_empty() {
                 state.history.loading = false;
-                return None;
+                return;
             }
             state.history.loading = true;
             let asked_gen = state.history.asked_gen;
@@ -114,18 +114,6 @@ pub(super) async fn act_with_hub(
                 let hits = in_time(tokio::time::timeout(CALL, hub.search(query, node, filter)).await);
                 let _ = tx.send(Loaded::Search { asked_gen, hits });
             });
-        }
-        Action::Resume { node, session, prompt, account } => {
-            match tokio::time::timeout(CALL, hub.resume(node.clone(), session, prompt, String::new(), account)).await {
-                Ok(Ok(r)) if !r.session_id.is_empty() => {
-                    state.say("its copies had diverged: it went on as a fork", false);
-                    return Some((node, r.session_id));
-                }
-                Ok(Ok(r)) => state
-                    .say(if r.note.is_empty() { "resumed".to_string() } else { format!("resumed: {}", r.note) }, false),
-                Ok(Err(e)) => state.say(e.to_string(), true),
-                Err(_) => state.say("no answer yet: it may still resume, so look before you ask again", true),
-            }
         }
         Action::Health { node } => {
             let since = saarthi_node::outbox::now_ms() - 3_600_000;
@@ -182,7 +170,6 @@ pub(super) async fn act_with_hub(
         }
         _ => {}
     }
-    None
 }
 
 /// Tells the person how a core call went: `done`, with the node's note if any.
@@ -426,6 +413,114 @@ async fn file(c: &mut Client, state: &mut State, sessions: Vec<(String, String)>
     state.say(if project.is_empty() { format!("{n} in no project") } else { format!("{n} in {project}") }, false);
 }
 
+/// Sends a prompt, a start, a resume or a fork, off the event loop: the box is free at once, and takes the text back when
+/// the answer is that it was not taken, or when none comes.
+pub(super) fn send(c: &Client, state: &mut State, action: Action, tx: &mpsc::UnboundedSender<Loaded>) {
+    let (word, wait) = match action {
+        // It may fetch a long conversation, for minutes: the hub says when it gives up.
+        Action::Fork { .. } => ("forking…", Duration::MAX),
+        Action::Spawn { .. } => ("starting…", CALL),
+        Action::Resume { .. } => ("resuming…", CALL),
+        _ => ("sending…", CALL),
+    };
+    // An open session's box shows it.
+    if state.screen.is_none() || !matches!(action, Action::Prompt { .. }) {
+        state.say(word, false);
+    }
+    let (mut c, tx) = (c.clone(), tx.clone());
+    tokio::spawn(async move {
+        let mut went_on_as = None;
+        let answer = async {
+            let Action::Resume { node, session, prompt, account } = &action else {
+                return call(&mut c, action.clone()).await;
+            };
+            let req = ResumeRequest {
+                node_id: node.clone(),
+                session_id: session.clone(),
+                prompt: prompt.clone(),
+                model: String::new(),
+                claude_token: account.clone(),
+            };
+            let r = c.resume(req).await.map_err(|s| why(&s))?.into_inner();
+            if !r.ok {
+                return Err(r.error);
+            }
+            if !r.session_id.is_empty() {
+                went_on_as = Some((node.clone(), r.session_id));
+                return Ok("its copies had diverged: it went on as a fork".to_string());
+            }
+            Ok(if r.note.is_empty() { "resumed".to_string() } else { format!("resumed: {}", r.note) })
+        };
+        let got = tokio::time::timeout(wait, answer).await.unwrap_or_else(|_| Err(NO_ANSWER.into()));
+        let _ = tx.send(Loaded::Went { action, got, went_on_as });
+    });
+}
+
+/// It was sent, and nobody said how it went.
+const NO_ANSWER: &str = "no answer came, so it may have arrived";
+
+/// Why a call failed: the hub's word, or that it had none.
+fn why(s: &tonic::Status) -> String {
+    match std::error::Error::source(s) {
+        Some(_) => NO_ANSWER.to_string(),
+        None => s.message().to_string(),
+    }
+}
+
+/// How something sent went, put where it was typed. A prompt that was taken shows as sent until the transcript has it.
+pub(super) fn went(open: &Open, state: &mut State, action: Action, got: Result<String, String>) {
+    let ok = got.is_ok();
+    let sent = action.prompt().and_then(|(key, _)| Some((state.drafts.get(&key)?.sent_ms(), key)));
+    state.went(&action, got);
+    let own = open.under.as_ref().or(open.session.as_ref());
+    if let (true, Action::Prompt { text, .. }, Some((sent_ms, key)), Some(o)) = (ok, action, sent, own)
+        && state.screen.as_ref().is_some_and(|sc| (&sc.node, &sc.session) == (&key.0, &key.1))
+        && !has(o, &text, sent_ms)
+    {
+        o.expect(SentPrompt { text, time_ms: saarthi_node::outbox::now_ms(), note: None, photos: 0 });
+    }
+}
+
+/// How far a machine's clock may be behind this one's.
+const CLOCKS_MS: i64 = 5_000;
+
+/// Whether the conversation has `text` as a prompt of the person's since `ms`.
+fn has(o: &OpenedSession, text: &str, ms: i64) -> bool {
+    let view = o.view();
+    let mut at = view.prompts().into_iter().rev().filter(|p| p.text.trim() == text);
+    at.any(|p| view.rows(p.row, 1).first().is_some_and(|r| r.item.time_ms >= ms - CLOCKS_MS))
+}
+
+/// A prompt of which nobody knew whether it arrived leaves the box when the open session shows it, or its queue.
+pub(super) fn arrived(o: &OpenedSession, state: &mut State) {
+    let Some(sc) = state.screen.as_ref().filter(|sc| sc.agent.is_none()) else { return };
+    let Some(d) = state.drafts.get_mut(&(sc.node.clone(), sc.session.clone())) else { return };
+    if d.unsure().is_some_and(|(said, ms)| sc.queued.iter().any(|(_, q)| q.trim() == said) || has(o, said, ms)) {
+        d.arrived();
+        state.say("it had arrived", false);
+    }
+}
+
+/// Saves a draft, off the event loop.
+pub(super) fn save_draft(c: &Client, key: DraftKey, text: String, tx: &mpsc::UnboundedSender<Loaded>) {
+    let (mut c, tx) = (c.clone(), tx.clone());
+    tokio::spawn(async move {
+        let req = SetDraftRequest { node_id: key.0.clone(), session_id: key.1.clone(), text };
+        let got = in_time(tokio::time::timeout(CALL, c.set_draft(req)).await).map(|d| d.into_inner().updated_ms);
+        let _ = tx.send(Loaded::Kept { key, got });
+    });
+}
+
+/// The draft the hub keeps for the open session, typed here or on another client.
+pub(super) async fn ask_draft(c: &mut Client, state: &mut State) {
+    let Some(key) = state.screen.as_ref().map(|sc| (sc.node.clone(), sc.session.clone())) else { return };
+    let asked = state.draft(&key).at();
+    let req = GetDraftRequest { node_id: key.0, session_id: key.1 };
+    if let Ok(Ok(d)) = tokio::time::timeout(CALL, c.get_draft(req)).await {
+        state.apply_draft(d.into_inner(), Some(asked));
+    }
+}
+
 pub(super) async fn perform(c: &mut Client, state: &mut State, action: Action) {
     if let Action::SetProject { sessions, project } = action {
         return file(c, state, sessions, project).await;
@@ -460,7 +555,7 @@ pub(super) async fn call(c: &mut Client, action: Action) -> Result<String, Strin
                 Err(r.error)
             }
         }
-        Err(s) => Err(s.message().to_string()),
+        Err(s) => Err(why(&s)),
     };
     let resolve = |node: String, pending: String, decision: resolution::Decision| ResolveRequest {
         node_id: node,
@@ -531,7 +626,7 @@ pub(super) async fn call(c: &mut Client, action: Action) -> Result<String, Strin
                         Err(r.error)
                     }
                 }
-                Err(s) => Err(s.message().to_string()),
+                Err(s) => Err(why(&s)),
             }
         }
         Action::SwitchAccount { node, session, account } => {
@@ -596,7 +691,7 @@ pub(super) async fn call(c: &mut Client, action: Action) -> Result<String, Strin
                         Err(r.error)
                     }
                 }
-                Err(s) => Err(s.message().to_string()),
+                Err(s) => Err(why(&s)),
             }
         }
     }

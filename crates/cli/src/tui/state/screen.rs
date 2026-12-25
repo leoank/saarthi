@@ -43,11 +43,6 @@ pub struct Screen {
     /// the hub holds its hook: shown in the box, and answered from here for a session under
     /// `saarthi run` by typing into Claude Code's dialog (item 27).
     pub open_question: Option<Vec<Question>>,
-    /// The prompt being typed, in the box at the bottom (as in Claude Code).
-    pub draft: String,
-    /// When the box was last typed in here, and what the hub was last told it holds (item 7).
-    pub draft_edited_ms: i64,
-    pub draft_saved: String,
     /// In a request's box: 0 allow (or answer), 1 deny.
     pub choice: usize,
     /// What the session's stream last said: the model and effort it replies with, how full
@@ -188,17 +183,19 @@ impl State {
         let live = self.sessions.contains_key(&(node.clone(), session.clone()));
         let models = self.can(&node, &session, |c| c.models);
         let sc = self.screen.as_mut().unwrap();
+        // The prompt being typed, in the box at the bottom (as in Claude Code).
+        let draft = &mut self.drafts.entry((node.clone(), session.clone())).or_default().text;
         let last = sc.rows.saturating_sub(1);
         let action = match key {
             Key::Ctrl('q') => Some(Action::Quit),
             // Back to the dashboard, what is typed kept as the session's draft; Ctrl-L clears it.
             Key::Esc => Some(Action::Close),
             Key::Ctrl('l') => {
-                sc.draft.clear();
+                draft.clear();
                 None
             }
             // The keys, as Claude Code shows them, when the box is empty.
-            Key::Char('?') if sc.draft.is_empty() => return (Mode::Help { scroll: 0 }, None),
+            Key::Char('?') if draft.is_empty() => return (Mode::Help { scroll: 0 }, None),
             Key::Ctrl('c') => return (Mode::Normal, self.interrupt(node, session)),
             Key::Ctrl('x') => return (Mode::ConfirmKill { node, session }, None),
             Key::Ctrl('o') if !models => {
@@ -290,30 +287,30 @@ impl State {
             Key::Ctrl('p') => Some(Action::JumpPrompt { forward: false }),
             Key::Ctrl('n') => Some(Action::JumpPrompt { forward: true }),
             Key::Backspace | Key::Char(_) | Key::Pasted(_) | Key::Ctrl('j') => {
-                typed(&mut sc.draft, key, true);
+                typed(draft, key, true);
                 None
             }
             Key::Ctrl('w') => {
-                let keep = sc.draft.trim_end().rfind(char::is_whitespace).map_or(0, |i| i + 1);
-                sc.draft.truncate(keep);
+                let keep = draft.trim_end().rfind(char::is_whitespace).map_or(0, |i| i + 1);
+                draft.truncate(keep);
                 None
             }
             // An ended session goes on where it stopped, with the prompt (phase item 9).
-            Key::Enter if !sc.draft.trim().is_empty() && !live => {
-                let prompt = std::mem::take(&mut sc.draft).trim().to_string();
+            Key::Enter if !draft.trim().is_empty() && !live => {
+                let prompt = draft.trim().to_string();
                 sc.follow = true;
                 sc.cursor = last;
                 Some(Action::Resume { node, session, prompt, account: None })
             }
-            Key::Enter if !sc.draft.trim().is_empty() => {
-                let text = std::mem::take(&mut sc.draft).trim().to_string();
+            Key::Enter if !draft.trim().is_empty() => {
+                let text = draft.trim().to_string();
                 sc.follow = true;
                 sc.cursor = last;
                 Some(Action::Prompt { node, session, text })
             }
             // As in Claude Code: Tab takes the suggested next prompt into the empty box.
-            Key::Tab if sc.draft.is_empty() && !suggestion.is_empty() => {
-                sc.draft = suggestion;
+            Key::Tab if draft.is_empty() && !suggestion.is_empty() => {
+                *draft = suggestion;
                 None
             }
             Key::Enter | Key::Tab => Some(Action::Activate { row: sc.cursor }),

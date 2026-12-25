@@ -1,5 +1,21 @@
 //! What the event loop is asked to do.
 
+use super::drafts::DraftKey;
+
+impl Action {
+    /// The prompt it sends, and whose draft that is; a fork's is under the session it forks.
+    pub fn prompt(&self) -> Option<(DraftKey, &str)> {
+        match self {
+            Action::Prompt { node, session, text } => Some(((node.clone(), session.clone()), text)),
+            Action::Resume { node, session, prompt, .. } | Action::Fork { node, session, prompt, .. } => {
+                Some(((node.clone(), session.clone()), prompt))
+            }
+            Action::Spawn { prompt, .. } => Some((DraftKey::default(), prompt)),
+            _ => None,
+        }
+    }
+}
+
 /// What the event loop is asked to do.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Action {

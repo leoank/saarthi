@@ -4,7 +4,7 @@ use saarthi_core::models::ModelChoice;
 use saarthi_core::vocabulary::MODES;
 use saarthi_proto::control::v1::Node;
 
-use super::{Key, Mode, State, action::Action, input::typed, now_ms};
+use super::{Key, Mode, State, action::Action, input::typed};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct NewForm {
@@ -21,6 +21,8 @@ pub struct NewForm {
     pub project: Option<String>,
     /// The session this forks (ADR-0087); None for a new session.
     pub fork: Option<ForkOf>,
+    /// Why the hub did not take it, when it stands here again.
+    pub why: Option<String>,
 }
 
 /// The session a form forks: its node, id and directory.
@@ -53,17 +55,19 @@ impl State {
     pub(super) fn form(&self, index: usize) -> NewForm {
         let nodes = self.spawnable();
         let node = nodes[index.min(nodes.len() - 1)];
+        let draft = self.drafts.get(&Default::default()).cloned().unwrap_or_default();
         NewForm {
             node: index,
             cwd: node.spawn_roots.first().cloned().unwrap_or_default(),
             // What was typed here or on another client and not sent (item 7).
-            prompt: self.new_draft.clone(),
+            prompt: draft.text,
             model: 0,
             mode: 0,
             account: 0,
             field: 1,
             project: None,
             fork: None,
+            why: draft.why,
         }
     }
 
@@ -90,6 +94,7 @@ impl State {
             field: 0,
             project: None,
             fork: Some(of),
+            why: None,
         }
     }
 
@@ -105,6 +110,10 @@ impl State {
             return Mode::Normal;
         }
         let index = nodes.iter().position(|n| n.id == node).unwrap_or(0);
+        // One that was not taken stands as it was.
+        if let Some(f) = self.forks.remove(&(node.clone(), session.clone())).filter(|f| f.why.is_some()) {
+            return Mode::New(f);
+        }
         Mode::New(self.fork_form(index, ForkOf { node, session, cwd }))
     }
 
@@ -192,11 +201,6 @@ impl State {
                     .get(f.model)
                     .map(|c| c.value.clone())
                     .unwrap_or_default();
-                // Started: the new-session draft is used up (item 7).
-                if f.fork.is_none() {
-                    self.new_draft.clear();
-                    self.new_draft_edited_ms = now_ms();
-                }
                 if let Some(of) = f.fork {
                     return (
                         Mode::Normal,

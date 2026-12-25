@@ -79,7 +79,7 @@ fn page(
             .collect();
         let unfiled = s.unfiled(&sc.node, &sc.session);
         let machine = s.nodes.get(&sc.node).map(|n| n.name.clone()).unwrap_or_default();
-        super::session::draw(f, f.area(), sc, s.mode(), o, session, &machine, &waiting, unfiled, now_ms);
+        super::session::draw(f, f.area(), sc, &s.boxed(), s.mode(), o, session, &machine, &waiting, unfiled, now_ms);
         // What just happened stands on the keys' line for a moment.
         if let Some(line) = status_line(s, now_ms) {
             let area = f.area();

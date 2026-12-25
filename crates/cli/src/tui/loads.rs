@@ -6,7 +6,7 @@ use saarthi_proto::control::v1::*;
 use tokio::sync::mpsc;
 
 use super::CALL;
-use super::state::{Projects, State};
+use super::state::{Action, DraftKey, Projects, State};
 use crate::ctl::Client;
 
 /// What a load run in the background brought back, for the loop to apply: the history's
@@ -41,8 +41,18 @@ pub(super) enum Loaded {
     },
     /// What picking a project goes by.
     Projects(Projects),
-    /// How a fork went: what to tell the person.
-    Forked(Result<String, String>),
+    /// How a prompt, a start, a resume or a fork went: what to tell the person; and the session a resume went on as,
+    /// when that is another.
+    Went {
+        action: Action,
+        got: Result<String, String>,
+        went_on_as: Option<(String, String)>,
+    },
+    /// A draft was saved, at this time of the hub's.
+    Kept {
+        key: DraftKey,
+        got: Result<i64, String>,
+    },
     /// Each account's models, for the pickers (ADR-0093); an account the hub could not list
     /// is left out.
     Models(std::collections::BTreeMap<String, Vec<saarthi_core::models::ModelInfo>>),
@@ -80,8 +90,12 @@ pub(super) fn apply_loaded(state: &mut State, l: Loaded) {
         Loaded::Sheet { key, got } => state.sheet_arrived(key, got),
         Loaded::Models(m) if !m.is_empty() => state.models = m,
         Loaded::Projects(p) => state.projects = p,
-        Loaded::Forked(Ok(done)) => state.say(done, false),
-        Loaded::Forked(Err(e)) => state.say(e, true),
+        Loaded::Kept { key, got } => {
+            state.draft(&key).saved(got.as_ref().ok().copied(), saarthi_node::outbox::now_ms());
+            if let Err(e) = got {
+                state.say(format!("the draft was not kept: {e}"), true);
+            }
+        }
         Loaded::Reloaded(got) => {
             state.reloading_since = None;
             let ok = got.is_ok();
@@ -162,10 +176,11 @@ pub(super) struct Snapshot {
     pending: Vec<(String, saarthi_proto::event::v1::PendingRequest)>,
     you: String,
     accounts: Vec<ClaudeToken>,
-    draft: Option<saarthi_proto::control::v1::Draft>,
+    /// This person's new-session draft, and the hub's time of the last word of it when it was asked for.
+    draft: Option<(saarthi_proto::control::v1::Draft, i64)>,
 }
 
-async fn fetch_all(c: &mut Client) -> Result<Snapshot, String> {
+async fn fetch_all(c: &mut Client, drafted: i64) -> Result<Snapshot, String> {
     let all = async {
         let listed = c.list_nodes(ListNodesRequest {}).await?.into_inner();
         let (nodes, you) = (listed.nodes, listed.you);
@@ -188,8 +203,7 @@ async fn fetch_all(c: &mut Client) -> Result<Snapshot, String> {
         Ok(Ok((nodes, sessions, pending, you))) => {
             // A hub without accounts answers with none; an older one may not answer.
             let accounts = tokens(c).await.unwrap_or_default();
-            // This person's new-session draft (item 7).
-            let draft = c.get_draft(GetDraftRequest::default()).await.ok().map(|d| d.into_inner());
+            let draft = c.get_draft(GetDraftRequest::default()).await.ok().map(|d| (d.into_inner(), drafted));
             Ok(Snapshot { nodes, sessions, pending, you, accounts, draft })
         }
         Ok(Err(e)) => Err(format!("{e:#}")),
@@ -202,8 +216,8 @@ fn apply_all(state: &mut State, got: Result<Snapshot, String>) {
         Ok(snap) => {
             state.you = snap.you;
             state.load(snap.nodes, snap.sessions, snap.pending, snap.accounts);
-            if let Some(d) = snap.draft {
-                state.apply_draft(d, saarthi_node::outbox::now_ms());
+            if let Some((d, asked)) = snap.draft {
+                state.apply_draft(d, Some(asked));
             }
         }
         Err(e) => state.say(e, true),
@@ -212,7 +226,8 @@ fn apply_all(state: &mut State, got: Result<Snapshot, String>) {
 
 /// Everything at once: after connecting and after a reconnect.
 pub(super) async fn reload(c: &mut Client, state: &mut State) {
-    let got = fetch_all(c).await;
+    let drafted = state.draft(&DraftKey::default()).at();
+    let got = fetch_all(c, drafted).await;
     apply_all(state, got);
 }
 
@@ -222,10 +237,11 @@ pub(super) fn reload_in_background(c: &Client, state: &mut State, tx: &mpsc::Unb
         return;
     }
     state.reloading_since = Some(saarthi_node::outbox::now_ms());
+    let drafted = state.draft(&DraftKey::default()).at();
     let mut c = c.clone();
     let tx = tx.clone();
     tokio::spawn(async move {
-        let got = fetch_all(&mut c).await;
+        let got = fetch_all(&mut c, drafted).await;
         let _ = tx.send(Loaded::Reloaded(Box::new(got)));
     });
 }

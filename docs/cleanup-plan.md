@@ -1462,6 +1462,9 @@ answer); the sessions of a folder, for its likely project (today the last 200 of
 sessions in one call (today one a session); an ended session's new labels told to a `Watch` (v2's filter begins with live
 ones, and a client shows ended ones too); and a fork given labels of its own.
 
+*Later, for v2's `SetDraft`*: it carries the hub's time of the draft that the client wrote from, and the hub refuses one from before
+a prompt emptied it. Until then a late save shows a sent prompt on other clients up to the writer's next save (ADR-0089).
+
 D3 needs of the node what [[EXP-20261225-4b44z6]] and [[EXP-20261225-fwr5vj]] found missing: it is step 2 of phase D's order.
 
 ### Phase D: identity
