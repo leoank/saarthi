@@ -110,6 +110,14 @@ pub struct Row {
     pub caption_ms: Option<i64>,
 }
 
+/// Where a turn begins, by its header's row and key, and the prompt that began it, if that is loaded.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct TurnAt {
+    pub row: u32,
+    pub key: String,
+    pub prompt: Option<String>,
+}
+
 /// A prompt of the person's, by its row: the map of prompts at the list's edge.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct PromptAt {
@@ -658,6 +666,19 @@ impl ConversationView {
         self.0.lock().unwrap().prompts.clone()
     }
 
+    /// Where each turn begins among the rows, by its header: what a list needs of every turn at once,
+    /// without its rows.
+    pub fn turn_rows(&self) -> Vec<TurnAt> {
+        let s = self.0.lock().unwrap();
+        let heads = s.rows.iter().enumerate().filter(|(_, r)| r.kind == RowKind::Header);
+        heads
+            .map(|(i, r)| {
+                let prompt = s.turns[r.turn].prompt.map(|p| s.items[p.item].text.clone());
+                TurnAt { row: i as u32, key: r.key.clone(), prompt }
+            })
+            .collect()
+    }
+
     /// The row of the person's last prompt.
     pub fn last_prompt_row(&self) -> Option<u32> {
         self.0.lock().unwrap().prompts.last().map(|p| p.row)
@@ -880,7 +901,12 @@ mod tests {
             ]
         );
         assert_eq!(v.rows(0, 1)[0].steps, Some(v.count_steps(20)));
+        assert_eq!(v.turn_rows(), vec![TurnAt { row: 0, key: "turn-20".into(), prompt: Some("text 20".into()) }]);
         assert_eq!(v.count_steps(20), StepCount { steps: 2, edits: 0, failed: 0, agents: 1 });
+        // one whose prompt is on an older page has none
+        v.replace(vec![tool(23, "Read"), item(24, Role::User), tool(25, "Read")]);
+        let at: Vec<_> = v.turn_rows().into_iter().map(|t| (t.row, t.prompt.is_some())).collect();
+        assert_eq!(at, vec![(0, false), (2, true)]);
     }
 
     #[test]
