@@ -18,7 +18,7 @@ mod given;
 mod probe;
 mod roots;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -62,6 +62,9 @@ pub struct Spawner {
     sessions: Arc<Sessions>,
     /// Running spawned sessions by id.
     procs: Mutex<HashMap<String, Running>>,
+    /// Those whose process is still there, which is longer than they are said to run: a session's last hook ends it, and a
+    /// kill takes it from `procs`.
+    there: std::sync::Mutex<HashSet<String>>,
     /// The token name each running session under one of the hub's tokens sends its API
     /// requests under, by id, which a switch changes (ADR-0086).
     accounts: Mutex<HashMap<String, crate::claude_api::AccountName>>,
@@ -144,6 +147,7 @@ impl Spawner {
             contained,
             sessions,
             procs: Mutex::new(HashMap::new()),
+            there: Default::default(),
             accounts: Mutex::new(HashMap::new()),
             answers: Mutex::new(HashMap::new()),
             suggest: std::sync::atomic::AtomicBool::new(true),
@@ -251,6 +255,8 @@ impl Spawner {
         account: Option<&Account>,
         given: &Given,
     ) -> Result<(), Refusal> {
+        // The end of one before it would be taken for this one's, and its sockets are at the same paths.
+        self.gone(id).await?;
         // Anything else is refused, so a client cannot pass other flags through it.
         if !mode.is_empty() && !harness.starts_in().contains(&mode) {
             return Err(Refusal::invalid(format!("{mode} is not a permission mode its harness starts in")));
@@ -343,6 +349,7 @@ impl Spawner {
         let driver = process.driver.clone();
         let (kill, killed) = oneshot::channel::<()>();
         self.procs.lock().await.insert(id.to_string(), Running { ends: process, kill });
+        self.there.lock().unwrap().insert(id.to_string());
         if let Some(account) = proxy.as_ref().and_then(|p| p.account()) {
             self.accounts.lock().await.insert(id.to_string(), account);
         }
@@ -374,7 +381,7 @@ impl Spawner {
         let sid = id.to_string();
         tokio::spawn(async move {
             // Read once, but by a server that is started again later too. Its sockets go with it.
-            let _its_own = (private, proxy, hooked);
+            let its_own = (private, proxy, hooked);
             let mut out = BufReader::new(stdout).lines();
             let reader = async {
                 while let Ok(Some(line)) = out.next_line().await {
@@ -423,6 +430,8 @@ impl Spawner {
             this.answers.lock().await.retain(|(session, _), _| *session != sid);
             this.questions.forget(&sid).await;
             this.sessions.finish(&sid).await;
+            drop(its_own);
+            this.there.lock().unwrap().remove(&sid);
         });
         Ok(())
     }
@@ -654,12 +663,27 @@ impl Spawner {
             return Err(Refusal::state(State::Ended, "the spawned session is not running"));
         }
         let ended = async {
-            while self.sessions.is_live(id).await {
+            while self.sessions.is_live(id).await || self.is_there(id) {
                 tokio::time::sleep(Duration::from_millis(50)).await;
             }
         };
         let ended = tokio::time::timeout(KILL_GRACE + Duration::from_secs(2), ended).await;
         ended.map_err(|_| "the session was killed and its process is still there".into())
+    }
+
+    fn is_there(&self, id: &str) -> bool {
+        self.there.lock().unwrap().contains(id)
+    }
+
+    /// Waits for the process of a session that is over, for as long as a kill may take.
+    pub(super) async fn gone(&self, id: &str) -> Result<(), Refusal> {
+        let over = async {
+            while self.is_there(id) {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        };
+        let over = tokio::time::timeout(KILL_GRACE + Duration::from_secs(2), over).await;
+        over.map_err(|_| "the session's process is still there".into())
     }
 
     /// Starts the end of a session; whether it was running.
@@ -686,7 +710,7 @@ impl Spawner {
         while tokio::time::Instant::now() < deadline {
             let mut running = false;
             for id in &ids {
-                running |= self.sessions.is_live(id).await;
+                running |= self.sessions.is_live(id).await || self.is_there(id);
             }
             if !running {
                 break;
@@ -1263,6 +1287,29 @@ echo closed >> LOG
 
         let err = f.spawner.resume("", &id, &cwd_s, "", "", None, "", "", "", &Default::default()).await.unwrap_err();
         assert!(err.contains("still running"), "{err}");
+        f.spawner.kill(&id).await.unwrap();
+    }
+
+    /// A session's last hook says that it is over while its process is still there. One that is resumed then does not end
+    /// with it.
+    #[tokio::test]
+    async fn a_session_resumed_as_soon_as_it_is_over_outlives_its_first_process() {
+        let f = fixture();
+        let slow = std::fs::read_to_string(&f.spawner.claude).unwrap() + "sleep 0.5\n";
+        std::fs::write(&f.spawner.claude, slow).unwrap();
+        let (id, cwd) = (uuid::Uuid::new_v4().to_string(), f.root.join("repo").to_string_lossy().into_owned());
+        let transcript = crate::sessions::transcript_path(f.sessions.claude_dir(), &cwd, &id);
+        std::fs::create_dir_all(transcript.parent().unwrap()).unwrap();
+        std::fs::write(&transcript, "").unwrap();
+        f.spawner.spawn("", &id, &cwd, "first", "", false, "", "", None, &Default::default()).await.unwrap();
+        log_has(&f.log, "first").await;
+        let first = f.sessions.pid(&id).await.unwrap() as i32;
+        assert!(f.spawner.end(&id).await);
+        f.sessions.apply_hook(&json!({"session_id": id, "hook_event_name": "SessionEnd", "cwd": cwd})).await;
+        f.spawner.resume("", &id, &cwd, "again", "", None, "", "", "", &Default::default()).await.unwrap();
+        assert_ne!(unsafe { libc::kill(first, 0) }, 0, "two processes of one session");
+        log_has(&f.log, "again").await;
+        assert!(f.sessions.is_live(&id).await);
         f.spawner.kill(&id).await.unwrap();
     }
 

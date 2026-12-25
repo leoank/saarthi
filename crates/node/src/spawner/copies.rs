@@ -112,6 +112,8 @@ impl Spawner {
         if self.runs(id).await {
             return Err("the session is still running".into());
         }
+        // Nor is what it writes last to be missed.
+        self.gone(id).await?;
         let harness = self.sessions.harness_called(harness)?;
         let here = self.belongs_here(&*harness, cwd, id).await;
         let own = here.as_ref().and_then(|(path, own)| {
