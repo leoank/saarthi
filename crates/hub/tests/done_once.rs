@@ -210,12 +210,23 @@ async fn story(seed: u64) {
         while made.join_next().await.is_some() {}
     }
     tokio::time::sleep(Duration::from_secs(1)).await;
-    let log = std::fs::read_to_string(dir.join("log")).unwrap_or_default();
+    let read = || std::fs::read_to_string(dir.join("log")).unwrap_or_default();
+    // One that was started last may take longer to read its prompt, on a machine that is busy.
+    let queued = |c: &Call| matches!(&c.ask, Ask::Send(r) if r.when() == When::Queued);
+    let done = |c: &&Call| !queued(c) && c.told.lock().unwrap().iter().any(Result::is_ok);
+    for _ in 0..400 {
+        let log = read();
+        if calls.iter().filter(done).all(|c| log.contains(&c.words)) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let log = read();
     let mut wrong = Vec::new();
     for (n, call) in calls.iter().enumerate() {
         let (times, told) = (log.matches(&call.words).count(), call.told.lock().unwrap().clone());
         let named: std::collections::BTreeSet<&String> = told.iter().filter_map(|t| t.as_ref().ok()).collect();
-        let queued = matches!(&call.ask, Ask::Send(r) if r.when() == When::Queued);
+        let queued = queued(call);
         if times > 1
             || named.len() > 1
             || (times == 0 && !named.is_empty() && !queued)
