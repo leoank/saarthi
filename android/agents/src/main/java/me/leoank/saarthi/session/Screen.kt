@@ -72,6 +72,7 @@ fun SessionScreen(
     val node = model.conn.node(nodeId)?.name ?: "node"
     var menu by remember { mutableStateOf(false) }
     var confirmKill by remember { mutableStateOf(false) }
+    var confirmStop by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var forking by remember { mutableStateOf(false) }
     var pickModel by remember { mutableStateOf(false) }
@@ -170,17 +171,7 @@ fun SessionScreen(
                             text = ""
                         } else model.prompt(s, text.trim()) { text = "" }
                     },
-                    stop = {
-                        when {
-                            // Photos ride on a prompt only: interrupt, then send it.
-                            model.photosOf(s).isNotEmpty() -> {
-                                model.interrupt(s, null)
-                                model.prompt(s, text.trim()) { text = "" }
-                            }
-                            text.isBlank() -> model.interrupt(s, null)
-                            else -> model.interrupt(s, text.trim()) { text = "" }
-                        }
-                    },
+                    stop = { confirmStop = true },
                 )
             } else if (model.resumable(s)) {
                 // Sending resumes the session in place with the text as its next turn.
@@ -218,7 +209,7 @@ fun SessionScreen(
                 model.conn.say("Session id copied: ${s.harnessSession}")
             })
             Hairline()
-            if (steered && !ended) Act("interrupt", "this turn only", icon = "stop", onClick = then { model.interrupt(s, null) })
+            if (steered && !ended) Act("interrupt", "asks first", icon = "stop", onClick = then { confirmStop = true })
             // Onto a machine, this or another, in a directory there (ADR-0087).
             if (model.conn.nodes.any { it.connected && it.spawnRoots.isNotEmpty() }) Act("fork", "here, or to a machine", icon = "fork", onClick = then { forking = true })
             if (ended && model.resumable(s)) Act("resume", "in place", icon = "prompt", onClick = then { model.resume(s, "", openSession) })
@@ -262,6 +253,27 @@ fun SessionScreen(
         DeleteDialog(dismiss = { confirmDelete = false }) {
             confirmDelete = false
             model.deleteSession(s) { back() }
+        }
+    }
+
+    // What stands on the line goes in once it has stopped.
+    val then = text.isNotBlank() || model.photosOf(s).isNotEmpty()
+    // It may finish while this is asked: then there is nothing left to stop.
+    LaunchedEffect(s.busy) { if (!s.busy) confirmStop = false }
+    if (confirmStop) AsksFirst(
+        "interrupt this turn?",
+        "Claude stops where it is; what it has done stays, and the session waits for you." + if (then) " Your prompt goes in next." else "",
+        keep = "let it work", go = if (then) "interrupt and send" else "interrupt it", dismiss = { confirmStop = false },
+    ) {
+        confirmStop = false
+        when {
+            // Photos ride on a prompt only: interrupt, then send it.
+            model.photosOf(s).isNotEmpty() -> {
+                model.interrupt(s, null)
+                model.prompt(s, text.trim()) { text = "" }
+            }
+            text.isBlank() -> model.interrupt(s, null)
+            else -> model.interrupt(s, text.trim()) { text = "" }
         }
     }
 

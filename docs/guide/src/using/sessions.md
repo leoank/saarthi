@@ -261,8 +261,8 @@ landed.
 
 **Interrupt** (*stop* beside what Claude does, or the session's sheet) ends the current turn, for
 sessions under `saarthi run` (it presses Escape, as you would at the keyboard) and sessions
-started from the app. With text on the prompt's line, *stop* interrupts and then
-sends that text as the next prompt. A session started with plain `claude` cannot be
+started from the app. It asks first. With text on the prompt's line, that text goes in as the next
+prompt once the turn has stopped. A session started with plain `claude` cannot be
 interrupted from outside, so it has no *stop*.
 
 **End the session** (the session's sheet) ends any session's Claude Code process after a confirmation:
