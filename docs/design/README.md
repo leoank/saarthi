@@ -8,9 +8,9 @@ screen. A change to the design changes this page in the same commit
 [history.md](history.md) tells how it came to be, what was turned down and why. Read its two lists,
 *Rejected* and *Lessons*, before you propose something new.
 
-**The app, [the guide](#the-guide) and [the hub's page](#the-hub) have this design**; the TUI does not yet. The
-pictures here are drawings, made by `design/tools` from `design/tokens.json`. Nobody has seen them in a kitty
-window or under tmux.
+**The app, [the guide](#the-guide), [the hub's page](#the-hub) and [the TUI](#the-terminal) have this design**, the TUI
+as we chose for the owner, who has not judged it yet. The
+pictures here are drawings, made by `design/tools` from `design/tokens.json`.
 *What is not settled*, near the end, says what that leaves open.
 
 ![Agents, a session that asks, and Machines, in dusk](img/phone.webp)
@@ -571,29 +571,39 @@ to 28%. The chosen item in a sheet has the crimson leaf.
 
 ![Agents in the terminal](img/terminal-agents.webp)
 
-The TUI is the same design in cells. These pictures were drawn by kitty's own rasteriser from
-`design/out/tui-*.ansi`, 100 columns by 41 rows; `cat` one of those files to see it in your own
-terminal.
+The TUI is the same design in cells. The two pictures are the drawings of round 7; what is built after them is in
+`crates/cli/src/tui`, drawn cell by cell by `spikes/33-terminal-design` (`gallery.rs`, `shots.py`), which is how to look
+at a change to it on every screen, width and theme.
 
-- `shade` behind the first four rows and the last three. Between them `ground`.
-- Two cells of margin, signs in column 3, text from column 5. The list is 60 cells wide; behind a
-  rule in column 64 the chosen session is shown, so that you can answer without opening it.
-- A row is two lines and one line of rest. The chosen one is on `surface` with `▐` in crimson at its
-  left.
+- **The ground is the terminal's own** unless a theme is asked for ([ADR-0106](../decisions/ADR-0106-the-terminal-ui-in-the-design.md)).
+  With a theme there is `shade` behind the first row and the last, and no line under the head.
+- The mark's cell, a cell of air, the sign, a cell of air, and text from column 5. In a window of 100 columns or more
+  the one under the cursor is beside the list, behind a rule.
+- A row is two lines, and one line of rest where the window is high enough: its title, with where and when at the
+  right end; what it says, with what it works on. History is no wider than 130 cells.
+- **What is chosen has `▐` in crimson and a ground a little lighter**, as wide as its list: in lists, pickers and forms
+  alike. Nothing else has either. A row of a talk has the mark alone.
 - **On the phone the headline is an open line. Here it is the box rule** `─`, and where Claude asks
-  the pane is a whole box. The owner chose both.
-- The keys that work now are always in the last row, and the account's window at its right.
+  the pane is a whole box. The owner chose both. The prompt's pane is open below, where the keys are.
+- **A step** has a sign of one cell for its kind (`$ ◦ ~ + / ↓ ⊕ ☐ ? ·`), its outcome at the right end, and `│` down to the
+  next step. What folds has `›`, and `▾` when it is open.
+- **`❯` is the prompt**, there and before every text that is typed; `█` in crimson is the cursor.
+- A machine has its seal's three strokes, `⋈Ⅲ∧ heron`: a seal's figure would take two lines.
+- A sheet lies over the page with all of it in one quiet ink, its heading in the upper edge and its keys in the lower.
+- The keys that work now are always in the last row, what matters most first; what goes on beside the talk is at its
+  right end. The head loses the hub's address first, then the names of the tabs one is not on; a session's head its
+  cost, its account, its model.
 
-**Hindi in a terminal.** Printed plainly, kitty 0.51 gives a cluster one cell and drops vowel signs.
-Its text-sizing protocol (OSC 66) draws a word whole: `\e]66;s=2:w=N:n=3:d=4;word\a`, where N is
-half the cells the word takes. At three quarters of double size the word's headline falls exactly
-where `─` is, and the box rule joins it. This was seen with kitty's rasteriser and not in a window:
-it needs an experiment (an `EXP` page in the notebook) before the TUI is built on it.
+**Hindi in a terminal.** Printed plainly, a word has another width in each of kitty, tmux and Ghostty, and kitty drops
+its vowel signs. Its text-sizing protocol (OSC 66) draws it whole: `\e]66;s=2:w=N:n=3:d=4:h=2;word\a`, where N is
+half the cells it takes. At three quarters of double size the word's headline falls exactly
+where `─` is, and the box rule joins it. What is wider than its cells is cut off, so each word has some to spare. The row under
+it stays free. Only kitty does this, and only outside tmux ([EXP-20261225-c28vgz](../../notes/experiments/EXP-20261225-c28vgz-what-do-terminals-and-tmux-make-of-the-design-s-hindi-its-co.md));
+the TUI asks as it starts and leaves the Hindi out elsewhere.
 
-**The plain form** has the English alone, `⊕ saarthi` for the mark, and the same cells otherwise. It
-is for the Latin setting and for every terminal that does not say it has OSC
-66. In 16 colours a role falls back to the `ansi` name it has in `tokens.json`; nobody has looked at
-    that yet.
+**Fewer colours.** In 256 each role has the nearest one. In 16 it has its `ansi` name in `tokens.json`, and `text-dim` is the
+terminal's own *dim*, since bright black is the ground itself in some schemes. With `NO_COLOR` what needs you and what failed is bold,
+code is underlined, and the signs say the rest.
 
 ## The hub
 
@@ -798,7 +808,8 @@ Left open, and the builder must ask or decide, and write down which:
    without its drawn time line.
 9. **The launcher icon and the favicon.** Only round 2 drew one, in colours that were rejected. The
    wheel is the mark; it has a drawing for each size.
-10. How the TUI finds out that a terminal has OSC 66, and what 16 colours look like.
+10. **The TUI**: the owner has not said which of two answers it is to be
+    ([history.md](history.md#round-8-the-terminal)). Nobody has looked at it in a window of Ghostty, WezTerm or Terminal.app.
 
 ### Built without a drawing
 

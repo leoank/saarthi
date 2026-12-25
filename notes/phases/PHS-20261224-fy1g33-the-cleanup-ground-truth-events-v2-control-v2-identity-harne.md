@@ -163,7 +163,9 @@ plan's.
   `docs/design/README.md`, the decision in ADR-0102. The owner chose dusk, with soot, lac and day as themes (2026-12-25).
 - [ ] G5. Components in `:ui`; `Session.kt` split
 - [ ] G6. The Material-generation screens restyled
-- [ ] G7. The TUI's theme
+- [x] G7. The TUI's theme
+  Built on ADR-0106 and [[EXP-20261225-c28vgz]]: `theme.rs`, one mark for what is chosen, one prompt, 24-bit, 256, 16 and no
+  colours. Of two answers, drawn from the program's own cells, the first is built; the owner has not judged it.
 - [x] G8. The admin page and the guide on `tokens.css`
   The guide with its printed book and the hub's page after two rounds with the owner; the page
   was tried in headless Chrome alone. The clients' badges, a third set, are for the owner to

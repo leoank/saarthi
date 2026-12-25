@@ -1,6 +1,6 @@
 # How the design came to be
 
-Seven rounds in two days, 24 and 25 December 2026. In each round an agent drew, another agent, the
+Eight rounds in two days, 24 and 25 December 2026. In each round an agent drew, another agent, the
 orchestrator, wrote the brief and looked at the drawings first, and the owner judged by looking. The
 design as it stands is in [README.md](README.md).
 
@@ -315,6 +315,28 @@ Drawn for the hub by another agent, beside each other in all states.
   version."*
 - **Our mistake:** the ways to the prompt before and to the end were lost when the strip went that had killed
   the edge. A way to move is not an ornament of the place it stood in.
+
+## Round 8: the terminal
+
+[ART-20261225-cmdb7v](../../notes/artifacts/ART-20261225-cmdb7v-the-design-s-gallery-round-8-the-terminal.md)
+
+- **Asked:** the TUI in the design (step G7 of the cleanup's plan). The owner's words on it are of round 4 to 7: *"a fully graphic
+  capable terminal, but nevertheless a terminal first"*, calm grounds and clear edges, dusk with soot, lac and day, the headings with
+  the Hindi in the line. The owner was away, so we built our pick for them to judge running.
+- **Measured first** ([EXP-20261225-c28vgz](../../notes/experiments/EXP-20261225-c28vgz-what-do-terminals-and-tmux-make-of-the-design-s-hindi-its-co.md)): what kitty, tmux and Ghostty's own library make of the
+  Hindi, of the signs and of being asked.
+- **Shown:** six screens at 80, 120 and 200 columns, dusk and day, beside the TUI as it was, all from its own cells. **A, the open
+  page**: headings on a rule with the Hindi hanging, two lines a session with rest, a timeline of steps, a box where Claude asks.
+  **B, the ledger**: sections as strips, one line a session in columns, the time in a gutter, a step in one line until it is opened, the
+  whole line lit where one is, agents over the prompt, sheets as drawers.
+- **Built:** A, on the terminal's own ground.
+- **Thrown out before anybody saw it:** Hindi as tight as its word (कोष lost its last letter: another font, another width); the page's
+  keys under a sheet's keys, twice the same; rules that broke where a word had been taken off; a table 200 cells wide with
+  nothing between a title and its machine.
+- **Open:** whose ground; two lines or one; a step's output at once or when it is opened; an edge or a lit line. The page has our pick and our
+  doubt for each. We doubt the third most: B's talk is calmer.
+- **Learned:** drawing the program itself, with a test that writes its cells, showed in an hour what a drawing of it had hidden:
+  narrow windows, long titles, a sheet over a heading.
 
 ## Rejected, and why
 
