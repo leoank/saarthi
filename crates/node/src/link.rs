@@ -437,7 +437,10 @@ async fn stream(
                 urgent.push_back(msg);
             }
         }
+        // In this order on disk: killed between the two, a node goes by its marks of before, and has no late
+        // lines to send first.
         buffer.read_again(registered.last_seq);
+        outbox.save();
         parts.sessions.read_on().await;
     }
     outbox.acked(registered.last_seq);

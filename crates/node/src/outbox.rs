@@ -291,7 +291,7 @@ impl Outbox {
 
     /// Every file is to be sent again from its start, to a hub that has this node's events up to `last_seq`, by
     /// readers yet to come. The lines of earlier ones are in the channel after this, or never will be; it is to
-    /// be emptied meanwhile, as one may wait to put its line there.
+    /// be emptied meanwhile, as one may wait to put its line there. On disk with the next [`Self::save`].
     pub async fn forget_all(&self, last_seq: u64) {
         let _none_between = self.seq.lock().await;
         let mut m = self.marks.lock().unwrap();
@@ -300,7 +300,6 @@ impl Outbox {
         self.room.notify_waiters();
         m.acked.values_mut().for_each(|at| *at = 0);
         (m.dirty, m.anew, m.acked_seq) = (true, false, last_seq);
-        m.save();
     }
 
     /// Keeps what is to go after the lines of its session.
