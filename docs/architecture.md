@@ -772,7 +772,8 @@ What a sandbox adds:
   hook socket and its API proxy's (ADR-0050, [[EXP-20261110-g5mh89]]). A project's memory is the profile's, in
   `<state_dir>/claude/`, where all sessions of a profile were until 0.29; one of those is moved to its own directory when
   it is resumed. Where a session was started is written beside its directory, `s/<id>.cwd`, as what is in it is the session's to
-  write. The node reads every session's transcript there and no registry: a session in a box is its own child.
+  write. Once a day the node deletes `home/` and `tmp/` of those that were last there 30 days ago (`containment/sweep.rs`): moved by descriptors to
+  `s/gone/`, where no session writes, and emptied there, no link followed. The node reads every session's transcript there and no registry: a session in a box is its own child.
 
 What is different on Linux: what is not granted is not there. The box has its own user, mount, pid and network namespaces. The node starts `bwrap` with
 nothing between, from a thread that lasts as long as the process, since `--die-with-parent` means a thread

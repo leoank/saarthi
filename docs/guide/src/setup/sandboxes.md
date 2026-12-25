@@ -74,7 +74,9 @@ network = "open"                                 # the default; or "none"
   longer one is refused.
 - Each session's home is empty at first, so what it downloads is downloaded again in the next.
   A cache its sessions are to share goes into `readwrite`, with the variable that names it in
-  `env`. Nothing deletes the directory of a session that is over: it is what a resume needs.
+  `env`. Thirty days after a session was last there its home and scratch are deleted. Its
+  conversation stays, so it is still in History, and can be resumed, with an empty home, and forked. So do not leave
+  the only copy of anything in a session's home.
 - `path` and `readonly` bring in your tools. The profile directories are links into the
   Nix store, which is always readable. On Linux what `path` names is readable by that, such as `/run/current-system/sw/bin` and
   `~/.nix-profile/bin`.

@@ -124,8 +124,9 @@ withstands a kernel exploit; a VM behind the same trait is what would.
   fails, with what to set. Ubuntu closes user namespaces to programs that AppArmor does not know, and the sparks run it: there it takes a profile for `bwrap`, which root installs. Not tried on one yet.
 - The Nix daemon builds outside the box, on both systems. To one of its trusted users it does anything as root: under `open` a profile that is to hold against more than accidents says `nix = false`.
 - On macOS a box reads the arguments and the environment of the user's other programs, which nothing can keep back ([[EXP-20261225-n6ffnc]]).
-- `home/` apart means that each session fetches its caches anew; a profile may name one as `readwrite`, and then its sessions share it. Nothing removes the directory of a
-  session that is over, as it can be resumed.
+- `home/` apart means that each session fetches its caches anew; a profile may name one as `readwrite`, and then its sessions share it. Thirty days after a session was last there its `home/` and
+  `tmp/` are deleted, and `claude/` stays for history, a resume and a fork (decided by the owner, 2026-12-25). What is deleted is what a session made, by a node that is not confined: only what the node wrote down as a session's, moved first
+  by descriptors to where no session writes, so that a link put there at any moment leads nowhere.
 - A `settings.json` or a `.claude.json` that somebody put into a profile's one directory by hand is no longer read. `claude_files` brings one from `~/.claude`.
 - A fork in the same profile is in another config directory than its source. Its paths are moved as in a fork to another place, so claude leaves out what it thought and
   reads the conversation without its cache, once.

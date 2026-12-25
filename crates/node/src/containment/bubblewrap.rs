@@ -206,7 +206,7 @@ impl Containment for Bubblewrap {
         // The first process inside is bwrap's own, and what it was started with can be read there.
         command.env_clear().stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         handed.push(given.as_raw_fd());
-        // SAFETY: fcntl alone, which may be called between fork and exec.
+        // SAFETY: two system calls alone, which may be made between fork and exec.
         unsafe {
             command.pre_exec(move || {
                 for &fd in &handed {
@@ -214,6 +214,10 @@ impl Containment for Bubblewrap {
                         return Err(std::io::Error::last_os_error());
                     }
                 }
+                // The kernel's keys that the node has by its session keyring are not the box's, and no namespace parts them.
+                // Without keys in the kernel there are none.
+                const KEYCTL_JOIN_SESSION_KEYRING: libc::c_long = 1;
+                libc::syscall(libc::SYS_keyctl, KEYCTL_JOIN_SESSION_KEYRING, std::ptr::null::<libc::c_char>());
                 Ok(())
             });
         }

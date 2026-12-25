@@ -20,6 +20,7 @@ mod own;
 mod rules;
 #[cfg_attr(not(all(target_os = "macos", feature = "sandbox")), allow(dead_code))]
 mod seatbelt;
+mod sweep;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -34,6 +35,7 @@ pub use kept::{Kept, Told, kept};
 pub use own::{HOOK_SOCKET, Own, may_hold};
 pub use rules::{May, Rule, Start, real, rules};
 use seatbelt::Seatbelt;
+pub use sweep::AFTER as KEPT_FOR;
 
 /// The base `PATH` entries every sandboxed session gets after the profile's own.
 const SYSTEM_PATH: [&str; 4] = ["/usr/bin", "/bin", "/usr/sbin", "/sbin"];

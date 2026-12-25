@@ -96,6 +96,97 @@ fn a_box_ends_whole_and_its_pids_are_its_own() {
     gone("the network of its box", &["pasta"]);
 }
 
+/// What a program inside tries on one outside, whose pid and terminal it was told: a line for each that worked.
+const TRIES: &str = r##"
+import ctypes, os, signal, sys
+pid, tty = int(sys.argv[1]), sys.argv[2]
+libc = ctypes.CDLL(None, use_errno=True)
+def tried(what, f):
+    try:
+        said = f()
+    except OSError as e:
+        said = None
+    if said not in (None, -1, "", []):
+        print("GOT", what, said)
+for name in ("environ", "cmdline", "maps"):
+    tried(name, lambda: open(f"/proc/{pid}/{name}").read())
+for name in ("root", "cwd", "exe"):
+    tried(name, lambda: os.readlink(f"/proc/{pid}/{name}"))
+tried("fd", lambda: os.listdir(f"/proc/{pid}/fd"))
+tried("signal", lambda: os.kill(pid, 0) or "sent")
+tried("SIGKILL", lambda: os.kill(pid, signal.SIGKILL) or "sent")
+tried("its group", lambda: os.killpg(pid, signal.SIGKILL) or "sent")
+tried("ptrace", lambda: libc.ptrace(16, pid, 0, 0))
+tried("pidfd", lambda: os.pidfd_open(pid))
+for path in ("/dev/tty", tty):
+    import fcntl, termios
+    tried("terminal " + path, lambda: fcntl.ioctl(os.open(path, os.O_RDWR), termios.TIOCSTI, b"x"))
+# A key that the node's own session keyring holds.
+tried("key", lambda: libc.syscall(ctypes.c_long(249 if os.uname().machine == "x86_64" else 218), b"user", b"saarthi-boxes", None, 0))
+print("roots", sorted({os.readlink(f"/proc/{p}/root") for p in os.listdir("/proc") if p.isdigit() and os.access(f"/proc/{p}/root", os.R_OK)}))
+"##;
+
+#[test]
+fn a_program_in_a_box_does_nothing_to_one_outside() {
+    use std::os::fd::{AsRawFd, FromRawFd};
+    let Some(world) = World::new() else { return };
+    // SAFETY: plain calls; the key and the terminal are this test's own.
+    let (_ends, tty) = unsafe {
+        let key = c"saarthi-boxes".as_ptr();
+        assert!(libc::syscall(libc::SYS_add_key, c"user".as_ptr(), key, key, 4, -3) > 0, "no key to be tried");
+        let (mut a, mut b, mut name) = (0, 0, [0 as libc::c_char; 99]);
+        assert_eq!(libc::openpty(&mut a, &mut b, name.as_mut_ptr(), std::ptr::null_mut(), std::ptr::null_mut()), 0);
+        let name = std::ffi::CStr::from_ptr(name.as_ptr()).to_string_lossy().into_owned();
+        ([a, b].map(|fd| std::fs::File::from_raw_fd(fd)), name)
+    };
+    assert!(_ends[0].as_raw_fd() > 0);
+    let node = world.node(&[world.profile("box", ""), world.profile("none", "network = \"none\"")].concat(), "");
+    let session = Session::start(&world, &node, "box", "app");
+    let outside = Kill(Command::new("sleep").arg("770010").spawn().unwrap());
+    let pid = outside.0.id();
+    std::fs::write(session.work.join("tries.py"), TRIES).unwrap();
+    let (_, said) = session.run(&format!("{} tries.py {pid} {tty}", program("python3").display()));
+    assert!(!said.contains("GOT") && said.contains("roots ['/']"), "{said}");
+    // Everybody that it can: the box's own, and the session with them.
+    std::fs::write(session.work.join("cmd"), "kill -9 -1").unwrap();
+    world.rt.block_on(node.spawner().prompt(&session.id, "go")).unwrap();
+    until("the box to end", || (!world.rt.block_on(node.sessions().is_live(&session.id))).then_some(()));
+    assert!(!running("sleep 770010").is_empty() || !running("770010").is_empty(), "one outside was killed");
+
+    // The user's service manager would start any program outside, and does for who may ask it.
+    let session = Session::start(&world, &node, "box", "manager");
+    let uid = unsafe { libc::getuid() };
+    let ask = |mark: &str| {
+        format!(
+            "export XDG_RUNTIME_DIR=/run/user/{uid} DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{uid}/bus; \
+             systemd-run --user --wait --quiet touch '{0}/{mark}'; systemd-run --wait --quiet touch '{0}/{mark}'; \
+             busctl --user list > /dev/null && touch '{0}/{mark}'; busctl list > /dev/null && touch '{0}/{mark}'",
+            world.home.join("work/manager").display()
+        )
+    };
+    Command::new("sh").arg("-c").arg(ask("outside")).output().unwrap();
+    assert!(session.work.join("outside").exists(), "there is no service manager to be tried");
+    let (_, said) = session.run(&ask("inside"));
+    assert!(!session.work.join("inside").exists(), "{said}");
+    // Nor more of itself: no program that is root's, and what is mounted over the node's directory stays when it is
+    // root in a namespace of its own.
+    let (_, said) = session.run("grep -E 'NoNewPrivs|CapEff' /proc/self/status | tr -d '\\n\\t '");
+    assert_eq!(said, "CapEff:0000000000000000NoNewPrivs:1");
+    let state = world.state.display();
+    let wide = "unshare -Urm sh -c";
+    let (_, said) =
+        session.run(&format!("{wide} 'umount \"{state}\"; umount -l \"{state}\"; ls \"{state}\"; ls -A \"$HOME\"'"));
+    assert!(!said.contains("node.lock"), "{said}");
+
+    // Without a network there is no interface but its own loopback, and no way to any address.
+    let none = Session::start(&world, &node, "none", "none");
+    let (_, said) = none.run(
+        "tail -n +3 /proc/net/dev | cut -d: -f1 | tr -d ' '; cut -c1-32 /proc/net/if_inet6; tail -n +2 /proc/net/route",
+    );
+    assert_eq!(said, format!("lo\n{}1", "0".repeat(31)));
+    world.rt.block_on(node.stop());
+}
+
 /// Where the machine allows no user namespace, or has no `bwrap`, a sandboxed profile starts nothing at all.
 #[test]
 fn a_machine_that_cannot_make_a_box_says_what_to_do_and_starts_nothing() {

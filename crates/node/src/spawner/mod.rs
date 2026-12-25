@@ -65,6 +65,8 @@ pub struct Spawner {
     /// Those whose process is still there, which is longer than they are said to run: a session's last hook ends it, and a
     /// kill takes it from `procs`.
     there: std::sync::Mutex<HashSet<String>>,
+    /// Held while a sandboxed session is made ready and until it is among those, and by who deletes what one left.
+    homes: tokio::sync::RwLock<()>,
     /// The token name each running session under one of the hub's tokens sends its API
     /// requests under, by id, which a switch changes (ADR-0086).
     accounts: Mutex<HashMap<String, crate::claude_api::AccountName>>,
@@ -148,6 +150,7 @@ impl Spawner {
             sessions,
             procs: Mutex::new(HashMap::new()),
             there: Default::default(),
+            homes: Default::default(),
             accounts: Mutex::new(HashMap::new()),
             answers: Mutex::new(HashMap::new()),
             suggest: std::sync::atomic::AtomicBool::new(true),
@@ -324,6 +327,10 @@ impl Spawner {
         if first {
             opening.extend(driver.encode(Control::Prompt(prompt))?.lines);
         }
+        let making = match contained {
+            Some(_) => Some(self.homes.read().await),
+            None => None,
+        };
         let (at, proxy, hooked) = match &contained {
             Some((p, own)) => self.boxed(&*harness, id, p, own, dir, hub)?,
             None => {
@@ -354,6 +361,8 @@ impl Spawner {
         let (kill, killed) = oneshot::channel::<()>();
         self.procs.lock().await.insert(id.to_string(), Running { ends: process, kill });
         self.there.lock().unwrap().insert(id.to_string());
+        drop(making);
+        let own = contained.map(|(_, own)| own);
         if let Some(account) = proxy.as_ref().and_then(|p| p.account()) {
             self.accounts.lock().await.insert(id.to_string(), account);
         }
@@ -435,6 +444,10 @@ impl Spawner {
             this.questions.forget(&sid).await;
             this.sessions.finish(&sid).await;
             drop(its_own);
+            // From here on its time runs, after which its scratch and home go.
+            if let Some(own) = own {
+                own.still_there();
+            }
             this.there.lock().unwrap().remove(&sid);
         });
         Ok(())
@@ -689,6 +702,34 @@ impl Spawner {
         };
         let over = tokio::time::timeout(KILL_GRACE + Duration::from_secs(2), over).await;
         over.map_err(|_| "the session's process is still there".into())
+    }
+
+    /// Deletes the scratch and the home of the sandboxed sessions that were last there before `then`
+    /// ([`crate::containment::KEPT_FOR`]), and says of those that are there that they are.
+    pub async fn sweep(&self, then: std::time::SystemTime) {
+        for p in self.contained.profiles.all() {
+            let mut theirs: Vec<Own> = Vec::new();
+            theirs.extend(self.there.lock().unwrap().iter().filter_map(|id| p.own(id)));
+            theirs.iter().for_each(Own::still_there);
+            for own in p.last_there_before(then) {
+                let _alone = self.homes.write().await;
+                // It may have been started, or have ended, since it was looked for.
+                let there = self.there.lock().unwrap().iter().any(|id| p.own(id).is_some_and(|o| o.dir == own.dir));
+                if there || !p.last_there_before(then).iter().any(|o| o.dir == own.dir) {
+                    continue;
+                }
+                match own.put_aside() {
+                    Ok(()) => {
+                        tracing::info!(dir = %own.dir.display(), "the home and scratch of a session long over go")
+                    }
+                    Err(e) => tracing::warn!(dir = %own.dir.display(), error = %e, "a session's home was not deleted"),
+                }
+            }
+            let of = p.clone();
+            if let Ok(Err(e)) = tokio::task::spawn_blocking(move || of.empty()).await {
+                tracing::warn!(profile = %p.name, error = %e, "something of an ended session could not be deleted");
+            }
+        }
     }
 
     /// Starts the end of a session; whether it was running.

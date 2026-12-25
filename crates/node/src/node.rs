@@ -419,6 +419,14 @@ impl Node {
                 tasks.push(tokio::spawn(poll_usage(u, outbox.clone())));
             }
         }
+        let sweeping = spawner.clone();
+        tasks.push(tokio::spawn(async move {
+            let mut day = tokio::time::interval(Duration::from_secs(24 * 60 * 60));
+            loop {
+                day.tick().await;
+                sweeping.sweep(std::time::SystemTime::now() - containment::KEPT_FOR).await;
+            }
+        }));
         let awake = keep_awake_parts(&sessions, asked, &keep_awake, awake_every, &outbox, &mut tasks).await;
         tasks.push(tokio::spawn(sample_health(home, cached_usage, opts.health_every, awake, outbox.clone())));
 

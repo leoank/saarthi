@@ -14,10 +14,10 @@ use saarthi_harness::Records;
 use super::Profile;
 
 /// Short, as `$TMPDIR` is in it and a socket's path has 103 bytes on macOS.
-const SESSIONS: &str = "s";
+pub(super) const SESSIONS: &str = "s";
 
 /// 60 random bits of the session's id, for the same reason.
-const NAME: usize = 16;
+pub(super) const NAME: usize = 16;
 
 /// What the hooks of a session in a box are told their socket by.
 pub const HOOK_SOCKET: &str = "SAARTHI_HOOK_SOCK";
@@ -30,7 +30,7 @@ pub struct Own {
     pub shared: PathBuf,
 }
 
-fn name(id: &str) -> String {
+pub(super) fn name(id: &str) -> String {
     id.chars().filter(char::is_ascii_alphanumeric).take(NAME).collect()
 }
 
@@ -105,6 +105,12 @@ impl Own {
     pub fn begin(&self, cwd: &Path) -> Result<(), String> {
         let file = self.dir.with_extension("cwd");
         std::fs::write(&file, &*cwd.to_string_lossy()).map_err(|e| format!("{}: {e}", file.display()))
+    }
+
+    /// Writes down that it is there now, by when that file was last written.
+    pub fn still_there(&self) {
+        let file = std::fs::File::options().append(true).open(self.dir.with_extension("cwd"));
+        let _ = file.and_then(|f| f.set_modified(std::time::SystemTime::now()));
     }
 
     /// Makes it, with links to `files` of the user's config directory in its own.
