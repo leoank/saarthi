@@ -321,9 +321,11 @@ fn uuid() -> String {
 }
 
 fn can_box() -> bool {
+    // Inside another sandbox, as a Nix build is on macOS, one that allows all starts and one that denies does not.
+    const DENIES: &str = "(version 1)(deny default)(allow process*)(allow file-read*)";
     if cfg!(target_os = "linux") {
         return saarthi_node::containment::bubblewrap::ready(saarthi_node::containment::Network::Open).is_ok();
     }
     let mut tried = std::process::Command::new("/usr/bin/sandbox-exec");
-    tried.args(["-p", "(version 1)(allow default)", "/usr/bin/true"]).status().is_ok_and(|s| s.success())
+    tried.args(["-p", DENIES, "/usr/bin/true"]).status().is_ok_and(|s| s.success())
 }
