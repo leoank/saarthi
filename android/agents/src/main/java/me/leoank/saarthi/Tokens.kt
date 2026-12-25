@@ -68,7 +68,7 @@ fun TokensScreen(model: Connection, snackbar: SnackbarHostState, back: () -> Uni
                 Headline(Pane.Accounts, Modifier.padding(top = 34.dp), english = "${t.name}'s token ends")
                 Fill("on", day, { day = it }, "2027-12-25", "Year, month, day. A token is good for a year; unless a day is written here, that is counted from when the hub first read it.", keys = KeyboardType.Number)
                 if (t.expirySet) Acts(Modifier.padding(bottom = 8.dp)) { Ask("count a year again") { model.setClaudeTokenExpiry(t.name, 0); ends = null } }
-                Ask("save it", Weight.Main, read?.format(date).orEmpty(), enabled = read != null) {
+                Ends("save it", read?.format(date).orEmpty(), enabled = read != null) {
                     model.setClaudeTokenExpiry(t.name, read!!.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
                     ends = null
                 }

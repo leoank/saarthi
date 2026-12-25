@@ -228,7 +228,7 @@ impl State {
             }
             _ => match f.field {
                 1 => drop(typed(&mut f.cwd, key, false)),
-                2 => drop(typed(&mut f.prompt, key, false)),
+                2 => drop(typed(&mut f.prompt, key, true)),
                 6 if f.fork.is_none() => {
                     let mut text = self.form_project(&node.id, &f);
                     if typed(&mut text, key, false) {

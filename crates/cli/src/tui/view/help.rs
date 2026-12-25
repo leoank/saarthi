@@ -83,7 +83,10 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
     (
         "An open session",
         &[
-            ("typing", "goes into the prompt box; ⏎ sends it, ctrl-j a new line, ctrl-w deletes a word"),
+            (
+                "typing",
+                "goes into the prompt box; ⏎ sends it, ctrl-j a new line, a paste goes in whole, ctrl-w deletes a word",
+            ),
             ("esc", "back to the dashboard, what is typed kept as the draft"),
             ("ctrl-l", "clear what is typed"),
             ("tab", "with the box empty, take the prompt Claude Code suggests"),
