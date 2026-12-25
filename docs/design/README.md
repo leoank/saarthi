@@ -576,6 +576,8 @@ the owner has seen it.
 - **A page of some 345**, a folded phone or a pane of an unfolded one: a title and what a session asks
   may wrap once, and a pane's note keeps only the time. A pane has a head of its own: its name, *swap*
   and *whole*, over a hairline.
+- **The hub away since the app started**: that nothing is known until it answers, why, and *try again*. Not
+  विश्राम, which says that nobody waits.
 - **An open call** is said by the pane alone, and joins the conversation when it has a result.
 - **On a machine's page** *up 6 days* is not there, as no node reports it: it says how the hub reaches the
   machine. Beyond the three charts drawn, the others are behind *and 6 more*. The span is three quiet words
