@@ -3,7 +3,7 @@
 //! harness's lines are, but are kept with the rest, as a turn's end must reach the hub after them.
 
 use std::fs::File;
-use std::io::{Seek, Write};
+use std::io::Write;
 use std::path::PathBuf;
 
 use saarthi_proto::event::v2::RecordKind;
@@ -24,23 +24,28 @@ pub(crate) struct Unacked {
 }
 
 impl Unacked {
-    /// The file and what an earlier run left in it; the end of one it was stopped in is lost.
+    /// The file and what an earlier run left in it; the end of one it was stopped in is lost, and cut off,
+    /// or what is added would be read as the rest of it.
     pub(crate) fn open(path: Option<&PathBuf>) -> (Self, Vec<Arrival>) {
         let Some(path) = path else { return Default::default() };
         let kept = std::fs::read(path).unwrap_or_default();
         let mut left = kept.as_slice();
         let mut out = Vec::new();
-        while !left.is_empty()
+        let mut whole = 0;
+        // Zeros, as a lost write can leave, would read as empty ones.
+        while left.first().is_some_and(|len| *len > 0)
             && let Ok(a) = Arrival::decode_length_delimited(&mut left)
         {
             out.push(a);
+            whole = kept.len() - left.len();
+        }
+        if whole < kept.len() {
+            tracing::warn!(file = %path.display(), bytes = kept.len() - whole, "the end of what the hub has not acknowledged was not written whole and is lost");
         }
         let open = std::fs::OpenOptions::new().create(true).append(true).open(path);
         let file = open.map_err(|e| tracing::warn!(file = %path.display(), error = %e, "a restart would lose what the hub has not acknowledged"));
-        let mut this = Self { file: file.ok(), len: kept.len() as u64, full: false };
-        if out.is_empty() {
-            this.clear();
-        }
+        let mut this = Self { file: file.ok(), len: whole as u64, full: false };
+        this.cut();
         (this, out)
     }
 
@@ -68,17 +73,27 @@ impl Unacked {
 
     /// Everything is acknowledged.
     pub(crate) fn clear(&mut self) {
-        if let Some(f) = self.file.as_mut().filter(|_| self.len > 0) {
-            let _ = f.set_len(0).and_then(|()| f.rewind());
-        }
         (self.len, self.full) = (0, false);
+        self.cut();
+    }
+
+    /// Leaves in the file what was written whole.
+    fn cut(&mut self) {
+        // One that cannot be cut is added to no more: what follows would not be read.
+        if self.file.as_mut().is_some_and(|f| f.set_len(self.len).is_err()) {
+            tracing::warn!("a restart would lose what the hub has not acknowledged: its file cannot be written");
+            self.file = None;
+        }
     }
 
     fn write(&mut self, bytes: &[u8]) {
-        if let Some(f) = &mut self.file
-            && f.write_all(bytes).is_ok()
-        {
-            self.len += bytes.len() as u64;
+        let Some(f) = &mut self.file else { return };
+        match f.write_all(bytes) {
+            Ok(()) => self.len += bytes.len() as u64,
+            Err(e) => {
+                tracing::warn!(error = %e, "a restart would lose an event that the hub has not acknowledged");
+                self.cut();
+            }
         }
     }
 }
@@ -127,5 +142,37 @@ mod tests {
         assert!(std::fs::metadata(path.as_ref().unwrap()).unwrap().len() <= MOST);
         let left: Vec<u64> = Unacked::open(path.as_ref()).1.iter().map(|a| a.seq).collect();
         assert_eq!(left, [0, 5, 10, 15]);
+    }
+
+    /// The end one was stopped in is cut off, so that what comes after it is read whole; and so is the part
+    /// of one that a full disk took.
+    #[test]
+    fn what_is_kept_after_a_torn_end_is_read_whole() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("unacked");
+        let seqs = |of: &[Arrival]| of.iter().map(|a| a.seq).collect::<Vec<_>>();
+        let hook = |seq| arrival(seq, RecordKind::Hook, 100);
+        let torn = &arrival(2, RecordKind::Line, 1000).encode_length_delimited_to_vec()[..500];
+        // Zeros too, as a machine that lost its power can leave where a write was to be.
+        for left in [torn, &[0u8; 64][..]] {
+            let (mut kept, _) = Unacked::open(Some(&path));
+            kept.add(&hook(1), [hook(1)].iter());
+            let mut file = std::fs::OpenOptions::new().append(true).open(&path).unwrap();
+            file.write_all(left).unwrap();
+            let (mut kept, before) = Unacked::open(Some(&path));
+            assert_eq!(before, [hook(1)]);
+            for seq in 3..9 {
+                kept.add(&hook(seq), [hook(seq)].iter());
+            }
+            let (mut kept, before) = Unacked::open(Some(&path));
+            assert_eq!(seqs(&before), [1, 3, 4, 5, 6, 7, 8]);
+            // A write that failed half way.
+            file.write_all(torn).unwrap();
+            kept.cut();
+            kept.add(&hook(9), [hook(9)].iter());
+            let (mut kept, before) = Unacked::open(Some(&path));
+            assert_eq!(seqs(&before), [1, 3, 4, 5, 6, 7, 8, 9]);
+            kept.clear();
+        }
     }
 }
