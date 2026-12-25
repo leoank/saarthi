@@ -89,6 +89,7 @@ async fn the_core_reads_a_nodes_notebooks_and_streams_its_answers() {
         name: "mac".into(),
         buffer_cap: 1000,
         unacked: None,
+        asked: None,
         terminal: None,
         shells: Default::default(),
     };

@@ -5,6 +5,7 @@
 /// For a caller that keeps a message as bytes, as the hub keeps a session's background shells.
 pub use prost;
 
+pub mod asked;
 pub mod failure;
 
 /// The most bytes a message between a node, the hub and a client holds, where a line of a session's is one: a

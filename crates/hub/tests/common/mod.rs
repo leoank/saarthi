@@ -197,6 +197,7 @@ async fn start_node_full(
         name: "test-node".to_string(),
         buffer_cap: 100_000,
         unacked: None,
+        asked: None,
         terminal: Some("/bin/sh".into()),
         shells: shells.clone(),
     };

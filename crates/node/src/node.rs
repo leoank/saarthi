@@ -338,6 +338,7 @@ impl Node {
                     name: opts.name.clone(),
                     buffer_cap: opts.buffer_events,
                     unacked: Some(state.join("unacked")),
+                    asked: Some(state.join("asked")),
                     terminal: opts.machine.as_ref().and_then(|m| m.terminal.then(String::new)),
                     shells: match &opts.machine {
                         Some(m) => m.shells_socket.clone(),

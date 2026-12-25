@@ -33,7 +33,7 @@ unreachable it keeps up to 200,000 events and sends them when the link is back.
 
 Its own files live in its state directory, `~/.local/state/saarthi` unless `--state-dir`
 says otherwise: the sandbox-hook socket, photos sent to sessions, the tailnet
-identity, and `node.lock`. One node runs per state directory: a second daemon started on
+identity, for a day what it was asked to start and send (ids, not the prompts), and `node.lock`. One node runs per state directory: a second daemon started on
 the same one stops at once with *another node runs on this state directory*, and one given
 the socket of a node still answering on it stops with *another node answers there* rather
 than taking it. Keep the path short: a socket's path has at most 103 bytes on macOS, and

@@ -10,12 +10,12 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use saarthi_proto::control::v2::failure::Why;
 use saarthi_proto::node::v2::{Command, CommandResult, command};
 use tokio::task::JoinSet;
 use tokio::time::Instant;
 
-use crate::link::{Parts, act};
+use crate::asked::{Asked, Known};
+use crate::link::{Parts, act, own};
 use crate::refusal::Refusal;
 
 /// How long a command has from when it came: the 15 s the hub waits (its `live.rs`), less what the
@@ -58,36 +58,6 @@ fn makes(cmd: &Command) -> bool {
     }
 }
 
-/// How long an answer is remembered: as long as the hub keeps what a client asked for by an id of its own.
-const REMEMBERED: Duration = Duration::from_secs(24 * 60 * 60);
-
-/// What is known of a command that makes something.
-enum Known {
-    UnderWay,
-    /// What it came to, or what may have been done of it: that is said again.
-    Said(Box<CommandResult>),
-    /// It was refused, and nothing was done: asked again it is carried out.
-    NotDone,
-}
-
-impl Known {
-    fn of(r: &CommandResult) -> Self {
-        let unsure = matches!(r.failure.as_ref().and_then(|f| f.why.as_ref()), Some(Why::Unsure(_)));
-        // For a resume that cannot go on here the hub makes a fork, and by the same answer the same one.
-        if r.ok || unsure || !r.fork_in.is_empty() { Self::Said(Box::new(r.clone())) } else { Self::NotDone }
-    }
-}
-
-/// The commands that make something, by their ids, with when each came.
-type Asked = Arc<Mutex<HashMap<String, (Instant, Known)>>>;
-
-/// Remembers what one of them came to.
-fn learn(asked: &Asked, result: &CommandResult) {
-    if let Some((_, known)) = asked.lock().expect("not poisoned").get_mut(&result.command_id) {
-        *known = Known::of(result);
-    }
-}
-
 /// Commands under way and waiting; dropped, it stops them.
 pub(crate) struct Commands {
     parts: Arc<Parts>,
@@ -95,13 +65,15 @@ pub(crate) struct Commands {
     holder: Option<PathBuf>,
     /// By session; one with no command under way is not here.
     lines: Arc<Mutex<HashMap<String, Line>>>,
-    asked: Asked,
+    asked: Arc<Asked>,
     tasks: JoinSet<()>,
 }
 
 impl Commands {
-    pub(crate) fn new(parts: Arc<Parts>, holder: Option<PathBuf>) -> Self {
-        Self { parts, holder, lines: Default::default(), asked: Default::default(), tasks: JoinSet::new() }
+    /// With what was asked of an earlier run, kept in `asked`.
+    pub(crate) fn new(parts: Arc<Parts>, holder: Option<PathBuf>, asked: Option<PathBuf>) -> Self {
+        let asked = Arc::new(Asked::kept_in(asked));
+        Self { parts, holder, lines: Default::default(), asked, tasks: JoinSet::new() }
     }
 
     /// Takes a command that has just come: it starts now, or after those of its session before
@@ -110,38 +82,28 @@ impl Commands {
         while let Some(ended) = self.tasks.try_join_next() {
             ended.expect("a command panicked");
         }
-        let (session, came) = (cmd.session_id.clone(), Instant::now());
+        let came = Instant::now();
         let (parts, holder, asked) = (self.parts.clone(), self.holder.clone(), self.asked.clone());
         if makes(&cmd) {
-            let mut asked = asked.lock().expect("not poisoned");
-            asked.retain(|_, (came, _)| came.elapsed() < REMEMBERED);
-            let answer = match asked.get(&cmd.id) {
-                Some((_, Known::Said(result))) => Some(*result.clone()),
+            match asked.take(&cmd.id, &cmd.session_id, cmd.again) {
+                Known::New => {}
                 // Its answer is this one's.
-                Some((_, Known::UnderWay)) => return,
-                None if cmd.again => Some(failed(
-                    &cmd,
-                    Refusal::unsure(
-                        "the node was restarted since it was asked for this: it may have been done, so look before \
-                         you ask for it anew",
-                    ),
-                )),
-                Some((_, Known::NotDone)) | None => None,
-            };
-            if let Some(answer) = answer {
-                self.tasks.spawn(async move { parts.sessions.command_result(answer).await });
-                return;
+                Known::UnderWay => return,
+                Known::Said(answer) => {
+                    self.tasks.spawn(async move { parts.sessions.command_result(*answer).await });
+                    return;
+                }
             }
-            asked.insert(cmd.id.clone(), (came, Known::UnderWay));
         }
+        let cmd = own(cmd, parts.sessions.outbox().ids());
+        let session = cmd.session_id.clone();
         let mut lines = self.lines.lock().expect("not poisoned");
         let line = lines.get_mut(&session);
         // Before the session is there it cannot be stopped, and would start after it had been.
         let starting = line.as_ref().is_some_and(|l| l.starts || l.behind.iter().any(|(c, _)| starts(c)));
         if at_once(&cmd) && !starting {
             self.tasks.spawn(async move {
-                let result = in_time(&cmd, came, &parts, holder.as_deref()).await;
-                learn(&asked, &result);
+                let result = asked.learn(in_time(&cmd, came, &parts, holder.as_deref()).await);
                 parts.sessions.command_result(result).await;
             });
             return;
@@ -155,8 +117,7 @@ impl Commands {
         self.tasks.spawn(async move {
             let mut next = Some((cmd, came));
             while let Some((cmd, came)) = next {
-                let result = in_time(&cmd, came, &parts, holder.as_deref()).await;
-                learn(&asked, &result);
+                let result = asked.learn(in_time(&cmd, came, &parts, holder.as_deref()).await);
                 parts.sessions.command_result(result).await;
                 let mut lines = lines.lock().expect("not poisoned");
                 let line = lines.get_mut(&session).expect("there while a command is under way");
@@ -206,6 +167,7 @@ fn failed(cmd: &Command, why: Refusal) -> CommandResult {
 mod tests {
     use super::*;
     use crate::outbox::Outbox;
+    use saarthi_proto::control::v2::failure::Why;
     use saarthi_proto::node::v2::{Prompt, SetKeepAwake, SetModel};
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
@@ -644,7 +606,7 @@ mod tests {
         tokio::spawn(parts.wrappers.clone().serve(crate::wrapper::Wrappers::bind(&socket).unwrap()));
         let typed = wrapped(&parts, &socket, 4270, "s1").await;
         registry_says(dir.path(), 4270, "idle", "");
-        let mut commands = Commands::new(parts.clone(), None);
+        let mut commands = Commands::new(parts.clone(), None, None);
         let mut ask = |text: &str, id: &str, again| {
             let action = Some(prompt(text, false));
             commands.take(Command { id: id.into(), session_id: "s1".into(), action, again });
@@ -700,7 +662,7 @@ mod tests {
         let (parts, socket) = (parts_to(dir.path(), outbox), dir.path().join("w/node.sock"));
         tokio::spawn(parts.wrappers.clone().serve(crate::wrapper::Wrappers::bind(&socket).unwrap()));
         let typed = wrapped(&parts, &socket, 4271, "s1").await;
-        let mut commands = Commands::new(parts.clone(), None);
+        let mut commands = Commands::new(parts.clone(), None, None);
         for (status, ok, again) in [("waiting", false, false), ("idle", true, true), ("idle", true, true)] {
             registry_says(dir.path(), 4271, status, if ok { "" } else { "input needed" });
             let action = Some(prompt("go on", false));
@@ -739,7 +701,7 @@ mod tests {
         while !parts.sessions.is_wrapped("s1").await {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
-        let mut commands = Commands::new(parts.clone(), None);
+        let mut commands = Commands::new(parts.clone(), None, None);
         // The first is more than the socket holds, and the wrapper reads none of it.
         takes(&mut commands, "prompt", prompt(&"x".repeat(4 << 20), false)).await;
         for n in 0..12 {

@@ -350,8 +350,9 @@ pub struct Ack {
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Command {
-    /// Of one that starts or prompts something the node keeps the answer for a day: asked again by the same
-    /// id, it says it again and does nothing twice.
+    /// Of one that starts or prompts something the node keeps the answer for a day, over a restart too: asked again by
+    /// the same id, it says it again and does nothing twice. What a client asked for by an id of its own has one made of
+    /// who it is, which call it was and that id, so that it is the same whoever passes it on.
     #[prost(string, tag = "1")]
     pub id: ::prost::alloc::string::String,
     #[prost(string, tag = "2")]
@@ -759,6 +760,10 @@ pub struct CommandResult {
     pub memory_added: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
     #[prost(string, repeated, tag = "17")]
     pub memory_kept: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    /// Of what was started or prompted: which session it was about. Asked for the same before by another, as at the
+    /// machine itself, it is that one's and not the command's.
+    #[prost(string, tag = "19")]
+    pub session_id: ::prost::alloc::string::String,
 }
 /// Generated client implementations.
 pub mod node_service_client {

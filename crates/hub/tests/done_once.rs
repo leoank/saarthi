@@ -141,6 +141,13 @@ impl Call {
     }
 }
 
+/// Takes out of the hub's record, while it does not run, what clients asked it for by an id.
+async fn never_asked(dir: &Path) {
+    let db = sqlx::SqlitePool::connect(&dir.join("hub.db").to_string_lossy()).await.unwrap();
+    sqlx::query("DELETE FROM asked").execute(&db).await.unwrap();
+    db.close().await;
+}
+
 async fn linked(addr: &str) {
     for _ in 0..500 {
         let mut nodes = NodesClient::new(channel(addr));
@@ -154,9 +161,10 @@ async fn linked(addr: &str) {
     panic!("the node never came");
 }
 
-async fn story(seed: u64) {
-    let dir = tempfile::tempdir().unwrap();
-    let dir = &dir.path().canonicalize().unwrap();
+/// A folder with what a hub and a node of these tests need.
+fn folder() -> (tempfile::TempDir, PathBuf) {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().canonicalize().unwrap();
     std::fs::create_dir_all(dir.join("work/app")).unwrap();
     std::fs::write(dir.join("nodes"), "test-node t-node\n").unwrap();
     std::fs::write(dir.join("clients"), "test-client t-client\nphone t-phone\n").unwrap();
@@ -165,8 +173,16 @@ async fn story(seed: u64) {
     let fake = common::FAKE.replace("LOG", &text(dir.join("log"))).replace("CLAUDE", &text(dir.join("state/claude")));
     std::fs::write(dir.join("claude"), fake).unwrap();
     std::fs::set_permissions(dir.join("claude"), std::fs::Permissions::from_mode(0o755)).unwrap();
-    let addr = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().to_string();
+    (tmp, dir)
+}
 
+fn free() -> String {
+    std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().to_string()
+}
+
+async fn story(seed: u64) {
+    let (_tmp, dir) = &folder();
+    let addr = free();
     let mut dice = Dice(seed);
     let (mut a_hub, mut a_node) = (Some(hub(dir, &addr)), Some(node(dir, &addr)));
     linked(&addr).await;
@@ -221,7 +237,7 @@ async fn story(seed: u64) {
                     }),
                     _ => Ask::Start(Box::new(StartRequest {
                         node: "test-node".into(),
-                        cwd: text(dir.join("work/app")),
+                        cwd: dir.join("work/app").to_string_lossy().into_owned(),
                         ..start
                     })),
                 };
@@ -239,7 +255,15 @@ async fn story(seed: u64) {
                 }
                 format!("call {n} again")
             }
-            8 | 9 if a_hub.take().is_some() => "the hub is killed".into(),
+            8 | 9 if a_hub.take().is_some() => {
+                // For one that lost its record of the calls it is as for one that was away when they were made at the
+                // machine itself: the node alone knows.
+                let forgets = dice.roll(3) == 0;
+                if forgets {
+                    never_asked(dir).await;
+                }
+                format!("the hub is killed{}", if forgets { ", and was never asked" } else { "" })
+            }
             10 if a_node.take().is_some() => "the node is killed".into(),
             _ if !calls.is_empty() => {
                 let n = dice.roll(calls.len());
@@ -291,6 +315,53 @@ async fn story(seed: u64) {
         let tail = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap_or_default();
         panic!("SEED={seed}\n{}\n{}\n{}\n{}", did.join("\n"), wrong.join("\n"), tail("node.log"), tail("hub.log"));
     }
+}
+
+/// Made by a node, and asked for again of a hub that never heard of it: as at the machine's own socket while the hub was
+/// away. The node was restarted in between, and kept what it was asked for without a word of the prompt.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_node_knows_what_it_made_over_a_restart_though_the_hub_does_not() {
+    let (_tmp, dir) = &folder();
+    let addr = free();
+    let (a_hub, a_node) = (hub(dir, &addr), node(dir, &addr));
+    linked(&addr).await;
+    let start = StartRequest {
+        request_id: "r".into(),
+        node: "test-node".into(),
+        cwd: dir.join("work/app").to_string_lossy().into_owned(),
+        prompt: "words-of-a-start".into(),
+        account: "work".into(),
+        ..Default::default()
+    };
+    let ask = async |ask: Ask| {
+        let call = Call { client: 0, words: String::new(), ask, told: Default::default() };
+        call.clone().made(addr.clone(), Duration::from_secs(25)).await;
+        call.told.lock().unwrap().pop().expect("an answer").unwrap()
+    };
+    let session = ask(Ask::Start(Box::new(start.clone()))).await;
+    let fork = StartRequest {
+        from: Some(From { session: session.clone(), ..Default::default() }),
+        request_id: "f".into(),
+        prompt: "words-of-a-fork".into(),
+        account: "work".into(),
+        ..Default::default()
+    };
+    let forked = ask(Ask::Start(Box::new(fork.clone()))).await;
+    drop(a_node);
+    let kept = std::fs::read(dir.join("state/asked")).unwrap();
+    assert!(!kept.is_empty() && !String::from_utf8_lossy(&kept).contains("words"));
+    drop(a_hub);
+    never_asked(dir).await;
+    let (_hub, _node) = (hub(dir, &addr), node(dir, &addr));
+    linked(&addr).await;
+    assert_eq!(ask(Ask::Start(Box::new(start))).await, session);
+    assert_eq!(ask(Ask::Start(Box::new(fork))).await, forked);
+    let log = std::fs::read_to_string(dir.join("log")).unwrap();
+    assert_eq!((log.matches("words-of-a-start").count(), log.matches("words-of-a-fork").count()), (1, 1));
+    // What the hub had written down for others in their place is gone.
+    let mut c = SessionsClient::new(channel(&addr));
+    let all = c.list(by(0, ListRequest::default())).await.unwrap().into_inner().found;
+    assert_eq!(all.len(), 2, "{all:?}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

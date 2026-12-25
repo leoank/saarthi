@@ -44,6 +44,7 @@ fn node(
         name: "test-node".into(),
         buffer_cap,
         unacked: state.then(|| dir.join("unacked")),
+        asked: None,
         terminal: None,
         shells: Default::default(),
     };

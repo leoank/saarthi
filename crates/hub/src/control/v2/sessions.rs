@@ -285,8 +285,7 @@ impl sessions_server::Sessions for Hub {
         let client = self.client(&request)?;
         let mut r = request.into_inner();
         let (hub, who) = (self.clone(), client.clone());
-        let id = Some(std::mem::take(&mut r.request_id)).filter(|id| !id.is_empty());
-        let id = id.map(|id| format!("Start {id}")).unwrap_or_default();
+        let id = std::mem::take(&mut r.request_id);
         let act = |by: Attempt| async move {
             let prompted = !r.prompt.is_empty();
             let begun = match r.from.take() {
@@ -296,14 +295,14 @@ impl sessions_server::Sessions for Hub {
             hub.told(prompted).await;
             started("", begun, &by)
         };
-        Ok(or_starting(self.once(&client, id, ANSWERS_IN, act).await?, None))
+        Ok(or_starting(self.once(&client, "Start", &id, ANSWERS_IN, act).await?, None))
     }
 
     async fn resume(&self, request: Request<ResumeRequest>) -> Result<Response<Started>, Status> {
         let client = self.client(&request)?;
         let r = request.into_inner();
         let (hub, who, session) = (self.clone(), client.clone(), r.session.clone());
-        let id = if r.request_id.is_empty() { String::new() } else { format!("Resume {}", r.request_id) };
+        let id = r.request_id;
         let act = |by: Attempt| async move {
             let node = hub.found(&who, &r.session).await?.session.node_id;
             let prompted = !r.prompt.is_empty();
@@ -319,17 +318,17 @@ impl sessions_server::Sessions for Hub {
             hub.told(prompted).await;
             started(&r.session, begun, &by)
         };
-        Ok(or_starting(self.once(&client, id, ANSWERS_IN, act).await?, Some(session)))
+        Ok(or_starting(self.once(&client, "Resume", &id, ANSWERS_IN, act).await?, Some(session)))
     }
 
     async fn send(&self, request: Request<SendRequest>) -> Result<Response<SendResponse>, Status> {
         let client = self.client(&request)?;
-        let r = request.into_inner();
+        let mut r = request.into_inner();
         if r.when() == When::Interrupt && !r.attachments.is_empty() {
             return Err(unsupported("attachments", "a prompt after an interrupt goes without attachments"));
         }
         let (hub, who) = (self.clone(), client.clone());
-        let id = if r.request_id.is_empty() { String::new() } else { format!("Send {}", r.request_id) };
+        let id = std::mem::take(&mut r.request_id);
         let act = |by: Attempt| async move {
             let k = hub.living(&who, &r.session).await?;
             // Asked for before, it may be past the prompt.
@@ -351,7 +350,7 @@ impl sessions_server::Sessions for Hub {
             hub.told(result.queued.is_empty()).await;
             Ok(SendResponse { queued: result.queued, note: result.note, cursor })
         };
-        match self.once(&client, id, ANSWERS_IN, act).await? {
+        match self.once(&client, "Send", &id, ANSWERS_IN, act).await? {
             Came::To(sent) => Ok(Response::new(sent)),
             Came::Not(_) => Err(fail("the machine did not answer in time", Why::Unsure(Unsure {}))),
         }

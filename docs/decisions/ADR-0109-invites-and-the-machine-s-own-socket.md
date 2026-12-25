@@ -97,7 +97,7 @@ A `Start`'s labels are kept, and given to the hub with the session.
 *What it takes*, beside ADR-0103's list, all found by the experiment:
 - **A cursor also names the last turn that was over** (`Cursor.turn`, field 4). A turn's end has no record of its own and follows its last one, so by the record alone a `Wait` right after a `Send` has the end of the turn before. The hub's part is built, and what a node says of a turn has one id from its beginning to its end.
 - **Requests and their ends are facts of the outbox** while the hub is away, with the decision and who made it (`client:<machine>`). Today neither reaches the hub's record afterwards.
-- **A `request_id` means the same at both ends.** A command's id is made from the caller and its `request_id` alone, by the hub and the node alike; the node remembers it, and says with its answer which session came of it. As built the hub makes one up, and a start asked at both was made twice.
+- **A `request_id` means the same at both ends.** A command's id is made from the caller, the call's kind and its `request_id` alone, by the hub and the node alike (`saarthi_proto::asked`); the node remembers it over a restart, and says with its answer which session came of it. That is built. The socket gives the caller as the hub knows it, `client:<name>` of the machine's client, or the two ids are not one.
 - The link's state is there to be asked for, and a second reader of the outbox, and the ends of turns kept.
 
 **9. Changing sides.** *Down*: as soon as the link is. A hub that stops is known at once, one that vanishes within 25 s, in which a call meets its own time limit. *Up*: when the node has registered, and the hub has what was waiting at that moment, or 30 s have passed. Either way every

@@ -3,6 +3,7 @@
 //! tests drive a real node from its parts. Its heavy parts are cargo features an app leaves
 //! out (ADR-0094).
 
+mod asked;
 pub mod awake;
 pub mod claude_api;
 mod commands;

@@ -49,6 +49,7 @@ async fn the_node_that_is_killed() {
         name: "test-node".into(),
         buffer_cap: 60,
         unacked: Some(dir.join("unacked")),
+        asked: None,
         terminal: None,
         shells: Default::default(),
     };

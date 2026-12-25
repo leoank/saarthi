@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use saarthi_proto::asked::command_id;
 use saarthi_proto::control::v2::Unsure;
 use saarthi_proto::control::v2::failure::Why;
 use saarthi_proto::failure::{fail, pack, unpack, why};
@@ -25,7 +26,7 @@ use crate::node_service::{Hub, now_ms};
 #[derive(Clone, Debug)]
 pub(crate) struct Attempt {
     pub command: String,
-    /// The one it makes, if it makes one.
+    /// The one it makes, if it makes one and its node has not made one for it already.
     pub session: String,
     /// Its node may have been asked for it already.
     pub again: bool,
@@ -97,12 +98,13 @@ pub(crate) enum Came<T> {
 }
 
 impl Hub {
-    /// Does `act`, or what it came to when `client` asked for it before by the same `request`, which is empty for
-    /// one that is not asked for again. Waits for it for `within`.
+    /// Does `act`, or what it came to when `client` asked for it before by the same `request` of this kind of `call`,
+    /// which is empty for one that is not asked for again. Waits for it for `within`.
     pub(crate) async fn once<T, F>(
         &self,
         client: &str,
-        request: String,
+        call: &str,
+        request: &str,
         within: Duration,
         act: impl FnOnce(Attempt) -> F,
     ) -> Result<Came<T>, Status>
@@ -110,7 +112,7 @@ impl Hub {
         T: Message + Default,
         F: Future<Output = Result<T, Status>> + Send + 'static,
     {
-        let key = (client.to_string(), request);
+        let key = (client.to_string(), if request.is_empty() { String::new() } else { format!("{call} {request}") });
         let (session, mut answer) = {
             let mut under_way = self.once.0.lock().await;
             if let Some(it) = under_way.get(&key).filter(|_| !key.1.is_empty()) {
@@ -125,7 +127,12 @@ impl Hub {
                         return came(&answer);
                     }
                     Some((attempt, None)) => attempt,
-                    None => Attempt::new(),
+                    None if request.is_empty() => Attempt::new(),
+                    // The same as a node makes that is asked itself.
+                    None => {
+                        let command = command_id(&format!("client:{client}"), call, request);
+                        Attempt::by(command, crate::db::new_session_id(), false)
+                    }
                 };
                 if !key.1.is_empty() && !attempt.again {
                     self.db.note_asked(&key, &attempt).await.map_err(internal)?;
@@ -252,7 +259,7 @@ mod tests {
                 ..Default::default()
             })
         };
-        match hub.once("phone", id.into(), Duration::from_millis(within), act).await? {
+        match hub.once("phone", "Start", id, Duration::from_millis(within), act).await? {
             Came::To(s) => Ok(s.note),
             Came::Not(session) => Ok(session),
         }

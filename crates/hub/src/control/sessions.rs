@@ -55,6 +55,13 @@ pub(crate) struct Begun {
     pub result: CommandResult,
 }
 
+/// The session that a node had made for the same call already, asked by another than this hub or before its record
+/// was lost: that one it is, under the labels and the account it has.
+pub(crate) fn made_before(id: &str, result: &CommandResult) -> Option<String> {
+    let of = &result.session_id;
+    (result.ok && !of.is_empty() && of != id).then(|| of.clone())
+}
+
 /// A prompt on its way to a session.
 #[derive(Default)]
 pub(crate) struct Outgoing {
@@ -125,6 +132,10 @@ impl Hub {
             extras: b.beside.extras,
         });
         let result = self.ask_by(by, &b.node, &id, action, COMMAND_TIMEOUT).await?;
+        if let Some(id) = made_before(&id, &result) {
+            self.db.forget_launch(&b.node, &by.session).await.map_err(internal)?;
+            return Ok(Begun { id, cursor: Cursor::default(), result });
+        }
         if result.ok {
             self.db.set_session_account(&b.node, &id, &under.name).await.map_err(internal)?;
         }

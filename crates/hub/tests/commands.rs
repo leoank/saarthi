@@ -325,6 +325,7 @@ async fn a_node_whose_outbox_is_full_links_all_the_same() {
         name: "test-node".into(),
         buffer_cap: 100,
         unacked: None,
+        asked: None,
         terminal: None,
         shells: Default::default(),
     };

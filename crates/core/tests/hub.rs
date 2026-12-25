@@ -115,6 +115,7 @@ async fn the_core_lists_watches_answers_and_streams() {
         name: "mac".into(),
         buffer_cap: 1000,
         unacked: None,
+        asked: None,
         terminal: None,
         shells: Default::default(),
     };

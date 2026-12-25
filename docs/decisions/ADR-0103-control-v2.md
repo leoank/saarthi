@@ -46,9 +46,13 @@ its details, in the envelope of `google.rpc.Status` that every gRPC library read
 | `closed` (a `RequestClosed`) | shows who answered it first |
 
 **3. A start is made once.** `Start`, `Resume`, `Send` and `Ask` take a `request_id`. The hub keeps it for a
-day with what came of it, and gives it to the node as its command's id, which the node remembers beside the
-answer it keeps for the link already; so one asked of the hub, and again of the node when the hub went, is one.
-A node that was restarted in between says `Unsure` and does not do it twice: it is told that it is a repeat.
+day with what came of it, and the node keeps the command's id with its answer as long. That id is a hash of the caller
+(`client:<name>`, the machine's client at the machine's own socket), the call's kind and the `request_id`, made alike by
+the hub and by a node that is asked itself (`saarthi_proto::asked`); so one asked of the hub, and again of the node when
+the hub went, or the other way round, is one, and the node's answer says which session came of it. The node has them on
+disk (`asked` in its state directory: ids and what the answers said, no prompt, nothing lent; 5000 at most) and reads them
+before it takes anything, so a restart in between changes nothing. Of what was under way when it was stopped, or what it is
+told is a repeat and does not know, it says `Unsure` and does not do it twice.
 Once it may have been done only its node can say that it was not: until that is linked again, as after a restart of the
 hub, or when the session is over since, the answer is `Unsure` and never `Away`, and the id is kept.
 What was refused is not kept, as nothing was done: the refusal is told once, and the same call again is a new try, as

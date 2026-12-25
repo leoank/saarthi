@@ -59,6 +59,8 @@ pub struct Config {
     pub buffer_cap: usize,
     /// Where they are kept over a restart too; `None` for not at all.
     pub unacked: Option<std::path::PathBuf>,
+    /// The same of what the node was asked to make and what came of it.
+    pub asked: Option<std::path::PathBuf>,
     /// Whether clients may open a shell on this node (`--terminal`, ADR-0054), and which:
     /// None for no terminal, an empty string for the owner's login shell, else that program.
     pub terminal: Option<String>,
@@ -97,7 +99,7 @@ pub async fn run(cfg: Config, mut rx: mpsc::Receiver<NodeMessage>, parts: Parts)
     // though the link drops.
     let parts = Arc::new(parts);
     let holder = cfg.terminal.is_some().then(|| cfg.shells.clone());
-    let mut commands = Commands::new(parts.clone(), holder);
+    let mut commands = Commands::new(parts.clone(), holder, cfg.asked.clone());
     // Those of a transcript are read as they fit, so that what is full leaves none of them out.
     parts.sessions.outbox().lines_at_most(LINES_MOST.min(cfg.buffer_cap / 2), BYTES_MOST);
     let (log, unacked) = Unacked::open(cfg.unacked.as_ref());
@@ -515,7 +517,7 @@ async fn stream(
                             .await;
                     });
                 }
-                Some(hub_message::Body::Command(cmd)) => commands.take(own(cmd, outbox.ids())),
+                Some(hub_message::Body::Command(cmd)) => commands.take(cmd),
                 Some(hub_message::Body::SessionName(name)) => outbox.ids().bind(&name.harness_session, &name.id),
                 // What a client opened: served over a stream of its own, so the link keeps flowing (ADR-0052).
                 Some(hub_message::Body::OpenTunnel(open)) => {
@@ -543,7 +545,7 @@ fn named(mut msg: NodeMessage, ids: &Ids) -> NodeMessage {
 
 /// A command with its session called as its harness does. One that is to start gets such an id here; a
 /// session this node does not know keeps the hub's, and the command says that there is none.
-fn own(mut cmd: Command, ids: &Ids) -> Command {
+pub(crate) fn own(mut cmd: Command, ids: &Ids) -> Command {
     use command::Action;
     match &cmd.action {
         // Asked again, it may have one.

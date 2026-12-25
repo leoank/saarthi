@@ -9,6 +9,7 @@ repository = "https://github.com/leoank/saarthi"
 [dependencies]
 prost = "0.14.4"
 serde = { version = "1.0.229", features = ["derive"] }
+sha2 = "0.10.9"
 tonic = "0.14.6"
 tonic-prost = "0.14.6"
 

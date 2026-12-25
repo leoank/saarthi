@@ -487,6 +487,16 @@ impl Db {
         Ok(())
     }
 
+    /// Takes back that a session was launched, which came to nothing.
+    pub async fn forget_launch(&self, node_id: &str, id: &str) -> Result<()> {
+        sqlx::query("DELETE FROM launches WHERE node_id = ?1 AND session_id = ?2")
+            .bind(node_id)
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
     /// How many sessions each launched.
     pub async fn launched(&self) -> Result<Vec<(String, i64)>> {
         Ok(sqlx::query_as("SELECT launched_by, COUNT(*) FROM sessions GROUP BY launched_by")
