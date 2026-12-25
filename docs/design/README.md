@@ -639,6 +639,7 @@ changed. `check` takes about 35 seconds.
 | `paths` | Nothing: writes every drawn shape as SVG path data to `design/out/shapes.json`, for a `PathParser`, a web page or an icon | |
 | `pictures` | Nothing: draws the pictures of this page. It fails no check, but keep them all under 1.5 MB | |
 | `gallery` | Nothing: draws round 7's page again. A new round starts from a copy of `gallery.py` | |
+| `hub2` | Nothing: writes the hub's second round, proposed and not chosen yet, to `design/gallery-hub2` | |
 
 Beside them `cargo test -p xtask` holds every theme to the limits in *Principles* and the generated
 files to `tokens.json`.

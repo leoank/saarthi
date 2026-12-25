@@ -147,6 +147,34 @@ opened with a click, drawn again by a script in minutes.
 - **Kept:** all of it. What the owner did not mention (the new-session line on a surface, the
   corners, the icons, the remaining words) counts as chosen until the owner says otherwise.
 
+## The hub, after it was built
+
+[A page](../../design/tools/hub2_gallery.py) of the hub itself with invented answers, that can be clicked
+(`nix run .#design -- hub2`), beside the first version as built. Shown on 2026-12-25; the owner has not
+answered yet.
+
+- **The owner,** of the first version: *"Feedback for the hub: I don't like the sidebar items. the way we
+  have hindi and latin separated is not good. We should either have only one of those or find a way to
+  somehow fuse both of them as a single mark, like the way we did for all our headings. I also don't like
+  the + onboarad a person or + add client buttons. we have to think about buttons properly. Also, the
+  admin, theme and sign out elements at the top right can move to the bottom left inside the sidebar.
+  Theme can go inside a settings page. And the setting can also live in the bottom left. I was also
+  thinking of giving different entities, different class of badges we have. for examples machines will get
+  animals, humans will get human shaped figures etc.. Also show a badge in the bottom left for the admin."*
+- **Turned down:** the Hindi and the English of the list as two columns; an act as a word with a plus;
+  name, theme and sign out at the top right.
+- **What failed, in numbers:** the list's Hindi began at 44 and its English at 140, up to 78 px apart;
+  in a heading it is 12, under one line. `+ onboard a person` stood where *all* and *7 days* stand, in
+  their type, so an act and a link looked alike.
+- **Shown:** three lists (one line over both words, Latin alone, both only where one is); three kinds of
+  button (on a ground, behind the prompt's chevron, under a folded line) with every state, on a phone
+  and in the app; who is here at the list's foot, no head, a settings page; a badge for each kind, told
+  by its outline: seal, roundel, device, punched coin, palm leaves.
+- **Our picks:** the one line, the ground, no head, people as one body in eight poses.
+- **Thrown out by us:** one Hindi letter as a sign before the English; Hindi over English, which made
+  fourteen lines of seven; people as heads, by trade, or in a stone's brown; coins that looked like the
+  sign for users and like a trident; a notebook like a music cassette.
+
 ## Rejected, and why
 
 | Idea | Round | Why it went |

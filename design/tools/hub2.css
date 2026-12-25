@@ -1,0 +1,880 @@
+/* Proposed, after crates/hub/src/admin/app.css: the hub's second round. <html> says which answer is worn: data-side is the
+ * list's, data-btn the buttons'. Nothing of it is in crates/hub. */
+
+:root {
+  --badge-ink: color-mix(in srgb, var(--theme-text) 45%, var(--theme-text-soft));
+  --top: 40px;
+}
+[class*="stone-"] {
+  --stone-face: var(--stone-shade);
+}
+:root[data-theme="day"] [class*="stone-"] {
+  --stone-face: var(--stone-ground);
+}
+.badge {
+  flex: none;
+  vertical-align: top;
+}
+.badge.off {
+  --stone-ground: var(--theme-ground);
+  --stone-face: var(--theme-ground);
+  --stone-shade: var(--theme-surface);
+  --stone-figure: var(--theme-rule-strong);
+  --stone-edge: var(--theme-text-dim);
+  --badge-ink: var(--theme-text-dim);
+  --tone: 0;
+}
+.badge.off {
+  --dash: 5 4;
+}
+.with {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* ---- the head is gone: the mark stands over the list, the page begins at its height */
+
+header.top {
+  display: none;
+}
+.nav {
+  top: var(--top);
+  bottom: 36px;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+}
+.nav .mark {
+  height: 40px;
+  margin: 0 0 32px;
+  padding: 0;
+  color: var(--theme-text-soft);
+}
+.nav .mark span {
+  flex: none;
+}
+.nav {
+  border: 0;
+}
+.nav::after {
+  /* the rule beside the list begins where the headline does */
+  content: "";
+  position: absolute;
+  inset: 6px 0 0 auto;
+  width: 1px;
+  background: var(--theme-rule);
+}
+.nav .mark:hover {
+  text-decoration: none;
+}
+.view {
+  min-height: 100vh;
+  padding-top: calc(var(--top) + 6px);
+}
+.nav a::before {
+  content: none;
+}
+.nav a {
+  position: relative;
+  height: 40px;
+}
+.nav a span {
+  flex: none;
+}
+.nav a b {
+  margin-left: auto;
+}
+.nav a {
+  padding-right: 25px;
+}
+.nav .hi {
+  display: none;
+  color: var(--theme-text-soft);
+  font: 600 1.35rem/1.25rem var(--hindi);
+}
+.nav a:hover .hi,
+.nav a[aria-current="page"] .hi {
+  color: inherit;
+}
+.latin .nav .hi {
+  display: none !important;
+}
+
+/* A and C: one mark. The Hindi word's own headline goes on over the English, in its colour and its weight. */
+[data-side="line"] .nav a:not(.plain) {
+  height: 44px;
+}
+:is([data-side="line"] .nav a:not(.plain), [data-side="here"] .nav a[aria-current="page"]:not(.plain)) {
+  & .hi {
+    display: block;
+  }
+  & .la {
+    position: relative;
+    padding-left: 7px;
+  }
+  & .la::before {
+    content: "";
+    position: absolute;
+    left: -0.5px;
+    right: 0;
+    bottom: 17px;
+    height: 1.8px;
+    background: var(--theme-text-soft);
+  }
+}
+.nav a:is(:hover, [aria-current="page"]) .la::before {
+  background: currentColor !important;
+}
+.latin .nav .la {
+  padding-left: 0 !important;
+}
+.latin .nav .la::before {
+  content: none !important;
+}
+
+/* ---- the foot of the list: who is here */
+
+.you {
+  margin: auto 25px 0 0;
+  border-top: 1px solid var(--theme-rule);
+  padding-top: 20px;
+}
+.you .who {
+  display: grid;
+  grid-template-columns: 40px 1fr;
+  gap: 0 12px;
+  height: 40px;
+  margin-bottom: 12px;
+}
+.you .who svg {
+  grid-row: span 2;
+}
+.you .who b {
+  color: var(--theme-text);
+  font-weight: 600;
+}
+.you .who span {
+  color: var(--theme-text-dim);
+}
+.you .two-words {
+  display: flex;
+  justify-content: space-between;
+}
+.you .two-words > * {
+  height: 40px;
+  line-height: 1.25rem;
+  padding: 7px 0 13px !important;
+}
+.you .out {
+  margin: 0;
+  border: 0;
+  background: none;
+  color: var(--theme-text-soft);
+}
+.you .out:hover {
+  color: var(--theme-text);
+}
+
+/* ---- rows with badges */
+
+.people td {
+  padding: 25px 24px 26px 0;
+}
+.people td.of-badge {
+  width: 56px;
+  padding: 15px 16px 16px 0;
+}
+.people td:last-child {
+  padding-right: 0;
+}
+.callers:not(.machines) td.of-badge {
+  width: 56px;
+  padding: 13px 16px 14px 0;
+}
+.people tbody tr:not(.rest) td:nth-child(2):not(.one) {
+  padding-top: 15px;
+  padding-bottom: 16px;
+}
+.people .rest td {
+  padding: 0 0 24px 56px;
+}
+.callers:not(.machines) .rest td {
+  padding: 4px 0 24px 56px;
+}
+.callers tbody tr:not(.rest) td {
+  vertical-align: top;
+}
+.rest .actions {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  white-space: normal;
+}
+.rest .actions .apart {
+  margin-left: auto;
+}
+.callers:not(.machines) .rest dl {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.asks {
+  color: var(--theme-text);
+}
+.list.slim li {
+  gap: 12px;
+  height: 40px;
+}
+
+/* ---- settings */
+
+.looks {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 24px;
+  margin: 0 0 24px;
+}
+.look {
+  position: relative;
+  border: 0;
+  padding: 0;
+  background: none;
+  text-align: left;
+  color: var(--theme-text-soft);
+}
+.look:hover {
+  background: none;
+  color: var(--theme-text);
+}
+.look svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-bottom: 12px;
+}
+.look[aria-checked="true"] {
+  color: var(--theme-text);
+  font-weight: 600;
+}
+.look i {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  margin-left: 8px;
+  vertical-align: -3px;
+  background: none;
+}
+.look[aria-checked="true"] i {
+  background: var(--theme-place);
+  mask: var(--sign-needs) center / 16px 16px no-repeat;
+}
+.setting {
+  display: flex;
+  align-items: baseline;
+  width: 100%;
+  border: 0;
+  border-top: 1px solid var(--theme-rule);
+  padding: 13px 0 14px;
+  background: none;
+  color: var(--theme-text);
+  text-align: left;
+}
+.setting:hover {
+  background: var(--theme-surface);
+}
+.setting span {
+  color: var(--theme-text-dim);
+  margin-left: 24px;
+}
+.setting b {
+  margin-left: auto;
+  color: var(--theme-text-dim);
+  font-weight: 400;
+}
+.setting[aria-checked="true"] b {
+  color: var(--theme-run-bright);
+}
+.group {
+  margin-bottom: 48px;
+}
+.me {
+  display: grid;
+  grid-template-columns: 80px 1fr auto;
+  align-content: center;
+  gap: 0 24px;
+  margin-bottom: 44px;
+}
+.me svg {
+  grid-row: 1 / 3;
+}
+.me b {
+  align-self: end;
+  padding-bottom: 4px;
+  color: var(--theme-text);
+  font-size: 1.0625rem;
+}
+
+/* ---- buttons. main: the one act a page is for. less: another act. row: an act in a row. end: what cannot be undone.
+ * .on, .focus and .down are the pointer's, the keyboard's and the finger's states, held still for a sheet of them. */
+
+.btn {
+  position: relative;
+  flex: none;
+  border: 0;
+  padding: 10px 16px;
+  color: var(--theme-text);
+  font-weight: 400;
+  text-align: center;
+}
+.btn.row {
+  margin: -4px 0;
+  padding: 4px 8px;
+}
+.btn.main {
+  font-weight: 600;
+}
+.btn::after {
+  /* a target of 48 */
+  content: "";
+  position: absolute;
+  inset: 50% 0 auto;
+  height: 48px;
+  translate: 0 -50%;
+}
+.btn.row::after {
+  height: 40px;
+}
+.btn:is(:focus-visible, .focus) {
+  outline: 2px solid var(--theme-text);
+  outline-offset: 3px;
+}
+.btn:disabled {
+  color: var(--theme-text-dim);
+}
+.btn .turn {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  margin-right: 10px;
+  vertical-align: -3px;
+  background: currentColor;
+  mask: var(--wheel-small) center / 100% 100% no-repeat;
+  animation: turn 8s linear infinite;
+}
+@keyframes turn {
+  to {
+    rotate: 360deg;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .btn .turn {
+    animation: none;
+  }
+}
+.head > .btn {
+  /* it hangs from the headline, as every word of the page */
+  margin: 0;
+  padding: 4.75px 16px 6px;
+  border: 0;
+  color: var(--theme-text);
+}
+.head > .btn::before {
+  content: none;
+}
+.head > .btn::after {
+  inset: 50% 0 auto;
+}
+
+/* A. on a ground of its own */
+[data-btn="ground"] {
+  & .btn {
+    background: var(--theme-rule);
+  }
+  & .btn:is(:hover, .on) {
+    background: color-mix(in srgb, var(--theme-rule) 60%, var(--theme-rule-strong));
+  }
+  & .btn:is(:active, .down) {
+    background: var(--theme-rule-strong);
+  }
+  & .btn.main {
+    background: var(--main);
+    color: var(--theme-ground);
+  }
+  & .btn.main:is(:hover, .on) {
+    background: var(--theme-text);
+  }
+  & .btn.main:is(:active, .down) {
+    background: var(--theme-text-soft);
+  }
+  & .btn.end {
+    background: var(--theme-bad-wash);
+    color: var(--theme-bad);
+  }
+  & .btn.end:is(:hover, .on) {
+    background: color-mix(in srgb, var(--theme-bad-wash) 82%, var(--theme-bad));
+    color: color-mix(in srgb, var(--theme-bad) 50%, var(--theme-text));
+  }
+  & .btn.end:is(:active, .down) {
+    background: color-mix(in srgb, var(--theme-bad-wash) 66%, var(--theme-bad));
+    color: var(--theme-text);
+  }
+  & .btn.end.sure {
+    background: var(--theme-bad);
+    color: var(--theme-ground);
+    font-weight: 600;
+  }
+  & .btn.end.sure:is(:hover, .on) {
+    background: color-mix(in srgb, var(--theme-bad) 80%, var(--theme-text));
+  }
+  & .btn.end.sure:is(:active, .down) {
+    background: color-mix(in srgb, var(--theme-bad) 86%, var(--theme-ground));
+  }
+  & .btn.works,
+  & .btn.end.sure.works {
+    background: var(--theme-surface);
+    color: var(--theme-text-soft);
+  }
+  & .btn:disabled {
+    background: none;
+    outline: 1px dashed var(--theme-rule-strong);
+    outline-offset: -1px;
+    color: var(--theme-text-dim);
+  }
+}
+:root {
+  --main: color-mix(in srgb, var(--theme-text) 60%, var(--theme-text-soft));
+}
+
+/* B. behind the prompt's chevron */
+[data-btn="prompt"] {
+  & .btn {
+    background: none;
+    padding-left: 24px;
+    padding-right: 8px;
+  }
+  & .btn .sign {
+    position: absolute;
+    left: 4px;
+    top: calc(50% - 4px);
+    width: 8px;
+    height: 8px;
+    border: solid currentColor;
+    border-width: 1.6px 1.6px 0 0;
+    rotate: 45deg;
+  }
+  & .btn:is(:hover, .on) {
+    background: var(--theme-surface);
+  }
+  & .btn:is(:active, .down) {
+    background: var(--theme-rule);
+  }
+  & .btn.end {
+    color: var(--theme-bad);
+  }
+  & .btn.end.sure {
+    background: var(--theme-bad-wash);
+    font-weight: 600;
+  }
+  & .btn.end.sure:is(:hover, .on) {
+    background: color-mix(in srgb, var(--theme-bad-wash) 82%, var(--theme-bad));
+    color: color-mix(in srgb, var(--theme-bad) 50%, var(--theme-text));
+  }
+  & .btn.end.sure:is(:active, .down) {
+    background: color-mix(in srgb, var(--theme-bad-wash) 66%, var(--theme-bad));
+    color: var(--theme-text);
+  }
+  & .btn.works,
+  & .btn.end.sure.works {
+    background: none;
+    padding-left: 0;
+    color: var(--theme-text-soft);
+  }
+  & .btn .turn {
+    margin-right: 8px;
+  }
+  & .btn.works .sign {
+    display: none;
+  }
+  & .btn:disabled {
+    background: none;
+    color: var(--theme-text-dim);
+  }
+  & .btn.main {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    width: 100%;
+    border-top: 1px solid var(--theme-text-soft);
+    padding: 17px 16px 18px 40px;
+    background: var(--theme-surface);
+    text-align: left;
+  }
+  & .btn.main .sign {
+    left: 16px;
+    top: 23px;
+  }
+  & .btn.main.works {
+    padding-left: 16px;
+  }
+  & .btn.main:is(:hover, .on) {
+    background: var(--theme-rule);
+  }
+  & .btn.main:is(:active, .down) {
+    background: var(--theme-rule-strong);
+  }
+  & .btn.main:disabled {
+    border-top: 1px dashed var(--theme-rule-strong);
+    background: none;
+  }
+  & .btn.main .turn {
+    align-self: center;
+    margin: 0;
+  }
+  & .btn.main .cursor {
+    width: 8.4px;
+    height: 17px;
+    background: var(--theme-text);
+    align-self: center;
+  }
+  & .btn.main:is(.works, :disabled) .cursor {
+    display: none;
+  }
+  & .btn.main small {
+    margin-left: auto;
+    color: var(--theme-text-dim);
+    font: inherit;
+    font-weight: 400;
+  }
+}
+[data-btn="prompt"] .view > section > .btn.main {
+  margin: 0 0 24px;
+}
+
+/* C. under a line that folds round both corners */
+[data-btn="fold"] {
+  & .btn {
+    --l: var(--theme-rule-strong);
+    background: linear-gradient(var(--l), var(--l)) 0 0 / 100% 1px, linear-gradient(var(--l), var(--l)) 0 0 / 1px 14px,
+      linear-gradient(var(--l), var(--l)) 100% 0 / 1px 14px;
+    background-repeat: no-repeat;
+  }
+  & .btn.row {
+    padding-top: 6px;
+  }
+  & .btn.main {
+    --l: var(--theme-text);
+  }
+  & .btn:is(:hover, .on) {
+    --l: var(--theme-text);
+    background-color: var(--theme-surface);
+  }
+  & .btn:is(:active, .down) {
+    --l: var(--theme-text);
+    background-color: var(--theme-rule);
+  }
+  & .btn.end {
+    --l: var(--theme-bad);
+    color: var(--theme-bad);
+  }
+  & .btn.end.sure {
+    background-color: var(--theme-bad-wash);
+    font-weight: 600;
+  }
+  & .btn.end.sure:is(:hover, .on) {
+    background-color: color-mix(in srgb, var(--theme-bad-wash) 82%, var(--theme-bad));
+    color: color-mix(in srgb, var(--theme-bad) 50%, var(--theme-text));
+  }
+  & .btn.end.sure:is(:active, .down) {
+    background-color: color-mix(in srgb, var(--theme-bad-wash) 66%, var(--theme-bad));
+    color: var(--theme-text);
+  }
+  & .btn.works,
+  & .btn.end.sure.works {
+    background-color: transparent;
+    --l: var(--theme-run);
+    color: var(--theme-text-soft);
+  }
+  & .btn:disabled {
+    background: repeating-linear-gradient(90deg, var(--theme-rule-strong) 0 4px, transparent 4px 8px) 0 0 / 100% 1px no-repeat;
+    color: var(--theme-text-dim);
+  }
+}
+
+/* a link is ink with a line under it, and does nothing but lead */
+.head > a,
+a.link {
+  text-decoration: underline;
+  text-decoration-color: var(--theme-rule-strong);
+  text-underline-offset: 4px;
+}
+
+/* ---- a dialog's row of buttons, the main one last */
+dialog .actions-row {
+  justify-content: flex-end;
+}
+
+/* ---- the sheet of a button's states */
+
+.sheet {
+  max-width: none;
+  padding: 24px;
+}
+.sheet.of-app {
+  padding: 0;
+}
+.states {
+  width: auto;
+}
+.states th,
+.states td {
+  height: 68px;
+  padding: 0 16px 0 0;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+.states th {
+  height: 40px;
+}
+.states td:first-child {
+  padding-right: 32px;
+}
+
+/* ---- narrow: a line over the lower border says where one is and opens the list, with who is here at its foot */
+
+.here {
+  display: none;
+}
+@media (max-width: 1160px) {
+  [data-side="line"] .nav .hi,
+  [data-side="here"] .nav a[aria-current="page"] .hi {
+    display: none;
+  }
+  .nav .la {
+    padding-left: 0 !important;
+  }
+  .nav .la::before {
+    content: none !important;
+  }
+  .looks {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+@media (max-width: 759px) {
+  .nav::after {
+    content: none;
+  }
+  .nav {
+    display: none;
+    inset: 20px 0 20px;
+    padding: 20px 20px 24px;
+    border: 0;
+  }
+  .pages-open .nav {
+    display: flex;
+  }
+  [data-side="line"] .nav .hi,
+  [data-side="here"] .nav a[aria-current="page"] .hi {
+    display: block;
+  }
+  [data-side="line"] .nav a:not(.plain) .la,
+  [data-side="here"] .nav a[aria-current="page"]:not(.plain) .la {
+    padding-left: 7px !important;
+  }
+  [data-side="line"] .nav a:not(.plain) .la::before,
+  [data-side="here"] .nav a[aria-current="page"]:not(.plain) .la::before {
+    content: "" !important;
+  }
+  .nav a {
+    height: 48px !important;
+    padding: 11px 0 0;
+  }
+  .nav a {
+    padding-right: 0 !important;
+  }
+  .nav a[aria-current="page"] .la::after {
+    /* the frame has no side here to hold the leaf */
+    content: "";
+    position: absolute;
+    left: calc(100% + 10px);
+    bottom: 2px;
+    width: 16px;
+    height: 16px;
+    background: var(--theme-place);
+    mask: var(--sign-needs) center / 16px 16px no-repeat;
+    transform: scaleX(-1);
+  }
+  .nav .la {
+    position: relative;
+  }
+  .you {
+    margin-right: 0;
+  }
+  header.top {
+    position: static;
+    display: flex;
+    flex-wrap: nowrap;
+    padding: 32px 20px 8px;
+  }
+  header.top .tools {
+    display: none;
+  }
+  .view {
+    min-height: 0;
+    padding: 16px 0 112px;
+  }
+  .here {
+    position: fixed;
+    inset: auto 0 20px;
+    z-index: 8;
+    display: flex;
+    align-items: baseline;
+    height: 56px;
+    margin: 0;
+    border: 0;
+    padding: 18px 20px 0;
+    background: linear-gradient(var(--theme-rule), var(--theme-rule)) 20px 0 / calc(100% - 40px) 1px no-repeat var(--theme-ground);
+    color: var(--theme-text);
+    font-weight: 600;
+    text-align: left;
+  }
+  .here b {
+    margin-left: 12px;
+    color: var(--theme-text-dim);
+    font-weight: 400;
+  }
+  .here i {
+    margin-left: auto;
+    width: 8px;
+    height: 8px;
+    border: solid var(--theme-text-soft);
+    border-width: 1.6px 0 0 1.6px;
+    rotate: 45deg;
+  }
+  .pages-open .here {
+    display: none;
+  }
+  .looks {
+    gap: 20px 16px;
+  }
+  .setting span {
+    display: none;
+  }
+  .rest .actions {
+    flex-wrap: wrap;
+  }
+  .people td.of-badge,
+  .callers:not(.machines) td.of-badge {
+    width: 52px;
+    padding-right: 12px;
+  }
+  .callers:not(.machines) .rest dl {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .people .rest td,
+  .callers:not(.machines) .rest td {
+    padding-left: 0;
+  }
+  :is(.people, .callers) :is(th, td) {
+    padding-right: 12px;
+  }
+  .list.slim li .badge {
+    display: none;
+  }
+}
+
+/* ---- the gallery's sheets */
+
+.beside {
+  display: flex;
+  gap: 56px;
+  margin-top: 32px;
+  border-top: 1px solid var(--theme-rule);
+  padding-top: 24px;
+}
+.beside p {
+  margin-bottom: 16px;
+}
+.beside .link,
+.beside .place,
+.beside .toggle {
+  display: inline-block;
+  padding-top: 8px;
+}
+.beside .toggle {
+  display: flex;
+}
+.beside .place {
+  position: relative;
+  padding-left: 24px;
+}
+.beside .place::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 10px;
+  width: 16px;
+  height: 16px;
+  background: var(--theme-place);
+  mask: var(--sign-needs) center / 16px 16px no-repeat;
+}
+.beside .guide {
+  display: flex;
+  align-items: center;
+  gap: 32px;
+  padding: 8px 8px 8px 16px;
+  background: var(--theme-surface);
+}
+.set {
+  display: flex;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+.group-of p {
+  margin: 0 0 12px;
+  max-width: none;
+}
+.group-of {
+  margin-bottom: 40px;
+}
+.set.tight {
+  gap: 12px;
+}
+.grey {
+  filter: grayscale(1);
+}
+.blur {
+  filter: grayscale(1) blur(1px);
+}
+.states .btn.main {
+  width: auto !important;
+}
+.phone {
+  padding: 36px 20px;
+}
+.phone .ttl {
+  margin: 0;
+  font-weight: 600;
+}
+.phone .acts {
+  display: flex;
+  gap: 16px;
+  margin: 24px 0 40px;
+}
+.phone .acts .end:last-child {
+  margin-left: auto;
+}
+.phone .opt-line {
+  display: flex;
+  justify-content: space-between;
+  padding: 10px 0;
+  color: var(--theme-text-dim);
+}
+.phone .opt-line b {
+  color: var(--theme-text);
+  font-weight: 400;
+}
+.phone .btn.main {
+  margin-bottom: 12px;
+}
+.phone .head .btn.main {
+  margin-bottom: 0;
+}
