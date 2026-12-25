@@ -164,7 +164,10 @@ plan's.
 - [ ] G5. Components in `:ui`; `Session.kt` split
 - [ ] G6. The Material-generation screens restyled
 - [ ] G7. The TUI's theme
-- [ ] G8. The admin page and the guide on `tokens.css`
+- [x] G8. The admin page and the guide on `tokens.css`
+  The guide with its printed book and the hub's page after two rounds with the owner; the page
+  was tried in headless Chrome alone. The clients' badges, a third set, are for the owner to
+  look at still.
   The guide is done and on main, looked at and approved by the owner on 2026-12-25; the decision records stay in the
   printed book. The admin page is built and waits for the owner to look.
 - [ ] G9. Motion and touch
