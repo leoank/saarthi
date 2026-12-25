@@ -66,7 +66,7 @@ or by a sub-review whose citation the reviewer spot-checked; **[I]** inferred, n
 | Fork | Reviewed at the owner's request, as it is about to be used heavily and has not been tried on real machines (section 3.4). |
 | Projects | Sessions organised by project on the hub's admin page. A project stays a label with its rules, not a thing of its own (section 4.1). |
 | The owner's name | The hub calls its first person `owner`; it is to be `ank`, a setting (section 5.8). |
-| The machine's socket | Any process of the node's user acting as the owner over it is accepted for now, and is to be thought through properly later (5.3; an open question on the project page). |
+| The machine's socket | Any process of the node's user acting as the owner over it is accepted for now, and is to be thought through properly later (5.3; an open question on the project page). **But for admin calls**, which it does not carry: said on 2026-12-25 (ADR-0109, 10). |
 | The token files | Read by the cut-over's release and removed in the one after, as section 13 proposes. |
 | One phase page | The whole plan is one `PHS` page with a section per phase, not a page each ([[PHS-20261224-fy1g33]]; said when the building started, 2026-12-24, as are the rows below). |
 | Experiments with the real `claude` | May run on rogue and ghost001, in scratch directories. Neither machine has a working Claude login of its own: only a session under `saarthi run`, on an account the hub holds, reaches the API. |
@@ -826,7 +826,8 @@ policies the page could write from a form.
 ADR-0109 (invites, a machine's identity, its socket) and ADR-0110 (apps and sessions as callers) decide it (D1, 2026-12-25)
 and hold where this section says otherwise: whoever joins makes its own secret and sends its hash; the machine's sockets lie in a
 directory of their own, which is what a sandbox is denied; a session under a hub's account moves to the machine's token while it runs
-and not to its login; a session answers no request, its children's neither.
+and not to its login; a session answers no request, its children's neither; **the machine's socket carries no admin call and no
+invite** (the owner, 2026-12-25).
 
 ### 5.1 Principals
 `Person` (in roles), `Client` (a person's device: a phone, a CLI or TUI; acts as them), `Node` (a person's
@@ -1491,10 +1492,12 @@ session is in the hub's record once it is back.
    while the hub is away; a command's id from the caller and its `request_id`, and the session in its answer; the outbox's second
    reader and turns' ends kept; the link's state. The first and the third change what C3 is written against: they come first, in a day.
 3. D2 without its screens: the store, `Invited`, `Redeem`, the hub's own socket, `identity.toml` and `identityFile`, `saarthi invite`
-   and `join` as files of their own in `crates/cli`.
+   and `join` as files of their own in `crates/cli`. With them the default policy that holds a machine's client to no admin call and
+   no invite: `saarthi invite` is for an admin's own credential, the hub's socket and, with 8, the page.
 
 *After C3*:
-4. D3, the socket while the link is up, with its directory denied to every sandbox, and the route in C3's `connect()`. **C5 before
+4. D3, the socket while the link is up, with its directory denied to every sandbox, and the route in C3's `connect()`, and a test
+   that an admin call on it is refused. **C5 before
    or beside it, and closed after it**, since C5's example needs no configuration only then.
 5. D3, `LocalControl` and the change of sides, with the two tests of item 3. In `crates/node` alone, so beside C5, C4 and C8.
 6. D4. In the hub, so not beside C8, and **before it**: C8 keeps who set a label, and an app is one of the three.

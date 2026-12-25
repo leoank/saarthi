@@ -41,7 +41,7 @@ has made: 32 random bytes behind the prefix, as ADR-0082 has them. So
 
 Both calls are the only ones of `control.v2` that take no credential.
 
-**3. An invite and what it made hang on whoever made it.** Each credential keeps `invited_by`. An invite not yet used dies with the credential or the person that made it. Revoking a credential lists what it invited and offers to revoke that too: a stolen machine may have made itself a phone.
+**3. An invite and what it made hang on whoever made it.** Each credential keeps `invited_by`. An invite not yet used dies with the credential or the person that made it. Revoking a credential lists what it invited and offers to revoke that too: a stolen laptop may have made itself a phone. (A machine's own client invites nobody: 10.)
 
 **4. A new one in place of an old.** `saarthi invite machine ghost002 --replace` is for a name that is held. The machine keeps its id and its history, which go by the name. **The old credential ends when the new one is first used**, not when it is made, so a machine that is off while the
 fleet is deployed is not locked out. The page shows it as waiting until then.
@@ -72,7 +72,7 @@ tailnet_key = "tskey-…"      # when the hub is reached over a tailnet identity
 - A machine of the fleet has it from `identityFile`, an agenix secret, and it is **read where it lies and never copied**. When the hub refuses what it holds, the node reads it again, so a changed secret needs no restart either. With both, `identityFile` wins, and the node says so.
 - `saarthi invite machine ghost001 --identity` makes an invite, redeems it itself and prints the file, for `agenix edit`. There is no second way to make a credential in it.
 - On a machine without a node (`client` alone) the file has no `node`, and the command line reads it in place of `ctl.toml`'s token and address. `ctl.toml` keeps how things look, and `direct`.
-- The client is called as its machine is, `client:ghost001`, of the kind `machine`. The policies see the kind, so that one may hold machines to less than phones.
+- The client is called as its machine is, `client:ghost001`, of the kind `machine`. The policies see the kind, and hold it to less than a phone from the start (10).
 
 **Two credentials and not one**: the hub takes from a node's what nodes say, and from a client's what a person may do. Each is revoked by itself, and a machine whose socket is to carry nothing keeps its node.
 
@@ -103,7 +103,7 @@ A `Start`'s labels are kept, and given to the hub with the session.
 **9. Changing sides.** *Down*: as soon as the link is. A hub that stops is known at once, one that vanishes within 25 s, in which a call meets its own time limit. *Up*: when the node has registered, and the hub has what was waiting at that moment, or 30 s have passed. Either way every
 stream and `Wait` ends with `Again`, and any other call that was cut with `Unsure`. A hub that is there and **refuses the machine's credential** counts as away: the machine goes on with its own sessions, and `Hello` says that it was refused.
 
-**10. Who may use it.** The user of the machine, who is then its owner at the hub, admin calls included. That is what the token file beside `ctl.toml` gives today, and what the owner accepted for now. While the hub is away an app's credential and a session's own socket (ADR-0110) are refused: only the hub knows the one
+**10. Who may use it.** The user of the machine, who is then its owner at the hub, **but for admin calls: the socket carries none** (decided by the owner, 2026-12-25). The machine's own client has no such right, by a default policy on its kind: not people, credentials, policies, refusals, everybody's label rules, nor an invite of any kind, a phone's either, as that would have what the machine has not. An admin's work is done on the hub's page behind a passkey, which no agent has. An admin's own client credential, given by `--hub` and its token, is a client's as before, and the hub's own `hub.sock` stays as 6 has it. While the hub is away an app's credential and a session's own socket (ADR-0110) are refused: only the hub knows the one
 and holds the policies for the other.
 
 **11. How a client finds its way.** The first of these that is there, and **if that one fails the next is not tried**:
@@ -132,7 +132,7 @@ host alone, as Claude Code goes to the API by itself on it.
 - **A key pair a device**, with a challenge: nothing that leaks could be used again. Every call and the node's link would have to be signed or bound to a session; on a tailnet it buys little. The `Redeem` above could take a public key later.
 - **A short code to type** in place of the camera: it can be guessed, so it needs a limit on tries at a call that takes no credential. The link can be copied.
 - **One credential for a machine**, from which the hub derives the owner's client: one line less in the file. A node taken over would be the owner by what it is, and could not be held to less.
-- **The machine's socket without admin calls.** I would have it so (see the questions below), and the owner has said to build it as it was written.
+- **Admin calls over the machine's socket**, as the owner had accepted for the time being: any process of the machine's user, an agent on the host too, could then make itself a credential that outlives it.
 - **Telling a session's process from a person's** by its parents or its cgroup: two forks undo the first, `systemd-run --user` the second, and macOS does not even name the process that connected. It would look like a wall.
 - **A secret beside the socket**: whoever can open the one can read the other.
 - **The command line speaks to the node in a protocol of its own while the hub is away**: two sets of commands, and each client with an offline mode.
@@ -142,10 +142,10 @@ host alone, as Claude Code goes to the API by itself on it.
 ## Consequences
 - `hub.proto` gains `Invited` and `Redeem`, `admin.proto`'s `InviteRequest` the other kinds, `sessions.proto` the cursor's turn, `node.proto` the session of a repeated start. All are additions.
 - A machine has one device on the tailnet, not two, once its command line goes by the node.
-- **Whoever is the machine's user is the owner at the hub**, as before, and now without a file to find. The threat table is in ADR-0110.
+- **Whoever is the machine's user is the owner at the hub, but for admin calls**, and now without a file to find. `saarthi invite` and `saarthi admin` are refused at a machine without a credential of one's own, and say where they are done. The threat table is in ADR-0110.
 - The state directory's path on macOS leaves 103 bytes for a socket's: `run/control.sock` is checked at start with the rest.
 - Sessions begun while the hub was away are `node:<machine>`'s there, as for all that a node started by itself; a filter by `me` does not show them.
 - An old phone's pairing goes on until the token files go. Then it is paired again.
 - Not tried: a hub that vanishes in the middle; a node restarted while the hub is away; thousands of events at the change of sides; the real login of a machine; `saarthi join` of a node whose service manager has given up on it.
 
-**What the owner might decide otherwise**: that a machine's client makes no admin call by default (I would, with invites for its own devices left; an admin's work is then done on the page, with a passkey, which no agent has); that a member needs an admin to add a machine; ten minutes for a machine's invite.
+**Decided by the owner on 2026-12-25**: the machine's socket carries no admin call (10); a member adds their own machine without an admin (1); a machine's invite is good for ten minutes, longer when it is asked for (1); there is no short code to type, as the link can be copied. The rest is proposed.
