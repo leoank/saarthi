@@ -28,6 +28,10 @@ $ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 `-r` keeps the app's data, so upgrading the same way keeps your hubs.
 
+A second app stands beside it for trying the design as it is built: `gradle assembleDusk` makes
+*saarthi dusk* (`app/build/outputs/apk/dusk/app-dusk.apk`), with an id, hubs and settings of its own.
+Both can hold a link to the hub, and then both notify: turn *Hold a link to the hub* off in one.
+
 ## Connect
 
 The phone has to reach the hub. Either install the

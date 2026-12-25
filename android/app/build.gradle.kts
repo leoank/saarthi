@@ -22,6 +22,17 @@ android {
         versionName = workspaceVersion.joinToString(".")
         ndk { abiFilters += "arm64-v8a" }
     }
+    buildTypes {
+        getByName("debug") { manifestPlaceholders["label"] = "saarthi" }
+        getByName("release") { manifestPlaceholders["label"] = "saarthi" }
+        // The new design to try beside the app in use (ADR-0102): an app of its own to the phone.
+        create("dusk") {
+            initWith(getByName("debug"))
+            matchingFallbacks += "debug"
+            applicationIdSuffix = ".dusk"
+            manifestPlaceholders["label"] = "saarthi dusk"
+        }
+    }
     buildFeatures { compose = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

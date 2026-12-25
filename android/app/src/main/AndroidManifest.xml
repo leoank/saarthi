@@ -22,7 +22,7 @@
     </queries>
 
     <application
-        android:label="saarthi"
+        android:label="${label}"
         android:icon="@mipmap/ic_launcher"
         android:theme="@style/Theme.Saarthi">
         <activity
