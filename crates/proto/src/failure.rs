@@ -1,0 +1,60 @@
+//! Why a call of control v2 failed (ADR-0103): a [`Why`] in the details of a gRPC status and out of it
+//! again, in the envelope of `google.rpc.Status`, which every gRPC library reads.
+
+use prost::Message;
+use tonic::{Code, Status};
+
+use crate::control::v2::{Detail, Details, Failure, failure::Why};
+
+const TYPE_URL: &str = "type.googleapis.com/saarthi.control.v2.Failure";
+
+/// The status that says `why`, with `message` for the person as it is.
+pub fn fail(message: impl Into<String>, why: Why) -> Status {
+    let code = match why {
+        Why::Refused(_) => Code::PermissionDenied,
+        Why::Unsupported(_) | Why::State(_) => Code::FailedPrecondition,
+        Why::Away(_) | Why::Again(_) => Code::Unavailable,
+        Why::Unsure(_) => Code::DeadlineExceeded,
+        Why::Closed(_) => Code::NotFound,
+    };
+    let message = message.into();
+    let detail = Detail { type_url: TYPE_URL.into(), value: Failure { why: Some(why) }.encode_to_vec() };
+    let details = Details { code: code as i32, message: message.clone(), details: vec![detail] };
+    Status::with_details(code, message, details.encode_to_vec().into())
+}
+
+/// What a status says of why; `None` when it has nothing to add to its code.
+pub fn why(status: &Status) -> Option<Why> {
+    let details = Details::decode(status.details()).ok()?.details;
+    let ours = details.into_iter().find(|d| d.type_url == TYPE_URL)?;
+    Failure::decode(ours.value.as_slice()).ok()?.why
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::control::v2::{Again, State, Unsure, WrongState};
+
+    #[test]
+    fn a_status_carries_why_through_its_headers() {
+        let ended = Why::State(WrongState { is: State::Ended.into() });
+        for (why_, code) in [
+            (ended, Code::FailedPrecondition),
+            (Why::Again(Again {}), Code::Unavailable),
+            (Why::Unsure(Unsure {}), Code::DeadlineExceeded),
+        ] {
+            let sent = fail("it has ended", why_.clone()).into_http::<()>();
+            let got = Status::from_header_map(sent.headers()).unwrap();
+            assert_eq!((got.code(), got.message(), why(&got)), (code, "it has ended", Some(why_)));
+        }
+    }
+
+    #[test]
+    fn a_status_without_one_or_with_anothers_details_has_no_why() {
+        assert_eq!(why(&Status::not_found("no such session")), None);
+        assert_eq!(why(&Status::with_details(Code::Internal, "", vec![0xff, 0xff].into())), None);
+        let theirs = Detail { type_url: "type.googleapis.com/google.rpc.RetryInfo".into(), value: vec![] };
+        let theirs = Details { details: vec![theirs], ..Default::default() };
+        assert_eq!(why(&Status::with_details(Code::Internal, "", theirs.encode_to_vec().into())), None);
+    }
+}
