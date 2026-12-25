@@ -126,6 +126,7 @@ has become of it since; the decision's own text is left as it was taken.
 | [ADR-0104](ADR-0104-agents-within-a-session.md) | Agents within a session are facts with a state and a conversation of their own; a line says who sent it, and only a person's is a prompt; a session is not ready while its agents work | proposed |
 | [ADR-0105](ADR-0105-confinement-as-three-properties.md) | Confinement is three properties, named apart; each session has a box and a state directory of its own behind one trait, seatbelt through mxc and `bwrap` directly; egress is decided by rules, by a TUN on Linux and a proxy on macOS; a list does not come with the Nix daemon | proposed |
 | [ADR-0106](ADR-0106-the-terminal-ui-in-the-design.md) | The TUI has the design in its cells, on the terminal's own ground unless a theme is asked for; it asks the terminal once what it can draw | proposed |
+| [ADR-0107](ADR-0107-a-tag-makes-a-draft-release.md) | A tag makes a draft release: static programs for Linux, ad hoc signed ones for macOS, the app under the owner's key, checksums and where each file was built; the owner publishes it | proposed |
 
 Each record:
 
