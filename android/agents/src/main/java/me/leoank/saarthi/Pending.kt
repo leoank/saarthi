@@ -230,6 +230,6 @@ private fun ColumnScope.QuestionForm(questions: List<Question>, reply: Reply, bo
         val answered = questions.all { q -> words[q.question].orEmpty().isNotBlank() || chosen[q.question].orEmpty().isNotEmpty() }
         val count = questions.sumOf { q -> if (words[q.question].orEmpty().isNotBlank()) 1 else chosen[q.question].orEmpty().size }
         Hairline()
-        Act("answer", if (answered) "$count chosen" else if (enlarged) "" else "choose first", icon = "enter", enabled = answered, onClick = ::send)
+        Ends("answer", if (answered) "$count chosen" else if (enlarged) "" else "choose first", enabled = answered, onClick = ::send)
     }
 }

@@ -236,10 +236,10 @@ private fun HubSheet(initial: HubProfile?, first: Boolean, isNew: Boolean, dismi
                 if (key.text.isNotBlank()) Fill("this phone's name there", host, { host = it }, HubProfile.defaultTailnetHost())
                 if (forget != null || delete != null) Acts(Modifier.padding(top = 8.dp, bottom = 8.dp)) {
                     if (forget != null) Ask("join the tailnet anew") { forgetting = true }
-                    if (delete != null) Ask("remove this hub", Weight.End) { deleting = true }
+                    if (delete != null) Ask("remove this hub", bad = true) { deleting = true }
                 }
             }
-            Ask(if (isNew && first) "save and connect" else "save it", Weight.Main, enabled = draft.address.isNotBlank() && draft.token.isNotBlank()) {
+            Ends(if (isNew && first) "save and connect" else "save it", enabled = draft.address.isNotBlank() && draft.token.isNotBlank()) {
                 save(draft.copy(address = if ("://" in draft.address) draft.address else "http://${draft.address}"))
             }
         }

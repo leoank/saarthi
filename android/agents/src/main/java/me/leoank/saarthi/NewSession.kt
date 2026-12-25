@@ -84,14 +84,14 @@ fun newSession(model: AgentsModel, spawned: (nodeId: String, sessionId: String) 
         NewSessionChoice(model, node.id, folder ?: model.spawnDirs(node).first(), model.draft("", ""))
     }
     val c = begun
-    if (c == null || spawnable.isEmpty()) return Deed("session", Pane.NewSession, "", enabled = false, why = "no machine") {}
+    if (c == null || spawnable.isEmpty()) return Deed("session", Pane.NewSession, "", enabled = false, note = { Words("no machine", color = paint.textDim) }) {}
     // The prompt is this person's draft, on the hub too (item 7).
     LaunchedEffect(c.prompt.text) { model.setDraft("", "", c.prompt.text) }
     val remote = conn.drafts["/"]
     LaunchedEffect(remote) {
         if (remote != null && model.draftReplaces("", "", remote.text, c.prompt.text)) c.prompt = TextFieldValue(remote.text, TextRange(remote.text.length))
     }
-    return Deed("session", Pane.NewSession, "Begin a session") { r ->
+    return Deed("session", Pane.NewSession, "Begin a session", note = { On(conn.node(c.nodeId)?.name.orEmpty()) }) { r ->
         LaunchedEffect(Unit) { model.loadDraft("", "") }
         NewSessionForm(c, spawnable, r.focus) {
             conn.prefs.edit().putString("last_node", c.nodeId).putString("last_folder", c.cwd).apply()
@@ -156,7 +156,7 @@ fun ColumnScope.NewSessionForm(c: NewSessionChoice, nodes: List<NodeInfo>, focus
         )
     }
     // Without a prompt the session waits for its first message.
-    Ask(if (forkOf != null) "fork it" else "start it", Weight.Main, cannot ?: ("on ${node.name}" + if (c.prompt.text.isBlank() && forkOf == null) ", to wait" else ""), works = c.starting, enabled = cannot == null, onClick = start)
+    Ends(if (forkOf != null) "fork it" else "start it", cannot ?: ("on ${node.name}" + if (c.prompt.text.isBlank() && forkOf == null && !enlarged) ", to wait" else ""), works = c.starting, enabled = cannot == null, onClick = start)
     val done = { choosing = null }
     when (choosing) {
         Choosing.Machine -> ChoiceSheet(Pane.Machines, "on which machine", nodes.sortedBy { it.name }.map { Triple(it.id, it.name, "") }, node.id, done) { id ->
