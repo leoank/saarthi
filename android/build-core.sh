@@ -21,6 +21,11 @@ done
 for w in Regular Bold; do
   install -m 644 "$JETBRAINS_MONO_NERD/JetBrainsMonoNerdFontMono-$w.ttf" "android/ui/src/main/res/font/jetbrains_mono_nerd_$(echo $w | tr A-Z a-z).ttf"
 done
+# The design's faces (ADR-0102): Plex Mono for everything, Anek Devanagari for the Hindi.
+for w in Regular SemiBold; do
+  install -m 644 "$IBM_PLEX/IBMPlexMono-$w.ttf" "android/ui/src/main/res/font/ibm_plex_mono_$(echo $w | tr A-Z a-z).ttf"
+done
+install -m 644 "$ANEK_DEVANAGARI" android/ui/src/main/res/font/anek_devanagari.ttf
 cargo run --quiet -p uniffi-bindgen -- generate \
   --library target/aarch64-linux-android/release/libsaarthi_core.so \
   --language kotlin --no-format --out-dir android/core/build/generated/uniffi

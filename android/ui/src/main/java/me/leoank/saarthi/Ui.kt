@@ -60,6 +60,10 @@ fun SessionInfo.place(): String {
  *  its branch (or is `main`), and then the repository is the folder above. */
 fun SessionInfo.repo(): String = uniffi.saarthi_core.sessionRepo(cwd, gitBranch)
 
+/** What it works on, as a row of the design has it: `repository:branch`, else its folder. */
+fun SessionInfo.where(): String =
+    if (gitBranch.isNotBlank() && gitBranch != "HEAD") "${repo()}:$gitBranch" else short(cwd)
+
 /** The state of a session at a glance: needs the person, Claude working, ready for a
  *  prompt, or done. */
 enum class SessionState(val label: String) { INPUT("INPUT"), RUN("RUN"), READY("READY"), DONE("DONE") }
@@ -104,6 +108,17 @@ fun relative(timeMs: Long): String {
     val now = System.currentTimeMillis()
     if (now - timeMs < DateUtils.MINUTE_IN_MILLIS) return "just now"
     return DateUtils.getRelativeTimeSpanString(timeMs, now, DateUtils.MINUTE_IN_MILLIS).toString()
+}
+
+/** How long ago, in a few letters: `now`, `26m`, `3h`, `5d`. */
+fun shortAge(timeMs: Long): String {
+    val minutes = (System.currentTimeMillis() - timeMs) / 60_000
+    return when {
+        minutes < 1 -> "now"
+        minutes < 60 -> "${minutes}m"
+        minutes < 48 * 60 -> "${minutes / 60}h"
+        else -> "${minutes / 1440}d"
+    }
 }
 
 private val clock: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")

@@ -559,7 +559,7 @@ changed. `check` takes about 35 seconds.
 | `calm` | A ground or a page with too much colour. Give it any picture, a screenshot from the phone too: `nix run .#design -- calm shot.png` | Whether the page is pleasant. It tells why one is not |
 | `views` | Nothing by itself: it draws the four states in grey, without green and without red, for you to look at | A real person's eyes |
 | `tui` | Nothing by itself: writes the terminal's screens to `cat`, and draws them with kitty's parser and rasteriser, without a window, if kitty is on `PATH` | tmux, other terminals, a window's real colours. It uses functions of kitty's own tests, seen in 0.51 |
-| `paths` | Nothing: writes every drawn shape as SVG path data to `design/out/shapes.json`, for a `PathParser`, a web page or an icon | |
+| `paths` | Nothing: writes every drawn shape as SVG path data to `design/out/shapes.json`, for a web page or an icon, and what the app draws of it to `android/ui/src/main/res/raw/shapes.json`, which is committed: run it when a shape changes | |
 | `pictures` | Nothing: draws the pictures of this page. It fails no check, but keep them all under 1.5 MB | |
 | `gallery` | Nothing: draws round 7's page again. A new round starts from a copy of `gallery.py` | |
 

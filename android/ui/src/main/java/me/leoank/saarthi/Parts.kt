@@ -1,0 +1,287 @@
+package me.leoank.saarthi
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
+
+/** Whether the system has enlarged the text so far that a line no longer holds what it was drawn
+ *  for: then a title may wrap, and what stands beside it may go under it. */
+val enlarged: Boolean
+    @Composable get() = LocalDensity.current.fontScale > 1.15f
+
+/** A session in a list (docs/design, *Agents*): its sign and title with its [age], one line of
+ *  what it wants or last said, and where it runs, the machine by seal and name. 72 high. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun SessionLines(
+    sign: Sign,
+    title: String,
+    age: String,
+    said: String,
+    machine: String,
+    place: String,
+    account: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val p = paint
+    Lines(modifier.fillMaxWidth().press(onClick = onClick), foot = 13.dp) {
+        val large = enlarged
+        Line(Modifier.step(Guide.Above), sign = { SignMark(sign) }, end = { Words(age, color = p.textDim) }) {
+            Words(title, strong = true, lines = if (large) 2 else 1)
+        }
+        Line(Modifier.step(20.dp)) {
+            Words(said, color = when (sign) { Sign.NeedsYou -> p.attention; Sign.Failed -> p.bad; else -> p.textSoft })
+        }
+        Line(Modifier.step(24.dp), end = if (large) null else ({ Words(account, color = p.textDim) })) {
+            val where = @Composable {
+                Row {
+                    Seal(machine, 18.dp, Modifier.padding(start = Guide.Bearing).beside().alignByBaseline())
+                    Spacer(Modifier.width(7.dp))
+                    Words(machine, Modifier.alignByBaseline(), color = p.textSoft)
+                }
+            }
+            // Two letters' width between the machine and what it works on.
+            if (large) FlowRow(horizontalArrangement = Arrangement.spacedBy(17.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                where()
+                Words(place, color = p.textDim)
+                Words(account, color = p.textDim)
+            } else Row {
+                Box(Modifier.alignByBaseline()) { where() }
+                Words(place, Modifier.padding(start = 17.dp).weight(1f).alignByBaseline(), color = p.textDim)
+            }
+        }
+    }
+}
+
+/** Something to do or to open, in the one form for it: an [icon] on the signs' line, a word, and
+ *  at the right a quiet [note] of what it will do, with an arrow when it [leads] somewhere. 48
+ *  high; pink when it destroys. */
+@Composable
+fun Act(name: String, note: String = "", icon: String? = null, modifier: Modifier = Modifier, leads: Boolean = false, bad: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
+    val p = paint
+    Lines(modifier.fillMaxWidth().press(enabled = enabled, onClick = onClick), foot = 19.dp) {
+        Line(
+            Modifier.step(29.dp),
+            sign = icon?.let { { GlyphSign(it, if (bad) p.bad else p.textSoft) } },
+            end = {
+                Row {
+                    Words(note, Modifier.alignByBaseline(), color = p.textDim)
+                    if (leads) Glyph("next", p.textDim, Modifier.padding(start = 12.dp, end = Guide.Bearing).beside().alignByBaseline())
+                }
+            },
+        ) { Words(name, color = if (bad) p.bad else if (enabled) p.text else p.textDim) }
+    }
+}
+
+/** What a page of the tabs begins with: the dial of the account nearest to the end of its five
+ *  hours, the name, and that window as a number. [used] is null while no account's is known. */
+@Composable
+fun PageTop(used: Float?, account: String, openAccounts: () -> Unit) {
+    val p = paint
+    Lines(Modifier.press("Claude accounts", enabled = used != null, onClick = openAccounts), foot = 15.dp) {
+        // 80 on the page, whose content begins 46 down.
+        Line(
+            Modifier.step(34.dp),
+            sign = { Dial(used ?: 0f, 40.dp) },
+            end = used?.let {
+                {
+                    Row(Modifier.semantics(mergeDescendants = true) { contentDescription = "$account: ${(it * 100).roundToInt()}% of five hours used" }) {
+                        Words("5h ", color = p.textDim)
+                        Words("${(it * 100).roundToInt()}%")
+                    }
+                }
+            },
+        ) { Wordmark(Modifier.padding(start = Guide.Bearing)) }
+    }
+}
+
+/** What was said of something just done, on `surface` over the foot of the page. */
+@Composable
+fun Notices(state: SnackbarHostState, modifier: Modifier = Modifier) = SnackbarHost(state, modifier) { data ->
+    Lines(Modifier.background(paint.surface), foot = 16.dp) {
+        Line(Modifier.step(28.dp)) { Words(data.visuals.message, color = paint.textSoft, lines = 4) }
+    }
+}
+
+/** The block a terminal's cursor is, where the next letter goes: 8 by 16 at the size drawn. Behind
+ *  the text, so that a letter under it is still read. It does not blink. */
+private fun Modifier.cursor(layout: TextLayoutResult?, at: Int, color: Color): Modifier = drawBehind {
+    val one = 1.sp.toPx()
+    val i = layout?.let { at.coerceIn(0, it.layoutInput.text.length) } ?: 0
+    val x = layout?.getCursorRect(i)?.left ?: 0f
+    val baseline = layout?.let { it.getLineBaseline(it.getLineForOffset(i)) } ?: (15 * one)
+    drawRect(color, Offset(x + Guide.Bearing.toPx(), baseline - 13 * one), Size(8 * one, 16 * one))
+}
+
+/** The line a person writes on: their text with the block cursor, [hint] while it is empty. It
+ *  goes on under itself for [lines] and then scrolls. [shown] and [cursorAt] are for words that are
+ *  being heard and are not in the text yet. */
+@Composable
+fun Writing(
+    value: TextFieldValue,
+    onValue: (TextFieldValue) -> Unit,
+    hint: String,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    lines: Int = 6,
+    cursor: Color = paint.place,
+    shown: VisualTransformation = VisualTransformation.None,
+    cursorAt: Int = value.selection.end,
+    empty: (@Composable () -> Unit)? = null,
+) {
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    val high = with(LocalDensity.current) { (20.sp * lines).toDp() }
+    Box(modifier.heightIn(max = high).verticalScroll(rememberScrollState())) {
+        BasicTextField(
+            value = value,
+            onValueChange = onValue,
+            readOnly = !enabled,
+            visualTransformation = shown,
+            textStyle = Type.Text.copy(color = paint.text),
+            cursorBrush = SolidColor(Color.Transparent),
+            onTextLayout = { layout = it },
+            modifier = Modifier.fillMaxWidth(),
+            decorationBox = { inner ->
+                Box(Modifier.fillMaxWidth().cursor(layout, cursorAt, cursor)) {
+                    // 16 from the cursor's left edge, as drawn.
+                    if (layout?.layoutInput?.text?.isEmpty() != false) Box(Modifier.padding(start = 16.dp)) { empty?.invoke() ?: Words(hint, color = paint.textDim) }
+                    inner()
+                }
+            },
+        )
+    }
+}
+
+/** Where the list ends and a session begins (docs/design, *The new-session line*): the chevron,
+ *  its name, a cursor that waits, and under it where it will start. A tap turns it into the line
+ *  one writes on ([writing]); the arrow is a target of its own and changes where it starts. */
+@Composable
+fun NewSessionLine(
+    machine: String,
+    where: String,
+    writing: TextFieldValue?,
+    onWriting: (TextFieldValue) -> Unit,
+    modifier: Modifier = Modifier,
+    write: () -> Unit,
+    send: () -> Unit,
+    change: () -> Unit,
+) {
+    val p = paint
+    Row(
+        modifier
+            .fillMaxWidth()
+            .background(p.surface)
+            .drawBehind { drawRect(p.textSoft, size = Size(size.width, 1.dp.toPx())) }
+            .then(if (writing == null) Modifier.press("Write the first prompt", onClick = write) else Modifier),
+    ) {
+        Lines(Modifier.weight(1f), foot = 12.dp) {
+            // The right end is the arrow's, which stands between the two lines.
+            Line(Modifier.step(24.dp), sign = { GlyphSign("prompt", p.text) }) {
+                if (writing != null) Writing(writing, onWriting, "what should it do?", modifier = Modifier.padding(end = 4.dp))
+                else Row {
+                    if (LocalHindi.current) {
+                        HindiInLine(Pane.NewSession.hindi, p.text, Modifier.padding(start = Guide.Bearing).alignByBaseline())
+                        Spacer(Modifier.width(11.dp))
+                    }
+                    Words("new session", Modifier.alignByBaseline(), strong = true)
+                    Box(Modifier.alignByBaseline().padding(start = 7.dp).width(8.dp).cursor(null, 0, p.text)) { Words("") }
+                }
+            }
+            Line(Modifier.step(20.dp)) {
+                Row {
+                    Seal(machine, 16.dp, Modifier.padding(start = Guide.Bearing).beside().alignByBaseline())
+                    Words("$machine, $where", Modifier.padding(start = 7.dp).alignByBaseline(), color = p.textDim)
+                }
+            }
+        }
+        Row(Modifier.align(Alignment.Bottom)) {
+            if (writing != null && writing.text.isNotBlank()) GlyphButton("enter", "Start the session", p.text, before = 12.dp, after = 12.dp, modifier = Modifier.height(56.dp), onClick = send)
+            GlyphButton("down", "Change the machine, folder and account", p.text, before = 12.dp, modifier = Modifier.height(56.dp).padding(top = 2.dp), onClick = change)
+        }
+    }
+}
+
+/** A sheet from below with the page's two borders and corners; the page behind it dims to 28%. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun Sheet(dismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    val p = paint
+    val s = shapes()
+    val foot = maxOf(36.dp, WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 8.dp)
+    ModalBottomSheet(
+        onDismissRequest = dismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        shape = RectangleShape,
+        containerColor = p.shade,
+        contentColor = p.text,
+        tonalElevation = 0.dp,
+        scrimColor = p.ground.copy(alpha = 0.72f),
+        dragHandle = null,
+        contentWindowInsets = { WindowInsets(0) },
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .drawWithCache {
+                    val n = leaves(size.width.toDp())
+                    onDrawWithContent {
+                        val top = 20.dp.toPx()
+                        val bottom = size.height - foot.toPx()
+                        drawRect(p.ground, Offset(0f, top), Size(size.width, bottom - top))
+                        drawContent()
+                        border(s, p, top, n, null, down = true)
+                        border(s, p, bottom, n, null, down = false)
+                    }
+                }
+                .padding(top = 26.dp, bottom = foot + 6.dp),
+            content = content,
+        )
+    }
+}

@@ -5,7 +5,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -14,42 +17,37 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** The blue-flame palette (ADR-0068), muted (ADR-0076): near-black tinted blue, surfaces a few percent apart
- *  and set off by hairlines, a gas-flame blue with its pale core, and the flame's hot amber
- *  kept for what needs the owner. Dark only. The app's names for the design tokens
- *  (`design/tokens.json`, ADR-0097); Material's roles are the scheme below. */
+/** The names today's screens have for their colours, each the role that takes its place
+ *  (`becomes` in design/tokens.json, ADR-0102), until the screen is drawn again: a screen of
+ *  the design reads [paint] instead. */
 object Flame {
-    val Bg = Tokens.Bg
-    /** Recessed: code, inputs, the bar. */
-    val S0 = Tokens.Surface0
-    /** Cards and sheets. */
-    val S1 = Tokens.Surface1
-    /** Raised: chips, prompts, the prompt bar. */
-    val S2 = Tokens.Surface2
-    val S3 = Tokens.Surface3
-    /** Hairlines between surfaces. */
-    val Line = Tokens.Line
-    val LineStrong = Tokens.LineStrong
+    private val now get() = Look.palette
 
-    val Text = Tokens.Text
-    val Soft = Tokens.TextSoft
-    val Dim = Tokens.TextDim
+    val Bg get() = now.ground
+    val S0 get() = now.surface
+    val S1 get() = now.surface
+    val S2 get() = now.surface
+    val S3 get() = now.rule
+    val Line get() = now.rule
+    val LineStrong get() = now.ruleStrong
 
-    /** The flame's blue, the accent. */
-    val Blue = Tokens.Accent
-    /** Its pale core: highlights and the hot end of gradients. */
-    val Core = Tokens.AccentCore
-    val OnBlue = Tokens.OnAccent
-    /** What needs the owner, and nothing else. */
-    val Hot = Tokens.Attention
-    val Ok = Tokens.Ok
-    val Bad = Tokens.Bad
+    val Text get() = now.text
+    val Soft get() = now.textSoft
+    val Dim get() = now.textDim
 
-    /** A hue per workspace, for its tab, icons and highlights. */
-    val Agents = Tokens.Agents
-    val Yajna = Tokens.Yajna
-    val Machines = Tokens.Machines
-    val Nitya = Tokens.Nitya
+    /** The old accent. Of the three that take its place, what can be pressed. */
+    val Blue get() = now.text
+    val Core get() = now.runBright
+    val OnBlue get() = now.ground
+    val Hot get() = now.attention
+    val Ok get() = now.runBright
+    val Bad get() = now.bad
+
+    /** The workspaces have no hue any more. */
+    val Agents get() = now.textSoft
+    val Yajna get() = now.textSoft
+    val Machines get() = now.textSoft
+    val Nitya get() = now.textSoft
 
     /** `c` at `alpha` over a card, for tinted fills and borders. */
     fun soft(c: Color, alpha: Float = Tokens.Tint.Fill) = c.copy(alpha = alpha)
@@ -77,46 +75,50 @@ private val Corners = Shapes(
     extraLarge = RoundedCornerShape(12.dp),
 )
 
-private val Scheme = darkColorScheme(
-    primary = Flame.Blue,
-    onPrimary = Flame.OnBlue,
-    primaryContainer = Tokens.Selection,
-    onPrimaryContainer = Color(0xFFD3E2F7),
-    inversePrimary = Tokens.LightAccent,
-    secondary = Flame.Core,
-    onSecondary = Flame.OnBlue,
-    secondaryContainer = Flame.S2,
-    onSecondaryContainer = Flame.Text,
-    tertiary = Flame.Hot,
-    onTertiary = Color(0xFF231500),
-    tertiaryContainer = Color(0xFF322E29),
-    onTertiaryContainer = Color(0xFFFFDDA8),
-    background = Flame.Bg,
-    onBackground = Flame.Text,
-    surface = Flame.Bg,
-    onSurface = Flame.Text,
-    surfaceVariant = Flame.S1,
-    onSurfaceVariant = Flame.Dim,
-    surfaceTint = Flame.Blue,
-    inverseSurface = Flame.Text,
-    inverseOnSurface = Flame.Bg,
-    surfaceBright = Flame.S3,
-    surfaceDim = Flame.Bg,
-    surfaceContainerLowest = Color(0xFF07090C),
-    surfaceContainerLow = Flame.S0,
-    surfaceContainer = Flame.S1,
-    surfaceContainerHigh = Flame.S2,
-    surfaceContainerHighest = Flame.S3,
-    outline = Flame.LineStrong,
-    outlineVariant = Flame.Line,
-    scrim = Color(0xFF000000),
-    error = Flame.Bad,
-    onError = Color(0xFF2A0505),
-    errorContainer = Color(0xFF3A1518),
-    onErrorContainer = Color(0xFFFFD6D6),
+/** Material's roles in the theme's, for what still draws with Material. */
+private fun scheme(p: Palette) = (if (p.light) lightColorScheme() else darkColorScheme()).copy(
+    primary = p.text,
+    onPrimary = p.ground,
+    primaryContainer = p.surface,
+    onPrimaryContainer = p.text,
+    inversePrimary = p.run,
+    secondary = p.textSoft,
+    onSecondary = p.ground,
+    secondaryContainer = p.surface,
+    onSecondaryContainer = p.text,
+    tertiary = p.attention,
+    onTertiary = p.ground,
+    tertiaryContainer = p.surface,
+    onTertiaryContainer = p.attention,
+    background = p.ground,
+    onBackground = p.text,
+    surface = p.ground,
+    onSurface = p.text,
+    surfaceVariant = p.surface,
+    onSurfaceVariant = p.textDim,
+    surfaceTint = p.surface,
+    inverseSurface = p.text,
+    inverseOnSurface = p.ground,
+    surfaceBright = p.surface,
+    surfaceDim = p.ground,
+    surfaceContainerLowest = p.ground,
+    surfaceContainerLow = p.surface,
+    surfaceContainer = p.surface,
+    surfaceContainerHigh = p.surface,
+    surfaceContainerHighest = p.rule,
+    outline = p.ruleStrong,
+    outlineVariant = p.rule,
+    scrim = p.ground,
+    error = p.bad,
+    onError = p.ground,
+    errorContainer = p.badWash,
+    onErrorContainer = p.bad,
 )
 
+/** The app in one of the four themes, with the Hindi or without. */
 @Composable
-fun SaarthiTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = Scheme, shapes = Corners, content = content)
+fun SaarthiTheme(palette: Palette = Look.palette, hindi: Boolean = Look.hindi, content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalPalette provides palette, LocalHindi provides hindi) {
+        MaterialTheme(colorScheme = remember(palette) { scheme(palette) }, shapes = Corners, content = content)
+    }
 }

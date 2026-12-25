@@ -537,7 +537,11 @@ today's roles, each naming what takes its place. `cargo xtask tokens` writes fro
 for the app, `tokens.rs` for the TUI and `design/tokens.css` for the admin page and the guide. The
 copies are committed. Tests in the workspace's suite fail where a copy is not what the file says, or a theme
 leaves the design's limits. `design/tools` draws the design from the same file and checks the drawings
-(`nix run .#design -- check`). No surface reads the themes yet: each does when it is rebuilt.
+(`nix run .#design -- check`). In the app `:ui` has the design's ground (`Look.kt`: the theme and the Hindi, chosen in
+Settings and read through one CompositionLocal; `Guides.kt`: the lines everything stands on) and its parts, a composable
+each, with their previews in `Previews.kt`. The drawn shapes are the design's own: `nix run .#design -- paths` writes them to
+`:ui`'s `res/raw/shapes.json`. A screen not rebuilt yet reads the old names in `Flame`, which are the new roles by what
+`tokens.json` says each becomes. The TUI, the admin page and the guide read the themes when they are rebuilt.
 
 **Apps** use `saarthi-client` or the protos, and may embed a node.
 `crates/node/examples/app.rs` does both, and a hub test runs it.
