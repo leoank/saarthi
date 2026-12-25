@@ -1,0 +1,12 @@
+candidate b on x86_64-linux, kernel 6.18.57
+saarthi 37606976 static  
+saarthi-hub 54672552 static  
+saarthi-node 38702336 static  
+names the store: /nix/store/pvykqr224z9b2c5wzc7d8xz2416q47g0-saarthi-x86_64-linux-musl-0.29.0/bin/saarthi /nix/store/pvykqr224z9b2c5wzc7d8xz2416q47g0-saarthi-x86_64-linux-musl-0.29.0/bin/saarthi-hub /nix/store/pvykqr224z9b2c5wzc7d8xz2416q47g0-saarthi-x86_64-linux-musl-0.29.0/bin/saarthi-node 
+tar.gz: 52555273, tar.zst: 40463920
+debian-stable  FAIL the hub starts               'Error: entity {"type":"Saarthi::Person","id":"owner"}: error during entity deserialization\n'
+debian-stable  FAIL the node links over the tailnet 'Error: entity {"type":"Saarthi::Person","id":"owner"}: error during entity deserialization\n'
+===RESULT=== {"image": "debian-stable", "what": "tailnet", "ok": 0, "failed": ["the hub starts", "the node links over the tailnet"]}
+alpine         FAIL the hub starts               'Error: entity {"type":"Saarthi::Person","id":"owner"}: error during entity deserialization\n'
+alpine         FAIL the node links over the tailnet 'Error: entity {"type":"Saarthi::Person","id":"owner"}: error during entity deserialization\n'
+===RESULT=== {"image": "alpine", "what": "tailnet", "ok": 0, "failed": ["the hub starts", "the node links over the tailnet"]}

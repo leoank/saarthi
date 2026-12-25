@@ -1,0 +1,21 @@
+candidate b on x86_64-linux, kernel 6.18.57
+saarthi 37606976 static  
+saarthi-hub 54672552 static  
+saarthi-node 38702336 static  
+names the store: /nix/store/pvykqr224z9b2c5wzc7d8xz2416q47g0-saarthi-x86_64-linux-musl-0.29.0/bin/saarthi /nix/store/pvykqr224z9b2c5wzc7d8xz2416q47g0-saarthi-x86_64-linux-musl-0.29.0/bin/saarthi-hub /nix/store/pvykqr224z9b2c5wzc7d8xz2416q47g0-saarthi-x86_64-linux-musl-0.29.0/bin/saarthi-node 
+tar.gz: 52554050, tar.zst: 40468510
+alpine         ok   --version                    "[(0, 'saarthi 0.29.0'), (0, 'saarthi-node 0.29.0'), (0, 'saarthi-hub 0.29.0')]"
+alpine         FAIL the hub serves               'Error: entity {"type":"Saarthi::Person","id":"owner"}: error during entity deserialization\n'
+===RESULT=== {"image": "alpine", "what": "list", "ok": 1, "failed": ["the hub serves"]}
+debian-12      ok   --version                    "[(0, 'saarthi 0.29.0'), (0, 'saarthi-node 0.29.0'), (0, 'saarthi-hub 0.29.0')]"
+debian-12      FAIL the hub serves               'Error: entity {"type":"Saarthi::Person","id":"owner"}: error during entity deserialization\n'
+===RESULT=== {"image": "debian-12", "what": "list", "ok": 1, "failed": ["the hub serves"]}
+debian-stable  ok   --version                    "[(0, 'saarthi 0.29.0'), (0, 'saarthi-node 0.29.0'), (0, 'saarthi-hub 0.29.0')]"
+debian-stable  FAIL the hub serves               'Error: entity {"type":"Saarthi::Person","id":"owner"}: error during entity deserialization\n'
+===RESULT=== {"image": "debian-stable", "what": "list", "ok": 1, "failed": ["the hub serves"]}
+fedora         ok   --version                    "[(0, 'saarthi 0.29.0'), (0, 'saarthi-node 0.29.0'), (0, 'saarthi-hub 0.29.0')]"
+fedora         FAIL the hub serves               'Error: entity {"type":"Saarthi::Person","id":"owner"}: error during entity deserialization\n'
+===RESULT=== {"image": "fedora", "what": "list", "ok": 1, "failed": ["the hub serves"]}
+ubuntu-2004    ok   --version                    "[(0, 'saarthi 0.29.0'), (0, 'saarthi-node 0.29.0'), (0, 'saarthi-hub 0.29.0')]"
+ubuntu-2004    FAIL the hub serves               'Error: entity {"type":"Saarthi::Person","id":"owner"}: error during entity deserialization\n'
+===RESULT=== {"image": "ubuntu-2004", "what": "list", "ok": 1, "failed": ["the hub serves"]}

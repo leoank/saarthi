@@ -1,0 +1,11 @@
+candidate d on x86_64-linux, kernel 6.18.57
+saarthi 37607104 static  
+saarthi-hub 54672680 static  
+saarthi-node 38702528 static  
+names the store: /nix/store/ivchqg95b2b3k1mizhhgr5q1vmgyvamv-saarthi-x86_64-linux-musl-0.29.0/bin/saarthi /nix/store/ivchqg95b2b3k1mizhhgr5q1vmgyvamv-saarthi-x86_64-linux-musl-0.29.0/bin/saarthi-hub /nix/store/ivchqg95b2b3k1mizhhgr5q1vmgyvamv-saarthi-x86_64-linux-musl-0.29.0/bin/saarthi-node 
+tar.gz: 52556175, tar.zst: 40463561
+ubuntu-2004    ok   linked                       'z: authorization entities loaded entities=0\n2026-12-25T13:25:40.477481Z  INFO saarthi_hub: hub serving listen=127.0.0.1:7700 db=/work/hub.db\n2026-12-25T13:25:40.628860Z  INFO saarthi_hub::node_service: node registered node=box node_id=86aecccee7424871a4a2a1973e2873a5 last_seq=0 sessions=0 pending=0\n'
+ubuntu-2004    ok   run 0                        '20001 events, posted in 3.9 s, 5026 a second'
+ubuntu-2004    ok   run 1                        '20001 events, posted in 3.7 s, 5286 a second'
+ubuntu-2004    ok   run 2                        '20001 events, posted in 4.3 s, 4533 a second'
+===RESULT=== {"image": "ubuntu-2004", "what": "rate", "ok": 4, "failed": [], "rates": [5026, 5286, 4533]}

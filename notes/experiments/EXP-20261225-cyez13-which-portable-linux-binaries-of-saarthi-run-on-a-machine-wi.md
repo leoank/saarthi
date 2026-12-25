@@ -4,13 +4,14 @@ type: experiment
 schema_version: 1
 title: Which portable Linux binaries of saarthi run on a machine without Nix
 asks: "which build of the three programs, static on musl or on an old glibc, starts, links, keeps a shell and runs a session on Linux distributions that have no Nix"
-found: null               # what came of it, written when it is concluded
+found: "static on musl, started by 20 lines of C of ours, does everything on Debian, Ubuntu 20.04, Fedora and Alpine, x86_64 and aarch64 (draft); on glibc 2.28 it does on all but Alpine; musl breaks Go's start and Cedar's stack check, not libghostty-vt"
 project: PRJ-0001
-status: active           # planned | active | paused | concluded | abandoned
-outcome: null             # null | positive | negative | inconclusive | infra
+status: concluded
+outcome: positive
 influenced_by: [EXP-20261016-rq1406, EXP-20261112-rq8kgc]
 created: 2026-12-25
 author: agent:claude
+review: pending
 protocols: []
 materials: []
 tags: [release]
@@ -70,3 +71,33 @@ release for Linux, and `nix bundle` is asked next.
 Listed from each run's `asks:` and `found:`.
 
 ## Conclusion
+*A draft, for the owner to approve.* From [[RUN-20261225-eecy1a]] (x86_64), [[RUN-20261225-eedtvr]] (aarch64) and [[RUN-20261225-eedqag]] (the
+stack). A fourth candidate came of the second: **D is B, whose constructor also touches a megabyte of the main thread's stack.**
+
+| | A | B | C | D |
+|---|---|---|---|---|
+| Debian 12 and 13, Ubuntu 20.04, Fedora 45 | does not start | no hub | all | all |
+| Alpine 3.25 | does not start | no hub | does not start | all |
+| the tailnet | | no hub | joined and linked | joined and linked |
+
+- **P1 holds**: SIGSEGV before `main` in every program on x86_64. On aarch64 one of the three started, by what happened to be in its registers.
+- **P2 fails as it was said, twice.** B's programs start, but its hub does not serve: Cedar refuses to work with under 100 KB of stack, and musl says of
+  the main thread's only what is mapped, 132 KB. D repairs it. And the change is not a file of Go's replaced, but a constructor of ours in
+  C, as Go takes the environment from the same place and has to be given it: about 20 lines, and none of Go's.
+- **P3 holds**: libghostty-vt needed its target and nothing else; a shell is left and taken up with its screen.
+- **P4 holds**: OpenSSL is the one library built for the target. H6 is not needed for this.
+- **P5 holds**: C asks for GLIBC_2.28 at most, and Alpine has no loader for it.
+- **P6 holds for C and D, not for B.**
+- **P7 holds, and more**: D is not slower than C (4500 to 5300 events a second against 4500 to 4700 on x86_64). The poster may be the
+  limit of both, so this says that musl is good enough, not that it is as fast.
+- **P8 holds**: 53 MB as `tar.gz` with both, 41 as `tar.zst`.
+
+**By the criteria D is the one to release**: it alone does everything everywhere. C is the way back, should the 20 lines become a burden.
+
+What this rests on for later:
+- A test of a static build has to start Go, not only the program: `--version` was right with a Go that never ran.
+- The hub's start is a deep place of the main thread. Were `main` of the hub run on a thread of its own, with a stack of a known size, the megabyte
+  would not have to be touched; that is a change in `crates/hub`, not made here.
+
+Not tried: an old kernel, as a container has its host's; musl's name lookup on a real network, with mDNS or a user from LDAP, which it does
+not know; memory over days; real claude; a real Tailscale tailnet.

@@ -1,0 +1,16 @@
+candidate a on x86_64-linux, kernel 6.18.57
+saarthi 37606848 static  
+saarthi-hub 54672488 static  
+saarthi-node 38702272 static  
+names the store: /nix/store/5x2qsc5dil2pkdxcapf22q6zk4s94wsd-saarthi-x86_64-linux-musl-0.29.0/bin/saarthi /nix/store/5x2qsc5dil2pkdxcapf22q6zk4s94wsd-saarthi-x86_64-linux-musl-0.29.0/bin/saarthi-hub /nix/store/5x2qsc5dil2pkdxcapf22q6zk4s94wsd-saarthi-x86_64-linux-musl-0.29.0/bin/saarthi-node 
+tar.gz: 52554071, tar.zst: 40467493
+alpine         FAIL --version                    "[(139, ''), (139, ''), (139, '')]"
+===RESULT=== {"image": "alpine", "what": "list", "ok": 0, "failed": ["--version"]}
+debian-12      FAIL --version                    "[(139, ''), (139, ''), (139, '')]"
+===RESULT=== {"image": "debian-12", "what": "list", "ok": 0, "failed": ["--version"]}
+debian-stable  FAIL --version                    "[(139, ''), (139, ''), (139, '')]"
+===RESULT=== {"image": "debian-stable", "what": "list", "ok": 0, "failed": ["--version"]}
+fedora         FAIL --version                    "[(139, ''), (139, ''), (139, '')]"
+===RESULT=== {"image": "fedora", "what": "list", "ok": 0, "failed": ["--version"]}
+ubuntu-2004    FAIL --version                    "[(139, ''), (139, ''), (139, '')]"
+===RESULT=== {"image": "ubuntu-2004", "what": "list", "ok": 0, "failed": ["--version"]}

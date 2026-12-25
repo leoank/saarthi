@@ -1,0 +1,11 @@
+candidate c on x86_64-linux, kernel 6.18.57
+saarthi 40967568 interpreter: /lib64/ld-linux-x86-64.so.2 libm.so.6 libc.so.6 ld-linux-x86-64.so.2 libpthread.so.0 libdl.so.2 librt.so.1 libutil.so.1  GLIBC_2.28
+saarthi-hub 58934104 interpreter: /lib64/ld-linux-x86-64.so.2 libm.so.6 libc.so.6 ld-linux-x86-64.so.2 libpthread.so.0 libdl.so.2  GLIBC_2.28
+saarthi-node 42008816 interpreter: /lib64/ld-linux-x86-64.so.2 libm.so.6 libc.so.6 ld-linux-x86-64.so.2 libpthread.so.0 libdl.so.2 librt.so.1 libutil.so.1  GLIBC_2.28
+names the store: /nix/store/k6335mg5ba8zsa3fhbl5lcs262qs9ii0-saarthi-x86_64-linux-gnu.2.28-0.29.0/bin/saarthi /nix/store/k6335mg5ba8zsa3fhbl5lcs262qs9ii0-saarthi-x86_64-linux-gnu.2.28-0.29.0/bin/saarthi-hub /nix/store/k6335mg5ba8zsa3fhbl5lcs262qs9ii0-saarthi-x86_64-linux-gnu.2.28-0.29.0/bin/saarthi-node 
+tar.gz: 53483867, tar.zst: 41094636
+ubuntu-2004    ok   linked                       'z: authorization entities loaded entities=0\n2026-12-25T13:25:03.378102Z  INFO saarthi_hub: hub serving listen=127.0.0.1:7700 db=/work/hub.db\n2026-12-25T13:25:03.536225Z  INFO saarthi_hub::node_service: node registered node=box node_id=b4751ab8a20f40fbb93e2bb0d25dff92 last_seq=0 sessions=0 pending=0\n'
+ubuntu-2004    ok   run 0                        '20001 events, posted in 4.1 s, 4719 a second'
+ubuntu-2004    ok   run 1                        '20001 events, posted in 4.4 s, 4462 a second'
+ubuntu-2004    ok   run 2                        '20001 events, posted in 4.2 s, 4615 a second'
+===RESULT=== {"image": "ubuntu-2004", "what": "rate", "ok": 4, "failed": [], "rates": [4719, 4462, 4615]}

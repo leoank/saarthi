@@ -1,0 +1,12 @@
+7.0.0-1019-nvidia
+8192
+musl
+at the start           getattr 0, size 132 KB, left 130 KB
+a megabyte touched     getattr 0, size 1024 KB, left 1022 KB
+mremap of a stack page refused, errno 12
+a thread of 2 MB       getattr 0, size 2051 KB, left 2051 KB
+glibc
+at the start           getattr 0, size 8188 KB, left 8185 KB
+a megabyte touched     getattr 0, size 8188 KB, left 8185 KB
+mremap of a stack page refused, errno 12
+a thread of 2 MB       getattr 0, size 2048 KB, left 2042 KB

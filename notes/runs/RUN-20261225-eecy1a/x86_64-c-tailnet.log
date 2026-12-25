@@ -1,0 +1,12 @@
+candidate c on x86_64-linux, kernel 6.18.57
+saarthi 40967568 interpreter: /lib64/ld-linux-x86-64.so.2 libm.so.6 libc.so.6 ld-linux-x86-64.so.2 libpthread.so.0 libdl.so.2 librt.so.1 libutil.so.1  GLIBC_2.28
+saarthi-hub 58934104 interpreter: /lib64/ld-linux-x86-64.so.2 libm.so.6 libc.so.6 ld-linux-x86-64.so.2 libpthread.so.0 libdl.so.2  GLIBC_2.28
+saarthi-node 42008816 interpreter: /lib64/ld-linux-x86-64.so.2 libm.so.6 libc.so.6 ld-linux-x86-64.so.2 libpthread.so.0 libdl.so.2 librt.so.1 libutil.so.1  GLIBC_2.28
+names the store: /nix/store/k6335mg5ba8zsa3fhbl5lcs262qs9ii0-saarthi-x86_64-linux-gnu.2.28-0.29.0/bin/saarthi /nix/store/k6335mg5ba8zsa3fhbl5lcs262qs9ii0-saarthi-x86_64-linux-gnu.2.28-0.29.0/bin/saarthi-hub /nix/store/k6335mg5ba8zsa3fhbl5lcs262qs9ii0-saarthi-x86_64-linux-gnu.2.28-0.29.0/bin/saarthi-node 
+tar.gz: 53483867, tar.zst: 41094636
+debian-stable  ok   the hub starts               '0.1:7700 db=/work/hub.db\n2026/12/25 13:22:45 tsnet running state path /work/tailnet/home/tailscaled.state\n2026/12/25 13:22:45 tsnet starting with hostname "hub-tailnet-debian-stable", varRoot "/work/tailnet/home"\n2026/12/25 13:22:45 LocalBackend state is NeedsLogin; running StartLoginInteractive...\n'
+debian-stable  ok   the node links over the tailnet '5T13:23:06.223652Z  INFO saarthi_hub::node_service: node registered node=box node_id=fc471fbbc96b4995a1da5a082853107f last_seq=0 sessions=0 pending=0\nelapsed buffered=0\n2026-12-25T13:23:06.224505Z  INFO saarthi_node::link: registered with the hub node_id=fc471fbbc96b4995a1da5a082853107f resending=0\n'
+===RESULT=== {"image": "debian-stable", "what": "tailnet", "ok": 2, "failed": []}
+alpine         FAIL the hub starts               'bwrap: execvp saarthi-hub: No such file or directory\n'
+alpine         FAIL the node links over the tailnet 'bwrap: execvp saarthi-hub: No such file or directory\n'
+===RESULT=== {"image": "alpine", "what": "tailnet", "ok": 0, "failed": ["the hub starts", "the node links over the tailnet"]}

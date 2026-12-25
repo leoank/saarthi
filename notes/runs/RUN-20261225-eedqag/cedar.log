@@ -1,0 +1,7 @@
+main: left Some(128160)
+  parsed
+main, 40 KB deeper: left Some(87152)
+  error during entity deserialization
+  because failed to evaluate attribute `name` of `Saarthi::Person::"owner"`: recursion limit reached
+a thread: left Some(2057200)
+  parsed

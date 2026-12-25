@@ -1,0 +1,166 @@
+== candidate c, list, kernel 6.18.62
+===RESULT=== {"image": "alpine", "what": "list", "ok": 0, "failed": ["--version"]}
+debian-12      ok   the hub serves               '13:04:59.662893Z  INFO saarthi_hub::authz: authorization entities loaded entities=0\n2026-12-25T13:04:59.677123Z  INFO saarthi_hub: admin page serving listen=127.0.0.1:7443 origin=https://localhost:7443/\n2026-12-25T13:04:59.677148Z  INFO saarthi_hub: hub serving listen=127.0.0.1:7700 db=/work/hub.db\n'
+debian-12      ok   the node is linked           ' spawning allowed roots=["/work/src"]\\n2026-12-25T13:04:59.787073Z  INFO saarthi_node::node: node serving name=box addr=127.0.0.1:7777 claude_dir=/work/home/.claude\\n2026-12-25T13:04:59.850426Z  INFO saarthi_node::link: registered with the hub node_id=802e741fac234b37942c74a207371603 resending=0\\n\')'
+debian-12      ok   connect: a command           '(7, \'PRETTY_NAME="Debian GNU/Linux 12 (bookworm)"\\nNAME="Debian GNU/Linux"\', \'\')'
+debian-12      ok   a shell                      'b:ee/ee/ee\\x1b\\\\\\x1b[3g\\x1b[9G\\x1bH\\x1b[17G\\x1bH\\x1b[25G\\x1bH\\x1b[33G\\x1bH\\x1b[41G\\x1bH\\x1b[49G\\x1bH\\x1b[57G\\x1bH\\x1b[65G\\x1bH\\x1b[73G\\x1bH\\x1b[H\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\x1b[1;1H\\x1b[0m# echo ma\'\'rk; tty\\r\\nmark\\r\\n/dev/pts/0\\r\\n# "'
+debian-12      ok   it is kept                   "(0, '721efc59a644  0 attached  (no title)', '')"
+debian-12      ok   taken up with its screen     '5;rgb:ee/ee/ee\\x1b\\\\\\x1b[3g\\x1b[9G\\x1bH\\x1b[17G\\x1bH\\x1b[25G\\x1bH\\x1b[33G\\x1bH\\x1b[41G\\x1bH\\x1b[49G\\x1bH\\x1b[57G\\x1bH\\x1b[65G\\x1bH\\x1b[73G\\x1bH\\x1b[H# echo ma\'\'rk; tty\\r\\nmark\\r\\n/dev/pts/0\\r\\n# \\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\x1b[4;3H\\x1b[0mexit\\r\\n"'
+debian-12      ok   a session starts             "(0, 's_cd01761697d546d3bcf265a7', '')"
+debian-12      ok   its prompt arrives           '{"type":"user","message":{"role":"user","content":"write the tests"}}\n{"type":"control_request","request_id":"saarthi-1","request":{"subtype":"get_context_usage","detail":"summary"}}'
+debian-12      ok   a second prompt              "(0, 'ok', '')"
+debian-12      ok   it is listed                 ''
+debian-12      ok   it ends                      "(0, 'ok', '')"
+debian-12      ok   the admin page over TLS      '(200, b\'<!doctype html>\\n<html lang="en">\\n<head>\\n<meta charset="utf-8">\\n<meta name="viewp\')'
+===RESULT=== {"image": "debian-12", "what": "list", "ok": 13, "failed": []}
+debian-stable  ok   --version                    "[(0, 'saarthi 0.29.0'), (0, 'saarthi-node 0.29.0'), (0, 'saarthi-hub 0.29.0')]"
+debian-stable  ok   the hub serves               '13:05:03.380235Z  INFO saarthi_hub::authz: authorization entities loaded entities=0\n2026-12-25T13:05:03.383943Z  INFO saarthi_hub: admin page serving listen=127.0.0.1:7443 origin=https://localhost:7443/\n2026-12-25T13:05:03.383957Z  INFO saarthi_hub: hub serving listen=127.0.0.1:7700 db=/work/hub.db\n'
+debian-stable  ok   the node is linked           ' spawning allowed roots=["/work/src"]\\n2026-12-25T13:05:03.473759Z  INFO saarthi_node::node: node serving name=box addr=127.0.0.1:7777 claude_dir=/work/home/.claude\\n2026-12-25T13:05:03.521410Z  INFO saarthi_node::link: registered with the hub node_id=92c91b8d5a314206bcde98560fa44f1f resending=0\\n\')'
+debian-stable  ok   connect: a command           '(7, \'PRETTY_NAME="Debian GNU/Linux 13 (trixie)"\\nNAME="Debian GNU/Linux"\', \'\')'
+debian-stable  ok   a shell                      'b:ee/ee/ee\\x1b\\\\\\x1b[3g\\x1b[9G\\x1bH\\x1b[17G\\x1bH\\x1b[25G\\x1bH\\x1b[33G\\x1bH\\x1b[41G\\x1bH\\x1b[49G\\x1bH\\x1b[57G\\x1bH\\x1b[65G\\x1bH\\x1b[73G\\x1bH\\x1b[H\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\x1b[1;1H\\x1b[0m# echo ma\'\'rk; tty\\r\\nmark\\r\\n/dev/pts/0\\r\\n# "'
+debian-stable  ok   it is kept                   "(0, 'f6799f33a16b  0 attached  (no title)', '')"
+debian-stable  ok   taken up with its screen     '5;rgb:ee/ee/ee\\x1b\\\\\\x1b[3g\\x1b[9G\\x1bH\\x1b[17G\\x1bH\\x1b[25G\\x1bH\\x1b[33G\\x1bH\\x1b[41G\\x1bH\\x1b[49G\\x1bH\\x1b[57G\\x1bH\\x1b[65G\\x1bH\\x1b[73G\\x1bH\\x1b[H# echo ma\'\'rk; tty\\r\\nmark\\r\\n/dev/pts/0\\r\\n# \\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\x1b[4;3H\\x1b[0mexit\\r\\n"'
+debian-stable  ok   a session starts             "(0, 's_11c01680c0d84bd2a7efe33e', '')"
+debian-stable  ok   its prompt arrives           '{"type":"user","message":{"role":"user","content":"write the tests"}}\n{"type":"control_request","request_id":"saarthi-1","request":{"subtype":"get_context_usage","detail":"summary"}}'
+debian-stable  ok   a second prompt              "(0, 'ok', '')"
+debian-stable  ok   it is listed                 ''
+debian-stable  ok   it ends                      "(0, 'ok', '')"
+debian-stable  ok   the admin page over TLS      '(200, b\'<!doctype html>\\n<html lang="en">\\n<head>\\n<meta charset="utf-8">\\n<meta name="viewp\')'
+===RESULT=== {"image": "debian-stable", "what": "list", "ok": 13, "failed": []}
+fedora         ok   --version                    "[(0, 'saarthi 0.29.0'), (0, 'saarthi-node 0.29.0'), (0, 'saarthi-hub 0.29.0')]"
+fedora         ok   the hub serves               '13:05:07.457013Z  INFO saarthi_hub::authz: authorization entities loaded entities=0\n2026-12-25T13:05:07.460883Z  INFO saarthi_hub: admin page serving listen=127.0.0.1:7443 origin=https://localhost:7443/\n2026-12-25T13:05:07.460901Z  INFO saarthi_hub: hub serving listen=127.0.0.1:7700 db=/work/hub.db\n'
+fedora         ok   the node is linked           ' spawning allowed roots=["/work/src"]\\n2026-12-25T13:05:07.545934Z  INFO saarthi_node::node: node serving name=box addr=127.0.0.1:7777 claude_dir=/work/home/.claude\\n2026-12-25T13:05:07.590063Z  INFO saarthi_node::link: registered with the hub node_id=745d8cd3ad224b809377a5f417f0e1e3 resending=0\\n\')'
+fedora         ok   connect: a command           '(7, \'NAME="Fedora Linux"\\nVERSION="45 (Container Image)"\', \'\')'
+fedora         ok   a shell                      'x1b[25G\\x1bH\\x1b[33G\\x1bH\\x1b[41G\\x1bH\\x1b[49G\\x1bH\\x1b[57G\\x1bH\\x1b[65G\\x1bH\\x1b[73G\\x1bH\\x1b[H\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\x1b[1;1H\\x1b[0m\\x1b[?2004h-sh-5.3# echo ma\'\'rk; tty\\r\\n\\x1b[?2004l\\rmark\\r\\n/dev/pts/0\\r\\n\\x1b[?2004h-sh-5.3# "'
+fedora         ok   it is kept                   "(0, '7814f7ec1508  0 attached  (no title)', '')"
+fedora         ok   taken up with its screen     'H\\x1b[17G\\x1bH\\x1b[25G\\x1bH\\x1b[33G\\x1bH\\x1b[41G\\x1bH\\x1b[49G\\x1bH\\x1b[57G\\x1bH\\x1b[65G\\x1bH\\x1b[73G\\x1bH\\x1b[H-sh-5.3# echo ma\'\'rk; tty\\r\\nmark\\r\\n/dev/pts/0\\r\\n-sh-5.3# \\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\x1b[4;10H\\x1b[0mexit\\r\\n\\x1b[?2004l\\rlogout\\r\\n"'
+fedora         ok   a session starts             "(0, 's_9c0a473a9f064d138a900062', '')"
+fedora         ok   its prompt arrives           '{"type":"user","message":{"role":"user","content":"write the tests"}}\n{"type":"control_request","request_id":"saarthi-1","request":{"subtype":"get_context_usage","detail":"summary"}}'
+fedora         ok   a second prompt              "(0, 'ok', '')"
+fedora         ok   it is listed                 ''
+fedora         ok   it ends                      "(0, 'ok', '')"
+fedora         ok   the admin page over TLS      '(200, b\'<!doctype html>\\n<html lang="en">\\n<head>\\n<meta charset="utf-8">\\n<meta name="viewp\')'
+===RESULT=== {"image": "fedora", "what": "list", "ok": 13, "failed": []}
+ubuntu-2004    ok   --version                    "[(0, 'saarthi 0.29.0'), (0, 'saarthi-node 0.29.0'), (0, 'saarthi-hub 0.29.0')]"
+ubuntu-2004    ok   the hub serves               '13:05:10.275057Z  INFO saarthi_hub::authz: authorization entities loaded entities=0\n2026-12-25T13:05:10.278748Z  INFO saarthi_hub: admin page serving listen=127.0.0.1:7443 origin=https://localhost:7443/\n2026-12-25T13:05:10.278764Z  INFO saarthi_hub: hub serving listen=127.0.0.1:7700 db=/work/hub.db\n'
+ubuntu-2004    ok   the node is linked           ' spawning allowed roots=["/work/src"]\\n2026-12-25T13:05:10.363191Z  INFO saarthi_node::node: node serving name=box addr=127.0.0.1:7777 claude_dir=/work/home/.claude\\n2026-12-25T13:05:10.407912Z  INFO saarthi_node::link: registered with the hub node_id=712be224e2dd46dea66b2698a6e366f1 resending=0\\n\')'
+ubuntu-2004    ok   connect: a command           '(7, \'NAME="Ubuntu"\\nVERSION="20.04.6 LTS (Focal Fossa)"\', \'\')'
+ubuntu-2004    ok   a shell                      'b:ee/ee/ee\\x1b\\\\\\x1b[3g\\x1b[9G\\x1bH\\x1b[17G\\x1bH\\x1b[25G\\x1bH\\x1b[33G\\x1bH\\x1b[41G\\x1bH\\x1b[49G\\x1bH\\x1b[57G\\x1bH\\x1b[65G\\x1bH\\x1b[73G\\x1bH\\x1b[H\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\x1b[1;1H\\x1b[0m# echo ma\'\'rk; tty\\r\\nmark\\r\\n/dev/pts/0\\r\\n# "'
+ubuntu-2004    ok   it is kept                   "(0, 'df164bb4df72  0 attached  (no title)', '')"
+ubuntu-2004    ok   taken up with its screen     '5;rgb:ee/ee/ee\\x1b\\\\\\x1b[3g\\x1b[9G\\x1bH\\x1b[17G\\x1bH\\x1b[25G\\x1bH\\x1b[33G\\x1bH\\x1b[41G\\x1bH\\x1b[49G\\x1bH\\x1b[57G\\x1bH\\x1b[65G\\x1bH\\x1b[73G\\x1bH\\x1b[H# echo ma\'\'rk; tty\\r\\nmark\\r\\n/dev/pts/0\\r\\n# \\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\x1b[4;3H\\x1b[0mexit\\r\\n"'
+ubuntu-2004    ok   a session starts             "(0, 's_1a81ad35cfbf43b394ada054', '')"
+ubuntu-2004    ok   its prompt arrives           '{"type":"user","message":{"role":"user","content":"write the tests"}}\n{"type":"control_request","request_id":"saarthi-1","request":{"subtype":"get_context_usage","detail":"summary"}}'
+ubuntu-2004    ok   a second prompt              "(0, 'ok', '')"
+ubuntu-2004    ok   it is listed                 ''
+ubuntu-2004    ok   it ends                      "(0, 'ok', '')"
+ubuntu-2004    ok   the admin page over TLS      '(200, b\'<!doctype html>\\n<html lang="en">\\n<head>\\n<meta charset="utf-8">\\n<meta name="viewp\')'
+===RESULT=== {"image": "ubuntu-2004", "what": "list", "ok": 13, "failed": []}
+== candidate d, list, kernel 6.18.62
+alpine         ok   --version                    "[(0, 'saarthi 0.29.0'), (0, 'saarthi-node 0.29.0'), (0, 'saarthi-hub 0.29.0')]"
+alpine         ok   the hub serves               '13:05:28.561246Z  INFO saarthi_hub::authz: authorization entities loaded entities=0\n2026-12-25T13:05:28.574679Z  INFO saarthi_hub: admin page serving listen=127.0.0.1:7443 origin=https://localhost:7443/\n2026-12-25T13:05:28.574700Z  INFO saarthi_hub: hub serving listen=127.0.0.1:7700 db=/work/hub.db\n'
+alpine         ok   the node is linked           ' spawning allowed roots=["/work/src"]\\n2026-12-25T13:05:28.699177Z  INFO saarthi_node::node: node serving name=box addr=127.0.0.1:7777 claude_dir=/work/home/.claude\\n2026-12-25T13:05:28.756612Z  INFO saarthi_node::link: registered with the hub node_id=87dab9b9a7f84d20abe557097202165d resending=0\\n\')'
+alpine         ok   connect: a command           '(7, \'NAME="Alpine Linux"\\nID=alpine\', \'\')'
+alpine         ok   a shell                      '9G\\x1bH\\x1b[17G\\x1bH\\x1b[25G\\x1bH\\x1b[33G\\x1bH\\x1b[41G\\x1bH\\x1b[49G\\x1bH\\x1b[57G\\x1bH\\x1b[65G\\x1bH\\x1b[73G\\x1bH\\x1b[H\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\x1b[1;1H\\x1b[0mtry34:~# \\x1b[6necho ma\'\'rk; tty\\r\\nmark\\r\\n/dev/pts/0\\r\\ntry34:~# \\x1b[6n"'
+alpine         ok   it is kept                   "(0, '7b23ea7c8b7c  0 attached  (no title)', '')"
+alpine         ok   taken up with its screen     'x1b\\\\\\x1b[3g\\x1b[9G\\x1bH\\x1b[17G\\x1bH\\x1b[25G\\x1bH\\x1b[33G\\x1bH\\x1b[41G\\x1bH\\x1b[49G\\x1bH\\x1b[57G\\x1bH\\x1b[65G\\x1bH\\x1b[73G\\x1bH\\x1b[Htry34:~# echo ma\'\'rk; tty\\r\\nmark\\r\\n/dev/pts/0\\r\\ntry34:~# \\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\x1b[4;10H\\x1b[0mexit\\r\\n"'
+alpine         ok   a session starts             "(0, 's_bdba90ae42664973a0c1d7f3', '')"
+alpine         ok   its prompt arrives           '{"type":"user","message":{"role":"user","content":"write the tests"}}\n{"type":"control_request","request_id":"saarthi-1","request":{"subtype":"get_context_usage","detail":"summary"}}'
+alpine         ok   a second prompt              "(0, 'ok', '')"
+alpine         ok   it is listed                 ''
+alpine         ok   it ends                      "(0, 'ok', '')"
+alpine         ok   the admin page over TLS      '(200, b\'<!doctype html>\\n<html lang="en">\\n<head>\\n<meta charset="utf-8">\\n<meta name="viewp\')'
+===RESULT=== {"image": "alpine", "what": "list", "ok": 13, "failed": []}
+debian-12      ok   --version                    "[(0, 'saarthi 0.29.0'), (0, 'saarthi-node 0.29.0'), (0, 'saarthi-hub 0.29.0')]"
+debian-12      ok   the hub serves               '13:05:30.982415Z  INFO saarthi_hub::authz: authorization entities loaded entities=0\n2026-12-25T13:05:30.986342Z  INFO saarthi_hub: admin page serving listen=127.0.0.1:7443 origin=https://localhost:7443/\n2026-12-25T13:05:30.986357Z  INFO saarthi_hub: hub serving listen=127.0.0.1:7700 db=/work/hub.db\n'
+debian-12      ok   the node is linked           ' spawning allowed roots=["/work/src"]\\n2026-12-25T13:05:31.080889Z  INFO saarthi_node::node: node serving name=box addr=127.0.0.1:7777 claude_dir=/work/home/.claude\\n2026-12-25T13:05:31.125256Z  INFO saarthi_node::link: registered with the hub node_id=1d4628dfccdb404ea3eaf37166d61c6e resending=0\\n\')'
+debian-12      ok   connect: a command           '(7, \'PRETTY_NAME="Debian GNU/Linux 12 (bookworm)"\\nNAME="Debian GNU/Linux"\', \'\')'
+debian-12      ok   a shell                      'b:ee/ee/ee\\x1b\\\\\\x1b[3g\\x1b[9G\\x1bH\\x1b[17G\\x1bH\\x1b[25G\\x1bH\\x1b[33G\\x1bH\\x1b[41G\\x1bH\\x1b[49G\\x1bH\\x1b[57G\\x1bH\\x1b[65G\\x1bH\\x1b[73G\\x1bH\\x1b[H\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\x1b[1;1H\\x1b[0m# echo ma\'\'rk; tty\\r\\nmark\\r\\n/dev/pts/0\\r\\n# "'
+debian-12      ok   it is kept                   "(0, 'd15630d42e1c  0 attached  (no title)', '')"
+debian-12      ok   taken up with its screen     '5;rgb:ee/ee/ee\\x1b\\\\\\x1b[3g\\x1b[9G\\x1bH\\x1b[17G\\x1bH\\x1b[25G\\x1bH\\x1b[33G\\x1bH\\x1b[41G\\x1bH\\x1b[49G\\x1bH\\x1b[57G\\x1bH\\x1b[65G\\x1bH\\x1b[73G\\x1bH\\x1b[H# echo ma\'\'rk; tty\\r\\nmark\\r\\n/dev/pts/0\\r\\n# \\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\x1b[4;3H\\x1b[0mexit\\r\\n"'
+debian-12      ok   a session starts             "(0, 's_5501722bad524b5b86c07ea1', '')"
+debian-12      ok   its prompt arrives           '{"type":"user","message":{"role":"user","content":"write the tests"}}\n{"type":"control_request","request_id":"saarthi-1","request":{"subtype":"get_context_usage","detail":"summary"}}'
+debian-12      ok   a second prompt              "(0, 'ok', '')"
+debian-12      ok   it is listed                 ''
+debian-12      ok   it ends                      "(0, 'ok', '')"
+debian-12      ok   the admin page over TLS      '(200, b\'<!doctype html>\\n<html lang="en">\\n<head>\\n<meta charset="utf-8">\\n<meta name="viewp\')'
+===RESULT=== {"image": "debian-12", "what": "list", "ok": 13, "failed": []}
+debian-stable  ok   --version                    "[(0, 'saarthi 0.29.0'), (0, 'saarthi-node 0.29.0'), (0, 'saarthi-hub 0.29.0')]"
+debian-stable  ok   the hub serves               '13:05:33.372850Z  INFO saarthi_hub::authz: authorization entities loaded entities=0\n2026-12-25T13:05:33.376743Z  INFO saarthi_hub: admin page serving listen=127.0.0.1:7443 origin=https://localhost:7443/\n2026-12-25T13:05:33.376758Z  INFO saarthi_hub: hub serving listen=127.0.0.1:7700 db=/work/hub.db\n'
+debian-stable  ok   the node is linked           ' spawning allowed roots=["/work/src"]\\n2026-12-25T13:05:33.464357Z  INFO saarthi_node::node: node serving name=box addr=127.0.0.1:7777 claude_dir=/work/home/.claude\\n2026-12-25T13:05:33.513828Z  INFO saarthi_node::link: registered with the hub node_id=742a3d70d91545e7ab15b8fed908b9aa resending=0\\n\')'
+debian-stable  ok   connect: a command           '(7, \'PRETTY_NAME="Debian GNU/Linux 13 (trixie)"\\nNAME="Debian GNU/Linux"\', \'\')'
+debian-stable  ok   a shell                      'b:ee/ee/ee\\x1b\\\\\\x1b[3g\\x1b[9G\\x1bH\\x1b[17G\\x1bH\\x1b[25G\\x1bH\\x1b[33G\\x1bH\\x1b[41G\\x1bH\\x1b[49G\\x1bH\\x1b[57G\\x1bH\\x1b[65G\\x1bH\\x1b[73G\\x1bH\\x1b[H\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\x1b[1;1H\\x1b[0m# echo ma\'\'rk; tty\\r\\nmark\\r\\n/dev/pts/0\\r\\n# "'
+debian-stable  ok   it is kept                   "(0, 'e8e798ed4552  0 attached  (no title)', '')"
+debian-stable  ok   taken up with its screen     '5;rgb:ee/ee/ee\\x1b\\\\\\x1b[3g\\x1b[9G\\x1bH\\x1b[17G\\x1bH\\x1b[25G\\x1bH\\x1b[33G\\x1bH\\x1b[41G\\x1bH\\x1b[49G\\x1bH\\x1b[57G\\x1bH\\x1b[65G\\x1bH\\x1b[73G\\x1bH\\x1b[H# echo ma\'\'rk; tty\\r\\nmark\\r\\n/dev/pts/0\\r\\n# \\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\x1b[4;3H\\x1b[0mexit\\r\\n"'
+debian-stable  ok   a session starts             "(0, 's_6c8ca7123da24a11a515be0e', '')"
+debian-stable  ok   its prompt arrives           '{"type":"user","message":{"role":"user","content":"write the tests"}}\n{"type":"control_request","request_id":"saarthi-1","request":{"subtype":"get_context_usage","detail":"summary"}}'
+debian-stable  ok   a second prompt              "(0, 'ok', '')"
+debian-stable  ok   it is listed                 ''
+debian-stable  ok   it ends                      "(0, 'ok', '')"
+debian-stable  ok   the admin page over TLS      '(200, b\'<!doctype html>\\n<html lang="en">\\n<head>\\n<meta charset="utf-8">\\n<meta name="viewp\')'
+===RESULT=== {"image": "debian-stable", "what": "list", "ok": 13, "failed": []}
+fedora         ok   --version                    "[(0, 'saarthi 0.29.0'), (0, 'saarthi-node 0.29.0'), (0, 'saarthi-hub 0.29.0')]"
+fedora         ok   the hub serves               '13:05:35.785016Z  INFO saarthi_hub::authz: authorization entities loaded entities=0\n2026-12-25T13:05:35.789246Z  INFO saarthi_hub: admin page serving listen=127.0.0.1:7443 origin=https://localhost:7443/\n2026-12-25T13:05:35.789271Z  INFO saarthi_hub: hub serving listen=127.0.0.1:7700 db=/work/hub.db\n'
+fedora         ok   the node is linked           ' spawning allowed roots=["/work/src"]\\n2026-12-25T13:05:35.867680Z  INFO saarthi_node::node: node serving name=box addr=127.0.0.1:7777 claude_dir=/work/home/.claude\\n2026-12-25T13:05:35.913701Z  INFO saarthi_node::link: registered with the hub node_id=61ea6aebbb554909826ead4491b66f7b resending=0\\n\')'
+fedora         ok   connect: a command           '(7, \'NAME="Fedora Linux"\\nVERSION="45 (Container Image)"\', \'\')'
+fedora         ok   a shell                      'x1b[25G\\x1bH\\x1b[33G\\x1bH\\x1b[41G\\x1bH\\x1b[49G\\x1bH\\x1b[57G\\x1bH\\x1b[65G\\x1bH\\x1b[73G\\x1bH\\x1b[H\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\x1b[1;1H\\x1b[0m\\x1b[?2004h-sh-5.3# echo ma\'\'rk; tty\\r\\n\\x1b[?2004l\\rmark\\r\\n/dev/pts/0\\r\\n\\x1b[?2004h-sh-5.3# "'
+fedora         ok   it is kept                   "(0, 'cae2b58c9581  0 attached  (no title)', '')"
+fedora         ok   taken up with its screen     'H\\x1b[17G\\x1bH\\x1b[25G\\x1bH\\x1b[33G\\x1bH\\x1b[41G\\x1bH\\x1b[49G\\x1bH\\x1b[57G\\x1bH\\x1b[65G\\x1bH\\x1b[73G\\x1bH\\x1b[H-sh-5.3# echo ma\'\'rk; tty\\r\\nmark\\r\\n/dev/pts/0\\r\\n-sh-5.3# \\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\x1b[4;10H\\x1b[0mexit\\r\\n\\x1b[?2004l\\rlogout\\r\\n"'
+fedora         ok   a session starts             "(0, 's_095091876e264356a343f642', '')"
+fedora         ok   its prompt arrives           '{"type":"user","message":{"role":"user","content":"write the tests"}}\n{"type":"control_request","request_id":"saarthi-1","request":{"subtype":"get_context_usage","detail":"summary"}}'
+fedora         ok   a second prompt              "(0, 'ok', '')"
+fedora         ok   it is listed                 ''
+fedora         ok   it ends                      "(0, 'ok', '')"
+fedora         ok   the admin page over TLS      '(200, b\'<!doctype html>\\n<html lang="en">\\n<head>\\n<meta charset="utf-8">\\n<meta name="viewp\')'
+===RESULT=== {"image": "fedora", "what": "list", "ok": 13, "failed": []}
+ubuntu-2004    ok   --version                    "[(0, 'saarthi 0.29.0'), (0, 'saarthi-node 0.29.0'), (0, 'saarthi-hub 0.29.0')]"
+ubuntu-2004    ok   the hub serves               '13:05:38.099456Z  INFO saarthi_hub::authz: authorization entities loaded entities=0\n2026-12-25T13:05:38.103137Z  INFO saarthi_hub: admin page serving listen=127.0.0.1:7443 origin=https://localhost:7443/\n2026-12-25T13:05:38.103151Z  INFO saarthi_hub: hub serving listen=127.0.0.1:7700 db=/work/hub.db\n'
+ubuntu-2004    ok   the node is linked           ' spawning allowed roots=["/work/src"]\\n2026-12-25T13:05:38.190790Z  INFO saarthi_node::node: node serving name=box addr=127.0.0.1:7777 claude_dir=/work/home/.claude\\n2026-12-25T13:05:38.237080Z  INFO saarthi_node::link: registered with the hub node_id=625503d0913440ac9386380dda7b6b29 resending=0\\n\')'
+ubuntu-2004    ok   connect: a command           '(7, \'NAME="Ubuntu"\\nVERSION="20.04.6 LTS (Focal Fossa)"\', \'\')'
+ubuntu-2004    ok   a shell                      'b:ee/ee/ee\\x1b\\\\\\x1b[3g\\x1b[9G\\x1bH\\x1b[17G\\x1bH\\x1b[25G\\x1bH\\x1b[33G\\x1bH\\x1b[41G\\x1bH\\x1b[49G\\x1bH\\x1b[57G\\x1bH\\x1b[65G\\x1bH\\x1b[73G\\x1bH\\x1b[H\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\x1b[1;1H\\x1b[0m# echo ma\'\'rk; tty\\r\\nmark\\r\\n/dev/pts/0\\r\\n# "'
+ubuntu-2004    ok   it is kept                   "(0, 'e078b8ac43bf  0 attached  (no title)', '')"
+ubuntu-2004    ok   taken up with its screen     '5;rgb:ee/ee/ee\\x1b\\\\\\x1b[3g\\x1b[9G\\x1bH\\x1b[17G\\x1bH\\x1b[25G\\x1bH\\x1b[33G\\x1bH\\x1b[41G\\x1bH\\x1b[49G\\x1bH\\x1b[57G\\x1bH\\x1b[65G\\x1bH\\x1b[73G\\x1bH\\x1b[H# echo ma\'\'rk; tty\\r\\nmark\\r\\n/dev/pts/0\\r\\n# \\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\r\\n\\x1b[4;3H\\x1b[0mexit\\r\\n"'
+ubuntu-2004    ok   a session starts             "(0, 's_6b3c53945b954c4f8368af25', '')"
+ubuntu-2004    ok   its prompt arrives           '{"type":"user","message":{"role":"user","content":"write the tests"}}\n{"type":"control_request","request_id":"saarthi-1","request":{"subtype":"get_context_usage","detail":"summary"}}'
+ubuntu-2004    ok   a second prompt              "(0, 'ok', '')"
+ubuntu-2004    ok   it is listed                 ''
+ubuntu-2004    ok   it ends                      "(0, 'ok', '')"
+ubuntu-2004    ok   the admin page over TLS      '(200, b\'<!doctype html>\\n<html lang="en">\\n<head>\\n<meta charset="utf-8">\\n<meta name="viewp\')'
+===RESULT=== {"image": "ubuntu-2004", "what": "list", "ok": 13, "failed": []}
+== candidate c, tailnet, kernel 6.18.62
+debian-stable  ok   the hub starts               '0.1:7700 db=/work/hub.db\n2026/12/25 13:05:53 tsnet running state path /work/tailnet/home/tailscaled.state\n2026/12/25 13:05:53 tsnet starting with hostname "hub-tailnet-debian-stable", varRoot "/work/tailnet/home"\n2026/12/25 13:05:53 LocalBackend state is NeedsLogin; running StartLoginInteractive...\n'
+debian-stable  ok   the node links over the tailnet '5T13:06:14.480940Z  INFO saarthi_hub::node_service: node registered node=box node_id=dc6cae70ff154b50b9fff874557f11b6 last_seq=0 sessions=0 pending=0\nelapsed buffered=0\n2026-12-25T13:06:14.481603Z  INFO saarthi_node::link: registered with the hub node_id=dc6cae70ff154b50b9fff874557f11b6 resending=0\n'
+===RESULT=== {"image": "debian-stable", "what": "tailnet", "ok": 2, "failed": []}
+alpine         FAIL the hub starts               'bwrap: execvp saarthi-hub: No such file or directory\n'
+alpine         FAIL the node links over the tailnet 'bwrap: execvp saarthi-hub: No such file or directory\n'
+===RESULT=== {"image": "alpine", "what": "tailnet", "ok": 0, "failed": ["the hub starts", "the node links over the tailnet"]}
+== candidate d, tailnet, kernel 6.18.62
+debian-stable  ok   the hub starts               '0.1:7700 db=/work/hub.db\n2026/12/25 13:06:52 tsnet running state path /work/tailnet/home/tailscaled.state\n2026/12/25 13:06:52 tsnet starting with hostname "hub-tailnet-debian-stable", varRoot "/work/tailnet/home"\n2026/12/25 13:06:52 LocalBackend state is NeedsLogin; running StartLoginInteractive...\n'
+debian-stable  ok   the node links over the tailnet '5T13:07:13.121810Z  INFO saarthi_hub::node_service: node registered node=box node_id=877e8dbbae3c4a519c239cb57f92f7dc last_seq=0 sessions=0 pending=0\nelapsed buffered=0\n2026-12-25T13:07:13.122287Z  INFO saarthi_node::link: registered with the hub node_id=877e8dbbae3c4a519c239cb57f92f7dc resending=0\n'
+===RESULT=== {"image": "debian-stable", "what": "tailnet", "ok": 2, "failed": []}
+alpine         ok   the hub starts               '=127.0.0.1:7700 db=/work/hub.db\n2026/12/25 13:07:13 tsnet running state path /work/tailnet/home/tailscaled.state\n2026/12/25 13:07:13 tsnet starting with hostname "hub-tailnet-alpine", varRoot "/work/tailnet/home"\n2026/12/25 13:07:13 LocalBackend state is NeedsLogin; running StartLoginInteractive...\n'
+alpine         ok   the node links over the tailnet '5T13:07:34.478625Z  INFO saarthi_hub::node_service: node registered node=box node_id=ffc1e5514d7d4220b2b0120f7786fb01 last_seq=0 sessions=0 pending=0\nelapsed buffered=0\n2026-12-25T13:07:34.479025Z  INFO saarthi_node::link: registered with the hub node_id=ffc1e5514d7d4220b2b0120f7786fb01 resending=0\n'
+===RESULT=== {"image": "alpine", "what": "tailnet", "ok": 2, "failed": []}
+== candidate c, rate, kernel 6.18.62
+ubuntu-2004    ok   linked                       'z: authorization entities loaded entities=0\n2026-12-25T13:07:46.922877Z  INFO saarthi_hub: hub serving listen=127.0.0.1:7700 db=/work/hub.db\n2026-12-25T13:07:47.013741Z  INFO saarthi_hub::node_service: node registered node=box node_id=889f929462b44cd18a3e6dff1b1d1b7f last_seq=0 sessions=0 pending=0\n'
+ubuntu-2004    ok   run 0                        '20001 events, posted in 2.0 s, 4882 a second'
+ubuntu-2004    ok   run 1                        '20001 events, posted in 2.0 s, 5091 a second'
+ubuntu-2004    ok   run 2                        '20001 events, posted in 1.9 s, 5108 a second'
+===RESULT=== {"image": "ubuntu-2004", "what": "rate", "ok": 4, "failed": [], "rates": [4882, 5091, 5108]}
+== candidate d, rate, kernel 6.18.62
+ubuntu-2004    ok   linked                       'z: authorization entities loaded entities=0\n2026-12-25T13:08:15.172422Z  INFO saarthi_hub: hub serving listen=127.0.0.1:7700 db=/work/hub.db\n2026-12-25T13:08:15.263328Z  INFO saarthi_hub::node_service: node registered node=box node_id=f2a228a1eead4b09b79d0118646f2155 last_seq=0 sessions=0 pending=0\n'
+ubuntu-2004    ok   run 0                        '20001 events, posted in 1.8 s, 5495 a second'
+ubuntu-2004    ok   run 1                        '20001 events, posted in 1.8 s, 6176 a second'
+ubuntu-2004    ok   run 2                        '20001 events, posted in 1.9 s, 4699 a second'
+===RESULT=== {"image": "ubuntu-2004", "what": "rate", "ok": 4, "failed": [], "rates": [5495, 6176, 4699]}
+== candidate c, rate, kernel 6.18.62
+ubuntu-2004    ok   linked                       'z: authorization entities loaded entities=0\n2026-12-25T13:08:39.832013Z  INFO saarthi_hub: hub serving listen=127.0.0.1:7700 db=/work/hub.db\n2026-12-25T13:08:39.920052Z  INFO saarthi_hub::node_service: node registered node=box node_id=99ffe0aed8e84efeaf43a1a4ae5157aa last_seq=0 sessions=0 pending=0\n'
+ubuntu-2004    ok   run 0                        '20001 events, posted in 2.0 s, 4866 a second'
+ubuntu-2004    ok   run 1                        '20001 events, posted in 1.8 s, 5686 a second'
+ubuntu-2004    ok   run 2                        '20001 events, posted in 1.8 s, 5246 a second'
+===RESULT=== {"image": "ubuntu-2004", "what": "rate", "ok": 4, "failed": [], "rates": [4866, 5686, 5246]}
+== candidate d, rate, kernel 6.18.62
+ubuntu-2004    ok   linked                       'z: authorization entities loaded entities=0\n2026-12-25T13:09:06.249232Z  INFO saarthi_hub: hub serving listen=127.0.0.1:7700 db=/work/hub.db\n2026-12-25T13:09:06.349302Z  INFO saarthi_hub::node_service: node registered node=box node_id=62f0a3e49003414893ee6885249205b0 last_seq=0 sessions=0 pending=0\n'
+ubuntu-2004    ok   run 0                        '20001 events, posted in 1.8 s, 5346 a second'
+ubuntu-2004    ok   run 1                        '20001 events, posted in 1.9 s, 5062 a second'
+ubuntu-2004    ok   run 2                        '20001 events, posted in 1.8 s, 4903 a second'
+===RESULT=== {"image": "ubuntu-2004", "what": "rate", "ok": 4, "failed": [], "rates": [5346, 5062, 4903]}

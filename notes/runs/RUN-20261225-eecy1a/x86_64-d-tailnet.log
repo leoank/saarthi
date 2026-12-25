@@ -1,0 +1,12 @@
+candidate d on x86_64-linux, kernel 6.18.57
+saarthi 37607104 static  
+saarthi-hub 54672680 static  
+saarthi-node 38702528 static  
+names the store: /nix/store/ivchqg95b2b3k1mizhhgr5q1vmgyvamv-saarthi-x86_64-linux-musl-0.29.0/bin/saarthi /nix/store/ivchqg95b2b3k1mizhhgr5q1vmgyvamv-saarthi-x86_64-linux-musl-0.29.0/bin/saarthi-hub /nix/store/ivchqg95b2b3k1mizhhgr5q1vmgyvamv-saarthi-x86_64-linux-musl-0.29.0/bin/saarthi-node 
+tar.gz: 52556175, tar.zst: 40463561
+debian-stable  ok   the hub starts               '0.1:7700 db=/work/hub.db\n2026/12/25 13:23:55 tsnet running state path /work/tailnet/home/tailscaled.state\n2026/12/25 13:23:55 tsnet starting with hostname "hub-tailnet-debian-stable", varRoot "/work/tailnet/home"\n2026/12/25 13:23:55 LocalBackend state is NeedsLogin; running StartLoginInteractive...\n'
+debian-stable  ok   the node links over the tailnet '5T13:24:16.415111Z  INFO saarthi_hub::node_service: node registered node=box node_id=fa6bd638a2ab40d2a19c9a995ab03889 last_seq=0 sessions=0 pending=0\nelapsed buffered=0\n2026-12-25T13:24:16.415813Z  INFO saarthi_node::link: registered with the hub node_id=fa6bd638a2ab40d2a19c9a995ab03889 resending=0\n'
+===RESULT=== {"image": "debian-stable", "what": "tailnet", "ok": 2, "failed": []}
+alpine         ok   the hub starts               '=127.0.0.1:7700 db=/work/hub.db\n2026/12/25 13:24:16 tsnet running state path /work/tailnet/home/tailscaled.state\n2026/12/25 13:24:16 tsnet starting with hostname "hub-tailnet-alpine", varRoot "/work/tailnet/home"\n2026/12/25 13:24:16 LocalBackend state is NeedsLogin; running StartLoginInteractive...\n'
+alpine         ok   the node links over the tailnet '5T13:24:38.008663Z  INFO saarthi_hub::node_service: node registered node=box node_id=fd2db0aa6144491ba109d0cfe56f0003 last_seq=0 sessions=0 pending=0\nelapsed buffered=0\n2026-12-25T13:24:38.009076Z  INFO saarthi_node::link: registered with the hub node_id=fd2db0aa6144491ba109d0cfe56f0003 resending=0\n'
+===RESULT=== {"image": "alpine", "what": "tailnet", "ok": 2, "failed": []}
