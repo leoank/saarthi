@@ -8,7 +8,7 @@ use serde_json::Value;
 use super::restore::{self, Restoring};
 use super::{Claude, agents, facts};
 use crate::fact::Fact;
-use crate::{ParseState, Place, Record, Records, Restore};
+use crate::{ParseState, Place, Record, Records, Restore, Rewrite};
 
 /// The lines a conversation is chained through; the others are state.
 const KEPT: [&str; 4] = ["user", "assistant", "system", "attachment"];
@@ -69,6 +69,15 @@ impl Records for Claude {
 
     fn project(&self, raw: &str) -> Option<String> {
         restore::recorded_memory(raw)
+    }
+
+    fn prompt(&self, raw: &str) -> Option<String> {
+        restore::recorded_prompt(raw)
+    }
+
+    fn unprompted(&self) -> Rewrite {
+        let mut left = Default::default();
+        Box::new(move |raw| restore::unprompted(raw, &mut left))
     }
 
     fn restore(&self, to: Place) -> Box<dyn Restore> {

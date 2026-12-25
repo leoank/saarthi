@@ -78,6 +78,37 @@ fn name_moves(
     memory.into_iter().chain([transcript, (format!("/projects/{old}"), format!("/projects/{new}"))]).collect()
 }
 
+/// The system prompt that claude recorded, its parts one below the other. It is sent as it stands at every resume,
+/// whatever `--append-system-prompt` says then ([[EXP-20261225-5g9x6m]]).
+pub(super) fn recorded_prompt(line: &str) -> Option<String> {
+    if !line.contains("\"prompt_snapshot\"") {
+        return None;
+    }
+    let v: Value = serde_json::from_str(line).ok()?;
+    let parts = v["attachment"]["systemPrompt"].as_array().filter(|_| v["attachment"]["type"] == "prompt_snapshot")?;
+    Some(parts.iter().filter_map(Value::as_str).collect::<Vec<_>>().join("\n"))
+}
+
+/// The line without that prompt in the conversation: none for the prompt itself, and a line whose parent it was
+/// chained to the one before. Every other stays as it was to the byte.
+pub(super) fn unprompted(line: &str, left: &mut HashMap<String, Value>) -> Option<String> {
+    let about = |v: &Value| {
+        ["parentUuid", "logicalParentUuid"].iter().any(|k| v[k].as_str().is_some_and(|p| left.contains_key(p)))
+    };
+    let Ok(mut v) = serde_json::from_str::<Value>(line) else { return Some(line.to_string()) };
+    let chained = about(&v);
+    for key in ["parentUuid", "logicalParentUuid"] {
+        if let Some(parent) = v[key].as_str().and_then(|p| left.get(p)) {
+            v[key] = parent.clone();
+        }
+    }
+    if let (Some("prompt_snapshot"), Some(uuid)) = (v["attachment"]["type"].as_str(), v["uuid"].as_str()) {
+        left.insert(uuid.to_string(), v["parentUuid"].clone());
+        return None;
+    }
+    Some(if chained { v.to_string() } else { line.to_string() })
+}
+
 /// The project whose memory a recorded system prompt names, as claude encodes it: what stands between
 /// `/projects/` and `/memory` there.
 pub(super) fn recorded_memory(line: &str) -> Option<String> {

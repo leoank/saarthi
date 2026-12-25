@@ -262,6 +262,11 @@ impl Spawner {
             proxied: hub.is_some(),
             suggest: self.suggests(),
         };
+        let claude_dir =
+            contained.and_then(Profile::claude_dir).unwrap_or_else(|| self.sessions.claude_dir().to_path_buf());
+        if resume {
+            self.tell_anew(&harness, &harness.added(&launch), &claude_dir, &cwd, id).await?;
+        }
         let (invocation, mut driver) = (harness.invocation(&launch), harness.driver(&launch));
         let first = !prompt.trim().is_empty();
         let mut opening = driver.open();
@@ -286,8 +291,6 @@ impl Spawner {
         let token_name = account.map(|t| t.name.as_str()).unwrap_or("");
         tracing::info!(session = %id, pid, cwd = %dir.display(), profile = profile_name,
             account = token_name, "spawned a session");
-        let claude_dir =
-            contained.and_then(Profile::claude_dir).unwrap_or_else(|| self.sessions.claude_dir().to_path_buf());
 
         let (tx, mut lines) = mpsc::channel::<String>(64);
         for line in opening {

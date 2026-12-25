@@ -105,6 +105,35 @@ impl Source {
     }
 }
 
+/// Takes out of the transcript at `path` the prompt its session was started with, unless that has `told` in it:
+/// the harness goes on with the recorded one and would not say what is added now ([[EXP-20261225-e3a6d1]]). Whether
+/// it did. The file as it was is kept beside it.
+pub fn tell_anew(records: &dyn Records, path: &Path, told: &str) -> io::Result<bool> {
+    let mut last = None;
+    for line in lines(path, 0, u64::MAX)? {
+        last = records.prompt(&line?.1).or(last);
+    }
+    if last.is_none_or(|prompt| prompt.contains(told)) {
+        return Ok(false);
+    }
+    let (was, part) = (stamp(path)?, path.with_extension("jsonl.part"));
+    let _ = std::fs::remove_file(&part);
+    let (mut out, mut without) = (BufWriter::new(File::create_new(&part)?), records.unprompted());
+    for line in lines(path, 0, u64::MAX)? {
+        if let Some(line) = without(&line?.1) {
+            writeln!(out, "{line}")?;
+        }
+    }
+    out.into_inner().map_err(|e| e.into_error())?.sync_data()?;
+    if stamp(path)? != was {
+        std::fs::remove_file(&part)?;
+        return Err(io::Error::other("it changed meanwhile"));
+    }
+    std::fs::rename(path, path.with_extension("jsonl.before"))?;
+    std::fs::rename(part, path)?;
+    Ok(true)
+}
+
 /// Where the session `a` ran, its lines given twice to look for what only they say.
 pub fn place_of(
     records: &dyn Records,
@@ -248,6 +277,37 @@ mod tests {
         dir: tempfile::TempDir,
         path: PathBuf,
         source: Source,
+    }
+
+    #[test]
+    fn a_prompt_that_lacks_what_is_told_now_is_left_out_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("s.jsonl");
+        let prompt = |id: &str, parent: &str, said: &str| {
+            format!(
+                r#"{{"type":"attachment","uuid":"{id}","parentUuid":"{parent}","attachment":{{"type":"prompt_snapshot","systemPrompt":["You are an agent.","{said}"]}}}}"#
+            ) + "\n"
+        };
+        let was = line("a", "")
+            + &prompt("p", "a", "AskUserQuestion")
+            + &line("b", "p")
+            + &prompt("q", "b", "AskUserQuestion")
+            + &line("c", "q");
+        std::fs::write(&path, &was).unwrap();
+        assert!(!tell_anew(&Claude, &path, "You are an agent.").unwrap());
+        assert!(tell_anew(&Claude, &path, "ask with this").unwrap());
+        assert_eq!(std::fs::read_to_string(path.with_extension("jsonl.before")).unwrap(), was);
+        let now = std::fs::read_to_string(&path).unwrap();
+        let chain: Vec<(String, String)> = now
+            .lines()
+            .map(|l| serde_json::from_str::<serde_json::Value>(l).unwrap())
+            .map(|v| (v["uuid"].as_str().unwrap().into(), v["parentUuid"].as_str().unwrap_or_default().into()))
+            .collect();
+        assert_eq!(chain, [("a", ""), ("b", "a"), ("c", "b")].map(|(a, b)| (a.to_string(), b.to_string())));
+        // With no prompt recorded the harness makes it anew by itself, and one it made since has it.
+        assert!(!tell_anew(&Claude, &path, "ask with this").unwrap());
+        std::fs::write(&path, now + &prompt("r", "c", "ask with this")).unwrap();
+        assert!(!tell_anew(&Claude, &path, "ask with this").unwrap());
     }
 
     /// The hub has a, b and c, all written where they go.

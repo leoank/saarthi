@@ -235,6 +235,31 @@ impl Spawner {
         started
     }
 
+    /// Has a session that is about to go on hear what it is told now, though it was started without: one begun at a
+    /// terminal was told of a question tool that it has no more.
+    pub(super) async fn tell_anew(
+        &self,
+        harness: &Arc<dyn Harness>,
+        told: &str,
+        config: &Path,
+        cwd: &str,
+        id: &str,
+    ) -> Result<(), String> {
+        let Some(path) = harness.records().map(|r| r.path(config, cwd, id)).filter(|_| !told.is_empty()) else {
+            return Ok(());
+        };
+        let (harness, file, told) = (harness.clone(), path.clone(), told.to_string());
+        let telling = move || crate::restore::tell_anew(harness.records().expect("just asked"), &file, &told);
+        let told = tokio::task::spawn_blocking(telling).await.map_err(|e| e.to_string())?;
+        if told.map_err(|e| format!("could not write the transcript {}: {e}", path.display()))? {
+            tracing::info!(session = %id, "its recorded prompt is left out, so that it hears what it is told now");
+            // Read from its start again: the hub passes over what it has.
+            self.sessions.outbox().holds(&path, 0);
+            self.sessions.begin_anew(id).await;
+        }
+        Ok(())
+    }
+
     async fn runs(&self, id: &str) -> bool {
         self.sessions.is_live(id).await || self.procs.lock().await.contains_key(id)
     }

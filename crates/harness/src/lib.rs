@@ -26,6 +26,10 @@ pub trait Harness: Send + Sync + 'static {
     /// What a client may offer for a session, by how it was started: one harness does more for a
     /// session the node drives than for one it only watches.
     fn caps(&self, origin: Origin) -> Caps;
+    /// What such a start tells the session beside the harness's own prompt; empty for nothing.
+    fn added(&self, _: &Launch) -> String {
+        String::new()
+    }
     /// A call held for a person as an item shows it.
     fn shown(&self, tool: &str, input: &Value) -> fact::Tool {
         fact::Tool { name: tool.into(), input: input.to_string(), ..Default::default() }
@@ -367,6 +371,9 @@ pub struct Place {
     pub project: String,
 }
 
+/// Gives each record of a conversation in its turn as it is to be written; none for one that is left out.
+pub type Rewrite = Box<dyn FnMut(&str) -> Option<String> + Send>;
+
 pub trait Records: Send + Sync {
     /// Where the records of session `id` in `cwd` are, under the harness's directory `config`.
     fn path(&self, config: &Path, cwd: &str, id: &str) -> PathBuf;
@@ -392,6 +399,16 @@ pub trait Records: Send + Sync {
     /// The project a record says the memory is under, for a conversation whose place does not
     /// ([`Place::project`]).
     fn project(&self, raw: &str) -> Option<String>;
+    /// The prompt a record says the session was started with, which the harness goes on with whatever it is told
+    /// at a resume.
+    fn prompt(&self, _raw: &str) -> Option<String> {
+        None
+    }
+    /// Each record of a conversation as it is with that prompt left out of it, for the harness to make it
+    /// anew; none for one that is left out itself.
+    fn unprompted(&self) -> Rewrite {
+        Box::new(|raw| Some(raw.to_string()))
+    }
     /// Writes a conversation at a place, one record at a time.
     fn restore(&self, to: Place) -> Box<dyn Restore>;
 }

@@ -136,12 +136,21 @@ impl Harness for Claude {
                 json!({"type": "http", "url": ask.url, "headers": {"Authorization": format!("Bearer {}", ask.bearer)}});
             let config = json!({"mcpServers": {ask.server: server}}).to_string();
             let tool = mcp_name(ask);
-            add(&["--mcp-config", &config, "--allowedTools", &tool, "--append-system-prompt", &ask_prompt(&tool)]);
+            add(&["--mcp-config", &config, "--allowedTools", &tool]);
             let ms = ask.hold.as_millis().to_string();
             env.push(("MCP_TOOL_TIMEOUT".into(), ms.clone()));
             env.push(("CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT".into(), ms));
         }
+        let added = self.added(l);
+        if !added.is_empty() {
+            args.extend(["--append-system-prompt".to_string(), added]);
+        }
         Invocation { args, env }
+    }
+
+    /// Claude Code takes one such prompt.
+    fn added(&self, l: &Launch) -> String {
+        l.ask.as_ref().map(|ask| ask_prompt(&mcp_name(ask))).unwrap_or_default()
     }
 
     fn stop_task_prompt(&self, task: &str) -> Option<String> {
