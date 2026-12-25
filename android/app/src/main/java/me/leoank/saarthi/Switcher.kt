@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -140,11 +141,11 @@ fun NeedsYouSheet(model: HubModel, open: (nodeId: String, sessionId: String) -> 
     Sheet(dismiss) {
         Headline(Pane.NeedsYou, Modifier.padding(top = 34.dp, bottom = 10.dp), note = "${conn.pending.size}")
         LazyColumn(Modifier.heightIn(max = 600.dp)) {
-            items(conn.pending.sortedBy { it.createdMs }, key = { it.id }) { p ->
+            itemsIndexed(conn.pending.sortedBy { it.createdMs }, key = { _, p -> p.id }) { i, p ->
                 val s = conn.session(p.nodeId, p.sessionId)
                 val machine = conn.node(p.nodeId)?.name.orEmpty()
                 Act(s?.title() ?: "a session", listOfNotNull(machine, shortAge(p.createdMs)).joinToString(", "), leads = s != null, enabled = s != null) { open(p.nodeId, p.sessionId) }
-                PendingCard(model.agents, p, null, Modifier.padding(bottom = 12.dp), headline = false)
+                PendingCard(model.agents, p, null, Modifier.padding(bottom = 12.dp), headline = false, niche = i == 0)
             }
         }
     }

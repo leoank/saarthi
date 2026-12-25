@@ -97,8 +97,7 @@ const val MANY = Int.MAX_VALUE
 /** Text as it was typed or printed, on `surface` from margin to margin: code, a command, what a
  *  tool wrote. It wraps or scrolls sideways, as the app-wide choice says. */
 @Composable
-fun CodeBlock(text: String, modifier: Modifier = Modifier, color: Color = paint.text) {
-    val wrap = LocalWrap.current.on
+fun CodeBlock(text: String, modifier: Modifier = Modifier, color: Color = paint.text, wrap: Boolean = LocalWrap.current.on) {
     Line(modifier.wash(paint.surface)) {
         Words(found(text), Modifier.scrollUnlessWrapped(wrap), color = color, lines = MANY, wrap = wrap)
     }

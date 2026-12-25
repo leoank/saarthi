@@ -46,6 +46,11 @@ enum class Pane(val hindi: String, val english: String) {
     Window("अवधि", "5 hours"),
 }
 
+/** How high Anek's headline stands over the baseline, in ems: the word is as large as it takes for
+ *  that to be the rule. From the distance and not from a size of its own, as the system enlarges a
+ *  large letter less than a small one. */
+private const val HEADLINE = 0.638f
+
 /** A Hindi word as its outline: shaped and joined by the phone's own text engine from Anek
  *  Devanagari, and drawn as a path, so that where its ink begins and ends is known to the pixel.
  *  A text's box would not say. */
@@ -103,7 +108,7 @@ fun Headline(
     val rule = if (pane == Pane.NeedsYou || pane == Pane.Asks) p.attentionRule else p.rule
     val density = LocalDensity.current
     val under = with(density) { 20.sp.toPx() }
-    val word = if (LocalHindi.current) hindi(pane.hindi, with(density) { Style.HindiHeadline.fontSize.toPx() }) else null
+    val word = if (LocalHindi.current) hindi(pane.hindi, under / HEADLINE) else null
     val after = word?.let { with(density) { (it.ink.width).toDp() } + 12.dp } ?: 0.dp
     Row(
         modifier
@@ -131,11 +136,10 @@ fun Headline(
     }
 }
 
-/** Its first baseline so far under the top edge, and [Guide.Below] of the text's own under it. */
+/** Its first baseline so far under the top edge, and the line's own foot under it. */
 internal fun Modifier.hung(under: androidx.compose.ui.unit.TextUnit): Modifier = layout { measurable, constraints ->
     val p = measurable.measure(constraints)
-    val y = (under.toPx() - p[FirstBaseline]).roundToInt()
-    layout(p.width, y + p.height) { p.placeRelative(0, y) }
+    layout(p.width, (under.toPx() + 5.sp.toPx()).roundToInt()) { p.placeRelative(0, (under.toPx() - p[FirstBaseline]).roundToInt()) }
 }
 
 /** A Hindi word in a line of text, its feet on the baseline: the new session's. */

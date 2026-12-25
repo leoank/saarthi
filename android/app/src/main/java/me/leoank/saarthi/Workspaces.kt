@@ -47,13 +47,13 @@ fun Tabs(
     step: (Int) -> Unit,
     hold: (Workspace) -> Unit,
     panes: Map<Workspace, String> = emptyMap(),
-) {
+) = FootLine {
     val p = paint
     Column {
         Hairline()
         // From the border's first leaf to its last, a quarter each, so that a word stands over the
         // leaf in the middle of its quarter.
-        Row(Modifier.fillMaxWidth().height(49.dp).barGestures(switcher, step).padding(horizontal = 16.dp)) {
+        Row(Modifier.fillMaxWidth().height(49.dp * grown).barGestures(switcher, step).padding(horizontal = 16.dp)) {
             for (w in Workspace.entries) {
                 val on = w == current
                 Box(
@@ -64,7 +64,7 @@ fun Tabs(
                         .semantics { selected = on }
                         .combinedClickable(remember { MutableInteractionSource() }, indication = null, role = Role.Tab, onLongClick = { hold(w) }) { select(w) },
                 ) {
-                    Row(Modifier.padding(top = 12.dp)) {
+                    Row(Modifier.padding(top = 12.dp * grown)) {
                         Words(w.label, color = if (on) p.text else p.textDim, strong = on)
                         panes[w]?.let { Words(" $it", color = p.textDim) }
                         if (w == Workspace.Agents && !on && needsYou > 0) {

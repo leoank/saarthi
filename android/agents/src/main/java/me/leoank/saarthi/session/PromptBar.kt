@@ -206,7 +206,7 @@ internal fun PromptBar(
             val shown = ghost?.let { Ghost(field.selection.start, it, p.textDim) }
             val suggested = suggestion.takeIf { it.isNotBlank() && !resuming && !answering && !busy && !waiting }
             ButtonLine(
-                Modifier.step(if (waiting) 25.dp else 35.dp),
+                Modifier.step(if (waiting) 29.dp else 35.dp),
                 sign = { if (dictation.listening) GlyphSign("mic", p.placeEdge) else GlyphSign("prompt", p.text) },
                 buttons = {
                     if (full && !dictation.listening) {
@@ -411,29 +411,31 @@ internal fun modeIcon(mode: String): String = when (mode) {
  *  right. Each half is a target 48 high that opens its sheet; what was changed is bright until a
  *  reply has taken it. */
 @Composable
-private fun Controls(mode: String, pickMode: (() -> Unit)?, modeChanged: Boolean, model: ModelInUse?, pickModel: (() -> Unit)?, modelChanged: Boolean) {
+private fun Controls(mode: String, pickMode: (() -> Unit)?, modeChanged: Boolean, model: ModelInUse?, pickModel: (() -> Unit)?, modelChanged: Boolean) = FootLine {
     val p = paint
-    Hairline()
-    Row(Modifier.height(48.dp).then(LocalFoot.current)) {
-        Box(Modifier.fillMaxHeight().weight(1f).press(if (pickMode != null) "Change it" else null, enabled = pickMode != null) { pickMode?.invoke() }) {
-            if (mode.isNotEmpty()) {
-                val c = if (modeChanged) p.text else p.textSoft
-                Lines(Modifier.semantics(mergeDescendants = true) { contentDescription = "Permission mode: ${modeLabel(mode)}" }) {
-                    Line(Modifier.step(27.dp), sign = { GlyphSign(modeIcon(mode), c) }) { Words(modeLabel(mode), color = c, strong = modeChanged) }
+    Column {
+        Hairline()
+        Row(Modifier.height(48.dp * grown).then(LocalFoot.current)) {
+            Box(Modifier.fillMaxHeight().weight(1f).press(if (pickMode != null) "Change it" else null, enabled = pickMode != null) { pickMode?.invoke() }) {
+                if (mode.isNotEmpty()) {
+                    val c = if (modeChanged) p.text else p.textSoft
+                    Lines(Modifier.semantics(mergeDescendants = true) { contentDescription = "Permission mode: ${modeLabel(mode)}" }) {
+                        Line(Modifier.step(27.dp), sign = { GlyphSign(modeIcon(mode), c) }) { Words(modeLabel(mode), color = c, strong = modeChanged) }
+                    }
                 }
             }
-        }
-        val level = EFFORTS.indexOf(model?.effort)
-        val c = if (modelChanged) p.text else p.textSoft
-        Box(
-            Modifier.fillMaxHeight().press(if (pickModel != null) "Change it" else null, enabled = pickModel != null) { pickModel?.invoke() }
-                .semantics(mergeDescendants = true) { contentDescription = "Model: " + (model?.let { m -> listOf(m.label, effortLabel(m.effort)).filter { it.isNotEmpty() }.joinToString(", ") } ?: "the account's") },
-        ) {
-            if (model != null || pickModel != null) Lines(Modifier.width(androidx.compose.foundation.layout.IntrinsicSize.Max)) {
-                Row(Modifier.step(27.dp).padding(start = 16.dp, end = Guide.Right)) {
-                    Glyph("model", c, Modifier.beside().alignByBaseline())
-                    Words(model?.label?.lowercase()?.replace(' ', '-') ?: "model", Modifier.padding(start = 8.dp).alignByBaseline(), color = c, strong = modelChanged)
-                    if (level >= 0) Effort(level, c, Modifier.padding(start = 8.dp).beside().alignByBaseline())
+            val level = EFFORTS.indexOf(model?.effort)
+            val c = if (modelChanged) p.text else p.textSoft
+            Box(
+                Modifier.fillMaxHeight().press(if (pickModel != null) "Change it" else null, enabled = pickModel != null) { pickModel?.invoke() }
+                    .semantics(mergeDescendants = true) { contentDescription = "Model: " + (model?.let { m -> listOf(m.label, effortLabel(m.effort)).filter { it.isNotEmpty() }.joinToString(", ") } ?: "the account's") },
+            ) {
+                if (model != null || pickModel != null) Lines(Modifier.width(androidx.compose.foundation.layout.IntrinsicSize.Max)) {
+                    Row(Modifier.step(27.dp).padding(start = 16.dp, end = Guide.Right)) {
+                        Glyph("model", c, Modifier.beside().alignByBaseline())
+                        Words(model?.label?.lowercase()?.replace(' ', '-') ?: "model", Modifier.padding(start = 8.dp).alignByBaseline(), color = c, strong = modelChanged)
+                        if (level >= 0) Effort(level, c, Modifier.padding(start = 8.dp).beside().alignByBaseline())
+                    }
                 }
             }
         }

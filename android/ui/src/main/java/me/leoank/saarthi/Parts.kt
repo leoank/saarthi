@@ -78,7 +78,7 @@ fun SessionLines(
             Words(title, strong = true, lines = if (large) 2 else 1)
         }
         Line(Modifier.step(20.dp)) {
-            Words(said, color = when (sign) { Sign.NeedsYou -> p.attention; Sign.Failed -> p.bad; else -> p.textSoft })
+            Words(said, color = when (sign) { Sign.NeedsYou -> p.attention; Sign.Failed -> p.bad; else -> p.textSoft }, lines = if (large) 2 else 1)
         }
         Line(Modifier.step(24.dp), end = if (large) null else ({ Words(account, color = p.textDim) })) {
             val where = @Composable {
@@ -195,7 +195,7 @@ fun Writing(
             decorationBox = { inner ->
                 Box(Modifier.fillMaxWidth().cursor(layout, cursorAt, cursor)) {
                     // 16 from the cursor's left edge, as drawn.
-                    if (layout?.layoutInput?.text?.isEmpty() != false) Box(Modifier.padding(start = 16.dp)) { empty?.invoke() ?: Words(hint, color = paint.textDim) }
+                    if (layout?.layoutInput?.text?.isEmpty() != false) Box(Modifier.padding(start = 16.dp * grown)) { empty?.invoke() ?: Words(hint, color = paint.textDim) }
                     inner()
                 }
             },
@@ -246,8 +246,8 @@ fun NewSessionLine(
             }
         }
         Row(Modifier.align(Alignment.Bottom)) {
-            if (writing != null && writing.text.isNotBlank()) GlyphButton("enter", "Start the session", p.text, before = 12.dp, after = 12.dp, modifier = Modifier.height(56.dp), onClick = send)
-            GlyphButton("down", "Change the machine, folder and account", p.text, before = 12.dp, modifier = Modifier.height(56.dp).padding(top = 2.dp), onClick = change)
+            if (writing != null && writing.text.isNotBlank()) GlyphButton("enter", "Start the session", p.text, before = 12.dp, after = 12.dp, modifier = Modifier.height(56.dp * grown), onClick = send)
+            GlyphButton("down", "Change the machine, folder and account", p.text, before = 12.dp, modifier = Modifier.height(56.dp * grown).padding(top = 2.dp), onClick = change)
         }
     }
 }

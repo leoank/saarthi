@@ -96,7 +96,7 @@ fun HomeScreen(
                         SessionRow(model, s, Sign.NeedsYou, asks.createdMs, askLine(asks)) { openSession(s) }
                     }
                     items(orphans, key = { "p" + it.id }) { p ->
-                        PendingCard(model, p, conn.node(p.nodeId)?.name.orEmpty(), Modifier.padding(bottom = 16.dp), headline = false)
+                        PendingCard(model, p, conn.node(p.nodeId)?.name.orEmpty(), Modifier.padding(bottom = 16.dp), headline = false, niche = false)
                     }
                 }
                 for ((pane, sign, list) in listOf(Triple(Pane.Working, Sign.Works, working), Triple(Pane.Ready, Sign.Ready, ready))) {
@@ -144,7 +144,7 @@ private fun Shown(model: AgentsModel, live: Int, machines: List<NodeInfo>, openS
     Box {
         Lines(Modifier.press("Choose what is shown") { if (down) openSettings() else open = true }, foot = 13.dp) {
             Line(Modifier.step(25.dp), sign = { GlyphSign("prompt", p.textDim) }, end = { Glyph(if (down) "next" else "down", p.textDim, Modifier.padding(end = Guide.Bearing).alpha(if (filtered) 0f else 1f).beside()) }) {
-                Words(text, color = if (down) p.bad else if (filtered) p.text else p.textSoft)
+                Words(text, color = if (down) p.bad else if (filtered) p.text else p.textSoft, lines = if (enlarged) 2 else 1)
             }
         }
         // While it chooses, the cross that shows everything again takes the arrow's place.

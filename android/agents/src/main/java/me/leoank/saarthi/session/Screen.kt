@@ -8,7 +8,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -295,14 +296,13 @@ private fun Head(title: String, where: String, machine: String, off: Boolean, ba
     val p = paint
     Box {
         // 80 and 100 on the page, whose content begins 46 down. The titles stop before the seal.
-        Lines(Modifier.press("About this session, and what it can be asked", onClick = more).padding(end = 28.dp), foot = 13.dp) {
-            Line(Modifier.step(34.dp)) { Words(title, strong = true, lines = if (enlarged) 2 else 1) }
-            Line(Modifier.step(20.dp)) { Words(where, color = p.textDim) }
+        Lines(Modifier.press("About this session, and what it can be asked", onClick = more), foot = 13.dp) {
+            Line(Modifier.step(34.dp), sign = { GlyphSign("back", p.text) }) { Words(title, Modifier.padding(end = 28.dp), strong = true, lines = if (enlarged) 2 else 1) }
+            Line(Modifier.step(20.dp)) { Words(where, Modifier.padding(end = 28.dp), color = p.textDim, lines = if (enlarged) 2 else 1) }
         }
-        Seal(machine, 24.dp, Modifier.align(Alignment.TopEnd).padding(top = 27.dp, end = Guide.Right), off = off)
-        Box(Modifier.size(width = 64.dp, height = 58.dp).press("Back", onClick = back).semantics { contentDescription = "Back" }) {
-            Box(Modifier.padding(top = 21.dp).centredOn(Guide.Sign)) { GlyphSign("back", p.text) }
-        }
+        Seal(machine, 24.dp, Modifier.align(Alignment.TopEnd).padding(top = 39.dp * grown - 12.dp, end = Guide.Right), off = off)
+        // The way back is the whole left end of the head.
+        Box(Modifier.matchParentSize()) { Box(Modifier.width(64.dp).fillMaxHeight().press("Back", onClick = back).semantics { contentDescription = "Back" }) }
     }
 }
 

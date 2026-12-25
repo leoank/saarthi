@@ -97,7 +97,8 @@ internal fun DrawScope.leaf(
     turn: Float = -90f,
 ) = units(at, high, y = 0.5f, turn = turn) {
     if (fill != null) drawPath(s.leaf.path, fill)
-    if (edge != null) line(s.leaf.path, edge, edgeWidth)
+    // Its tip stays sharp, as drawn: a round join would take a dp off it.
+    if (edge != null) drawPath(s.leaf.path, edge, style = Stroke(edgeWidth, join = StrokeJoin.Miter))
     if (veins != null) shape(s.veins, veins)
     if (rib != null) shape(s.rib, rib)
 }

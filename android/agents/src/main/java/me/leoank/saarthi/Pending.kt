@@ -44,13 +44,15 @@ fun PendingCard(
     headline: Boolean = true,
     /** The prompt's own line stands under it and takes one's own words. */
     prompt: Boolean = false,
+    /** In the niche's light, which a page has once: not for one request of several. */
+    niche: Boolean = true,
 ) {
     val question = p.questions.isNotEmpty()
     Column(modifier) {
         if (headline) Headline(if (question) Pane.Asks else Pane.NeedsYou, Modifier.padding(top = 16.dp), note = shortAge(p.createdMs), count = false)
         if (!where.isNullOrEmpty()) Lines { Line(Modifier.step(20.dp)) { Words("$where, ${shortAge(p.createdMs)}", color = paint.textDim) } }
-        if (question) QuestionForm(p.questions, maxBody, own = !prompt || typedAnswer(p, "1") == null) { model.answer(p, it) }
-        else PermissionForm(p, maxBody, allow = { model.allow(p) }, deny = { model.deny(p, it) })
+        if (question) QuestionForm(p.questions, maxBody, niche, own = !prompt || typedAnswer(p, "1") == null) { model.answer(p, it) }
+        else PermissionForm(p, maxBody, niche, allow = { model.allow(p) }, deny = { model.deny(p, it) })
     }
 }
 
@@ -63,19 +65,19 @@ fun OpenQuestionCard(model: AgentsModel, s: SessionInfo, questionsJson: String, 
     if (questions.isEmpty()) return
     Column(modifier) {
         Headline(Pane.Asks, Modifier.padding(top = 16.dp), note = "at its terminal")
-        if (s.wrapped) QuestionForm(questions, maxBody, own = true) { model.answerQuestion(s, it) }
+        if (s.wrapped) QuestionForm(questions, maxBody, niche = true, own = true) { model.answerQuestion(s, it) }
         else {
-            questions.forEachIndexed { i, q -> Asked(q.question, first = i == 0) }
+            questions.forEachIndexed { i, q -> Asked(q.question, first = i == 0, niche = i == 0) }
             Lines { Line(Modifier.step(15.dp)) { Words("Answer it at its terminal: only a session under saarthi run is answered from here.", color = paint.textDim, lines = 3) } }
         }
     }
 }
 
-/** What is asked, in the niche's light when it is the first. */
+/** What is asked, with the sign of what waits when it is the first, in the [niche] or without. */
 @Composable
-private fun Asked(text: String, first: Boolean) = Lines(foot = 19.dp) {
+private fun Asked(text: String, first: Boolean, niche: Boolean) = Lines(foot = 19.dp) {
     Row(Modifier.step(if (first) 35.dp else 21.dp).padding(end = Guide.Right - Guide.Bearing), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.width(Guide.Signs).centredOn(Guide.Sign)) { if (first) Niche() }
+        Box(Modifier.width(Guide.Signs).centredOn(Guide.Sign)) { if (niche) Niche() else if (first) SignMark(Sign.NeedsYou) }
         Words(text, Modifier.weight(1f), strong = true, lines = MANY)
     }
 }
@@ -116,11 +118,12 @@ private fun OwnWords(text: String, onText: (String) -> Unit, hint: String, send:
 }
 
 @Composable
-private fun PermissionForm(p: PendingInfo, maxBody: Dp, allow: () -> Unit, deny: (String) -> Unit) {
+private fun PermissionForm(p: PendingInfo, maxBody: Dp, niche: Boolean, allow: () -> Unit, deny: (String) -> Unit) {
     var denying by remember(p.id) { mutableStateOf(false) }
-    Asked("Allow ${p.toolName}?", first = true)
+    Asked("Allow ${p.toolName}?", first = true, niche)
     Column(Modifier.capped(maxBody).padding(bottom = 11.dp)) {
-        Lines { CodeBlock(p.summary.ifBlank { p.toolInputJson }, Modifier.step(24.dp)) }
+        // Wrapped whatever the choice for code: all of it has to be seen before it is allowed.
+        Lines { CodeBlock(p.summary.ifBlank { p.toolInputJson }, Modifier.step(24.dp), wrap = true) }
     }
     if (!denying) {
         Answer(1, "allow", "", onClick = allow)
@@ -145,7 +148,7 @@ private const val RECOMMENDED = "(Recommended)"
  *  otherwise each is chosen and all go with *answer*. [own]: one's own words are a line under
  *  each question. */
 @Composable
-private fun QuestionForm(questions: List<Question>, maxBody: Dp, own: Boolean, submit: (Map<String, List<String>>) -> Unit) {
+private fun QuestionForm(questions: List<Question>, maxBody: Dp, niche: Boolean, own: Boolean, submit: (Map<String, List<String>>) -> Unit) {
     val chosen = remember(questions) { mutableStateMapOf<String, List<String>>() }
     val words = remember(questions) { mutableStateMapOf<String, String>() }
     val oneTap = questions.size == 1 && !questions[0].multiSelect
@@ -155,7 +158,7 @@ private fun QuestionForm(questions: List<Question>, maxBody: Dp, own: Boolean, s
     })
     Column(Modifier.capped(maxBody)) {
         questions.forEachIndexed { n, q ->
-            Asked(q.question, first = n == 0)
+            Asked(q.question, first = n == 0, niche && n == 0)
             q.options.forEachIndexed { i, option ->
                 val recommended = option.trimEnd().endsWith(RECOMMENDED)
                 val picked = option in chosen[q.question].orEmpty()

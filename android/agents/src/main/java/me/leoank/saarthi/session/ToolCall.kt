@@ -105,7 +105,8 @@ internal fun ToolCall(call: Item, result: Item?, cwd: String, gap: Dp) {
 internal fun said(call: Item, headline: String = call.text): String = when (call.tool) {
     "Bash" -> headline
     "AskUserQuestion" -> "asked: $headline"
-    else -> toolVerb(call.tool).let { if (it == call.tool) it else it.replaceFirstChar { c -> c.lowercase() } } + " " + headline
+    // "read tally.py", but a tool's own name as it is written: "ExitPlanMode".
+    else -> toolVerb(call.tool).let { v -> if (v.drop(1).any { it.isUpperCase() }) v else v.replaceFirstChar { it.lowercase() } } + " " + headline
 }
 
 /** What came of a call in a few words, and their colour: its one line, else how many it wrote. */

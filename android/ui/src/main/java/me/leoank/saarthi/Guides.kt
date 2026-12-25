@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -63,6 +64,20 @@ object Guide {
     val Below = 5.dp
 }
 
+/** How much larger the system has text than it was drawn; what stands with text grows with it. */
+val grown: Float
+    @Composable get() = with(LocalDensity.current) { grown() }
+
+internal fun Density.grown(): Float = max(1f, 14.sp.toPx() / 14.dp.toPx())
+
+/** For the one line at a page's foot, which has no other to go on in: its text grows with the
+ *  system's up to 1.3, where its words still stand beside one another. */
+@Composable
+fun FootLine(content: @Composable () -> Unit) {
+    val d = LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides Density(d.density, d.fontScale.coerceAtMost(1.3f)), content = content)
+}
+
 /** Lines of text one under the other, each so far from the one before as its [step] says, from
  *  baseline to baseline; the first from the top edge, and the bottom edge [foot] under the last
  *  baseline. The distances are the design's at its size of text: with text enlarged by the
@@ -70,7 +85,7 @@ object Guide {
 @Composable
 fun Lines(modifier: Modifier = Modifier, foot: Dp = Guide.Below, content: @Composable () -> Unit) {
     Layout(content, modifier) { children, constraints ->
-        val grown = max(1f, 14.sp.toPx() / 14.dp.toPx())
+        val grown = grown()
         // Kept as fractions of a pixel, so that nothing drifts from line to line.
         var last = 0f
         val placed = children.map { child ->
