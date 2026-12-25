@@ -579,6 +579,20 @@ impl Db {
         .await?)
     }
 
+    /// Where the first turn to end after `after` did, once another began after it.
+    pub async fn broken_off(&self, id: &str, after: u64) -> Result<Option<u64>> {
+        let ended: Option<i64> = sqlx::query_scalar(
+            "SELECT e.at FROM (SELECT session, min(ended) AS at FROM turns
+              WHERE session = (SELECT n FROM sessions WHERE id = ?1) AND ended > ?2) e
+             WHERE EXISTS (SELECT 1 FROM turns t WHERE t.session = e.session AND t.started > e.at)",
+        )
+        .bind(id)
+        .bind(after as i64)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(ended.map(|seq| seq as u64))
+    }
+
     /// The first event after `after` that ended a turn of the session.
     pub async fn turn_end_after(&self, id: &str, after: u64) -> Result<Option<(Event, Ended)>> {
         let body: Option<(i64, Vec<u8>)> = sqlx::query_as(

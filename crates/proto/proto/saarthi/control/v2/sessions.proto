@@ -239,7 +239,7 @@ message Started {
   string note = 3;              // for the person: what a fork leaves out, why a resume became one
   repeated string memory_added = 4;  // a fork's: the project's memory files written or added to
   repeated string memory_kept = 5;   // and those left as they were
-  Cursor cursor = 6;            // before its first turn: what `Wait` goes on from
+  Cursor cursor = 6;            // before its first turn: what `Wait` goes on from; absent as in `SendResponse`
 }
 
 // ---- steering
@@ -266,7 +266,9 @@ message Attachment {
 message SendResponse {
   string queued = 1;            // its id in the queue; empty when it went out
   string note = 2;              // for the person, as when they have to approve it at its terminal
-  Cursor cursor = 3;            // before the prompt: `Wait` after it has the prompt's own turn
+  // Where `Wait` has the prompt's own turn from: before the prompt, or after the end of the turn that it
+  // interrupted. Absent when that is not known, as when the same call was made before: wait without one then.
+  Cursor cursor = 3;
 }
 
 message UnqueueRequest {

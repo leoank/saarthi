@@ -2928,7 +2928,7 @@ pub struct Started {
     /// and those left as they were
     #[prost(string, repeated, tag = "5")]
     pub memory_kept: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
-    /// before its first turn: what `Wait` goes on from
+    /// before its first turn: what `Wait` goes on from; absent as in `SendResponse`
     #[prost(message, optional, tag = "6")]
     pub cursor: ::core::option::Option<Cursor>,
 }
@@ -2962,7 +2962,8 @@ pub struct SendResponse {
     /// for the person, as when they have to approve it at its terminal
     #[prost(string, tag = "2")]
     pub note: ::prost::alloc::string::String,
-    /// before the prompt: `Wait` after it has the prompt's own turn
+    /// Where `Wait` has the prompt's own turn from: before the prompt, or after the end of the turn that it
+    /// interrupted. Absent when that is not known, as when the same call was made before: wait without one then.
     #[prost(message, optional, tag = "3")]
     pub cursor: ::core::option::Option<Cursor>,
 }

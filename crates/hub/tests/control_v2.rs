@@ -1146,3 +1146,31 @@ async fn a_list_tells_nothing_of_what_is_left_out_of_it() {
     assert_eq!(v1.history(req(history)).await.unwrap().into_inner().sessions.len(), 3);
     m.hub.unwrap().stop();
 }
+
+/// What is prompted over a turn at work is waited for from that turn's end on.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_prompt_after_an_interrupt_is_waited_for_and_not_the_turn_that_it_broke_off() {
+    let m = Machine::start().await;
+    let mut c = m.sessions().await;
+    let id = c.start(req(m.asked("begin"))).await.unwrap().into_inner().session;
+    until(&mut c, &id, |s| s.last_turn.is_some() && s.state() == State::Idle).await;
+    let send = |text: &str, when: When| SendRequest {
+        request_id: text.into(),
+        session: id.clone(),
+        text: text.into(),
+        when: when.into(),
+        ..Default::default()
+    };
+    c.send(req(send("slow one", When::Unspecified))).await.unwrap();
+    until(&mut c, &id, |s| s.state() == State::Busy).await;
+    let after = c.send(req(send("another", When::Interrupt))).await.unwrap().into_inner().cursor;
+    assert!(after.is_some());
+    let wait = WaitRequest { session: id.clone(), after, timeout_s: 20, or_request: false };
+    let what = c.wait(req(wait)).await.unwrap().into_inner().what;
+    let Some(wait_response::What::Turn(turn)) = what else { panic!("{what:?}") };
+    assert_eq!(turn.ended.unwrap().reply, "did: another");
+    // Asked again, where it was before the prompt is not known any more; what came of the latest one is.
+    forget_the_answers(&m).await;
+    assert_eq!(c.send(req(send("another", When::Interrupt))).await.unwrap().into_inner().cursor, None);
+    m.hub.unwrap().stop();
+}

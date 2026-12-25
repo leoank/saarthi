@@ -27,6 +27,9 @@ const ANSWERS_IN: Duration = Duration::from_secs(18);
 /// How long the end of a turn that is over may be on its way.
 const END_COMES: Duration = Duration::from_millis(1500);
 
+/// How long a turn that is interrupted may take to end, and the prompt's to begin.
+const BREAKS_OFF: Duration = Duration::from_secs(3);
+
 fn cursor((seq, reading): (u64, u32)) -> Option<Cursor> {
     Some(Cursor { seq, reading, record: String::new() })
 }
@@ -180,6 +183,20 @@ impl Hub {
         Ok(cursor(self.db.cursor(id).await.map_err(internal)?))
     }
 
+    /// Where the turn ended that an interrupt broke off after `before`, once the prompt's own began; none when that is
+    /// not told of in time.
+    async fn after_the_end(&self, id: &str, before: Option<Cursor>) -> Result<Option<Cursor>, Status> {
+        let Some(before) = before else { return Ok(None) };
+        let until = tokio::time::Instant::now() + BREAKS_OFF;
+        while tokio::time::Instant::now() < until {
+            if let Some(seq) = self.db.broken_off(id, before.seq).await.map_err(internal)? {
+                return Ok(Some(Cursor { seq, ..before }));
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        Ok(None)
+    }
+
     /// Where a cursor is among the hub's events; none for one of a node's that the hub does not have.
     async fn seq_of(&self, id: &str, c: &Cursor) -> Result<Option<u64>, Status> {
         if c.seq > 0 || c.record.is_empty() {
@@ -245,7 +262,7 @@ impl Hub {
 const HOST: &str = "host";
 
 /// The answer to a start of the session called so.
-fn started(session: &str, b: Begun) -> Result<Started, Status> {
+fn started(session: &str, b: Begun, by: &Attempt) -> Result<Started, Status> {
     let result = done(Ok(b.result))?;
     Ok(Started {
         session: if b.id.is_empty() { session.into() } else { b.id },
@@ -253,7 +270,8 @@ fn started(session: &str, b: Begun) -> Result<Started, Status> {
         note: result.note,
         memory_added: result.memory_added,
         memory_kept: result.memory_kept,
-        cursor: cursor(b.cursor),
+        // Asked for before, that may be past its first turn.
+        cursor: cursor(b.cursor).filter(|_| !by.again),
     })
 }
 
@@ -279,7 +297,7 @@ impl sessions_server::Sessions for Hub {
                 Some(from) => hub.start_from(&who, &by, from, r).await?,
             };
             hub.told(prompted).await;
-            started("", begun)
+            started("", begun, &by)
         };
         Ok(or_starting(self.once(&client, id, ANSWERS_IN, act).await?, None))
     }
@@ -302,7 +320,7 @@ impl sessions_server::Sessions for Hub {
             };
             let begun = hub.resume_session(&who, &by, on).await?;
             hub.told(prompted).await;
-            started(&r.session, begun)
+            started(&r.session, begun, &by)
         };
         Ok(or_starting(self.once(&client, id, ANSWERS_IN, act).await?, Some(session)))
     }
@@ -317,11 +335,16 @@ impl sessions_server::Sessions for Hub {
         let id = if r.request_id.is_empty() { String::new() } else { format!("Send {}", r.request_id) };
         let act = |by: Attempt| async move {
             let k = hub.living(&who, &r.session).await?;
-            let cursor = hub.before_a_prompt(&k).await?;
+            // Asked for before, it may be past the prompt.
+            let mut cursor = if by.again { None } else { hub.before_a_prompt(&k).await? };
             let (node, id) = (&k.session.node_id, &r.session);
             let result = if r.when() == When::Interrupt {
                 hub.may_session(&who, "Prompt", node, id, json!({})).await?;
-                hub.interrupt_session(&who, node, id, &by, Some(r.text)).await
+                let result = done(hub.interrupt_session(&who, node, id, &by, Some(r.text)).await)?;
+                if k.session.status() == SessionStatus::Busy {
+                    cursor = hub.after_the_end(id, cursor).await?;
+                }
+                Ok(result)
             } else {
                 let attachment = |a: Attachment| saarthi_proto::node::v2::Attachment { name: a.name, data: a.data };
                 let queue = r.when() == When::Queued;
