@@ -38,8 +38,20 @@ fn name(id: &str) -> String {
 /// other's, by which it would speak for that one.
 pub fn may_hold(config: &Path, file: &Path) -> bool {
     let own = config.parent().filter(|own| own.parent().is_some_and(|s| s.ends_with(SESSIONS)));
+    let named = own.and_then(|own| own.file_name()?.to_str()).filter(|n| n.len() == NAME && *n == name(n));
     let id = file.file_stem().unwrap_or_default().to_string_lossy();
-    own.is_none_or(|own| own.file_name().is_some_and(|n| *n == *name(&id)))
+    named.is_none_or(|n| n == name(&id))
+}
+
+#[cfg(test)]
+#[test]
+fn a_transcript_in_a_sessions_own_directory_is_that_sessions() {
+    let id = "0a1b2c3d-4e5f-4789-8abc-def012345678.jsonl";
+    let holds = |config: &str, file: &str| may_hold(Path::new(config), Path::new(file));
+    assert!(holds("/st/box/s/0a1b2c3d4e5f4789/claude", id));
+    assert!(!holds("/st/box/s/0a1b2c3d4e5f4789/claude", "ffff2c3d-4e5f-4789-8abc-def012345678.jsonl"));
+    // A config directory that all share, and one of a node that somebody keeps below an `s`.
+    assert!(holds("/st/box/claude", id) && holds("/srv/s/app/claude", id));
 }
 
 impl Profile {
