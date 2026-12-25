@@ -26,6 +26,10 @@ pub trait Harness: Send + Sync + 'static {
     /// What a client may offer for a session, by how it was started: one harness does more for a
     /// session the node drives than for one it only watches.
     fn caps(&self, origin: Origin) -> Caps;
+    /// Questions to a person as the harness's own call of its tool for them has them, by the tool's name.
+    fn asking(&self, questions: &[Question]) -> (String, Value) {
+        ("ask".into(), claude::hooks::asking(questions))
+    }
     /// The modes it can be started in.
     fn starts_in(&self) -> &'static [&'static str] {
         &[]
@@ -304,6 +308,27 @@ pub struct Question {
     pub multi: bool,
     /// Each option's label and what choosing it means.
     pub options: Vec<(String, String)>,
+}
+
+/// Whether these are answers to the questions: by their exact texts and every question answered
+/// (EXP-20261016-rq1404), one that takes one answer with one, another with at most its options and one in the
+/// person's own words.
+pub fn checked(questions: &[Question], answers: &BTreeMap<String, Vec<String>>) -> Result<(), String> {
+    for q in questions {
+        let text = &q.text;
+        let given = answers.get(text).ok_or_else(|| format!("no answer for the question {text:?}"))?.len();
+        let most = if q.multi { q.options.len() + 1 } else { 1 };
+        if q.multi && (given == 0 || given > most) {
+            return Err(format!("{text:?} takes between 1 and {most} answers"));
+        }
+        if !q.multi && given != 1 {
+            return Err(format!("{text:?} takes exactly one answer"));
+        }
+    }
+    match answers.keys().find(|k| !questions.iter().any(|q| q.text == **k)) {
+        Some(extra) => Err(format!("{extra:?} is not one of the questions")),
+        None => Ok(()),
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]

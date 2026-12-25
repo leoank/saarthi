@@ -41,6 +41,9 @@ impl Hub {
             return Err(Status::not_found("no such open request"));
         };
         self.may_session(client, "Resolve", node, &open.session_id, json!({})).await?;
+        if let Some(done) = self.decide_asked(client, id, &decision).await? {
+            return Ok(done);
+        }
         let how = match &decision {
             Some(Decision::Allow(_)) => "allow",
             Some(Decision::Deny(_)) => "deny",

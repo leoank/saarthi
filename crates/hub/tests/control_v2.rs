@@ -398,7 +398,7 @@ async fn a_session_is_started_once_steered_and_gone_on_with() {
     assert_eq!((s.launched_by.as_str(), s.labels["job"].value.as_str()), ("client:test-client", "7"));
     let can = |s: &Session| s.can().collect::<Vec<_>>();
     use Act::*;
-    assert_eq!(can(&s), [Read, Send, Kill, Fork, SetModel, SetMode, SetLabels]);
+    assert_eq!(can(&s), [Read, Send, Kill, Fork, SetModel, SetMode, SetLabels, Ask]);
 
     // Whoever looks once a prompt is answered for sees it at work, and one that is queued says by which id.
     let send = |text: &str, when: When, request_id: &str| {
@@ -854,4 +854,84 @@ async fn what_a_session_is_held_to_holds_through_a_resume_and_what_it_is_lent_is
         let bytes = std::fs::read(file.path()).unwrap();
         assert!(!bytes.windows(6).any(|w| w == b"s3cret"), "{:?}", file.path());
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_app_asks_people_on_a_session_of_its_own() {
+    let m = Machine::start().await;
+    let mut c = m.sessions().await;
+    let mut requests = RequestsClient::new(channel(&m.addr).await);
+    let id = c.start(req(m.asked("begin"))).await.unwrap().into_inner().session;
+    let s = until(&mut c, &id, |s| s.last_turn.is_some() && s.state() == State::Idle).await;
+    assert!(s.can().any(|a| a == Act::Ask));
+    let option = |label: &str| saarthi_proto::event::v2::Option { label: label.into(), description: String::new() };
+    let question = saarthi_proto::event::v2::Question {
+        text: "Which lesson next?".into(),
+        header: "Lesson".into(),
+        multi: false,
+        options: vec![option("Loops"), option("Traits")],
+    };
+    let ask = |request_id: &str, timeout_s, open_s| {
+        let questions = vec![question.clone()];
+        req(AskRequest { request_id: request_id.into(), session: id.clone(), questions, timeout_s, open_s })
+    };
+    // It is a request like any other, with who asked, and the agent hears nothing.
+    let put = c.ask(ask("lesson", 1, 0)).await.unwrap().into_inner();
+    assert!(put.answers.is_none());
+    let open = requests.list(req(ListRequestsRequest::default())).await.unwrap().into_inner().requests;
+    assert_eq!((open.len(), &open[0].id, open[0].asked_by.as_str()), (1, &put.request, "client:test-client"));
+    assert_eq!(open[0].tool.as_ref().unwrap().questions, std::slice::from_ref(&question));
+    assert_eq!(until(&mut c, &id, |_| true).await.state(), State::Waiting);
+    assert!(!m.log().contains("Which lesson"));
+    // The same call again waits on for the same question.
+    let decide = |request: &str, decision| {
+        req(ResolveRequest { which: Some(resolve_request::Which::Request(request.into())), decision: Some(decision) })
+    };
+    let answers = |pick: &str| {
+        let picks = Picks { values: vec![pick.into()] };
+        resolve_request::Decision::Answers(Answers { answers: [("Which lesson next?".to_string(), picks)].into() })
+    };
+    let mut again = m.sessions().await;
+    let waits = tokio::spawn({
+        let r = ask("lesson", 20, 0);
+        async move { again.ask(r).await }
+    });
+    let none = resolve_request::Decision::Answers(Answers::default());
+    assert_eq!(requests.resolve(decide(&put.request, none)).await.unwrap_err().code(), Code::InvalidArgument);
+    requests.resolve(decide(&put.request, answers("Traits"))).await.unwrap();
+    let got = waits.await.unwrap().unwrap().into_inner();
+    assert_eq!(
+        (&got.request, &got.answers.as_ref().unwrap().answers["Which lesson next?"].values[..]),
+        (&put.request, &["Traits".to_string()][..])
+    );
+    // Answered, it is told as often as it is asked, and nobody answers it twice.
+    assert_eq!(c.ask(ask("lesson", 20, 0)).await.unwrap().into_inner(), got);
+    let e = requests.resolve(decide(&put.request, answers("Loops"))).await.unwrap_err();
+    assert!(matches!(why(&e), Some(Why::Closed(c)) if c.by == "test-client"), "{e:?}");
+    assert_eq!(until(&mut c, &id, |_| true).await.state(), State::Idle);
+
+    // Withdrawn, over with its time and over with its session it is a failure that says which.
+    let closed = |e: tonic::Status| match why(&e) {
+        Some(Why::Closed(c)) => (c.reason(), c.decision),
+        _ => panic!("{e:?}"),
+    };
+    use saarthi_proto::event::v2::CloseReason;
+    let one = c.ask(ask("two", 1, 0)).await.unwrap().into_inner().request;
+    let withdraw = resolve_request::Decision::Withdraw(Withdraw {});
+    requests.resolve(decide(&one, withdraw)).await.unwrap();
+    assert_eq!(closed(c.ask(ask("two", 1, 0)).await.unwrap_err()), (CloseReason::Resolved, "withdrawn".to_string()));
+    assert_eq!(closed(c.ask(ask("three", 30, 1)).await.unwrap_err()).0, CloseReason::Timeout);
+    c.ask(ask("four", 1, 0)).await.unwrap();
+    c.kill(req(KillRequest { session: id.clone() })).await.unwrap();
+    assert_eq!(closed(c.ask(ask("four", 30, 0)).await.unwrap_err()).0, CloseReason::SessionEnded);
+    let e = c.ask(ask("five", 1, 0)).await.unwrap_err();
+    assert_eq!(why(&e), Some(Why::State(WrongState { is: State::Ended.into() })));
+    // On a session begun at a machine nobody but its person asks.
+    let hook = serde_json::json!({"session_id": "s1", "hook_event_name": "SessionStart", "cwd": "/w",
+        "transcript_path": m.at("s1.jsonl")});
+    post_hook(m.node.hooks, hook.to_string()).await;
+    until(&mut c, "s1", |_| true).await;
+    let theirs = AskRequest { session: "s1".into(), questions: vec![question], ..Default::default() };
+    assert!(matches!(why(&c.ask(req(theirs)).await.unwrap_err()), Some(Why::Refused(r)) if r.action == "Ask"));
+    m.hub.unwrap().stop();
 }

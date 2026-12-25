@@ -21,7 +21,14 @@ fn answers(a: Answers) -> v1::Answers {
 
 impl Hub {
     /// An open request as `client` is told of it, of a session of the harness called so.
-    pub(super) fn request_for(&self, client: &str, node: &str, harness: &str, p: PendingRequest) -> OpenRequest {
+    pub(super) fn request_for(
+        &self,
+        client: &str,
+        node: &str,
+        harness: &str,
+        p: PendingRequest,
+        asked_by: Option<String>,
+    ) -> OpenRequest {
         let input = serde_json::from_str(&p.tool_input_json).unwrap_or_default();
         let shown = saarthi_harness::named(harness).map(|h| wire::tool(&h.shown(&p.tool_name, &input)));
         OpenRequest {
@@ -37,7 +44,7 @@ impl Hub {
             tool: shown,
             input_json: p.tool_input_json,
             created_ms: p.created_ms,
-            asked_by: String::new(),
+            asked_by: asked_by.unwrap_or_default(),
         }
     }
 }
@@ -50,9 +57,11 @@ impl Requests for Hub {
         let open = self.open_requests(&client).await?;
         let of: HashSet<&String> = open.iter().map(|(_, p)| &p.session_id).collect();
         let sessions = self.db.sessions_of(&of.into_iter().cloned().collect::<Vec<_>>()).await.map_err(internal)?;
+        let mut askers = self.db.askers().await.map_err(internal)?;
         let requests = open.into_iter().filter_map(|(node, p)| {
             let of = &sessions.iter().find(|k| k.session.id == p.session_id)?.session;
-            filter.matches(of).then(|| self.request_for(&client, &node, &of.harness, p))
+            let asker = askers.remove(&p.id);
+            filter.matches(of).then(|| self.request_for(&client, &node, &of.harness, p, asker))
         });
         Ok(Response::new(ListRequestsResponse { requests: requests.collect() }))
     }
@@ -83,7 +92,8 @@ impl Requests for Hub {
                     How::Deny(d) => Decision::Deny(v1::Deny { message: d.message }),
                     How::Answers(a) => Decision::Answers(answers(a)),
                     How::Withdraw(_) => {
-                        return Err(super::unsupported("withdraw", "only an app's own question is withdrawn"));
+                        self.withdraw(&client, &id).await?;
+                        return Ok(Response::new(ResolveResponse::default()));
                     }
                 };
                 self.resolve_request(&client, &node, &id, Some(decision)).await

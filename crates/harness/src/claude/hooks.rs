@@ -44,6 +44,16 @@ pub fn questions(input: &Value) -> Vec<Question> {
     input["questions"].as_array().into_iter().flatten().map(question).collect()
 }
 
+/// The input that [`questions`] reads them out of.
+pub fn asking(all: &[Question]) -> Value {
+    let option = |(label, description): &(String, String)| json!({"label": label, "description": description});
+    let question = |q: &Question| {
+        let options: Vec<Value> = q.options.iter().map(option).collect();
+        json!({"question": q.text, "header": q.header, "multiSelect": q.multi, "options": options})
+    };
+    json!({"questions": all.iter().map(question).collect::<Vec<_>>()})
+}
+
 /// A call as its permission request names it.
 pub fn gate(id: &str, tool: &str, input: &Value) -> Gate {
     Gate {

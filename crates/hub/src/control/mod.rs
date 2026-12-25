@@ -4,6 +4,7 @@
 
 mod accounts;
 mod admin;
+mod ask;
 mod beside;
 mod events;
 mod labels;
@@ -33,9 +34,11 @@ use crate::db::Filter;
 use crate::node_service::Hub;
 
 pub(crate) use admin::Caller;
+pub(crate) use ask::Asked;
 pub(crate) use beside::{Beside, kept_mode};
 pub use once::Once;
 pub(crate) use once::{Attempt, Came};
+use requests::Decision;
 pub(crate) use sessions::{Begin, Begun, Onward, Outgoing};
 
 /// How long the last lines of a session are waited for to come from its node.

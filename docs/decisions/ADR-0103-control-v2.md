@@ -112,7 +112,9 @@ sent twice changes nothing, as every fact is an upsert.
 **13. `Sessions.Ask`**: an app puts a question to people on a live session that it launched. It is an open
 request like any other, marked with who asked; the agent hears nothing. The call waits as `Wait` does and is made
 again with its `request_id`. The question stays for a day, or as long as the app says, and the asker
-withdraws it with `Resolve`, as when it was answered in the app.
+withdraws it with `Resolve`, as when it was answered in the app. The hub holds it, and no node hears of it. Only the
+client that launched the session asks on it, beside the action `Ask` of the policies; the TUI and the app of v1 show and
+answer it as they do an agent's question.
 
 **14. Versions.** The package's name is the version that breaks; within it, only additions, each release with
 one raising `revision` by one. `Hello` gives the hub's, the oldest client's it serves, and who the caller is. A

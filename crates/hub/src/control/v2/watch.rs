@@ -99,7 +99,8 @@ impl Watcher {
 
     async fn request(&self, p: saarthi_proto::event::v1::PendingRequest) -> Result<(), Over> {
         let Some(s) = self.shown.get(&p.session_id) else { return Ok(()) };
-        self.say(Body::Request(self.hub.request_for(&self.client, &s.node, &s.harness, p))).await
+        let asker = self.hub.db.askers().await.map_err(internal)?.remove(&p.id);
+        self.say(Body::Request(self.hub.request_for(&self.client, &s.node, &s.harness, p, asker))).await
     }
 
     async fn heard(&mut self, news: News) -> Result<(), Over> {

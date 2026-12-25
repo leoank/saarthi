@@ -173,7 +173,12 @@ CREATE TABLE requests (
   closed_ms  INTEGER,                        -- open while NULL
   reason     TEXT NOT NULL DEFAULT '',
   by         TEXT NOT NULL DEFAULT '',       -- the client that decided, once the node took it
-  decision   TEXT NOT NULL DEFAULT ''        -- allow, deny or answers
+  decision   TEXT NOT NULL DEFAULT '',       -- allow, deny or answers; withdrawn, by who asked
+  -- Of a question that an app put (`Sessions.Ask`), which the hub holds and no node does: the app, `client:<name>`,
+  -- until when it stays, and a saarthi.event.v1.Answers once it has them.
+  asked_by   TEXT NOT NULL DEFAULT '',
+  closes_ms  INTEGER NOT NULL DEFAULT 0,
+  answers    BLOB
 );
 CREATE INDEX requests_open ON requests (closed_ms) WHERE closed_ms IS NULL;
 CREATE INDEX requests_by_session ON requests (session_id);

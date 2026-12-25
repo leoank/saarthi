@@ -214,6 +214,10 @@ impl Harness for Claude {
         ("CLAUDE_CONFIG_DIR".into(), config.to_string_lossy().into_owned())
     }
 
+    fn asking(&self, questions: &[crate::Question]) -> (String, serde_json::Value) {
+        (hooks::QUESTION_TOOL.into(), hooks::asking(questions))
+    }
+
     fn starts_in(&self) -> &'static [&'static str] {
         &LAUNCH_MODES
     }

@@ -6,11 +6,11 @@
 //! session running out, the hub gone from a session with a terminal, or the session going away. All
 //! but the first end in [`Decision::Leave`], which leaves the dialog to the terminal.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use saarthi_harness::{Decision, Gate, Question};
+use saarthi_harness::{Decision, Gate, Question, checked};
 use saarthi_proto::event::v1::{PendingKind, PendingRequest, ReleaseReason, Resolution, resolution};
 use tokio::sync::{Mutex, oneshot, watch};
 use tokio::time::Instant;
@@ -139,7 +139,9 @@ impl Pending {
                 if h.request.kind() != PendingKind::Question {
                     return Err(Refusal::invalid("answers apply only to a question"));
                 }
-                Decision::Answers(checked(&h.questions, answers).map_err(Refusal::invalid)?)
+                let given = answers.answers.iter().map(|(q, a)| (q.clone(), a.values.clone())).collect();
+                checked(&h.questions, &given).map_err(Refusal::invalid)?;
+                Decision::Answers(given)
             }
             None => return Err(Refusal::invalid("the resolution has no decision")),
         };
@@ -198,34 +200,6 @@ impl Drop for Guard {
             });
         }
     }
-}
-
-/// The answers by question, checked: keys are the exact question texts and every question is answered
-/// (EXP-20261016-rq1404), one that takes one answer with one, another with at most its options and one
-/// in the person's own words.
-fn checked(
-    questions: &[Question],
-    answers: &saarthi_proto::event::v1::Answers,
-) -> Result<BTreeMap<String, Vec<String>>, String> {
-    let mut out = BTreeMap::new();
-    for q in questions {
-        let text = &q.text;
-        let Some(answer) = answers.answers.get(text) else {
-            return Err(format!("no answer for the question {text:?}"));
-        };
-        let (given, most) = (answer.values.len(), if q.multi { q.options.len() + 1 } else { 1 });
-        if q.multi && (given == 0 || given > most) {
-            return Err(format!("{text:?} takes between 1 and {most} answers"));
-        }
-        if !q.multi && given != 1 {
-            return Err(format!("{text:?} takes exactly one answer"));
-        }
-        out.insert(text.clone(), answer.values.clone());
-    }
-    if let Some(extra) = answers.answers.keys().find(|k| !questions.iter().any(|q| q.text == **k)) {
-        return Err(format!("{extra:?} is not one of the questions"));
-    }
-    Ok(out)
 }
 
 #[cfg(test)]

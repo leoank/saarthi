@@ -320,11 +320,12 @@ impl Db {
     /// The requests the hub has open of a node that no longer holds them, as it says when it registers:
     /// each with its session. How they ended is unknown.
     pub async fn requests_gone(&self, node_id: &str, held: &[PendingRequest]) -> Result<Vec<(String, String)>> {
-        let open: Vec<(String, String)> =
-            sqlx::query_as("SELECT id, session_id FROM requests WHERE node_id = ?1 AND closed_ms IS NULL")
-                .bind(node_id)
-                .fetch_all(&self.pool)
-                .await?;
+        let open: Vec<(String, String)> = sqlx::query_as(
+            "SELECT id, session_id FROM requests WHERE node_id = ?1 AND closed_ms IS NULL AND asked_by = ''",
+        )
+        .bind(node_id)
+        .fetch_all(&self.pool)
+        .await?;
         Ok(open.into_iter().filter(|(id, _)| !held.iter().any(|p| p.id == *id)).collect())
     }
 

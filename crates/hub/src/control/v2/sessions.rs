@@ -17,7 +17,7 @@ use super::watch::again;
 use super::{called, done, internal, picked, unsupported};
 use crate::authz::{Res, account_context};
 use crate::control::events::{Span, Waited};
-use crate::control::{Attempt, Begin, Begun, Beside, Came, Onward, Outgoing, Stream_};
+use crate::control::{Asked, Attempt, Begin, Begun, Beside, Came, Onward, Outgoing, Stream_};
 use crate::db::{Filter as Kept, Known};
 use crate::node_service::{Hub, now_ms};
 
@@ -90,6 +90,7 @@ impl Hub {
             (Act::StopTask, lives && s.background_tasks.iter().any(|t| t.status == "running") && yes("StopTask")),
             (Act::SetLabels, yes("SetLabels")),
             (Act::Delete, !lives && yes("DeleteSession")),
+            (Act::Ask, lives && s.launched_by == format!("client:{client}") && yes("Ask")),
         ];
         acts.into_iter().filter(|(_, may)| *may).map(|(act, _)| act.into()).collect()
     }
@@ -558,7 +559,8 @@ impl sessions_server::Sessions for Hub {
                     &client,
                     &session.node_id,
                     &session.harness,
-                    p,
+                    p.clone(),
+                    self.db.askers().await.map_err(internal)?.remove(&p.id),
                 ))),
                 cursor: cursor((after, reading)),
                 ..Default::default()
@@ -567,8 +569,29 @@ impl sessions_server::Sessions for Hub {
         }))
     }
 
-    async fn ask(&self, _: Request<AskRequest>) -> Result<Response<AskResponse>, Status> {
-        Err(Status::unimplemented("not served yet"))
+    async fn ask(&self, request: Request<AskRequest>) -> Result<Response<AskResponse>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        let k = self.found(&r.session).await?;
+        self.may_ask(&client, &k)?;
+        let question = |q: saarthi_proto::event::v2::Question| saarthi_harness::Question {
+            text: q.text,
+            header: q.header,
+            multi: q.multi,
+            options: q.options.into_iter().map(|o| (o.label, o.description)).collect(),
+        };
+        let questions: Vec<_> = r.questions.into_iter().map(question).collect();
+        let within = Duration::from_secs(if r.timeout_s == 0 { 300 } else { r.timeout_s.min(3600).into() });
+        let open = (r.open_s > 0).then(|| Duration::from_secs(r.open_s.into()));
+        let (request, asked) = self.put(&client, &k, &r.request_id, &questions, within, open).await?;
+        let answers = match asked {
+            Asked::Answered(a) => {
+                let picks = |(q, a): (String, saarthi_proto::event::v1::AnswerValue)| (q, Picks { values: a.values });
+                Some(Answers { answers: a.answers.into_iter().map(picks).collect() })
+            }
+            Asked::Open => None,
+        };
+        Ok(Response::new(AskResponse { request, answers }))
     }
 
     async fn set_labels(&self, request: Request<SetLabelsRequest>) -> Result<Response<SetLabelsResponse>, Status> {

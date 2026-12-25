@@ -565,6 +565,9 @@ pub async fn look_after_agents(hub: Hub, every: std::time::Duration) {
         // In a task of its own, so that a fault of the hub's own code ends this look and not the looking.
         let look = tokio::spawn(async move {
             let now = now_ms();
+            if let Err(e) = hub.close_overdue(now).await {
+                tracing::error!(error = %e.message(), "questions of apps' could not be looked at");
+            }
             let told = hub.notifier.look(now).await;
             tell_of_silence(&hub, &mut *said.lock().await, now).await.and(told)
         });

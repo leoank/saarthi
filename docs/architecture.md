@@ -612,8 +612,7 @@ the last write wins, except over a box typed in within two seconds.
 ## 9. Clients and the shared core
 
 All clients use the control service (`control.proto`, 50 calls) with their own token.
-What takes its place, `saarthi.control.v2`, is served beside it (ADR-0103), but for an
-app's own questions (`Ask`). What the hub does for a client is in `control/`, a file a
+What takes its place, `saarthi.control.v2`, is served beside it (ADR-0103). What the hub does for a client is in `control/`, a file a
 concern; `v1.rs` and `v2/` put what they are asked to those functions and answer in their own words, and the
 admin page's handlers call the same. A failure is a status with a `Failure` in its details, which says to a
 program what its message says to a person.
@@ -625,6 +624,9 @@ once and not kept, as nothing was done. After a restart
 of the hub its node is asked by the same command, which knows whether it has done it. In v2 a session is one record
 with its state (idle, busy, waiting for a person, ended), how its last turn ended, its model, and what this
 caller may do with it now, which the policies, the harness and the state are asked for together.
+`Ask` puts an app's question to people on a session it launched (`control/ask.rs`): a request of the hub's own, in the
+session's events as any other, answered or turned down as an agent's is, which its asker alone withdraws; it is over
+with its time, a day or as long as was said, and with its session.
 `Watch` begins with all there is and goes on with what changes: each watcher keeps what it was told of a session
 last, looks at it again whenever something is said of it, and says what is new, or that it has left. A change of
 the policies has it look at everything again. A prompt is answered for once every watcher has heard that its
