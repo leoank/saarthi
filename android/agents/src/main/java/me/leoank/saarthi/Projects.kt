@@ -199,6 +199,6 @@ fun ProjectSheet(projects: Projects, now: String, choices: List<ProjectChoice>, 
         Lines(foot = 23.dp, hang = true) {
             Line(Modifier.step(33.dp), sign = { GlyphSign("plus", p.text) }) { Writing(written, { written = it.copy(text = it.text.replace("\n", "")) }, "a new one", waits = choices.isEmpty()) }
         }
-        if (written.text.isNotBlank()) Ask("take this name", Weight.Main) { take(written.text.trim()) }
+        if (written.text.isNotBlank()) Ends("take this name") { take(written.text.trim()) }
     }
 }

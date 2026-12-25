@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
@@ -142,7 +143,7 @@ fun HistoryScreen(model: AgentsModel, snackbar: SnackbarHostState, back: () -> U
             }
             Notices(snackbar, Modifier.align(Alignment.BottomCenter))
         }
-        if (choosing) Ask("give ${if (chosen.isEmpty()) "them" else "${chosen.size}"} a project", Weight.Main, enabled = chosen.isNotEmpty()) { asking = true }
+        if (choosing) Ends("give ${if (chosen.isEmpty()) "them" else "${chosen.size}"} a project", enabled = chosen.isNotEmpty()) { asking = true }
     }
     if (filtering) FilterSheet(model, withRepo = false) { filtering = false }
     if (asking) {
@@ -199,7 +200,7 @@ fun search(model: AgentsModel, openSession: (SessionInfo, String) -> Unit): Deed
         delay(250)
         model.search(query, model.filter.nodeId)
     }
-    return Deed("search", Pane.Search, "Search every session", deep = 1, sign = "find") { r ->
+    return Deed("search", Pane.Search, "Search every session", deep = 1, note = { if (query.isNotEmpty() && !LocalNarrow.current) Words(query, Modifier.widthIn(max = 96.dp), color = paint.textDim) }) { r ->
         val p = paint
         Lines(foot = 13.dp) {
             Line(Modifier.step(29.dp), sign = { GlyphSign("find", p.text) }, end = if (field.text.isEmpty()) null else ({

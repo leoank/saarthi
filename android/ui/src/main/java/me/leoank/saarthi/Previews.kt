@@ -100,7 +100,7 @@ fun RowsPreview() = Themes {
 @Preview
 @Composable
 fun NewSessionPreview() = On {
-    val deeds = listOf(Pane.NewSession, Pane.NewProject, Pane.NewShell, Pane.Search).map { Deed(it.name, it, "") {} }
+    val deeds = listOf(Pane.NewSession, Pane.NewProject, Pane.NewShell, Pane.Search).map { Deed(it.name, it, "", note = { On("heron") }) {} }
     for (tab in deeds.indices) Box(Modifier.height(96.dp)) { Area(deeds, tab, Passing(tab), remember { mutableStateOf(null) }) {} }
 }
 
@@ -119,8 +119,13 @@ fun PromptPreview() = On {
 fun ButtonsPreview() = On {
     Act("interrupt", "this turn only", icon = "stop") {}
     Act("about this session", "19% full", leads = true) {}
-    Act("answer", "choose first", icon = "enter", enabled = false) {}
     Act("end the session", "asks first", icon = "close", bad = true) {}
+    Acts { Ask("add a hub") {}; Ask("stop it", bad = true) {} }
+    Ends("start it", "on heron") {}
+    Ends("start it", "on heron", works = true) {}
+    Ends("answer", "choose first", enabled = false) {}
+    Ends("end it", bad = true, keep = "keep it") {}
+    Ends("interrupt and send", bad = true, keep = "let it work") {}
 }
 
 /** The same in each of the four. */

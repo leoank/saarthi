@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
@@ -312,58 +313,22 @@ fun Sheet(dismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
 fun Quiet(word: String, label: String? = null, modifier: Modifier = Modifier, on: Boolean = false, onClick: () -> Unit) =
     Words(word, modifier.press(label, onClick = onClick), color = if (on) paint.text else paint.textDim, strong = on)
 
-/** How much an [Ask]ed word does: the one act of a page or sheet, another act, one that cannot be undone,
- *  and that one where it is asked for the second time. */
-enum class Weight { Main, Less, End, Sure }
-
-/** What does something: a word behind the prompt's chevron (docs/design, *Acts*). The [Weight.Main] one is a
- *  line to write on from edge to edge, with a cursor that waits and a quiet [hint] of what it will do.
- *  Pressed it lies on a ground; while it [works] the wheel turns in the chevron's place; what is not
- *  [enabled] is dim, and the main one's edge is dashed. 48 high to touch, 56 the main one. */
+/** What does something on a page: a word behind the prompt's chevron (docs/design, *Buttons*), pink where it cannot be
+ *  undone. Pressed it lies on a ground of 34 in a target of 48; what is not [enabled] is dim. */
 @Composable
-fun Ask(word: String, weight: Weight = Weight.Less, hint: String = "", works: Boolean = false, enabled: Boolean = true, modifier: Modifier = Modifier, onClick: () -> Unit) {
+fun Ask(word: String, bad: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
     val p = paint
-    val main = weight == Weight.Main
     val touches = remember { MutableInteractionSource() }
     val pressed by touches.collectIsPressedAsState()
-    val ink = when {
-        !enabled -> p.textDim
-        works -> p.textSoft
-        weight == Weight.End || weight == Weight.Sure -> p.bad
-        else -> p.text
-    }
-    val ground = when {
-        !enabled -> Color.Transparent
-        main -> if (pressed) p.rule else p.surface
-        weight == Weight.Sure && !works -> if (pressed) lerp(p.badWash, p.bad, 0.34f) else p.badWash
-        else -> if (pressed) p.rule else Color.Transparent
-    }
-    val sign = @Composable { if (works) SignMark(Sign.Works) else GlyphSign("prompt", ink) }
-    val touch = Modifier.clickable(touches, indication = null, enabled = enabled && !works, role = Role.Button, onClick = onClick)
-    if (main) {
-        Lines(
-            modifier.then(touch).drawBehind {
-                drawRect(ground)
-                val y = 0.5.dp.toPx()
-                if (enabled) drawRect(p.textSoft, size = Size(size.width, 1.dp.toPx()))
-                else drawLine(p.ruleStrong, Offset(0f, y), Offset(size.width, y), 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx())))
-            },
-            foot = 23.dp,
-        ) {
-            Line(Modifier.step(33.dp), sign = sign, end = if (hint.isEmpty()) null else ({ Words(hint, color = p.textDim) })) {
-                Row {
-                    Words(word, Modifier.alignByBaseline(), color = ink, strong = true)
-                    if (enabled && !works) Box(Modifier.alignByBaseline().padding(start = 7.dp).width(8.dp).cursor(null, 0, p.text)) { Words("") }
-                }
-            }
-        }
-        return
-    }
-    // The ground is 32 high in a target of 48.
-    Box(modifier.height(48.dp * grown).then(touch).drawBehind { val h = 34.dp.toPx() * grown(); drawRect(ground, Offset(0f, (size.height - h) / 2), Size(size.width, h)) }, contentAlignment = Alignment.CenterStart) {
+    val ink = if (!enabled) p.textDim else if (bad) p.bad else p.text
+    Box(
+        Modifier.height(48.dp * grown).clickable(touches, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
+            .drawBehind { val h = 34.dp.toPx() * grown(); if (pressed) drawRect(p.rule, Offset(0f, (size.height - h) / 2), Size(size.width, h)) },
+        contentAlignment = Alignment.CenterStart,
+    ) {
         Row(Modifier.padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.width(Guide.Text - Guide.Margin - Guide.Bearing).centredOn(Guide.Sign - Guide.Margin)) { sign() }
-            Words(word, color = ink, strong = weight == Weight.Sure)
+            Box(Modifier.width(Guide.Text - Guide.Margin - Guide.Bearing).centredOn(Guide.Sign - Guide.Margin)) { GlyphSign("prompt", ink) }
+            Words(word, color = ink)
         }
     }
 }
@@ -374,6 +339,49 @@ fun Ask(word: String, weight: Weight = Weight.Less, hint: String = "", works: Bo
 fun Acts(modifier: Modifier = Modifier, content: @Composable () -> Unit) =
     FlowRow(modifier.fillMaxWidth().padding(start = Guide.Margin, end = Guide.Right), horizontalArrangement = Arrangement.spacedBy(12.dp)) { content() }
 
+/** What a sheet or a question ends in: its one act as a button (docs/design, *Buttons*), and beside it the way out, where
+ *  there is one to [keep] things as they are. [note] is where it will be done or what for, or why it cannot be. */
+@Composable
+fun Ends(word: String, note: String = "", bad: Boolean = false, works: Boolean = false, enabled: Boolean = true, keep: String? = null, onKeep: () -> Unit = {}, onClick: () -> Unit) =
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(start = Guide.Margin, end = Guide.Right, top = 12.dp, bottom = 16.dp)) {
+        val act = @Composable { m: Modifier -> Plate(word, note, bad, works, enabled, m, onClick) }
+        if (keep == null) act(Modifier.fillMaxWidth())
+        else {
+            val out = @Composable { m: Modifier -> Plate(keep, "", bad = false, works = false, enabled = true, m, onKeep) }
+            // Of one width beside each other, if the longer one has the room; a letter is 0.6 of its size wide.
+            val wide = with(LocalDensity.current) { (14.sp * 0.6f * maxOf(keep.length, word.length)).toDp() } + 24.dp
+            if (wide <= (maxWidth - 12.dp) / 2) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { out(Modifier.weight(1f)); act(Modifier.weight(1f)) }
+            else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { act(Modifier.fillMaxWidth()); out(Modifier.fillMaxWidth()) }
+        }
+    }
+
+/** The button itself, on a ground of its own and its words in the middle, where nothing that one writes on begins. */
+@Composable
+private fun Plate(word: String, note: String, bad: Boolean, works: Boolean, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val p = paint
+    val touches = remember { MutableInteractionSource() }
+    val pressed by touches.collectIsPressedAsState()
+    val ground = when {
+        !enabled -> Color.Transparent
+        works -> p.surface
+        bad -> lerp(p.badWash, p.bad, if (pressed) 0.34f else 0.14f)
+        else -> if (pressed) p.ruleStrong else p.rule
+    }
+    val ink = if (!enabled) p.textDim else if (works) p.textSoft else if (bad) p.bad else p.text
+    Row(
+        modifier.heightIn(min = 52.dp * grown).clickable(touches, indication = null, enabled = enabled && !works, role = Role.Button, onClick = onClick).drawBehind {
+            drawRect(ground)
+            val one = 1.dp.toPx()
+            if (!enabled) drawRect(p.ruleStrong, Offset(one / 2, one / 2), Size(size.width - one, size.height - one), style = Stroke(one, pathEffect = PathEffect.dashPathEffect(floatArrayOf(4 * one, 4 * one))))
+        }.padding(horizontal = 12.dp),
+        Arrangement.Center, Alignment.CenterVertically,
+    ) {
+        if (works) Box(Modifier.padding(end = 10.dp)) { SignMark(Sign.Works) }
+        Words(word, color = ink, strong = true)
+        if (note.isNotEmpty()) Words(note, Modifier.weight(1f, fill = false).padding(start = 8.dp), color = if (enabled) p.textSoft else p.textDim)
+    }
+}
+
 /** Asks before what cannot be taken back, in a sheet: what it does, the way out, and it in pink. */
 @Composable
 fun AsksFirst(what: String, why: String, keep: String, go: String, dismiss: () -> Unit, then: () -> Unit) = Sheet(dismiss) {
@@ -381,10 +389,7 @@ fun AsksFirst(what: String, why: String, keep: String, go: String, dismiss: () -
         Line(Modifier.step(34.dp), sign = { GlyphSign("close", paint.bad) }) { Words(what, strong = true, lines = 4) }
         Line(Modifier.step(20.dp)) { Words(why, color = paint.textSoft, lines = MANY) }
     }
-    Acts(Modifier.padding(bottom = 16.dp)) {
-        Ask(keep, onClick = dismiss)
-        Ask(go, Weight.Sure, onClick = then)
-    }
+    Ends(go, bad = true, keep = keep, onKeep = dismiss, onClick = then)
 }
 
 /** What can be changed, in the one form for it: its icon on the signs' line, its name, its value,

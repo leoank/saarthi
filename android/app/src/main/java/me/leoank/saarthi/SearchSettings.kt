@@ -26,7 +26,7 @@ private class Sought(val part: String, val name: String, val does: String, val w
 @Composable
 fun searchSettings(model: HubModel, go: (Workspace?, String) -> Unit, openAccounts: () -> Unit, openStats: () -> Unit): Deed {
     var field by remember { mutableStateOf(TextFieldValue("")) }
-    return Deed("settings", Pane.SearchSettings, "Search the settings", sign = "find") { r ->
+    return Deed("settings", Pane.SearchSettings, "Search the settings") { r ->
         val p = paint
         val conn = model.conn
         val agents = model.agents

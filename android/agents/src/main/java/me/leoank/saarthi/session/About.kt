@@ -112,7 +112,7 @@ internal fun AboutSheet(model: AgentsModel, v: OpenSession, s: SessionInfo, node
                     ButtonLine(Modifier.step(23.dp), sign = null, buttons = { GlyphButton("close", "Take $k off", p.textDim) { model.setLabels(s, "-$k") } }) { Words("$k=$l") }
                 }
                 Fill("another", text, { text = it }, "key=value", "By its project a session is found in history and counted in usage.")
-                Ask("give it", Weight.Main, enabled = '=' in text.text.trim()) { if (model.setLabels(s, text.text)) labels = false }
+                Ends("give it", enabled = '=' in text.text.trim()) { if (model.setLabels(s, text.text)) labels = false }
             }
         }
     }
