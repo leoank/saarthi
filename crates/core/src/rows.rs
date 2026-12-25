@@ -409,8 +409,9 @@ impl ConversationView {
     /// turn under way asks and has no result (phase PHS-20261214-rk9bm8 item 26). Empty when there is none.
     pub fn open_question(&self) -> Vec<Question> {
         let s = self.0.lock().unwrap();
-        let last = s.items.iter().rev().take(30);
-        let last = last.filter(|i| !i.unnamed()).find(|i| matches!(i.role, Role::Tool | Role::Turn | Role::Stopped));
+        // What only a hook said yet of a call is none.
+        let last = s.items.iter().rev().filter(|i| !i.unnamed()).take(30);
+        let last = last.into_iter().find(|i| matches!(i.role, Role::Tool | Role::Turn | Role::Stopped));
         last.filter(|i| i.result.is_none()).map(|i| i.questions.clone()).unwrap_or_default()
     }
 
@@ -514,6 +515,10 @@ mod tests {
         assert_eq!(v.open_question(), questions);
         v.push(vec![result(3, 2, false)]);
         assert!(v.open_question().is_empty(), "answered");
+        // What only a hook said yet of calls whose lines are on their way hides none.
+        v.replace(vec![item(1, Role::User), ask.clone()]);
+        v.push((10..60).map(|n| Item { result: None, ..result(n, n, false) }).collect());
+        assert_eq!(v.open_question(), questions);
         v.replace(vec![item(1, Role::User), ask, item(3, Role::Stopped)]);
         assert!(v.open_question().is_empty(), "stopped");
     }

@@ -163,6 +163,8 @@ fn made(v: &Value) -> Body {
     Body::Item(Item {
         id: v["tool_use_id"].as_str().unwrap_or_default().into(),
         role: Role::Tool,
+        // The agent's whose call it is.
+        parent: v["agent_id"].as_str().unwrap_or_default().into(),
         tool: Some(Box::new(Tool { made: Some(made), ..Default::default() })),
         ..Default::default()
     })
@@ -186,6 +188,15 @@ fn suggestion(v: &Value, files: &dyn Files) -> Option<String> {
 mod tests {
     use super::*;
     use crate::NoFiles;
+
+    #[test]
+    fn what_a_hook_knows_of_an_agent_s_call_is_the_agent_s() {
+        let v = json!({"hook_event_name": "PostToolUse", "session_id": "s", "agent_id": "a1", "tool_use_id": "t",
+            "duration_ms": 5});
+        let facts = Claude.hook(&v, &NoFiles).unwrap().facts;
+        let [Fact { body: Body::Item(i), .. }] = &facts[..] else { panic!("{facts:?}") };
+        assert_eq!((i.id.as_str(), i.parent.as_str()), ("t", "a1"));
+    }
 
     #[test]
     fn settings_post_every_event_over_http_or_to_a_socket() {
