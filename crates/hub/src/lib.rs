@@ -47,7 +47,7 @@ fn router(hub: Hub) -> tonic::transport::server::Router<tower_layer::Stack<activ
         .http2_keepalive_timeout(Some(std::time::Duration::from_secs(10)))
         .tcp_keepalive(Some(std::time::Duration::from_secs(30)))
         .layer(noted)
-        .add_service(NodeServiceServer::new(hub.clone()))
+        .add_service(NodeServiceServer::new(hub.clone()).max_decoding_message_size(saarthi_proto::MESSAGE_MOST))
         .add_service(ControlServiceServer::new(hub))
 }
 

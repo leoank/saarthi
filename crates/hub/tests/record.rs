@@ -116,3 +116,19 @@ async fn an_unknown_token_is_refused_and_records_nothing() {
     assert!(db.event_seqs("test-node").await.unwrap().is_empty());
     hub.stop();
 }
+
+/// A line with a picture or a document in it runs to megabytes; it does not stop what comes after it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_line_of_megabytes_is_stored_and_what_follows_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("hub.db");
+    let (hub, addr) = HubProc::start(&db_path, "127.0.0.1:0");
+    let db = Db::open(&db_path).await.unwrap();
+    let node = start_node(&addr, "t-node", dir.path(), HOLD).await;
+    emit_lines(&node.outbox, "s1", 0..1).await;
+    let large = format!(r#"{{"uuid":"large","text":"{}"}}"#, "x".repeat(9 << 20));
+    node.outbox.line("s1", EventSource::Transcript, "user", large, "large".into()).await;
+    emit_lines(&node.outbox, "s1", 1..2).await;
+    assert_eq!(wait_for(&db, 3).await.len(), 3);
+    hub.stop();
+}

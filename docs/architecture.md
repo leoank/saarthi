@@ -92,6 +92,8 @@ or a logind lock (ADR-0031, 0045). `--ignore-cwd` leaves a directory's sessions 
   terminal runs on and is found again. Queued prompts are lost, and so are unacked events
   that are not transcript lines. Shells are the holder's and stay.
 - *The link drops*: events wait in the node's buffer (200,000 by default, the oldest dropped).
+- *A line is large*: a picture or a document read by claude is in its line whole; a message holds
+  up to 64 MB.
 
 ## 3. A session's life, by how it was started
 

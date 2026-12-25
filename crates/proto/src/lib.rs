@@ -8,6 +8,10 @@
 /// For a caller that keeps a message as bytes, as the hub keeps a session's background shells.
 pub use prost;
 
+/// The most bytes a message between a node, the hub and a client holds, where a line of a session's is one: a
+/// picture or a document is in its line whole, and tonic's own 4 MB broke the link at it again and again.
+pub const MESSAGE_MOST: usize = 64 << 20;
+
 pub mod event {
     pub mod v1 {
         include!("generated/saarthi.event.v1.rs");
