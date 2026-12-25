@@ -468,6 +468,8 @@ async fn the_way_there_and_back_is_as_the_guide_says() {
     back.line("one", user("later", "p9", "meanwhile")).await;
     as_left(&back, &again);
     std::fs::rename(dir.join("v2"), again.join("v2")).unwrap();
+    // The one put there above, which is no part of it.
+    std::fs::remove_file(again.join("v2/hub.db-wal")).unwrap();
     as_the_guide_says("Moving again", &again, "v1");
     a_hub_for_a_while(&again).await;
     let db = Db::open(&again.join("hub.db")).await.unwrap();
