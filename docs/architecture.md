@@ -536,6 +536,7 @@ the last write wins, except over a box typed in within two seconds.
 ## 9. Clients and the shared core
 
 All clients use the control service (`control.proto`, 50 calls) with their own token.
+What takes its place, `saarthi.control.v2`, is defined beside it and served by nothing yet (ADR-0103).
 `ListNodes`, `ListSessions` and `ListPending` give the state and `Watch` its changes; a
 client that falls behind is told to list again. `StreamSession` sends a session's events, as nodes sent
 their facts, after a seq, or its last lines and older pages, then live; and first where they begin. What

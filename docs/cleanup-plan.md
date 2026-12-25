@@ -670,7 +670,9 @@ and CLAUDE.md, and the working tree.
 
 ## 4. One control API
 
-`saarthi.control.v2`, replacing v1 at the cut-over. Rules:
+`saarthi.control.v2`, replacing v1 at the cut-over. ADR-0103 decides it (C1, 2026-12-25) and holds where this
+section says otherwise: `Await` is `Wait`, `About` is part of `Get`, a node's default account is `Nodes.Set`, and a
+start that takes long answers within 20 seconds and is asked for again. Rules:
 
 1. **A session is addressed by one id** (`s_…`), random and unique across nodes, minted where
    the session starts: by the hub for a start that goes through it, by the node for a session
@@ -1387,6 +1389,41 @@ Done when: on the admin page, a rule made from the unfiled list files its sessio
 editing it refiles them; the example app is under 30 lines; yajna's driver, ported as Appendix F says, is
 under 200; `saarthi start … --wait --json | jq .reply` works from a shell with no config on a
 machine with a node (needs D3; until then with `--hub`).
+
+**The order to build C2 to C8 in** (C1, 2026-12-25). Each line is a commit that leaves the suite green. The hub
+serves v1 and v2 from the same functions until C7's last commit, so no client has to move with the hub.
+
+*Lane 1, the hub and the node* (`crates/hub`, `crates/node`, `crates/harness`, `crates/proto`), after the review's fixes of phase B
+have landed: threads 19, 21, 24 and 25 are in the hub's `keep.rs`, `lib.rs`, `node_service.rs` and `reindex.rs`, and
+22, 23 and 26 to 29 in the node's `unacked.rs`, `link.rs`, `spawner` and in `turns.rs`.
+1. The failure in a status and out of it, in `crates/proto` (from `spikes/29-control-v2`). Waits for nothing.
+2. `account` for `claude_token`: the one table and its loader, `node.v2`, `event.v1`, the policies' names, flags, module
+   options, files. It touches some 60 files in every crate, `nix/` and the guide, so nothing is built beside it.
+   `control.v1` keeps its own names to the end.
+3. The hub's functions out of `control_service.rs`, by concern, v1 on top of them, one resolver of account and
+   model; the admin page's handlers on the same. No change of behaviour.
+4. One tunnel for `Service`, `Terminal` and `Exec`, at the hub and the node.
+5. The node says which `Failure`, the id of a queued prompt, and remembers a command by its id; a session is
+   BUSY before the answer to its prompt goes.
+6. v2 served: `Hub`, `Nodes`, `Accounts`, `Stats`, `Labels`, `Notifications`, `Admin`.
+7. v2's `Sessions` and `Requests`: `List` with its filter and pages in SQL, `can`, `request_id`, `starting`.
+8. v2's `Events`, `Wait` and `Watch`.
+9. `Bounds` and `Extras`, their rights in the schema. **An experiment first**: does Claude Code hold a session to its
+   tools and its added prompt through a resume, in every mode, and at a fork?
+10. `Ask`.
+
+*Lane 2, the clients' own files* (`crates/cli/src/tui`, `crates/core`, and Kotlin where a formatter goes), now, beside lane 1 but for
+its step 2: C6's splits of the TUI and of `ctl.rs`, then of C4 the formatters, the vocabulary and the split of `lib.rs`. One
+lane and not two, as C4's formatters are in the files that C6 splits.
+
+*After lane 1's step 8*: C3, the client on v2 beside v1, and the hub's tests moved to it file by file. Then three side by side:
+- C5, in `crates/cli` without its TUI: the verbs, `--json`, exit codes, `mcp`.
+- C4's `HubState` and the TUI on it, and then C7, the app. Its last commit takes v1 out of the hub, the protos and
+  the tests, and answers a v1 call with "update the app". It waits for C5.
+- C8, in the hub's `labels.rs` and the admin page: its ADR, who set each label, rules by home and remote, the view.
+
+D3 needs of the node what [[EXP-20261225-4b44z6]] found missing: a turn's end kept after the hub has it, and a second reader
+of its outbox.
 
 ### Phase D: identity
 Goal: section 5.
