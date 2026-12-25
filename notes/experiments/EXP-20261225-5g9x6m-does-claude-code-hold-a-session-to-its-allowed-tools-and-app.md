@@ -43,6 +43,14 @@ deployed `saarthi run`; then a resume of a copy of it for each case, so that no 
 happened is read from the files made and from the tools that the session's first line lists, not from what it
 says. At most 25 turns.
 
+4. *Added after run 1, before run 2.* In run 1 the first turn said the codeword, so what a later one says shows
+   nothing; what claude sent does, and there the old prompt stood after a resume and a fork that were given
+   another. Nor did the model try *touch* in `auto` and `dontAsk`. `run-2.py`, with a first turn that says only "ok":
+   the codeword and the sent prompt after a resume with no flags, with other flags, of a session started with
+   none and given them later, and of a fork whose recorded prompt is left out as ADR-0099 leaves it out when the
+   place changes; and *touch* in those two modes. *Predicted*: the recorded prompt wins in the first three
+   (KESTREL, KESTREL, NONE), and the one with it left out has the new (HERON); *touch* is refused in both modes.
+
 ## Success criteria
 P2 and P5 hold: then `Bounds` is a matter of giving the flags again at each start, and C2 can build it. If P2 fails
 in a mode, a session cannot be promised to be held in it: stop, and say so.
