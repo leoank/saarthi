@@ -244,39 +244,37 @@ pub fn last_kept(records: &dyn Records, path: &Path) -> std::io::Result<String> 
     }
 }
 
+/// When each transcript was made and its first message, neither of which changes, once they were read. A
+/// session is compared with every other of its project, and hundreds of them may be read in a row.
+static FIRSTS: std::sync::Mutex<BTreeMap<PathBuf, (std::time::SystemTime, String)>> =
+    std::sync::Mutex::new(BTreeMap::new());
+
+/// When the transcript at `path` was made, and its first message's id.
+fn first_of(records: &dyn Records, path: &Path) -> Option<(std::time::SystemTime, String)> {
+    use std::io::BufRead;
+    if let Some(known) = FIRSTS.lock().unwrap().get(path) {
+        return Some(known.clone());
+    }
+    let file = std::fs::File::open(path).ok()?;
+    let made = file.metadata().and_then(|m| m.created().or_else(|_| m.modified())).ok()?;
+    // Within the bookkeeping lines a transcript starts with.
+    let mut lines = std::io::BufReader::new(file).lines().take(50).map_while(Result::ok);
+    let first = lines.find_map(|line| Some(records.read(&line, true).filter(|r| r.kept && r.spoken)?.id))?;
+    FIRSTS.lock().unwrap().insert(path.to_path_buf(), (made, first.clone()));
+    Some((made, first))
+}
+
 /// The session a fork came from. `--fork-session` copies the parent's lines under the new
 /// id, so they do not name it, but they keep their ids: the fork's first message is the
 /// parent's. Of the transcripts beside it made before it, the earliest that starts with
 /// the same message is its origin; only each file's first lines are read.
-async fn fork_origin(records: &dyn Records, transcript: &Path, first: &str) -> Option<String> {
-    use tokio::io::AsyncBufReadExt;
-    let born = |m: &std::fs::Metadata| m.created().or_else(|_| m.modified()).ok();
-    let own = born(&tokio::fs::metadata(transcript).await.ok()?)?;
-    let mut dir = tokio::fs::read_dir(transcript.parent()?).await.ok()?;
-    let mut best: Option<(std::time::SystemTime, String)> = None;
-    while let Ok(Some(entry)) = dir.next_entry().await {
-        let path = entry.path();
-        if path == transcript || path.extension() != transcript.extension() {
-            continue;
-        }
-        let Some(made) = entry.metadata().await.ok().as_ref().and_then(born) else { continue };
-        if made >= own || best.as_ref().is_some_and(|(b, _)| made >= *b) {
-            continue;
-        }
-        let Ok(file) = tokio::fs::File::open(&path).await else { continue };
-        let mut lines = tokio::io::BufReader::new(file).lines();
-        // Its first message, within the bookkeeping lines a transcript starts with.
-        for _ in 0..50 {
-            let Ok(Some(line)) = lines.next_line().await else { break };
-            let Some(spoken) = records.read(&line, true).filter(|r| r.kept && r.spoken) else { continue };
-            if spoken.id == first {
-                let id = path.file_stem().and_then(|s| s.to_str()).unwrap_or_default().to_string();
-                best = Some((made, id));
-            }
-            break;
-        }
-    }
-    best.map(|(_, id)| id)
+fn fork_origin(records: &dyn Records, transcript: &Path) -> Option<String> {
+    let (own, first) = first_of(records, transcript)?;
+    let beside = std::fs::read_dir(transcript.parent()?).ok()?.flatten().map(|e| e.path());
+    let others = beside.filter(|p| p != transcript && p.extension() == transcript.extension());
+    let alike =
+        others.filter_map(|p| Some((first_of(records, &p).filter(|(made, id)| *made < own && *id == first)?.0, p)));
+    alike.min().and_then(|(_, p)| Some(p.file_stem()?.to_str()?.to_string()))
 }
 
 /// Follows a session's transcripts until `stop` says when it ended, then reads once more, says that this
@@ -478,11 +476,10 @@ impl Tailer {
         if !meta.looked && !meta.first_uuid.is_empty() {
             meta.looked = true;
             let harness = self.state.harness.clone();
-            if meta.parent.is_empty()
-                && let Some(records) = harness.records()
-                && let Some(origin) = fork_origin(records, &self.transcript, &meta.first_uuid).await
-            {
-                meta.parent = origin;
+            if meta.parent.is_empty() {
+                let path = self.transcript.clone();
+                let origin = tokio::task::spawn_blocking(move || fork_origin(harness.records()?, &path)).await;
+                meta.parent = origin.ok().flatten().unwrap_or_default();
             }
         }
         // The hub keeps of it what is new.
@@ -627,8 +624,8 @@ mod tests {
         assert_eq!(with(tail.into()), "");
     }
 
-    #[tokio::test]
-    async fn a_fork_is_traced_to_the_earliest_transcript_that_starts_like_it() {
+    #[test]
+    fn a_fork_is_traced_to_the_earliest_transcript_that_starts_like_it() {
         let dir = tempfile::tempdir().unwrap();
         let write = |name: &str, first: &str| {
             let body = format!(
@@ -642,10 +639,16 @@ mod tests {
         write("fork", "m1");
         write("later", "m1");
         let fork = dir.path().join("fork.jsonl");
-        assert_eq!(fork_origin(&Claude, &fork, "m1").await.as_deref(), Some("original"));
+        assert_eq!(fork_origin(&Claude, &fork).as_deref(), Some("original"));
         // The original has none: what starts like it came after it.
-        assert_eq!(fork_origin(&Claude, &dir.path().join("original.jsonl"), "m1").await, None);
-        assert_eq!(fork_origin(&Claude, &dir.path().join("unrelated.jsonl"), "m9").await, None);
+        assert_eq!(fork_origin(&Claude, &dir.path().join("original.jsonl")), None);
+        assert_eq!(fork_origin(&Claude, &dir.path().join("unrelated.jsonl")), None);
+        // Each was opened once: every session of a project asks this of all the others.
+        use std::os::unix::fs::PermissionsExt;
+        for f in std::fs::read_dir(dir.path()).unwrap().flatten() {
+            std::fs::set_permissions(f.path(), std::fs::Permissions::from_mode(0o000)).unwrap();
+        }
+        assert_eq!(fork_origin(&Claude, &fork).as_deref(), Some("original"));
     }
 
     #[test]

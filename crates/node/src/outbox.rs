@@ -250,7 +250,9 @@ impl Outbox {
     /// These were found, and with them all that were written up to `at` are among [`Self::files`].
     pub fn have_looked(&self, at: i64, found: Vec<PathBuf>) {
         let mut m = self.marks.lock().unwrap();
-        found.into_iter().for_each(|f| drop(m.acked.entry(f).or_insert(0)));
+        for file in found {
+            m.acked.entry(file).or_insert(0);
+        }
         (m.looked_ms, m.dirty) = (at, true);
         m.save();
     }
