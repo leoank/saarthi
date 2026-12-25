@@ -147,6 +147,27 @@ opened with a click, drawn again by a script in minutes.
 - **Kept:** all of it. What the owner did not mention (the new-session line on a surface, the
   corners, the icons, the remaining words) counts as chosen until the owner says otherwise.
 
+## On the phone: the first build
+
+The first build of the design in the Android app, used by the owner on a Galaxy Z Fold4 on 25
+December 2026.
+
+- **The owner:** *"Fix the app icon, i think it is still using the old one. The boot animation should
+  start with saarthi's logo including the devanagri text as ascii art. Dusk is warm enough. The
+  corner are beautiful and the hindi text in the new session box is sharp. The new session box needs
+  more work though. There is an arrow in the box which should point upwards. And the whole thing
+  should open up like a sheet and should be upwards draggable. In the session screen, the separation
+  between the "working" title and the last msg or scrolling msg is very clear. Also ask to confirm
+  before interrupting sessions. I also think a lot of white space is wasted on the left side of the
+  screen in the sessions page. It is also difficult to view and navigate the steps that the agent
+  took complete a task."*
+- **Settled by it:** dusk, the corners, the Hindi.
+- **To build:** the icon, the logo at the start, the new session as a sheet that rises from its line,
+  a question before every interrupt.
+- **To draw first:** the session's left side and the steps of a long task.
+- **To mend:** the edge between the conversation and the *working* pane. "Very clear" stood among
+  complaints; asked, the owner confirmed that it is **not** clear.
+
 ## Rejected, and why
 
 | Idea | Round | Why it went |
