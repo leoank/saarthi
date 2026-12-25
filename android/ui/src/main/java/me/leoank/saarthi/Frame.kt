@@ -106,7 +106,8 @@ fun Frame(lit: (() -> Float)?, place: Whereabouts = LocalWhereabouts.current, fo
             Modifier.fillMaxWidth().height(bottom + CORNER).align(Alignment.BottomCenter).graphicsLayer().drawWithCache {
                 val n = leaves(size.width.toDp())
                 onDrawBehind { border(s, p, size.height - bottom.toPx(), n, lit?.let { n / 4 * it() + n / 8 }, down = false, garland = true,
-                    feet = place.feet.values.flatMap { f -> listOf(f.left + 8.dp.toPx() to f.color, f.right - 8.dp.toPx() to f.color) }) }
+                    // Over the tabs a pane's sides end on their rule.
+                    feet = if (foot != null) emptyList() else place.feet.values.flatMap { f -> listOf(f.left + 8.dp.toPx() to f.color, f.right - 8.dp.toPx() to f.color) }) }
             },
         )
     }

@@ -1,7 +1,6 @@
 package me.leoank.saarthi
 
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -10,19 +9,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,77 +66,57 @@ object KeyBar {
     fun keys(ids: List<String>): List<BarKey> = ids.mapNotNull { byId[it] }
 }
 
-/** The row under the terminal: the bar's keys, scrolling when they do not fit, and the
- *  editor's pencil pinned at its end. */
+/** The keys under a shell, on a ledge of their own: they scroll where they do not fit. One that is held for
+ *  the next is bright. */
 @Composable
-fun KeyBarRow(keys: List<BarKey>, held: Set<String>, press: (BarKey) -> Unit, edit: () -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Row(Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
-            for (k in keys) {
-                TextButton(onClick = { press(k) }) {
-                    Text(
-                        k.label,
-                        color = if (k.id in held) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                    )
-                }
-            }
+fun KeyBarRow(keys: List<BarKey>, held: Set<String>, press: (BarKey) -> Unit) {
+    val p = paint
+    Row(
+        Modifier.fillMaxWidth().height(48.dp).stands(p.ruleStrong).drawBehind {
+            drawRect(p.surface)
+            drawRect(p.textSoft, size = Size(size.width, 1.dp.toPx()))
+        }.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        for (k in keys) Box(Modifier.fillMaxHeight().widthIn(min = 42.dp).press(k.name, enabled = true) { press(k) }.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
+            Words(k.label.lowercase().replace("^c", "^C"), color = if (k.id in held) p.text else p.textSoft, strong = k.id in held)
         }
-        IconButton(onClick = edit) { Icon(Icons.Filled.Edit, "Edit key bar") }
     }
 }
 
-/** The key bar's editor: the bar's keys in order, each moved or removed, and the keys it
- *  does not hold yet to add at its end. */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+/** Which keys stand there and in what order, and those that do not yet. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun KeyBarEditor(ids: List<String>, change: (List<String>) -> Unit, dismiss: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = dismiss) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(start = 20.dp, end = 12.dp, bottom = 24.dp),
-        ) {
-            Text("Key bar", style = MaterialTheme.typography.titleLarge)
-            val keys = KeyBar.keys(ids)
-            if (keys.isEmpty()) {
-                Text(
-                    "No keys: add some below.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(vertical = 12.dp),
-                )
-            }
-            keys.forEachIndexed { i, k ->
-                fun move(by: Int) = change(keys.map { it.id }.toMutableList().apply { add(i + by, removeAt(i)) })
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(k.label, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(0.25f))
-                    Text(k.name, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(0.75f))
-                    IconButton(onClick = { move(-1) }, enabled = i > 0) { Icon(Icons.Filled.KeyboardArrowUp, "Move ${k.name} left") }
-                    IconButton(onClick = { move(1) }, enabled = i < keys.size - 1) {
-                        Icon(Icons.Filled.KeyboardArrowDown, "Move ${k.name} right")
+fun KeyBarEditor(ids: List<String>, change: (List<String>) -> Unit, dismiss: () -> Unit) = Sheet(dismiss) {
+    val p = paint
+    val keys = KeyBar.keys(ids)
+    val rest = KeyBar.all.filter { it.id !in ids }
+    Column(Modifier.verticalScroll(rememberScrollState())) {
+        Headline(Pane.Shells, Modifier.padding(top = 34.dp, bottom = 10.dp), english = "keys over the keyboard", note = "${keys.size}")
+        keys.forEachIndexed { i, k ->
+            fun move(by: Int) = change(keys.map { it.id }.toMutableList().apply { add(i + by, removeAt(i)) })
+            Lines(foot = 11.dp) {
+                ButtonLine(Modifier.step(25.dp), sign = null, buttons = {
+                    Row {
+                        GlyphButton("up", "Move ${k.name} to the left", if (i > 0) p.textSoft else p.rule, before = 12.dp, after = 12.dp, enabled = i > 0) { move(-1) }
+                        GlyphButton("down", "Move ${k.name} to the right", if (i < keys.lastIndex) p.textSoft else p.rule, before = 12.dp, after = 12.dp, enabled = i < keys.lastIndex) { move(1) }
+                        GlyphButton("close", "Take ${k.name} out", p.textDim, before = 12.dp) { change(keys.map { it.id } - k.id) }
                     }
-                    IconButton(onClick = { change(keys.map { it.id } - k.id) }) { Icon(Icons.Filled.Close, "Remove ${k.name}") }
-                }
-            }
-            val rest = KeyBar.all.filter { it.id !in ids }
-            if (rest.isNotEmpty()) {
-                Text(
-                    "Add",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(top = 18.dp, bottom = 4.dp),
-                )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (k in rest) {
-                        OutlinedButton(onClick = { change(keys.map { it.id } + k.id) }) { Text(k.label) }
+                }) {
+                    Row {
+                        Words(k.label, Modifier.width(48.dp * grown))
+                        Words(k.name, color = p.textSoft)
                     }
                 }
             }
-            TextButton(
-                onClick = { change(KeyBar.default) },
-                enabled = ids != KeyBar.default,
-                modifier = Modifier.padding(top = 12.dp),
-            ) { Text("Reset to the default keys") }
         }
+        if (rest.isNotEmpty()) {
+            Hairline(Modifier.padding(top = 12.dp))
+            Lines { Line(Modifier.step(33.dp)) { Words("a tap adds one at the end", color = p.textDim) } }
+            FlowRow(Modifier.padding(horizontal = Guide.Margin - 12.dp)) {
+                for (k in rest) Words(k.label, Modifier.press("Add ${k.name}") { change(keys.map { it.id } + k.id) }.padding(horizontal = 12.dp, vertical = 14.dp))
+            }
+        }
+        Acts(Modifier.padding(top = 8.dp, bottom = 16.dp)) { Ask("as they were at first", enabled = ids != KeyBar.default) { change(KeyBar.default) } }
     }
 }

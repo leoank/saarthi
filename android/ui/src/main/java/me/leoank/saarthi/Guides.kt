@@ -6,6 +6,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -157,10 +158,11 @@ fun Line(
 /** A line that ends in buttons. They are 48 high, take no more room than the line, and reach to the
  *  screen's edge; with a content of several lines they stand on its last. */
 @Composable
-fun ButtonLine(modifier: Modifier = Modifier, sign: @Composable () -> Unit, buttons: @Composable () -> Unit, content: @Composable BoxScope.() -> Unit) {
+fun ButtonLine(modifier: Modifier = Modifier, sign: (@Composable () -> Unit)?, buttons: @Composable () -> Unit, content: @Composable BoxScope.() -> Unit) {
     val middle = with(LocalDensity.current) { Guide.Middle.roundToPx() }
     Row(modifier.fillMaxWidth()) {
-        Box(Modifier.width(Guide.Signs).alignBy { it.measuredHeight / 2 + middle }.centredOn(Guide.Sign)) { sign() }
+        if (sign == null) Spacer(Modifier.width(Guide.Margin - Guide.Bearing))
+        else Box(Modifier.width(Guide.Signs).alignBy { it.measuredHeight / 2 + middle }.centredOn(Guide.Sign)) { sign() }
         Box(Modifier.weight(1f).alignByBaseline(), content = content)
         Box(Modifier.align(Alignment.Bottom).lineHigh()) { buttons() }
     }

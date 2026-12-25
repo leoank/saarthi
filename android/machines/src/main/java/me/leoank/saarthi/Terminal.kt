@@ -16,36 +16,22 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.geometry.Offset
 import androidx.activity.findViewTreeOnBackPressedDispatcherOwner
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import kotlinx.coroutines.delay
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -57,7 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -266,18 +252,19 @@ class Shell(val id: Int, val nodeId: String, val nodeName: String, shellId: Stri
     }
 }
 
-/** A shell on a node (ADR-0054): the screen libghostty-vt keeps, drawn on a canvas; typing
- *  goes straight to the shell, and a bar of the keys a phone keyboard lacks, which the owner
- *  can edit, sits under it. */
-@OptIn(ExperimentalMaterial3Api::class)
+/** A shell on a node (ADR-0054), between the page's borders (docs/design, *A shell*): the screen
+ *  libghostty-vt keeps, drawn on a canvas; typing goes straight to the shell, and the keys a phone
+ *  keyboard lacks, which the owner can change, lie on a ledge under it. Its head opens what can be done
+ *  with it. */
 @Composable
 fun TerminalScreen(model: MachinesModel, shell: Shell, back: () -> Unit, close: () -> Unit) {
+    val p = paint
     var held by remember { mutableStateOf(emptySet<String>()) }
     var editing by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
+    var ending by remember { mutableStateOf(false) }
     var keys by remember { mutableStateOf<KeyView?>(null) }
-    fun send(bytes: ByteArray) = shell.input(bytes)
-    fun send(s: String) = send(s.toByteArray())
+    fun send(s: String) = shell.input(s.toByteArray())
     // A key typed or tapped, with what Ctrl and Alt held for it; either lets go after it.
     fun key(s: String) {
         var out = s
@@ -288,63 +275,47 @@ fun TerminalScreen(model: MachinesModel, shell: Shell, back: () -> Unit, close: 
         held = emptySet()
         send(out)
     }
-
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(shell.nodeName) },
-                navigationIcon = { IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
-                actions = {
-                    // Leaving keeps the shell running in its machine's holder (ADR-0078).
-                    IconButton(onClick = close) { Icon(Icons.Filled.Close, "Leave this shell; it goes on") }
-                    Box {
-                        IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More") }
-                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                            DropdownMenuItem(
-                                text = { Text("End this shell") },
-                                enabled = shell.shellId.isNotEmpty() && shell.ended == null,
-                                onClick = { menu = false; model.killShell(shell.nodeId, shell.shellId); close() },
-                            )
-                        }
-                    }
-                },
-            )
-        },
-    ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).navigationBarsPadding().imePadding()) {
-            shell.dropped?.takeIf { shell.ended == null }?.let { why ->
-                Surface(color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        "Reconnecting · the shell goes on · $why",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Flame.Dim,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                    )
-                }
+    // What the shell last called itself, as its machine lists it.
+    LaunchedEffect(shell.shellId) { model.loadHeld() }
+    val title = model.held[shell.nodeId].orEmpty().firstOrNull { it.id == shell.shellId }?.title.orEmpty().ifEmpty { "a shell" }
+    val gone = shell.ended != null || shell.shellId.isEmpty()
+    Column(Modifier.fillMaxSize().imePadding()) {
+        Box {
+            Lines(Modifier.press("What can be done with this shell") { menu = true }, foot = 13.dp, hang = true) {
+                Line(Modifier.step(34.dp), sign = { GlyphSign("back", p.text) }) { Words(title, Modifier.padding(end = 33.dp), strong = true) }
+                Line(Modifier.step(20.dp)) { Words(if (shell.ended != null) "it ended on ${shell.nodeName}" else "on ${shell.nodeName}, open here", Modifier.padding(end = 33.dp), color = p.textDim) }
             }
-            shell.ended?.let { why ->
-                Surface(color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxWidth()) {
-                    Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-                        Text(why, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f).padding(top = 12.dp))
-                        TextButton(onClick = { shell.reopen() }) { Text("Open again") }
-                    }
-                }
-            }
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                // A tap the program does not take brings the keyboard back.
-                TerminalCanvas(model, shell, tapped = { keys?.show() })
-                KeyInput({ keys = it }) { key(it) }
-            }
-            // The keys a phone keyboard lacks, as the owner arranged them.
-            KeyBarRow(
-                keys = KeyBar.keys(model.keyBar),
-                held = held,
-                press = { k ->
-                    if (k.sends.isEmpty()) held = if (k.id in held) held - k.id else held + k.id else key(k.sends)
-                },
-                edit = { editing = true },
-            )
+            Seal(shell.nodeName, 24.dp, Modifier.align(Alignment.TopEnd).padding(top = 39.dp * grown - 12.dp, end = Guide.Right), off = gone)
+            Box(Modifier.matchParentSize()) { Box(Modifier.width(64.dp).fillMaxHeight().press("Back", onClick = back).semantics { contentDescription = "Back" }) }
         }
+        shell.dropped?.takeIf { shell.ended == null }?.let { why -> Lines(foot = 9.dp) { Line(Modifier.step(16.dp)) { Words("reconnecting, the shell goes on: $why", color = p.textDim, lines = 3) } } }
+        shell.ended?.let { why ->
+            Lines(foot = 5.dp) { Line(Modifier.step(16.dp)) { Words(why, color = p.textSoft, lines = 3) } }
+            Acts { Ask("open another in its place") { shell.reopen() } }
+        }
+        Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 9.dp)) {
+            // A tap the program does not take brings the keyboard back.
+            TerminalCanvas(model, shell, tapped = { keys?.show() })
+            KeyInput({ keys = it }) { key(it) }
+        }
+        KeyBarRow(KeyBar.keys(model.keyBar), held) { k ->
+            if (k.sends.isEmpty()) held = if (k.id in held) held - k.id else held + k.id else key(k.sends)
+        }
+    }
+    if (menu) Sheet({ menu = false }) {
+        Lines(foot = 15.dp) { Line(Modifier.step(34.dp), end = { On(shell.nodeName) }) { Words(title, strong = true, lines = 2) } }
+        Hairline()
+        // Leaving keeps the shell running in its machine's holder (ADR-0078).
+        Act("leave it", "it goes on", icon = "back") { menu = false; close() }
+        Act("keys over the keyboard", "${KeyBar.keys(model.keyBar).size}") { menu = false; editing = true }
+        Hairline()
+        Act("end it", "asks first", icon = "close", bad = true, enabled = !gone) { menu = false; ending = true }
+        Spacer(Modifier.height(16.dp))
+    }
+    if (ending) AsksFirst("end this shell?", "It is killed on ${shell.nodeName}, with whatever runs in it, for everybody on it.", keep = "keep it", go = "end it", dismiss = { ending = false }) {
+        ending = false
+        model.killShell(shell.nodeId, shell.shellId)
+        close()
     }
     if (editing) KeyBarEditor(model.keyBar, model::changeKeyBar) { editing = false }
     LaunchedEffect(keys) { keys?.show() }
@@ -447,6 +418,10 @@ private fun KeyInput(made: (KeyView) -> Unit, typed: (String) -> Unit) {
 /** The character a program prints where a piece of a Kitty image goes (Unicode placeholders). */
 private const val KITTY_PLACEHOLDER = 0x10EEEE
 
+/** What libghostty-vt says for a colour that no program set. */
+private const val VT_TEXT = 0xffffff
+private const val VT_GROUND = 0x000000
+
 /** The terminal itself: sized to the space it has, the shell opened at that size the first
  *  time, resized after, and drawn each frame its screen changed, with the images programs
  *  put on it (Kitty graphics). Leaving it leaves the shell running.
@@ -459,6 +434,8 @@ private const val KITTY_PLACEHOLDER = 0x10EEEE
 private fun TerminalCanvas(model: MachinesModel, shell: Shell, tapped: () -> Unit) {
     val density = LocalDensity.current
     val context = LocalContext.current
+    val theme = me.leoank.saarthi.paint
+    val night = if (theme.light) Palettes.Dusk else theme
     // JetBrains Mono's Nerd Font build, so the icons yazi and prompts draw are glyphs and
     // not boxes; anything it lacks falls back to the phone's fonts.
     val paint = remember {
@@ -555,7 +532,7 @@ private fun TerminalCanvas(model: MachinesModel, shell: Shell, tapped: () -> Uni
         }
     }
 
-    Canvas(Modifier.fillMaxSize().clipToBounds().background(Color(0xff1e1e1e)).onSizeChanged {
+    Canvas(Modifier.fillMaxSize().clipToBounds().onSizeChanged {
         size = (it.width.toLong() shl 32) or it.height.toLong()
     }.pointerInput(shell, cols, rows) {
         awaitEachGesture {
@@ -582,8 +559,10 @@ private fun TerminalCanvas(model: MachinesModel, shell: Shell, tapped: () -> Uni
         frame // read, so a new frame redraws
         val c = drawContext.canvas.nativeCanvas
         if (cols == 0 || meta[0] == 0) return@Canvas
-        val dfg = 0xff000000.toInt() or meta[5]
-        val dbg = 0xff000000.toInt() or meta[6]
+        // Where the program sets none, the theme's own; by day a night's, as programs choose their
+        // colours for a dark screen.
+        val dfg = if (meta[5] == VT_TEXT) night.text.toArgb() else 0xff000000.toInt() or meta[5]
+        val dbg = if (meta[6] == VT_GROUND) night.ground.toArgb() else 0xff000000.toInt() or meta[6]
         c.drawColor(dbg)
         drawImages(c, above = false)
         val sb = StringBuilder(cols)

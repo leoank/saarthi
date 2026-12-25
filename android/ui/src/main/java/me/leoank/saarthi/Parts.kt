@@ -32,6 +32,9 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
@@ -228,6 +231,7 @@ fun Writing(
     /** The one place a page waits for words at: its cursor is crimson also while nobody writes. */
     waits: Boolean = true,
     shown: VisualTransformation = VisualTransformation.None,
+    keys: KeyboardOptions = KeyboardOptions.Default,
     cursorAt: Int = value.selection.end,
     empty: (@Composable () -> Unit)? = null,
 ) {
@@ -241,6 +245,7 @@ fun Writing(
             onValueChange = onValue,
             readOnly = !enabled,
             visualTransformation = shown,
+            keyboardOptions = keys,
             textStyle = Type.Text.copy(color = paint.text),
             cursorBrush = SolidColor(Color.Transparent),
             onTextLayout = { layout = it },
@@ -387,6 +392,36 @@ fun Pick(icon: String, name: String, value: String, seal: String? = null, onClic
                 Glyph("down", p.textDim, Modifier.padding(start = 12.dp, end = Guide.Bearing).beside().alignByBaseline())
             }
         }) { Words(name, color = p.textDim) }
+    }
+}
+
+/** A setting that is on or off, and is switched by a tap: a word, and what it is. [why] only where the word does
+ *  not say it. */
+@Composable
+fun OnOff(name: String, on: Boolean, why: String = "", switch: () -> Unit) {
+    val p = paint
+    Lines(Modifier.press(if (on) "Switch it off" else "Switch it on", role = Role.Switch, onClick = switch), foot = if (why.isEmpty()) 19.dp else 13.dp) {
+        Line(Modifier.step(if (why.isEmpty()) 29.dp else 25.dp), end = { Words(if (on) "on" else "off", color = if (on) p.runBright else p.textDim, strong = on) }) { Words(name) }
+        if (why.isNotEmpty()) Line(Modifier.step(20.dp)) { Words(why, color = p.textDim, lines = 4) }
+    }
+}
+
+/** What is so, and cannot be changed here. */
+@Composable
+fun Fact(name: String, value: String) = Lines(foot = 11.dp) { Line(Modifier.step(21.dp), end = { Words(value, color = paint.textSoft) }) { Words(name, color = paint.textDim) } }
+
+/** A line of a form: what it is for, and under it the line itself; [secret] is written unseen, with a word
+ *  that shows it. */
+@Composable
+fun Fill(name: String, value: TextFieldValue, onValue: (TextFieldValue) -> Unit, hint: String, why: String = "", secret: Boolean = false, keys: KeyboardType = KeyboardType.Text) {
+    val p = paint
+    var seen by remember { mutableStateOf(!secret) }
+    Lines(foot = 13.dp, hang = true) {
+        Line(Modifier.step(33.dp), end = if (secret) ({ Quiet(if (seen) "hide" else "show") { seen = !seen } }) else null) { Words(name, color = p.textDim) }
+        Line(Modifier.step(25.dp), sign = { GlyphSign("prompt", p.text) }) {
+            Writing(value, { onValue(it.copy(text = it.text.replace("\n", ""))) }, hint, lines = 3, waits = false, shown = if (seen) VisualTransformation.None else PasswordVisualTransformation(), keys = KeyboardOptions(keyboardType = keys))
+        }
+        if (why.isNotEmpty()) Line(Modifier.step(24.dp)) { Words(why, color = p.textDim, lines = 6) }
     }
 }
 

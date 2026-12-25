@@ -35,20 +35,20 @@ Ctrl, then a letter, for that control key (Ctrl, then `d`, sends end-of-file), o
 a key, for that key with Alt (Alt, then `b`, goes back a word in most shells). Tap the
 screen to bring the keyboard back.
 
-The pencil at the end of the bar edits it: move a key along the bar or remove it, add keys
-it does not have yet (Shift-Tab, Alt, ^D, ^Z, ^L, ^R, Enter, Home, End, Page up and down,
-Delete, and `|`, `~`, `/`, `-`), or go back to the default keys. The bar is kept on the
+*keys over the keyboard*, behind the shell's title or in the settings under *machines*, changes the bar:
+move a key along it or take it out, add keys it does not have yet (Shift-Tab, Alt, ^D, ^Z, ^L, ^R, Enter, Home, End, Page up and down,
+Delete, and `|`, `~`, `/`, `-`), or have them *as they were at first*. The bar is kept on the
 phone, the same for every machine.
 
-When the connection drops, a banner says *Reconnecting* and the app attaches again by
+When the connection drops, a line under the title says *reconnecting* and the app attaches again by
 itself, at once when the hub is back and otherwise every few seconds, up to half a
 minute apart; what you type meanwhile is sent once it is back. The screen comes back as
 the shell left it, full-screen programs too, with 10,000 lines of scrollback kept on the
 machine. Two phones can be on one shell at once and see the same.
 
-The ✕ in the shell's top bar leaves it running. To end a shell, use *End this shell* in its
-menu, or the cross beside it on its machine's page; it is killed with whatever runs in it, for every
-phone on it. When a shell exits, a banner says why, with *Open again* to start a new one.
+A tap on the shell's title shows what can be done with it: *leave it* closes it here and lets it run, *end
+it* ends it, as does the cross beside it on its machine's page. It asks first; the shell is killed with whatever runs in it, for every
+phone on it. When a shell exits, a line says why, with *open another in its place*. The way back leaves it open here.
 
 ## What it does not do yet
 

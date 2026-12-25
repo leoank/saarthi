@@ -199,16 +199,20 @@ fun edgeOf(asks: Boolean): Color = if (!asks) paint.textDim else if (paint.light
 /** The sides of the pane under a conversation: from where its edge has turned the corner down to the page's
  *  own corners, whose tiles take their colour, so that edge, sides and border are one frame. */
 @Composable
-fun Modifier.walls(color: Color): Modifier {
+fun Modifier.walls(color: Color): Modifier = stands(color).drawBehind {
+    val one = 1.dp.toPx()
+    for (x in listOf(8 * one, size.width - 8 * one)) drawLine(color, Offset(x, one / 2 + 12 * one), Offset(x, size.height), one)
+}
+
+/** Stands on the page's lower border: its corners' tiles are in this [color], and no leaves turn up there. */
+@Composable
+fun Modifier.stands(color: Color): Modifier {
     val whereabouts = LocalWhereabouts.current
     val me = remember { Any() }
     DisposableEffect(me) { onDispose { whereabouts.feet.remove(me) } }
     return onGloballyPositioned {
         val x = it.positionInRoot().x
         whereabouts.feet[me] = Foot(x, x + it.size.width, color)
-    }.drawBehind {
-        val one = 1.dp.toPx()
-        for (x in listOf(8 * one, size.width - 8 * one)) drawLine(color, Offset(x, one / 2 + 12 * one), Offset(x, size.height), one)
     }
 }
 
