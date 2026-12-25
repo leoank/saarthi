@@ -170,11 +170,14 @@ async fn accounts_labels_and_people_are_read_and_set() {
     let models = accounts.models(req(ModelsRequest::default())).await.unwrap().into_inner();
     assert_eq!((models.account.as_str(), models.models[0].id.as_str()), ("work", "claude-opus-5-6"));
 
-    // Three sessions in two directories: labels, their values, and none.
+    // Three sessions in two directories: labels, their values, and none. Each is told of once the rules were asked for
+    // it: one set between its row and that would file it there, and not count it.
+    let mut watch = WatchClient::new(ch.clone()).watch(req(WatchRequest::default())).await.unwrap().into_inner();
     for (s, cwd) in [("s1", "/w/app"), ("s2", "/w/app/sub"), ("s3", "/w/other")] {
         let hook = serde_json::json!({"session_id": s, "hook_event_name": "SessionStart", "cwd": cwd,
             "transcript_path": dir.path().join(format!("{s}.jsonl"))});
         post_hook(node.hooks, hook.to_string()).await;
+        told(&mut watch, |t| matches!(t, Told::Session(told) if told.id == s).then_some(())).await;
     }
     let mut labels = LabelsClient::new(ch.clone());
     let rule = |remote: &str| Rule {
@@ -189,9 +192,7 @@ async fn accounts_labels_and_people_are_read_and_set() {
         let r = SetRuleRequest { rule: Some(rule("")), dry_run: true };
         labels.set_rule(req(r)).await.unwrap().into_inner().filed
     };
-    while would(&mut labels).await < 2 {
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
+    assert_eq!(would(&mut labels).await, 2);
     assert!(labels.rules(req(RulesRequest {})).await.unwrap().into_inner().rules.is_empty());
     let r = labels.set_rule(req(SetRuleRequest { rule: Some(rule("")), dry_run: false })).await.unwrap();
     assert_eq!(r.into_inner().filed, 2);
