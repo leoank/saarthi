@@ -60,12 +60,9 @@ impl Accounts for Hub {
     async fn set(&self, request: Request<SetAccountDefaultsRequest>) -> Result<Response<Account>, Status> {
         let client = self.client(&request)?;
         let r = request.into_inner();
-        if let Some(expires) = r.expires_ms {
-            self.set_expiry(&client, &r.name, (expires > 0).then_some(expires)).await?;
-        }
-        if let Some(model) = r.default_model {
-            self.set_default_model(&client, &r.name, &model).await?;
-        }
+        self.sees_account(&client, &r.name)?;
+        let expires = r.expires_ms.map(|ms| (ms > 0).then_some(ms));
+        Hub::set_account(self, &client, &r.name, expires, r.default_model.as_deref()).await?;
         let account = self.accounts_for(&client).await?.into_iter().find(|a| a.name == r.name);
         let account = account.ok_or_else(|| Status::not_found(format!("the hub has no account named {}", r.name)))?;
         Ok(Response::new(self.account_for(&client, account)))
@@ -73,7 +70,11 @@ impl Accounts for Hub {
 
     async fn models(&self, request: Request<ModelsRequest>) -> Result<Response<ModelsResponse>, Status> {
         let client = self.client(&request)?;
-        let (account, models) = self.models_of(&client, request.into_inner().account).await?;
+        let account = request.into_inner().account;
+        if !account.is_empty() {
+            self.sees_account(&client, &account)?;
+        }
+        let (account, models) = self.models_of(&client, account).await?;
         let model = |m: v1::Model| Model {
             id: m.id,
             name: m.display_name,

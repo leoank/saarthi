@@ -553,7 +553,7 @@ impl ControlService for Hub {
     ) -> Result<Response<ListClaudeTokensResponse>, Status> {
         let client = self.client(&request)?;
         let r = request.into_inner();
-        self.set_expiry(&client, &r.name, (r.expires_ms > 0).then_some(r.expires_ms)).await?;
+        self.set_account(&client, &r.name, Some((r.expires_ms > 0).then_some(r.expires_ms)), None).await?;
         self.token_list(&client).await
     }
 
@@ -563,7 +563,7 @@ impl ControlService for Hub {
     ) -> Result<Response<ListClaudeTokensResponse>, Status> {
         let client = self.client(&request)?;
         let r = request.into_inner();
-        self.set_default_model(&client, &r.name, &r.model).await?;
+        self.set_account(&client, &r.name, None, Some(&r.model)).await?;
         self.token_list(&client).await
     }
 

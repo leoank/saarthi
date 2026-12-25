@@ -15,41 +15,61 @@ fn valid_model(m: &str) -> bool {
     m.len() <= 64 && m.chars().all(|c| c.is_ascii_alphanumeric() || "-_.[]".contains(c))
 }
 
+fn no_account(name: &str) -> Status {
+    Status::not_found(format!("the hub has no account named {name}"))
+}
+
 impl Hub {
     pub(crate) fn has_account(&self, name: &str) -> Result<(), Status> {
-        let has = self.accounts.get(name).is_some();
-        has.then_some(()).ok_or_else(|| Status::not_found(format!("the hub has no account named {name}")))
+        self.accounts.get(name).map(|_| ()).ok_or_else(|| no_account(name))
     }
 
-    fn sees_account(&self, client: &str, name: &str) -> bool {
+    /// An account that `client` may see; of another it is not told that it is there.
+    pub(crate) fn sees_account(&self, client: &str, name: &str) -> Result<(), Status> {
+        self.has_account(name).and_then(|()| match self.views_account(client, name) {
+            true => Ok(()),
+            false => Err(no_account(name)),
+        })
+    }
+
+    fn views_account(&self, client: &str, name: &str) -> bool {
         self.authz.allows(client, "ViewAccount", Res::Account(name), json!({}))
     }
 
     /// Those a client may see.
     pub(crate) async fn accounts_for(&self, client: &str) -> Result<Vec<Account>, Status> {
         let names: Vec<String> =
-            self.accounts.names().into_iter().filter(|name| self.sees_account(client, name)).collect();
+            self.accounts.names().into_iter().filter(|name| self.views_account(client, name)).collect();
         self.db.accounts(&names).await.map_err(internal)
     }
 
-    /// When its token expires, set by hand; none for a year after it was first seen.
-    pub(crate) async fn set_expiry(&self, client: &str, name: &str, expires_ms: Option<i64>) -> Result<(), Status> {
-        self.authz.check(client, "SetAccountExpiry", Res::Account(name), json!({}))?;
-        self.has_account(name)?;
-        self.db.set_account_expiry(name, expires_ms).await.map_err(internal)?;
-        tracing::info!(%client, account = %name, ?expires_ms, "account expiry set");
-        Ok(())
-    }
-
-    /// The model its sessions start on when none is picked; empty for the harness's own.
-    pub(crate) async fn set_default_model(&self, client: &str, name: &str, model: &str) -> Result<(), Status> {
-        self.authz.check(client, "SetAccountModel", Res::Account(name), json!({}))?;
-        if !valid_model(model) {
-            return Err(Status::invalid_argument(format!("not a model Claude Code takes: {model:?}")));
+    /// Sets when an account's token expires, by hand or not (a year after it was first seen), and the model that its
+    /// sessions start on when none is picked, empty for the harness's own: what is given, all of it or none.
+    pub(crate) async fn set_account(
+        &self,
+        client: &str,
+        name: &str,
+        expires_ms: Option<Option<i64>>,
+        model: Option<&str>,
+    ) -> Result<(), Status> {
+        if expires_ms.is_some() {
+            self.authz.check(client, "SetAccountExpiry", Res::Account(name), json!({}))?;
+        }
+        if let Some(model) = model {
+            self.authz.check(client, "SetAccountModel", Res::Account(name), json!({}))?;
+            if !valid_model(model) {
+                return Err(Status::invalid_argument(format!("not a model Claude Code takes: {model:?}")));
+            }
         }
         self.has_account(name)?;
-        self.db.set_account_model(name, model).await.map_err(internal)?;
-        tracing::info!(%client, account = %name, %model, "account default model set");
+        if let Some(expires_ms) = expires_ms {
+            self.db.set_account_expiry(name, expires_ms).await.map_err(internal)?;
+            tracing::info!(%client, account = %name, ?expires_ms, "account expiry set");
+        }
+        if let Some(model) = model {
+            self.db.set_account_model(name, model).await.map_err(internal)?;
+            tracing::info!(%client, account = %name, %model, "account default model set");
+        }
         Ok(())
     }
 
@@ -57,7 +77,7 @@ impl Hub {
     /// are.
     pub(crate) async fn models_of(&self, client: &str, name: String) -> Result<(String, Vec<Model>), Status> {
         let name = if name.is_empty() {
-            let first = self.accounts.names().into_iter().find(|name| self.sees_account(client, name));
+            let first = self.accounts.names().into_iter().find(|name| self.views_account(client, name));
             first.ok_or_else(|| Status::not_found("the hub has no account this client may see"))?
         } else {
             self.authz.check(client, "ViewAccount", Res::Account(&name), json!({}))?;
