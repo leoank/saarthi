@@ -98,7 +98,7 @@ def fonts(into, text):
         (PLEX / "IBMPlexMono-Italic.ttf", "Saarthi Mono", 400, "italic"),
         (ANEK / "AnekDevanagari.woff2", "Anek Devanagari", 600, "normal"),
     ):
-        font = TTFont(file)
+        font = TTFont(file, recalcTimestamp=False)
         hindi = "fvar" in font
         if hindi:
             font = instancer.instantiateVariableFont(font, {"wght": 600, "wdth": 92})
