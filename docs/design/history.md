@@ -264,7 +264,8 @@ Drawn for the hub by another agent, beside each other in all states.
   of the talk. The screens no round had drawn, and the badges, are good as they are.
 - **Turned down:** the line that folds round the prompt's pane; a word with a cursor as the act over the tabs.
 - **The act over the tabs**, three answers on all four tabs, folded and unfolded, drawn by the app
-  ([script](../../design/tools/area.py)): **A, the keystone**, a tile in the middle of the border with the act's sign and its words
+  ([ART-20261225-jpkfn9](../../notes/artifacts/ART-20261225-jpkfn9-the-act-over-the-tabs-three-answers-on-every-tab.md),
+  [script](../../design/tools/area.py)): **A, the keystone**, a tile in the middle of the border with the act's sign and its words
   under it; **B, the plate**, a full ground from margin to margin; **C, the seal**, a square at the right with the words before
   it. A is in the seventh build. B is louder than what needs you; C pushes its words into a corner.
 - **New:** the steps of the whole conversation in one sheet, with a search, and what was said opens in it. What an app
