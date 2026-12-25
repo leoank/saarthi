@@ -3,8 +3,9 @@
 case.py <way> <place> <headless|terminal> <out dir> [option=value ...] writes <way>-<place>-<mode>.json and, for a terminal,
 the screens beside it. No request leaves the machine: a macOS sandbox denies it, and what is tried is noted by a proxy.
 place: first, tool (after a tool call), agent (an agent's second request, the main session served), all (whoever asks, from
-the first request), late (whoever asks, after a tool call). Options: quiet=<s with nothing sent after the end>, bg=1 (the
-agent in the background), helpers=1 (titles and suggestions on), judge=1 (only auto mode's classifier is refused), text=1 (the agent says something first)."""
+the first request), late (whoever asks, after a tool call), both (an agent's second request, and from then on whoever asks),
+helpers (claude's own requests, the session served). Options: quiet=<s with nothing sent after the end>, bg=1 (the
+agent in the background), helpers=1 (titles and suggestions on), judge=1 (only auto mode's classifier is refused), watch=1 (CLAUDE_CODE_RETRY_WATCHDOG), text=1 (the agent says something first)."""
 import fcntl, glob, hashlib, http.server, json, os, pty, re, select, shutil, signal, socketserver, struct, subprocess, sys, tempfile, termios, threading, time, uuid
 
 WAY, PLACE, MODE, OUT = sys.argv[1:5]
@@ -19,6 +20,7 @@ UNIFIED = {f"anthropic-ratelimit-unified-{k}": str(v) for k, v in {
     "overage-disabled-reason": "org_level_disabled", "fallback-percentage": "0.5"}.items()}
 WAYS = {  # status, the error's type, headers
     "400": (400, "invalid_request_error", {}), "401": (401, "authentication_error", {}), "402": (402, "billing_error", {}),
+    "402sure": (402, "billing_error", {"x-should-retry": "false", "retry-after": "3600"}),
     "403": (403, "permission_error", {}), "403plain": (403, None, {}),
     "429": (429, "rate_limit_error", {}), "429after5": (429, "rate_limit_error", {"retry-after": "5"}),
     "429after3600": (429, "rate_limit_error", {"retry-after": "3600"}),
@@ -26,7 +28,8 @@ WAYS = {  # status, the error's type, headers
     "429no": (429, "rate_limit_error", {"x-should-retry": "false"}), "429billing": (429, "billing_error", {}),
     "429gateway": (429, "billing_error", {"x-should-retry": "false", "retry-after": "3600"}),
     "529": (529, "overloaded_error", {}), "529no": (529, "overloaded_error", {"x-should-retry": "false"}),
-    "sse0": (200, "rate_limit_error", {}), "sse": (200, "rate_limit_error", {}), "ssebilling": (200, "billing_error", {})}
+    "sse0": (200, "rate_limit_error", {}), "sse": (200, "rate_limit_error", {}), "ssebilling": (200, "billing_error", {}),
+    "ssedone": (200, "billing_error", {})}  # after a whole block of text
 root = os.path.realpath(tempfile.mkdtemp(prefix="rf."))
 cfg, home, work, shims = f"{root}/cfg", f"{root}/home", f"{root}/work", f"{root}/shims"
 for d in (cfg, home, work, shims):
@@ -56,7 +59,7 @@ def who(q):
                 step, told = step + 1, told or json.dumps(b.get("content"))
             elif b.get("type") == "text" and not prompt and (w := re.search(r"TASK-\w+|AGENT-JOB|<task-notification>", b["text"])):
                 prompt = w[0]
-                told = told or (b["text"] if prompt.startswith("<") else "")
+                told = told or (b["text"][b["text"].find(prompt):] if prompt.startswith("<") else "")
         if prompt:
             break
     if "SUGGESTION MODE" in last:
@@ -73,6 +76,7 @@ def refused(kind, step):
     if OPT.get("judge"):
         return kind == "classifier"
     return {"first": kind == "main", "tool": kind == "main" and step > 0, "agent": kind == "agent" and step > 0, "all": True,
+            "helpers": kind not in ("main", "agent"), "both": late.is_set() or (kind == "agent" and step > 0),
             "late": late.is_set() or (kind == "main" and step > 0)}[PLACE]
 
 
@@ -92,9 +96,9 @@ class Api(http.server.BaseHTTPRequestHandler):
             return self.reply(404, {}, {"type": "error", "error": {"type": "not_found_error", "message": "not here"}})
         kind, step, prompt, told = who(q)
         no = refused(kind, step)
-        row |= {"kind": kind, "step": step, "prompt": prompt, "model": q.get("model"), "stream": bool(q.get("stream")), "try": self.headers.get("x-stainless-retry-count"), "refused": no}
+        row |= {"kind": kind, "step": step, "prompt": prompt, "model": q.get("model"), "stream": bool(q.get("stream")), "betas": len((self.headers.get("anthropic-beta") or "").split(",")), "fields": len(q), "try": self.headers.get("x-stainless-retry-count"), "refused": no}
         if told and kind == "main":
-            row["told"] = told[:700]
+            row["told"] = told[:1500]
         if kind == "other":
             row["last"] = json.dumps(q["messages"][-1:])[:300]
         asked.append(row)
@@ -112,6 +116,8 @@ class Api(http.server.BaseHTTPRequestHandler):
             events = self.begin(q) + ([] if WAY == "sse0" else [
                 ("content_block_start", {"index": 0, "content_block": {"type": "text", "text": ""}}),
                 ("content_block_delta", {"index": 0, "delta": {"type": "text_delta", "text": "The beginning of an answer that is cut"}})])
+            if WAY == "ssedone":
+                events.append(("content_block_stop", {"index": 0}))
             return self.stream(events + [("error", error)])
         content = self.answer(kind, step, prompt, told)
         stop = "tool_use" if content[-1]["type"] == "tool_use" else "end_turn"
@@ -220,6 +226,8 @@ SID = str(uuid.uuid4())
 env = {"HOME": home, "USER": os.environ["USER"], "PATH": f"{shims}:{os.environ['PATH']}", "TERM": "xterm-256color", "LANG": "C.UTF-8", "CLAUDE_CONFIG_DIR": cfg,
        "CLAUDE_CODE_OAUTH_TOKEN": "saarthi-proxied", "ANTHROPIC_UNIX_SOCKET": f"{root}/api.sock", "ANTHROPIC_BASE_URL": "http://api.anthropic.com",
        "HTTPS_PROXY": f"http://127.0.0.1:{proxy.server_port}", "HTTP_PROXY": f"http://127.0.0.1:{proxy.server_port}", "NO_PROXY": "127.0.0.1"}
+if OPT.get("watch"):
+    env["CLAUDE_CODE_RETRY_WATCHDOG"] = "1"
 args = ["--permission-mode", "auto", "--session-id", SID]
 if OPT.get("helpers"):
     env |= {"CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION": "1", "DISABLE_NON_ESSENTIAL_MODEL_CALLS": ""}
@@ -228,7 +236,8 @@ if MODE == "headless":
     args = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", *args]
 box = '(version 1)(allow default)(deny network-outbound (remote ip "*:*"))(allow network-outbound (remote ip "localhost:*"))'
 cmd = ["/usr/bin/sandbox-exec", "-p", box, CLAUDE, *args]
-FIRST = {"first": "TASK-FIRST say a word", "all": "TASK-FIRST say a word", "tool": "TASK-TOOL say a word with a tool", "late": "TASK-TOOL say a word with a tool", "agent": "TASK-AGENT let an agent look"}[PLACE]
+FIRST = {"first": "TASK-FIRST say a word", "all": "TASK-FIRST say a word", "tool": "TASK-TOOL say a word with a tool", "late": "TASK-TOOL say a word with a tool", "agent": "TASK-AGENT let an agent look",
+         "both": "TASK-AGENT let an agent look", "helpers": "TASK-FIRST say a word"}[PLACE]
 SECOND = "TASK-SECOND say another word"
 screens, stream = {}, []
 
@@ -292,7 +301,7 @@ one = ended
 
 def ended(n):
     """The end of turn n. An agent's refusal is over when the main session has been told of it and is done with that."""
-    if PLACE != "agent" or n > 1:
+    if PLACE not in ("agent", "both") or n > 1:
         return one(n)
     first = next((a["t"] for a in asked if a.get("refused")), None)
     heard = first and next((a["t"] for a in asked if a["kind"] == "main" and a["t"] > first and a["prompt"] != "TASK-SECOND"), None)
