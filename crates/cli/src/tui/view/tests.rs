@@ -1,0 +1,329 @@
+use super::super::state::Action;
+use super::help::wrapped_rows;
+use super::shells::{fold, own_description};
+use super::*;
+
+use crate::tui::state::{Key, State};
+use saarthi_proto::control::v1::{ClaudeToken, Node, PendingOnNode, update};
+use saarthi_proto::event::v1::{PendingKind, PendingRequest, Session, SessionStatus};
+
+fn text(s: &State, w: u16, h: u16) -> String {
+    shown(s, None, w, h)
+}
+
+#[test]
+fn a_long_command_folds_and_a_description_that_is_only_the_command_is_not_shown() {
+    let (lines, cut) = fold(&"x".repeat(25), 10, 2);
+    assert_eq!(lines, vec!["x".repeat(10), format!("{}…", "x".repeat(9))]);
+    assert!(cut);
+    assert_eq!(fold("a\nb", 10, usize::MAX), (vec!["a".to_string(), "b".to_string()], false));
+    let t = |description: &str| saarthi_proto::event::v1::BackgroundTask {
+        description: description.into(),
+        command: "S=/tmp/x && cd y && make".into(),
+        ..Default::default()
+    };
+    assert_eq!(own_description(&t("S=/tmp/x && cd y && make")), None, "the command again");
+    assert_eq!(own_description(&t("S=/tmp/x && cd…")), None, "its start");
+    assert_eq!(own_description(&t("")), None);
+    assert_eq!(own_description(&t("Build it")), Some("Build it"));
+}
+
+fn shown(s: &State, open: Option<&saarthi_core::opened::OpenedSession>, w: u16, h: u16) -> String {
+    let mut t = ratatui::Terminal::new(ratatui::backend::TestBackend::new(w, h)).unwrap();
+    t.draw(|f| draw(f, s, open, None, 10 * 60_000)).unwrap();
+    let buf = t.backend().buffer().clone();
+    (0..h)
+        .map(|y| (0..w).map(|x| buf[(x, y)].symbol()).collect::<String>().trim_end().to_string())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn sample() -> State {
+    let mut s = State::new("http://ghost001:7700");
+    let node = |id: &str, name: &str, on: bool| Node {
+        id: id.into(),
+        name: name.into(),
+        connected: on,
+        spawn_roots: vec!["/home/ank/workspace".into()],
+        default_claude_token: if on { "work".into() } else { String::new() },
+        ..Default::default()
+    };
+    let sess = |n: &str, id: &str, cwd: &str, busy: bool| Session {
+        id: id.into(),
+        node_id: n.into(),
+        cwd: cwd.into(),
+        started_ms: 0,
+        status: if busy { SessionStatus::Busy } else { SessionStatus::Idle }.into(),
+        launch: saarthi_proto::event::v1::Launch::Wrapper.into(),
+        claude_token: "work".into(),
+        ..Default::default()
+    };
+    s.load(
+        vec![node("g", "ghost001", true), node("r", "rogue", true), node("c", "curiosity", false)],
+        vec![
+            sess("g", "s1", "/home/ank/workspace/saarthi", true),
+            sess("r", "s2", "/Users/ank/workspace/hub/leoank/neusis", false),
+        ],
+        vec![],
+        vec![ClaudeToken {
+            name: "work".into(),
+            usage_ms: 1,
+            five_hour_pct: Some(3.0),
+            seven_day_pct: Some(37.0),
+            expires_ms: 400 * 86_400_000,
+            ..Default::default()
+        }],
+    );
+    s.apply(update::Body::Pending(PendingOnNode {
+        node_id: "r".into(),
+        request: Some(PendingRequest {
+            id: "p1".into(),
+            session_id: "s2".into(),
+            kind: PendingKind::Permission.into(),
+            tool_name: "Bash".into(),
+            tool_input_json: r#"{"command":"nix flake check"}"#.into(),
+            created_ms: 0,
+        }),
+    }));
+    s
+}
+
+#[test]
+fn rows_are_counted_as_words_wrap() {
+    assert_eq!(wrapped_rows("", 10), 1);
+    assert_eq!(wrapped_rows("one two three", 20), 1);
+    // "aaaa bbbb " fills a row of 10; "cccc" goes to the next
+    assert_eq!(wrapped_rows("aaaa bbbb cccc", 10), 2);
+    assert_eq!(wrapped_rows("aaaaaa bbbbbb", 10), 2, "a word that does not fit moves down whole");
+    assert_eq!(wrapped_rows(&"x".repeat(25), 10), 3, "a word longer than a row is broken");
+}
+
+#[test]
+fn the_dashboard_shows_nodes_sessions_requests_and_accounts() {
+    let mut s = sample();
+    // the preview of the session under the cursor, beside the list (item 5)
+    let screen = text(&s, 140, 30);
+    for want in
+        ["preview · → scrolls · v hides", "machine   rogue · at a terminal", "account", "! Bash  nix flake check"]
+    {
+        assert!(screen.contains(want), "{want:?} missing from the preview\n{screen}");
+    }
+    // its conversation, the end of it, once followed (item 12); tab gives it the keys
+    let (node, id) = s.selected_session().unwrap();
+    let o = saarthi_core::opened::OpenedSession::new(node, id, false, None);
+    let line = |seq: u64, role: saarthi_core::Role, text: &str| saarthi_core::Item {
+        id: seq.to_string(),
+        seq,
+        time_ms: seq as i64,
+        role,
+        text: text.into(),
+        ..Default::default()
+    };
+    let mut items = vec![line(1, saarthi_core::Role::User, "first prompt")];
+    items.extend((2..60).map(|k| line(k, saarthi_core::Role::Assistant, &format!("reply {k}"))));
+    o.view().push(items);
+    let mut t = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 30)).unwrap();
+    let draw_it = |t: &mut ratatui::Terminal<ratatui::backend::TestBackend>, s: &State| {
+        t.draw(|f| draw(f, s, None, Some(&o), 10 * 60_000)).unwrap();
+        let buf = t.backend().buffer().clone();
+        (0..30u16).map(|y| (0..140u16).map(|x| buf[(x, y)].symbol()).collect::<String>()).collect::<Vec<_>>().join("\n")
+    };
+    let screen = draw_it(&mut t, &s);
+    assert!(screen.contains("reply 59") && !screen.contains("first prompt"), "the end\n{screen}");
+    assert_eq!(s.key(Key::Right), None);
+    assert!(s.preview_focus && s.tab == Tab::Agents, "→ moved to the preview");
+    s.key(Key::Home);
+    let screen = draw_it(&mut t, &s);
+    assert!(screen.contains("first prompt") && !screen.contains("reply 59"), "its top\n{screen}");
+    assert!(screen.contains("← back"), "{screen}");
+    // Home then PgUp stays at the top, no overflow (T12); the top is kept as drawn
+    s.key(Key::PageUp);
+    draw_it(&mut t, &s);
+    assert_eq!(s.preview_back.get(), s.preview_max.get());
+    assert_eq!(s.key(Key::Char('y')), Some(Action::CopyPreview), "item 13");
+    assert_eq!(s.key(Key::Char('V')), Some(Action::SelectPreview));
+    let (lines, starts) = crate::tui::session::conversation_text(&o);
+    assert_eq!(lines.first().map(String::as_str), Some("❯ first prompt"));
+    assert!(
+        starts.iter().all(|&k| k >= lines.len() || !lines[k].is_empty()),
+        "a row starts on its text, not the blank before it (T16)"
+    );
+    assert_eq!(lines.last().map(String::as_str), Some("reply 59"));
+    assert_eq!(starts.len(), o.view().len() as usize);
+    s.select("the conversation", lines, usize::MAX);
+    let screen = draw_it(&mut t, &s);
+    assert!(screen.contains("Select from the conversation · 1 line") && screen.contains("▸ reply 59"), "{screen}");
+    s.key(Key::Up);
+    s.key(Key::Up);
+    let screen = draw_it(&mut t, &s);
+    assert!(screen.contains("· 3 lines"), "{screen}");
+    assert!(matches!(s.key(Key::Char('y')), Some(Action::Copy { ref what, .. }) if what == "3 lines"));
+    assert_eq!(s.mode(), &Mode::Normal);
+    s.key(Key::End);
+    s.key(Key::Esc);
+    assert!(!s.preview_focus && s.mode() == &Mode::Normal);
+    assert_eq!(s.preview_back.get(), 0);
+    // another tab takes the focus away (T14)
+    s.key(Key::Char('l'));
+    assert!(s.preview_focus);
+    s.key(Key::Char('3'));
+    s.key(Key::Char('1'));
+    assert!(!s.preview_focus);
+    // a window too small for the preview follows none, and → is not given to it (T13)
+    text(&s, 80, 20);
+    assert_eq!(s.preview_wanted(), None);
+    text(&s, 140, 30);
+    assert!(s.preview_wanted().is_some());
+    // Tab changes tabs again, preview or not (the owner, 2026-12-16)
+    s.key(Key::BackTab);
+    assert_eq!(s.tab, Tab::Stats);
+    s.key(Key::Tab);
+    assert_eq!(s.tab, Tab::Agents);
+    // every key, where the person is first, scrolling (item 6)
+    s.key(Key::Char('?'));
+    let screen = text(&s, 110, 22);
+    assert!(screen.contains("Agents  (here)") && screen.contains("v  "), "{screen}");
+    s.key(Key::End);
+    let screen = text(&s, 110, 22);
+    assert!(
+        screen.contains("Forms and filters") && !screen.contains("Agents  (here)"),
+        "the end of the list\n{screen}"
+    );
+    // kept within the list: ↑ answers at once after End (pre-review T11)
+    let max = s.help_max.get();
+    assert!(max > 0 && s.mode() == &Mode::Help { scroll: max }, "{:?} {max}", s.mode());
+    s.key(Key::PageDown);
+    s.key(Key::Up);
+    assert_eq!(s.mode(), &Mode::Help { scroll: max - 1 });
+    // in a narrow window too, the last key is reachable
+    text(&s, 50, 22);
+    s.key(Key::End);
+    let narrow = text(&s, 50, 22);
+    assert!(narrow.contains("cancel"), "the last key\n{narrow}");
+    s.key(Key::Esc);
+    s.no_preview = true;
+    let screen = text(&s, 110, 22);
+    for want in [
+        "◆ saarthi",
+        "1 Agents",
+        "4 Accounts",
+        "2/3 machines up · 2 live sessions · 1 waiting for you",
+        "── waiting for you",
+        "! Bash  nix flake check",
+        "⏎ open · a allow · d deny",
+        "── working",
+        "◐ saarthi",
+        "saarthi · ghost001 · terminal",
+        "needs you",
+        "work 5h 3% · 7d 37%",
+    ] {
+        assert!(screen.contains(want), "{want:?} missing from\n{screen}");
+    }
+    // the accounts keep their line while something is said, with when each window resets;
+    // what was said gives the keys their line back once it is old
+    s.tokens[0].five_hour_resets_s = Some((10 * 60_000 + 2 * 3_600_000) / 1000);
+    s.say("labelled", false);
+    s.status_ms = 10 * 60_000;
+    let screen = text(&s, 110, 22);
+    assert!(screen.contains("labelled") && screen.contains("work 5h 3% ↻2h00m · 7d 37%"), "{screen}");
+    s.status_ms = 0;
+    let screen = text(&s, 110, 22);
+    assert!(!screen.contains("labelled") && screen.contains("→ preview"), "{screen}");
+    assert_eq!((until(45 * 60_000), until(26 * 3_600_000 + 60_000)), ("45m".to_string(), "1d2h".to_string()));
+    // a session's running background shells, on its card and in the counts
+    let shell = |status: &str| saarthi_proto::event::v1::BackgroundTask {
+        id: "b".into(),
+        status: status.into(),
+        ..Default::default()
+    };
+    s.sessions.values_mut().next().unwrap().background_tasks =
+        vec![shell("running"), shell("running"), shell("completed")];
+    let screen = text(&s, 110, 22);
+    assert!(screen.contains("· 2 shells in the background") && screen.contains("◌ 2 shells"), "{screen}");
+    s.key(Key::Char('3'));
+    let screen = text(&s, 110, 22);
+    for want in ["3 Machines", "● ghost001", "○ curiosity", "offline", "account work", "⏎ its health"] {
+        assert!(screen.contains(want), "{want:?} missing from the machines\n{screen}");
+    }
+    s.key(Key::Char('4'));
+    let screen = text(&s, 110, 22);
+    for want in ["work", "5 hours", "7 days", "3%", "e token expiry"] {
+        assert!(screen.contains(want), "{want:?} missing from the accounts\n{screen}");
+    }
+    assert_eq!(s.key(Key::Char('2')), Some(Action::HistoryLoad { more: false }), "the first page, once");
+    let screen = text(&s, 110, 22);
+    assert!(screen.contains("every session · all machines") && screen.contains("No sessions yet."), "{screen}");
+    s.key(Key::Char('1'));
+    s.key(Key::Char('n'));
+    let form = text(&s, 110, 24);
+    assert!(
+        form.contains("New session")
+            && form.contains("Node  ghost001")
+            && form.contains("/home/ank/workspace▏")
+            && form.contains("node default (work)"),
+        "{form}"
+    );
+}
+
+#[test]
+fn paths_and_ages_read_short() {
+    assert_eq!(home("/Users/me/workspace/x"), "~/workspace/x");
+    assert_eq!(home("/home/me"), "~");
+    assert_eq!(home("/srv/x"), "/srv/x");
+    assert_eq!(ago(0, 30_000), "just now");
+    assert_eq!(ago(0, 5 * 60_000), "5 min ago");
+    assert_eq!(ago(0, 3 * 3_600_000), "3 h ago");
+    assert_eq!(ago(0, 3 * 86_400_000), "3 d ago");
+}
+
+#[test]
+fn an_open_session_shows_its_conversation_folded_with_the_cursor_on_the_last_row() {
+    use saarthi_core::{Item, Role, ToolKind, ToolResult};
+    let mut s = sample();
+    let item = |seq: u64, role: Role, text: &str| Item {
+        id: seq.to_string(),
+        seq,
+        time_ms: 60_000 + seq as i64 * 1000,
+        role,
+        text: text.into(),
+        ..Default::default()
+    };
+    let o = saarthi_core::opened::OpenedSession::new("a".into(), "s1".into(), false, None);
+    let rows = o.view().push(vec![
+        item(1, Role::User, "fix the test"),
+        Item {
+            kind: ToolKind::Shell,
+            tool: "Bash".into(),
+            result: Some(ToolResult { text: "ok\nok".into(), ..Default::default() }),
+            ..item(2, Role::Tool, "cargo test")
+        },
+        item(4, Role::Assistant, "It **passes** now."),
+        item(5, Role::Turn, "4 s · $0.01"),
+    ]);
+    s.open("r", "s2", rows as usize);
+    {
+        let sc = s.screen.as_mut().unwrap();
+        sc.model = Some(("Opus 5.5".into(), "high".into()));
+        sc.context = Some((42_000, 100_000));
+        sc.cost = 1.5;
+        sc.queued = vec![("q1".into(), "and then the docs".into())];
+    }
+    let screen = shown(&s, Some(&o), 100, 30);
+    assert!(screen.contains("Opus 5.5 high · 42% context · $1.50"), "{screen}");
+    assert!(screen.contains("Bash  nix flake check") && screen.contains("❯ 1. Yes"), "the request's box: {screen}");
+    assert!(screen.contains("⏳") && screen.contains("and then the docs"), "{screen}");
+    assert!(screen.contains("❯ fix the test"), "{screen}");
+    assert!(screen.contains("✻ Worked for 4s · 1 command  (⏎ for every step)"), "{screen}");
+    assert!(screen.contains("⏺ It passes now."), "{screen}");
+    assert!(!screen.contains("cargo test"), "the tool call folds with its turn: {screen}");
+    assert!(screen.contains("▌") && screen.contains("4 s · $0.01"), "{screen}");
+    // without the request the prompt box is there
+    s.pending.clear();
+    let screen = shown(&s, Some(&o), 100, 30);
+    assert!(screen.contains("> ▏type a prompt for Claude"), "{screen}");
+    // the turn opened, the call shows with the first lines of its output
+    o.view().set_open(1, true);
+    s.rows_changed(o.view().len() as usize, 0);
+    let screen = shown(&s, Some(&o), 100, 30);
+    assert!(screen.contains("⏺ Ran cargo test") && screen.contains("⎿  ok"), "{screen}");
+}
