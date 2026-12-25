@@ -1,0 +1,20 @@
+2.1.354 (Claude Code)
+-- two at once: LEFT on the login, RIGHT on the token
+   requests for RIGHT: 1, with ['the token'] to ['/v1/messages']
+   sent elsewhere: ['api.anthropic.com:443']
+   the login's file is as before: True
+-- LEFT's session gone on with, on the token
+   requests for THIRD: 1, with ['the token'] to ['/v1/messages']
+   sent elsewhere: ['api.anthropic.com:443']
+   the login's file is as before: True
+   the same session True, what was said before is sent True, 'ok'
+-- the login expired, the token refused by the API
+   requests for FOURTH: 2, with ['the token'] to ['/v1/messages']
+   sent elsewhere: ['api.anthropic.com:443']
+   the login's file is as before: True
+   it ends with {'result': 'Failed to authenticate. API Error: 401 OAuth token has expired.', 'error': True, 'session': '9463943b-7a93-4a5f-9762-c825933948d8'}
+-- the login expired, and no token
+   sent elsewhere: ['api.anthropic.com:443', 'platform.claude.com:443']
+   the login's file is as before: True
+   it ends with {'result': 'Not logged in · Please run /login', 'error': True, 'session': 'c0632ecd-06f7-4abf-9a49-174167c70f81'}
+in the keychain for this directory: False

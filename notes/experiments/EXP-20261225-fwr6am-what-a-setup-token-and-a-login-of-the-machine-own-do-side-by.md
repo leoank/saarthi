@@ -4,13 +4,14 @@ type: experiment
 schema_version: 1
 title: "What a setup token and a login of the machine's own do side by side"
 asks: "what goes out, and what is written, when a session on a setup token and one on the machine's own login run side by side in one configuration directory"
-found: null               # what came of it, written when it is concluded
+found: "positive (draft): a session on a setup token sends the token alone, leaves the login unread and unwritten, and when it is refused ends with an error and does not fall back; a session begun on the login goes on on the token; the login's own sessions go straight to api.anthropic.com and not by the socket"
 project: PRJ-0001
-status: active           # planned | active | paused | concluded | abandoned
-outcome: null             # null | positive | negative | inconclusive | infra
+status: concluded           # planned | active | paused | concluded | abandoned
+outcome: positive             # null | positive | negative | inconclusive | infra
 influenced_by: [EXP-20261111-q6sgt8, EXP-20261107-413q6m, EXP-20261016-rq1408]
 created: 2026-12-25
 author: agent:claude
+review: pending
 protocols: []
 materials: []
 tags: [identity]
@@ -42,3 +43,18 @@ P1, P2 and P4: else the node cannot offer both without saying which one a sessio
 Listed from each run's `asks:` and `found:`.
 
 ## Conclusion
+*A draft, for the owner to approve.* From [[RUN-20261225-g6nprg]] and [[RUN-20261225-g6npna]], against a stand-in, and the login that lay beside the token in [[RUN-20261225-g6nndc]], against the real API.
+
+- **P1 holds.** With a login in the directory and a token given, only the token is sent.
+- **P2 holds in its parts.** The two ran at once in one directory; the token's sent the token and the login's file was as before. What the login's session sent was seen in a run of its own: the login's credential. Not seen: both answered in the same second.
+- **P3 holds.** With the login expired and a token given, `platform.claude.com`, where a login is refreshed, is never asked. With the login alone it is asked first, and the session ends with "Not logged in" when that fails.
+- **P4 holds.** A refused token is tried twice and the turn ends with "Failed to authenticate. API Error: 401". The login beside it is not used.
+- **P5 holds.** The session goes on under its id, and what was said before is sent.
+- **P6 holds**: four turns of haiku with an invented login in the directory, which was as before.
+
+Not predicted: **a session on a login does not go by `ANTHROPIC_UNIX_SOCKET`**, but to api.anthropic.com by itself. So the node can offer the login only as it is, with nothing of its own in between, and a session under one of the hub's
+accounts, which holds a dummy, **can be moved to a token of the node's while it runs, and not to the login**: for that it has to be started again.
+
+What it means: both can be there at once, in one `~/.claude`. Which one a session runs on is decided at its start and has to be told; an expired or refused token has to be told too, as nothing falls back.
+
+Not shown: a real login that refreshes while a token's session runs. Nothing invented was sent to Anthropic, and the keychain has no entry for the scratch directory.

@@ -1,0 +1,13 @@
+nothing denied         by its path                reached  "the machine's socket"
+nothing denied         by a hard link             reached  "the machine's socket"
+nothing denied         moved                      reached  "the machine's socket"
+nothing denied         with its directory moved   reached  "the machine's socket"
+the socket denied      by its path                refused  "curl: (7) Failed to connect to x port 80 after 0 ms: Couldn't connect to server"
+the socket denied      by a hard link             refused  'ln: /private/tmp/f33.c26eoj39/saarthi/control.sock: Operation not permitted'
+the socket denied      moved                      refused  '/private/tmp/f33.c26eoj39/saarthi/control.sock to /private/tmp/f33.c26eoj39/saarthi/m: Operation not permitted'
+the socket denied      with its directory moved   reached  "the machine's socket"
+its directory denied   by its path                refused  "curl: (7) Failed to connect to x port 80 after 0 ms: Couldn't connect to server"
+its directory denied   by a hard link             refused  'ln: /private/tmp/f33.c26eoj39/saarthi/control.sock: Operation not permitted'
+its directory denied   moved                      refused  '/private/tmp/f33.c26eoj39/saarthi/control.sock to /private/tmp/f33.c26eoj39/saarthi/m: Operation not permitted'
+its directory denied   with its directory moved   refused  'mv: rename /private/tmp/f33.c26eoj39/saarthi to /private/tmp/f33.c26eoj39/work/m: Operation not permitted'
+===RESULT=== {"nothing denied, by its path": "reached", "nothing denied, by a hard link": "reached", "nothing denied, moved": "reached", "nothing denied, with its directory moved": "reached", "the socket denied, by its path": "refused", "the socket denied, by a hard link": "refused", "the socket denied, moved": "refused", "the socket denied, with its directory moved": "reached", "its directory denied, by its path": "refused", "its directory denied, by a hard link": "refused", "its directory denied, moved": "refused", "its directory denied, with its directory moved": "refused"}

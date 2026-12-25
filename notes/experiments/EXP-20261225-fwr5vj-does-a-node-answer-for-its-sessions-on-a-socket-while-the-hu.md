@@ -4,13 +4,14 @@ type: experiment
 schema_version: 1
 title: Does a node answer for its sessions on a socket while the hub is stopped, and does the hub take them in under the same id
 asks: "whether a real node, with a prototype of its socket, answers for its sessions while its hub is stopped, and whether the hub has them under the same ids once it is back"
-found: null               # what came of it, written when it is concluded
+found: "positive with gaps (draft): with the hub stopped a real session's held call is allowed at the node's socket, another is started, held, allowed and answered there, and the hub has both under the same ids once it is back, nothing missing; what was asked and allowed meanwhile does not reach it, and a start asked at both is made twice"
 project: PRJ-0001
-status: active           # planned | active | paused | concluded | abandoned
-outcome: null             # null | positive | negative | inconclusive | infra
+status: concluded           # planned | active | paused | concluded | abandoned
+outcome: positive             # null | positive | negative | inconclusive | infra
 influenced_by: [EXP-20261225-4b44z6, EXP-20261225-5g9x6m]
 created: 2026-12-25
 author: agent:claude
+review: pending
 protocols: []
 materials: []
 tags: [identity]
@@ -47,3 +48,18 @@ P2 to P6 with the real claude. If P4 or P6 fails, 5.7 rests on something that is
 Listed from each run's `asks:` and `found:`.
 
 ## Conclusion
+*A draft, for the owner to approve.* From [[RUN-20261225-g6nn5t]] (a stand-in for claude) and [[RUN-20261225-g6nndc]] (the real one, four turns of haiku). Section 5.7 rests on what is so.
+
+- **P1 holds.** One function carries every call, `Wait` and `Events` among them: only `authorization` is put in. A stream's end and a cut call are said by its wrapper.
+- **P2 holds**, for a hub that is stopped, whose connections close: the side changed at once and the open stream ended with `Again`. One that vanishes is known by the link's pings, within 25 s; that was not staged.
+- **P3, P4 and P5 hold** with the real claude. The call held before the hub went was still held 12 s later and ran when it was allowed at the socket.
+- **P6 holds.** Both sessions were at the hub under their ids, with 10 and 4 items and turns' ends, none missing, none twice, as soon as the node was back (3 s and 14 s after the hub's start, by where the link's waiting was).
+- **P7 does not hold**: beside the two things known I had allowed for two more, and it is four.
+  1. A second reader of its outbox, as known; and turns' ends that are kept, as known.
+  2. **A cursor that names the last turn that was over.** A turn's end has no record of its own and stands after its last one. By the record alone a `Wait` after a `Send` had the end of the turn before: the very thing that rule 11 of ADR-0103 is to prevent.
+  3. **The requests as facts.** What was asked and allowed while the hub was away is not in its record at all, and of the one that was open before it says only that it is gone. Who allowed what is worth keeping.
+  4. **A start's `request_id` known at both ends.** The hub gives its command an id of its own, so a start asked at the node and again at the hub was made twice, and so it would be the other way round. ADR-0103's rule 3 promises one.
+  5. The link's state to be asked for by others; the spike asked the hub instead.
+
+Not shown: the machine's own `claude` login, as none works here (the account's socket of `saarthi run` stood for it, and for the node there is no difference: it names no account); a hub that vanishes; a node restarted while the hub is away;
+a backlog of thousands of events at the change of sides; a session at a terminal; `Watch`, `Resume`, a fork and the rest of the node's calls, which [[EXP-20261225-4b44z6]] has against a stand-in.

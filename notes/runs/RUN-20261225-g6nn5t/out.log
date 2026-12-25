@@ -1,0 +1,25 @@
+P1 hello through the socket: away false, you are Some("client:machine")
+P1 a session begun through the hub: s_df6b40626e264ef6bb4521e5 says "one"
+P1 its call is held: {"command":"print(6*7)"}
+P2 the hub is stopped: the side changed after 0.1 s; an open stream of 11 events ended as Unavailable: Some(Again(Again)); away true
+P3 on this machine: [(true, Waiting)]
+P5 still held: true
+P5 allowed at the socket, it says "42"
+P4 a session begun while it is away: s_39ad414986674431b1839a07 (asked twice, one: true), held: {"command":"print(6*8)"}
+P4 allowed, it says "48"
+P3 the one from before says "two"
+   one of the hub's accounts: "the hub is away, and one of its accounts needs it" Some(Away(Away { hub: true, node: "" }))
+   an app's credential: "the hub is away, and only it knows this credential"
+P6 the hub is back: the node with it after 2.9 s; away false
+P6 the first: 9 items and turns' ends at the node, 9 at the hub 0.0 s later; it lacks [], has beside [], a turn's end twice 0
+   its prompts and answers there: ["Reply with just the word", "Reply with just the word", "42", "With Bash, run exactly: ", "two", "one"]
+   what became of its requests there: [("closed", "Unspecified"), ("request", "{\"command\":\"print(6*7)\"}")]
+P6 the second: 3 items and turns' ends at the node, 3 at the hub 0.0 s later; it lacks [], has beside [], a turn's end twice 0
+   its prompts and answers there: ["With Bash, run exactly: ", "48"]
+   what became of its requests there: []
+P6 at the hub: the second Idle, by node:machine, account "local"
+P6 at the hub: the first Idle, by client:machine, account "local"
+P6 requests open there: 0
+   the start asked at the node, asked again at the hub: ANOTHER session
+carried to the hub 12, to the node 14
+the login beside it is as it was: true

@@ -1,0 +1,10 @@
+darwin, uid 501, listener 12642
+the same user                      {'told_uid': 501, 'says_uid': 501, 'pid_is_its_own': True, 'under_us': True}
+forked twice, setsid               {'told_uid': 501, 'says_uid': 501, 'pid_is_its_own': True, 'under_us': False, 'parents': [1]}
+a descriptor handed on             {'told_uid': 501, 'says_uid': None, 'pid_is_its_own': True, 'under_us': False, 'told_who_connected': False}
+in seatbelt, not denied            {'told_uid': 501, 'says_uid': 501, 'pid_is_its_own': True, 'under_us': True}
+in seatbelt, denied                never arrived: refused: Operation not permitted
+denied, by a symlink               never arrived: refused: Operation not permitted
+denied, by a hard link of its own  never arrived: n not permitted: '/private/var/folders/h3/f66lrt2j2nv1bhjhy6n5yx1m0000gn/T/p37c_64w8wk/s' -> '/var/folders/h3/f66lrt2j2nv1bhjhy6n5yx1m0000gn/T/p37c_64w8wk/hard'
+denied, moved from inside          {'told_uid': 501, 'says_uid': 501, 'pid_is_its_own': True, 'under_us': True}
+===RESULT=== {"the same user": {"told_uid": 501, "says_uid": 501, "pid_is_its_own": true, "under_us": true}, "forked twice, setsid": {"told_uid": 501, "says_uid": 501, "pid_is_its_own": true, "under_us": false, "parents": [1]}, "a descriptor handed on": {"told_uid": 501, "says_uid": null, "pid_is_its_own": true, "under_us": false, "told_who_connected": false}, "in seatbelt, not denied": {"told_uid": 501, "says_uid": 501, "pid_is_its_own": true, "under_us": true}, "in seatbelt, denied": null, "denied, by a symlink": null, "denied, by a hard link of its own": null, "denied, moved from inside": {"told_uid": 501, "says_uid": 501, "pid_is_its_own": true, "under_us": true}}

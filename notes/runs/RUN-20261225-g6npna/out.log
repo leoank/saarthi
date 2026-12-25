@@ -1,0 +1,7 @@
+2.1.354 (Claude Code)
+-- LEFT on the login
+   requests for LEFT: 1, with ['the login'] to ['/v1/messages']
+   requests for ?: 7, with ['nothing', 'the login'] to ['/api/claude_cli/bootstrap', '/api/claude_code_penguin_mode', '/api/directory/server-urls', '/api/eval/sdk-zAZezfDKGoZuXXKe', '/api/event_logging/v2/batch', '/api/oauth/profile']
+   sent elsewhere: []
+   the login's file is as before: True
+   'ok'

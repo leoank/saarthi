@@ -1,0 +1,8 @@
+P1 both sets fit their schemas in strict mode
+P4 7839 requests of today's principals, 560 allowed: 0 are decided otherwise; an app gains ["AddSystemPrompt on n-ana", "ForbidTools on n-ana", "AllowTools on n-ana"]
+P1, P3 41 cases of sessions and apps, wrong: []
+P2 ana may start nothing there: her session alone true, with her asked false; her app alone true, with her asked false
+P2 ana loses the account she granted: her app alone true, with her asked false
+P5 `can` of 50 sessions with 13 acts for a client: 15.5 ms, 24 us a decision of 1 requests
+P5 `can` of 50 sessions with 13 acts for an app: 34.4 ms, 53 us a decision of 2 requests
+P5 `can` of 50 sessions with 13 acts for a session of an app's: 50.7 ms, 78 us a decision of 3 requests

@@ -1,0 +1,16 @@
+6.18.62
+linux, uid 1000, listener 908
+the same user                      {'told_uid': 1000, 'says_uid': 1000, 'pid_is_its_own': True, 'under_us': True}
+forked twice, setsid               {'told_uid': 1000, 'says_uid': 1000, 'pid_is_its_own': True, 'under_us': False, 'parents': [1]}
+a descriptor handed on             {'told_uid': 1000, 'says_uid': None, 'pid_is_its_own': False, 'under_us': True, 'told_who_connected': True}
+root                               {'told_uid': 0, 'says_uid': 0, 'pid_is_its_own': True, 'under_us': True}
+another user                       {'told_uid': 65534, 'says_uid': 65534, 'pid_is_its_own': True, 'under_us': True}
+a namespace, as root in it         {'told_uid': 1000, 'says_uid': 0, 'pid_is_its_own': False, 'under_us': True}
+a namespace, as 4242 in it         {'told_uid': 1000, 'says_uid': 4242, 'pid_is_its_own': False, 'under_us': True}
+a box without the path             never arrived: refused: No such file or directory
+a scope of its own                 {'told_uid': 1000, 'says_uid': 1000, 'pid_is_its_own': True, 'under_us': True, 'cgroup': '/user.slice/user-1000.slice/user@1000.service/app.slice/session37.scope'}
+the scope, forked twice            {'told_uid': 1000, 'says_uid': 1000, 'pid_is_its_own': True, 'under_us': False, 'cgroup': '/user.slice/user-1000.slice/user@1000.service/app.slice/session37.scope'}
+the scope, by systemd-run          {'told_uid': 1000, 'says_uid': 1000, 'pid_is_its_own': True, 'under_us': False, 'cgroup': '/user.slice/user-1000.slice/user@1000.service/app.slice/run-p979-i980.service'}
+told inside a namespace of us       uid 1000, pid 0
+told inside a namespace of root     uid 65534, pid 0
+===RESULT=== {"the same user": {"told_uid": 1000, "says_uid": 1000, "pid_is_its_own": true, "under_us": true}, "forked twice, setsid": {"told_uid": 1000, "says_uid": 1000, "pid_is_its_own": true, "under_us": false, "parents": [1]}, "a descriptor handed on": {"told_uid": 1000, "says_uid": null, "pid_is_its_own": false, "under_us": true, "told_who_connected": true}, "root": {"told_uid": 0, "says_uid": 0, "pid_is_its_own": true, "under_us": true}, "another user": {"told_uid": 65534, "says_uid": 65534, "pid_is_its_own": true, "under_us": true}, "a namespace, as root in it": {"told_uid": 1000, "says_uid": 0, "pid_is_its_own": false, "under_us": true}, "a namespace, as 4242 in it": {"told_uid": 1000, "says_uid": 4242, "pid_is_its_own": false, "under_us": true}, "a box without the path": null, "a scope of its own": {"told_uid": 1000, "says_uid": 1000, "pid_is_its_own": true, "under_us": true, "cgroup": "/user.slice/user-1000.slice/user@1000.service/app.slice/session37.scope"}, "the scope, forked twice": {"told_uid": 1000, "says_uid": 1000, "pid_is_its_own": true, "under_us": false, "cgroup": "/user.slice/user-1000.slice/user@1000.service/app.slice/session37.scope"}, "the scope, by systemd-run": {"told_uid": 1000, "says_uid": 1000, "pid_is_its_own": true, "under_us": false, "cgroup": "/user.slice/user-1000.slice/user@1000.service/app.slice/run-p979-i980.service"}, "inside, of us": {"told_uid": 1000, "pid": 0}, "inside, of root": {"told_uid": 65534, "pid": 0}}
