@@ -672,7 +672,7 @@ impl Sessions {
     pub fn catch_up(self: &Arc<Self>, profiles: Vec<(String, PathBuf)>) {
         let this = self.clone();
         let task = tokio::spawn(async move {
-            let (all, dirs) = (this.clone(), profiles.clone());
+            let (all, dirs, outbox) = (this.clone(), profiles.clone(), this.outbox.reader());
             let owed = tokio::task::spawn_blocking(move || {
                 let Some(records) = all.harness().records() else { return Default::default() };
                 let (now, since, known) = (now_ms(), all.outbox.looked(), all.outbox.files());
@@ -685,7 +685,7 @@ impl Sessions {
                     }
                 }
                 all.outbox.have_looked(now);
-                transcript::owed(records, &all.outbox.files(), |file, end| all.outbox.read_to(file, end))
+                transcript::owed(records, &all.outbox.files(), |file, end| outbox.read_to(file, end))
             });
             let owed = owed.await.unwrap_or_default();
             let of = |file: &Path| file.file_stem().and_then(|s| s.to_str()).unwrap_or_default().to_string();
@@ -731,7 +731,7 @@ impl Sessions {
             let state = TailState::new(entry.harness.clone(), entry.session.started_ms);
             let (stop, stopped) = watch::channel(entry.session.ended_ms);
             let (tell, told) = mpsc::unbounded_channel();
-            let (outbox, poll, seen) = (self.outbox.clone(), self.poll, self.seen.clone());
+            let (outbox, poll, seen) = (self.outbox.reader(), self.poll, self.seen.clone());
             let (id, file) = (id.clone(), file.to_path_buf());
             let task = tokio::spawn(async move {
                 let _done = done;
@@ -765,7 +765,7 @@ impl Sessions {
         let fresh = TailState::new(entry.harness.clone(), entry.session.started_ms);
         let driven_from = entry.spawned.then(now_ms);
         let (id, file) = (entry.session.id.clone(), PathBuf::from(&entry.session.transcript_path));
-        let (outbox, poll, seen) = (self.outbox.clone(), self.poll, self.seen.clone());
+        let (outbox, poll, seen) = (self.outbox.reader(), self.poll, self.seen.clone());
         let task = tokio::spawn(async move {
             // The last one may still be sending what it read.
             let mut state = match before {
@@ -1099,6 +1099,44 @@ mod tests {
         assert_eq!(seen[0].cwd, "/w");
         assert_eq!((seen[1].pid, seen[1].status()), (42, SessionStatus::Busy));
         assert!(seen[2].ended_ms.is_some());
+    }
+
+    /// A session that ended and was gone on with at once has two readers, the first not done yet. When
+    /// everything is to be sent again, neither sends a line more or says that the hub has something.
+    #[tokio::test]
+    async fn no_reader_of_before_sends_a_line_once_all_are_sent_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("s.jsonl");
+        let lines: String = (0..20).map(|i| format!("{{\"type\":\"user\",\"uuid\":\"u{i}\"}}\n")).collect();
+        std::fs::write(&path, lines).unwrap();
+        let (outbox, mut rx) = Outbox::new(1024);
+        outbox.lines_at_most(5, usize::MAX);
+        let sessions = Sessions::new(dir.path().into(), outbox.clone(), Duration::from_millis(5), Vec::new());
+        for hook in ["SessionStart", "SessionEnd", "UserPromptSubmit"] {
+            let hook =
+                serde_json::json!({"hook_event_name": hook, "session_id": "s", "cwd": "/w", "transcript_path": path});
+            sessions.apply_hook(&hook).await;
+            tokio::time::sleep(Duration::from_millis(30)).await;
+        }
+        let mut lines = async |outbox: &Outbox| {
+            tokio::time::sleep(Duration::from_millis(60)).await;
+            let (mut sent, mut last) = (0, 0);
+            while let Ok(msg) = rx.try_recv() {
+                if let Some(Body::Event(a)) = msg.body {
+                    (sent, last) = (sent + usize::from(a.record.is_some()), a.seq);
+                }
+            }
+            outbox.acked(last);
+            sent
+        };
+        assert_eq!(lines(&outbox).await, 5);
+        sessions.stop_reading().await;
+        outbox.forget_all(0).await;
+        // What was under way when they were told to stop.
+        lines(&outbox).await;
+        assert_eq!((lines(&outbox).await, outbox.acked_to(&path)), (0, 0));
+        sessions.read_on().await;
+        assert_eq!(lines(&outbox).await, 5);
     }
 
     #[tokio::test]

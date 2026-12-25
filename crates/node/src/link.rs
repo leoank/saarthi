@@ -416,14 +416,25 @@ async fn stream(
             "the hub has less of this node than it had: the transcripts are sent again"
         );
         parts.sessions.stop_reading().await;
-        while let Ok(msg) = rx.try_recv() {
+        let forgotten = outbox.forget_all(registered.last_seq);
+        tokio::pin!(forgotten);
+        let mut forgetting = true;
+        loop {
+            let msg = tokio::select! {
+                () = &mut forgotten, if forgetting => {
+                    forgetting = false;
+                    continue;
+                }
+                msg = rx.recv(), if forgetting => msg,
+                else => rx.try_recv().ok(),
+            };
+            let Some(msg) = msg else { break };
             let msg = buffer.keep(msg);
             if !matches!(msg.body, Some(Body::Event(_))) {
                 urgent.push_back(msg);
             }
         }
         buffer.read_again();
-        outbox.forget_all(registered.last_seq);
         parts.sessions.read_on().await;
     }
     outbox.acked(registered.last_seq);

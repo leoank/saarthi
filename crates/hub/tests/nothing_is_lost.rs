@@ -228,6 +228,15 @@ async fn the_hub_has_every_line_in_the_end_whatever_was_killed() {
                 a_hub = runs.then(|| hub(dir, &addr));
                 format!("database {}", if back { "put back" } else { "copied" })
             }
+            // Resumed as it ends.
+            11 if !live.is_empty() => {
+                let id = live.remove(dice.roll(live.len()));
+                std::fs::write(dir.join("live"), live.join("\n")).unwrap();
+                tokio::time::sleep(Duration::from_millis(20)).await;
+                live.push(id.clone());
+                std::fs::write(dir.join("live"), live.join("\n")).unwrap();
+                format!("{id} ends and is gone on with")
+            }
             _ if !live.is_empty() => {
                 let id = live[dice.roll(live.len())].clone();
                 let sub = (dice.roll(3) == 0).then(|| dice.roll(3));

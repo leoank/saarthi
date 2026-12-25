@@ -31,6 +31,8 @@ pub struct Outbox {
     held: Arc<std::sync::Mutex<HashMap<String, VecDeque<Arrival>>>>,
     /// Taken by whoever sends some of that.
     releasing: Arc<Mutex<()>>,
+    /// For one who reads transcripts, which reading of them it is.
+    reading: Option<u64>,
 }
 
 /// How far into each transcript file the hub has acknowledged lines (phase PHS-20261214-rk9bm8
@@ -51,6 +53,8 @@ struct Marks {
     anew: bool,
     /// The files written to since then, that are not among these, are yet to be looked for.
     looked_ms: i64,
+    /// How often everything was to be sent again: see [`Outbox::reader`].
+    reading: u64,
     /// What is added to a number given here before it goes on the link, for a clock that went back.
     shift: u64,
     /// How many lines may be on their way, and how many bytes of them: more are not read until the hub has
@@ -125,6 +129,7 @@ impl Outbox {
                 lines: Default::default(),
                 held: Default::default(),
                 releasing: Default::default(),
+                reading: None,
             },
             rx,
         )
@@ -198,7 +203,7 @@ impl Outbox {
     /// has all, though lines follow that are not for it.
     pub fn read_to(&self, path: &Path, end: u64) {
         let mut m = self.marks.lock().unwrap();
-        if m.acked.get(path).is_some_and(|at| *at >= end) {
+        if !self.counts(&m) || m.acked.get(path).is_some_and(|at| *at >= end) {
             return;
         }
         match m.sent.back().map(|s| s.seq) {
@@ -230,6 +235,9 @@ impl Outbox {
     /// `path` is shorter than what was acked of it: it was replaced, so all of it is sent.
     pub fn forget(&self, path: &Path) {
         let mut m = self.marks.lock().unwrap();
+        if !self.counts(&m) {
+            return;
+        }
         m.acked.insert(path.to_path_buf(), 0);
         m.dirty = true;
     }
@@ -261,13 +269,27 @@ impl Outbox {
         m.anew || last_seq < m.acked_seq
     }
 
-    /// Every file is to be sent again from its start, to a hub that has this node's events up to `last_seq`.
-    /// Nothing may be on its way from any of them, or its acknowledgement would count for lines not yet sent
-    /// again.
-    pub fn forget_all(&self, last_seq: u64) {
+    /// The same outbox for one who reads transcripts from now on: once everything is to be sent again, no
+    /// line of theirs goes any more and nothing they say of a file counts, however late they hear that they are
+    /// to stop.
+    pub fn reader(&self) -> Self {
+        let reading = Some(self.marks.lock().unwrap().reading);
+        Self { reading, ..self.clone() }
+    }
+
+    /// Whether what this one reads is still asked for.
+    fn counts(&self, m: &Marks) -> bool {
+        self.reading.is_none_or(|n| n == m.reading)
+    }
+
+    /// Every file is to be sent again from its start, to a hub that has this node's events up to `last_seq`, by
+    /// readers yet to come. The lines of earlier ones are in the channel after this, or never will be; it is to
+    /// be emptied meanwhile, as one may wait to put its line there.
+    pub async fn forget_all(&self, last_seq: u64) {
+        let _none_between = self.seq.lock().await;
         let mut m = self.marks.lock().unwrap();
         m.sent.clear();
-        m.bytes = 0;
+        (m.bytes, m.reading) = (0, m.reading + 1);
         self.room.notify_waiters();
         m.acked.values_mut().for_each(|at| *at = 0);
         (m.dirty, m.anew, m.acked_seq) = (true, false, last_seq);
@@ -294,16 +316,18 @@ impl Outbox {
             return;
         }
         let _one = self.releasing.lock().await;
-        loop {
+        while self.counts(&self.marks.lock().unwrap()) {
             // Gone from here only once it is on its way, as the reader may be stopped meanwhile.
             let next = self.held.lock().unwrap().get(session).and_then(|q| q.front().cloned());
-            let Some(a) = next else { break };
+            let Some(a) = next else {
+                self.held.lock().unwrap().remove(session);
+                break;
+            };
             self.number_and_send(a.event.unwrap_or_default(), a.record, None).await;
             if let Some(q) = self.held.lock().unwrap().get_mut(session) {
                 q.pop_front();
             }
         }
-        self.held.lock().unwrap().remove(session);
     }
 
     /// The number an event goes on the link with.
@@ -395,12 +419,15 @@ impl Outbox {
             None => None,
         };
         let mut seq = self.seq.lock().await;
-        *seq += 1;
         if let Some((path, end)) = line {
             let mut m = self.marks.lock().unwrap();
-            m.sent.push_back(Sent { seq: *seq, bytes, path: path.to_path_buf(), end });
+            if !self.counts(&m) {
+                return;
+            }
+            m.sent.push_back(Sent { seq: *seq + 1, bytes, path: path.to_path_buf(), end });
             m.bytes += bytes;
         }
+        *seq += 1;
         self.send(Body::Event(Arrival { seq: *seq, event: Some(event), record })).await;
     }
 

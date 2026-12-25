@@ -167,8 +167,8 @@ pub fn session_of(harness: &dyn Harness, path: &Path) -> Option<Session> {
 }
 
 /// The transcripts among `files` of which the hub does not have all it is to have, those of a session's
-/// subagents taken with its own. `files` says how far it has each; one it has whole is said by `whole`, with its
-/// length.
+/// subagents taken with its own. `files` says how far it has each; one that goes on with nothing for it is told
+/// to `whole`, with where it ends.
 pub fn owed(records: &dyn Records, files: &HashMap<PathBuf, u64>, whole: impl Fn(&Path, u64)) -> BTreeSet<PathBuf> {
     // A subagent's is in the directory beside its session's.
     let main = |file: &PathBuf| {
