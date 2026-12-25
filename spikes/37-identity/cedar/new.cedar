@@ -240,10 +240,11 @@ permit (
 )
 when { resource in principal && resource != principal };
 
+// Of itself it is a fork that this lets it make: one that runs is not resumed.
 @id("session-resumes")
 permit (principal is Saarthi::Session, action == Saarthi::Action::"Resume", resource is Saarthi::Session)
 when {
-  resource in principal && resource != principal &&
+  resource in principal &&
   (if principal has account then context has account && context.account == principal.account else !(context has account))
 };
 

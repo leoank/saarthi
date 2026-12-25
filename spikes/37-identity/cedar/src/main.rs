@@ -185,6 +185,7 @@ fn main() {
         ("to delete it", top, "DeleteSession", ("Session", "child"), none.clone(), false),
         ("to label itself", top, "SetLabels", ("Session", "top"), none.clone(), true),
         ("to resume its child as it is", top, "Resume", ("Session", "child"), acc.clone(), true),
+        ("to fork itself", top, "Resume", ("Session", "top"), acc.clone(), true),
         ("to resume it on another login", top, "Resume", ("Session", "child"), none.clone(), false),
         ("to start one like itself", top, "Spawn", ("Node", "n-ana"), same(0, 1), true),
         ("outside its box", top, "Spawn", ("Node", "n-ana"), start("n-ana", "", Some("ana's"), "manual", 1, 0), false),
