@@ -2,7 +2,9 @@
 //! config directory, its scratch and its home, and the two sockets by which it reaches the node.
 //!
 //! Whatever is in it may have been put there by the session, a link to somewhere else too, and the node is not
-//! confined: what the node does there goes through [`Own::make`] and [`Own::has`].
+//! confined: what the node does there goes through [`Own::make`] and [`Own::has`]. Nor is what it says of itself taken for
+//! true: which directory it may work in is written beside it ([`Own::began`]), and a transcript there is its own or nobody's
+//! ([`may_hold`]).
 
 use std::os::unix::fs::{DirBuilderExt, symlink};
 use std::path::{Path, PathBuf};
@@ -28,12 +30,23 @@ pub struct Own {
     pub shared: PathBuf,
 }
 
+fn name(id: &str) -> String {
+    id.chars().filter(char::is_ascii_alphanumeric).take(NAME).collect()
+}
+
+/// Whether `file` can be a transcript that a session left in the config directory `config`: in one of a session's own no
+/// other's, by which it would speak for that one.
+pub fn may_hold(config: &Path, file: &Path) -> bool {
+    let own = config.parent().filter(|own| own.parent().is_some_and(|s| s.ends_with(SESSIONS)));
+    let id = file.file_stem().unwrap_or_default().to_string_lossy();
+    own.is_none_or(|own| own.file_name().is_some_and(|n| *n == *name(&id)))
+}
+
 impl Profile {
     /// The directory of session `id`; none for a profile on the host.
     pub fn own(&self, id: &str) -> Option<Own> {
-        let name: String = id.chars().filter(char::is_ascii_alphanumeric).take(NAME).collect();
         let state = self.sandboxed()?;
-        Some(Own { dir: state.join(SESSIONS).join(name), shared: state.join("claude") })
+        Some(Own { dir: state.join(SESSIONS).join(name(id)), shared: state.join("claude") })
     }
 
     /// The config directory that its sessions shared.
@@ -44,7 +57,7 @@ impl Profile {
     /// Every config directory in which there may be a session of it.
     pub fn claude_dirs(&self) -> Vec<PathBuf> {
         let each = self.sandboxed().and_then(|s| std::fs::read_dir(s.join(SESSIONS)).ok());
-        let each = each.into_iter().flatten().flatten().map(|d| d.path().join("claude"));
+        let each = each.into_iter().flatten().flatten().map(|d| d.path().join("claude")).filter(|d| d.is_dir());
         self.shared().into_iter().chain(each).collect()
     }
 
@@ -69,6 +82,17 @@ impl Own {
 
     pub fn hook_socket(&self) -> PathBuf {
         self.dir.join("hook.sock")
+    }
+
+    /// The directory that the session was first started in, when it was started here.
+    pub fn began(&self) -> Option<PathBuf> {
+        std::fs::read_to_string(self.dir.with_extension("cwd")).ok().map(PathBuf::from)
+    }
+
+    /// Writes down that it is started in `cwd`, where it cannot say otherwise. One that goes on goes on there.
+    pub fn begin(&self, cwd: &Path) -> Result<(), String> {
+        let file = self.dir.with_extension("cwd");
+        std::fs::write(&file, &*cwd.to_string_lossy()).map_err(|e| format!("{}: {e}", file.display()))
     }
 
     /// Makes it, with links to `files` of the user's config directory in its own.

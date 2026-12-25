@@ -26,7 +26,7 @@ use serde::Deserialize;
 
 pub use host::Host;
 pub use kept::{Told, kept};
-pub use own::{HOOK_SOCKET, Own};
+pub use own::{HOOK_SOCKET, Own, may_hold};
 pub use rules::{May, Rule, Start, real, rules};
 pub use seatbelt::Seatbelt;
 

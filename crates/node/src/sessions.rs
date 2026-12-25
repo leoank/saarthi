@@ -732,7 +732,11 @@ impl Sessions {
                 let Some(records) = all.harness().records() else { return Default::default() };
                 let (now, since, known) = (now_ms(), all.outbox.looked(), all.outbox.files());
                 let dirs = std::iter::once(&all.claude_dir).chain(dirs.iter().map(|(_, dir)| dir));
-                let mut found: Vec<PathBuf> = dirs.flat_map(|dir| records.all(dir)).collect();
+                let its = |dir: &PathBuf| {
+                    let all = records.all(dir).into_iter();
+                    all.filter(|file| crate::containment::may_hold(dir, file)).collect::<Vec<_>>()
+                };
+                let mut found: Vec<PathBuf> = dirs.flat_map(its).collect();
                 found.retain(|file| {
                     let new = !known.contains_key(file) && crate::disk::written_ms(file).is_some_and(|at| at >= since);
                     let session = new.then(|| transcript::session_of(&**all.harness(), file)).flatten();

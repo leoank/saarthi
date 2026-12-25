@@ -486,6 +486,7 @@ impl Spawner {
     ) -> Result<(Prepared, Option<Proxy>, Option<Served>), String> {
         let user_claude = &self.contained.user_claude;
         own.prepare(&p.claude_files, user_claude)?;
+        own.begin(dir)?;
         let memory = match harness.records() {
             Some(records) => own.remember(records, &crate::fork::memory_root(dir))?,
             None => None,
@@ -1240,6 +1241,25 @@ echo closed >> LOG
         let copy = std::fs::read_to_string(copy).unwrap();
         assert!(copy.lines().count() == 2 && !copy.contains(&id), "{copy}");
         spawner.kill(&new).await.unwrap();
+
+        // What a session leaves in its directory does not lead it, or another, into a directory it was not started in.
+        let elsewhere = f.root.join("elsewhere");
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        let there = crate::sessions::transcript_path(&own(&id).join("claude"), &elsewhere.to_string_lossy(), &id);
+        let planted = there.with_file_name(format!("{}.jsonl", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(there.parent().unwrap()).unwrap();
+        let line = format!("{}\n", json!({"type": "user", "uuid": "u1", "cwd": elsewhere}));
+        std::fs::write(&there, &line).unwrap();
+        std::fs::write(&planted, &line).unwrap();
+        std::fs::remove_file(&log).unwrap();
+        let last = elsewhere.to_string_lossy();
+        spawner.resume("", &id, &last, "where am I", "", None, "", "", "", &Default::default()).await.unwrap();
+        log_has(&log, "where am I").await;
+        assert_eq!(f.sessions.snapshot().await.iter().find(|s| s.id == id).unwrap().cwd, cwd);
+        spawner.kill(&id).await.unwrap();
+        let other = planted.file_stem().unwrap().to_string_lossy();
+        let resumed = spawner.resume("", &other, &last, "", "", None, "", "", "", &Default::default()).await;
+        assert!(resumed.unwrap_err().contains("no transcript"));
 
         // One of the time when a profile's sessions shared a directory goes on, and has one of its own then, with what
         // its subagents said; a link that lies there in the place of a transcript is not taken along.
