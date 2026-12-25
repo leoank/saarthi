@@ -185,20 +185,18 @@ internal fun Conversation(
                 when (row.kind) {
                     RowKind.HEADER -> {
                         val summary = row.summary!!
-                        TurnHeader(summary, row.open, working = !summary.finished, gap) { model.setTurnOpen(s, row.turnStart, !row.open) }
+                        TurnHeader(summary, row.open, working = !summary.finished && s.busy && !ended, gap) { model.setTurnOpen(s, row.turnStart, !row.open) }
                     }
                     // What it asks stands in the pane under the conversation, not in both.
                     RowKind.SHOWN -> if (!(row.item.tool == "AskUserQuestion" && row.result == null && waiting.isNotEmpty())) Column {
-                        row.captionMs?.let { ms ->
-                            // The first row's time is with its prompt, unless it was another day.
-                            val label = whenLabel(ms)
-                            if (i > 0 || ' ' in label) Lines { Line(Modifier.step(if (i == 0) 15.dp else 43.dp)) { Words(label, color = p.textDim) } }
-                        }
+                        // The first row's time is with its prompt, unless it was another day.
+                        val time = row.captionMs?.let(::whenLabel)?.takeIf { i > 0 || ' ' in it }
+                        if (time != null) Lines { Line(Modifier.step(if (i == 0) 15.dp else 43.dp)) { Words(time, color = p.textDim) } }
                         // The match shown lies on `surface`; its words, and every other match's, are
                         // marked in the text.
                         val marked = current != null && row.item.seq == current
                         Box(if (marked) Modifier.wash(p.surface) else Modifier) {
-                            ConversationRow(Entry(row.item, row.result), s.cwd, gap, delivered = row.item.role == Role.USER && row.item.text in v.delivered, edit = edit)
+                            ConversationRow(Entry(row.item, row.result), s.cwd, if (time != null) 23.dp else gap, delivered = row.item.role == Role.USER && row.item.text in v.delivered, edit = edit)
                         }
                     }
                 }
