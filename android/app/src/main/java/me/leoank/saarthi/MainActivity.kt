@@ -213,6 +213,7 @@ fun App(
     // Settings over whatever is showing, on the tab of the workspace in front (ADR-0076).
     var settings by remember { mutableStateOf(false) }
     var settingsFrom by remember { mutableStateOf<Workspace?>(null) }
+    var settingsGoal by remember { mutableStateOf<String?>(null) }
     fun openSettings(from: Workspace? = tab) {
         settingsFrom = from
         settings = true
@@ -391,6 +392,10 @@ fun App(
     val session = newSession(agents) { node, id -> spawned = node to id }
     val project = remember { NewProject(model.yajna) { node, id -> spawnedFrom = Screen.Yajna; spawned = node to id } }
     val shell = remember { NewShell(model.machines) { screen = Screen.Terminal(it.id, screenOf(Workspace.Machines)) } }
+    val setting = searchSettings(
+        model, go = { part, goal -> openSettings(part); settingsGoal = goal },
+        openAccounts = { settings = false; tab = Workspace.More; screen = Screen.Tokens }, openStats = { settings = false; tab = Workspace.More; screen = Screen.Stats },
+    )
     val find = search(agents) { s, words -> agents.open(s); screen = Screen.Session(s.nodeId, s.id, screen, words) }
     fun deed(w: Workspace, s: Screen): Deed? = when (s) {
         // They have a line of their own at the foot.
@@ -402,7 +407,7 @@ fun App(
             Workspace.Agents -> session
             Workspace.Yajna -> project.deed()
             Workspace.Machines -> shell.deed()
-            Workspace.More -> find
+            Workspace.More -> setting
         }
     }
     @Composable
@@ -530,6 +535,7 @@ fun App(
                 openAccounts = { settings = false; tab = Workspace.More; screen = Screen.Tokens },
                 openStats = { settings = false; tab = Workspace.More; screen = Screen.Stats },
                 wide = wide,
+                goal = settingsGoal, reached = { settingsGoal = null },
             ) } else if (wide && !split) androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.fillMaxSize()) {
                 val session = screen is Screen.Session
                 PaneHeader(

@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.RowScope
@@ -16,17 +15,18 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asComposePath
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.layout
@@ -52,6 +52,7 @@ enum class Pane(val hindi: String, val english: String) {
     NewProject("नव परियोजना", "new project"),
     NewShell("नव टर्मिनल", "new shell"),
     Search("खोज", "search every session"),
+    SearchSettings("खोज", "search settings"),
     Prompt("निर्देश", "your prompt"),
     Asks("प्रश्न", "Claude asks"),
     Mode("अनुमति", "permission mode"),
@@ -59,6 +60,7 @@ enum class Pane(val hindi: String, val english: String) {
     Effort("प्रयास", "effort"),
     Window("अवधि", "5 hours"),
     Machines("यंत्र", "machines"),
+    Apps("अनुप्रयोग", "apps"),
     Load("भार", "load"),
     Sessions("सत्र", "sessions"),
     Shells("टर्मिनल", "shells"),
@@ -123,8 +125,8 @@ fun Headline(
     note: String = "",
     count: Boolean = note.toIntOrNull() != null,
     english: String = pane.english,
-    /** Where a conversation ends and its pane begins: the rule folds round both corners and goes on down
-     *  the pane's sides ([walls]). Here too are the ways through it, [LocalWays]. */
+    /** The pane under a conversation, whose upper edge is a border of its own ([rim]): the word stands in the line, as
+     *  in the area over the tabs. Here too are the ways through the talk, [LocalWays]. */
     edge: Boolean = false,
     /** The room at its right end that something else takes. */
     taken: Dp = 0.dp,
@@ -138,9 +140,23 @@ fun Headline(
         else -> p.textSoft
     }
     val rule = when {
-        edge -> edgeOf(pane == Pane.NeedsYou || pane == Pane.Asks)
         pane == Pane.NeedsYou || pane == Pane.Asks -> p.attentionRule
         else -> p.rule
+    }
+    if (edge) return Row(modifier.fillMaxWidth().semantics(mergeDescendants = true) { heading() }.padding(end = Guide.Right - Guide.Bearing).hung(27.sp)) {
+        Spacer(Modifier.width(Guide.Margin - Guide.Bearing))
+        // With large letters there is no room for the English beside the Hindi and what is at the end.
+        val alone = LocalHindi.current && enlarged && taken > 0.dp
+        if (LocalHindi.current) HindiInLine(pane.hindi, color, Modifier.padding(start = Guide.Bearing, end = 11.dp).alignByBaseline().then(if (alone) Modifier.semantics { contentDescription = english } else Modifier))
+        if (alone) Spacer(Modifier.weight(1f)) else Words(english, Modifier.weight(1f).alignByBaseline(), strong = true)
+        val ways = LocalWays.current
+        if (ways != null) Row(Modifier.alignByBaseline().padding(end = taken)) {
+            Way("down", "The prompt before", up = true, go = ways.before)
+            // Where there is little room, on from there is the end.
+            if (taken == 0.dp && !(enlarged && LocalNarrow.current)) Way("down", "The next prompt", go = ways.next)
+            Way("end", "The end", last = true, go = ways.end)
+        } else if (taken > 0.dp) Spacer(Modifier.width(taken))
+        else if (note.isNotEmpty()) Words(note, Modifier.padding(start = 8.dp).alignByBaseline(), color = if (count) color else p.textDim, strong = count)
     }
     val density = LocalDensity.current
     val under = with(density) { 20.sp.toPx() }
@@ -155,9 +171,8 @@ fun Headline(
                 val left = Guide.Margin.toPx()
                 val right = size.width - Guide.Right.toPx()
                 val thick = 1.dp.toPx()
-                fun rule(from: Float, to: Float) = drawRect(rule, Offset(from, 0f), androidx.compose.ui.geometry.Size(to - from, thick))
-                if (edge) shoulders(rule, if (word == null) null else text to text + word.ink.width)
-                else if (word == null) rule(left, right) else rule(text + word.ink.width, right)
+                fun rule(from: Float, to: Float) = drawRect(rule, Offset(from, 0f), Size(to - from, thick))
+                if (word == null) rule(left, right) else rule(text + word.ink.width, right)
                 if (word != null) {
                     translate(text - word.ink.left, under) { drawPath(word.path, color) }
                 }
@@ -166,17 +181,8 @@ fun Headline(
             .hung(20.sp),
     ) {
         Spacer(Modifier.width(Guide.Margin + after - Guide.Bearing))
-        // With large letters there is no room for it beside the Hindi and what is at the end.
-        if (word != null && enlarged && taken > 0.dp) Spacer(Modifier.weight(1f).semantics { contentDescription = english })
-        else Words(english, Modifier.weight(1f).alignByBaseline(), strong = true)
-        val ways = LocalWays.current.takeIf { edge }
-        if (ways != null) Row(Modifier.alignByBaseline().padding(end = taken)) {
-            Way("down", "The prompt before", up = true, go = ways.before)
-            // Where there is little room, on from there is the end.
-            if (taken == 0.dp && !(enlarged && LocalNarrow.current)) Way("down", "The next prompt", go = ways.next)
-            Way("end", "The end", last = true, go = ways.end)
-        } else if (taken > 0.dp) Spacer(Modifier.width(taken))
-        else if (note.isNotEmpty()) Words(note, Modifier.padding(start = 8.dp).alignByBaseline(), color = if (count) color else p.textDim, strong = count)
+        Words(english, Modifier.weight(1f).alignByBaseline(), strong = true)
+        if (note.isNotEmpty()) Words(note, Modifier.padding(start = 8.dp).alignByBaseline(), color = if (count) color else p.textDim, strong = count)
         if (end != null) androidx.compose.foundation.layout.Box(Modifier.alignByBaseline()) { end() }
     }
 }
@@ -193,21 +199,27 @@ class Ways(val before: () -> Unit, val next: () -> Unit, val end: () -> Unit)
  *  ended and the other began, and a button over the talk lies on what one reads. */
 val LocalWays = compositionLocalOf<Ways?> { null }
 
-/** The air between the last that scrolls and the edge, into which a word's vowel signs reach. */
-val LEDGE = 16.dp
-
-/** The colour of a pane's edge: apricot where Claude asks; by day the quiet one is too near the ground
- *  to be an edge. */
+/** The pane under a conversation: a strip of shade and a border like the page's own part it from the talk, whose text is
+ *  cut at the strip. In the colours of what waits when it [asks]. */
 @Composable
-fun edgeOf(asks: Boolean): Color = if (!asks) paint.textDim else if (paint.light) paint.attention else paint.attentionRule
-
-/** The sides of the pane under a conversation: from where its edge has turned the corner down to the page's
- *  own corners, whose tiles take their colour, so that edge, sides and border are one frame. */
-@Composable
-fun Modifier.walls(color: Color): Modifier = stands(color).drawBehind {
-    val one = 1.dp.toPx()
-    for (x in listOf(8 * one, size.width - 8 * one)) drawLine(color, Offset(x, one / 2 + 12 * one), Offset(x, size.height), one)
+fun Modifier.rim(asks: Boolean): Modifier {
+    val p = paint
+    val s = shapes()
+    val q = if (asks) p.copy(leaves = p.leaves.map { lerp(it, p.attention, 0.62f) }, corner = p.attention, ruleStrong = edgeOf(p)) else p
+    return drawWithCache {
+        val n = leaves(size.width.toDp())
+        onDrawBehind {
+            drawRect(p.shade, size = Size(size.width, RIM.toPx()))
+            drawRect(p.ground, Offset(0f, RIM.toPx()), Size(size.width, size.height - RIM.toPx()))
+            border(s, q, RIM.toPx(), n, null, down = true)
+        }
+    }.padding(top = RIM)
 }
+
+private fun edgeOf(p: Palette): Color = if (p.light) p.attention else p.attentionRule
+
+/** How far down a border of its own lies on what comes up over the page. */
+internal val RIM = 14.dp
 
 /** Stands on the page's lower border: its corners' tiles are in this [color], and no leaves turn up there. */
 @Composable
@@ -219,29 +231,6 @@ fun Modifier.stands(color: Color): Modifier {
         val x = it.positionInRoot().x
         whereabouts.feet[me] = Foot(x, x + it.size.width, color)
     }
-}
-
-/** The edge of the pane that [pane] would head, where there is no height for its word. */
-@Composable
-fun Shoulders(pane: Pane) {
-    val color = edgeOf(pane == Pane.NeedsYou || pane == Pane.Asks)
-    Box(Modifier.fillMaxWidth().height(12.dp).drawBehind { shoulders(color, null) })
-}
-
-/** The edge's line, from corner to corner of the page and round them: it stops for a word's ink. It
- *  goes down at 8, where the page's corners stand. */
-private fun DrawScope.shoulders(color: Color, word: Pair<Float, Float>?) {
-    val one = 1.dp.toPx()
-    val x = 8 * one
-    val r = 12 * one
-    val y = one / 2
-    fun side(from: Float, turn: Float, to: Float) = drawPath(Path().apply {
-        moveTo(from, y + r)
-        quadraticTo(from, y, from + turn * r, y)
-        lineTo(to, y)
-    }, color, style = Stroke(one))
-    side(x, 1f, word?.first ?: (size.width / 2))
-    side(size.width - x, -1f, word?.second ?: (size.width / 2))
 }
 
 /** Its first baseline so far under the top edge, and the line's own foot under it. */

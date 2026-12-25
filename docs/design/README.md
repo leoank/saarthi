@@ -348,7 +348,7 @@ the distances to its own top and bottom, and the middle gives.
 | 28 | the system's clock | edge at 916 − 36 = 880 | lower border |
 | edge at 40 | upper border; it runs from x 16 to 396 | 852 | tabs, or the controls under the prompt |
 | 80 | wheel, सारथी, window; or back, title, seal | rule at 824 | over the tabs or the controls |
-| 100 | a session's second line | 768 to 824 | the area over the tabs |
+| 100 | a session's second line | 764 to 824 | the area over the tabs, its border at 770 |
 | 120 | what the list shows | 792 | the prompt's own line |
 | 144 | the first line of a conversation | 752 | the prompt's headline |
 
@@ -356,27 +356,31 @@ the distances to its own top and bottom, and the middle gives.
 *ready*. A section with nothing in it is not shown.
 
 1. The wheel as dial, सारथी, and the window as a number, on baseline 80.
-2. What is shown: "all 6 sessions, 3 of 4 machines", with an arrow that opens the filter. Baseline
-   120.
+2. What is shown: "all 6 sessions, 3 of 4 machines", with an arrow that opens the filter. Its sign is three lines that
+   grow shorter, a sieve, and not the prompt's chevron. Baseline 120.
 3. The sections. A row has three lines: title and age; one line that says *what it wants* or *what
    it last said*; seal, machine, `repository:branch` and account. The second line is in `attention`
    when it waits for you.
-4. The new-session line, then the tabs. The list scrolls under them.
+4. *begun by yajna*, folded, under a hairline: what an app began, or runs on a node of its own, is the app's and
+   stays out of the way. A request of one comes up among what needs you like any other.
+5. The area over the tabs, then the tabs. The list scrolls under them.
 
 Five sessions that wait are five plain rows. They must look calm.
 
 **The area over the tabs** is on every tab and carries what the tab is for: a new session, a new project,
-a new shell, the search of every session. In a place deeper in a tab it carries that place's: a shell on
-*this* machine, a project in *this* notebook, the search in history. In a session and in a shell it is not
-there; they have a line of their own at the foot. It is 64 high across the whole width, under **a sheet's own
+a new shell, the search of the settings. In a place deeper in a tab it carries that place's: a shell on
+*this* machine, a project in *this* notebook, the search of every session in history. In a session and in a shell it is not
+there; they have a line of their own at the foot. It is 68 high across the whole width, under **a sheet's own
 border** and its strip of shade. Closed, that border has 40% of its strength, so that it and the page's
-own under the tabs do not weigh the same; it comes to full as the sheet opens. In it: an arrow that points up,
-the word in both languages, and at the right where it would be done. It is the closed edge of a sheet: a tap
-or a drag upwards brings the rest up from it, the edge under the finger; a drag down, a tap beside it or back
-closes it and keeps what was written. It is a line and not a button because beginning a session is saying
-something, and it is no tab because it is no place. Where the act cannot be done the words are dim and say why.
+own under the tabs do not weigh the same; it comes to full as the sheet opens. **In the middle of the border is a tile**,
+26 square with an edge in `text-soft`, and in it what the act is: a plus, or the glass of a search; under it, in the
+middle too, the word in both languages. An act must not look like a place to write: nothing here begins at the
+margin with a sign before it, and there is no cursor ([why](history.md#on-the-phone-the-sixth-build-in-the-hand)). It is the closed edge of a sheet: a tap
+or a drag upwards brings the rest up from it, the edge under the finger, the words going to the margin as its head and the
+tile to an arrow that closes it; a drag down, a tap beside it or back
+closes it and keeps what was written. Where the act cannot be done words and tile are dim and say why.
 
-**From tab to tab one thing changes.** The area's border, ground and arrow stay. The words in it go 24 the way
+**From tab to tab one thing changes.** The area's border, ground and tile stay. The words in it go 24 the way
 of the tabs and are gone before the others come, so that two are never read over each other, and the
 garland's light passes along the border from leaf to leaf, which stay where they are. One clock drives
 both, 260 ms, and turns round from where it is when another tab is touched meanwhile. The page itself is
@@ -395,7 +399,11 @@ full the context is; under it all that is left of the head with little height is
 
 **History** (इतिहास) is by project, each a line of 40 with how many live and how many in all, *without a
 project* first and in `attention`. It opens under itself, by day inside. There several are chosen by touch
-and given a project with the page's main act.
+and given a project with the page's main act. After the projects, under a hairline, a line for each app with the sessions it
+began; they are in no project's count of what is open here.
+
+**Machines** (यंत्र) are the person's. A node that lives in an app is none: it stands under अनुप्रयोग, *apps*, by the app's
+name, with what the node is called under it.
 
 **Notebooks** (पुस्तिका). The machine with its seal, its notebooks under it: name, *many projects* or *one
 project*, and the path. A notebook's own pages are yajna's; the app gives them a head with *files* and
@@ -409,7 +417,8 @@ of it, a word of 96 and what it says.
 केंद्र, रूप, सूचना, परिचय in *general*. **A setting is one line**: a word and what it is. *on* is in `run-bright`
 and *off* in `text-dim`, and the tap itself switches it; what opens has its arrow. A sentence under it only
 where the word does not say enough. What needs the owner is in `attention`. A part with nothing in it says
-what will stand there. A form is a line for each thing: its name in `text-dim`, the prompt's chevron, the
+what will stand there. The act over the tabs searches them all, by name, by what they do and by other words for them: one that is on or off
+is switched where it is found, any other is gone to and opened. A form is a line for each thing: its name in `text-dim`, the prompt's chevron, the
 line itself; what is secret has *show* at its right.
 
 **A shell** (टर्मिनल) stands between the borders like any page: its own title, its machine, the way back; behind
@@ -454,7 +463,7 @@ line over it has their number. While a turn runs the number goes up and nothing 
 owner had both in the hand and the one that scrolls went.
 
 Times and *copy* are dim
-under a reply.
+under a reply. A turn that is over says its time and its cost; a tap adds the tokens.
 
 **When Claude asks**, प्रश्न hangs over the prompt with the niche: the question in semibold, the
 answers numbered in `attention` with a dim line of explanation, and **your own words as the last
@@ -470,13 +479,11 @@ answered is at 45% until the hub has closed it, *taken* in its age's place.
 
 ![The prompt at rest, while typing, while an agent works](img/prompt.webp)
 
-- **Where the conversation ends**, the headline's rule folds round both corners, radius 12, and runs
-  down at 8 from the edge into the corners' tiles, which take its colour: edge, sides and lower border are
-  one frame. No leaves hang at a corner a side comes down to. Beside another pane the side that ends in the
-  middle of the border has a tile there. With the keyboard up the sides end at it. The pane has the
-  conversation's own ground. The line is `text-dim`, 5.3 to 1 against it, where a rule has 1.5, and
-  apricot all round where Claude waits for you; what scrolls stops 16 before it, into which the vowel signs
-  reach. **Nothing stands between the two**: a strip did, twice, and hid the edge.
+- **Where the conversation ends**, the pane has a border of its own, like the page's and at its full strength, 14 under
+  a strip of `shade` at which the talk is cut: the ornament says where one ends and the other begins, also over text cut in the
+  middle of a line and over a change's washes. Where Claude waits for you its leaves are apricot and its tiles have an edge
+  in `attention-rule`. The word stands in the line under it, as in the area over the tabs. (A line that folded round the corners
+  and ran down the sides was there for three builds; the owner had it taken out.)
 - **The ways through the talk** are in the headline, in place of its note, whenever the talk is not at its end:
   to the prompt before, to the next, to the end, 40 apart, in `text`. The thumb is there. The first goes to
   where the turn that is read begins and, touched again, to the one before.
@@ -488,7 +495,8 @@ answered is at 45% until the hub has closed it, *taken* in its age's place.
 - A pane with a headline and no box. The loudest thing is the line you write on; its cursor is a
   crimson block.
 - Under it, behind a hairline, two halves: at the left what it may do (icon and word), at the right
-  what thinks (model and effort). Each half is a target 48 high and opens its sheet. While pressed
+  what thinks (model and effort). **Neither place is ever empty**: a session that has not said its mode yet has a chevron
+  with an open ring and *not known yet*, a new one *as set there*, a fork the mode of its session. Each half is a target 48 high and opens its sheet. While pressed
   it lies on `surface`; after a change it stays bright until the next reply has taken it.
 - At the line's right end: photo and voice at rest; send while there is text; stop while listening;
   queue while an agent works.
@@ -597,6 +605,7 @@ new session.
 | working | कार्यरत | kāryarat | engaged in work | **the owner** |
 | ready | परिणाम | pariṇām | the result | **the owner** |
 | machines | यंत्र | yantra | machine | **the owner** |
+| apps | अनुप्रयोग | anuprayog | application | proposed |
 | permission mode | अनुमति | anumati | permission | **the owner** |
 | overview | विवरण | vivaraṇ | the account of it | **the owner** |
 | new session | नव सत्र | nav satra | new session | **the owner** |

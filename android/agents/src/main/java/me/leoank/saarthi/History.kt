@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
@@ -59,8 +58,10 @@ fun HistoryScreen(model: AgentsModel, snackbar: SnackbarHostState, back: () -> U
     // What a filter leaves out is neither open nor chosen.
     LaunchedEffect(hubSide) { if (projects.filter != hubSide) { projects.filter = hubSide; open.clear(); chosen.clear(); choosing = false } }
     LaunchedEffect(conn.link) { if (conn.link == Link.Connected) projects.load() }
-    fun toggle(name: String) { if (open.remove(name) == null) open[name] = ProjectPast(model, name).also { it.load() } else if (name.isEmpty()) { choosing = false; chosen.clear() } }
-    val live = conn.sessions.groupingBy(projects::of).eachCount()
+    fun toggle(name: String) { if (open.remove(name) == null) open[name] = ProjectPast(model, name.removePrefix(OF_APP), app = name.startsWith(OF_APP)).also { it.load() } else if (name.isEmpty()) { choosing = false; chosen.clear() } }
+    // What an app began stands under its name, after the person's.
+    val apps = conn.nodes.map { it.appName }.filter { it.isNotEmpty() }.distinct().sorted()
+    val live = conn.sessions.groupingBy { s -> conn.appOf(s).let { if (it.isEmpty()) projects.of(s) else OF_APP + it } }.eachCount()
     // Those one works on now first, then the largest.
     val names = projects.names().sortedByDescending { projects.known[it] ?: 0 }.sortedByDescending { live[it] ?: 0 > 0 }
 
@@ -87,7 +88,7 @@ fun HistoryScreen(model: AgentsModel, snackbar: SnackbarHostState, back: () -> U
                 Line(
                     Modifier.step(29.dp), sign = { GlyphSign(if (past != null) "down" else "next", p.textDim) },
                     end = { Words(listOfNotNull(live[name]?.let { "$it live" }, count?.let { "$it" }).joinToString(", "), color = p.textDim) },
-                ) { Words(title, strong = name.isNotEmpty(), color = if (name.isEmpty()) p.attention else p.text) }
+                ) { Words(title, strong = name.isNotEmpty() && !name.startsWith(OF_APP), color = if (name.isEmpty()) p.attention else if (name.startsWith(OF_APP)) p.textSoft else p.text) }
             }
         }
         if (past == null) return
@@ -110,7 +111,7 @@ fun HistoryScreen(model: AgentsModel, snackbar: SnackbarHostState, back: () -> U
                 // No hub can be asked for sessions without a label: how far they were looked for is said.
                 name.isEmpty() && past.more -> "looked through the newest ${past.seen} sessions"
                 name.isEmpty() && items.isEmpty() -> "every session has a project"
-                items.isEmpty() -> "none passes the filter"
+                items.isEmpty() -> if (name.startsWith(OF_APP)) "none yet" else "none passes the filter"
                 else -> null
             }
             Lines(foot = 13.dp, hang = true) { if (said != null) Line(Modifier.step(20.dp)) { Words(said, color = if (past.error != null) p.bad else p.textDim, lines = 3) } }
@@ -123,7 +124,7 @@ fun HistoryScreen(model: AgentsModel, snackbar: SnackbarHostState, back: () -> U
         Box {
             val filtered = model.filter.count(withRepo = false) > 0
             Lines(Modifier.press("Choose what is shown") { filtering = true }, foot = 13.dp) {
-                Line(Modifier.step(23.dp), sign = { GlyphSign("prompt", p.textDim) }, end = if (filtered) null else ({ Glyph("down", p.textDim, Modifier.padding(end = Guide.Bearing).beside()) })) {
+                Line(Modifier.step(23.dp), sign = { GlyphSign("sift", p.textDim) }, end = if (filtered) null else ({ Glyph("down", p.textDim, Modifier.padding(end = Guide.Bearing).beside()) })) {
                     Words(if (filtered) filterSummary(model, withRepo = false).joinToString(", ") else "all sessions", color = if (filtered) p.text else p.textSoft)
                 }
             }
@@ -133,6 +134,8 @@ fun HistoryScreen(model: AgentsModel, snackbar: SnackbarHostState, back: () -> U
             LazyColumn(state = projects.list, contentPadding = PaddingValues(bottom = 24.dp), modifier = Modifier.fillMaxSize()) {
                 if (projects.without != 0) project("", "without a project", projects.without)
                 for (n in names) project(n, n, projects.known[n])
+                if (apps.isNotEmpty()) item(key = "apps") { Hairline(Modifier.padding(top = 8.dp, bottom = 5.dp)) }
+                for (a in apps) project(OF_APP + a, "begun by $a", null)
                 if (names.isEmpty()) item(key = "none") {
                     Lines { Line(Modifier.step(31.dp)) { Words(if (conn.link == Link.Connected) "No project yet. Give your sessions one, and they stand here by it." else "What there is, ${conn.hubName} knows.", color = p.textDim, lines = 3) } }
                 }
@@ -164,6 +167,9 @@ fun HistoryScreen(model: AgentsModel, snackbar: SnackbarHostState, back: () -> U
     }
 }
 
+/** Before an app's name where projects are by name: no project's begins with it. */
+private const val OF_APP = "\u0000"
+
 /** A session of the past: its title and how long it ran, and where; a live one has its sign. */
 @Composable
 private fun PastRow(s: SessionInfo, title: String, machine: String, cost: Double, continued: Boolean, sign: Sign?, hold: (() -> Unit)?, open: () -> Unit) {
@@ -193,7 +199,7 @@ fun search(model: AgentsModel, openSession: (SessionInfo, String) -> Unit): Deed
         delay(250)
         model.search(query, model.filter.nodeId)
     }
-    return Deed("search", Pane.Search, "Search every session", deep = 1, note = { if (query.isNotEmpty() && !LocalNarrow.current) Words(query, Modifier.widthIn(max = 96.dp), color = paint.textDim) }) { r ->
+    return Deed("search", Pane.Search, "Search every session", deep = 1, sign = "find") { r ->
         val p = paint
         Lines(foot = 13.dp) {
             Line(Modifier.step(29.dp), sign = { GlyphSign("find", p.text) }, end = if (field.text.isEmpty()) null else ({

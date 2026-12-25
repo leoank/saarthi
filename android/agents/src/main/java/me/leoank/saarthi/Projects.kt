@@ -141,8 +141,9 @@ class Projects(private val conn: Connection) {
 
 /** A project's earlier sessions, a page at a time as the hub gives them by its label, so that a
  *  project is whole whatever else is loaded. With an empty [name], those without one, which no hub
- *  can be asked for yet: every session a page at a time, and of those the ones that have none. */
-class ProjectPast(private val model: AgentsModel, val name: String) {
+ *  can be asked for yet: every session a page at a time, and of those the ones that have none. What an app
+ *  began is in none of them: with [app] it is that, by the app's name. */
+class ProjectPast(private val model: AgentsModel, val name: String, private val app: Boolean = false) {
     private val loaded = mutableStateListOf<HistoryItem>()
     var loading by mutableStateOf(false)
         private set
@@ -152,15 +153,15 @@ class ProjectPast(private val model: AgentsModel, val name: String) {
         private set
     /** How many sessions were looked at. */
     val seen: Int get() = loaded.size
-    val items: List<HistoryItem> get() = loaded.filter { model.projects.of(it.session) == name }
+    val items: List<HistoryItem> get() = loaded.filter { model.conn.appOf(it.session).let { of -> if (app) of == name else of.isEmpty() && model.projects.of(it.session) == name } }
 
     fun load(older: Boolean = false) = model.conn.withHub { h ->
         if (loading || older && !more) return@withHub
         loading = true
         try {
             val f = model.filter
-            val labels = f.labels + if (name.isEmpty()) emptyMap() else mapOf(PROJECT to name)
-            val page = h.history(f.nodeId, historyBefore(loaded, older), historyPage(), SessionFilter(model.launchedBy(), labels))
+            val labels = f.labels + if (name.isEmpty() || app) emptyMap() else mapOf(PROJECT to name)
+            val page = h.history(f.nodeId, historyBefore(loaded, older), historyPage(), SessionFilter(if (app) "client:$name" else model.launchedBy(), labels))
             if (!older) loaded.clear()
             loaded.addAll(page)
             model.history.addAll(page.filter { h -> model.history.none { it.session.nodeId == h.session.nodeId && it.session.id == h.session.id } })

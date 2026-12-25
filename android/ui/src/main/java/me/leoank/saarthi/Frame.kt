@@ -48,7 +48,7 @@ private val CORNER = 32.dp
  *  here, 0 the beginning and 1 the end, read only as the border is drawn; null for none. */
 class Whereabouts {
     var at by mutableStateOf<(() -> Float)?>(null)
-    /** The panes whose sides stand on the lower border ([walls]). */
+    /** What stands on the lower border from edge to edge ([stands]). */
     internal val feet = mutableStateMapOf<Any, Foot>()
 }
 

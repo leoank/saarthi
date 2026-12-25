@@ -29,6 +29,10 @@ The wheel at the top is a dial: how much of the five-hour window is used, of the
 used the most. Tap it for all of them. At the end of the list, *earlier sessions* opens
 [History](#history).
 
+What an **app** began, such as [yajna](notebooks.md) teaching a lesson, or runs on a node of its own, is not among them: it is
+folded under *begun by yajna* at the end of the list, and in History under the same words after your projects. When
+such a session asks for something it comes up under *needs you* like any other.
+
 ### Filtering
 
 The line under the name says what the list shows and of how many machines, *all 6 sessions, 3 of 4
@@ -52,10 +56,10 @@ once when a prompt you sent is waiting on it.
 
 ## Starting a session
 
-The *new session* line over the tabs starts Claude Code on a node, headless.
+*new session*, over the tabs, starts Claude Code on a node, headless.
 It can be used when a connected node allows it: the node must run
 with at least one `--spawn-root` (see [A node](../setup/node.md#starting-sessions-from-the-app)).
-Tap the line, or draw it upwards, and a sheet rises from it: write what the session should do and
+Tap it, or draw it upwards, and a sheet rises from it: write what the session should do and
 touch *start it*. It starts on the machine and in the folder shown, those of the last one you started. A drag
 down, a tap beside the sheet or back closes it and keeps what you wrote. In it you choose:
 
@@ -332,7 +336,7 @@ from the hub for good: its conversation goes, and its machine cannot send it bac
 Code's own transcript on that machine stays, so `claude --resume` still works there. A
 running session has to be ended first. Tap a row to read the whole conversation.
 
-*search every session*, over the tabs here and under *more*, searches them all: what you typed, what Claude replied, and
+*search every session*, over the tabs here, searches them all: what you typed, what Claude replied, and
 session titles and folders (not tool output). Every word must match; the last may be the
 start of one, so results come as you type. Sessions come best match first, a match in a
 title counting most and older sessions lower, each with the words around its match. Tap

@@ -100,7 +100,7 @@ fun RowsPreview() = Themes {
 @Preview
 @Composable
 fun NewSessionPreview() = On {
-    val deeds = listOf(Pane.NewSession, Pane.NewProject, Pane.NewShell, Pane.Search).map { Deed(it.name, it, "", note = { On("heron") }) {} }
+    val deeds = listOf(Pane.NewSession, Pane.NewProject, Pane.NewShell, Pane.Search).map { Deed(it.name, it, "") {} }
     for (tab in deeds.indices) Box(Modifier.height(96.dp)) { Area(deeds, tab, Passing(tab), remember { mutableStateOf(null) }) {} }
 }
 

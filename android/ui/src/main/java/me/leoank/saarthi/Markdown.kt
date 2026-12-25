@@ -111,12 +111,9 @@ fun Modifier.wash(color: Color): Modifier {
     return drawBehind { drawRect(color, Offset(from.toPx(), 0f), Size(size.width - (from + until).toPx(), size.height)) }
 }
 
-/** How far in such a ground begins and ends: at the edges, between a pane's sides, or where what it holds
+/** How far in such a ground begins and ends: at the edges, or where what it holds
  *  hangs from a line. */
 val LocalGround = compositionLocalOf { 0.dp to 0.dp }
-
-/** What stands between a pane's sides ([walls]). */
-val WALLED = 9.dp to 9.dp
 
 @Composable
 private fun inline(text: String): AnnotatedString {

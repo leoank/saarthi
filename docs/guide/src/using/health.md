@@ -2,7 +2,8 @@
 
 Every node samples its machine every 30 seconds and the hub keeps the samples. Open a
 machine's page with a tap on it under *machines*, or with *this machine* in a session's
-sheet. Under *load* it has a chart per metric over the last hour, 6 hours or 24 hours, refreshed
+sheet. A node that [lives in an app](../building/embedded-node.md) is no machine: it stands under *apps*, below them, by the
+app's name. Under *load* a machine's page has a chart per metric over the last hour, 6 hours or 24 hours, refreshed
 every minute, the first three at once and the rest behind *and … more*:
 
 - **CPU**, **Memory** and **Disk** (the disk holding your home directory), in percent;

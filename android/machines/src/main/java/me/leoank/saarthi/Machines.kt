@@ -25,7 +25,8 @@ import uniffi.saarthi_core.NodeInfo
 fun MachinesScreen(model: MachinesModel, here: String? = null, open: (NodeInfo) -> Unit, openShell: (Shell) -> Unit, openAccounts: () -> Unit) {
     val conn = model.conn
     val p = paint
-    val nodes = conn.nodes.sortedWith(compareByDescending<NodeInfo> { it.connected }.thenBy { it.name })
+    // A node that lives in an app is the app's, and no machine.
+    val (nodes, apps) = conn.nodes.sortedWith(compareByDescending<NodeInfo> { it.connected }.thenBy { it.name }).partition { it.app.isEmpty() }
     // The shells each machine keeps, listed again as the link and the machines change, and
     // as shells open and close here; the meters every minute while the screen shows.
     LaunchedEffect(conn.link, nodes.count { it.connected }, model.shells.size) { model.loadHeld() }
@@ -47,9 +48,13 @@ fun MachinesScreen(model: MachinesModel, here: String? = null, open: (NodeInfo) 
             Lines { Line(Modifier.step(28.dp)) { Words("No machine yet. Start saarthi node on one with this hub's address and a node token.", color = p.textSoft, lines = 5) } }
         }
         items(nodes, key = { it.id }) { n -> Box(if (n.id == here) Modifier.wash(p.surface) else Modifier) { MachineRow(model, n) { open(n) } } }
+        if (apps.isNotEmpty()) {
+            item(key = "apps") { Headline(Pane.Apps, Modifier.padding(top = 19.dp, bottom = 10.dp), note = "${apps.count { it.connected }}/${apps.size}") }
+            items(apps, key = { it.id }) { n -> Box(if (n.id == here) Modifier.wash(p.surface) else Modifier) { AppRow(model, n) { open(n) } } }
+        }
         // A shell this phone has open on a machine that no longer lists it: it ended, or its
         // machine went away; kept here until closed.
-        val orphans = model.shells.filter { sh -> nodes.none { it.id == sh.nodeId && it.connected } || sh.ended != null }
+        val orphans = model.shells.filter { sh -> conn.nodes.none { it.id == sh.nodeId && it.connected } || sh.ended != null }
         if (orphans.isNotEmpty()) {
             item(key = "orphans") { Headline(Pane.Shells, Modifier.padding(top = 19.dp), note = "closed") }
             items(orphans, key = { "o${it.id}" }) { sh ->
@@ -99,6 +104,14 @@ private fun MachineRow(model: MachinesModel, n: NodeInfo, open: () -> Unit) {
         // Its middle between the first two lines.
         Seal(n.name, 40.dp, Modifier.align(Alignment.TopStart).padding(start = Guide.Broad - 20.dp, top = 13.dp), off = !n.connected)
     }
+}
+
+/** An app that has a node of its own: its name, what runs there, and what the node is called. */
+@Composable
+private fun AppRow(model: MachinesModel, n: NodeInfo, open: () -> Unit) = Lines(Modifier.press(onClick = open), foot = 13.dp, hang = true) {
+    val p = paint
+    Line(Modifier.step(25.dp), sign = { GlyphSign("tool", if (n.connected) p.textSoft else p.textDim) }, end = { if (!n.connected) Words("off, last seen ${shortAge(n.lastSeenMs)} ago", color = p.textDim) }) { Words(n.appName, color = if (n.connected) p.text else p.textSoft, strong = true) }
+    Line(Modifier.step(20.dp), end = { Words(sessionsOn(model.conn, n), color = p.textDim) }) { Words(n.name, color = p.textDim) }
 }
 
 /** From here on a disk, or a limit, is said in pink. */

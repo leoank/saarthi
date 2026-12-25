@@ -84,14 +84,14 @@ fun newSession(model: AgentsModel, spawned: (nodeId: String, sessionId: String) 
         NewSessionChoice(model, node.id, folder ?: model.spawnDirs(node).first(), model.draft("", ""))
     }
     val c = begun
-    if (c == null || spawnable.isEmpty()) return Deed("session", Pane.NewSession, "", enabled = false, note = { Words("no machine", color = paint.textDim) }) {}
+    if (c == null || spawnable.isEmpty()) return Deed("session", Pane.NewSession, "", enabled = false, why = "no machine") {}
     // The prompt is this person's draft, on the hub too (item 7).
     LaunchedEffect(c.prompt.text) { model.setDraft("", "", c.prompt.text) }
     val remote = conn.drafts["/"]
     LaunchedEffect(remote) {
         if (remote != null && model.draftReplaces("", "", remote.text, c.prompt.text)) c.prompt = TextFieldValue(remote.text, TextRange(remote.text.length))
     }
-    return Deed("session", Pane.NewSession, "Begin a session", note = { On(conn.node(c.nodeId)?.name.orEmpty()) }) { r ->
+    return Deed("session", Pane.NewSession, "Begin a session") { r ->
         LaunchedEffect(Unit) { model.loadDraft("", "") }
         NewSessionForm(c, spawnable, r.focus) {
             conn.prefs.edit().putString("last_node", c.nodeId).putString("last_folder", c.cwd).apply()
@@ -137,7 +137,7 @@ fun ColumnScope.NewSessionForm(c: NewSessionChoice, nodes: List<NodeInfo>, focus
         Pick("folder", "folder", short(c.cwd).let { if (it.length <= 20) it else "…/" + it.trimEnd('/').substringAfterLast('/') }) { choosing = Choosing.Folder }
         Pick("project", "project", c.projectOr(forkOf).ifEmpty { "none yet" }) { choosing = Choosing.Project }
         if (conn.claudeTokens.isNotEmpty()) Pick("account", "account", account.ifEmpty { "own login" }, seal = account.ifEmpty { null }, kind = SealKind.Account) { choosing = Choosing.Account }
-        if (node.profiles.isNotEmpty() && forkOf == null) Pick("prompt", "runs as", profile?.name ?: "this node's user") { choosing = Choosing.Profile }
+        if (node.profiles.isNotEmpty() && forkOf == null) Pick("account", "runs as", profile?.name ?: "this node's user") { choosing = Choosing.Profile }
         if (c.mode == "bypassPermissions") Lines(hang = true) { Line(Modifier.step(24.dp)) { Words("Every tool runs without asking.", color = p.bad, lines = 2) } }
         if (profile?.sandboxed == true) Lines(hang = true) { Line(Modifier.step(24.dp)) { Words("In the ${profile.name} sandbox it cannot ask questions.", color = p.textDim, lines = 2) } }
         if (forkOf != null) Lines(hang = true) { Line(Modifier.step(24.dp)) { Words("The conversation comes with it, its paths moved there. Say what else differs.", color = p.textDim, lines = 3) } }
@@ -150,7 +150,8 @@ fun ColumnScope.NewSessionForm(c: NewSessionChoice, nodes: List<NodeInfo>, focus
     CompositionLocalProvider(LocalFoot provides Modifier) {
         val llm = llms.firstOrNull { it.value == c.llm }
         Controls(
-            if (forkOf == null) mode else "", { choosing = Choosing.Mode }, c.mode.isNotEmpty(),
+            // A fork goes on as its session ran.
+            if (forkOf == null) mode else modeOf(forkOf).ifEmpty { "as it ran" }, if (forkOf == null) ({ choosing = Choosing.Mode }) else null, c.mode.isNotEmpty(),
             if (c.llm.isEmpty()) null else ModelInUse(llm?.label?.removeSuffix(LATEST) ?: c.llm, ""), { choosing = Choosing.Model }, c.llm.isNotEmpty(),
         )
     }
