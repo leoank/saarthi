@@ -21,6 +21,9 @@ pub(crate) struct Unacked {
     len: u64,
     /// The file is full: lines are left out from here on.
     full: bool,
+    /// The number up to which the hub acknowledged everything. The file begins with it, as one that holds
+    /// nothing: what is in it follows on that, and a hub that has less lacks something in between.
+    pub(crate) acked: u64,
 }
 
 impl Unacked {
@@ -44,7 +47,10 @@ impl Unacked {
         }
         let open = std::fs::OpenOptions::new().create(true).append(true).open(path);
         let file = open.map_err(|e| tracing::warn!(file = %path.display(), error = %e, "a restart would lose what the hub has not acknowledged"));
-        let mut this = Self { file: file.ok(), len: whole as u64, full: false };
+        let mut this = Self { file: file.ok(), len: whole as u64, full: false, acked: 0 };
+        if out.first().is_some_and(|a: &Arrival| a.event.is_none() && a.record.is_none()) {
+            this.acked = out.remove(0).seq;
+        }
         this.cut();
         (this, out)
     }
@@ -95,6 +101,14 @@ impl Unacked {
     }
 
     fn write(&mut self, bytes: &[u8]) {
+        if self.len == 0 && self.acked > 0 {
+            let from = Arrival { seq: self.acked, ..Default::default() }.encode_length_delimited_to_vec();
+            return self.append(&[&from, bytes].concat());
+        }
+        self.append(bytes);
+    }
+
+    fn append(&mut self, bytes: &[u8]) {
         let Some(f) = &mut self.file else { return };
         match f.write_all(bytes) {
             Ok(()) => self.len += bytes.len() as u64,
@@ -135,6 +149,11 @@ mod tests {
         assert_eq!(before, two);
         kept.clear();
         assert!(Unacked::open(path.as_ref()).1.is_empty());
+        // What is kept after others were acknowledged says up to where.
+        kept.acked = 2;
+        kept.add(&two[1], two[1..].iter());
+        let (kept, before) = Unacked::open(path.as_ref());
+        assert_eq!((kept.acked, before.as_slice()), (2, &two[1..]));
     }
 
     #[test]

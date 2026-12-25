@@ -99,6 +99,7 @@ pub async fn run(cfg: Config, mut rx: mpsc::Receiver<NodeMessage>, parts: Parts)
     // Those of a transcript are read as they fit, so that what is full leaves none of them out.
     parts.sessions.outbox().lines_at_most(LINES_MOST.min(cfg.buffer_cap / 2), BYTES_MOST);
     let (log, unacked) = Unacked::open(cfg.unacked.as_ref());
+    parts.sessions.outbox().had_acked(log.acked);
     // What this run numbers goes above what an earlier one did, whatever the clock says.
     let earlier = unacked.iter().map(|a| a.seq).max().unwrap_or(0).max(parts.sessions.outbox().acked_seq());
     // Without a number is what still waits for its session's lines to be sent again.
@@ -250,7 +251,8 @@ impl Buffer {
 
     /// The transcripts are read again from their start: their lines go, as the hub would have the last before
     /// those it lacks, and what is in no transcript waits for them.
-    fn read_again(&mut self) {
+    fn read_again(&mut self, last_seq: u64) {
+        self.log.acked = last_seq;
         let held: Vec<Arrival> =
             self.events.drain(..).filter(|a| !unacked::again(a)).map(|a| Arrival { seq: 0, ..a }).collect();
         self.outbox.hold(held.iter().cloned());
@@ -259,6 +261,7 @@ impl Buffer {
     }
 
     fn ack(&mut self, seq: u64) {
+        self.log.acked = self.log.acked.max(seq);
         while self.events.front().is_some_and(|e| e.seq <= seq) {
             self.events.pop_front();
         }
@@ -434,7 +437,7 @@ async fn stream(
                 urgent.push_back(msg);
             }
         }
-        buffer.read_again();
+        buffer.read_again(registered.last_seq);
         parts.sessions.read_on().await;
     }
     outbox.acked(registered.last_seq);

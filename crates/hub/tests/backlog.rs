@@ -433,6 +433,33 @@ async fn a_hub_put_back_to_an_earlier_day_is_sent_what_it_lost() {
     }
 }
 
+/// The marks are saved now and then, and what waits for the hub is forgotten as it is acknowledged. A node
+/// that is killed between the two, and then meets a hub of a moment between, sends what that lacks first.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_node_killed_before_it_saved_its_marks_sends_in_order_to_a_hub_put_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("hub.db");
+    let (hub, addr) = HubProc::start(&db_path, "127.0.0.1:0");
+    let (outbox, sessions, task) = node(&addr, dir.path(), 1000, true);
+    sessions.apply_hook(&transcript(dir.path(), "s1", 0..3)).await;
+    all_acked(&outbox, &transcript(dir.path(), "s1", 0..0)).await;
+    let kept = tempfile::tempdir().unwrap();
+    db_files(dir.path()).iter().for_each(|f| {
+        std::fs::copy(f, kept.path().join(f.file_name().unwrap())).unwrap();
+    });
+    all_acked(&outbox, &transcript(dir.path(), "s1", 3..6)).await;
+    hub.stop();
+    let hook = transcript(dir.path(), "s1", 6..8);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    task.abort();
+    put_back(dir.path(), kept.path());
+    let (_outbox, sessions, _task) = node(&addr, dir.path(), 1000, true);
+    sessions.apply_hook(&hook).await;
+    let (hub, _) = HubProc::start(&db_path, &addr);
+    whole(&Db::open(&db_path).await.unwrap(), "s1", 8).await;
+    hub.stop();
+}
+
 /// After a while back on 0.29, a hub that has all of that time's numbers and nothing of the time before it is
 /// sent that: the node of 0.29 left marks of its own, which say that the hub has it.
 #[tokio::test(flavor = "multi_thread")]

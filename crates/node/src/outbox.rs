@@ -262,6 +262,13 @@ impl Outbox {
         }
     }
 
+    /// The hub had acknowledged everything up to `seq` to an earlier run, which may not have come to say so in
+    /// the marks.
+    pub fn had_acked(&self, seq: u64) {
+        let mut m = self.marks.lock().unwrap();
+        m.acked_seq = m.acked_seq.max(seq);
+    }
+
     /// Whether the hub, which has this node's events up to `last_seq`, has less than it once acknowledged:
     /// its database is a new one, or an earlier one put back.
     pub fn is_behind(&self, last_seq: u64) -> bool {

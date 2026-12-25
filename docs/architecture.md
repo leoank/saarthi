@@ -251,7 +251,8 @@ took and in which mode, which go on the call's item.
   that number is for acks alone and no client sees it. A record is
   known by its kind and id. The node keeps how far the hub has acked each file
   (`transcripts.json`) and after a restart sends only the lines past it (ADR-0090,
-  [[EXP-20261216-jbnhg2]]); and what is not acked, for a restart to send, in `unacked`, at most 64 MB,
+  [[EXP-20261216-jbnhg2]]); and what is not acked, for a restart to send, in `unacked`, which begins with the last number acked
+  before it, at most 64 MB,
   from which lines are left out first as they can be read again. A transcript is read no more than
   20,000 lines and 64 MB ahead of the acks, so a hub that is away for long costs none of them, and
   little memory.
