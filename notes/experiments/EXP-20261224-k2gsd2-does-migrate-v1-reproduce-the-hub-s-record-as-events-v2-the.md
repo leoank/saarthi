@@ -72,6 +72,7 @@ Listed from each run's `asks:` and `found:`; metric runs also land in
 results.tsv. Notes on the runs as a whole go here.
 
 [[RUN-20261224-mdwc2c]]: the migration and the comparisons. [[RUN-20261224-mdx0xh]]: the hooks' bodies and the health. All on ghost001, on the owner's copy.
+[[RUN-20261224-t53h63]]: the same with the hub's own `migrate-v1` and store, once they were built.
 
 ## Conclusion
 Written when status becomes `concluded`; an agent's draft waits for a human to approve it.
@@ -113,3 +114,9 @@ taken back with the end of a later turn. No end the hub holds is lost. Whether t
 Not covered: the order of facts from two nodes; `answer_accounts` against requests; the search index beyond its size (18,126
 lines by the facts, 18,959 today); a reader of v2 in the real clients. The helpers of `facts.rs` are `conversation.rs`'s own, copied, so
 the comparison tests the facts' shape and the migration, not that parsing.
+
+**2026-12-25, with the hub's own `migrate-v1`** (agent:claude, draft; [[RUN-20261224-t53h63]]). It holds: items, usage and requests are the
+same for every session, 159 prompts get another turn's end than today and in each the lines say why, 150 s cold, 0.64 times the size. What
+was not covered above is: the search index lacks lines that are nobody's words, and the 12 turns whose tokens differ by every count
+closed while a restarted node had begun its totals again. Point 4 went further than was said: a thinned session must keep its answers too
+where a fork still has their lines.

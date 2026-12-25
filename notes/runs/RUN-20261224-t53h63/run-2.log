@@ -1,0 +1,91 @@
+180 sessions thinned, 70698 events dropped
+         7  tables the old file lacks
+      2900  turns
+    209205  lines
+     34593  reports of usage, which the lines add up to
+       618  other reports of the node's
+       222  requests
+    251897  events
+       306  sessions
+     60437  hooks whose body the lines have or nothing reads
+      6902  hooks kept whole
+       292  files before an edit, which no line has
+        15  forks that now read their first lines from their parent
+       228  lines of those, stored once now
+      8912  answers counted of lines that are gone, carried over
+        77  sessions whose token totals are the node's last word, their lines gone
+       589  prompts counted of lines that are gone, carried over
+       306  titles and directories to search
+   2073666  health samples, those of the last seven days
+== counts
+  Stops, old: 2231
+  forks that inherit: 15
+  items a fork shows now and did not: 0
+  items, new: 92365
+  items, old: 92365
+  lines searched, new: 14335
+  lines searched, old: 15021
+  messages counted, new: 41647
+  messages counted, old: 41647
+  prompts asked after: 2774
+  prompts counted as asked, new: 2994
+  prompts counted, old: 3123
+  prompts of other sessions, new: 67
+  replies after a turn's end and before the next turn: 0
+  requests: 222
+  sessions: 306
+  sessions in History, new: 194
+  sessions in History, old: 194
+  turn lines: 2469
+  turn lines with other words: 16
+  turns finished, new: 2687
+  turns whose tokens are compared: 2022
+== differ, of 306 sessions
+  History's first prompt: 1
+  History's list: 0
+  History's tokens: 3
+  Stops and their replies, in order: 0
+  items: 0
+  items as a client of today is shown them: 0
+  items as a client of today is shown them: a fork that lost one: 0
+  items: a fork that lost one: 0
+  requests, and how each closed: 0
+  rows of activity: 0
+  rows of answer_accounts: 0
+  rows of calls: 0
+  rows of nodes: 0
+  rows of session_accounts: 0
+  rows of usage_alerts: 0
+  the last reply: 1
+  turn ends: 38
+  turn lines, their number and text: 2
+  usage counted: 0
+== the differences, by kind
+  a first prompt: none before, another now: 1
+  a last reply: a subagent's before: 1
+  a prompt counted now: <bash-input>: 5
+  a prompt counted now: <command-message>: 4
+  a prompt counted now: another session's message: 67
+  a prompt no longer counted: a compaction's summary: 123
+  a prompt no longer counted: a fork's copy: 15
+  a prompt's turn: ended before, error now: 40
+  a prompt's turn: ended before, interrupted now: 10
+  a prompt's turn: ended before, stopped now: 1
+  a prompt's turn: stopped before, error now: 43
+  a prompt's turn: stopped before, interrupted now: 40
+  a session's tokens, a fork's: +8 messages, +5247 output: 1
+  a session's tokens: +0 messages, +149181 output: 1
+  a session's tokens: +0 messages, +4431 output: 1
+  a turn's tokens: fewer messages now (-154 messages); the running gap after it is 0 messages: 2
+  a turn's tokens: fewer messages now (-990 messages); the running gap after it is 0 messages: 1
+  a turn's tokens: more messages now (+154 messages); the running gap after it is 154 messages: 2
+  a turn's tokens: more messages now (+990 messages); the running gap after it is 990 messages: 1
+  a turn's tokens: the same messages, other output (+0 messages); the running gap after it is 0 messages: 10
+  searched before and not now: <bash-stdout>: 5
+  searched before and not now: <command-name>: 59
+  searched before and not now: <local-command-stdout>: 53
+  searched before and not now: <task-notification>: 570
+  searched before and not now: the interrupt's marker: 37
+  searched now and not before: a line marked for the model alone: 67
+bcd5914f292a0d9d
+exit 0
