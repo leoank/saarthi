@@ -23,6 +23,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.floor
@@ -54,7 +55,7 @@ internal fun leaves(width: Dp): Int {
  *  head and foot, a border of leaves on each line with a tile and a short turn at its ends.
  *  The borders stay and the page moves between them. The head's line is at 40, or lower where
  *  the system's bar needs more. The foot steps aside while the keyboard is up. [lit] is the tab
- *  whose leaf is lit, and [foot] what stands over the lower border. */
+ *  whose leaf is lit in a garland, and [foot] what stands over the lower border. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun Frame(lit: Int?, place: Whereabouts = LocalWhereabouts.current, foot: (@Composable () -> Unit)? = null, content: @Composable () -> Unit) {
@@ -76,7 +77,7 @@ fun Frame(lit: Int?, place: Whereabouts = LocalWhereabouts.current, foot: (@Comp
                     drawRect(p.ground, Offset(0f, top.toPx()), Size(size.width, foots - top.toPx()))
                     drawContent()
                     border(s, p, top.toPx(), n, place.at?.let { (it().coerceIn(0f, 1f) * (n - 1)).roundToInt() }, down = true)
-                    if (!typing) border(s, p, foots, n, lit?.let { n / 4 * it + n / 8 }, down = false)
+                    if (!typing) border(s, p, foots, n, lit?.let { n / 4 * it + n / 8 }, down = false, garland = true)
                 }
             }
             .padding(top = top + HALF, bottom = if (typing) 0.dp else bottom + HALF),
@@ -88,15 +89,21 @@ fun Frame(lit: Int?, place: Whereabouts = LocalWhereabouts.current, foot: (@Comp
 
 /** One border on the line [y]: leaves head to tail with a dot at each joint, in the theme's
  *  seven colours; the tiles; and the corners, which turn inward for two leaves and end. */
-internal fun DrawScope.border(s: Shapes, p: Palette, y: Float, n: Int, lit: Int?, down: Boolean) {
+internal fun DrawScope.border(s: Shapes, p: Palette, y: Float, n: Int, lit: Int?, down: Boolean, garland: Boolean = false) {
     val one = 1.dp.toPx()
     val left = ENDS.toPx()
     val pitch = (size.width - 2 * left) / n
-    for (i in 0 until n) if (i != lit) leaf(s, Offset(left + pitch * (i + 0.5f), y), 9.4f * one, p.leaves[i % 7], rib = p.ground)
-    for (i in 0..n) if (lit == null || (i != lit && i != lit + 1)) {
+    // How near a leaf is to the lit one, 1 beside it to 3; with [garland] those come up in cream.
+    fun near(i: Int) = if (garland && lit != null) kotlin.math.abs(i - lit) else n
+    for (i in 0 until n) if (i != lit) {
+        val d = near(i)
+        val color = if (d < 4) lerp(p.leaves[i % 7], p.textSoft, 1.2f - 0.3f * d) else p.leaves[i % 7]
+        leaf(s, Offset(left + pitch * (i + 0.5f), y), (if (d < 4) 13.6f - 1.2f * d else 9.4f) * one, color, rib = p.ground)
+    }
+    for (i in 0..n) if (lit == null || (i != lit && i != lit + 1 && near(i) >= 4 && near(i - 1) >= 4)) {
         drawCircle(p.leaves[0], 0.9f * one, Offset((left + pitch * i).coerceIn(left + 0.9f * one, size.width - left - 0.9f * one), y))
     }
-    if (lit != null) leaf(s, Offset(left + pitch * (lit + 0.5f), y), 14 * one, p.place, edge = p.placeEdge, veins = p.placeVein)
+    if (lit != null) leaf(s, Offset(left + pitch * (lit + 0.5f), y), (if (garland) 15 else 14) * one, p.place, edge = p.placeEdge, veins = p.placeVein)
     for (x in listOf(8 * one, size.width - 8 * one)) {
         drawRect(p.ground, Offset(x - 5.5f * one, y - 5.5f * one), Size(11 * one, 11 * one))
         drawRect(p.ruleStrong, Offset(x - 5.5f * one, y - 5.5f * one), Size(11 * one, 11 * one), style = Stroke(one))

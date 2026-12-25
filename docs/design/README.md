@@ -266,7 +266,8 @@ borders too.)
 **The lit leaf** is one leaf of the border, larger (14 px) and in crimson, at your place: in the
 phone's lower border under the current tab (leaf 4, 13, 22 or 31, counted from 0), in a session's
 upper border at the place in the conversation (0 the beginning, 35 the end), in the hub's left
-border beside the current page. There is never more than one.
+border beside the current page. There is never more than one. Where a leaf marks a chosen line, its tip is towards
+the line: at the right end it points to the left.
 
 **The niche** is a cusped arch with halftone light in it and the full leaf inside, 56 by 36. It
 appears **only where Claude asks**, once. It was tried on every row that waits, and repeated it is
@@ -355,7 +356,10 @@ and what thinks; a drag down, a tap beside it or back closes it and keeps what w
 not a button because beginning a session is saying something, and it is no tab because it is no
 place.
 
-**Tabs**: agents, yajna, machines, more. Words, no icons; the lit leaf in the border says which.
+**Tabs**: agents, yajna, machines, more. Words, no icons. Under the chosen one the border comes up in a
+**garland**: the crimson leaf at 15 and three leaves at each side of it at 12.4, 11.2 and 10, from
+`text-soft` back to their own colour. (A pick; `nix run .#design -- tabs` draws it beside two others,
+and the owner has yet to choose.)
 
 **When nobody waits and nobody works**: विश्राम, all quiet, and the plan of a Nalanda monastery, its
 cells empty round a court. "Nobody is waiting for you."
