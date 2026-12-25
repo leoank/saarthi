@@ -60,6 +60,6 @@ def look(name, denied):
 
 
 today = look("today", deny)
-fixed = look("denied", [*deny, f"{ROOT}/holder", f"{other}/tmp"])
+fixed = look("denied", [*deny, holder, f"{other}/tmp"])
 result(today={k: v["code"] for k, v in today.items()}, denied={k: v["code"] for k, v in fixed.items()},
        key_taken_today=today["the holder: a program"]["said"] == "the owner's key")
