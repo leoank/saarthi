@@ -178,6 +178,8 @@ pub(crate) struct Batch<'a> {
     /// of a second reading, nobody is told.
     hears_ms: Option<i64>,
     news: bool,
+    /// Who puts the request that comes, and until when it stays, when an app does and no agent.
+    asker: Option<(&'a str, i64)>,
     /// By id; `None` for one deleted.
     open: HashMap<String, Option<Open>>,
 }
@@ -186,6 +188,15 @@ impl Db {
     /// Stores what a node sent, in its order and in one transaction, and gives back what is new. Once
     /// this returns the node may be told that the hub has all of it.
     pub async fn ingest(&self, node_id: &str, arrivals: Vec<Arrival>) -> Result<Vec<Stored>> {
+        self.ingest_of(node_id, arrivals, None).await
+    }
+
+    async fn ingest_of(
+        &self,
+        node_id: &str,
+        arrivals: Vec<Arrival>,
+        asker: Option<(&str, i64)>,
+    ) -> Result<Vec<Stored>> {
         // Not deferred: a read that turns into a write fails at once where another wrote in between.
         let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
         let had: i64 = sqlx::query_scalar("SELECT last_seq FROM nodes WHERE id = ?1")
@@ -195,7 +206,7 @@ impl Db {
             .unwrap_or(0);
         let mut last = had as u64;
         let mut batch = Batch::new(&mut tx, node_id);
-        (batch.hears_ms, batch.news) = (self.hears_since(node_id), true);
+        (batch.hears_ms, batch.news, batch.asker) = (self.hears_since(node_id), true, asker);
         let mut out = Vec::new();
         for a in arrivals {
             if a.link_seq > 0 {
@@ -636,6 +647,20 @@ impl Db {
         self.ingest(node_id, vec![Arrival { event, ..Default::default() }]).await
     }
 
+    /// Stores a request that an app puts, with who it is and until when it stays: whoever sees it can answer it.
+    pub async fn asked_by(
+        &self,
+        node_id: &str,
+        id: &str,
+        now_ms: i64,
+        r: Request,
+        by: (&str, i64),
+    ) -> Result<Vec<Stored>> {
+        let facts = vec![Fact { body: Some(Body::Request(r)) }];
+        let event = Event { session: id.into(), time_ms: now_ms, facts, ..Default::default() };
+        self.ingest_of(node_id, vec![Arrival { event, ..Default::default() }], Some(by)).await
+    }
+
     /// A prompt that was sent to a session which takes it as another session's message: when it
     /// arrives it is what the person asked.
     pub async fn note_sent(&self, id: &str, text: &str, photos: bool, now_ms: i64) -> Result<i64> {
@@ -751,7 +776,7 @@ pub(crate) fn opening(text: &str, chars: usize) -> String {
 
 impl<'a> Batch<'a> {
     pub(crate) fn new(c: &'a mut SqliteConnection, node_id: &'a str) -> Self {
-        Self { c, node_id, hears_ms: None, news: false, open: HashMap::new() }
+        Self { c, node_id, hears_ms: None, news: false, asker: None, open: HashMap::new() }
     }
 
     /// A session changed by who opened it, to be written with the rest.
@@ -1020,9 +1045,10 @@ impl<'a> Batch<'a> {
     }
 
     async fn request(&mut self, s: &Open, r: &Request, time_ms: i64) -> Result<bool> {
+        let (asked_by, closes_ms) = self.asker.unwrap_or_default();
         let done = sqlx::query(
-            "INSERT INTO requests (id, node_id, session_id, kind, tool, input, created_ms)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) ON CONFLICT DO NOTHING",
+            "INSERT INTO requests (id, node_id, session_id, kind, tool, input, created_ms, asked_by, closes_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) ON CONFLICT DO NOTHING",
         )
         .bind(&r.id)
         .bind(self.node_id)
@@ -1031,6 +1057,8 @@ impl<'a> Batch<'a> {
         .bind(&r.tool)
         .bind(&r.input_json)
         .bind(time_ms)
+        .bind(asked_by)
+        .bind(closes_ms)
         .execute(&mut *self.c)
         .await?;
         Ok(done.rows_affected() == 1)

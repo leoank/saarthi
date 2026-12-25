@@ -156,14 +156,13 @@ impl Hub {
                 "{MOST} questions are open on the session: wait for an answer, or withdraw one"
             )));
         }
-        let said = vec![v2::Fact { body: Some(Body::Request(request)) }];
-        let stored = self.db.said(node, session, now, said).await.map_err(internal)?;
+        let (asked_by, closes_ms) = (format!("client:{client}"), now + open.as_millis() as i64);
+        let by = (asked_by.as_str(), closes_ms);
+        let stored = self.db.asked_by(node, session, now, request, by).await.map_err(internal)?;
         // Two calls at once: the other has put it.
         if stored.is_empty() {
             return Ok(());
         }
-        let asked_by = format!("client:{client}");
-        self.db.note_asker(id, &asked_by, now + open.as_millis() as i64).await.map_err(internal)?;
         drop(putting);
         for s in stored {
             tell(self, s).await.map_err(internal)?;
@@ -272,16 +271,6 @@ fn harness_question(h: &dyn saarthi_harness::Harness) -> String {
 }
 
 impl Db {
-    async fn note_asker(&self, id: &str, asked_by: &str, closes_ms: i64) -> anyhow::Result<()> {
-        sqlx::query("UPDATE requests SET asked_by = ?2, closes_ms = ?3 WHERE id = ?1")
-            .bind(id)
-            .bind(asked_by)
-            .bind(closes_ms)
-            .execute(&self.pool)
-            .await?;
-        Ok(())
-    }
-
     /// How many questions of apps are open on a session beside this one.
     async fn asked_on(&self, session: &str, but: &str) -> anyhow::Result<i64> {
         Ok(sqlx::query_scalar(
