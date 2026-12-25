@@ -51,7 +51,11 @@ fn at_once(cmd: &Command) -> bool {
 /// Whether a command makes something that a second one would make again. Its answer is remembered.
 fn makes(cmd: &Command) -> bool {
     use command::Action::*;
-    matches!(cmd.action, Some(Spawn(_) | Resume(_) | Fork(_) | Prompt(_)))
+    match &cmd.action {
+        Some(Spawn(_) | Resume(_) | Fork(_) | Prompt(_)) => true,
+        Some(Interrupt(i)) => i.then_prompt.is_some(),
+        _ => false,
+    }
 }
 
 /// How long an answer is remembered: as long as the hub keeps what a client asked for by an id of its own.
@@ -76,6 +80,13 @@ impl Known {
 
 /// The commands that make something, by their ids, with when each came.
 type Asked = Arc<Mutex<HashMap<String, (Instant, Known)>>>;
+
+/// Remembers what one of them came to.
+fn learn(asked: &Asked, result: &CommandResult) {
+    if let Some((_, known)) = asked.lock().expect("not poisoned").get_mut(&result.command_id) {
+        *known = Known::of(result);
+    }
+}
 
 /// Commands under way and waiting; dropped, it stops them.
 pub(crate) struct Commands {
@@ -130,6 +141,7 @@ impl Commands {
         if at_once(&cmd) && !starting {
             self.tasks.spawn(async move {
                 let result = in_time(&cmd, came, &parts, holder.as_deref()).await;
+                learn(&asked, &result);
                 parts.sessions.command_result(result).await;
             });
             return;
@@ -144,9 +156,7 @@ impl Commands {
             let mut next = Some((cmd, came));
             while let Some((cmd, came)) = next {
                 let result = in_time(&cmd, came, &parts, holder.as_deref()).await;
-                if let Some((_, known)) = asked.lock().expect("not poisoned").get_mut(&cmd.id) {
-                    *known = Known::of(&result);
-                }
+                learn(&asked, &result);
                 parts.sessions.command_result(result).await;
                 let mut lines = lines.lock().expect("not poisoned");
                 let line = lines.get_mut(&session).expect("there while a command is under way");

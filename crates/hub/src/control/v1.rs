@@ -309,7 +309,7 @@ impl ControlService for Hub {
     async fn interrupt(&self, request: Request<InterruptRequest>) -> Result<Response<CommandResponse>, Status> {
         let client = self.client(&request)?;
         let r = request.into_inner();
-        self.interrupt_session(&client, &r.node_id, &r.session_id, r.then_prompt).await.map(response)
+        self.interrupt_session(&client, &r.node_id, &r.session_id, &Attempt::new(), r.then_prompt).await.map(response)
     }
 
     async fn delete_session(

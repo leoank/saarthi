@@ -523,12 +523,9 @@ impl Hub {
             bounds: Some(held.bounds.clone()),
             extras: beside.extras,
         });
-        let result = match self.ask_by(by, &r.to_node_id, &id, action, CARRY_TIMEOUT).await {
-            // It may have been made all the same, and is told of when its node is back.
-            Err(e) if e.code() == tonic::Code::DeadlineExceeded => return Err(e),
-            done => done,
-        };
-        if !result.as_ref().is_ok_and(|r| r.ok) {
+        let result = self.ask_by(by, &r.to_node_id, &id, action, CARRY_TIMEOUT).await;
+        // One that may have been made all the same is told of when its node is back.
+        if !by.may_be_done() {
             self.db.undo_fork(&id).await.map_err(internal)?;
         }
         let result = result?;

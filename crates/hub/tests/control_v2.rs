@@ -1046,3 +1046,58 @@ async fn a_stream_ends_with_the_right_to_it() {
     refused(over(&mut command).await, "Exec");
     m.hub.unwrap().stop();
 }
+
+/// A hub that died before it kept what came of a call: its record knows that it was asked for, and no more.
+async fn forget_the_answers(m: &Machine) {
+    let pool = sqlx::SqlitePool::connect(&m.at("hub.db")).await.unwrap();
+    sqlx::query("UPDATE asked SET answer = NULL").execute(&pool).await.unwrap();
+    pool.close().await;
+}
+
+/// What may have been done is not done again for its node being away, or its session over, when it is asked for.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_may_have_been_done_is_not_done_again_while_nobody_can_say() {
+    let mut m = Machine::start().await;
+    let mut c = m.sessions().await;
+    let start = StartRequest { request_id: "r".into(), ..m.asked("write the tests") };
+    let id = c.start(req(start.clone())).await.unwrap().into_inner().session;
+    until(&mut c, &id, |s| s.last_turn.is_some()).await;
+    let unsure = |e: tonic::Status| assert!(matches!(why(&e), Some(Why::Unsure(_))), "{e:?}");
+
+    // A hub is back before its nodes are.
+    m.hub.take().unwrap().stop();
+    forget_the_answers(&m).await;
+    let (hub, _) = HubProc::start(Path::new(&m.at("hub.db")), &m.addr);
+    m.hub = Some(hub);
+    let mut c = m.sessions().await;
+    if let Err(e) = c.start(req(start.clone())).await {
+        unsure(e);
+    }
+    connected(&mut NodesClient::new(channel(&m.addr).await)).await;
+    assert_eq!(c.start(req(start)).await.unwrap().into_inner().session, id);
+    assert_eq!(m.log().matches("started ").count(), 1);
+
+    // A prompt whose session is over since.
+    for (request_id, when) in [("p", When::Unspecified), ("i", When::Interrupt)] {
+        until(&mut c, &id, |s| s.state() == State::Idle).await;
+        let text = format!("deploy {request_id}");
+        let send = SendRequest {
+            request_id: request_id.into(),
+            session: id.clone(),
+            text: text.clone(),
+            when: when.into(),
+            ..Default::default()
+        };
+        c.send(req(send.clone())).await.unwrap();
+        until(&mut c, &id, |s| s.last_reply == format!("did: {text}") && s.state() == State::Idle).await;
+        forget_the_answers(&m).await;
+        c.kill(req(KillRequest { session: id.clone() })).await.unwrap();
+        until(&mut c, &id, |s| s.state() == State::Ended).await;
+        unsure(c.send(req(send.clone())).await.unwrap_err());
+        c.resume(req(ResumeRequest { session: id.clone(), ..Default::default() })).await.unwrap();
+        c.send(req(send)).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert_eq!(m.log().matches(&text).count(), 1, "{text}");
+    }
+    m.hub.unwrap().stop();
+}

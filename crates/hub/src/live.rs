@@ -37,6 +37,10 @@ fn away(why: &str) -> Status {
     fail(why, Why::Away(Away::default()))
 }
 
+fn unsure(why: &str) -> Status {
+    fail(why, Why::Unsure(Unsure {}))
+}
+
 pub type ToNode = mpsc::Sender<Result<HubMessage, Status>>;
 
 /// What comes up a tunnel for the client.
@@ -263,12 +267,13 @@ impl Live {
         loop {
             let look = until.min(Instant::now() + COMMAND_TIMEOUT);
             match tokio::time::timeout_at(look, &mut result).await {
-                Ok(result) => return result.map_err(|_| away("the node went away")),
+                Ok(result) => {
+                    return result.map_err(|_| unsure("the node went away; it may have been done all the same"));
+                }
                 Err(_) if look < until && self.nodes.lock().await.contains_key(node_id) => {}
                 Err(_) => {
-                    return Err(fail(
+                    return Err(unsure(
                         "the node did not answer in time; it may have been done all the same, so look before you ask again",
-                        Why::Unsure(Unsure {}),
                     ));
                 }
             }

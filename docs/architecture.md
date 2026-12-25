@@ -623,7 +623,8 @@ A start, a resume and a prompt that a client asked for under an id of its own (`
 (`control/once.rs`): the call goes on when its client hangs up or the 18 s are over that it is waited for, and
 asked again within the day by the same id it is waited for again, or answered as it was (`asked`); a refusal is told
 once and not kept, as nothing was done. After a restart
-of the hub its node is asked by the same command, which knows whether it has done it. In v2 a session is one record
+of the hub its node is asked by the same command, which knows whether it has done it; as long as that cannot be asked,
+the answer is that it may have been done. In v2 a session is one record
 with its state (idle, busy, waiting for a person, ended), how its last turn ended, its model, and what this
 caller may do with it now, which the policies, the harness and the state are asked for together.
 `Ask` puts an app's question to people on a session it launched (`control/ask.rs`): a request of the hub's own, in the

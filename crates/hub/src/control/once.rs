@@ -5,10 +5,14 @@
 
 use std::collections::HashMap;
 use std::future::Future;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use saarthi_proto::control::v2::Unsure;
 use saarthi_proto::control::v2::failure::Why;
-use saarthi_proto::failure::{pack, unpack, why};
+use saarthi_proto::failure::{fail, pack, unpack, why};
+use saarthi_proto::node::v2::CommandResult;
 use saarthi_proto::prost::Message;
 use sqlx::Row;
 use tokio::sync::{Mutex, watch};
@@ -25,12 +29,51 @@ pub(crate) struct Attempt {
     pub session: String,
     /// Its node may have been asked for it already.
     pub again: bool,
+    /// It may have been done, or was: only its node can say that it was not.
+    done: Arc<AtomicBool>,
 }
 
 impl Attempt {
     pub fn new() -> Self {
         let command = uuid::Uuid::new_v4().simple().to_string();
-        Self { command, session: crate::db::new_session_id(), again: false }
+        Self::by(command, crate::db::new_session_id(), false)
+    }
+
+    fn by(command: String, session: String, again: bool) -> Self {
+        Self { command, session, again, done: Arc::new(AtomicBool::new(again)) }
+    }
+
+    /// The fork that is made instead.
+    pub fn forked(&self) -> Self {
+        Self { command: format!("{}-fork", self.command), ..self.clone() }
+    }
+
+    /// Takes in what its node said to it, or why that did not.
+    pub fn heard(&self, answer: &Result<CommandResult, Status>) {
+        let done = match answer {
+            // What cannot be gone on with is forked, by a command of its own.
+            Ok(r) if !r.fork_in.is_empty() => return,
+            Ok(r) => r.ok || matches!(r.failure.as_ref().and_then(|f| f.why.as_ref()), Some(Why::Unsure(_))),
+            Err(e) if matches!(why(e), Some(Why::Unsure(_))) => true,
+            // It was not asked.
+            Err(_) => return,
+        };
+        self.done.store(done, Ordering::Relaxed);
+    }
+
+    pub fn may_be_done(&self) -> bool {
+        self.done.load(Ordering::Relaxed)
+    }
+}
+
+/// Why it failed, for a call that may have been done all the same.
+fn unsure(e: Status) -> Status {
+    match why(&e) {
+        Some(Why::Unsure(_)) => e,
+        _ => fail(
+            format!("it may have been done already, and cannot be asked for now: {}", e.message()),
+            Why::Unsure(Unsure {}),
+        ),
     }
 }
 
@@ -92,9 +135,10 @@ impl Hub {
                 if !key.1.is_empty() {
                     under_way.insert(key.clone(), (session.clone(), rx.clone()));
                 }
-                let (hub, doing) = (self.clone(), act(attempt));
+                let (hub, by, doing) = (self.clone(), attempt.clone(), act(attempt));
                 tokio::spawn(async move {
                     let answer = doing.await.map(|a| a.encode_to_vec());
+                    let answer = answer.map_err(|e| if by.may_be_done() { unsure(e) } else { e });
                     if !key.1.is_empty() {
                         let mut under_way = hub.once.0.lock().await;
                         under_way.remove(&key);
@@ -135,7 +179,7 @@ impl crate::db::Db {
         Ok(row.map(|r| {
             let answer =
                 r.get::<Option<Vec<u8>>, _>("answer").map(|a| if r.get("failed") { Err(unpack(&a)) } else { Ok(a) });
-            (Attempt { command: r.get("command"), session: r.get("session_id"), again: true }, answer)
+            (Attempt::by(r.get("command"), r.get("session_id"), true), answer)
         }))
     }
 
@@ -242,6 +286,11 @@ mod tests {
         assert!(ask(&hub_, "e", 10, 60_000, Ok("late")).await.unwrap().starts_with("s_"));
         let new = hub(dir.path()).await;
         assert_eq!(ask(&new, "a", 9000, 0, Ok("another")).await.unwrap(), "made false");
+        // Its machine away, or its session over since, that may have been done; not asked for anew.
+        for refused in [fail("away", Why::Away(Away::default())), Status::not_found("no such session")] {
+            let told = ask(&new, "e", 9000, 0, Err(refused)).await.unwrap_err();
+            assert!(matches!(why(&told), Some(Why::Unsure(_))), "{told:?}");
+        }
         assert_eq!(ask(&new, "e", 9000, 0, Ok("made")).await.unwrap(), "made true");
         new.db.sweep(now_ms() + 25 * 3_600_000).await.unwrap();
         assert_eq!(ask(&new, "a", 9000, 0, Ok("another")).await.unwrap(), "another false");

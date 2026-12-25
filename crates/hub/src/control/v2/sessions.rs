@@ -321,7 +321,7 @@ impl sessions_server::Sessions for Hub {
             let (node, id) = (&k.session.node_id, &r.session);
             let result = if r.when() == When::Interrupt {
                 hub.may_session(&who, "Prompt", node, id, json!({})).await?;
-                hub.interrupt_session(&who, node, id, Some(r.text)).await
+                hub.interrupt_session(&who, node, id, &by, Some(r.text)).await
             } else {
                 let attachment = |a: Attachment| saarthi_proto::node::v2::Attachment { name: a.name, data: a.data };
                 let queue = r.when() == When::Queued;
@@ -350,7 +350,7 @@ impl sessions_server::Sessions for Hub {
         let client = self.client(&request)?;
         let id = request.into_inner().session;
         let node = self.living(&client, &id).await?.session.node_id;
-        done(self.interrupt_session(&client, &node, &id, None).await)?;
+        done(self.interrupt_session(&client, &node, &id, &Attempt::new(), None).await)?;
         Ok(Response::new(InterruptResponse {}))
     }
 

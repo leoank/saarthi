@@ -49,6 +49,8 @@ its details, in the envelope of `google.rpc.Status` that every gRPC library read
 day with what came of it, and gives it to the node as its command's id, which the node remembers beside the
 answer it keeps for the link already; so one asked of the hub, and again of the node when the hub went, is one.
 A node that was restarted in between says `Unsure` and does not do it twice: it is told that it is a repeat.
+Once it may have been done only its node can say that it was not: until that is linked again, as after a restart of the
+hub, or when the session is over since, the answer is `Unsure` and never `Away`, and the id is kept.
 What was refused is not kept, as nothing was done: the refusal is told once, and the same call again is a new try, as
 after the dialog that stood in its way was answered. An id is its client's and its call's: another client's same one is
 another.

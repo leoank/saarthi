@@ -185,7 +185,7 @@ impl Hub {
                 ..Default::default()
             };
             // Another command, and the same each time that this one is asked again.
-            let by = Attempt { command: format!("{}-fork", by.command), ..by.clone() };
+            let by = by.forked();
             return self.fork_session(client, &by, fork, beside, Some(&result.error)).await;
         }
         if result.ok {
@@ -245,10 +245,11 @@ impl Hub {
         client: &str,
         node: &str,
         id: &str,
+        by: &Attempt,
         then_prompt: Option<String>,
     ) -> Result<CommandResult, Status> {
         self.may_session(client, "Interrupt", node, id, json!({})).await?;
-        self.ask(node, id, Action::Interrupt(Interrupt { then_prompt })).await
+        self.ask_by(by, node, id, Action::Interrupt(Interrupt { then_prompt }), COMMAND_TIMEOUT).await
     }
 
     pub(crate) async fn unqueue_prompt(

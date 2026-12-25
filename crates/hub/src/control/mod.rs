@@ -75,8 +75,9 @@ impl Hub {
         action: Action,
         within: Duration,
     ) -> Result<CommandResult, Status> {
-        let asked = self.live.command_by(by.command.clone(), by.again, node, session, action, within);
-        let result = self.away(node, asked.await).await?;
+        let asked = self.live.command_by(by.command.clone(), by.again, node, session, action, within).await;
+        by.heard(&asked);
+        let result = self.away(node, asked).await?;
         self.by_its_name(node, result).await
     }
 
