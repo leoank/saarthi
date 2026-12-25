@@ -148,7 +148,8 @@ pub fn launcher_label(launcher: &str, you: &str) -> String {
 /// background (as Claude Code keeps it busy with them); listed with the working ones.
 #[uniffi::export]
 pub fn session_working(session: &SessionInfo) -> bool {
-    session.ended_ms.is_none() && (session.busy || session.background_tasks.iter().any(|t| t.running()))
+    session.ended_ms.is_none()
+        && (session.busy || !session.agents.is_empty() || session.background_tasks.iter().any(|t| t.running()))
 }
 
 /// The repository a session works in, by its folder's name: a worktree's folder is often
@@ -393,6 +394,9 @@ mod tests {
         assert!(!session_working(&s));
         s.background_tasks.push(shell("running"));
         assert!(session_working(&s));
+        s.background_tasks.clear();
+        s.agents = vec![Default::default()];
+        assert!(session_working(&s), "its agents work");
         s.ended_ms = Some(1);
         assert!(!session_working(&s), "an ended one is not");
     }

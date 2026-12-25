@@ -257,6 +257,7 @@ message AwaitTurnResponse {
   uint64 seq = 4;               // the end's seq, the after_seq for the next turn
   int64 time_ms = 5;
   string error = 6;             // what the API said, when it refused
+  uint32 agents = 7;            // how many of its agents still work: their end begins another turn
 }
 
 message StreamSessionRequest {
@@ -271,6 +272,9 @@ message StreamSessionRequest {
   // The reading (`Before.reading`) of what the client has up to after_seq. When the hub has read the
   // session again since, after_seq counts as 0.
   optional uint32 reading = 6;
+  // The conversation of this agent, by its id, and not the session's own, which has none of its agents'
+  // items. `tail` and `before_seq` count its lines alone.
+  string agent = 7;
 }
 
 message GetHealthRequest {

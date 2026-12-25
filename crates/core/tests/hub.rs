@@ -204,7 +204,7 @@ async fn the_core_lists_watches_answers_and_streams() {
     say_line(&outbox, line("first")).await;
     let convo = Arc::new(Said::default());
     tokio::time::sleep(Duration::from_millis(200)).await;
-    let _stream = core.stream_session(&node_id, "s1", 0, 0, None, convo.clone()).await.unwrap();
+    let _stream = core.stream_session(&node_id, "s1", "", 0, 0, None, convo.clone()).await.unwrap();
     say_line(&outbox, line("second")).await;
     let texts = until("both lines", || {
         let users: Vec<String> = convo.prompts().into_iter().map(|i| i.text).collect();
@@ -216,15 +216,15 @@ async fn the_core_lists_watches_answers_and_streams() {
     // Paged: a stream with a tail of one line starts at the last, and older pages bring in
     // what came before, until there is no more (phase PHS-20261117-f22kxe item 9).
     let tail = Arc::new(Said::default());
-    let _tail = core.stream_session(&node_id, "s1", 0, 1, None, tail.clone()).await.unwrap();
+    let _tail = core.stream_session(&node_id, "s1", "", 0, 1, None, tail.clone()).await.unwrap();
     let shown = until("the last line", || tail.prompts().pop()).await;
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert_eq!(tail.prompts().len(), 1);
     assert_eq!(shown.text, "second");
-    let page = core.older(&node_id, "s1", shown.seq, 1).await.unwrap();
+    let page = core.older(&node_id, "s1", "", shown.seq, 1).await.unwrap();
     let older: Vec<&str> = page.items.iter().filter(|i| i.is_prompt()).map(|i| i.text.as_str()).collect();
     assert_eq!(older, ["first"]);
-    let none = core.older(&node_id, "s1", page.after + 1, 1).await.unwrap();
+    let none = core.older(&node_id, "s1", "", page.after + 1, 1).await.unwrap();
     assert!(none.items.iter().all(|i| !i.is_prompt()) && none.after == 0, "{none:?}");
 
     // An open session, as the app and the terminal hold one (ADR-0083): a first open shows

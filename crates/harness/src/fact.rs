@@ -47,6 +47,10 @@ pub enum Body {
         effort: Option<String>,
     },
     Task(TaskNews),
+    /// What a record says of an agent within the session.
+    Agent(Agent),
+    /// The agents at work now, all of them.
+    AtWork(Vec<String>),
     /// A file as it was before a call changed it, which the call's record lacks: a record of the node's.
     Before {
         call: String,
@@ -80,10 +84,63 @@ pub struct Item {
     pub role: Role,
     pub text: String,
     pub tool: Option<Box<Tool>>,
-    /// The subagent whose item it is.
+    /// The agent whose item it is.
     pub parent: String,
-    /// A prompt that came as another session's message, not typed or sent as the session's own.
-    pub peer: bool,
+    /// What it is when no person said it.
+    pub message: Option<Message>,
+    /// It came during a turn, which it is part of.
+    pub joined: bool,
+}
+
+/// What was sent to a model by no person (`saarthi.event.v2.Message`).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Message {
+    pub from: Sender,
+    /// Which agent, when it is from one or to one.
+    pub agent: String,
+    /// An agent's word on what it was asked, when it is done.
+    pub report: bool,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Sender {
+    #[default]
+    Session,
+    Agent,
+    Parent,
+}
+
+/// What one record says of an agent (`saarthi.event.v2.Agent`): it is named by its id or by the call that
+/// started it, and what is not said is left empty.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Agent {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+    pub model: String,
+    pub parent: String,
+    pub call: String,
+    /// What it came to and when.
+    pub state: Option<(AgentState, i64)>,
+    pub error: String,
+}
+
+/// How long an agent at work can say nothing before it is no longer waited for: its end may have been lost
+/// ([[ADR-0104]]). Of 140 agents none was silent for more than 7 minutes between two calls.
+pub const SILENT_MS: i64 = 20 * 60_000;
+/// The same in the middle of a call, or while it waits for its own background work: the longest seen were 54 and
+/// 51 minutes.
+pub const SILENT_IN_CALL_MS: i64 = 2 * 3_600_000;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AgentState {
+    Working,
+    Waiting,
+    Done,
+    Failed,
+    Limit,
+    Stopped,
+    Lost,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -96,6 +153,8 @@ pub enum Role {
     Notice,
     Summary,
     Output,
+    /// Sent to the model, and by no person.
+    Message,
 }
 
 /// A call as it is made, or with only what its result adds.
@@ -151,8 +210,8 @@ pub struct Usage {
     pub message: String,
     pub model: String,
     pub effort: String,
-    /// A subagent's.
-    pub subagent: bool,
+    /// The agent whose it is.
+    pub agent: String,
     /// The calls in this line of it: they add up.
     pub tool_uses: u32,
     /// The API's id of the request, by which the relay knows the account that paid.

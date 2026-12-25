@@ -6,6 +6,7 @@ use serde_json::json;
 
 use crate::{AskTool, Caps, Driver, Harness, Invocation, Launch, Needs, Observer, Origin, Records, Terminal};
 
+mod agents;
 mod defaults;
 pub mod facts;
 pub mod hooks;
@@ -72,6 +73,7 @@ impl Harness for Claude {
             suggestions: true,
             windows: true,
             dialogs: false,
+            agents: true,
         };
         match origin {
             Origin::Spawned => all,

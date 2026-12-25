@@ -11,12 +11,13 @@ use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
+use saarthi_core::agents::{agent_sign, agent_word, agent_works, agents_said, in_order};
 use saarthi_core::format::{ago, amount, dollars, elapsed};
 use saarthi_core::markdown::{BlockKind, markdown_blocks, markdown_spans};
 use saarthi_core::opened::OpenedSession;
 use saarthi_core::rows::{Row, RowKind};
 use saarthi_core::vocabulary::{self, verb};
-use saarthi_core::{Role, ToolKind, ToolResult};
+use saarthi_core::{Agent, AgentState, Item, Role, Sender, ToolKind, ToolResult};
 use saarthi_proto::event::v1::{PendingRequest, Session};
 use unicode_width::UnicodeWidthChar;
 
@@ -207,8 +208,113 @@ fn output(r: &ToolResult, open: bool, width: usize) -> Vec<Line<'static>> {
     out
 }
 
+/// Lines of a message shown before it is opened: what it says first.
+const MESSAGE_LINES: usize = 3;
+
+fn agent_color(state: AgentState) -> Color {
+    match state {
+        s if agent_works(s) => ACCENT,
+        AgentState::Failed | AgentState::Limit => Color::Red,
+        _ => Color::DarkGray,
+    }
+}
+
+/// How an agent stands, in words and colour: one at work that has been silent for long may be over.
+fn standing(a: &Agent) -> (String, Color) {
+    if a.silent {
+        return ("not heard of".into(), Color::Yellow);
+    }
+    (agent_word(a.state), agent_color(a.state))
+}
+
+/// `text` cut to `width` columns.
+fn cut(text: &str, width: usize) -> String {
+    if text.chars().map(|c| c.width().unwrap_or(0)).sum::<usize>() <= width {
+        return text.to_string();
+    }
+    let mut used = 0;
+    let fits = |c: &char| {
+        used += c.width().unwrap_or(0);
+        used < width
+    };
+    text.chars().take_while(fits).chain(['…']).collect()
+}
+
+/// Two ends of a line, the first cut to leave room for the second.
+fn ends(lead: Span<'static>, left: &str, style: Style, right: Span<'static>, width: usize) -> Line<'static> {
+    let room = width.saturating_sub(lead.width() + right.width() + 2);
+    let left = Span::styled(cut(left, room), style);
+    let gap = width.saturating_sub(lead.width() + left.width() + right.width());
+    Line::from(vec![lead, left, Span::raw(" ".repeat(gap)), right])
+}
+
+/// Where an agent was started: what for, and how it stands now.
+fn started(a: &Agent, width: usize) -> Line<'static> {
+    let (word, c) = standing(a);
+    let style = if agent_works(a.state) { Style::new() } else { Style::new().dim() };
+    let lead = Span::raw(format!("{} ", agent_sign(a.state))).fg(c);
+    ends(lead, &a.name, style, Span::raw(word).fg(c), width)
+}
+
+/// Whose message it is, and whether it went from here: in the talk its agent's name says it; in an agent's own
+/// conversation it is whoever started that, or it itself.
+fn whose(i: &Item, agents: &[Agent], of: Option<&str>) -> (&'static str, String) {
+    let m = i.message.clone().unwrap_or_default();
+    let name = |id: &str| agents.iter().find(|a| a.id == id).map(|a| a.name.clone()).unwrap_or("An agent".into());
+    match (m.from, of) {
+        (Sender::Session, _) => ("← ", "Another session".into()),
+        (Sender::Agent, Some(own)) if m.agent == own => ("→ ", if m.report { "Its report" } else { "It wrote" }.into()),
+        (Sender::Agent, _) => ("← ", name(&m.agent)),
+        (Sender::Parent, Some(own)) if m.agent == own => {
+            let by = agents.iter().find(|a| a.id == own).and_then(|a| agents.iter().find(|b| b.id == a.parent));
+            ("← ", by.map_or("Claude asked".into(), |b| format!("{} asked", b.name)))
+        }
+        (Sender::Parent, _) => ("→ ", name(&m.agent)),
+    }
+}
+
+fn message(i: &Item, agents: &[Agent], of: Option<&str>, open: bool, width: usize) -> Vec<Line<'static>> {
+    let (arrow, who) = whose(i, agents, of);
+    let mut out = vec![Line::from(vec![Span::raw(arrow).fg(ACCENT), Span::raw(cut(&who, width - 2)).bold()])];
+    let mut text = markdown(&i.text, width.saturating_sub(2));
+    if !open {
+        text.retain(|l| l.width() > 0);
+    }
+    let n = text.len();
+    let shown = if open { WHOLE_LINES } else { MESSAGE_LINES };
+    out.extend(text.into_iter().take(shown).map(|l| {
+        let mut spans = vec![Span::raw("  ")];
+        spans.extend(l.spans);
+        Line::from(spans)
+    }));
+    if n > shown {
+        out.extend(plain(
+            &format!("… {} more line{} (⏎)", n - shown, if n - shown == 1 { "" } else { "s" }),
+            Style::new().dim(),
+            width,
+            "  ",
+        ));
+    }
+    // It did not go.
+    if let Some(r) = i.result.as_ref().filter(|r| r.error) {
+        out.extend(output(r, open, width));
+    }
+    out
+}
+
+/// What the conversation a row is of has beside its rows.
+#[derive(Clone, Copy, Default)]
+struct Of<'a> {
+    working: bool,
+    cwd: &'a str,
+    agents: &'a [Agent],
+    /// The agent it is of, when it is not the session's own.
+    agent: Option<&'a str>,
+}
+
 /// A row's lines, without the cursor's gutter.
-fn row_lines(r: &Row, open: bool, working: bool, cwd: &str, width: usize, now_ms: i64) -> Vec<Line<'static>> {
+fn row_lines(r: &Row, open: bool, of: Of, width: usize, now_ms: i64) -> Vec<Line<'static>> {
+    let Of { working, cwd, agents, agent } = of;
     let mut out = Vec::new();
     if let Some(ms) = r.caption_ms {
         out.push(Line::from(format!("── {} ──", ago(ms, now_ms))).dim().centered());
@@ -271,6 +377,16 @@ fn row_lines(r: &Row, open: bool, working: bool, cwd: &str, width: usize, now_ms
             out.push(Line::from(vec![Span::raw("✻ ").dim(), Span::raw("Thinking…").dim().italic()]));
             if open {
                 out.extend(whole(&item.text, Style::new().dim().italic(), width));
+            }
+        }
+        // The line an agent was started at says how it stands; its report comes as a message, but for one that
+        // was waited for, whose report is what the call returned.
+        Role::Tool if agents.iter().any(|a| a.call == item.id) => {
+            let a = agents.iter().find(|a| a.call == item.id).expect("just found");
+            out.push(Line::from(""));
+            out.push(started(a, width));
+            if let Some(res) = item.result.as_ref().filter(|r| !r.text.starts_with("Async agent launched")) {
+                out.extend(report(res, width));
             }
         }
         Role::Tool => {
@@ -358,6 +474,10 @@ fn row_lines(r: &Row, open: bool, working: bool, cwd: &str, width: usize, now_ms
                 }));
             }
         }
+        Role::Message => {
+            out.push(Line::from(""));
+            out.extend(message(item, agents, agent, open, width));
+        }
         Role::System => out.extend(plain(&item.text, Style::new().dim(), width, "  ⎿  ")),
         Role::Stopped => {
             out.push(Line::from(""));
@@ -390,6 +510,8 @@ pub fn tail_lines(
     let view = o.view();
     let working = session.is_some_and(super::state::busy);
     let cwd = session.map(|s| s.cwd.clone()).unwrap_or_default();
+    let agents = o.agents();
+    let of = Of { working, cwd: &cwd, agents: &agents, agent: None };
     let mut tail: Vec<Line<'static>> = Vec::new();
     if working {
         tail.push(Line::from(""));
@@ -400,7 +522,7 @@ pub fn tail_lines(
     while i > 0 && out.len() + tail.len() < want {
         i -= 1;
         let Some(r) = view.rows(i as u32, 1).pop() else { break };
-        let mut lines = row_lines(&r, false, working, &cwd, width, now_ms);
+        let mut lines = row_lines(&r, false, of, width, now_ms);
         lines.append(&mut out);
         out = lines;
     }
@@ -527,6 +649,7 @@ pub fn row_text(r: &Row) -> String {
     let i = &r.item;
     match i.role {
         Role::User => format!("❯ {}", i.text),
+        Role::Message => i.text.clone(),
         Role::Tool => {
             let mut t = format!("⏺ {} {}", verb(i.kind, &i.tool), i.text);
             if let Some(res) = &i.result {
@@ -783,6 +906,79 @@ fn input_box(
     out
 }
 
+/// The list of a session's agents, each with what it did last or how it ended; and the lines of the one under
+/// the cursor, to keep in sight.
+pub fn team_lines(
+    team: &[(usize, Agent)],
+    at: Option<usize>,
+    width: usize,
+    now_ms: i64,
+) -> (Vec<Line<'static>>, std::ops::Range<usize>) {
+    let (mut out, mut sight) = (Vec::new(), 0..0);
+    for (k, (depth, a)) in team.iter().enumerate() {
+        let from = out.len();
+        let on = at == Some(k);
+        let gutter = if on { "▌" } else { " " };
+        let pad = "  ".repeat((*depth).min(4));
+        let lead = Span::raw(format!("{gutter}{pad}{} ", agent_sign(a.state)));
+        let lead = if on { lead.fg(ACCENT) } else { lead.fg(standing(a).1) };
+        let ran = if agent_works(a.state) { now_ms } else { a.since_ms } - a.started_ms;
+        let took = Span::raw(format!("{} ", elapsed(ran.max(0) as u64))).dim();
+        out.push(ends(lead, &a.name, Style::new().bold(), took, width));
+        let room = width.saturating_sub(pad.len() + 4);
+        let (said, style) = match a.state {
+            AgentState::Failed | AgentState::Limit if !a.error.is_empty() => {
+                (a.error.lines().next().unwrap_or_default().to_string(), Style::new().fg(Color::Red))
+            }
+            _ if a.silent => (format!("not heard of since: {}", a.doing), Style::new().fg(Color::Yellow)),
+            AgentState::Working if !a.doing.is_empty() => (a.doing.clone(), Style::new()),
+            state => (agent_word(state), Style::new().dim()),
+        };
+        for (text, style) in [
+            (said, style),
+            (
+                format!("{} tokens, {}, {}", amount(a.tokens), a.model.trim_start_matches("claude-"), a.kind),
+                Style::new().dim(),
+            ),
+        ] {
+            out.push(Line::from(vec![Span::raw(format!(" {pad}  ")), Span::styled(cut(&text, room), style)]));
+        }
+        if on {
+            sight = from..out.len();
+        }
+        out.push(Line::from(""));
+    }
+    (out, sight)
+}
+
+/// How wide the list of agents is beside the talk, and from what width of the window on it is there: with less
+/// it is a sheet over it.
+const TEAM_WIDTH: u16 = 38;
+pub const TEAM_FROM: u16 = 100;
+
+/// An agent's conversation has no box, as nobody writes in it: how the agent stands is there instead.
+fn agent_foot(a: Option<&Agent>, width: usize, now_ms: i64) -> Vec<Line<'static>> {
+    let mut out = vec![Line::from("─".repeat(width)).fg(Color::DarkGray)];
+    let Some(a) = a else { return out };
+    let ran = if agent_works(a.state) { now_ms } else { a.since_ms } - a.started_ms;
+    let mut facts = vec![
+        format!("{} step{}", a.steps, if a.steps == 1 { "" } else { "s" }),
+        format!("{} tokens", amount(a.tokens)),
+        elapsed(ran.max(0) as u64),
+    ];
+    if agent_works(a.state) && !a.doing.is_empty() {
+        facts.insert(0, a.doing.clone());
+    }
+    let (word, c) = standing(a);
+    let state = format!(" {} {}  ", agent_sign(a.state), word);
+    let room = width.saturating_sub(state.chars().count());
+    out.push(Line::from(vec![Span::raw(state).fg(c).bold(), Span::raw(cut(&facts.join(" · "), room)).dim()]));
+    if !a.error.is_empty() {
+        out.extend(plain(&a.error, Style::new().fg(Color::Red), width, "   ").into_iter().take(3));
+    }
+    out
+}
+
 /// The open session: its title line, its conversation, the prompts the node holds and those
 /// sent from here, the box at the bottom and the keys under it.
 #[allow(clippy::too_many_arguments)]
@@ -797,10 +993,15 @@ pub fn draw(
     unfiled: bool,
     now_ms: i64,
 ) {
-    let width = area.width.saturating_sub(2) as usize;
     let suggestion = session.map(|s| s.prompt_suggestion.as_str()).unwrap_or_default();
     let caps = session.and_then(|s| s.caps.clone()).unwrap_or_default();
-    let mut bottom = input_box(sc, waiting, mode, suggestion, session.is_none(), caps.dialogs, area.width as usize);
+    let own = sc.agent.is_none();
+    let agent = sc.agents.iter().find(|a| Some(&a.id) == sc.agent.as_ref());
+    let mut bottom = if own {
+        input_box(sc, waiting, mode, suggestion, session.is_none(), caps.dialogs, area.width as usize)
+    } else {
+        agent_foot(agent, area.width as usize, now_ms)
+    };
     // the conversation keeps a few lines however tall the box
     bottom.truncate((area.height as usize).saturating_sub(6).max(3));
     let mut queued: Vec<Line<'static>> = sc
@@ -821,7 +1022,7 @@ pub fn draw(
     }
     queued.truncate(4);
     // Asked in a line, and not while the box asks something.
-    if unfiled && waiting.is_empty() {
+    if unfiled && waiting.is_empty() && own {
         queued.push(Line::from("  no project yet · ctrl-g files it").dim());
     }
     let [title, body, held, boxed, keys] = ratatui::layout::Layout::vertical([
@@ -834,7 +1035,9 @@ pub fn draw(
     .areas(area);
     f.render_widget(Paragraph::new(queued), held);
     f.render_widget(Paragraph::new(bottom), boxed);
-    let hint = if session.is_none() {
+    let hint = if !own {
+        " esc back to the session · ↑↓ PgUp PgDn scroll · ⏎ fold/open · [ ] the agent before or after · ctrl-a all · ? keys"
+    } else if session.is_none() {
         " ended · ⏎ resumes it with the prompt · esc back · ↑↓ scroll · ? keys"
     } else if waiting.is_empty() {
         " esc back · ⏎ send, or fold/open · ↑↓ scroll · ctrl-y copy · ctrl-v select · ctrl-c interrupt · ? keys"
@@ -845,7 +1048,7 @@ pub fn draw(
     };
     // The permission mode under the box, as Claude Code shows it.
     let line = match session.and_then(|s| vocabulary::mode(&s.permission_mode)) {
-        Some(m) if waiting.is_empty() => Line::from(vec![
+        Some(m) if waiting.is_empty() && own => Line::from(vec![
             Span::raw(format!(" {} {}", m.sign, m.said)).fg(ACCENT),
             Span::raw(
                 " (shift+tab to cycle) · esc back · ⏎ send · ctrl-y copy · ctrl-v select · ctrl-c interrupt · ? keys",
@@ -854,11 +1057,18 @@ pub fn draw(
         ]),
         _ => Line::from(hint).dim(),
     };
-    // Its running background shells, as Claude Code counts them under its box: at the right
+    // Its agents at work and running background shells, as Claude Code counts them under its box: at the right
     // end, where a narrow window does not cut them off.
     let running = session.map_or(0, super::state::running_shells);
-    if running > 0 {
-        let count = format!("  ◌ {} · ctrl+b ", super::state::shells(running));
+    let at_work = agents_said(&sc.agents);
+    if own && (running > 0 || !at_work.is_empty()) {
+        let mut count = String::from(" ");
+        if !at_work.is_empty() {
+            count += &format!(" ⊕ {at_work} · ctrl+a ");
+        }
+        if running > 0 {
+            count += &format!(" ◌ {} · ctrl+b ", super::state::shells(running));
+        }
         let [left, right] = ratatui::layout::Layout::horizontal([
             ratatui::layout::Constraint::Min(1),
             ratatui::layout::Constraint::Length(count.chars().count() as u16),
@@ -872,7 +1082,11 @@ pub fn draw(
 
     // The title line: the session and what its stream says of it.
     let mut head = Vec::new();
-    if let Some(s) = session {
+    if let Some(a) = agent {
+        head.push(Span::raw(format!(" {} ", a.name)).bold());
+        let of = session.map(|s| s.title.clone()).filter(|t| !t.is_empty()).unwrap_or("its session".into());
+        head.push(Span::raw(format!(" agent of {of} ")).dim());
+    } else if let Some(s) = session {
         if !s.title.is_empty() {
             head.push(Span::raw(format!(" {} ", s.title)).bold());
         }
@@ -882,7 +1096,9 @@ pub fn draw(
         head.push(Span::raw(" ended").dim());
     }
     let mut facts = Vec::new();
-    if let Some(s) = session
+    if let Some(a) = agent {
+        facts.extend([a.kind.clone(), a.model.trim_start_matches("claude-").to_string()]);
+    } else if let Some(s) = session
         && !s.claude_token.is_empty()
     {
         facts.push(format!("account {}", s.claude_token));
@@ -906,7 +1122,35 @@ pub fn draw(
     }
     f.render_widget(Paragraph::new(Line::from(head)), title);
 
-    let working = session.is_some_and(super::state::busy);
+    // Beside the talk while any of them works, and when they are asked for.
+    let picking = if let Mode::Agents { at } = mode { Some(*at) } else { None };
+    let beside = own && area.width >= TEAM_FROM && (!at_work.is_empty() || picking.is_some());
+    let [body, team] = ratatui::layout::Layout::horizontal([
+        ratatui::layout::Constraint::Min(1),
+        ratatui::layout::Constraint::Length(if beside { TEAM_WIDTH } else { 0 }),
+    ])
+    .areas(body);
+    let width = body.width.saturating_sub(if beside { 3 } else { 2 }) as usize;
+    if beside {
+        let block = ratatui::widgets::Block::new()
+            .borders(ratatui::widgets::Borders::LEFT)
+            .border_style(Style::new().fg(Color::DarkGray));
+        let inner = block.inner(team);
+        f.render_widget(block, team);
+        let all: Vec<(usize, Agent)> = in_order(&sc.agents).into_iter().map(|(d, a)| (d, a.clone())).collect();
+        let (mut lines, sight) = team_lines(&all, picking, inner.width as usize, now_ms);
+        // "2 at work", under the word for them.
+        let count = at_work.replacen(" agents", "", 1).replacen(" agent", "", 1) + " ";
+        lines.insert(
+            0,
+            ends(Span::raw(" "), "agents", Style::new().bold(), Span::raw(count).fg(ACCENT), inner.width as usize),
+        );
+        lines.insert(1, Line::from(""));
+        let skip = (sight.end + 2).saturating_sub(inner.height as usize);
+        f.render_widget(Paragraph::new(lines.into_iter().skip(skip).collect::<Vec<_>>()), inner);
+    }
+
+    let working = own && session.is_some_and(super::state::busy);
     let height = body.height as usize;
     // What follows the rows: prompts sent from here not yet in the transcript, and Claude at
     // work.
@@ -948,6 +1192,7 @@ pub fn draw(
     }
     let view = o.view();
     let cwd = session.map(|s| s.cwd.clone()).unwrap_or_default();
+    let of = Of { working, cwd: &cwd, agents: &sc.agents, agent: sc.agent.as_deref() };
     let n = sc.rows;
     let cursor = sc.cursor.min(n - 1);
     let mut memo: std::collections::HashMap<usize, Vec<Line<'static>>> = std::collections::HashMap::new();
@@ -956,7 +1201,7 @@ pub fn draw(
             .or_insert_with(|| {
                 view.rows(i as u32, 1)
                     .first()
-                    .map(|r| row_lines(r, sc.expanded.contains(&r.key), working, &cwd, width, now_ms))
+                    .map(|r| row_lines(r, sc.expanded.contains(&r.key), of, width, now_ms))
                     .unwrap_or_default()
             })
             .clone()
@@ -1117,10 +1362,10 @@ mod tests {
             caption_ms: None,
         };
         assert_eq!(
-            text(&row_lines(&row, false, false, "", 40, 0)),
+            text(&row_lines(&row, false, Of::default(), 40, 0)),
             vec!["", "⏺ Ran cargo test", "  ⎿  a", "     b", "     c", "     … +2 lines (⏎ to expand)"]
         );
-        assert_eq!(text(&row_lines(&row, true, false, "", 40, 0)).len(), 7);
+        assert_eq!(text(&row_lines(&row, true, Of::default(), 40, 0)).len(), 7);
     }
 
     /// AskUserQuestion, TodoWrite and Agent as Claude Code draws them (item 25).
@@ -1153,7 +1398,7 @@ mod tests {
             descriptions: vec!["per backend".into(), String::new()],
         };
         let ask = Item { questions: vec![asked], ..call(ToolKind::Ask, "Who?", "") };
-        let open = text(&row_lines(&row(ask.clone(), None), false, false, "", 60, 0));
+        let open = text(&row_lines(&row(ask.clone(), None), false, Of::default(), 60, 0));
         assert_eq!(
             open[2..],
             ["  ⎿  Principal: Who?", "       1. Machine — per backend", "       2. User", "     waiting for an answer"]
@@ -1161,8 +1406,7 @@ mod tests {
         let done = text(&row_lines(
             &row(ask, Some(r#"User has answered your questions: "Who?"="User". You can now continue."#)),
             false,
-            false,
-            "",
+            Of::default(),
             60,
             0,
         ));
@@ -1170,8 +1414,7 @@ mod tests {
         let todo = text(&row_lines(
             &row(call(ToolKind::Todo, "2 todos", "[x] read\n[~] write\n[ ] test"), Some("ok")),
             false,
-            false,
-            "",
+            Of::default(),
             60,
             0,
         ));
@@ -1180,8 +1423,7 @@ mod tests {
         let agent = text(&row_lines(
             &row(call(ToolKind::Agent, "Find it", "the prompt"), Some(&report)),
             false,
-            false,
-            "",
+            Of::default(),
             60,
             0,
         ));

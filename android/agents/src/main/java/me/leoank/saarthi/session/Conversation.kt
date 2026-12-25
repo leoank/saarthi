@@ -160,14 +160,14 @@ internal fun Conversation(
     // Where every turn begins, asked for at once and without the rows. The first may have none of its prompt,
     // which is on an older page.
     val turns = remember(version) { v.view.turnRows() }
-    // The person's prompts, for the minimap at the edge.
-    val prompts = remember(turns) { turns.mapNotNull { t -> t.prompt?.let { t.row.toInt() + 1 to it } } }
+    // The person's prompts, for the minimap at the edge; one that was typed during a turn began none.
+    val prompts = remember(version) { v.view.prompts().map { it.row.toInt() to it.text } }
     val inView by remember {
         derivedStateOf { list.layoutInfo.visibleItemsInfo.let { v -> if (v.isEmpty()) IntRange.EMPTY else v.first().index..v.last().index } }
     }
     // What stands under the conversation says whose steps they are, and has the way to its end.
     val foot by remember { derivedStateOf { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index } }
-    LaunchedEffect(foot, version) { reading.turn = rows.getOrNull((foot ?: rows.size).coerceAtMost(rows.size - 1))?.turnStart; reading.prompt = prompts.lastOrNull { it.first <= (foot ?: rows.size) }?.second.orEmpty() }
+    LaunchedEffect(foot, version) { reading.turn = rows.getOrNull((foot ?: rows.size).coerceAtMost(rows.size - 1))?.turnStart; reading.prompt = turns.lastOrNull { it.row.toInt() <= (foot ?: rows.size) }?.prompt.orEmpty() }
     // The ways through the talk: to where a turn begins, the one that is read first, and on from there
     // when it is touched again before the page has come to rest.
     val away = !atBottom && rows.size > 0

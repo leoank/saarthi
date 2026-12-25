@@ -41,10 +41,11 @@ use crate::wrapper::{TURN_WAIT, Wrappers};
 const MIN_BACKOFF: Duration = Duration::from_secs(1);
 const MAX_BACKOFF: Duration = Duration::from_secs(30);
 
-/// How many lines of transcripts are held for the hub, and how many bytes of them: pictures and documents are
-/// whole in their lines. In memory twice while they are sent.
+/// How many lines of transcripts are held for the hub, and how many bytes of them. The next line of a session that
+/// runs waits behind them: with 64 MB some minutes at 0.85 MB a second, with this 3 seconds, and on a fast
+/// link as much gets through (`spikes/29-moved-again/slow.py`).
 const LINES_MOST: usize = 20_000;
-const BYTES_MOST: usize = 64 << 20;
+const BYTES_MOST: usize = 1 << 20;
 
 /// How long a command's answer is kept to be sent again on a new link: about what it takes to
 /// notice that the old one is dead and to be back.
@@ -257,7 +258,10 @@ impl Buffer {
             self.events.drain(..).filter(|a| !unacked::again(a)).map(|a| Arrival { seq: 0, ..a }).collect();
         self.outbox.hold(held.iter().cloned());
         self.held.extend(held);
+        // In this order on disk: killed between the two, a node goes by its marks of before, and has no late
+        // lines to send first.
         self.log.again(self.held.iter());
+        self.outbox.save();
     }
 
     fn ack(&mut self, seq: u64) {
@@ -437,10 +441,7 @@ async fn stream(
                 urgent.push_back(msg);
             }
         }
-        // In this order on disk: killed between the two, a node goes by its marks of before, and has no late
-        // lines to send first.
         buffer.read_again(registered.last_seq);
-        outbox.save();
         parts.sessions.read_on().await;
     }
     outbox.acked(registered.last_seq);
@@ -813,6 +814,45 @@ mod tests {
 
     fn event(seq: u64) -> NodeMessage {
         NodeMessage { body: Some(Body::Event(Arrival { seq, ..Default::default() })) }
+    }
+
+    /// When the marks are written that say that all is to be sent again, the lines that waited are off the disk
+    /// already. The marks go into a pipe here, which holds their writer until somebody reads.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn lines_to_be_read_again_leave_the_disk_before_the_marks_go_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let (unacked, pipe) = (dir.path().join("unacked"), dir.path().join("transcripts.json.tmp"));
+        let outbox = Outbox::new(1).0;
+        outbox.remember_in(dir.path().join("transcripts.json"));
+        let mut b = Buffer {
+            events: VecDeque::new(),
+            held: Vec::new(),
+            log: Unacked::open(Some(&unacked)).0,
+            answers: VecDeque::new(),
+            cap: 9,
+            dropped: 0,
+            earlier: None,
+            outbox: outbox.clone(),
+        };
+        let mut line = event(5);
+        let Some(Body::Event(a)) = &mut line.body else { unreachable!() };
+        a.record = Some(v2::Record { kind: RecordKind::Line.into(), ..Default::default() });
+        b.keep(line);
+        assert_eq!(Unacked::open(Some(&unacked)).1.len(), 1);
+        let name = std::ffi::CString::new(pipe.to_str().unwrap()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+        let going = tokio::spawn(async move {
+            outbox.forget_all(3).await;
+            b.read_again(3);
+        });
+        let read = tokio::task::spawn_blocking(move || {
+            let mut marks = std::fs::File::open(pipe).unwrap();
+            let left = Unacked::open(Some(&unacked)).1.len();
+            std::io::copy(&mut marks, &mut std::io::sink()).unwrap();
+            left
+        });
+        assert_eq!(read.await.unwrap(), 0, "a line waits that the marks do not know of");
+        going.await.unwrap();
     }
 
     #[test]

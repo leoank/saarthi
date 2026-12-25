@@ -359,7 +359,7 @@ async fn serve_node(
             session.ended_ms = Some(now_ms());
             db.store_session(&node_id, &session).await?;
             for s in db.end_turns(&node_id, &session.id, now_ms()).await? {
-                tell(hub, name, s).await?;
+                tell(hub, s).await?;
             }
             gone_sessions.push(session);
         }
@@ -400,7 +400,7 @@ async fn serve_node(
         asked(hub, &node_id, name, request).await?;
     }
     for (pending_id, session) in gone {
-        closed(hub, &node_id, name, &session, &pending_id, ReleaseReason::Unspecified).await?;
+        closed(hub, &node_id, &session, &pending_id, ReleaseReason::Unspecified).await?;
         let closed = PendingClosed { pending_id, reason: ReleaseReason::Unspecified.into() };
         publish(
             hub,
@@ -441,7 +441,7 @@ async fn serve_link(
             Some(Body::Event(e)) => {
                 let mut events = vec![e];
                 next = more_events(inbound, &mut events);
-                store(hub, node_id, name, going, events, renamed, tx).await?;
+                store(hub, node_id, going, events, renamed, tx).await?;
             }
             Some(Body::CommandResult(r)) => hub.live.finish(r).await,
             Some(Body::Register(_)) => bail!("registered twice on one stream"),
@@ -486,7 +486,7 @@ async fn report(hub: &Hub, node_id: &str, name: &str, what: Body, renamed: &mut 
         }
         Body::PendingClosed(c) => {
             if let Some(p) = db.open_pending(node_id, &c.pending_id).await? {
-                closed(hub, node_id, name, &p.session_id, &c.pending_id, c.reason()).await?;
+                closed(hub, node_id, &p.session_id, &c.pending_id, c.reason()).await?;
             }
             publish(
                 hub,
@@ -530,7 +530,6 @@ fn more_events(inbound: &mut Streaming<NodeMessage>, events: &mut Vec<node::Arri
 async fn store(
     hub: &Hub,
     node_id: &str,
-    name: &str,
     over: &Arc<oneshot::Sender<()>>,
     events: Vec<node::Arrival>,
     renamed: &Renamed,
@@ -543,12 +542,12 @@ async fn store(
         Arrival { link_seq: a.seq, event, record: a.record }
     };
     let events = events.into_iter().map(arrival).collect();
-    let (of, node_id, name, over) = (hub.clone(), node_id.to_string(), name.to_string(), over.clone());
+    let (of, node_id, over) = (hub.clone(), node_id.to_string(), over.clone());
     let seq = tokio::spawn(async move {
         let _over = over;
         let (stored, seq) = of.db.take_in(&node_id, events).await?;
         for s in stored {
-            if let Err(e) = tell(&of, &name, s).await {
+            if let Err(e) = tell(&of, s).await {
                 tracing::warn!(error = %format!("{e:#}"), "an event is stored, and not everybody was told of it");
             }
         }
@@ -576,13 +575,13 @@ fn passed_over<T>(done: Result<T>, what: &str, of: &str) -> Result<Option<T>> {
 
 /// Tells of an event just stored: a turn's end to the phone, what a list shows to the watchers, an
 /// account's windows to its record, and the event to the session's streams.
-pub(crate) async fn tell(hub: &Hub, name: &str, s: Stored) -> Result<()> {
+pub(crate) async fn tell(hub: &Hub, s: Stored) -> Result<()> {
     // The streams first: nothing here is to keep an event from them.
     let s = Arc::new(s);
     hub.live.publish_event(s.clone());
     let (node_id, id) = (s.node_id.as_str(), s.event.session.as_str());
-    if let Some(began) = s.turn_began_ms {
-        hub.notifier.turn(name, &s, began).await;
+    if s.turn_began_ms.is_some() || s.shown && hub.notifier.waits(id) {
+        hub.notifier.weigh(id, now_ms()).await?;
     }
     if let Some(windows) = s.windows() {
         token_usage(hub, node_id, id, windows, s.event.time_ms).await?;
@@ -591,6 +590,52 @@ pub(crate) async fn tell(hub: &Hub, name: &str, s: Stored) -> Result<()> {
         && let Some(session) = hub.db.session(node_id, id).await?
     {
         publish_session(hub, node_id, session).await?;
+    }
+    Ok(())
+}
+
+/// How often what only time changes is looked at.
+const LOOK_EVERY: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// Says what comes of agents and of finished turns as time passes and nothing else happens, until the hub stops.
+pub async fn look_after_agents(hub: Hub) {
+    // What was at work when the hub stopped, and may be done now.
+    let also = hub.db.with_agents_at_work().await.unwrap_or_default();
+    let mut also: Vec<String> = also.into_iter().map(|(_, id)| id).collect();
+    let (mut said, mut every) = (HashMap::new(), tokio::time::interval(LOOK_EVERY));
+    loop {
+        every.tick().await;
+        let now = now_ms();
+        hub.notifier.weigh_again(std::mem::take(&mut also), now).await;
+        if let Err(e) = tell_of_silence(&hub, &mut said, now).await {
+            tracing::warn!(error = %format!("{e:#}"), "which agents are not heard of could not be told");
+        }
+    }
+}
+
+/// Tells of each agent at work that has not been heard of for long, once it comes to that; `said` has what was
+/// said of each session's. That it is heard of again comes with what it says.
+pub async fn tell_of_silence(hub: &Hub, said: &mut HashMap<String, Vec<String>>, now_ms: i64) -> Result<()> {
+    let mut were = std::mem::take(said);
+    for (node_id, id) in hub.db.with_agents_at_work().await? {
+        let busy = hub.db.busy_agents(&id, now_ms).await?;
+        let silent: Vec<String> = busy.into_iter().filter(|(_, (_, silent))| *silent).map(|(id, _)| id).collect();
+        let was = were.remove(&id);
+        if was.as_ref().is_some_and(|w| silent.iter().any(|a| !w.contains(a))) {
+            let mut agents = hub.db.agents(&id).await?;
+            agents.retain(|a| silent.contains(&a.id));
+            if let Some(session) = hub.db.session(&node_id, &id).await? {
+                let event = v2::Event { session: id.clone(), ..Default::default() };
+                hub.live.publish_event(Arc::new(Stored {
+                    node_id: node_id.clone(),
+                    event,
+                    agents,
+                    ..Default::default()
+                }));
+                publish_session(hub, &node_id, session).await?;
+            }
+        }
+        said.insert(id, silent);
     }
     Ok(())
 }
@@ -639,14 +684,14 @@ async fn asked(hub: &Hub, node_id: &str, name: &str, p: PendingRequest) -> Resul
         tool: p.tool_name.clone(),
         input_json: p.tool_input_json.clone(),
     };
-    if said(hub, node_id, name, &p.session_id, p.created_ms, v2::fact::Body::Request(request)).await? {
+    if said(hub, node_id, &p.session_id, p.created_ms, v2::fact::Body::Request(request)).await? {
         hub.notifier.pending(name, node_id, &p);
         publish(hub, update::Body::Pending(PendingOnNode { node_id: node_id.to_string(), request: Some(p) }));
     }
     Ok(())
 }
 
-async fn closed(hub: &Hub, node_id: &str, name: &str, session: &str, id: &str, why: ReleaseReason) -> Result<bool> {
+async fn closed(hub: &Hub, node_id: &str, session: &str, id: &str, why: ReleaseReason) -> Result<bool> {
     let reason = match why {
         ReleaseReason::Unspecified => v2::CloseReason::Unspecified,
         ReleaseReason::Resolved => v2::CloseReason::Resolved,
@@ -655,15 +700,15 @@ async fn closed(hub: &Hub, node_id: &str, name: &str, session: &str, id: &str, w
         ReleaseReason::SessionEnded => v2::CloseReason::SessionEnded,
     };
     let closed = v2::RequestClosed { id: id.into(), reason: reason.into(), ..Default::default() };
-    said(hub, node_id, name, session, now_ms(), v2::fact::Body::Closed(closed)).await
+    said(hub, node_id, session, now_ms(), v2::fact::Body::Closed(closed)).await
 }
 
 /// Whether it was news.
-async fn said(hub: &Hub, node_id: &str, name: &str, id: &str, time_ms: i64, body: v2::fact::Body) -> Result<bool> {
+async fn said(hub: &Hub, node_id: &str, id: &str, time_ms: i64, body: v2::fact::Body) -> Result<bool> {
     let stored = hub.db.said(node_id, id, time_ms, vec![v2::Fact { body: Some(body) }]).await?;
     let news = !stored.is_empty();
     for s in stored {
-        tell(hub, name, s).await?;
+        tell(hub, s).await?;
     }
     Ok(news)
 }

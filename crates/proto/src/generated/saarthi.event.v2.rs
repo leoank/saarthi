@@ -26,7 +26,7 @@ pub struct Event {
 #[serde(default)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Fact {
-    #[prost(oneof = "fact::Body", tags = "1, 2, 3, 4, 5, 6, 7")]
+    #[prost(oneof = "fact::Body", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9")]
     pub body: ::core::option::Option<fact::Body>,
 }
 /// Nested message and enum types in `Fact`.
@@ -55,6 +55,12 @@ pub mod fact {
         /// the hub's own, first on a client's stream and stored nowhere
         #[prost(message, tag = "7")]
         Before(super::Before),
+        /// by its id
+        #[prost(message, tag = "8")]
+        Agent(super::Agent),
+        /// a node's, for the hub: no client is sent one
+        #[prost(message, tag = "9")]
+        AtWork(super::AtWork),
     }
 }
 /// Where a client's stream begins: its event's `seq` is the one the others follow, 0 for a session's
@@ -104,12 +110,86 @@ pub struct Item {
     pub text: ::prost::alloc::string::String,
     #[prost(message, optional, tag = "4")]
     pub tool: ::core::option::Option<Tool>,
-    /// the subagent whose item it is
+    /// the agent whose item it is, by its id; empty for the session's own
     #[prost(string, tag = "5")]
     pub parent: ::prost::alloc::string::String,
-    /// a prompt that came as another session's message
-    #[prost(bool, tag = "6")]
-    pub peer: bool,
+    /// what a MESSAGE is
+    #[prost(message, optional, tag = "6")]
+    pub message: ::core::option::Option<Message>,
+    /// a prompt or message that came during a turn, which it is part of
+    #[prost(bool, tag = "7")]
+    pub joined: bool,
+}
+/// Between a session, its agents and other sessions (ADR-0104).
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Message {
+    #[prost(enumeration = "From", tag = "1")]
+    pub from: i32,
+    /// which agent, when it is from one or to one
+    #[prost(string, tag = "2")]
+    pub agent: ::prost::alloc::string::String,
+    /// an agent's word on what it was asked, when it is done
+    #[prost(bool, tag = "3")]
+    pub report: bool,
+}
+/// An agent at work within a session, which has a conversation of its own (ADR-0104). A record says
+/// some of it, and names it by `id` or by `call`; the hub puts together what they say, whatever their
+/// order, and a client is sent the whole.
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct Agent {
+    /// the harness's; its items have it as `parent`
+    #[prost(string, tag = "1")]
+    pub id: ::prost::alloc::string::String,
+    /// what it was asked for, in a few words
+    #[prost(string, tag = "2")]
+    pub name: ::prost::alloc::string::String,
+    /// as the harness calls it: `Explore`
+    #[prost(string, tag = "3")]
+    pub r#type: ::prost::alloc::string::String,
+    #[prost(string, tag = "4")]
+    pub model: ::prost::alloc::string::String,
+    /// the agent that started it; empty for the session
+    #[prost(string, tag = "5")]
+    pub parent: ::prost::alloc::string::String,
+    /// the item that started it
+    #[prost(string, tag = "6")]
+    pub call: ::prost::alloc::string::String,
+    #[prost(enumeration = "AgentState", tag = "7")]
+    pub state: i32,
+    /// the API's words
+    #[prost(string, tag = "8")]
+    pub error: ::prost::alloc::string::String,
+    /// when it came to this state
+    #[prost(int64, tag = "9")]
+    pub since_ms: i64,
+    /// The hub's, from the agent's own items and usage.
+    #[prost(int64, tag = "10")]
+    pub started_ms: i64,
+    /// its latest call: `kind`, `name` and `input`
+    #[prost(message, optional, tag = "11")]
+    pub last: ::core::option::Option<Tool>,
+    /// how many calls it made
+    #[prost(uint32, tag = "12")]
+    pub steps: u32,
+    /// sent and written anew, not what was cached
+    #[prost(uint64, tag = "13")]
+    pub tokens: u64,
+    /// At work, and for longer than one that works says nothing nobody has heard of it: nothing waits for it.
+    /// The hub says so when it comes to that, and again when the agent is heard of.
+    #[prost(bool, tag = "14")]
+    pub silent: bool,
+}
+/// The agents that work now, all of them: one that is not here is done, however little was said of it.
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct AtWork {
+    #[prost(string, repeated, tag = "1")]
+    pub agents: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
 }
 #[derive(serde::Serialize, serde::Deserialize)]
 #[serde(default)]
@@ -220,8 +300,9 @@ pub struct Usage {
     pub model: ::prost::alloc::string::String,
     #[prost(string, tag = "3")]
     pub effort: ::prost::alloc::string::String,
-    #[prost(bool, tag = "4")]
-    pub subagent: bool,
+    /// whose it is, by its id; empty for the session's own
+    #[prost(string, tag = "4")]
+    pub agent: ::prost::alloc::string::String,
     #[prost(uint64, tag = "5")]
     pub input: u64,
     #[prost(uint64, tag = "6")]
@@ -404,6 +485,9 @@ pub struct Caps {
     /// it reports its account's quota windows
     #[prost(bool, tag = "13")]
     pub windows: bool,
+    /// it may have agents at work, and tells of them
+    #[prost(bool, tag = "15")]
+    pub agents: bool,
     /// a question can be answered at its terminal, once the node holds it no longer
     #[prost(bool, tag = "14")]
     pub dialogs: bool,
@@ -413,6 +497,7 @@ pub struct Caps {
 #[repr(i32)]
 pub enum Role {
     Unspecified = 0,
+    /// a person's prompt, and nothing else
     User = 1,
     Assistant = 2,
     Thinking = 3,
@@ -423,6 +508,8 @@ pub enum Role {
     Summary = 6,
     /// of a command the person ran
     Output = 7,
+    /// sent to a model, and by no person
+    Message = 8,
 }
 impl Role {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -439,6 +526,7 @@ impl Role {
             Self::Notice => "ROLE_NOTICE",
             Self::Summary => "ROLE_SUMMARY",
             Self::Output => "ROLE_OUTPUT",
+            Self::Message => "ROLE_MESSAGE",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -452,6 +540,93 @@ impl Role {
             "ROLE_NOTICE" => Some(Self::Notice),
             "ROLE_SUMMARY" => Some(Self::Summary),
             "ROLE_OUTPUT" => Some(Self::Output),
+            "ROLE_MESSAGE" => Some(Self::Message),
+            _ => None,
+        }
+    }
+}
+#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum From {
+    Unspecified = 0,
+    /// to whoever started it
+    Agent = 1,
+    /// to an agent, from whoever started it
+    Parent = 2,
+    /// another session, or a program that posts to this one
+    Session = 3,
+}
+impl From {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "FROM_UNSPECIFIED",
+            Self::Agent => "FROM_AGENT",
+            Self::Parent => "FROM_PARENT",
+            Self::Session => "FROM_SESSION",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "FROM_UNSPECIFIED" => Some(Self::Unspecified),
+            "FROM_AGENT" => Some(Self::Agent),
+            "FROM_PARENT" => Some(Self::Parent),
+            "FROM_SESSION" => Some(Self::Session),
+            _ => None,
+        }
+    }
+}
+#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum AgentState {
+    /// a fact that does not say
+    Unspecified = 0,
+    Working = 1,
+    /// on work of its own in the background
+    Waiting = 2,
+    Done = 3,
+    Failed = 4,
+    /// its account's limit ended it; it can be woken
+    Limit = 5,
+    /// by a person or whoever started it
+    Stopped = 6,
+    /// its session ended first
+    Lost = 7,
+}
+impl AgentState {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "AGENT_STATE_UNSPECIFIED",
+            Self::Working => "AGENT_STATE_WORKING",
+            Self::Waiting => "AGENT_STATE_WAITING",
+            Self::Done => "AGENT_STATE_DONE",
+            Self::Failed => "AGENT_STATE_FAILED",
+            Self::Limit => "AGENT_STATE_LIMIT",
+            Self::Stopped => "AGENT_STATE_STOPPED",
+            Self::Lost => "AGENT_STATE_LOST",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "AGENT_STATE_UNSPECIFIED" => Some(Self::Unspecified),
+            "AGENT_STATE_WORKING" => Some(Self::Working),
+            "AGENT_STATE_WAITING" => Some(Self::Waiting),
+            "AGENT_STATE_DONE" => Some(Self::Done),
+            "AGENT_STATE_FAILED" => Some(Self::Failed),
+            "AGENT_STATE_LIMIT" => Some(Self::Limit),
+            "AGENT_STATE_STOPPED" => Some(Self::Stopped),
+            "AGENT_STATE_LOST" => Some(Self::Lost),
             _ => None,
         }
     }
@@ -658,6 +833,8 @@ pub enum RecordKind {
     Hook = 2,
     /// a file before an edit whose line lacks it; the call's id
     Before = 3,
+    /// what the harness keeps of an agent beside its lines; the agent's id
+    Agent = 4,
 }
 impl RecordKind {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -670,6 +847,7 @@ impl RecordKind {
             Self::Line => "RECORD_KIND_LINE",
             Self::Hook => "RECORD_KIND_HOOK",
             Self::Before => "RECORD_KIND_BEFORE",
+            Self::Agent => "RECORD_KIND_AGENT",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -679,6 +857,7 @@ impl RecordKind {
             "RECORD_KIND_LINE" => Some(Self::Line),
             "RECORD_KIND_HOOK" => Some(Self::Hook),
             "RECORD_KIND_BEFORE" => Some(Self::Before),
+            "RECORD_KIND_AGENT" => Some(Self::Agent),
             _ => None,
         }
     }

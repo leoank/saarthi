@@ -44,6 +44,15 @@ enum Task {
         /// The hub's database.
         db: PathBuf,
     },
+    /// Deletes in a hub's database the sessions that were deleted in another of the same hub, with the hub stopped:
+    /// one that knew more, before a backup was put back or the record moved a second time. Their nodes would
+    /// send them again.
+    DeleteAgain {
+        /// The database that knows what was deleted; it is only read.
+        from: PathBuf,
+        /// The hub's database.
+        db: PathBuf,
+    },
     /// Reads the lines and hooks the hub keeps again, after an upgrade that reads them better, with the
     /// hub stopped.
     Reindex {
@@ -162,6 +171,11 @@ async fn main() -> Result<()> {
             }
             return Ok(());
         }
+        Some(Task::DeleteAgain { from, db }) => {
+            let sessions = Db::open(&there(db)?).await?.delete_again(&there(from)?).await?;
+            println!("{sessions} sessions are deleted here too, and not taken from their nodes again");
+            return Ok(());
+        }
         Some(Task::Reindex { db, session }) => {
             let db = there(db)?;
             let (sessions, events) = saarthi_hub::reindex::run(&Db::open(&db).await?, session.as_deref()).await?;
@@ -234,6 +248,7 @@ async fn main() -> Result<()> {
     if let Some(days) = cli.retain_days {
         tracing::info!(days, "dropping transcripts of sessions ended longer ago");
     }
+    tokio::spawn(saarthi_hub::node_service::look_after_agents(hub.clone()));
     tokio::spawn(saarthi_hub::keep::run_retention(hub.db.clone(), cli.retain_days));
     // Who called the hub, written every minute (phase item 19).
     let activity = hub.activity.clone();

@@ -3,6 +3,7 @@
 //! hub's address and its token itself; the core holds the connection, keeps lists and
 //! streams typed, and turns events into a conversation.
 
+pub mod agents;
 pub mod conversation;
 mod demo;
 mod error;
@@ -19,8 +20,10 @@ mod tailnet;
 mod types;
 pub mod vocabulary;
 
+pub use agents::{Agent, AgentState};
 pub use conversation::{
-    ContextUsage, Conversation, Item, ModelInUse, ModelTotals, QueuedPrompt, Role, ToolKind, ToolResult, model_label,
+    ContextUsage, Conversation, Item, Message, ModelInUse, ModelTotals, QueuedPrompt, Role, Sender, ToolKind,
+    ToolResult, model_label,
 };
 pub use demo::{Demo, demo};
 pub use error::CoreError;

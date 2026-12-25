@@ -7,8 +7,10 @@ use std::collections::HashSet;
 
 use serde_json::Value;
 
-use super::{hooks, restore, tasks};
-use crate::fact::{Body, Fact, Item, Mark, Reason, Role, Tool, ToolKind, ToolStatus, Usage};
+use super::{agents, hooks, restore, tasks};
+use crate::fact::{
+    AgentState, Body, Fact, Item, Mark, Message, Reason, Role, Sender, Tool, ToolKind, ToolStatus, Usage,
+};
 use crate::{ParseState, Record};
 
 /// How much of a tool result, a thinking block or a tool's detail is kept: a client folds them until
@@ -48,7 +50,8 @@ pub(super) fn facts(r: &Record, st: &mut ParseState) -> Vec<Fact> {
         // A prompt can end the turn before it, so its own item comes after; all else ends what it is in.
         let (before, after) = mark.into_iter().partition::<Vec<_>, _>(|m| matches!(m, Mark::Prompt { .. }));
         out.extend(before.into_iter().map(Body::Mark));
-        out.extend(items(&r.kind, &r.id, v).into_iter().map(Body::Item));
+        out.extend(agents::in_line(v, st).into_iter().map(Body::Agent));
+        out.extend(items(&r.kind, &r.id, v, st).into_iter().map(Body::Item));
         if r.kind == "assistant" {
             out.extend(usage(v));
         }
@@ -129,7 +132,7 @@ fn usage(v: &Value) -> Option<Body> {
         message: message["id"].as_str()?.to_string(),
         model: model.to_string(),
         effort: text(&v["effort"]),
-        subagent: v["isSidechain"] == true,
+        agent: agents::whose(v).into(),
         tool_uses: calls.count() as u32,
         request: text(&v["requestId"]),
         input: n("input_tokens"),
@@ -206,6 +209,7 @@ fn kind_of(name: &str) -> ToolKind {
 struct Out<'a> {
     uuid: &'a str,
     parent: String,
+    joined: bool,
     items: Vec<Item>,
 }
 
@@ -213,30 +217,35 @@ impl Out<'_> {
     /// An item whose id is its line's and its place in it.
     fn say(&mut self, role: Role, text: String) {
         let id = format!("{}#{}", self.uuid, self.items.len());
-        self.items.push(Item { id, role, text, tool: None, parent: self.parent.clone(), peer: false });
+        let (parent, joined) = (self.parent.clone(), self.joined);
+        self.items.push(Item { id, role, text, parent, joined, ..Default::default() });
+    }
+
+    /// What was sent to the model by no person.
+    fn tell(&mut self, from: Sender, agent: &str, report: bool, text: &str) {
+        self.say(Role::Message, text.trim().to_string());
+        self.items.last_mut().expect("just said").message = Some(Message { from, agent: agent.into(), report });
+    }
+
+    /// The same by a call, whose id it has: its result is that it went.
+    fn sent(&mut self, call: &Value, from: Sender, agent: &str, report: bool, text: &str) {
+        self.tell(from, agent, report, text);
+        self.items.last_mut().expect("just told").id = call.as_str().unwrap_or_default().into();
     }
 
     /// A tool call or its result: one item, as both name the call.
     fn tool(&mut self, id: &Value, tool: Tool) {
         let role = Role::Tool;
-        self.items.push(Item {
-            id: text(id),
-            role,
-            text: String::new(),
-            tool: Some(Box::new(tool)),
-            parent: self.parent.clone(),
-            peer: false,
-        });
+        let parent = self.parent.clone();
+        self.items.push(Item { id: text(id), role, tool: Some(Box::new(tool)), parent, ..Default::default() });
     }
 }
 
 /// The items a transcript line holds, in its order.
-pub fn items(kind: &str, uuid: &str, v: &Value) -> Vec<Item> {
-    // A subagent's lines name the agent; the call that started it names the agent in its result.
-    let side = v["isSidechain"] == true;
-    let parent = if side { format!("agent:{}", v["agentId"].as_str().unwrap_or_default()) } else { String::new() };
-    let mut out = Out { uuid, parent, items: Vec::new() };
-    let queued = queued_prompt(kind, v);
+fn items(kind: &str, uuid: &str, v: &Value, st: &mut ParseState) -> Vec<Item> {
+    let me = agents::whose(v);
+    let queued = queued(kind, v);
+    let mut out = Out { uuid, parent: me.into(), joined: queued.is_some(), items: Vec::new() };
     let content = queued.unwrap_or(&v["message"]["content"]);
     match kind {
         "user" if v["isCompactSummary"] == true => {
@@ -248,17 +257,18 @@ pub fn items(kind: &str, uuid: &str, v: &Value) -> Vec<Item> {
             out.say(Role::Summary, summary.trim().to_string());
         }
         "attachment" if queued.is_none() => {}
+        "user" | "attachment" if told(v, content, me, &mut out, st) => {}
         "user" | "attachment" => {
-            let meta = v["isMeta"] == true;
+            let meta = v["isMeta"] == true || v["attachment"]["isMeta"] == true;
             if let Value::String(s) = content
-                && let Some((role, t)) = user_text(s, meta)
+                && let Some((role, t)) = user_text(s, meta, agents::typed(v))
             {
                 out.say(role, t);
             }
             for b in content.as_array().into_iter().flatten() {
                 match b["type"].as_str() {
                     Some("text") => {
-                        if let Some((role, t)) = user_text(&text(&b["text"]), meta) {
+                        if let Some((role, t)) = user_text(&text(&b["text"]), meta, agents::typed(v)) {
                             out.say(role, t);
                         }
                     }
@@ -280,6 +290,18 @@ pub fn items(kind: &str, uuid: &str, v: &Value) -> Vec<Item> {
                     Some("text") if !text(&b["text"]).trim().is_empty() => out.say(Role::Assistant, text(&b["text"])),
                     Some("thinking") if !text(&b["thinking"]).trim().is_empty() => {
                         out.say(Role::Thinking, clip(text(&b["thinking"]).trim(), THINKING_CHARS))
+                    }
+                    Some("tool_use") if b["name"] == "SubagentHandback" => {
+                        out.sent(&b["id"], Sender::Agent, me, true, &text(&b["input"]["message"]))
+                    }
+                    Some("tool_use") if b["name"] == "SendMessage" && b["input"]["to"] == "main" => {
+                        out.sent(&b["id"], Sender::Agent, me, false, &text(&b["input"]["message"]))
+                    }
+                    Some("tool_use")
+                        if b["name"] == "SendMessage" && b["input"]["to"].as_str().is_some_and(agents::is_agent) =>
+                    {
+                        let to = text(&b["input"]["to"]);
+                        out.sent(&b["id"], Sender::Parent, &to, false, &text(&b["input"]["message"]))
                     }
                     Some("tool_use") => {
                         let (name, input, detail) = tool_use(b);
@@ -304,33 +326,75 @@ pub fn items(kind: &str, uuid: &str, v: &Value) -> Vec<Item> {
         }
         _ => {}
     }
-    let peer = |s: &Value| s.as_str().is_some_and(|s| s.starts_with(PEER));
-    if kind == "user" && (peer(content) || peer(&content[0]["text"])) {
-        out.items.iter_mut().filter(|i| i.role == Role::User).for_each(|i| i.peer = true);
+    // Nobody types in an agent's conversation: what it is asked, whoever started it asks.
+    for i in out.items.iter_mut().filter(|i| i.role == Role::User && !me.is_empty()) {
+        i.role = Role::Message;
+        i.message = Some(Message { from: Sender::Parent, agent: me.into(), report: false });
     }
     out.items
 }
 
-/// What the person typed while Claude worked. It is given to Claude within the turn, and stands in this
+/// What was typed or sent while Claude worked. It is given to Claude within the turn, and stands in this
 /// attachment alone: one still queued at the turn's end is a user line instead ([[EXP-20261225-8eskt4]]).
-/// Before 2.1.289, and in a session the node drives, it does not say whose it is.
-fn queued_prompt<'a>(kind: &str, v: &'a Value) -> Option<&'a Value> {
+fn queued<'a>(kind: &str, v: &'a Value) -> Option<&'a Value> {
     let a = &v["attachment"];
-    let persons = a["origin"]["kind"].as_str().is_none_or(|k| k == "human") && a["isMeta"] != true;
-    let typed = kind == "attachment" && a["type"] == "queued_command" && a["commandMode"] == "prompt";
-    (typed && persons).then_some(&a["prompt"])
+    (kind == "attachment" && a["type"] == "queued_command").then_some(&a["prompt"])
 }
 
-/// How a message over the messaging socket begins (ADR-0014).
-const PEER: &str = "Another Claude session sent a message:\n";
-
-fn user_text(s: &str, meta: bool) -> Option<(Role, String)> {
-    if let Some(rest) = s.strip_prefix(PEER) {
-        // A prompt sent over the messaging socket (ADR-0014), followed by a paragraph of
-        // advice to the model; the person reads only what they sent.
-        let sent = rest.split("\n\nThis came from another Claude session").next().unwrap_or(rest).trim_end();
-        return Some((Role::User, sent.to_string()));
+/// Says what a line has that no person wrote, by its `origin`, which came to each kind at a version of its
+/// own, or as such a line began before that. `false` when it is something else.
+fn told(v: &Value, content: &Value, me: &str, out: &mut Out, st: &mut ParseState) -> bool {
+    let origin = if out.joined { &v["attachment"]["origin"] } else { &v["origin"] };
+    let words = content.as_str().or(content[0]["text"].as_str()).unwrap_or_default();
+    let from = origin["kind"].as_str().unwrap_or_default();
+    if from == "human" {
+        return out.joined && v["attachment"]["commandMode"] != "prompt";
     }
+    if from == "peer" || words.starts_with(PEER) {
+        let words = words.strip_prefix(PEER).and_then(|w| w.split_once(":\n")).map_or(words, |(_, w)| w);
+        // Followed by a paragraph of advice to the model; the person reads only what was sent.
+        let words = words.split("\n\nThis came from another Claude session").next().unwrap_or(words);
+        // An agent's is in a tag that names it.
+        let tag = words.trim_start().strip_prefix("<agent-message from=\"").and_then(|w| w.split_once('"'));
+        let agent = origin["senderTaskId"].as_str().or(tag.map(|(id, _)| id)).filter(|a| agents::is_agent(a));
+        let Some(agent) = agent else {
+            out.tell(Sender::Session, "", false, words);
+            return true;
+        };
+        let inner = tag.and_then(|(_, w)| w.split_once('>')).map_or(words, |(_, w)| w);
+        let inner = inner.rsplit_once("</agent-message>").map_or(inner, |(w, _)| w);
+        let report = origin["handback"] == true || origin.is_null();
+        out.tell(Sender::Agent, agent, report, origin["handbackReportText"].as_str().unwrap_or(inner));
+        if report {
+            st.reported.insert(agent.into());
+        }
+        return true;
+    }
+    if from == "coordinator" || words.starts_with(COORDINATOR) {
+        let words = words.strip_prefix(COORDINATOR).unwrap_or(words);
+        let words = words.split("\n\nAddress this before completing your current task.").next().unwrap_or(words);
+        out.tell(Sender::Parent, me, false, words);
+        return true;
+    }
+    // An agent's notification is its state; the report in it is said when no message brought it.
+    let notes = agents::notes(v);
+    for n in &notes {
+        if n.state == AgentState::Waiting {
+            st.reported.remove(n.agent);
+        } else if st.reported.insert(n.agent.into()) && !n.result.is_empty() {
+            out.tell(Sender::Agent, n.agent, true, n.result);
+        }
+    }
+    // What a shell came to while Claude worked is in the list of them.
+    !notes.is_empty() || out.joined && (from == "task-notification" || v["attachment"]["commandMode"] != "prompt")
+}
+
+/// How a message over the messaging socket begins (ADR-0014): up to the colon it says when it came.
+const PEER: &str = "Another Claude session sent a message";
+/// And how one to an agent at work does.
+const COORDINATOR: &str = "The coordinator sent a message while you were working:\n";
+
+fn user_text(s: &str, meta: bool, typed: bool) -> Option<(Role, String)> {
     if let Some(told) = restore::notice(s) {
         return Some((Role::Notice, told.to_string()));
     }
@@ -339,7 +403,11 @@ fn user_text(s: &str, meta: bool) -> Option<(Role, String)> {
         return None;
     }
     let t = s.trim_start();
-    if let Some(inner) = tagged(t, "task-notification") {
+    // One that somebody quotes is theirs.
+    if !typed
+        && t.starts_with("<task-notification>")
+        && let Some(inner) = tagged(t, "task-notification")
+    {
         let summary = tagged(inner, "summary").map(str::trim).filter(|x| !x.is_empty());
         return Some((
             Role::Notice,
@@ -389,7 +457,7 @@ fn slash_command(s: &str) -> Option<String> {
     Some(if args.is_empty() { name.to_string() } else { format!("{name} {args}") })
 }
 
-fn tagged<'a>(s: &'a str, tag: &str) -> Option<&'a str> {
+pub(super) fn tagged<'a>(s: &'a str, tag: &str) -> Option<&'a str> {
     let open = format!("<{tag}>");
     let close = format!("</{tag}>");
     let start = s.find(&open)? + open.len();
@@ -557,11 +625,11 @@ fn push_file(out: &mut String, path: &str, hunks: &Value) {
     }
 }
 
-fn text(v: &Value) -> String {
+pub(super) fn text(v: &Value) -> String {
     v.as_str().unwrap_or_default().to_string()
 }
 
-fn result_text(content: &Value) -> String {
+pub(super) fn result_text(content: &Value) -> String {
     match content {
         Value::String(s) => s.clone(),
         Value::Array(parts) => parts
@@ -653,7 +721,7 @@ mod tests {
 
     /// The items of a line of this kind.
     fn read(kind: &str, line: Value) -> Vec<Item> {
-        items(kind, "u", &line)
+        items(kind, "u", &line, &mut ParseState::default())
     }
 
     fn user(content: Value) -> Value {
@@ -764,7 +832,7 @@ mod tests {
     #[test]
     fn what_claude_code_writes_into_user_lines_is_made_readable() {
         let peer = "Another Claude session sent a message:\nReply with just the word osprey.\n\nThis came from another Claude session \u{2014} not typed by your user.";
-        assert_eq!(shown(user(peer.into())), [(Role::User, "Reply with just the word osprey.".into())]);
+        assert_eq!(shown(user(peer.into())), [(Role::Message, "Reply with just the word osprey.".into())]);
         let note = "<task-notification>\n<task-id>a0</task-id>\n<status>completed</status>\n<summary>Agent \"Verify hooks\" finished</summary>\n<result>…</result>\n</task-notification>";
         assert_eq!(
             shown(user(note.into())),
@@ -820,7 +888,7 @@ mod tests {
         };
         let typed = |more: Value| match &queued(more)[..] {
             [Body::Item(i)] => {
-                assert_eq!((i.id.as_str(), i.role, i.peer, i.parent.as_str()), ("q#0", Role::User, false, ""));
+                assert_eq!((i.id.as_str(), i.role, i.joined, i.parent.as_str()), ("q#0", Role::User, true, ""));
                 i.text.clone()
             }
             other => panic!("{other:?}"),
@@ -831,8 +899,7 @@ mod tests {
         assert_eq!(typed(json!({"prompt": photo})), "look");
         for other in [
             json!({"commandMode": "task-notification", "origin": {"kind": "task-notification"}}),
-            json!({"origin": {"kind": "peer"}, "isMeta": true}),
-            json!({"commandMode": null, "origin": {"kind": "coordinator"}, "isMeta": true}),
+            json!({"commandMode": "bash"}),
             json!({"type": "environment"}),
         ] {
             assert!(queued(other).is_empty());

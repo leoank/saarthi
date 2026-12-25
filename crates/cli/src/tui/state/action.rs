@@ -47,6 +47,10 @@ pub enum Action {
         session: String,
     },
     Close,
+    /// Opens the conversation of one of the open session's agents.
+    OpenAgent {
+        id: String,
+    },
     /// Enter on a row of the open session: a header folds or opens its turn, another row is
     /// shown whole or folded again.
     Activate {

@@ -4,7 +4,7 @@
 //! turns are made ([`Turns`]): what the hooks, the registry and the stream say of them is told to it, so
 //! that it falls in order with the lines it may outrun.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::SeekFrom;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -20,9 +20,11 @@ use tokio::sync::{mpsc, watch};
 
 use crate::outbox::{Outbox, now_ms};
 
-/// One file being followed: how far it has been read and any partial last line.
+/// One file being followed: how far it has been read, the last bytes before that, and any partial last line.
+#[derive(Default)]
 struct Follow {
     offset: u64,
+    last: Vec<u8>,
     partial: Vec<u8>,
 }
 
@@ -42,6 +44,8 @@ pub struct TailState {
     began: i64,
     /// The last record of the session's own thread that was read, where a turn that ends now ends.
     last: String,
+    /// The agents whose file beside the lines was read.
+    agents: HashSet<String>,
 }
 
 impl TailState {
@@ -55,6 +59,7 @@ impl TailState {
             since: now_ms(),
             began,
             last: String::new(),
+            agents: HashSet::new(),
         }
     }
 
@@ -192,9 +197,14 @@ pub fn owed(records: &dyn Records, files: &HashMap<PathBuf, u64>, whole: impl Fn
     };
     let beside = |file: &Path| {
         let dir = records.beside(file).and_then(|dir| std::fs::read_dir(dir).ok());
-        dir.into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "jsonl"))
+        dir.into_iter().flatten().flatten().map(|e| e.path())
     };
-    mains.into_iter().filter(|f| lacks(f, true) || beside(f).any(|sub| lacks(&sub, false))).collect()
+    // An agent's lines, or the small file about it.
+    let of_agent = |path: PathBuf| match records.agent_of(&path) {
+        Some(_) => files.get(&path).is_none_or(|has| *has == 0),
+        None => path.extension().is_some_and(|e| e == "jsonl") && lacks(&path, false),
+    };
+    mains.into_iter().filter(|f| lacks(f, true) || beside(f).any(of_agent)).collect()
 }
 
 /// Whether a complete line past `from` is one of `these`, else where the last one ends. A file shorter than that
@@ -242,39 +252,37 @@ pub fn last_kept(records: &dyn Records, path: &Path) -> std::io::Result<String> 
     }
 }
 
+/// When each transcript was made and its first message, neither of which changes, once they were read. A
+/// session is compared with every other of its project, and hundreds of them may be read in a row.
+static FIRSTS: std::sync::Mutex<BTreeMap<PathBuf, (std::time::SystemTime, String)>> =
+    std::sync::Mutex::new(BTreeMap::new());
+
+/// When the transcript at `path` was made, and its first message's id.
+fn first_of(records: &dyn Records, path: &Path) -> Option<(std::time::SystemTime, String)> {
+    use std::io::BufRead;
+    if let Some(known) = FIRSTS.lock().unwrap().get(path) {
+        return Some(known.clone());
+    }
+    let file = std::fs::File::open(path).ok()?;
+    let made = file.metadata().and_then(|m| m.created().or_else(|_| m.modified())).ok()?;
+    // Within the bookkeeping lines a transcript starts with.
+    let mut lines = std::io::BufReader::new(file).lines().take(50).map_while(Result::ok);
+    let first = lines.find_map(|line| Some(records.read(&line, true).filter(|r| r.kept && r.spoken)?.id))?;
+    FIRSTS.lock().unwrap().insert(path.to_path_buf(), (made, first.clone()));
+    Some((made, first))
+}
+
 /// The session a fork came from. `--fork-session` copies the parent's lines under the new
 /// id, so they do not name it, but they keep their ids: the fork's first message is the
 /// parent's. Of the transcripts beside it made before it, the earliest that starts with
 /// the same message is its origin; only each file's first lines are read.
-async fn fork_origin(records: &dyn Records, transcript: &Path, first: &str) -> Option<String> {
-    use tokio::io::AsyncBufReadExt;
-    let born = |m: &std::fs::Metadata| m.created().or_else(|_| m.modified()).ok();
-    let own = born(&tokio::fs::metadata(transcript).await.ok()?)?;
-    let mut dir = tokio::fs::read_dir(transcript.parent()?).await.ok()?;
-    let mut best: Option<(std::time::SystemTime, String)> = None;
-    while let Ok(Some(entry)) = dir.next_entry().await {
-        let path = entry.path();
-        if path == transcript || path.extension() != transcript.extension() {
-            continue;
-        }
-        let Some(made) = entry.metadata().await.ok().as_ref().and_then(born) else { continue };
-        if made >= own || best.as_ref().is_some_and(|(b, _)| made >= *b) {
-            continue;
-        }
-        let Ok(file) = tokio::fs::File::open(&path).await else { continue };
-        let mut lines = tokio::io::BufReader::new(file).lines();
-        // Its first message, within the bookkeeping lines a transcript starts with.
-        for _ in 0..50 {
-            let Ok(Some(line)) = lines.next_line().await else { break };
-            let Some(spoken) = records.read(&line, true).filter(|r| r.kept && r.spoken) else { continue };
-            if spoken.id == first {
-                let id = path.file_stem().and_then(|s| s.to_str()).unwrap_or_default().to_string();
-                best = Some((made, id));
-            }
-            break;
-        }
-    }
-    best.map(|(_, id)| id)
+fn fork_origin(records: &dyn Records, transcript: &Path) -> Option<String> {
+    let (own, first) = first_of(records, transcript)?;
+    let beside = std::fs::read_dir(transcript.parent()?).ok()?.flatten().map(|e| e.path());
+    let others = beside.filter(|p| p != transcript && p.extension() == transcript.extension());
+    let alike =
+        others.filter_map(|p| Some((first_of(records, &p).filter(|(made, id)| *made < own && *id == first)?.0, p)));
+    alike.min().and_then(|(_, p)| Some(p.file_stem()?.to_str()?.to_string()))
 }
 
 /// Follows a session's transcripts until `stop` says when it ended, then reads once more, says that this
@@ -375,6 +383,24 @@ impl Tailer {
         self.outbox.record(&self.session_id, record, Vec::new(), time_ms, None).await;
     }
 
+    /// Sends what a harness keeps of an agent beside its lines, once: unlike a line it is whole or not there, and
+    /// says the same when it is written again.
+    async fn agent(&mut self, records: &dyn Records, id: String, path: &Path) {
+        let Ok(said) = tokio::fs::read_to_string(path).await else { return };
+        // Not whole yet.
+        let Some(fact) = records.agent(&id, &said) else { return };
+        self.state.agents.insert(id.clone());
+        if self.outbox.acked_to(path) > 0 {
+            return;
+        }
+        let end = said.len() as u64;
+        let record = Record { kind: RecordKind::Agent.into(), id, body: said.into() };
+        let facts = wire::of_agent(&fact).into_iter().collect();
+        // As old as the file is: what the hub thinned it does not take again.
+        let time_ms = crate::disk::written_ms(path).unwrap_or_else(now_ms);
+        self.outbox.record(&self.session_id, record, facts, time_ms, Some((path, end))).await;
+    }
+
     /// Reads what was written since the last time.
     async fn read(&mut self) {
         let harness = self.state.harness.clone();
@@ -387,11 +413,13 @@ impl Tailer {
                 let path = entry.path();
                 if path.extension().is_some_and(|e| e == "jsonl") {
                     paths.push(path);
+                } else if let Some(id) = records.agent_of(&path).filter(|id| !self.state.agents.contains(id)) {
+                    self.agent(records, id, &path).await;
                 }
             }
         }
         for path in paths {
-            let follow = self.state.files.entry(path.clone()).or_insert(Follow { offset: 0, partial: Vec::new() });
+            let follow = self.state.files.entry(path.clone()).or_default();
             let main = path == self.transcript;
             // What the hub already has of this file is read, for its title and its turns, and not
             // sent again (item 20); a file shorter than that was replaced, and goes whole.
@@ -402,10 +430,15 @@ impl Tailer {
                     self.outbox.forget(&path);
                 }
             }
-            let has = self.outbox.acked_to(&path);
+            let mut has = self.outbox.acked_to(&path);
             loop {
                 let follow = self.state.files.get_mut(&path).expect("put there above");
-                let (lines, more) = read_new_lines(&path, follow).await;
+                let Some((lines, more)) = read_new_lines(&path, follow).await else {
+                    tracing::warn!(file = %path.display(), "a transcript was rewritten: it is read and sent from its start");
+                    self.outbox.forget(&path);
+                    (*follow, has) = (Follow::default(), 0);
+                    continue;
+                };
                 for (raw, end) in lines {
                     self.line(records, &raw, main, (&path, end), end <= has).await;
                 }
@@ -471,11 +504,10 @@ impl Tailer {
         if !meta.looked && !meta.first_uuid.is_empty() {
             meta.looked = true;
             let harness = self.state.harness.clone();
-            if meta.parent.is_empty()
-                && let Some(records) = harness.records()
-                && let Some(origin) = fork_origin(records, &self.transcript, &meta.first_uuid).await
-            {
-                meta.parent = origin;
+            if meta.parent.is_empty() {
+                let path = self.transcript.clone();
+                let origin = tokio::task::spawn_blocking(move || fork_origin(harness.records()?, &path)).await;
+                meta.parent = origin.ok().flatten().unwrap_or_default();
             }
         }
         // The hub keeps of it what is new.
@@ -493,30 +525,43 @@ pub fn line_record(r: &saarthi_harness::Record) -> Record {
 /// How much of a file is read at a time: a transcript runs to hundreds of megabytes.
 const READ_MAX: u64 = 4 << 20;
 
+/// How many of the bytes read last are kept, to tell whether a file still has them there: with a line's id or its
+/// time in them no two are alike.
+const LAST: usize = 512;
+
 /// Complete lines appended since the last read, each with where it ends in the file, and whether there is
-/// more to read. A file that shrank is read from the start.
-async fn read_new_lines(path: &Path, follow: &mut Follow) -> (Vec<(String, u64)>, bool) {
-    let nothing = || (Vec::new(), false);
+/// more to read. `None` when the file is not what was read of it with more behind it: Claude Code only appends,
+/// but can take a line out ([[EXP-20261225-aahh6q]]), and a person can put another file in its place.
+async fn read_new_lines(path: &Path, follow: &mut Follow) -> Option<(Vec<(String, u64)>, bool)> {
+    let nothing = || Some((Vec::new(), false));
     let Ok(mut file) = tokio::fs::File::open(path).await else {
         return nothing();
     };
     let len = file.metadata().await.map(|m| m.len()).unwrap_or(0);
     if len < follow.offset {
-        *follow = Follow { offset: 0, partial: Vec::new() };
+        return None;
     }
-    if len == follow.offset || file.seek(SeekFrom::Start(follow.offset)).await.is_err() {
+    let mut last = vec![0; follow.last.len()];
+    let from = SeekFrom::Start(follow.offset - last.len() as u64);
+    if len == follow.offset || file.seek(from).await.is_err() || file.read_exact(&mut last).await.is_err() {
         return nothing();
     }
+    if last != follow.last {
+        return None;
+    }
     // where the held partial line starts in the file
-    let start = follow.offset - follow.partial.len() as u64;
+    let (start, had) = (follow.offset - follow.partial.len() as u64, follow.partial.len());
     let read = file.take(READ_MAX).read_to_end(&mut follow.partial).await;
     follow.offset = start + follow.partial.len() as u64;
+    last.extend(&follow.partial[had.max(follow.partial.len().saturating_sub(LAST))..]);
+    follow.last = last.split_off(last.len().saturating_sub(LAST));
     let more = read.is_ok_and(|n| n > 0) && follow.offset < len;
     // Only complete lines are decoded, so a character split across two reads stays whole.
     let Some(end) = follow.partial.iter().rposition(|&b| b == b'\n') else {
-        return (Vec::new(), more);
+        return Some((Vec::new(), more));
     };
     let complete: Vec<u8> = follow.partial.drain(..=end).collect();
+    follow.partial.shrink_to_fit();
     let mut out = Vec::new();
     let mut from = 0;
     for (i, _) in complete.iter().enumerate().filter(|(_, b)| **b == b'\n') {
@@ -527,7 +572,7 @@ async fn read_new_lines(path: &Path, follow: &mut Follow) -> (Vec<(String, u64)>
         }
         from = i + 1;
     }
-    (out, more)
+    Some((out, more))
 }
 
 #[cfg(test)]
@@ -607,8 +652,8 @@ mod tests {
         assert_eq!(with(tail.into()), "");
     }
 
-    #[tokio::test]
-    async fn a_fork_is_traced_to_the_earliest_transcript_that_starts_like_it() {
+    #[test]
+    fn a_fork_is_traced_to_the_earliest_transcript_that_starts_like_it() {
         let dir = tempfile::tempdir().unwrap();
         let write = |name: &str, first: &str| {
             let body = format!(
@@ -622,10 +667,16 @@ mod tests {
         write("fork", "m1");
         write("later", "m1");
         let fork = dir.path().join("fork.jsonl");
-        assert_eq!(fork_origin(&Claude, &fork, "m1").await.as_deref(), Some("original"));
+        assert_eq!(fork_origin(&Claude, &fork).as_deref(), Some("original"));
         // The original has none: what starts like it came after it.
-        assert_eq!(fork_origin(&Claude, &dir.path().join("original.jsonl"), "m1").await, None);
-        assert_eq!(fork_origin(&Claude, &dir.path().join("unrelated.jsonl"), "m9").await, None);
+        assert_eq!(fork_origin(&Claude, &dir.path().join("original.jsonl")), None);
+        assert_eq!(fork_origin(&Claude, &dir.path().join("unrelated.jsonl")), None);
+        // Each was opened once: every session of a project asks this of all the others.
+        use std::os::unix::fs::PermissionsExt;
+        for f in std::fs::read_dir(dir.path()).unwrap().flatten() {
+            std::fs::set_permissions(f.path(), std::fs::Permissions::from_mode(0o000)).unwrap();
+        }
+        assert_eq!(fork_origin(&Claude, &fork).as_deref(), Some("original"));
     }
 
     #[test]
@@ -676,6 +727,45 @@ mod tests {
 
         let lines = lines_sent(&mut rx);
         assert_eq!(lines.iter().map(|l| l.1.as_str()).collect::<Vec<_>>(), ["u-msg_1-text", "u-msg_2-text"]);
+    }
+
+    /// What claude keeps of an agent beside its lines goes to the hub once it is whole, and once.
+    #[tokio::test]
+    async fn the_file_of_an_agent_is_sent_once_and_whole() {
+        let dir = tempfile::tempdir().unwrap();
+        let sub = dir.path().join("s1/subagents");
+        std::fs::create_dir_all(&sub).unwrap();
+        std::fs::write(dir.path().join("s1.jsonl"), "").unwrap();
+        let about = sub.join("agent-a1.meta.json");
+        std::fs::write(&about, r#"{"agentType":"Exp"#).unwrap();
+        let (outbox, mut rx) = Outbox::new(64);
+        let (stop_tx, stop_rx) = watch::channel(None);
+        let task = tokio::spawn(tail(
+            "s1".into(),
+            dir.path().join("s1.jsonl"),
+            outbox,
+            Duration::from_millis(20),
+            stop_rx,
+            mpsc::unbounded_channel().1,
+            TailState::new(Arc::new(Claude), now_ms()),
+            tokio::sync::mpsc::unbounded_channel().0,
+        ));
+        tokio::time::sleep(Duration::from_millis(80)).await;
+        std::fs::write(&about, r#"{"agentType":"Explore","toolUseId":"t1"}"#).unwrap();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        stop_tx.send(Some(1)).unwrap();
+        task.await.unwrap();
+        let mut sent = Vec::new();
+        while let Ok(msg) = rx.try_recv() {
+            if let Some(saarthi_proto::node::v2::node_message::Body::Event(a)) = msg.body
+                && let Some(r) = a.record
+            {
+                assert_eq!(r.kind(), RecordKind::Agent);
+                let Some(Said::Agent(agent)) = a.event.unwrap().facts.remove(0).body else { panic!("{r:?}") };
+                sent.push((r.id, agent.r#type, agent.call));
+            }
+        }
+        assert_eq!(sent, [("a1".into(), "Explore".into(), "t1".into())]);
     }
 
     /// The lines sent: the link's number, the line's id and whether its usage is with it.
@@ -782,15 +872,17 @@ mod tests {
         let path = dir.path().join("t.jsonl");
         let mut f = std::fs::File::create(&path).unwrap();
         write!(f, "ab\ncd").unwrap();
-        let mut follow = Follow { offset: 0, partial: Vec::new() };
-        assert_eq!(read_new_lines(&path, &mut follow).await, (vec![("ab".to_string(), 3)], false));
+        let mut follow = Follow::default();
+        assert_eq!(read_new_lines(&path, &mut follow).await, Some((vec![("ab".to_string(), 3)], false)));
         write!(f, "e\n\nfg\n").unwrap();
         let both = vec![("cde".to_string(), 7), ("fg".to_string(), 11)];
-        assert_eq!(read_new_lines(&path, &mut follow).await, (both, false));
+        assert_eq!(read_new_lines(&path, &mut follow).await, Some((both, false)));
         // A long one comes in pieces, a line cut between two of them whole.
         let long = "x".repeat(READ_MAX as usize - 1);
         write!(f, "{long}\nend\n").unwrap();
-        assert_eq!(read_new_lines(&path, &mut follow).await, (vec![(long, 11 + READ_MAX)], true));
-        assert_eq!(read_new_lines(&path, &mut follow).await, (vec![("end".to_string(), 15 + READ_MAX)], false));
+        assert_eq!(read_new_lines(&path, &mut follow).await, Some((vec![(long, 11 + READ_MAX)], true)));
+        assert_eq!(read_new_lines(&path, &mut follow).await, Some((vec![("end".to_string(), 15 + READ_MAX)], false)));
+        // It is kept for as long as the node runs, one for each file there ever was.
+        assert!(follow.partial.capacity() < 1024, "holds {} bytes", follow.partial.capacity());
     }
 }

@@ -70,6 +70,9 @@ message Session {
   // From a node: told from its records alone, of one that ended before the node knew of it. A hub that
   // knows the session takes none of it.
   bool from_records = 26;
+  // The agents at work in it (ADR-0104): with its turn over, it goes on when they are done. A node
+  // says their ids and the hub the rest.
+  repeated saarthi.event.v2.Agent agents = 27;
 }
 
 // A shell Claude Code runs in the background for a session (`run_in_background`), as its

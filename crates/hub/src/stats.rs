@@ -119,7 +119,7 @@ impl Db {
         let kept: HashSet<(String, String)> = rows.sessions.iter().map(|s| (s.node_id.clone(), s.id.clone())).collect();
         let key = |r: &sqlx::sqlite::SqliteRow| (r.get::<String, _>("node_id"), r.get::<String, _>("session_id"));
         for r in sqlx::query(
-            "SELECT node_id, session_id, time_ms, model, effort, sidechain, input, output, cache_read, cache_write, tool_uses, request_id
+            "SELECT node_id, session_id, time_ms, model, effort, agent <> '' AS sidechain, input, output, cache_read, cache_write, tool_uses, request_id
              FROM usage_messages WHERE copy = 0 AND time_ms >= ?1 AND time_ms < ?2 AND (?3 = '' OR node_id = ?3) AND (?4 = '' OR session_id = ?4) ORDER BY time_ms",
         )
         .bind(scope.since_ms)

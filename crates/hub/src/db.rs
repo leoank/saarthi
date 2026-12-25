@@ -671,7 +671,9 @@ impl Db {
         .bind(serde_json::to_string(&filter.labels)?)
         .fetch_all(&self.pool)
         .await?;
-        Ok(rows.iter().map(session_from).collect())
+        let mut sessions: Vec<Session> = rows.iter().map(session_from).collect();
+        self.with_agents(&mut sessions).await?;
+        Ok(sessions)
     }
 
     /// Sessions started before `before_ms`, newest first, at most `limit`, each with its first prompt and
@@ -707,7 +709,9 @@ impl Db {
             .bind(id)
             .fetch_optional(&self.pool)
             .await?;
-        Ok(row.as_ref().map(session_from))
+        let mut session: Vec<Session> = row.iter().map(session_from).collect();
+        self.with_agents(&mut session).await?;
+        Ok(session.pop())
     }
 
     pub async fn add_push_endpoint(&self, client: &str, endpoint: &str, now_ms: i64) -> Result<()> {
@@ -847,6 +851,7 @@ pub(crate) fn session_from(r: &sqlx::sqlite::SqliteRow) -> Session {
         harness_session: r.get("harness_session"),
         caps: Some(r.get::<&[u8], _>("caps")).filter(|c| !c.is_empty()).and_then(|c| Caps::decode(c).ok()),
         from_records: false,
+        agents: Vec::new(),
     }
 }
 

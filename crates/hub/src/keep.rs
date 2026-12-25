@@ -3,12 +3,14 @@
 //! it, so a node re-sending its lines cannot bring it back. Retention, when set, thins
 //! sessions that ended long ago to what their History row and search need.
 
+use std::path::Path;
 use std::time::Duration;
 
 use anyhow::Result;
 use saarthi_proto::event::v2::Event;
 use saarthi_proto::prost::Message;
-use sqlx::{Row, SqliteConnection};
+use sqlx::sqlite::SqliteConnectOptions;
+use sqlx::{Connection, Row, SqliteConnection};
 
 use crate::db::Db;
 
@@ -66,6 +68,47 @@ impl Db {
         Ok(Deleted::Done)
     }
 
+    /// Deletes what was deleted in `from`, another database of this hub, by the names its sessions have on their
+    /// nodes; how many there are. One that is not here is remembered all the same.
+    pub async fn delete_again(&self, from: &Path) -> Result<usize> {
+        let options = SqliteConnectOptions::new().filename(from).read_only(true);
+        let mut other = SqliteConnection::connect_with(&options).await?;
+        let gone: Vec<(String, String, String, i64)> = sqlx::query_as(
+            "SELECT n.name, d.session_id, d.harness_session, d.deleted_ms FROM deleted_sessions d
+             JOIN nodes n ON n.id = d.node_id WHERE d.harness_session <> ''",
+        )
+        .fetch_all(&mut other)
+        .await?;
+        for (node, id, own, at) in &gone {
+            let node = match self.node_id(node).await? {
+                Some(id) => id,
+                None => self.register_node(node, "", *at).await?.0,
+            };
+            let here: Vec<String> =
+                sqlx::query_scalar("SELECT id FROM sessions WHERE node_id = ?1 AND harness_session = ?2")
+                    .bind(&node)
+                    .bind(own)
+                    .fetch_all(&self.pool)
+                    .await?;
+            for id in &here {
+                // Nothing runs while the hub is stopped, whatever its row says.
+                let ended = "UPDATE sessions SET ended_ms = coalesce(ended_ms, ?2) WHERE id = ?1";
+                sqlx::query(ended).bind(id).bind(at).execute(&self.pool).await?;
+                self.delete_session(&node, id, *at).await?;
+            }
+            if here.is_empty() {
+                sqlx::query("INSERT OR IGNORE INTO deleted_sessions (node_id, session_id, deleted_ms, harness_session) VALUES (?1, ?2, ?3, ?4)")
+                    .bind(&node)
+                    .bind(id)
+                    .bind(at)
+                    .bind(own)
+                    .execute(&self.pool)
+                    .await?;
+            }
+        }
+        Ok(gone.len())
+    }
+
     /// Drops the records of sessions that ended before `ended_before_ms` and the facts read from them,
     /// but for the first prompt's; how many events it dropped. What was counted of them stays, on the
     /// session's row and in the statistics, and so do the facts that had no record.
@@ -104,10 +147,12 @@ impl Db {
                     sqlx::query(sqlx::AssertSqlSafe(sql)).bind(n).bind(first.unwrap_or(0)).execute(&mut *tx).await?;
                 dropped += if table.starts_with("events") { done.rows_affected() } else { 0 };
             }
-            sqlx::query("DELETE FROM records WHERE id > ?1 << 32 AND id < ?1 + 1 << 32")
-                .bind(n)
-                .execute(&mut *tx)
-                .await?;
+            for sql in [
+                "DELETE FROM records WHERE id > ?1 << 32 AND id < ?1 + 1 << 32",
+                "DELETE FROM agents WHERE session = ?1",
+            ] {
+                sqlx::query(sql).bind(n).execute(&mut *tx).await?;
+            }
             tx.commit().await?;
         }
         Ok(dropped)
@@ -194,6 +239,7 @@ async fn erase(c: &mut SqliteConnection, id: &str) -> Result<()> {
         "DELETE FROM records WHERE id > ?1 << 32 AND id < ?1 + 1 << 32",
         "DELETE FROM turns WHERE session = ?1",
         "DELETE FROM given WHERE session = ?1",
+        "DELETE FROM agents WHERE session = ?1",
         "DELETE FROM sessions WHERE n = ?1",
     ] {
         sqlx::query(sql).bind(n).execute(&mut *c).await?;
@@ -258,8 +304,8 @@ async fn give(c: &mut SqliteConnection, n: i64) -> Result<()> {
     // What they cost stays in the totals of those who read them, and is counted for nobody else.
     sqlx::query(
         "INSERT OR IGNORE INTO usage_messages (node_id, session_id, message_id, seq, copy, time_ms, model, effort,
-             sidechain, input, output, cache_read, cache_write, tool_uses, request_id)
-         SELECT h.node_id, h.id, u.message_id, u.seq, 1, u.time_ms, u.model, u.effort, u.sidechain, u.input, u.output,
+             agent, input, output, cache_read, cache_write, tool_uses, request_id)
+         SELECT h.node_id, h.id, u.message_id, u.seq, 1, u.time_ms, u.model, u.effort, u.agent, u.input, u.output,
              u.cache_read, u.cache_write, u.tool_uses, u.request_id
          FROM sessions p JOIN usage_messages u ON u.session_id = p.id AND u.seq <= ?2 JOIN sessions h ON h.n = ?3
          WHERE p.n = ?1",
@@ -461,7 +507,7 @@ mod tests {
                     let next = put(&hub, &node, id, "new", line("user", "x")).await[0].event.seq;
                     assert_eq!(next, was.last().unwrap().0 + 1);
                     assert_eq!(hub.last_line_id(id).await.unwrap(), "new");
-                    assert_eq!(hub.page_start(id, 0, was.len() as u32).await.unwrap(), was[1].0);
+                    assert_eq!(hub.page_start(id, "", 0, was.len() as u32).await.unwrap(), was[1].0);
                 }
                 // What was found in the parent is found in who holds its lines now.
                 let found = hub.search("word2", "", 9, 1, &Default::default()).await.unwrap();

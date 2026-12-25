@@ -10,9 +10,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use saarthi_harness::claude::Claude;
-use saarthi_harness::fact::{Body, Status, TaskNews};
+use saarthi_harness::fact::{Body, Mark, SILENT_IN_CALL_MS, Status, TaskNews};
 use saarthi_harness::{Dialog, Files, Harness, HookEvent, Origin, Records, wire};
 use saarthi_proto::event::v1::{Launch, Session, SessionStatus};
+use saarthi_proto::event::v2;
 use serde_json::Value;
 use tokio::sync::{Mutex, mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
@@ -48,7 +49,12 @@ pub struct Sessions {
     harnesses: Vec<Arc<dyn Harness>>,
 }
 
-/// A session with a turn under way.
+/// The agents that work, as a session has them: who they are the hub knows.
+fn at_work(ids: &[String]) -> Vec<v2::Agent> {
+    ids.iter().map(|id| v2::Agent { id: id.clone(), ..Default::default() }).collect()
+}
+
+/// A session with a turn under way, or with agents at work after it.
 pub struct Busy {
     pub id: String,
     /// It is at a dialog, for a person to answer.
@@ -207,6 +213,16 @@ impl Sessions {
                 };
                 self.change(id, apply).await;
             }
+            // For keep-awake: the stream of a session that the node drives says it is idle while they work.
+            Body::AtWork(agents) => {
+                let agents = at_work(&agents);
+                let apply = |e: &mut Entry| {
+                    let changed = e.session.agents != agents;
+                    e.session.agents = agents;
+                    changed
+                };
+                self.change(id, apply).await;
+            }
             _ => {}
         }
     }
@@ -291,19 +307,24 @@ impl Sessions {
         entries.get(id).is_some_and(|e| e.session.ended_ms.is_none() && e.session.status() == SessionStatus::Busy)
     }
 
-    /// The sessions that work, or wait for a person in the middle of it.
+    /// The sessions that work, their agents too, or wait for a person in the middle of it.
     pub async fn busy_ones(&self) -> Vec<Busy> {
         let entries = self.entries.lock().await;
-        let busy =
-            entries.values().filter(|e| e.session.ended_ms.is_none() && e.session.status() == SessionStatus::Busy);
+        let works = |s: &Session| s.status() == SessionStatus::Busy || !s.agents.is_empty();
+        let busy = entries.values().filter(|e| e.session.ended_ms.is_none() && works(&e.session));
         let one = |e: &Entry| {
             let own = PathBuf::from(&e.session.transcript_path);
             let beside = e.harness.records().and_then(|r| r.beside(&own)).map(|dir| Disk.list(&dir));
             let files = std::iter::once(own).chain(beside.into_iter().flatten());
             let written_ms = files.filter_map(|f| crate::disk::written_ms(&f)).max();
-            Busy { id: e.session.id.clone(), waits: e.waits, written_ms }
+            // Agents that nobody has heard of for longer than one works in silence keep nothing awake: their end
+            // may have been lost, and a terminal calls itself busy for as long as it counts on them.
+            let silent = !e.session.agents.is_empty()
+                && !e.waits
+                && written_ms.is_some_and(|at| now_ms() - at > SILENT_IN_CALL_MS);
+            (!silent).then(|| Busy { id: e.session.id.clone(), waits: e.waits, written_ms })
         };
-        busy.map(one).collect()
+        busy.filter_map(one).collect()
     }
 
     /// The dialog that waits at its terminal, as the harness lists the session now, some 10 ms after the
@@ -541,6 +562,10 @@ impl Sessions {
         if let Some(file) = &event.file {
             entry.session.transcript_path = file.to_string_lossy().into_owned();
         }
+        // Which agents work is known of the time after a turn: said at its end, and no more once the next begins.
+        if event.facts.iter().any(|f| matches!(f.body, Body::Mark(Mark::Asked { .. } | Mark::Soon { .. }))) {
+            entry.session.agents.clear();
+        }
         let mut marks = Vec::new();
         for fact in &event.facts {
             match &fact.body {
@@ -551,6 +576,7 @@ impl Sessions {
                     let tasks = &mut entry.session.background_tasks;
                     crate::tasks::apply(tasks, &mut entry.task_outputs, news.clone(), now_ms(), 0);
                 }
+                Body::AtWork(agents) => entry.session.agents = at_work(agents),
                 _ => {}
             }
         }
@@ -677,14 +703,13 @@ impl Sessions {
                 let Some(records) = all.harness().records() else { return Default::default() };
                 let (now, since, known) = (now_ms(), all.outbox.looked(), all.outbox.files());
                 let dirs = std::iter::once(&all.claude_dir).chain(dirs.iter().map(|(_, dir)| dir));
-                for file in dirs.flat_map(|dir| records.all(dir)).filter(|f| !known.contains_key(f)) {
-                    let new = crate::disk::written_ms(&file).is_some_and(|at| at >= since);
-                    let session = new.then(|| transcript::session_of(&**all.harness(), &file)).flatten();
-                    if session.is_some_and(|s| !all.ignored(&s.cwd)) {
-                        all.outbox.follows(&file);
-                    }
-                }
-                all.outbox.have_looked(now);
+                let mut found: Vec<PathBuf> = dirs.flat_map(|dir| records.all(dir)).collect();
+                found.retain(|file| {
+                    let new = !known.contains_key(file) && crate::disk::written_ms(file).is_some_and(|at| at >= since);
+                    let session = new.then(|| transcript::session_of(&**all.harness(), file)).flatten();
+                    session.is_some_and(|s| !all.ignored(&s.cwd))
+                });
+                all.outbox.have_looked(now, found);
                 transcript::owed(records, &all.outbox.files(), |file, end| outbox.read_to(file, end))
             });
             let owed = owed.await.unwrap_or_default();
@@ -705,6 +730,14 @@ impl Sessions {
             }
         });
         *self.catching.lock().unwrap() = Some(task);
+    }
+
+    /// The transcript of a session that is over was written anew: it is read from its start when it goes on,
+    /// and not as one that somebody changed.
+    pub async fn begin_anew(&self, id: &str) {
+        if let Some(entry) = self.entries.lock().await.get_mut(id).filter(|e| e.session.ended_ms.is_some()) {
+            entry.tail = None;
+        }
     }
 
     /// Reads the transcript of a session that is over to its end, unless it is followed.
@@ -728,14 +761,17 @@ impl Sessions {
             if entry.tail.is_some() || entry.session.ended_ms.is_none() {
                 return;
             }
-            let state = TailState::new(entry.harness.clone(), entry.session.started_ms);
+            let (harness, began) = (entry.harness.clone(), entry.session.started_ms);
             let (stop, stopped) = watch::channel(entry.session.ended_ms);
             let (tell, told) = mpsc::unbounded_channel();
             let (outbox, poll, seen) = (self.outbox.reader(), self.poll, self.seen.clone());
             let (id, file) = (id.clone(), file.to_path_buf());
             let task = tokio::spawn(async move {
                 let _done = done;
-                transcript::tail(id, file, outbox, poll, stopped, told, state, seen).await
+                let state = TailState::new(harness.clone(), began);
+                transcript::tail(id, file, outbox, poll, stopped, told, state, seen).await;
+                // Of hundreds of these none is likely to go on: one that does is read from its start.
+                TailState::new(harness, began)
             });
             entry.tail = Some(Tail { tell, stop, task });
         }
@@ -799,6 +835,7 @@ impl Entry {
         }
         self.session.ended_ms = Some(now_ms());
         self.session.status = SessionStatus::Unspecified.into();
+        self.session.agents.clear();
         self.in_registry = false;
         if let Some(tail) = &self.tail {
             // The tailer reads once more before it stops, so the last lines are not lost.
@@ -960,6 +997,54 @@ mod tests {
             .apply_hook(&serde_json::json!({"hook_event_name": "UserPromptSubmit", "session_id": "s", "cwd": "/w"}))
             .await;
         assert_eq!(drain_sessions(&mut rx).last().unwrap().prompt_suggestion, "", "gone at the next prompt");
+    }
+
+    /// Agents at work are work, whether its harness calls the session busy or idle, until they have been silent
+    /// for longer than one that works is.
+    #[tokio::test]
+    async fn agents_at_work_keep_a_session_busy_until_they_are_heard_of_no_more() {
+        let dir = tempfile::tempdir().unwrap();
+        let (outbox, _rx) = Outbox::new(1000);
+        let sessions = Sessions::new(dir.path().to_path_buf(), outbox, Duration::from_millis(10), Vec::new());
+        let transcript = dir.path().join("s.jsonl");
+        std::fs::write(&transcript, "").unwrap();
+        let hook = |event: &str, agents: &[&str]| {
+            let list: Vec<_> = agents
+                .iter()
+                .map(|id| serde_json::json!({"id": id, "type": "subagent", "status": "running"}))
+                .collect();
+            serde_json::json!({"hook_event_name": event, "session_id": "s", "cwd": "/w",
+                "transcript_path": transcript.to_string_lossy(), "background_tasks": list})
+        };
+        let written = |ago_ms: i64| {
+            let at = std::time::SystemTime::now() - Duration::from_millis(ago_ms as u64);
+            std::fs::File::options().append(true).open(&transcript).unwrap().set_modified(at).unwrap();
+        };
+        let busy = async || sessions.busy_ones().await.len();
+        sessions.apply_hook(&hook("Stop", &["a1"])).await;
+        for status in [SessionStatus::Idle, SessionStatus::Busy] {
+            sessions.set_status("s", status).await;
+            for (ago_ms, holds) in [(0, 1), (SILENT_IN_CALL_MS - 60_000, 1), (SILENT_IN_CALL_MS + 60_000, 0)] {
+                written(ago_ms);
+                assert_eq!(busy().await, holds, "{status:?}, {ago_ms} ms ago");
+            }
+        }
+        // The next turn is work by itself, however long it says nothing.
+        written(SILENT_IN_CALL_MS + 60_000);
+        sessions.set_status("s", SessionStatus::Busy).await;
+        sessions.apply_hook(&hook("UserPromptSubmit", &[])).await;
+        assert_eq!(busy().await, 1);
+        sessions.set_status("s", SessionStatus::Idle).await;
+        assert_eq!(busy().await, 0);
+        // What ended a turn or the session without a list of them leaves none.
+        written(0);
+        for over in ["StopFailure", "SessionEnd"] {
+            sessions.apply_hook(&hook("Stop", &["a1"])).await;
+            sessions.apply_hook(&hook(over, &[])).await;
+            sessions.apply_hook(&hook("SessionStart", &[])).await;
+            sessions.set_status("s", SessionStatus::Idle).await;
+            assert_eq!(busy().await, 0, "{over}");
+        }
     }
 
     #[tokio::test]

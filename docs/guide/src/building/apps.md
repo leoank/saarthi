@@ -145,6 +145,8 @@ reply, whole:
 - `seq`: pass it as `after_seq` to collect the next turn, after a `Prompt`.
 - `after_seq` 0 is the turn after the session's latest prompt: for a new spawn its first
   turn, answered at once if that has already ended.
+- `agents`: how many of the agents Claude started still work. The turn is over and takes a prompt; each that
+  is done begins another turn by itself, which you collect with `seq` like any other. 0 is the last word.
 - `timeout_s` (5 minutes by default, an hour at most): when it passes the answer is
   `done: false`; ask again with its `seq`.
 
@@ -168,6 +170,14 @@ $ saarthi ctl wait ghost001 <session id>             # the reply on stdout, "sto
 $ saarthi ctl prompt ghost001 <session id> "now open a ticket for each"
 $ saarthi ctl wait ghost001 <session id> --after 812 --timeout 600
 ```
+
+## A session's agents
+
+Claude may start agents within a session. Each `Session` lists those at work as `agents`, with what each
+was asked for and did last; one whose turn is over is not done while there are any. `StreamSession` tells of
+each, whole, whenever something of it is new, and has none of their steps: ask for an agent's own
+conversation with its id as `agent`. In a stream an item of role `USER` is always a person's prompt; what
+agents, or other sessions, send is a `MESSAGE`, which says from whom.
 
 ## Labels
 

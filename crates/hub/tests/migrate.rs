@@ -445,6 +445,12 @@ async fn the_way_there_and_back_is_as_the_guide_says() {
     as_the_guide_says("The move", &dir, "v1");
     a_hub_for_a_while(&dir).await;
     assert!(!dir.join("hub.db-wal").exists(), "the hub closes its database");
+    // Deleted on the new record, of which the old one knows nothing.
+    let db = Db::open(&dir.join("hub.db")).await.unwrap();
+    let forked = db.history("", i64::MAX, 9, &Default::default()).await.unwrap();
+    let fork = &forked.iter().find(|(s, ..)| s.harness_session == "fork").unwrap().0;
+    assert_eq!(db.delete_session("n1", &fork.id, 7).await.unwrap(), saarthi_hub::keep::Deleted::Done);
+    db.close().await;
     // One that was killed does not, and that file is not the old record's.
     std::fs::write(dir.join("hub.db-wal"), bytes(&dir.join("v1/hub.db-wal"))).unwrap();
 
@@ -461,12 +467,20 @@ async fn the_way_there_and_back_is_as_the_guide_says() {
     let mut back = V1 { c, path: dir.join("hub.db"), seq: v1.seq };
     back.line("one", user("later", "p9", "meanwhile")).await;
     as_left(&back, &again);
-    as_the_guide_says("The move", &again, "v1b");
+    std::fs::rename(dir.join("v2"), again.join("v2")).unwrap();
+    // The one put there above, which is no part of it.
+    std::fs::remove_file(again.join("v2/hub.db-wal")).unwrap();
+    as_the_guide_says("Moving again", &again, "v1");
     a_hub_for_a_while(&again).await;
     let db = Db::open(&again.join("hub.db")).await.unwrap();
     let sessions = db.history("", i64::MAX, 9, &Default::default()).await.unwrap();
     let one = &sessions.iter().find(|(s, ..)| s.harness_session == "one").unwrap().0.id;
     assert!(db.has_line(one, "later").await.unwrap() && db.has_line(one, "u1").await.unwrap());
+    // It stays deleted, though its node says it again.
+    assert!(sessions.iter().all(|(s, ..)| s.harness_session != "fork"));
+    let said = saarthi_proto::event::v1::Session { harness_session: "fork".into(), ..Default::default() };
+    let id = db.session_id("n1", &said).await.unwrap();
+    assert!(db.is_deleted("n1", &id));
 }
 
 /// A hub that writes while its file is read makes a record of no moment.

@@ -2704,6 +2704,9 @@ pub struct Session {
     /// session is in a state for it. A client offers what is here.
     #[prost(enumeration = "Act", repeated, tag = "28")]
     pub can: ::prost::alloc::vec::Vec<i32>,
+    /// At work in it (ADR-0104). With the turn over, IDLE, it goes on when they are done.
+    #[prost(message, repeated, tag = "29")]
+    pub agents: ::prost::alloc::vec::Vec<super::super::event::v2::Agent>,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct LastTurn {
@@ -3160,6 +3163,9 @@ pub struct EventsRequest {
     /// stay, for what comes; else the stream ends where the record does
     #[prost(bool, tag = "5")]
     pub follow: bool,
+    /// this agent's own conversation, by its id; empty: the session's, with no agent's items
+    #[prost(string, tag = "6")]
+    pub agent: ::prost::alloc::string::String,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct WaitRequest {
@@ -3183,6 +3189,9 @@ pub struct WaitResponse {
     pub cursor: ::core::option::Option<Cursor>,
     #[prost(int64, tag = "4")]
     pub time_ms: i64,
+    /// how many of its agents still work: their end begins another turn
+    #[prost(uint32, tag = "5")]
+    pub agents: u32,
     /// none: the time is over; ask again with `cursor`
     #[prost(oneof = "wait_response::What", tags = "1, 2")]
     pub what: ::core::option::Option<wait_response::What>,

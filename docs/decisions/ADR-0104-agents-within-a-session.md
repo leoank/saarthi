@@ -21,18 +21,25 @@ prompt and nothing else, so that nobody who counts, lists or jumps by prompts ca
 ```proto
 message Item {                 // as in ADR-0101, but `peer` becomes
   Message message = 6;         // what a MESSAGE is
+  bool joined = 7;             // it came during a turn, which it is part of
 }
 message Message {
-  From from = 1;               // AGENT, PARENT (to an agent), SESSION (another session), HARNESS (it goes on by itself)
+  From from = 1;               // AGENT, PARENT (to an agent), SESSION (another session)
   string agent = 2;            // which agent, when from or to one
   bool report = 3;             // its last word on what it was asked
-  string call = 4;             // the call that sent it, which is then drawn as this
 }
 ```
 
+One that a call sent has the call's id, so that what the call returned is of the same item.
+
 Claude Code says who in `origin`. Without one it is a person's, as the prompts of a session that a node drives have none, unless
-its opening is one of the old sentences. A prompt that joins a running turn is read from its attachment. What the hub sent itself to a
-session at a terminal stays a person's (ADR-0101).
+its opening is one of the old sentences. One that says a person's is theirs whatever is in it: they quote notifications and messages. What the hub sent itself to a session at a terminal stays a person's (ADR-0101); it comes as a
+SESSION's, as no agent's name is on it.
+
+**A prompt that joins a running turn is part of that turn.** It is read from its attachment, `joined`. Claude Code begins no turn with
+it, so nothing here does: one turn in the statistics, with the time and tokens of the whole, one fold in the talk, with the prompt in
+view inside it, and one end to wait for. It is a prompt in the talk, on the map of prompts and in search. A message that joins one is
+the same.
 
 **2. An agent is a fact**, an upsert by its id as the others are.
 
@@ -54,7 +61,11 @@ message Agent {
   says its end, its own file's last line for a limit. An agent's file has a small one beside it that says who it is and which call started it.
   That goes to the hub as **a record of its own kind**, since an agent that another started in the foreground is named nowhere
   else, and a reindex has only records.
-- A hook's or the stream's list of what works sets right what the lines leave open. When the process is gone, what still worked is `LOST`.
+- **Each record says its part, and the hub puts them together.** The files are read one beside the other, so a call, its result, an agent's
+  own lines and the small file come in any order, and some name the agent only by the call. The hub keeps the latest of each kind of word
+  and works the agent out from those: the order cannot change what it comes to, nor a reindex. The harness needs no state for it.
+- A `Stop` hook's list of what works (`AtWork`) sets right what the lines leave open: one it leaves out is done, until its own word comes. When the
+  session ends, what still worked is `LOST`. Over the 138 agents of the experiment, two were left open by the lines alone.
 - What it did last, its steps and its tokens are derived by the hub from the agent's own items and usage: `Usage.subagent`
   becomes `Usage.agent`, its id.
 - `Item.parent` is the agent's bare id.
@@ -75,15 +86,53 @@ agents work is *agents at work*: it takes a prompt, and is listed with the worki
 |---|---|
 | a prompt, a resume, a fork | as today; a fork has none of the agents |
 | `AwaitTurn`, `Wait` | end at the turn, as today, and say how many still work: their end begins another turn |
-| the notification of a finished turn | waits: it is sent for the turn that ends with nobody at work, and counts its minute from the person's prompt |
+| the notification of a finished turn | waits until nobody works, and counts its minute from what was asked: see below |
 | keep-awake | holds. At a terminal it does already, as Claude Code calls itself busy |
-| statistics | turns are a person's prompts, as before. Prompts typed during a turn now count: some 4% more |
+| statistics | turns are a person's prompts, as before. One that an agent's report began is counted apart, as another session's |
 | background tasks | shells alone |
+
+**An agent that says nothing for long is not waited for.** Its end can be lost, and then the push would be held back and the
+machine kept awake until the session ends. Over 140 agents and 50,948 silences between two of their lines, the longest was
+7.1 minutes with no call open. In one it can be long: 6.5 minutes in an agent, 54 in a session's own thread, a build in one `Bash`
+call, which an agent can make as well. One that waited for its own background work was silent for 51 minutes at most. So:
+
+- after **20 minutes** of silence, near three times the longest, when what it did last was not a call;
+- after **two hours**, twice the longest, when it was a call, which may still run, or when it waits for its own background work.
+  One that waits for an agent it started is as silent as that one is.
+
+Then it holds back no push and is in no count, and a client says *not heard of*, never *done*: nobody knows. The hub decides it and says
+so when it comes to that, as nothing else happens then; the agent's next word takes it back. The node cannot tell an open call, so for
+keep-awake it is two hours for all: a session whose agents were at work when its last turn ended, and of which no file was written since,
+keeps the machine awake no more, even if its terminal calls itself busy. From the next turn's start on, the turn alone counts.
+
+**A person is told once that what they asked is done.** What was asked is a person's prompt or another session's message, by when it came.
+A turn that an agent began is of what was asked before; one that began by itself, by a shell's end, is of itself. The hub weighs a session's
+last turn from the record as it stands: when a turn ends, when its agents change while it waits, and every ten seconds while it waits. The
+first row that fits:
+
+| | the push |
+|---|---|
+| a turn runs; or there was none | none: its end is weighed |
+| the session ended since, or was killed and is gone on with | none: that is told of by itself |
+| a person stopped the turn, or it was killed | none |
+| an agent works, and was heard of lately | waits |
+| this was told of already | none |
+| the last agent was done, or fell silent, less than 10 s ago | waits: its notification may begin a turn |
+| from what was asked to the turn's end, or to now when agents were waited for, is less than a minute | none |
+| the turn is done | *turn finished* |
+| it ended in an error, after an agent began it or agents were waited for | *turn failed*, with the API's words |
+| it ended in an error by itself | none, as before |
+
+What was told is kept with the session, so a hub that starts anew repeats nothing, and one that finds agents at work waits for them again.
+
+**An agent is a session's own** when something of its own was read there: a line, or the file about it; or when a hook lists it. A fork made
+at a terminal has the lines that started its parent's agents, under its own name, and nothing else of them ([[RUN-20261225-ba4n8y]]).
 
 **6. What is stored.** `reindex` makes all of it from the lines and attachments that are kept: messages, prompts that were lost, agents and
 their ends, at the seqs those lines have. What it cannot make: who an agent started in the foreground by another was, for a session whose
 file is gone. A thinned session keeps its counts as they are. A client that kept items of the reading before is sent the page anew (ADR-0101).
-The node sends the small files of the sessions it still has, once, after the upgrade.
+The node sends the small files of the sessions it knows, those that ended too, once, after the upgrade; one that the hub never took is
+owed like a line.
 
 **Another harness.** Nothing here is Claude Code's but where it is read. One whose agents are sessions of their own gives the fact with a session's
 id; one that has none gives none, and no client shows a list. `Caps.agents` says whether a client may expect them.

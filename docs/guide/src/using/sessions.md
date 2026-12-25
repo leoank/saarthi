@@ -116,6 +116,8 @@ Tap a session to open it. The conversation reads loosely like the terminal:
   printed, an agent's task and its report; the first lines at once, and the whole thing full screen
   when you tap them;
 - a question Claude asked you with your answer, which never folds;
+- a message from an agent or another session, or an agent's report, as a quiet line that says so and opens;
+  it is no prompt of yours;
 - a turn that was interrupted or killed, and one the API refused, with its words, in pink at the turn's
   end;
 - notices from Claude Code and from saarthi (a slash command, a compaction) as quiet lines;
@@ -314,7 +316,7 @@ cost. A session resumed
 or forked from another (`claude --resume`, `--fork-session`, or continued after its
 context filled) is listed under the one it came from, behind a fork, not as a row
 of its own; a search that matches lines it copied finds the session that wrote them.
-Subagents' transcripts are part of their session and never rows.
+The agents Claude starts are part of their session and never rows.
 
 *without a project* stands first while there are any. The hub cannot be asked for them alone, so the app
 looks through the newest sessions and says how many it has looked through; *older* goes on.

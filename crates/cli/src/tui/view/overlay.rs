@@ -138,6 +138,15 @@ pub(super) fn overlay(f: &mut Frame, s: &State, now_ms: i64) {
             let h = lines.len() as u16 + 2;
             popup(f, &format!("{name} starts on"), lines, 56, h);
         }
+        // Beside the talk where there is room, which the session draws.
+        Mode::Agents { at } if f.area().width < crate::tui::session::TEAM_FROM || s.under.is_some() => {
+            let width = f.area().width.saturating_sub(4).min(76);
+            let (lines, sight) = crate::tui::session::team_lines(&s.team(), Some(*at), width as usize - 2, now_ms);
+            let height = (lines.len() as u16 + 1).min(f.area().height.saturating_sub(4));
+            let skip = sight.end.saturating_sub(height as usize - 2);
+            popup(f, "Agents", lines.into_iter().skip(skip).collect(), width, height);
+        }
+        Mode::Agents { .. } => {}
         Mode::Tasks { node, session, at } => tasks_overlay(f, s, node, session, *at, now_ms),
         Mode::Select { title, lines, anchor, at, .. } => select_overlay(f, title, lines, *anchor, *at),
         Mode::Output { node, session, task, text, truncated, back } => {

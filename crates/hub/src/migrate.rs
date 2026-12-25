@@ -26,7 +26,7 @@ use tokio::task::JoinHandle;
 use crate::db::new_session_id;
 use crate::keep::{HEALTH_DAYS, inherit};
 use crate::record::{Arrival, Batch, line_along};
-use crate::reindex::{hook_items, line};
+use crate::reindex::line;
 
 /// Tables whose rows are the same in both, as far as both have a column.
 const SAME: [&str; 17] = [
@@ -403,7 +403,7 @@ fn build(rows: Vec<Row1>, held: Vec<Held>, ended: bool) -> Built {
             "EVENT_SOURCE_HOOK" => {
                 let id = format!("hook-{}", r.seq);
                 let hook = Claude.hook(v, &NoFiles).unwrap_or_default();
-                let said = hook_items(&hook.facts, &id);
+                let said = wire::of_hook(&hook.facts, &id);
                 if hook.keep {
                     counts.add("hooks kept whole", 1);
                     let record = Record { kind: RecordKind::Hook.into(), id, body: r.payload.clone().into() };
@@ -620,9 +620,9 @@ async fn finish(c: &mut SqliteConnection, report: &mut Report) -> Result<()> {
     };
     count(
         "answers counted of lines that are gone, carried over",
-        "INSERT INTO main.usage_messages (node_id, session_id, message_id, seq, copy, time_ms, model, effort, sidechain,
+        "INSERT INTO main.usage_messages (node_id, session_id, message_id, seq, copy, time_ms, model, effort, agent,
              input, output, cache_read, cache_write, tool_uses, request_id)
-         SELECT o.node_id, i.id, o.message_id, 0, 0, o.time_ms, o.model, o.effort, o.sidechain, o.input, o.output,
+         SELECT o.node_id, i.id, o.message_id, 0, 0, o.time_ms, o.model, o.effort, iif(o.sidechain, '?', ''), o.input, o.output,
              o.cache_read, o.cache_write, o.tool_uses, o.request_id
          FROM v1.usage_messages o JOIN ids i ON i.node_id = o.node_id AND i.own = o.session_id
          LEFT JOIN main.sessions s ON s.id = i.id

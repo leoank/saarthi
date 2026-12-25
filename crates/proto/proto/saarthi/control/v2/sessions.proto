@@ -114,6 +114,8 @@ message Session {
   // What this caller would not be refused now: the policies allow it, the harness can, and the
   // session is in a state for it. A client offers what is here.
   repeated Act can = 28;
+  // At work in it (ADR-0104). With the turn over, IDLE, it goes on when they are done.
+  repeated saarthi.event.v2.Agent agents = 29;
 }
 
 message LastTurn {
@@ -397,6 +399,7 @@ message EventsRequest {
   Cursor before = 3;
   uint32 tail = 4;              // with no `after`: at most this many of the harness's last lines; 0: all
   bool follow = 5;              // stay, for what comes; else the stream ends where the record does
+  string agent = 6;             // this agent's own conversation, by its id; empty: the session's, with no agent's items
 }
 
 message WaitRequest {
@@ -415,6 +418,7 @@ message WaitResponse {
   }
   Cursor cursor = 3;            // the `after` for the next
   int64 time_ms = 4;
+  uint32 agents = 5;            // how many of its agents still work: their end begins another turn
 }
 
 // ---- the hub's alone

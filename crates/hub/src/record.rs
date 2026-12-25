@@ -3,19 +3,21 @@
 //! event is stored once: by its node's numbering on the link, by its record's name along the
 //! session's line of descent (ADR-0099), and a fact with no record by a key of its own.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use anyhow::Result;
 use saarthi_proto::event::v2::{
-    Before, Ended, Event, Fact, Item, Reason, Record, RecordKind, Request, RequestClosed, Role, Spent, State, Turn,
-    Usage, Windows, fact::Body,
+    Agent, AtWork, Before, Ended, Event, Fact, From, Item, Reason, Record, RecordKind, Request, RequestClosed, Role,
+    Spent, State, Turn, Usage, Windows, fact::Body,
 };
 use saarthi_proto::node::v2::Arrival as NodeArrival;
 use saarthi_proto::prost::Message;
 use sqlx::sqlite::SqliteRow;
 use sqlx::{Row, SqliteConnection};
 
+use crate::agents;
 use crate::db::Db;
+use crate::node_service::now_ms;
 
 /// How much of a first prompt and of a reply a list shows.
 const PROMPT_CHARS: usize = 300;
@@ -73,6 +75,8 @@ pub struct Stored {
     pub turn_began_ms: Option<i64>,
     /// What a list shows of the session changed with it.
     pub shown: bool,
+    /// The session's agents of which something is new, whole.
+    pub agents: Vec<Agent>,
 }
 
 impl Stored {
@@ -138,6 +142,15 @@ pub(crate) struct Open {
     state: State,
     /// Its usage rows changed.
     pub(crate) counted: bool,
+    agents: Touched,
+}
+
+/// The agents of a session that a batch has said something of.
+#[derive(Default)]
+struct Touched {
+    /// Those at work before it.
+    was: Option<agents::Busy>,
+    ids: HashSet<String>,
 }
 
 /// One batch, one transaction.
@@ -174,6 +187,7 @@ impl Db {
             }
             out.extend(batch.take(a).await?);
         }
+        batch.agents(&mut out).await?;
         batch.close().await?;
         sqlx::query("UPDATE nodes SET last_seq = ?2 WHERE id = ?1")
             .bind(node_id)
@@ -278,6 +292,17 @@ impl Db {
 
     /// A session's events after a seq, oldest first, at most `limit`, each with its record.
     pub async fn session_events(&self, id: &str, after: u64, limit: usize) -> Result<Vec<(Event, Option<Record>)>> {
+        self.events_of(id, "", after, limit).await
+    }
+
+    /// The same, or only those in the conversation of `agent` when it is named.
+    pub async fn events_of(
+        &self,
+        id: &str,
+        agent: &str,
+        after: u64,
+        limit: usize,
+    ) -> Result<Vec<(Event, Option<Record>)>> {
         let mut c = self.pool.acquire().await?;
         let mut out = Vec::new();
         // By way of whom it was forked from, or given to it when that one went.
@@ -291,11 +316,12 @@ impl Db {
         for (n, upto) in self.chain_of(&mut c, id).await?.unwrap_or_default().into_iter().rev() {
             let rows = sqlx::query(
                 "SELECT e.id, e.body, r.kind, r.name, r.body AS record FROM events e LEFT JOIN records r ON r.id = e.id
-                 WHERE e.id > ?1 AND e.id <= ?2 ORDER BY e.id LIMIT ?3",
+                 WHERE e.id > ?1 AND e.id <= ?2 AND (?4 = '' OR e.agent = ?4) ORDER BY e.id LIMIT ?3",
             )
             .bind(place(n, after))
             .bind(place(n, upto))
             .bind((limit - out.len()) as i64)
+            .bind(agent)
             .fetch_all(&mut *c)
             .await?;
             for r in rows {
@@ -322,19 +348,22 @@ impl Db {
     }
 
     /// Where a page of a session starts that ends before `before` (0: at its end) and holds `lines` of
-    /// its harness's lines: the seq of the first of them, or 0 when there are no more than that.
-    pub async fn page_start(&self, id: &str, before: u64, lines: u32) -> Result<u64> {
+    /// its harness's lines, those of the session's own conversation or of `agent`'s: the seq of the first of
+    /// them, or 0 when there are no more than that.
+    pub async fn page_start(&self, id: &str, agent: &str, before: u64, lines: u32) -> Result<u64> {
         let mut c = self.pool.acquire().await?;
         let mut left = i64::from(lines.max(1));
         let last = if before == 0 { u64::MAX } else { before - 1 };
         for (n, upto) in self.chain_of(&mut c, id).await?.unwrap_or_default() {
             let ids: Vec<i64> = sqlx::query_scalar(
-                "SELECT id FROM records WHERE id > ?1 AND id <= ?2 AND kind = ?3 ORDER BY id DESC LIMIT ?4",
+                "SELECT r.id FROM records r JOIN events e ON e.id = r.id AND e.agent = ?5
+                 WHERE r.id > ?1 AND r.id <= ?2 AND r.kind = ?3 ORDER BY r.id DESC LIMIT ?4",
             )
             .bind(place(n, 0))
             .bind(place(n, upto.min(last)))
             .bind(RecordKind::Line as i32)
             .bind(left)
+            .bind(agent)
             .fetch_all(&mut *c)
             .await?;
             left -= ids.len() as i64;
@@ -479,7 +508,7 @@ impl Db {
                 message: r.get("message_id"),
                 model: r.get("model"),
                 effort: r.get("effort"),
-                subagent: r.get("sidechain"),
+                agent: r.get("agent"),
                 input: n(r, "input"),
                 output: n(r, "output"),
                 cache_read: n(r, "cache_read"),
@@ -594,8 +623,30 @@ fn is_inherited(body: &mut Body) -> bool {
             *s = State { context: s.context, model: s.model.take(), effort: s.effort.take(), ..Default::default() };
             *s != State::default()
         }
+        // Its parent's agents do not work in it.
+        Body::Agent(_) | Body::AtWork(_) => false,
         Body::Request(_) | Body::Closed(_) | Body::Before(_) => false,
     }
+}
+
+/// Whether an item came over the messaging socket or from another session, as far as its harness can tell.
+pub(crate) fn is_posted(i: &Item) -> bool {
+    i.message.as_ref().is_some_and(|m| m.from() == From::Session)
+}
+
+/// Takes a message for a prompt of the person's.
+pub(crate) fn make_prompt(i: &mut Item) {
+    (i.role, i.message) = (Role::User.into(), None);
+}
+
+/// The agent in whose conversation an event is; empty for the session's own.
+pub(crate) fn thread(e: &Event) -> String {
+    let whose = |f: &Fact| match &f.body {
+        Some(Body::Item(i)) => Some(i.parent.clone()),
+        Some(Body::Usage(u)) => Some(u.agent.clone()),
+        _ => None,
+    };
+    e.facts.iter().filter_map(whose).find(|a| !a.is_empty()).unwrap_or_default()
 }
 
 /// Where the line `name` is in what session `n` reads.
@@ -709,6 +760,7 @@ impl<'a> Batch<'a> {
             last_reply: r.get("last_reply"),
             state: State::decode(r.get::<&[u8], _>("state"))?,
             counted: false,
+            agents: Touched::default(),
         }))
     }
 
@@ -729,7 +781,7 @@ impl<'a> Batch<'a> {
                     self.origin(s, i, event.time_ms).await?;
                     true
                 }
-                Some(Body::Usage(_)) => true,
+                Some(Body::Usage(_) | Body::Agent(_) | Body::AtWork(_)) => true,
                 Some(Body::Turn(t)) => self.turn(s, t, &event, &mut stored).await?,
                 Some(Body::State(state)) => self.state(s, state, &mut stored).await?,
                 Some(Body::Request(r)) => self.request(s, r, event.time_ms).await?,
@@ -747,10 +799,11 @@ impl<'a> Batch<'a> {
         s.last_seq = event.seq;
         let at = place(s.n, event.seq);
         let body = Event { session: String::new(), seq: 0, ..event.clone() }.encode_to_vec();
-        sqlx::query("INSERT INTO events (id, time_ms, body) VALUES (?1, ?2, ?3)")
+        sqlx::query("INSERT INTO events (id, time_ms, body, agent) VALUES (?1, ?2, ?3, ?4)")
             .bind(at)
             .bind(event.time_ms)
             .bind(body)
+            .bind(thread(&event))
             .execute(&mut *self.c)
             .await?;
         if let Some(r) = &record {
@@ -773,7 +826,7 @@ impl<'a> Batch<'a> {
     /// day before, and each prompt is one message. Should both come, which is which may be swapped, and as
     /// many count as asked.
     async fn origin(&mut self, s: &Open, i: &mut Item, time_ms: i64) -> Result<()> {
-        if !i.peer {
+        if !is_posted(i) {
             return Ok(());
         }
         let sent: Option<i64> = sqlx::query_scalar(
@@ -789,7 +842,7 @@ impl<'a> Batch<'a> {
         .await?;
         if let Some(row) = sent {
             sqlx::query("DELETE FROM sent_prompts WHERE rowid = ?1").bind(row).execute(&mut *self.c).await?;
-            i.peer = false;
+            make_prompt(i);
         }
         Ok(())
     }
@@ -933,11 +986,15 @@ impl<'a> Batch<'a> {
     /// Keeps what queries ask of an event's items and usage.
     pub(crate) async fn derive(&mut self, s: &mut Open, e: &Event) -> Result<()> {
         let (words, mut asked, mut reply) = (words_of(e), None, Vec::new());
+        self.of_agents(s, e).await?;
         for body in e.facts.iter().filter_map(|f| f.body.as_ref()) {
             match body {
                 Body::Usage(u) => self.usage(s, u, e).await?,
                 Body::Item(i) if i.text.is_empty() || !i.parent.is_empty() => {}
-                Body::Item(i) if i.role() == Role::User => asked = Some(i),
+                Body::Item(i) if i.role() == Role::User => asked = Some((i, 0)),
+                Body::Item(i) if i.message.as_ref().is_some_and(|m| m.from() == From::Session) => asked = Some((i, 1)),
+                Body::Item(i) if i.message.as_ref().is_some_and(|m| m.from() == From::Agent) => asked = Some((i, 2)),
+
                 Body::Item(i) if i.role() == Role::Assistant => reply.push(i.text.as_str()),
                 // What a list shows of a turn the API refused.
                 Body::Turn(Turn { ended: Some(end), .. }) if !end.error.is_empty() => reply.push(&end.error),
@@ -954,11 +1011,12 @@ impl<'a> Batch<'a> {
         if !reply.is_empty() {
             s.last_reply = opening(&reply.join("\n\n"), REPLY_CHARS);
         }
-        if let Some(i) = asked {
-            if s.first_prompt.is_empty() {
+        if let Some((i, sent)) = asked {
+            if s.first_prompt.is_empty() && sent == 0 {
                 s.first_prompt = i.text.chars().take(PROMPT_CHARS).collect();
             }
-            if e.seq <= s.given {
+            // One that came during a turn is part of that.
+            if e.seq <= s.given || i.joined {
                 return Ok(());
             }
             sqlx::query(
@@ -969,9 +1027,60 @@ impl<'a> Batch<'a> {
             .bind(&s.id)
             .bind(if e.from_record.is_empty() { &i.id } else { &e.from_record })
             .bind(e.time_ms)
-            .bind(i.peer)
+            .bind(sent)
             .execute(&mut *self.c)
             .await?;
+        }
+        Ok(())
+    }
+
+    /// Keeps what an event says of the session's agents.
+    async fn of_agents(&mut self, s: &mut Open, e: &Event) -> Result<()> {
+        let bodies = || e.facts.iter().filter_map(|f| f.body.as_ref());
+        let ended = |b: &Body| matches!(b, Body::State(State { ended_ms: Some(_), .. }));
+        if !bodies().any(|b| ended(b) || matches!(b, Body::Agent(_) | Body::AtWork(_))) && thread(e).is_empty() {
+            return Ok(());
+        }
+        if s.agents.was.is_none() {
+            s.agents.was = Some(agents::kept(self.c, s.n).await?.busy(now_ms()));
+        }
+        for body in bodies() {
+            let of = match body {
+                Body::Agent(a) => {
+                    // The record of the file about an agent has its name.
+                    let beside = !a.id.is_empty() && e.from_record == a.id;
+                    agents::said(self.c, s.n, a, beside).await?
+                }
+                Body::Item(i) if !i.parent.is_empty() => agents::did(self.c, s.n, i, e.time_ms).await?,
+                Body::Usage(u) if !u.agent.is_empty() => Some(u.agent.clone()),
+                Body::AtWork(AtWork { agents }) => {
+                    agents::listed(self.c, s.n, agents, e.time_ms).await?;
+                    None
+                }
+                Body::State(State { ended_ms: Some(at), .. }) => {
+                    agents::gone(self.c, s.n, *at).await?;
+                    None
+                }
+                _ => None,
+            };
+            s.agents.ids.extend(of);
+        }
+        Ok(())
+    }
+
+    /// Puts what is new of each session's agents, whole, on the last event of it that is told of.
+    async fn agents(&mut self, out: &mut [Stored]) -> Result<()> {
+        for s in self.open.values_mut().flatten() {
+            let Some(was) = s.agents.was.take() else { continue };
+            let Some(last) = out.iter_mut().rfind(|o| o.event.session == s.id) else { continue };
+            let mut ids = std::mem::take(&mut s.agents.ids);
+            let kept = agents::kept(self.c, s.n).await?;
+            let now = kept.busy(now_ms());
+            last.shown |= now != was;
+            // One that ended with its session, or was not listed, is new though nothing named it.
+            ids.extend(was.into_iter().filter(|(id, state)| now.get(id) != Some(state)).map(|(id, _)| id));
+            let new = kept.whole(self.c, s.n, Some(&ids), now_ms()).await?;
+            last.agents = new.into_iter().map(|s| s.agent).collect();
         }
         Ok(())
     }
@@ -979,7 +1088,7 @@ impl<'a> Batch<'a> {
     async fn usage(&mut self, s: &mut Open, u: &Usage, e: &Event) -> Result<()> {
         s.counted = true;
         sqlx::query(
-            "INSERT INTO usage_messages (node_id, session_id, message_id, seq, copy, time_ms, model, effort, sidechain,
+            "INSERT INTO usage_messages (node_id, session_id, message_id, seq, copy, time_ms, model, effort, agent,
                                          input, output, cache_read, cache_write, tool_uses, request_id)
              VALUES (?1, ?2, ?3, ?4, EXISTS (SELECT 1 FROM usage_messages WHERE message_id = ?3 AND session_id <> ?2),
                      ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
@@ -996,7 +1105,7 @@ impl<'a> Batch<'a> {
         .bind(e.time_ms)
         .bind(&u.model)
         .bind(&u.effort)
-        .bind(u.subagent)
+        .bind(&u.agent)
         .bind(u.input as i64)
         .bind(u.output as i64)
         .bind(u.cache_read as i64)
@@ -1209,7 +1318,7 @@ mod tests {
             let stored = put(&db, &node, session, &ids.get().to_string(), line).await;
             let Some(Body::Item(i)) = &stored[0].event.facts[0].body else { panic!("{stored:?}") };
             assert_eq!((i.text.as_str(), stored[0].event.time_ms), (text, time_ms));
-            !i.peer
+            i.role() == Role::User
         };
         db.note_sent("s", "yes", false, NOON).await.unwrap();
         assert!(!comes("t", "yes", NOON).await, "another session's");

@@ -9,6 +9,7 @@
 //! time never sees the view change between two of its pages, and the items never cross to
 //! the client.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -16,6 +17,7 @@ use std::time::Duration;
 use saarthi_proto::event::v2::{Event, fact::Body};
 use serde::{Deserialize, Serialize};
 
+use crate::agents::{Agent, in_order};
 use crate::conversation::{ContextUsage, Conversation, Item, ModelInUse, ModelTotals, QueuedPrompt, TurnProgress};
 use crate::rows::ConversationView;
 use crate::{CoreError, EventListener, Hub, Subscription};
@@ -42,7 +44,7 @@ pub struct SentPrompt {
 /// Hears what an open session's stream brings.
 #[uniffi::export(with_foreign)]
 pub trait OpenedListener: Send + Sync {
-    /// Items or an older page came, or a prompt sent from here was echoed: call `apply` on
+    /// Items or an older page came, something of an agent is new, or a prompt sent from here was echoed: call `apply` on
     /// the drawing thread.
     fn on_changed(&self);
     fn on_usage(&self, totals: Vec<ModelTotals>);
@@ -59,6 +61,8 @@ struct Inner {
     reading: u32,
     conversation: Conversation,
     usage: Vec<ModelTotals>,
+    /// The session's agents by id; of an agent's own conversation, that one.
+    agents: BTreeMap<String, Agent>,
     /// What the view holds is of an earlier reading, and goes with the next `apply`.
     outdated: bool,
     /// Arrived, not yet in the view.
@@ -97,6 +101,8 @@ impl Inner {
 pub struct OpenedSession {
     node_id: String,
     session_id: String,
+    /// The agent whose conversation it is; empty for the session's own.
+    agent: String,
     view: Arc<ConversationView>,
     cache: Option<PathBuf>,
     inner: Arc<Mutex<Inner>>,
@@ -121,6 +127,7 @@ impl EventListener for Feed {
                 i.outdated = true;
                 i.pending.clear();
                 i.older.clear();
+                i.agents.clear();
             }
             if outdated || i.last_seq == 0 {
                 (i.older_before, i.older_more) = (Some(e.seq + 1), e.seq > 0);
@@ -133,7 +140,8 @@ impl EventListener for Feed {
             i.usage.clone_from(usage);
         }
         i.echo(&heard.items);
-        let changed = !heard.items.is_empty() && !i.loading;
+        let changed = (!heard.items.is_empty() || !heard.agents.is_empty()) && !i.loading;
+        i.agents.extend(heard.agents.into_iter().map(|a| (a.id.clone(), a)));
         i.pending.extend(heard.items);
         drop(i);
         if changed {
@@ -173,7 +181,25 @@ impl OpenedSession {
             view.push(kept.items);
             (inner.usage, inner.last_seq, inner.reading) = (kept.usage, kept.last_seq, kept.reading);
         }
-        Arc::new(Self { node_id, session_id, view, cache, inner: Arc::new(Mutex::new(inner)) })
+        Arc::new(Self { node_id, session_id, agent: String::new(), view, cache, inner: Arc::new(Mutex::new(inner)) })
+    }
+
+    /// Opens the conversation of an agent of a session's (ADR-0104), which is read and not written to. It is
+    /// kept in no cache.
+    #[uniffi::constructor]
+    pub fn of_agent(node_id: String, session_id: String, agent: String, open_all: bool) -> Arc<Self> {
+        let conversation = Conversation::of_agent(&agent);
+        let inner = Inner { older_more: true, conversation, ..Default::default() };
+        let view = Arc::new(ConversationView::new(open_all));
+        Arc::new(Self { node_id, session_id, agent, view, cache: None, inner: Arc::new(Mutex::new(inner)) })
+    }
+
+    /// The session's agents, those at work first and each after whoever started it; of an agent's own
+    /// conversation, that one.
+    pub fn agents(&self) -> Vec<Agent> {
+        let i = self.inner.lock().unwrap();
+        let all: Vec<Agent> = i.agents.values().cloned().collect();
+        in_order(&all).into_iter().map(|(_, a)| a.clone()).collect()
     }
 
     pub fn view(&self) -> Arc<ConversationView> {
@@ -232,7 +258,7 @@ impl OpenedSession {
             });
         }
         let feed = Arc::new(Feed { inner: self.inner.clone(), listener });
-        let sub = hub.stream_session(&self.node_id, &self.session_id, after, TAIL, reading, feed).await?;
+        let sub = hub.stream_session(&self.node_id, &self.session_id, &self.agent, after, TAIL, reading, feed).await?;
         self.inner.lock().unwrap().stream = Some(sub);
         Ok(())
     }
@@ -262,7 +288,7 @@ impl OpenedSession {
             i.older_loading = true;
             before
         };
-        let page = hub.older(&self.node_id, &self.session_id, before, TAIL).await;
+        let page = hub.older(&self.node_id, &self.session_id, &self.agent, before, TAIL).await;
         let mut i = self.inner.lock().unwrap();
         i.older_loading = false;
         let page = page?;
@@ -302,15 +328,13 @@ impl OpenedSession {
         self.inner.lock().unwrap().usage.clone()
     }
 
-    /// The turn under way, when this saw it begin; else since the last prompt it holds, the tokens
+    /// The turn under way, when this saw it begin; else since what began the last it holds, the tokens
     /// unknown. A client shows it while the session works.
     pub fn working(&self) -> Option<TurnProgress> {
         if let Some(turn) = self.inner.lock().unwrap().conversation.working() {
             return Some(turn);
         }
-        let row = self.view.last_prompt_row()?;
-        let r = self.view.rows(row, 1).pop()?;
-        Some(TurnProgress { since_ms: r.item.time_ms, output_tokens: None })
+        Some(TurnProgress { since_ms: self.view.turn_began()?, output_tokens: None })
     }
 
     /// Shows a recorded session instead (the app's demo): no stream, no older pages.

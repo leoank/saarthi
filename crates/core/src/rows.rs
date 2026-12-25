@@ -65,7 +65,7 @@ pub struct TurnSummary {
     pub finished: bool,
     /// How long it worked, from the prompt to its end: "45s", "2m 36s", "1h 4m".
     pub worked: String,
-    /// "2 edits", "3 reads", "1 command", "2 searches", "1 other tool", the ones there are.
+    /// "2 edits", "3 reads", "1 command", "2 searches", "3 agents", "1 other tool", the ones there are.
     pub parts: Vec<String>,
     /// Tool calls that failed.
     pub failed: u32,
@@ -99,6 +99,7 @@ pub struct Row {
 pub struct TurnAt {
     pub row: u32,
     pub key: String,
+    /// Nothing, too, for one that began with a message of an agent's or another session's.
     pub prompt: Option<String>,
 }
 
@@ -139,12 +140,12 @@ struct Turn {
     finished: bool,
 }
 
-/// One prompt and what followed, up to the next prompt. Finished once it is said to have ended, or
-/// another prompt followed.
+/// One prompt, or message that came, and what followed up to the next. Finished once it is said to have
+/// ended, or another followed.
 fn turns(items: &[Item]) -> Vec<Turn> {
     let mut out: Vec<Turn> = Vec::new();
     for (i, item) in items.iter().enumerate().filter(|(_, i)| !i.unnamed()) {
-        if item.is_prompt() {
+        if item.begins() {
             if let Some(t) = out.last_mut() {
                 t.finished = true;
             }
@@ -172,13 +173,16 @@ impl Turn {
             || self.body.iter().filter(|i| items[**i].role == Role::Assistant).count() > 1
     }
 
-    /// Folded, a turn keeps its last reply, how it ended, its notices and a compaction's
-    /// summary (itself folded, under the "Conversation compacted" notice) in view.
+    /// Folded, a turn keeps its last reply, how it ended, its notices, the prompts and messages in it, where it
+    /// started an agent and a compaction's summary (itself folded, under the "Conversation compacted" notice) in view.
     fn folded(&self, items: &[Item]) -> Vec<usize> {
-        let own = |i: &usize| items[*i].role == Role::Assistant && items[*i].parent.is_empty();
-        let reply = self.body.iter().rfind(|i| own(i));
+        let own = |i: &usize| items[*i].parent.is_empty();
+        let reply = self.body.iter().rfind(|i| items[**i].role == Role::Assistant && own(i));
         let kept = |i: &&usize| {
-            Some(*i) == reply || matches!(items[**i].role, Role::Turn | Role::System | Role::Stopped | Role::Compaction)
+            let role = items[**i].role;
+            Some(*i) == reply
+                || matches!(role, Role::Turn | Role::System | Role::Stopped | Role::Compaction)
+                || own(i) && (matches!(role, Role::User | Role::Message) || items[**i].kind == ToolKind::Agent)
         };
         self.body.iter().filter(kept).copied().collect()
     }
@@ -190,13 +194,15 @@ impl Turn {
         let reads = count(|k| k == ToolKind::Read);
         let commands = count(|k| k == ToolKind::Shell);
         let searches = count(|k| matches!(k, ToolKind::Search | ToolKind::Fetch));
-        let other = calls.len() - edits - reads - commands - searches;
+        let agents = count(|k| k == ToolKind::Agent);
+        let other = calls.len() - edits - reads - commands - searches - agents;
         let n = |k: usize, one: &str, many: &str| (k > 0).then(|| format!("{k} {}", if k == 1 { one } else { many }));
         let parts = [
             n(edits, "edit", "edits"),
             n(reads, "read", "reads"),
             n(commands, "command", "commands"),
             n(searches, "search", "searches"),
+            n(agents, "agent", "agents"),
             n(other, "other tool", "other tools"),
         ]
         .into_iter()
@@ -540,8 +546,9 @@ impl ConversationView {
     /// The call that is still open, which is what the session does now; between calls it thinks.
     pub fn doing(&self) -> Option<Item> {
         let s = self.0.lock().unwrap();
-        let last = s.items.iter().rev().find(|i| i.parent.is_empty() && !i.unnamed());
-        last.filter(|i| i.role == Role::Tool && i.result.is_none()).cloned()
+        // What comes meanwhile, a prompt or a message, ends no call.
+        let own = |i: &&Item| i.parent.is_empty() && !i.within && !i.unnamed() && i.role != Role::System;
+        s.items.iter().rev().find(own).filter(|i| i.role == Role::Tool && i.result.is_none()).cloned()
     }
 
     /// An item by its place, as a [`Step`] names it.
@@ -563,8 +570,9 @@ impl ConversationView {
     /// turn under way asks and has no result (phase PHS-20261214-rk9bm8 item 26). Empty when there is none.
     pub fn open_question(&self) -> Vec<Question> {
         let s = self.0.lock().unwrap();
-        let last = s.items.iter().rev().take(30);
-        let last = last.filter(|i| !i.unnamed()).find(|i| matches!(i.role, Role::Tool | Role::Turn | Role::Stopped));
+        // What only a hook said yet of a call is none.
+        let last = s.items.iter().rev().filter(|i| !i.unnamed()).take(30);
+        let last = last.into_iter().find(|i| matches!(i.role, Role::Tool | Role::Turn | Role::Stopped));
         last.filter(|i| i.result.is_none()).map(|i| i.questions.clone()).unwrap_or_default()
     }
 
@@ -590,7 +598,8 @@ impl ConversationView {
             .map(|(i, r)| {
                 let t = &s.turns[r.turn];
                 let key = format!("from-{}", s.items[t.first()].seq);
-                TurnAt { row: i as u32, key, prompt: t.prompt.map(|p| s.items[p].text.clone()) }
+                let prompt = t.prompt.filter(|p| s.items[*p].is_prompt());
+                TurnAt { row: i as u32, key, prompt: prompt.map(|p| s.items[p].text.clone()) }
             })
             .collect()
     }
@@ -598,6 +607,12 @@ impl ConversationView {
     /// The row of the person's last prompt.
     pub fn last_prompt_row(&self) -> Option<u32> {
         self.0.lock().unwrap().prompts.last().map(|p| p.row)
+    }
+
+    /// When the last turn it has began.
+    pub(crate) fn turn_began(&self) -> Option<i64> {
+        let s = self.0.lock().unwrap();
+        s.turns.last().and_then(|t| t.prompt).map(|i| s.items[i].time_ms)
     }
 
     /// Items whose text has `query` (any case), oldest first: a prompt or anything in a turn.
@@ -688,6 +703,10 @@ mod tests {
         assert_eq!(v.open_question(), questions);
         v.push(vec![result(3, 2, false)]);
         assert!(v.open_question().is_empty(), "answered");
+        // What only a hook said yet of calls whose lines are on their way hides none.
+        v.replace(vec![item(1, Role::User), ask.clone()]);
+        v.push((10..60).map(|n| Item { result: None, ..result(n, n, false) }).collect());
+        assert_eq!(v.open_question(), questions);
         v.replace(vec![item(1, Role::User), ask, item(3, Role::Stopped)]);
         assert!(v.open_question().is_empty(), "stopped");
     }
@@ -806,6 +825,11 @@ mod tests {
         v.replace(vec![call(23, ToolKind::Read), item(24, Role::User), call(25, ToolKind::Read)]);
         let at: Vec<_> = v.turn_rows().into_iter().map(|t| (t.row, t.prompt.is_some())).collect();
         assert_eq!(at, [(0, false), (2, true)]);
+        // nor has one that a message began, and what came within a turn is talk, no step
+        let within = Item { within: true, ..item(3, Role::Message) };
+        v.replace(vec![item(1, Role::Message), call(2, ToolKind::Read), within, call(4, ToolKind::Read)]);
+        assert_eq!(v.turn_rows(), [TurnAt { row: 0, key: "from-1".into(), prompt: None }]);
+        assert_eq!(shape(&v).iter().map(|r| r.1).collect::<Vec<_>>(), [1, 1, 2, 3, 4]);
     }
 
     /// What a subagent did is in the stretch it was asked in, and is no step or word of the session's own.
@@ -851,6 +875,8 @@ mod tests {
         assert_eq!(v.doing(), None);
         v.push(vec![call(14, ToolKind::Shell)]);
         assert_eq!(v.doing().unwrap().seq, 14);
+        v.push(vec![Item { within: true, ..item(15, Role::Message) }]);
+        assert_eq!(v.doing().unwrap().seq, 14);
         assert!(v.steps(99).is_empty());
         assert_eq!(v.count_steps(99).steps, 0);
     }
@@ -872,7 +898,34 @@ mod tests {
         v.push(vec![item(6, Role::Stopped)]);
         let rows = v.rows(0, 9);
         assert!(rows[1].summary.as_ref().unwrap().finished && !rows[1].open);
-        assert_eq!(rows.iter().map(|r| r.item.seq).collect::<Vec<_>>(), [1, 1, 3, 6]);
+        assert_eq!(rows.iter().map(|r| r.item.seq).collect::<Vec<_>>(), [1, 1, 2, 3, 6]);
+    }
+
+    /// What is typed or comes while claude works is part of the turn, stays in view when it folds, and is on the
+    /// map of prompts when a person wrote it.
+    #[test]
+    fn a_prompt_within_a_turn_begins_none_and_stays_in_view() {
+        let v = ConversationView::new(false);
+        let within = |i: Item| Item { within: true, ..i };
+        v.push(vec![
+            item(1, Role::User),
+            call(2, ToolKind::Agent),
+            within(item(3, Role::User)),
+            within(item(4, Role::Message)),
+            item(5, Role::Assistant),
+            item(6, Role::Turn),
+            item(7, Role::Message),
+            item(8, Role::Assistant),
+        ]);
+        let rows = v.rows(0, 99);
+        let shown: Vec<_> = rows.iter().map(|r| (r.kind == RowKind::Header, r.item.seq)).collect();
+        assert_eq!(
+            shown,
+            [(false, 1), (true, 1), (false, 2), (false, 3), (false, 4), (false, 5), (false, 6), (false, 7), (false, 8)]
+        );
+        assert_eq!(rows[1].summary.as_ref().unwrap().worked, "5s");
+        assert_eq!(v.prompts().iter().map(|p| p.row).collect::<Vec<_>>(), [0, 3]);
+        assert_eq!(v.turn_began(), Some(7000));
     }
 
     #[test]

@@ -27,6 +27,8 @@ message Fact {
     Request request = 5;        // by its id
     RequestClosed closed = 6;   // by its request's
     Before before = 7;          // the hub's own, first on a client's stream and stored nowhere
+    Agent agent = 8;            // by its id
+    AtWork at_work = 9;         // a node's, for the hub: no client is sent one
   }
 }
 
@@ -51,13 +53,14 @@ message Spent {
 
 enum Role {
   ROLE_UNSPECIFIED = 0;
-  ROLE_USER = 1;
+  ROLE_USER = 1;                // a person's prompt, and nothing else
   ROLE_ASSISTANT = 2;
   ROLE_THINKING = 3;
   ROLE_TOOL = 4;
   ROLE_NOTICE = 5;              // of the harness's or the node's own
   ROLE_SUMMARY = 6;             // a compaction's
   ROLE_OUTPUT = 7;              // of a command the person ran
+  ROLE_MESSAGE = 8;             // sent to a model, and by no person
 }
 
 // Something a person reads. Said again it adds the fields it has and leaves the others: a
@@ -67,8 +70,62 @@ message Item {
   Role role = 2;
   string text = 3;
   Tool tool = 4;
-  string parent = 5;            // the subagent whose item it is
-  bool peer = 6;                // a prompt that came as another session's message
+  string parent = 5;            // the agent whose item it is, by its id; empty for the session's own
+  Message message = 6;          // what a MESSAGE is
+  bool joined = 7;              // a prompt or message that came during a turn, which it is part of
+}
+
+// Between a session, its agents and other sessions (ADR-0104).
+message Message {
+  From from = 1;
+  string agent = 2;             // which agent, when it is from one or to one
+  bool report = 3;              // an agent's word on what it was asked, when it is done
+}
+
+enum From {
+  FROM_UNSPECIFIED = 0;
+  FROM_AGENT = 1;               // to whoever started it
+  FROM_PARENT = 2;              // to an agent, from whoever started it
+  FROM_SESSION = 3;             // another session, or a program that posts to this one
+}
+
+// An agent at work within a session, which has a conversation of its own (ADR-0104). A record says
+// some of it, and names it by `id` or by `call`; the hub puts together what they say, whatever their
+// order, and a client is sent the whole.
+message Agent {
+  string id = 1;                // the harness's; its items have it as `parent`
+  string name = 2;              // what it was asked for, in a few words
+  string type = 3;              // as the harness calls it: `Explore`
+  string model = 4;
+  string parent = 5;            // the agent that started it; empty for the session
+  string call = 6;              // the item that started it
+  AgentState state = 7;
+  string error = 8;             // the API's words
+  int64 since_ms = 9;           // when it came to this state
+  // The hub's, from the agent's own items and usage.
+  int64 started_ms = 10;
+  Tool last = 11;               // its latest call: `kind`, `name` and `input`
+  uint32 steps = 12;            // how many calls it made
+  uint64 tokens = 13;           // sent and written anew, not what was cached
+  // At work, and for longer than one that works says nothing nobody has heard of it: nothing waits for it.
+  // The hub says so when it comes to that, and again when the agent is heard of.
+  bool silent = 14;
+}
+
+enum AgentState {
+  AGENT_STATE_UNSPECIFIED = 0;  // a fact that does not say
+  AGENT_STATE_WORKING = 1;
+  AGENT_STATE_WAITING = 2;      // on work of its own in the background
+  AGENT_STATE_DONE = 3;
+  AGENT_STATE_FAILED = 4;
+  AGENT_STATE_LIMIT = 5;        // its account's limit ended it; it can be woken
+  AGENT_STATE_STOPPED = 6;      // by a person or whoever started it
+  AGENT_STATE_LOST = 7;         // its session ended first
+}
+
+// The agents that work now, all of them: one that is not here is done, however little was said of it.
+message AtWork {
+  repeated string agents = 1;
 }
 
 message Tool {
@@ -152,7 +209,7 @@ message Usage {
   string message = 1;
   string model = 2;
   string effort = 3;
-  bool subagent = 4;
+  string agent = 4;             // whose it is, by its id; empty for the session's own
   uint64 input = 5;
   uint64 output = 6;
   uint64 cache_read = 7;
@@ -251,6 +308,7 @@ enum RecordKind {
   RECORD_KIND_LINE = 1;         // a line the conversation is chained through; its own id
   RECORD_KIND_HOOK = 2;         // a hook's body, for facts no line has; the node's id
   RECORD_KIND_BEFORE = 3;       // a file before an edit whose line lacks it; the call's id
+  RECORD_KIND_AGENT = 4;        // what the harness keeps of an agent beside its lines; the agent's id
 }
 
 // What a client may offer for a session (ADR-0100), from its harness and how it was started.
@@ -268,5 +326,6 @@ message Caps {
   bool stop_task = 11;          // and stopped by a request of their own
   bool suggestions = 12;
   bool windows = 13;            // it reports its account's quota windows
+  bool agents = 15;             // it may have agents at work, and tells of them
   bool dialogs = 14;            // a question can be answered at its terminal, once the node holds it no longer
 }

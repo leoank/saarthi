@@ -46,6 +46,8 @@ struct Marks {
     /// Lines sent and not yet acked, and `bytes` of them.
     sent: VecDeque<Sent>,
     bytes: usize,
+    /// Files read to where they end now, past the last line for the hub: with which event it has all of that.
+    read: HashMap<PathBuf, (u64, u64)>,
     acked: HashMap<PathBuf, u64>,
     /// The highest number the hub has acknowledged: a hub that has less is an earlier one, put back.
     acked_seq: u64,
@@ -73,6 +75,15 @@ struct Sent {
 }
 
 impl Marks {
+    /// The hub has `path` up to `end`.
+    fn reaches(&mut self, path: PathBuf, end: u64) {
+        let at = self.acked.entry(path).or_insert(0);
+        if end > *at {
+            *at = end;
+            self.dirty = true;
+        }
+    }
+
     fn save(&mut self) {
         let Some(file) = &self.file else { return };
         if !self.dirty {
@@ -81,11 +92,15 @@ impl Marks {
         let files = self.acked.iter().map(|(p, o)| (p.to_string_lossy().into_owned(), *o)).collect();
         let kept = Kept { acked_seq: self.acked_seq, anew: self.anew, looked_ms: self.looked_ms, files };
         let tmp = file.with_extension("json.tmp");
-        if std::fs::write(&tmp, serde_json::to_vec(&kept).unwrap_or_default()).is_ok()
-            && std::fs::rename(&tmp, file).is_ok()
-        {
-            self.dirty = false;
-        }
+        let write = || {
+            use std::io::Write;
+            let mut f = std::fs::File::create(&tmp)?;
+            f.write_all(&serde_json::to_vec(&kept)?)?;
+            // Before it takes the other's place: a machine that loses its power has the old one or this.
+            f.sync_all()?;
+            std::fs::rename(&tmp, file)
+        };
+        self.dirty = write().is_err();
     }
 }
 
@@ -143,12 +158,22 @@ impl Outbox {
     /// Keeps how far the hub has acknowledged each transcript in `file`, reading what an
     /// earlier run kept there; files no longer on disk are forgotten. What a node of 0.29 left beside it is
     /// taken over the first time, as the hub's record was. When it is there again, such a node has run since,
-    /// with a hub that never heard of what was acknowledged here: then everything is sent again.
+    /// with a hub that never heard of what was acknowledged here: then everything is sent again. So it is when
+    /// the file is there and cannot be read, and what is owed is looked for since a node first ran here.
     pub fn remember_in(&self, file: PathBuf) {
         let mut m = self.marks.lock().unwrap();
         let read = |path: &Path| std::fs::read(path).ok();
         let old = file.with_file_name(MARKS_OF_029);
-        let own: Option<Kept> = read(&file).and_then(|b| serde_json::from_slice(&b).ok());
+        let own = match std::fs::read(&file).map(|b| serde_json::from_slice::<Kept>(&b).map_err(Into::into)) {
+            Ok(Ok(own)) => Some(own),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Ok(Err(e)) | Err(e) => {
+                tracing::error!(file = %file.display(), error = %e, "how far the hub has each transcript cannot be read: all are sent again");
+                let began = file.parent().and_then(|dir| dir.metadata().ok()?.created().ok());
+                let looked_ms = began.and_then(crate::disk::ms).unwrap_or(0);
+                Some(Kept { anew: true, looked_ms, ..Default::default() })
+            }
+        };
         let theirs: Option<BTreeMap<String, u64>> = read(&old).map(|b| serde_json::from_slice(&b).unwrap_or_default());
         let before = crate::disk::written_ms(&old).unwrap_or_else(now_ms) - UNSENT_MS;
         let kept = match (own, theirs) {
@@ -207,7 +232,9 @@ impl Outbox {
             return;
         }
         match m.sent.back().map(|s| s.seq) {
-            Some(seq) => m.sent.push_back(Sent { seq, bytes: 0, path: path.to_path_buf(), end }),
+            // At each poll again, so only a change of it counts: it would never be reached otherwise.
+            Some(_) if m.read.get(path).is_some_and(|(_, to)| *to == end) => {}
+            Some(seq) => drop(m.read.insert(path.to_path_buf(), (seq, end))),
             None => {
                 m.acked.insert(path.to_path_buf(), end);
                 m.dirty = true;
@@ -220,9 +247,12 @@ impl Outbox {
         self.marks.lock().unwrap().looked_ms
     }
 
-    /// Those written up to `at` are among [`Self::files`].
-    pub fn have_looked(&self, at: i64) {
+    /// These were found, and with them all that were written up to `at` are among [`Self::files`].
+    pub fn have_looked(&self, at: i64, found: Vec<PathBuf>) {
         let mut m = self.marks.lock().unwrap();
+        for file in found {
+            m.acked.entry(file).or_insert(0);
+        }
         (m.looked_ms, m.dirty) = (at, true);
         m.save();
     }
@@ -232,12 +262,15 @@ impl Outbox {
         self.marks.lock().unwrap().acked.clone()
     }
 
-    /// `path` is shorter than what was acked of it: it was replaced, so all of it is sent.
+    /// `path` is shorter than what was acked of it, or another file by now: it was replaced, so all of it is
+    /// sent, and what is still to be acknowledged of the one before counts for nothing.
     pub fn forget(&self, path: &Path) {
         let mut m = self.marks.lock().unwrap();
         if !self.counts(&m) {
             return;
         }
+        m.sent.iter_mut().filter(|s| s.path == path).for_each(|s| s.end = 0);
+        m.read.remove(path);
         m.acked.insert(path.to_path_buf(), 0);
         m.dirty = true;
     }
@@ -254,11 +287,12 @@ impl Outbox {
         while m.sent.front().is_some_and(|s| s.seq <= given) {
             let Sent { bytes, path, end, .. } = m.sent.pop_front().expect("not empty");
             m.bytes -= bytes;
-            let at = m.acked.entry(path).or_insert(0);
-            if end > *at {
-                *at = end;
-                m.dirty = true;
-            }
+            m.reaches(path, end);
+        }
+        let read: Vec<PathBuf> = m.read.iter().filter(|(_, (s, _))| *s <= given).map(|(p, _)| p.clone()).collect();
+        for path in read {
+            let (_, end) = m.read.remove(&path).expect("found there");
+            m.reaches(path, end);
         }
     }
 
@@ -296,6 +330,7 @@ impl Outbox {
         let _none_between = self.seq.lock().await;
         let mut m = self.marks.lock().unwrap();
         m.sent.clear();
+        m.read.clear();
         (m.bytes, m.reading) = (0, m.reading + 1);
         self.room.notify_waiters();
         m.acked.values_mut().for_each(|at| *at = 0);
@@ -501,5 +536,31 @@ mod tests {
         }
         assert_eq!(seen, [2, 1, 1, 3, 1]);
         assert_eq!(outbox.acked_to(Path::new("/t")), 8);
+    }
+
+    /// Each poll says again how far a file was read: while the hub is away that takes no room, and the hub has
+    /// a file to its end once its last line is acknowledged.
+    #[tokio::test]
+    async fn what_is_said_at_each_poll_takes_no_room() {
+        let (outbox, mut rx) = Outbox::new(100);
+        outbox.lines_at_most(3, 100);
+        let mut line = async |file: &'static str| {
+            let record = Record { kind: RecordKind::Line.into(), id: file.into(), body: b"x".to_vec() };
+            let sent = outbox.record("s", record, Vec::new(), 1, Some((Path::new(file), 5)));
+            tokio::time::timeout(std::time::Duration::from_millis(200), sent).await.expect("there is room");
+            let Some(NodeMessage { body: Some(Body::Event(a)) }) = rx.recv().await else { panic!() };
+            a.seq
+        };
+        let first = line("/a").await;
+        for _ in 0..200 {
+            outbox.read_to(Path::new("/a"), 9);
+            outbox.read_to(Path::new("/b"), 7);
+        }
+        let last = line("/c").await;
+        assert_eq!((outbox.acked_to(Path::new("/a")), outbox.acked_to(Path::new("/b"))), (0, 0));
+        outbox.acked(first);
+        assert_eq!((outbox.acked_to(Path::new("/a")), outbox.acked_to(Path::new("/b"))), (9, 7));
+        outbox.acked(last);
+        assert_eq!(outbox.acked_to(Path::new("/c")), 5);
     }
 }

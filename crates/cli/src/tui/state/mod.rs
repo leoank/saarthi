@@ -17,6 +17,7 @@ mod screen;
 mod select;
 mod shells;
 mod stats;
+mod team;
 #[cfg(test)]
 mod tests;
 
@@ -101,6 +102,10 @@ pub enum Mode {
         own: Vec<String>,
     },
     New(NewForm),
+    /// The list of the open session's agents, `at` under the cursor.
+    Agents {
+        at: usize,
+    },
     /// The model an open session replies with, picked from [`State::session_choices`], and
     /// its thinking effort from the efforts that model takes (item 29, ADR-0093).
     Model {
@@ -205,6 +210,8 @@ pub struct State {
     pub status: Option<(String, bool)>,
     pub status_ms: i64,
     pub screen: Option<Screen>,
+    /// The session an open agent is of, as it was left.
+    pub under: Option<Screen>,
     pub history: History,
     pub projects: Projects,
     /// The machine and the account under the cursor on their tabs (phase item 10).
@@ -487,6 +494,7 @@ impl State {
                 answer(node, pending, questions, at, cursor, picks, own, key)
             }
             Mode::New(form) => self.new_form(form, key),
+            Mode::Agents { at } => self.team_key(at, key),
             Mode::Model { node, session, at, effort } => self.model_key(node, session, at, effort, key),
             Mode::Account { node, session, at } => self.account_pick(node, session, at, key),
             Mode::Resume { node, session, account, prompt } => self.resume_key(node, session, account, prompt, key),

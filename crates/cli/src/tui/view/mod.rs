@@ -206,6 +206,7 @@ fn keys_line(s: &State) -> String {
         Mode::Tasks { .. } => {
             " ↑↓ pick  ⏎ its output  → its detail  y copy the command  V select  s stop it  e whole command  esc back"
         }
+        Mode::Agents { .. } => " ↑↓ pick  ⏎ its conversation  esc back",
         Mode::Resume { .. } => " ←→ account  type a prompt (or none: idle)  ⏎ resume  esc cancel",
         Mode::ConfirmDelete { .. } => " y delete it, anything else cancels",
         Mode::DefaultAccount { .. } | Mode::AccountModel { .. } => " ↑↓ pick  ⏎ set  esc cancel",

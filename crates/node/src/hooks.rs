@@ -13,10 +13,9 @@ use axum::http::{StatusCode, header};
 use axum::response::IntoResponse;
 use axum::routing::post;
 use saarthi_harness::claude::Claude;
-use saarthi_harness::fact::Body;
 use saarthi_harness::{Decision, HookEndpoint, Observer, Origin, wire};
 use saarthi_proto::event::v1::ReleaseReason;
-use saarthi_proto::event::v2::{Record, RecordKind, fact::Body as Said};
+use saarthi_proto::event::v2::{Record, RecordKind};
 use serde_json::{Value, json};
 
 use crate::disk::Disk;
@@ -65,10 +64,9 @@ async fn hook(State(h): State<Hooks>, body: String) -> impl IntoResponse {
     }
     let session = &event.session;
     h.sessions.apply(&event).await;
-    // What no line has: how a call was made, a notice, and the bodies whose turns are told from them.
+    // What no line has: how a call was made, a notice, which agents work, and the bodies whose turns are told from them.
     let id = format!("hook-{}", uuid::Uuid::new_v4().simple());
-    let items = event.facts.iter().filter_map(|f| if let Body::Item(i) = &f.body { Some(i) } else { None });
-    let facts: Vec<_> = items.map(|i| wire::fact(Said::Item(wire::item(i, &id)))).collect();
+    let facts = wire::of_hook(&event.facts, &id);
     if event.keep {
         let record = Record { kind: RecordKind::Hook.into(), id, body: body.into() };
         h.outbox.record(session, record, facts, now_ms(), None).await;

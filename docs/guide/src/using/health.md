@@ -24,7 +24,7 @@ version at the top.
 
 **awake**, under *runs with*, turns keep-awake on and off while the node runs
 (on macOS, and on Linux where polkit allows the lock: a node that cannot hold the machine does not show it; `--keep-awake` sets it at start). On, the node keeps the machine out of idle
-sleep while any session is busy, so a turn started from the phone finishes when the
+sleep while any session, or an agent in one, is busy, so a turn started from the phone finishes when the
 screen turns off; lid-close sleep still happens. A session that only waits for you, for a permission, an answer or
 a choice at its terminal, does so for an hour: then the machine may sleep, and the question stays open for when it
 wakes. Its sheet says whether it holds the machine awake now. It shows the state the node

@@ -230,9 +230,11 @@ all the facts read from one record, or what the node alone knows. `seq` is the h
 
 | Fact | Known by | What |
 |---|---|---|
-| `Item` | its id | what a person reads; said again, it adds what it has: a call, its result, what a hook knew of it |
+| `Item` | its id | what a person reads; said again, it adds what it has: a call, its result, what a hook knew of it. A USER one is a person's prompt; what else is sent to a model is a MESSAGE, with who sent it |
 | `Turn` | its id | it started, or how it ended with its reply whole |
 | `Usage` | its message | tokens by kind, the largest output counting |
+| `Agent` | its id | an agent within the session: what for, its kind and model, who started it, how it stands |
+| `AtWork` | the latest | which agents work, as a hook lists them; no client is sent one |
 | `State` | what it sets | title, branch, parent, context, queue, quota windows, a model switched to, up to which end of it all is said |
 | `Request`, `RequestClosed` | its id | a tool call held for a person, and how that ended |
 | `Before` | first on a client's stream, stored nowhere | what the messages before it cost, by model, and the hub's reading (section 7) |
@@ -242,6 +244,7 @@ all the facts read from one record, or what the node alone knows. `seq` is the h
 | `LINE` | the line's own | the lines a conversation is chained through |
 | `HOOK` | the node's | the bodies of Stop, StopFailure, UserPromptSubmit, SessionEnd and Notification |
 | `BEFORE` | the call's | a file before an edit, where the call's line lacks it |
+| `AGENT` | the agent's | the small file Claude Code keeps beside an agent's lines, which says who it is |
 
 The bodies of the tool hooks are neither sent nor stored: the lines have them, but for how long a call
 took and in which mode, which go on the call's item.
@@ -254,8 +257,9 @@ took and in which mode, which go on the call's item.
   [[EXP-20261216-jbnhg2]]); and what is not acked, for a restart to send, in `unacked`, which begins with the last number acked
   before it, at most 64 MB,
   from which lines are left out first as they can be read again. A transcript is read no more than
-  20,000 lines and 64 MB ahead of the acks, so a hub that is away for long costs none of them, and
-  little memory.
+  20,000 lines and 1 MB ahead of the acks, so a hub that is away for long costs none of them, and
+  little memory; and while a node sends everything again, a line of a session that runs waits behind that one
+  megabyte and no more, but for its own session's earlier lines, which go first.
 - **A hub that has less than it had**, by the last number the node kept, is an earlier one put back or a new
   one: every transcript the node had sent goes again, those of ended sessions too, and the hub keeps the
   lines it lacks. That file is also the list of what is still to be sent: it names each transcript the
@@ -266,6 +270,9 @@ took and in which mode, which go on the call's item.
   session what goes is in the order it was written: lines that waited for the hub are
   dropped and read again, and what no transcript has, such as a turn's end, waits until its session's lines
   are on their way. What only a hook had said to the hub that is gone is lost.
+  Marks that cannot be read are taken for no marks at all, and the transcripts looked for that were written since
+  a node first ran there. A transcript that got shorter, or does not go on from what was read last, was rewritten and is sent from its
+  start: Claude Code only appends, but for a line it can take out ([[EXP-20261225-aahh6q]]).
   A node of 0.29 and before kept its marks in `transcripts-acked.json`, which is taken over once and removed:
   when it is there again such a node has run since, for an older record, and everything goes again.
 - **Nothing stops a node's record.** A message holds up to 64 MB (`MESSAGE_MOST`), as a picture or a
@@ -357,6 +364,12 @@ and the moving of a transcript are read by `crates/harness/claude`; the node ope
   Stop hook, and the transcript in mid-turn, kept as one list by the node (`tasks.rs`); the last word
   on a shell's end holds, and a shell a list leaves out has ended. Some ends leave no line, so every
   30 s a shell whose output file no process holds open has ended.
+- **Agents within a session** (`harness/claude/agents.rs`, ADR-0104, [[EXP-20261225-8eskt4]]). Who sent a
+  line is in its `origin`, which came to each kind at a version of its own; before that, in the sentence it
+  begins with. An agent is named by the call that starts it, that call's result, its notifications, the
+  first error in its own lines and `agent-<id>.meta.json`. Each says a part and none all. A notification is
+  no item: it is the agent's state, and its report only when no message brought it. One started in the
+  foreground is over with its call.
 - **The suggested next prompt**: a message of a spawned session's stream; at a terminal, a
   subagent of no type whose transcript has the suggestion's instruction.
 - **A project's memory** is under its repository's main directory, for a worktree too.
@@ -463,6 +476,7 @@ One SQLite file in WAL mode. The tables are those of `crates/hub/migrations/`; t
 | `events` | What sessions did, as facts (`saarthi.event.v2`), by session and seq |
 | `given` | Where the lines were written that a fork was given when its parent went |
 | `records` | The harness's own lines and hooks those facts were read from, for a restore and for reading again |
+| `agents` | The agents within a session, each as the latest of every kind of word on it |
 | `turns` | Where each turn began and ended, by seq |
 | `set_aside` | Events that could not be stored, whole, and why |
 | `requests` | Permission requests and questions, how each ended, and who decided it |
@@ -473,7 +487,7 @@ One SQLite file in WAL mode. The tables are those of `crates/hub/migrations/`; t
 | `drafts` | The prompt being typed for each session, and each person's new-session form |
 | `label_rules` | Labels by directory |
 | `usage_messages` | Tokens and tool calls of each API message, and the account that served it; a copy is marked |
-| `session_prompts` | Each prompt, which starts a turn in the statistics; another session's is marked |
+| `session_prompts` | Each prompt that starts a turn in the statistics; an agent's or another session's message is marked |
 | `session_accounts` | Which account a session ran under, from when |
 | `answer_accounts` | Which account served each API answer, for a week, until it is on the answer's row |
 | `search_text` | Full-text index of prompts and replies |
@@ -508,7 +522,21 @@ One SQLite file in WAL mode. The tables are those of `crates/hub/migrations/`; t
   ([[EXP-20261224-k2gsd2]]).
 - **A prompt typed during a turn** joins it, and Claude Code writes it in a `queued_command` attachment and
   in no user line; one still queued when the turn ends is a user line and in no attachment
-  ([[EXP-20261225-8eskt4]]). Either is a prompt here, and only the second begins a turn.
+  ([[EXP-20261225-8eskt4]]). Either is a prompt here, and only the second begins a turn: the first is
+  `joined`, an item within the turn, for the statistics and for the rows of the core too. The same holds
+  for a message of an agent's or another session's.
+- **Agents** (`agents.rs`, ADR-0104). An agent's lines, its parent's and the file beside them are read one
+  beside the other and arrive in any order. So its row keeps the latest of each kind of word, its last end,
+  its last own line, when it was last woken, and what it is follows from the row: the same words give the
+  same agent whichever came first, live or read again. One that a session took with it is LOST, and one a
+  Stop hook no longer lists is done. An end can be lost all the same: 20
+  minutes after its last word, or two hours in the middle of a call, the hub calls an agent `silent` and tells of
+  that, and nothing waits for it: neither a push, nor the count `AwaitTurn` gives, nor the node's keep-awake. An
+  agent of which there is nothing but the lines that started it is another session's, of which this is a fork. Its steps and tokens are its own calls and usage. An event is in the
+  conversation of one agent or of the session (`events.agent`), and a stream is of one of them.
+- **Deleted stays deleted** as long as the hub's own file knows it. One put back from before does not, and
+  the nodes send such a session again: `saarthi-hub delete-again` (`keep.rs`) takes over what another file of the
+  same hub had deleted.
 - **Reading again.** `saarthi-hub reindex` (`reindex.rs`) reads the records it keeps with the harness
   crate, puts the facts of each event in the place of the old at its seq, and makes what is kept of them
   anew. What had no record, turns above all, stays as it was said. A session whose events say something
@@ -526,7 +554,8 @@ One SQLite file in WAL mode. The tables are those of `crates/hub/migrations/`; t
   again after a day.
 - **Statistics** come from `usage_messages` and `session_prompts`, so a query reads small rows
   (ADR-0088, [[EXP-20261214-rkr6pb]]). A prompt is what was asked: not a compaction's summary, nor a
-  fork's copy; a turn that another session's message began is counted apart. A prompt the hub sent
+  fork's copy, nor one that joined a turn; a turn that an agent's or another session's message began is
+  counted apart. A prompt the hub sent
   to a session that takes it as such a message counts as asked.
 - **Search** is SQLite's FTS5, storing no text. Sessions rank by their best match, titles over
   text, older ones lower (ADR-0063).
@@ -555,7 +584,7 @@ the two.
   `saarthi connect host command` and `saarthi cp` use, so rsync and git work over it.
 
 **Notifications** (`notify.rs`). A request still open after 10 s, a turn of a minute or more
-that finished, a session that ended, a rate-limit window nearly used, used up or going too
+that finished, once for each thing asked and when its agents are done too (`finished.rs`, by the table in ADR-0104), a session that ended, a rate-limit window nearly used, used up or going too
 fast (once per window), and an account about to expire. Each goes to three places: the
 clients that hold the `Notifications` stream (ADR-0075), the UnifiedPush endpoints of those
 that do not (ADR-0026), and an optional ntfy topic. A kind can be switched off at the hub.
@@ -569,7 +598,9 @@ All clients use the control service (`control.proto`, 50 calls) with their own t
 What takes its place, `saarthi.control.v2`, is defined beside it and served by nothing yet (ADR-0103).
 `ListNodes`, `ListSessions` and `ListPending` give the state and `Watch` its changes; a
 client that falls behind is told to list again. `StreamSession` sends a session's events, as nodes sent
-their facts, after a seq, or its last lines and older pages, then live; and first where they begin. What
+their facts, after a seq, or its last lines and older pages, then live; and first where they begin. It has
+the usage of the session's agents and each of them whole when something of it is new, and none of their
+items: those are streamed by naming the agent. What
 a client may offer for a session, an interrupt, another mode or model, a fork, is what `Session.caps`
 says, and never how the session was started; a session `migrate-v1` moved has them by the harness too.
 
@@ -591,6 +622,7 @@ the app and the TUI:
   its events, and a cache on disk of the last 2,000 items, with the seq to go on from and the hub's
   reading they are of.
 - `hub.rs`, `types.rs`, `streams.rs`, `error.rs`: the calls, what they answer, what stays open, what goes wrong.
+- `agents.rs`: a session's agents and the words for how each stands.
 - `lists.rs`, `markdown.rs`, `models.rs`: the session filter and history by day, Markdown as
   blocks and runs, the model picker's choices.
 - `projects.rs`: the project a session is of (its `project` label), the likely one for a folder and the ones to

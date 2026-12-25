@@ -3,6 +3,7 @@
 
 pub mod activity;
 pub mod admin;
+pub mod agents;
 pub mod authz;
 pub mod claude_api;
 pub mod claude_tokens;
@@ -11,6 +12,7 @@ pub mod control_service;
 pub mod db;
 pub mod drafts;
 pub mod exec;
+pub mod finished;
 pub mod fork;
 pub mod keep;
 pub mod labels;

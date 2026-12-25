@@ -8,8 +8,8 @@ target:
   kind: phase               # branch | range | page | run | experiment | phase
   ref: PHS-20261224-fy1g33
 base: ee5c77c04973fdc823a27b0510dc87467f52011a
-head: 9863cbdcfb1e98594aacec1c9ca890e4d9dca796
-rounds: [ee5c77c04973fdc823a27b0510dc87467f52011a, cc6634faa2cb8ed4d5106bd7b0e37fcdad686f9d, ba4b11a2e911abbc8965302f4367fb98f2db28cc, a0108652b51405d8cd29ebdaceddf849d7dc234c, 1308ac6010c22f9e09158d9b7092bf1add883690, 293d6aa2d291f9242bdf8380be1020afa16f9f55, 88801049a1a2b6739610bab90d30b3496f96291c, 66696bace4c1489d7ab26f430582138e60c60bca, 67647f5c916b03a94274142ab9e7b4e92f8b0855, 102c43a63d253b1ace098aa92c88b8de8bd5d70e, adf4f246109227bb7055eeb8b96b726438818dbc, 48bf0407b7b0187ccb51b5fb2990bd90d0de5e27, 1965de169a59d0cea049c4ab719176beaece9900, 9285e46aafe93c1cf9812229c0f1c27e77450111, 1ef1345287282d74514751a16721288d6d171bb8, fa7186ee213d97ee7da33f6f3c43e17b14ef56e4, f52d1f2ce3b4e32681834ae27d72b34324fc3eb8, 7bb41d6d3ef90c5db2311ffc1be2376c3734c35d, 621632433b45a2af5036276d1e55d75c62ab5743, ddd94ddcbe919ad293afd6da02f5c10105202575, 26625ba500d358a9740f37f2e80eaa37b1fa7527, f8edf94aa9173d660218a70f4dbadf5ed8265b85, 6a9f372c6e17ce299812b68870f9fffafe06e7fb, cad718f9fdfcc3b4345414f06ea0a45bd7b1040f, 8702ba1ef771140b9e8986fc6dbc540cd1ac8a17, 2e29739997c6252ba3d540c406e79f600aa09a80]
+head: c131751741092ad455a4629e5513a3edf2f8d309
+rounds: [ee5c77c04973fdc823a27b0510dc87467f52011a, cc6634faa2cb8ed4d5106bd7b0e37fcdad686f9d, ba4b11a2e911abbc8965302f4367fb98f2db28cc, a0108652b51405d8cd29ebdaceddf849d7dc234c, 1308ac6010c22f9e09158d9b7092bf1add883690, 293d6aa2d291f9242bdf8380be1020afa16f9f55, 88801049a1a2b6739610bab90d30b3496f96291c, 66696bace4c1489d7ab26f430582138e60c60bca, 67647f5c916b03a94274142ab9e7b4e92f8b0855, 102c43a63d253b1ace098aa92c88b8de8bd5d70e, adf4f246109227bb7055eeb8b96b726438818dbc, 48bf0407b7b0187ccb51b5fb2990bd90d0de5e27, 1965de169a59d0cea049c4ab719176beaece9900, 9285e46aafe93c1cf9812229c0f1c27e77450111, 1ef1345287282d74514751a16721288d6d171bb8, fa7186ee213d97ee7da33f6f3c43e17b14ef56e4, f52d1f2ce3b4e32681834ae27d72b34324fc3eb8, 7bb41d6d3ef90c5db2311ffc1be2376c3734c35d, 621632433b45a2af5036276d1e55d75c62ab5743, ddd94ddcbe919ad293afd6da02f5c10105202575, 26625ba500d358a9740f37f2e80eaa37b1fa7527, f8edf94aa9173d660218a70f4dbadf5ed8265b85, 6a9f372c6e17ce299812b68870f9fffafe06e7fb, cad718f9fdfcc3b4345414f06ea0a45bd7b1040f, 8702ba1ef771140b9e8986fc6dbc540cd1ac8a17, 2e29739997c6252ba3d540c406e79f600aa09a80, 9863cbdcfb1e98594aacec1c9ca890e4d9dca796, daf34390f16dc74375538b23c8e5c8045ca02eb3]
 paths: []
 about: []             # the pages it is about: experiments, runs, a project
 status: open              # open | changes_requested | approved | merged | closed
@@ -587,13 +587,14 @@ const LINES_MOST: usize = 20_000;
 - 2026-12-25 08:45 agent:claude addressed in 344dc56: At most 64 MB of lines wait, and a full buffer drops no line.
 - 2026-12-25 09:21 agent:claude-reviewer resolved: Bytes are counted and the test fails without it. The node's memory still grows in two other ways, each a thread of its own.
 
-### T37 (open) crates/node/src/transcript.rs:519 @ ec670e0
+### T37 (addressed) crates/node/src/transcript.rs:563 @ c131751
 ```rs
     let complete: Vec<u8> = follow.partial.drain(..=end).collect();
 ```
 - 2026-12-25 09:21 agent:claude-reviewer: [B, before everything is ever sent again; no harm to the first move] The node keeps up to 4 MB and more of memory for each transcript it has read, for as long as it runs. `partial` is drained and keeps its capacity (READ_MAX), and the TailState of a session that is over stays in its entry's finished task. Before, that was one per session that ran; now catch_up reads every ended session, subagents' files too. Run with release builds: 300 ended sessions of 4 MB and one of 150 MB to a new hub: the node goes from 512 MB after 10 s to 1,564 MB after 72 s, in step with what it read. With `follow.partial.shrink_to_fit()` after this line and a live one of 20 MB it stays at 403 to 423 MB. A record of some GB sent again, after a backup is put back or a second move, gets a node on a small machine killed. Give the buffer back, and drop the state of one that read_out has read.
+- 2026-12-25 10:23 agent:claude addressed in a9ba968: The buffer a transcript was read with is given back, and a session read out is forgotten: 56 MB at most with 600 sessions sent again.
 
-### T38 (open) crates/node/src/outbox.rs:204-217 @ ec670e0
+### T38 (addressed) crates/node/src/outbox.rs:204-217 @ ec670e0
 ```rs
     pub fn read_to(&self, path: &Path, end: u64) {
         let mut m = self.marks.lock().unwrap();
@@ -611,8 +612,9 @@ const LINES_MOST: usize = 20_000;
 
 ```
 - 2026-12-25 09:21 agent:claude-reviewer: [B] While the hub is away the node's list of lines on their way grows at every poll, without bound. read_to is called for each file every 500 ms, and until the file's last line is acked it adds another entry with the last line's number. Run: one session with one unacked line, room for 100, polled 200 times: the next session's line is not sent, as the room is full of these. With the defaults, ten files with something unacked fill the 20,000 in 17 minutes; from then on no line is read ahead, which costs nothing but time, but read_to asks for no room and goes on: by my count some 200 bytes each, 140 MB a night with ten files. Add none when the last entry of that file already ends there.
+- 2026-12-25 10:23 agent:claude addressed in 4b8a2f2: How far a file was read is kept once a file, outside the room for lines.
 
-### T39 (open) crates/node/src/transcript.rs:398-405 @ ec670e0
+### T39 (addressed) crates/node/src/transcript.rs:398-405 @ ec670e0
 ```rs
             if follow.offset == 0 {
                 self.outbox.follows(&path);
@@ -624,8 +626,9 @@ const LINES_MOST: usize = 20_000;
             let has = self.outbox.acked_to(&path);
 ```
 - 2026-12-25 09:21 agent:claude-reviewer: [B, as in 0.29, but lines are lost] A transcript that gets shorter while it is followed loses what is written next. read_new_lines begins again at 0, but the mark is looked at only when offset is 0 before that, so the old mark stays and every line that ends below it counts as known. Run with a real hub: s-0 and s-1 (2,172 bytes) acked, the file rewritten without s-1, then s-2 to s-5 added: the hub never gets those four, and has s-6, which ends past the old mark. A node started while the file is still shorter would send it whole; once it has grown past the mark nobody does. Whether Claude Code rewrites a transcript in this way I did not check; if one is ever cut, restored or edited, this is what happens. Call forget where the file is found shorter, and test it.
+- 2026-12-25 10:23 agent:claude addressed in 15063b1: A transcript found shorter, or not going on from the last bytes read, is read and sent from its start. EXP-20261225-aahh6q: nothing done at a terminal shortens one. Not seen: a rewrite while no node runs that leaves it longer than its mark.
 
-### T40 (open) crates/node/src/outbox.rs:151-166 @ ec670e0
+### T40 (addressed) crates/node/src/outbox.rs:151-166 @ ec670e0
 ```rs
         let own: Option<Kept> = read(&file).and_then(|b| serde_json::from_slice(&b).ok());
         let theirs: Option<BTreeMap<String, u64>> = read(&old).map(|b| serde_json::from_slice(&b).unwrap_or_default());
@@ -645,15 +648,17 @@ const LINES_MOST: usize = 20_000;
             (None, None) => Kept { looked_ms: now_ms(), ..Default::default() },
 ```
 - 2026-12-25 09:21 agent:claude-reviewer: [B, rare] A marks file that cannot be read is taken for a node's first start. The file is replaced without an fsync, so a machine that loses its power can leave it empty, and any error of the read does the same. Then the list of what is owed is gone, and looked_ms is now, so nothing written before is looked for either; the next save writes that over the file, and nothing is logged. Run: a session of 2,000 lines that ended with the hub away; the node started again: 2,000 of 2,000; with transcripts.json empty: 0. Sync the file before the rename, and when it is there but does not parse, say so and send everything again (anew), looking back as far as is known.
+- 2026-12-25 10:23 agent:claude addressed in cc7a038: The marks are synced before the rename, and unreadable ones are an error after which everything since the state directory was made is sent again.
 
-### T41 (open) crates/node/src/link.rs:46-47 @ ec670e0
+### T41 (addressed) crates/node/src/link.rs:46-47 @ ec670e0
 ```rs
 const LINES_MOST: usize = 20_000;
 const BYTES_MOST: usize = 64 << 20;
 ```
 - 2026-12-25 09:21 agent:claude-reviewer: [B, for a slow path to the hub] While everything is sent again, a line of a running session waits behind the 64 MB that are already queued, whoever's they are. On loopback that is 3 to 5 s, and the 150 MB of one long session 11 s. Through a proxy that let some 0.85 MB/s through, each new line of a live session took 73 s, for as long as it lasted. ADR-0090 measured 120 KB/s from rogue once: that would be nine minutes a line, and hours for its 831 MB. The list still says busy or idle, as a session's state goes ahead, but the conversation stands still. A smaller window (a few MB is enough for a full link), or room kept for sessions that run, would do; at the least let the guide say it.
+- 2026-12-25 10:23 agent:claude addressed in f6ee75d: 1 MB waits in place of 64: 3.3 s a line in place of 161 at 0.85 MB/s, at the same time for the whole.
 
-### T42 (open) docs/guide/src/setup/new-record.md:55-60 @ ec670e0
+### T42 (addressed) docs/guide/src/setup/new-record.md:55-60 @ ec670e0
 ```md
 To move again later, do as the first time with a folder that is not there yet in the place of `v1`. Nothing
 is to be deleted at the nodes: a new node sees that an old one has run since it did, and sends every
@@ -663,10 +668,12 @@ no transcript stays in `v2/hub.db`: a name, a label or a draft given in between,
 which account a session ran under. Those sessions have other ids than they had there.
 ```
 - 2026-12-25 09:21 agent:claude-reviewer: Two things that this page does not say. (1) By reading: a session deleted in the app comes back when its transcript is still on its machine and the hub's file is from before the deletion, which is so after a second move for all that was deleted on the new record, and after any backup put back (troubleshooting.md too). The file that knows of the deletion is v2/hub.db. A person deletes for a reason: say it here, with the names and drafts that stay behind. (2) By reading: the move must start from the file the old hub was stopped on. With an earlier copy, a rehearsal's for instance, 0.29's marks say that the hub has lines which that copy lacks, and as they hold no number the new node cannot tell (acked_seq is then 1): the lines are missing for good and nothing says so. The commands are right; one sentence keeps a person from the shortcut.
+- 2026-12-25 10:23 agent:claude addressed in 92b8dc4: The guide says which file to move; a wrong one cannot be noticed cheaply, as 0.29's marks hold no number. Deleted sessions: saarthi-hub delete-again. The test's own fault is mended in ac2cb37.
 
-### T43 (open) crates/node/src/link.rs:442-443 @ ec670e0
+### T43 (addressed) crates/node/src/link.rs:442-443 @ ec670e0
 ```rs
         buffer.read_again(registered.last_seq);
         outbox.save();
 ```
 - 2026-12-25 09:21 agent:claude-reviewer: Three fixes of this round have no test that fails without them. Taken out one at a time: the order of read_again and save (9edce0a) and readers of before that no longer count (e5bf897), all of backlog.rs passes and nothing_is_lost with SEED 101, 202, 303, 404 at STEPS=400; and a full buffer that drops the oldest, line or not (344dc56), all of backlog.rs passes. They read right to me. A test of the outbox alone would hold the second (reader(), forget_all, then a line of the old reader's), and one of Buffer::keep the third. And let the header of nothing_is_lost.rs say what it cannot see: it compares the ids of lines and their order and nothing else, so no turn, hook, count or title; kills fall between writes; no power is lost, no file shrinks, the node never loses its state, nothing is deleted; and it stops at the first moment all is there.
+- 2026-12-25 10:23 agent:claude addressed in 7f3b1be: 9edce0a has its test; the other two had theirs in the node crate.

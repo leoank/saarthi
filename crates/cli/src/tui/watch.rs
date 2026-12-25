@@ -59,6 +59,8 @@ pub(super) fn cost(totals: &[ModelTotals]) -> f64 {
 pub(super) struct Open {
     pub(super) hub: Option<Arc<saarthi_core::Hub>>,
     pub(super) session: Option<Arc<OpenedSession>>,
+    /// The session's own, while `session` is that of one of its agents.
+    pub(super) under: Option<Arc<OpenedSession>>,
     /// The session the Agents tab previews, once its conversation is followed (item 12); the
     /// one the cursor rests on, being started; and a count that moves each time the preview
     /// changes, so a start overtaken by the cursor is dropped.
