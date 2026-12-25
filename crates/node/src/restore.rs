@@ -135,9 +135,17 @@ pub fn tell_anew(records: &dyn Records, path: &Path, told: &str) -> io::Result<b
         std::fs::remove_file(&part)?;
         return Err(io::Error::other("it changed meanwhile"));
     }
-    std::fs::rename(path, path.with_extension("jsonl.before"))?;
-    std::fs::rename(part, path)?;
+    replace(&part, path)?;
     Ok(true)
+}
+
+/// Puts `part` in the place of the transcript at `path`, which is kept beside it as it was. At no moment is there none.
+fn replace(part: &Path, path: &Path) -> io::Result<()> {
+    let before = path.with_extension("jsonl.before");
+    let _ = std::fs::remove_file(&before);
+    // Where a file cannot have two names it is copied.
+    std::fs::hard_link(path, &before).or_else(|_| std::fs::copy(path, &before).map(drop))?;
+    std::fs::rename(part, path)
 }
 
 /// Where the session `a` ran, its lines given twice to look for what only they say.
@@ -264,7 +272,7 @@ fn put(part: &Path, job: &Job) -> Result<(), String> {
                     path.display()
                 ));
             }
-            std::fs::rename(path, path.with_extension("jsonl.before")).map_err(failed)?;
+            return replace(part, path).map_err(failed);
         }
     }
     std::fs::rename(part, path).map_err(failed)
@@ -364,6 +372,16 @@ mod tests {
         // One with none of the conversation takes it all.
         std::fs::write(&f.path, "").unwrap();
         assert!(matches!(f.write("b", f.behind()), Ok(Outcome::Written { lines: 2, .. })));
+    }
+
+    /// A node that is stopped, or a rename that fails, between keeping the old one and putting the new one.
+    #[test]
+    fn one_that_is_not_put_in_its_place_leaves_the_old_one_there() {
+        let f = fixture();
+        std::fs::write(&f.path, line("a", "")).unwrap();
+        let job = Job { path: &f.path, until: "c", behind: f.behind(), notice: None };
+        assert!(put(&f.dir.path().join("none"), &job).is_err());
+        assert_eq!(std::fs::read_to_string(&f.path).unwrap(), line("a", ""));
     }
 
     #[test]
