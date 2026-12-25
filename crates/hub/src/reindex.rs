@@ -204,7 +204,7 @@ mod tests {
         let mut out = Vec::new();
         for sql in [
             "SELECT json_array(id, first_prompt, last_reply, usage, title, last_seq, lines) FROM sessions ORDER BY n",
-            "SELECT json_array(session_id, message_id, seq, copy, output, tool_uses, account) FROM usage_messages ORDER BY 1",
+            "SELECT json_array(session_id, message_id, seq, copy, output, cache_write_1h, tool_uses, account) FROM usage_messages ORDER BY 1",
             "SELECT json_array(session_id, line_id, time_ms, peer) FROM session_prompts ORDER BY 1",
             "SELECT json_array(session, id, started, ended) FROM turns ORDER BY 1",
         ] {
@@ -268,7 +268,8 @@ mod tests {
             db.store_session(&node, &s).await.unwrap();
         }
         let answer = |id: &str, text: &str| {
-            json!({"type": "assistant", "requestId": format!("r{id}"), "message": {"id": id, "model": "m", "usage": {"output_tokens": 5},
+            json!({"type": "assistant", "requestId": format!("r{id}"), "message": {"id": id, "model": "m",
+                "usage": {"output_tokens": 5, "cache_creation_input_tokens": 9, "cache_creation": {"ephemeral_1h_input_tokens": 7}},
                 "content": [{"type": "text", "text": text}, {"type": "tool_use", "id": format!("t{id}"), "name": "Bash", "input": {}}]}})
         };
         let peer = |text: &str| json!({"type": "user", "message": {"content": format!("Another Claude session sent a message:\n{text}")}});
@@ -288,7 +289,7 @@ mod tests {
         db.sweep(i64::MAX / 2).await.unwrap();
 
         let before = kept(&db).await;
-        assert!(before.iter().any(|l| l == r#"["p","m1",2,0,5,2,"work"]"#), "{before:#?}");
+        assert!(before.iter().any(|l| l == r#"["p","m1",2,0,5,7,2,"work"]"#), "{before:#?}");
         assert_eq!(run(&db, None).await.unwrap(), (2, 0));
         assert_eq!(kept(&db).await, before);
 

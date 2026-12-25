@@ -12,6 +12,7 @@ use saarthi_proto::event::v2::{
     RequestClosed, Role, Spent, State, Turn, Usage, Windows, fact::Body,
 };
 use saarthi_proto::node::v2::Arrival as NodeArrival;
+use saarthi_proto::prices::LONG;
 use saarthi_proto::prost::Message;
 use sqlx::sqlite::SqliteRow;
 use sqlx::{Row, SqliteConnection};
@@ -506,14 +507,16 @@ impl Db {
         // `after` is said by itself, so that a line of it there is known for the same.
         let latest = after.saturating_sub(MESSAGE_LINES) as i64;
         let spent = sqlx::query(
-            "SELECT model, count(*) n, sum(i) i, sum(o) o, sum(r) r, sum(w) w FROM (
-               SELECT u.model, max(u.input) i, max(u.output) o, max(u.cache_read) r, max(u.cache_write) w
+            "SELECT model, long, count(*) n, sum(i) i, sum(o) o, sum(r) r, sum(w) w, sum(h) h FROM (
+               SELECT u.model, max(u.input) i, max(u.output) o, max(u.cache_read) r, max(u.cache_write) w,
+                      max(u.cache_write_1h) h, max(u.input + u.cache_read + u.cache_write) > ?3 AS long
                FROM json_each(?1) c JOIN sessions a ON a.n = c.value ->> 0
                JOIN usage_messages u ON u.session_id = a.id AND u.seq <= c.value ->> 1 AND u.seq <= ?2
-               GROUP BY u.message_id) GROUP BY model",
+               GROUP BY u.message_id) GROUP BY model, long",
         )
         .bind(&chain)
         .bind(latest)
+        .bind(LONG as i64)
         .fetch_all(&mut *c)
         .await?;
         let n = |r: &SqliteRow, c: &str| r.get::<i64, _>(c) as u64;
@@ -524,6 +527,8 @@ impl Db {
             output: n(r, "o"),
             cache_read: n(r, "r"),
             cache_write: n(r, "w"),
+            cache_write_1h: n(r, "h"),
+            long: r.get("long"),
         });
         let mut said = vec![Body::Before(Before { spent: spent.collect(), reading })];
         if now {
@@ -549,6 +554,7 @@ impl Db {
                 output: n(r, "output"),
                 cache_read: n(r, "cache_read"),
                 cache_write: n(r, "cache_write"),
+                cache_write_1h: n(r, "cache_write_1h"),
                 ..Default::default()
             })
         }));
@@ -1265,9 +1271,9 @@ impl<'a> Batch<'a> {
         s.counted = true;
         sqlx::query(
             "INSERT INTO usage_messages (node_id, session_id, message_id, seq, copy, time_ms, model, effort, agent,
-                                         input, output, cache_read, cache_write, tool_uses, request_id)
+                                         input, output, cache_read, cache_write, tool_uses, request_id, cache_write_1h)
              VALUES (?1, ?2, ?3, ?4, EXISTS (SELECT 1 FROM usage_messages WHERE message_id = ?3 AND session_id <> ?2),
-                     ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+                     ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
              ON CONFLICT (session_id, message_id) DO UPDATE SET
                tool_uses = tool_uses + excluded.tool_uses,
                -- the last line of a message has its final count
@@ -1288,6 +1294,7 @@ impl<'a> Batch<'a> {
         .bind(u.cache_write as i64)
         .bind(u.tool_uses)
         .bind(&u.request)
+        .bind(u.cache_write_1h as i64)
         .execute(&mut *self.c)
         .await?;
         Ok(())
@@ -1327,20 +1334,23 @@ impl<'a> Batch<'a> {
     }
 }
 
-/// Puts what the messages a session reads cost on its row, by model.
+/// Puts what the messages a session reads cost on its row, by model and by whether their prompts were long.
 pub(crate) async fn add_up(c: &mut SqliteConnection, n: i64, chain: &Chain) -> Result<()> {
     sqlx::query(
         "UPDATE sessions SET usage = (
-           SELECT json_group_object(model, json_object('messages', n, 'input_tokens', i, 'output_tokens', o,
-                  'cache_read_input_tokens', r, 'cache_creation_input_tokens', w))
-           FROM (SELECT model, count(*) n, sum(i) i, sum(o) o, sum(r) r, sum(w) w FROM (
-                 SELECT u.model, max(u.input) i, max(u.output) o, max(u.cache_read) r, max(u.cache_write) w
+           SELECT json_group_array(json_object('model', model, 'long', long, 'messages', n, 'input_tokens', i,
+                  'output_tokens', o, 'cache_read_input_tokens', r, 'cache_creation_input_tokens', w,
+                  'ephemeral_1h_input_tokens', h))
+           FROM (SELECT model, long, count(*) n, sum(i) i, sum(o) o, sum(r) r, sum(w) w, sum(h) h FROM (
+                 SELECT u.model, max(u.input) i, max(u.output) o, max(u.cache_read) r, max(u.cache_write) w,
+                        max(u.cache_write_1h) h, max(u.input + u.cache_read + u.cache_write) > ?3 AS long
                  FROM json_each(?2) c JOIN sessions a ON a.n = c.value ->> 0
                  JOIN usage_messages u ON u.session_id = a.id AND u.seq <= c.value ->> 1
-                 GROUP BY u.message_id) GROUP BY model)) WHERE n = ?1",
+                 GROUP BY u.message_id) GROUP BY model, long)) WHERE n = ?1",
     )
     .bind(n)
     .bind(serde_json::to_string(chain)?)
+    .bind(LONG as i64)
     .execute(c)
     .await?;
     Ok(())
@@ -1409,6 +1419,27 @@ mod tests {
         assert!(matches!(bodies.last(), Some(Body::Usage(u)) if u.message == format!("m{last}") && u.output == 7));
         let page = db.before("s", 0, false).await.unwrap();
         assert!(matches!(&page.facts[..], [Fact { body: Some(Body::Before(b)) }] if b.spent.is_empty()));
+    }
+
+    /// Those with a long prompt are added up apart, and of what was written to the cache the hour's part.
+    #[tokio::test]
+    async fn what_messages_cost_is_kept_so_that_it_can_be_priced() {
+        let (_dir, db, node) = hub().await;
+        let usage = |n: u64, cache_read, cache_write_1h| {
+            let (message, model) = (format!("m{n}"), "m".into());
+            let u =
+                Usage { message, model, input: 1, cache_read, cache_write: 9, cache_write_1h, ..Default::default() };
+            arrival(n, vec![Fact { body: Some(Body::Usage(u)) }])
+        };
+        let mut arrivals = vec![usage(1, LONG - 10, 4), usage(2, LONG - 9, 5), usage(3, 0, 0)];
+        arrivals.extend((4..=MESSAGE_LINES + 3).map(|n| arrival(n, vec![])));
+        db.ingest(&node, arrivals).await.unwrap();
+        let e = db.before("s", MESSAGE_LINES + 3, false).await.unwrap();
+        let [Fact { body: Some(Body::Before(b)) }] = &e.facts[..] else { panic!("{e:?}") };
+        let kept: Vec<_> = b.spent.iter().map(|s| (s.long, s.messages, s.cache_write, s.cache_write_1h)).collect();
+        assert_eq!(kept, [(false, 2, 18, 4), (true, 1, 9, 5)]);
+        let row = db.history(i64::MAX, 9, &Default::default()).await.unwrap();
+        assert!(row.iter().all(|r| r.2 == b.spent), "{row:?}");
     }
 
     #[tokio::test]

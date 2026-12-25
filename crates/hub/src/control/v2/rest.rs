@@ -86,42 +86,6 @@ impl Accounts for Hub {
     }
 }
 
-fn group(g: v1::StatsGroup) -> Group {
-    let tokens = |messages, t: Option<v1::TokenCounts>| {
-        let t = t.unwrap_or_default();
-        let (input, output) = (t.input, t.output);
-        Some(Tokens { messages, input, output, cache_read: t.cache_read, cache_write: t.cache_write })
-    };
-    let splits = |all: Vec<v1::StatsSplit>| {
-        all.into_iter().map(|s| Split { key: s.key, tokens: tokens(s.messages, s.tokens) }).collect()
-    };
-    Group {
-        key: g.key,
-        sessions: g.sessions,
-        tokens: tokens(g.messages, g.tokens),
-        // How many of the messages were theirs is not counted.
-        subagents: tokens(0, g.subagents),
-        by_account: splits(g.by_account),
-        by_model: splits(g.by_model),
-        by_effort: splits(g.by_effort),
-        turns: Some(Turns {
-            count: g.turns,
-            of_peers: g.peer_turns,
-            active_ms: g.active_ms,
-            ms_p50: g.turn_ms_p50,
-            ms_p90: g.turn_ms_p90,
-            ms_max: g.turn_ms_max,
-            messages_p90: g.turn_messages_p90,
-            tool_uses_p90: g.turn_tool_uses_p90,
-            output_p90: g.turn_output_p90,
-        }),
-        wall_ms: g.wall_ms,
-        tool_uses: g.tool_uses,
-        first_ms: g.first_ms,
-        last_ms: g.last_ms,
-    }
-}
-
 /// The label that a request is about when it names none.
 fn or_project(label: String) -> String {
     if label.is_empty() { "project".into() } else { label }
@@ -158,10 +122,7 @@ impl Stats for Hub {
             }
             g.by_account.iter_mut().for_each(|s| own(&mut s.key));
         }
-        Ok(Response::new(StatsResponse {
-            groups: all.groups.into_iter().map(group).collect(),
-            total: all.total.map(group),
-        }))
+        Ok(Response::new(all))
     }
 }
 

@@ -632,13 +632,14 @@ async fn write_session(c: &mut SqliteConnection, s: &Old, built: Built, report: 
     Ok(())
 }
 
-/// The node's totals, less what it counted of the messages claude writes itself.
+/// The node's totals as a session's row has them, less what it counted of the messages claude writes itself.
 fn told(totals: &str) -> String {
-    let mut v: Value = serde_json::from_str(totals).unwrap_or_default();
-    if let Some(models) = v.as_object_mut() {
-        models.retain(|model, _| !model.starts_with('<'));
-    }
-    v.to_string()
+    let models: serde_json::Map<String, Value> = serde_json::from_str(totals).unwrap_or_default();
+    let of = |(model, mut n): (String, Value)| {
+        n["model"] = model.into();
+        n
+    };
+    Value::Array(models.into_iter().filter(|(model, _)| !model.starts_with('<')).map(of).collect()).to_string()
 }
 
 /// What was counted of lines that are gone, and what needs every session there.
@@ -665,7 +666,7 @@ async fn finish(c: &mut SqliteConnection, report: &mut Report) -> Result<()> {
         "sessions whose token totals are the node's last word, their lines gone",
         "UPDATE main.sessions SET usage = r.totals FROM reported r WHERE r.id = sessions.id
          AND (SELECT total(value ->> 'messages') FROM json_each(r.totals))
-           > (SELECT total(value ->> 'messages') FROM json_each(iif(sessions.usage = '', '{}', sessions.usage)))",
+           > (SELECT total(value ->> 'messages') FROM json_each(iif(sessions.usage = '', '[]', sessions.usage)))",
     )
     .await?;
     count(

@@ -220,6 +220,8 @@ pub struct Usage {
     pub output: u64,
     pub cache_read: u64,
     pub cache_write: u64,
+    /// The part of `cache_write` kept for an hour, not five minutes; 0 where it is not known.
+    pub cache_write_1h: u64,
 }
 
 /// A background task. Sources differ in what they can say: one tells of a start or an end, another

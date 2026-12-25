@@ -85,7 +85,8 @@ fn user(uuid: &str, prompt: &str, text: &str) -> Value {
 fn answer(uuid: &str, message: &str, text: &str) -> Value {
     json!({"type": "assistant", "uuid": uuid, "timestamp": "2026-12-01T00:00:05Z", "requestId": format!("r-{message}"), "message": {"id": message,
         "model": "claude-opus-5-5", "stop_reason": "end_turn", "content": [{"type": "text", "text": text}],
-        "usage": {"input_tokens": 10, "output_tokens": 5}}})
+        "usage": {"input_tokens": 10, "output_tokens": 5, "cache_creation_input_tokens": 9,
+                  "cache_creation": {"ephemeral_5m_input_tokens": 2, "ephemeral_1h_input_tokens": 7}}}})
 }
 
 /// A session of each kind there is: worked in, forked from it, thinned, and deleted.
@@ -263,7 +264,10 @@ async fn an_old_record_is_read_into_a_new_file_whole() {
     let prompts = |own: &str| rows.prompts.get(&("n1".into(), named(own).0.id.clone())).map_or(0, Vec::len);
     assert_eq!((prompts("one"), prompts("fork"), prompts("thin")), (2, 1, 2));
     let by = compute(&rows, &GroupBy::Account);
-    let mut by: Vec<(&str, u64)> = by.groups.iter().map(|g| (g.key.as_str(), g.messages)).collect();
+    let written = by.total.unwrap().tokens.unwrap();
+    // m2 and the fork's say how long it is kept; what was counted of a line that is gone never did.
+    assert_eq!((written.cache_write, written.cache_write_1h), (27, 14));
+    let mut by: Vec<(&str, u64)> = by.groups.iter().map(|g| (g.key.as_str(), g.tokens.unwrap().messages)).collect();
     by.sort();
     assert_eq!(
         by,

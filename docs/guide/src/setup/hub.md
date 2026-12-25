@@ -359,7 +359,8 @@ a bookmark or the back button returns to it.
 An opened row says what was used in the last 7 and 30 days: sessions, turns, how long the agents worked,
 tokens written, read and read from the cache, and their worth at list prices, day by day and by model,
 person, machine, account or project. It is the sum of the [statistics](../using/statistics.md#statistics),
-in days of 24 hours that end now. The worth is an estimate by the model's family, and no bill. A machine has its last day
+in days of 24 hours that end now. The worth is an estimate at list prices of 25 December 2026, and no
+bill: a model that came out since counts as the newest of its family, and one of no family we know as nothing. A machine has its last day
 too: processor, memory, disk or battery, and how many `claude` ran.
 
 Everybody sees the numbers of the sessions they may see: a member their own, their accounts and their

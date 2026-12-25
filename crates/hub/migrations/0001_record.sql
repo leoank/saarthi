@@ -52,7 +52,7 @@ CREATE TABLE sessions (
   model             TEXT NOT NULL DEFAULT '', -- as an answer or a switch last said, and the effort with it
   effort            TEXT NOT NULL DEFAULT '',
   last_turn         BLOB NOT NULL DEFAULT X'', -- how the last that ended did, a saarthi.control.v2.LastTurn
-  usage             TEXT NOT NULL DEFAULT '', -- token totals by model, JSON; outlive its lines
+  usage             TEXT NOT NULL DEFAULT '', -- token totals by model and length of prompt, JSON; outlive its lines
   state             BLOB NOT NULL DEFAULT X'', -- the saarthi.event.v2.State its patches add up to
   thinned_ms        INTEGER NOT NULL DEFAULT 0, -- its lines up to then were dropped by retention, and are not taken again
   lines             INTEGER NOT NULL DEFAULT 0, -- how many it ever had: none, and History leaves it out
@@ -265,6 +265,7 @@ CREATE TABLE usage_messages (
   output      INTEGER NOT NULL,
   cache_read  INTEGER NOT NULL,
   cache_write INTEGER NOT NULL,
+  cache_write_1h INTEGER NOT NULL DEFAULT 0, -- the part of it kept for an hour, not five minutes, where it is known
   tool_uses   INTEGER NOT NULL,
   request_id  TEXT NOT NULL DEFAULT '',
   account     TEXT,                       -- from `answer_accounts`, which keeps a week

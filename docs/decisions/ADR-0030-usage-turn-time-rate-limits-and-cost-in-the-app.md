@@ -9,6 +9,11 @@ minutes, live session or not, as it refused more ([[RUN-20261025-c5xjbh]]). The 
 `usage.five_hour_pct` and the like, not `claude.*`. The price table is in the client core,
 by model family, not in the hub's configuration.
 
+Note, 2026-12-25: the table is in `crates/proto/src/prices.rs` now, by model and version, for the
+hub's page too. A message is priced by itself: what it wrote to the cache for an hour costs more
+than for five minutes, and with Haiku 5.5 a prompt of more than 100,000 tokens is dearer. Tokens
+are stored and never dollars, so a new price holds for what was used before as well.
+
 ## Context
 The owner wants to see, in the app, each turn's time and tokens, the session's totals,
 the account's 5-hour and 7-day rate-limit utilisation, and a cost in dollars. The daemon

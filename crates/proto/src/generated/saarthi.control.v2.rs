@@ -7284,6 +7284,9 @@ pub struct Tokens {
     pub cache_read: u64,
     #[prost(uint64, tag = "5")]
     pub cache_write: u64,
+    /// the part of `cache_write` kept for an hour, not five minutes, where it is known
+    #[prost(uint64, tag = "6")]
+    pub cache_write_1h: u64,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Split {

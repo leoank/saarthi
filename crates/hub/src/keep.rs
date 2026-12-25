@@ -305,9 +305,9 @@ async fn give(c: &mut SqliteConnection, n: i64) -> Result<()> {
     // What they cost stays in the totals of those who read them, and is counted for nobody else.
     sqlx::query(
         "INSERT OR IGNORE INTO usage_messages (node_id, session_id, message_id, seq, copy, time_ms, model, effort,
-             agent, input, output, cache_read, cache_write, tool_uses, request_id)
+             agent, input, output, cache_read, cache_write, cache_write_1h, tool_uses, request_id)
          SELECT h.node_id, h.id, u.message_id, u.seq, 1, u.time_ms, u.model, u.effort, u.agent, u.input, u.output,
-             u.cache_read, u.cache_write, u.tool_uses, u.request_id
+             u.cache_read, u.cache_write, u.cache_write_1h, u.tool_uses, u.request_id
          FROM sessions p JOIN usage_messages u ON u.session_id = p.id AND u.seq <= ?2 JOIN sessions h ON h.n = ?3
          WHERE p.n = ?1",
     )

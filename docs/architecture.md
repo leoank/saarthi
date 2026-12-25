@@ -241,7 +241,7 @@ all the facts read from one record, or what the node alone knows. `seq` is the h
 |---|---|---|
 | `Item` | its id | what a person reads; said again, it adds what it has: a call, its result, what a hook knew of it. A USER one is a person's prompt; what else is sent to a model is a MESSAGE, with who sent it |
 | `Turn` | its id | it started, or how it ended with its reply whole |
-| `Usage` | its message | tokens by kind, the largest output counting |
+| `Usage` | its message | tokens by kind, those written to the cache for an hour told apart, the largest output counting |
 | `Agent` | its id | an agent within the session: what for, its kind and model, who started it, how it stands |
 | `AtWork` | the latest | which agents work, as a hook lists them; no client is sent one |
 | `State` | what it sets | title, branch, parent, context, queue, quota windows, a model switched to, up to which end of it all is said |
@@ -654,7 +654,8 @@ the app and the TUI:
 - `conversation.rs`: what events add up to: the tokens by model, each message counted once however many
   lines it is written as, what each turn took and cost, the model, the context, the queue. How a turn
   ended is an item, once, whoever ended it: its time and tokens, *Interrupted*, *Killed*, or *Failed*
-  with the API's words. The price table behind cost estimates is here.
+  with the API's words. A message is priced by itself, from the table in `crates/proto/src/prices.rs` that the hub uses
+  too: some models ask more for a long prompt, so sums of tokens keep those messages apart (`Spent.long`).
 - `rows.rs`: the items, put together by their ids, and the rows to draw. A call and its result are one
   item; one of which only the later part is known is not shown until the call comes, with an older page
   or behind its hook. A turn folds under a summary

@@ -9,8 +9,9 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use anyhow::Result;
-use saarthi_proto::control::v1::{StatsGroup, StatsResponse, StatsSplit, TokenCounts};
+use saarthi_proto::control::v2::{Group, Split, StatsResponse, Tokens as Counts, Turns};
 use saarthi_proto::event::v1::Session;
+use saarthi_proto::prices::{self, Tokens};
 use sqlx::Row;
 
 use crate::db::{Db, Filter};
@@ -70,7 +71,7 @@ pub struct Message {
     pub model: String,
     pub effort: String,
     pub sidechain: bool,
-    pub tokens: [u64; 4],
+    pub tokens: Tokens,
     pub tool_uses: u64,
     /// The API's id of the request it answered, from its transcript lines; empty if none.
     pub request_id: String,
@@ -119,7 +120,7 @@ impl Db {
         let kept: HashSet<(String, String)> = rows.sessions.iter().map(|s| (s.node_id.clone(), s.id.clone())).collect();
         let key = |r: &sqlx::sqlite::SqliteRow| (r.get::<String, _>("node_id"), r.get::<String, _>("session_id"));
         for r in sqlx::query(
-            "SELECT node_id, session_id, time_ms, model, effort, agent <> '' AS sidechain, input, output, cache_read, cache_write, tool_uses, request_id
+            "SELECT node_id, session_id, time_ms, model, effort, agent <> '' AS sidechain, input, output, cache_read, cache_write, cache_write_1h, tool_uses, request_id
              FROM usage_messages WHERE copy = 0 AND time_ms >= ?1 AND time_ms < ?2 AND (?3 = '' OR node_id = ?3) AND (?4 = '' OR session_id = ?4) ORDER BY time_ms",
         )
         .bind(scope.since_ms)
@@ -139,7 +140,7 @@ impl Db {
                 model: r.get("model"),
                 effort: r.get("effort"),
                 sidechain: r.get::<i64, _>("sidechain") != 0,
-                tokens: [n("input"), n("output"), n("cache_read"), n("cache_write")],
+                tokens: [n("input"), n("output"), n("cache_read"), n("cache_write"), n("cache_write_1h")],
                 tool_uses: n("tool_uses"),
                 request_id: r.get("request_id"),
             });
@@ -270,12 +271,12 @@ pub fn compute(rows: &Rows, by: &GroupBy) -> StatsResponse {
             g.wall_ms += wall;
         }
     }
-    let mut out: Vec<StatsGroup> = groups.into_iter().map(|(key, acc)| acc.group(key)).collect();
+    let mut out: Vec<Group> = groups.into_iter().map(|(key, acc)| acc.group(key)).collect();
     out.sort_by(|a, b| {
-        let o = |g: &StatsGroup| g.tokens.as_ref().map(|t| t.output).unwrap_or(0);
+        let o = |g: &Group| g.tokens.as_ref().map(|t| t.output).unwrap_or(0);
         o(b).cmp(&o(a)).then(a.key.cmp(&b.key))
     });
-    StatsResponse { groups: out, total: Some(total.group(String::new())), group_by: by.name() }
+    StatsResponse { groups: out, total: Some(total.group(String::new())) }
 }
 
 #[derive(Clone, Copy, Default)]
@@ -290,12 +291,12 @@ struct Turn {
 struct Acc {
     sessions: HashSet<(String, String)>,
     messages: u64,
-    tokens: [u64; 4],
-    subagents: [u64; 4],
+    tokens: Tokens,
+    subagents: Tokens,
     tool_uses: u64,
-    by_account: BTreeMap<String, (u64, [u64; 4])>,
-    by_model: BTreeMap<String, (u64, [u64; 4])>,
-    by_effort: BTreeMap<String, (u64, [u64; 4])>,
+    by_account: BTreeMap<String, (u64, Tokens)>,
+    by_model: BTreeMap<String, (u64, Tokens)>,
+    by_effort: BTreeMap<String, (u64, Tokens)>,
     turns: Vec<Turn>,
     /// Those another session's message began, and how long the agent worked on them.
     peer_turns: u32,
@@ -305,14 +306,12 @@ struct Acc {
     last_ms: i64,
 }
 
-fn add4(a: &mut [u64; 4], b: &[u64; 4]) {
-    for i in 0..4 {
-        a[i] += b[i];
-    }
+fn add(a: &mut Tokens, b: &Tokens) {
+    a.iter_mut().zip(b).for_each(|(a, b)| *a += b);
 }
 
-fn counts(t: &[u64; 4]) -> TokenCounts {
-    TokenCounts { input: t[0], output: t[1], cache_read: t[2], cache_write: t[3] }
+fn counts(messages: u64, [input, output, cache_read, cache_write, cache_write_1h]: Tokens) -> Counts {
+    Counts { messages, input, output, cache_read, cache_write, cache_write_1h }
 }
 
 /// The value at quantile `q` of `xs`, nearest rank.
@@ -329,9 +328,9 @@ impl Acc {
     fn add(&mut self, session: &(String, String), m: &Message, account: &str) {
         self.sessions.insert(session.clone());
         self.messages += 1;
-        add4(&mut self.tokens, &m.tokens);
+        add(&mut self.tokens, &m.tokens);
         if m.sidechain {
-            add4(&mut self.subagents, &m.tokens);
+            add(&mut self.subagents, &m.tokens);
         }
         self.tool_uses += m.tool_uses;
         for (map, k) in [
@@ -341,41 +340,42 @@ impl Acc {
         ] {
             let e = map.entry(k.to_string()).or_default();
             e.0 += 1;
-            add4(&mut e.1, &m.tokens);
+            add(&mut e.1, &m.tokens);
         }
         self.first_ms = if self.first_ms == 0 { m.time_ms } else { self.first_ms.min(m.time_ms) };
         self.last_ms = self.last_ms.max(m.time_ms);
     }
 
-    fn group(self, key: String) -> StatsGroup {
-        let splits = |map: BTreeMap<String, (u64, [u64; 4])>| -> Vec<StatsSplit> {
-            let mut v: Vec<StatsSplit> = map
-                .into_iter()
-                .map(|(key, (messages, t))| StatsSplit { key, messages, tokens: Some(counts(&t)) })
-                .collect();
+    fn group(self, key: String) -> Group {
+        let splits = |map: BTreeMap<String, (u64, Tokens)>| -> Vec<Split> {
+            let mut v: Vec<Split> =
+                map.into_iter().map(|(key, (messages, t))| Split { key, tokens: Some(counts(messages, t)) }).collect();
             v.sort_by_key(|s| std::cmp::Reverse(s.tokens.as_ref().map(|t| t.output).unwrap_or(0)));
             v
         };
         let ms: Vec<i64> = self.turns.iter().map(|t| t.ms).collect();
-        StatsGroup {
+        let turns = Turns {
+            count: self.turns.len() as u32,
+            of_peers: self.peer_turns,
+            active_ms: ms.iter().sum::<i64>() + self.peer_ms,
+            ms_p50: quantile(ms.clone(), 0.5),
+            ms_p90: quantile(ms.clone(), 0.9),
+            ms_max: ms.iter().copied().max().unwrap_or(0),
+            messages_p90: quantile(self.turns.iter().map(|t| t.messages).collect(), 0.9),
+            tool_uses_p90: quantile(self.turns.iter().map(|t| t.tool_uses).collect(), 0.9),
+            output_p90: quantile(self.turns.iter().map(|t| t.output).collect(), 0.9),
+        };
+        Group {
             key,
             sessions: self.sessions.len() as u32,
-            messages: self.messages,
-            tokens: Some(counts(&self.tokens)),
-            subagents: Some(counts(&self.subagents)),
+            tokens: Some(counts(self.messages, self.tokens)),
+            // How many of the messages were theirs is not counted.
+            subagents: Some(counts(0, self.subagents)),
             by_account: splits(self.by_account),
             by_model: splits(self.by_model),
             by_effort: splits(self.by_effort),
-            turns: self.turns.len() as u32,
-            active_ms: ms.iter().sum::<i64>() + self.peer_ms,
-            peer_turns: self.peer_turns,
+            turns: Some(turns),
             wall_ms: self.wall_ms,
-            turn_ms_p50: quantile(ms.clone(), 0.5),
-            turn_ms_p90: quantile(ms.clone(), 0.9),
-            turn_ms_max: ms.iter().copied().max().unwrap_or(0),
-            turn_messages_p90: quantile(self.turns.iter().map(|t| t.messages).collect(), 0.9),
-            turn_tool_uses_p90: quantile(self.turns.iter().map(|t| t.tool_uses).collect(), 0.9),
-            turn_output_p90: quantile(self.turns.iter().map(|t| t.output).collect(), 0.9),
             tool_uses: self.tool_uses,
             first_ms: self.first_ms,
             last_ms: self.last_ms,
@@ -394,7 +394,7 @@ struct Sum {
     sessions: HashSet<usize>,
     turns: u32,
     active_ms: i64,
-    tokens: [u64; 4],
+    tokens: Tokens,
     cost: f64,
 }
 
@@ -452,14 +452,14 @@ pub fn uses(
         };
         let day = |m: &Message| ((m.time_ms - since) / DAY_MS).clamp(0, DAYS as i64 - 1) as usize;
         for m in messages {
-            let (day, cost) = (day(m), saarthi_proto::prices::cost(&m.model, m.tokens));
+            let (day, cost) = (day(m), prices::cost(&m.model, m.tokens, prices::long(m.tokens)));
             let account = rows.account(s, spans, m);
             each(&account, &mut |u: &mut Use| {
                 let late = day >= DAYS - WEEK;
                 for (sum, counts) in [(&mut u.month, true), (&mut u.week, late)] {
                     if counts {
                         sum.sessions.insert(n);
-                        add4(&mut sum.tokens, &m.tokens);
+                        add(&mut sum.tokens, &m.tokens);
                         sum.cost += cost;
                     }
                 }
@@ -523,7 +523,18 @@ mod tests {
         content.extend((0..tools).map(|_| serde_json::json!({"type": "tool_use", "name": "Bash"})));
         serde_json::json!({"type": "assistant", "timestamp": at(s), "isSidechain": side, "effort": "high",
             "message": {"id": id, "model": model, "content": content,
-            "usage": {"input_tokens": 10, "output_tokens": out, "cache_read_input_tokens": 1000, "cache_creation_input_tokens": 100}}})
+            "usage": {"input_tokens": 10, "output_tokens": out, "cache_read_input_tokens": 1000, "cache_creation_input_tokens": 100,
+                      "cache_creation": {"ephemeral_5m_input_tokens": 60, "ephemeral_1h_input_tokens": 40}}}})
+    }
+
+    /// Whoever changes the table says so where it is read.
+    #[test]
+    fn the_page_says_of_when_the_prices_are() {
+        assert!(include_str!("admin/page.html").contains(&format!("at list prices of {}", prices::READ)));
+    }
+
+    fn messages(t: Option<Counts>) -> u64 {
+        t.unwrap().messages
     }
 
     fn prompt(s: i64, text: &str) -> serde_json::Value {
@@ -561,7 +572,7 @@ mod tests {
         let filter = Filter { session: "s1".into(), ..Default::default() };
         let scope = Scope { until_ms: i64::MAX, filter, ..Default::default() };
         let r = compute(&db.stats_rows(&scope).await.unwrap(), &GroupBy::Account);
-        let by: Vec<(&str, u64)> = r.groups.iter().map(|g| (g.key.as_str(), g.messages)).collect();
+        let by: Vec<(&str, u64)> = r.groups.iter().map(|g| (g.key.as_str(), messages(g.tokens))).collect();
         assert_eq!(by, [("work", 1), ("personal", 1)], "req_a by the switch times, req_b as the relay saw");
     }
 
@@ -629,17 +640,20 @@ mod tests {
 
         let scope = Scope { until_ms: i64::MAX, ..Default::default() };
         let r = compute(&db.stats_rows(&scope).await.unwrap(), &GroupBy::parse("").unwrap());
-        assert_eq!(r.group_by, "label:project");
         assert_eq!(r.groups.iter().map(|g| g.key.as_str()).collect::<Vec<_>>(), ["web", "app"]);
         let app = &r.groups[1];
-        assert_eq!((app.sessions, app.messages), (2, 5));
+        assert_eq!((app.sessions, messages(app.tokens)), (2, 5));
         let t = app.tokens.unwrap();
-        assert_eq!((t.input, t.output, t.cache_read, t.cache_write), (50, 120 + 50 + 30 + 40 + 10, 5000, 500));
+        assert_eq!(
+            (t.input, t.output, t.cache_read, t.cache_write, t.cache_write_1h),
+            (50, 120 + 50 + 30 + 40 + 10, 5000, 500, 200)
+        );
         assert_eq!(app.subagents.unwrap().output, 50);
         assert_eq!(app.tool_uses, 6, "both lines' tool calls, once each");
         // three turns: 60 s, 10 s, 5 s
-        assert_eq!((app.turns, app.active_ms, app.turn_ms_max, app.turn_ms_p50), (3, 75_000, 60_000, 10_000));
-        let acct: Vec<(&str, u64)> = app.by_account.iter().map(|s| (s.key.as_str(), s.messages)).collect();
+        let t = app.turns.unwrap();
+        assert_eq!((t.count, t.active_ms, t.ms_max, t.ms_p50), (3, 75_000, 60_000, 10_000));
+        let acct: Vec<(&str, u64)> = app.by_account.iter().map(|s| (s.key.as_str(), messages(s.tokens))).collect();
         assert_eq!(acct, [("work", 3), ("personal", 1), ("own login", 1)]);
         assert_eq!(app.by_model[0].key, "claude-opus-5-5");
         assert_eq!(r.total.as_ref().unwrap().sessions, 3);
@@ -647,7 +661,7 @@ mod tests {
         // By account; only web; a period.
         let r = compute(&db.stats_rows(&scope).await.unwrap(), &GroupBy::Account);
         assert_eq!(
-            r.groups.iter().map(|g| (g.key.as_str(), g.messages)).collect::<Vec<_>>(),
+            r.groups.iter().map(|g| (g.key.as_str(), messages(g.tokens))).collect::<Vec<_>>(),
             [("work", 4), ("personal", 1), ("own login", 1)]
         );
         let of_web = Filter { labels: [("project".to_string(), "web".to_string())].into(), ..Default::default() };
@@ -659,12 +673,12 @@ mod tests {
         let r = compute(&db.stats_rows(&one).await.unwrap(), &GroupBy::Account);
         assert_eq!(r.total.as_ref().unwrap().sessions, 1);
         assert_eq!(
-            r.groups.iter().map(|g| (g.key.as_str(), g.messages)).collect::<Vec<_>>(),
+            r.groups.iter().map(|g| (g.key.as_str(), messages(g.tokens))).collect::<Vec<_>>(),
             [("work", 3), ("personal", 1)]
         );
         let late = Scope { since_ms: 1_800_000_000_000 + 500_000, ..scope };
         let r = compute(&db.stats_rows(&late).await.unwrap(), &GroupBy::parse("").unwrap());
-        assert_eq!((r.groups.len(), r.groups[0].messages, r.groups[0].turns), (1, 1, 1));
+        assert_eq!((r.groups.len(), messages(r.groups[0].tokens), r.groups[0].turns.unwrap().count), (1, 1, 1));
         assert!(GroupBy::parse("label:").is_none() && GroupBy::parse("colour").is_none());
 
         // A fork's copy of a1's first answer, under another session, adds nothing here and counts in that
@@ -679,8 +693,9 @@ mod tests {
         let r =
             compute(&db.stats_rows(&Scope { until_ms: i64::MAX, ..Default::default() }).await.unwrap(), &GroupBy::Node);
         let all = r.total.unwrap();
-        assert_eq!((all.sessions, all.messages, all.turns, all.peer_turns), (3, 7, 4, 1));
-        assert_eq!(all.active_ms, 75_000 + 30_000 + 4_000);
+        let turns = all.turns.unwrap();
+        assert_eq!((all.sessions, messages(all.tokens), turns.count, turns.of_peers), (3, 7, 4, 1));
+        assert_eq!(turns.active_ms, 75_000 + 30_000 + 4_000);
 
         // The page's numbers are of the same answers and turns: in all, by account and by whose a session is, with a week
         // apart from the month and each day at its place.
@@ -690,8 +705,8 @@ mod tests {
         let whose = |s: &Session| if s.id == "w1" { "ana" } else { "maya" }.to_string();
         let used = uses(&rows, last + 1, whose);
         let (whole, sum) = (&used["all"][""], all.tokens.unwrap());
-        assert_eq!(whole.month.tokens, [sum.input, sum.output, sum.cache_read, sum.cache_write]);
-        assert_eq!((whole.month.sessions.len(), whole.month.turns, whole.month.active_ms), (3, 4, all.active_ms));
+        assert_eq!(whole.month.tokens, [sum.input, sum.output, sum.cache_read, sum.cache_write, 40 * 7]);
+        assert_eq!((whole.month.sessions.len(), whole.month.turns, whole.month.active_ms), (3, 4, turns.active_ms));
         assert_eq!((whole.days.len(), whole.days[..29].iter().sum::<f64>()), (30, 0.0));
         assert!((whole.days[29] - whole.month.cost).abs() < 1e-9 && whole.month.cost > 0.0);
         assert_eq!(used["person"].keys().collect::<Vec<_>>(), ["ana", "maya"]);

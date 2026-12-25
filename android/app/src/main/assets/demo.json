@@ -77,7 +77,8 @@
               "input": 2,
               "output": 270,
               "cache_read": 11959,
-              "cache_write": 17798
+              "cache_write": 17798,
+              "cache_write_1h": 17798
             }
           }
         }
@@ -111,7 +112,8 @@
               "output": 270,
               "cache_read": 11959,
               "cache_write": 17798,
-              "tool_uses": 1
+              "tool_uses": 1,
+              "cache_write_1h": 17798
             }
           }
         }
@@ -149,7 +151,8 @@
               "input": 2,
               "output": 862,
               "cache_read": 29757,
-              "cache_write": 1253
+              "cache_write": 1253,
+              "cache_write_1h": 1253
             }
           }
         }
@@ -177,7 +180,8 @@
               "input": 2,
               "output": 862,
               "cache_read": 29757,
-              "cache_write": 1253
+              "cache_write": 1253,
+              "cache_write_1h": 1253
             }
           }
         }
@@ -211,7 +215,8 @@
               "output": 862,
               "cache_read": 29757,
               "cache_write": 1253,
-              "tool_uses": 1
+              "tool_uses": 1,
+              "cache_write_1h": 1253
             }
           }
         }
@@ -265,7 +270,8 @@
               "output": 862,
               "cache_read": 29757,
               "cache_write": 1253,
-              "tool_uses": 1
+              "tool_uses": 1,
+              "cache_write_1h": 1253
             }
           }
         }
@@ -312,7 +318,8 @@
               "input": 2,
               "output": 366,
               "cache_read": 31010,
-              "cache_write": 1066
+              "cache_write": 1066,
+              "cache_write_1h": 1066
             }
           }
         }

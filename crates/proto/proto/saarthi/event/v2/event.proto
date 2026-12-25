@@ -41,7 +41,8 @@ message Before {
   uint32 reading = 2;
 }
 
-// What one model's messages cost together.
+// What one model's messages cost together, those with a long prompt, of more than 100,000 tokens, apart: some models
+// ask more for them.
 message Spent {
   string model = 1;
   uint64 messages = 2;
@@ -49,6 +50,8 @@ message Spent {
   uint64 output = 4;
   uint64 cache_read = 5;
   uint64 cache_write = 6;
+  uint64 cache_write_1h = 7;    // the part of `cache_write` kept for an hour, not five minutes; 0 where it is not known
+  bool long = 8;
 }
 
 enum Role {
@@ -216,6 +219,7 @@ message Usage {
   uint64 cache_write = 8;
   uint32 tool_uses = 9;
   string request = 10;          // the API's, by which the hub knows the account that paid
+  uint64 cache_write_1h = 11;   // the part of `cache_write` kept for an hour, not five minutes; 0 where it is not known
 }
 
 // A patch: what is absent is as it was.

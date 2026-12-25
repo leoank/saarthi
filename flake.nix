@@ -439,6 +439,16 @@
             touch $out
           '';
 
+          # The guide says of which day the prices are that costs are worked out from.
+          checks.prices = pkgs.runCommand "saarthi-prices" { } ''
+            read=$(sed -n 's/^pub const READ: &str = "\(.*\)";/\1/p' ${./crates/proto/src/prices.rs})
+            test -n "$read"
+            for page in ${./docs/guide/src/setup/hub.md} ${./docs/guide/src/using/sessions.md}; do
+              grep -q "at list prices of $read" "$page"
+            done
+            touch $out
+          '';
+
           # What the last release's protos said still holds, but for what is broken on purpose.
           checks.protos = import ./nix/protos.nix { inherit pkgs; protos = ./crates/proto/proto; };
 

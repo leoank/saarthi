@@ -77,7 +77,8 @@ pub struct Before {
     #[prost(uint32, tag = "2")]
     pub reading: u32,
 }
-/// What one model's messages cost together.
+/// What one model's messages cost together, those with a long prompt, of more than 100,000 tokens, apart: some models
+/// ask more for them.
 #[derive(serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -94,6 +95,11 @@ pub struct Spent {
     pub cache_read: u64,
     #[prost(uint64, tag = "6")]
     pub cache_write: u64,
+    /// the part of `cache_write` kept for an hour, not five minutes; 0 where it is not known
+    #[prost(uint64, tag = "7")]
+    pub cache_write_1h: u64,
+    #[prost(bool, tag = "8")]
+    pub long: bool,
 }
 /// Something a person reads. Said again it adds the fields it has and leaves the others: a
 /// call, its result and what a hook knew of it are three facts of one item.
@@ -316,6 +322,9 @@ pub struct Usage {
     /// the API's, by which the hub knows the account that paid
     #[prost(string, tag = "10")]
     pub request: ::prost::alloc::string::String,
+    /// the part of `cache_write` kept for an hour, not five minutes; 0 where it is not known
+    #[prost(uint64, tag = "11")]
+    pub cache_write_1h: u64,
 }
 /// A patch: what is absent is as it was.
 #[derive(serde::Serialize, serde::Deserialize)]

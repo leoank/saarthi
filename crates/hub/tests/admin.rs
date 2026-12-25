@@ -577,7 +577,7 @@ async fn people_onboarded_hold_their_own_tokens_and_offboarding_takes_everything
     assert_eq!(names(&all["used"]["person"]), ["ana", "owner"]);
     assert_eq!(
         (hers["used"]["all"][""]["week"]["cost"].as_f64(), all["used"]["all"][""]["month"]["cost"].as_f64()),
-        (Some(5.0), Some(15.0))
+        (Some(0.5), Some(1.5))
     );
     let (_, hers) = ana.get("/api/now").await;
     let (_, all) = owner.get("/api/now").await;

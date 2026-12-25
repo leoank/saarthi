@@ -2,7 +2,8 @@
 
 use std::collections::HashMap;
 
-use saarthi_proto::control::v1::{LabelRule, StatsResponse};
+use saarthi_proto::control::v1::LabelRule;
+use saarthi_proto::control::v2::StatsResponse;
 use serde_json::json;
 use tonic::Status;
 

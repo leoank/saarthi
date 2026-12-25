@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use crate::agents::Agent;
-use crate::conversation::{Item, ModelTotals, key_input};
+use crate::conversation::{Item, ModelTotals, by_model, key_input};
 use crate::lists;
 use saarthi_proto::control::v1::*;
 use saarthi_proto::event::v1 as ev;
@@ -491,7 +491,7 @@ pub(super) fn claude_token(t: ClaudeToken) -> ClaudeTokenInfo {
 }
 
 pub(super) fn history_item(h: SessionHistory) -> HistoryItem {
-    let totals: Vec<ModelTotals> = h.spent.into_iter().map(Into::into).collect();
+    let totals: Vec<ModelTotals> = by_model(&h.spent).into_values().collect();
     HistoryItem {
         session: session(h.session.unwrap_or_default()),
         title: h.first_prompt,

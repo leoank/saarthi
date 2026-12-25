@@ -62,6 +62,7 @@ message Tokens {
   uint64 output = 3;
   uint64 cache_read = 4;
   uint64 cache_write = 5;
+  uint64 cache_write_1h = 6;    // the part of `cache_write` kept for an hour, not five minutes, where it is known
 }
 
 message Split {

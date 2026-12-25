@@ -178,6 +178,7 @@ fn usage(u: &Usage) -> v2::Usage {
         output: u.output,
         cache_read: u.cache_read,
         cache_write: u.cache_write,
+        cache_write_1h: u.cache_write_1h,
         tool_uses: u.tool_uses,
         request: u.request.clone(),
     }
@@ -256,7 +257,8 @@ mod tests {
     fn an_answer_is_its_items_and_its_usage_with_the_model_once() {
         let line = json!({"type": "assistant", "uuid": "u1", "gitBranch": "main", "effort": "high", "requestId": "r1",
             "isSidechain": true, "agentId": "a", "message": {"id": "m1", "model": "claude-opus-5-5", "stop_reason": "tool_use",
-            "usage": {"input_tokens": 1, "output_tokens": 2, "cache_read_input_tokens": 3, "cache_creation_input_tokens": 4},
+            "usage": {"input_tokens": 1, "output_tokens": 2, "cache_read_input_tokens": 3, "cache_creation_input_tokens": 9,
+                      "cache_creation": {"ephemeral_5m_input_tokens": 4, "ephemeral_1h_input_tokens": 5}},
             "content": [{"type": "text", "text": "Looking."},
                         {"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "ls"}}]}});
         let got = said(line);
@@ -271,7 +273,8 @@ mod tests {
             input: 1,
             output: 2,
             cache_read: 3,
-            cache_write: 4,
+            cache_write: 9,
+            cache_write_1h: 5,
             tool_uses: 1,
             request: "r1".into(),
         };

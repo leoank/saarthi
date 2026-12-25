@@ -55,6 +55,46 @@ fn started(b: Begun) -> Response<CommandResponse> {
     response
 }
 
+fn group(g: v2::Group) -> StatsGroup {
+    let counts = |t: v2::Tokens| TokenCounts {
+        input: t.input,
+        output: t.output,
+        cache_read: t.cache_read,
+        cache_write: t.cache_write,
+    };
+    let splits = |all: Vec<v2::Split>| {
+        let split = |s: v2::Split| {
+            let t = s.tokens.unwrap_or_default();
+            StatsSplit { key: s.key, messages: t.messages, tokens: Some(counts(t)) }
+        };
+        all.into_iter().map(split).collect()
+    };
+    let (tokens, turns) = (g.tokens.unwrap_or_default(), g.turns.unwrap_or_default());
+    StatsGroup {
+        key: g.key,
+        sessions: g.sessions,
+        messages: tokens.messages,
+        tokens: Some(counts(tokens)),
+        subagents: g.subagents.map(counts),
+        by_account: splits(g.by_account),
+        by_model: splits(g.by_model),
+        by_effort: splits(g.by_effort),
+        turns: turns.count,
+        active_ms: turns.active_ms,
+        peer_turns: turns.of_peers,
+        wall_ms: g.wall_ms,
+        turn_ms_p50: turns.ms_p50,
+        turn_ms_p90: turns.ms_p90,
+        turn_ms_max: turns.ms_max,
+        turn_messages_p90: turns.messages_p90,
+        turn_tool_uses_p90: turns.tool_uses_p90,
+        turn_output_p90: turns.output_p90,
+        tool_uses: g.tool_uses,
+        first_ms: g.first_ms,
+        last_ms: g.last_ms,
+    }
+}
+
 /// What there is to read is the whole answer, so a node's refusal is a failure.
 fn read(r: CommandResult) -> Result<CommandResult, Status> {
     if r.ok { Ok(r) } else { Err(Status::failed_precondition(r.error)) }
@@ -496,7 +536,12 @@ impl ControlService for Hub {
         if !scope.filter.session.is_empty() && scope.filter.node.is_empty() {
             return Err(Status::invalid_argument("a session is named with its node"));
         }
-        self.stats_of(&client, &scope, &by).await.map(Response::new)
+        let all = self.stats_of(&client, &scope, &by).await?;
+        Ok(Response::new(StatsResponse {
+            groups: all.groups.into_iter().map(group).collect(),
+            total: all.total.map(group),
+            group_by: by.name(),
+        }))
     }
 
     async fn search(&self, request: Request<SearchRequest>) -> Result<Response<SearchResponse>, Status> {

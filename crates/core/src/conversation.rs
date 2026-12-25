@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use saarthi_proto::event::v2::{self, Ended, Event, Reason, Spent, State, fact::Body};
-use saarthi_proto::prices::cost;
+use saarthi_proto::prices::{self, cost};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -164,7 +164,7 @@ impl Item {
     }
 }
 
-/// Token totals for one model over a session, subagents included, with a cost estimate from [`cost`].
+/// Token totals for one model over a session, subagents included, with what its messages cost by [`cost`].
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, uniffi::Record)]
 pub struct ModelTotals {
     pub model: String,
@@ -173,30 +173,36 @@ pub struct ModelTotals {
     pub output_tokens: u64,
     pub cache_read_tokens: u64,
     pub cache_write_tokens: u64,
-    /// An estimate from a price table by model family; 0 for an unknown model.
+    /// The part of `cache_write_tokens` kept for an hour, not five minutes, where it is known.
+    pub cache_write_1h_tokens: u64,
+    /// An estimate from list prices, each message's added up; 0 for an unknown model.
     pub cost_usd: f64,
 }
 
-impl From<Spent> for ModelTotals {
-    fn from(s: Spent) -> Self {
-        Self {
-            model: s.model,
-            messages: s.messages,
-            input_tokens: s.input,
-            output_tokens: s.output,
-            cache_read_tokens: s.cache_read,
-            cache_write_tokens: s.cache_write,
-            cost_usd: 0.0,
-        }
-        .priced()
+/// Totals by model. Of one with long prompts too there are two to a model, each with its price.
+pub(crate) fn by_model(spent: &[Spent]) -> BTreeMap<String, ModelTotals> {
+    let mut all = Totals::new();
+    for s in spent {
+        let t = of(&mut all, &s.model);
+        t.messages += s.messages;
+        t.add([s.input, s.output, s.cache_read, s.cache_write, s.cache_write_1h], s.long);
     }
+    all
+}
+
+fn of<'a>(all: &'a mut Totals, model: &str) -> &'a mut ModelTotals {
+    all.entry(model.into()).or_insert_with(|| ModelTotals { model: model.into(), ..Default::default() })
 }
 
 impl ModelTotals {
-    fn priced(mut self) -> Self {
-        let tokens = [self.input_tokens, self.output_tokens, self.cache_read_tokens, self.cache_write_tokens];
-        self.cost_usd = cost(&self.model, tokens);
-        self
+    fn add(&mut self, tokens: prices::Tokens, long: bool) {
+        let [input, output, read, written, hour] = tokens;
+        self.input_tokens += input;
+        self.output_tokens += output;
+        self.cache_read_tokens += read;
+        self.cache_write_tokens += written;
+        self.cache_write_1h_tokens += hour;
+        self.cost_usd += cost(&self.model, tokens, long);
     }
 
     fn minus(&self, before: &ModelTotals) -> ModelTotals {
@@ -207,9 +213,9 @@ impl ModelTotals {
             output_tokens: self.output_tokens.saturating_sub(before.output_tokens),
             cache_read_tokens: self.cache_read_tokens.saturating_sub(before.cache_read_tokens),
             cache_write_tokens: self.cache_write_tokens.saturating_sub(before.cache_write_tokens),
-            cost_usd: 0.0,
+            cache_write_1h_tokens: self.cache_write_1h_tokens.saturating_sub(before.cache_write_1h_tokens),
+            cost_usd: (self.cost_usd - before.cost_usd).max(0.0),
         }
-        .priced()
     }
 }
 
@@ -309,8 +315,7 @@ impl Conversation {
         let bodies = || e.facts.iter().filter_map(|f| f.body.as_ref());
         let begins = bodies().find_map(|b| if let Body::Before(b) = b { Some(b) } else { None });
         if let Some(before) = begins {
-            let spent = before.spent.iter().cloned().map(ModelTotals::from);
-            self.totals = spent.map(|t| (t.model.clone(), t)).collect();
+            self.totals = by_model(&before.spent);
             self.counted.clear();
         }
         let mut counted = begins.is_some();
@@ -370,18 +375,16 @@ impl Conversation {
             return false;
         }
         self.counted.insert(u.message.clone(), u.output);
-        let t = self
-            .totals
-            .entry(u.model.clone())
-            .or_insert_with(|| ModelTotals { model: u.model.clone(), ..Default::default() });
-        t.output_tokens += u.output - said.unwrap_or(0);
-        if said.is_none() {
-            t.messages += 1;
-            t.input_tokens += u.input;
-            t.cache_read_tokens += u.cache_read;
-            t.cache_write_tokens += u.cache_write;
+        let t = of(&mut self.totals, &u.model);
+        // A line that goes on has the same prompt, by which the whole message is priced.
+        let long = prices::long([u.input, 0, u.cache_read, u.cache_write, 0]);
+        match said {
+            Some(output) => t.add([0, u.output - output, 0, 0, 0], long),
+            None => {
+                t.messages += 1;
+                t.add([u.input, u.output, u.cache_read, u.cache_write, u.cache_write_1h], long);
+            }
         }
-        *t = std::mem::take(t).priced();
         true
     }
 
@@ -645,6 +648,36 @@ mod tests {
         let sure = c.push(&event(14, vec![ended("b", Reason::Done, done(Some(3000)))]));
         assert_eq!(sure.items[0].id, "turn-b");
         assert_eq!(one(sure).1, "3.0 s · 500 in · 150 out · 1.0k cached · $0.001");
+    }
+
+    /// A long prompt makes its message dearer and no other, whether it is heard or was before; what was written for
+    /// an hour costs more than for five minutes.
+    #[test]
+    fn a_message_is_priced_by_itself() {
+        let model = "claude-haiku-5-5";
+        let said = |message: &str, cache_read, cache_write, cache_write_1h, output| {
+            let (message, model) = (message.into(), model.into());
+            Body::Usage(Usage { message, model, cache_read, cache_write, cache_write_1h, output, ..Default::default() })
+        };
+        let near = |got: f64, want: f64| assert!((got - want).abs() < 1e-12, "{got} is not {want}");
+        let spent =
+            |long, cache_read| Spent { model: model.into(), messages: 1, cache_read, long, ..Default::default() };
+        let before = Before { spent: vec![spent(false, 90_000), spent(true, 200_000)], reading: 0 };
+        let mut c = Conversation::default();
+        let [t] = &c.push(&event(1, vec![Body::Before(before)])).usage.unwrap()[..] else { panic!() };
+        assert_eq!((t.messages, t.cache_read_tokens), (2, 290_000));
+        near(t.cost_usd, 0.0009 + 0.01);
+        c.push(&event(2, vec![began("a"), said("m1", 90_000, 10_000, 4000, 100)]));
+        let [t] = &c.push(&event(3, vec![said("m2", 90_000, 10_001, 0, 100)])).usage.unwrap()[..] else { panic!() };
+        assert_eq!((t.cache_write_tokens, t.cache_write_1h_tokens), (20_001, 4000));
+        let short = 0.0009 + 6000.0 * 0.125e-6 + 4000.0 * 0.2e-6 + 100.0 * 0.5e-6;
+        let long = 0.0045 + 10_001.0 * 0.625e-6 + 100.0 * 2.5e-6;
+        near(t.cost_usd, 0.0109 + short + long);
+        // Its next line, with more written, is of the same long prompt.
+        let [t] = &c.push(&event(4, vec![said("m2", 90_000, 10_001, 0, 300)])).usage.unwrap()[..] else { panic!() };
+        near(t.cost_usd, 0.0109 + short + long + 200.0 * 2.5e-6);
+        let end = ended("a", Reason::Done, Ended { duration_ms: Some(1000), ..Default::default() });
+        assert_eq!(one(c.push(&event(5, vec![end]))).1, "1.0 s · 0 in · 400 out · 200.0k cached · $0.01");
     }
 
     #[test]

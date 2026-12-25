@@ -1,7 +1,7 @@
 //! The hub's record: SQLite in WAL mode through sqlx, schema in `migrations/`. Queries are
 //! checked at run time, so building needs no database.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
@@ -938,18 +938,20 @@ fn known_from(r: &SqliteRow) -> Known {
     }
 }
 
-/// What a session's row says its messages cost, by model.
+/// What a session's row says its messages cost, by model and by whether their prompts were long.
 fn spent(usage: &str) -> Vec<Spent> {
-    let models: BTreeMap<String, BTreeMap<String, u64>> = serde_json::from_str(usage).unwrap_or_default();
-    let one = |(model, n): (String, BTreeMap<String, u64>)| {
-        let n = |k: &str| n.get(k).copied().unwrap_or(0);
+    let models: Vec<serde_json::Value> = serde_json::from_str(usage).unwrap_or_default();
+    let one = |of: serde_json::Value| {
+        let n = |k: &str| of[k].as_u64().unwrap_or(0);
         Spent {
-            model,
+            model: of["model"].as_str().unwrap_or_default().into(),
+            long: n("long") != 0,
             messages: n("messages"),
             input: n("input_tokens"),
             output: n("output_tokens"),
             cache_read: n("cache_read_input_tokens"),
             cache_write: n("cache_creation_input_tokens"),
+            cache_write_1h: n("ephemeral_1h_input_tokens"),
         }
     };
     models.into_iter().map(one).collect()
