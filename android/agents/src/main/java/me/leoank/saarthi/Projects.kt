@@ -1,8 +1,6 @@
 package me.leoank.saarthi
 
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
@@ -23,51 +21,18 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import uniffi.saarthi_core.HistoryItem
+import uniffi.saarthi_core.ProjectChoice
 import uniffi.saarthi_core.SessionFilter
 import uniffi.saarthi_core.SessionInfo
 import uniffi.saarthi_core.historyBefore
 import uniffi.saarthi_core.historyHasMore
 import uniffi.saarthi_core.historyPage
-import uniffi.saarthi_core.sessionRepo
+import uniffi.saarthi_core.likelyProject
+import uniffi.saarthi_core.projectChoices
+import uniffi.saarthi_core.projectOf
 
 /** The label that says what a session's work belongs to (ADR-0088). */
 const val PROJECT = "project"
-
-/** The project a session is filed under; empty for none. This and the two after it are main's
- *  `saarthi_core::projects`, by name and rule: where the core has them they go, and its own are
- *  imported. */
-fun projectOf(session: SessionInfo): String = session.labels[PROJECT].orEmpty()
-
-/** A project to pick for a folder; [new]: no session is filed under it yet, and it is the folder's own name. */
-data class ProjectChoice(val name: String, val new: Boolean)
-
-/** The project a session in [cwd] on [nodeId] is likely of: that of the last session in the same folder
- *  there, else in the folder of that path on another machine, else in the same repository. */
-fun likelyProject(nodeId: String, cwd: String, gitBranch: String, sessions: List<SessionInfo>): String? {
-    val here = cwd.trimEnd('/')
-    val path = short(here)
-    val repo = sessionRepo(here, gitBranch)
-    fun near(s: SessionInfo): Int {
-        val c = s.cwd.trimEnd('/')
-        return when {
-            c == here && s.nodeId == nodeId -> 3
-            short(c) == path -> 2
-            repo.isNotEmpty() && sessionRepo(c, s.gitBranch) == repo -> 1
-            else -> 0
-        }
-    }
-    return sessions.filter { projectOf(it).isNotEmpty() }.map { near(it) to it }.filter { it.first > 0 }
-        .maxWithOrNull(compareBy({ it.first }, { it.second.startedMs }))?.let { projectOf(it.second) }
-}
-
-/** The projects to pick from for a session in [cwd] on [nodeId]: the likely one first, or where none is,
- *  one called as the repository; then those of [sessions], the last used first; then the rest of [known],
- *  the keys of the hub's statistics by `label:project`. */
-fun projectChoices(nodeId: String, cwd: String, gitBranch: String, sessions: List<SessionInfo>, known: List<String>): List<ProjectChoice> {
-    val there = (sessions.sortedByDescending { it.startedMs }.map(::projectOf) + known.sorted()).filter { it.isNotEmpty() }
-    val first = likelyProject(nodeId, cwd, gitBranch, sessions) ?: sessionRepo(cwd, gitBranch)
-    return (listOf(first).filter { it.isNotEmpty() }.map { ProjectChoice(it, it !in there) } + there.map { ProjectChoice(it, false) }).distinctBy { it.name }
-}
 
 /** What the hub knows of projects: every session should belong to one, and one that does not is asked
  *  for it. A project is a label like any other, so a rule, another client or a model may give it too, and
