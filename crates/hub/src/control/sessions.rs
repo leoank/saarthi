@@ -308,6 +308,9 @@ impl Hub {
         mode: String,
     ) -> Result<CommandResult, Status> {
         self.may_session(client, "SetPermissionMode", node, id, json!({})).await?;
+        if let Some(session) = self.db.session(node, id).await.map_err(internal)? {
+            self.may_change_mode(client, node, &session, &mode)?;
+        }
         self.ask(node, id, Action::SetPermissionMode(SetPermissionMode { mode })).await
     }
 

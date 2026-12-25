@@ -122,8 +122,8 @@ kinds of one trait (`SessionControl`, `control.rs`): spawned, wrapped and bare.
 **What a start adds** (ADR-0103; v2's `Bounds` and `Extras`). A prompt after the harness's own, tools allowed and
 tools forbidden are kept on the session's row, as Claude Code keeps no tool's limit, and given to the node at every
 start: a resume by anybody, and a fork that is not given others. A session started in a mode that nothing
-switches to, `dontAsk`, goes on in it, since only there an allowed list is a limit. Variables and MCP servers may
-hold secrets: the hub keeps their names, to say what a resume goes on without; the node writes the servers to a
+switches to, `dontAsk`, goes on in it, since only there an allowed list is a limit; to take it out of that asks for
+`AllowTools`. Variables and MCP servers may hold secrets: the hub keeps their names, to say what a resume goes on without; the node writes the servers to a
 file of the user's alone, which is gone when the session ends, and refuses both for a sandbox. Each part is an
 action of the policies.
 

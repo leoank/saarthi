@@ -80,7 +80,8 @@ may be called so.
   node where the session starts; the default policies give them to whoever may start one there, and an app none of them. A
   fork or a resume asks for one only where it is given another than the session has. Of `Extras` the names are kept. A mode of
   `Harness.modes` that is none of `Caps.modes`, as `dontAsk`, is one to start in and not to switch to, and is kept over a
-  resume. A sandboxed session is lent nothing yet.
+  resume. To take a session out of it, or to fork it in another, asks for `AllowTools`: its bounds hold little
+  without. A sandboxed session is lent nothing yet.
 
 **7. One `Filter`** for `Sessions.List`, `Requests.List`, `Watch` and `Stats`: alive or ended, words, node,
 launcher (`me` for the caller), labels, labels it lacks, a directory with all under it, repository, one session. `List` is v1's

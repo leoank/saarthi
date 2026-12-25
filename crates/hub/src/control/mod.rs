@@ -38,7 +38,7 @@ use crate::node_service::Hub;
 
 pub(crate) use admin::Caller;
 pub(crate) use ask::Asked;
-pub(crate) use beside::{Beside, kept_mode};
+pub(crate) use beside::{Beside, kept_mode, leaves};
 pub use once::Once;
 pub(crate) use once::{Attempt, Came};
 use requests::Decision;

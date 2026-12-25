@@ -17,7 +17,7 @@ use super::watch::again;
 use super::{called, done, internal, unsupported};
 use crate::authz::{Res, account_context};
 use crate::control::events::{Span, Waited};
-use crate::control::{Asked, Attempt, Begin, Begun, Beside, Came, Onward, Outgoing, Stream_};
+use crate::control::{Asked, Attempt, Begin, Begun, Beside, Came, Onward, Outgoing, Stream_, leaves};
 use crate::db::{Filter as Kept, Known};
 use crate::node_service::{Hub, now_ms};
 
@@ -80,6 +80,7 @@ impl Hub {
         let works = matches!(state, State::Busy | State::Waiting);
         // What the machine's own login runs, or a session begun by hand, holds its account for as long as it lives.
         let moves = !lives || (s.launch() != Launch::Bare && !s.account.is_empty());
+        let frees = || !leaves(s, "") || self.authz.allows(client, "AllowTools", Res::Node(&s.node_id), json!({}));
         let acts = [
             (Act::Read, yes("StreamSession")),
             (Act::Send, lives && yes("Prompt")),
@@ -88,7 +89,7 @@ impl Hub {
             (Act::Resume, !lives && caps.resume && allows("Resume", account_context(&s.account))),
             (Act::Fork, caps.fork && allows("Resume", account_context(&s.account))),
             (Act::SetModel, lives && caps.models && yes("SetModel")),
-            (Act::SetMode, lives && !caps.modes.is_empty() && yes("SetPermissionMode")),
+            (Act::SetMode, lives && !caps.modes.is_empty() && yes("SetPermissionMode") && frees()),
             (Act::SetAccount, moves && allows("SwitchAccount", account_context(&s.account))),
             (Act::StopTask, lives && s.background_tasks.iter().any(|t| t.status == "running") && yes("StopTask")),
             (Act::SetLabels, yes("SetLabels")),

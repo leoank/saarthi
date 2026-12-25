@@ -426,7 +426,10 @@ impl Hub {
         self.may_hold(client, &r.to_node_id, &held.bounds, &was.bounds, &beside.extras)?;
         let mode = match beside.mode.is_empty() {
             true => kept_mode(&parent.harness, &parent.permission_mode),
-            false => beside.mode,
+            false => {
+                self.may_change_mode(client, &r.to_node_id, &parent, &beside.mode)?;
+                beside.mode
+            }
         };
         let Some(harness) = saarthi_harness::named(&parent.harness) else {
             return Err(Status::failed_precondition(format!("the hub reads no records of {}", parent.harness)));

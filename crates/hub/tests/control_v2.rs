@@ -833,6 +833,37 @@ async fn what_a_session_is_held_to_holds_through_a_resume_and_what_it_is_lent_is
     assert!(now.contains("--permission-mode plan") && now.ends_with("--append-system-prompt Do the work. "), "{now}");
     assert!(!now.contains("Tools"), "{now}");
 
+    // Nor is it let out of its mode, without which its bounds hold nothing, by who may not give it tools: neither
+    // itself nor as a fork, by v1 neither.
+    let mut admin = AdminClient::new(channel(&m.addr).await);
+    let mut may_allow = async |may: bool| {
+        let effect = if may { "permit" } else { "forbid" };
+        let text = format!(r#"{effect} (principal, action == Saarthi::Action::"AllowTools", resource);"#);
+        admin.set_policy(req(SetPolicyRequest { id: "no-tools".into(), text })).await.unwrap();
+    };
+    may_allow(false).await;
+    let kept =
+        |e: tonic::Status| assert!(matches!(why(&e), Some(Why::Refused(r)) if r.action == "AllowTools"), "{e:?}");
+    let to = |mode: &str| req(SetModeRequest { session: id.clone(), mode: mode.into() });
+    kept(c.set_mode(to("acceptEdits")).await.unwrap_err());
+    let mut v1 = saarthi_proto::control::v1::control_service_client::ControlServiceClient::new(channel(&m.addr).await);
+    let (session_id, mode) = (id.clone(), "acceptEdits".to_string());
+    let node_id = until(&mut c, &id, |s| s.state() == State::Idle).await.node;
+    let set = saarthi_proto::control::v1::SetPermissionModeRequest { node_id, session_id, mode };
+    kept(v1.set_permission_mode(req(set)).await.unwrap_err());
+    let from = Some(From { session: id.clone(), ..Default::default() });
+    let fork = |mode: &str| StartRequest { from: from.clone(), mode: mode.into(), ..Default::default() };
+    kept(c.start(req(fork("plan"))).await.unwrap_err());
+    c.start(req(fork("dontAsk"))).await.unwrap();
+    let can = async |c: &mut SessionsClient<Channel>| {
+        let get = c.get(req(GetRequest { session: id.clone() })).await.unwrap().into_inner();
+        get.session.unwrap().can.contains(&Act::SetMode.into())
+    };
+    assert!(!can(&mut c).await);
+    may_allow(true).await;
+    assert!(can(&mut c).await);
+    c.start(req(fork("plan"))).await.unwrap();
+
     // What may not be: its own account's variable, a flag for a tool, and what the policies keep.
     let lend = |name: &str| Extras { env: labels(&[(name, "x")]), ..Default::default() };
     let e = c.start(req(StartRequest { extras: Some(lend("CLAUDE_CODE_OAUTH_TOKEN")), ..m.asked("") })).await;
@@ -840,7 +871,6 @@ async fn what_a_session_is_held_to_holds_through_a_resume_and_what_it_is_lent_is
     let flag = Bounds { allowed_tools: vec!["--dangerously-skip-permissions".into()], ..Default::default() };
     let e = c.start(req(StartRequest { bounds: Some(flag), ..m.asked("") })).await;
     assert_eq!(e.unwrap_err().code(), Code::InvalidArgument);
-    let mut admin = AdminClient::new(channel(&m.addr).await);
     let text = r#"forbid (principal, action == Saarthi::Action::"LendServers", resource);"#.to_string();
     admin.set_policy(req(SetPolicyRequest { id: "no-servers".into(), text })).await.unwrap();
     let e = c.start(req(start)).await.unwrap_err();

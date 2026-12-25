@@ -5,6 +5,7 @@
 use std::collections::HashMap;
 
 use saarthi_proto::control::v2::{Bounds, Extras};
+use saarthi_proto::event::v1::Session;
 use serde_json::json;
 use tonic::Status;
 
@@ -68,6 +69,18 @@ impl Hub {
         }
         Ok(())
     }
+
+    /// Whether a client may have what is kept in a mode go on in another on a node. Out of it the tools that run
+    /// without asking are not all that do, so that is as much as allowing others.
+    pub(crate) fn may_change_mode(&self, client: &str, node: &str, s: &Session, mode: &str) -> Result<(), Status> {
+        if leaves(s, mode) { self.authz.check(client, "AllowTools", Res::Node(node), json!({})) } else { Ok(()) }
+    }
+}
+
+/// Whether a session is kept in a mode that is not this one.
+pub(crate) fn leaves(s: &Session, mode: &str) -> bool {
+    let kept = kept_mode(&s.harness, &s.permission_mode);
+    !kept.is_empty() && kept != mode
 }
 
 /// The mode a session goes on in: one it was started in that nothing switches to, or that its bounds would be none
