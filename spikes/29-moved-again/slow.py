@@ -55,9 +55,10 @@ try:
     run("node.log", NODE, "serve", "--hook-addr", f"127.0.0.1:{hook}", "--claude-dir", f"{D}/claude", "--claude-json", f"{D}/c.json", "--hub", f"http://127.0.0.1:{slow}",
         "--token-file", "token", "--name", "mac", "--state-dir", f"{D}/state", "--wrapper-socket", f"{D}/w.sock", "--shells-socket", f"{D}/s.sock", "--transcript-poll-ms", "100")
     db = lambda q: sqlite3.connect("file:hub.db?mode=ro", uri=True).execute(q).fetchall()
-    began, sent, took, last = time.time(), {}, {}, 0
+    began, sent, took, last, rss = time.time(), {}, {}, 0, 0
     while True:
         time.sleep(.1); now = time.time()
+        rss = max(rss, int(subprocess.run(["ps", "-o", "rss=", "-p", str(ps[2].pid)], capture_output=True, text=True).stdout or 0) // 1024)
         if now - last > 3 and len(sent) < 60: last = now; sent[write("live", 1, 100)] = now
         try: rows = db("select name from records where kind = 1 and name like 'live-%'"); n = db("select count(*) from records")[0][0]
         except sqlite3.Error: continue
@@ -65,7 +66,7 @@ try:
             if u in sent and u not in took: took[u] = now - sent[u]
         if n >= sum(count.values()): break
     all_ = [round(took[u], 1) for u in sent if u in took]
-    print(f"{RATE/1e6} MB/s, {MANY} MB sent again in {time.time() - began:.0f} s; {len(all_)} lines of the running session took: median {sorted(all_)[len(all_)//2]}, most {max(all_)}: {all_}")
+    print(f"node {rss} MB at most; {RATE/1e6} MB/s, {MANY} MB sent again in {time.time() - began:.0f} s; {len(all_)} lines of the running session took: median {sorted(all_)[len(all_)//2]}, most {max(all_)}: {all_}")
 finally:
     for p in ps: p.kill()
     shutil.rmtree(D)
