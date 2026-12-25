@@ -129,6 +129,7 @@ pub(crate) struct Open {
     parent: String,
     /// The hub made it as a fork: its parent, and its title until it has one, are what the hub wrote.
     forked: bool,
+    thinned_ms: i64,
     pub(crate) first_prompt: String,
     pub(crate) last_reply: String,
     state: State,
@@ -679,7 +680,7 @@ impl<'a> Batch<'a> {
         .await?;
         let r = sqlx::query(
             "SELECT n, node_id, last_seq, upto, lines, title, title_source, git_branch, parent_id, first_prompt,
-                    last_reply, state, forked_at FROM sessions WHERE id = ?1",
+                    last_reply, state, forked_at, thinned_ms FROM sessions WHERE id = ?1",
         )
         .bind(id)
         .fetch_one(&mut *self.c)
@@ -699,6 +700,7 @@ impl<'a> Batch<'a> {
             branch: r.get("git_branch"),
             parent: r.get("parent_id"),
             forked: r.get::<i64, _>("forked_at") > 0,
+            thinned_ms: r.get("thinned_ms"),
             first_prompt: r.get("first_prompt"),
             last_reply: r.get("last_reply"),
             state: State::decode(r.get::<&[u8], _>("state"))?,
@@ -709,7 +711,7 @@ impl<'a> Batch<'a> {
     async fn store(&mut self, s: &mut Open, a: Arrival) -> Result<Option<Stored>> {
         let Arrival { mut event, record, .. } = a;
         if let Some(r) = &record
-            && known(self.c, &s.chain, r.kind, &r.id).await?
+            && (event.time_ms <= s.thinned_ms || known(self.c, &s.chain, r.kind, &r.id).await?)
         {
             return Ok(None);
         }

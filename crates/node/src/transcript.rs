@@ -158,6 +158,7 @@ pub fn session_of(harness: &dyn Harness, path: &Path) -> Option<Session> {
         transcript_path: path.to_string_lossy().into_owned(),
         started_ms: ms(meta.created()).unwrap_or(ended_ms).min(ended_ms),
         ended_ms: Some(ended_ms),
+        from_records: true,
         caps: Some(wire::caps(&harness.caps(saarthi_harness::Origin::Bare))),
         ..Default::default()
     })

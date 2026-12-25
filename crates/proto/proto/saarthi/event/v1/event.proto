@@ -67,6 +67,9 @@ message Session {
   repeated BackgroundTask background_tasks = 23;
   string harness_session = 24;   // the harness's own id for it, as `claude --resume` takes it
   saarthi.event.v2.Caps caps = 25; // what a client may offer for it
+  // From a node: told from its records alone, of one that ended before the node knew of it. A hub that
+  // knows the session takes none of it.
+  bool from_records = 26;
 }
 
 // A shell Claude Code runs in the background for a session (`run_in_background`), as its

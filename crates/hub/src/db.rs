@@ -197,7 +197,7 @@ impl Db {
                 .fetch_optional(&self.pool)
                 .await?;
         // One told of from its transcript alone, of which this hub knows more.
-        if known.is_some() && s.launch() == Launch::Unspecified {
+        if known.is_some() && s.from_records {
             return Ok(false);
         }
         let just_ended = s.ended_ms.is_some() && matches!(known, Some((None, _)));
@@ -846,6 +846,7 @@ pub(crate) fn session_from(r: &sqlx::sqlite::SqliteRow) -> Session {
         background_tasks: decode_tasks(r.get("background_tasks")),
         harness_session: r.get("harness_session"),
         caps: Some(r.get::<&[u8], _>("caps")).filter(|c| !c.is_empty()).and_then(|c| Caps::decode(c).ok()),
+        from_records: false,
     }
 }
 

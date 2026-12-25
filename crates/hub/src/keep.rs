@@ -89,6 +89,13 @@ impl Db {
             .bind(n)
             .fetch_optional(&mut *tx)
             .await?;
+            sqlx::query(
+                "UPDATE sessions SET thinned_ms = max(thinned_ms, coalesce((SELECT max(e.time_ms) FROM events e
+                   JOIN records r ON r.id = e.id WHERE e.id > ?1 << 32 AND e.id < ?1 + 1 << 32), 0)) WHERE n = ?1",
+            )
+            .bind(n)
+            .execute(&mut *tx)
+            .await?;
             for table in ["search_text WHERE rowid", "events WHERE id"] {
                 let sql = format!(
                     "DELETE FROM {table} IN (SELECT id FROM records WHERE id > ?1 << 32 AND id < ?1 + 1 << 32 AND id <> ?2)"
@@ -360,8 +367,13 @@ mod tests {
         assert_eq!(left.iter().map(|(e, r)| (e.seq, r.is_some())).collect::<Vec<_>>(), [(2, false), (5, false)]);
         assert_eq!(history().await, before);
         assert_eq!(hub.prune(200).await.unwrap(), 0, "nothing more to drop");
+        // A node that sends all it has again brings none of them back.
+        assert!(put(&hub, &node, "old", "c", line("assistant", "Fixed.")).await.is_empty());
+        assert_eq!(history().await, before);
         // What comes later is numbered on.
-        assert_eq!(put(&hub, &node, "old", "e", line("user", "more")).await[0].event.seq, 6);
+        let mut later = line("user", "more");
+        later["timestamp"] = "2026-12-25T00:00:00Z".into();
+        assert_eq!(put(&hub, &node, "old", "e", later).await[0].event.seq, 6);
     }
 
     #[tokio::test]

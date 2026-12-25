@@ -86,6 +86,10 @@ pub struct Session {
     /// what a client may offer for it
     #[prost(message, optional, tag = "25")]
     pub caps: ::core::option::Option<super::v2::Caps>,
+    /// From a node: told from its records alone, of one that ended before the node knew of it. A hub that
+    /// knows the session takes none of it.
+    #[prost(bool, tag = "26")]
+    pub from_records: bool,
 }
 /// A shell Claude Code runs in the background for a session (`run_in_background`), as its
 /// stream and its `Stop` hooks report it (EXP-20261209-m72qv9).

@@ -48,6 +48,7 @@ CREATE TABLE sessions (
   last_reply        TEXT NOT NULL DEFAULT '', -- the opening of the latest
   usage             TEXT NOT NULL DEFAULT '', -- token totals by model, JSON; outlive its lines
   state             BLOB NOT NULL DEFAULT X'', -- the saarthi.event.v2.State its patches add up to
+  thinned_ms        INTEGER NOT NULL DEFAULT 0, -- its lines up to then were dropped by retention, and are not taken again
   lines             INTEGER NOT NULL DEFAULT 0, -- how many it ever had: none, and History leaves it out
   reading           INTEGER NOT NULL DEFAULT 0, -- how often `reindex` changed its events since they were first read
   last_seq          INTEGER NOT NULL DEFAULT 0, -- the last given to one of its events; none is given twice
