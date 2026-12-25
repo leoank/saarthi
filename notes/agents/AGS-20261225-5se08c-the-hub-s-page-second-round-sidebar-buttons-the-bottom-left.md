@@ -8,9 +8,9 @@ harness: claude-code
 session_id: 6e3f698c-7c9a-4cc9-b37d-8e5593ad313e
 host: rogue
 started: 2026-12-25T05:16+00:00
-active: 2026-12-25T05:33+00:00
+active: 2026-12-25T06:43+00:00
 finished: null
-created_entities: []
+created_entities: [ART-20261225-6std5t]
 edited_entities: []
 outcome: pending          # done | failed | aborted | pending
 created: 2026-12-25
@@ -29,6 +29,17 @@ The owner looked at the first version of the hub's page (ef60613) and did not li
 - Decided without asking: passkeys move from the list into settings; people, accounts and passkeys open like clients do, so that no act that cannot be undone stands in a list; such an act asks in its row and not in a window; on a phone a line over the lower border opens the list.
 - Checked: `nix run .#design -- check` is green. `page` on the overview, people, clients and settings and on the three sheets of buttons, in four themes. Words are at 4.5 or more, but for two things the tool reports: *अस्वीकृत* at 1.00, which is the line of the word's own colour at its edge; and *settings* over the limit of tint, from the four pictures of the themes.
 
+## The owner has chosen
+
+The words are in `docs/design/history.md`. Built into `crates/hub/src/admin`, not merged before the owner has seen it: both lists with a choice in settings, two forms of button by their place, tables whose cells stand on one line, one square seal for every class, settings, the page without a head and the phone's line at the foot.
+
+- The round's page is kept as [[ART-20261225-6std5t]]. Its tools are gone from `design/tools`; the badges live on in `badges.py`, and `nix run .#design -- built` writes `design/gallery-hub2/hub-built.html`, the page as built, to look at.
+- The people table's fault: names of two lines began at the top of the row, the other cells stood in its middle, 10 px lower, and the button's column had no name. `page` measures rows now, and that a button has the form of its place. Tried against a row put 10 px off, it fails; it also found the machines' load a letter off under its headers at 1024.
+- A client can be said to be a phone, a terminal, a web page or an app: a column `device` of `tokens`, asked when one is added and changed in its opened row. A client nobody has said it of is a plug.
+- Settled from before: *अस्वीकृत* in the wide list (its line began half a pixel inside the word); the settings' tint, which was the pictures of the four themes and is measured without them; the build of the docs.
+- Decided without asking: two of the seven strokes, an H and a T, are drawn anew for all classes; a client's badge has no painted pattern any more; what the page says after an act stands at the lower right, since who is here has the list's foot; without the Hindi the choice of list is grey.
+- Tried on a hub of my own with a passkey made in a headless browser: enrol, add a client, say what it is, revoke it, settings, sign out, with the page's content policy and no complaint.
+
 ## Waits for the owner
 
-Four questions, at the head of the page: the list, the buttons, the head and its passkeys, the figures for people. Then: the hub does not know what kind of thing a client is, so its badge needs a question when one is added, or a field of the token.
+A look at the page as built, then the merge. The app has its own copy of the seals' shapes and still draws a pot, a boat and the two old strokes.
