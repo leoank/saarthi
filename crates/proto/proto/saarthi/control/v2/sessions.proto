@@ -157,11 +157,15 @@ enum TaskState {
 
 // Where a client is in a session's events. It hands back what the last answer or event gave, and
 // reads nothing out of it: the hub goes by `seq` and `reading`, a node that answers for itself by
-// `record`, and each passes over the other's.
+// `record`, and each passes over the other's. `Wait` goes by `turn` before either, which both name alike.
 message Cursor {
   uint64 seq = 1;
   uint32 reading = 2;           // `Before.reading` of the stream that gave `seq`
   string record = 3;            // the last `Event.from_record`
+  // The last turn that is over, or that was broken off for what comes now, by the id that its node gave it. The end
+  // that is waited for is of one that began after it. Empty when there was none, or when whoever made the cursor of
+  // an event knows of none.
+  string turn = 4;
 }
 
 // ---- starting
@@ -267,8 +271,8 @@ message Attachment {
 message SendResponse {
   string queued = 1;            // its id in the queue; empty when it went out
   string note = 2;              // for the person, as when they have to approve it at its terminal
-  // Where `Wait` has the prompt's own turn from: before the prompt, or after the end of the turn that it
-  // interrupted. Absent when that is not known, as when the same call was made before: wait without one then.
+  // Where `Wait` has the prompt's own turn from: before the prompt, or after the turn that it interrupted. Absent
+  // when the same call was made before, as that turn may be over: wait without one then.
   Cursor cursor = 3;
 }
 

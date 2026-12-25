@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use saarthi_proto::control::v1::{self, Draft, ForkRequest, Update, update};
 use saarthi_proto::control::v2::failure::Why;
-use saarthi_proto::control::v2::{Extras, State, Unsupported, WrongState};
+use saarthi_proto::control::v2::{Cursor, Extras, State, Unsupported, WrongState};
 use saarthi_proto::event::v1::{Launch, Session, SessionStatus};
 use saarthi_proto::failure::fail;
 use saarthi_proto::node::v2::{
@@ -50,8 +50,8 @@ pub(crate) struct Onward {
 pub(crate) struct Begun {
     /// The session made; empty for one gone on with under its own id.
     pub id: String,
-    /// Of the conversation from before its first turn here: its last event and the reading that is of.
-    pub cursor: (u64, u32),
+    /// Of the conversation from before its first turn here.
+    pub cursor: Cursor,
     pub result: CommandResult,
 }
 
@@ -128,7 +128,7 @@ impl Hub {
         if result.ok {
             self.db.set_session_account(&b.node, &id, &under.name).await.map_err(internal)?;
         }
-        Ok(Begun { id, cursor: (0, 0), result })
+        Ok(Begun { id, cursor: Cursor::default(), result })
     }
 
     /// Goes on with a session that ended: under its own id, or as a fork, whose id comes back.
@@ -152,7 +152,7 @@ impl Hub {
         let beside = Beside { extras, ..Default::default() };
         let (held, without) = beside.held(&was);
         self.may_hold(client, node, &held.bounds, &was.bounds, &beside.extras)?;
-        let cursor = self.db.cursor(id).await.map_err(internal)?;
+        let cursor = self.db.cursor(id, false).await.map_err(internal)?;
         // The last of its own thread, which is what its transcript has.
         let end = match saarthi_harness::named(&session.harness) {
             Some(harness) => self.db.fork_point(harness, id, None, false).await.map_err(internal)?.ok(),

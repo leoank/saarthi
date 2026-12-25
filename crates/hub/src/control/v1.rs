@@ -16,7 +16,7 @@ use tokio::sync::broadcast::error::RecvError;
 use tokio_stream::StreamExt;
 use tonic::{Request, Response, Status};
 
-use super::events::{Span, Waited};
+use super::events::{After, Span, Waited};
 use super::{Attempt, Begin, Begun, Beside, Onward, Outgoing, Stream_, async_stream, filter, internal};
 use crate::authz::Res;
 use crate::db::Filter;
@@ -252,10 +252,10 @@ impl ControlService for Hub {
             0 => 300,
             n => n.min(3600).into(),
         });
-        let from = Some(r.after_seq).filter(|seq| *seq > 0);
+        let from = Some(r.after_seq).filter(|seq| *seq > 0).map(|seq| After { seq, ..Default::default() });
         let (after, waited) = self.await_end(&client, &r.node_id, &r.session_id, from, false, timeout).await?;
         let Waited::For(t) = waited else {
-            return Ok(Response::new(AwaitTurnResponse { seq: after, ..Default::default() }));
+            return Ok(Response::new(AwaitTurnResponse { seq: after.seq, ..Default::default() }));
         };
         let how = t.end.as_ref().map_or("ended", |end| match end.reason() {
             Reason::Done | Reason::Unspecified => "stopped",

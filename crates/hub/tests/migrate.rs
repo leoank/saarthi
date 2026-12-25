@@ -239,7 +239,7 @@ async fn an_old_record_is_read_into_a_new_file_whole() {
     order("t1 made", "t1");
     order("q1 asks", "q1 allow by phone");
     assert_eq!(told.iter().filter(|t| *t == "hook").count(), 3, "two prompts and a Stop: {told:?}");
-    let first_end = db.turn_end_after(&one.id, 0).await.unwrap().unwrap();
+    let first_end = db.turn_end_after(&one.id, 0, "").await.unwrap().unwrap();
     assert_eq!((first_end.1.reason(), first_end.1.reply.as_str()), (Reason::Done, "Fixed."));
     assert_eq!(db.open_pendings().await.unwrap().iter().map(|(_, p)| p.id.as_str()).collect::<Vec<_>>(), ["q2"]);
 
@@ -254,7 +254,7 @@ async fn an_old_record_is_read_into_a_new_file_whole() {
         .map(|(_, l)| serde_json::from_str::<Value>(&l).unwrap()["uuid"].as_str().unwrap().to_string())
         .collect();
     assert_eq!(lines, ["u1", "a1", "f1", "f2"]);
-    let end = db.turn_end_after(&fork.id, 0).await.unwrap().unwrap();
+    let end = db.turn_end_after(&fork.id, 0, "").await.unwrap().unwrap();
     assert_eq!((end.1.reply.as_str(), end.1.last_record.as_str()), ("Done.", "f2"));
 
     // Counted: what was asked, once, with what was counted of lines that are gone.

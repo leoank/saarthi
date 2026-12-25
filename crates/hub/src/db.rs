@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
-use saarthi_proto::control::v2::{Bounds, LastTurn};
+use saarthi_proto::control::v2::{Bounds, Cursor, LastTurn};
 use saarthi_proto::event::v1::{HealthSample, Launch, Metric, PendingKind, PendingRequest, Session, SessionStatus};
 use saarthi_proto::event::v2::{Caps, CloseReason, RequestClosed, RequestKind, Spent};
 use saarthi_proto::prost::Message;
@@ -692,13 +692,15 @@ impl Db {
         Ok(())
     }
 
-    /// The seq of a session's latest event, and which reading that is of.
-    pub async fn cursor(&self, id: &str) -> Result<(u64, u32)> {
+    /// Where a session stands: its latest event, in which reading, and its latest turn, with `over` the latest that
+    /// ended.
+    pub async fn cursor(&self, id: &str, over: bool) -> Result<Cursor> {
         let seq: Option<i64> = sqlx::query_scalar("SELECT max(last_seq, upto) FROM sessions WHERE id = ?1")
             .bind(id)
             .fetch_optional(&self.pool)
             .await?;
-        Ok((seq.unwrap_or(0) as u64, self.reading(id).await?))
+        let (reading, turn) = (self.reading(id).await?, self.last_turn(id, over).await?);
+        Ok(Cursor { seq: seq.unwrap_or(0) as u64, reading, turn, ..Default::default() })
     }
 
     /// One session as stored.

@@ -104,12 +104,15 @@ end and pending requests put together; how its last turn ended and the error; it
 label with who set it, a rule, a person or an app (4.1 of the plan). A session prompted has been told of as
 BUSY by the time the call answers.
 
-**11. Where a client is, is a cursor** that it hands back unread: `{seq, reading, record}`. The hub goes by the
-first two (ADR-0101) and a node by the third. `Started` and `SendResponse` give one from before the prompt, and
-`Wait` after it has that prompt's turn; without, a wait right after a send could meet the turn before. For a prompt after
-an interrupt it is from after the end of the turn that was broken off, which the call waits 3 s for. When that does not
-come with the prompt's own turn begun after it, or the call was made before and what came of it was lost, there is none,
-and `Wait` goes by the latest prompt. For a queued prompt the first end after it is of the turn it waits behind.
+**11. Where a client is, is a cursor** that it hands back unread: `{seq, reading, record, turn}`. For
+events the hub goes by the first two (ADR-0101) and a node by the third. **`Wait` goes by the turn**, the last that was
+over, by the id that its node gave it, so that a cursor of the one is good at the other ([[EXP-20261225-fwr5vj]]): it has
+the first end of a turn that began after that one, whether that one's own end has been told of yet or not. `Started` and
+`SendResponse` give one from before the prompt, and `Wait` after it has that prompt's turn; without, a wait right after a
+send could meet the turn before. For a prompt after an interrupt it names the turn that is broken off; for one that a
+session at work takes, and for a queued one, the turn before the one at work, whose end is then the first. When the call
+was made before and what came of it was lost there is none, and `Wait` goes by the latest prompt. A cursor without a
+turn, as a client makes of an event, waits from its place on.
 
 **12. Changing sides.** When the hub goes or comes, every stream and `Wait` on a machine's socket ends with
 `Again`, and the client opens it from its cursor. `Events` begins with an event of the answerer's own that

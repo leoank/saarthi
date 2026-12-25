@@ -30,6 +30,13 @@ pub(crate) struct Span {
     pub ends: bool,
 }
 
+/// From where somebody waits: after a turn, or with none named after the event of this seq.
+#[derive(Default)]
+pub(crate) struct After {
+    pub seq: u64,
+    pub turn: String,
+}
+
 /// What somebody waited for.
 pub(crate) enum Waited {
     For(Turned),
@@ -180,17 +187,17 @@ impl Hub {
         Ok(stream)
     }
 
-    /// The first end after `after`, or without it of the turn after the latest prompt, and after what it was; or a
+    /// The first end of a turn after `after`, or without it of the latest turn, and after what it was; or a
     /// request that opens first or is open, when `or_asked`.
     pub(crate) async fn await_end(
         &self,
         client: &str,
         node: &str,
         id: &str,
-        after: Option<u64>,
+        after: Option<After>,
         or_asked: bool,
         timeout: Duration,
-    ) -> Result<(u64, Waited), Status> {
+    ) -> Result<(After, Waited), Status> {
         self.may_session(client, "AwaitTurn", node, id, json!({})).await?;
         let news = self.live.subscribe();
         let lost = self.clone().until_lost(news, client.into(), "AwaitTurn", node.into(), id.into());
@@ -205,16 +212,19 @@ impl Hub {
         &self,
         node: &str,
         id: &str,
-        after: Option<u64>,
+        after: Option<After>,
         or_asked: bool,
         timeout: Duration,
-    ) -> Result<(u64, Waited), Status> {
+    ) -> Result<(After, Waited), Status> {
         // Subscribe before reading the record, so an end stored in between is not missed.
         let (mut events, mut updates) = (self.live.subscribe_events(), self.live.subscribe());
         let db = &self.db;
         let after = match after {
-            None => db.latest_turn(id).await.map_err(internal)?,
-            Some(seq) => seq,
+            None => After {
+                seq: db.latest_turn(id).await.map_err(internal)?,
+                turn: db.turn_before_the_last(id).await.map_err(internal)?,
+            },
+            Some(after) => after,
         };
         let answer = async |e: &Event, end: &Ended| {
             let agents = db.agents(id).await.map_err(internal)?.iter().filter(|a| is_waited_for(a)).count() as u32;
@@ -225,7 +235,8 @@ impl Hub {
             let turn = e.facts.iter().find_map(of).unwrap_or_default();
             Ok::<_, Status>(Turned { seq: e.seq, turn, time_ms: e.time_ms, end: Some(end.clone()), agents })
         };
-        let ended = |time_ms: i64| Turned { seq: after, time_ms, ..Default::default() };
+        let seq = after.seq;
+        let ended = |time_ms: i64| Turned { seq, time_ms, ..Default::default() };
         // The answer as the record stands, and when the session ended if it has.
         let stands = async || {
             let session = db.session(node, id).await.map_err(internal)?;
@@ -235,7 +246,7 @@ impl Hub {
                 None => false,
             };
             // Looked for after that, as it comes before the word that nothing more does.
-            Ok::<_, Status>(match db.turn_end_after(id, after).await.map_err(internal)? {
+            Ok::<_, Status>(match db.turn_end_after(id, after.seq, &after.turn).await.map_err(internal)? {
                 Some((e, end)) => (Some(answer(&e, &end).await?), over),
                 None => (over.filter(|_| all).map(ended), over),
             })
@@ -257,11 +268,11 @@ impl Hub {
             tokio::select! {
                 e = events.recv() => match e {
                     Ok(s) => {
-                        // An end said again is not another turn's.
-                        if s.event.session == id && s.event.seq > after && s.turn_began_ms.is_some()
-                            && let Some(end) = s.ended()
+                        // An end said again is not another turn's, nor is each that of one that is waited for.
+                        if s.event.session == id && s.turn_began_ms.is_some() && s.ended().is_some()
+                            && let (Some(now), _) = stands().await?
                         {
-                            return Ok((after, Waited::For(answer(&s.event, end).await?)));
+                            return Ok((after, Waited::For(now)));
                         }
                         // The last word of an end, unless it goes on since.
                         if s.event.session == id

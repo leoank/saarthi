@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use saarthi_harness::Harness;
 use saarthi_proto::control::v1::{ForkRequest, Lineage};
+use saarthi_proto::control::v2::Cursor;
 use saarthi_proto::event::v1::{Session, SessionStatus};
 use saarthi_proto::event::v2::{Event, RecordKind, Role, fact::Body};
 use saarthi_proto::node::v2::{self as node, CommandResult, ReadMemory, Standing, command};
@@ -483,7 +484,7 @@ impl Hub {
             Ok(point) => point,
             Err(why) => {
                 let result = CommandResult { error: why.into(), ..Default::default() };
-                return Ok(Begun { id, cursor: (0, 0), result });
+                return Ok(Begun { id, cursor: Cursor::default(), result });
             }
         };
         notes.extend(point.note);
@@ -501,7 +502,8 @@ impl Hub {
         if !by.again || self.db.lineage(&id).await.map_err(internal)?.is_none() {
             self.db.begin_fork(&parent, &child).await.map_err(internal)?;
         }
-        let cursor = (point.upto, self.db.reading(&id).await.map_err(internal)?);
+        let reading = self.db.reading(&id).await.map_err(internal)?;
+        let cursor = Cursor { seq: point.upto, reading, ..Default::default() };
         let carried = memory.as_ref().map(Vec::len);
         let author = Author {
             node_id: r.node_id,

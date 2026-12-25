@@ -1271,11 +1271,24 @@ async fn a_prompt_after_an_interrupt_is_waited_for_and_not_the_turn_that_it_brok
     c.send(req(send("slow one", When::Unspecified))).await.unwrap();
     until(&mut c, &id, |s| s.state() == State::Busy).await;
     let after = c.send(req(send("another", When::Interrupt))).await.unwrap().into_inner().cursor;
-    assert!(after.is_some());
+    let broken = after.as_ref().unwrap().turn.clone();
     let wait = WaitRequest { session: id.clone(), after, timeout_s: 20, or_request: false };
     let what = c.wait(req(wait)).await.unwrap().into_inner().what;
     let Some(wait_response::What::Turn(turn)) = what else { panic!("{what:?}") };
-    assert_eq!(turn.ended.unwrap().reply, "did: another");
+    assert_eq!(turn.ended.as_ref().unwrap().reply, "did: another");
+    // By the turn alone, as a cursor is that a node gave: after the one that was broken off, and after none.
+    let mut waits = m.sessions().await;
+    let mut by_turn = async |turn: &str| {
+        let after = Some(Cursor { turn: turn.into(), ..Default::default() });
+        let wait = WaitRequest { session: id.clone(), after, timeout_s: 1, or_request: false };
+        waits.wait(req(wait)).await.map(|w| w.into_inner())
+    };
+    let after = by_turn(&broken).await.unwrap();
+    assert!(matches!(&after.what, Some(wait_response::What::Turn(t)) if t.id == turn.id), "{after:?}");
+    let last = after.cursor.unwrap().turn;
+    assert_eq!(last, turn.id);
+    assert!(by_turn(&last).await.unwrap().what.is_none());
+    assert_eq!(by_turn("another's").await.unwrap_err().code(), Code::NotFound);
     // Asked again, where it was before the prompt is not known any more; what came of the latest one is.
     forget_the_answers(&m).await;
     assert_eq!(c.send(req(send("another", When::Interrupt))).await.unwrap().into_inner().cursor, None);

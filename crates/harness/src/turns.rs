@@ -18,6 +18,9 @@ const WAIT_MS: i64 = 2_000;
 /// at every look and not only when it changes, as a turn can be taken back between two.
 const IDLE_MS: i64 = 1_500;
 
+/// What the name begins with of a turn that its harness gave none, as a hook of an older one.
+const UNNAMED: &str = "at-";
+
 #[derive(Debug, Default)]
 pub struct Turns {
     /// Since when the harness's stream says each turn's end, for a session the node drives. What was
@@ -164,8 +167,9 @@ impl Turns {
                     None => self.start(new, at, out),
                     Some(open) if open.after.is_none() => {
                         open.after = new.after;
-                        if open.id.is_empty() {
-                            open.id = new.id;
+                        // It keeps the name that it was told of by.
+                        if open.id.starts_with(UNNAMED) {
+                            self.over.insert(new.id);
                         }
                     }
                     Some(open) if !after.is_empty() && open.after.as_ref() == Some(after) => {
@@ -245,7 +249,11 @@ impl Turns {
         }
     }
 
-    fn start(&mut self, open: Open, at_ms: i64, out: &mut Vec<Turn>) {
+    fn start(&mut self, mut open: Open, at_ms: i64, out: &mut Vec<Turn>) {
+        // Everybody calls it by one name, so whoever does not know it from its harness is told one here.
+        if open.id.is_empty() {
+            open.id = format!("{UNNAMED}{at_ms}");
+        }
         out.push(Turn { id: open.id.clone(), at_ms, ended: None });
         (self.open, self.guessed) = (Some(Open { at: at_ms, ..open }), None);
     }
@@ -269,9 +277,7 @@ impl Turns {
             Reason::Done => reply.or(said).unwrap_or(open.reply),
             _ => reply.or(said).unwrap_or_default(),
         };
-        if !open.id.is_empty() {
-            self.over.insert(open.id.clone());
-        }
+        self.over.insert(open.id.clone());
         let maybe_early = guess && reason == Reason::Done;
         let turn = Turn { id: open.id, at_ms, ended: Some(Ended { reason, reply, duration_ms, maybe_early }) };
         out.push(turn.clone());
@@ -324,6 +330,18 @@ mod tests {
         let late = [(4, asked("a")), (4, soon(Reason::Done, "one")), (5, asked("b")), (6, prompt("b", "r-one"))];
         assert_eq!(said(&mut t, &late), ["b"]);
         assert_eq!(said(&mut t, &[(7, answer("two", true)), (8, end(5))]), ["b Done two"]);
+    }
+
+    /// One name for its beginning and its end, or whoever waits by the one would not know the other.
+    #[test]
+    fn a_turn_that_its_harness_does_not_name_has_one_name_all_the_same() {
+        let mut t = Turns::default();
+        let one = [(5, asked("")), (6, prompt("a", "")), (7, answer("one", true)), (8, end(5)), (9, asked("a"))];
+        assert_eq!(said(&mut t, &one), ["at-5", "at-5 Done one"]);
+        assert_eq!(
+            said(&mut t, &[(20, asked("")), (21, answer("two", true)), (22, end(5))]),
+            ["at-20", "at-20 Done two"]
+        );
     }
 
     #[test]
@@ -446,10 +464,10 @@ mod tests {
     fn a_kill_is_what_ended_it_whatever_is_said_after() {
         let mut t = Turns::new(Some(0));
         let cut = Mark::End { reason: Reason::Interrupted, reply: None, duration_ms: None };
-        // An id its hook did not say is its line's.
+        // Begun by a hook that did not say its id, it keeps the name it was told of by.
         let facts =
             [(1, asked("")), (2, prompt("a", "x")), (3, soon(Reason::Killed, "")), (4, Body::Mark(cut.clone()))];
-        assert_eq!(said(&mut t, &facts), ["", "a Killed "]);
+        assert_eq!(said(&mut t, &facts), ["at-1", "at-1 Killed "]);
         // Sent before the turn was heard of.
         let mut t = Turns::new(Some(0));
         let facts = [(1, soon(Reason::Killed, "")), (2, prompt("a", "x")), (3, Body::Mark(cut.clone()))];

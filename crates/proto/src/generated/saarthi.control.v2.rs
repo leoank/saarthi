@@ -2755,7 +2755,7 @@ pub struct Task {
 }
 /// Where a client is in a session's events. It hands back what the last answer or event gave, and
 /// reads nothing out of it: the hub goes by `seq` and `reading`, a node that answers for itself by
-/// `record`, and each passes over the other's.
+/// `record`, and each passes over the other's. `Wait` goes by `turn` before either, which both name alike.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Cursor {
     #[prost(uint64, tag = "1")]
@@ -2766,6 +2766,11 @@ pub struct Cursor {
     /// the last `Event.from_record`
     #[prost(string, tag = "3")]
     pub record: ::prost::alloc::string::String,
+    /// The last turn that is over, or that was broken off for what comes now, by the id that its node gave it. The end
+    /// that is waited for is of one that began after it. Empty when there was none, or when whoever made the cursor of
+    /// an event knows of none.
+    #[prost(string, tag = "4")]
+    pub turn: ::prost::alloc::string::String,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct StartRequest {
@@ -2963,8 +2968,8 @@ pub struct SendResponse {
     /// for the person, as when they have to approve it at its terminal
     #[prost(string, tag = "2")]
     pub note: ::prost::alloc::string::String,
-    /// Where `Wait` has the prompt's own turn from: before the prompt, or after the end of the turn that it
-    /// interrupted. Absent when that is not known, as when the same call was made before: wait without one then.
+    /// Where `Wait` has the prompt's own turn from: before the prompt, or after the turn that it interrupted. Absent
+    /// when the same call was made before, as that turn may be over: wait without one then.
     #[prost(message, optional, tag = "3")]
     pub cursor: ::core::option::Option<Cursor>,
 }

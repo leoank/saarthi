@@ -103,7 +103,7 @@ async fn what_the_hub_was_not_told_outlives_the_node() {
     let ids = ids();
     let id = ids.trim().strip_prefix("own ").unwrap();
     let db = saarthi_hub::db::Db::open(&db_path).await.unwrap();
-    wait_for(async || db.turn_end_after(id, 0).await.unwrap().is_some(), "the turn's end at the hub").await;
+    wait_for(async || db.turn_end_after(id, 0, "").await.unwrap().is_some(), "the turn's end at the hub").await;
     let events = db.session_events(id, 0, 10).await.unwrap();
     let hooks = events.iter().filter(|(_, r)| r.as_ref().is_some_and(|r| r.kind() == RecordKind::Hook)).count();
     let ended = |b: &Body| matches!(b, Body::Turn(Turn { id, ended: Some(e) }) if id == "p" && e.reply == "done");

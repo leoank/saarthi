@@ -590,28 +590,53 @@ impl Db {
         .await?)
     }
 
-    /// Where the first turn to end after `after` did, once another began after it.
-    pub async fn broken_off(&self, id: &str, after: u64) -> Result<Option<u64>> {
-        let ended: Option<i64> = sqlx::query_scalar(
-            "SELECT e.at FROM (SELECT session, min(ended) AS at FROM turns
-              WHERE session = (SELECT n FROM sessions WHERE id = ?1) AND ended > ?2) e
-             WHERE EXISTS (SELECT 1 FROM turns t WHERE t.session = e.session AND t.started > e.at)",
+    /// The turn that began last, and with `over` the last of those that ended; empty for none.
+    pub async fn last_turn(&self, id: &str, over: bool) -> Result<String> {
+        let turn: Option<String> = sqlx::query_scalar(
+            "SELECT id FROM turns WHERE session = (SELECT n FROM sessions WHERE id = ?1) AND (ended IS NOT NULL OR NOT ?2)
+             ORDER BY started DESC LIMIT 1",
         )
         .bind(id)
-        .bind(after as i64)
+        .bind(over)
         .fetch_optional(&self.pool)
         .await?;
-        Ok(ended.map(|seq| seq as u64))
+        Ok(turn.unwrap_or_default())
     }
 
-    /// The first event after `after` that ended a turn of the session.
-    pub async fn turn_end_after(&self, id: &str, after: u64) -> Result<Option<(Event, Ended)>> {
+    /// The turn that began before the latest, by which that one is waited for; empty for none.
+    pub async fn turn_before_the_last(&self, id: &str) -> Result<String> {
+        let turn: Option<String> = sqlx::query_scalar(
+            "SELECT id FROM turns WHERE session = (SELECT n FROM sessions WHERE id = ?1)
+             ORDER BY started DESC LIMIT 1 OFFSET 1",
+        )
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(turn.unwrap_or_default())
+    }
+
+    pub async fn has_turn(&self, id: &str, turn: &str) -> Result<bool> {
+        Ok(sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM turns WHERE session = (SELECT n FROM sessions WHERE id = ?1) AND id = ?2)",
+        )
+        .bind(id)
+        .bind(turn)
+        .fetch_one(&self.pool)
+        .await?)
+    }
+
+    /// The event that ended the first turn that did so and that began after `turn`, or, that being empty, the first
+    /// after the seq `after`.
+    pub async fn turn_end_after(&self, id: &str, after: u64, turn: &str) -> Result<Option<(Event, Ended)>> {
         let body: Option<(i64, Vec<u8>)> = sqlx::query_as(
             "SELECT id, body FROM events WHERE id = (SELECT t.session << 32 | t.ended FROM turns t
-             WHERE t.session = (SELECT n FROM sessions WHERE id = ?1) AND t.ended > ?2 ORDER BY t.ended LIMIT 1)",
+             WHERE t.session = (SELECT n FROM sessions WHERE id = ?1) AND CASE ?3 WHEN '' THEN t.ended > ?2 ELSE
+             t.ended > 0 AND t.started > (SELECT started FROM turns WHERE session = t.session AND id = ?3) END
+             ORDER BY t.ended LIMIT 1)",
         )
         .bind(id)
         .bind(after as i64)
+        .bind(turn)
         .fetch_optional(&self.pool)
         .await?;
         let Some((at, body)) = body else { return Ok(None) };
@@ -1414,9 +1439,9 @@ mod tests {
         let sure = say(vec![turn("a", Some((Reason::Done, "ok", false)))]).await;
         assert!(sure.len() == 1 && sure[0].turn_began_ms.is_none(), "{sure:?}");
         assert!(say(vec![turn("a", Some((Reason::Done, "ok", false)))]).await.is_empty());
-        let (e, end) = db.turn_end_after("s", 1).await.unwrap().unwrap();
+        let (e, end) = db.turn_end_after("s", 1, "").await.unwrap().unwrap();
         assert_eq!((e.seq, end.reply.as_str()), (2, "ok"));
-        assert!(db.turn_end_after("s", 2).await.unwrap().is_none(), "the next turn's");
+        assert!(db.turn_end_after("s", 2, "").await.unwrap().is_none(), "the next turn's");
         // A harness that names none: each start is a turn, and an end is the open one's.
         say(vec![turn("", None)]).await;
         let end = say(vec![turn("", Some((Reason::Error, "", false)))]).await;
@@ -1424,7 +1449,7 @@ mod tests {
         // One nobody ends is ended with its session.
         say(vec![turn("b", None)]).await;
         assert_eq!(db.end_turns(&node, "s", 9).await.unwrap().len(), 1);
-        assert_eq!(db.turn_end_after("s", 6).await.unwrap().unwrap().1.reason(), Reason::Ended);
+        assert_eq!(db.turn_end_after("s", 6, "").await.unwrap().unwrap().1.reason(), Reason::Ended);
         assert!(db.end_turns(&node, "s", 9).await.unwrap().is_empty());
     }
 

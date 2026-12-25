@@ -16,7 +16,7 @@ use tonic::{Code, Request, Response, Status};
 use super::watch::again;
 use super::{called, done, internal, unsupported};
 use crate::authz::{Res, account_context};
-use crate::control::events::{Span, Waited};
+use crate::control::events::{After, Span, Waited};
 use crate::control::{Asked, Attempt, Begin, Begun, Beside, Came, Onward, Outgoing, Stream_, leaves};
 use crate::db::{Asker, Filter as Kept, Known};
 use crate::node_service::{Hub, now_ms};
@@ -24,14 +24,11 @@ use crate::node_service::{Hub, now_ms};
 /// How long a call may take that is not said to wait: under the 20 s that a client is promised.
 const ANSWERS_IN: Duration = Duration::from_secs(18);
 
-/// How long the end of a turn that is over may be on its way.
-const END_COMES: Duration = Duration::from_millis(1500);
-
-/// How long a turn that is interrupted may take to end, and the prompt's to begin.
-const BREAKS_OFF: Duration = Duration::from_secs(3);
+/// How long the turn of a prompt that was just taken may be on its way.
+const TURN_COMES: Duration = Duration::from_millis(1500);
 
 fn cursor((seq, reading): (u64, u32)) -> Option<Cursor> {
-    Some(Cursor { seq, reading, record: String::new() })
+    Some(Cursor { seq, reading, ..Default::default() })
 }
 
 fn state(k: &Known, asked: Option<Asker>) -> State {
@@ -170,32 +167,31 @@ impl Hub {
         }
     }
 
-    /// Where a session's events stand before it is prompted. A turn that is over may have its end on the way, which
-    /// whoever waits for the prompt's would take for that.
-    async fn before_a_prompt(&self, k: &Known) -> Result<Option<Cursor>, Status> {
-        let id = &k.session.id;
-        let until = tokio::time::Instant::now() + END_COMES;
-        while k.session.status() == SessionStatus::Idle
-            && self.db.in_a_turn(id, 0).await.map_err(internal)?
+    /// Where a session stands before it is prompted: after the turn that is over, or that `breaks` ends, whether that
+    /// has been said yet or not; or before the one at work, which takes the prompt.
+    async fn before_a_prompt(&self, k: &Known, breaks: bool) -> Result<Cursor, Status> {
+        let (id, works) = (&k.session.id, k.session.status() == SessionStatus::Busy);
+        // Prompted a moment ago, its turn may not be known yet. One that works with no turn at all is waited for no
+        // longer: its agents do.
+        let until = tokio::time::Instant::now() + TURN_COMES;
+        while works
+            && breaks
+            && !self.db.in_a_turn(id, 0).await.map_err(internal)?
             && tokio::time::Instant::now() < until
         {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
-        Ok(cursor(self.db.cursor(id).await.map_err(internal)?))
+        self.db.cursor(id, works && !breaks).await.map_err(internal)
     }
 
-    /// Where the turn ended that an interrupt broke off after `before`, once the prompt's own began; none when that is
-    /// not told of in time.
-    async fn after_the_end(&self, id: &str, before: Option<Cursor>) -> Result<Option<Cursor>, Status> {
-        let Some(before) = before else { return Ok(None) };
-        let until = tokio::time::Instant::now() + BREAKS_OFF;
-        while tokio::time::Instant::now() < until {
-            if let Some(seq) = self.db.broken_off(id, before.seq).await.map_err(internal)? {
-                return Ok(Some(Cursor { seq, ..before }));
-            }
-            tokio::time::sleep(Duration::from_millis(50)).await;
+    /// From where a wait with this cursor goes.
+    async fn after(&self, id: &str, c: &Cursor) -> Result<After, Status> {
+        let none = || Status::not_found("no such place");
+        if !c.turn.is_empty() {
+            let known = self.db.has_turn(id, &c.turn).await.map_err(internal)?;
+            return if known { Ok(After { seq: c.seq, turn: c.turn.clone() }) } else { Err(none()) };
         }
-        Ok(None)
+        Ok(After { seq: self.seq_of(id, c).await?.ok_or_else(none)?, ..Default::default() })
     }
 
     /// Where a cursor is among the hub's events; none for one of a node's that the hub does not have.
@@ -272,7 +268,7 @@ fn started(session: &str, b: Begun, by: &Attempt) -> Result<Started, Status> {
         memory_added: result.memory_added,
         memory_kept: result.memory_kept,
         // Asked for before, that may be past its first turn.
-        cursor: cursor(b.cursor).filter(|_| !by.again),
+        cursor: (!by.again).then_some(b.cursor),
     })
 }
 
@@ -337,15 +333,14 @@ impl sessions_server::Sessions for Hub {
         let act = |by: Attempt| async move {
             let k = hub.living(&who, &r.session).await?;
             // Asked for before, it may be past the prompt.
-            let mut cursor = if by.again { None } else { hub.before_a_prompt(&k).await? };
+            let cursor = match by.again {
+                true => None,
+                false => Some(hub.before_a_prompt(&k, r.when() == When::Interrupt).await?),
+            };
             let (node, id) = (&k.session.node_id, &r.session);
             let result = if r.when() == When::Interrupt {
                 hub.may_session(&who, "Prompt", node, id, json!({})).await?;
-                let result = done(hub.interrupt_session(&who, node, id, &by, Some(r.text)).await)?;
-                if k.session.status() == SessionStatus::Busy {
-                    cursor = hub.after_the_end(id, cursor).await?;
-                }
-                Ok(result)
+                hub.interrupt_session(&who, node, id, &by, Some(r.text)).await
             } else {
                 let attachment = |a: Attachment| saarthi_proto::node::v2::Attachment { name: a.name, data: a.data };
                 let queue = r.when() == When::Queued;
@@ -569,19 +564,22 @@ impl sessions_server::Sessions for Hub {
         let session = self.found(&client, &r.session).await?.session;
         let timeout = Duration::from_secs(if r.timeout_s == 0 { 300 } else { r.timeout_s.min(3600).into() });
         let after = match &r.after {
-            Some(c) => Some(self.seq_of(&r.session, c).await?.ok_or_else(|| Status::not_found("no such place"))?),
+            Some(c) => Some(self.after(&r.session, c).await?),
             None => None,
         };
         let waited = self.await_end(&client, &session.node_id, &r.session, after, r.or_request, timeout);
         let (after, waited) = waited.await?;
         let reading = self.db.reading(&r.session).await.map_err(internal)?;
+        let (seq, before) = (after.seq, after.turn);
+        let still = Some(Cursor { seq, reading, turn: before.clone(), ..Default::default() });
         Ok(Response::new(match waited {
             Waited::For(t) => {
                 let over = || Ended { reason: Reason::Ended.into(), ..Default::default() };
+                let last = if t.turn.is_empty() { before } else { t.turn.clone() };
                 let turn = Turn { id: t.turn, ended: Some(t.end.unwrap_or_else(over)) };
                 WaitResponse {
                     what: Some(wait_response::What::Turn(turn)),
-                    cursor: cursor((t.seq, reading)),
+                    cursor: Some(Cursor { seq: t.seq, reading, turn: last, ..Default::default() }),
                     time_ms: t.time_ms,
                     agents: t.agents,
                 }
@@ -595,10 +593,10 @@ impl sessions_server::Sessions for Hub {
                     p.clone(),
                     self.db.askers().await.map_err(internal)?.remove(&p.id),
                 ))),
-                cursor: cursor((after, reading)),
+                cursor: still,
                 ..Default::default()
             },
-            Waited::Not => WaitResponse { cursor: cursor((after, reading)), ..Default::default() },
+            Waited::Not => WaitResponse { cursor: still, ..Default::default() },
         }))
     }
 
