@@ -30,6 +30,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -397,14 +398,17 @@ fun App(
             is Screen.Session -> if (agents.opened(s.nodeId, s.sessionId) == null) {
                 // Dropped from memory while away (ADR-0076): opened again while it runs.
                 LaunchedEffect(s) { conn.session(s.nodeId, s.sessionId)?.let { agents.open(it) } ?: run { set(s.from) } }
-            } else SessionScreen(
-                agents, snackbar, s.nodeId, s.sessionId, s.find,
-                back = { set(s.from) },
-                openHealth = { showHealth(s.nodeId) },
-                openChanges = { set(Screen.Changes(s.nodeId, s.sessionId, s)) },
-                openSession = { id -> spawnedFrom = s.from; spawned = s.nodeId to id },
-                openForked = { node, id -> spawnedFrom = s.from; spawned = node to id },
-            )
+            } else key(s.nodeId, s.sessionId) {
+                // Another session is another screen: a dialog or a draft of one is never there over the next.
+                SessionScreen(
+                    agents, snackbar, s.nodeId, s.sessionId, s.find,
+                    back = { set(s.from) },
+                    openHealth = { showHealth(s.nodeId) },
+                    openChanges = { set(Screen.Changes(s.nodeId, s.sessionId, s)) },
+                    openSession = { id -> spawnedFrom = s.from; spawned = s.nodeId to id },
+                    openForked = { node, id -> spawnedFrom = s.from; spawned = node to id },
+                )
+            }
             is Screen.Health -> HealthScreen(model.machines, snackbar, s.nodeId, back = { set(s.from) })
             is Screen.Terminal -> model.machines.shell(s.shellId)?.let { shell ->
                 TerminalScreen(model.machines, shell, back = { set(s.from) }, close = { model.machines.closeShell(shell); set(s.from) })

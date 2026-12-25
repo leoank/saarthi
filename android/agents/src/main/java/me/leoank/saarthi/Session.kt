@@ -489,7 +489,7 @@ fun SessionScreen(
     }
 
     if (confirmDelete) {
-        DeleteDialog(dismiss = { confirmDelete = false }) {
+        DeleteDialog(s.title(), dismiss = { confirmDelete = false }) {
             confirmDelete = false
             model.deleteSession(s) { back() }
         }
@@ -498,7 +498,7 @@ fun SessionScreen(
     if (confirmKill) {
         AlertDialog(
             onDismissRequest = { confirmKill = false },
-            title = { Text("Kill this session?") },
+            title = { Text("Kill “${s.title()}”?") },
             text = {
                 Text(
                     if (s.wrapped || s.spawned) "Claude Code in ${s.cwd} is stopped at once. Nothing is saved beyond its transcript."
@@ -2001,10 +2001,10 @@ private fun RoundButton(
 
 /** Asks before a session is deleted from the hub for good (ADR-0065). */
 @Composable
-fun DeleteDialog(dismiss: () -> Unit, delete: () -> Unit) {
+fun DeleteDialog(name: String, dismiss: () -> Unit, delete: () -> Unit) {
     AlertDialog(
         onDismissRequest = dismiss,
-        title = { Text("Delete this session?") },
+        title = { Text("Delete “$name”?") },
         text = {
             Text(
                 "Its conversation is removed from the hub for good, and its machine cannot send it back. " +

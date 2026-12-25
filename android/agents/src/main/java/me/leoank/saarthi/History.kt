@@ -72,7 +72,7 @@ fun HistoryScreen(model: AgentsModel, snackbar: SnackbarHostState, back: () -> U
     var query by rememberSaveable { mutableStateOf("") }
     var deleting by remember { mutableStateOf<HistoryItem?>(null) }
     deleting?.let { d ->
-        DeleteDialog(dismiss = { deleting = null }) {
+        DeleteDialog(d.session.title(), dismiss = { deleting = null }) {
             deleting = null
             model.deleteSession(d.session)
         }
