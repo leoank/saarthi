@@ -44,7 +44,11 @@ pkgs.testers.runNixOSTest {
   nodes.one =
     { nodes, ... }:
     {
-      users.users.tester.isNormalUser = true;
+      users.users.tester = {
+        isNormalUser = true;
+        # A service manager of its own, for a box to ask.
+        linger = true;
+      };
       # A resolver on the loopback alone, as systemd-resolved is, and a way out as every machine on a network has.
       services.dnsmasq = {
         enable = true;
@@ -60,6 +64,7 @@ pkgs.testers.runNixOSTest {
         pkgs.passt
         pkgs.lsof
         pkgs.git
+        pkgs.python3
         tests
       ];
     };
@@ -77,6 +82,7 @@ pkgs.testers.runNixOSTest {
     start_all()
     two.wait_for_open_port(80)
     one.wait_for_unit("dnsmasq.service")
+    one.wait_for_unit("default.target", "tester")
     for name in ["boxes", "boxes_net", "boxes_linux", "boxed"]:
         with subtest(name):
             test(name)

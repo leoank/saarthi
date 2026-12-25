@@ -776,7 +776,8 @@ What a sandbox adds:
 
 What is different on Linux: what is not granted is not there. The box has its own user, mount, pid and network namespaces. The node starts `bwrap` with
 nothing between, from a thread that lasts as long as the process, since `--die-with-parent` means a thread
-([[EXP-20261225-n6fpkk]]); its arguments, with the environment in them, go by a descriptor, as `ps` shows the others to everybody. With an open network
+([[EXP-20261225-n6fpkk]]); its arguments, with the environment in them, go by a descriptor, as `ps` shows the others to everybody. It gets a session keyring of its
+own, as no namespace keeps the node's from it. With an open network
 `pasta` joins the namespace from beside while the box waits, and forwards names to the machine's resolver. A kill ends all that is in the box. A machine that allows no user
 namespace has the profile refused at the node's start, with what to set.
 
