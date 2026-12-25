@@ -116,7 +116,7 @@ fun SessionScreen(
                 },
                 node, others = model.conn.pending.map { it.nodeId to it.sessionId }.distinct().count { it != nodeId to sessionId }, off = ended || model.conn.node(nodeId)?.connected != true, back = back, more = { menu = true },
             )
-            Box(Modifier.weight(1f)) {
+            Box(Modifier.weight(1f).padding(bottom = LEDGE)) {
                 // *Edit* puts a prompt back on the line, in place of what was there.
                 Conversation(
                     model, v, s, Modifier, edit = { text = it },
@@ -124,14 +124,14 @@ fun SessionScreen(
                 )
                 Notices(snackbar, Modifier.align(Alignment.BottomCenter))
             }
-            if (!ended) {
+            if (!ended) Ledge {
                 val waiting = model.pendingFor(s)
                 // A single question waiting takes what is typed as its answer: an option's
                 // number, or the person's own words (phase PHS-20261117-f22kxe item 2).
                 val asked = waiting.singleOrNull()?.takeIf { typedAnswer(it, "1") != null }
                 // What waits on the person stands over the line, not in the scroll.
                 val maxBody = (LocalConfiguration.current.screenHeightDp * 0.35f).dp
-                for (p in waiting) PendingCard(model, p, null, maxBody = maxBody, prompt = true)
+                waiting.forEachIndexed { i, p -> PendingCard(model, p, null, maxBody = maxBody, prompt = true, ledge = i == 0) }
                 // A question its transcript shows open that the hub no longer holds
                 // (phase items 26 and 27).
                 val open = remember(v.version, v.rows) { v.view.openQuestion() }
@@ -173,7 +173,7 @@ fun SessionScreen(
                     },
                     stop = { confirmStop = true },
                 )
-            } else if (model.resumable(s)) {
+            } else if (model.resumable(s)) Ledge {
                 // Sending resumes the session in place with the text as its next turn.
                 PromptBar(
                     text, { text = it },

@@ -46,10 +46,12 @@ fun PendingCard(
     prompt: Boolean = false,
     /** In the niche's light, which a page has once: not for one request of several. */
     niche: Boolean = true,
+    /** The first on the ledge under a conversation. */
+    ledge: Boolean = false,
 ) {
     val question = p.questions.isNotEmpty()
     Column(modifier) {
-        if (headline) Headline(if (question) Pane.Asks else Pane.NeedsYou, Modifier.padding(top = 16.dp), note = shortAge(p.createdMs), count = false)
+        if (headline) Headline(if (question) Pane.Asks else Pane.NeedsYou, Modifier.padding(top = if (ledge) 0.dp else 16.dp), note = shortAge(p.createdMs), count = false, ledge = ledge)
         if (!where.isNullOrEmpty()) Lines { Line(Modifier.step(20.dp)) { Words("$where, ${shortAge(p.createdMs)}", color = paint.textDim) } }
         if (question) QuestionForm(p.questions, maxBody, niche, own = !prompt || typedAnswer(p, "1") == null) { model.answer(p, it) }
         else PermissionForm(p, maxBody, niche, allow = { model.allow(p) }, deny = { model.deny(p, it) })
@@ -64,7 +66,7 @@ fun OpenQuestionCard(model: AgentsModel, s: SessionInfo, questionsJson: String, 
     val questions = remember(questionsJson) { questionsOf(questionsJson) }
     if (questions.isEmpty()) return
     Column(modifier) {
-        Headline(Pane.Asks, Modifier.padding(top = 16.dp), note = if (LocalNarrow.current) "terminal" else "at its terminal")
+        Headline(Pane.Asks, ledge = true, note = if (LocalNarrow.current) "terminal" else "at its terminal")
         if (s.wrapped) QuestionForm(questions, maxBody, niche = true, own = true) { model.answerQuestion(s, it) }
         else {
             questions.forEachIndexed { i, q -> Asked(q.question, first = i == 0, niche = i == 0) }

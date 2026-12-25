@@ -101,6 +101,8 @@ fun Headline(
     note: String = "",
     count: Boolean = note.toIntOrNull() != null,
     english: String = pane.english,
+    /** The first of a [Ledge]: its rule is the ledge's edge, across the screen and in the state's colour. */
+    ledge: Boolean = false,
     end: (@Composable () -> Unit)? = null,
 ) {
     val p = paint
@@ -110,7 +112,7 @@ fun Headline(
         Pane.Failed -> p.bad
         else -> p.textSoft
     }
-    val rule = if (pane == Pane.NeedsYou || pane == Pane.Asks) p.attentionRule else p.rule
+    val rule = if (ledge) color else if (pane == Pane.NeedsYou || pane == Pane.Asks) p.attentionRule else p.rule
     val density = LocalDensity.current
     val under = with(density) { 20.sp.toPx() }
     val word = if (LocalHindi.current) hindi(pane.hindi, under / HEADLINE) else null
@@ -121,8 +123,8 @@ fun Headline(
             .semantics(mergeDescendants = true) { heading() }
             .drawBehind {
                 val text = Guide.Text.toPx()
-                val left = Guide.Margin.toPx()
-                val right = size.width - Guide.Right.toPx()
+                val left = if (ledge) 0f else Guide.Margin.toPx()
+                val right = if (ledge) size.width else size.width - Guide.Right.toPx()
                 val thick = 1.dp.toPx()
                 fun rule(from: Float, to: Float) = drawRect(rule, Offset(from, 0f), androidx.compose.ui.geometry.Size(to - from, thick))
                 if (word == null) rule(left, right) else {

@@ -172,8 +172,8 @@ internal fun PromptBar(
         }
         val above = full && note.isEmpty()
         if (busy && !waiting && !resuming && v != null) Works(v, if (stoppable) stop else null, full, if (full) tools else null)
-        else if (!waiting) Box(Modifier.padding(top = 15.dp)) {
-            Headline(Pane.Prompt, note = note)
+        else if (!waiting) Box {
+            Headline(Pane.Prompt, note = note, ledge = true)
             if (above) Box(Modifier.align(Alignment.TopEnd).padding(top = 5.dp).lineHigh()) { tools() }
         }
         more()
@@ -301,7 +301,7 @@ private fun Works(v: OpenSession, stop: (() -> Unit)?, then: Boolean, tools: (@C
             ?.item?.let { said(it) }
             ?: "thinking"
     }
-    Headline(Pane.Working, Modifier.padding(top = 15.dp), note = note)
+    Headline(Pane.Working, note = note, ledge = true)
     // A tap shows a long command whole: while it runs it stands nowhere else.
     var whole by remember(doing) { mutableStateOf(false) }
     Lines(Modifier.press(if (whole) "Show its first line" else "Show it whole") { whole = !whole }) {

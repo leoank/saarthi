@@ -2,6 +2,7 @@ package me.leoank.saarthi
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -13,11 +14,14 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -42,6 +46,24 @@ val LocalWhereabouts = staticCompositionLocalOf { Whereabouts() }
 /** What the lowest line of a page that has no tabs does with a finger's swipe: the shell's, whose
  *  tabs have it elsewhere. */
 val LocalFoot = staticCompositionLocalOf<Modifier> { Modifier }
+
+/** What the page's list or conversation ends at: a pane on a surface of its own, from edge to edge
+ *  and down to the lower border, that begins with a [Headline] on its lit edge. Nothing of what
+ *  scrolls comes nearer than [LEDGE], since the word's vowel signs stand over the edge. */
+@Composable
+fun Ledge(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    val p = paint
+    val down = if (LocalToBorder.current) HALF else 0.dp
+    Column(modifier.fillMaxWidth().drawBehind { drawRect(p.surface, size = Size(size.width, size.height + down.toPx())) }) {
+        // What is pressed or is code lies on a surface, which here has to be another one.
+        CompositionLocalProvider(LocalPalette provides p.copy(ground = p.surface, surface = p.rule)) { content() }
+    }
+}
+
+val LEDGE = 12.dp
+
+/** Whether the page goes down to the lower border, with nothing at its foot. */
+private val LocalToBorder = compositionLocalOf { false }
 
 /** How many leaves a border so wide has: whole ones, and an odd number to each of four tabs, so
  *  that one leaf is under a tab's middle; 36 on the drawing's 412 dp. */
@@ -81,7 +103,9 @@ fun Frame(lit: Int?, place: Whereabouts = LocalWhereabouts.current, foot: (@Comp
             }
             .padding(top = top + HALF, bottom = if (typing) 0.dp else bottom + HALF),
     ) {
-        Box(Modifier.weight(1f).fillMaxWidth().consumeWindowInsets(WindowInsets.statusBars).then(if (typing) Modifier else Modifier.consumeWindowInsets(WindowInsets.navigationBars))) { content() }
+        Box(Modifier.weight(1f).fillMaxWidth().consumeWindowInsets(WindowInsets.statusBars).then(if (typing) Modifier else Modifier.consumeWindowInsets(WindowInsets.navigationBars))) {
+            CompositionLocalProvider(LocalToBorder provides (foot == null && !typing), content = content)
+        }
         if (foot != null && !typing) foot()
     }
 }

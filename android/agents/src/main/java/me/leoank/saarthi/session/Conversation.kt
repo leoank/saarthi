@@ -179,8 +179,7 @@ internal fun Conversation(
         SelectionContainer {
         LazyColumn(
             state = list,
-            // The first line on 144 of the page, and air before the pane under it, into which its
-            // headline's vowel signs reach.
+            // The first line on 144 of the page.
             contentPadding = PaddingValues(top = 16.dp, bottom = 12.dp),
             modifier = Modifier.fillMaxSize(),
         ) {

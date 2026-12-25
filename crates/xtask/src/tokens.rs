@@ -233,7 +233,7 @@ fn kotlin(t: &Value) -> Result<String, String> {
 /// The design's themes, seals, distances and type (ADR-0102).
 fn kotlin_design(t: &Value) -> Result<String, String> {
     let mut o = String::from(
-        "\n/** A theme of the design (ADR-0102, docs/design). */\nclass Palette(\n    val name: String,\n    val light: Boolean,\n",
+        "\n/** A theme of the design (ADR-0102, docs/design). */\ndata class Palette(\n    val name: String,\n    val light: Boolean,\n",
     );
     for role in plain_roles() {
         if let Some(d) = theme_about(t, role)["about"].as_str() {

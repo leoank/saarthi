@@ -124,7 +124,7 @@ object Tokens {
 }
 
 /** A theme of the design (ADR-0102, docs/design). */
-class Palette(
+data class Palette(
     val name: String,
     val light: Boolean,
     /** The page. Nearly without colour: at night its OKLCH chroma is 0.005 or less. */

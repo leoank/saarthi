@@ -363,6 +363,10 @@ you would type in a terminal.
 
 ![The prompt at rest, while typing, while an agent works](img/prompt.webp)
 
+- The conversation ends at a **ledge**: the pane lies on `surface` from edge to edge and down to the
+  lower border, and its headline is the lit edge, in the state's colour and across the whole screen.
+  What scrolls stops 12 before it. On the conversation's own ground, with a hairline, the owner did
+  not see where one ended and the other began.
 - A pane with a headline and no box. The loudest thing is the line you write on; its cursor is a
   crimson block.
 - Under it, behind a hairline, two halves: at the left what it may do (icon and word), at the right
