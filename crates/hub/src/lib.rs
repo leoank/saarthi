@@ -78,7 +78,7 @@ fn router(hub: Hub) -> tonic::transport::server::Router<tower_layer::Stack<activ
 /// network, and so the host's tailscaled (ADR-0004).
 pub async fn serve(listener: TcpListener, hub: Hub) -> Result<()> {
     // An answer in several pieces waited 40 ms before its last, for the caller's word that it had the others.
-    let at_once = TcpListenerStream::new(listener).inspect(|c| drop(c.as_ref().map(|c| c.set_nodelay(true))));
+    let at_once = TcpListenerStream::new(listener).map(|c| c.inspect(|c| drop(c.set_nodelay(true))));
     router(hub).serve_with_incoming(at_once).await?;
     Ok(())
 }
