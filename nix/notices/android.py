@@ -10,9 +10,10 @@ SPDX = {"apache": "Apache-2.0", "mit license": "MIT", "lgpl": "LGPL-2.1-or-later
 
 
 def build_files(root=root):
-    """The files that say what the app depends on, as one hash; the check compares it."""
+    """The files that say what the app depends on, as one hash; the check compares it. The number of a test build is none
+    of it."""
     files = sorted((root / "android").glob("*.gradle.kts")) + sorted((root / "android").glob("*/build.gradle.kts"))
-    return hashlib.sha256(b"".join(re.sub(rb"(?m)^\s*//.*\n", b"", f.read_bytes()) for f in files)).hexdigest()
+    return hashlib.sha256(b"".join(re.sub(rb"(?m)^(\s*//|val DUSK = ).*\n", b"", f.read_bytes()) for f in files)).hexdigest()
 
 
 def licences(cache, group, name, version, seen=()):
