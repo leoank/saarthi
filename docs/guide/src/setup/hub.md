@@ -7,7 +7,8 @@ one process, a SQLite file, a few tens of MB of memory.
 ## What it needs
 
 - `saarthi-hub` from this repository's flake (`packages.<system>.saarthi-hub`). It builds on
-  Linux and macOS; the NixOS module below is for Linux.
+  Linux and macOS; the NixOS module below is for Linux. Without Nix, see
+  [Install](../install.md#the-hub-as-a-service).
 - A directory on persistent storage for `hub.db`, created on first start.
 - Two token files, kept secret:
   - **node tokens**, one line per machine: `<node name> <token>`, or for a node an app

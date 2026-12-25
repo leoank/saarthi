@@ -4,9 +4,9 @@ Ten minutes to a hub and a node on your own laptop, with a Claude Code session y
 watch and answer from the command line. Nothing here needs the phone; the
 [Setting up](setup/hub.md) section moves the same pieces to their real homes.
 
-You need [Nix](https://nixos.org/download) with flakes enabled and
-[Claude Code](https://docs.anthropic.com/en/docs/claude-code) logged in. macOS and Linux
-both work.
+You need [Claude Code](https://docs.anthropic.com/en/docs/claude-code) logged in, and
+[Nix](https://nixos.org/download) with flakes enabled, or the files of a release once there is one
+([Install](install.md#without-nix)). macOS and Linux both work.
 
 ## 1. Get the binaries
 

@@ -117,6 +117,9 @@ them: a failed HTTP hook does not block a session.
 
 ## 4. Start at login
 
+The paths below are those of `nix profile install`. For the files of a release write `.local/bin` in place of
+`.nix-profile/bin` ([Install](../install.md#without-nix)).
+
 ### macOS: a launchd agent
 
 `~/Library/LaunchAgents/me.leoank.saarthi-node.plist`:

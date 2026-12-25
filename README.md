@@ -34,7 +34,8 @@ $ nix profile install github:leoank/saarthi#saarthi github:leoank/saarthi#saarth
 
 then follow the [quickstart](https://leoank.github.io/saarthi/quickstart.html) to run a hub
 and a node on one machine, and [Setting up](https://leoank.github.io/saarthi/setup/hub.html)
-for a real deployment and the Android app.
+for a real deployment and the Android app. Without Nix there will be files for Linux, macOS and
+Android on the releases page: [Install](https://leoank.github.io/saarthi/install.html).
 
 ## Repository
 

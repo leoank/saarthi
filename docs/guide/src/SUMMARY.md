@@ -5,6 +5,7 @@
 # Getting started
 
 - [How it works](how-it-works.md)
+- [Install](install.md)
 - [Quickstart on one machine](quickstart.md)
 
 # Setting up

@@ -1,7 +1,8 @@
 # The Android app
 
-The app runs on Android 8 (API 26) and newer, on arm64 phones. There is no store listing
-or prebuilt APK yet; you build it from this repository and install it with `adb`.
+The app runs on Android 8 (API 26) and newer, on arm64 phones. There is no store listing.
+A release will bring the app as a file ([Install](../install.md#the-app)); until there is one, you build it from this
+repository and install it with `adb`.
 
 ## Build it
 
