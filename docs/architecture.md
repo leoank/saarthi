@@ -630,7 +630,9 @@ clients that hold the `Notifications` stream (ADR-0075), the UnifiedPush endpoin
 that do not (ADR-0026), and an optional ntfy topic. A kind can be switched off at the hub.
 
 **Drafts** (ADR-0089): what is typed and not sent is kept at the hub and shown on every client;
-the last write wins, except over a box typed in within two seconds.
+the last write wins. In the app a session's line belongs to the model and not to a screen (`Draft.kt`): it knows what the hub and it
+last both had, so a word of the hub's takes the place of nothing that is not saved, an older one of nothing at all, and a
+prompt whose answer was lost leaves the line when the session shows it. The TUI goes by time: nothing takes the place of what was typed within two seconds.
 
 ## 9. Clients and the shared core
 
