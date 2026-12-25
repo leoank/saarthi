@@ -1384,6 +1384,13 @@ Goal: section 4, and every client on one client.
    those a rule still matches, which count as the rule's); rules matching on a home-relative
    directory or a git remote, with an owner; the *Projects* view; `saarthi admin labels` for
    the same. ADR (proposed): amends 0088.
+9. Agents within a session, asked for by the owner on 2026-12-25 (messages from and to subagents
+   are not told properly, in the app or the TUI). Who said something is read from the `origin`
+   that Claude Code writes (`human`, `peer`, `coordinator`, `task-notification`) and not from a
+   sentence at its start; the agents of a session, with name, state, time and tokens, are facts;
+   each one's own conversation opens; a message to an agent, its answer and its report are drawn
+   as such and never as a prompt; a session whose turn is over while its agents work says so.
+   Amends ADR-0101. The app's half goes to phase G's screens, drawn before it is built.
 
 Done when: on the admin page, a rule made from the unfiled list files its sessions, and
 editing it refiles them; the example app is under 30 lines; yajna's driver, ported as Appendix F says, is
