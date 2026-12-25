@@ -1,6 +1,6 @@
 # ADR-0076: Workspaces that stay live
 
-Status: accepted
+Status: accepted; amended by ADR-0102
 Date: 2026-11-23
 Amends: ADR-0068
 

@@ -87,15 +87,15 @@ has become of it since; the decision's own text is left as it was taken.
 | [ADR-0065](ADR-0065-deleted-sessions-stay-deleted-and-old-transcripts-can-be-dropped.md) | Deleted sessions stay deleted, and old transcripts can be dropped | accepted; amended by ADR-0099, ADR-0101 |
 | [ADR-0066](ADR-0066-a-resume-catches-up-or-forks-never-merges.md) | A resume catches up or forks, never merges | accepted; amended by ADR-0099 |
 | [ADR-0067](ADR-0067-a-node-serves-a-session-s-changes-through-yajna-serve.md) | A node serves a session's changes through yajna-serve | superseded by ADR-0095 |
-| [ADR-0068](ADR-0068-workspaces-in-a-dark-blue-flame-app.md) | Workspaces in a dark, blue-flame app | accepted; amended by ADR-0069 and ADR-0076 |
-| [ADR-0069](ADR-0069-a-terminal-look.md) | A terminal look | accepted; amended by ADR-0072 |
+| [ADR-0068](ADR-0068-workspaces-in-a-dark-blue-flame-app.md) | Workspaces in a dark, blue-flame app | accepted; amended by ADR-0069, ADR-0076 and ADR-0102 |
+| [ADR-0069](ADR-0069-a-terminal-look.md) | A terminal look | accepted; amended by ADR-0072 and ADR-0102 |
 | [ADR-0070](ADR-0070-dictation-with-android-s-recognizer.md) | Dictation with Android's recognizer | accepted; amended by ADR-0073 |
 | [ADR-0071](ADR-0071-photos-saved-on-the-node.md) | Photos saved on the node | accepted |
-| [ADR-0072](ADR-0072-the-prompt-box-holds-its-tools.md) | The prompt box holds its tools | accepted |
+| [ADR-0072](ADR-0072-the-prompt-box-holds-its-tools.md) | The prompt box holds its tools | accepted; amended by ADR-0102 |
 | [ADR-0073](ADR-0073-push-to-talk-after-all.md) | Push to talk after all | accepted; amended by ADR-0074 |
 | [ADR-0074](ADR-0074-tap-or-hold-and-a-continuous-session.md) | Tap or hold, and a continuous session | accepted |
 | [ADR-0075](ADR-0075-notifications-held-from-the-hub.md) | Notifications held from the hub | accepted |
-| [ADR-0076](ADR-0076-workspaces-that-stay-live.md) | Workspaces that stay live | accepted |
+| [ADR-0076](ADR-0076-workspaces-that-stay-live.md) | Workspaces that stay live | accepted; amended by ADR-0102 |
 | [ADR-0077](ADR-0077-the-app-in-modules.md) | The app in modules | accepted |
 | [ADR-0078](ADR-0078-shells-that-persist.md) | Shells that persist | accepted |
 | [ADR-0079](ADR-0079-a-default-model-per-claude-account.md) | A default model per Claude account | accepted |
@@ -116,11 +116,12 @@ has become of it since; the decision's own text is left as it was taken.
 | [ADR-0094](ADR-0094-the-node-s-heavy-parts-are-cargo-features.md) | libtailscale, yajna-serve, the sandbox and libghostty-vt are features of `saarthi-node`, all on for the daemon; an app embeds the node with `default-features = false` and names what it wants | accepted; amended by ADR-0095 |
 | [ADR-0095](ADR-0095-the-changes-view-leaves-saarthi.md) | The changes view leaves saarthi: the app opens the service a node lists as `changes`, yajna's to serve, and has no entry without one | proposed |
 | [ADR-0096](ADR-0096-what-a-fork-takes-and-how-its-paths-move.md) | A fork finds the memory where the repository keeps it, moves paths string by string and leaves the recorded prompt and environment behind; it waits for the last line and may cut a turn, and its note says so | proposed; amended by ADR-0099 |
-| [ADR-0097](ADR-0097-one-file-of-design-tokens.md) | One file of design tokens, `design/tokens.json`, from which `cargo xtask tokens` writes the app's, the TUI's and the web's copies; a test holds them together | proposed |
+| [ADR-0097](ADR-0097-one-file-of-design-tokens.md) | One file of design tokens, `design/tokens.json`, from which `cargo xtask tokens` writes the app's, the TUI's and the web's copies; a test holds them together | proposed; amended by ADR-0102 |
 | [ADR-0098](ADR-0098-one-tailnet-crate-in-sandhi.md) | One tailnet crate and one libtailscale build, sandhi's, for saarthi too, which keeps only tonic's part; its own stays until sandhi has the phone's | proposed |
 | [ADR-0099](ADR-0099-one-restore-and-a-fork-that-inherits.md) | One restore writes every resumed or forked transcript, and a fork reads its parent's lines instead of copying them | proposed; amended by ADR-0100 |
 | [ADR-0100](ADR-0100-one-harness-trait-with-its-parts-behind-options.md) | A harness is one trait in a crate with no IO, what it may lack behind options, and a session is controlled in one of three ways by how it came to be | proposed |
 | [ADR-0101](ADR-0101-events-v2-facts-and-records.md) | A node sends facts, each an upsert, with the harness's own lines beside them as records; `seq` numbers arrivals; a turn's end follows every item of its own thread | proposed |
+| [ADR-0102](ADR-0102-one-design-for-phone-terminal-and-hub.md) | One design for the phone, the terminal and the hub, chosen by the owner in seven rounds: four themes, a colour for each meaning, one signature; `docs/design` describes it and tools measure its limits | proposed |
 
 Each record:
 

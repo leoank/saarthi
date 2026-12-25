@@ -1,6 +1,6 @@
 # ADR-0072: The prompt box holds its tools
 
-Status: accepted
+Status: accepted; amended by ADR-0102
 Date: 2026-11-20
 Amends: ADR-0069
 

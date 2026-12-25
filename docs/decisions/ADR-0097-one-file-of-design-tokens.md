@@ -1,6 +1,6 @@
 # ADR-0097: One file of design tokens
 
-Status: proposed
+Status: proposed; amended by ADR-0102
 Date: 2026-12-24
 Amends: ADR-0068
 
