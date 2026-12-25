@@ -84,14 +84,16 @@ impl Hub {
         let works = lives && (s.status() == SessionStatus::Busy || s.at_dialog || asked == Some(Asker::Agent));
         // What the machine's own login runs, or a session begun by hand, holds its account for as long as it lives.
         let moves = !lives || (s.launch() != Launch::Bare && !s.account.is_empty());
+        // One that was lost before the hub heard of it has nothing to go on with (`Hub::lost`).
+        let held = !s.harness_session.is_empty();
         let frees = || !leaves(s, "") || self.authz.allows(client, "AllowTools", Res::Node(&s.node_id), json!({}));
         let acts = [
             (Act::Read, yes("StreamSession")),
             (Act::Send, lives && yes("Prompt")),
             (Act::Interrupt, works && caps.interrupt && yes("Interrupt")),
             (Act::Kill, lives && yes("Kill")),
-            (Act::Resume, !lives && caps.resume && allows("Resume", account_context(&s.account))),
-            (Act::Fork, caps.fork && allows("Resume", account_context(&s.account))),
+            (Act::Resume, !lives && held && caps.resume && allows("Resume", account_context(&s.account))),
+            (Act::Fork, held && caps.fork && allows("Resume", account_context(&s.account))),
             (Act::SetModel, lives && caps.models && yes("SetModel")),
             (Act::SetMode, lives && !caps.modes.is_empty() && yes("SetPermissionMode") && frees()),
             (Act::SetAccount, moves && allows("SwitchAccount", account_context(&s.account))),

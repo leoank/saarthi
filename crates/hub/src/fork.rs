@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use saarthi_harness::Harness;
 use saarthi_proto::control::v1::{ForkRequest, Lineage};
-use saarthi_proto::control::v2::Cursor;
+use saarthi_proto::control::v2::{Cursor, Failure, Unsupported, failure::Why};
 use saarthi_proto::event::v1::{Session, SessionStatus};
 use saarthi_proto::event::v2::{Event, RecordKind, Role, fact::Body};
 use saarthi_proto::node::v2::{self as node, CommandResult, ReadMemory, Standing, command};
@@ -483,7 +483,9 @@ impl Hub {
         let point = match point {
             Ok(point) => point,
             Err(why) => {
-                let result = CommandResult { error: why.into(), ..Default::default() };
+                let fork = Why::Unsupported(Unsupported { what: "fork".into() });
+                let failure = Some(Failure { why: Some(fork) });
+                let result = CommandResult { error: why.into(), failure, ..Default::default() };
                 return Ok(Begun { id, cursor: Cursor::default(), result });
             }
         };

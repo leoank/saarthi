@@ -181,6 +181,10 @@ impl Hub {
         let Some(session) = self.db.session(node, id).await.map_err(internal)? else {
             return Err(Status::not_found("no such session on this node"));
         };
+        if session.harness_session.is_empty() {
+            let resume = Why::Unsupported(Unsupported { what: "resume".into() });
+            return Err(fail("the session was lost with its machine's daemon: there is nothing to go on with", resume));
+        }
         // Asked again, it may run by now for having been asked.
         if session.ended_ms.is_none() && !by.again {
             let is = if session.status() == SessionStatus::Busy { State::Busy } else { State::Idle };

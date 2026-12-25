@@ -3,6 +3,7 @@
 
 mod common;
 
+use std::future::IntoFuture;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -176,6 +177,12 @@ async fn a_start_that_was_lost_with_its_node_is_a_session_that_is_over() {
     assert_eq!(within(s.wait()).await.unwrap().end, Reason::Ended);
     let is = s.get().await.unwrap();
     assert_eq!((is.state(), is.launched_by.as_str()), (State::Ended, "client:test-client"));
+    // Nothing of it is left to go on with: that is said at once, and is not offered.
+    assert!(!is.can().any(|a| matches!(a, v2::Act::Resume | v2::Act::Fork)));
+    let e = within(s.resume().prompt("more").into_future()).await.unwrap_err();
+    assert!(matches!(&e, Failure::Unsupported { what, .. } if what == "resume"), "{e:?}");
+    let e = within(s.fork().prompt("more").into_future()).await.map(|_| ()).unwrap_err();
+    assert!(matches!(&e, Failure::Unsupported { what, .. } if what == "fork"), "{e:?}");
     assert_eq!((is.cwd.as_str(), is.account.as_str()), (fleet.dir.join("work/app").to_str().unwrap(), "work"));
     assert_eq!(fleet.log().matches("started ").count(), 1);
     fleet.stop().await;
