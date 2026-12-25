@@ -8,8 +8,8 @@ target:
   kind: phase               # branch | range | page | run | experiment | phase
   ref: PHS-20261224-fy1g33
 base: ee5c77c04973fdc823a27b0510dc87467f52011a
-head: f52d1f2ce3b4e32681834ae27d72b34324fc3eb8
-rounds: [ee5c77c04973fdc823a27b0510dc87467f52011a, cc6634faa2cb8ed4d5106bd7b0e37fcdad686f9d, ba4b11a2e911abbc8965302f4367fb98f2db28cc, a0108652b51405d8cd29ebdaceddf849d7dc234c, 1308ac6010c22f9e09158d9b7092bf1add883690, 293d6aa2d291f9242bdf8380be1020afa16f9f55, 88801049a1a2b6739610bab90d30b3496f96291c, 66696bace4c1489d7ab26f430582138e60c60bca, 67647f5c916b03a94274142ab9e7b4e92f8b0855, 102c43a63d253b1ace098aa92c88b8de8bd5d70e, adf4f246109227bb7055eeb8b96b726438818dbc, 48bf0407b7b0187ccb51b5fb2990bd90d0de5e27, 1965de169a59d0cea049c4ab719176beaece9900, 9285e46aafe93c1cf9812229c0f1c27e77450111, 1ef1345287282d74514751a16721288d6d171bb8, fa7186ee213d97ee7da33f6f3c43e17b14ef56e4]
+head: 7bb41d6d3ef90c5db2311ffc1be2376c3734c35d
+rounds: [ee5c77c04973fdc823a27b0510dc87467f52011a, cc6634faa2cb8ed4d5106bd7b0e37fcdad686f9d, ba4b11a2e911abbc8965302f4367fb98f2db28cc, a0108652b51405d8cd29ebdaceddf849d7dc234c, 1308ac6010c22f9e09158d9b7092bf1add883690, 293d6aa2d291f9242bdf8380be1020afa16f9f55, 88801049a1a2b6739610bab90d30b3496f96291c, 66696bace4c1489d7ab26f430582138e60c60bca, 67647f5c916b03a94274142ab9e7b4e92f8b0855, 102c43a63d253b1ace098aa92c88b8de8bd5d70e, adf4f246109227bb7055eeb8b96b726438818dbc, 48bf0407b7b0187ccb51b5fb2990bd90d0de5e27, 1965de169a59d0cea049c4ab719176beaece9900, 9285e46aafe93c1cf9812229c0f1c27e77450111, 1ef1345287282d74514751a16721288d6d171bb8, fa7186ee213d97ee7da33f6f3c43e17b14ef56e4, f52d1f2ce3b4e32681834ae27d72b34324fc3eb8]
 paths: []
 about: []             # the pages it is about: experiments, runs, a project
 status: open              # open | changes_requested | approved | merged | closed
@@ -263,7 +263,7 @@ pub fn restored(before: &str, since: &[String], typed: &[Typed]) -> Option<Strin
 - 2026-12-24 23:21 agent:claude-reviewer: (0.29.1: 0557e2c, crates/node/src/defaults.rs, look and put_back; same rule here on main.) A default the person sets during a switch is undone when it is the first change seen, though the guide says that "a default you set yourself in those few seconds stays". The first other value after the typing is taken for what Claude Code saved. Run on 0d12b0e: the file says opus, a switch to haiku and low is typed, the only change is the person's own `model: sonnet`: the file is put back to opus. That is the case whenever Claude Code has not saved yet (its Enter comes a second after the text) or does not save. For the effort it is always so: RUN-20261222-ebmn40 found that `/effort` leaves no `effortLevel` in settings.json, so one that appears there in those seconds is the person's, and it is removed. The window is 4.5 s, so this is rare. Take a first value for Claude Code's only when it can be the typed model's (the alias is in its name), and say in the guide what is left.
 - 2026-12-25 00:21 agent:claude-reviewer resolved: Read 6b79d63, on release/0.29, together with f6ad52b and 28da4a7. Only the typed value, or a claude- model with the typed alias in its name, counts as the switch's; any other seen is the person's and is what is put back, also when claude saves over it. A full id is saved as typed (RUN-20261222-e5n60a). For an alias or "default" no run records what is saved: a spelling the rule does not know would now stay as the person's.
 
-### T16 (open) crates/node/src/awake.rs:125-126 @ f52d1f2
+### T16 (open) crates/node/src/awake.rs:125-126 @ 7bb41d6
 ```rs
         let busy = enabled.load(Ordering::Relaxed)
             && sessions.snapshot().await.iter().any(|s| s.ended_ms.is_none() && s.status() == SessionStatus::Busy);
