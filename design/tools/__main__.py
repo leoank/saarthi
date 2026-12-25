@@ -12,10 +12,11 @@ STEPS = {
     "calm": "the chroma of the ground and of the page, on the three nights, or of the pictures named",
     "views": "the four states in grey and as two kinds of colour-blind eyes see them",
     "tui": "the terminal's screens as files, and as kitty draws them",
+    "paths": "every drawn shape's path, for the app, the web and icon files, in design/out/shapes.json",
     "pictures": "the pictures of docs/design",
     "gallery": "the page of round 7, with what the steps before it found",
     "check": "derive, align, contrast and calm",
-    "all": "everything but the pictures: check, views, tui, gallery",
+    "all": "check, views, tui, paths and gallery",
 }
 
 
@@ -43,7 +44,7 @@ def main():
     parser.add_argument("--write", action="store_true", help="for derive: write the colours into design/tokens.json")
     args = parser.parse_args()
     check = ("derive", "align", "contrast", "calm")
-    steps = {"check": check, "all": (*check, "views", "tui", "gallery")}.get(args.step, (args.step,))
+    steps = {"check": check, "all": (*check, "views", "tui", "paths", "gallery")}.get(args.step, (args.step,))
     failed = [name for name in steps if step(name, args)]
     if failed:
         print(f"failed: {', '.join(failed)}")

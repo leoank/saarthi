@@ -1,8 +1,8 @@
 """How the four themes in design/tokens.json were found: a ground, then every other colour from a hue, a chroma and
 a contrast ratio against that ground. So ornament is quiet by number and the three texts are three clear steps.
 
-    python design/tools derive            # what this recipe gives, and where the tokens differ from it
-    python design/tools derive --write    # put it into design/tokens.json; then `cargo xtask tokens`
+    nix run .#design -- derive            # what this recipe gives, and where the tokens differ from it
+    nix run .#design -- derive --write    # put it into design/tokens.json; then `cargo xtask tokens`
 
 A new theme is a new call of `night` with its ground, its shade and its seven leaves."""
 
