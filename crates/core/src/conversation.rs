@@ -5,6 +5,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use saarthi_proto::event::v2::{self, Ended, Event, Reason, Spent, State, fact::Body};
+use saarthi_proto::prices::cost;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -163,7 +164,7 @@ impl Item {
     }
 }
 
-/// Token totals for one model over a session, subagents included, with a cost estimate from [`price`].
+/// Token totals for one model over a session, subagents included, with a cost estimate from [`cost`].
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, uniffi::Record)]
 pub struct ModelTotals {
     pub model: String,
@@ -174,21 +175,6 @@ pub struct ModelTotals {
     pub cache_write_tokens: u64,
     /// An estimate from a price table by model family; 0 for an unknown model.
     pub cost_usd: f64,
-}
-
-/// Dollars per million tokens: input, output, cache read, cache write. By family, since
-/// model ids carry dates; kept here until the hub carries a table of its own (ADR-0030).
-fn price(model: &str) -> Option<[f64; 4]> {
-    let m = model.to_ascii_lowercase();
-    if m.contains("haiku") {
-        Some([1.0, 5.0, 0.1, 1.25])
-    } else if m.contains("sonnet") {
-        Some([3.0, 15.0, 0.3, 3.75])
-    } else if m.contains("opus") || m.contains("fable") || m.contains("mythos") {
-        Some([15.0, 75.0, 1.5, 18.75])
-    } else {
-        None
-    }
 }
 
 impl From<Spent> for ModelTotals {
@@ -208,13 +194,8 @@ impl From<Spent> for ModelTotals {
 
 impl ModelTotals {
     fn priced(mut self) -> Self {
-        self.cost_usd = price(&self.model).map_or(0.0, |[i, o, r, w]| {
-            (self.input_tokens as f64 * i
-                + self.output_tokens as f64 * o
-                + self.cache_read_tokens as f64 * r
-                + self.cache_write_tokens as f64 * w)
-                / 1e6
-        });
+        let tokens = [self.input_tokens, self.output_tokens, self.cache_read_tokens, self.cache_write_tokens];
+        self.cost_usd = cost(&self.model, tokens);
         self
     }
 

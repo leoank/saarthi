@@ -7,6 +7,7 @@ pub use prost;
 
 pub mod asked;
 pub mod failure;
+pub mod prices;
 
 /// The most bytes a message between a node, the hub and a client holds, where a line of a session's is one: a
 /// picture or a document is in its line whole. A node leaves out what is larger, or its link would break at
