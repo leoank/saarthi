@@ -47,7 +47,8 @@ for a real deployment and the Android app.
 | `crates/core` | The client core in Rust, exposed to Kotlin through UniFFI |
 | `android/` | The Compose app |
 | `docs/guide/` | The user guide (mdBook) |
-| `docs/architecture.md`, `docs/decisions/` | The design and one record per decision |
+| `docs/architecture.md`, `docs/decisions/` | How it is built, and one record per decision |
+| `design/`, `docs/design/` | How it looks: the tokens, the tools that draw and check the screens, and the page that describes them |
 | `notes/` | The project's [yajna](https://github.com/leoank/yajna) lab notebook: experiments, runs, progress |
 
 ## Development
@@ -57,6 +58,7 @@ $ nix develop                         # Rust toolchain and protoc
 $ cargo test --workspace
 $ cargo xtask bump 0.29.0             # the version of the hub, the node and the app
 $ cargo xtask tokens                  # after editing design/tokens.json
+$ nix run .#design -- check           # the design's screens: guides, contrast, calm
 $ nix flake check                     # format, clippy, the tests, the guide; CI runs it on Linux and macOS
 $ nix build .#docs                    # the guide, into result/
 $ nix develop .#android               # Android SDK, NDK, Gradle (several GB)
