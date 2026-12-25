@@ -53,7 +53,7 @@ pub struct Spawner {
     contained: Contained,
     sessions: Arc<Sessions>,
     /// Running spawned sessions by id.
-    procs: Mutex<HashMap<String, Process>>,
+    procs: Mutex<HashMap<String, Running>>,
     /// The token name each running session under one of the hub's tokens sends its API
     /// requests under, by id, which a switch changes (ADR-0086).
     accounts: Mutex<HashMap<String, crate::claude_api::AccountName>>,
@@ -72,6 +72,13 @@ pub struct Spawner {
 
 /// What a request to a session came to, or why it was refused.
 type Replied = Result<Answer, String>;
+
+struct Running {
+    ends: Process,
+    /// Starts the grace period of a kill, whatever the writer is at: one whose line the process does
+    /// not read never comes to the end of the input.
+    kill: oneshot::Sender<()>,
+}
 
 /// A session's two ends.
 #[derive(Clone)]
@@ -286,7 +293,8 @@ impl Spawner {
         let control = tx.downgrade();
         let process = Process { input: tx, driver: Arc::new(std::sync::Mutex::new(driver)) };
         let driver = process.driver.clone();
-        self.procs.lock().await.insert(id.to_string(), process);
+        let (kill, killed) = oneshot::channel::<()>();
+        self.procs.lock().await.insert(id.to_string(), Running { ends: process, kill });
         if let Some(account) = child.account() {
             self.accounts.lock().await.insert(id.to_string(), account);
         }
@@ -344,17 +352,17 @@ impl Spawner {
                 }
             };
             let killer = async {
-                if closed.await.is_ok() {
-                    tokio::time::sleep(KILL_GRACE).await;
-                    true
-                } else {
-                    false
+                tokio::select! {
+                    Ok(()) = closed => {}
+                    Ok(()) = killed => {}
+                    else => std::future::pending().await,
                 }
+                tokio::time::sleep(KILL_GRACE).await;
             };
             tokio::select! {
                 _ = reader => {}
-                true = killer => {
-                    tracing::info!(session = %sid, "the session outlived its closed input; killing it");
+                _ = killer => {
+                    tracing::info!(session = %sid, "the session outlived its closed input or its kill; killing it");
                     child.kill(pid);
                 }
             }
@@ -436,7 +444,7 @@ impl Spawner {
     /// Says `control` to a session, in its harness's words; the name its reply will have, if any.
     async fn say(&self, id: &str, control: Control<'_>) -> Result<Option<String>, String> {
         let gone = || "the spawned session is not running".to_string();
-        let process = self.procs.lock().await.get(id).cloned().ok_or_else(gone)?;
+        let process = self.procs.lock().await.get(id).map(|p| p.ends.clone()).ok_or_else(gone)?;
         let sent = process.driver.lock().unwrap().encode(control)?;
         for line in sent.lines {
             send(&process.input, line).await?;
@@ -483,7 +491,7 @@ impl Spawner {
     /// Asks something of a session and waits for its reply, or why the session refused it.
     async fn ask(&self, id: &str, control: Control<'_>) -> Result<Answer, String> {
         let gone = || "the spawned session is not running".to_string();
-        let process = self.procs.lock().await.get(id).cloned().ok_or_else(gone)?;
+        let process = self.procs.lock().await.get(id).map(|p| p.ends.clone()).ok_or_else(gone)?;
         let sent = process.driver.lock().unwrap().encode(control)?;
         let Some(name) = sent.reply else { return Err("the session gives no answer to that".into()) };
         let (tx, rx) = oneshot::channel();
@@ -555,13 +563,32 @@ impl Spawner {
 
     /// Interrupts the running turn and closes the session's input, which ends it; the
     /// process is killed if it lingers. Without the interrupt, claude finishes the turn
-    /// before it reads the end of its input.
+    /// before it reads the end of its input. Returns once it has ended.
     pub async fn kill(&self, id: &str) -> Result<(), String> {
+        // One already killed is waited for all the same.
+        if !self.end(id).await && !self.sessions.is_live(id).await {
+            return Err("the spawned session is not running".into());
+        }
+        let ended = async {
+            while self.sessions.is_live(id).await {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        };
+        let ended = tokio::time::timeout(KILL_GRACE + Duration::from_secs(2), ended).await;
+        ended.map_err(|_| "the session was killed and its process is still there".into())
+    }
+
+    /// Starts the end of a session; whether it was running.
+    async fn end(&self, id: &str) -> bool {
+        let Some(running) = self.procs.lock().await.remove(id) else { return false };
         let killed = Mark::Soon { reason: Reason::Killed, reply: None };
         self.sessions.tell(id, vec![Body::Mark(killed)], Read::Later).await;
-        let sent = self.say(id, Control::Interrupt).await;
-        self.procs.lock().await.remove(id);
-        sent.map(|_| ())
+        let interrupt = running.ends.driver.lock().unwrap().encode(Control::Interrupt);
+        for line in interrupt.map(|sent| sent.lines).unwrap_or_default() {
+            let _ = running.ends.input.try_send(line);
+        }
+        let _ = running.kill.send(());
+        true
     }
 
     /// Ends every session this node started, as [`Self::kill`] does each, and waits until
@@ -569,7 +596,7 @@ impl Spawner {
     pub async fn end_all(&self) {
         let ids: Vec<String> = self.procs.lock().await.keys().cloned().collect();
         for id in &ids {
-            let _ = self.kill(id).await;
+            self.end(id).await;
         }
         let deadline = tokio::time::Instant::now() + KILL_GRACE + Duration::from_secs(2);
         while tokio::time::Instant::now() < deadline {
@@ -1096,5 +1123,55 @@ echo closed >> LOG
         f.spawner.resume("", &id, &last_s, "go on", "", None, "", "").await.unwrap();
         assert_eq!(f.sessions.snapshot().await[0].cwd, last_s);
         f.spawner.kill(&id).await.unwrap();
+    }
+
+    /// A process that no longer reads its input, with a prompt on its way to it that the pipe does not
+    /// hold, is killed, and the kill says so once it is gone.
+    #[tokio::test]
+    async fn a_session_that_reads_nothing_is_killed() {
+        use saarthi_proto::event::v2::{self, fact};
+        use saarthi_proto::node::v2::node_message::Body as Said;
+        use std::os::unix::fs::PermissionsExt;
+        let mut f = fixture();
+        let deaf = f._dir.path().join("deaf");
+        std::fs::write(&deaf, "#!/bin/sh\nexec sleep 60\n").unwrap();
+        std::fs::set_permissions(&deaf, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let spawner = Spawner::new(
+            deaf.to_string_lossy().into_owned(),
+            PathBuf::from("/bin/sh"),
+            std::slice::from_ref(&f.root),
+            None,
+            Contained::default(),
+            f.sessions.clone(),
+            None,
+        );
+        let id = uuid::Uuid::new_v4().to_string();
+        let cwd = f.root.join("repo").to_string_lossy().into_owned();
+        spawner.spawn("", &id, &cwd, &"x".repeat(200 << 10), "", false, "", "", None).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let pid = f.sessions.pid(&id).await.unwrap() as i32;
+        // Its turn, as the prompt's hook would say.
+        let hook = json!({"session_id": id, "hook_event_name": "UserPromptSubmit", "cwd": cwd, "prompt": "x",
+            "prompt_id": "p1"});
+        f.sessions.apply_hook(&hook).await;
+        let (first, second) = tokio::join!(spawner.kill(&id), async {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            spawner.kill(&id).await
+        });
+        assert_eq!((first, second), (Ok(()), Ok(())), "a second one waits for the same end");
+        assert_ne!(unsafe { libc::kill(pid, 0) }, 0, "the process lives");
+        assert!(!f.sessions.is_live(&id).await);
+        assert!(spawner.kill(&id).await.unwrap_err().contains("not running"));
+        // The kills, the interrupt they say and the process's end are one end of its turn.
+        let mut turns = Vec::new();
+        while let Ok(Some(said)) = tokio::time::timeout(Duration::from_secs(3), f.rx.recv()).await {
+            let Some(Said::Event(e)) = said.body else { continue };
+            for fact in e.event.unwrap_or_default().facts {
+                if let Some(fact::Body::Turn(t)) = fact.body {
+                    turns.extend(t.ended.map(|e| (t.id, e.reason())));
+                }
+            }
+        }
+        assert_eq!(turns, [("p1".to_string(), v2::Reason::Killed)]);
     }
 }
