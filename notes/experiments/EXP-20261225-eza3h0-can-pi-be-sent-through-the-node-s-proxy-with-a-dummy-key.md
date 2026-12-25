@@ -4,13 +4,14 @@ type: experiment
 schema_version: 1
 title: Can Pi be sent through the node's proxy with a dummy key
 asks: "can Pi's requests go through a proxy of the node's with a dummy key, by loopback or a unix socket, on the host and in seatbelt?"
-found: null               # what came of it, written when it is concluded
+found: "yes (draft): over loopback on the host by a setting, and over a unix socket everywhere by an extension of 20 lines, so a sandboxed Pi works today; the person's own login goes before the dummy unless the extension writes the header; the relay must know two headers"
 project: PRJ-0001
-status: planned           # planned | active | paused | concluded | abandoned
-outcome: null             # null | positive | negative | inconclusive | infra
+status: concluded           # planned | active | paused | concluded | abandoned
+outcome: positive             # null | positive | negative | inconclusive | infra
 influenced_by: [EXP-20261110-g5mh89, EXP-20261114-d82rcz, EXP-20261225-bey2yb]
 created: 2026-12-25
 author: agent:claude
+review: pending
 protocols: []
 materials: []
 tags: [harness]
@@ -49,8 +50,31 @@ The plan's: if only loopback works, Pi runs on the host only until phase F's pro
 If no route works, Pi's sessions hold a key from the node's environment, and the account model has to say so.
 
 ## Runs
-Listed from each run's `asks:` and `found:`; metric runs also land in
-results.tsv. Notes on the runs as a whole go here.
+One run, with the arms of the plan. Listed from its `asks:` and `found:`.
 
 ## Conclusion
-Written when status becomes `concluded`; an agent's draft waits for a human to approve it.
+*A draft, for the owner to approve.* From [[RUN-20261225-fcefnb]]. The proxy was made after the node's; the hub's
+relay was not in it, and the model was a stand-in that refuses the dummy.
+
+| | |
+|---|---|
+| P1 | Holds, for Anthropic's messages and OpenAI's responses, with all of the provider's models as they are. No request went elsewhere, with `PI_OFFLINE` or without. |
+| P2 | Holds: `x-api-key` for Anthropic, `Authorization: Bearer` for OpenAI, one header each. |
+| P3 | Holds: no setting, and **an extension that replaces `fetch` carries the requests over a unix socket**, streamed, with an abort going through. It rests on Pi's clients calling the global `fetch` for each request. |
+| P4 | Holds over loopback: refused by seatbelt. **By the unix socket the same session works, with the network open and with none.** |
+| P5 | Holds, not as it was meant: mxc names the port as the proxy for everything, and Pi then asks that port for a tunnel to itself. It works when those variables are taken out of its environment, or by the unix socket, which needs neither. `NO_PROXY` did not help. |
+| P6 | Holds: 403 without the secret. |
+| P7 | Holds: a 403 ends the turn with the relay's words; a 502 is tried three more times. |
+| P8 | Holds. An extension can keep the `request-id` beside the answer's own id, so ADR-0092's exact charge can be had. |
+
+**What this decides.** `Harness::api_env` keeps its unix socket: neither the plan's fallback (Pi on the host alone) nor the worst case (a key in the node's
+environment) is needed. The extension that has the gate has the route too.
+
+**Found besides.** A login of the person's own (`~/.pi/agent/auth.json`) is sent in the dummy's place, even when the extension gives the provider a key; `--api-key`
+wins, for the first provider alone. The proxy takes it out, as it does today, and nothing is spent on it, but the node has then been handed it. **An extension that writes the header itself
+(`before_provider_headers`) wins over both**, and the login never leaves Pi.
+
+### What is left to repeat with a key
+Whether a real provider takes what Pi sends once the credential is replaced, above all OpenAI's own (its sockets, which Pi uses for some models, would not go through
+`fetch`), and which of a real answer's headers tell of limits. `proxy.py` with the key in `REAL` and the provider's host for `up`, then `routes.py` as it is; or, once item 4 of the
+phase is built, a session under the account. Not tried either: Google's protocol through Pi, and the sandbox on Linux.

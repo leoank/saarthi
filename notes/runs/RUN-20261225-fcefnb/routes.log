@@ -1,0 +1,43 @@
+holds  P1 host, loopback, anthropic: a turn with a tool  the tools said: through
+        what the proxy was sent [{"path": "/SECRET/anthropic/v1/messages", "as_a_proxy": false, "had": {"x-api-key": "saarthi-proxied"}, "let": true}] what the model was [["/v1/messages?beta=true", ["x-api-key", "real-anthropic"], 200], ["/v1/messages?beta=true", ["x-api-key", "real-anthropic"], 200]]
+holds  P2 one header has the dummy, anthropic  {"x-api-key": "saarthi-proxied"}
+        the built-in models are still there 18
+holds  P1 host, loopback, openai: a turn with a tool  the tools said: through
+        what the proxy was sent [{"path": "/SECRET/openai/v1/responses", "as_a_proxy": false, "had": {"authorization": "Bearer saarthi-proxied"}, "let": true}] what the model was [["/v1/responses", ["authorization", "Bearer real-openai"], 200], ["/v1/responses", ["authorization", "Bearer real-openai"], 200]]
+holds  P2 one header has the dummy, openai  {"authorization": "Bearer saarthi-proxied"}
+        the built-in models are still there 39
+        asked for elsewhere, PI_OFFLINE set []
+        asked for elsewhere without it [] online
+holds  a session goes from one provider to the other  ["authorization", "Bearer real-openai"]
+        the relay says 403 OpenAI API error (403): {"type":"saarthi","message":"saarthi: the hub has no account named work"} requests 1 []
+holds  P7 403 ends the turn at once
+        the relay says 502 OpenAI API error (502): {"type":"saarthi","message":"saarthi: the hub did not relay the request: it is away"} requests 4 ["auto_retry_start", "auto_retry_start", "auto_retry_start", "auto_retry_end"]
+holds  P7 502 is tried again
+        an answer in the file {"role": "assistant", "content": [{"type": "text", "text": "by the other one", "textSignature": "{\"v\":1,\"id\":\"msg_6\"}"}], "api": "openai-responses", "provider": "openai", "model": "gpt-5.5", "stopReason": "stop", "timestamp": 1798208308259, "responseId": "resp_6", "rawStopReason": "completed", "durationMs": 23, "thinkingLevel": "medium"}
+holds  P8 the request's id is not in the records, the answer's own is
+        what the extension kept [{"request": "req_7", "message": "msg_7"}, {"request": "req_8", "message": "msg_8"}] in the stream [{"request": "req_7", "message": "msg_7"}, {"request": "req_8", "message": "msg_8"}]
+holds  an extension can keep it, by the answer's own id
+        the route by an extension, alone: answers routed routed too credentials that the proxy was sent ["the-persons-own", "Bearer the-persons-own"]
+holds  the route needs no file of the person's
+        what a tool sees of the secret, and of the person's own login [[false, "0\n{\"anthropic\": {\"type\": \"api_key\", \"key\": \"the-persons-own\"}, \"openai\": {\"type\": "]]
+        the route by an extension, with a key: answers routed routed too credentials that the proxy was sent ["the-persons-own", "Bearer the-persons-own"]
+        the route by an extension, with --api-key: answers routed routed too credentials that the proxy was sent ["saarthi-proxied", "Bearer the-persons-own"]
+        the route by an extension, dropping: answers routed routed too credentials that the proxy was sent ["saarthi-proxied", "Bearer saarthi-proxied"]
+holds  an extension can keep the person's own login from leaving Pi  ["saarthi-proxied", "Bearer saarthi-proxied"]
+holds  P3 host, unix socket by an extension, anthropic  the tools said: through
+holds  the answer streams through it  0.2s to the first piece, 3.1s to the end
+holds  an abort reaches the model through it
+holds  P3 host, unix socket by an extension, openai  the tools said: through
+        open egress, loopback closed, over loopback ["", "Connection error.: connect EPERM 127.0.0.1:62877 - Local (0.0.0.0:0)", "box: pid 5506\n"]
+holds  P4 in today's sandbox the loopback proxy is out of reach
+holds  in today's sandbox, by a unix socket and the extension  ["the tools said: through", null, "box: pid 5555\n"]
+holds  with no network at all, by a unix socket and the extension  ["the tools said: through", null, "box: pid 5579\n"]
+        egress denied but for the proxy's port ["", "Connection error.: Proxy response (403) !== 200 when HTTP Tunneling (UND_ERR_ABORTED)", "box: pid 5605\n"] [{"connect": "127.0.0.1:62877"}, {"connect": "127.0.0.1:62877"}]
+holds  P5 with egress denied but for that one port, over loopback: Pi asks the port to tunnel to itself
+        the same with NO_PROXY ["", "Connection error.: Proxy response (403) !== 200 when HTTP Tunneling (UND_ERR_ABORTED)", "box: pid 5630\n"]
+holds  P5 and without the variables that mxc sets  ["the tools said: through", null, "box: pid 5669\n"]
+holds  P5 with an egress proxy of its own on the port, by the unix socket  ["the tools said: through", null, "box: pid 5714\n"]
+        another process of the Mac without the secret gets 403
+holds  P6 the path's secret keeps others out
+        the session itself reads its secret in models.json [[false, "1\n"]]
+===RESULT=== {"holds": 22, "of": 22, "failed": []}
