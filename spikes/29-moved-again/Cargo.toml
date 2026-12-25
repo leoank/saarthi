@@ -1,0 +1,21 @@
+[package]
+name = "moved-again"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# EXP-20261224-k2gsd2 once more, after the clients read facts (B11) and the threads of the review: what `was` and the old
+# hub say of the old database, against what the hub's store and the core of today say of the one its `migrate-v1` made.
+[dependencies]
+anyhow = "1.0.104"
+saarthi-core = { path = "../../crates/core" }
+saarthi-hub = { path = "../../crates/hub" }
+saarthi-proto = { path = "../../crates/proto" }
+serde_json = "1.0.154"
+sqlx = { version = "0.9.0", default-features = false, features = ["sqlite", "runtime-tokio", "migrate", "macros"] }
+tokio = { version = "1.53.3", features = ["macros", "rt-multi-thread", "sync", "time"] }
+
+[profile.release]
+debug = false
+
+[workspace]
