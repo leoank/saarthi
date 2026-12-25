@@ -168,6 +168,31 @@ December 2026.
 - **To mend:** the edge between the conversation and the *working* pane. "Very clear" stood among
   complaints; asked, the owner confirmed that it is **not** clear.
 
+## On the phone: the second look
+
+[A page](../../design/tools/steps.py) of screens that scroll, shown before the second build: three answers for a
+session's left side, three for the steps of a long task, two for the edge over *working*, two for the
+line of a new session.
+
+- **The owner:** *"Use you pick for the left side margin. For steps of task, use your pick with the sheets
+  as well and go with your unfolded suggestion with the option to hide the step sheet. for the edge over
+  working, I like the today's version, I think if we make the edge line also fold aroud the corners and
+  extend a bit vertical, then it will create enough contrast. And with the step sheet dialog above it
+  we'll also have enough contrast. I think the problem was when "the latest" dialog shows up, that kills
+  all the contrast. And now for the new session button, I like the sheet's own border approach. we might
+  want to decorate "agents" section there a bit more, right now with only the read leaf below it is too
+  subtle."* And of the page with the undrawn screens: *"I'll give the feedback for next set of screens
+  after this."*
+- **Chosen:** text at the margin, on every page; the steps folded between what Claude said, with the sheet
+  that sifts them and goes from failure to failure; unfolded, the steps in a pane of their own that can be
+  hidden; the sheet's own border over a new session.
+- **Turned down:** the lit lip and the surface of its own under a conversation. The pane keeps the
+  conversation's ground, and its line folds round both corners and runs down a little at the sides.
+- **Learned:** the edge was weak because a strip, *the latest*, stood between the talk and the line. We had
+  made the line louder; the owner saw what stood in front of it.
+- **Asked for:** the chosen tab needs more than its leaf.
+- **Not decided:** history, notebooks, statistics, settings, a shell.
+
 ## Rejected, and why
 
 | Idea | Round | Why it went |
@@ -192,6 +217,7 @@ December 2026.
 | The prompt in a box with a row of tools | today, 1 to 5 | Looked laid over the design |
 | Hindi words from the chariot (reins, chariots, fruit) | 6 | The owner wrote plain working words instead |
 | शंख, conch, for *shells*; तप for *effort*; निषेध for *refusals* | 6 | A joke; a religious note; a word from a signboard |
+| A conversation's pane on a surface of its own under a lit edge | second look | The edge had been killed by the strip in front of it; without the strip the quiet line is enough |
 | A seal's strokes that looked like letters or numerals, a leaf like a heart or a map pin, a stroke like a trident, a wash like blood | 2 to 4 | Taken out by us before the owner saw them: they said something nobody meant |
 
 Never to be used, whatever the round: anything near a swastika (some Indus seals carry one),
