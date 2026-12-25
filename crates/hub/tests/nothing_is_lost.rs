@@ -162,6 +162,9 @@ async fn stored(db: &Db) -> BTreeMap<String, Vec<String>> {
     out
 }
 
+/// What it does not see: anything of an event but its line's id and place, so no turn, hook, count or title; a
+/// kill in the middle of a write, or a machine that loses its power; a transcript that is rewritten, a session
+/// that is deleted, a node that loses its state; and what happens after the first moment at which all is there.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_hub_has_every_line_in_the_end_whatever_was_killed() {
     let from_env = |name: &str| std::env::var(name).ok().and_then(|v| v.parse::<u64>().ok());
