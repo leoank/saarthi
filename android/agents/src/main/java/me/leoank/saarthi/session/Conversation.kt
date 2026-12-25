@@ -88,8 +88,8 @@ internal fun Conversation(
     beside: ((ULong) -> Unit)? = null,
     /** Whether the line over a turn stays at the head while the turn is read, or scrolls with it. */
     stays: Boolean = true,
-    /** Shows a turn's steps, by its start and its prompt. */
-    steps: (ULong, String) -> Unit,
+    /** Shows a turn's steps, by its start and its prompt; null while they stand beside. */
+    steps: ((ULong, String) -> Unit)?,
 ) {
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -133,6 +133,8 @@ internal fun Conversation(
     LaunchedEffect(count, version, room) {
         if (count > 0 && stick && !dragged && !searching) list.scrollToItem(count - 1, Int.MAX_VALUE)
     }
+    // And when what is there grows, as a photo does once it is read.
+    LaunchedEffect(atBottom) { if (!atBottom && count > 0 && stick && !dragged && !searching) list.scrollToItem(count - 1, Int.MAX_VALUE) }
     // What is gone to stands under the line that keeps the last prompt at the head.
     val overHead = with(LocalDensity.current) { (TURN * grown).roundToPx() }
     // Search in the session: every entry whose text has the words, oldest first; the one
@@ -226,7 +228,7 @@ internal fun Conversation(
                 val prompt = prompts.firstOrNull { it.first == i + 1 }
                 // Its prompt is on it once that has left at the top, where the line stays.
                 val left by remember(i, stays) { derivedStateOf { stays && (list.firstVisibleItemIndex > i + 1 || list.firstVisibleItemIndex == i + 1 && list.firstVisibleItemScrollOffset > 0 && list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == i + 1 }?.let { it.offset + it.size < overHead + 8 } == true) } }
-                if (stays || row.steps!!.steps > 0u) TurnLine(row.steps!!, prompt?.second?.takeIf { left }, back = { stick = false; scope.launch { list.animateScrollToItem(i) } }) { steps(row.turnStart, prompt?.second.orEmpty()) }
+                if (stays || row.steps!!.steps > 1u) TurnLine(row.steps!!, part = i == 0 && prompt == null && v.olderMore, prompt?.second?.takeIf { left }, clockTime(row.item.timeMs), back = { stick = false; scope.launch { list.animateScrollToItem(i) } }, open = steps?.let { { it(row.turnStart, prompt?.second.orEmpty()) } })
             }
             val row: @Composable (Int) -> Unit = { i ->
                 val row = rows[i]
@@ -244,7 +246,8 @@ internal fun Conversation(
                     RowKind.SHOWN -> if (!(i == rows.size - 1 && (working || waiting.isNotEmpty()) && inPane(row))) Column {
                         // The first row's time is with its prompt, unless it was another day; a
                         // reply's stands under it.
-                        val time = row.captionMs?.let(::whenLabel)?.takeIf { ' ' in it || i > 0 && row.item.role == Role.USER }
+                        // Its turn's line may say it already.
+                        val time = row.captionMs?.let(::whenLabel)?.takeIf { ' ' in it || i > 1 && row.item.role == Role.USER && !(stays && remember(version) { v.view.countSteps(row.turnStart) }.steps < 2u) }
                         if (time != null) Lines { Line(Modifier.step(if (rows.getOrNull(i - 1)?.kind == RowKind.HEADER) 27.dp else 43.dp)) { Words(time, color = p.textDim) } }
                         // The match shown lies on `surface`; its words, and every other match's, are
                         // marked in the text.

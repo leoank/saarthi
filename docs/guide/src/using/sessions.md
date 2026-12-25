@@ -121,10 +121,15 @@ Tap a session to open it. The conversation reads loosely like the terminal:
   Claude Code wrote for itself to carry on with, tapped to read. It is not one of your prompts: it does not
   start a turn, count as your last prompt, title a session in History or turn up in search.
 
-Over the pane at the foot a line says how many **steps** the turn you are looking at took and how many
-failed. Tap it, or draw it up, for the steps in a list, one line each, with what Claude said between
+Opened, the steps hang from a line with a sign for what each did: a command, reading, an edit, a new file, a
+search, the web, an agent, a list of things to do, or another tool.
+
+Over each turn stands a line with how many **steps** it took and how many failed. It stays at the top while
+you read that turn, with your prompt on it once that has scrolled away: a tap on the prompt's words goes
+back to it, one on the rest shows the steps in a list, with what Claude said between
 them: *edits*, *failed* and *agents* sift them, and *failure before* and *next failure* go from one to the
-next and open it. On an unfolded phone a session has the whole width, the conversation at the left
+next and open it. (*To try: the steps' line scrolls*, in the settings under *agents*, leaves each line at its
+place in the conversation instead.) On an unfolded phone a session has the whole width, the conversation at the left
 and its steps at the right, and a stretch of steps you tap in the conversation is gone to there. *hide
 steps* gives the conversation the whole width, and *split* puts the session beside another
 place, as the other tabs have it; the app remembers both.
@@ -133,8 +138,8 @@ While Claude is on a turn, the pane at the foot says *working*, with the tokens 
 and how long since the prompt that began the turn (*3.4k tokens, 2m 14s*; opened in the middle of a
 turn, the time only), and under it a turning wheel with the call it is on. The crimson leaf in the
 upper border is your place in the conversation, from its beginning at the left to its end. The view
-follows new output while you are at the end; scroll up to read, and *latest* in the pane's first line brings
-you back. When your last prompt is off screen, it stands at the top, and a tap goes to it.
+follows new output while you are at the end; scroll up to read, and three arrows in the pane's first line take you to the prompt before, to the next one
+and back to the end.
 Long-press any text to select and copy it.
 
 Under a reply stand its time and *copy*, as *markdown* or as *text* (no `**`, ticks or

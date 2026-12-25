@@ -384,9 +384,27 @@ cells empty round a court. "Nobody is waiting for you."
 **A session.** The title and `repository:branch on machine`, the seal at the right. Then the
 conversation as a terminal has it: what you said behind a chevron, what Claude said without a sign,
 and **the steps between two things it said folded into one line**: "20 steps, 8 edits, 4 failed".
-Opened, a step is one line of 32: what it changed in `text`, what it ran in `text-soft`, what it only
-read in `text-dim`, and at the right what came of it; a failure has its reason under it. A step opens
-alone, its changed lines on `run-wash` and `bad-wash` from edge to edge with `+` and `−` at the margin. Times and *copy* are dim
+
+**Steps** are the same in the talk and in the sheet: a line of 1 px in `rule-strong` goes down the signs'
+line from the fold to the last step, and each step hangs from it by the sign of what it did, a break of 11
+at each side of the sign. From one step to the next are 38. A step is one line: what it changed in `text`,
+what it ran in `text-soft`, what it only read or searched in `text-dim`, sign and words alike, and at the
+right what came of it. What failed has its sign in `bad`, the word *failed* and its reason under it. A step
+opens alone: its changed lines on `run-wash` and `bad-wash`, or what it printed on `surface`, begin at 40
+and so hang from the line, which goes on past them to the next sign; 20 under them is where it ends. What a
+machine does has ten signs, by the core's kinds of tools: `shell`, `read`, `edit`, `write`, `find`, `web`,
+`agent`, `todo`, `question`, and `tool` for any other. On a page of 344 a step's line has 32 letters, where it had
+36 without a sign.
+
+**A turn's line** stands over each turn and belongs to the talk: 40 high on the talk's ground with a hairline
+under it, all the steps the turn took at the left and an arrow for their sheet. It stays at the head while
+its turn is read, and the next one's pushes it out. Once the prompt has left at the top its words are on
+the line, behind the chevron, with the number short beside them ("43 steps ×5"), and a tap on them goes back
+to it. A turn of one step or none has its time there. The only stretch of a turn says "the steps", as the
+line over it has their number. While a turn runs the number goes up and nothing moves. (For the owner to
+try in the hand, a switch in the settings lets the line scroll with the talk; one of the two will go.)
+
+Times and *copy* are dim
 under a reply.
 
 **When Claude asks**, प्रश्न hangs over the prompt with the niche: the question in semibold, the
@@ -399,13 +417,16 @@ you would type in a terminal.
 ![The prompt at rest, while typing, while an agent works](img/prompt.webp)
 
 - **Where the conversation ends**, the headline's rule folds round both corners, radius 12, and runs
-  down 40 at the sides, at 8 from the edge where the page's corners stand. The pane has the
-  conversation's own ground. The line is `text-dim`, 5.3 to 1 against it, where a rule has 1.5; what
-  scrolls stops 16 before it, into which the vowel signs reach. **Nothing stands between the two**:
-  a strip that said *the latest* did, and hid the edge. The way to the latest is in the headline
-  itself, in place of its note.
-- **The steps line** stands over it: the closed edge of the steps' sheet, 40 high on `surface` under a
-  `text-soft` line, with the ground seen again under it. It says the steps of the turn that is looked at.
+  down at 8 from the edge into the corners' tiles, which take its colour: edge, sides and lower border are
+  one frame. No leaves hang at a corner a side comes down to. Beside another pane the side that ends in the
+  middle of the border has a tile there. With the keyboard up the sides end at it. The pane has the
+  conversation's own ground. The line is `text-dim`, 5.3 to 1 against it, where a rule has 1.5, and
+  apricot all round where Claude waits for you; what scrolls stops 16 before it, into which the vowel signs
+  reach. **Nothing stands between the two**: a strip did, twice, and hid the edge.
+- **The ways through the talk** are in the headline, in place of its note, whenever the talk is not at its end:
+  to the prompt before, to the next, to the end, 40 apart, in `text`. The thumb is there. The first goes to
+  where the turn that is read begins and, touched again, to the one before.
+- **As a session is opened** its pane comes up from where the area over the tabs was, 260 ms.
 - **The steps' sheet**: the turn's prompt, words that sift, the list with what was said between steps on
   a dim line under a hairline, and at its foot the ways from failure to failure. Unfolded the same list is
   a pane at the right, which can be hidden.
@@ -621,7 +642,6 @@ the owner has seen it.
 - **Earlier sessions**, as the last line of the list; the page *more*.
 - **While something is on the prompt's line**, photo and voice move up to the headline's end. The
   drawing has *send* alone there, and then no photo could follow a word.
-- **Your last prompt** at the head of a conversation that has left it behind: a line on `ground`, no button.
 - **A prompt's time, edit and copy** come with a tap on it.
 - **On a phone whose status bar is higher than 32**, the upper border stands 8 under the bar, and
   the lower one 8 over the navigation bar's top. With the keyboard up there is no lower border.

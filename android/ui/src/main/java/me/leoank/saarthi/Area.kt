@@ -44,9 +44,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.layout
@@ -257,6 +259,18 @@ private fun Said(deed: Deed, far: Float) = AnimatedContent(
 fun On(machine: String) = Row {
     Seal(machine, 18.dp, Modifier.beside().alignByBaseline())
     if (!enlarged) Words(machine, Modifier.padding(start = 7.dp).widthIn(max = 110.dp).alignByBaseline(), color = paint.textDim)
+}
+
+/** The pane at a session's foot comes up from where the area over the tabs was, as a page is entered. */
+@Composable
+fun Modifier.rises(): Modifier {
+    val up = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { up.animateTo(1f, tween(PASS)) }
+    // What the area and the tabs under it took.
+    val from = with(LocalDensity.current) { ((RISING + 50.dp) * grown).toPx() }
+    // Behind the page's foot while it comes; at its top a word's vowel signs reach out of it.
+    return drawWithContent { clipRect(top = -LEDGE.toPx()) { this@drawWithContent.drawContent() } }
+        .graphicsLayer { translationY = (1 - up.value) * (size.height - from).coerceAtLeast(0f) }
 }
 
 /** How much of the sheet shows while it is closed, and how far down its border lies. */

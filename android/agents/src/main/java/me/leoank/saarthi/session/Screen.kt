@@ -135,7 +135,7 @@ fun SessionScreen(
                 Conversation(
                     model, v, s, Modifier, edit = { text = it },
                     reading = reading, beside = if (beside) ({ place.asked = it }) else null, stays = !model.lineScrolls,
-                    steps = { start, prompt -> if (wide) model.showStepsBeside(true) else sheet = start to prompt },
+                    steps = if (beside) null else ({ start, prompt -> if (wide) model.showStepsBeside(true) else sheet = start to prompt }),
                     find = find, findAt = findAt, found = { n -> findCount = n; if ((findAt ?: 0) >= n) findAt = null },
                 )
                 Notices(snackbar, Modifier.align(Alignment.TopCenter))
@@ -143,7 +143,7 @@ fun SessionScreen(
             // A question its transcript shows open that the hub no longer holds (phase items 26 and 27).
             val waiting = model.pendingFor(s)
             val open = remember(v.version, v.rows) { v.view.openQuestion() }
-            if (!ended) Column(Modifier.walls(edgeOf(waiting.isNotEmpty() || open != null))) {
+            if (!ended) CompositionLocalProvider(LocalGround provides WALLED) { Column(Modifier.rises().walls(edgeOf(waiting.isNotEmpty() || open != null))) {
                 // A single question waiting takes what is typed as its answer: an option's
                 // number, or the person's own words (phase PHS-20261117-f22kxe item 2).
                 val asked = waiting.singleOrNull()?.takeIf { typedAnswer(it, "1") != null }
@@ -188,7 +188,7 @@ fun SessionScreen(
                     },
                     stop = { confirmStop = true },
                 )
-            } else if (model.resumable(s)) Column(Modifier.walls(edgeOf(false))) {
+            } } else if (model.resumable(s)) Column(Modifier.walls(edgeOf(false))) {
                 // Sending resumes the session in place with the text as its next turn.
                 PromptBar(
                     text, { text = it },

@@ -104,7 +104,7 @@ internal fun StepLine(call: Item, result: Item?, cwd: String, open: Boolean, gap
             },
         ) { Words(found(if (kind == ToolKind.Other || kind == ToolKind.Agent) said(call, headline) else headline), color = ink, lines = if (open) MANY else 1) }
         if (failed) Line(Modifier.step(20.dp)) { Words(found(whyFailed(result!!)), color = p.bad, lines = if (open) MANY else 1) }
-        if (open) CompositionLocalProvider(LocalGround provides Guide.Text - 8.dp) { StepOpened(call, result, headline, files) }
+        if (open) CompositionLocalProvider(LocalGround provides (Guide.Text - 8.dp to 0.dp)) { StepOpened(call, result, headline, files) }
     }
 }
 
@@ -126,14 +126,15 @@ internal fun AskedLine(call: Item, result: Item?, gap: Dp) = Lines {
 
 /** The line over a turn, the talk's own (docs/design, *A session*): how many steps it took and how many
  *  failed, and a tap opens them. It stays at the head of the talk while its turn is read, and the next
- *  one's pushes it out. Once its prompt has left at the top the prompt's [words] are on it, and a tap on
+ *  one's pushes it out. A turn without steps to speak of has its [time] there, and one that began on an older page only [part] of its steps. Once its prompt has left at the top the prompt's [words] are on it, and a tap on
  *  those goes back to it. Always as high, so that nothing moves while a turn runs. */
 @Composable
-internal fun TurnLine(count: StepCount, words: String?, back: () -> Unit, open: () -> Unit) {
+internal fun TurnLine(count: StepCount, part: Boolean, words: String?, time: String, back: () -> Unit, open: (() -> Unit)?) {
     val p = paint
-    val some = count.steps > 0u
+    // A single step stands in the talk itself.
+    val some = count.steps > 1u
     Box(Modifier.background(p.ground).fillMaxWidth().height(TURN * grown)) {
-        Box(Modifier.matchParentSize().press("Show this turn's steps", enabled = some, onClick = open))
+        Box(Modifier.matchParentSize().press("Show this turn's steps", enabled = some && open != null) { open?.invoke() })
         Lines(hang = words != null) {
             Line(
                 Modifier.step(25.dp),
@@ -141,12 +142,13 @@ internal fun TurnLine(count: StepCount, words: String?, back: () -> Unit, open: 
                 end = if (!some) null else ({
                     Row {
                         if (words != null) Words(if (LocalNarrow.current) stepsShort(count) else stepsSaid(count), Modifier.alignByBaseline(), color = p.textSoft)
-                        Glyph("down", p.textSoft, Modifier.padding(start = 12.dp, end = Guide.Bearing).beside().alignByBaseline().rotate(180f))
+                        if (open != null) Glyph("down", p.textSoft, Modifier.padding(start = 12.dp, end = Guide.Bearing).beside().alignByBaseline().rotate(180f))
                     }
                 }),
             ) {
                 if (words != null) Words(words.replace('\n', ' '), Modifier.press("Go to this prompt", onClick = back), color = p.textDim)
-                else if (some) Words(stepsSaid(count), color = p.textSoft)
+                else if (some) Words(if (part) AnnotatedString("the last ") + stepsSaid(count) else stepsSaid(count), color = p.textSoft)
+                else Words(time, color = p.textDim)
             }
         }
         Hairline(Modifier.align(Alignment.BottomCenter))

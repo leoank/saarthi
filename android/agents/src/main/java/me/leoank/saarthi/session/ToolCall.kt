@@ -176,10 +176,10 @@ private fun DiffBlock(f: ChangedFile, named: Boolean) {
 private fun DiffLines(lines: List<Changed>, modifier: Modifier = Modifier) {
     val p = paint
     val wrap = LocalWrap.current.on
-    val from = LocalGround.current
+    val from = LocalGround.current.first
     fun wash(k: Char?) = when (k) { '+' -> p.runWash; '-' -> p.badWash; else -> Color.Transparent }
     if (wrap) {
-        Column(modifier) { for (l in lines) DiffLine(l, Modifier.wash(wash(l.kind), from)) }
+        Column(modifier) { for (l in lines) DiffLine(l, Modifier.wash(wash(l.kind))) }
         return
     }
     // Every line is as high as the next, so the washes are drawn once behind them all.
