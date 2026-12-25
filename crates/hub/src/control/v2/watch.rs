@@ -14,6 +14,7 @@ use tonic::{Request, Response, Status};
 use super::internal;
 use super::sessions::draft;
 use crate::authz::Res;
+use crate::control::requests::by_launcher;
 use crate::control::{Stream_, async_stream};
 use crate::db::{Asked, Asker, Filter as Kept, Known};
 use crate::live::{News, Seen};
@@ -56,6 +57,7 @@ struct Watcher {
     filter: Kept,
     /// The sessions it was told of, as it was told last.
     shown: HashMap<String, Session>,
+    nodes: HashSet<String>,
     to: Sender<Result<Update, Status>>,
     /// Told how far it has come.
     at: tokio::sync::watch::Sender<u64>,
@@ -66,8 +68,14 @@ impl Watcher {
         self.to.send(Ok(Update { body: Some(body) })).await.map_err(|_| None)
     }
 
-    async fn nodes(&self) -> Result<(), Over> {
-        for row in self.hub.nodes_for(&self.client).await? {
+    /// Every node the client may see. One that it might before has left.
+    async fn all_nodes(&mut self) -> Result<(), Over> {
+        let rows = self.hub.nodes_for(&self.client).await?;
+        let now: HashSet<String> = rows.iter().map(|n| n.id.clone()).collect();
+        for id in std::mem::replace(&mut self.nodes, now).difference(&self.nodes) {
+            self.say(Body::NodeLeft(id.clone())).await?;
+        }
+        for row in rows {
             self.say(Body::Node(self.hub.node_for(&self.client, row).await)).await?;
         }
         Ok(())
@@ -91,7 +99,15 @@ impl Watcher {
             self.filter.matches(&k.session) && self.hub.sees(&self.client, &k.session)
         };
         match seen.get().and_then(|s| s.first()).filter(of) {
-            Some((k, asked)) => self.session(k.clone(), *asked).await,
+            Some((k, asked)) => {
+                let new = !self.shown.contains_key(id);
+                self.session(k.clone(), *asked).await?;
+                // One that comes into the filter or into sight brings what is open on it.
+                match new {
+                    true => self.on_sessions(Some(id)).await,
+                    false => Ok(()),
+                }
+            }
             None => match self.shown.remove(id) {
                 Some(_) => self.say(Body::Left(id.into())).await,
                 None => Ok(()),
@@ -101,7 +117,7 @@ impl Watcher {
 
     /// Everything there is now. What was named before, and is no more, has left.
     async fn all(&mut self, begins_with: Option<bool>) -> Result<(), Over> {
-        self.nodes().await?;
+        self.all_nodes().await?;
         let first = Kept { ended: self.filter.ended.or(begins_with), ..self.filter.clone() };
         let (live, all);
         let now = if first.ended == Some(false) {
@@ -121,8 +137,21 @@ impl Watcher {
         for id in self.shown.keys().filter(|id| !told.contains(id)).cloned().collect::<Vec<_>>() {
             self.look(&id).await?;
         }
+        self.on_sessions(None).await
+    }
+
+    /// What is open and what is typed on the session of this id, or on all that the client was told of.
+    async fn on_sessions(&self, id: Option<&str>) -> Result<(), Over> {
         for (_, p) in self.hub.open_requests(&self.client).await? {
-            self.request(p).await?;
+            if id.is_none_or(|id| p.session_id == id) {
+                self.request(p).await?;
+            }
+        }
+        for d in self.hub.db.drafts(&self.hub.person(&self.client)).await.map_err(internal)? {
+            let told = self.shown.contains_key(&d.session_id) || d.session_id.is_empty();
+            if told && id.is_none_or(|id| d.session_id == id) {
+                self.say(Body::Draft(draft(d))).await?;
+            }
         }
         Ok(())
     }
@@ -141,6 +170,7 @@ impl Watcher {
                     if let Some(row) = row
                         && self.hub.authz.allows(&self.client, "ViewNode", Res::Node(&row.id), json!({}))
                     {
+                        self.nodes.insert(row.id.clone());
                         self.say(Body::Node(self.hub.node_for(&self.client, row).await)).await?;
                     }
                     Ok(())
@@ -154,7 +184,7 @@ impl Watcher {
                     let known = self.hub.db.request(&c.pending_id).await.map_err(internal)?;
                     let Some(Asked { session, closed: Some(closed), .. }) = known else { return Ok(()) };
                     if self.shown.contains_key(&session) {
-                        self.say(Body::Closed(closed)).await?;
+                        self.say(Body::Closed(by_launcher(closed))).await?;
                     }
                     self.look(&session).await
                 }
@@ -193,7 +223,8 @@ impl watch_server::Watch for Hub {
         let at = self.live.listen();
         let hub = self.clone();
         Ok(Response::new(async_stream(move |to| async move {
-            let mut watcher = Watcher { hub, client, filter, shown: HashMap::new(), to, at };
+            let (shown, nodes) = Default::default();
+            let mut watcher = Watcher { hub, client, filter, shown, nodes, to, at };
             let watch = async {
                 watcher.all(begins_with).await?;
                 watcher.say(Body::Ready(Ready {})).await?;

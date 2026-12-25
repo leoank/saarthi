@@ -542,7 +542,7 @@ async fn sessions_are_listed_by_a_filter_in_pages_and_labelled_together() {
     requests.resolve(decide()).await.unwrap();
     assert!(held.await.unwrap().contains("allow"));
     let e = requests.resolve(decide()).await.unwrap_err();
-    assert!(matches!(why(&e), Some(Why::Closed(c)) if c.by == "test-client" && c.decision == "allow"), "{e:?}");
+    assert!(matches!(why(&e), Some(Why::Closed(c)) if c.by == "client:test-client" && c.decision == "allow"), "{e:?}");
     m.hub.unwrap().stop();
 }
 
@@ -569,7 +569,7 @@ async fn a_prompts_own_turn_is_waited_for_and_events_go_on_from_where_a_client_i
     let one = c.start(req(m.asked("one"))).await.unwrap().into_inner();
     let id = one.session.clone();
     let wait = |after: &Option<Cursor>, timeout_s| {
-        req(WaitRequest { session: id.clone(), after: after.clone(), timeout_s, or_request: true })
+        req(WaitRequest { session: id.clone(), after: after.clone(), timeout_s: Some(timeout_s), or_request: true })
     };
     let reply = |w: &WaitResponse| match w.what.clone().expect("no end came") {
         wait_response::What::Turn(t) => t.ended.unwrap().reply,
@@ -579,7 +579,7 @@ async fn a_prompts_own_turn_is_waited_for_and_events_go_on_from_where_a_client_i
     assert_eq!(reply(&first), "did: one");
     // Without a cursor the latest prompt's, at once; after its end the time runs out, and can be waited on from.
     assert_eq!(reply(&c.wait(wait(&None, 20)).await.unwrap().into_inner()), "did: one");
-    let none = c.wait(wait(&first.cursor, 1)).await.unwrap().into_inner();
+    let none = c.wait(wait(&first.cursor, 0)).await.unwrap().into_inner();
     assert!(none.what.is_none() && none.cursor == first.cursor);
 
     // Right after a prompt it is that prompt's own turn, though nothing of it is recorded yet.
@@ -632,7 +632,7 @@ async fn a_prompts_own_turn_is_waited_for_and_events_go_on_from_where_a_client_i
     // Killed, its last turn and it are over: that ends a wait too.
     c.kill(req(KillRequest { session: id.clone() })).await.unwrap();
     held.abort();
-    let not = WaitRequest { session: id.clone(), after: last.cursor, timeout_s: 20, or_request: false };
+    let not = WaitRequest { session: id.clone(), after: last.cursor, timeout_s: Some(20), or_request: false };
     let end = c.wait(req(not)).await.unwrap().into_inner();
     let Some(wait_response::What::Turn(t)) = end.what else { panic!("{end:?}") };
     assert_eq!(t.ended.unwrap().reason(), Reason::Ended);
@@ -720,7 +720,7 @@ async fn a_watch_is_all_there_is_and_then_what_changes() {
     RequestsClient::new(channel(&m.addr).await).resolve(req(resolve)).await.unwrap();
     held.await.unwrap();
     let closed = told(&mut all, |t| if let Told::Closed(c) = t { Some(c) } else { None }).await;
-    assert_eq!((closed.id, closed.by.as_str(), closed.decision.as_str()), (asked.id, "test-client", "deny"));
+    assert_eq!((closed.id, closed.by.as_str(), closed.decision.as_str()), (asked.id, "client:test-client", "deny"));
 
     let draft = SetDraftRequest { session: one.clone(), text: "and th".into() };
     c.set_draft(req(draft)).await.unwrap();
@@ -740,6 +740,55 @@ async fn a_watch_is_all_there_is_and_then_what_changes() {
     assert_eq!(told(&mut all, left).await, two);
     forbid("no-sight", "ViewSession").await;
     assert_eq!(told(&mut all, left).await, one);
+    m.hub.unwrap().stop();
+}
+
+/// What is open on a session comes with it, however late that comes into the filter, and a machine that its client may
+/// not see any more is said to have left.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_watch_says_what_a_session_brings_and_which_machine_left() {
+    let m = Machine::start().await;
+    let mut c = m.sessions().await;
+    let id = c.start(req(m.asked("one"))).await.unwrap().into_inner().session;
+    until(&mut c, &id, |s| s.last_turn.is_some() && s.state() == State::Idle).await;
+    let mut watches = WatchClient::new(channel(&m.addr).await);
+    let filter = Some(Filter { labels: labels(&[("job", "1")]), ..Default::default() });
+    let mut of_job = watches.watch(req(WatchRequest { filter })).await.unwrap().into_inner();
+    told(&mut of_job, |t| matches!(t, Told::Ready(_)).then_some(())).await;
+    let question = saarthi_proto::event::v2::Question { text: "Go on?".into(), ..Default::default() };
+    let ask = AskRequest { session: id.clone(), questions: vec![question], timeout_s: Some(0), ..Default::default() };
+    let asked = c.ask(req(ask)).await.unwrap().into_inner().request;
+    let form = SetDraftRequest { text: "begin with".into(), ..Default::default() };
+    for draft in [SetDraftRequest { session: id.clone(), text: "and th".into() }, form] {
+        c.set_draft(req(draft)).await.unwrap();
+    }
+    let set = SetLabelsRequest { sessions: vec![id.clone()], set: labels(&[("job", "1")]), remove: vec![] };
+    c.set_labels(req(set)).await.unwrap();
+    let request = |t: Told| if let Told::Request(r) = t { Some(r.id) } else { None };
+    let draft = |t: Told| if let Told::Draft(d) = t { Some((d.session, d.text)) } else { None };
+    assert_eq!(told(&mut of_job, draft).await, (String::new(), "begin with".into()));
+    assert_eq!(told(&mut of_job, request).await, asked);
+    assert_eq!(told(&mut of_job, draft).await, (id.clone(), "and th".into()));
+
+    // To whoever begins, all of it is said before `ready`.
+    let mut anew = watches.watch(req(WatchRequest::default())).await.unwrap().into_inner();
+    let (mut requests, mut drafts) = (Vec::new(), Vec::new());
+    loop {
+        match anew.message().await.unwrap().unwrap().body.unwrap() {
+            Told::Request(r) => requests.push(r.id),
+            Told::Draft(d) => drafts.push(d.text),
+            Told::Ready(_) => break,
+            _ => {}
+        }
+    }
+    drafts.sort();
+    assert_eq!((requests, drafts), (vec![asked], vec!["and th".to_string(), "begin with".into()]));
+
+    let node = connected(&mut NodesClient::new(channel(&m.addr).await)).await.id;
+    let text = r#"forbid (principal, action == Saarthi::Action::"ViewNode", resource);"#;
+    let mut admin = AdminClient::new(channel(&m.addr).await);
+    admin.set_policy(req(SetPolicyRequest { id: "no-node".into(), text: text.into() })).await.unwrap();
+    assert_eq!(told(&mut anew, |t| if let Told::NodeLeft(id) = t { Some(id) } else { None }).await, node);
     m.hub.unwrap().stop();
 }
 
@@ -881,10 +930,16 @@ async fn an_app_asks_people_on_a_session_of_its_own() {
     };
     let ask = |request_id: &str, timeout_s, open_s| {
         let questions = vec![question.clone()];
-        req(AskRequest { request_id: request_id.into(), session: id.clone(), questions, timeout_s, open_s })
+        req(AskRequest {
+            request_id: request_id.into(),
+            session: id.clone(),
+            questions,
+            timeout_s: Some(timeout_s),
+            open_s,
+        })
     };
     // It is a request like any other, with who asked, and the agent hears nothing.
-    let put = c.ask(ask("lesson", 1, 0)).await.unwrap().into_inner();
+    let put = c.ask(ask("lesson", 0, 0)).await.unwrap().into_inner();
     assert!(put.answers.is_none());
     let open = requests.list(req(ListRequestsRequest::default())).await.unwrap().into_inner().requests;
     assert_eq!((open.len(), &open[0].id, open[0].asked_by.as_str()), (1, &put.request, "client:test-client"));
@@ -917,7 +972,7 @@ async fn an_app_asks_people_on_a_session_of_its_own() {
     // Answered, it is told as often as it is asked, and nobody answers it twice.
     assert_eq!(c.ask(ask("lesson", 20, 0)).await.unwrap().into_inner(), got);
     let e = requests.resolve(decide(&put.request, answers("Loops"))).await.unwrap_err();
-    assert!(matches!(why(&e), Some(Why::Closed(c)) if c.by == "test-client"), "{e:?}");
+    assert!(matches!(why(&e), Some(Why::Closed(c)) if c.by == "client:test-client"), "{e:?}");
     assert_eq!(until(&mut c, &id, |_| true).await.state(), State::Idle);
 
     // Withdrawn, over with its time and over with its session it is a failure that says which.
@@ -926,15 +981,15 @@ async fn an_app_asks_people_on_a_session_of_its_own() {
         _ => panic!("{e:?}"),
     };
     use saarthi_proto::event::v2::CloseReason;
-    let one = c.ask(ask("two", 1, 0)).await.unwrap().into_inner().request;
+    let one = c.ask(ask("two", 0, 0)).await.unwrap().into_inner().request;
     let withdraw = resolve_request::Decision::Withdraw(Withdraw {});
     requests.resolve(decide(&one, withdraw)).await.unwrap();
-    assert_eq!(closed(c.ask(ask("two", 1, 0)).await.unwrap_err()), (CloseReason::Resolved, "withdrawn".to_string()));
+    assert_eq!(closed(c.ask(ask("two", 0, 0)).await.unwrap_err()), (CloseReason::Resolved, "withdrawn".to_string()));
     assert_eq!(closed(c.ask(ask("three", 30, 1)).await.unwrap_err()).0, CloseReason::Timeout);
-    c.ask(ask("four", 1, 0)).await.unwrap();
+    c.ask(ask("four", 0, 0)).await.unwrap();
     c.kill(req(KillRequest { session: id.clone() })).await.unwrap();
     assert_eq!(closed(c.ask(ask("four", 30, 0)).await.unwrap_err()).0, CloseReason::SessionEnded);
-    let e = c.ask(ask("five", 1, 0)).await.unwrap_err();
+    let e = c.ask(ask("five", 0, 0)).await.unwrap_err();
     assert_eq!(why(&e), Some(Why::State(WrongState { is: State::Ended.into() })));
     // On a session begun at a machine nobody but its person asks.
     let hook = serde_json::json!({"session_id": "s1", "hook_event_name": "SessionStart", "cwd": "/w",
@@ -959,7 +1014,7 @@ async fn an_apps_question_is_pushed_in_its_name_and_only_so_many_are_open() {
         let options = vec![saarthi_proto::event::v2::Option { label: "Yes".into(), description: String::new() }];
         let question = saarthi_proto::event::v2::Question { text: "Go on?".into(), options, ..Default::default() };
         let questions = vec![question];
-        AskRequest { request_id: n.to_string(), session: id.clone(), questions, timeout_s: 1, open_s: 0 }
+        AskRequest { request_id: n.to_string(), session: id.clone(), questions, timeout_s: Some(0), open_s: 0 }
     };
     let mut asked = tokio::task::JoinSet::new();
     for n in 0..11 {
@@ -1006,12 +1061,12 @@ async fn a_question_that_two_answer_at_once_has_one_answer() {
             request_id: n.to_string(),
             session: id.clone(),
             questions: vec![question.clone()],
-            timeout_s: 1,
+            timeout_s: Some(0),
             open_s: 0,
         };
         let mut asker = c.clone();
         let waits = tokio::spawn({
-            let ask = AskRequest { timeout_s: 20, ..ask.clone() };
+            let ask = AskRequest { timeout_s: Some(20), ..ask.clone() };
             async move { asker.ask(req(ask)).await }
         });
         let request = loop {
@@ -1034,7 +1089,10 @@ async fn a_question_that_two_answer_at_once_has_one_answer() {
             (Err(e), Ok(_)) => ("phone", e),
             both => panic!("{n}: {both:?}"),
         };
-        assert!(matches!(why(&late), Some(Why::Closed(c)) if c.by == taken), "{n}: {taken} {late:?}");
+        assert!(
+            matches!(why(&late), Some(Why::Closed(c)) if c.by == format!("client:{taken}")),
+            "{n}: {taken} {late:?}"
+        );
         for got in [waits.await.unwrap(), c.ask(req(ask)).await] {
             let got = got.unwrap().into_inner().answers.unwrap();
             assert_eq!(got.answers["Who?"].values, [taken], "{n}");
@@ -1116,7 +1174,7 @@ async fn a_stream_ends_with_the_right_to_it() {
     };
     let (mut one, mut two) = (follow().await, follow().await);
     let mut waiting = m.sessions().await;
-    let wait = WaitRequest { session: id.clone(), after: place.clone(), timeout_s: 20, or_request: false };
+    let wait = WaitRequest { session: id.clone(), after: place.clone(), timeout_s: Some(20), or_request: false };
     let waiting = tokio::spawn(async move { waiting.wait(req(wait)).await });
     let (up, rx) = mpsc::channel(8);
     let open = exec_up::Open { node: "test-node".into(), command: "echo on; sleep 30".into() };
@@ -1272,7 +1330,7 @@ async fn a_prompt_after_an_interrupt_is_waited_for_and_not_the_turn_that_it_brok
     until(&mut c, &id, |s| s.state() == State::Busy).await;
     let after = c.send(req(send("another", When::Interrupt))).await.unwrap().into_inner().cursor;
     let broken = after.as_ref().unwrap().turn.clone();
-    let wait = WaitRequest { session: id.clone(), after, timeout_s: 20, or_request: false };
+    let wait = WaitRequest { session: id.clone(), after, timeout_s: Some(20), or_request: false };
     let what = c.wait(req(wait)).await.unwrap().into_inner().what;
     let Some(wait_response::What::Turn(turn)) = what else { panic!("{what:?}") };
     assert_eq!(turn.ended.as_ref().unwrap().reply, "did: another");
@@ -1280,7 +1338,7 @@ async fn a_prompt_after_an_interrupt_is_waited_for_and_not_the_turn_that_it_brok
     let mut waits = m.sessions().await;
     let mut by_turn = async |turn: &str| {
         let after = Some(Cursor { turn: turn.into(), ..Default::default() });
-        let wait = WaitRequest { session: id.clone(), after, timeout_s: 1, or_request: false };
+        let wait = WaitRequest { session: id.clone(), after, timeout_s: Some(0), or_request: false };
         waits.wait(req(wait)).await.map(|w| w.into_inner())
     };
     let after = by_turn(&broken).await.unwrap();

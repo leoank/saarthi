@@ -95,8 +95,9 @@ What a caller may not see takes no place in a page and is in no `next`, which wo
 words, a label or a directory. What an answerer cannot judge is refused and not passed over.
 
 **8. `Watch` is the whole of now, then what changes**: every node, the live sessions of the filter, their open
-requests, `ready`, and from there each change. Whoever loses it opens it again; what was not named by `ready`
-is over. A session deleted, or labelled out of the filter, is said to have `left`, which v1 never tells.
+requests and drafts, `ready`, and from there each change. Whoever loses it opens it again; what was not named by `ready`
+is over. A session deleted, or labelled out of the filter, is said to have `left`, which v1 never tells, and so is a node
+that the caller may not see any more (`node_left`). A session that comes into the filter brings what is open on it.
 
 **9. Each is told what it may do.** `Session.can`, `Node.can` and `OpenRequest.can_resolve` hold what this caller
 would not be refused now: the policies allow it, the harness can (`caps`), and the state is one for it. A client
@@ -156,6 +157,19 @@ them over gRPC. Changed by it:
 And it showed three things the servers lack, for C2 and D3: a node gives its refusals to the hub as words
 (`CommandResult.error`), and has to say which `Failure` it is; its outbox has one reader, and needs a second for a
 `Watch` of its own; and it forgets a turn's end once the hub has it, which a stream, a `Wait` or a fork at the node needs.
+
+## What the client library changed
+`saarthi-client` was written on it (C3), and before anybody else spoke it these were changed:
+
+- `Watch` had no word for a node that a caller lost sight of: its client went on showing it, with what it might do there.
+- A `Watch` began without the drafts, so one typed while a client was not connected never came to it. And a session labelled
+  into a filter was told of as WAITING, and its request never.
+- "Not named by `ready`" says of a session that it has ended *or* has left, and a client that waits for its end has to know which.
+  It asks `Sessions.List` with the same filter for that one session. The library does, and says the end as an end.
+- `timeout_s` of `Wait` and `Ask` could not say *now*: 0 meant five minutes. An app that puts a question needs its id at once, to take the
+  question back when it was answered in the app. Absent is five minutes now, and 0 is how it is.
+- `RequestClosed.by` was a bare name where every other `by` is a launcher (`client:phone`), so a client could not tell its own answer
+  from another's by comparing it with what `Hello` calls it.
 
 ## Alternatives considered
 - **v1 with fields added**: no break, and every awkwardness above stays, as the old way has to be served too. The

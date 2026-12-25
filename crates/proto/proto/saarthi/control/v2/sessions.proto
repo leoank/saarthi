@@ -413,7 +413,7 @@ message WaitRequest {
   // The first end after here. Absent: of the turn after the latest prompt, at once if it has ended.
   // After a `Send`, give its cursor: the prompt itself may not have been recorded yet.
   Cursor after = 2;
-  uint32 timeout_s = 3;         // 0 for 300, at most 3600
+  optional uint32 timeout_s = 3; // absent: 300, at most 3600; 0: how it is now
   bool or_request = 4;          // also when the session comes to wait for a person
 }
 
@@ -472,7 +472,7 @@ message AskRequest {
   string request_id = 1;        // the same again waits on for the same question
   string session = 2;
   repeated saarthi.event.v2.Question questions = 3;
-  uint32 timeout_s = 4;         // how long this call waits; 0 for 300, at most 3600
+  optional uint32 timeout_s = 4; // how long this call waits, as for `Wait`; 0: until it is put
   uint32 open_s = 5;            // how long the question stays; 0 for a day
 }
 

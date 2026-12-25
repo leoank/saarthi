@@ -20,7 +20,13 @@ pub(crate) type Decision = resolution::Decision;
 /// Why somebody else's decision is not taken.
 pub(crate) fn taken(closed: RequestClosed) -> Status {
     let by = if closed.by.is_empty() { "it is closed".into() } else { format!("{} answered it", closed.by) };
-    fail(by, Why::Closed(closed))
+    fail(by, Why::Closed(by_launcher(closed)))
+}
+
+/// With who decided named as everybody else is to a client of v2; the record and v1 have the bare name.
+pub(crate) fn by_launcher(closed: RequestClosed) -> RequestClosed {
+    let by = if closed.by.is_empty() { closed.by } else { format!("client:{}", closed.by) };
+    RequestClosed { by, ..closed }
 }
 
 impl Hub {

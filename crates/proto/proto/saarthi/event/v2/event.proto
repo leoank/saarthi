@@ -283,7 +283,7 @@ message Request {
 message RequestClosed {
   string id = 1;
   CloseReason reason = 2;
-  string by = 3;                // who decided, when a client did; the hub's to say
+  string by = 3;                // who decided, when a client did; the hub's to say: in `control.v2` as a launcher
   string decision = 4;          // "allow", "deny" or "answers"
 }
 

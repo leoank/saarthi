@@ -342,7 +342,7 @@ async fn a_node_knows_what_it_made_over_a_restart_though_the_hub_does_not() {
     let session = ask(Ask::Start(Box::new(start.clone()))).await;
     // A fork is of what is finished.
     let mut c = SessionsClient::new(channel(&addr));
-    let wait = WaitRequest { session: session.clone(), timeout_s: 60, ..Default::default() };
+    let wait = WaitRequest { session: session.clone(), timeout_s: Some(60), ..Default::default() };
     assert!(c.wait(by(0, wait)).await.unwrap().into_inner().what.is_some());
     let fork = StartRequest {
         from: Some(From { session: session.clone(), ..Default::default() }),

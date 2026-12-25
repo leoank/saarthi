@@ -3187,9 +3187,9 @@ pub struct WaitRequest {
     /// After a `Send`, give its cursor: the prompt itself may not have been recorded yet.
     #[prost(message, optional, tag = "2")]
     pub after: ::core::option::Option<Cursor>,
-    /// 0 for 300, at most 3600
-    #[prost(uint32, tag = "3")]
-    pub timeout_s: u32,
+    /// absent: 300, at most 3600; 0: how it is now
+    #[prost(uint32, optional, tag = "3")]
+    pub timeout_s: ::core::option::Option<u32>,
     /// also when the session comes to wait for a person
     #[prost(bool, tag = "4")]
     pub or_request: bool,
@@ -3294,9 +3294,9 @@ pub struct AskRequest {
     pub session: ::prost::alloc::string::String,
     #[prost(message, repeated, tag = "3")]
     pub questions: ::prost::alloc::vec::Vec<super::super::event::v2::Question>,
-    /// how long this call waits; 0 for 300, at most 3600
-    #[prost(uint32, tag = "4")]
-    pub timeout_s: u32,
+    /// how long this call waits, as for `Wait`; 0: until it is put
+    #[prost(uint32, optional, tag = "4")]
+    pub timeout_s: ::core::option::Option<u32>,
     /// how long the question stays; 0 for a day
     #[prost(uint32, tag = "5")]
     pub open_s: u32,
@@ -8252,7 +8252,7 @@ pub struct WatchRequest {
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Update {
-    #[prost(oneof = "update::Body", tags = "1, 2, 3, 4, 5, 6, 7")]
+    #[prost(oneof = "update::Body", tags = "1, 2, 3, 8, 4, 5, 6, 7")]
     pub body: ::core::option::Option<update::Body>,
 }
 /// Nested message and enum types in `Update`.
@@ -8267,6 +8267,9 @@ pub mod update {
         /// filter, or out of the caller's sight.
         #[prost(string, tag = "3")]
         Left(::prost::alloc::string::String),
+        /// The same of a node, by its id: out of the caller's sight.
+        #[prost(string, tag = "8")]
+        NodeLeft(::prost::alloc::string::String),
         #[prost(message, tag = "4")]
         Request(super::OpenRequest),
         #[prost(message, tag = "5")]
@@ -8370,9 +8373,11 @@ pub mod watch_client {
             self.inner = self.inner.max_encoding_message_size(limit);
             self
         }
-        /// Begins with every node, the live sessions the filter keeps and their open requests; then
-        /// `ready`; then each change. A client that lost it opens it again and has the whole anew: what
-        /// was not named by `ready` is over.
+        /// Begins with every node, the live sessions the filter keeps, their open requests, and what is typed
+        /// and not sent; then `ready`; then each change. A client that lost it opens it again and has the
+        /// whole anew. What was not named by `ready` is no more: a node, a request, a draft. A session that
+        /// is not named has ended, or has left: `Sessions.List` by the same filter, `session` and
+        /// `LIFE_BOTH` says which.
         pub async fn watch(
             &mut self,
             request: impl tonic::IntoRequest<super::WatchRequest>,
@@ -8418,9 +8423,11 @@ pub mod watch_server {
             >
             + std::marker::Send
             + 'static;
-        /// Begins with every node, the live sessions the filter keeps and their open requests; then
-        /// `ready`; then each change. A client that lost it opens it again and has the whole anew: what
-        /// was not named by `ready` is over.
+        /// Begins with every node, the live sessions the filter keeps, their open requests, and what is typed
+        /// and not sent; then `ready`; then each change. A client that lost it opens it again and has the
+        /// whole anew. What was not named by `ready` is no more: a node, a request, a draft. A session that
+        /// is not named has ended, or has left: `Sessions.List` by the same filter, `session` and
+        /// `LIFE_BOTH` says which.
         async fn watch(
             &self,
             request: tonic::Request<super::WatchRequest>,

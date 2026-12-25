@@ -18,7 +18,7 @@ use sqlx::Row;
 use tokio::sync::broadcast::error::RecvError;
 use tonic::Status;
 
-use super::requests::taken;
+use super::requests::{by_launcher, taken};
 use super::{Decision, internal};
 use crate::db::{Db, Known};
 use crate::live::News;
@@ -92,7 +92,9 @@ impl Hub {
             if let Some(closed) = self.db.request(&id).await.map_err(internal)?.and_then(|a| a.closed) {
                 return match self.db.answers(&id).await.map_err(internal)? {
                     Some(answers) => Ok((id, Asked::Answered(answers))),
-                    None => Err(fail("the question is closed, and nobody answered it", Why::Closed(closed))),
+                    None => {
+                        Err(fail("the question is closed, and nobody answered it", Why::Closed(by_launcher(closed))))
+                    }
                 };
             }
             // Until something is said of it or its session, its own time is over, or this call's.
