@@ -578,10 +578,10 @@ pub(crate) async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path:
     let controls = parts.controls();
     let id = &cmd.session_id;
     let outcome: Outcome = match &cmd.action {
-        Some(command::Action::Resolve(r)) => pending.resolve(r).await.map(|()| String::new()),
+        Some(command::Action::Resolve(r)) => pending.resolve(r, &cmd.by).await.map(|()| String::new()),
         // A question the node still holds is answered through what opened it; one whose hold ended
         // waits in the harness's own dialog (item 27).
-        Some(command::Action::AnswerQuestion(a)) => answer_question(&controls, pending, id, a, by).await,
+        Some(command::Action::AnswerQuestion(a)) => answer_question(&controls, pending, cmd, a, by).await,
         Some(command::Action::Prompt(p)) => match with_photos(sessions, spawner, &parts.uploads, id, p).await {
             Err(e) => Err(Refusal::invalid(e)),
             Ok(text) if p.queue && (sessions.busy(id).await || wrappers.dialog(id).await.is_some()) => {
@@ -780,18 +780,18 @@ pub fn run_queue(parts: &Parts) -> tokio::task::JoinHandle<()> {
 async fn answer_question(
     controls: &Controls,
     pending: &Pending,
-    id: &str,
+    cmd: &Command,
     a: &saarthi_proto::node::v2::AnswerQuestion,
     by: Instant,
 ) -> Outcome {
-    let answers = a.answers.clone().unwrap_or_default();
+    let (id, answers) = (cmd.session_id.as_str(), a.answers.clone().unwrap_or_default());
     let held = pending.snapshot().await.into_iter().find(|p| p.session_id == id && p.kind() == PendingKind::Question);
     if let Some(p) = held {
         let r = saarthi_proto::event::v1::Resolution {
             pending_id: p.id,
             decision: Some(saarthi_proto::event::v1::resolution::Decision::Answers(answers)),
         };
-        return pending.resolve(&r).await.map(|()| String::new());
+        return pending.resolve(&r, &cmd.by).await.map(|()| String::new());
     }
     let picks = answers.answers.into_iter().map(|(q, v)| (q, v.values)).collect();
     controls.of(id, by).await.answer(&picks).await

@@ -200,6 +200,12 @@ pub struct PendingClosed {
     pub pending_id: ::prost::alloc::string::String,
     #[prost(enumeration = "ReleaseReason", tag = "2")]
     pub reason: i32,
+    /// Of one that somebody decided: who, as the command had it, and "allow", "deny" or "answers". Said with the end, as
+    /// whoever hears of that hears of it once.
+    #[prost(string, tag = "3")]
+    pub by: ::prost::alloc::string::String,
+    #[prost(string, tag = "4")]
+    pub decision: ::prost::alloc::string::String,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Metric {

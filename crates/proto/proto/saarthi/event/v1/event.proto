@@ -158,6 +158,10 @@ enum ReleaseReason {
 message PendingClosed {
   string pending_id = 1;
   ReleaseReason reason = 2;
+  // Of one that somebody decided: who, as the command had it, and "allow", "deny" or "answers". Said with the end, as
+  // whoever hears of that hears of it once.
+  string by = 3;
+  string decision = 4;
 }
 
 message Metric {

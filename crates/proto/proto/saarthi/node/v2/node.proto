@@ -246,6 +246,8 @@ message Command {
   string session_id = 2;
   // It was asked before. A node that does not remember it says that it may have been done.
   bool again = 22;
+  // Who decides, of one that decides a request: the node says it with the request's end.
+  string by = 23;
   oneof action {
     saarthi.event.v1.Resolution resolve = 3;
     Prompt prompt = 4;

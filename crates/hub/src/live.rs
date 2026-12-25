@@ -268,13 +268,31 @@ impl Live {
         action: command::Action,
         timeout: Duration,
     ) -> Result<CommandResult, Status> {
+        let cmd = Command { id, session_id: session_id.to_string(), action: Some(action), again, ..Default::default() };
+        self.carry(node_id, cmd, timeout).await
+    }
+
+    /// Has a request decided, `by` whom.
+    pub async fn decide(
+        &self,
+        node_id: &str,
+        session_id: &str,
+        action: command::Action,
+        by: &str,
+    ) -> Result<CommandResult, Status> {
+        let (id, by) = (uuid::Uuid::new_v4().simple().to_string(), by.to_string());
+        let cmd = Command { id, session_id: session_id.into(), action: Some(action), by, ..Default::default() };
+        self.carry(node_id, cmd, COMMAND_TIMEOUT).await
+    }
+
+    async fn carry(&self, node_id: &str, cmd: Command, timeout: Duration) -> Result<CommandResult, Status> {
+        let id = cmd.id.clone();
         let tx = match self.nodes.lock().await.get(node_id) {
             Some(n) => n.tx.clone(),
             None => return Err(away("the node is not connected")),
         };
         let (done, result) = oneshot::channel();
         self.waiting.lock().await.insert(id.clone(), done);
-        let cmd = Command { id: id.clone(), session_id: session_id.to_string(), action: Some(action), again };
         let sent = tx.send(Ok(HubMessage { body: Some(hub_message::Body::Command(cmd)) })).await;
         let outcome = match sent {
             Err(_) => Err(away("the node went away")),

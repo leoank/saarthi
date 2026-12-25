@@ -258,7 +258,7 @@ impl Hub {
             CloseReason::SessionEnded => ReleaseReason::SessionEnded,
             _ => ReleaseReason::Resolved,
         };
-        let closed = Some(PendingClosed { pending_id: id.into(), reason: reason.into() });
+        let closed = Some(PendingClosed { pending_id: id.into(), reason: reason.into(), ..Default::default() });
         let on = PendingClosedOnNode { node_id: node.clone(), closed };
         self.live.publish(saarthi_proto::control::v1::Update { body: Some(update::Body::PendingClosed(on)) });
         Ok(())

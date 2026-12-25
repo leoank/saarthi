@@ -103,6 +103,68 @@ async fn nothing_of_a_node_s_older_link_is_taken_once_it_registers_again() {
     hub.stop();
 }
 
+/// Who decided a request is said with its end, though the node's word that it did as it was told comes after that: a
+/// watch says each change once.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_request_that_is_closed_says_who_decided_it_whatever_its_node_says_first() {
+    use saarthi_proto::control::v2::{
+        self, requests_client::RequestsClient, resolve_request, update, watch_client::WatchClient,
+    };
+    use saarthi_proto::event::v1::{PendingClosed, PendingKind, PendingRequest, ReleaseReason};
+    use saarthi_proto::node::v2::CommandResult;
+    let dir = tempfile::tempdir().unwrap();
+    let (hub, addr) = HubProc::start(&dir.path().join("hub.db"), "127.0.0.1:0");
+    let s = Session {
+        id: "s1".into(),
+        harness: "claude-code".into(),
+        harness_session: "s1".into(),
+        started_ms: 1,
+        ..Default::default()
+    };
+    let mut c = NodeServiceClient::connect(format!("http://{addr}")).await.unwrap();
+    let (tx, rx) = tokio::sync::mpsc::channel(8);
+    let say = async |body| tx.send(NodeMessage { body: Some(body) }).await.unwrap();
+    say(Body::Register(Register { name: "test-node".into(), sessions: vec![s], ..Default::default() })).await;
+    let mut request = tonic::Request::new(tokio_stream::wrappers::ReceiverStream::new(rx));
+    request.metadata_mut().insert("authorization", "Bearer t-node".parse().unwrap());
+    let mut asked = c.link(request).await.unwrap().into_inner();
+    session(&addr, "s1", false).await;
+    let watch = WatchClient::connect(format!("http://{addr}")).await.unwrap().watch(req(Default::default())).await;
+    let mut watch = watch.unwrap().into_inner();
+    let kind = PendingKind::Permission.into();
+    let p = PendingRequest { id: "r1".into(), session_id: "s1".into(), kind, created_ms: 1, ..Default::default() };
+    say(Body::Pending(p)).await;
+    let mut told = async || watch.message().await.unwrap().unwrap().body.unwrap();
+    while !matches!(told().await, update::Body::Request(_)) {}
+    let decide = v2::ResolveRequest {
+        which: Some(resolve_request::Which::Request("r1".into())),
+        decision: Some(resolve_request::Decision::Deny(Default::default())),
+    };
+    let mut requests = RequestsClient::connect(format!("http://{addr}")).await.unwrap();
+    let decided = tokio::spawn(async move { requests.resolve(req(decide)).await });
+    let command = loop {
+        if let Some(hub_message::Body::Command(cmd)) = asked.message().await.unwrap().unwrap().body {
+            break cmd;
+        }
+    };
+    let closed = PendingClosed {
+        pending_id: "r1".into(),
+        reason: ReleaseReason::Resolved.into(),
+        by: command.by,
+        decision: "deny".into(),
+    };
+    say(Body::PendingClosed(closed)).await;
+    let closed = loop {
+        if let update::Body::Closed(c) = told().await {
+            break c;
+        }
+    };
+    assert!(closed.by.ends_with("test-client") && closed.decision == "deny", "{closed:?}");
+    say(Body::CommandResult(CommandResult { command_id: command.id, ok: true, ..Default::default() })).await;
+    decided.await.unwrap().unwrap();
+    hub.stop();
+}
+
 /// A session has one id for good: a node that lost its state calls it by a new one, and is told.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_node_that_lost_its_state_learns_its_sessions_ids_back() {

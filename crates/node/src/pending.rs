@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use saarthi_harness::{Decision, Gate, Question, checked};
-use saarthi_proto::event::v1::{PendingKind, PendingRequest, ReleaseReason, Resolution, resolution};
+use saarthi_proto::event::v1::{PendingClosed, PendingKind, PendingRequest, ReleaseReason, Resolution, resolution};
 use tokio::sync::{Mutex, oneshot, watch};
 use tokio::time::Instant;
 
@@ -41,7 +41,7 @@ pub struct Pending {
 struct Held {
     request: PendingRequest,
     questions: Vec<Question>,
-    release: oneshot::Sender<(Decision, ReleaseReason)>,
+    release: oneshot::Sender<(Decision, PendingClosed)>,
 }
 
 impl Pending {
@@ -108,8 +108,8 @@ impl Pending {
         // If the harness gives up on it (it exited, or its own timeout fired), this
         // future is dropped and the guard closes the request.
         let mut guard = Guard { pending: self.clone(), id: Some(id.clone()) };
-        let (decision, reason) = tokio::select! {
-            released = released => released.unwrap_or((Decision::Leave, ReleaseReason::SessionEnded)),
+        let (decision, closed) = tokio::select! {
+            released = released => released.unwrap_or_else(|_| (Decision::Leave, closed(&id, ReleaseReason::SessionEnded))),
             _ = async {
                 tokio::select! {
                     _ = tokio::time::sleep(hold) => {}
@@ -117,17 +117,17 @@ impl Pending {
                 }
             } => {
                 self.held.lock().await.remove(&id);
-                (Decision::Leave, ReleaseReason::Timeout)
+                (Decision::Leave, closed(&id, ReleaseReason::Timeout))
             }
         };
         guard.id = None;
-        self.outbox.pending_closed(&id, reason).await;
+        self.outbox.pending_closed(closed).await;
         decision
     }
 
-    /// Applies a resolution from the hub. An error says why it was refused and leaves the
+    /// Applies a resolution from the hub, which `by` made. An error says why it was refused and leaves the
     /// request held.
-    pub async fn resolve(&self, resolution: &Resolution) -> Result<(), Refusal> {
+    pub async fn resolve(&self, resolution: &Resolution, by: &str) -> Result<(), Refusal> {
         let mut held = self.held.lock().await;
         let Some(h) = held.get(&resolution.pending_id) else {
             return Err(Refusal::missing("no such pending request on this node; it may have been released"));
@@ -151,7 +151,13 @@ impl Pending {
             answered.retain(|_, at| at.elapsed() < JUST_ANSWERED);
             answered.insert(h.request.session_id.clone(), Instant::now());
         }
-        let _ = h.release.send((decision, ReleaseReason::Resolved));
+        let how = match &decision {
+            Decision::Allow => "allow",
+            Decision::Deny(_) => "deny",
+            _ => "answers",
+        };
+        let closed = closed(&resolution.pending_id, ReleaseReason::Resolved);
+        let _ = h.release.send((decision, PendingClosed { by: by.into(), decision: how.into(), ..closed }));
         Ok(())
     }
 
@@ -162,7 +168,7 @@ impl Pending {
             held.iter().filter(|(_, h)| h.request.session_id == session_id).map(|(id, _)| id.clone()).collect();
         for id in ids {
             if let Some(h) = held.remove(&id) {
-                let _ = h.release.send((Decision::Leave, reason));
+                let _ = h.release.send((Decision::Leave, closed(&id, reason)));
             }
         }
     }
@@ -185,6 +191,11 @@ impl Pending {
     }
 }
 
+/// The end of a request that nobody decided.
+fn closed(id: &str, reason: ReleaseReason) -> PendingClosed {
+    PendingClosed { pending_id: id.into(), reason: reason.into(), ..Default::default() }
+}
+
 struct Guard {
     pending: Arc<Pending>,
     id: Option<String>,
@@ -196,7 +207,7 @@ impl Drop for Guard {
             let pending = self.pending.clone();
             tokio::spawn(async move {
                 pending.held.lock().await.remove(&id);
-                pending.outbox.pending_closed(&id, ReleaseReason::SessionEnded).await;
+                pending.outbox.pending_closed(closed(&id, ReleaseReason::SessionEnded)).await;
             });
         }
     }
@@ -234,7 +245,7 @@ mod tests {
         }
     }
 
-    async fn closed(rx: &mut tokio::sync::mpsc::Receiver<NodeMessage>) -> ReleaseReason {
+    async fn ends(rx: &mut tokio::sync::mpsc::Receiver<NodeMessage>) -> ReleaseReason {
         loop {
             if let Some(Body::PendingClosed(c)) = rx.recv().await.unwrap().body {
                 return c.reason();
@@ -270,12 +281,13 @@ mod tests {
         assert_eq!(p.kind(), PendingKind::Permission);
         assert_eq!(pending.snapshot().await.len(), 1);
         let deny = Deny { message: "not now".into() };
-        pending.resolve(&resolution(&p.id, resolution::Decision::Deny(deny))).await.unwrap();
+        pending.resolve(&resolution(&p.id, resolution::Decision::Deny(deny)), "phone").await.unwrap();
         assert_eq!(hold.await.unwrap(), Decision::Deny("not now".into()));
-        assert_eq!(closed(&mut rx).await, ReleaseReason::Resolved);
+        let Some(Body::PendingClosed(c)) = rx.recv().await.unwrap().body else { panic!("not closed") };
+        assert_eq!((c.reason(), c.by.as_str(), c.decision.as_str()), (ReleaseReason::Resolved, "phone", "deny"));
         assert!(pending.snapshot().await.is_empty());
         let again = resolution(&p.id, resolution::Decision::Allow(Default::default()));
-        assert!(pending.resolve(&again).await.is_err());
+        assert!(pending.resolve(&again, "phone").await.is_err());
     }
 
     #[tokio::test]
@@ -285,7 +297,7 @@ mod tests {
         let decision = pending.hold("s1", &permission(), Duration::from_millis(50), true).await;
         assert_eq!(decision, Decision::Leave);
         reported(&mut rx).await;
-        assert_eq!(closed(&mut rx).await, ReleaseReason::Timeout);
+        assert_eq!(ends(&mut rx).await, ReleaseReason::Timeout);
         assert!(pending.snapshot().await.is_empty());
     }
 
@@ -326,7 +338,7 @@ mod tests {
         pending.linked(false);
         assert_eq!(bare.await.unwrap(), Decision::Leave);
         assert_eq!(gone.elapsed().as_secs(), HUB_AWAY.as_secs());
-        assert_eq!(closed(&mut rx).await, ReleaseReason::Timeout);
+        assert_eq!(ends(&mut rx).await, ReleaseReason::Timeout);
 
         // Meanwhile one from a terminal is neither held nor reported; one with none is.
         let asked = Instant::now();
@@ -356,7 +368,7 @@ mod tests {
         reported(&mut rx).await;
         pending.release_session("s1", ReleaseReason::Keystroke).await;
         assert_eq!(hold.await.unwrap(), Decision::Leave);
-        assert_eq!(closed(&mut rx).await, ReleaseReason::Keystroke);
+        assert_eq!(ends(&mut rx).await, ReleaseReason::Keystroke);
 
         // Claude Code giving up on the hook drops the handler's future.
         let hold = {
@@ -365,7 +377,7 @@ mod tests {
         };
         reported(&mut rx).await;
         hold.abort();
-        assert_eq!(closed(&mut rx).await, ReleaseReason::SessionEnded);
+        assert_eq!(ends(&mut rx).await, ReleaseReason::SessionEnded);
         assert!(pending.snapshot().await.is_empty());
     }
 
@@ -386,10 +398,10 @@ mod tests {
             answers(&[("Which db?", &["a"]), ("Which targets?", &["a"]), ("Other?", &["a"])]),
         ];
         for decision in bad {
-            assert!(pending.resolve(&resolution(&p.id, decision)).await.is_err());
+            assert!(pending.resolve(&resolution(&p.id, decision), "phone").await.is_err());
         }
         let good = answers(&[("Which db?", &["a key-value store"]), ("Which targets?", &["darwin", "linux"])]);
-        pending.resolve(&resolution(&p.id, good)).await.unwrap();
+        pending.resolve(&resolution(&p.id, good), "phone").await.unwrap();
         let Decision::Answers(given) = hold.await.unwrap() else { panic!("not answered") };
         assert_eq!(given["Which db?"], ["a key-value store"]);
         assert_eq!(given["Which targets?"], ["darwin", "linux"]);
