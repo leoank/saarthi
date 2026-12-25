@@ -7,7 +7,7 @@ use std::collections::HashMap;
 
 use anyhow::{Result, bail};
 use saarthi_harness::{Harness, NoFiles, ParseState, fact, wire};
-use saarthi_proto::event::v2::{Event, Fact, RecordKind, fact::Body};
+use saarthi_proto::event::v2::{Event, Fact, RecordKind, Role, fact::Body};
 use saarthi_proto::prost::Message;
 use sqlx::{Row, SqliteConnection};
 
@@ -24,12 +24,6 @@ pub(crate) fn line(harness: &dyn Harness, raw: &str, st: &mut ParseState) -> (Ve
     let facts = records.facts(&line, st);
     let written = facts.first().and_then(|f| f.time_ms);
     (wire::of_record(&line, &facts), facts, written)
-}
-
-/// The items of a hook, which are what its record is read for.
-pub(crate) fn hook_items(facts: &[fact::Fact], id: &str) -> Vec<Fact> {
-    let items = facts.iter().filter_map(|f| if let fact::Body::Item(i) = &f.body { Some(i) } else { None });
-    items.map(|i| wire::fact(Body::Item(wire::item(i, id)))).collect()
 }
 
 /// Reads again the records of one session, or of all: how many were read, and how many events say
@@ -81,6 +75,7 @@ async fn again(c: &mut SqliteConnection, n: i64, id: &str, node_id: &str, harnes
     ] {
         sqlx::query(sql).bind(id).bind(n).execute(&mut *c).await?;
     }
+    crate::agents::forget(c, n).await?;
     let mut batch = Batch::new(c, node_id);
     let mut s = batch.open(id, 0).await?.expect("its own node's");
     s.given = sqlx::query_scalar::<_, i64>("SELECT coalesce(max(upto), 0) FROM given WHERE session = ?1")
@@ -114,7 +109,11 @@ async fn again(c: &mut SqliteConnection, n: i64, id: &str, node_id: &str, harnes
                 Some(RecordKind::Hook) => {
                     let v = serde_json::from_str(&raw()).unwrap_or_default();
                     let hook = harness.observer().and_then(|o| o.hook(&v, &NoFiles)).unwrap_or_default();
-                    Some(hook_items(&hook.facts, r.get("name")))
+                    Some(wire::of_hook(&hook.facts, r.get("name")))
+                }
+                Some(RecordKind::Agent) => {
+                    let said = harness.records().and_then(|h| h.agent(r.get("name"), &raw()));
+                    Some(said.iter().filter_map(wire::of_agent).collect())
                 }
                 _ => None,
             };
@@ -124,9 +123,10 @@ async fn again(c: &mut SqliteConnection, n: i64, id: &str, node_id: &str, harnes
                     event.facts = now;
                     changed += 1;
                     let body = Event { seq: 0, ..event.clone() }.encode_to_vec();
-                    sqlx::query("UPDATE events SET body = ?2 WHERE id = ?1")
+                    sqlx::query("UPDATE events SET body = ?2, agent = ?3 WHERE id = ?1")
                         .bind(at)
                         .bind(body)
+                        .bind(crate::record::thread(&event))
                         .execute(&mut *batch.c)
                         .await?;
                 }
@@ -177,13 +177,16 @@ async fn again(c: &mut SqliteConnection, n: i64, id: &str, node_id: &str, harnes
 /// A message the hub knew for a prompt of the person's stays one: what it was known by is gone.
 fn keep_asked(was: &[Fact], now: &mut [Fact]) {
     let asked = |id: &str| {
-        was.iter().any(|f| matches!(&f.body, Some(Body::Item(i)) if i.id == id && !i.peer && !i.text.is_empty()))
+        was.iter().any(
+            |f| matches!(&f.body, Some(Body::Item(i)) if i.id == id && i.role() == Role::User && !i.text.is_empty()),
+        )
     };
     for f in now {
         if let Some(Body::Item(i)) = &mut f.body
-            && i.peer
+            && crate::record::is_posted(i)
+            && asked(&i.id)
         {
-            i.peer = !asked(&i.id);
+            crate::record::make_prompt(i);
         }
     }
 }
@@ -218,8 +221,8 @@ mod tests {
         out
     }
 
-    /// Stored by a release that did not read it, a prompt typed during a turn is counted and found once the
-    /// record is read again, as it is when it arrives.
+    /// Stored by a release that did not read it, a prompt typed during a turn is found once the record is read
+    /// again, as it is when it arrives. It begins no turn of its own.
     #[tokio::test]
     async fn a_prompt_typed_during_a_turn_is_brought_back_from_the_record() {
         let dir = tempfile::tempdir().unwrap();
@@ -232,7 +235,7 @@ mod tests {
             "prompt": "and the tests"});
         put(&db, &node, "p", "2", json!({"type": "attachment", "attachment": queued})).await;
         let live = kept(&db).await;
-        assert!(live.iter().any(|l| l.starts_with(r#"["p","2","#)), "{live:#?}");
+        assert!(!live.iter().any(|l| l.starts_with(r#"["p","2","#)), "{live:#?}");
         assert!(live.iter().any(|l| l.starts_with("tests in p at 2")), "{live:#?}");
         assert_eq!(run(&db, None).await.unwrap(), (1, 0));
         assert_eq!(kept(&db).await, live);
@@ -245,7 +248,6 @@ mod tests {
             .execute(&db.pool)
             .await
             .unwrap();
-        sqlx::raw_sql("DELETE FROM session_prompts WHERE line_id = '2'").execute(&db.pool).await.unwrap();
         assert_eq!(run(&db, None).await.unwrap(), (1, 1));
         assert_eq!(kept(&db).await, live);
     }

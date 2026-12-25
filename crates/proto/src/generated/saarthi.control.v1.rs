@@ -204,6 +204,9 @@ pub struct AwaitTurnResponse {
     /// what the API said, when it refused
     #[prost(string, tag = "6")]
     pub error: ::prost::alloc::string::String,
+    /// how many of its agents still work: their end begins another turn
+    #[prost(uint32, tag = "7")]
+    pub agents: u32,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct StreamSessionRequest {
@@ -224,6 +227,10 @@ pub struct StreamSessionRequest {
     /// session again since, after_seq counts as 0.
     #[prost(uint32, optional, tag = "6")]
     pub reading: ::core::option::Option<u32>,
+    /// The conversation of this agent, by its id, and not the session's own, which has none of its agents'
+    /// items. `tail` and `before_seq` count its lines alone.
+    #[prost(string, tag = "7")]
+    pub agent: ::prost::alloc::string::String,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct GetHealthRequest {

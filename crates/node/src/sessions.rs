@@ -13,6 +13,7 @@ use saarthi_harness::claude::Claude;
 use saarthi_harness::fact::{Body, Status, TaskNews};
 use saarthi_harness::{Dialog, Files, Harness, HookEvent, Origin, Records, wire};
 use saarthi_proto::event::v1::{Launch, Session, SessionStatus};
+use saarthi_proto::event::v2;
 use serde_json::Value;
 use tokio::sync::{Mutex, mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
@@ -207,6 +208,17 @@ impl Sessions {
                 };
                 self.change(id, apply).await;
             }
+            // For keep-awake: a session at a terminal calls itself busy while they work.
+            Body::AtWork(agents) => {
+                let agents: Vec<v2::Agent> =
+                    agents.into_iter().map(|id| v2::Agent { id, ..Default::default() }).collect();
+                let apply = |e: &mut Entry| {
+                    let changed = e.session.agents != agents;
+                    e.session.agents = agents;
+                    changed
+                };
+                self.change(id, apply).await;
+            }
             _ => {}
         }
     }
@@ -291,11 +303,11 @@ impl Sessions {
         entries.get(id).is_some_and(|e| e.session.ended_ms.is_none() && e.session.status() == SessionStatus::Busy)
     }
 
-    /// The sessions that work, or wait for a person in the middle of it.
+    /// The sessions that work, their agents too, or wait for a person in the middle of it.
     pub async fn busy_ones(&self) -> Vec<Busy> {
         let entries = self.entries.lock().await;
-        let busy =
-            entries.values().filter(|e| e.session.ended_ms.is_none() && e.session.status() == SessionStatus::Busy);
+        let works = |s: &Session| s.status() == SessionStatus::Busy || !s.agents.is_empty();
+        let busy = entries.values().filter(|e| e.session.ended_ms.is_none() && works(&e.session));
         let one = |e: &Entry| {
             let own = PathBuf::from(&e.session.transcript_path);
             let beside = e.harness.records().and_then(|r| r.beside(&own)).map(|dir| Disk.list(&dir));

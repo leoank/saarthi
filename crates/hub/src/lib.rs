@@ -3,6 +3,7 @@
 
 pub mod activity;
 pub mod admin;
+pub mod agents;
 pub mod authz;
 pub mod claude_api;
 pub mod claude_tokens;

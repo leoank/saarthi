@@ -7,7 +7,7 @@ them up is in [Notifications](../setup/notifications.md).
 |---|---|---|
 | `permission` | a session has held a permission dialog for 10 seconds | "laptop: allow Bash?" and the command, file, URL or pattern, with **Allow** and **Deny** |
 | `question` | a question has waited 10 seconds for an answer | "laptop: Claude asks" and the question; tapping opens the session to answer |
-| `turn` | a session finishes a turn that ran a minute or more | "laptop: turn finished" and the session's directory |
+| `turn` | a session finishes a turn that ran a minute or more; while its agents still work, when they are done, counted from your prompt | "laptop: turn finished" and the session's directory |
 | `ended` | a session exits or is killed | "laptop: session ended" and the session's directory |
 | `usage` | a rate-limit window is used up, nearly used up or going fast, for a node's own login or a [Claude account](../setup/hub.md#claude-accounts) ("work account: ...") | the window and when it resets; tapping opens the node's health |
 | `token` | a Claude token expires within a month, once per expiry date | "Claude token work expires in 30 days" |

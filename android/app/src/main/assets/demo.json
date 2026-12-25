@@ -30,7 +30,8 @@
       "tasks": true,
       "stop_task": true,
       "suggestions": true,
-      "windows": true
+      "windows": true,
+      "agents": true
     }
   },
   "events": [

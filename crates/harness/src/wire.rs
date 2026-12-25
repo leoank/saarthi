@@ -5,7 +5,9 @@
 use saarthi_proto::event::v1::Launch;
 use saarthi_proto::event::v2::{self, fact::Body as Wire};
 
-use crate::fact::{Body, Fact, Item, Reason, Role, Tool, ToolKind, ToolStatus, Turn, Usage, Window};
+use crate::fact::{
+    Agent, AgentState, Body, Fact, Item, Message, Reason, Role, Sender, Tool, ToolKind, ToolStatus, Turn, Usage, Window,
+};
 use crate::{Caps, Origin, Record};
 
 /// What a record says, as the facts of one event. The same record gives the same facts again, so the
@@ -19,9 +21,25 @@ pub fn of_record(record: &Record, facts: &[Fact]) -> Vec<v2::Fact> {
         Body::Model { id, effort } if !answer => {
             Some(Wire::State(v2::State { model: id.clone(), effort: effort.clone(), ..Default::default() }))
         }
+        Body::Agent(a) => Some(Wire::Agent(agent(a))),
         _ => None,
     });
     said.map(fact).collect()
+}
+
+/// What a hook says that no line does, kept under `id`: its items, and which agents work.
+pub fn of_hook(facts: &[Fact], id: &str) -> Vec<v2::Fact> {
+    let said = facts.iter().filter_map(|f| match &f.body {
+        Body::Item(i) => Some(Wire::Item(item(i, id))),
+        Body::AtWork(agents) => Some(Wire::AtWork(v2::AtWork { agents: agents.clone() })),
+        _ => None,
+    });
+    said.map(fact).collect()
+}
+
+/// What the file of an agent says, when it does.
+pub fn of_agent(fact: &Fact) -> Option<v2::Fact> {
+    if let Body::Agent(a) = &fact.body { Some(self::fact(Wire::Agent(agent(a)))) } else { None }
 }
 
 /// What a harness says beside its records, for one that keeps none and for what no record has; `None` for
@@ -60,6 +78,7 @@ pub fn item(i: &Item, record: &str) -> v2::Item {
         Role::Notice => v2::Role::Notice,
         Role::Summary => v2::Role::Summary,
         Role::Output => v2::Role::Output,
+        Role::Message => v2::Role::Message,
     };
     v2::Item {
         id: if i.id.is_empty() { record.into() } else { i.id.clone() },
@@ -67,7 +86,42 @@ pub fn item(i: &Item, record: &str) -> v2::Item {
         text: i.text.clone(),
         tool: i.tool.as_deref().map(tool),
         parent: i.parent.clone(),
-        peer: i.peer,
+        message: i.message.as_ref().map(message),
+        joined: i.joined,
+    }
+}
+
+fn message(m: &Message) -> v2::Message {
+    let from = match m.from {
+        Sender::Session => v2::From::Session,
+        Sender::Agent => v2::From::Agent,
+        Sender::Parent => v2::From::Parent,
+    };
+    v2::Message { from: from.into(), agent: m.agent.clone(), report: m.report }
+}
+
+/// What a record says of an agent; the hub adds the rest.
+pub fn agent(a: &Agent) -> v2::Agent {
+    let state = a.state.map_or(v2::AgentState::Unspecified, |(state, _)| match state {
+        AgentState::Working => v2::AgentState::Working,
+        AgentState::Waiting => v2::AgentState::Waiting,
+        AgentState::Done => v2::AgentState::Done,
+        AgentState::Failed => v2::AgentState::Failed,
+        AgentState::Limit => v2::AgentState::Limit,
+        AgentState::Stopped => v2::AgentState::Stopped,
+        AgentState::Lost => v2::AgentState::Lost,
+    });
+    v2::Agent {
+        id: a.id.clone(),
+        name: a.name.clone(),
+        r#type: a.kind.clone(),
+        model: a.model.clone(),
+        parent: a.parent.clone(),
+        call: a.call.clone(),
+        state: state.into(),
+        error: a.error.clone(),
+        since_ms: a.state.map_or(0, |(_, at)| at),
+        ..Default::default()
     }
 }
 
@@ -119,7 +173,7 @@ fn usage(u: &Usage) -> v2::Usage {
         message: u.message.clone(),
         model: u.model.clone(),
         effort: u.effort.clone(),
-        subagent: u.subagent,
+        agent: u.agent.clone(),
         input: u.input,
         output: u.output,
         cache_read: u.cache_read,
@@ -180,6 +234,7 @@ pub fn caps(c: &Caps) -> v2::Caps {
         suggestions: c.suggestions,
         windows: c.windows,
         dialogs: c.dialogs,
+        agents: c.agents,
     }
 }
 
@@ -206,13 +261,13 @@ mod tests {
                         {"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "ls"}}]}});
         let got = said(line);
         let [Wire::Item(text), Wire::Item(call), Wire::Usage(u)] = &got[..] else { panic!("{got:?}") };
-        assert_eq!((text.id.as_str(), text.role(), text.parent.as_str()), ("u1#0", v2::Role::Assistant, "agent:a"));
+        assert_eq!((text.id.as_str(), text.role(), text.parent.as_str()), ("u1#0", v2::Role::Assistant, "a"));
         assert_eq!((call.id.as_str(), call.tool.as_ref().unwrap().kind()), ("t1", v2::ToolKind::Shell));
         let counted = v2::Usage {
             message: "m1".into(),
             model: "claude-opus-5-5".into(),
             effort: "high".into(),
-            subagent: true,
+            agent: "a".into(),
             input: 1,
             output: 2,
             cache_read: 3,

@@ -90,6 +90,10 @@ pub struct Session {
     /// knows the session takes none of it.
     #[prost(bool, tag = "26")]
     pub from_records: bool,
+    /// The agents at work in it (ADR-0104): with its turn over, it goes on when they are done. A node
+    /// says their ids and the hub the rest.
+    #[prost(message, repeated, tag = "27")]
+    pub agents: ::prost::alloc::vec::Vec<super::v2::Agent>,
 }
 /// A shell Claude Code runs in the background for a session (`run_in_background`), as its
 /// stream and its `Stop` hooks report it (EXP-20261209-m72qv9).

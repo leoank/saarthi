@@ -113,12 +113,12 @@ struct Turn {
     finished: bool,
 }
 
-/// One prompt and what followed, up to the next prompt. Finished once it is said to have ended, or
-/// another prompt followed.
+/// One prompt, or message that came, and what followed up to the next. Finished once it is said to have
+/// ended, or another followed.
 fn turns(items: &[Item]) -> Vec<Turn> {
     let mut out: Vec<Turn> = Vec::new();
     for (i, item) in items.iter().enumerate().filter(|(_, i)| !i.unnamed()) {
-        if item.is_prompt() {
+        if item.begins() {
             if let Some(t) = out.last_mut() {
                 t.finished = true;
             }
@@ -146,13 +146,16 @@ impl Turn {
             || self.body.iter().filter(|i| items[**i].role == Role::Assistant).count() > 1
     }
 
-    /// Folded, a turn keeps its last reply, how it ended, its notices and a compaction's
-    /// summary (itself folded, under the "Conversation compacted" notice) in view.
+    /// Folded, a turn keeps its last reply, how it ended, its notices, the prompts and messages in it and a
+    /// compaction's summary (itself folded, under the "Conversation compacted" notice) in view.
     fn folded(&self, items: &[Item]) -> Vec<usize> {
         let own = |i: &usize| items[*i].role == Role::Assistant && items[*i].parent.is_empty();
         let reply = self.body.iter().rfind(|i| own(i));
         let kept = |i: &&usize| {
-            Some(*i) == reply || matches!(items[**i].role, Role::Turn | Role::System | Role::Stopped | Role::Compaction)
+            let role = items[**i].role;
+            Some(*i) == reply
+                || matches!(role, Role::Turn | Role::System | Role::Stopped | Role::Compaction)
+                || matches!(role, Role::User | Role::Message) && items[**i].parent.is_empty()
         };
         self.body.iter().filter(kept).copied().collect()
     }
@@ -427,6 +430,12 @@ impl ConversationView {
         self.0.lock().unwrap().prompts.last().map(|p| p.row)
     }
 
+    /// When the last turn it has began.
+    pub(crate) fn turn_began(&self) -> Option<i64> {
+        let s = self.0.lock().unwrap();
+        s.turns.last().and_then(|t| t.prompt).map(|i| s.items[i].time_ms)
+    }
+
     /// Items whose text has `query` (any case), oldest first: a prompt or anything in a turn.
     pub fn find(&self, query: String) -> Vec<Found> {
         let s = self.0.lock().unwrap();
@@ -584,6 +593,33 @@ mod tests {
         let rows = v.rows(0, 9);
         assert!(rows[1].summary.as_ref().unwrap().finished && !rows[1].open);
         assert_eq!(rows.iter().map(|r| r.item.seq).collect::<Vec<_>>(), [1, 1, 3, 6]);
+    }
+
+    /// What is typed or comes while claude works is part of the turn, stays in view when it folds, and is on the
+    /// map of prompts when a person wrote it.
+    #[test]
+    fn a_prompt_within_a_turn_begins_none_and_stays_in_view() {
+        let v = ConversationView::new(false);
+        let within = |i: Item| Item { within: true, ..i };
+        v.push(vec![
+            item(1, Role::User),
+            call(2, ToolKind::Agent),
+            within(item(3, Role::User)),
+            within(item(4, Role::Message)),
+            item(5, Role::Assistant),
+            item(6, Role::Turn),
+            item(7, Role::Message),
+            item(8, Role::Assistant),
+        ]);
+        let rows = v.rows(0, 99);
+        let shown: Vec<_> = rows.iter().map(|r| (r.kind == RowKind::Header, r.item.seq)).collect();
+        assert_eq!(
+            shown,
+            [(false, 1), (true, 1), (false, 3), (false, 4), (false, 5), (false, 6), (false, 7), (false, 8)]
+        );
+        assert_eq!(rows[1].summary.as_ref().unwrap().worked, "5s");
+        assert_eq!(v.prompts().iter().map(|p| p.row).collect::<Vec<_>>(), [0, 2]);
+        assert_eq!(v.turn_began(), Some(7000));
     }
 
     #[test]

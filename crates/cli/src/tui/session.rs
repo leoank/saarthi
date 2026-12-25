@@ -358,6 +358,10 @@ fn row_lines(r: &Row, open: bool, working: bool, cwd: &str, width: usize, now_ms
                 }));
             }
         }
+        Role::Message => {
+            out.push(Line::from(""));
+            out.extend(output(&ToolResult { text: item.text.clone(), ..Default::default() }, open, width));
+        }
         Role::System => out.extend(plain(&item.text, Style::new().dim(), width, "  ⎿  ")),
         Role::Stopped => {
             out.push(Line::from(""));

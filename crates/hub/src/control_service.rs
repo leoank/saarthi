@@ -17,6 +17,7 @@ use tokio::sync::broadcast::error::RecvError;
 use tokio_stream::Stream;
 use tonic::{Request, Response, Status};
 
+use crate::agents::at_work;
 use crate::authz::{Res, account_context, spawn_context};
 use crate::live::CARRY_TIMEOUT;
 use crate::node_service::Hub;
@@ -229,6 +230,21 @@ impl Hub {
     }
 }
 
+/// An event as a client of the conversation of `agent`, or with none of the session's own, is sent it, with what
+/// is new of the session's agents; `None` when it says nothing there.
+fn in_thread(mut e: Event, agent: &str, new: &[v2::Agent]) -> Option<Event> {
+    use v2::fact::Body;
+    let empty = e.facts.is_empty();
+    e.facts.retain(|f| match &f.body {
+        Some(Body::Item(i)) => i.parent == agent,
+        Some(Body::Agent(_) | Body::AtWork(_)) => false,
+        _ => agent.is_empty(),
+    });
+    let new = new.iter().filter(|a| agent.is_empty() || a.id == agent);
+    e.facts.extend(new.map(|a| v2::Fact { body: Some(Body::Agent(a.clone())) }));
+    (empty || !e.facts.is_empty()).then_some(e)
+}
+
 /// A model as `--model` takes it, the node's check (`/model`): an alias or an id, empty for
 /// none.
 fn valid_model(m: &str) -> bool {
@@ -435,7 +451,7 @@ impl ControlService for Hub {
         let mut live = self.live.subscribe_events();
         let db = self.db.clone();
         let stream = async_stream(move |tx| async move {
-            let id = r.session_id.as_str();
+            let (id, agent) = (r.session_id.as_str(), r.agent.as_str());
             let end = if r.before_seq > 0 { r.before_seq } else { u64::MAX };
             let begin = async {
                 // What a client has of an earlier reading may say something else now.
@@ -444,11 +460,17 @@ impl ControlService for Hub {
                     true => r.after_seq,
                     // A page, from its first line; one asked for by its end stops there.
                     false if r.tail > 0 || r.before_seq > 0 => {
-                        db.page_start(id, r.before_seq, r.tail).await?.saturating_sub(1)
+                        db.page_start(id, agent, r.before_seq, r.tail).await?.saturating_sub(1)
                     }
                     false => 0,
                 };
-                db.before(id, after, end == u64::MAX).await
+                if agent.is_empty() {
+                    return db.before(id, after, end == u64::MAX).await;
+                }
+                // What it cost is on the agent itself.
+                let before = v2::Before { reading: db.reading(id).await?, ..Default::default() };
+                let facts = vec![v2::Fact { body: Some(v2::fact::Body::Before(before)) }];
+                Ok(Event { session: id.into(), seq: after, facts, ..Default::default() })
             };
             let before = match begin.await {
                 Ok(before) => before,
@@ -462,7 +484,7 @@ impl ControlService for Hub {
                 return;
             }
             loop {
-                let stored = match db.session_events(id, last, 500).await {
+                let stored = match db.events_of(id, agent, last, 500).await {
                     Ok(stored) => stored,
                     Err(e) => {
                         let _ = tx.send(Err(internal(e))).await;
@@ -475,7 +497,9 @@ impl ControlService for Hub {
                         return;
                     }
                     last = e.seq;
-                    if tx.send(Ok(e)).await.is_err() {
+                    if let Some(e) = in_thread(e, agent, &[])
+                        && tx.send(Ok(e)).await.is_err()
+                    {
                         return;
                     }
                 }
@@ -486,12 +510,28 @@ impl ControlService for Hub {
             if end != u64::MAX {
                 return;
             }
+            // Read after the last of those, so that what is said of an agent from here on is newer.
+            let known = match db.agents(id).await {
+                Ok(known) => known,
+                Err(e) => {
+                    let _ = tx.send(Err(internal(e))).await;
+                    return;
+                }
+            };
+            if let Some(e) = in_thread(Event { session: id.into(), seq: last, ..Default::default() }, agent, &known)
+                && !e.facts.is_empty()
+                && tx.send(Ok(e)).await.is_err()
+            {
+                return;
+            }
             loop {
                 match live.recv().await {
                     Ok(s) => {
                         if s.event.session == id && s.event.seq > last {
                             last = s.event.seq;
-                            if tx.send(Ok(s.event.clone())).await.is_err() {
+                            if let Some(e) = in_thread(s.event.clone(), agent, &s.agents)
+                                && tx.send(Ok(e)).await.is_err()
+                            {
                                 return;
                             }
                         }
@@ -522,7 +562,9 @@ impl ControlService for Hub {
             0 => db.latest_turn(id).await.map_err(internal)?,
             n => n,
         };
-        let answer = |e: &Event, end: &Ended| {
+        let at_work =
+            async || Ok::<_, Status>(db.agents(id).await.map_err(internal)?.iter().filter(|a| at_work(a)).count());
+        let answer = async |e: &Event, end: &Ended| {
             let how = match end.reason() {
                 Reason::Done | Reason::Unspecified => "stopped",
                 Reason::Interrupted => "interrupted",
@@ -530,14 +572,15 @@ impl ControlService for Hub {
                 Reason::Killed => "killed",
                 Reason::Ended => "ended",
             };
-            Response::new(AwaitTurnResponse {
+            Ok::<_, Status>(Response::new(AwaitTurnResponse {
                 done: true,
                 end: how.into(),
                 reply: end.reply.clone(),
                 error: end.error.clone(),
                 seq: e.seq,
                 time_ms: e.time_ms,
-            })
+                agents: at_work().await? as u32,
+            }))
         };
         let ended = |time_ms: i64| {
             let end = "ended".into();
@@ -553,7 +596,7 @@ impl ControlService for Hub {
             };
             // Looked for after that, as it comes before the word that nothing more does.
             Ok::<_, Status>(match db.turn_end_after(id, after).await.map_err(internal)? {
-                Some((e, end)) => (Some(answer(&e, &end)), over),
+                Some((e, end)) => (Some(answer(&e, &end).await?), over),
                 None => (over.filter(|_| all).map(ended), over),
             })
         };
@@ -572,7 +615,7 @@ impl ControlService for Hub {
                         if s.event.session == id && s.event.seq > after && s.turn_began_ms.is_some()
                             && let Some(end) = s.ended()
                         {
-                            return Ok(answer(&s.event, end));
+                            return answer(&s.event, end).await;
                         }
                         // The last word of an end, unless it goes on since.
                         if s.event.session == id

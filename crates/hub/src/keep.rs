@@ -147,10 +147,12 @@ impl Db {
                     sqlx::query(sqlx::AssertSqlSafe(sql)).bind(n).bind(first.unwrap_or(0)).execute(&mut *tx).await?;
                 dropped += if table.starts_with("events") { done.rows_affected() } else { 0 };
             }
-            sqlx::query("DELETE FROM records WHERE id > ?1 << 32 AND id < ?1 + 1 << 32")
-                .bind(n)
-                .execute(&mut *tx)
-                .await?;
+            for sql in [
+                "DELETE FROM records WHERE id > ?1 << 32 AND id < ?1 + 1 << 32",
+                "DELETE FROM agents WHERE session = ?1",
+            ] {
+                sqlx::query(sql).bind(n).execute(&mut *tx).await?;
+            }
             tx.commit().await?;
         }
         Ok(dropped)
@@ -237,6 +239,7 @@ async fn erase(c: &mut SqliteConnection, id: &str) -> Result<()> {
         "DELETE FROM records WHERE id > ?1 << 32 AND id < ?1 + 1 << 32",
         "DELETE FROM turns WHERE session = ?1",
         "DELETE FROM given WHERE session = ?1",
+        "DELETE FROM agents WHERE session = ?1",
         "DELETE FROM sessions WHERE n = ?1",
     ] {
         sqlx::query(sql).bind(n).execute(&mut *c).await?;
@@ -301,8 +304,8 @@ async fn give(c: &mut SqliteConnection, n: i64) -> Result<()> {
     // What they cost stays in the totals of those who read them, and is counted for nobody else.
     sqlx::query(
         "INSERT OR IGNORE INTO usage_messages (node_id, session_id, message_id, seq, copy, time_ms, model, effort,
-             sidechain, input, output, cache_read, cache_write, tool_uses, request_id)
-         SELECT h.node_id, h.id, u.message_id, u.seq, 1, u.time_ms, u.model, u.effort, u.sidechain, u.input, u.output,
+             agent, input, output, cache_read, cache_write, tool_uses, request_id)
+         SELECT h.node_id, h.id, u.message_id, u.seq, 1, u.time_ms, u.model, u.effort, u.agent, u.input, u.output,
              u.cache_read, u.cache_write, u.tool_uses, u.request_id
          FROM sessions p JOIN usage_messages u ON u.session_id = p.id AND u.seq <= ?2 JOIN sessions h ON h.n = ?3
          WHERE p.n = ?1",
@@ -504,7 +507,7 @@ mod tests {
                     let next = put(&hub, &node, id, "new", line("user", "x")).await[0].event.seq;
                     assert_eq!(next, was.last().unwrap().0 + 1);
                     assert_eq!(hub.last_line_id(id).await.unwrap(), "new");
-                    assert_eq!(hub.page_start(id, 0, was.len() as u32).await.unwrap(), was[1].0);
+                    assert_eq!(hub.page_start(id, "", 0, was.len() as u32).await.unwrap(), was[1].0);
                 }
                 // What was found in the parent is found in who holds its lines now.
                 let found = hub.search("word2", "", 9, 1, &Default::default()).await.unwrap();

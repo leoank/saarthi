@@ -60,7 +60,11 @@ CREATE TABLE sessions (
   -- Of a fork the hub made: the point, and the node its parent was on. 0 for any other, whose parent
   -- is what its node read out of its lines.
   forked_at         INTEGER NOT NULL DEFAULT 0,
-  forked_from       TEXT NOT NULL DEFAULT ''
+  forked_from       TEXT NOT NULL DEFAULT '',
+  -- Which of its agents worked when a hook last listed them, and when it last ended, they with it.
+  agents_listed_ms  INTEGER NOT NULL DEFAULT 0,
+  agents_listed     TEXT NOT NULL DEFAULT '[]',
+  agents_gone_ms    INTEGER NOT NULL DEFAULT 0
 );
 CREATE UNIQUE INDEX sessions_by_harness ON sessions (node_id, harness, harness_session) WHERE harness_session <> '';
 CREATE INDEX sessions_by_inherits ON sessions (inherits) WHERE inherits IS NOT NULL;
@@ -82,8 +86,10 @@ CREATE TABLE given (
 CREATE TABLE events (
   id      INTEGER PRIMARY KEY,
   time_ms INTEGER NOT NULL,
-  body    BLOB NOT NULL                      -- a saarthi.event.v2.Event, for its record's id and its facts
+  body    BLOB NOT NULL,                     -- a saarthi.event.v2.Event, for its record's id and its facts
+  agent   TEXT NOT NULL DEFAULT ''           -- the agent in whose conversation it is; empty for the session's own
 );
+CREATE INDEX events_by_agent ON events (agent, id) WHERE agent <> '';
 
 -- What a harness itself wrote, under the id of the event that has the facts read from it. No client
 -- is sent one.
@@ -117,6 +123,31 @@ CREATE TABLE turns (
   PRIMARY KEY (session, id)
 ) WITHOUT ROWID;
 CREATE INDEX turns_by_end ON turns (session, ended);
+
+-- The agents within a session (ADR-0104), each as the latest of every kind of word on it: `agents.rs`
+-- says what it is by those. One started by a call whose agent is not known yet is `call:<the call's id>`.
+CREATE TABLE agents (
+  session      INTEGER NOT NULL,             -- a session's n
+  id           TEXT NOT NULL,                -- the harness's
+  call         TEXT NOT NULL,                -- the item that started it
+  name         TEXT NOT NULL,
+  kind         TEXT NOT NULL,
+  model        TEXT NOT NULL,
+  parent       TEXT NOT NULL,                -- the agent that started it; empty for the session
+  started_ms   INTEGER NOT NULL,
+  active_ms    INTEGER NOT NULL,             -- the last of its own lines, or when it was woken
+  woke_ms      INTEGER NOT NULL,
+  waiting_ms   INTEGER NOT NULL,             -- when it was last said to wait for its own background work
+  end_ms       INTEGER NOT NULL,
+  end_state    INTEGER NOT NULL,             -- a saarthi.event.v2.AgentState
+  failed_ms    INTEGER NOT NULL,             -- the last error in its own lines
+  failed_state INTEGER NOT NULL,
+  error        TEXT NOT NULL,
+  last_ms      INTEGER NOT NULL,             -- its latest call, a saarthi.event.v2.Tool
+  last         BLOB NOT NULL,
+  PRIMARY KEY (session, id)
+) WITHOUT ROWID;
+CREATE INDEX agents_by_call ON agents (session, call);
 
 -- Permission requests and questions a node holds, and how each ended.
 CREATE TABLE requests (
@@ -196,7 +227,7 @@ CREATE TABLE usage_messages (
   time_ms     INTEGER NOT NULL,
   model       TEXT NOT NULL,
   effort      TEXT NOT NULL,
-  sidechain   INTEGER NOT NULL,              -- a subagent's
+  agent       TEXT NOT NULL,                 -- the agent whose it is; empty for the session's own
   input       INTEGER NOT NULL,
   output      INTEGER NOT NULL,
   cache_read  INTEGER NOT NULL,
@@ -209,14 +240,15 @@ CREATE TABLE usage_messages (
 CREATE INDEX usage_messages_by_time ON usage_messages (time_ms);
 CREATE INDEX usage_messages_by_message ON usage_messages (message_id);
 CREATE INDEX usage_messages_by_request ON usage_messages (request_id);
+CREATE INDEX usage_messages_by_agent ON usage_messages (session_id, agent) WHERE agent <> '';
 
--- One row a prompt, which starts a turn.
+-- One row a prompt that starts a turn; one that came during a turn is part of it and has none.
 CREATE TABLE session_prompts (
   node_id    TEXT NOT NULL,
   session_id TEXT NOT NULL,
   line_id    TEXT NOT NULL,
   time_ms    INTEGER NOT NULL,
-  peer       INTEGER NOT NULL DEFAULT 0,     -- another session's message, counted apart
+  peer       INTEGER NOT NULL DEFAULT 0,     -- an agent's or another session's message, counted apart
   PRIMARY KEY (session_id, line_id)
 );
 CREATE INDEX session_prompts_by_time ON session_prompts (time_ms);

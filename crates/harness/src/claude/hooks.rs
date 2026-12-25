@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Value, json};
 
 use super::Claude;
-use super::{registry, tasks};
+use super::{agents, registry, tasks};
 use crate::fact::{Body, Fact, Item, Made, Mark, Reason, Role, Tool};
 use crate::{Decision, Files, Found, Gate, HookEndpoint, HookEvent, Letter, Observer, Question};
 
@@ -106,6 +106,7 @@ impl Observer for Claude {
             }
             "Stop" => {
                 facts.extend(tasks::in_hook(v).into_iter().map(Body::Task));
+                facts.extend(agents::in_hook(v).map(Body::AtWork));
                 facts.push(Body::Mark(Mark::Soon {
                     reason: Reason::Done,
                     reply: v["last_assistant_message"].as_str().map(str::to_string),

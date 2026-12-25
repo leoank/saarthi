@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 
+use crate::agents::Agent;
 use crate::conversation::{Item, ModelTotals, key_input};
 use crate::lists;
 use saarthi_proto::control::v1::*;
@@ -230,6 +231,8 @@ pub struct SessionInfo {
     /// The shells Claude runs in the background for it: the running ones and the latest that
     /// ended, oldest first (EXP-20261209-m72qv9).
     pub background_tasks: Vec<BackgroundTask>,
+    /// The agents at work in it (ADR-0104): with its turn over, it goes on when they are done.
+    pub agents: Vec<Agent>,
 }
 
 /// What a client may offer for a session (ADR-0100): by its harness, and how it was started.
@@ -244,6 +247,8 @@ pub struct Caps {
     pub fork: bool,
     /// A question can be answered at its terminal, once the node holds it no longer.
     pub dialogs: bool,
+    /// It may have agents at work, and tells of them.
+    pub agents: bool,
 }
 
 /// A shell Claude Code runs in the background for a session (phase PHS-20261209-gmam6v item 17).
@@ -539,6 +544,7 @@ pub(super) fn session(s: ev::Session) -> SessionInfo {
                 ended_ms: t.ended_ms,
             })
             .collect(),
+        agents: s.agents.into_iter().map(Agent::from).collect(),
     }
 }
 
@@ -550,6 +556,7 @@ pub(super) fn caps(c: v2::Caps) -> Caps {
         resume: c.resume,
         fork: c.fork,
         dialogs: c.dialogs,
+        agents: c.agents,
     }
 }
 

@@ -9,11 +9,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::Question;
+use crate::agents::Agent;
 use crate::format::{dollars, duration, thousands};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize, uniffi::Enum)]
 pub enum Role {
-    /// A prompt: the person's, or with a `parent` a subagent's.
+    /// A person's prompt.
     #[default]
     User,
     Assistant,
@@ -29,6 +30,8 @@ pub enum Role {
     /// The summary a harness writes for itself when it compacts the conversation: not the person's,
     /// folded by default.
     Compaction,
+    /// What was sent to a model by no person: `message` says by whom (ADR-0104).
+    Message,
     /// What stopped a turn: an interrupt, a kill, an error with the words of it in `detail`.
     Stopped,
     /// A finished turn's time and tokens, after its reply: "14 s · 3.2k in · 410 out · $0.01".
@@ -86,14 +89,44 @@ pub struct Item {
     pub questions: Vec<Question>,
     /// None while the call runs.
     pub result: Option<ToolResult>,
-    /// The subagent whose item it is; empty for the session's own.
+    /// The agent whose item it is; empty in the conversation that is shown, the session's or an agent's.
     pub parent: String,
+    #[serde(default)]
+    pub message: Option<Message>,
+    /// A prompt or a message that begins no turn: it came during one, or was sent from here.
+    #[serde(default)]
+    pub within: bool,
+}
+
+/// Between a session, its agents and other sessions.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, uniffi::Record)]
+pub struct Message {
+    pub from: Sender,
+    /// The agent it is from or to, by its id; empty for neither.
+    pub agent: String,
+    /// The agent's word on what it was asked, when it is done.
+    pub report: bool,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize, uniffi::Enum)]
+pub enum Sender {
+    /// Another session, or a program that posts to this one.
+    #[default]
+    Session,
+    /// To whoever started it.
+    Agent,
+    /// To an agent, from whoever started it.
+    Parent,
 }
 
 impl Item {
     /// Adds what is said of it again: the fields that has, the others staying as they were.
     pub(crate) fn add(&mut self, said: Item) {
-        self.role = said.role;
+        // What a call returned says nothing of what was sent with it.
+        if !said.unnamed() {
+            self.role = said.role;
+            self.message = said.message.or(self.message.take());
+        }
         if !said.tool.is_empty() {
             (self.tool, self.kind) = (said.tool, said.kind);
         }
@@ -119,9 +152,14 @@ impl Item {
         self.role == Role::Tool && self.tool.is_empty()
     }
 
-    /// Whether it is a prompt that begins a turn of the session's own.
+    /// Whether it is a prompt of the person's.
     pub fn is_prompt(&self) -> bool {
         self.role == Role::User && self.parent.is_empty()
+    }
+
+    /// Whether a turn begins with it.
+    pub(crate) fn begins(&self) -> bool {
+        matches!(self.role, Role::User | Role::Message) && self.parent.is_empty() && !self.within
     }
 }
 
@@ -212,6 +250,8 @@ pub struct Conversation {
     began: HashMap<String, i64>,
     under_way: Option<TurnProgress>,
     model: Option<ModelInUse>,
+    /// The agent whose conversation it is; empty for the session's own.
+    agent: String,
 }
 
 /// What one event brings, each when it does.
@@ -222,6 +262,8 @@ pub struct Heard {
     pub context: Option<ContextUsage>,
     pub queue: Option<Vec<QueuedPrompt>>,
     pub model: Option<ModelInUse>,
+    /// Those of the session's agents of which something is new.
+    pub agents: Vec<Agent>,
 }
 
 /// How far the turn under way has gone: since when, and the output tokens it has used, when
@@ -275,6 +317,11 @@ pub struct ContextUsage {
 }
 
 impl Conversation {
+    /// That of an agent of a session's.
+    pub fn of_agent(agent: &str) -> Self {
+        Self { agent: agent.into(), ..Default::default() }
+    }
+
     /// Takes the next event.
     pub fn push(&mut self, e: &Event) -> Heard {
         let mut out = Heard::default();
@@ -291,12 +338,12 @@ impl Conversation {
             match body {
                 Body::Item(i) => {
                     let n = out.items.len();
-                    out.items.push(item(e, i, n));
+                    out.items.push(item(e, i, n, &self.agent));
                 }
                 Body::Usage(u) => {
                     counted |= self.count(u);
                     // A subagent may run on another.
-                    if !u.subagent {
+                    if u.agent.is_empty() {
                         self.runs_on(Some(&u.model), Some(&u.effort).filter(|e| !e.is_empty()));
                     }
                 }
@@ -311,8 +358,9 @@ impl Conversation {
                     out.items.push(Item { id: format!("turn-{}", named(id, e, n)), ..ended });
                     self.under_way = None;
                 }
+                Body::Agent(a) => out.agents.push(a.clone().into()),
                 // Who watches the session's requests hears of them there.
-                Body::Request(_) | Body::Closed(_) | Body::Before(_) => {}
+                Body::AtWork(_) | Body::Request(_) | Body::Closed(_) | Body::Before(_) => {}
             }
         }
         if begins.is_some() {
@@ -409,7 +457,7 @@ fn named(id: &str, e: &Event, n: usize) -> String {
     if id.is_empty() { format!("{}#{n}", e.seq) } else { id.to_string() }
 }
 
-fn item(e: &Event, i: &v2::Item, n: usize) -> Item {
+fn item(e: &Event, i: &v2::Item, n: usize, of: &str) -> Item {
     let role = match i.role() {
         v2::Role::User => Role::User,
         v2::Role::Assistant => Role::Assistant,
@@ -418,6 +466,22 @@ fn item(e: &Event, i: &v2::Item, n: usize) -> Item {
         v2::Role::Notice | v2::Role::Unspecified => Role::System,
         v2::Role::Summary => Role::Compaction,
         v2::Role::Output => Role::Output,
+        v2::Role::Message => Role::Message,
+    };
+    let message = i.message.as_ref().map(|m| Message {
+        from: match m.from() {
+            v2::From::Unspecified | v2::From::Session => Sender::Session,
+            v2::From::Agent => Sender::Agent,
+            v2::From::Parent => Sender::Parent,
+        },
+        agent: m.agent.clone(),
+        report: m.report,
+    });
+    // An agent hears from whoever started it, and the session from its agents: the other way it was sent.
+    let sent = |m: &Message| match m.from {
+        Sender::Session => false,
+        Sender::Agent => m.agent == i.parent,
+        Sender::Parent => m.agent != i.parent,
     };
     let said = Item {
         id: named(&i.id, e, n),
@@ -425,11 +489,26 @@ fn item(e: &Event, i: &v2::Item, n: usize) -> Item {
         time_ms: e.time_ms,
         role,
         text: i.text.clone(),
-        parent: i.parent.clone(),
+        parent: if i.parent == of { String::new() } else { i.parent.clone() },
+        within: i.joined || message.as_ref().is_some_and(sent),
+        message,
         ..Default::default()
     };
     let Some(t) = &i.tool else { return said };
-    let kind = match t.kind() {
+    let kind = kind(t.kind());
+    let over = t.status() != v2::ToolStatus::Unspecified || t.output.is_some();
+    let result = over.then(|| ToolResult {
+        text: t.output.clone().unwrap_or_default(),
+        diff: t.diff.clone(),
+        error: t.status() == v2::ToolStatus::Failed,
+    });
+    let questions = t.questions.iter().map(question).collect();
+    Item { kind, tool: t.name.clone(), text: t.input.clone(), detail: t.detail.clone(), questions, result, ..said }
+}
+
+/// What a tool does, as clients take it.
+pub(crate) fn kind(kind: v2::ToolKind) -> ToolKind {
+    match kind {
         v2::ToolKind::Unspecified => ToolKind::Other,
         v2::ToolKind::Shell => ToolKind::Shell,
         v2::ToolKind::Read => ToolKind::Read,
@@ -440,15 +519,7 @@ fn item(e: &Event, i: &v2::Item, n: usize) -> Item {
         v2::ToolKind::Agent => ToolKind::Agent,
         v2::ToolKind::Todo => ToolKind::Todo,
         v2::ToolKind::Ask => ToolKind::Ask,
-    };
-    let over = t.status() != v2::ToolStatus::Unspecified || t.output.is_some();
-    let result = over.then(|| ToolResult {
-        text: t.output.clone().unwrap_or_default(),
-        diff: t.diff.clone(),
-        error: t.status() == v2::ToolStatus::Failed,
-    });
-    let questions = t.questions.iter().map(question).collect();
-    Item { kind, tool: t.name.clone(), text: t.input.clone(), detail: t.detail.clone(), questions, result, ..said }
+    }
 }
 
 fn question(q: &v2::Question) -> Question {
@@ -545,6 +616,29 @@ mod tests {
         (i.role, i.text.clone(), i.detail.clone())
     }
 
+    /// One that came begins a turn unless it was during one; what was sent is part of the turn it was sent in,
+    /// and what the call returned leaves it what it is.
+    #[test]
+    fn a_message_begins_a_turn_when_it_comes_and_not_when_it_is_sent() {
+        let said = |of: &str, from: v2::From, agent: &str, parent: &str, joined| {
+            let message = Some(v2::Message { from: from.into(), agent: agent.into(), report: false });
+            let role = v2::Role::Message.into();
+            let i = v2::Item { id: "i".into(), role, message, parent: parent.into(), joined, ..Default::default() };
+            let mut c = if of.is_empty() { Conversation::default() } else { Conversation::of_agent(of) };
+            c.push(&event(1, vec![Body::Item(i)])).items.remove(0)
+        };
+        use v2::From::*;
+        assert!(said("", Agent, "a", "", false).begins());
+        assert!(!said("", Agent, "a", "", true).begins());
+        assert!(!said("", Parent, "a", "", false).begins(), "to an agent");
+        assert!(said("a", Parent, "a", "a", false).begins());
+        assert!(!said("a", Agent, "a", "a", false).begins(), "its report");
+        let mut sent = said("", Parent, "a", "", false);
+        let result = Some(ToolResult { text: "Message sent".into(), ..Default::default() });
+        sent.add(Item { role: Role::Tool, result, ..Default::default() });
+        assert_eq!((sent.role, sent.message.is_some(), sent.result.is_some()), (Role::Message, true, true));
+    }
+
     #[test]
     fn a_turn_has_its_time_and_the_tokens_of_its_messages_each_counted_once() {
         let mut c = Conversation::default();
@@ -615,20 +709,20 @@ mod tests {
         assert_eq!(model_label("claude-sonnet-5-5[1m]"), "Sonnet 5.5");
         assert_eq!(model_label("gpt-x"), "gpt-x");
         let mut c = Conversation::default();
-        let replied = |message: &str, model: &str, effort: &str, subagent| {
+        let replied = |message: &str, model: &str, effort: &str, agent: &str| {
             Body::Usage(Usage {
                 message: message.into(),
                 model: model.into(),
                 effort: effort.into(),
-                subagent,
+                agent: agent.into(),
                 ..Default::default()
             })
         };
         let in_use = |label: &str, effort: &str| Some(ModelInUse { label: label.into(), effort: effort.into() });
         let mut say = |b: Body| c.push(&event(1, vec![b]));
-        assert_eq!(say(replied("1", "claude-opus-5-5", "high", false)).model, in_use("Opus 5.5", "high"));
-        assert_eq!(say(replied("2", "claude-opus-5-5", "high", false)).model, None, "unchanged");
-        assert_eq!(say(replied("3", "claude-haiku-4-5", "", true)).model, None, "a subagent's own");
+        assert_eq!(say(replied("1", "claude-opus-5-5", "high", "")).model, in_use("Opus 5.5", "high"));
+        assert_eq!(say(replied("2", "claude-opus-5-5", "high", "")).model, None, "unchanged");
+        assert_eq!(say(replied("3", "claude-haiku-4-5", "", "a")).model, None, "a subagent's own");
         // Switched, before a reply says so.
         let to = State { model: Some("Sonnet 5.5".into()), ..Default::default() };
         assert_eq!(say(Body::State(to)).model, in_use("Sonnet 5.5", "high"));

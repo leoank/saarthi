@@ -115,6 +115,8 @@ pub struct Caps {
     pub windows: bool,
     /// A question can be answered at its terminal, once the node no longer holds it.
     pub dialogs: bool,
+    /// It may have agents at work, and tells of them.
+    pub agents: bool,
 }
 
 /// A read the node does for a harness.
@@ -306,6 +308,10 @@ pub struct ParseState {
     /// The session's own id, to tell its lines from those it copied; empty when not wanted.
     pub own: String,
     pub begun: bool,
+    /// The calls that start an agent, until their results come.
+    pub starting: std::collections::HashSet<String>,
+    /// The agents whose report was read, until they are woken.
+    pub reported: std::collections::HashSet<String>,
     /// By call, a file's text as it was before an edit, or that a record lacked it: whichever of the
     /// hook and the record comes first waits for the other ([`ParseState::before`]).
     before: std::collections::HashMap<String, Option<String>>,
@@ -367,6 +373,14 @@ pub trait Records: Send + Sync {
     /// `None` for a line that is none of the harness's.
     fn read<'a>(&self, raw: &'a str, main: bool) -> Option<Record<'a>>;
     fn facts(&self, record: &Record, state: &mut ParseState) -> Vec<Fact>;
+    /// The agent that a file beside the records tells of, when it is no records itself.
+    fn agent_of(&self, _file: &Path) -> Option<String> {
+        None
+    }
+    /// What that file says of it.
+    fn agent(&self, _id: &str, _said: &str) -> Option<Fact> {
+        None
+    }
     /// The directory the session was in when it wrote a record.
     fn cwd(&self, raw: &str) -> Option<String>;
     /// Where the memory of the project whose main directory is `project` is kept, if it is in files.

@@ -731,17 +731,25 @@ impl Hub {
 
 impl Hub {
     /// The page of a session's conversation before `before_seq`: the last `lines` lines of its harness's
-    /// before it.
-    pub async fn older(&self, node: &str, session: &str, before_seq: u64, lines: u32) -> Result<OlderPage, CoreError> {
+    /// before it. With an `agent`, of that one's.
+    pub async fn older(
+        &self,
+        node: &str,
+        session: &str,
+        agent: &str,
+        before_seq: u64,
+        lines: u32,
+    ) -> Result<OlderPage, CoreError> {
         let req = StreamSessionRequest {
             node_id: node.into(),
             session_id: session.into(),
+            agent: agent.into(),
             tail: lines,
             before_seq,
             ..Default::default()
         };
         let mut stream = self.client.clone().stream_session(req).await?.into_inner();
-        let mut conversation = Conversation::default();
+        let mut conversation = Conversation::of_agent(agent);
         let (mut items, mut after) = (Vec::new(), None);
         while let Some(e) = stream.message().await? {
             after.get_or_insert(e.seq);
@@ -753,18 +761,20 @@ impl Hub {
     /// Calls the listener with a session's events after `after_seq`: what is stored, then what happens,
     /// until the subscription is cancelled. With `after_seq` 0, or when the hub has read the session's
     /// records again since `reading`, they begin with its last `tail` lines (0 for all); [`Hub::older`]
-    /// pages in what came before.
+    /// pages in what came before. With an `agent` they are of that one's conversation.
+    #[allow(clippy::too_many_arguments)]
     pub async fn stream_session(
         &self,
         node: &str,
         session: &str,
+        agent: &str,
         after_seq: u64,
         tail: u32,
         reading: Option<u32>,
         listener: Arc<dyn EventListener>,
     ) -> Result<Arc<Subscription>, CoreError> {
-        let (node_id, session_id) = (node.into(), session.into());
-        let req = StreamSessionRequest { node_id, session_id, after_seq, tail, before_seq: 0, reading };
+        let (node_id, session_id, agent) = (node.into(), session.into(), agent.into());
+        let req = StreamSessionRequest { node_id, session_id, agent, after_seq, tail, before_seq: 0, reading };
         let mut stream = self.client.clone().stream_session(req).await?.into_inner();
         let (stop, mut stopped) = watch::channel(false);
         tokio::spawn(async move {

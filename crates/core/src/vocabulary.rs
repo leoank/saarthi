@@ -10,7 +10,7 @@ use crate::lists::session_working;
 pub enum SessionState {
     /// It waits for a person.
     NeedsYou,
-    /// On a turn, or with shells still running in the background.
+    /// On a turn, or with agents or shells still at work after it.
     Working,
     Ready,
     Ended,

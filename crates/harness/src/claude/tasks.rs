@@ -4,6 +4,7 @@
 
 use serde_json::Value;
 
+use super::agents;
 use crate::ParseState;
 use crate::fact::{Task, TaskNews};
 
@@ -34,8 +35,10 @@ pub(super) fn in_stream(msg: &Value) -> Option<Vec<TaskNews>> {
                 started_ms: t["start_time"].as_i64().unwrap_or(0),
                 ..Default::default()
             };
-            vec![listed(msg["tasks"].as_array().into_iter().flatten().map(task))]
+            let shells = msg["tasks"].as_array().into_iter().flatten().filter(|t| !agents::is_task(&t["task_type"]));
+            vec![listed(shells.map(task))]
         }
+        "task_started" if agents::is_task(&msg["task_type"]) => Vec::new(),
         "task_started" if !id.is_empty() => vec![TaskNews::Started(Task {
             kind: kind(&msg["task_type"]),
             description: s(&msg["description"]),
@@ -63,8 +66,10 @@ pub(super) fn in_hook(input: &Value) -> Vec<TaskNews> {
         command: s(&t["command"]),
         ..Default::default()
     };
-    let (running, over): (Vec<_>, Vec<_>) =
-        list.iter().partition(|t| t["status"].as_str().is_none_or(|s| s == RUNNING));
+    let (running, over): (Vec<_>, Vec<_>) = list
+        .iter()
+        .filter(|t| !agents::is_task(&t["type"]))
+        .partition(|t| t["status"].as_str().is_none_or(|s| s == RUNNING));
     let over = over.into_iter().filter(|t| t["id"].as_str().is_some_and(|i| !i.is_empty())).flat_map(|t| {
         [TaskNews::Started(task(t)), TaskNews::Ended { id: s(&t["id"]), status: s(&t["status"]), at_ms: None }]
     });

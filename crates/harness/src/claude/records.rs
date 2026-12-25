@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 use super::restore::{self, Restoring};
-use super::{Claude, facts};
+use super::{Claude, agents, facts};
 use crate::fact::Fact;
 use crate::{ParseState, Place, Record, Records, Restore};
 
@@ -46,6 +46,14 @@ impl Records for Claude {
 
     fn facts(&self, record: &Record, state: &mut ParseState) -> Vec<Fact> {
         facts::facts(record, state)
+    }
+
+    fn agent_of(&self, file: &Path) -> Option<String> {
+        agents::of_file(file)
+    }
+
+    fn agent(&self, id: &str, said: &str) -> Option<Fact> {
+        agents::in_file(id, said)
     }
 
     fn cwd(&self, raw: &str) -> Option<String> {

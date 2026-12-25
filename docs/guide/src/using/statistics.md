@@ -54,9 +54,9 @@ total                           53   1065  168h 25m    2m/21m   14.0M    63.2M  
   Claude worked on its own; **active** is their time together, the time spent. The time
   from a session's first answer to its last is mostly idle, so it is shown apart. Neither the
   summary a compaction writes nor the conversation a fork brings along counts as a prompt of
-  yours. A turn that another session's message began is in *active* and is no turn of yours; a
-  prompt you send from a client is yours, whatever kind of session it goes to. One you typed while
-  Claude worked is a prompt like the others: the turn it joined counts as two.
+  yours. A turn that began with the report of one of its agents, or with another session's message, is
+  in *active* and is no turn of yours; a prompt you send from a client is yours, whatever kind of
+  session it goes to. One you typed while Claude worked is part of the turn it joined.
 - **turn p50/90**: the median turn, and the length nine turns in ten stay under.
 - **output**, **in**, **cached**: tokens Claude wrote, tokens sent to it (new and written
   to the cache), and tokens read from the cache. Each answer counts once, its subagents'

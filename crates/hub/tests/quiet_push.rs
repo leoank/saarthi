@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use saarthi_hub::db::Db;
 use saarthi_hub::notify::Notifier;
-use saarthi_proto::event::v1::{PendingKind, PendingRequest};
+use saarthi_proto::event::v1::{PendingKind, PendingRequest, Session};
 use saarthi_proto::event::v2::{Ended, Fact, Reason, Request, RequestClosed, Turn, fact::Body};
 
 type Got = Arc<Mutex<Vec<String>>>;
@@ -91,4 +91,49 @@ async fn only_unanswered_requests_and_long_turns_are_alerted() {
     assert_eq!(titles.len(), 3, "{titles:?}");
     assert_eq!(titles.iter().filter(|t| *t == "n: turn finished").count(), 2, "{titles:?}");
     assert!(titles.contains(&"n: Claude asks".to_string()), "{titles:?}");
+}
+
+/// A turn that ends with agents at work is not the end of what was asked: the one that ends with none is, and
+/// its minute is counted from the prompt.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_finished_turn_is_told_of_when_the_agents_are_done_too() {
+    use saarthi_proto::event::v2::{Agent, AgentState, Item, Role};
+    let dir = tempfile::tempdir().unwrap();
+    let db = Db::open(&dir.path().join("hub.db")).await.unwrap();
+    let (node_id, _) = db.register_node("n", "0", 1).await.unwrap();
+    let live = Session { id: "s".into(), harness: "h".into(), started_ms: 1, ..Default::default() };
+    db.store_session(&node_id, &live).await.unwrap();
+    let (url, got) = fake_ntfy().await;
+    let notifier = Notifier::new(Some(url), db.clone(), Vec::new()).quiet(Duration::ZERO, Duration::from_secs(60));
+    let t = 1_000_000;
+    let turn = |id: &str, ended: bool| {
+        let ended = ended.then(|| Ended { reason: Reason::Done.into(), ..Default::default() });
+        Body::Turn(Turn { id: id.into(), ended })
+    };
+    let agent = |state: AgentState, since_ms| {
+        Body::Agent(Agent { id: "a1".into(), state: state.into(), since_ms, ..Default::default() })
+    };
+    let prompt = Item { id: "p".into(), role: Role::User.into(), text: "go".into(), ..Default::default() };
+    let mut told = Vec::new();
+    for (time_ms, body) in [
+        (t, Body::Item(prompt)),
+        (t, turn("one", false)),
+        (t + 1_000, agent(AgentState::Working, t + 1_000)),
+        (t + 90_000, turn("one", true)),
+        (t + 100_000, agent(AgentState::Done, t + 100_000)),
+        (t + 100_000, turn("two", false)),
+        (t + 105_000, turn("two", true)),
+        // Nobody asked for this one, and it was short.
+        (t + 900_000, turn("three", false)),
+        (t + 901_000, turn("three", true)),
+    ] {
+        for s in db.said(&node_id, "s", time_ms, vec![Fact { body: Some(body) }]).await.unwrap() {
+            if let Some(began) = s.turn_began_ms {
+                notifier.turn("n", &s, began).await;
+                tokio::time::sleep(Duration::from_millis(300)).await;
+                told.push(got.lock().unwrap().len());
+            }
+        }
+    }
+    assert_eq!(told, [0, 1, 1]);
 }

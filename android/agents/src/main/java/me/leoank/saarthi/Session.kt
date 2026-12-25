@@ -902,6 +902,10 @@ private fun ConversationRow(item: Item, cwd: String, delivered: Boolean = false,
         ) {
             Markdown(item.text, Modifier.fillMaxWidth().padding(start = 24.dp, top = 4.dp))
         }
+        // From an agent or another session, or to one: nobody typed it.
+        Role.MESSAGE -> Folded(label = "Message", summary = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) {
+            Markdown(item.text, Modifier.fillMaxWidth().padding(start = 24.dp, top = 4.dp))
+        }
         Role.SYSTEM -> Caption(item.text)
         // What stopped the turn, with an error's own words under it.
         Role.STOPPED -> Column {

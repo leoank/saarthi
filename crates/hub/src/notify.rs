@@ -139,14 +139,22 @@ impl Notifier {
     }
 
     /// A turn that ended, begun at `began_ms`: alerted when it finished and ran for
-    /// [`Notifier::long_turn`] or more.
+    /// [`Notifier::long_turn`] or more. Not while the session's agents work: it goes on when they are done, and
+    /// the last turn of those is the one to hear of, counted from what the person asked.
     pub async fn turn(&self, node: &str, s: &Stored, began_ms: i64) {
-        let long = s.event.time_ms - began_ms >= self.long_turn.as_millis() as i64;
-        if !long || s.ended().is_none_or(|e| e.reason() != Reason::Done) {
+        if s.ended().is_none_or(|e| e.reason() != Reason::Done) {
             return;
         }
-        let session = self.db.session(&s.node_id, &s.event.session).await.ok().flatten();
-        let cwd = session.map(|s| s.cwd).unwrap_or_default();
+        let asked = self.db.asked_for_agents(&s.event.session, s.event.seq).await.ok().flatten();
+        let began_ms = asked.map_or(began_ms, |at| at.min(began_ms));
+        if s.event.time_ms - began_ms < self.long_turn.as_millis() as i64 {
+            return;
+        }
+        let session = self.db.session(&s.node_id, &s.event.session).await.ok().flatten().unwrap_or_default();
+        if !session.agents.is_empty() {
+            return;
+        }
+        let cwd = session.cwd;
         self.send(for_turn(node, &s.node_id, &s.event.session, &cwd));
     }
 

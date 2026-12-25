@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use serde_json::{Value, json};
 
-use super::tasks;
+use super::{agents, tasks};
 use crate::fact::{Body, Mark, Reason, Status, Window};
 use crate::{Answer, Control, Driver, Sent, Signal};
 
@@ -127,7 +127,8 @@ impl Driver for Stream {
             "control_response" => self.answered(&msg["response"]).into_iter().collect(),
             "system" => {
                 if let Some(news) = tasks::in_stream(&msg) {
-                    return news.into_iter().map(|n| fact(Body::Task(n))).collect();
+                    let agents = agents::in_stream(&msg).map(|a| fact(Body::AtWork(a)));
+                    return news.into_iter().map(|n| fact(Body::Task(n))).chain(agents).collect();
                 }
                 // `init` names the mode it starts in, `status` each change.
                 msg["permissionMode"].as_str().map(|m| fact(Body::Mode(m.into()))).into_iter().collect()

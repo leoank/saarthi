@@ -4,7 +4,7 @@
 //! turns are made ([`Turns`]): what the hooks, the registry and the stream say of them is told to it, so
 //! that it falls in order with the lines it may outrun.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::SeekFrom;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -44,6 +44,8 @@ pub struct TailState {
     began: i64,
     /// The last record of the session's own thread that was read, where a turn that ends now ends.
     last: String,
+    /// The agents whose file beside the lines was read.
+    agents: HashSet<String>,
 }
 
 impl TailState {
@@ -57,6 +59,7 @@ impl TailState {
             since: now_ms(),
             began,
             last: String::new(),
+            agents: HashSet::new(),
         }
     }
 
@@ -375,6 +378,20 @@ impl Tailer {
         self.outbox.record(&self.session_id, record, Vec::new(), time_ms, None).await;
     }
 
+    /// Sends what a harness keeps of an agent beside its lines, once by each that reads them: the hub passes over
+    /// one that it has.
+    async fn agent(&mut self, records: &dyn Records, id: String, path: &Path) {
+        let Ok(said) = tokio::fs::read_to_string(path).await else { return };
+        // Not whole yet.
+        let Some(fact) = records.agent(&id, &said) else { return };
+        self.state.agents.insert(id.clone());
+        let record = Record { kind: RecordKind::Agent.into(), id, body: said.into() };
+        let facts = wire::of_agent(&fact).into_iter().collect();
+        // As old as the file is: what the hub thinned it does not take again.
+        let time_ms = crate::disk::written_ms(path).unwrap_or_else(now_ms);
+        self.outbox.record(&self.session_id, record, facts, time_ms, None).await;
+    }
+
     /// Reads what was written since the last time.
     async fn read(&mut self) {
         let harness = self.state.harness.clone();
@@ -387,6 +404,8 @@ impl Tailer {
                 let path = entry.path();
                 if path.extension().is_some_and(|e| e == "jsonl") {
                     paths.push(path);
+                } else if let Some(id) = records.agent_of(&path).filter(|id| !self.state.agents.contains(id)) {
+                    self.agent(records, id, &path).await;
                 }
             }
         }
@@ -699,6 +718,45 @@ mod tests {
 
         let lines = lines_sent(&mut rx);
         assert_eq!(lines.iter().map(|l| l.1.as_str()).collect::<Vec<_>>(), ["u-msg_1-text", "u-msg_2-text"]);
+    }
+
+    /// What claude keeps of an agent beside its lines goes to the hub once it is whole, and once.
+    #[tokio::test]
+    async fn the_file_of_an_agent_is_sent_once_and_whole() {
+        let dir = tempfile::tempdir().unwrap();
+        let sub = dir.path().join("s1/subagents");
+        std::fs::create_dir_all(&sub).unwrap();
+        std::fs::write(dir.path().join("s1.jsonl"), "").unwrap();
+        let about = sub.join("agent-a1.meta.json");
+        std::fs::write(&about, r#"{"agentType":"Exp"#).unwrap();
+        let (outbox, mut rx) = Outbox::new(64);
+        let (stop_tx, stop_rx) = watch::channel(None);
+        let task = tokio::spawn(tail(
+            "s1".into(),
+            dir.path().join("s1.jsonl"),
+            outbox,
+            Duration::from_millis(20),
+            stop_rx,
+            mpsc::unbounded_channel().1,
+            TailState::new(Arc::new(Claude), now_ms()),
+            tokio::sync::mpsc::unbounded_channel().0,
+        ));
+        tokio::time::sleep(Duration::from_millis(80)).await;
+        std::fs::write(&about, r#"{"agentType":"Explore","toolUseId":"t1"}"#).unwrap();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        stop_tx.send(Some(1)).unwrap();
+        task.await.unwrap();
+        let mut sent = Vec::new();
+        while let Ok(msg) = rx.try_recv() {
+            if let Some(saarthi_proto::node::v2::node_message::Body::Event(a)) = msg.body
+                && let Some(r) = a.record
+            {
+                assert_eq!(r.kind(), RecordKind::Agent);
+                let Some(Said::Agent(agent)) = a.event.unwrap().facts.remove(0).body else { panic!("{r:?}") };
+                sent.push((r.id, agent.r#type, agent.call));
+            }
+        }
+        assert_eq!(sent, [("a1".into(), "Explore".into(), "t1".into())]);
     }
 
     /// The lines sent: the link's number, the line's id and whether its usage is with it.

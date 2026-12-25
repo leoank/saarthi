@@ -21,18 +21,25 @@ prompt and nothing else, so that nobody who counts, lists or jumps by prompts ca
 ```proto
 message Item {                 // as in ADR-0101, but `peer` becomes
   Message message = 6;         // what a MESSAGE is
+  bool joined = 7;             // it came during a turn, which it is part of
 }
 message Message {
-  From from = 1;               // AGENT, PARENT (to an agent), SESSION (another session), HARNESS (it goes on by itself)
+  From from = 1;               // AGENT, PARENT (to an agent), SESSION (another session)
   string agent = 2;            // which agent, when from or to one
   bool report = 3;             // its last word on what it was asked
-  string call = 4;             // the call that sent it, which is then drawn as this
 }
 ```
 
+One that a call sent has the call's id, so that what the call returned is of the same item.
+
 Claude Code says who in `origin`. Without one it is a person's, as the prompts of a session that a node drives have none, unless
-its opening is one of the old sentences. A prompt that joins a running turn is read from its attachment. What the hub sent itself to a
-session at a terminal stays a person's (ADR-0101).
+its opening is one of the old sentences. What the hub sent itself to a session at a terminal stays a person's (ADR-0101); it comes as a
+SESSION's, as no agent's name is on it.
+
+**A prompt that joins a running turn is part of that turn.** It is read from its attachment, `joined`. Claude Code begins no turn with
+it, so nothing here does: one turn in the statistics, with the time and tokens of the whole, one fold in the talk, with the prompt in
+view inside it, and one end to wait for. It is a prompt in the talk, on the map of prompts and in search. A message that joins one is
+the same.
 
 **2. An agent is a fact**, an upsert by its id as the others are.
 
@@ -54,7 +61,11 @@ message Agent {
   says its end, its own file's last line for a limit. An agent's file has a small one beside it that says who it is and which call started it.
   That goes to the hub as **a record of its own kind**, since an agent that another started in the foreground is named nowhere
   else, and a reindex has only records.
-- A hook's or the stream's list of what works sets right what the lines leave open. When the process is gone, what still worked is `LOST`.
+- **Each record says its part, and the hub puts them together.** The files are read one beside the other, so a call, its result, an agent's
+  own lines and the small file come in any order, and some name the agent only by the call. The hub keeps the latest of each kind of word
+  and works the agent out from those: the order cannot change what it comes to, nor a reindex. The harness needs no state for it.
+- A `Stop` hook's list of what works (`AtWork`) sets right what the lines leave open: one it leaves out is done, until its own word comes. When the
+  session ends, what still worked is `LOST`. Over the 138 agents of the experiment, two were left open by the lines alone.
 - What it did last, its steps and its tokens are derived by the hub from the agent's own items and usage: `Usage.subagent`
   becomes `Usage.agent`, its id.
 - `Item.parent` is the agent's bare id.
@@ -77,13 +88,13 @@ agents work is *agents at work*: it takes a prompt, and is listed with the worki
 | `AwaitTurn`, `Wait` | end at the turn, as today, and say how many still work: their end begins another turn |
 | the notification of a finished turn | waits: it is sent for the turn that ends with nobody at work, and counts its minute from the person's prompt |
 | keep-awake | holds. At a terminal it does already, as Claude Code calls itself busy |
-| statistics | turns are a person's prompts, as before. Prompts typed during a turn now count: some 4% more |
+| statistics | turns are a person's prompts, as before. One that an agent's report began is counted apart, as another session's |
 | background tasks | shells alone |
 
 **6. What is stored.** `reindex` makes all of it from the lines and attachments that are kept: messages, prompts that were lost, agents and
 their ends, at the seqs those lines have. What it cannot make: who an agent started in the foreground by another was, for a session whose
 file is gone. A thinned session keeps its counts as they are. A client that kept items of the reading before is sent the page anew (ADR-0101).
-The node sends the small files of the sessions it still has, once, after the upgrade.
+The node sends the small files of the sessions it follows, once, after the upgrade.
 
 **Another harness.** Nothing here is Claude Code's but where it is read. One whose agents are sessions of their own gives the fact with a session's
 id; one that has none gives none, and no client shows a list. `Caps.agents` says whether a client may expect them.
