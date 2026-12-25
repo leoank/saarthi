@@ -1408,8 +1408,9 @@ have landed: threads 19, 21, 24 and 25 are in the hub's `keep.rs`, `lib.rs`, `no
 6. v2 served: `Hub`, `Nodes`, `Accounts`, `Stats`, `Labels`, `Notifications`, `Admin`.
 7. v2's `Sessions` and `Requests`: `List` with its filter and pages in SQL, `can`, `request_id`, `starting`.
 8. v2's `Events`, `Wait` and `Watch`.
-9. `Bounds` and `Extras`, their rights in the schema. **An experiment first**: does Claude Code hold a session to its
-   tools and its added prompt through a resume, in every mode, and at a fork?
+9. `Bounds` and `Extras`, their rights in the schema; the mode `dontAsk`; the recorded prompt left out where another is
+   given ([[EXP-20261225-5g9x6m]]). Look first whether the question tool's own prompt reaches a session begun at a
+   terminal, which that experiment makes doubtful.
 10. `Ask`.
 
 *Lane 2, the clients' own files* (`crates/cli/src/tui`, `crates/core`, and Kotlin where a formatter goes), now, beside lane 1 but for

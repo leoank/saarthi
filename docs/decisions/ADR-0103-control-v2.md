@@ -66,6 +66,10 @@ may be called so.
 - `Extras`: environment and MCP servers. They may hold secrets, so they are **neither kept nor logged**, and
   are given again at a resume; the answer's note says what a session goes on without.
 - What a harness cannot do of it is refused as `Unsupported`, never dropped in silence.
+- **What Claude Code does with them** ([[EXP-20261225-5g9x6m]]): it keeps none of the tool limits, so the node gives them
+  again at each start, and then the forbidden hold in every mode. Allowed tools are no limit in `auto` and
+  `bypassPermissions`; only the mode `dontAsk`, which has to be offered, runs those and nothing else. It keeps the
+  first added prompt and ignores another, so a fork given one of its own has the recorded prompt left out.
 
 **7. One `Filter`** for `Sessions.List`, `Requests.List`, `Watch` and `Stats`: alive or ended, words, node,
 launcher (`me` for the caller), labels, labels it lacks, repository, one session. `List` is v1's

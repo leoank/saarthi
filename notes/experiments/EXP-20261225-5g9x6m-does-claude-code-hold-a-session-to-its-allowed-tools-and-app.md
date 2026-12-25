@@ -4,13 +4,14 @@ type: experiment
 schema_version: 1
 title: Does Claude Code hold a session to its allowed tools and appended prompt through a resume and a fork, in every mode
 asks: "whether tools allowed and forbidden and a prompt added at a start hold through a resume and a fork, in each permission mode, and what has to be given again"
-found: null               # what came of it, written when it is concluded
+found: "mixed (draft): tools given again at each start hold through resumes and forks, the forbidden ones in every mode; but claude keeps the first added prompt and ignores another, or a first one given late, unless its recorded prompt is left out of the transcript"
 project: PRJ-0001
-status: active            # planned | active | paused | concluded | abandoned
-outcome: null             # null | positive | negative | inconclusive | infra
+status: concluded          # planned | active | paused | concluded | abandoned
+outcome: positive            # null | positive | negative | inconclusive | infra
 influenced_by: [EXP-20261225-4b44z6, EXP-20261224-g67txn]
 created: 2026-12-25
 author: agent:claude
+review: pending
 protocols: []
 materials: []
 tags: [api]
@@ -59,3 +60,29 @@ in a mode, a session cannot be promised to be held in it: stop, and say so.
 Listed from each run's `asks:` and `found:`.
 
 ## Conclusion
+*A draft, for the owner to approve.* From [[RUN-20261225-693qgf]] and [[RUN-20261225-693xq2]].
+
+- **P1 holds.** Without the flags Write is back, `allowed.sh` is refused, and in `bypassPermissions` all four run. The
+  added prompt stays.
+- **P2 holds** where it was tried: *write* in all six modes, as the tool is not offered; *touch* in five. In `plan` the
+  model tried nothing.
+- **P3 holds.** In `plan` it was not tried.
+- **P4 holds**: *other* ran in `auto` and in `bypassPermissions`. **An allowed list is no limit.** `dontAsk` makes it one:
+  there *allowed* ran and *other* was refused.
+- **P5 holds for the tools and fails for the prompt.** A resume or a fork given another added prompt sends the old one
+  (KESTREL). Worse, a session started without one never gets one given later (NONE).
+- With the `prompt_snapshot` lines left out of the transcript, as ADR-0099 does when the place changes, the new
+  prompt holds (HERON).
+- **P6 holds**: `--tools Bash,Read` leaves those two, by whole tools.
+
+So a session can be held to its `Bounds`, if saarthi keeps them and gives the tools again at each start. A bare
+`claude --resume` at a terminal has none of the limits. A fork given another prompt needs the recorded one left out,
+which costs its prompt cache. To hold a session to a list and nothing else, its mode has to be `dontAsk`, which saarthi
+does not offer today; a switch to another mode ends that.
+
+**It also means that a defect is likely today** (read, not run): a session begun at a terminal and resumed by the node
+is given the node's question tool with `--append-system-prompt`, and that prompt, which tells of the tool, would never
+reach the model.
+
+Not tried: a mode switched while a session runs, the tools of a subagent, and whether a compaction renders the prompt
+anew.
