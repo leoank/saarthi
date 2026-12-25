@@ -1155,9 +1155,17 @@ echo closed >> LOG
     /// configuration names: here a filter, which git runs to see whether a file changed.
     #[tokio::test]
     async fn how_a_directory_stands_is_what_git_says_and_a_sandboxed_one_runs_nothing_of_its_own() {
+        use std::os::unix::fs::PermissionsExt;
         let f = fixture();
+        // One that does not read the login's profile: macOS's puts /usr/bin first, whose git is a stub that
+        // does nothing in the checks' sandbox.
+        let shell = f._dir.path().join("sh");
+        std::fs::write(&shell, "#!/bin/sh\nshift\nexec /bin/sh \"$@\"\n").unwrap();
+        std::fs::set_permissions(&shell, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let roots = std::slice::from_ref(&f.root);
+        let spawner = Spawner::new("claude".into(), shell, roots, None, Contained::default(), f.sessions.clone(), None);
         let (repo, ran) = (f.root.join("repo"), f.root.join("ran"));
-        assert_eq!(f.spawner.standing(&repo, false).await.changed, None, "no repository");
+        assert_eq!(spawner.standing(&repo, false).await.changed, None, "no repository");
         let git = |args: &[&str]| {
             let who = ["-c", "user.name=x", "-c", "user.email=x@x", "-c", "commit.gpgsign=false"];
             let done = std::process::Command::new("git").current_dir(&repo).args(who).args(args).output().unwrap();
@@ -1168,13 +1176,13 @@ echo closed >> LOG
         std::fs::write(repo.join("a"), "a").unwrap();
         git(&["add", "a"]);
         git(&["commit", "-qm", "a"]);
-        assert_eq!(f.spawner.standing(&repo, false).await.changed, Some(0));
+        assert_eq!(spawner.standing(&repo, false).await.changed, Some(0));
         std::fs::write(repo.join(".gitattributes"), "a filter=f\n").unwrap();
         git(&["config", "filter.f.clean", &format!("touch '{}'; cat", ran.display())]);
         std::fs::write(repo.join("a"), "b").unwrap();
-        let boxed = f.spawner.standing(&repo, true).await;
+        let boxed = spawner.standing(&repo, true).await;
         assert_eq!((boxed.branch.as_str(), boxed.changed, ran.exists()), ("trunk", None, false));
-        let now = f.spawner.standing(&repo, false).await;
+        let now = spawner.standing(&repo, false).await;
         assert_eq!((now.commit, now.changed), (git(&["rev-parse", "--short", "HEAD"]), Some(2)));
         assert!(ran.exists(), "which counting the changes does run");
     }
