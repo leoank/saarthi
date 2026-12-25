@@ -257,6 +257,20 @@
           });
           # What design/tools draws with, for the design and for the guide's look.
           designPython = pkgs.python3.withPackages (p: [ p.brotli p.fonttools p.numpy p.pillow p.shapely p.uharfbuzz ]);
+          # What the programs and the app have in them of others, and the check that it is written down.
+          thirdParty = import ./nix/notices.nix {
+            inherit pkgs lib libtailscale cargoVendorDir;
+            src = saarthiSrc;
+            root = lib.fileset.toSource {
+              root = ./.;
+              fileset = lib.fileset.unions [
+                (lib.fileset.fileFilter (f: lib.hasSuffix ".gradle.kts" f.name) ./android)
+                ./design/web/OFL-Anek.txt
+                ./design/web/OFL-Plex.txt
+                ./THIRD-PARTY-NOTICES
+              ];
+            };
+          };
         in
         {
           _module.args.pkgs = pkgs;
@@ -266,6 +280,7 @@
             inherit libtailscale libtailscale-android libghostty-vt-android libghostty-vt;
             saarthi-hub = mkBin "saarthi-hub" [ "saarthi-hub" ];
             saarthi = mkBin "saarthi" [ "saarthi" "saarthi-node" ];
+            inherit (thirdParty) notices;
             # The user guide for GitHub Pages: mdBook, with the command-line reference and
             # the decision records added by docs/guide/build.py, and its look drawn by
             # docs/guide/drawn.py with the design's own tools.
@@ -420,6 +435,9 @@
 
           # What the last release's protos said still holds, but for what is broken on purpose.
           checks.protos = import ./nix/protos.nix { inherit pkgs; protos = ./crates/proto/proto; };
+
+          # THIRD-PARTY-NOTICES is what is built with now, and nothing in it is under a licence that is not allowed.
+          checks.notices = thirdParty.check;
 
           # The guide builds and every relative link in it resolves.
           checks.docs = config.packages.docs;

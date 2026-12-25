@@ -1,0 +1,18 @@
+# What cargo-about reads the crates' licences by (../notices.nix). `accepted` is the allowed list, for the crates and for all
+# the rest: a component under none of these fails the check.
+accepted = [
+  "MIT", "MIT-0", "Apache-2.0", "Apache-2.0 WITH LLVM-exception", "BSD-2-Clause", "BSD-3-Clause", "ISC", "Zlib", "BSL-1.0",
+  "Unlicense", "CC0-1.0", "0BSD", "Unicode-3.0", "OpenSSL",
+  # Of a list of certificates (webpki-roots): it asks for its text to go along.
+  "CDLA-Permissive-2.0",
+  # Of a file, not of the program: whoever is given the program is told where the file's source is, which the list does.
+  "MPL-2.0",
+  # Of fonts: they may be bundled, with this text, and not sold by themselves.
+  "OFL-1.1",
+]
+targets = [
+  "x86_64-unknown-linux-musl", "aarch64-unknown-linux-musl", "aarch64-apple-darwin", "aarch64-linux-android",
+]
+ignore-build-dependencies = true
+ignore-dev-dependencies = true
+private = { ignore = true }
