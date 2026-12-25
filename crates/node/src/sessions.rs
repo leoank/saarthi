@@ -6,6 +6,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use saarthi_harness::claude::Claude;
@@ -13,7 +14,7 @@ use saarthi_harness::fact::{Body, Status, TaskNews};
 use saarthi_harness::{Dialog, Harness, HookEvent, Origin, Records, wire};
 use saarthi_proto::event::v1::{Launch, Session, SessionStatus};
 use serde_json::Value;
-use tokio::sync::{Mutex, mpsc, watch};
+use tokio::sync::{Mutex, mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 
 use crate::disk::Disk;
@@ -39,6 +40,10 @@ pub struct Sessions {
     /// What the transcripts' tailers see of background shells, applied by `follow_seen`.
     seen: mpsc::UnboundedSender<(String, TaskNews)>,
     seen_rx: std::sync::Mutex<Option<mpsc::UnboundedReceiver<(String, TaskNews)>>>,
+    /// Reads what the hub lacks of sessions that are over.
+    catching: std::sync::Mutex<Option<JoinHandle<()>>>,
+    /// No transcript is to be read now.
+    stopped: AtomicBool,
     /// Those a session can be of; the first is the one of a session that names none.
     harnesses: Vec<Arc<dyn Harness>>,
 }
@@ -98,6 +103,8 @@ impl Sessions {
             reporting: Mutex::new(()),
             wrapped: Mutex::new(HashSet::new()),
             wrapped_tokens: Mutex::new(HashMap::new()),
+            catching: Default::default(),
+            stopped: Default::default(),
             harnesses: vec![Arc::new(Claude)],
         }
     }
@@ -605,46 +612,97 @@ impl Sessions {
         }
     }
 
-    /// Has every transcript the hub had something of sent again from its start, those of sessions that ended
-    /// long ago one after the other.
-    pub async fn send_again(&self) {
+    /// Stops all reading of transcripts until [`Self::read_on`], for them to be read from their start.
+    pub async fn stop_reading(&self) {
+        let catching = self.catching.lock().unwrap().take();
+        if let Some(task) = catching {
+            task.abort();
+            let _ = task.await;
+        }
         let mut entries = self.entries.lock().await;
-        // Each is stopped before what was sent is forgotten, and begins anew after.
-        let mut live = Vec::new();
-        for (id, entry) in entries.iter_mut() {
-            let Some(tail) = entry.tail.take() else { continue };
-            tail.task.abort();
-            let _ = tail.task.await;
-            if tail.stop.borrow().is_none() {
-                live.push(id.clone());
+        self.stopped.store(true, Ordering::Relaxed);
+        for entry in entries.values_mut() {
+            if let Some(tail) = entry.tail.take() {
+                tail.task.abort();
+                let _ = tail.task.await;
             }
         }
-        let mut files = self.outbox.forget_all();
-        for id in live {
-            let entry = entries.get_mut(&id).expect("found there");
+    }
+
+    /// Follows the sessions that run again, after [`Self::stop_reading`].
+    pub async fn read_on(&self) {
+        let mut entries = self.entries.lock().await;
+        self.stopped.store(false, Ordering::Relaxed);
+        for entry in entries.values_mut().filter(|e| e.session.ended_ms.is_none()) {
             self.ensure_tail(entry);
-            files.retain(|f| *f != Path::new(&entry.session.transcript_path));
         }
-        drop(entries);
-        let harness = self.harness().clone();
-        let Some(records) = harness.records() else { return };
-        // A subagent's goes with its session's.
-        let beside: HashSet<PathBuf> = files.iter().filter_map(|f| records.beside(f)).collect();
-        files.retain(|f| f.parent().is_none_or(|dir| !beside.contains(dir)));
-        let (outbox, poll, seen) = (self.outbox.clone(), self.poll, self.seen.clone());
-        tokio::spawn(async move {
-            for file in files {
-                let (of, path) = (harness.clone(), file.clone());
-                let told = tokio::task::spawn_blocking(move || transcript::session_of(&*of, &path)).await;
-                let Ok(Some(session)) = told else { continue };
-                let (id, ended) = (session.id.clone(), session.ended_ms);
-                let state = TailState::new(harness.clone(), session.started_ms);
-                outbox.session(session).await;
-                let (_stop, stopped) = watch::channel(ended);
-                let nothing = mpsc::unbounded_channel().1;
-                transcript::tail(id, file, outbox.clone(), poll, stopped, nothing, state, seen.clone()).await;
+    }
+
+    /// Reads what the hub lacks of the transcripts that nobody follows, those of sessions that ended, one
+    /// after the other; `profiles` have directories of their own. What the outbox holds for a session goes
+    /// once its lines are sent, and at once when it has none to send.
+    pub fn catch_up(self: &Arc<Self>, profiles: Vec<(String, PathBuf)>) {
+        let this = self.clone();
+        let task = tokio::spawn(async move {
+            let (harness, outbox) = (this.harness().clone(), this.outbox.clone());
+            let owed = tokio::task::spawn_blocking(move || {
+                let whole = |file: &Path, end: u64| outbox.read_to(file, end);
+                harness.records().map(|records| transcript::owed(records, &outbox.files(), whole)).unwrap_or_default()
+            });
+            let owed = owed.await.unwrap_or_default();
+            let of = |file: &Path| file.file_stem().and_then(|s| s.to_str()).unwrap_or_default().to_string();
+            for id in this.outbox.held() {
+                let read = this.entries.lock().await.get(&id).is_some_and(|e| e.tail.is_some());
+                if !read && !owed.iter().any(|f| of(f) == id) {
+                    this.outbox.release(&id).await;
+                }
+            }
+            for file in owed {
+                this.read_out(&file, &profiles).await;
+                // One that says nothing of its session, or is followed after all.
+                let id = of(&file);
+                if this.entries.lock().await.get(&id).is_none_or(|e| e.tail.is_none()) {
+                    this.outbox.release(&id).await;
+                }
             }
         });
+        *self.catching.lock().unwrap() = Some(task);
+    }
+
+    /// Reads the transcript of a session that is over to its end, unless it is followed.
+    async fn read_out(&self, file: &Path, profiles: &[(String, PathBuf)]) {
+        let (harness, path) = (self.harness().clone(), file.to_path_buf());
+        let told = tokio::task::spawn_blocking(move || transcript::session_of(&*harness, &path)).await;
+        let Ok(Some(mut session)) = told else { return };
+        if self.ignored(&session.cwd) {
+            return;
+        }
+        if let Some((name, _)) = profiles.iter().find(|(_, dir)| file.starts_with(dir)) {
+            session.profile.clone_from(name);
+        }
+        let (id, (done, over)) = (session.id.clone(), oneshot::channel::<()>());
+        {
+            let mut entries = self.entries.lock().await;
+            let entry = entries.entry(id.clone()).or_insert_with(|| {
+                let new = Entry::new(&id, self.harness().clone());
+                Entry { session, ..new }
+            });
+            if entry.tail.is_some() || entry.session.ended_ms.is_none() {
+                return;
+            }
+            let state = TailState::new(entry.harness.clone(), entry.session.started_ms);
+            let (stop, stopped) = watch::channel(entry.session.ended_ms);
+            let (tell, told) = mpsc::unbounded_channel();
+            let (outbox, poll, seen) = (self.outbox.clone(), self.poll, self.seen.clone());
+            let (id, file) = (id.clone(), file.to_path_buf());
+            let task = tokio::spawn(async move {
+                let _done = done;
+                transcript::tail(id, file, outbox, poll, stopped, told, state, seen).await
+            });
+            entry.tail = Some(Tail { tell, stop, task });
+        }
+        self.report(&id).await;
+        let _ = over.await;
     }
 
     /// Has a session's records followed, from where they were left when they were before.
@@ -656,8 +714,12 @@ impl Sessions {
             entry.session.transcript_path =
                 records_path(&*entry.harness, &self.claude_dir, &entry.session.cwd, &entry.session.id);
         }
-        if entry.tail.as_ref().is_some_and(|t| t.stop.borrow().is_none()) {
+        if entry.tail.as_ref().is_some_and(|t| t.stop.borrow().is_none()) || self.stopped.load(Ordering::Relaxed) {
             return;
+        }
+        // It was known from its transcript alone.
+        if std::mem::take(&mut entry.session.from_records) && entry.session.launch() == Launch::Unspecified {
+            entry.session.launch = Launch::Bare.into();
         }
         let (stop, stop_rx) = watch::channel(None);
         let (tell, told) = mpsc::unbounded_channel();

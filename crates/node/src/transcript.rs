@@ -4,7 +4,7 @@
 //! turns are made ([`Turns`]): what the hooks, the registry and the stream say of them is told to it, so
 //! that it falls in order with the lines it may outrun.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::SeekFrom;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -169,6 +169,57 @@ pub fn session_of(harness: &dyn Harness, path: &Path) -> Option<Session> {
     })
 }
 
+/// The transcripts among `files` of which the hub does not have all it is to have, those of a session's
+/// subagents taken with its own. `files` says how far it has each; one it has whole is said by `whole`, with its
+/// length.
+pub fn owed(records: &dyn Records, files: &HashMap<PathBuf, u64>, whole: impl Fn(&Path, u64)) -> BTreeSet<PathBuf> {
+    // A subagent's is in the directory beside its session's.
+    let main = |file: &PathBuf| {
+        let mut of = file.ancestors().skip(1).map(|dir| dir.with_extension("jsonl"));
+        of.find(|f| records.beside(f).as_deref() == file.parent()).unwrap_or_else(|| file.clone())
+    };
+    let mains: BTreeSet<PathBuf> = files.keys().map(main).filter(|f| f.exists()).collect();
+    let lacks = |path: &Path, main: bool| {
+        let has = files.get(path).copied().unwrap_or(0);
+        let kept = |raw: &[u8]| records.read(&String::from_utf8_lossy(raw), main).is_some_and(|r| r.kept);
+        match first_after(path, has, kept) {
+            Ok(Ok(())) => true,
+            Ok(Err(end)) => {
+                if end > has {
+                    whole(path, end);
+                }
+                false
+            }
+            Err(_) => false,
+        }
+    };
+    let beside = |file: &Path| {
+        let dir = records.beside(file).and_then(|dir| std::fs::read_dir(dir).ok());
+        dir.into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "jsonl"))
+    };
+    mains.into_iter().filter(|f| lacks(f, true) || beside(f).any(|sub| lacks(&sub, false))).collect()
+}
+
+/// Whether a complete line past `from` is one of `these`, else where the last one ends. A file shorter than that
+/// was replaced, and all of it is new.
+fn first_after(path: &Path, from: u64, these: impl Fn(&[u8]) -> bool) -> std::io::Result<Result<(), u64>> {
+    use std::io::{BufRead, Seek};
+    let mut file = std::fs::File::open(path)?;
+    if file.metadata()?.len() < from {
+        return Ok(Ok(()));
+    }
+    file.seek(SeekFrom::Start(from))?;
+    let (mut lines, mut line, mut end) = (std::io::BufReader::new(file), Vec::new(), from);
+    while lines.read_until(b'\n', &mut line)? > 0 && line.ends_with(b"\n") {
+        if these(&line) {
+            return Ok(Ok(()));
+        }
+        end += line.len() as u64;
+        line.clear();
+    }
+    Ok(Err(end))
+}
+
 /// The uuid of the last line of the transcript at `path` that the hub is sent, empty when it
 /// has none. Read from the end, as a transcript runs to hundreds of megabytes.
 pub fn last_kept(records: &dyn Records, path: &Path) -> std::io::Result<String> {
@@ -251,6 +302,7 @@ pub async fn tail(
         let ended = *stop.borrow();
         if ended.is_some() || next_read <= tokio::time::Instant::now() {
             t.read().await;
+            t.outbox.release(&t.session_id).await;
             next_read = tokio::time::Instant::now() + poll;
         }
         let over = t.state.turns.tick(now_ms());
@@ -347,6 +399,7 @@ impl Tailer {
             // What the hub already has of this file is read, for its title and its turns, and not
             // sent again (item 20); a file shorter than that was replaced, and goes whole.
             if follow.offset == 0 {
+                self.outbox.follows(&path);
                 let len = tokio::fs::metadata(&path).await.map(|m| m.len()).unwrap_or(0);
                 if len < self.outbox.acked_to(&path) {
                     self.outbox.forget(&path);
@@ -362,6 +415,9 @@ impl Tailer {
                 if !more {
                     break;
                 }
+            }
+            if let Some(f) = self.state.files.get(&path) {
+                self.outbox.read_to(&path, f.offset - f.partial.len() as u64);
             }
         }
         self.about().await;

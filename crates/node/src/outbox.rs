@@ -2,6 +2,8 @@
 //! their per-node sequence number and time here, so the order the hub sees is the order the
 //! node observed.
 
+use std::collections::{HashMap, VecDeque};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -23,18 +25,23 @@ pub struct Outbox {
     first: u64,
     /// Told when lines were acknowledged, for whoever waits to send more.
     room: Arc<Notify>,
+    /// By session, what no transcript has of a time whose lines go again: it goes after them.
+    held: Arc<std::sync::Mutex<HashMap<String, VecDeque<Arrival>>>>,
+    /// Taken by whoever sends some of that.
+    releasing: Arc<Mutex<()>>,
 }
 
 /// How far into each transcript file the hub has acknowledged lines (phase PHS-20261214-rk9bm8
 /// item 20, EXP-20261216-jbnhg2): a restarted node reads its transcripts from the start, for
 /// their usage and titles, but sends only the lines past this. A line counts once the hub acked
 /// its event, so one sent but not acked when the node stopped is sent again. Kept in the
-/// node's state directory.
+/// node's state directory, with every file the node has begun to read: one that is longer than what is
+/// acknowledged of it is still to be sent, whatever became of its session or of the node since.
 #[derive(Default)]
 struct Marks {
     /// Lines sent and not yet acked: their event's seq, file and where the line ends.
-    sent: std::collections::VecDeque<(u64, std::path::PathBuf, u64)>,
-    acked: std::collections::HashMap<std::path::PathBuf, u64>,
+    sent: VecDeque<(u64, PathBuf, u64)>,
+    acked: HashMap<PathBuf, u64>,
     /// The highest number the hub has acknowledged: a hub that has less is an earlier one, put back.
     acked_seq: u64,
     /// What is added to a number given here before it goes on the link, for a clock that went back.
@@ -42,7 +49,7 @@ struct Marks {
     /// How many lines may be on their way: more are not read until the hub has some of those, as they stay
     /// where they are. Without a limit, until the link sets one.
     most: Option<usize>,
-    file: Option<std::path::PathBuf>,
+    file: Option<PathBuf>,
     dirty: bool,
 }
 
@@ -87,6 +94,8 @@ impl Outbox {
                 marks: Default::default(),
                 ids: Default::default(),
                 room: Default::default(),
+                held: Default::default(),
+                releasing: Default::default(),
             },
             rx,
         )
@@ -99,35 +108,67 @@ impl Outbox {
 
     /// Keeps how far the hub has acknowledged each transcript in `file`, reading what an
     /// earlier run kept there; files no longer on disk are forgotten.
-    pub fn remember_in(&self, file: std::path::PathBuf) {
+    pub fn remember_in(&self, file: PathBuf) {
         let mut m = self.marks.lock().unwrap();
         let mut kept: std::collections::BTreeMap<String, u64> =
             std::fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-        m.acked_seq = kept.remove(ACKED_SEQ).unwrap_or(0);
-        m.acked = kept.into_iter().map(|(p, o)| (std::path::PathBuf::from(p), o)).filter(|(p, _)| p.exists()).collect();
+        // A hub that has nothing at all is behind one that has some of them.
+        m.acked_seq = kept.remove(ACKED_SEQ).unwrap_or(u64::from(!kept.is_empty()));
+        m.acked = kept.into_iter().map(|(p, o)| (PathBuf::from(p), o)).filter(|(p, _)| p.exists()).collect();
         m.file = Some(file);
     }
 
     /// How far into `path` the hub has every line, as far as this node knows.
-    pub fn acked_to(&self, path: &std::path::Path) -> u64 {
+    pub fn acked_to(&self, path: &Path) -> u64 {
         self.marks.lock().unwrap().acked.get(path).copied().unwrap_or(0)
     }
 
     /// The hub has all of `path` up to `end`, which came from it or is a fork's, inherited there from its
     /// parent (ADR-0099): it is read and not sent.
-    pub fn holds(&self, path: &std::path::Path, end: u64) {
+    pub fn holds(&self, path: &Path, end: u64) {
         let mut m = self.marks.lock().unwrap();
         m.acked.insert(path.to_path_buf(), end);
         m.dirty = true;
         m.save();
     }
 
-    /// `path` is shorter than what was acked of it: it was replaced, so all of it is sent.
-    pub fn forget(&self, path: &std::path::Path) {
+    /// The node reads `path` from here on. Kept at once, as its session may be over by the time the hub or
+    /// the node is back.
+    pub fn follows(&self, path: &Path) {
         let mut m = self.marks.lock().unwrap();
-        if m.acked.remove(path).is_some() {
+        if !m.acked.contains_key(path) {
+            m.acked.insert(path.to_path_buf(), 0);
             m.dirty = true;
+            m.save();
         }
+    }
+
+    /// `path` was read up to `end`, and what the hub is to have of that was sent: with the last of it the hub
+    /// has all, though lines follow that are not for it.
+    pub fn read_to(&self, path: &Path, end: u64) {
+        let mut m = self.marks.lock().unwrap();
+        if m.acked.get(path).is_some_and(|at| *at >= end) {
+            return;
+        }
+        match m.sent.back().map(|(seq, ..)| *seq) {
+            Some(seq) => m.sent.push_back((seq, path.to_path_buf(), end)),
+            None => {
+                m.acked.insert(path.to_path_buf(), end);
+                m.dirty = true;
+            }
+        }
+    }
+
+    /// Every file the node has read, and how far the hub has it.
+    pub fn files(&self) -> HashMap<PathBuf, u64> {
+        self.marks.lock().unwrap().acked.clone()
+    }
+
+    /// `path` is shorter than what was acked of it: it was replaced, so all of it is sent.
+    pub fn forget(&self, path: &Path) {
+        let mut m = self.marks.lock().unwrap();
+        m.acked.insert(path.to_path_buf(), 0);
+        m.dirty = true;
     }
 
     /// The hub acknowledged every event up to `seq`: the lines among them are its now. Kept
@@ -152,18 +193,51 @@ impl Outbox {
     /// Whether the hub, which has this node's events up to `last_seq`, has less than it once acknowledged:
     /// its database is a new one, or an earlier one put back.
     pub fn is_behind(&self, last_seq: u64) -> bool {
-        let m = self.marks.lock().unwrap();
-        last_seq < m.acked_seq || last_seq == 0 && !m.acked.is_empty()
+        last_seq < self.marks.lock().unwrap().acked_seq
     }
 
-    /// Everything is to be sent again: the files of which the hub had something. Nothing may be on its way
-    /// from any of them, or its acknowledgement would count for lines not yet sent again.
-    pub fn forget_all(&self) -> Vec<std::path::PathBuf> {
+    /// Every file is to be sent again from its start, to a hub that has this node's events up to `last_seq`.
+    /// Nothing may be on its way from any of them, or its acknowledgement would count for lines not yet sent
+    /// again.
+    pub fn forget_all(&self, last_seq: u64) {
         let mut m = self.marks.lock().unwrap();
         m.sent.clear();
         self.room.notify_waiters();
-        (m.dirty, m.acked_seq) = (true, 0);
-        std::mem::take(&mut m.acked).into_keys().collect()
+        m.acked.values_mut().for_each(|at| *at = 0);
+        (m.dirty, m.acked_seq) = (true, last_seq);
+        m.save();
+    }
+
+    /// Keeps what is to go after the lines of its session.
+    pub fn hold(&self, events: impl IntoIterator<Item = Arrival>) {
+        let mut held = self.held.lock().unwrap();
+        for a in events {
+            let session = a.event.as_ref().map(|e| e.session.clone()).unwrap_or_default();
+            held.entry(session).or_default().push_back(a);
+        }
+    }
+
+    /// The sessions of which something is held.
+    pub fn held(&self) -> Vec<String> {
+        self.held.lock().unwrap().keys().cloned().collect()
+    }
+
+    /// The lines of `session` are on their way: what was held for them goes now.
+    pub async fn release(&self, session: &str) {
+        if !self.held.lock().unwrap().contains_key(session) {
+            return;
+        }
+        let _one = self.releasing.lock().await;
+        loop {
+            // Gone from here only once it is on its way, as the reader may be stopped meanwhile.
+            let next = self.held.lock().unwrap().get(session).and_then(|q| q.front().cloned());
+            let Some(a) = next else { break };
+            self.number_and_send(a.event.unwrap_or_default(), a.record, None).await;
+            if let Some(q) = self.held.lock().unwrap().get_mut(session) {
+                q.pop_front();
+            }
+        }
+        self.held.lock().unwrap().remove(session);
     }
 
     /// The number an event goes on the link with.
@@ -224,7 +298,7 @@ impl Outbox {
         record: Record,
         facts: Vec<Fact>,
         time_ms: i64,
-        line: Option<(&std::path::Path, u64)>,
+        line: Option<(&Path, u64)>,
     ) {
         self.arrival(session, time_ms, facts, Some(record), line).await;
     }
@@ -235,8 +309,13 @@ impl Outbox {
         time_ms: i64,
         facts: Vec<Fact>,
         record: Option<Record>,
-        line: Option<(&std::path::Path, u64)>,
+        line: Option<(&Path, u64)>,
     ) {
+        let event = Event { session: session.into(), time_ms, facts, ..Default::default() };
+        self.number_and_send(event, record, line).await;
+    }
+
+    async fn number_and_send(&self, event: Event, record: Option<Record>, line: Option<(&Path, u64)>) {
         if line.is_some() {
             self.room().await;
         }
@@ -245,7 +324,6 @@ impl Outbox {
         if let Some((path, end)) = line {
             self.marks.lock().unwrap().sent.push_back((*seq, path.to_path_buf(), end));
         }
-        let event = Event { session: session.into(), time_ms, facts, ..Default::default() };
         self.send(Body::Event(Arrival { seq: *seq, event: Some(event), record })).await;
     }
 

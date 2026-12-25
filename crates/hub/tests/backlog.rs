@@ -344,16 +344,46 @@ async fn a_full_buffer_costs_no_line_of_a_transcript() {
     let (hub, _) = HubProc::start(&db_path, &addr);
     let db = Db::open(&db_path).await.unwrap();
     whole(&db, "s1", 500).await;
-    let path = hook["transcript_path"].as_str().unwrap();
-    let size = std::fs::metadata(path).unwrap().len();
-    while outbox.acked_to(path.as_ref()) < size {
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
+    all_acked(&outbox, &hook).await;
     hub.stop();
 }
 
+/// The files of a hub's database, as they are there.
+fn db_files(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+    ["hub.db", "hub.db-wal", "hub.db-shm"].iter().map(|f| dir.join(f)).filter(|f| f.exists()).collect()
+}
+
+/// The hub's database is `kept` again, what was copied of it before; or none, when nothing was.
+fn put_back(dir: &std::path::Path, kept: &std::path::Path) {
+    db_files(dir).iter().for_each(|f| std::fs::remove_file(f).unwrap());
+    for f in db_files(kept) {
+        std::fs::copy(&f, dir.join(f.file_name().unwrap())).unwrap();
+    }
+}
+
+/// The hook that ends the session `hook` told of.
+fn end_of(hook: &serde_json::Value) -> serde_json::Value {
+    let mut end = hook.clone();
+    end["hook_event_name"] = "SessionEnd".into();
+    end
+}
+
+/// Waits until the node knows that the hub has all of the transcript `hook` names.
+async fn all_acked(outbox: &Outbox, hook: &serde_json::Value) {
+    let path = std::path::Path::new(hook["transcript_path"].as_str().unwrap());
+    let size = std::fs::metadata(path).unwrap().len();
+    for _ in 0..1000 {
+        if outbox.acked_to(path) >= size {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("{} is not acknowledged", path.display());
+}
+
 /// A hub whose database is an earlier one, a backup put back, has less than the node was told it has: the
-/// node sends that again, of the sessions that ended since too, whether it ran on or was started anew.
+/// node sends that again, of the sessions that ended since too, whether it ran on or was started anew. What
+/// was said while the hub was away comes after what was lost, and what no transcript has after the lines.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_hub_put_back_to_an_earlier_day_is_sent_what_it_lost() {
     for restarted in [false, true] {
@@ -363,43 +393,36 @@ async fn a_hub_put_back_to_an_earlier_day_is_sent_what_it_lost() {
         let (outbox, sessions, task) = node(&addr, dir.path(), 1000, true);
         let live = transcript(dir.path(), "live", 0..3);
         sessions.apply_hook(&live).await;
-        let db = Db::open(&db_path).await.unwrap();
-        whole(&db, "live", 3).await;
-        db.close().await;
+        all_acked(&outbox, &live).await;
         hub.stop();
         // The backup, with its `-wal`.
-        let kept = dir.path().join("backup");
-        std::fs::create_dir(&kept).unwrap();
-        let files = || ["hub.db", "hub.db-wal"].into_iter();
-        for f in files().filter(|f| dir.path().join(f).exists()) {
-            std::fs::copy(dir.path().join(f), kept.join(f)).unwrap();
-        }
+        let kept = tempfile::tempdir().unwrap();
+        db_files(dir.path()).iter().for_each(|f| {
+            std::fs::copy(f, kept.path().join(f.file_name().unwrap())).unwrap();
+        });
 
         let (hub, _) = HubProc::start(&db_path, &addr);
         transcript(dir.path(), "live", 3..6);
         // One that began and ended since.
         let over = transcript(dir.path(), "over", 0..4);
         sessions.apply_hook(&over).await;
-        let mut end = over.clone();
-        end["hook_event_name"] = "SessionEnd".into();
-        sessions.apply_hook(&end).await;
-        let db = Db::open(&db_path).await.unwrap();
-        whole(&db, "live", 6).await;
-        whole(&db, "over", 4).await;
-        db.close().await;
-        let acked = |h: &serde_json::Value| outbox.acked_to(h["transcript_path"].as_str().unwrap().as_ref());
-        while acked(&live) == 0 || acked(&over) == 0 {
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
+        sessions.apply_hook(&end_of(&over)).await;
+        all_acked(&outbox, &live).await;
+        all_acked(&outbox, &over).await;
         outbox.save();
         hub.stop();
+        put_back(dir.path(), kept.path());
 
-        for f in ["hub.db", "hub.db-wal", "hub.db-shm"] {
-            let _ = std::fs::remove_file(dir.path().join(f));
-        }
-        for f in files().filter(|f| kept.join(f).exists()) {
-            std::fs::copy(kept.join(f), dir.path().join(f)).unwrap();
-        }
+        // Both sessions go on meanwhile, and another begins and ends.
+        transcript(dir.path(), "live", 6..8);
+        let meanwhile = transcript(dir.path(), "meanwhile", 0..4);
+        sessions.apply_hook(&meanwhile).await;
+        sessions.apply_hook(&end_of(&meanwhile)).await;
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let notice = saarthi_proto::event::v2::Item { id: "said".into(), ..Default::default() };
+        let notice = saarthi_harness::wire::fact(saarthi_proto::event::v2::fact::Body::Item(notice));
+        outbox.said("live", vec![notice]).await;
+        tokio::time::sleep(Duration::from_millis(200)).await;
         let mut again = None;
         if restarted {
             task.abort();
@@ -409,14 +432,59 @@ async fn a_hub_put_back_to_an_earlier_day_is_sent_what_it_lost() {
         }
         let (hub, _) = HubProc::start(&db_path, &addr);
         let db = Db::open(&db_path).await.unwrap();
-        whole(&db, "live", 6).await;
-        whole(&db, "over", 4).await;
-        // And it goes on.
-        transcript(dir.path(), "live", 6..8);
         whole(&db, "live", 8).await;
+        whole(&db, "over", 4).await;
+        whole(&db, "meanwhile", 4).await;
+        // And it goes on.
+        transcript(dir.path(), "live", 8..10);
+        whole(&db, "live", 10).await;
+        let sessions = db.history("", i64::MAX, 99, &Default::default()).await.unwrap();
+        let id = &sessions.iter().find(|(s, ..)| s.harness_session == "live").unwrap().0.id;
+        let events = db.session_events(id, 0, 1000).await.unwrap();
+        let said = |e: &saarthi_proto::event::v2::Event| format!("{:?}", e.facts).contains("\"said\"");
+        let at = events.iter().position(|(e, _)| said(e)).expect("what no transcript has is kept");
+        let line = events.iter().position(|(_, r)| r.as_ref().is_some_and(|r| r.id == "live-7")).unwrap();
+        assert!(at > line, "said before the lines it came after");
         hub.stop();
         drop(again);
     }
+}
+
+/// What is to be sent again is known to a node that is stopped in the middle of it.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_new_hub_lacks_is_sent_though_the_node_restarts_meanwhile() {
+    const SESSIONS: usize = 8;
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("hub.db");
+    let (hub, addr) = HubProc::start(&db_path, "127.0.0.1:0");
+    let (outbox, sessions, task) = node(&addr, dir.path(), 100, true);
+    for i in 0..SESSIONS {
+        let hook = transcript(dir.path(), &format!("e{i}"), 0..400);
+        sessions.apply_hook(&hook).await;
+        sessions.apply_hook(&end_of(&hook)).await;
+        all_acked(&outbox, &hook).await;
+    }
+    outbox.save();
+    hub.stop();
+    put_back(dir.path(), std::path::Path::new("/nowhere"));
+    let (hub, _) = HubProc::start(&db_path, &addr);
+    let db = Db::open(&db_path).await.unwrap();
+    let mut running = task;
+    // Twice, once a few more of them are there.
+    for some in [2, 4] {
+        for _ in 0..1000 {
+            if db.history("", i64::MAX, 99, &Default::default()).await.unwrap().len() >= some {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        running.abort();
+        running = node(&addr, dir.path(), 100, true).2;
+    }
+    for i in 0..SESSIONS {
+        whole(&db, &format!("e{i}"), 400).await;
+    }
+    hub.stop();
 }
 
 /// A node whose clock is behind what it once numbered by, and that lost its state, numbers above what the hub

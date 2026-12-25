@@ -27,6 +27,9 @@ with the hub's schema stores 7,800 to 17,000 a second. The path to the hub was s
 - **A line counts once acknowledged**: one sent but not acked when the node stopped is sent
   again. A hub that reports nothing stored for the node (a new hub, or its database lost)
   clears every mark; a file shorter than its mark was replaced and goes whole.
+- *Since 2026-12-25* so does a hub that reports less than it had acknowledged, and a cleared mark stays as
+  nought: the marks name every file the node has begun to read, and one longer than its mark is
+  read when nobody follows it.
 
 ## Alternatives considered
 - **The hub says what it has**: a request listing a file's line ids, or probing at growing

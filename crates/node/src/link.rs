@@ -35,7 +35,7 @@ use crate::outbox::Outbox;
 use crate::pending::Pending;
 use crate::sessions::Sessions;
 use crate::spawner::{Carried, Resumed, Spawner};
-use crate::unacked::Unacked;
+use crate::unacked::{self, Unacked};
 use crate::wrapper::{TURN_WAIT, Wrappers};
 
 const MIN_BACKOFF: Duration = Duration::from_secs(1);
@@ -98,10 +98,14 @@ pub async fn run(cfg: Config, mut rx: mpsc::Receiver<NodeMessage>, parts: Parts)
     parts.sessions.outbox().lines_at_most(LINES_MOST.min(cfg.buffer_cap / 2));
     let (log, unacked) = Unacked::open(cfg.unacked.as_ref());
     // What this run numbers goes above what an earlier one did, whatever the clock says.
-    let earlier = unacked.last().map_or(0, |a| a.seq).max(parts.sessions.outbox().acked_seq());
+    let earlier = unacked.iter().map(|a| a.seq).max().unwrap_or(0).max(parts.sessions.outbox().acked_seq());
+    // Without a number is what still waits for its session's lines to be sent again.
+    let (events, held): (Vec<_>, Vec<_>) = unacked.into_iter().partition(|a| a.seq > 0);
+    parts.sessions.outbox().hold(held.iter().cloned());
     parts.sessions.outbox().above(earlier);
     let mut buffer = Buffer {
-        events: unacked.into(),
+        events: events.into(),
+        held,
         log,
         answers: VecDeque::new(),
         cap: cfg.buffer_cap,
@@ -180,6 +184,9 @@ fn fitting(mut msg: NodeMessage) -> NodeMessage {
 
 struct Buffer {
     events: VecDeque<Arrival>,
+    /// What the outbox holds until its session's lines are sent, or held since `events` was last empty: here
+    /// for the log alone.
+    held: Vec<Arrival>,
     log: Unacked,
     /// The answers of the last [`ANSWER_KEPT`], with when each was made: one made or on its way
     /// when the link broke would be lost, and its command told to have failed. The hub passes
@@ -213,7 +220,7 @@ impl Buffer {
                 }
             }
             self.events.push_back(e.clone());
-            self.log.add(e, self.events.iter());
+            self.log.add(e, self.held.iter().chain(&self.events));
         }
         msg
     }
@@ -232,15 +239,26 @@ impl Buffer {
         if more > 0 {
             tracing::warn!(last_seq, "the clock is behind what the hub has of this node: numbering goes on above that");
             self.events.iter_mut().filter(|a| a.seq > earlier).for_each(|a| a.seq += more);
-            self.log.again(self.events.iter());
+            self.log.again(self.held.iter().chain(&self.events));
         }
+    }
+
+    /// The transcripts are read again from their start: their lines go, as the hub would have the last before
+    /// those it lacks, and what is in no transcript waits for them.
+    fn read_again(&mut self) {
+        let held: Vec<Arrival> =
+            self.events.drain(..).filter(|a| !unacked::again(a)).map(|a| Arrival { seq: 0, ..a }).collect();
+        self.outbox.hold(held.iter().cloned());
+        self.held.extend(held);
+        self.log.again(self.held.iter());
     }
 
     fn ack(&mut self, seq: u64) {
         while self.events.front().is_some_and(|e| e.seq <= seq) {
             self.events.pop_front();
         }
-        if self.events.is_empty() {
+        if self.events.is_empty() && self.outbox.held().is_empty() {
+            self.held.clear();
             self.log.clear();
         }
     }
@@ -366,22 +384,36 @@ async fn stream(
     let Some(hub_message::Body::Registered(registered)) = inbound.message().await?.and_then(|m| m.body) else {
         bail!("the hub did not answer the registration");
     };
-    let behind = outbox.is_behind(registered.last_seq);
+    let (behind, first) = (outbox.is_behind(registered.last_seq), buffer.earlier.is_some());
     buffer.meet(registered.last_seq);
     buffer.ack(registered.last_seq);
     for name in &registered.names {
         outbox.ids().bind(&name.harness_session, &name.id);
     }
+    let mut urgent = VecDeque::new();
     // How far the hub has each transcript (item 20). One with less than it once had is a new one, or an
-    // earlier one put back: every line goes again, and it keeps those it lacks.
+    // earlier one put back: every line goes again, and it keeps those it lacks. None may be before an earlier
+    // one of its session, so nothing that was read before this moment is sent.
     if behind {
         tracing::warn!(
             last_seq = registered.last_seq,
             "the hub has less of this node than it had: the transcripts are sent again"
         );
-        parts.sessions.send_again().await;
+        parts.sessions.stop_reading().await;
+        while let Ok(msg) = rx.try_recv() {
+            let msg = buffer.keep(msg);
+            if !matches!(msg.body, Some(Body::Event(_))) {
+                urgent.push_back(msg);
+            }
+        }
+        buffer.read_again();
+        outbox.forget_all(registered.last_seq);
+        parts.sessions.read_on().await;
     }
     outbox.acked(registered.last_seq);
+    if behind || first {
+        parts.sessions.catch_up(parts.spawner.claude_dirs());
+    }
     let mut keep = tokio::time::interval(Duration::from_secs(3));
     tracing::info!(node_id = %registered.node_id, resending = buffer.events.len(), "registered with the hub");
     *backoff = MIN_BACKOFF;
@@ -396,7 +428,8 @@ async fn stream(
     // request waiting on the person. Behind a backlog of transcript lines (55,850 after an
     // upgrade) an account switch's answer came after the hub had stopped waiting for it.
     buffer.forget_old_answers();
-    let mut urgent: VecDeque<NodeMessage> = buffer.answers.iter().map(|(_, msg)| msg.clone()).collect();
+    urgent.retain(|m: &NodeMessage| !matches!(m.body, Some(Body::CommandResult(_))));
+    urgent.extend(buffer.answers.iter().map(|(_, msg)| msg.clone()));
     loop {
         tokio::select! {
             permit = tx.reserve(), if !urgent.is_empty() || !queue.is_empty() => {
@@ -746,6 +779,7 @@ mod tests {
     fn buffer_drops_acked_and_oldest() {
         let mut b = Buffer {
             events: VecDeque::new(),
+            held: Vec::new(),
             log: Default::default(),
             answers: VecDeque::new(),
             cap: 3,

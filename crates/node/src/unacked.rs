@@ -71,7 +71,7 @@ impl Unacked {
         self.write(&kept.flatten().collect::<Vec<u8>>());
     }
 
-    /// Keeps these and no other, as their numbers have changed.
+    /// Keeps these and no other, as their numbers have changed or some of them are read again.
     pub(crate) fn again<'a>(&mut self, all: impl Iterator<Item = &'a Arrival> + Clone) {
         self.clear();
         for (n, a) in all.clone().enumerate() {
@@ -107,7 +107,7 @@ impl Unacked {
 }
 
 /// Whether it is read again from the harness's own file.
-fn again(a: &Arrival) -> bool {
+pub(crate) fn again(a: &Arrival) -> bool {
     a.record.as_ref().is_some_and(|r| r.kind() == RecordKind::Line)
 }
 

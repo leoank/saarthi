@@ -255,7 +255,12 @@ took and in which mode, which go on the call's item.
   20,000 lines ahead of the acks, so a hub that is away for long costs none of them.
 - **A hub that has less than it had**, by the last number the node kept, is an earlier one put back or a new
   one: every transcript the node had sent goes again, those of ended sessions too, and the hub keeps the
-  lines it lacks. What only a hook said since then is lost.
+  lines it lacks. That file is also the list of what is still to be sent: it names each transcript the
+  node has begun to read, and once a node has met its hub it reads those that are longer than what is acked
+  of them and that nobody follows, one after the other, so neither a restart nor a session's end cuts one
+  short. Of a session what goes is in the order it was written: lines that waited for the hub are
+  dropped and read again, and what no transcript has, such as a turn's end, waits until its session's lines
+  are on their way. What only a hook had said to the hub that is gone is lost.
 - **Nothing stops a node's record.** A message holds up to 64 MB (`MESSAGE_MOST`), as a picture or a
   document is in its line whole. What is larger the node leaves out: a notice in the conversation says so,
   and the line stays in the transcript on its machine. What the hub cannot store it sets aside whole
