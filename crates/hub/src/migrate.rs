@@ -389,24 +389,23 @@ fn build(rows: Vec<Row1>, held: Vec<Held>, ended: bool) -> Built {
     let (mut counts, mut totals) = (Report::default(), String::new());
     let mut st = ParseState::default();
     let times: Vec<i64> = rows.iter().map(|r| r.time_ms).collect();
-    let values: Vec<Value> = rows.iter().map(|r| serde_json::from_str(&r.payload).unwrap_or_default()).collect();
-    let past = rows.iter().zip(&values).map(|(r, v)| match (r.source.as_str(), r.kind.as_str()) {
-        ("EVENT_SOURCE_TRANSCRIPT", _) => Past::Line(v),
-        ("EVENT_SOURCE_DAEMON", "interrupted") => Past::Interrupted,
-        ("EVENT_SOURCE_DAEMON", "killed") => Past::Killed,
-        ("EVENT_SOURCE_HOOK", _) => Past::Hook(v),
-        // A report of the node's, which says nothing of a turn.
-        _ => Past::Hook(&Value::Null),
-    });
-    let turns = past::turns(past, ended);
-    counts.add("turns", turns.len());
+    let mut marks = past::Marks::default();
 
     // Each event, with when it was written and, of the session's own thread, its line.
     let mut per: Vec<Vec<Step>> = Vec::with_capacity(rows.len());
     let mut written = Vec::with_capacity(rows.len());
     let mut last_line = Vec::with_capacity(rows.len());
     let mut last = String::new();
-    for (r, v) in rows.into_iter().zip(&values) {
+    for (i, r) in rows.into_iter().enumerate() {
+        let v: &Value = &serde_json::from_str(&r.payload).unwrap_or_default();
+        match (r.source.as_str(), r.kind.as_str()) {
+            ("EVENT_SOURCE_TRANSCRIPT", _) => marks.add(i, Past::Line(v)),
+            ("EVENT_SOURCE_DAEMON", "interrupted") => marks.add(i, Past::Interrupted),
+            ("EVENT_SOURCE_DAEMON", "killed") => marks.add(i, Past::Killed),
+            ("EVENT_SOURCE_HOOK", _) => marks.add(i, Past::Hook(v)),
+            // A report of the node's, which says nothing of a turn.
+            _ => {}
+        }
         let mut steps = Vec::new();
         let mut time_ms = r.time_ms;
         let before = |call: String, text: String, counts: &mut Report| {
@@ -422,7 +421,7 @@ fn build(rows: Vec<Row1>, held: Vec<Held>, ended: bool) -> Built {
                     last.clone_from(&id);
                 }
                 counts.add("lines", 1);
-                let record = Record { kind: RecordKind::Line.into(), id, body: r.payload.clone().into() };
+                let record = Record { kind: RecordKind::Line.into(), id, body: r.payload.into() };
                 steps.push(step(time_ms, said, Some(record)));
                 for f in facts {
                     if let Said::Before { call, text } = f.body {
@@ -436,7 +435,7 @@ fn build(rows: Vec<Row1>, held: Vec<Held>, ended: bool) -> Built {
                 let said = wire::of_hook(&hook.facts, &id);
                 if hook.keep {
                     counts.add("hooks kept whole", 1);
-                    let record = Record { kind: RecordKind::Hook.into(), id, body: r.payload.clone().into() };
+                    let record = Record { kind: RecordKind::Hook.into(), id, body: r.payload.into() };
                     steps.push(step(time_ms, said, Some(record)));
                 } else {
                     counts.add("hooks whose body the lines have or nothing reads", 1);
@@ -468,6 +467,9 @@ fn build(rows: Vec<Row1>, held: Vec<Held>, ended: bool) -> Built {
         written.push(time_ms);
         last_line.push(last.clone());
     }
+
+    let turns = marks.turns(ended);
+    counts.add("turns", turns.len());
 
     // The requests go in where the record stood when each was made and closed.
     let mut asked: Vec<(usize, Step)> = Vec::new();
