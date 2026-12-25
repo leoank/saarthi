@@ -255,6 +255,26 @@ async fn one_prompt_is_told_of_once_whatever_becomes_of_its_agents() {
             &["turn finished"],
         ),
         (
+            // Nobody expects it, however soon it comes; and it is the same limit until something works again.
+            "a limit fails turn after turn, and again after one that worked",
+            vec![
+                (0, says("p", None, "")),
+                (1, turn("one", None)),
+                (2_000, turn("one", Some(Reason::Error))),
+                (60_000, turn("two", None)),
+                (61_000, turn("two", Some(Reason::Error))),
+                (62_000, turn("3", None)),
+                (63_000, turn("3", Some(Reason::Interrupted))),
+                (70_000, turn("4", None)),
+                (71_000, turn("4", Some(Reason::Error))),
+                (80_000, turn("5", None)),
+                (81_000, turn("5", done)),
+                (90_000, turn("6", None)),
+                (91_000, turn("6", Some(Reason::Error))),
+            ],
+            &["turn failed", "turn failed"],
+        ),
+        (
             "a shell's end begins a long turn, which is of itself",
             vec![
                 (0, says("p", None, "")),

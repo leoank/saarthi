@@ -1,5 +1,5 @@
 //! Whatever happens in a session and whenever the hub hears of it, a person is told of each thing they asked for
-//! once: when nothing works on it any more, if it took a minute. Stories are made at random and lived through
+//! once: when nothing works on it any more, if it took a minute or failed. Stories are made at random and lived through
 //! second by second; what is to be told is worked out here from what truly happened, by the rules as ADR-0104 says
 //! them, and what the hub tells is read off its notifications. A few are the same each time, and a few are new.
 //! `STORIES=5000 cargo test -p saarthi-hub --test told_once` lives through as many new ones, `SEED=` one again.
@@ -21,6 +21,9 @@ const MINUTE: i64 = 60 * SECOND;
 /// How often the hub looks, and how long it gives a session to go on by itself.
 const LOOK: i64 = 10 * SECOND;
 const GRACE: i64 = 10 * SECOND;
+
+/// What an error says; the same comes again more often than not.
+const ERRORS: [&str; 4] = ["limit", "limit", "limit", "overloaded"];
 
 struct Dice(u64);
 
@@ -44,9 +47,12 @@ struct Truth {
     /// Each agent at work, until when, and what its end is: a report, nothing that begins a turn, or lost.
     agents: Vec<(String, i64, End)>,
     reports: Vec<(String, AgentState)>,
-    /// When the earliest thing was asked that is not over; whether its agents were waited for after a turn.
+    /// When the earliest thing was asked that is not over.
     asked: Option<i64>,
-    waited: bool,
+    /// The error that failed the last turns, since something worked; and whether it is sure that the hub has it so.
+    failing: Option<(&'static str, bool)>,
+    /// What an error of the turn that runs, or of the last, says.
+    error: &'static str,
     /// How the last turn ended, and when the last agent was done since, if one was.
     last: Option<Reason>,
     left: Option<i64>,
@@ -185,17 +191,24 @@ async fn live(db: &Db, node: &str, id: &str, dice: &mut Dice) -> (Vec<(i64, bool
             }
             let Some(last) = truth.last.take() else { return };
             let until = truth.left.unwrap_or(now);
-            let failed = match last {
-                Reason::Done => Some(false),
-                Reason::Error if truth.waited => Some(true),
-                _ => None,
+            // One error is told of once, until something works again.
+            let (failed, asked, may) = match (last, truth.asked) {
+                (Reason::Done, asked) => {
+                    truth.failing = None;
+                    (false, asked.filter(|asked| until - asked >= MINUTE), false)
+                }
+                (Reason::Error, Some(asked)) => {
+                    let had = truth.failing.replace((truth.error, true)).filter(|f| f.0 == truth.error);
+                    (true, (had != Some((truth.error, true))).then_some(asked), had.is_some())
+                }
+                _ => (false, None, false),
             };
-            if let (Some(failed), Some(asked)) = (failed, truth.asked.filter(|asked| until - asked >= MINUTE)) {
+            if let Some(asked) = asked {
                 let (heard, apart) = (away_until.unwrap_or(now), away_until.is_none());
-                owed.push(Owed { from: now, by: heard + GRACE + LOOK, failed, apart, may: false });
+                owed.push(Owed { from: now, by: heard + GRACE + LOOK, failed, apart, may });
                 did.push(format!("{} asked at {} is over: to be told, failed {failed}", at(now), at(asked)));
             }
-            (truth.asked, truth.waited, truth.left) = (None, false, None);
+            (truth.asked, truth.left) = (None, None);
         };
 
         // What was at work comes to its end.
@@ -225,17 +238,15 @@ async fn live(db: &Db, node: &str, id: &str, dice: &mut Dice) -> (Vec<(i64, bool
             let unlisted = !truth.reports.is_empty() && dice.roll(2) == 0;
             let on_its_way = truth.reports.iter().filter(|_| !unlisted).map(|r| r.0.clone());
             let ids: Vec<String> = truth.agents.iter().map(|a| a.0.clone()).chain(on_its_way).collect();
-            let listed = !ids.is_empty();
             said.push((now, Body::AtWork(AtWork { agents: ids })));
             // That was a word of each.
             for a in truth.agents.iter_mut().filter(|a| a.2 == End::Lost) {
                 a.1 = a.1.max(now + SILENT_MS);
             }
-            let ended = Ended { reason: reason.into(), error: "limit".into(), ..Default::default() };
+            let ended = Ended { reason: reason.into(), error: truth.error.into(), ..Default::default() };
             said.push((now, Body::Turn(Turn { id: format!("t{turns}"), ended: Some(ended) })));
             did.push(format!("{} turn {turns} ends: {reason:?}", at(now)));
             (truth.last, truth.left) = (Some(reason), None);
-            truth.waited |= listed;
             truth.fell.clear();
             settle(&mut truth, &mut owed, &mut did, unlisted);
         }
@@ -252,6 +263,7 @@ async fn live(db: &Db, node: &str, id: &str, dice: &mut Dice) -> (Vec<(i64, bool
                 next = next.min(now + 5 * SECOND);
             }
             truth.turn = Some((now + long, reason));
+            truth.error = ERRORS[dice.roll(4) as usize];
             did.push(format!("{} {} begins turn {}", at(now), by.0, turns + 1));
             begin(&mut said, &mut turns, &mut words, None, Some(by));
         }
@@ -275,6 +287,7 @@ async fn live(db: &Db, node: &str, id: &str, dice: &mut Dice) -> (Vec<(i64, bool
                     begin(&mut said, &mut turns, &mut words, from, None);
                     did.push(format!("{} turn {turns} begins for {long} ms: {from:?}", at(now)));
                     truth.turn = Some((now + long, reason));
+                    truth.error = ERRORS[dice.roll(4) as usize];
                     truth.asked.get_or_insert(now);
                 }
                 0..=3 => {
@@ -314,10 +327,15 @@ async fn live(db: &Db, node: &str, id: &str, dice: &mut Dice) -> (Vec<(i64, bool
                         said.push((now, Body::Turn(Turn { id: format!("t{turns}"), ended: Some(killed) })));
                     }
                     said.push((now, Body::State(State { ended_ms: Some(now), ..Default::default() })));
-                    truth = Truth::default();
                     // What was not told by then is not any more, that it ended says enough; but the hub may hear of
                     // the one before the other.
                     let told = |o: &Owed| hub.told.iter().any(|t| t.0 >= o.from);
+                    // An error that nobody was told of is new when it comes again.
+                    let failing = match owed.iter().any(|o| o.failed && !told(o)) {
+                        false => truth.failing,
+                        true => truth.failing.filter(|_| away_until.is_some()).map(|(error, _)| (error, false)),
+                    };
+                    truth = Truth { failing, ..Truth::default() };
                     if away_until.is_none() {
                         owed.retain(told);
                     }

@@ -4,7 +4,10 @@ The hub sends a notification when:
 
 - a session is waiting on a **permission** dialog;
 - Claude asks a **question**;
-- a session finishes a **turn**;
+- a session finishes a **turn** that took a minute or more, once no agent of it works on it any more;
+- a turn **fails**, as at a limit of your account, however soon: with the API's words, and once for the
+  same error until something works again in that session. What Claude Code tries again by itself, and your
+  own interrupt, are no failures;
 - a session has **ended** (exited or was killed);
 - one of your Claude rate limits is running out early (**usage**).
 
@@ -45,7 +48,7 @@ Turn off a kind on the hub with `--no-notify`, once per kind:
 $ saarthi-hub … --no-notify turn --no-notify ended
 ```
 
-The kinds are `permission`, `question`, `turn`, `ended` and `usage`. The setting applies
+The kinds are `permission`, `question`, `turn` (finished and failed), `ended` and `usage`. The setting applies
 to both ways of delivery.
 
 Which sessions you hear of is up to the hub's policies: a notification about a session

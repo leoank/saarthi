@@ -119,9 +119,14 @@ end began of itself: each is a cause, from when it came. A prompt or message tha
 was asked before, and if all of that was told of, there is nothing to tell. An agent that is done later in a turn changes nothing about it.
 
 There is one word for all that is open together, counted from the earliest cause that is not settled. A cause is settled when it was
-told of, or when nobody works on it any more and there is nothing to tell: its turn ended short, or in an error, or a person stopped the
-last turn. If agents work on after a person stopped a turn it stays open, and how the last turn before their end ended decides. So a word said shortly before long work is done does
+told of, or when nobody works on it any more and there is nothing to tell: its turn ended short, or in an error that was told of
+before, or a person stopped the last turn. If agents work on after a person stopped a turn it stays open, and how the last turn before their end ended decides. So a word said shortly before long work is done does
 not start its minute again, and what was over in a few seconds is not counted into a later turn.
+
+**An error is told of however soon it comes** (the owner, 2026-12-25; before, one that no agent was waited for was not told of): nobody expects it, so a
+turn that fails within the minute counts too. The same error that fails turn after turn, as a limit does, is one thing until a turn of the
+session is done: told by its words without the request's name, over an interrupt and over the session's end and its resume. What Claude Code
+tries again by itself ends no turn, so it is no error unless it gives up. A person's interrupt never is one.
 
 The hub keeps that account with the session (`sessions.work`) and moves it on with each event as it is stored, in their order. So it is
 the same whether they come one by one or after an outage, and a hub that starts anew goes on where it was. A session that waits is
@@ -137,10 +142,10 @@ looks again.
 | the last agent was done, or fell silent, less than 10 s ago | waits: its notification may begin a turn |
 | the node is not linked | no other agent falls silent, and one that is stays so; what was over before is told of |
 | it was over more than a minute ago, and the last of the node's backlog came less than 10 s ago | waits: more may be on its way |
+| it ended in an error, however soon | *turn failed*, with the API's words |
+| it ended in the error that failed the last one too, and nothing in the session worked since | none; settled: that was told of |
 | from the earliest cause to the turn's end, or to when the last agent was done if agents were waited for, is less than a minute | none; settled |
 | the turn is done | *turn finished* |
-| it ended in an error, after agents were waited for | *turn failed*, with the API's words |
-| it ended in an error by itself | none, as before; settled |
 | several things were over while the hub did not hear | one word, of the last |
 
 `finished.rs` has a test for the rules of the account and `quiet_push.rs` for what is sent. `told_once.rs` makes up stories at random, of

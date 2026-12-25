@@ -19,13 +19,13 @@ pub const GRACE_MS: i64 = 10_000;
 pub struct Work {
     /// When the earliest thing was asked, or began by itself, that nobody was told the end of; 0 for none.
     since_ms: i64,
-    /// Agents were at work on it when a turn ended.
-    waited: bool,
     turn: Option<Turn>,
     /// How the last turn ended, while it is not settled what that came to.
     ended: Option<End>,
     /// What is to be told, oldest first: more than one only when the hub hears late.
     due: Vec<Due>,
+    /// The error that fails its turns, which was told of or is to be, until something works again.
+    failing: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -49,6 +49,11 @@ pub struct Due {
     pub took_ms: i64,
     /// It came to an end in an error, with the API's words.
     pub failed: Option<String>,
+}
+
+/// What an error is told from another by: its words, without the name of the request that failed.
+fn cause(error: &str) -> String {
+    error.split_whitespace().filter(|w| !w.contains("req_")).collect::<Vec<_>>().join(" ")
 }
 
 /// The most that is kept to be told of: only the last is.
@@ -116,7 +121,7 @@ impl Work {
         self.turn = None;
         let end = End { reason: reason.into(), at_ms, error: error.into() };
         if at_work {
-            (self.waited, self.ended) = (true, Some(end));
+            self.ended = Some(end);
         } else {
             self.settle(end, at_ms);
         }
@@ -134,30 +139,37 @@ impl Work {
         }
     }
 
-    /// The session ended, or was killed: that is told of by itself.
+    /// The session ended, or was killed: that is told of by itself. An error that nobody was told of by then is new
+    /// when it comes again.
     pub fn is_gone(&mut self) {
-        *self = Self::default();
+        let told = self.due.iter().all(|d| d.failed.is_none());
+        *self = Self { failing: self.failing.take().filter(|_| told), ..Self::default() };
     }
 
     /// Nobody works on it any more. It is settled, whether there is something to tell or not.
     fn settle(&mut self, end: End, until_ms: i64) {
         let failed = match Reason::try_from(end.reason).unwrap_or_default() {
-            Reason::Done => Some(None),
-            // As for any turn that fails at once, whoever asked is there, unless agents were waited for.
-            Reason::Error if self.waited => Some(Some(end.error)),
+            Reason::Done => {
+                self.failing = None;
+                Some(None)
+            }
+            Reason::Error if self.since_ms > 0 && self.failing.as_deref() != Some(&*cause(&end.error)) => {
+                self.failing = Some(cause(&end.error));
+                Some(Some(end.error))
+            }
             _ => None,
         };
         if let Some(failed) = failed.filter(|_| self.since_ms > 0) {
             self.due.push(Due { over_ms: until_ms, took_ms: until_ms - self.since_ms, failed });
             self.due.drain(..self.due.len().saturating_sub(DUE_KEPT));
         }
-        (self.since_ms, self.waited, self.ended) = (0, false, None);
+        (self.since_ms, self.ended) = (0, None);
     }
 
-    /// Takes what is to be told of those that took `long_ms` or more: the last, as one word is enough for what
-    /// was heard of at once.
+    /// Takes what is to be told, those that took `long_ms` or more and those that failed, which nobody expects: the
+    /// last, as one word is enough for what was heard of at once.
     fn take_due(&mut self, long_ms: i64) -> Option<Due> {
-        std::mem::take(&mut self.due).into_iter().rfind(|d| d.took_ms >= long_ms)
+        std::mem::take(&mut self.due).into_iter().rfind(|d| d.took_ms >= long_ms || d.failed.is_some())
     }
 }
 
@@ -186,7 +198,7 @@ pub(crate) async fn write(c: &mut SqliteConnection, n: i64, work: &Work) -> Resu
 }
 
 impl Db {
-    /// Lets the time up to `now_ms` pass for a session, and takes what is to be told of it, if that took
+    /// Lets the time up to `now_ms` pass for a session, and takes what is to be told of it, if that failed or took
     /// `long_ms` or more. Whoever is given it is the only one.
     pub async fn finished(&self, id: &str, now_ms: i64, long_ms: i64) -> Result<Option<Told>> {
         let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
@@ -233,7 +245,11 @@ mod tests {
     fn told(story: impl FnOnce(&mut Work)) -> Vec<(i64, bool)> {
         let mut w = Work::default();
         story(&mut w);
-        w.due.iter().filter(|d| d.took_ms >= MINUTE).map(|d| (d.took_ms / MINUTE, d.failed.is_some())).collect()
+        w.due
+            .iter()
+            .filter(|d| d.took_ms >= MINUTE || d.failed.is_some())
+            .map(|d| (d.took_ms / MINUTE, d.failed.is_some()))
+            .collect()
     }
 
     fn turn(w: &mut Work, from: i64, to: i64, by_agent: bool, reason: Reason, at_work: bool) {
@@ -260,7 +276,9 @@ mod tests {
         for reason in [Interrupted, Killed, Ended] {
             assert_eq!(told(|w| turn(w, 1, 5, false, reason, false)), [], "{reason:?}");
         }
-        assert_eq!(told(|w| turn(w, 1, 5, false, Error, false)), [], "it failed by itself");
+        assert_eq!(told(|w| turn(w, 1, 5, false, Error, false)), [(4, true)], "it failed by itself");
+        assert_eq!(told(|w| turn(w, 1, 1, false, Error, false)), [(0, true)], "and at once");
+        assert_eq!(told(|w| turn(w, 1, 1, true, Error, false)), [], "it was of what was told of");
         let agents = |end: Reason| {
             told(|w| {
                 turn(w, 1, 2, false, Done, true);
@@ -323,6 +341,33 @@ mod tests {
         );
         assert_eq!(told(|w| w.ends(Done, 9 * MINUTE, "", 0, false)), [(8, false)], "nobody heard it begin");
         assert_eq!(told(|w| w.joins(5)), [], "a line of before, with no turn");
+    }
+
+    #[test]
+    fn one_error_is_told_of_once_until_something_works_again() {
+        use Reason::*;
+        let ends = |w: &mut Work, at: i64, reason, error: &str| {
+            w.begins(at * MINUTE);
+            w.opens(false);
+            w.ends(reason, at * MINUTE + 1_000, error, 0, false);
+            w.take_due(MINUTE).and_then(|d| d.failed)
+        };
+        let mut w = Work::default();
+        assert_eq!(ends(&mut w, 1, Error, "limit").as_deref(), Some("limit"));
+        assert_eq!(ends(&mut w, 2, Error, "limit"), None);
+        assert_eq!(ends(&mut w, 3, Interrupted, ""), None, "a person's own");
+        assert_eq!(ends(&mut w, 4, Error, "limit"), None);
+        w.is_gone();
+        assert_eq!(ends(&mut w, 5, Error, "limit"), None, "gone on with, it is the same");
+        assert!(ends(&mut w, 6, Error, "overloaded (req_1)").is_some(), "another");
+        assert_eq!(ends(&mut w, 7, Error, "overloaded (req_2)"), None);
+        assert_eq!(ends(&mut w, 8, Done, ""), None, "a short one, and it worked");
+        assert!(ends(&mut w, 9, Error, "overloaded (req_3)").is_some());
+        // It ended before anybody was told.
+        w = Work::default();
+        turn(&mut w, 1, 1, false, Error, false);
+        w.is_gone();
+        assert_eq!(ends(&mut w, 2, Error, "limit").as_deref(), Some("limit"));
     }
 
     #[test]
