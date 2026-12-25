@@ -11,7 +11,7 @@ use base64::Engine;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
-use serde_json::{Value, json};
+use serde::Serialize;
 use sqlx::Row;
 use tonic::Status;
 
@@ -444,46 +444,75 @@ pub async fn rotate_token(hub: &Hub, id: &str, by: &str) -> Result<(String, Stri
     issue(hub, kind, &name, &person, &app, &device, by).await
 }
 
-/// What the admin page lists: people, client and node tokens (never their values), and the
-/// accounts by name. Revoked ones are listed too, marked.
-pub async fn list(hub: &Hub) -> Result<Value, Status> {
-    let db = &hub.db.pool;
-    let mut people = vec![
-        json!({"name": OWNER, "role": "admin", "owner": true, "created_ms": 0, "created_by": "", "offboarded_ms": null}),
-    ];
-    for r in
-        sqlx::query("SELECT name, role, created_ms, created_by, offboarded_ms, offboarded_by FROM people ORDER BY name")
-            .fetch_all(db)
-            .await
-            .map_err(internal)?
-    {
-        people.push(json!({
-            "name": r.get::<String, _>("name"), "role": r.get::<String, _>("role"), "owner": false,
-            "created_ms": r.get::<i64, _>("created_ms"), "created_by": r.get::<String, _>("created_by"),
-            "offboarded_ms": r.get::<Option<i64>, _>("offboarded_ms"), "offboarded_by": r.get::<Option<String>, _>("offboarded_by"),
-        }));
-    }
-    let tokens: Vec<Value> = sqlx::query(
-        "SELECT id, kind, name, person, app, device, bootstrap, created_ms, created_by, revoked_ms, revoked_by FROM tokens
-         ORDER BY kind, name, created_ms",
+/// A person, as an admin sees them.
+#[derive(Serialize)]
+pub struct Person {
+    pub name: String,
+    pub role: String,
+    pub owner: bool,
+    pub created_ms: i64,
+    pub created_by: String,
+    pub offboarded_ms: Option<i64>,
+    pub offboarded_by: Option<String>,
+    pub passkeys: u32,
+    /// Registering a passkey signs in too.
+    pub last_signin_ms: i64,
+}
+
+/// The owner, then everyone who was ever onboarded.
+pub async fn people(hub: &Hub) -> Result<Vec<Person>, Status> {
+    let rows = sqlx::query(
+        "SELECT p.*, (SELECT COUNT(*) FROM passkeys WHERE person = p.name) AS passkeys,
+           (SELECT MAX(MAX(created_ms, COALESCE(last_used_ms, 0))) FROM passkeys WHERE person = p.name) AS signed_in
+         FROM (SELECT ?1 AS name, 'admin' AS role, 1 AS owner, 0 AS created_ms, '' AS created_by,
+                 NULL AS offboarded_ms, NULL AS offboarded_by
+               UNION ALL SELECT name, role, 0, created_ms, created_by, offboarded_ms, offboarded_by FROM people) p
+         ORDER BY owner DESC, name",
     )
-    .fetch_all(db)
+    .bind(OWNER)
+    .fetch_all(&hub.db.pool)
     .await
-    .map_err(internal)?
-    .into_iter()
-    .map(|r| {
-        json!({
-            "id": r.get::<String, _>("id"), "kind": r.get::<String, _>("kind"), "name": r.get::<String, _>("name"),
-            "person": r.get::<String, _>("person"), "app": r.get::<String, _>("app"),
-            "device": r.get::<String, _>("device"), "bootstrap": r.get::<i64, _>("bootstrap") == 1,
-            "created_ms": r.get::<i64, _>("created_ms"), "created_by": r.get::<String, _>("created_by"),
-            "revoked_ms": r.get::<Option<i64>, _>("revoked_ms"), "revoked_by": r.get::<Option<String>, _>("revoked_by"),
-        })
-    })
-    .collect();
-    Ok(
-        json!({"people": people, "tokens": tokens, "accounts": crate::accounts::list(hub).await?, "secrets_key": hub.secrets_key.is_some()}),
+    .map_err(internal)?;
+    let person = |r: sqlx::sqlite::SqliteRow| Person {
+        name: r.get("name"),
+        role: r.get("role"),
+        owner: r.get("owner"),
+        created_ms: r.get("created_ms"),
+        created_by: r.get("created_by"),
+        offboarded_ms: r.get("offboarded_ms"),
+        offboarded_by: r.get("offboarded_by"),
+        passkeys: r.get("passkeys"),
+        last_signin_ms: r.get::<Option<i64>, _>("signed_in").unwrap_or(0),
+    };
+    Ok(rows.into_iter().map(person).collect())
+}
+
+/// A client's or a node's token, but for its value.
+#[derive(Serialize, sqlx::FromRow)]
+pub struct Credential {
+    pub id: String,
+    pub kind: String,
+    pub name: String,
+    pub person: String,
+    pub app: String,
+    pub device: String,
+    /// Of the hub's token files.
+    pub bootstrap: bool,
+    pub created_ms: i64,
+    pub created_by: String,
+    pub revoked_ms: Option<i64>,
+    pub revoked_by: Option<String>,
+}
+
+/// Every token there is or was.
+pub async fn credentials(hub: &Hub) -> Result<Vec<Credential>, Status> {
+    sqlx::query_as(
+        "SELECT id, kind, name, person, app, device, bootstrap, created_ms, created_by, revoked_ms, revoked_by
+         FROM tokens ORDER BY kind, name, created_ms",
     )
+    .fetch_all(&hub.db.pool)
+    .await
+    .map_err(internal)
 }
 
 #[cfg(test)]

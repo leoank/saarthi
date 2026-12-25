@@ -5,16 +5,16 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use saarthi_harness::Harness;
-use saarthi_proto::control::v1::{CommandResponse, ForkRequest, Lineage};
+use saarthi_proto::control::v1::{ForkRequest, Lineage};
 use saarthi_proto::event::v1::{Session, SessionStatus};
 use saarthi_proto::event::v2::{Event, RecordKind, Role, fact::Body};
-use saarthi_proto::node::v2::{self as node, ReadMemory, Standing, command};
+use saarthi_proto::node::v2::{self as node, CommandResult, ReadMemory, Standing, command};
 use saarthi_proto::prost::Message;
 use sqlx::{Row, SqliteConnection};
 use tonic::Status;
 
 use crate::authz::{Res, account_context, spawn_context};
-use crate::control_service::{LINE_WAIT, internal};
+use crate::control::{LINE_WAIT, internal};
 use crate::db::Db;
 use crate::live::CARRY_TIMEOUT;
 use crate::node_service::{Hub, now_ms};
@@ -398,20 +398,17 @@ impl Hub {
         client: &str,
         r: ForkRequest,
         instead: Option<&str>,
-    ) -> Result<CommandResponse, Status> {
+    ) -> Result<(String, CommandResult), Status> {
         let mut parent = self.source(&r.node_id, &r.session_id).await?;
-        let (name, why) = match r.claude_token {
-            Some(name) => (name, "picked"),
-            None => (parent.account.clone(), "the session's last; pick another"),
-        };
+        let whose = "the session's last; pick another";
+        let under = self.under(r.claude_token, parent.account.clone(), whose, r.model).await?;
         // It stays in the sandbox it is in, unless told.
         let profile = r.profile.unwrap_or_else(|| parent.profile.clone());
         // Carrying the session on, as a resume would (reading is not enough: the fork takes
         // its project's memory along), and starting one on the target as a spawn there would.
-        self.may_session(client, "Resume", &r.node_id, &r.session_id, account_context(&name)).await?;
-        let account = self.account(&name, why)?;
-        let model = self.model(r.model, &name).await?;
-        let context = spawn_context(&r.to_node_id, &profile, &name, &model);
+        self.may_session(client, "Resume", &r.node_id, &r.session_id, account_context(&under.name)).await?;
+        let account = self.account(&under)?;
+        let context = spawn_context(&r.to_node_id, &profile, &under.name, &under.model);
         self.authz.check(client, "Spawn", Res::Node(&r.to_node_id), context)?;
         let Some(harness) = saarthi_harness::named(&parent.harness) else {
             return Err(Status::failed_precondition(format!("the hub reads no records of {}", parent.harness)));
@@ -457,16 +454,16 @@ impl Hub {
             parent = self.source(&r.node_id, &r.session_id).await?;
         }
         let working = at_work(&parent);
-        let point = self.db.fork_point(harness, &parent.id, r.at.as_deref(), working).await.map_err(internal)?;
-        let point = match point {
-            Ok(point) => point,
-            Err(why) => return Ok(CommandResponse { error: why.into(), ..Default::default() }),
-        };
-        notes.extend(point.note);
-
         // The hub names the session and writes down what it is a fork of; the forker launched it, and it
         // carries on the work, under the same labels.
         let id = crate::db::new_session_id();
+        let point = self.db.fork_point(harness, &parent.id, r.at.as_deref(), working).await.map_err(internal)?;
+        let point = match point {
+            Ok(point) => point,
+            Err(why) => return Ok((id, CommandResult { error: why.into(), ..Default::default() })),
+        };
+        notes.extend(point.note);
+
         let by = format!("client:{client}");
         let child = Child { id: &id, node_id: &r.to_node_id, by: &by, upto: point.upto };
         self.db.begin_fork(&parent, &child).await.map_err(internal)?;
@@ -482,7 +479,7 @@ impl Hub {
             cwd: r.cwd,
             create: r.create,
             prompt: r.prompt,
-            model,
+            model: under.model,
             account,
             profile,
             last_line_id: point.line,
@@ -501,9 +498,9 @@ impl Hub {
         }
         let result = result?;
         if !result.ok {
-            return Ok(CommandResponse { error: result.error, ..Default::default() });
+            return Ok((id, CommandResult { error: result.error, ..Default::default() }));
         }
-        self.db.set_session_account(&r.to_node_id, &id, &name).await.map_err(internal)?;
+        self.db.set_session_account(&r.to_node_id, &id, &under.name).await.map_err(internal)?;
         let memory = match (carried, result.memory_added.len()) {
             _ if r.skip_memory => "forked, the project's memory left alone".to_string(),
             (None, _) => "forked".into(),
@@ -511,15 +508,9 @@ impl Hub {
             (Some(n), 0) => format!("forked; the project here already had the {n} memory files"),
             (Some(n), k) => format!("forked, with {k} of the old project's {n} memory files added here"),
         };
-        let said = instead.map(str::to_string).into_iter().chain([memory, result.note]).chain(notes);
-        Ok(CommandResponse {
-            ok: true,
-            note: said.filter(|n| !n.is_empty()).collect::<Vec<_>>().join("; "),
-            session_id: id,
-            memory_added: result.memory_added,
-            memory_kept: result.memory_kept,
-            ..Default::default()
-        })
+        let said = instead.map(str::to_string).into_iter().chain([memory, result.note.clone()]).chain(notes);
+        let note = said.filter(|n| !n.is_empty()).collect::<Vec<_>>().join("; ");
+        Ok((id, CommandResult { note, ..result }))
     }
 
     /// The session to fork, which one only written down is not yet.

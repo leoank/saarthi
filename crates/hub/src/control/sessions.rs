@@ -1,0 +1,410 @@
+//! A session started, gone on with and steered. Who may is asked here, of the policies; what its machine says of it
+//! is the answer.
+
+use std::collections::HashMap;
+
+use saarthi_proto::control::v1::{self, Draft, ForkRequest, Update, update};
+use saarthi_proto::event::v1::{Launch, Session};
+use saarthi_proto::node::v2::{
+    self as node, Attachment, CommandResult, Interrupt, Kill, Prompt, Resume, SetModel, SetPermissionMode, Spawn,
+    StopTask, SwitchAccount, TaskOutput, Unqueue, command::Action,
+};
+use serde_json::json;
+use tonic::Status;
+
+use super::{check_labels, internal};
+use crate::authz::{Res, account_context, spawn_context};
+use crate::live::CARRY_TIMEOUT;
+use crate::node_service::{Hub, now_ms};
+
+/// A new session, as somebody asks for it. Of `account`, none is the node's usual one and an empty name the
+/// machine's own login.
+#[derive(Default)]
+pub(crate) struct Begin {
+    pub node: String,
+    pub cwd: String,
+    pub create: bool,
+    pub prompt: String,
+    pub model: String,
+    pub mode: String,
+    pub profile: String,
+    pub account: Option<String>,
+    pub harness: String,
+    pub labels: HashMap<String, String>,
+}
+
+/// A prompt on its way to a session.
+#[derive(Default)]
+pub(crate) struct Outgoing {
+    pub text: String,
+    pub queue: bool,
+    pub attachments: Vec<Attachment>,
+}
+
+/// What a session is to run under: the account picked, else the one that is usual, and the model picked,
+/// else the account's default (ADR-0079), else none, for the harness's own.
+pub(crate) struct Under {
+    /// Empty for the machine's own login.
+    pub name: String,
+    pub model: String,
+    /// Where the name came from, for when there is no such account.
+    why: &'static str,
+}
+
+impl Hub {
+    pub(crate) async fn under(
+        &self,
+        picked: Option<String>,
+        usual: String,
+        whose: &'static str,
+        model: String,
+    ) -> Result<Under, Status> {
+        let (name, why) = picked.map_or((usual, whose), |name| (name, "picked"));
+        let model = match model.is_empty() && !name.is_empty() {
+            true => self.db.account_model(&name).await.map_err(internal)?,
+            false => model,
+        };
+        Ok(Under { name, model, why })
+    }
+
+    /// The account as a node is told of it, by name alone (ADR-0051); none for the machine's own login.
+    pub(crate) fn account(&self, under: &Under) -> Result<Option<node::Account>, Status> {
+        if under.name.is_empty() {
+            return Ok(None);
+        }
+        self.has_account(&under.name).map_err(|_| {
+            Status::failed_precondition(format!("the hub has no account named {} ({})", under.name, under.why))
+        })?;
+        Ok(Some(node::Account { name: under.name.clone() }))
+    }
+
+    /// Starts a session: its id, given here so that a client can open it as soon as this returns, and what the
+    /// node says.
+    pub(crate) async fn begin(&self, client: &str, b: Begin) -> Result<(String, CommandResult), Status> {
+        check_labels(&b.labels)?;
+        let usual = self.db.default_account(&b.node).await.map_err(internal)?.unwrap_or_default();
+        let under = self.under(b.account, usual, "the node's default; pick another or change it", b.model).await?;
+        let account = self.account(&under)?;
+        let context = spawn_context(&b.node, &b.profile, &under.name, &under.model);
+        self.authz.check(client, "Spawn", Res::Node(&b.node), context)?;
+        let id = crate::db::new_session_id();
+        self.db.record_launch(&b.node, &id, &format!("client:{client}"), &b.labels).await.map_err(internal)?;
+        let action = Action::Spawn(Spawn {
+            cwd: b.cwd,
+            prompt: b.prompt,
+            model: under.model,
+            create: b.create,
+            permission_mode: b.mode,
+            profile: b.profile,
+            account,
+            harness: b.harness,
+        });
+        let result = self.live.command(&b.node, &id, action).await?;
+        if result.ok {
+            self.db.set_session_account(&b.node, &id, &under.name).await.map_err(internal)?;
+        }
+        Ok((id, result))
+    }
+
+    /// Goes on with a session that ended: under its own id, or as a fork, whose id comes back.
+    pub(crate) async fn resume_session(
+        &self,
+        client: &str,
+        node: &str,
+        id: &str,
+        prompt: String,
+        model: String,
+        account: Option<String>,
+    ) -> Result<(String, CommandResult), Status> {
+        // The node may have restarted since the session ran, so the hub says where it ran.
+        let Some(session) = self.db.session(node, id).await.map_err(internal)? else {
+            return Err(Status::not_found("no such session on this node"));
+        };
+        if session.ended_ms.is_none() {
+            return Err(Status::failed_precondition("the session is still running"));
+        }
+        let whose = "the session's last; pick another";
+        let under = self.under(account.clone(), session.account, whose, model.clone()).await?;
+        self.may_session(client, "Resume", node, id, account_context(&under.name)).await?;
+        let account_ = self.account(&under)?;
+        // The last of its own thread, which is what its transcript has.
+        let end = match saarthi_harness::named(&session.harness) {
+            Some(harness) => self.db.fork_point(harness, id, None, false).await.map_err(internal)?.ok(),
+            None => None,
+        };
+        let action = Action::Resume(Resume {
+            cwd: session.cwd,
+            prompt: prompt.clone(),
+            model: under.model,
+            account: account_,
+            profile: session.profile,
+            last_line_id: end.map(|p| p.line).unwrap_or_default(),
+            harness_session: session.harness_session,
+            harness: session.harness,
+        });
+        let result = self.live.command_within(node, id, action, CARRY_TIMEOUT).await?;
+        // The node cannot go on from the copy it has, so what the hub has goes on beside it (ADR-0099).
+        if !result.fork_in.is_empty() {
+            let fork = ForkRequest {
+                to_node_id: node.into(),
+                node_id: node.into(),
+                session_id: id.into(),
+                cwd: result.fork_in,
+                prompt,
+                model,
+                claude_token: account,
+                ..Default::default()
+            };
+            return self.fork_session(client, fork, Some(&result.error)).await;
+        }
+        if result.ok {
+            self.db.set_session_account(node, id, &under.name).await.map_err(internal)?;
+        }
+        Ok((String::new(), result))
+    }
+
+    pub(crate) async fn send_prompt(
+        &self,
+        client: &str,
+        node: &str,
+        id: &str,
+        out: Outgoing,
+    ) -> Result<CommandResult, Status> {
+        self.may_session(client, "Prompt", node, id, json!({})).await?;
+        let note = self.sending(node, id, &out.text, !out.attachments.is_empty()).await?;
+        let action = Action::Prompt(Prompt { text: out.text, queue: out.queue, attachments: out.attachments });
+        let result = self.live.command(node, id, action).await;
+        if let Some(note) = note.filter(|_| !result.as_ref().is_ok_and(|r| r.ok)) {
+            self.db.forget_sent(note).await.map_err(internal)?;
+        }
+        let result = result?;
+        // Sent: the box is empty everywhere (item 7).
+        if result.ok {
+            self.write_draft(client, node, id, "").await?;
+        }
+        Ok(result)
+    }
+
+    /// Notes a prompt about to be sent to a session started by hand, which takes it as another session's
+    /// message (ADR-0014): when it comes back in its lines it is what the person asked.
+    async fn sending(&self, node: &str, id: &str, text: &str, photos: bool) -> Result<Option<i64>, Status> {
+        match self.db.session(node, id).await.map_err(internal)? {
+            Some(s) if s.launch() == Launch::Bare && !text.trim().is_empty() => {
+                self.db.note_sent(id, text, photos, now_ms()).await.map(Some).map_err(internal)
+            }
+            _ => Ok(None),
+        }
+    }
+
+    pub(crate) async fn interrupt_session(
+        &self,
+        client: &str,
+        node: &str,
+        id: &str,
+        then_prompt: Option<String>,
+    ) -> Result<CommandResult, Status> {
+        self.may_session(client, "Interrupt", node, id, json!({})).await?;
+        self.live.command(node, id, Action::Interrupt(Interrupt { then_prompt })).await
+    }
+
+    pub(crate) async fn unqueue_prompt(
+        &self,
+        client: &str,
+        node: &str,
+        id: &str,
+        queued_id: String,
+        send: bool,
+    ) -> Result<CommandResult, Status> {
+        self.may_session(client, "Unqueue", node, id, json!({})).await?;
+        self.live.command(node, id, Action::Unqueue(Unqueue { queued_id, send })).await
+    }
+
+    pub(crate) async fn kill_session(&self, client: &str, node: &str, id: &str) -> Result<CommandResult, Status> {
+        self.may_session(client, "Kill", node, id, json!({})).await?;
+        let result = self.live.command(node, id, Action::Kill(Kill {})).await?;
+        // The node has nothing of it running: it ends here, so it can be resumed.
+        if result.gone
+            && let Some(mut session) = self.db.session(node, id).await.map_err(internal)?
+            && session.ended_ms.is_none()
+        {
+            session.ended_ms = Some(now_ms());
+            self.db.store_session(node, &session).await.map_err(internal)?;
+            for s in self.db.end_turns(node, id, now_ms()).await.map_err(internal)? {
+                self.live.publish_event(std::sync::Arc::new(s));
+            }
+            self.show(node, session);
+        }
+        Ok(result)
+    }
+
+    /// Tells everyone watching how a session is now.
+    fn show(&self, node: &str, session: Session) {
+        let session = Session { node_id: node.into(), ..session };
+        self.live.publish(Update { body: Some(update::Body::Session(session)) });
+    }
+
+    pub(crate) async fn set_session_model(
+        &self,
+        client: &str,
+        node: &str,
+        id: &str,
+        model: String,
+        effort: String,
+    ) -> Result<CommandResult, Status> {
+        self.may_session(client, "SetModel", node, id, json!({})).await?;
+        self.live.command(node, id, Action::SetModel(SetModel { model, effort })).await
+    }
+
+    pub(crate) async fn set_session_mode(
+        &self,
+        client: &str,
+        node: &str,
+        id: &str,
+        mode: String,
+    ) -> Result<CommandResult, Status> {
+        self.may_session(client, "SetPermissionMode", node, id, json!({})).await?;
+        self.live.command(node, id, Action::SetPermissionMode(SetPermissionMode { mode })).await
+    }
+
+    /// Moves a session to another account (ADR-0086): one that runs from its next API request, one that ended
+    /// from its next resume.
+    pub(crate) async fn move_session(
+        &self,
+        client: &str,
+        node: &str,
+        id: &str,
+        account: &str,
+    ) -> Result<CommandResult, Status> {
+        if account.is_empty() {
+            return Err(Status::invalid_argument("name one of the hub's accounts to move the session to"));
+        }
+        let Some(session) = self.db.session(node, id).await.map_err(internal)? else {
+            return Err(Status::not_found("no such session on this node"));
+        };
+        self.may_session(client, "SwitchAccount", node, id, account_context(account)).await?;
+        let under = self.under(Some(account.into()), String::new(), "", String::new()).await?;
+        self.account(&under)?;
+        let done = |note| Ok(CommandResult { ok: true, note, ..Default::default() });
+        if session.account == account {
+            return done(format!("already under {account}"));
+        }
+        if session.ended_ms.is_some() {
+            self.db.set_session_account(node, id, account).await.map_err(internal)?;
+            return done(format!("it resumes under {account}"));
+        }
+        // The node refuses one under the machine's own login ([[EXP-20261214-rkr4j5]]).
+        let action = Action::SwitchAccount(SwitchAccount { account: account.into() });
+        let result = self.live.command(node, id, action).await?;
+        if result.ok {
+            self.db.set_session_account(node, id, account).await.map_err(internal)?;
+        }
+        Ok(result)
+    }
+
+    /// The end of what a background shell wrote.
+    pub(crate) async fn read_task(
+        &self,
+        client: &str,
+        node: &str,
+        id: &str,
+        task_id: String,
+    ) -> Result<CommandResult, Status> {
+        self.may_session(client, "TaskOutput", node, id, json!({})).await?;
+        self.live.command(node, id, Action::TaskOutput(TaskOutput { task_id })).await
+    }
+
+    pub(crate) async fn end_task(
+        &self,
+        client: &str,
+        node: &str,
+        id: &str,
+        task_id: String,
+    ) -> Result<CommandResult, Status> {
+        self.may_session(client, "StopTask", node, id, json!({})).await?;
+        self.live.command(node, id, Action::StopTask(StopTask { task_id })).await
+    }
+
+    /// Deletes one that has ended from the record, for good (ADR-0065).
+    pub(crate) async fn delete(&self, client: &str, node: &str, id: &str) -> Result<CommandResult, Status> {
+        self.may_session(client, "DeleteSession", node, id, json!({})).await?;
+        let refused = |error: &str| CommandResult { error: error.into(), ..Default::default() };
+        Ok(match self.db.delete_session(node, id, now_ms()).await.map_err(internal)? {
+            crate::keep::Deleted::Done => {
+                tracing::info!(%node, session = %id, "session deleted");
+                CommandResult { ok: true, ..Default::default() }
+            }
+            crate::keep::Deleted::Live => refused("the session is still running: end it first"),
+            crate::keep::Deleted::Missing => refused("the hub has no such session"),
+        })
+    }
+
+    /// What the hub holds of a session, and what it was forked from.
+    pub(crate) async fn about(&self, client: &str, node: &str, id: &str) -> Result<v1::SessionAboutResponse, Status> {
+        self.may_session(client, "SessionAbout", node, id, json!({})).await?;
+        let (events, bytes, transcript_lines, first_ms, last_ms) = self.db.session_about(id).await.map_err(internal)?;
+        let lineage = self.db.lineage(id).await.map_err(internal)?;
+        Ok(v1::SessionAboutResponse { events, bytes, transcript_lines, first_ms, last_ms, lineage })
+    }
+
+    /// Sets and removes labels; all it has after. Everyone watching sees them at once.
+    pub(crate) async fn label_session(
+        &self,
+        client: &str,
+        node: &str,
+        id: &str,
+        set: &HashMap<String, String>,
+        remove: &[String],
+    ) -> Result<HashMap<String, String>, Status> {
+        check_labels(set)?;
+        self.may_session(client, "SetLabels", node, id, json!({})).await?;
+        let labels = match self.db.set_labels(node, id, set, remove).await {
+            Ok(Some(labels)) => labels,
+            Ok(None) => return Err(Status::not_found("no such session on this node")),
+            Err(e) if e.downcast_ref::<crate::labels::TooMany>().is_some() => {
+                return Err(Status::invalid_argument(e.to_string()));
+            }
+            Err(e) => return Err(internal(e)),
+        };
+        if let Some(session) = self.db.session(node, id).await.map_err(internal)? {
+            let session = Session { node_id: node.into(), ..session };
+            let _ = self.authz.set_session(node, &session);
+            self.show(node, session);
+        }
+        Ok(labels)
+    }
+
+    /// The prompt typed and not sent; of the caller's person's new-session form without a session.
+    pub(crate) async fn draft(&self, client: &str, node: &str, id: &str) -> Result<Draft, Status> {
+        if !id.is_empty() {
+            self.may_session(client, "ViewSession", node, id, json!({})).await?;
+        }
+        let key = crate::drafts::key(node, id, &self.person(client));
+        self.db.draft(&key, node, id).await.map_err(internal)
+    }
+
+    pub(crate) async fn type_draft(&self, client: &str, node: &str, id: &str, text: &str) -> Result<Draft, Status> {
+        if text.len() > crate::drafts::MAX_BYTES {
+            return Err(Status::invalid_argument("a draft holds at most 256 KB"));
+        }
+        if !id.is_empty() {
+            self.may_session(client, "Prompt", node, id, json!({})).await?;
+        }
+        self.write_draft(client, node, id, text).await
+    }
+
+    /// Keeps a draft and tells every watcher (item 7).
+    async fn write_draft(&self, client: &str, node: &str, id: &str, text: &str) -> Result<Draft, Status> {
+        let key = crate::drafts::key(node, id, &self.person(client));
+        let now = now_ms();
+        self.db.set_draft(&key, text, client, now).await.map_err(internal)?;
+        let draft = Draft {
+            node_id: node.into(),
+            session_id: id.into(),
+            text: text.into(),
+            updated_ms: now,
+            by: client.into(),
+        };
+        self.live.publish(Update { body: Some(update::Body::Draft(draft.clone())) });
+        Ok(draft)
+    }
+}

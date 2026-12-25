@@ -1,0 +1,642 @@
+//! `saarthi.control.v1`, as the apps and terminals of 0.29 speak it: what each call was asked, handed to the
+//! hub's functions, and their answer in its words. It goes when the last client here speaks v2.
+
+use std::time::Duration;
+
+use saarthi_proto::control::v1::control_service_server::ControlService;
+use saarthi_proto::control::v1::*;
+use saarthi_proto::event::v2::{Event, Reason};
+use saarthi_proto::node::v2::CommandResult;
+use serde_json::json;
+use tokio::sync::broadcast::error::RecvError;
+use tokio_stream::StreamExt;
+use tonic::{Request, Response, Status};
+
+use super::events::Span;
+use super::{Begin, Outgoing, Stream_, async_stream, filter, internal};
+use crate::authz::Res;
+use crate::node_service::{Hub, now_ms};
+
+/// A draft names a session by both its ids, or the new-session form by neither; one id
+/// alone would skip the session's check (pre-review T8).
+fn draft_ids(node_id: &str, session_id: &str) -> Result<(), Status> {
+    if node_id.is_empty() != session_id.is_empty() {
+        return Err(Status::invalid_argument(
+            "a draft names a session by its node and id, or the new-session form by neither",
+        ));
+    }
+    Ok(())
+}
+
+fn response(r: CommandResult) -> Response<CommandResponse> {
+    Response::new(CommandResponse {
+        ok: r.ok,
+        error: r.error,
+        note: r.note,
+        queued: r.queued,
+        memory_added: r.memory_added,
+        memory_kept: r.memory_kept,
+        ..Default::default()
+    })
+}
+
+/// The answer to a start, with the id of what it made.
+fn started((id, r): (String, CommandResult)) -> Response<CommandResponse> {
+    let mut response = response(r);
+    if response.get_ref().ok {
+        response.get_mut().session_id = id;
+    }
+    response
+}
+
+/// What there is to read is the whole answer, so a node's refusal is a failure.
+fn read(r: CommandResult) -> Result<CommandResult, Status> {
+    if r.ok { Ok(r) } else { Err(Status::failed_precondition(r.error)) }
+}
+
+impl Hub {
+    /// The accounts `client` may see, by name with their dates and usage.
+    async fn token_list(&self, client: &str) -> Result<Response<ListClaudeTokensResponse>, Status> {
+        let tokens = self.accounts_for(client).await?.into_iter().map(|a| {
+            let w = a.windows.unwrap_or_default();
+            ClaudeToken {
+                name: a.name,
+                first_seen_ms: a.first_seen_ms,
+                expires_ms: a.expires_ms,
+                expiry_set: a.expiry_set,
+                usage_ms: w.time_ms,
+                five_hour_pct: w.five_hour_pct,
+                five_hour_resets_s: w.five_hour_resets_s,
+                seven_day_pct: w.seven_day_pct,
+                seven_day_resets_s: w.seven_day_resets_s,
+                default_model: a.default_model,
+            }
+        });
+        Ok(Response::new(ListClaudeTokensResponse { tokens: tokens.collect() }))
+    }
+
+    async fn policy_list(&self) -> Result<Response<ListPoliciesResponse>, Status> {
+        let (bootstrap, bootstrap_source) = self.authz.bootstrap();
+        let stored = self.stored_policies().await?;
+        Ok(Response::new(ListPoliciesResponse { bootstrap, bootstrap_source, stored }))
+    }
+
+    async fn rule_list(&self, applied: u32) -> Result<Response<ListLabelRulesResponse>, Status> {
+        let rules = self.db.label_rules().await.map_err(internal)?;
+        Ok(Response::new(ListLabelRulesResponse { rules, applied }))
+    }
+}
+
+#[tonic::async_trait]
+impl ControlService for Hub {
+    async fn list_nodes(&self, request: Request<ListNodesRequest>) -> Result<Response<ListNodesResponse>, Status> {
+        let client = self.client(&request)?;
+        let tailnet = request
+            .extensions()
+            .get::<saarthi_tailnet::Remote>()
+            .map(|r| r.tailnet_name().to_string())
+            .unwrap_or_default();
+        let nodes = self.nodes_for(&client).await?;
+        Ok(Response::new(ListNodesResponse { nodes, tailnet, you: format!("client:{client}") }))
+    }
+
+    async fn list_sessions(
+        &self,
+        request: Request<ListSessionsRequest>,
+    ) -> Result<Response<ListSessionsResponse>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        let filter = filter(r.launched_by, r.labels)?;
+        let mut sessions = self.db.sessions(&r.node_id, r.include_ended, &filter).await.map_err(internal)?;
+        sessions.retain(|s| self.sees(&client, s));
+        Ok(Response::new(ListSessionsResponse { sessions }))
+    }
+
+    async fn list_pending(
+        &self,
+        request: Request<ListPendingRequest>,
+    ) -> Result<Response<ListPendingResponse>, Status> {
+        let client = self.client(&request)?;
+        let open = self.open_requests(&client).await?.into_iter();
+        let pending = open.map(|(node_id, request)| PendingOnNode { node_id, request: Some(request) }).collect();
+        Ok(Response::new(ListPendingResponse { pending }))
+    }
+
+    type WatchStream = Stream_<Update>;
+
+    async fn watch(&self, request: Request<WatchRequest>) -> Result<Response<Self::WatchStream>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        let filter = filter(r.launched_by, r.labels)?;
+        let mut updates = self.live.subscribe();
+        let authz = self.authz.clone();
+        let tokens = self.client_tokens.clone();
+        let person_of = move |client: &str| tokens.person_of(client).unwrap_or_else(|| client.to_string());
+        let stream = async_stream(move |tx| async move {
+            // Only what the client may see (ADR-0081): a node it may view, a session or a
+            // request on a session it may view.
+            let sees = |node: &str, session: &str| {
+                authz.allows(&client, "ViewSession", Res::Session { node, id: session }, json!({}))
+            };
+            loop {
+                match updates.recv().await {
+                    // Sessions the filter leaves out are not sent; nodes and requests are.
+                    Ok(Update { body: Some(update::Body::Session(s)) })
+                        if !filter.matches(&s) || !sees(&s.node_id, &s.id) => {}
+                    Ok(Update { body: Some(update::Body::Node(n)) })
+                        if !authz.allows(&client, "ViewNode", Res::Node(&n.id), json!({})) => {}
+                    Ok(Update { body: Some(update::Body::Pending(p)) })
+                        if !sees(&p.node_id, p.request.as_ref().map(|r| r.session_id.as_str()).unwrap_or_default()) => {
+                    }
+                    // A session's draft to those who see it; a new-session form's to its person's clients.
+                    Ok(Update { body: Some(update::Body::Draft(d)) })
+                        if (d.node_id.is_empty()
+                            && d.session_id.is_empty()
+                            && person_of(&d.by) != person_of(&client))
+                            || (!d.session_id.is_empty() && !sees(&d.node_id, &d.session_id)) => {}
+                    Ok(u) => {
+                        if tx.send(Ok(u)).await.is_err() {
+                            return;
+                        }
+                    }
+                    // A client too slow for the stream lists again and resubscribes.
+                    Err(RecvError::Lagged(n)) => {
+                        tracing::info!(%client, missed = n, "watcher lagged");
+                        let _ = tx.send(Err(Status::data_loss("missed updates; list again"))).await;
+                        return;
+                    }
+                    Err(RecvError::Closed) => return,
+                }
+            }
+        });
+        Ok(Response::new(stream))
+    }
+
+    type NotificationsStream = Stream_<Notification>;
+
+    async fn notifications(
+        &self,
+        request: Request<NotificationsRequest>,
+    ) -> Result<Response<Self::NotificationsStream>, Status> {
+        let client = self.client(&request)?;
+        let pushes = self.pushes(&client).await?;
+        Ok(Response::new(Box::pin(pushes.map(|p| p.map(|push_json| Notification { push_json })))))
+    }
+
+    type StreamSessionStream = Stream_<Event>;
+
+    async fn stream_session(
+        &self,
+        request: Request<StreamSessionRequest>,
+    ) -> Result<Response<Self::StreamSessionStream>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        let from = Span { after: r.after_seq, reading: r.reading, before: r.before_seq, tail: r.tail, agent: r.agent };
+        self.events(&client, &r.node_id, &r.session_id, from).await.map(Response::new)
+    }
+
+    async fn await_turn(&self, request: Request<AwaitTurnRequest>) -> Result<Response<AwaitTurnResponse>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        let timeout = Duration::from_secs(match r.timeout_s {
+            0 => 300,
+            n => n.min(3600).into(),
+        });
+        let (after, turned) = self.await_end(&client, &r.node_id, &r.session_id, r.after_seq, timeout).await?;
+        let Some(t) = turned else {
+            return Ok(Response::new(AwaitTurnResponse { seq: after, ..Default::default() }));
+        };
+        let how = t.end.as_ref().map_or("ended", |end| match end.reason() {
+            Reason::Done | Reason::Unspecified => "stopped",
+            Reason::Interrupted => "interrupted",
+            Reason::Error => "error",
+            Reason::Killed => "killed",
+            Reason::Ended => "ended",
+        });
+        let end = t.end.unwrap_or_default();
+        Ok(Response::new(AwaitTurnResponse {
+            done: true,
+            end: how.into(),
+            reply: end.reply,
+            error: end.error,
+            seq: t.seq,
+            time_ms: t.time_ms,
+            agents: t.agents,
+        }))
+    }
+
+    async fn get_health(&self, request: Request<GetHealthRequest>) -> Result<Response<GetHealthResponse>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        let samples = self.health(&client, &r.node_id, r.since_ms).await?;
+        Ok(Response::new(GetHealthResponse { samples }))
+    }
+
+    async fn resolve(&self, request: Request<ResolveRequest>) -> Result<Response<CommandResponse>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        let to = r.resolution.ok_or_else(|| Status::invalid_argument("no resolution"))?;
+        self.resolve_request(&client, &r.node_id, &to.pending_id, to.decision).await.map(response)
+    }
+
+    async fn prompt(&self, request: Request<PromptRequest>) -> Result<Response<CommandResponse>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        let out = Outgoing { text: r.text, queue: r.queue, attachments: r.attachments };
+        self.send_prompt(&client, &r.node_id, &r.session_id, out).await.map(response)
+    }
+
+    async fn answer_question(
+        &self,
+        request: Request<AnswerQuestionRequest>,
+    ) -> Result<Response<CommandResponse>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        self.answer_open_question(&client, &r.node_id, &r.session_id, r.answers).await.map(response)
+    }
+
+    async fn interrupt(&self, request: Request<InterruptRequest>) -> Result<Response<CommandResponse>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        self.interrupt_session(&client, &r.node_id, &r.session_id, r.then_prompt).await.map(response)
+    }
+
+    async fn delete_session(
+        &self,
+        request: Request<DeleteSessionRequest>,
+    ) -> Result<Response<CommandResponse>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        self.delete(&client, &r.node_id, &r.session_id).await.map(response)
+    }
+
+    async fn session_about(
+        &self,
+        request: Request<SessionAboutRequest>,
+    ) -> Result<Response<SessionAboutResponse>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        self.about(&client, &r.node_id, &r.session_id).await.map(Response::new)
+    }
+
+    async fn set_model(&self, request: Request<SetModelRequest>) -> Result<Response<CommandResponse>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        self.set_session_model(&client, &r.node_id, &r.session_id, r.model, r.effort).await.map(response)
+    }
+
+    async fn set_permission_mode(
+        &self,
+        request: Request<SetPermissionModeRequest>,
+    ) -> Result<Response<CommandResponse>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        self.set_session_mode(&client, &r.node_id, &r.session_id, r.mode).await.map(response)
+    }
+
+    async fn switch_account(
+        &self,
+        request: Request<SwitchAccountRequest>,
+    ) -> Result<Response<CommandResponse>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        self.move_session(&client, &r.node_id, &r.session_id, &r.claude_token).await.map(response)
+    }
+
+    async fn task_output(&self, request: Request<TaskOutputRequest>) -> Result<Response<TaskOutputResponse>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        let result = read(self.read_task(&client, &r.node_id, &r.session_id, r.task_id).await?)?;
+        Ok(Response::new(TaskOutputResponse { output: result.output, truncated: result.truncated }))
+    }
+
+    async fn stop_task(&self, request: Request<StopTaskRequest>) -> Result<Response<CommandResponse>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        self.end_task(&client, &r.node_id, &r.session_id, r.task_id).await.map(response)
+    }
+
+    async fn unqueue(&self, request: Request<UnqueueRequest>) -> Result<Response<CommandResponse>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        self.unqueue_prompt(&client, &r.node_id, &r.session_id, r.queued_id, r.send).await.map(response)
+    }
+
+    async fn kill(&self, request: Request<KillRequest>) -> Result<Response<CommandResponse>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        self.kill_session(&client, &r.node_id, &r.session_id).await.map(response)
+    }
+
+    async fn list_shells(&self, request: Request<ListShellsRequest>) -> Result<Response<ListShellsResponse>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        let result = read(self.shells(&client, &r.node_id).await?)?;
+        Ok(Response::new(ListShellsResponse { shells: result.shells }))
+    }
+
+    async fn kill_shell(&self, request: Request<KillShellRequest>) -> Result<Response<CommandResponse>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        self.end_shell(&client, &r.node_id, r.shell_id).await.map(response)
+    }
+
+    async fn spawn(&self, request: Request<SpawnRequest>) -> Result<Response<CommandResponse>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        let begin = Begin {
+            node: r.node_id,
+            cwd: r.cwd,
+            create: r.create,
+            prompt: r.prompt,
+            model: r.model,
+            mode: r.permission_mode,
+            profile: r.profile,
+            account: r.claude_token,
+            harness: String::new(),
+            labels: r.labels,
+        };
+        self.begin(&client, begin).await.map(started)
+    }
+
+    async fn fork(&self, request: Request<ForkRequest>) -> Result<Response<CommandResponse>, Status> {
+        let client = self.client(&request)?;
+        self.fork_session(&client, request.into_inner(), None).await.map(started)
+    }
+
+    async fn resume(&self, request: Request<ResumeRequest>) -> Result<Response<CommandResponse>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        let resumed = self.resume_session(&client, &r.node_id, &r.session_id, r.prompt, r.model, r.claude_token);
+        resumed.await.map(started)
+    }
+
+    async fn set_labels(&self, request: Request<SetLabelsRequest>) -> Result<Response<CommandResponse>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        let labels = self.label_session(&client, &r.node_id, &r.session_id, &r.set, &r.remove).await?;
+        let shown: std::collections::BTreeMap<_, _> = labels.iter().collect();
+        let note = shown.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(" ");
+        Ok(Response::new(CommandResponse { ok: true, note, ..Default::default() }))
+    }
+
+    async fn get_draft(&self, request: Request<GetDraftRequest>) -> Result<Response<Draft>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        draft_ids(&r.node_id, &r.session_id)?;
+        self.draft(&client, &r.node_id, &r.session_id).await.map(Response::new)
+    }
+
+    async fn set_draft(&self, request: Request<SetDraftRequest>) -> Result<Response<Draft>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        draft_ids(&r.node_id, &r.session_id)?;
+        self.type_draft(&client, &r.node_id, &r.session_id, &r.text).await.map(Response::new)
+    }
+
+    async fn list_label_rules(
+        &self,
+        request: Request<ListLabelRulesRequest>,
+    ) -> Result<Response<ListLabelRulesResponse>, Status> {
+        let rules = self.rules(&self.client(&request)?).await?;
+        Ok(Response::new(ListLabelRulesResponse { rules, applied: 0 }))
+    }
+
+    async fn set_label_rule(
+        &self,
+        request: Request<SetLabelRuleRequest>,
+    ) -> Result<Response<ListLabelRulesResponse>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        let applied = self.set_rule(&client, r.id, r.cwd_prefix, r.labels).await?;
+        self.rule_list(applied).await
+    }
+
+    async fn delete_label_rule(
+        &self,
+        request: Request<DeleteLabelRuleRequest>,
+    ) -> Result<Response<ListLabelRulesResponse>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        self.remove_rule(&client, &r.id).await?;
+        self.rule_list(0).await
+    }
+
+    async fn stats(&self, request: Request<StatsRequest>) -> Result<Response<StatsResponse>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        let Some(by) = crate::stats::GroupBy::parse(&r.group_by) else {
+            return Err(Status::invalid_argument("group by label:<key>, node, account, model, directory or launcher"));
+        };
+        let scope = crate::stats::Scope {
+            since_ms: r.since_ms,
+            until_ms: if r.until_ms > 0 { r.until_ms } else { i64::MAX },
+            node_id: r.node_id,
+            labels: r.labels,
+            session_id: r.session_id,
+        };
+        if !scope.session_id.is_empty() && scope.node_id.is_empty() {
+            return Err(Status::invalid_argument("a session is named with its node"));
+        }
+        self.stats_of(&client, &scope, &by).await.map(Response::new)
+    }
+
+    async fn search(&self, request: Request<SearchRequest>) -> Result<Response<SearchResponse>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        let limit = if r.limit > 0 { r.limit.min(100) } else { 30 } as usize;
+        let hits = self
+            .db
+            .search(&r.query, &r.node_id, limit, now_ms(), &filter(r.launched_by, r.labels)?)
+            .await
+            .map_err(internal)?;
+        Ok(Response::new(SearchResponse {
+            hits: hits
+                .into_iter()
+                .filter(|h| self.sees(&client, &h.session))
+                .map(|h| SearchHit { session: Some(h.session), snippet: h.snippet, seq: h.seq })
+                .collect(),
+        }))
+    }
+
+    async fn history(&self, request: Request<HistoryRequest>) -> Result<Response<HistoryResponse>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        let before = if r.before_ms > 0 { r.before_ms } else { i64::MAX };
+        let limit = if r.limit > 0 { r.limit.min(200) } else { 50 };
+        let db = &self.db;
+        let mut sessions = Vec::new();
+        let filter = filter(r.launched_by, r.labels)?;
+        let found = db.history(&r.node_id, before, limit.into(), &filter).await.map_err(internal)?;
+        for (session, first_prompt, spent) in found {
+            if !self.sees(&client, &session) {
+                continue;
+            }
+            sessions.push(SessionHistory { session: Some(session), first_prompt, spent });
+        }
+        Ok(Response::new(HistoryResponse { sessions }))
+    }
+
+    async fn set_keep_awake(&self, request: Request<SetKeepAwakeRequest>) -> Result<Response<CommandResponse>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        self.keep_awake(&client, &r.node_id, r.on).await.map(response)
+    }
+
+    async fn list_claude_tokens(
+        &self,
+        request: Request<ListClaudeTokensRequest>,
+    ) -> Result<Response<ListClaudeTokensResponse>, Status> {
+        let client = self.client(&request)?;
+        self.token_list(&client).await
+    }
+
+    async fn set_claude_token_expiry(
+        &self,
+        request: Request<SetClaudeTokenExpiryRequest>,
+    ) -> Result<Response<ListClaudeTokensResponse>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        self.set_expiry(&client, &r.name, (r.expires_ms > 0).then_some(r.expires_ms)).await?;
+        self.token_list(&client).await
+    }
+
+    async fn set_claude_token_model(
+        &self,
+        request: Request<SetClaudeTokenModelRequest>,
+    ) -> Result<Response<ListClaudeTokensResponse>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        self.set_default_model(&client, &r.name, &r.model).await?;
+        self.token_list(&client).await
+    }
+
+    async fn list_models(&self, request: Request<ListModelsRequest>) -> Result<Response<ListModelsResponse>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        let (claude_token, models) = self.models_of(&client, r.claude_token).await?;
+        Ok(Response::new(ListModelsResponse { claude_token, models }))
+    }
+
+    async fn set_default_claude_token(
+        &self,
+        request: Request<SetDefaultClaudeTokenRequest>,
+    ) -> Result<Response<SetDefaultClaudeTokenResponse>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        self.set_usual_account(&client, &r.node_id, &r.name).await?;
+        Ok(Response::new(SetDefaultClaudeTokenResponse {}))
+    }
+
+    async fn register_push(
+        &self,
+        request: Request<RegisterPushRequest>,
+    ) -> Result<Response<RegisterPushResponse>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        self.push_to(&client, &r.endpoint, r.unregister).await?;
+        Ok(Response::new(RegisterPushResponse {}))
+    }
+
+    type TerminalStream = crate::terminal::ToClientStream;
+
+    async fn terminal(
+        &self,
+        request: Request<tonic::Streaming<TerminalUp>>,
+    ) -> Result<Response<Self::TerminalStream>, Status> {
+        let client = self.client(&request)?;
+        crate::terminal::open(self, &client, request.into_inner()).await.map(Response::new)
+    }
+
+    type ExecStream = crate::exec::ToClientStream;
+
+    async fn exec(&self, request: Request<tonic::Streaming<ExecUp>>) -> Result<Response<Self::ExecStream>, Status> {
+        let client = self.client(&request)?;
+        crate::exec::open(self, &client, request.into_inner()).await.map(Response::new)
+    }
+
+    type ServiceRequestStream = crate::services::ToClientStream;
+
+    async fn service_request(
+        &self,
+        request: Request<tonic::Streaming<ServiceRequestPart>>,
+    ) -> Result<Response<Self::ServiceRequestStream>, Status> {
+        let client = self.client(&request)?;
+        crate::services::request(self, &client, request.into_inner()).await.map(Response::new)
+    }
+
+    async fn list_refusals(
+        &self,
+        request: Request<ListRefusalsRequest>,
+    ) -> Result<Response<ListRefusalsResponse>, Status> {
+        let client = self.client(&request)?;
+        self.authz.check(&client, "ViewAudit", Res::Hub, json!({}))?;
+        let r = request.into_inner();
+        let limit = match r.limit {
+            0 => 100,
+            n => n.min(1000),
+        };
+        let refusals = self.db.refusals(r.before_id, limit.into()).await.map_err(internal)?;
+        let refusals = refusals
+            .into_iter()
+            .map(|(id, r)| Refusal {
+                id,
+                time_ms: r.time_ms,
+                principal: r.principal,
+                action: r.action,
+                resource: r.resource,
+                reason: r.reason,
+            })
+            .collect();
+        Ok(Response::new(ListRefusalsResponse { refusals }))
+    }
+
+    async fn enrol_admin(&self, request: Request<EnrolAdminRequest>) -> Result<Response<EnrolAdminResponse>, Status> {
+        let client = self.client(&request)?;
+        self.authz.check(&client, "ManagePeople", Res::Hub, json!({}))?;
+        let Some(origin) = &self.admin_origin else {
+            return Err(Status::failed_precondition(
+                "this hub serves no admin page: start it with --admin-listen and --admin-origin",
+            ));
+        };
+        let person = request.into_inner().person;
+        if !self.authz.is_person(&person) {
+            return Err(Status::not_found(format!(
+                "no person {person:?}: the hub knows only {:?} until people are onboarded",
+                crate::authz::OWNER
+            )));
+        }
+        let by = format!("Saarthi::Client::\"{client}\"");
+        let (link, expires_ms) = crate::admin::enrol(&self.db, origin, &person, &by).await.map_err(internal)?;
+        tracing::info!(%client, %person, "admin enrolment link made");
+        Ok(Response::new(EnrolAdminResponse { link, expires_ms }))
+    }
+
+    async fn list_policies(
+        &self,
+        request: Request<ListPoliciesRequest>,
+    ) -> Result<Response<ListPoliciesResponse>, Status> {
+        let client = self.client(&request)?;
+        self.authz.check(&client, "ManagePolicies", Res::Hub, json!({}))?;
+        self.policy_list().await
+    }
+
+    async fn set_policy(&self, request: Request<SetPolicyRequest>) -> Result<Response<ListPoliciesResponse>, Status> {
+        let client = self.client(&request)?;
+        self.authz.check(&client, "ManagePolicies", Res::Hub, json!({}))?;
+        let r = request.into_inner();
+        self.store_policy(&r.id, &r.text, &client).await?;
+        self.policy_list().await
+    }
+
+    async fn delete_policy(
+        &self,
+        request: Request<DeletePolicyRequest>,
+    ) -> Result<Response<ListPoliciesResponse>, Status> {
+        let client = self.client(&request)?;
+        self.authz.check(&client, "ManagePolicies", Res::Hub, json!({}))?;
+        let r = request.into_inner();
+        self.remove_policy(&r.id, &client).await?;
+        self.policy_list().await
+    }
+}

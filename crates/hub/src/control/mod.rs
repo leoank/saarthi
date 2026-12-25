@@ -1,0 +1,134 @@
+//! What the hub does for a client, whatever it asks in: `v1.rs` serves `saarthi.control.v1`, and the admin page's
+//! handlers call the same. Each concern has a file, whose functions take who calls and answer in the hub's own
+//! words; a node's refusal is a `CommandResult` that is not `ok`, anything else that fails is a status.
+
+mod accounts;
+mod admin;
+mod events;
+mod labels;
+mod nodes;
+mod notifications;
+mod requests;
+mod sessions;
+mod v1;
+
+use std::pin::Pin;
+use std::time::Duration;
+
+use saarthi_proto::event::v1::Session;
+use serde_json::json;
+use tokio_stream::Stream;
+use tonic::{Request, Status};
+
+use crate::authz::Res;
+use crate::node_service::Hub;
+
+pub(crate) use admin::Caller;
+pub(crate) use sessions::{Begin, Outgoing};
+
+/// How long the last lines of a session are waited for to come from its node.
+pub(crate) const LINE_WAIT: Duration = Duration::from_secs(5);
+
+pub(crate) type Stream_<T> = Pin<Box<dyn Stream<Item = Result<T, Status>> + Send>>;
+
+impl Hub {
+    pub(crate) fn client<T>(&self, request: &Request<T>) -> Result<String, Status> {
+        let auth = request.metadata().get("authorization").and_then(|v| v.to_str().ok()).unwrap_or_default();
+        self.client_tokens.name_for(auth).ok_or_else(|| Status::unauthenticated("unknown client token"))
+    }
+
+    /// The person a client is a device of, else the client itself.
+    pub(crate) fn person(&self, client: &str) -> String {
+        self.client_tokens.person_of(client).unwrap_or_else(|| client.to_string())
+    }
+
+    /// The session joins the entity set from its record, if it has not yet.
+    pub(crate) async fn know_session(&self, node: &str, id: &str) -> Result<(), Status> {
+        if !self.authz.knows_session(node, id)
+            && let Some(s) = self.db.session(node, id).await.map_err(internal)?
+        {
+            self.authz.set_session(node, &s).map_err(internal)?;
+        }
+        Ok(())
+    }
+
+    /// Whether `client` may do `action` on a session (ADR-0081); a session the entity set
+    /// lacks yet joins it from its record first.
+    pub(crate) async fn may_session(
+        &self,
+        client: &str,
+        action: &str,
+        node: &str,
+        id: &str,
+        context: serde_json::Value,
+    ) -> Result<(), Status> {
+        self.know_session(node, id).await?;
+        // The id alone names a session: with another node's beside it, a rule for one would be asked of
+        // the other.
+        if !self.authz.knows_session(node, id) {
+            return Err(Status::not_found("no such session on this node"));
+        }
+        self.authz.check(client, action, Res::Session { node, id }, context)
+    }
+
+    /// Whether nothing of a session that ended is still to come. The end goes ahead of its last events, a
+    /// whole turn's at worst, and its node says when that was the last; a node that is gone does not, and is
+    /// not waited for longer than [`LINE_WAIT`].
+    pub(crate) async fn all_said(&self, s: &Session) -> Result<bool, Status> {
+        let Some(ended) = s.ended_ms else { return Ok(false) };
+        let long_past = crate::node_service::now_ms() - ended >= LINE_WAIT.as_millis() as i64;
+        Ok(long_past || self.db.session_state(&s.id).await.map_err(internal)?.ended_ms == Some(ended))
+    }
+
+    /// Whether a list shows `client` the session `s`.
+    pub(crate) fn sees(&self, client: &str, s: &saarthi_proto::event::v1::Session) -> bool {
+        if !self.authz.knows_session(&s.node_id, &s.id) {
+            let _ = self.authz.set_session(&s.node_id, s);
+        }
+        self.authz.allows(client, "ViewSession", Res::Session { node: &s.node_id, id: &s.id }, json!({}))
+    }
+}
+
+pub(crate) fn internal(e: anyhow::Error) -> Status {
+    tracing::warn!(error = %format!("{e:#}"), "control request failed");
+    Status::internal("the hub could not read its record")
+}
+
+/// Labels as `SpawnRequest` allows them: at most 16, each key 1 to 64 letters, digits or
+/// `_.-/`, each value at most 256 characters and no control characters.
+pub(crate) fn check_labels(labels: &std::collections::HashMap<String, String>) -> Result<(), Status> {
+    if labels.len() > 16 {
+        return Err(Status::invalid_argument("at most 16 labels"));
+    }
+    for (k, v) in labels {
+        let key_ok = (1..=64).contains(&k.len()) && k.chars().all(|c| c.is_ascii_alphanumeric() || "_.-/".contains(c));
+        if !key_ok {
+            return Err(Status::invalid_argument(format!("label key {k:?}: 1 to 64 letters, digits or _.-/")));
+        }
+        if v.chars().count() > 256 || v.chars().any(char::is_control) {
+            return Err(Status::invalid_argument(format!(
+                "label {k}: at most 256 characters, none of them control characters"
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// The sessions a list, history, search or watch keeps, from its request's fields; labels
+/// are checked as a spawn's are, since their keys go into a JSON path.
+fn filter(launched_by: String, labels: std::collections::HashMap<String, String>) -> Result<crate::db::Filter, Status> {
+    check_labels(&labels)?;
+    Ok(crate::db::Filter { launched_by, labels })
+}
+
+/// A response stream fed by a task, which ends when the client goes away.
+pub(crate) fn async_stream<T, F, Fut>(f: F) -> Stream_<T>
+where
+    T: Send + 'static,
+    F: FnOnce(tokio::sync::mpsc::Sender<Result<T, Status>>) -> Fut,
+    Fut: std::future::Future<Output = ()> + Send + 'static,
+{
+    let (tx, rx) = tokio::sync::mpsc::channel(64);
+    tokio::spawn(f(tx));
+    Box::pin(tokio_stream::wrappers::ReceiverStream::new(rx))
+}

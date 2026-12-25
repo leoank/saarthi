@@ -8,7 +8,7 @@ pub mod agents;
 pub mod authz;
 pub mod claude_api;
 pub mod config;
-pub mod control_service;
+mod control;
 pub mod db;
 pub mod drafts;
 pub mod exec;

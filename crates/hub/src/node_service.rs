@@ -392,7 +392,7 @@ async fn serve_node(
         .await;
     tracing::info!(node = %name, %node_id, last_seq, sessions = register.sessions.len(),
         pending = register.pending.len(), "node registered");
-    publish_node(hub, &node_id).await?;
+    hub.show_node(&node_id).await?;
     for s in register.sessions.into_iter().chain(gone_sessions) {
         let s = db.session(&node_id, &s.id).await?.unwrap_or(s);
         publish_session(hub, &node_id, s).await?;
@@ -417,7 +417,7 @@ async fn serve_node(
     db.touch_node(&node_id, now_ms()).await?;
     if hub.live.unlink(&node_id, link).await {
         db.hears(&node_id, None);
-        publish_node(hub, &node_id).await?;
+        hub.show_node(&node_id).await?;
     }
     tracing::info!(node = %name, "node disconnected");
     outcome
@@ -731,15 +731,6 @@ async fn publish_session(hub: &Hub, node_id: &str, mut session: Session) -> Resu
     // Into the entity set before any watcher is asked whether it may see it.
     hub.authz.set_session(node_id, &session)?;
     publish(hub, update::Body::Session(session));
-    Ok(())
-}
-
-/// A node's change of state, as `ListNodes` shows it.
-async fn publish_node(hub: &Hub, node_id: &str) -> Result<()> {
-    if let Some(row) = hub.db.node(node_id).await? {
-        let node = hub.node_view(row).await;
-        publish(hub, update::Body::Node(node));
-    }
     Ok(())
 }
 

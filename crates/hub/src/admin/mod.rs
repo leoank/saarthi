@@ -513,18 +513,26 @@ async fn people(State(a): S, headers: HeaderMap) -> Answer {
     let person = a.person(&headers).await?;
     let may = |action| a.hub.authz.allows_person(&person, action, Res::Hub, json!({}));
     let (people_, tokens_) = (may("ManagePeople"), may("ManageTokens"));
-    let mut all = crate::people::list(&a.hub).await?;
+    let (mut people, mut tokens) = (crate::people::people(&a.hub).await?, crate::people::credentials(&a.hub).await?);
+    let mut accounts = crate::accounts::list(&a.hub).await?;
     if !people_ {
-        all["people"] =
-            json!(all["people"].as_array().unwrap().iter().filter(|p| p["name"] == person).collect::<Vec<_>>());
+        people.retain(|p| p.name == person);
     }
     if !tokens_ {
-        let own = |t: &&Value| t["kind"] == "client" && t["person"] == person;
-        all["tokens"] = json!(all["tokens"].as_array().unwrap().iter().filter(own).collect::<Vec<_>>());
-        all["accounts"] = json!([]);
+        tokens.retain(|t| t.kind == "client" && t.person == person);
+        accounts.clear();
     }
-    all["may"] = json!({"people": people_, "tokens": tokens_, "own_clients": a.hub.authz.allows_person(&person, "ManageClients", Res::Person(&person), json!({}))});
-    ok(all)
+    ok(json!({
+        "people": people,
+        "tokens": tokens,
+        "accounts": accounts,
+        "secrets_key": a.hub.secrets_key.is_some(),
+        "may": {
+            "people": people_,
+            "tokens": tokens_,
+            "own_clients": a.hub.authz.allows_person(&person, "ManageClients", Res::Person(&person), json!({})),
+        },
+    }))
 }
 
 #[derive(serde::Deserialize)]
@@ -736,23 +744,10 @@ async fn try_policy(State(a): S, headers: HeaderMap, Json(r): Json<TryRequest>) 
     let person = a.person(&headers).await?;
     may_view_policies(&a, &person)?;
     let context = r.context.unwrap_or_else(|| json!({}));
-    let run = |stored: &[(String, String)]| {
-        a.hub
-            .authz
-            .trial(
-                stored,
-                (&r.principal.kind, &r.principal.id),
-                &r.action,
-                (&r.resource.kind, &r.resource.id),
-                context.clone(),
-            )
-            .map_err(|e| ApiError::new(StatusCode::BAD_REQUEST, format!("{e:#}")))
-    };
-    let now = run(&a.hub.authz.stored())?;
-    let draft = match &r.draft {
-        Some(d) => Some(trial_json(&run(&a.hub.stored_with(&d.id, d.text.as_deref()))?)),
-        None => None,
-    };
+    let (principal, resource) = ((&*r.principal.kind, &*r.principal.id), (&*r.resource.kind, &*r.resource.id));
+    let change = r.draft.as_ref().map(|d| (&*d.id, d.text.as_deref()));
+    let (now, draft) = a.hub.try_policies(principal, &r.action, resource, context, change)?;
+    let draft = draft.as_ref().map(trial_json);
     ok(json!({"now": trial_json(&now), "draft": draft}))
 }
 
@@ -780,9 +775,6 @@ async fn delete_policy(State(a): S, headers: HeaderMap, UrlPath(id): UrlPath<Str
     ok(json!({}))
 }
 
-/// Hours of calls the monitoring shows, ending with the current one.
-const CALL_HOURS: i64 = 7 * 24;
-
 /// The last hour of a machine's load, each part in per cent, oldest first. A sample that lacks one
 /// (keep-awake's come alone) is left out of it.
 fn load(samples: &[HealthSample]) -> Value {
@@ -808,52 +800,13 @@ async fn activity(State(a): S, headers: HeaderMap) -> Answer {
     let person = a.person(&headers).await?;
     a.hub.authz.check_person(&person, "ViewAudit", Res::Hub, json!({}))?;
     let now = now_ms();
-    let activity = &a.hub.activity;
-    activity.flush(now).await.map_err(ApiError::internal)?;
-    let open = activity.open();
-    let last: HashMap<String, (i64, String, String)> = activity
-        .last_calls()
-        .await
-        .map_err(ApiError::internal)?
-        .into_iter()
-        .map(|(p, ms, call, address)| (p, (ms, call, address)))
-        .collect();
-    let hour = |ms: i64| ms - ms.rem_euclid(3_600_000);
-    let first = hour(now) - (CALL_HOURS - 1) * 3_600_000;
-    let mut calls: HashMap<String, Vec<i64>> = HashMap::new();
-    for (p, h, n) in activity.calls_since(first).await.map_err(ApiError::internal)? {
-        let i = ((h - first) / 3_600_000) as usize;
-        if i < CALL_HOURS as usize {
-            calls.entry(p).or_insert_with(|| vec![0; CALL_HOURS as usize])[i] += n;
-        }
-    }
-    let launched: HashMap<String, i64> =
-        sqlx::query_as("SELECT launched_by, COUNT(*) FROM sessions GROUP BY launched_by")
-            .fetch_all(&a.hub.db.pool)
-            .await
-            .map_err(ApiError::internal)?
-            .into_iter()
-            .collect();
-    let row = |principal: String, name: &str, person: Option<String>| {
-        let (last_ms, last_call, address) = last.get(&principal).cloned().unwrap_or_default();
-        json!({
-            "name": name,
-            "person": person.unwrap_or_else(|| crate::authz::OWNER.to_string()),
-            "last_ms": last_ms,
-            "last_call": last_call,
-            "address": address,
-            "open": open.get(&principal).copied().unwrap_or(0),
-            "launched": launched.get(&principal).copied().unwrap_or(0),
-            "calls": calls.get(&principal).cloned().unwrap_or_else(|| vec![0; CALL_HOURS as usize]),
-        })
+    let used = a.hub.used(now).await?;
+    let row = |c: &crate::control::Caller| {
+        let mut v = serde_json::to_value(c).expect("plain");
+        v["name"] = json!(c.launcher.split_once(':').map_or("", |(_, name)| name));
+        v
     };
-    let clients: Vec<Value> = a
-        .hub
-        .client_tokens
-        .names()
-        .iter()
-        .map(|n| row(format!("client:{n}"), n, a.hub.client_tokens.person_of(n)))
-        .collect();
+    let clients: Vec<Value> = used.callers.iter().filter(|c| c.launcher.starts_with("client:")).map(row).collect();
     let mut known = HashMap::new();
     let mut order = Vec::new();
     for r in a.hub.db.nodes().await.map_err(ApiError::internal)? {
@@ -865,14 +818,13 @@ async fn activity(State(a): S, headers: HeaderMap) -> Answer {
         order.push(node.name.clone());
         known.insert(node.name.clone(), (node, load(&samples)));
     }
-    let nodes: Vec<Value> = a
-        .hub
-        .node_tokens
-        .names()
+    let nodes: Vec<Value> = used
+        .callers
         .iter()
-        .map(|n| {
-            let mut v = row(format!("node:{n}"), n, a.hub.node_tokens.person_of(n));
-            let node = known.get(n);
+        .filter(|c| c.launcher.starts_with("node:"))
+        .map(|c| {
+            let mut v = row(c);
+            let node = known.get(v["name"].as_str().unwrap_or_default());
             v["connected"] = json!(node.is_some_and(|(x, _)| x.connected));
             v["version"] = json!(node.map(|(x, _)| x.version.clone()).unwrap_or_default());
             v["app"] = json!(node.map(|(x, _)| x.app.clone()).unwrap_or_default());
@@ -880,24 +832,18 @@ async fn activity(State(a): S, headers: HeaderMap) -> Answer {
             v
         })
         .collect();
-    // The owner and everyone onboarded and not offboarded.
-    let people: Vec<Value> = sqlx::query_as::<_, (String, i64, Option<i64>)>(
-        "SELECT p, (SELECT COUNT(*) FROM passkeys WHERE person = p),
-           (SELECT MAX(MAX(created_ms, COALESCE(last_used_ms, 0))) FROM passkeys WHERE person = p)
-         FROM (SELECT ?1 AS p UNION SELECT name FROM people WHERE offboarded_ms IS NULL) ORDER BY p",
-    )
-    .bind(crate::authz::OWNER)
-    .fetch_all(&a.hub.db.pool)
-    .await
-    .map_err(ApiError::internal)?
-    .into_iter()
-    .map(|(p, keys, signed_in)| {
-        let held = |rows: &[Value]| rows.iter().filter(|r| r["person"] == p.as_str()).count();
-        json!({"person": p, "passkeys": keys, "last_signin_ms": signed_in.unwrap_or(0), "clients": held(&clients), "nodes": held(&nodes)})
-    })
-    .collect();
+    let mut people = crate::people::people(&a.hub).await?;
+    people.retain(|p| p.offboarded_ms.is_none());
+    people.sort_by(|a, b| a.name.cmp(&b.name));
+    let people: Vec<Value> = people
+        .into_iter()
+        .map(|p| {
+            let held = |rows: &[Value]| rows.iter().filter(|r| r["person"] == p.name.as_str()).count();
+            json!({"person": p.name, "passkeys": p.passkeys, "last_signin_ms": p.last_signin_ms, "clients": held(&clients), "nodes": held(&nodes)})
+        })
+        .collect();
     ok(
-        json!({"now_ms": now, "first_hour_ms": first, "people": people, "clients": clients, "nodes": nodes, "known": order}),
+        json!({"now_ms": now, "first_hour_ms": used.first_hour_ms, "people": people, "clients": clients, "nodes": nodes, "known": order}),
     )
 }
 

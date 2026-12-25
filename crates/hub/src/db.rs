@@ -443,6 +443,13 @@ impl Db {
         Ok(())
     }
 
+    /// How many sessions each launched.
+    pub async fn launched(&self) -> Result<Vec<(String, i64)>> {
+        Ok(sqlx::query_as("SELECT launched_by, COUNT(*) FROM sessions GROUP BY launched_by")
+            .fetch_all(&self.pool)
+            .await?)
+    }
+
     /// The stored policies (phase item 8), by id: id, text, when and by whom last set.
     pub async fn policies(&self) -> Result<Vec<(String, String, i64, String)>> {
         let rows = sqlx::query("SELECT id, text, updated_ms, updated_by FROM policies ORDER BY id")
