@@ -154,6 +154,14 @@ fn takes(cmd: &ToWrapper, harness: &dyn Harness) -> Duration {
     }
 }
 
+/// How long a wrapper has to accept a command. One whose terminal takes nothing accepts some more, and
+/// then none.
+const HAND_WAIT: Duration = Duration::from_secs(2);
+
+/// How long a killed process gets between SIGTERM and SIGKILL, and then to be gone.
+const KILL_GRACE: Duration = Duration::from_secs(5);
+const KILLED_WAIT: Duration = Duration::from_secs(2);
+
 /// How long a turn at a terminal is waited for.
 const TURN_WAIT: Duration = Duration::from_secs(8);
 
@@ -530,6 +538,35 @@ impl Wrappers {
         self.type_in(&mut turn, cmd).await
     }
 
+    /// Kills the program of a wrapped session, as its wrapper would, and waits until it is gone. Not
+    /// through the wrapper: one whose terminal takes nothing never comes to it.
+    pub async fn kill(&self, session_id: &str) -> Result<(), String> {
+        self.connected(session_id).await?;
+        let pid = self.sessions.pid(session_id).await.unwrap_or(0);
+        let signal = |signal| {
+            let pid = libc::pid_t::try_from(pid).ok().filter(|p| *p > 0);
+            // SAFETY: a plain syscall on the pid of a program whose wrapper, its parent, is connected.
+            pid.is_some_and(|pid| unsafe { libc::kill(pid, signal) } == 0)
+        };
+        let ends = async |within| {
+            let gone = async {
+                // Its wrapper goes with it, and the pid is nobody else's until then.
+                while self.by_pid.lock().await.contains_key(&pid) && signal(0) {
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+            };
+            tokio::time::timeout(within, gone).await.is_ok()
+        };
+        // Said before it is done: what the program says as it goes is of a killed session.
+        let killed = Mark::Soon { reason: Reason::Killed, reply: None };
+        self.sessions.tell(session_id, vec![Body::Mark(killed)], Read::After).await;
+        signal(libc::SIGTERM);
+        if ends(KILL_GRACE).await || (signal(libc::SIGKILL) && ends(KILLED_WAIT).await) {
+            return Ok(());
+        }
+        Err(format!("pid {pid} was killed and is still there"))
+    }
+
     async fn hand(&self, session_id: &str, tx: &mpsc::Sender<ToWrapper>, cmd: ToWrapper) -> Result<(), String> {
         let ends = match &cmd {
             ToWrapper::Interrupt { .. } => Some(Reason::Interrupted),
@@ -538,7 +575,11 @@ impl Wrappers {
             // mode that keys reached.
             ToWrapper::Prompt { .. } | ToWrapper::Keys { .. } | ToWrapper::Account { .. } => None,
         };
-        tx.send(cmd).await.map_err(|_| "the session's wrapper went away".to_string())?;
+        match tokio::time::timeout(HAND_WAIT, tx.send(cmd)).await {
+            Ok(Ok(())) => {}
+            Ok(Err(_)) => return Err("the session's wrapper went away".into()),
+            Err(_) => return Err("its terminal takes nothing that is typed there".into()),
+        }
         let Some(reason) = ends else {
             return Ok(());
         };

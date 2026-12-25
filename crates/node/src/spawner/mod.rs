@@ -439,7 +439,7 @@ impl Spawner {
         let process = self.procs.lock().await.get(id).cloned().ok_or_else(gone)?;
         let sent = process.driver.lock().unwrap().encode(control)?;
         for line in sent.lines {
-            process.input.send(line).await.map_err(|_| gone())?;
+            send(&process.input, line).await?;
         }
         Ok(sent.reply)
     }
@@ -491,9 +491,9 @@ impl Spawner {
         let key = (id.to_string(), name);
         self.answers.lock().await.insert(key.clone(), tx);
         for line in sent.lines {
-            if process.input.send(line).await.is_err() {
+            if let Err(e) = send(&process.input, line).await {
                 self.answers.lock().await.remove(&key);
-                return Err(gone());
+                return Err(e);
             }
         }
         // Not kept while waiting: it would hold the session's input open.
@@ -582,6 +582,17 @@ impl Spawner {
             }
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
+    }
+}
+
+/// How long a line waits for room among those a session has yet to read.
+const SEND_WAIT: Duration = Duration::from_secs(2);
+
+/// One that reads nothing fills its pipe, and then the lines that wait for it.
+async fn send(input: &mpsc::Sender<String>, line: String) -> Result<(), String> {
+    match tokio::time::timeout(SEND_WAIT, input.send(line)).await {
+        Ok(sent) => sent.map_err(|_| "the spawned session is not running".to_string()),
+        Err(_) => Err("the session reads nothing that is sent to it".into()),
     }
 }
 

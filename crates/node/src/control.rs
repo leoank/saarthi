@@ -159,7 +159,7 @@ impl SessionControl for Wrapped {
         self.c.wrappers.command(&self.id, ToWrapper::Interrupt { then_prompt }).await.map(|()| String::new())
     }
     async fn kill(&self) -> Outcome {
-        self.c.wrappers.command(&self.id, ToWrapper::Kill).await.map(|()| String::new())
+        self.c.wrappers.kill(&self.id).await.map(|()| String::new())
     }
     async fn set_model(&self, model: &str, effort: &str) -> Outcome {
         self.keys(Intent::Model { model, effort }, View::default()).await
