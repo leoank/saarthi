@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use saarthi_proto::control::v1::update::Body as News1;
 use saarthi_proto::control::v1::{PendingClosedOnNode, PendingOnNode};
@@ -16,7 +16,7 @@ use super::sessions::draft;
 use crate::authz::Res;
 use crate::control::{Stream_, async_stream};
 use crate::db::{Asked, Filter as Kept, Known};
-use crate::live::News;
+use crate::live::{News, Seen};
 use crate::node_service::Hub;
 
 /// What ends a stream that is opened again from where its client is.
@@ -26,6 +26,28 @@ pub(super) fn again(why: &str) -> Status {
 
 /// The client has gone, or is to be told why it goes no further.
 type Over = Option<Status>;
+
+impl Hub {
+    /// The sessions that `filter` keeps as the record has them, each with whether a request of its is open.
+    async fn read(&self, filter: &Kept) -> Result<Vec<(Known, bool)>, Status> {
+        let ids: Vec<String> = match filter.session.is_empty() {
+            true => self.db.sessions(filter).await.map_err(internal)?.into_iter().map(|s| s.id).collect(),
+            false => vec![filter.session.clone()],
+        };
+        let asking = self.asking().await?;
+        let known = self.db.sessions_of(&ids).await.map_err(internal)?.into_iter();
+        let kept = known.filter(|k| filter.matches(&k.session));
+        Ok(kept.map(|k| (asking.contains(&k.session.id), k)).map(|(asked, k)| (k, asked)).collect())
+    }
+
+    /// The same of one session, or by no id of all that live, read once after a change for all who watch.
+    async fn seen(&self, id: &str) -> Result<Seen, Status> {
+        let seen = self.live.seen(id);
+        let filter = Kept { session: id.into(), ended: id.is_empty().then_some(false), ..Default::default() };
+        seen.get_or_try_init(|| self.read(&filter)).await?;
+        Ok(seen)
+    }
+}
 
 /// One client that watches.
 struct Watcher {
@@ -64,12 +86,10 @@ impl Watcher {
     /// Looks at a session again: one that is gone, relabelled out of the filter or out of the client's sight has
     /// left, if the client was told of it.
     async fn look(&mut self, id: &str) -> Result<(), Over> {
-        let k = self.hub.db.sessions_of(&[id.to_string()]).await.map_err(internal)?.pop();
-        match k.filter(|k| self.filter.matches(&k.session) && self.hub.sees(&self.client, &k.session)) {
-            Some(k) => {
-                let asked = self.hub.asking().await?.contains(id);
-                self.session(k, asked).await
-            }
+        let seen = self.hub.seen(id).await?;
+        let of = |(k, _): &&(Known, bool)| self.filter.matches(&k.session) && self.hub.sees(&self.client, &k.session);
+        match seen.get().and_then(|s| s.first()).filter(of) {
+            Some((k, asked)) => self.session(k.clone(), *asked).await,
             None => match self.shown.remove(id) {
                 Some(_) => self.say(Body::Left(id.into())).await,
                 None => Ok(()),
@@ -81,16 +101,22 @@ impl Watcher {
     async fn all(&mut self, begins_with: Option<bool>) -> Result<(), Over> {
         self.nodes().await?;
         let first = Kept { ended: self.filter.ended.or(begins_with), ..self.filter.clone() };
-        let sessions = self.hub.db.sessions(&first).await.map_err(internal)?;
-        let ids: Vec<String> = sessions.into_iter().map(|s| s.id).collect();
-        let asking = self.hub.asking().await?;
-        for k in self.hub.db.sessions_of(&ids).await.map_err(internal)? {
+        let (live, all);
+        let now = if first.ended == Some(false) {
+            live = self.hub.seen("").await?;
+            live.get().expect("just read")
+        } else {
+            all = self.hub.read(&first).await?;
+            &all
+        };
+        let mut told = HashSet::new();
+        for (k, asked) in now.iter().filter(|(k, _)| first.matches(&k.session)) {
             if self.hub.sees(&self.client, &k.session) {
-                let asked = asking.contains(&k.session.id);
-                self.session(k, asked).await?;
+                told.insert(&k.session.id);
+                self.session(k.clone(), *asked).await?;
             }
         }
-        for id in self.shown.keys().cloned().collect::<Vec<_>>() {
+        for id in self.shown.keys().filter(|id| !told.contains(id)).cloned().collect::<Vec<_>>() {
             self.look(&id).await?;
         }
         for (_, p) in self.hub.open_requests(&self.client).await? {

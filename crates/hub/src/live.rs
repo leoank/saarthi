@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use saarthi_proto::control::v1::Update;
+use saarthi_proto::control::v1::{Update, update};
 use saarthi_proto::control::v2::failure::Why;
 use saarthi_proto::control::v2::{Away, Unsupported, Unsure};
 use saarthi_proto::event::v1::LaunchProfile;
@@ -15,10 +15,11 @@ use saarthi_proto::node::v2::open_tunnel::What;
 use saarthi_proto::node::v2::{
     Command, CommandResult, HubMessage, OpenTunnel, TunnelDown, command, hub_message, tunnel_up,
 };
-use tokio::sync::{Mutex, broadcast, mpsc, oneshot, watch};
+use tokio::sync::{Mutex, OnceCell, broadcast, mpsc, oneshot, watch};
 use tokio::time::Instant;
 use tonic::Status;
 
+use crate::db::Known;
 use crate::record::Stored;
 
 /// How long a client waits for a node to act on a command.
@@ -31,6 +32,9 @@ pub const CARRY_TIMEOUT: Duration = Duration::from_secs(4 * 60);
 
 /// How long a tunnel waits for the node to dial it back (ADR-0052).
 const DIAL_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// Of how many sessions what was looked at is kept, at most.
+const SEEN: usize = 1024;
 
 /// Nothing was done, as the node is not there; [`Hub::away`](crate::node_service::Hub::away) says which.
 fn away(why: &str) -> Status {
@@ -85,6 +89,9 @@ struct Ear {
     late: bool,
 }
 
+/// Sessions as the record has them, each with whether a request of its is open.
+pub type Seen = Arc<OnceCell<Vec<(Known, bool)>>>;
+
 pub struct Live {
     nodes: Mutex<HashMap<String, NodeLink>>,
     waiting: Mutex<HashMap<String, oneshot::Sender<CommandResult>>>,
@@ -94,6 +101,8 @@ pub struct Live {
     serving: Mutex<HashMap<String, Serving>>,
     news: broadcast::Sender<News>,
     ears: std::sync::Mutex<Ears>,
+    /// What those who watch look at, by a session's id or all that live by none, until something is said of it.
+    seen: std::sync::Mutex<HashMap<String, Seen>>,
     /// Newly stored events, for session streams.
     events: broadcast::Sender<Arc<Stored>>,
 }
@@ -134,6 +143,7 @@ impl Live {
             serving: Mutex::new(HashMap::new()),
             news: broadcast::channel(1024).0,
             ears: Default::default(),
+            seen: Default::default(),
             events: broadcast::channel(4096).0,
         })
     }
@@ -309,12 +319,40 @@ impl Live {
     }
 
     pub fn tell(&self, news: News) {
+        // Before it is told, so that whoever hears it looks anew.
+        let mut seen = self.seen.lock().expect("not poisoned");
+        match &news {
+            News::Is(update) => match &update.body {
+                Some(update::Body::Session(s)) => drop(seen.remove(&s.id)),
+                Some(update::Body::Pending(p)) => {
+                    drop(p.request.as_ref().and_then(|p| seen.remove(&p.session_id)));
+                }
+                // It does not say of which session.
+                Some(update::Body::PendingClosed(_)) => seen.clear(),
+                _ => {}
+            },
+            News::Gone(id) => drop(seen.remove(id)),
+            News::Rights | News::Mark(_) => {}
+        }
+        if !matches!(news, News::Rights | News::Mark(_)) {
+            seen.remove("");
+        }
+        drop(seen);
         // No subscribers is fine.
         let _ = self.news.send(news);
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<News> {
         self.news.subscribe()
+    }
+
+    /// Where a session, or by no id all that live, is looked at once for all who watch, after each change of it.
+    pub fn seen(&self, id: &str) -> Seen {
+        let mut seen = self.seen.lock().expect("not poisoned");
+        if seen.len() > SEEN {
+            seen.clear();
+        }
+        seen.entry(id.to_string()).or_default().clone()
     }
 
     /// Has whoever watches waited for by [`Self::heard`] for as long as this is held, which is told each mark it
@@ -360,5 +398,38 @@ impl Live {
 
     pub fn subscribe_events(&self) -> broadcast::Receiver<Arc<Stored>> {
         self.events.subscribe()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use saarthi_proto::control::v1::{PendingClosedOnNode, PendingOnNode};
+    use saarthi_proto::event::v1::{PendingRequest, Session};
+
+    #[tokio::test]
+    async fn what_was_looked_at_is_looked_at_again_once_something_is_said_of_it() {
+        let live = Live::new();
+        let look = async |id: &str| {
+            let mut anew = false;
+            let read = async || {
+                anew = true;
+                Ok::<_, ()>(Vec::new())
+            };
+            live.seen(id).get_or_try_init(read).await.unwrap();
+            anew
+        };
+        let say = |body| live.publish(Update { body: Some(body) });
+        assert!(look("a").await && look("b").await && look("").await);
+        assert!(!look("a").await && !look("b").await && !look("").await);
+        say(update::Body::Session(Session { id: "a".into(), ..Default::default() }));
+        assert!(look("a").await && !look("b").await && look("").await);
+        let request = Some(PendingRequest { session_id: "b".into(), ..Default::default() });
+        say(update::Body::Pending(PendingOnNode { request, ..Default::default() }));
+        assert!(!look("a").await && look("b").await);
+        say(update::Body::PendingClosed(PendingClosedOnNode::default()));
+        assert!(look("a").await && look("b").await);
+        live.tell(News::Gone("a".into()));
+        assert!(look("a").await && !look("b").await && look("").await);
     }
 }

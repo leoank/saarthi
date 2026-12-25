@@ -147,8 +147,7 @@ impl Hub {
 
     /// The sessions with a request open.
     pub(super) async fn asking(&self) -> Result<HashSet<String>, Status> {
-        let open = self.db.open_pendings().await.map_err(internal)?;
-        Ok(open.into_iter().map(|(_, p)| p.session_id).collect())
+        self.db.asking().await.map_err(internal)
     }
 
     /// A session by its id alone, if `client` may see it: of another it is not told that it is there.

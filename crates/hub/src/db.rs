@@ -1,7 +1,7 @@
 //! The hub's record: SQLite in WAL mode through sqlx, schema in `migrations/`. Queries are
 //! checked at run time, so building needs no database.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
@@ -378,6 +378,13 @@ impl Db {
         .fetch_all(&self.pool)
         .await?;
         Ok(rows.iter().map(|r| (r.get("node_id"), pending_from_row(r))).collect())
+    }
+
+    /// The sessions with a request open.
+    pub async fn asking(&self) -> Result<HashSet<String>> {
+        let ids: Vec<String> =
+            sqlx::query_scalar("SELECT session_id FROM requests WHERE closed_ms IS NULL").fetch_all(&self.pool).await?;
+        Ok(ids.into_iter().collect())
     }
 
     /// Every node's record.
