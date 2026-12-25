@@ -568,8 +568,8 @@ pub async fn look_after_agents(hub: Hub, every: std::time::Duration) {
             if let Err(e) = hub.close_overdue(now).await {
                 tracing::error!(error = %e.message(), "questions of apps' could not be looked at");
             }
-            let told = hub.notifier.look(now).await;
-            tell_of_silence(&hub, &mut *said.lock().await, now).await.and(told)
+            let silent = tell_of_silence(&hub, &mut *said.lock().await, now).await;
+            hub.notifier.look(now).await.and(silent)
         });
         match look.await {
             Ok(Ok(())) => {}
@@ -583,8 +583,7 @@ pub async fn look_after_agents(hub: Hub, every: std::time::Duration) {
 /// said of each session's. That it is heard of again comes with what it says.
 pub async fn tell_of_silence(hub: &Hub, said: &mut HashMap<String, Vec<String>>, now_ms: i64) -> Result<()> {
     let (mut were, mut are) = (said.clone(), HashMap::new());
-    for (node_id, id) in hub.db.with_agents_at_work().await? {
-        let busy = hub.db.busy_agents(&id, now_ms).await?;
+    for (node_id, id, busy) in hub.db.fall_silent(now_ms).await? {
         let silent: Vec<String> = busy.into_iter().filter(|(_, (_, silent))| *silent).map(|(id, _)| id).collect();
         let was = were.remove(&id);
         if was.as_ref().is_some_and(|w| silent.iter().any(|a| !w.contains(a))) {

@@ -157,6 +157,7 @@ CREATE TABLE agents (
   seen         INTEGER NOT NULL,             -- a line or a file of its own was read: it is no other session's
   last_ms      INTEGER NOT NULL,             -- its latest call, a saarthi.event.v2.Tool
   last         BLOB NOT NULL,
+  silent_ms    INTEGER NOT NULL DEFAULT 0,   -- since when it is called silent, unless it was heard of since
   PRIMARY KEY (session, id)
 ) WITHOUT ROWID;
 CREATE INDEX agents_by_call ON agents (session, call);

@@ -1,8 +1,8 @@
 //! Whatever happens in a session and whenever the hub hears of it, a person is told of each thing they asked for
 //! once: when nothing works on it any more, if it took a minute. Stories are made at random and lived through
 //! second by second; what is to be told is worked out here from what truly happened, by the rules as ADR-0104 says
-//! them, and what the hub tells is read off its notifications. `STORIES=5000 cargo test -p saarthi-hub --test
-//! told_once` runs more, `SEED=` one of them again.
+//! them, and what the hub tells is read off its notifications. A few are the same each time, and a few are new.
+//! `STORIES=5000 cargo test -p saarthi-hub --test told_once` lives through as many new ones, `SEED=` one again.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -50,6 +50,8 @@ struct Truth {
     /// How the last turn ended, and when the last agent was done since, if one was.
     last: Option<Reason>,
     left: Option<i64>,
+    /// The agents that fell silent since the hub looked: it calls none silent before it did.
+    fell: Vec<String>,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -117,6 +119,7 @@ impl Lived {
     }
 
     async fn look(&mut self, now: i64) {
+        self.db.fall_silent(now).await.unwrap();
         self.notifier.look(now).await.unwrap();
         self.read(now);
     }
@@ -213,7 +216,7 @@ async fn live(db: &Db, node: &str, id: &str, dice: &mut Dice) -> (Vec<(i64, bool
                     }),
                 )),
                 // Nobody hears of it, so it counts as at work for as long as one can be silent: see below.
-                End::Lost => {}
+                End::Lost => truth.fell.push(agent),
             }
             truth.left = Some(now);
         }
@@ -233,6 +236,7 @@ async fn live(db: &Db, node: &str, id: &str, dice: &mut Dice) -> (Vec<(i64, bool
             did.push(format!("{} turn {turns} ends: {reason:?}", at(now)));
             (truth.last, truth.left) = (Some(reason), None);
             truth.waited |= listed;
+            truth.fell.clear();
             settle(&mut truth, &mut owed, &mut did, unlisted);
         }
         // An agent's report begins a turn as soon as none runs, and is of what was asked before.
@@ -328,6 +332,7 @@ async fn live(db: &Db, node: &str, id: &str, dice: &mut Dice) -> (Vec<(i64, bool
                     db.hears(node, None);
                     // Silence is counted anew from when the hub hears again; and what it had not told of yet is
                     // told of then.
+                    truth.agents.extend(truth.fell.drain(..).map(|agent| (agent, now, End::Lost)));
                     truth.agents.iter_mut().filter(|a| a.2 == End::Lost).for_each(|a| a.1 = now + long + SILENT_MS);
                     for o in owed.iter_mut().filter(|o| o.by >= now && !hub.told.iter().any(|t| t.0 >= o.from)) {
                         (o.by, o.apart) = (now + long + GRACE + LOOK, false);
@@ -369,8 +374,11 @@ async fn live(db: &Db, node: &str, id: &str, dice: &mut Dice) -> (Vec<(i64, bool
         }
         if now % LOOK == 0 {
             hub.look(now).await;
+            truth.fell.clear();
         }
     }
+    // Its agents that nobody hears of are looked at no more, or each story would be slower than the one before.
+    hub.session(id, Some(now)).await;
     (hub.told, owed, did.into_iter().chain([format!("start {start}")]).collect())
 }
 
@@ -394,15 +402,20 @@ fn wrong(told: &[(i64, bool)], owed: &[Owed]) -> Option<String> {
     unsaid.map(|k| format!("not told of in time: {:?}", owed[k]))
 }
 
+/// Stories that found a fault: an outage right before, or after, the hub first calls an agent silent.
+const FAILED_ONCE: [u64; 2] = [1798205596663, 1798205605197];
+
 #[tokio::test(flavor = "multi_thread")]
 async fn each_thing_asked_is_told_of_once_when_it_is_over_whatever_happens_and_whenever_it_is_heard() {
     let from_env = |name: &str| std::env::var(name).ok().and_then(|v| v.parse::<u64>().ok());
-    let seeds: Vec<u64> = match from_env("SEED") {
-        Some(seed) => vec![seed],
-        None => {
-            let first = saarthi_node::outbox::now_ms() as u64;
-            (first..first + from_env("STORIES").unwrap_or(80)).collect()
-        }
+    let new = |many: u64| {
+        let first = saarthi_node::outbox::now_ms() as u64;
+        first..first + many
+    };
+    let seeds: Vec<u64> = match (from_env("SEED"), from_env("STORIES")) {
+        (Some(seed), _) => vec![seed],
+        (_, Some(many)) => new(many).collect(),
+        _ => FAILED_ONCE.into_iter().chain(1..=30).chain(new(20)).collect(),
     };
     let dir = tempfile::tempdir().unwrap();
     let db = Db::open(&dir.path().join("hub.db")).await.unwrap();

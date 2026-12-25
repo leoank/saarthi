@@ -548,7 +548,7 @@ One SQLite file in WAL mode. The tables are those of `crates/hub/migrations/`; t
   same agent whichever came first, live or read again. One that a session took with it is LOST, and one a
   Stop hook no longer lists is done. An end can be lost all the same: 20
   minutes after its last word, or two hours in the middle of a call, the hub calls an agent `silent` and tells of
-  that (only time in which it could hear the node counts), and nothing waits for it: neither a push, nor the count `AwaitTurn` gives, nor the node's keep-awake. An
+  that (only time in which it could hear the node counts; once kept, in `agents.silent_ms`, nothing but its next word takes it back), and nothing waits for it: neither a push, nor the count `AwaitTurn` gives, nor the node's keep-awake. An
   agent of which there is nothing but the lines that started it is another session's, of which this is a fork. Its steps and tokens are its own calls and usage. An event is in the
   conversation of one agent or of the session (`events.agent`), and a stream is of one of them.
 - **Deleted stays deleted** as long as the hub's own file knows it. One put back from before does not, and

@@ -109,13 +109,18 @@ Only what the hub could have heard is silence. While a node is not linked, its a
 of them; and when it links again silence counts from the later of the agent's last word and the moment the node's backlog was taken in,
 which is moved on by every event that comes a minute or more after it was said. That a hook lists an agent is a word of it.
 
+The hub looks every ten seconds, and keeps of each agent that it has been silent for long (`agents.silent_ms`). From that look on it stays
+silent until its next word: that the node is away afterwards, or that the hub starts anew, takes nothing back. An outage before that look
+does: silence is then counted anew from its end.
+
 **A person is told once that what they asked is done.** What was asked is a person's prompt, another session's message, or what a shell's
 end began of itself: each is a cause, from when it came. A prompt or message that joins a turn is one too. A shell line of the person's
 (`! ls`) is none. A turn is an agent's only when an agent's end or report is the first thing in it. It is no cause: it goes on with what
 was asked before, and if all of that was told of, there is nothing to tell. An agent that is done later in a turn changes nothing about it.
 
 There is one word for all that is open together, counted from the earliest cause that is not settled. A cause is settled when it was
-told of, when its turn ended short with nobody at work, or when a person stopped it. So a word said shortly before long work is done does
+told of, or when nobody works on it any more and there is nothing to tell: its turn ended short, or in an error, or a person stopped the
+last turn. If agents work on after a person stopped a turn it stays open, and how the last turn before their end ended decides. So a word said shortly before long work is done does
 not start its minute again, and what was over in a few seconds is not counted into a later turn.
 
 The hub keeps that account with the session (`sessions.work`) and moves it on with each event as it is stored, in their order. So it is
@@ -127,10 +132,10 @@ looks again.
 |---|---|
 | a turn runs, or nothing was asked that is not settled | none: its end is looked at |
 | the session ended, or was killed, whether or not it is gone on with | none, and the account is empty: that is told of by itself |
+| an agent works, and is not called silent | waits, however the turn ended |
 | a person stopped the turn, or it was killed | none; settled |
-| an agent works, and was heard of lately | waits |
 | the last agent was done, or fell silent, less than 10 s ago | waits: its notification may begin a turn |
-| the node is not linked | nothing falls silent; what was over before is told of |
+| the node is not linked | no other agent falls silent, and one that is stays so; what was over before is told of |
 | it was over more than a minute ago, and the last of the node's backlog came less than 10 s ago | waits: more may be on its way |
 | from the earliest cause to the turn's end, or to when the last agent was done if agents were waited for, is less than a minute | none; settled |
 | the turn is done | *turn finished* |

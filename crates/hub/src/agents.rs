@@ -43,6 +43,8 @@ pub(crate) struct Row {
     seen: bool,
     last_ms: i64,
     last: Vec<u8>,
+    /// Since when the hub calls it silent, unless it was heard of since.
+    silent_ms: i64,
 }
 
 /// An agent as it stands, and from when on it is not waited for, while it is at work.
@@ -169,12 +171,16 @@ impl Row {
 
     /// From when on it is not waited for. What it did last is a call that may run still, unless it spoke since.
     fn silent_ms(&self, state: AgentState, around: &Around, hears_ms: Option<i64>) -> i64 {
-        let Some(hears_ms) = hears_ms else { return i64::MAX };
-        let in_call = state == AgentState::Waiting || self.last_ms > 0 && self.last_ms >= self.active_ms;
         // A hook that lists it is a word of it.
         let listed_ms = if around.listed.contains(&self.id) { around.listed_ms } else { 0 };
-        let heard_ms = self.active_ms.max(self.waiting_ms).max(listed_ms).max(hears_ms);
-        heard_ms + if in_call { SILENT_IN_CALL_MS } else { SILENT_MS }
+        let word_ms = self.active_ms.max(self.waiting_ms).max(listed_ms);
+        // What the hub does not hear afterwards takes nothing back.
+        if self.silent_ms >= word_ms + SILENT_MS {
+            return self.silent_ms;
+        }
+        let Some(hears_ms) = hears_ms else { return i64::MAX };
+        let in_call = state == AgentState::Waiting || self.last_ms > 0 && self.last_ms >= self.active_ms;
+        word_ms.max(hears_ms) + if in_call { SILENT_IN_CALL_MS } else { SILENT_MS }
     }
 
     fn agent(self, around: &Around, (steps, tokens): (i64, i64)) -> Agent {
@@ -252,8 +258,8 @@ async fn add(c: &mut SqliteConnection, n: i64, mut said: Row) -> Result<Option<S
     }
     sqlx::query(
         "INSERT OR REPLACE INTO agents (session, id, call, name, kind, model, parent, started_ms, active_ms, woke_ms, waiting_ms,
-             end_ms, end_state, failed_ms, failed_state, error, last_ms, last, seen)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)",
+             end_ms, end_state, failed_ms, failed_state, error, last_ms, last, seen, silent_ms)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)",
     )
     .bind(n)
     .bind(&row.id)
@@ -274,6 +280,7 @@ async fn add(c: &mut SqliteConnection, n: i64, mut said: Row) -> Result<Option<S
     .bind(row.last_ms)
     .bind(&row.last)
     .bind(row.seen)
+    .bind(row.silent_ms)
     .execute(&mut *c)
     .await?;
     Ok(Some(id))
@@ -416,17 +423,32 @@ impl Kept {
 }
 
 /// See [`Kept::busy`].
-pub(crate) type Busy = BTreeMap<String, (i32, bool)>;
+pub type Busy = BTreeMap<String, (i32, bool)>;
 
 impl Db {
-    /// The sessions that run and have agents at work, each with its node.
-    pub async fn with_agents_at_work(&self) -> Result<Vec<(String, String)>> {
-        Ok(sqlx::query_as(
-            "SELECT DISTINCT s.node_id, s.id FROM sessions s JOIN agents a ON a.session = s.n
+    /// Keeps of each agent at work that it has been silent for long, once it has: its next word alone takes that
+    /// back. Gives the sessions that run and have agents at work, each with its node and those.
+    pub async fn fall_silent(&self, now_ms: i64) -> Result<Vec<(String, String, Busy)>> {
+        let (mut out, mut c) = (Vec::new(), self.pool.acquire().await?);
+        let have: Vec<(i64, String, String)> = sqlx::query_as(
+            "SELECT DISTINCT s.n, s.node_id, s.id FROM sessions s JOIN agents a ON a.session = s.n
              WHERE s.ended_ms IS NULL AND a.end_ms < max(a.active_ms, a.waiting_ms)",
         )
-        .fetch_all(&self.pool)
-        .await?)
+        .fetch_all(&mut *c)
+        .await?;
+        for (n, node_id, id) in have {
+            let kept = kept(&mut c, n, self.hears_since(&node_id)).await?;
+            for (r, at) in kept.rows.iter().filter(|(r, at)| (1..=now_ms).contains(at) && r.silent_ms != *at) {
+                sqlx::query("UPDATE agents SET silent_ms = ?3 WHERE session = ?1 AND id = ?2")
+                    .bind(n)
+                    .bind(&r.id)
+                    .bind(at)
+                    .execute(&mut *c)
+                    .await?;
+            }
+            out.push((node_id, id, kept.busy(now_ms)));
+        }
+        Ok(out)
     }
 
     /// All the agents of a session.
@@ -441,14 +463,6 @@ impl Db {
             }
             None => Ok(Vec::new()),
         }
-    }
-
-    /// Those at work in a session, by id, to see whether that changes.
-    pub(crate) async fn busy_agents(&self, id: &str, now_ms: i64) -> Result<Busy> {
-        let mut c = self.pool.acquire().await?;
-        let (n, node_id): (i64, String) =
-            sqlx::query_as("SELECT n, node_id FROM sessions WHERE id = ?1").bind(id).fetch_one(&mut *c).await?;
-        Ok(kept(&mut c, n, self.hears_since(&node_id)).await?.busy(now_ms))
     }
 
     /// Puts on each session that runs the agents at work in it.

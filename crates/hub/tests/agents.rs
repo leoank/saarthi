@@ -155,6 +155,11 @@ async fn that_an_agent_is_silent_is_said_as_time_passes_and_taken_back_when_it_s
     assert_eq!(cards(), [true], "once");
     let e = events.try_recv().unwrap();
     assert_eq!((e.event.seq, e.agents.len(), e.agents[0].silent), (0, 1, true));
+    // That the node was away, or the hub, takes nothing back.
+    for hears in [None, Some(now + 1)] {
+        hub.db.hears(&node, hears);
+        assert!(hub.db.agents("s").await.unwrap()[0].silent, "{hears:?}");
+    }
     let again = speaks("2", now).await;
     assert!(again.shown && !again.agents[0].silent);
     tell_of_silence(&hub, &mut said, now).await.unwrap();
