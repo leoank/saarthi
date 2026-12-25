@@ -207,6 +207,8 @@ fun SessionScreen(
     var confirmKill by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var forking by remember { mutableStateOf(false) }
+    // A prompt that resumes the session, on its way: it stays in the bar until it was taken.
+    var resuming by remember { mutableStateOf(false) }
     var pickModel by remember { mutableStateOf(false) }
     var showShells by remember { mutableStateOf(false) }
     var showUsage by remember { mutableStateOf(false) }
@@ -342,7 +344,7 @@ fun SessionScreen(
                                 if (ended && model.resumable(s)) {
                                     DropdownMenuItem(
                                         text = { Text("Resume") },
-                                        onClick = { menu = false; model.resume(s, "", openSession) },
+                                        onClick = { menu = false; model.resume(s, "", forked = openSession) },
                                     )
                                 }
                                 if (!ended) {
@@ -436,7 +438,11 @@ fun SessionScreen(
                         busy = false,
                         waiting = false,
                         resuming = true,
-                        send = { model.resume(s, text.trim(), openSession); text = "" },
+                        outgoing = resuming,
+                        send = {
+                            resuming = true
+                            model.resume(s, text, { through -> resuming = false; if (through) text = "" }, openSession)
+                        },
                         stop = {},
                     )
                 }

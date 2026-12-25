@@ -190,9 +190,11 @@ fun HomeScreen(
     if (newSession && spawnable.isNotEmpty()) {
         NewSessionDialog(model, spawnable, model.conn.claudeTokens, dismiss = { newSession = false }) { nodeId, cwd, prompt, m, create, mode, profile, token ->
             newSession = false
-            model.conn.spawn(nodeId, cwd, prompt, m, create, mode, profile, token) { id -> spawned(nodeId, id) }
-            // Started: the new-session draft is used up (item 7).
-            model.setDraft("", "", "")
+            model.conn.spawn(nodeId, cwd, prompt, m, create, mode, profile, token) { id ->
+                // Started: the new-session draft is used up (item 7). Until then it is there to try again.
+                if (model.draft("", "") == prompt) model.setDraft("", "", "")
+                spawned(nodeId, id)
+            }
         }
     }
 }

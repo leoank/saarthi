@@ -580,10 +580,11 @@ class AgentsModel(val conn: Connection) {
      *  watch reports it running. A blank prompt resumes it idle. */
     /** [forked]: the new session's id, when the node's copy and the hub's had diverged and
      *  the hub's resumed as a new session (ADR-0066). */
-    fun resume(s: SessionInfo, prompt: String, forked: (String) -> Unit = {}) = conn.withHub {
+    fun resume(s: SessionInfo, prompt: String, taken: (Boolean) -> Unit = {}, forked: (String) -> Unit = {}) = conn.withHub(taken) {
         dropDraftSave(s.nodeId, s.id)
         // Under the token the session last ran under.
         val r = it.resume(s.nodeId, s.id, prompt.trim(), "", null)
+        if (draft(s.nodeId, s.id) == prompt) setDraft(s.nodeId, s.id, "")
         conn.done(r.note, "Resumed")
         if (r.sessionId.isNotEmpty()) forked(r.sessionId)
     }

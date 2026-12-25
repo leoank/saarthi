@@ -177,7 +177,8 @@ also after the app restarts. The hub keeps it too, so the same draft is in the s
 on every phone and in `saarthi tui`: start typing on the phone, finish in the terminal. A
 change made elsewhere replaces what the box holds, unless you typed in it in the last two
 seconds; sending the prompt empties it everywhere. The new-session sheet's prompt is a draft
-of yours the same way. What happens when you send depends on the session:
+of yours the same way, kept until the session has started. A prompt that resumes a session stays in
+the bar until it was taken. What happens when you send depends on the session:
 
 - **Under `saarthi run`**: the prompt is typed into the session's terminal, exactly as if
   you had typed it. While Claude waits there for a permission or an answer, a prompt sent at
