@@ -127,14 +127,12 @@ async fn machines_are_listed_reached_and_set() {
     let mut down = nodes.terminal(req(ReceiverStream::new(rx))).await.unwrap().into_inner();
     assert_eq!(down.message().await.unwrap_err().code(), Code::FailedPrecondition);
 
-    // One that is not there is said to be away, by its name.
+    // One that is not there is said to be away, by its name. (What it was asked as it went may have been done.)
     node_.task.abort();
-    let e = loop {
-        match nodes.set(set("test-node", set_node_request::Change::KeepAwake(true))).await {
-            Err(e) => break e,
-            Ok(_) => tokio::time::sleep(Duration::from_millis(20)).await,
-        }
-    };
+    while nodes.list(req(ListNodesRequest {})).await.unwrap().into_inner().nodes[0].connected {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let e = nodes.set(set("test-node", set_node_request::Change::KeepAwake(true))).await.unwrap_err();
     let away = Away { hub: false, node: "test-node".into() };
     assert_eq!((e.code(), why(&e)), (Code::Unavailable, Some(Why::Away(away))));
     hub.stop();
@@ -859,7 +857,8 @@ async fn what_a_session_is_held_to_holds_through_a_resume_and_what_it_is_lent_is
     for file in
         std::fs::read_dir(&at).unwrap().flatten().filter(|f| f.file_name().to_string_lossy().starts_with("hub.db"))
     {
-        let bytes = std::fs::read(file.path()).unwrap();
+        // What stands beside a database goes with the last who has it open.
+        let bytes = std::fs::read(file.path()).unwrap_or_default();
         assert!(!bytes.windows(6).any(|w| w == b"s3cret"), "{:?}", file.path());
     }
 }
