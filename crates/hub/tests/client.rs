@@ -67,6 +67,12 @@ async fn a_client_streams_a_session_reads_health_and_is_notified() {
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     };
+    // The node is linked before what it buffered is stored, and a client opens what is listed.
+    let start = std::time::Instant::now();
+    while c.list_sessions(req(ListSessionsRequest::default())).await.unwrap().into_inner().sessions.is_empty() {
+        assert!(start.elapsed() < Duration::from_secs(10), "the session is not listed");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
     // Over plain TCP the hub names no tailnet for the call (ADR-0076).
     let listed = c.list_nodes(req(ListNodesRequest {})).await.unwrap().into_inner();
     assert_eq!(listed.tailnet, "");
