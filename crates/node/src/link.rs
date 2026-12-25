@@ -41,10 +41,11 @@ use crate::wrapper::{TURN_WAIT, Wrappers};
 const MIN_BACKOFF: Duration = Duration::from_secs(1);
 const MAX_BACKOFF: Duration = Duration::from_secs(30);
 
-/// How many lines of transcripts are held for the hub, and how many bytes of them: pictures and documents are
-/// whole in their lines. In memory twice while they are sent.
+/// How many lines of transcripts are held for the hub, and how many bytes of them. The next line of a session that
+/// runs waits behind them: with 64 MB some minutes at 0.85 MB a second, with this 3 seconds, and on a fast
+/// link as much gets through (`spikes/29-moved-again/slow.py`).
 const LINES_MOST: usize = 20_000;
-const BYTES_MOST: usize = 64 << 20;
+const BYTES_MOST: usize = 1 << 20;
 
 /// How long a command's answer is kept to be sent again on a new link: about what it takes to
 /// notice that the old one is dead and to be back.

@@ -497,6 +497,25 @@ async fn a_node_that_cannot_read_its_marks_sends_everything_again() {
     }
 }
 
+/// What waits for the hub is what a slow link carries in seconds: the next line of a session that runs goes
+/// behind it, whoever's it is.
+#[tokio::test(flavor = "multi_thread")]
+async fn little_is_queued_ahead_of_a_line_that_comes_now() {
+    use std::io::Write;
+    let dir = tempfile::tempdir().unwrap();
+    let hook = transcript(dir.path(), "s1", 0..1);
+    let mut file = std::fs::File::options().append(true).open(hook["transcript_path"].as_str().unwrap()).unwrap();
+    for i in 0..200 {
+        let line = serde_json::json!({"type": "user", "uuid": format!("big-{i}"), "message": {"content": "x".repeat(100_000)}});
+        writeln!(file, "{line}").unwrap();
+    }
+    let (_outbox, sessions, _task) = node("127.0.0.1:1", dir.path(), 1000, true);
+    sessions.apply_hook(&hook).await;
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    let waits = std::fs::metadata(dir.path().join("unacked")).unwrap().len();
+    assert!((500_000..3_000_000).contains(&waits), "{waits} bytes wait");
+}
+
 /// The marks are saved now and then, and what waits for the hub is forgotten as it is acknowledged. A node
 /// that is killed between the two, and then meets a hub of a moment between, sends what that lacks first.
 #[tokio::test(flavor = "multi_thread")]

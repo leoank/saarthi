@@ -254,8 +254,9 @@ took and in which mode, which go on the call's item.
   [[EXP-20261216-jbnhg2]]); and what is not acked, for a restart to send, in `unacked`, which begins with the last number acked
   before it, at most 64 MB,
   from which lines are left out first as they can be read again. A transcript is read no more than
-  20,000 lines and 64 MB ahead of the acks, so a hub that is away for long costs none of them, and
-  little memory.
+  20,000 lines and 1 MB ahead of the acks, so a hub that is away for long costs none of them, and
+  little memory; and while a node sends everything again, a line of a session that runs waits behind that one
+  megabyte and no more, but for its own session's earlier lines, which go first.
 - **A hub that has less than it had**, by the last number the node kept, is an earlier one put back or a new
   one: every transcript the node had sent goes again, those of ended sessions too, and the hub keeps the
   lines it lacks. That file is also the list of what is still to be sent: it names each transcript the
