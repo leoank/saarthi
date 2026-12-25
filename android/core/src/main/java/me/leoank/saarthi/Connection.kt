@@ -422,22 +422,27 @@ class Connection(val app: Application, val scope: CoroutineScope) {
         if (note.isNotEmpty()) say(note)
     }
 
-    fun withHub(block: suspend (Hub) -> Unit) {
+    /** A call to the hub, what went wrong said; [taken] tells whether it went through. */
+    fun withHub(taken: (Boolean) -> Unit = {}, block: suspend (Hub) -> Unit) {
         scope.launch {
             val h = hub
             if (h == null && demo != null) {
                 say("This is the demo: add a hub in Settings to act on real sessions")
+                taken(false)
                 return@launch
             }
             if (h == null) {
                 if (link == Link.Reconnecting) say("Reconnecting to the hub, try again in a moment")
                 else if (link == Link.Connected) say("Not connected")
+                taken(false)
                 return@launch
             }
             try {
                 block(h)
+                taken(true)
             } catch (e: Exception) {
                 say(describe(e))
+                taken(false)
             }
         }
     }

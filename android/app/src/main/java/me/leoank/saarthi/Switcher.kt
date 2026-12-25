@@ -141,6 +141,7 @@ fun SwitcherSheet(
 @Composable
 fun NeedsYouSheet(model: HubModel, open: (nodeId: String, sessionId: String) -> Unit, dismiss: () -> Unit) {
     val conn = model.conn
+    val since = shownSince(conn.pending.map { it.id })
     ModalBottomSheet(onDismissRequest = dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Flame.S1) {
         Text(
             "◆ needs you · ${conn.pending.size}",
@@ -168,7 +169,7 @@ fun NeedsYouSheet(model: HubModel, open: (nodeId: String, sessionId: String) -> 
                         }
                         if (s != null) MiniAction("open ›") { open(p.nodeId, p.sessionId) }
                     }
-                    PendingCard(model.agents, p, null, Modifier.padding(top = 6.dp))
+                    PendingCard(model.agents, p, null, since, Modifier.padding(top = 6.dp))
                 }
             }
         }

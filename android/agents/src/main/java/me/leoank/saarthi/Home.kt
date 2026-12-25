@@ -130,6 +130,7 @@ fun HomeScreen(
             val waiting = model.conn.pending.filter { p ->
                 model.inScope(p.nodeId, model.conn.sessions.firstOrNull { it.id == p.sessionId && it.nodeId == p.nodeId })
             }
+            val since = shownSince(waiting.map { it.id })
             val asking = live.filter { model.pendingFor(it).isNotEmpty() }
             val working = live.filter { sessionWorking(it) && it !in asking }.sortedByDescending { it.startedMs }
             val ready = live.filter { !sessionWorking(it) && it !in asking }.sortedByDescending { it.startedMs }
@@ -163,7 +164,7 @@ fun HomeScreen(
                         SessionRow(s, asks.size, if (oneNode) null else model.conn.node(s.nodeId)?.name, model.conn.node(s.nodeId)?.tailnet, first = i == 0, asks = asks.firstOrNull()?.let(::askLine), you = you) { openSession(s) }
                     }
                     items(orphans, key = { "p" + it.id }) { p ->
-                        PendingCard(model, p, model.conn.node(p.nodeId)?.name.orEmpty(), Modifier.padding(vertical = 8.dp))
+                        PendingCard(model, p, model.conn.node(p.nodeId)?.name.orEmpty(), since, Modifier.padding(vertical = 8.dp))
                     }
                 }
                 for ((name, list) in listOf("Working" to working, "Ready" to ready)) {

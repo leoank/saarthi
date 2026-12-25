@@ -63,6 +63,9 @@ private const val STREAM_LINGER_MS = 3 * 60_000L
 /** Sessions kept open in memory at most; the oldest unseen one goes first. */
 private const val OPEN_MOST = 8
 
+/** How long a request answered here is shown as such while the hub has not closed it. */
+private const val ANSWERED_MS = 10_000L
+
 /** Sessions per history page. */
 
 /** A session opened on this phone: its conversation as streamed, what was sent from here
@@ -383,11 +386,22 @@ class AgentsModel(val conn: Connection) {
     fun pendingFor(s: SessionInfo): List<PendingInfo> = conn.pending.filter { it.sessionId == s.id && it.nodeId == s.nodeId }
 
     // The card leaving is the confirmation; only the node's note, if any, is worth a toast.
-    fun allow(p: PendingInfo) = conn.withHub { conn.noted(it.allow(p.nodeId, p.id)) }
-    fun deny(p: PendingInfo, message: String) = conn.withHub { conn.noted(it.deny(p.nodeId, p.id, message)) }
+    fun allow(p: PendingInfo) = settle(p) { it.allow(p.nodeId, p.id) }
+    fun deny(p: PendingInfo, message: String) = settle(p) { it.deny(p.nodeId, p.id, message) }
     fun answer(p: PendingInfo, answers: Map<String, List<String>>) {
         dropDraftSave(p.nodeId, p.sessionId)
-        conn.withHub { conn.noted(it.answer(p.nodeId, p.id, answers)) }
+        settle(p) { it.answer(p.nodeId, p.id, answers) }
+    }
+
+    /** Requests answered here, until the hub closes them: shown as such and not answered twice. */
+    val answered = mutableStateMapOf<String, Unit>()
+
+    private fun settle(p: PendingInfo, call: suspend (Hub) -> String) {
+        if (p.id in answered) return
+        answered[p.id] = Unit
+        // If the hub's word on it never comes, it can be answered again.
+        jobs.launch { delay(ANSWERED_MS); answered.remove(p.id) }
+        conn.withHub({ through -> if (!through) answered.remove(p.id) }) { conn.noted(call(it)) }
     }
 
     /** Answers a session's open question that the hub does not hold (phase item 27): the node

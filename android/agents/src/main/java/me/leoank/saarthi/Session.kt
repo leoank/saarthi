@@ -130,6 +130,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -366,12 +367,13 @@ fun SessionScreen(
                     val waiting = model.pendingFor(s)
                     // A single question waiting takes what is typed as its answer: an option's
                     // number, or the person's own words (phase PHS-20261117-f22kxe item 2).
-                    val asked = waiting.singleOrNull()?.takeIf { typedAnswer(it, "1") != null }
+                    val asked = waiting.singleOrNull()?.takeIf { it.id !in model.answered && typedAnswer(it, "1") != null }
                     Column {
                         // What waits on the person sits above the bar, not in the scroll.
                         val maxBody = (LocalConfiguration.current.screenHeightDp * 0.35f).dp
-                        for (p in waiting) {
-                            PendingCard(model, p, null, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), maxBody = maxBody)
+                        val since = shownSince(waiting.map { it.id })
+                        for (p in waiting) key(p.id) {
+                            PendingCard(model, p, null, since, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), maxBody = maxBody)
                         }
                         // A question its transcript shows open that the hub no longer holds
                         // (phase items 26 and 27).

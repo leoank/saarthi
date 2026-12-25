@@ -123,9 +123,9 @@ and two once it is in the transcript. If the link is down it waits in the bar fo
 to come back, up to 45 seconds. It is sent once and never again by itself: if the hub
 refuses it, or does not answer in time, it stays in the bar with the reason, for you to
 send again (when the hub took it but did not answer, look at the conversation first: it
-may have arrived). Allowing, denying or answering a request shows no
-confirmation: the card leaving is the confirmation, and a message appears only when the
-node has something to say.
+may have arrived). Allowing, denying or answering a request dims its
+card at once (*answered*), and the card leaves when the hub has closed the request. If the
+answer did not get through, a message says why and the card is there again.
 
 The header shows the session's tokens in and out and its estimated cost. *About this
 session* in the menu puts everything known about it on one sheet: its model and effort,

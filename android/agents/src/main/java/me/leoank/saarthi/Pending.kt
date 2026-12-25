@@ -1,6 +1,10 @@
 package me.leoank.saarthi
 
+import android.os.SystemClock
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.Brush
@@ -43,6 +47,14 @@ import uniffi.saarthi_core.PendingInfo
 import uniffi.saarthi_core.Question
 import uniffi.saarthi_core.SessionInfo
 
+/** How long a touch on a request is ignored once the requests that are shown have changed: when one
+ *  leaves, another can come to stand under the finger. */
+private const val SETTLE_MS = 400L
+
+/** Since when these requests, by id, have been the ones shown. */
+@Composable
+fun shownSince(ids: List<String>): Long = remember(ids) { SystemClock.uptimeMillis() }
+
 /** A request waiting on the person: a permission to allow or deny, or questions to answer.
  *  [where] names the session when the card is shown away from it. Its body scrolls within
  *  [maxBody], so a long command or many options never push its buttons out of reach. */
@@ -51,10 +63,14 @@ fun PendingCard(
     model: AgentsModel,
     p: PendingInfo,
     where: String?,
+    /** Since when the requests shown are these ([shownSince]). */
+    since: Long,
     modifier: Modifier = Modifier,
     maxBody: Dp = Dp.Unspecified,
 ) {
     val question = p.questions.isNotEmpty()
+    val answered = p.id in model.answered
+    val act = { what: () -> Unit -> if (!answered && SystemClock.uptimeMillis() - since >= SETTLE_MS) what() }
     Surface(
         modifier.fillMaxWidth(),
         shape = RoundedCornerShape(6.dp),
@@ -64,6 +80,7 @@ fun PendingCard(
         Column(
             Modifier
                 .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Flame.soft(Flame.Hot, 0.07f), Flame.S0)))
+                .then(if (answered) Modifier.alpha(0.45f).semantics { disabled() } else Modifier)
                 .padding(14.dp),
         ) {
             // `── claude asks ──` (ADR-0069).
@@ -79,10 +96,10 @@ fun PendingCard(
                     modifier = Modifier.weight(1f),
                 )
             }
-            val sub = listOfNotNull(where, relative(p.createdMs)).joinToString(" · ")
+            val sub = listOfNotNull(where, if (answered) "answered" else relative(p.createdMs)).joinToString(" · ")
             Text(sub, style = MonoMeta, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (question) QuestionForm(p.questions, maxBody) { answers -> model.answer(p, answers) }
-            else PermissionForm(p, maxBody, allow = { model.allow(p) }, deny = { model.deny(p, it) })
+            if (question) QuestionForm(p.questions, maxBody) { answers -> act { model.answer(p, answers) } }
+            else PermissionForm(p, maxBody, allow = { act { model.allow(p) } }, deny = { act { model.deny(p, it) } })
         }
     }
 }
