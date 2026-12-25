@@ -313,6 +313,39 @@ async fn an_old_record_is_read_into_a_new_file_whole() {
     assert!(gone.starts_with("s_") && db.is_deleted("n1", &gone));
 }
 
+/// Two sessions with the same answers, and retention dropped the lines of the one they counted for: they
+/// still count for it, and its total is what its node last said.
+#[tokio::test]
+async fn what_a_thinned_session_was_counted_for_stays_its_own() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut v1 = V1::new(dir.path()).await;
+    for id in ["first", "second"] {
+        v1.session(id, "").await;
+        v1.line(id, user("u", "p", "go")).await;
+        v1.line(id, answer("a", "m", "gone")).await;
+        v1.event(id, "DAEMON", "usage", &json!({"claude-opus-5-5": {"messages": 1, "output_tokens": 5}})).await;
+    }
+    // A third that had them too, and was counted for none.
+    v1.session("third", "").await;
+    v1.event("third", "DAEMON", "usage", &json!({"claude-opus-5-5": {"messages": 1, "output_tokens": 5}})).await;
+    v1.line("third", user("u3", "p", "go")).await;
+    v1.sql(
+        "DELETE FROM events WHERE session_id = 'first' AND source = 'EVENT_SOURCE_TRANSCRIPT' AND kind = 'assistant'",
+    )
+    .await;
+    let (old, new) = (v1.path.clone(), dir.path().join("new.db"));
+    v1.c.close().await.unwrap();
+    migrate::run(&old, &new).await.unwrap();
+    let db = Db::open(&new).await.unwrap();
+    for (s, _, usage) in db.history("", i64::MAX, 9, &Default::default()).await.unwrap() {
+        let usage: Value = serde_json::from_str(&usage).unwrap();
+        assert_eq!(usage["claude-opus-5-5"]["output_tokens"], 5, "{}", s.harness_session);
+    }
+    let rows = db.stats_rows(&Scope { until_ms: i64::MAX, ..Default::default() }).await.unwrap();
+    let counted: Vec<&str> = rows.sessions.iter().map(|s| s.harness_session.as_str()).collect();
+    assert_eq!(counted, ["first"]);
+}
+
 /// A hub that writes while its file is read makes a record of no moment.
 #[tokio::test]
 async fn an_old_hub_still_running_is_noticed_and_a_later_run_does_it() {

@@ -612,13 +612,17 @@ async fn finish(c: &mut SqliteConnection, report: &mut Report) -> Result<()> {
          SELECT o.node_id, i.id, o.message_id, 0, 0, o.time_ms, o.model, o.effort, o.sidechain, o.input, o.output,
              o.cache_read, o.cache_write, o.tool_uses, o.request_id
          FROM v1.usage_messages o JOIN ids i ON i.node_id = o.node_id AND i.own = o.session_id
-         WHERE NOT EXISTS (SELECT 1 FROM main.usage_messages u WHERE u.message_id = o.message_id)",
+         LEFT JOIN main.sessions s ON s.id = i.id
+         -- one a fork reads from its parent now is there under that
+         WHERE NOT EXISTS (SELECT 1 FROM main.usage_messages u WHERE u.message_id = o.message_id
+                           AND (u.session_id = i.id OR s.inherits IS NOT NULL))",
     )
     .await?;
     count(
         "sessions whose token totals are the node's last word, their lines gone",
         "UPDATE main.sessions SET usage = r.totals FROM reported r WHERE r.id = sessions.id
-         AND EXISTS (SELECT 1 FROM main.usage_messages u WHERE u.session_id = sessions.id AND u.seq = 0)",
+         AND (SELECT total(value ->> 'messages') FROM json_each(r.totals))
+           > (SELECT total(value ->> 'messages') FROM json_each(iif(sessions.usage = '', '{}', sessions.usage)))",
     )
     .await?;
     count(
