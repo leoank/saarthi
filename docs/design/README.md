@@ -378,6 +378,31 @@ first, then the others, then a line for a new one.
 project* first and in `attention`. It opens under itself, by day inside. There several are chosen by touch
 and given a project with the page's main act.
 
+**Notebooks** (पुस्तिका). The machine with its seal, its notebooks under it: name, *many projects* or *one
+project*, and the path. A notebook's own pages are yajna's; the app gives them a head with *files* and
+*reload* and stays out of the way.
+
+**Usage** (उपयोग). The span in quiet words, what it is counted *by*, the sum in two lines, then each with its
+tokens, its time and turns, and its share as a line of 3 in `run` on `rule`. A tap shows what the hub knows
+of it, a word of 96 and what it says.
+
+**Settings.** Four parts, *general*, *agents*, *yajna*, *machines*, as words over them. Each has its headlines:
+केंद्र, रूप, सूचना, परिचय in *general*. **A setting is one line**: a word and what it is. *on* is in `run-bright`
+and *off* in `text-dim`, and the tap itself switches it; what opens has its arrow. A sentence under it only
+where the word does not say enough. What needs the owner is in `attention`. A part with nothing in it says
+what will stand there. A form is a line for each thing: its name in `text-dim`, the prompt's chevron, the
+line itself; what is secret has *show* at its right.
+
+**A shell** (टर्मिनल) stands between the borders like any page: its own title, its machine, the way back; behind
+the title what can be done with it. The keys that a phone's keyboard lacks lie on a ledge of 48 on `surface`
+under a `text-soft` line, and there are no tabs. A terminal's ground and text are the theme's, by day
+dusk's, as programs choose their colours for a dark screen.
+
+**Unfolded, a place takes both panes**: the list at the left with the leaf at what was chosen (a machine, which
+has a seal in that place, lies on `surface`), and that at the right. The area over the tabs stays under the
+list. *hide list* gives the right one the width and *split* puts another place beside it. A session chosen
+from *agents* has its steps there instead.
+
 **When nobody waits and nobody works**: विश्राम, all quiet, and the plan of a Nalanda monastery, its
 cells empty round a court. "Nobody is waiting for you."
 
@@ -569,6 +594,10 @@ new session.
 | refusals | अस्वीकृत | asvīkṛt | refused | proposed in place of निषेध, a signboard's word |
 | runs with | विन्यास | vinyās | arrangement | proposed |
 | usage | उपयोग | upayog | use | proposed |
+| notebooks | पुस्तिका | pustikā | a booklet | **the owner** agreed |
+| hubs | केंद्र | kendra | a centre | **the owner** agreed |
+| look | रूप | rūp | a form | **the owner** agreed |
+| notifications | सूचना | sūcnā | a notice | **the owner** agreed |
 
 *Proposed* words were in the pictures of round 7 and nobody objected. That is not the same as
 chosen. A new pane needs a new word: propose one or two with sound and meaning, and ask.
@@ -619,9 +648,8 @@ Left open, and the builder must ask or decide, and write down which:
 7. **Which sessions have *failed*.** Nothing the hub says of a session tells it, so the section is
    drawn and never shown. The ages, too: the app has when a session started and when a request came,
    not when it was last heard of.
-8. **Screens nobody drew**: history, a failed turn, a wide diff (on a phone, code wraps at 38
-   letters), the notebook, a shell, statistics, settings and its choice of theme, the hub's six
-   other pages, sign-in.
+8. **Screens nobody drew**: a failed turn, the Claude accounts, the filter, *about a session* on the phone as it
+   was drawn, the switcher, what a session changed.
 9. **The launcher icon and the favicon.** Only round 2 drew one, in colours that were rejected. The
    wheel is the mark; it has a drawing for each size. The guide's web pages still have the old look,
    too.

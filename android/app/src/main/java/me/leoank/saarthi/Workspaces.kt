@@ -105,7 +105,7 @@ fun Modifier.barGestures(switcher: () -> Unit, step: (Int) -> Unit): Modifier = 
 fun MoreScreen(settings: () -> Unit, history: () -> Unit) = Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
     Lines(foot = 15.dp) { Line(Modifier.step(34.dp)) { Wordmark(Modifier.padding(start = Guide.Bearing)) } }
     Hairline(Modifier.padding(top = 5.dp, bottom = 5.dp))
-    Act("settings", "hubs, themes, keys", leads = true, hang = false, onClick = settings)
+    Act("settings", "hubs, look, keys", leads = true, hang = false, onClick = settings)
     Act("earlier sessions", "by project", leads = true, hang = false, onClick = history)
     Act("nitya", "nothing here yet", enabled = false, hang = false) {}
 }

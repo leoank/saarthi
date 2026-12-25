@@ -26,10 +26,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import uniffi.saarthi_core.NotebookInfo
 
-/** Every node's notebooks, from its `yajna` service (ADR-0053), under the machine they are on. */
+/** Every node's notebooks, from its `yajna` service (ADR-0053), under the machine they are on; [here] is the one that stands beside. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NotebooksScreen(model: YajnaModel, snackbar: SnackbarHostState, openAccounts: () -> Unit, open: (NotebookInfo) -> Unit) {
+fun NotebooksScreen(model: YajnaModel, snackbar: SnackbarHostState, openAccounts: () -> Unit, here: String? = null, open: (NotebookInfo) -> Unit) {
     val conn = model.conn
     val p = paint
     LaunchedEffect(conn.link) { if (conn.link == Link.Connected) model.loadNotebooks() }
@@ -61,7 +61,7 @@ fun NotebooksScreen(model: YajnaModel, snackbar: SnackbarHostState, openAccounts
                     if (said != null) item(key = "s" + node.id) { Lines(foot = 11.dp, hang = true) { Line(Modifier.step(17.dp)) { Words(said, color = if (error != null && node.connected) p.bad else p.textDim, lines = 4) } } }
                     else items(books!!, key = { "b" + node.id + it.namespace }) { b ->
                         Lines(Modifier.press("Open the notebook") { open(b) }, foot = 11.dp, hang = true) {
-                            Line(Modifier.step(23.dp), end = { Words(if (b.shape == "lab") "many projects" else "one project", color = p.textDim) }) { Words(b.namespace, strong = true) }
+                            Line(Modifier.step(23.dp), sign = if (b.nodeId + b.url == here) ({ SignMark(Sign.Here) }) else null, end = { Words(if (b.shape == "lab") "many projects" else "one project", color = p.textDim) }) { Words(b.namespace, strong = true) }
                             Line(Modifier.step(20.dp)) { Words(short(b.path), color = p.textDim) }
                         }
                     }

@@ -1,46 +1,45 @@
 package me.leoank.saarthi
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import uniffi.saarthi_core.StatsGroupInfo
 import uniffi.saarthi_core.StatsSplitInfo
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
-/** What the screen groups by, as the hub names it, and how it says it. */
-private val GROUPINGS = listOf("label:project" to "Project", "account" to "Account", "model" to "Model", "node" to "Machine", "directory" to "Folder")
-private val PERIODS = listOf(7L to "7 days", 30L to "30 days", 90L to "90 days", 0L to "All time")
+/** What usage is counted by, as the hub names it, and how it is said. */
+private val GROUPINGS = listOf("label:project" to "project", "account" to "account", "model" to "model", "node" to "machine", "directory" to "folder")
+private val PERIODS = listOf(7L to "7 days", 30L to "30", 90L to "90", 0L to "all")
 
 /** Tokens as people read them: 950, 12k, 4.2M, 1.8G. */
 private fun amount(n: ULong): String {
@@ -53,121 +52,115 @@ private fun amount(n: ULong): String {
     }
 }
 
-/** A span as people read it: 45s, 12m, 3h 05m. */
+/** A span as people read it: 45 s, 12 min, 3 h 05 min. */
 private fun spanOf(ms: Long): String {
     val s = (ms / 1000).coerceAtLeast(0)
     return when {
-        s < 60 -> "${s}s"
-        s < 3600 -> "${s / 60}m"
-        else -> "${s / 3600}h %02dm".format(s % 3600 / 60)
+        s < 60 -> "$s s"
+        s < 3600 -> "${s / 60} min"
+        else -> "${s / 3600} h %02d min".format(s % 3600 / 60)
     }
 }
 
-/** Usage and time over a period by project (a session's `project` label), account, model,
- *  machine or folder (ADR-0088): what each used, under which accounts and models, how many
- *  turns it took and how long the agent worked on its own. */
-@OptIn(ExperimentalMaterial3Api::class)
+/** Usage and time over a period by project (a session's `project` label), account, model, machine or
+ *  folder (ADR-0088): the sum, then what each used with its share as a line, and on a tap what the hub
+ *  knows of it: under it, or with room ([wide]) beside the list. */
 @Composable
-fun StatsScreen(model: AgentsModel, snackbar: SnackbarHostState, back: () -> Unit) {
+fun StatsScreen(model: AgentsModel, snackbar: SnackbarHostState, back: () -> Unit, wide: Boolean = false) {
     var by by rememberSaveable { mutableStateOf(GROUPINGS[0].first) }
     var days by rememberSaveable { mutableStateOf(30L) }
     var open by remember { mutableStateOf<String?>(null) }
+    var choosing by remember { mutableStateOf(false) }
     LaunchedEffect(by, days) { model.loadStats(by, days) }
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Statistics") },
-                navigationIcon = { IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
-            )
-        },
-        snackbarHost = { SnackbarHost(snackbar) },
-    ) { padding ->
-        LazyColumn(
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxSize().padding(padding),
-        ) {
-            item {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(PERIODS) { (d, label) -> FilterChip(selected = d == days, onClick = { days = d }, label = { Text(label) }) }
-                }
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(GROUPINGS) { (g, label) -> FilterChip(selected = g == by, onClick = { by = g; open = null }, label = { Text(label) }) }
-                }
-                if (model.statsLoading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 4.dp))
-            }
-            val stats = model.stats
-            if (stats == null) {
-                if (!model.statsLoading) item { Empty("No statistics", "The hub keeps them from the sessions it records.") }
-                return@LazyColumn
-            }
-            if (stats.groups.isEmpty()) item { Empty("Nothing used", "No session answered in this period.") }
-            items(stats.groups, key = { it.key }) { g ->
-                val name = g.key.ifEmpty { if (by.startsWith("label:")) "No ${by.removePrefix("label:")} label" else "Unknown" }
-                GroupCard(g, name, stats.total.output, expanded = open == g.key) { open = if (open == g.key) null else g.key }
-            }
-            item {
-                val t = stats.total
-                Text(
-                    "Altogether: ${t.sessions} sessions, ${t.turns} turns in ${spanOf(t.activeMs)} of work, ${amount(t.output)} tokens out. " +
-                        "Tap a group for its accounts, models and turns. Label a session from its About sheet; " +
-                        "sessions without a project label are grouped apart.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 8.dp, start = 4.dp, end = 4.dp),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun GroupCard(g: StatsGroupInfo, name: String, allOutput: ULong, expanded: Boolean, toggle: () -> Unit) {
-    Card(
-        Modifier.fillMaxWidth().clickable(onClick = toggle),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-    ) {
-        Column(Modifier.padding(16.dp)) {
-            Text(name, style = MaterialTheme.typography.titleMedium)
-            Text(
-                "${g.sessions} sessions · ${g.turns} turns · ${spanOf(g.activeMs)} of work",
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            Text(
-                "${amount(g.output)} out · ${amount(g.input + g.cacheWrite)} in · ${amount(g.cacheRead)} read from the cache",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            val share = if (allOutput == 0uL) 0f else (g.output.toDouble() / allOutput.toDouble()).toFloat()
-            LinearProgressIndicator(progress = { share }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
-            if (expanded) {
-                fun splits(v: List<StatsSplitInfo>): String = v.joinToString(" · ") { s ->
-                    val pct = if (g.output == 0uL) 0 else (s.output.toDouble() * 100 / g.output.toDouble()).toInt()
-                    "${s.key.ifEmpty { "?" }.removePrefix("claude-")} $pct%"
-                }
-                @Composable
-                fun row(label: String, value: String) {
-                    if (value.isBlank()) return
-                    Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
-                        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = 8.dp).fillMaxWidth(0.3f))
-                        Text(value, style = MaterialTheme.typography.bodySmall)
+    val p = paint
+    val stats = model.stats
+    fun name(g: StatsGroupInfo) = if (by == "directory" && g.key.isNotEmpty()) short(g.key) else g.key.ifEmpty { if (by.startsWith("label:")) "without a ${by.removePrefix("label:")}" else "not known" }
+    val beside = if (wide) stats?.groups?.let { all -> all.firstOrNull { it.key == open } ?: all.firstOrNull() } else null
+    Row(Modifier.fillMaxSize()) {
+        Box(Modifier.weight(1f)) { Page {
+            Column(Modifier.fillMaxSize()) {
+                PageHead("usage", Pane.Usage, back)
+                LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 24.dp)) {
+                    item(key = "span") {
+                        Row(Modifier.padding(horizontal = Guide.Margin - Guide.Bearing), horizontalArrangement = Arrangement.spacedBy(17.dp)) {
+                            for ((d, said) in PERIODS) Quiet(said, null, Modifier.padding(vertical = 14.dp), on = d == days) { days = d }
+                        }
+                        Pick("project", "by", GROUPINGS.first { it.first == by }.second) { choosing = true }
+                    }
+                    if (stats == null || stats.groups.isEmpty()) {
+                        item(key = "none") { Lines { Line(Modifier.step(31.dp)) { Words(if (model.statsLoading) "one moment" else if (stats == null) "The hub keeps this from the sessions it records." else "No session answered in this time.", color = p.textDim, lines = 3) } } }
+                        return@LazyColumn
+                    }
+                    item(key = "sum") {
+                        val t = stats.total
+                        @Composable
+                        fun sum(a: String, an: String, b: String, bn: String) = Words(buildAnnotatedString {
+                            for ((v, w) in listOf(a to an, b to bn)) { withStyle(SpanStyle(color = p.text, fontWeight = FontWeight.SemiBold)) { append(v) }; append(w) }
+                        }, color = p.textSoft, lines = 2)
+                        Lines(foot = 13.dp) {
+                            Line(Modifier.step(31.dp)) { sum("${t.sessions}", " sessions, ", "${t.turns}", " turns") }
+                            Line(Modifier.step(20.dp)) { sum(spanOf(t.activeMs), " of work, ", amount(t.output), " tokens written") }
+                        }
+                    }
+                    items(stats.groups, key = { it.key }) { g ->
+                        val here = beside?.key == g.key
+                        val under = !wide && open == g.key
+                        Column(Modifier.press(if (under) "Fold it" else "What is known of it") { open = if (under) null else g.key }) {
+                            val share = if (stats.total.output == 0uL) 0f else (g.output.toDouble() / stats.total.output.toDouble()).toFloat()
+                            Lines(foot = 7.dp, hang = here) {
+                                Line(Modifier.step(27.dp), sign = if (here) ({ SignMark(Sign.Here) }) else null, end = { Words(amount(g.output), strong = true) }) { Words(name(g), strong = true) }
+                                Line(Modifier.step(20.dp), end = { Words("${(share * 100).roundToInt()}%", color = p.textDim) }) { Words("${spanOf(g.activeMs)}, ${g.turns} turn" + if (g.turns == 1u) "" else "s", color = p.textDim) }
+                            }
+                            Spacer(Modifier.fillMaxWidth().padding(horizontal = Guide.Margin).padding(bottom = 9.dp).height(3.dp).drawBehind {
+                                drawRect(p.rule)
+                                drawRect(p.run, size = Size(size.width * share, size.height))
+                            })
+                            if (under) Known(g)
+                        }
                     }
                 }
-                row("Accounts", splits(g.byAccount))
-                row("Models", splits(g.byModel))
-                row("Effort", splits(g.byEffort))
-                row(
-                    "Turns",
-                    "${spanOf(g.turnMsP50)} at the median, ${spanOf(g.turnMsP90)} at the 90th, ${spanOf(g.turnMsMax)} the longest; " +
-                        "${spanOf(g.wallMs)} from first to last answer",
-                )
-                row(
-                    "On its own",
-                    "a long turn (90th) ran ${g.turnMessagesP90} API calls and ${g.turnToolUsesP90} tool calls and wrote ${amount(g.turnOutputP90)}; " +
-                        "${g.toolUses} tool calls in all",
-                )
-                if (g.subagentOutput > 0uL) row("Subagents", "${amount(g.subagentOutput)} of the output")
+                Notices(snackbar)
             }
+        } }
+        if (beside != null) {
+            Box(Modifier.width(1.dp).fillMaxHeight().background(p.rule))
+            Box(Modifier.weight(1f)) { Page {
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                    Lines(foot = 9.dp) {
+                        Line(Modifier.step(34.dp), end = { Words(amount(beside.output), strong = true) }) { Words(name(beside), strong = true, lines = 2) }
+                        Line(Modifier.step(20.dp)) { Words("${spanOf(beside.activeMs)} in ${beside.sessions} session" + if (beside.sessions == 1u) "" else "s", color = p.textDim) }
+                    }
+                    Known(beside)
+                }
+            } }
         }
+    }
+    if (choosing) ChoiceSheet(Pane.Usage, "counted by", GROUPINGS.map { Triple(it.first, it.second, "") }, by, { choosing = false }) { by = it; open = null }
+}
+
+/** All the hub knows of one of them. */
+@Composable
+private fun Known(g: StatsGroupInfo) {
+    val p = paint
+    fun splits(v: List<StatsSplitInfo>): String = v.joinToString(", ") { s ->
+        "${s.key.ifEmpty { "own login" }.removePrefix("claude-")} ${if (g.output == 0uL) 0 else (s.output.toDouble() * 100 / g.output.toDouble()).roundToInt()}%"
+    }
+    @Composable
+    fun row(name: String, value: String) {
+        if (value.isBlank()) return
+        Row(Modifier.fillMaxWidth().padding(start = Guide.Margin - Guide.Bearing, end = Guide.Right, top = 4.dp, bottom = 4.dp)) {
+            Words(name, Modifier.width(96.dp * grown), color = p.textDim)
+            Words(value, Modifier.weight(1f), color = p.textSoft, lines = 6)
+        }
+    }
+    Column(Modifier.padding(bottom = 16.dp)) {
+        row("accounts", splits(g.byAccount))
+        row("models", splits(g.byModel))
+        row("effort", splits(g.byEffort))
+        row("a turn", "${spanOf(g.turnMsP50)} in the middle, nine in ten under ${spanOf(g.turnMsP90)}, the longest ${spanOf(g.turnMsMax)}")
+        row("on its own", "nine turns in ten stay under ${g.turnToolUsesP90} calls and ${amount(g.turnOutputP90)} tokens; ${g.toolUses} calls in all")
+        if (g.subagentOutput > 0uL) row("agents", "${amount(g.subagentOutput)} of what was written")
+        row("tokens", "${amount(g.output)} written, ${amount(g.input + g.cacheWrite)} read, ${amount(g.cacheRead)} from the cache")
+        row("time", "${spanOf(g.wallMs)} from the first answer to the last")
     }
 }

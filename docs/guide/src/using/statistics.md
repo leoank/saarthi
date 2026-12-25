@@ -35,7 +35,7 @@ list filters by them.
 
 ## Statistics
 
-*Statistics* in Settings (the Agents workspace), the *Stats* tab of `saarthi tui`, and
+*usage*, in the app's settings under *agents*, the *Stats* tab of `saarthi tui`, and
 `saarthi ctl stats` show usage over a period, one line per project by default:
 
 ```console

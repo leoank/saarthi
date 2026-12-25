@@ -129,7 +129,8 @@ you read that turn, with your prompt on it once that has scrolled away: a tap on
 back to it, one on the rest shows the steps in a list, with what Claude said between
 them: *edits*, *failed* and *agents* sift them, and *failure before* and *next failure* go from one to the
 next and open it. (*To try: the steps' line scrolls*, in the settings under *agents*, leaves each line at its
-place in the conversation instead.) On an unfolded phone a session has the whole width, the conversation at the left
+place in the conversation instead.) On an unfolded phone what you choose from a list, a machine, a notebook or an earlier session, stands at the
+right of that list; *hide list* gives it the whole width. A session chosen from the home screen has the whole width, the conversation at the left
 and its steps at the right, and a stretch of steps you tap in the conversation is gone to there. *hide
 steps* gives the conversation the whole width, and *split* puts the session beside another
 place, as the other tabs have it; the app remembers both.

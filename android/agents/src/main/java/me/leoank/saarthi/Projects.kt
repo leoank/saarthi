@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -70,6 +71,12 @@ fun projectChoices(nodeId: String, cwd: String, gitBranch: String, sessions: Lis
  *  for it. A project is a label like any other, so a rule, another client or a model may give it too, and
  *  any of them can change it. */
 class Projects(private val conn: Connection) {
+    /** What is open in history, by the project's name, empty for those without one, and where one is in
+     *  it: kept, so that back from a session it is as it was. */
+    val open = mutableStateMapOf<String, ProjectPast>()
+    var filter: Any? = null
+    val list = LazyListState()
+
     /** Every project with how many sessions it has over all time, the largest first: from the hub's
      *  statistics, kept for the next start. */
     var known by mutableStateOf(runCatching { JSONObject(conn.prefs.getString("projects", "{}")!!) }.getOrDefault(JSONObject()).let { o -> o.keys().asSequence().associateWith { o.getInt(it) } })

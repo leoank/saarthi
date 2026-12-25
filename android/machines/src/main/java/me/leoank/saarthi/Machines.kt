@@ -20,9 +20,9 @@ import uniffi.saarthi_core.NodeInfo
 
 /** The Machines workspace's root (docs/design, *The phone*; ADR-0076): the machines, those up
  *  first, each with what runs on it, what is wrong or how it is set, and its load. The rest of a
- *  machine, its shells too, is on its own page, a tap away. */
+ *  machine, its shells too, is on its own page, a tap away; [here] is the one that stands beside. */
 @Composable
-fun MachinesScreen(model: MachinesModel, open: (NodeInfo) -> Unit, openShell: (Shell) -> Unit, openAccounts: () -> Unit) {
+fun MachinesScreen(model: MachinesModel, here: String? = null, open: (NodeInfo) -> Unit, openShell: (Shell) -> Unit, openAccounts: () -> Unit) {
     val conn = model.conn
     val p = paint
     val nodes = conn.nodes.sortedWith(compareByDescending<NodeInfo> { it.connected }.thenBy { it.name })
@@ -46,7 +46,7 @@ fun MachinesScreen(model: MachinesModel, open: (NodeInfo) -> Unit, openShell: (S
         if (nodes.isEmpty()) item(key = "none") {
             Lines { Line(Modifier.step(28.dp)) { Words("No machine yet. Start saarthi node on one with this hub's address and a node token.", color = p.textSoft, lines = 5) } }
         }
-        items(nodes, key = { it.id }) { n -> MachineRow(model, n) { open(n) } }
+        items(nodes, key = { it.id }) { n -> Box(if (n.id == here) Modifier.wash(p.surface) else Modifier) { MachineRow(model, n) { open(n) } } }
         // A shell this phone has open on a machine that no longer lists it: it ended, or its
         // machine went away; kept here until closed.
         val orphans = model.shells.filter { sh -> nodes.none { it.id == sh.nodeId && it.connected } || sh.ended != null }

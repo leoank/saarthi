@@ -19,7 +19,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -52,7 +51,8 @@ fun HistoryScreen(model: AgentsModel, snackbar: SnackbarHostState, back: () -> U
     var deleting by remember { mutableStateOf<SessionInfo?>(null) }
     var filtering by remember { mutableStateOf(false) }
     // What was opened, by the project's name, empty for those without one.
-    val open = remember(hubSide) { mutableStateMapOf<String, ProjectPast>() }
+    val open = projects.open
+    LaunchedEffect(hubSide) { if (projects.filter != hubSide) { projects.filter = hubSide; open.clear() } }
     // Sessions being chosen for a project, and whether it is asked for.
     val chosen = remember { mutableStateListOf<Pair<String, String>>() }
     var choosing by remember { mutableStateOf(false) }
@@ -129,7 +129,7 @@ fun HistoryScreen(model: AgentsModel, snackbar: SnackbarHostState, back: () -> U
             if (filtered) GlyphButton("close", "Show every session", p.textSoft, modifier = Modifier.align(Alignment.TopEnd).padding(top = 8.dp).lineHigh()) { model.changeFilter(SessionsFilter()) }
         }
         Box(Modifier.weight(1f)) {
-            LazyColumn(contentPadding = PaddingValues(bottom = 24.dp), modifier = Modifier.fillMaxSize()) {
+            LazyColumn(state = projects.list, contentPadding = PaddingValues(bottom = 24.dp), modifier = Modifier.fillMaxSize()) {
                 if (projects.without != 0) project("", "without a project", projects.without)
                 for (n in names) project(n, n, projects.known[n])
                 if (names.isEmpty()) item(key = "none") {
