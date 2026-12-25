@@ -342,6 +342,36 @@ async fn what_a_thinned_session_was_counted_for_stays_its_own() {
     assert_eq!(counted, ["first"]);
 }
 
+/// What retention dropped before the move is not taken again after it, whoever sends it; a session that lost
+/// nothing takes what it lacks.
+#[tokio::test]
+async fn what_was_thinned_before_the_move_stays_so() {
+    use saarthi_harness::{Harness, claude::Claude, wire};
+    let dir = tempfile::tempdir().unwrap();
+    let v1 = record(dir.path()).await;
+    let (old, new) = (v1.path.clone(), dir.path().join("new.db"));
+    v1.c.close().await.unwrap();
+    migrate::run(&old, &new).await.unwrap();
+    let db = Db::open(&new).await.unwrap();
+    let sessions = db.history("", i64::MAX, 9, &Default::default()).await.unwrap();
+    let records = Claude.records().unwrap();
+    for (own, uuid, at, taken) in
+        [("thin", "t3", "00:00:00", 0), ("thin", "t9", "00:01:00", 1), ("one", "a0", "00:00:00", 1)]
+    {
+        let session = sessions.iter().find(|(s, ..)| s.harness_session == own).unwrap().0.id.clone();
+        let mut line = answer(uuid, uuid, "again");
+        line["timestamp"] = format!("2026-12-01T{at}Z").into();
+        let raw = line.to_string();
+        let line = records.read(&raw, true).unwrap();
+        let said = records.facts(&line, &mut Default::default());
+        let (time_ms, facts) = (said[0].time_ms.unwrap(), wire::of_record(&line, &said));
+        let event = saarthi_proto::event::v2::Event { session, time_ms, facts, ..Default::default() };
+        let record = Some(saarthi_node::transcript::line_record(&line));
+        let got = db.ingest("n1", vec![saarthi_hub::record::Arrival { link_seq: 0, event, record }]).await.unwrap();
+        assert_eq!(got.len(), taken, "{uuid} of {own}");
+    }
+}
+
 /// The guide's own commands of one section, run in `dir`, `v1` the folder the old file is put in.
 fn as_the_guide_says(section: &str, dir: &Path, v1: &str) {
     let guide = include_str!("../../../docs/guide/src/setup/new-record.md");

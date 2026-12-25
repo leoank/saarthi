@@ -341,7 +341,7 @@ impl Tailer {
                 if let Some(Fact { body: Body::Before { call, text }, .. }) =
                     self.state.parse.before(call, text.clone())
                 {
-                    self.before(call, text).await;
+                    self.before(call, text, now_ms()).await;
                 }
                 continue;
             }
@@ -369,10 +369,10 @@ impl Tailer {
         }
     }
 
-    /// Keeps a file as it was before a call, which the call's line lacks.
-    async fn before(&self, call: String, text: String) {
+    /// Keeps a file as it was before a call at `time_ms`, which the call's line lacks.
+    async fn before(&self, call: String, text: String, time_ms: i64) {
         let record = Record { kind: RecordKind::Before.into(), id: call, body: text.into() };
-        self.outbox.record(&self.session_id, record, Vec::new(), now_ms(), None).await;
+        self.outbox.record(&self.session_id, record, Vec::new(), time_ms, None).await;
     }
 
     /// Reads what was written since the last time.
@@ -451,7 +451,7 @@ impl Tailer {
                 Body::Task(news) => {
                     let _ = self.tasks.send((self.session_id.clone(), news));
                 }
-                Body::Before { call, text } if !known => self.before(call, text).await,
+                Body::Before { call, text } if !known => self.before(call, text, time_ms).await,
                 Body::Mark(_) => self.mark(fact, !known).await,
                 _ => {}
             }
@@ -743,6 +743,36 @@ mod tests {
         std::fs::write(&transcript, format!("{a}\n")).unwrap();
         let (_, sent) = run(marks).await;
         assert_eq!(sent.len(), 1);
+    }
+
+    /// A file as it was before a call is of the call's time, whenever its line is read: retention goes by it.
+    #[tokio::test]
+    async fn a_file_before_a_call_is_dated_by_the_calls_line() {
+        let dir = tempfile::tempdir().unwrap();
+        let transcript = dir.path().join("s1.jsonl");
+        let line = serde_json::json!({"type": "user", "uuid": "r", "timestamp": "2026-12-01T00:00:00Z", "toolUseResult": {"originalFile": null},
+            "message": {"content": [{"type": "tool_result", "tool_use_id": "t", "content": "done"}]}});
+        let ((outbox, mut rx), (stop, stopped)) = (Outbox::new(64), watch::channel(None));
+        let ((tell, told), seen) = (mpsc::unbounded_channel(), mpsc::unbounded_channel().0);
+        let before = Body::Before { call: "t".into(), text: "as it was".into() };
+        tell.send(Told { facts: vec![before], read: Read::Later }).unwrap();
+        let state = TailState::new(Arc::new(Claude), now_ms());
+        let poll = Duration::from_millis(20);
+        let task = tokio::spawn(tail("s1".into(), transcript.clone(), outbox, poll, stopped, told, state, seen));
+        tokio::time::sleep(Duration::from_millis(60)).await;
+        std::fs::write(&transcript, format!("{line}\n")).unwrap();
+        tokio::time::sleep(Duration::from_millis(60)).await;
+        stop.send(Some(1)).unwrap();
+        task.await.unwrap();
+        let mut dated = Vec::new();
+        while let Ok(msg) = rx.try_recv() {
+            if let Some(saarthi_proto::node::v2::node_message::Body::Event(a)) = msg.body
+                && a.record.is_some_and(|r| r.kind() == RecordKind::Before)
+            {
+                dated.push(a.event.unwrap().time_ms);
+            }
+        }
+        assert_eq!(dated, [1_796_083_200_000]);
     }
 
     #[tokio::test]

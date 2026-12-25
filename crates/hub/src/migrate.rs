@@ -647,6 +647,26 @@ async fn finish(c: &mut SqliteConnection, report: &mut Report) -> Result<()> {
                            AND e.line_id = o.line_id)",
     )
     .await?;
+    // Retention kept no answer of a session it thinned: one with counts of such, and no answer from before the
+    // last of them. What was dropped is not taken again, up to its end unless it went on since.
+    count(
+        "sessions that retention thinned",
+        "UPDATE main.sessions SET thinned_ms = g.upto FROM (
+           SELECT i.id, max(gone.at, iif(EXISTS (SELECT 1 FROM v1.events e WHERE e.node_id = i.node_id AND e.session_id = i.own
+                                                 AND e.source = 'EVENT_SOURCE_TRANSCRIPT' AND e.time_ms > gone.at),
+                                         0, coalesce(s.ended_ms, 0))) AS upto
+           FROM (SELECT session_id, max(time_ms) AS at FROM (
+                   SELECT session_id, time_ms FROM main.usage_messages WHERE seq = 0
+                   UNION ALL SELECT p.session_id, p.time_ms FROM main.session_prompts p JOIN ids i ON i.id = p.session_id
+                   WHERE NOT EXISTS (SELECT 1 FROM v1.events e WHERE e.node_id = i.node_id AND e.session_id = i.own
+                                     AND e.line_id = p.line_id)) GROUP BY session_id) gone
+           JOIN ids i ON i.id = gone.session_id JOIN main.sessions s ON s.id = i.id
+           WHERE NOT EXISTS (SELECT 1 FROM v1.events e WHERE e.node_id = i.node_id AND e.session_id = i.own
+                             AND e.source = 'EVENT_SOURCE_TRANSCRIPT' AND e.kind = 'assistant' AND e.time_ms <= gone.at)
+             AND s.inherits IS NULL) g
+         WHERE g.id = sessions.id",
+    )
+    .await?;
     // Titles as the old hub had them, though their reports are gone.
     sqlx::query(
         "UPDATE main.sessions SET title = o.title, title_source = o.title_source, git_branch = o.git_branch,
