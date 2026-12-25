@@ -52,8 +52,8 @@ once when a prompt you sent is waiting on it.
 
 ## Starting a session
 
-The *new session* line at the end of the home screen starts Claude Code on a node, headless.
-It shows only when a connected node allows it: the node must run
+The *new session* line over the tabs starts Claude Code on a node, headless.
+It can be used when a connected node allows it: the node must run
 with at least one `--spawn-root` (see [A node](../setup/node.md#starting-sessions-from-the-app)).
 Tap the line, or draw it upwards, and a sheet rises from it: write what the session should do and
 touch *start it*. It starts on the machine and in the folder shown, those of the last one you started. A drag
@@ -317,7 +317,7 @@ from the hub for good: its conversation goes, and its machine cannot send it bac
 Code's own transcript on that machine stays, so `claude --resume` still works there. A
 running session has to be ended first. Tap a row to read the whole conversation.
 
-The field at the top searches every session: what you typed, what Claude replied, and
+*search every session*, over the tabs here and under *more*, searches them all: what you typed, what Claude replied, and
 session titles and folders (not tool output). Every word must match; the last may be the
 start of one, so results come as you type. Sessions come best match first, a match in a
 title counting most and older sessions lower, each with the words around its match. Tap

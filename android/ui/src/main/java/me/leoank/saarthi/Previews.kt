@@ -83,7 +83,7 @@ fun SealsPreview() = Themes {
 @Preview
 @Composable
 fun FramePreview() = SaarthiTheme(Palettes.Dusk, true) {
-    Box(Modifier.width(412.dp).height(200.dp)) { Frame(lit = 2, place = Whereabouts().apply { at = { 0.8f } }) {} }
+    Box(Modifier.width(412.dp).height(200.dp)) { Frame(lit = { 2f }, place = Whereabouts().apply { at = { 0.8f } }) {} }
 }
 
 @Preview
@@ -97,8 +97,8 @@ fun RowsPreview() = Themes {
 @Preview
 @Composable
 fun NewSessionPreview() = On {
-    NewSessionLine("heron", 0f)
-    Box(Modifier.height(24.dp).fillMaxWidth())
+    val deeds = listOf(Pane.NewSession, Pane.NewProject, Pane.NewShell, Pane.Search).map { Deed(it.name, it, "", note = { On("heron") }) {} }
+    for (tab in deeds.indices) Box(Modifier.height(96.dp)) { Area(deeds, tab, Passing(tab)) {} }
 }
 
 @Preview

@@ -4,15 +4,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -21,17 +22,12 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
-import uniffi.saarthi_core.HistoryItem
 import uniffi.saarthi_core.SearchHit
 import uniffi.saarthi_core.SessionInfo
 import uniffi.saarthi_core.SessionsFilter
@@ -40,22 +36,19 @@ import uniffi.saarthi_core.historyDays
 import uniffi.saarthi_core.sessionWorking
 import java.time.Instant
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
 /** Past and live sessions by the project they belong to (docs/design, *History*), under the filter
- *  Home shares, or what a search found in them. A project's sessions come from the hub as it is
+ *  Home shares. A project's sessions come from the hub as it is
  *  opened, newest first; those that belong to none stand first and can be given one, several at a
  *  time. A row opens the session; an ended one can be resumed there (ADR-0036), and is deleted
  *  with a long press. [here] is the session that stands beside the list, unfolded. */
 @Composable
-fun HistoryScreen(model: AgentsModel, snackbar: SnackbarHostState, back: () -> Unit, here: SessionInfo? = null, openSession: (SessionInfo, String?) -> Unit) {
+fun HistoryScreen(model: AgentsModel, snackbar: SnackbarHostState, back: () -> Unit, here: SessionInfo? = null, openSession: (SessionInfo) -> Unit) {
     val conn = model.conn
     val projects = model.projects
     val p = paint
     // The hub filters by launcher and labels; `you` comes with the first node list.
     val hubSide = Triple(model.filter.nodeId, model.launchedBy(), model.filter.labels)
-    var query by rememberSaveable { mutableStateOf("") }
-    var field by remember { mutableStateOf(TextFieldValue(query, TextRange(query.length))) }
     var deleting by remember { mutableStateOf<SessionInfo?>(null) }
     var filtering by remember { mutableStateOf(false) }
     // What was opened, by the project's name, empty for those without one.
@@ -65,11 +58,6 @@ fun HistoryScreen(model: AgentsModel, snackbar: SnackbarHostState, back: () -> U
     var choosing by remember { mutableStateOf(false) }
     var asking by remember { mutableStateOf(false) }
     LaunchedEffect(conn.link) { if (conn.link == Link.Connected) projects.load() }
-    // Searched a moment after typing stops, under the filter (ADR-0063).
-    LaunchedEffect(query, hubSide) {
-        delay(250)
-        model.search(query.trim(), model.filter.nodeId)
-    }
     fun toggle(name: String) { if (open.remove(name) == null) open[name] = ProjectPast(model, name).also { it.load() } else if (name.isEmpty()) { choosing = false; chosen.clear() } }
     val live = conn.sessions.groupingBy(projects::of).eachCount()
     // Those one works on now first, then the largest.
@@ -88,7 +76,7 @@ fun HistoryScreen(model: AgentsModel, snackbar: SnackbarHostState, back: () -> U
                 else -> if (sessionWorking(s)) Sign.Works else Sign.Ready
             },
             hold = if (s.endedMs != null) ({ deleting = s }) else null,
-        ) { if (!picks) openSession(s, null) else if (!chosen.remove(key)) chosen.add(key) }
+        ) { if (!picks) openSession(s) else if (!chosen.remove(key)) chosen.add(key) }
     }
 
     fun LazyListScope.project(name: String, title: String, count: Int?) {
@@ -131,11 +119,6 @@ fun HistoryScreen(model: AgentsModel, snackbar: SnackbarHostState, back: () -> U
 
     Column(Modifier.fillMaxSize()) {
         PageHead("history", Pane.History, back)
-        Lines(foot = 8.dp) {
-            Line(Modifier.step(20.dp), sign = { GlyphSign("find", p.text) }, end = if (query.isEmpty()) null else ({
-                GlyphButton("close", "Clear the search", p.textSoft, after = Guide.Bearing, modifier = Modifier.beside()) { query = ""; field = TextFieldValue("") }
-            })) { Writing(field, { field = it.copy(text = it.text.replace("\n", "")); query = field.text }, "search every session", lines = 1) }
-        }
         Box {
             val filtered = model.filter.count(withRepo = false) > 0
             Lines(Modifier.press("Choose what is shown") { filtering = true }, foot = 13.dp) {
@@ -147,17 +130,6 @@ fun HistoryScreen(model: AgentsModel, snackbar: SnackbarHostState, back: () -> U
         }
         Box(Modifier.weight(1f)) {
             LazyColumn(contentPadding = PaddingValues(bottom = 24.dp), modifier = Modifier.fillMaxSize()) {
-                if (query.isNotBlank()) {
-                    val done = !model.searching && model.searched == query.trim()
-                    item(key = "found") {
-                        val n = model.searchHits.size
-                        Lines(foot = 9.dp, hang = true) { Line(Modifier.step(24.dp)) { Words(if (!done) "searching" else if (n == 0) "nobody said it" else if (n == 1) "1 session says it" else "$n sessions say it", color = p.textDim) } }
-                    }
-                    items(model.searchHits, key = { "s" + it.session.nodeId + it.session.id }) { hit ->
-                        CompositionLocalProvider(LocalFind provides query.trim()) { FoundRow(hit, conn.node(hit.session.nodeId)?.name ?: "a gone machine") { openSession(hit.session, query.trim()) } }
-                    }
-                    return@LazyColumn
-                }
                 if (projects.without != 0) project("", "without a project", projects.without)
                 for (n in names) project(n, n, projects.known[n])
                 if (names.isEmpty()) item(key = "none") {
@@ -202,6 +174,52 @@ private fun PastRow(s: SessionInfo, title: String, machine: String, cost: Double
     Lines(Modifier.press("Open it", onHold = hold, onClick = open), foot = 11.dp, hang = true) {
         Line(Modifier.step(21.dp), sign = sign?.let { { SignMark(it) } }, end = { Words(ran, color = p.textDim) }) { Words(title, strong = true, lines = if (LocalNarrow.current) 2 else 1) }
         Line(Modifier.step(24.dp), end = if (cost > 0.0) ({ Words(dollars(cost), color = p.textDim) }) else null) { Place(machine, s.where()) }
+    }
+}
+
+/** The search of every session (ADR-0063), in the sheet that rises from the area over the tabs: a line to
+ *  write on and under it what it finds, a moment after typing stops, under the filter. What was asked
+ *  stays while the app runs. */
+@Composable
+fun search(model: AgentsModel, openSession: (SessionInfo, String) -> Unit): Deed {
+    val conn = model.conn
+    var field by remember { mutableStateOf(TextFieldValue("")) }
+    val query = field.text.trim()
+    LaunchedEffect(query, model.filter.nodeId, model.launchedBy(), model.filter.labels) {
+        delay(250)
+        model.search(query, model.filter.nodeId)
+    }
+    return Deed("search", Pane.Search, "Search every session", deep = 1, note = { if (query.isNotEmpty() && !LocalNarrow.current) Words(query, Modifier.widthIn(max = 96.dp), color = paint.textDim) }) { r ->
+        val p = paint
+        Lines(foot = 13.dp) {
+            Line(Modifier.step(29.dp), sign = { GlyphSign("find", p.text) }, end = if (field.text.isEmpty()) null else ({
+                GlyphButton("close", "Clear the search", p.textSoft, after = Guide.Bearing, modifier = Modifier.beside()) { field = TextFieldValue("") }
+            })) { Writing(field, { field = it.copy(text = it.text.replace("\n", "")) }, "what was said?", Modifier.focusRequester(r.focus), lines = 1) }
+        }
+        Hairline()
+        LazyColumn(contentPadding = PaddingValues(bottom = 16.dp), modifier = Modifier.fillMaxWidth().fillMaxHeight()) {
+            val filtered = model.filter.count(withRepo = false) > 0
+            if (filtered) item(key = "of") {
+                Lines(foot = 0.dp, hang = true) { Line(Modifier.step(28.dp), end = { Quiet("in all") { model.changeFilter(SessionsFilter()) } }) { Words("only of " + filterSummary(model, withRepo = false).joinToString(", "), color = p.textSoft) } }
+            }
+            item(key = "found") {
+                val n = model.searchHits.size
+                Lines(foot = 9.dp, hang = true) {
+                    Line(Modifier.step(28.dp)) {
+                        Words(when {
+                            query.isEmpty() -> "What you typed, what Claude said, titles and folders. Every word has to be there."
+                            model.searching || model.searched != query -> "searching"
+                            n == 0 -> "nobody said it"
+                            n == 1 -> "1 session says it"
+                            else -> "$n sessions say it"
+                        }, color = p.textDim, lines = 3)
+                    }
+                }
+            }
+            if (query.isNotEmpty()) items(model.searchHits, key = { "s" + it.session.nodeId + it.session.id }) { hit ->
+                CompositionLocalProvider(LocalFind provides query) { FoundRow(hit, conn.node(hit.session.nodeId)?.name ?: "a gone machine") { r.close(); openSession(hit.session, query) } }
+            }
+        }
     }
 }
 

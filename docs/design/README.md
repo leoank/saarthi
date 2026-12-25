@@ -313,8 +313,8 @@ more.
 **Rendering.** Flat shapes. An outline is a lighter cousin of its fill and never black. Tone is made
 of dots and fine lines, which a terminal can do too; there are no gradients and no shadows.
 
-**Motion.** Only the wheel turns, only while an agent works, and not at all when the system asks for
-less motion. Nothing else has been designed.
+**Motion.** The wheel turns, only while an agent works, and not at all when the system asks for less motion.
+The words over the tabs and the garland's light pass from tab to tab. Nothing else has been designed.
 
 ## The phone
 
@@ -330,7 +330,7 @@ the distances to its own top and bottom, and the middle gives.
 | 28 | the system's clock | edge at 916 − 36 = 880 | lower border |
 | edge at 40 | upper border; it runs from x 16 to 396 | 852 | tabs, or the controls under the prompt |
 | 80 | wheel, सारथी, window; or back, title, seal | rule at 824 | over the tabs or the controls |
-| 100 | a session's second line | 768 to 824 | the new-session line |
+| 100 | a session's second line | 768 to 824 | the area over the tabs |
 | 120 | what the list shows | 792 | the prompt's own line |
 | 144 | the first line of a conversation | 752 | the prompt's headline |
 
@@ -347,14 +347,22 @@ the distances to its own top and bottom, and the middle gives.
 
 Five sessions that wait are five plain rows. They must look calm.
 
-**The new-session line** stands over the tabs, 64 high across the whole width, under **the sheet's own
+**The area over the tabs** is on every tab and carries what the tab is for: a new session, a new project,
+a new shell, the search of every session. In a place deeper in a tab it carries that place's: a shell on
+*this* machine, a project in *this* notebook, the search in history. In a session and in a shell it is not
+there; they have a line of their own at the foot. It is 64 high across the whole width, under **a sheet's own
 border** and its strip of shade. Closed, that border has 40% of its strength, so that it and the page's
-own under the tabs do not weigh the same; it comes to full as the sheet opens. In it: an arrow that points up, नव सत्र, *new session*, and at the right the
-machine it would start on. It is the closed edge of a sheet: a tap or a drag upwards brings the rest
-up from it, the edge under the finger, with machine, folder, account and the prompt, what it may do
-and what thinks; a drag down, a tap beside it or back closes it and keeps what was written. It is a line and
-not a button because beginning a session is saying something, and it is no tab because it is no
-place.
+own under the tabs do not weigh the same; it comes to full as the sheet opens. In it: an arrow that points up,
+the word in both languages, and at the right where it would be done. It is the closed edge of a sheet: a tap
+or a drag upwards brings the rest up from it, the edge under the finger; a drag down, a tap beside it or back
+closes it and keeps what was written. It is a line and not a button because beginning a session is saying
+something, and it is no tab because it is no place. Where the act cannot be done the words are dim and say why.
+
+**From tab to tab one thing changes.** The area's border, ground and arrow stay. The words in it go 24 the way
+of the tabs and are gone before the others come, so that two are never read over each other, and the
+garland's light passes along the border from leaf to leaf, which stay where they are. One clock drives
+both, 260 ms, and turns round from where it is when another tab is touched meanwhile. The page itself is
+there at once. With the system's animations off all of it is.
 
 **Tabs**: agents, yajna, machines, more. Words, no icons. Under the chosen one the border comes up in a
 **garland**: the crimson leaf at 15 and three leaves at each side of it at 12.4, 11.2 and 10, from
@@ -516,6 +524,9 @@ new session.
 | permission mode | अनुमति | anumati | permission | **the owner** |
 | overview | विवरण | vivaraṇ | the account of it | **the owner** |
 | new session | नव सत्र | nav satra | new session | **the owner** |
+| new project | नव परियोजना | nav pariyojanā | new project | proposed |
+| new shell | नव टर्मिनल | nav ṭarminal | new terminal | proposed |
+| search | खोज | khoj | a search, a seeking | proposed |
 | your prompt | निर्देश | nirdeś | an instruction | **the owner** |
 | needs you | आज्ञा | ājñā | your word is awaited | seen, not objected to |
 | Claude asks | प्रश्न | praśna | a question | seen, not objected to |

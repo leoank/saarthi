@@ -65,6 +65,43 @@ class NewSessionChoice(val model: AgentsModel, nodeId: String, cwd: String, prom
     }
 }
 
+/** A new session, begun from the area over the tabs: where the last one was started from here, or on the
+ *  first machine that takes one. */
+@Composable
+fun newSession(model: AgentsModel, spawned: (nodeId: String, sessionId: String) -> Unit): Deed {
+    val conn = model.conn
+    // A node embedded in an app is the app's, and not offered (phase PHS-20261126-f3e51h item 16).
+    val spawnable = conn.nodes.filter { it.app.isEmpty() && it.connected && it.spawnRoots.isNotEmpty() }
+    if (spawnable.isEmpty()) return Deed("session", Pane.NewSession, "", enabled = false, note = { Words("no machine", color = paint.textDim) }) {}
+    val c = remember {
+        val last = conn.prefs.getString("last_node", null)
+        val node = spawnable.firstOrNull { it.id == last } ?: spawnable.first()
+        val folder = conn.prefs.getString("last_folder", null)?.takeIf { f -> node.id == last && node.spawnRoots.any { f.startsWith(it) } }
+        NewSessionChoice(model, node.id, folder ?: model.spawnDirs(node).first(), model.draft("", ""))
+    }
+    // The prompt is this person's draft, on the hub too (item 7).
+    LaunchedEffect(c.prompt.text) { model.setDraft("", "", c.prompt.text) }
+    val remote = conn.drafts["/"]
+    LaunchedEffect(remote) {
+        if (remote != null && model.draftReplaces("", "", remote.text, c.prompt.text)) c.prompt = TextFieldValue(remote.text, TextRange(remote.text.length))
+    }
+    return Deed("session", Pane.NewSession, "Begin a session", note = { On(spawnable.firstOrNull { it.id == c.nodeId }?.name.orEmpty()) }) { r ->
+        LaunchedEffect(Unit) { model.loadDraft("", "") }
+        NewSessionForm(c, spawnable, r.focus) {
+            conn.prefs.edit().putString("last_node", c.nodeId).putString("last_folder", c.cwd).apply()
+            val node = c.nodeId
+            val project = c.projectOr(null)
+            conn.spawn(node, c.cwd, c.prompt.text, c.llm, c.create, c.mode, c.profile, c.token) { id ->
+                c.belongs(id, project, node)
+                spawned(node, id)
+            }
+            // Started: the draft is used up (item 7).
+            c.started()
+            r.close()
+        }
+    }
+}
+
 private enum class Choosing { Machine, Folder, Project, Account, Profile, Mode, Model }
 
 /** What a new session is begun with (docs/design, *A new session*): the machine, folder and account,
@@ -138,16 +175,6 @@ fun ColumnScope.NewSessionForm(c: NewSessionChoice, nodes: List<NodeInfo>, focus
 /** A fork goes to its own directory on its own node, else to one of the same name under the other's first root. */
 internal fun folderOf(s: SessionInfo, to: NodeInfo): String? =
     if (s.nodeId == to.id) s.cwd else to.spawnRoots.firstOrNull()?.trimEnd('/')?.let { "$it/${s.cwd.trimEnd('/').substringAfterLast('/')}" }
-
-/** One of several, by value, name and what it means. */
-@Composable
-private fun ChoiceSheet(pane: Pane, english: String, options: List<Triple<String, String, String>>, now: String, dismiss: () -> Unit, pick: (String) -> Unit) = Sheet(dismiss) {
-    Column(Modifier.verticalScroll(rememberScrollState())) {
-        Headline(pane, Modifier.padding(top = 34.dp, bottom = 10.dp), english = english)
-        for ((value, name, note) in options) OneOf(name, note, value == now) { dismiss(); pick(value) }
-        Spacer(Modifier.height(16.dp))
-    }
-}
 
 /** Where on the machine: a folder it knows, or one written here, made if it is missing. */
 @Composable

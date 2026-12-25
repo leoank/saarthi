@@ -1,17 +1,10 @@
 package me.leoank.saarthi
 
-import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -28,7 +21,6 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
@@ -42,21 +34,16 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.semantics.Role
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -71,11 +58,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
-import kotlinx.coroutines.launch
 
 /** Whether the system has enlarged the text so far that a line no longer holds what it was drawn
  *  for: then a title may wrap, and what stands beside it may go under it. */
@@ -201,6 +186,16 @@ fun PageHead(name: String, pane: Pane? = null, back: () -> Unit, end: (@Composab
     Box(Modifier.size(64.dp, 50.dp).press("Back", onClick = back).semantics { contentDescription = "Back" })
 }
 
+/** One of several, by value, name and what it means. */
+@Composable
+fun ChoiceSheet(pane: Pane, english: String, options: List<Triple<String, String, String>>, now: String, dismiss: () -> Unit, pick: (String) -> Unit) = Sheet(dismiss) {
+    Column(Modifier.verticalScroll(rememberScrollState())) {
+        Headline(pane, Modifier.padding(top = 34.dp, bottom = 10.dp), english = english)
+        for ((value, name, note) in options) OneOf(name, note, value == now) { dismiss(); pick(value) }
+        Spacer(Modifier.height(16.dp))
+    }
+}
+
 /** What was said of something just done, on `surface` over the foot of the page. */
 @Composable
 fun Notices(state: SnackbarHostState, modifier: Modifier = Modifier) = SnackbarHost(state, modifier) { data ->
@@ -258,104 +253,6 @@ fun Writing(
                 }
             },
         )
-    }
-}
-
-/** The sheet that lies closed at the foot of a page and is drawn up from there (docs/design, *The
- *  new-session line*): closed, its border shows with its [line] under it. A tap on it or a
- *  drag upwards brings the rest, the edge under the finger; a drag down, a tap beside it or back lets
- *  it down again. [line] and [body] are told how far it is open, 0 to 1; [body] is there only while
- *  some of it shows. [opened] is called once it stands open by a tap. */
-@Composable
-fun BoxScope.Rising(open: Boolean, onOpen: (Boolean) -> Unit, label: String, opened: () -> Unit = {}, line: @Composable (Float) -> Unit, body: @Composable ColumnScope.() -> Unit) {
-    val p = paint
-    val s = shapes()
-    val scope = rememberCoroutineScope()
-    val one = LocalDensity.current.density
-    val closed = with(LocalDensity.current) { (RISING * grown).roundToPx() }
-    var high by remember { mutableIntStateOf(0) }
-    // How many pixels more than the line show.
-    val up = remember { Animatable(0f) }
-    var dragged by remember { mutableStateOf(false) }
-    val most = (high - closed).coerceAtLeast(0).toFloat()
-    val far = if (most == 0f) 0f else (up.value / most).coerceIn(0f, 1f)
-    // It follows its own height too: a longer prompt, the keyboard.
-    LaunchedEffect(open, most, dragged) {
-        if (dragged || open && most == 0f) return@LaunchedEffect
-        up.animateTo(if (open) most else 0f, tween(220))
-    }
-    BackHandler(enabled = open) { onOpen(false) }
-    val shows = open || dragged || up.value > 0f
-    if (shows) Box(
-        Modifier.matchParentSize().drawBehind { drawRect(p.ground.copy(alpha = 0.72f * far)) }
-            .then(if (open) Modifier.clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = "Close it") { onOpen(false) } else Modifier),
-    )
-    // What is not up yet is under the page's foot, not over it.
-    Box(Modifier.matchParentSize().clipToBounds()) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .layout { m, c ->
-                    val sheet = m.measure(c.copy(minHeight = 0, maxHeight = (c.maxHeight - 32.dp.roundToPx()).coerceAtLeast(closed)))
-                    if (shows) high = sheet.height
-                    layout(c.maxWidth, c.maxHeight) { sheet.place(0, c.maxHeight - closed - up.value.coerceAtMost((sheet.height - closed).coerceAtLeast(0).toFloat()).roundToInt()) }
-                }
-                .drawWithCache {
-                    val n = leaves(size.width.toDp())
-                    // Closed it lies close over the page's own border, and is the quieter of the two.
-                    val k = 0.4f + 0.6f * far
-                    val q = p.copy(leaves = p.leaves.map { lerp(p.ground, it, k) }, corner = lerp(p.ground, p.corner, k), ruleStrong = lerp(p.ground, p.ruleStrong, k))
-                    onDrawBehind {
-                        drawRect(p.shade)
-                        drawRect(p.ground, Offset(0f, RIM.toPx()), size)
-                        border(s, q, RIM.toPx(), n, null, down = true)
-                    }
-                }
-                .draggable(
-                    rememberDraggableState { d -> scope.launch { up.snapTo((up.value - d).coerceIn(0f, if (most > 0f) most else Float.MAX_VALUE)) } },
-                    Orientation.Vertical,
-                    onDragStarted = { dragged = true },
-                    onDragStopped = { speed ->
-                        val fast = 900 * one
-                        onOpen(if (speed < -fast) true else if (speed > fast) false else up.value > most * if (open) 0.7f else 0.3f)
-                        dragged = false
-                    },
-                ),
-        ) {
-            Column {
-                Box(Modifier.height(RISING * grown).fillMaxWidth().press(if (open) "Close it" else label) { if (open) onOpen(false) else { onOpen(true); opened() } }) { line(far) }
-                if (shows) Column(content = body)
-            }
-        }
-    }
-}
-
-/** How much of a [Rising] sheet shows while it is closed, and how far down its border lies. */
-val RISING = 64.dp
-private val RIM = 14.dp
-
-/** The line a new session's sheet hangs from, and all of it that shows while it is closed: the arrow
- *  that says which way it goes, its name, and the [machine] it would start on, which steps aside as
- *  the sheet opens ([far]) and says it in full. */
-@Composable
-fun NewSessionLine(machine: String, far: Float) {
-    val p = paint
-    val large = enlarged
-    Lines {
-        Line(Modifier.step(47.dp), sign = { Glyph("down", p.text, Modifier.rotate(180f * (1 - far))) }, end = if (far == 1f) null else ({
-            Row(Modifier.alpha(1 - far)) {
-                Seal(machine, 18.dp, Modifier.beside().alignByBaseline())
-                if (!large) Words(machine, Modifier.padding(start = 7.dp).widthIn(max = 110.dp).alignByBaseline(), color = p.textDim)
-            }
-        })) {
-            Row {
-                if (LocalHindi.current) {
-                    HindiInLine(Pane.NewSession.hindi, p.text, Modifier.padding(start = Guide.Bearing).alignByBaseline())
-                    Spacer(Modifier.width(11.dp))
-                }
-                Words("new session", Modifier.alignByBaseline(), strong = true)
-            }
-        }
     }
 }
 

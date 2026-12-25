@@ -1,12 +1,10 @@
 package me.leoank.saarthi
 
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -23,10 +21,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import uniffi.saarthi_core.NodeInfo
@@ -36,25 +30,21 @@ import uniffi.saarthi_core.SessionsFilter
 import uniffi.saarthi_core.sessionWorking
 
 /** Everything waiting on the person first, then what works, then what is ready (docs/design,
- *  *Agents*): one page that moves between the borders, and under it the line a new session is
- *  begun on. */
+ *  *Agents*): one page that moves between the borders. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     model: AgentsModel,
     snackbar: SnackbarHostState,
     openSession: (SessionInfo) -> Unit,
-    spawned: (nodeId: String, sessionId: String) -> Unit,
     openHistory: () -> Unit,
     openSettings: () -> Unit,
     openAccounts: () -> Unit,
 ) {
     val conn = model.conn
-    var beginning by rememberSaveable { mutableStateOf(false) }
     // A node embedded in an app is the app's (phase PHS-20261126-f3e51h item 16): kept apart
-    // from the person's machines, counted on its own and not offered for a new session.
+    // from the person's machines and counted on its own.
     val machines = conn.nodes.filter { it.app.isEmpty() }
-    val spawnable = machines.filter { it.connected && it.spawnRoots.isNotEmpty() }
     var refreshing by remember { mutableStateOf(false) }
     if (refreshing) {
         LaunchedEffect(Unit) {
@@ -63,8 +53,8 @@ fun HomeScreen(
             refreshing = false
         }
     }
-    Box(Modifier.fillMaxSize().imePadding()) {
-        PullToRefreshBox(isRefreshing = refreshing, onRefresh = { refreshing = true }, modifier = Modifier.fillMaxSize().padding(bottom = if (spawnable.isEmpty()) 0.dp else RISING * grown)) {
+    Box(Modifier.fillMaxSize()) {
+        PullToRefreshBox(isRefreshing = refreshing, onRefresh = { refreshing = true }, modifier = Modifier.fillMaxSize()) {
             // One list across machines, by what each session needs (phase PHS-20261117-f22kxe
             // item 4).
             val live = conn.sessions.filter { model.inScope(it.nodeId, it) }
@@ -103,12 +93,11 @@ fun HomeScreen(
                 if (live.isEmpty() && waiting.isEmpty()) item(key = "quiet") { if (conn.link == Link.Connected) Nobody(model) else Away(model) }
                 item(key = "earlier") {
                     Hairline(Modifier.padding(top = 19.dp))
-                    Act("earlier sessions", "search", icon = "find", onClick = openHistory)
+                    Act("earlier sessions", "by project", icon = "find", onClick = openHistory)
                 }
             }
             Notices(snackbar, Modifier.align(Alignment.BottomCenter))
         }
-        if (spawnable.isNotEmpty()) NewSession(model, spawnable, beginning, { beginning = it }, spawned)
     }
 }
 
@@ -204,49 +193,3 @@ private fun askLine(p: PendingInfo): String =
 /** The opening of the last reply, without its Markdown. */
 private fun lastLine(s: SessionInfo): String = plainText(s.lastReply).replace(Regex("(^| )[#>]+ "), " ").trim().ifEmpty { "no reply yet" }
 
-/** A new session, begun where the list ends: its line, and the sheet that rises from it with where
- *  the last session was started from here, or the first machine that takes one. */
-@Composable
-private fun BoxScope.NewSession(model: AgentsModel, spawnable: List<NodeInfo>, open: Boolean, onOpen: (Boolean) -> Unit, spawned: (nodeId: String, sessionId: String) -> Unit) {
-    val conn = model.conn
-    val c = remember {
-        val last = conn.prefs.getString("last_node", null)
-        val node = spawnable.firstOrNull { it.id == last } ?: spawnable.first()
-        val folder = conn.prefs.getString("last_folder", null)?.takeIf { f -> node.id == last && node.spawnRoots.any { f.startsWith(it) } }
-        NewSessionChoice(model, node.id, folder ?: model.spawnDirs(node).first(), model.draft("", ""))
-    }
-    // The prompt is this person's draft, on the hub too (item 7).
-    LaunchedEffect(open) { if (open) model.loadDraft("", "") }
-    LaunchedEffect(c.prompt.text) { model.setDraft("", "", c.prompt.text) }
-    val remote = conn.drafts["/"]
-    LaunchedEffect(remote) {
-        if (remote != null && model.draftReplaces("", "", remote.text, c.prompt.text)) c.prompt = TextFieldValue(remote.text, TextRange(remote.text.length))
-    }
-    val focus = remember { FocusRequester() }
-    val away = LocalFocusManager.current
-    // A tap is for writing; a drag may be for a look only.
-    var write by remember { mutableStateOf(false) }
-    LaunchedEffect(open) {
-        if (!open) away.clearFocus()
-        else if (write) {
-            delay(240)
-            runCatching { focus.requestFocus() }
-        }
-        write = false
-    }
-    Rising(open, onOpen, "Begin a session", opened = { write = true }, line = { far -> NewSessionLine(spawnable.firstOrNull { it.id == c.nodeId }?.name.orEmpty(), far) }) {
-        NewSessionForm(c, spawnable, focus) {
-            conn.prefs.edit().putString("last_node", c.nodeId).putString("last_folder", c.cwd).apply()
-            val node = c.nodeId
-            val cwd = c.cwd
-            val project = c.projectOr(null)
-            conn.spawn(node, cwd, c.prompt.text, c.llm, c.create, c.mode, c.profile, c.token) { id ->
-                c.belongs(id, project, node)
-                spawned(node, id)
-            }
-            // Started: the draft is used up (item 7).
-            c.started()
-            onOpen(false)
-        }
-    }
-}

@@ -125,6 +125,7 @@ private fun Screen.key(): String = when (this) {
 /** A pane (ADR-0076): the workspace it holds and that workspace's screens in it. */
 private class Slot(w: Workspace) {
     var w by mutableStateOf(w)
+    val passing = Passing(w.ordinal)
     val screens = androidx.compose.runtime.mutableStateMapOf<Workspace, Screen>()
 }
 
@@ -254,6 +255,10 @@ fun App(
         onPauseOrDispose { }
     }
 
+    // The clock of the tabs, one to a pane.
+    fun front(i: Int) = if (settings) Workspace.More else slots[i].w
+    for (i in slots.indices) LaunchedEffect(front(i)) { slots[i].passing.go(front(i).ordinal) }
+
     // A cold start shows the boot log until the hub answers; with no hub set up, or when
     // the person leaves a failed start for Settings, the app goes on to Settings.
     var booted by remember { mutableStateOf(false) }
@@ -357,12 +362,35 @@ fun App(
         }
     }
 
+    // What the area over the tabs begins, by the place under it. A touch on it focuses its pane first,
+    // so that what it opens is this pane's.
+    val session = newSession(agents) { node, id -> spawned = node to id }
+    val project = remember { NewProject(model.yajna) { node, id -> spawnedFrom = Screen.Yajna; spawned = node to id } }
+    val shell = remember { NewShell(model.machines) { screen = Screen.Terminal(it.id, screenOf(Workspace.Machines)) } }
+    val find = search(agents) { s, words -> agents.open(s); screen = Screen.Session(s.nodeId, s.id, screen, words) }
+    fun deed(w: Workspace, s: Screen): Deed? = when (s) {
+        // They have a line of their own at the foot.
+        is Screen.Session, is Screen.Changes, is Screen.Terminal -> null
+        is Screen.Notebook -> project.deed(s.nodeId to s.url)
+        is Screen.Health -> shell.deed(s.nodeId)
+        Screen.History -> find
+        else -> when (w) {
+            Workspace.Agents -> session
+            Workspace.Yajna -> project.deed()
+            Workspace.Machines -> shell.deed()
+            Workspace.More -> find
+        }
+    }
+    @Composable
+    fun Over(i: Int, content: @Composable () -> Unit) =
+        Page { Area(Workspace.entries.map { deed(it, if (settings) Screen.More else screenOf(it, i)) }, front(i).ordinal, slots[i].passing, content) }
+
     /** Pane [i]'s screen, its workspace's own back stack moving as it is used. */
     @Composable
     fun Pane(i: Int) {
         val w = slots[i].w
         fun set(x: Screen) { slots[i].screens[w] = x }
-        Page {
+        Over(i) {
             when (val s = screenOf(w, i)) {
                 Screen.Home -> HomeScreen(
                     agents, snackbar,
@@ -370,7 +398,6 @@ fun App(
                         agents.open(it)
                         set(Screen.Session(it.nodeId, it.id))
                     },
-                    spawned = { node, id -> spawned = node to id },
                     openHistory = { set(Screen.History) },
                     openSettings = { openSettings(null) },
                     openAccounts = { set(Screen.Tokens) },
@@ -384,8 +411,8 @@ fun App(
                 )
                 Screen.Yajna -> NotebooksScreen(
                     model.yajna, snackbar,
+                    openAccounts = { set(Screen.Tokens) },
                     open = { set(Screen.Notebook(it.nodeId, it.namespace, it.url)) },
-                    spawned = { node, id -> spawnedFrom = Screen.Yajna; spawned = node to id },
                 )
                 is Screen.Notebook -> NotebookScreen(
                     model.yajna, snackbar, s.nodeId, s.namespace, s.url,
@@ -394,9 +421,9 @@ fun App(
                 Screen.History -> HistoryScreen(
                     agents, snackbar,
                     back = { set(root(w)) },
-                    openSession = { it, find ->
+                    openSession = {
                         agents.open(it)
-                        set(Screen.Session(it.nodeId, it.id, Screen.History, find))
+                        set(Screen.Session(it.nodeId, it.id, Screen.History))
                     },
                 )
                 is Screen.Session -> if (agents.opened(s.nodeId, s.sessionId) == null) {
@@ -448,15 +475,15 @@ fun App(
     val seals = remember { Seals(conn.prefs) }
     val names = conn.nodes.map { it.name }
     CompositionLocalProvider(LocalSeals provides remember(names) { seals.of(names) }, LocalFoot provides androidx.compose.ui.Modifier.barGestures({ switcher = true }, ::step)) {
-        Frame(if (inSession) null else (if (settings) Workspace.More else tab).ordinal, foot = if (inSession) null else foot) {
-            if (settings) SettingsScreen(
+        Frame(if (inSession) null else ({ slots[focus].passing.at }), foot = if (inSession) null else foot) {
+            if (settings) Over(focus) { SettingsScreen(
                 model, snackbar,
                 back = if (noHub) null else ({ settings = false }),
                 tryDemo = { conn.startDemo(); tab = Workspace.Agents; screen = Screen.Home; settings = false },
                 start = settingsFrom,
                 openAccounts = { settings = false; tab = Workspace.Agents; screen = Screen.Tokens },
                 openStats = { settings = false; tab = Workspace.Agents; screen = Screen.Stats },
-            ) else if (wide && !split) androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.fillMaxSize()) {
+            ) } else if (wide && !split) androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.fillMaxSize()) {
                 val session = screen is Screen.Session
                 PaneHeader(
                     slots[focus].w, focused = true, swap = null,

@@ -22,9 +22,10 @@ that is 90% full, a battery under 20%) or the account its sessions start under, 
 awake and how many shells it keeps; for one that is off, when it was last seen. Tap it for its page:
 its [load](health.md), its sessions, its shells and what it runs with, the account and keep-awake,
 each changed by a tap. A shell shows what it last set as its title, how many phones are on it or *open
-here* when this phone has it, and when it started; under them is *new shell*.
-Tapping a shell opens it with its screen as it is; *new shell* starts one at the size of the
-screen. Turning
+here* when this phone has it, and when it started.
+Tapping a shell opens it with its screen as it is. *new shell*, the line over the tabs in *machines*
+and on a machine's page, rises to a sheet with the machine to choose, the shells that run there
+already and *open it*, which starts one at the size of the screen. Turning
 the phone or opening the keyboard resizes it, and full-screen programs such as `top` or an
 editor redraw to fit.
 

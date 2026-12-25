@@ -205,7 +205,6 @@ fun HealthScreen(
                     ).joinToString(", ")
                     ShellLine(info.title.ifEmpty { "shell ${info.id.take(6)}" }, note, "End this shell", { ending = info }) { openShell(model.attach(node, info)) }
                 }
-                if (node.terminal) item(key = "new") { Act("new shell", icon = "plus") { openShell(model.newShell(node)) } }
             }
             if (up) {
                 item(key = "runs") {
