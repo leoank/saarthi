@@ -46,6 +46,27 @@ $ saarthi-hub --listen 100.101.102.103:7700 --db /var/lib/saarthi-hub/hub.db \
 | `--no-notify <kind>` | Turn one kind of notification off: `permission`, `question`, `turn`, `ended`, `usage` or `token` (a Claude token about to expire). Repeat for several. |
 | `--retain-days <n>` | Once an hour, drop the conversations of sessions that ended more than *n* days ago, keeping each one's title, first prompt and totals so History still lists it (ADR-0065). Without it, the hub keeps everything. The NixOS module's `retainDays`. |
 
+## Reading the record again
+
+A release that reads Claude Code's lines better says so in its notes. What the hub has already stored is
+then as the earlier one read it, until you have it read again, with the hub stopped, as the user it runs
+as:
+
+```console
+# systemctl stop saarthi-hub
+$ saarthi-hub reindex hub.db              # one session alone: --session s_…
+12 sessions read again, 340 events say something else now
+```
+
+It works from the lines the hub keeps, so what `--retain-days` dropped stays as it was, and so do the
+statistics of it. It can be stopped and run again. The app and `saarthi tui` load a session that changed
+anew when you next open it; nothing is to be done on the machines.
+
+What the hub could not store at all it sets aside, and says so in its log and in the conversation:
+`saarthi-hub set-aside hub.db` lists it.
+
+## The connection
+
 The hub speaks plain gRPC with no TLS. Tailscale encrypts the traffic between machines;
 do not expose the port to the internet.
 
