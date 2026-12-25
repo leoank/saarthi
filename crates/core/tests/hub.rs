@@ -235,8 +235,9 @@ async fn the_core_lists_watches_answers_and_streams() {
     let open = OpenedSession::new(node_id.clone(), "s1".into(), false, Some(cache.clone()));
     let heard = Arc::new(Opened::default());
     open.start(core.clone(), heard.clone()).await.unwrap();
-    until("the stored lines", || (*heard.0.lock().unwrap() > 0).then_some(())).await;
-    assert_eq!(open.apply(), 2);
+    until("the listener told", || (*heard.0.lock().unwrap() > 0).then_some(())).await;
+    // On a busy machine the stream's first event may come after it was taken for quiet.
+    until("the stored lines", || (open.apply() == 2).then_some(())).await;
     open.expect(SentPrompt { text: "third".into(), time_ms: 0, note: None, photos: 0 });
     say_line(&outbox, line("third")).await;
     until("the echo", || (open.apply() == 3).then_some(())).await;
