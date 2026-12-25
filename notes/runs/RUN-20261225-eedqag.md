@@ -12,7 +12,7 @@ status: done
 created: 2026-12-25
 author: agent:claude
 script: spikes/34-release/run-2.sh           # executable that re-creates this run, relative to the repo root
-commit: 951b38d7385898d1d43d952b20ce6c4b6b8288a7
+commit: 27235048f57f06a8b0144759c3708ef2b0bd2ede
 host: rogue
 outputs:
   - path: notes/runs/RUN-20261225-eedqag/cedar.log
