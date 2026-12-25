@@ -35,9 +35,10 @@ import androidx.compose.ui.unit.dp
 enum class Sign { NeedsYou, Works, Ready, Failed, Here }
 
 /** A state's sign, 16 dp: a full leaf waits for the person, the wheel turns while an agent works,
- *  an open leaf is ready, a cross has failed; the crimson leaf is the person's own place. */
+ *  an open leaf is ready, a cross has failed; the crimson leaf is the person's own place. A leaf's tip
+ *  is at what it marks: with [back] it stands at a line's right end and points to the left. */
 @Composable
-fun SignMark(sign: Sign, modifier: Modifier = Modifier) {
+fun SignMark(sign: Sign, modifier: Modifier = Modifier, back: Boolean = false) {
     val s = shapes()
     val p = paint
     if (sign == Sign.Works) {
@@ -47,7 +48,7 @@ fun SignMark(sign: Sign, modifier: Modifier = Modifier) {
     Canvas(modifier.size(16.dp)) {
         when (sign) {
             Sign.NeedsYou -> leaf(s, center, 16.5.dp.toPx(), p.attention, edge = p.attentionEdge, veins = p.attentionVein)
-            Sign.Here -> leaf(s, center, 16.5.dp.toPx(), p.place, edge = p.placeEdge, veins = p.placeVein)
+            Sign.Here -> leaf(s, center, 16.5.dp.toPx(), p.place, edge = p.placeEdge, veins = p.placeVein, turn = if (back) 90f else -90f)
             Sign.Ready -> leaf(s, center, 16.dp.toPx(), null, edge = p.textSoft, edgeWidth = 0.08f)
             Sign.Failed -> {
                 val r = 4.6.dp.toPx()

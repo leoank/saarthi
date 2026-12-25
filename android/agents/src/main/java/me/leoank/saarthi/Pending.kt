@@ -97,7 +97,7 @@ private fun Answer(number: Int, label: String, meaning: String, note: String = "
             end = {
                 Row {
                     if (note.isNotEmpty()) Words(note, Modifier.alignByBaseline(), color = p.textDim)
-                    if (chosen) SignMark(Sign.Here, Modifier.padding(start = 8.dp).beside().alignByBaseline())
+                    if (chosen) SignMark(Sign.Here, Modifier.padding(start = 8.dp).beside().alignByBaseline(), back = true)
                 }
             },
         ) { Words(label, strong = true, lines = 3) }

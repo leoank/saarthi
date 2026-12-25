@@ -473,7 +473,7 @@ internal fun ModeSheet(now: String, dismiss: () -> Unit, all: Boolean = false, p
         if (mode == "bypassPermissions" && !on && !all) continue
         Lines(Modifier.press("Switch to it", enabled = !on) { dismiss(); pick(mode) }, foot = 17.dp, hang = true) {
             val c = if (on) p.text else p.textSoft
-            Line(Modifier.step(23.dp), sign = { GlyphSign(modeIcon(mode), c) }, end = if (on) ({ SignMark(Sign.Here, Modifier.beside()) }) else null) {
+            Line(Modifier.step(23.dp), sign = { GlyphSign(modeIcon(mode), c) }, end = if (on) ({ SignMark(Sign.Here, Modifier.beside(), back = true) }) else null) {
                 Words(modeLabel(mode), color = c, strong = on)
             }
             Line(Modifier.step(20.dp)) { Words(what, color = p.textDim) }
