@@ -36,8 +36,9 @@ pub enum FromWrapper {
     /// connection lasts (ADR-0051).
     Hello {
         pid: u32,
-        // As a wrapper of 0.29 calls it, which goes on running when the daemon is upgraded.
-        #[serde(default, alias = "claude_token", skip_serializing_if = "String::is_empty")]
+        // By the name of 0.29, as a wrapper goes on running when its daemon is put back to that, or was
+        // upgraded from it.
+        #[serde(default, rename = "claude_token", alias = "account", skip_serializing_if = "String::is_empty")]
         account: String,
         #[serde(default, skip_serializing_if = "String::is_empty")]
         api_socket: String,
@@ -45,7 +46,7 @@ pub enum FromWrapper {
     /// First and only message on a connection of its own, before the wrapper starts its
     /// program: which Claude account to start it under, `name` or the node's default without
     /// one (ADR-0046). The daemon answers with one [`TokenReply`] and closes.
-    #[serde(alias = "claude_token")]
+    #[serde(rename = "claude_token", alias = "account")]
     Account { name: Option<String> },
     /// A person typed at the wrapper's terminal.
     Keystroke,
@@ -602,6 +603,40 @@ mod tests {
     use super::*;
     use crate::outbox::Outbox;
     use crate::registry::Record;
+
+    /// A node may be put back to 0.29 while a wrapper of today goes on running, and the other way round: each reads
+    /// what the other says of an account.
+    #[test]
+    fn a_wrapper_and_a_daemon_of_0_29_understand_each_other() {
+        #[derive(Debug, Serialize, Deserialize, PartialEq)]
+        #[serde(tag = "type", rename_all = "snake_case")]
+        enum Then {
+            Hello {
+                pid: u32,
+                #[serde(default, skip_serializing_if = "String::is_empty")]
+                claude_token: String,
+                #[serde(default, skip_serializing_if = "String::is_empty")]
+                api_socket: String,
+            },
+            ClaudeToken {
+                name: Option<String>,
+            },
+            Keystroke,
+        }
+        let (work, api) = (|| "work".to_string(), || "/run/x.sock".to_string());
+        for (now, then) in [
+            (
+                FromWrapper::Hello { pid: 7, account: work(), api_socket: api() },
+                Then::Hello { pid: 7, claude_token: work(), api_socket: api() },
+            ),
+            (FromWrapper::Account { name: Some(work()) }, Then::ClaudeToken { name: Some(work()) }),
+            (FromWrapper::Keystroke, Then::Keystroke),
+        ] {
+            let (said, was) = (serde_json::to_string(&now).unwrap(), serde_json::to_string(&then).unwrap());
+            assert_eq!(serde_json::from_str::<Then>(&said).unwrap(), then, "{said}");
+            assert_eq!(serde_json::from_str::<FromWrapper>(&was).unwrap(), now, "{was}");
+        }
+    }
 
     /// A switch outlives a restart of the node: a wrapper that says the account it was moved
     /// from at its hello is put back on the one it was moved to; one started again under a
