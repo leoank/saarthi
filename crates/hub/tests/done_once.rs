@@ -199,6 +199,9 @@ async fn story(seed: u64) {
     let mut calls: Vec<Call> = Vec::new();
     let mut made = tokio::task::JoinSet::new();
     let mut did = Vec::new();
+    // How many calls there were when the node was killed last. Claude ends with it, and what it had not read of its
+    // input by then it never reads: a prompt that it was given behind another may be lost, though never doubled.
+    let mut cut = 0;
     for step in 0..50 {
         // What was killed is not gone for long.
         if a_hub.is_none() && dice.roll(3) == 0 {
@@ -274,7 +277,10 @@ async fn story(seed: u64) {
                 }
                 format!("the hub is killed{}", if forgets { ", and was never asked" } else { "" })
             }
-            10 if a_node.take().is_some() => "the node is killed".into(),
+            10 if a_node.take().is_some() => {
+                cut = calls.len();
+                "the node is killed".into()
+            }
             _ if !calls.is_empty() => {
                 let n = dice.roll(calls.len());
                 let session = calls[n].told.lock().unwrap().iter().find_map(|t| t.as_ref().ok().cloned());
@@ -305,7 +311,7 @@ async fn story(seed: u64) {
     for (n, call) in calls.iter().enumerate() {
         let (times, told) = (log.matches(&call.words).count(), call.told.lock().unwrap().clone());
         let named: std::collections::BTreeSet<&String> = told.iter().filter_map(|t| t.as_ref().ok()).collect();
-        let queued = matches!(&call.ask, Ask::Send(r) if r.when() == When::Queued);
+        let queued = matches!(&call.ask, Ask::Send(r) if r.when() == When::Queued || n < cut);
         // Refused for good, and rightly.
         let nothing = match &call.ask {
             Ask::Start(r) => r.from.as_ref().is_some_and(|f| !said(dir, &f.session)),
