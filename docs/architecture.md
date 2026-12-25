@@ -750,8 +750,17 @@ of ours that lists the interfaces, as the app's sandbox denies netlink.
   joined.
 - **One version**, in `Cargo.toml`, for the hub, the node, the command line and the app;
   `cargo xtask bump` raises it. They are released together.
+- **A release** (ADR-0107, proposed) is made by a tag `v<version>` on `main`: `.github/workflows/release.yml` makes a draft
+  with an archive of the three programs for each system, the app when the owner's key is there, checksums and
+  attestations, and the owner publishes it. The archives are `nix build .#portable` (`nix/portable.nix`): on Linux static on musl,
+  linked by zig, with a constructor of ours that starts Go's runtime (`nix/portable/start.c`, [[EXP-20261225-cyez13]]); on
+  macOS signed ad hoc. `nix/portable/smoke.sh` tries them where there is no Nix. No release has been made this way yet;
+  `docs/releasing.md` says what the owner does.
+- **`THIRD-PARTY-NOTICES`** is made by `nix build .#notices` from what is built with (`nix/notices.nix`): the crates, the Go
+  modules, the app's libraries, and the rest by hand.
 - **Checks**: `nix flake check` runs rustfmt, clippy, every test, the node without its features,
-  the modules, the notebook, the table list, the version and the guide. CI runs it on Linux and
+  the modules, the notebook, the table list, the version, the third-party notices and their licences, the protos against the last
+  release's (`buf breaking`, `nix/protos.nix`) and the guide. CI runs it on Linux and
   macOS at each push and publishes the guide from `main`.
 - **The app** is built in `nix develop .#android` (ADR-0024).
 

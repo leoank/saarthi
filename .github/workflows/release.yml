@@ -1,0 +1,136 @@
+# A tag `v<version>` makes a DRAFT release (ADR-0107): the programs for Linux and macOS, the app when its key is there,
+# checksums and where each file was built. It publishes nothing: whoever owns the repository reads the draft, tries the
+# files and publishes it by hand, on GitHub's page of the draft.
+name: release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: read
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  # What a tag must be: the workspace's version, on main, with the protos held to the release before.
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - uses: DeterminateSystems/nix-installer-action@e50d5f73bfe71c2dd0aa4218de8f4afa59f8f81d # v16
+      - id: plan
+        run: nix/portable/plan.sh "$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+      - run: nix run --inputs-from . nixpkgs#git-cliff -- --config nix/portable/cliff.toml --latest --strip header > notes.md
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: notes
+          path: notes.md
+
+  programs:
+    needs: plan
+    strategy:
+      matrix:
+        include:
+          - { os: ubuntu-24.04, file: saarthi-linux-x86_64 }
+          - { os: ubuntu-24.04-arm, file: saarthi-linux-aarch64 }
+          - { os: macos-15, file: saarthi-macos-arm64 }
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      # For the attestation, which GitHub signs and writes to a public log.
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: DeterminateSystems/nix-installer-action@e50d5f73bfe71c2dd0aa4218de8f4afa59f8f81d # v16
+      - run: nix build -L .#portable && mkdir out && cp result/*.tar.gz out/
+      # Where there is no Nix: on Linux in other distributions, on macOS with nothing of this shell's.
+      - if: runner.os == 'Linux'
+        env:
+          FILE: ${{ matrix.file }}
+        run: |
+          mkdir try && tar -xzf "out/$FILE.tar.gz" -C try --strip-components 1
+          for image in debian:12 ubuntu:20.04 alpine:3 fedora:latest; do
+            docker run --rm --network none -v "$PWD/try:/saarthi:ro" -v "$PWD/nix/portable/smoke.sh:/smoke.sh:ro" "$image" sh /smoke.sh /saarthi
+          done
+      - if: runner.os == 'macOS'
+        env:
+          FILE: ${{ matrix.file }}
+        run: |
+          mkdir try && tar -xzf "out/$FILE.tar.gz" -C try --strip-components 1
+          env -i PATH=/usr/bin:/bin sh nix/portable/smoke.sh try
+      - uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3
+        with:
+          subject-path: out/*.tar.gz
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ${{ matrix.file }}
+          path: out/*
+
+  # Built where no key is, so what the build runs never sees it.
+  app:
+    needs: plan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: DeterminateSystems/nix-installer-action@e50d5f73bfe71c2dd0aa4218de8f4afa59f8f81d # v16
+      - run: nix develop .#android -c sh -c 'cd android && gradle --no-daemon assembleRelease'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: app-unsigned
+          path: android/app/build/outputs/apk/release/app-release-unsigned.apk
+
+  # Signs the app with the owner's key, from the environment `release`, which only the tags of a version may use and
+  # which waits for the owner. Without the key there it says so, and the draft has no app.
+  sign:
+    needs: app
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: app-unsigned
+      - id: sign
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          CERTIFICATE: ${{ vars.ANDROID_CERTIFICATE_SHA256 }}
+        run: nix/portable/sign-app.sh app-release-unsigned.apk out/saarthi-android-arm64.apk >> "$GITHUB_OUTPUT"
+      - if: steps.sign.outputs.signed == 'yes'
+        uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3
+        with:
+          subject-path: out/*.apk
+      - if: steps.sign.outputs.signed == 'yes'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: saarthi-android-arm64
+          path: out/*
+
+  draft:
+    needs: [plan, programs, sign]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: notes
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: saarthi-*
+          path: files
+          merge-multiple: true
+      - run: cd files && cp ../THIRD-PARTY-NOTICES . && sha256sum -- * > ../SHA256SUMS && mv ../SHA256SUMS . && cat SHA256SUMS
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "saarthi $VERSION" --notes-file notes.md files/*
