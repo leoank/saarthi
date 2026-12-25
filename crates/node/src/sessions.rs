@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use saarthi_harness::claude::Claude;
-use saarthi_harness::fact::{Body, SILENT_IN_CALL_MS, Status, TaskNews};
+use saarthi_harness::fact::{Body, Mark, SILENT_IN_CALL_MS, Status, TaskNews};
 use saarthi_harness::{Dialog, Files, Harness, HookEvent, Origin, Records, wire};
 use saarthi_proto::event::v1::{Launch, Session, SessionStatus};
 use saarthi_proto::event::v2;
@@ -562,6 +562,10 @@ impl Sessions {
         if let Some(file) = &event.file {
             entry.session.transcript_path = file.to_string_lossy().into_owned();
         }
+        // Which agents work is known of the time after a turn: said at its end, and no more once the next begins.
+        if event.facts.iter().any(|f| matches!(f.body, Body::Mark(Mark::Asked { .. } | Mark::Soon { .. }))) {
+            entry.session.agents.clear();
+        }
         let mut marks = Vec::new();
         for fact in &event.facts {
             match &fact.body {
@@ -831,6 +835,7 @@ impl Entry {
         }
         self.session.ended_ms = Some(now_ms());
         self.session.status = SessionStatus::Unspecified.into();
+        self.session.agents.clear();
         self.in_registry = false;
         if let Some(tail) = &self.tail {
             // The tailer reads once more before it stops, so the last lines are not lost.
@@ -1024,11 +1029,22 @@ mod tests {
                 assert_eq!(busy().await, holds, "{status:?}, {ago_ms} ms ago");
             }
         }
-        // With none listed, a turn that says nothing for long works still, and an idle session does not.
-        sessions.apply_hook(&hook("Stop", &[])).await;
+        // The next turn is work by itself, however long it says nothing.
+        written(SILENT_IN_CALL_MS + 60_000);
+        sessions.set_status("s", SessionStatus::Busy).await;
+        sessions.apply_hook(&hook("UserPromptSubmit", &[])).await;
         assert_eq!(busy().await, 1);
         sessions.set_status("s", SessionStatus::Idle).await;
         assert_eq!(busy().await, 0);
+        // What ended a turn or the session without a list of them leaves none.
+        written(0);
+        for over in ["StopFailure", "SessionEnd"] {
+            sessions.apply_hook(&hook("Stop", &["a1"])).await;
+            sessions.apply_hook(&hook(over, &[])).await;
+            sessions.apply_hook(&hook("SessionStart", &[])).await;
+            sessions.set_status("s", SessionStatus::Idle).await;
+            assert_eq!(busy().await, 0, "{over}");
+        }
     }
 
     #[tokio::test]
