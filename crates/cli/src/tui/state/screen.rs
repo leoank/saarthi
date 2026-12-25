@@ -289,7 +289,7 @@ impl State {
             }
             Key::Ctrl('p') => Some(Action::JumpPrompt { forward: false }),
             Key::Ctrl('n') => Some(Action::JumpPrompt { forward: true }),
-            Key::Backspace | Key::Char(_) | Key::Ctrl('j') => {
+            Key::Backspace | Key::Char(_) | Key::Pasted(_) | Key::Ctrl('j') => {
                 typed(&mut sc.draft, key, true);
                 None
             }

@@ -214,6 +214,7 @@ CREATE TABLE asked (
   command    TEXT NOT NULL,                  -- the id its node was asked by
   session_id TEXT NOT NULL,                  -- the one it starts, if it does
   asked_ms   INTEGER NOT NULL,
+  cursor     BLOB,                           -- where its session stood before; NULL until its node is asked
   failed     INTEGER NOT NULL DEFAULT 0,
   answer     BLOB,                           -- the call's answer, or the status it failed with; NULL until then
   PRIMARY KEY (client, request)

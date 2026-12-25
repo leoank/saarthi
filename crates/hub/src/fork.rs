@@ -7,9 +7,10 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use saarthi_harness::Harness;
 use saarthi_proto::control::v1::{ForkRequest, Lineage};
-use saarthi_proto::control::v2::Cursor;
+use saarthi_proto::control::v2::{Away, Cursor, Failure, Unsupported, failure::Why};
 use saarthi_proto::event::v1::{Session, SessionStatus};
 use saarthi_proto::event::v2::{Event, RecordKind, Role, fact::Body};
+use saarthi_proto::failure::fail;
 use saarthi_proto::node::v2::{self as node, CommandResult, ReadMemory, Standing, command};
 use saarthi_proto::prost::Message;
 use sqlx::{Row, SqliteConnection};
@@ -446,6 +447,8 @@ impl Hub {
         };
         let asked = self.ask(&r.node_id, &r.session_id, command::Action::ReadMemory(read)).await;
         let mut standing = Standing { directory: parent.cwd.clone(), ..Default::default() };
+        // The last line that its node has; none when that is not there to say.
+        let last = asked.as_ref().ok().map(|m| m.last_line_id.clone());
         let memory = match asked {
             Ok(m) if m.ok => {
                 standing = m.standing.unwrap_or(standing);
@@ -483,7 +486,21 @@ impl Hub {
         let point = match point {
             Ok(point) => point,
             Err(why) => {
-                let result = CommandResult { error: why.into(), ..Default::default() };
+                // Its lines may be on their way, as after its node died with it: then nothing is wrong with it.
+                let comes = match &last {
+                    _ if working || instead.is_some() => false,
+                    Some(line) => !line.is_empty() && !self.db.has_line(&parent.id, line).await.map_err(internal)?,
+                    None => true,
+                };
+                if comes {
+                    let node = standing.machine;
+                    let there = if last.is_some() { "is on its way" } else { "comes when that is back" };
+                    let why = format!("{why}, and what {node} has of it {there}: try again then");
+                    return Err(fail(why, Why::Away(Away { hub: false, node })));
+                }
+                let fork = Why::Unsupported(Unsupported { what: "fork".into() });
+                let failure = Some(Failure { why: Some(fork) });
+                let result = CommandResult { error: why.into(), failure, ..Default::default() };
                 return Ok(Begun { id, cursor: Cursor::default(), result });
             }
         };
@@ -503,13 +520,20 @@ impl Hub {
             self.db.begin_fork(&parent, &child).await.map_err(internal)?;
         }
         let reading = self.db.reading(&id).await.map_err(internal)?;
-        let cursor = Cursor { seq: point.upto, reading, ..Default::default() };
+        let cursor = self.place(by, Cursor { seq: point.upto, reading, ..Default::default() }).await?;
         let carried = memory.as_ref().map(Vec::len);
         let author = Author {
             node_id: r.node_id,
             harness_session: parent.harness_session.clone(),
             cwd: parent.cwd.clone(),
             transcript_path: parent.transcript_path.clone(),
+        };
+        let begun = Session {
+            harness: parent.harness.clone(),
+            cwd: r.cwd.clone(),
+            profile: profile.clone(),
+            account: under.name.clone(),
+            ..Default::default()
         };
         let action = command::Action::Fork(node::Fork {
             harness: parent.harness.clone(),
@@ -536,12 +560,14 @@ impl Hub {
         }
         let result = result?;
         if let Some(id) = before {
+            self.lost(&r.to_node_id, &id, begun).await?;
             return Ok(Begun { id, cursor: Cursor::default(), result });
         }
         if !result.ok {
             return Ok(Begun { id, cursor, result });
         }
-        self.db.set_session_account(&r.to_node_id, &id, &under.name).await.map_err(internal)?;
+        self.lost(&r.to_node_id, &id, begun).await?;
+        self.runs_under(&r.to_node_id, &id, &under.name).await?;
         let memory = match (carried, result.memory_added.len()) {
             _ if r.skip_memory => "forked, the project's memory left alone".to_string(),
             (None, _) => "forked".into(),

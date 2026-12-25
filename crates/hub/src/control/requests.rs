@@ -20,7 +20,13 @@ pub(crate) type Decision = resolution::Decision;
 /// Why somebody else's decision is not taken.
 pub(crate) fn taken(closed: RequestClosed) -> Status {
     let by = if closed.by.is_empty() { "it is closed".into() } else { format!("{} answered it", closed.by) };
-    fail(by, Why::Closed(closed))
+    fail(by, Why::Closed(by_launcher(closed)))
+}
+
+/// With who decided named as everybody else is to a client of v2; the record and v1 have the bare name.
+pub(crate) fn by_launcher(closed: RequestClosed) -> RequestClosed {
+    let by = if closed.by.is_empty() { closed.by } else { format!("client:{}", closed.by) };
+    RequestClosed { by, ..closed }
 }
 
 impl Hub {
@@ -68,7 +74,7 @@ impl Hub {
             None => "none",
         };
         let action = Action::Resolve(Resolution { pending_id: id.into(), decision });
-        let result = self.ask(node, &open.session_id, action).await?;
+        let result = self.decided_by(client, node, &open.session_id, action).await?;
         if !result.ok && result.code == tonic::Code::NotFound as i32 {
             // Another's was the first there, which is written down by now or in a moment.
             for _ in 0..20 {
@@ -95,6 +101,18 @@ impl Hub {
         answers: Option<Answers>,
     ) -> Result<CommandResult, Status> {
         self.may_session(client, "Resolve", node, id, json!({})).await?;
-        self.ask(node, id, Action::AnswerQuestion(AnswerQuestion { answers })).await
+        self.decided_by(client, node, id, Action::AnswerQuestion(AnswerQuestion { answers })).await
+    }
+
+    /// Asks a node to decide something, which says who did as it closes it.
+    async fn decided_by(
+        &self,
+        client: &str,
+        node: &str,
+        session: &str,
+        action: Action,
+    ) -> Result<CommandResult, Status> {
+        let result = self.away(node, self.live.decide(node, session, action, client).await).await?;
+        self.by_its_name(node, result).await
     }
 }

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use saarthi_proto::event::v1::{HealthSample, PendingClosed, PendingRequest, ReleaseReason, Session};
+use saarthi_proto::event::v1::{HealthSample, PendingClosed, PendingRequest, Session};
 use saarthi_proto::event::v2::{Event, Fact, Record};
 use saarthi_proto::node::v2::{Arrival, CommandResult, NodeMessage, node_message::Body};
 use tokio::sync::{Mutex, Notify, mpsc};
@@ -505,9 +505,8 @@ impl Outbox {
         self.send(Body::Pending(request)).await;
     }
 
-    pub async fn pending_closed(&self, pending_id: &str, reason: ReleaseReason) {
-        self.send(Body::PendingClosed(PendingClosed { pending_id: pending_id.to_string(), reason: reason.into() }))
-            .await;
+    pub async fn pending_closed(&self, closed: PendingClosed) {
+        self.send(Body::PendingClosed(closed)).await;
     }
 
     pub async fn command_result(&self, result: CommandResult) {

@@ -10,14 +10,19 @@ import "saarthi/control/v2/sessions.proto";
 import "saarthi/event/v2/event.proto";
 
 service Watch {
-  // Begins with every node, the live sessions the filter keeps and their open requests; then
-  // `ready`; then each change. A client that lost it opens it again and has the whole anew: what
-  // was not named by `ready` is over.
+  // Begins with every node, the live sessions the filter keeps, their open requests, and what is typed
+  // and not sent; then `ready`; then each change. A client that lost it opens it again and has the
+  // whole anew. What was not named by `ready` is no more: a node, a request, a draft, and a session,
+  // which has ended or left. One that the client says it knows is named also when it has ended.
   rpc Watch(WatchRequest) returns (stream Update);
 }
 
 message WatchRequest {
   Filter filter = 1;            // of sessions, and by them of requests and drafts
+  // The sessions that an earlier stream told of. Each is said as it is, or to have `left`, before `ready`.
+  repeated string known = 2;
+  // Its `Ready.mark`: a session that began after it is named though it is over by now.
+  string since = 3;
 }
 
 message Update {
@@ -27,6 +32,8 @@ message Update {
     // A session shown before is none of this stream's any more: deleted, relabelled out of the
     // filter, or out of the caller's sight.
     string left = 3;
+    // The same of a node, by its id: out of the caller's sight.
+    string node_left = 8;
     OpenRequest request = 4;
     saarthi.event.v2.RequestClosed closed = 5;
     Draft draft = 6;
@@ -34,4 +41,6 @@ message Update {
   }
 }
 
-message Ready {}
+message Ready {
+  string mark = 1;              // to hand back, unread, as `since`
+}

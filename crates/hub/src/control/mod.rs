@@ -83,7 +83,7 @@ impl Hub {
     }
 
     /// A node that says itself that it could do nothing now does not know what it is called.
-    async fn by_its_name(&self, node: &str, mut result: CommandResult) -> Result<CommandResult, Status> {
+    pub(crate) async fn by_its_name(&self, node: &str, mut result: CommandResult) -> Result<CommandResult, Status> {
         if let Some(Why::Away(away)) = result.failure.as_mut().and_then(|f| f.why.as_mut()) {
             away.node = self.node_name(node).await?;
         }

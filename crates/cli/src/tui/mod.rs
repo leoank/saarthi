@@ -78,10 +78,10 @@ pub async fn run(route: &crate::route::Route, token: &str, looks: Looks) -> Resu
     let (loaded_tx, mut loaded) = mpsc::unbounded_channel::<Loaded>();
     let mut open = Open::default();
 
-    let mut terminal = ratatui::init();
+    let mut terminal = start();
     // Before anything reads the keys, as the answers come where they do.
     theme::set(theme::Look::of(looks.theme.as_deref(), looks.hindi, depth, ask::ask())?);
-    let (key_tx, mut keys) = mpsc::channel::<Option<Key>>(64);
+    let (key_tx, mut keys) = mpsc::channel::<Input>(64);
     // Off while `$EDITOR` has the terminal (item 7): its keys are its own.
     let reading = Arc::new(std::sync::atomic::AtomicBool::new(true));
     let reader = reading.clone();
@@ -112,8 +112,11 @@ pub async fn run(route: &crate::route::Route, token: &str, looks: Looks) -> Resu
                     answer = !ends && k.code != KeyCode::Esc;
                     continue;
                 }
-                Ok(Event::Key(k)) if k.kind != KeyEventKind::Release => key(k.code, k.modifiers),
-                Ok(Event::Resize(..)) => None,
+                Ok(Event::Key(k)) if k.kind != KeyEventKind::Release => {
+                    key(k.code, k.modifiers).map_or(Input::Redraw, Input::Key)
+                }
+                Ok(Event::Paste(text)) => Input::Paste(text),
+                Ok(Event::Resize(..)) => Input::Redraw,
                 Ok(_) => continue,
                 Err(_) => return,
             };
@@ -152,7 +155,8 @@ pub async fn run(route: &crate::route::Route, token: &str, looks: Looks) -> Resu
             terminal.draw(|f| view::draw(f, &state, shown.as_deref(), previewed.as_deref(), saarthi_node::outbox::now_ms()))?;
             tokio::select! {
                 k = keys.recv() => match k {
-                    Some(Some(k)) => match state.key(k) {
+                    Some(Input::Paste(text)) => state.paste(&text),
+                    Some(Input::Key(k)) => match state.key(k) {
                         Some(Action::Quit) => return anyhow::Ok(()),
                         Some(Action::Reload) => {
                             reload_in_background(&c, &mut state, &loaded_tx);
@@ -190,10 +194,10 @@ pub async fn run(route: &crate::route::Route, token: &str, looks: Looks) -> Resu
                         Some(Action::EditDraft) => {
                             reading.store(false, std::sync::atomic::Ordering::SeqCst);
                             tokio::time::sleep(Duration::from_millis(150)).await;
-                            ratatui::restore();
+                            end();
                             let draft = state.screen.as_ref().map(|sc| sc.draft.clone()).unwrap_or_default();
                             let edited = tokio::task::spawn_blocking(move || edit_in_editor(&draft)).await;
-                            terminal = ratatui::init();
+                            terminal = start();
                             terminal.clear()?;
                             reading.store(true, std::sync::atomic::Ordering::SeqCst);
                             match edited {
@@ -244,7 +248,7 @@ pub async fn run(route: &crate::route::Route, token: &str, looks: Looks) -> Resu
                         }
                         None => {}
                     },
-                    Some(None) => {}
+                    Some(Input::Redraw) => {}
                     None => return Ok(()),
                 },
                 Some(l) = loaded.recv() => apply_loaded(&mut state, l),
@@ -343,8 +347,28 @@ pub async fn run(route: &crate::route::Route, token: &str, looks: Looks) -> Resu
         let _ = o.save();
     }
     end_preview(&mut open, true);
-    ratatui::restore();
+    end();
     outcome
+}
+
+/// What the terminal gave: a key, a text pasted whole, or a reason to draw again.
+enum Input {
+    Key(Key),
+    Paste(String),
+    Redraw,
+}
+
+/// The terminal for the dashboard. A paste comes as one text: as keys, each of its line ends would be an
+/// Enter and send what stands before it.
+fn start() -> ratatui::DefaultTerminal {
+    let terminal = ratatui::init();
+    let _ = ratatui::crossterm::execute!(std::io::stdout(), event::EnableBracketedPaste);
+    terminal
+}
+
+fn end() {
+    let _ = ratatui::crossterm::execute!(std::io::stdout(), event::DisableBracketedPaste);
+    ratatui::restore();
 }
 
 fn key(code: KeyCode, mods: KeyModifiers) -> Option<Key> {

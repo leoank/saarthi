@@ -436,7 +436,7 @@ pub struct RequestClosed {
     pub id: ::prost::alloc::string::String,
     #[prost(enumeration = "CloseReason", tag = "2")]
     pub reason: i32,
-    /// who decided, when a client did; the hub's to say
+    /// who decided, when a client did; the hub's to say: in `control.v2` as a launcher
     #[prost(string, tag = "3")]
     pub by: ::prost::alloc::string::String,
     /// "allow", "deny" or "answers"

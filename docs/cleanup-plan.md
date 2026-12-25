@@ -1397,6 +1397,26 @@ Goal: section 4, and every client on one client.
    each one's own conversation opens; a message to an agent, its answer and its report are drawn
    as such and never as a prompt; a session whose turn is over while its agents work says so.
    Amends ADR-0101. The app's half goes to phase G's screens, drawn before it is built.
+10. Quotas, asked for and agreed by the owner on 2026-12-25: who (a label's value such as a project, sessions
+   without one, or a client that launches) may use how much of which account in a period (day, week, month; for a
+   subscription the week is the account's own window). The hub counts each answer as its relay passes it on, agents'
+   and helpers' calls included; the relay's request gains the session it is of. At 80% a push; at 100% the answer
+   that is being written ends and the next request is refused, a new start too, or only a warning where the quota says
+   so; the push offers to raise it. All quotas that apply need room. Shown on the account's page, in the new session's
+   sheet and in a session's head from 80%. An admin sets them; an app sees its own. Not held: sessions on a machine's
+   own login (counted, never stopped), what several sessions have under way at the end, and whoever may change a
+   session's label.
+   **What it is measured in**: two measures, chosen for each quota (the owner, 2026-12-25). *Percent of the account's
+   window*, the default for a subscription: the relay reads the window in each answer's headers and gives each rise to
+   the sessions whose answers came since the last one, by their worth, and a rise with nothing of ours beside it to
+   *elsewhere* ([[EXP-20261225-q7x22b]]: never by a learnt price of a percent; whole percents, so nothing under some 5
+   points of a week). *Fresh tokens* (input, cache writes and output, without what came from the cache), a plain ceiling
+   for a client or for an account with an API key, which has no window. The hub counts both for all.
+   To build, in this order: (a) done: a 402 with `billing_error` ends a turn at the first try with our words, in
+   agents and helpers too ([[EXP-20261225-qemdsq]] has the ADR's ten lines); (b) the hub keeps the windows' readings from now on, decided already, which shows within two weeks how
+   the sharing does with several sessions at once; (c) the ADR; (d) the session in the relay's request, the count, the
+   refusal, the push; (e) the account's page, the new session's sheet, a session's head, the TUI and `saarthi`.
+   With the other providers of ADR-0108 in mind.
 
 Done when: on the admin page, a rule made from the unfiled list files its sessions, and
 editing it refiles them; the example app is under 30 lines; yajna's driver, ported as Appendix F says, is
@@ -1732,6 +1752,22 @@ is the cut-over. Around it:
   `--client-tokens` are still read by 0.30.0, so no machine is locked out while it moves, and
   go in the release after. The owner allowed one cut-over and agreed to this second half of
   it on 2026-12-24 (0.2).
+
+**Decided by the owner on 2026-12-25: the cut-over comes soon, as 0.30.0 without phase D**, for what is on main by then: the record of
+facts, control v2 beside v1, the app, the hub's page and the TUI in the design, agents within a session, projects, and
+confinement if F7 has landed. D is a second and smaller step later, by migrations that go forward, as 0001 of the new record is
+edited in place for the last time before this release. The app and the CLI may stay on control v1, which the new hub serves. Until then:
+
+1. What still changes the new record or node v2, so that no release has to change it again soon: the readings of each
+   account's windows kept over time, the first words of an agent's report, and in the relay's request the session it is of
+   (for the quotas). 2. The app's eighth round and F7 on main. 3. A review of the whole difference to 0.29.4 by somebody who has not
+   seen it, for the move and a day of use. 4. The move on a fresh copy of the live record, and the rehearsal with one machine,
+   both below. 5. **yajna**: its lessons' teachers
+   are started through `saarthi-client` at f4aa6801 (control v1). A hub of 0.30 still starts them, but a session's id is no longer
+   Claude Code's, which the lesson's page has, and `StreamSession` gives facts and no transcript lines; so yajna loses a teacher once it
+   has attached. It needs a release on 0.30's client, ready on the same evening; the owner has a handoff for it. The node
+   `yajna-node-rogue` that the hub lists is an experiment's. nitya's spike uses the crates too and may wait. 6. The runbook for the owner's own fleet: which lines of rebelfleet change, in which order
+   the machines go, what to look at after each, and the way back. 7. The protos' baseline moved to 0.30.0 after its tag.
 
 Before the cut-over, on a copy:
 

@@ -885,3 +885,33 @@ fn a_new_session_starts_under_its_folders_project_until_another_is_named() {
     s.key(Key::Char('2'));
     assert_eq!(started(&mut s), "atlas2");
 }
+
+/// Its line ends are no Enter: a text of several lines went out as several prompts.
+#[test]
+fn a_paste_is_one_text_in_the_box_and_a_command_nowhere() {
+    let mut s = state();
+    s.open("a", "s1", 1);
+    s.key(Key::Char('>'));
+    s.paste("one\r\n\ttwo\rthree\u{1b}\n");
+    assert_eq!(s.screen.as_ref().unwrap().draft, ">one\n    two\nthree");
+    assert!(s.screen.as_ref().unwrap().draft_edited_ms > 0);
+    assert!(matches!(s.key(Key::Enter), Some(Action::Prompt { text, .. }) if text == ">one\n    two\nthree"));
+
+    // In the list, where `a` allows what waits, `x` asks to end a session and `q` leaves.
+    let mut s = state();
+    s.apply(update::Body::Pending(PendingOnNode {
+        node_id: "a".into(),
+        request: Some(pending("p1", PendingKind::Permission, "{}")),
+    }));
+    let before = (s.tab, s.row, s.mode().clone());
+    s.paste("ax qy\n");
+    assert_eq!((s.tab, s.row, s.mode().clone()), before);
+
+    // A new session's prompt has its lines too, and a box of one line has none.
+    s.key(Key::Char('n'));
+    let Mode::New(f) = s.mode() else { panic!() };
+    let to_prompt = (2 + 7 - f.field) % 7;
+    (0..to_prompt).for_each(|_| drop(s.key(Key::Tab)));
+    s.paste("first\nsecond");
+    assert!(matches!(s.mode(), Mode::New(f) if f.prompt.ends_with("first\nsecond")), "{:?}", s.mode());
+}

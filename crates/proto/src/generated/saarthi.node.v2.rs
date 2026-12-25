@@ -360,6 +360,9 @@ pub struct Command {
     /// It was asked before. A node that does not remember it says that it may have been done.
     #[prost(bool, tag = "22")]
     pub again: bool,
+    /// Who decides, of one that decides a request: the node says it with the request's end.
+    #[prost(string, tag = "23")]
+    pub by: ::prost::alloc::string::String,
     #[prost(
         oneof = "command::Action",
         tags = "3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21"

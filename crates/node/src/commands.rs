@@ -609,7 +609,7 @@ mod tests {
         let mut commands = Commands::new(parts.clone(), None, None);
         let mut ask = |text: &str, id: &str, again| {
             let action = Some(prompt(text, false));
-            commands.take(Command { id: id.into(), session_id: "s1".into(), action, again });
+            commands.take(Command { id: id.into(), session_id: "s1".into(), action, again, ..Default::default() });
         };
         let (mut status, mut answers) = (SessionStatus::Unspecified, Vec::new());
         ask("go on", "c1", false);
@@ -666,7 +666,7 @@ mod tests {
         for (status, ok, again) in [("waiting", false, false), ("idle", true, true), ("idle", true, true)] {
             registry_says(dir.path(), 4271, status, if ok { "" } else { "input needed" });
             let action = Some(prompt("go on", false));
-            commands.take(Command { id: "c1".into(), session_id: "s1".into(), action, again });
+            commands.take(Command { id: "c1".into(), session_id: "s1".into(), action, again, ..Default::default() });
             let r = loop {
                 let said = tokio::time::timeout(Duration::from_secs(15), rx.recv()).await.expect("unanswered");
                 if let Some(Body::CommandResult(r)) = said.unwrap().body {

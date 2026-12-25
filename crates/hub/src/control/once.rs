@@ -10,8 +10,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use saarthi_proto::asked::command_id;
-use saarthi_proto::control::v2::Unsure;
 use saarthi_proto::control::v2::failure::Why;
+use saarthi_proto::control::v2::{Cursor, Unsure};
 use saarthi_proto::failure::{fail, pack, unpack, why};
 use saarthi_proto::node::v2::CommandResult;
 use saarthi_proto::prost::Message;
@@ -30,6 +30,9 @@ pub(crate) struct Attempt {
     pub session: String,
     /// Its node may have been asked for it already.
     pub again: bool,
+    /// Where the session stood before that, if it was asked.
+    place: Option<Cursor>,
+    key: Key,
     /// It may have been done, or was: only its node can say that it was not.
     done: Arc<AtomicBool>,
 }
@@ -37,11 +40,11 @@ pub(crate) struct Attempt {
 impl Attempt {
     pub fn new() -> Self {
         let command = uuid::Uuid::new_v4().simple().to_string();
-        Self::by(command, crate::db::new_session_id(), false)
+        Self::by(command, crate::db::new_session_id(), Default::default())
     }
 
-    fn by(command: String, session: String, again: bool) -> Self {
-        Self { command, session, again, done: Arc::new(AtomicBool::new(again)) }
+    fn by(command: String, session: String, key: Key) -> Self {
+        Self { command, session, again: false, place: None, key, done: Default::default() }
     }
 
     /// The fork that is made instead.
@@ -98,6 +101,22 @@ pub(crate) enum Came<T> {
 }
 
 impl Hub {
+    /// Where a session stood before it was asked for this: `now`, written down before its node is asked, or as it was
+    /// then, when it is asked for again. By now it may be past what is waited for.
+    pub(crate) async fn place(&self, by: &Attempt, now: Cursor) -> Result<Cursor, Status> {
+        if let Some(place) = &by.place {
+            return Ok(place.clone());
+        }
+        sqlx::query("UPDATE asked SET cursor = ?3 WHERE client = ?1 AND request = ?2")
+            .bind(&by.key.0)
+            .bind(&by.key.1)
+            .bind(now.encode_to_vec())
+            .execute(&self.db.pool)
+            .await
+            .map_err(|e| internal(e.into()))?;
+        Ok(now)
+    }
+
     /// Does `act`, or what it came to when `client` asked for it before by the same `request` of this kind of `call`,
     /// which is empty for one that is not asked for again. Waits for it for `within`.
     pub(crate) async fn once<T, F>(
@@ -131,7 +150,7 @@ impl Hub {
                     // The same as a node makes that is asked itself.
                     None => {
                         let command = command_id(&format!("client:{client}"), call, request);
-                        Attempt::by(command, crate::db::new_session_id(), false)
+                        Attempt::by(command, crate::db::new_session_id(), key.clone())
                     }
                 };
                 if !key.1.is_empty() && !attempt.again {
@@ -177,16 +196,17 @@ fn came<T: Message + Default>(answer: &Answer) -> Result<Came<T>, Status> {
 impl crate::db::Db {
     /// What was asked for by this, and what came of it if that is known.
     async fn asked(&self, (client, request): &Key) -> anyhow::Result<Option<(Attempt, Option<Answer>)>> {
-        let row =
-            sqlx::query("SELECT command, session_id, failed, answer FROM asked WHERE client = ?1 AND request = ?2")
-                .bind(client)
-                .bind(request)
-                .fetch_optional(&self.pool)
-                .await?;
+        let row = sqlx::query("SELECT * FROM asked WHERE client = ?1 AND request = ?2")
+            .bind(client)
+            .bind(request)
+            .fetch_optional(&self.pool)
+            .await?;
         Ok(row.map(|r| {
             let answer =
                 r.get::<Option<Vec<u8>>, _>("answer").map(|a| if r.get("failed") { Err(unpack(&a)) } else { Ok(a) });
-            (Attempt::by(r.get("command"), r.get("session_id"), true), answer)
+            let place = r.get::<Option<Vec<u8>>, _>("cursor").and_then(|c| Cursor::decode(c.as_slice()).ok());
+            let first = Attempt::by(r.get("command"), r.get("session_id"), (client.clone(), request.clone()));
+            (Attempt { again: true, place, done: Arc::new(AtomicBool::new(true)), ..first }, answer)
         }))
     }
 

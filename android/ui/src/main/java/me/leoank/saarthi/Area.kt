@@ -40,43 +40,36 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.layout.FirstBaseline
-import androidx.compose.ui.layout.LastBaseline
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.util.lerp
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** What a place is for: the words of the area over the tabs, and the sheet that rises from it. [key]
- *  tells one from another, and [deep] is how far from its tab the place is. What is not [enabled] is dim, does not
- *  open, and [why] says why. */
+ *  tells one from another, [deep] is how far from its tab the place is, and [note] says at the line's
+ *  right end where it would be done. What is not [enabled] is dim and does not open. */
 class Deed(
     val key: String,
     val words: Pane,
     val label: String,
     val deep: Int = 0,
     val enabled: Boolean = true,
-    /** The icon of the act, in the tile over it. */
-    val sign: String = "plus",
-    val why: String = "",
+    val note: @Composable () -> Unit = {},
     val body: @Composable ColumnScope.(Rising) -> Unit,
 )
 
@@ -208,11 +201,6 @@ private fun BoxScope.Edge(deeds: List<Deed?>, tab: Int, passing: Passing, open: 
                         drawRect(p.shade)
                         drawRect(p.ground, Offset(0f, RIM.toPx()), size)
                         border(s, q, RIM.toPx(), n, null, down = true)
-                        // The tile in its middle: an edge brighter than any other here, with the act's icon in it.
-                        val at = Offset(size.width / 2, RIM.toPx())
-                        val h = TILE.toPx() / 2
-                        drawRect(p.ground, Offset(at.x - h - 5.dp.toPx(), at.y - h), Size(2 * h + 10.dp.toPx(), 2 * h))
-                        drawRect(if (ready || open) lerp(p.ground, p.textSoft, 0.8f) else q.ruleStrong, Offset(at.x - h, at.y - h), Size(2 * h, 2 * h), style = Stroke(1.dp.toPx()))
                     }
                 }
                 .draggable(
@@ -232,10 +220,7 @@ private fun BoxScope.Edge(deeds: List<Deed?>, tab: Int, passing: Passing, open: 
                     Modifier.height(RISING * grown).fillMaxWidth()
                         .press(if (open) "Close it" else deeds[tab]?.label, enabled = ready || open) { if (open) onOpen(false) else { onOpen(true); write = true } },
                 ) {
-                    Box(Modifier.fillMaxWidth().padding(top = RIM - 8.dp), contentAlignment = Alignment.TopCenter) {
-                        Glyph(deeds[tab]?.sign ?: "plus", if (ready) p.text else p.textDim, Modifier.graphicsLayer { alpha = 1 - far })
-                        Glyph("down", p.text, Modifier.graphicsLayer { alpha = far })
-                    }
+                    Lines { Line(Modifier.step(47.dp), sign = { Glyph("down", if (ready) p.text else p.textDim, Modifier.rotate(180f * (1 - far))) }) { Words("") } }
                     for (w in listOf(passing.from, passing.to).distinct()) key(w) {
                         val d = deeds[w]
                         if (d != null) Box(Modifier.graphicsLayer { val (strong, beside) = passing.look(w); alpha = strong; translationX = beside * WAY.toPx() }) { Said(d, far) }
@@ -247,7 +232,8 @@ private fun BoxScope.Edge(deeds: List<Deed?>, tab: Int, passing: Passing, open: 
     }
 }
 
-/** A deed's words under its tile: नव सत्र, *new session*. In a place that is deeper in a tab they pass as between tabs. */
+/** A deed's words: नव सत्र, *new session*, and at the right where, which steps aside as the sheet
+ *  opens and says it in full. In a place that is deeper in a tab they pass as between tabs. */
 @Composable
 private fun Said(deed: Deed, far: Float) = AnimatedContent(
     deed, contentKey = { it.key },
@@ -259,26 +245,20 @@ private fun Said(deed: Deed, far: Float) = AnimatedContent(
 ) { d ->
     val p = paint
     val ink = if (d.enabled) p.text else p.textDim
-    Lines {
-        Row(Modifier.step(51.dp).fromMiddle(far)) {
-            if (LocalHindi.current) {
-                HindiInLine(d.words.hindi, ink, Modifier.padding(start = Guide.Bearing).alignByBaseline())
-                Spacer(Modifier.width(11.dp))
+    Lines(hang = true) {
+        Line(Modifier.step(47.dp), end = if (far == 1f) null else ({ Box(Modifier.graphicsLayer { alpha = 1 - far }) { d.note() } })) {
+            Row {
+                if (LocalHindi.current) {
+                    HindiInLine(d.words.hindi, ink, Modifier.padding(start = Guide.Bearing).alignByBaseline())
+                    Spacer(Modifier.width(11.dp))
+                }
+                Words(d.words.english, Modifier.alignByBaseline(), color = ink, strong = true)
             }
-            Words(d.words.english, Modifier.alignByBaseline(), color = ink, strong = true)
-            if (!d.enabled) Words(d.why, Modifier.padding(start = 12.dp).alignByBaseline(), color = p.textDim)
         }
     }
 }
 
-/** In the middle of the page while the sheet is closed, and at its margin as the head of the open one. */
-private fun Modifier.fromMiddle(far: Float): Modifier = layout { m, c ->
-    val p = m.measure(c.copy(minWidth = 0))
-    val base = p[FirstBaseline]
-    layout(c.maxWidth, p.height, mapOf(FirstBaseline to base, LastBaseline to p[LastBaseline])) { p.place(lerp((c.maxWidth - p.width) / 2f, (Guide.Margin - Guide.Bearing).toPx(), far).roundToInt(), 0) }
-}
-
-/** A machine by its seal and, where there is room, its name. */
+/** Where a deed would be done: a machine, by its seal and, where there is room, its name. */
 @Composable
 fun On(machine: String) = Row {
     Seal(machine, 18.dp, Modifier.beside().alignByBaseline())
@@ -297,6 +277,5 @@ fun Modifier.rises(): Modifier {
         .graphicsLayer { translationY = (1 - up.value) * (size.height - from).coerceAtLeast(0f) }
 }
 
-/** How much of the sheet shows while it is closed, and how large the tile in its border is. */
-private val RISING = 68.dp
-private val TILE = 26.dp
+/** How much of the sheet shows while it is closed. */
+private val RISING = 64.dp

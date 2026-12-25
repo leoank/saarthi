@@ -358,7 +358,7 @@ async fn serve_node(
     }
     for (pending_id, session) in gone {
         closed(hub, &node_id, &session, &pending_id, ReleaseReason::Unspecified).await?;
-        let closed = PendingClosed { pending_id, reason: ReleaseReason::Unspecified.into() };
+        let closed = PendingClosed { pending_id, reason: ReleaseReason::Unspecified.into(), ..Default::default() };
         publish(
             hub,
             update::Body::PendingClosed(PendingClosedOnNode { node_id: node_id.clone(), closed: Some(closed) }),
@@ -444,6 +444,10 @@ async fn report(hub: &Hub, node_id: &str, name: &str, what: Body, renamed: &mut 
         }
         Body::PendingClosed(c) => {
             if let Some(p) = db.open_pending(node_id, &c.pending_id).await? {
+                // Before it is closed, as who hears of that hears of it once; the command's answer may come after it.
+                if !c.by.is_empty() {
+                    db.record_resolution(&c.pending_id, &c.by, &c.decision).await?;
+                }
                 closed(hub, node_id, &p.session_id, &c.pending_id, c.reason()).await?;
             }
             publish(
@@ -684,7 +688,7 @@ fn publish(hub: &Hub, body: update::Body) {
 }
 
 /// A session to the clients watching, with its reply preview.
-async fn publish_session(hub: &Hub, node_id: &str, mut session: Session) -> Result<()> {
+pub(crate) async fn publish_session(hub: &Hub, node_id: &str, mut session: Session) -> Result<()> {
     session.node_id = node_id.to_string();
     // Into the entity set before any watcher is asked whether it may see it.
     hub.authz.set_session(node_id, &session)?;

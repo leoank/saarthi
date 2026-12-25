@@ -25,6 +25,9 @@ use crate::record::Stored;
 /// How long a client waits for a node to act on a command.
 pub const COMMAND_TIMEOUT: Duration = Duration::from_secs(15);
 
+/// How often it is looked whether a node that is waited for has linked anew.
+const LINK_LOOK: Duration = Duration::from_secs(1);
+
 /// The same for a fork or a resume, whose node may have the whole conversation to fetch first
 /// (422 MB is the largest seen). The node gives that up after three minutes (`FETCH_WAIT` in its
 /// `hub_client.rs`), before it starts anything, so its answer comes first.
@@ -247,7 +250,7 @@ impl Live {
     }
 
     /// The same, waiting up to `timeout`: a usage probe takes a model turn, a fork fetches a
-    /// conversation. A node found away at one of the looks between is not waited for longer.
+    /// conversation. A node that is away for as long as any command may take is not waited for longer.
     pub async fn command_within(
         &self,
         node_id: &str,
@@ -268,41 +271,86 @@ impl Live {
         action: command::Action,
         timeout: Duration,
     ) -> Result<CommandResult, Status> {
-        let tx = match self.nodes.lock().await.get(node_id) {
-            Some(n) => n.tx.clone(),
+        let cmd = Command { id, session_id: session_id.to_string(), action: Some(action), again, ..Default::default() };
+        self.carry(node_id, cmd, timeout).await
+    }
+
+    /// Has a request decided, `by` whom.
+    pub async fn decide(
+        &self,
+        node_id: &str,
+        session_id: &str,
+        action: command::Action,
+        by: &str,
+    ) -> Result<CommandResult, Status> {
+        let (id, by) = (uuid::Uuid::new_v4().simple().to_string(), by.to_string());
+        let cmd = Command { id, session_id: session_id.into(), action: Some(action), by, ..Default::default() };
+        self.carry(node_id, cmd, COMMAND_TIMEOUT).await
+    }
+
+    async fn carry(&self, node_id: &str, cmd: Command, timeout: Duration) -> Result<CommandResult, Status> {
+        let id = cmd.id.clone();
+        let (link, tx) = match self.nodes.lock().await.get(node_id) {
+            Some(n) => (n.link, n.tx.clone()),
             None => return Err(away("the node is not connected")),
         };
+        // What makes something its node remembers, so it can be asked for again.
+        let makes = matches!(
+            cmd.action,
+            Some(
+                command::Action::Spawn(_)
+                    | command::Action::Resume(_)
+                    | command::Action::Fork(_)
+                    | command::Action::Prompt(_)
+            )
+        );
+        let again = makes.then(|| Command { again: true, ..cmd.clone() });
         let (done, result) = oneshot::channel();
         self.waiting.lock().await.insert(id.clone(), done);
-        let cmd = Command { id: id.clone(), session_id: session_id.to_string(), action: Some(action), again };
         let sent = tx.send(Ok(HubMessage { body: Some(hub_message::Body::Command(cmd)) })).await;
         let outcome = match sent {
             Err(_) => Err(away("the node went away")),
-            Ok(()) => self.answer(node_id, result, timeout).await,
+            Ok(()) => self.answer(node_id, link, again, result, timeout).await,
         };
         self.waiting.lock().await.remove(&id);
         outcome
     }
 
+    /// Waits for what a node says to a command sent over its link of this number. On another it is asked `again`, if it
+    /// can be: one that was only out of reach is at it still, and one that was restarted knows no more of it and says so.
     async fn answer(
         &self,
         node_id: &str,
+        mut link: u64,
+        again: Option<Command>,
         mut result: oneshot::Receiver<CommandResult>,
         timeout: Duration,
     ) -> Result<CommandResult, Status> {
         let until = Instant::now() + timeout;
+        let mut there = Instant::now();
         loop {
-            let look = until.min(Instant::now() + COMMAND_TIMEOUT);
-            match tokio::time::timeout_at(look, &mut result).await {
+            match tokio::time::timeout_at(until.min(Instant::now() + LINK_LOOK), &mut result).await {
                 Ok(result) => {
                     return result.map_err(|_| unsure("the node went away; it may have been done all the same"));
                 }
-                Err(_) if look < until && self.nodes.lock().await.contains_key(node_id) => {}
                 Err(_) => {
-                    return Err(unsure(
-                        "the node did not answer in time; it may have been done all the same, so look before you ask again",
-                    ));
+                    let now = self.nodes.lock().await.get(node_id).map(|n| (n.link, n.tx.clone()));
+                    if let Some((new, tx)) = now {
+                        there = Instant::now();
+                        if new != link
+                            && let Some(cmd) = &again
+                        {
+                            link = new;
+                            let _ =
+                                tx.send(Ok(HubMessage { body: Some(hub_message::Body::Command(cmd.clone())) })).await;
+                        }
+                    }
                 }
+            }
+            if Instant::now() >= until || there.elapsed() >= COMMAND_TIMEOUT {
+                return Err(unsure(
+                    "the node did not answer in time; it may have been done all the same, so look before you ask again",
+                ));
             }
         }
     }

@@ -119,7 +119,8 @@ impl Fleet {
 
     /// Waits for the hub to have so many lines of a session's own, and the end of its last turn.
     async fn has(&self, node: &str, id: &str, lines: u64) {
-        for _ in 0..500 {
+        // Its claude is a shell that starts some twenty programs a turn, and a busy machine stands still at times.
+        for _ in 0..3000 {
             if self.about(node, id).await.transcript_lines >= lines {
                 let wait =
                     AwaitTurnRequest { node_id: node.into(), session_id: id.into(), after_seq: 0, timeout_s: 20 };

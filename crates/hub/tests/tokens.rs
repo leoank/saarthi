@@ -438,12 +438,19 @@ async fn a_session_switches_account_between_requests_without_a_restart() {
     // The relay recorded which account served each answer, by its request id (item 22):
     // work, then personal after the switch, then work again after the resume.
     let pool = sqlx::SqlitePool::connect(&format!("sqlite://{}", dir.path().join("hub.db").display())).await.unwrap();
-    let served: Vec<String> =
-        sqlx::query_scalar("SELECT account FROM answer_accounts WHERE node_id = ?1 ORDER BY time_ms, rowid")
+    let mut served: Vec<String> = Vec::new();
+    // Written down beside the answer, which does not wait for it.
+    for _ in 0..500 {
+        served = sqlx::query_scalar("SELECT account FROM answer_accounts WHERE node_id = ?1 ORDER BY time_ms, rowid")
             .bind(&node.id)
             .fetch_all(&pool)
             .await
             .unwrap();
+        if served.len() >= 3 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
     assert_eq!(served, ["work", "personal", "work"], "one per answer, under the account that served it");
     hub.stop();
 }

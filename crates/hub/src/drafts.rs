@@ -39,6 +39,21 @@ impl Db {
         })
     }
 
+    /// All there are but the new-session forms of others than `person`, as clients name them.
+    pub async fn drafts(&self, person: &str) -> Result<Vec<Draft>> {
+        let form = key("", "", person).1;
+        let rows = sqlx::query("SELECT * FROM drafts WHERE node_id <> '' OR session_id = ?1");
+        let rows = rows.bind(&form).fetch_all(&self.pool).await?;
+        let of = |r: sqlx::sqlite::SqliteRow| Draft {
+            node_id: r.get("node_id"),
+            session_id: Some(r.get("session_id")).filter(|id| *id != form).unwrap_or_default(),
+            text: r.get("text"),
+            updated_ms: r.get("updated_ms"),
+            by: r.get("updated_by"),
+        };
+        Ok(rows.into_iter().map(of).collect())
+    }
+
     /// Keeps `text` under `key`, or forgets the draft when it is empty.
     pub async fn set_draft(&self, key: &(String, String), text: &str, by: &str, now_ms: i64) -> Result<()> {
         if text.is_empty() {

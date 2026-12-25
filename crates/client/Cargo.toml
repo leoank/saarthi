@@ -3,7 +3,7 @@ name = "saarthi-client"
 version.workspace = true
 edition.workspace = true
 publish = false
-description = "A client of the saarthi hub's control service, for apps: every call with the app's token, and the protos"
+description = "Apps on saarthi: start sessions of coding agents on your machines, wait for what they answer, follow and steer them"
 repository = "https://github.com/leoank/saarthi"
 readme = "README.md"
 keywords = ["claude", "agents", "grpc"]
@@ -11,7 +11,10 @@ keywords = ["claude", "agents", "grpc"]
 [dependencies]
 saarthi-proto = { path = "../proto" }
 thiserror = "2"
+tokio = { version = "1.53.3", features = ["rt", "sync", "time", "macros"] }
+tokio-stream = "0.1.19"
 tonic = "0.14.6"
+uuid = { version = "1.28.0", features = ["v4"] }
 
 [dev-dependencies]
 tokio = { version = "1.53.3", features = ["macros", "rt-multi-thread"] }

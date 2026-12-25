@@ -6,7 +6,7 @@
 //! dropped. Commands from the hub are acted on here, beside the stream (`commands.rs`), and
 //! answered with a `CommandResult`, sent again when the link broke at about that time.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeSet, VecDeque};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -105,6 +105,7 @@ pub async fn run(cfg: Config, mut rx: mpsc::Receiver<NodeMessage>, parts: Parts)
     let (log, unacked) = Unacked::open(cfg.unacked.as_ref());
     parts.sessions.outbox().had_acked(log.acked);
     // What this run numbers goes above what an earlier one did, whatever the clock says.
+    let of = unacked.iter().filter_map(|a| Some(a.event.as_ref()?.session.clone())).collect();
     let earlier = unacked.iter().map(|a| a.seq).max().unwrap_or(0).max(parts.sessions.outbox().acked_seq());
     // Without a number is what still waits for its session's lines to be sent again.
     let (events, held): (Vec<_>, Vec<_>) = unacked.into_iter().partition(|a| a.seq > 0);
@@ -118,6 +119,7 @@ pub async fn run(cfg: Config, mut rx: mpsc::Receiver<NodeMessage>, parts: Parts)
         cap: cfg.buffer_cap,
         dropped: 0,
         earlier: Some(earlier),
+        of,
         outbox: parts.sessions.outbox().clone(),
     };
     let mut backoff = MIN_BACKOFF;
@@ -201,6 +203,8 @@ struct Buffer {
     answers: VecDeque<(Instant, NodeMessage)>,
     cap: usize,
     dropped: u64,
+    /// The sessions of which an earlier run left something unsaid.
+    of: BTreeSet<String>,
     /// The highest number of an earlier run's, until the hub was first met in this one.
     earlier: Option<u64>,
     outbox: Outbox,
@@ -449,7 +453,7 @@ async fn stream(
     }
     outbox.acked(registered.last_seq);
     if behind || first {
-        parts.sessions.catch_up(parts.spawner.claude_dirs());
+        parts.sessions.catch_up(parts.spawner.claude_dirs(), std::mem::take(&mut buffer.of));
     }
     let mut keep = tokio::time::interval(Duration::from_secs(3));
     tracing::info!(node_id = %registered.node_id, resending = buffer.events.len(), "registered with the hub");
@@ -578,10 +582,10 @@ pub(crate) async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path:
     let controls = parts.controls();
     let id = &cmd.session_id;
     let outcome: Outcome = match &cmd.action {
-        Some(command::Action::Resolve(r)) => pending.resolve(r).await.map(|()| String::new()),
+        Some(command::Action::Resolve(r)) => pending.resolve(r, &cmd.by).await.map(|()| String::new()),
         // A question the node still holds is answered through what opened it; one whose hold ended
         // waits in the harness's own dialog (item 27).
-        Some(command::Action::AnswerQuestion(a)) => answer_question(&controls, pending, id, a, by).await,
+        Some(command::Action::AnswerQuestion(a)) => answer_question(&controls, pending, cmd, a, by).await,
         Some(command::Action::Prompt(p)) => match with_photos(sessions, spawner, &parts.uploads, id, p).await {
             Err(e) => Err(Refusal::invalid(e)),
             Ok(text) if p.queue && (sessions.busy(id).await || wrappers.dialog(id).await.is_some()) => {
@@ -783,18 +787,18 @@ pub fn run_queue(parts: &Parts) -> tokio::task::JoinHandle<()> {
 async fn answer_question(
     controls: &Controls,
     pending: &Pending,
-    id: &str,
+    cmd: &Command,
     a: &saarthi_proto::node::v2::AnswerQuestion,
     by: Instant,
 ) -> Outcome {
-    let answers = a.answers.clone().unwrap_or_default();
+    let (id, answers) = (cmd.session_id.as_str(), a.answers.clone().unwrap_or_default());
     let held = pending.snapshot().await.into_iter().find(|p| p.session_id == id && p.kind() == PendingKind::Question);
     if let Some(p) = held {
         let r = saarthi_proto::event::v1::Resolution {
             pending_id: p.id,
             decision: Some(saarthi_proto::event::v1::resolution::Decision::Answers(answers)),
         };
-        return pending.resolve(&r).await.map(|()| String::new());
+        return pending.resolve(&r, &cmd.by).await.map(|()| String::new());
     }
     let picks = answers.answers.into_iter().map(|(q, v)| (q, v.values)).collect();
     controls.of(id, by).await.answer(&picks).await
@@ -848,6 +852,7 @@ mod tests {
             answers: VecDeque::new(),
             cap: 9,
             dropped: 0,
+            of: Default::default(),
             earlier: None,
             outbox: outbox.clone(),
         };
@@ -881,6 +886,7 @@ mod tests {
             answers: VecDeque::new(),
             cap: 3,
             dropped: 0,
+            of: Default::default(),
             earlier: None,
             outbox: Outbox::new(1).0,
         };

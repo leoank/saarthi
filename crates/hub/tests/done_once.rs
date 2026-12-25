@@ -7,78 +7,32 @@
 mod common;
 
 use std::collections::BTreeMap;
-use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::path::Path;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use saarthi_node::node::{Hub, Node, Options};
+use common::apart::{Dice, hub, logs, node, run_node, stories};
+use common::{folder, free};
 use saarthi_proto::control::v2::failure::Why;
-use saarthi_proto::control::v2::nodes_client::NodesClient;
 use saarthi_proto::control::v2::sessions_client::SessionsClient;
 use saarthi_proto::control::v2::*;
 use saarthi_proto::failure::why;
 use tonic::transport::{Channel, Endpoint};
 use tonic::{Request, Status};
 
+/// How long what is killed may still be at it, or what it answered on its way.
+const LATER: Duration = Duration::from_secs(2);
+
+/// When the node was last killed, and each session.
+type Killed = (Option<Instant>, BTreeMap<String, Instant>);
+
 /// The clients, by their tokens.
 const CLIENTS: [&str; 2] = ["t-client", "t-phone"];
-
-struct Killed(Child);
-
-impl Drop for Killed {
-    fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
-    }
-}
-
-fn log(dir: &Path, name: &str) -> Stdio {
-    std::fs::OpenOptions::new().create(true).append(true).open(dir.join(name)).unwrap().into()
-}
-
-fn hub(dir: &Path, addr: &str) -> Killed {
-    let mut hub = Command::new(env!("CARGO_BIN_EXE_saarthi-hub"));
-    hub.args(["--listen", addr, "--db", "hub.db", "--node-tokens", "nodes", "--client-tokens", "clients"]);
-    hub.args(["--accounts", "accounts"]);
-    Killed(hub.current_dir(dir).stdout(Stdio::null()).stderr(log(dir, "hub.log")).spawn().unwrap())
-}
-
-/// This program again, told by its environment to run `the_node_that_is_killed`.
-fn node(dir: &Path, addr: &str) -> Killed {
-    let mut node = Command::new(std::env::current_exe().unwrap());
-    node.args(["--exact", "the_node_that_is_killed", "--ignored"]).env("NODE_DIR", dir).env("NODE_HUB", addr);
-    Killed(node.stdout(Stdio::null()).stderr(log(dir, "node.log")).spawn().unwrap())
-}
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "run by the test beside it, as a process of its own"]
 async fn the_node_that_is_killed() {
-    let Ok(dir) = std::env::var("NODE_DIR").map(PathBuf::from) else { return };
-    tracing_subscriber::fmt().with_ansi(false).with_writer(std::io::stderr).init();
-    let hub = Hub::direct(format!("http://{}", std::env::var("NODE_HUB").unwrap()), "t-node".to_string());
-    let opts = Options {
-        hub: Some(hub),
-        claude: dir.join("claude").to_string_lossy().into_owned(),
-        shell: "/bin/sh".into(),
-        spawn_roots: vec![dir.join("work")],
-        transcript_poll: Duration::from_millis(20),
-        ..Options::new("test-node", dir.join("state"))
-    };
-    Node::start(opts).await.unwrap().finished().await;
-}
-
-/// Choices that follow from a seed.
-struct Dice(u64);
-
-impl Dice {
-    fn roll(&mut self, sides: usize) -> usize {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        (self.0 >> 20) as usize % sides
-    }
+    run_node().await;
 }
 
 #[derive(Clone, Debug)]
@@ -97,6 +51,8 @@ struct Call {
     ask: Ask,
     /// The session that each answer named, or why it was refused.
     told: Arc<Mutex<Vec<Result<String, Status>>>>,
+    /// When it was first told that it is done.
+    done: Arc<Mutex<Option<Instant>>>,
 }
 
 fn channel(addr: &str) -> Channel {
@@ -129,7 +85,10 @@ impl Call {
         };
         match tokio::time::timeout(within, made).await {
             Err(_) | Ok(Ok((true, _))) => {}
-            Ok(Ok((false, session))) => self.told.lock().unwrap().push(Ok(session)),
+            Ok(Ok((false, session))) => {
+                self.told.lock().unwrap().push(Ok(session));
+                self.done.lock().unwrap().get_or_insert_with(Instant::now);
+            }
             Ok(Err(e)) => self.told.lock().unwrap().push(Err(e)),
         }
     }
@@ -148,37 +107,17 @@ async fn never_asked(dir: &Path) {
     db.close().await;
 }
 
+/// Whether claude ever said something in a session, by its own file: there is nothing else to fork.
+fn said(dir: &Path, session: &str) -> bool {
+    let ids = std::fs::read_to_string(dir.join("state/session-ids")).unwrap_or_default();
+    let own = ids.lines().rfind(|l| l.ends_with(session)).and_then(|l| l.split(' ').next()).unwrap_or("none");
+    let projects = std::fs::read_dir(dir.join("state/claude/projects")).into_iter().flatten().flatten();
+    let mut files = projects.map(|p| p.path().join(format!("{own}.jsonl")));
+    files.any(|f| std::fs::read_to_string(f).is_ok_and(|t| t.contains(r#""role":"assistant""#)))
+}
+
 async fn linked(addr: &str) {
-    // Two processes begin, on a machine that may be busy with others.
-    for _ in 0..3000 {
-        let mut nodes = NodesClient::new(channel(addr));
-        if let Ok(all) = nodes.list(by(0, ListNodesRequest {})).await
-            && all.get_ref().nodes.iter().any(|n| n.connected)
-        {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(40)).await;
-    }
-    panic!("the node never came");
-}
-
-/// A folder with what a hub and a node of these tests need.
-fn folder() -> (tempfile::TempDir, PathBuf) {
-    let tmp = tempfile::tempdir().unwrap();
-    let dir = tmp.path().canonicalize().unwrap();
-    std::fs::create_dir_all(dir.join("work/app")).unwrap();
-    std::fs::write(dir.join("nodes"), "test-node t-node\n").unwrap();
-    std::fs::write(dir.join("clients"), "test-client t-client\nphone t-phone\n").unwrap();
-    std::fs::write(dir.join("accounts"), "work t-work\n").unwrap();
-    let text = |p: PathBuf| p.to_string_lossy().into_owned();
-    let fake = common::FAKE.replace("LOG", &text(dir.join("log"))).replace("CLAUDE", &text(dir.join("state/claude")));
-    std::fs::write(dir.join("claude"), fake).unwrap();
-    std::fs::set_permissions(dir.join("claude"), std::fs::Permissions::from_mode(0o755)).unwrap();
-    (tmp, dir)
-}
-
-fn free() -> String {
-    std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().to_string()
+    common::linked(&saarthi_client::Hub::at(&format!("http://{addr}"), CLIENTS[0]).unwrap()).await;
 }
 
 async fn story(seed: u64) {
@@ -190,6 +129,9 @@ async fn story(seed: u64) {
     let mut calls: Vec<Call> = Vec::new();
     let mut made = tokio::task::JoinSet::new();
     let mut did = Vec::new();
+    // What claude had not read of its input by then it never reads: when the node was last killed, which it ends with, and
+    // when each session was.
+    let killed: Arc<Mutex<Killed>> = Default::default();
     for step in 0..50 {
         // What was killed is not gone for long.
         if a_hub.is_none() && dice.roll(3) == 0 {
@@ -242,7 +184,7 @@ async fn story(seed: u64) {
                         ..start
                     })),
                 };
-                let call = Call { client, words, ask, told: Default::default() };
+                let call = Call { client, words, ask, told: Default::default(), done: Default::default() };
                 calls.push(call.clone());
                 made.spawn(call.made(addr.clone(), Duration::from_millis([20, 200, 2000][dice.roll(3)])));
                 format!("call {n} by {client}: {:?}", calls[n].ask)
@@ -265,14 +207,22 @@ async fn story(seed: u64) {
                 }
                 format!("the hub is killed{}", if forgets { ", and was never asked" } else { "" })
             }
-            10 if a_node.take().is_some() => "the node is killed".into(),
+            10 if a_node.take().is_some() => {
+                killed.lock().unwrap().0 = Some(Instant::now() + LATER);
+                "the node is killed".into()
+            }
             _ if !calls.is_empty() => {
                 let n = dice.roll(calls.len());
                 let session = calls[n].told.lock().unwrap().iter().find_map(|t| t.as_ref().ok().cloned());
                 let Some(session) = session else { continue };
                 let mut c = SessionsClient::new(channel(&addr));
-                let killing = async move { c.kill(by(0, KillRequest { session })).await.is_ok() };
-                made.spawn(async move { drop(tokio::time::timeout(Duration::from_secs(2), killing).await) });
+                let kill = KillRequest { session: session.clone() };
+                let killing = async move { c.kill(by(0, kill)).await.is_ok() };
+                let killed = killed.clone();
+                made.spawn(async move {
+                    drop(tokio::time::timeout(LATER, killing).await);
+                    killed.lock().unwrap().1.insert(session, Instant::now() + LATER);
+                });
                 format!("the session of call {n} is killed")
             }
             _ => continue,
@@ -283,23 +233,49 @@ async fn story(seed: u64) {
     let (_hub, _node) = (a_hub.unwrap_or_else(|| hub(dir, &addr)), a_node.unwrap_or_else(|| node(dir, &addr)));
     linked(&addr).await;
     while made.join_next().await.is_some() {}
+    // A fork is refused for good where claude said nothing, and nowhere else.
+    let refused_wrongly = |c: &Call| {
+        let Ask::Start(r) = &c.ask else { return false };
+        let Some(from) = &r.from else { return false };
+        let of = |e: &Status| matches!(why(e), Some(Why::Unsupported(_)));
+        let refused = c.told.lock().unwrap().last().is_some_and(|t| t.as_ref().is_err_and(of));
+        refused && said(dir, &from.session)
+    };
     // Whoever does not know yet asks until it does: now everything is there to say so.
     for _ in 0..3 {
-        for call in calls.iter().filter(|c| !c.settled()) {
+        for call in calls.iter().filter(|c| !c.settled() || refused_wrongly(c)) {
             made.spawn(call.clone().made(addr.clone(), Duration::from_secs(25)));
         }
         while made.join_next().await.is_some() {}
     }
     tokio::time::sleep(Duration::from_secs(1)).await;
-    let log = std::fs::read_to_string(dir.join("log")).unwrap_or_default();
+    let read = || std::fs::read_to_string(dir.join("log")).unwrap_or_default();
+    // One that was started last may take longer to read its prompt, on a machine that is busy.
+    let queued = |c: &Call| matches!(&c.ask, Ask::Send(r) if r.when() == When::Queued);
+    // A start or a resume begins with its prompt, which claude reads first; one that comes behind another may be lost.
+    let done = |c: &&Call| {
+        let Some(at) = *c.done.lock().unwrap() else { return false };
+        let (node, sessions) = &*killed.lock().unwrap();
+        let of = c.told.lock().unwrap().iter().find_map(|t| t.as_ref().ok().cloned()).expect("told so");
+        let with_node = matches!(c.ask, Ask::Send(_)) && node.is_some_and(|t| t > at);
+        !queued(c) && !with_node && sessions.get(&of).is_none_or(|t| *t < at)
+    };
+    for _ in 0..400 {
+        let log = read();
+        if calls.iter().filter(done).all(|c| log.contains(&c.words)) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let log = read();
     let mut wrong = Vec::new();
     for (n, call) in calls.iter().enumerate() {
         let (times, told) = (log.matches(&call.words).count(), call.told.lock().unwrap().clone());
         let named: std::collections::BTreeSet<&String> = told.iter().filter_map(|t| t.as_ref().ok()).collect();
-        let queued = matches!(&call.ask, Ask::Send(r) if r.when() == When::Queued);
         if times > 1
             || named.len() > 1
-            || (times == 0 && !named.is_empty() && !queued)
+            || (times == 0 && done(&call))
+            || refused_wrongly(call)
             || (!call.settled() && !told.is_empty())
         {
             wrong.push(format!("call {n} reached claude {times} times, and was told {told:?}"));
@@ -312,10 +288,7 @@ async fn story(seed: u64) {
         ends
     });
     eprintln!("SEED={seed}: {ends:?}");
-    if !wrong.is_empty() {
-        let tail = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap_or_default();
-        panic!("SEED={seed}\n{}\n{}\n{}\n{}", did.join("\n"), wrong.join("\n"), tail("node.log"), tail("hub.log"));
-    }
+    assert!(wrong.is_empty(), "SEED={seed}\n{}\n{}\n{}", did.join("\n"), wrong.join("\n"), logs(dir));
 }
 
 /// Made by a node, and asked for again of a hub that never heard of it: as at the machine's own socket while the hub was
@@ -335,14 +308,14 @@ async fn a_node_knows_what_it_made_over_a_restart_though_the_hub_does_not() {
         ..Default::default()
     };
     let ask = async |ask: Ask| {
-        let call = Call { client: 0, words: String::new(), ask, told: Default::default() };
+        let call = Call { client: 0, words: String::new(), ask, told: Default::default(), done: Default::default() };
         call.clone().made(addr.clone(), Duration::from_secs(25)).await;
         call.told.lock().unwrap().pop().expect("an answer").unwrap()
     };
     let session = ask(Ask::Start(Box::new(start.clone()))).await;
     // A fork is of what is finished.
     let mut c = SessionsClient::new(channel(&addr));
-    let wait = WaitRequest { session: session.clone(), timeout_s: 60, ..Default::default() };
+    let wait = WaitRequest { session: session.clone(), timeout_s: Some(60), ..Default::default() };
     assert!(c.wait(by(0, wait)).await.unwrap().into_inner().what.is_some());
     let fork = StartRequest {
         from: Some(From { session: session.clone(), ..Default::default() }),
@@ -370,19 +343,5 @@ async fn a_node_knows_what_it_made_over_a_restart_though_the_hub_does_not() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn what_is_asked_for_by_an_id_is_done_once_whatever_is_killed() {
-    if let Ok(seed) = std::env::var("SEED") {
-        return story(seed.parse().unwrap()).await;
-    }
-    let stories: u64 = std::env::var("STORIES").map_or(4, |n| n.parse().unwrap());
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
-    let mut all = tokio::task::JoinSet::new();
-    for n in 0..stories {
-        if all.len() == 4 {
-            all.join_next().await.unwrap().unwrap();
-        }
-        all.spawn(story(now + n));
-    }
-    while let Some(done) = all.join_next().await {
-        done.unwrap();
-    }
+    stories(4, story).await;
 }

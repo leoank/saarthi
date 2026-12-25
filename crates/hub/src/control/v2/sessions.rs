@@ -6,7 +6,7 @@ use saarthi_proto::control::v1::{self, ForkRequest};
 use saarthi_proto::control::v2::failure::Why;
 use saarthi_proto::control::v2::*;
 use saarthi_proto::event::v1::{BackgroundTask, Launch, SessionStatus};
-use saarthi_proto::event::v2::{Caps, Ended, Event, Reason, Turn};
+use saarthi_proto::event::v2::{Caps, Ended, Event, Reason, Turn, fact::Body};
 use saarthi_proto::failure::fail;
 use saarthi_proto::node::v2::CommandResult;
 use serde_json::json;
@@ -17,6 +17,7 @@ use super::watch::again;
 use super::{called, done, internal, unsupported};
 use crate::authz::{Res, account_context};
 use crate::control::events::{After, Span, Waited};
+use crate::control::requests::by_launcher;
 use crate::control::{Asked, Attempt, Begin, Begun, Beside, Came, Onward, Outgoing, Stream_, leaves};
 use crate::db::{Asker, Filter as Kept, Known};
 use crate::node_service::{Hub, now_ms};
@@ -26,6 +27,11 @@ const ANSWERS_IN: Duration = Duration::from_secs(18);
 
 /// How long the turn of a prompt that was just taken may be on its way.
 const TURN_COMES: Duration = Duration::from_millis(1500);
+
+/// How long a call waits that says so.
+fn waits(timeout_s: Option<u32>) -> Duration {
+    Duration::from_secs(timeout_s.unwrap_or(300).min(3600).into())
+}
 
 fn cursor((seq, reading): (u64, u32)) -> Option<Cursor> {
     Some(Cursor { seq, reading, ..Default::default() })
@@ -78,14 +84,16 @@ impl Hub {
         let works = lives && (s.status() == SessionStatus::Busy || s.at_dialog || asked == Some(Asker::Agent));
         // What the machine's own login runs, or a session begun by hand, holds its account for as long as it lives.
         let moves = !lives || (s.launch() != Launch::Bare && !s.account.is_empty());
+        // One that was lost before the hub heard of it has nothing to go on with (`Hub::lost`).
+        let held = !s.harness_session.is_empty();
         let frees = || !leaves(s, "") || self.authz.allows(client, "AllowTools", Res::Node(&s.node_id), json!({}));
         let acts = [
             (Act::Read, yes("StreamSession")),
             (Act::Send, lives && yes("Prompt")),
             (Act::Interrupt, works && caps.interrupt && yes("Interrupt")),
             (Act::Kill, lives && yes("Kill")),
-            (Act::Resume, !lives && caps.resume && allows("Resume", account_context(&s.account))),
-            (Act::Fork, caps.fork && allows("Resume", account_context(&s.account))),
+            (Act::Resume, !lives && held && caps.resume && allows("Resume", account_context(&s.account))),
+            (Act::Fork, held && caps.fork && allows("Resume", account_context(&s.account))),
             (Act::SetModel, lives && caps.models && yes("SetModel")),
             (Act::SetMode, lives && !caps.modes.is_empty() && yes("SetPermissionMode") && frees()),
             (Act::SetAccount, moves && allows("SwitchAccount", account_context(&s.account))),
@@ -259,7 +267,7 @@ impl Hub {
 const HOST: &str = "host";
 
 /// The answer to a start of the session called so.
-fn started(session: &str, b: Begun, by: &Attempt) -> Result<Started, Status> {
+fn started(session: &str, b: Begun) -> Result<Started, Status> {
     let result = done(Ok(b.result))?;
     Ok(Started {
         session: if b.id.is_empty() { session.into() } else { b.id },
@@ -267,8 +275,7 @@ fn started(session: &str, b: Begun, by: &Attempt) -> Result<Started, Status> {
         note: result.note,
         memory_added: result.memory_added,
         memory_kept: result.memory_kept,
-        // Asked for before, that may be past its first turn.
-        cursor: (!by.again).then_some(b.cursor),
+        cursor: Some(b.cursor),
     })
 }
 
@@ -293,7 +300,7 @@ impl sessions_server::Sessions for Hub {
                 Some(from) => hub.start_from(&who, &by, from, r).await?,
             };
             hub.told(prompted).await;
-            started("", begun, &by)
+            started("", begun)
         };
         Ok(or_starting(self.once(&client, "Start", &id, ANSWERS_IN, act).await?, None))
     }
@@ -316,7 +323,7 @@ impl sessions_server::Sessions for Hub {
             };
             let begun = hub.resume_session(&who, &by, on).await?;
             hub.told(prompted).await;
-            started(&r.session, begun, &by)
+            started(&r.session, begun)
         };
         Ok(or_starting(self.once(&client, "Resume", &id, ANSWERS_IN, act).await?, Some(session)))
     }
@@ -331,11 +338,7 @@ impl sessions_server::Sessions for Hub {
         let id = std::mem::take(&mut r.request_id);
         let act = |by: Attempt| async move {
             let k = hub.living(&who, &r.session).await?;
-            // Asked for before, it may be past the prompt.
-            let cursor = match by.again {
-                true => None,
-                false => Some(hub.before_a_prompt(&k, r.when() == When::Interrupt).await?),
-            };
+            let cursor = hub.place(&by, hub.before_a_prompt(&k, r.when() == When::Interrupt).await?).await?;
             let (node, id) = (&k.session.node_id, &r.session);
             let result = if r.when() == When::Interrupt {
                 hub.may_session(&who, "Prompt", node, id, json!({})).await?;
@@ -348,7 +351,7 @@ impl sessions_server::Sessions for Hub {
             };
             let result = done(result)?;
             hub.told(result.queued.is_empty()).await;
-            Ok(SendResponse { queued: result.queued, note: result.note, cursor })
+            Ok(SendResponse { queued: result.queued, note: result.note, cursor: Some(cursor) })
         };
         match self.once(&client, "Send", &id, ANSWERS_IN, act).await? {
             Came::To(sent) => Ok(Response::new(sent)),
@@ -544,7 +547,15 @@ impl sessions_server::Sessions for Hub {
         let went_on = from.after;
         let events = Hub::events(self, &client, &node, &r.session, from).await?;
         let mut first = true;
-        Ok(Response::new(Box::pin(events.map(move |e| match e {
+        let named = |mut e: Event| {
+            for f in &mut e.facts {
+                if let Some(Body::Closed(c)) = &mut f.body {
+                    *c = by_launcher(std::mem::take(c));
+                }
+            }
+            e
+        };
+        Ok(Response::new(Box::pin(events.map(move |e| match e.map(named) {
             // The first is the hub's own, and says to a client that came from a node by what it went on.
             Ok(mut e) if std::mem::take(&mut first) => {
                 if e.seq == went_on && went_on > 0 {
@@ -561,7 +572,7 @@ impl sessions_server::Sessions for Hub {
         let client = self.client(&request)?;
         let r = request.into_inner();
         let session = self.found(&client, &r.session).await?.session;
-        let timeout = Duration::from_secs(if r.timeout_s == 0 { 300 } else { r.timeout_s.min(3600).into() });
+        let timeout = waits(r.timeout_s);
         let after = match &r.after {
             Some(c) => Some(self.after(&r.session, c).await?),
             None => None,
@@ -611,7 +622,7 @@ impl sessions_server::Sessions for Hub {
             options: q.options.into_iter().map(|o| (o.label, o.description)).collect(),
         };
         let questions: Vec<_> = r.questions.into_iter().map(question).collect();
-        let within = Duration::from_secs(if r.timeout_s == 0 { 300 } else { r.timeout_s.min(3600).into() });
+        let within = waits(r.timeout_s);
         let open = (r.open_s > 0).then(|| Duration::from_secs(r.open_s.into()));
         let (request, asked) = self.put(&client, &k, &r.request_id, &questions, within, open).await?;
         let answers = match asked {

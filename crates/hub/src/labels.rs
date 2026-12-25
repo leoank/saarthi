@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use anyhow::Result;
 use saarthi_proto::control::v1::LabelRule;
-use sqlx::Row;
+use sqlx::{Row, SqliteConnection};
 
 use crate::db::Db;
 
@@ -60,25 +60,14 @@ pub fn from_rules(rules: &[LabelRule], cwd: &str) -> HashMap<String, String> {
 
 impl Db {
     pub async fn label_rules(&self) -> Result<Vec<LabelRule>> {
-        let rows =
-            sqlx::query("SELECT id, cwd_prefix, labels, set_by, set_ms FROM label_rules ORDER BY cwd_prefix, id")
-                .fetch_all(&self.pool)
-                .await?;
-        Ok(rows
-            .iter()
-            .map(|r| LabelRule {
-                id: r.get("id"),
-                cwd_prefix: r.get("cwd_prefix"),
-                labels: serde_json::from_str(r.get("labels")).unwrap_or_default(),
-                set_by: r.get("set_by"),
-                set_ms: r.get("set_ms"),
-            })
-            .collect())
+        rules(&mut *self.pool.acquire().await?).await
     }
 
     /// Stores a rule under its id, replacing one there, and gives its labels to the sessions
-    /// already under its directory that lack them; how many it changed.
+    /// already under its directory that lack them; how many it changed. In one step, so that no label that is set
+    /// meanwhile is written over, and no session that comes is counted by neither.
     pub async fn set_label_rule(&self, rule: &LabelRule) -> Result<u32> {
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
         sqlx::query(
             "INSERT OR REPLACE INTO label_rules (id, cwd_prefix, labels, set_by, set_ms) VALUES (?1, ?2, ?3, ?4, ?5)",
         )
@@ -87,35 +76,19 @@ impl Db {
         .bind(serde_json::to_string(&rule.labels.iter().collect::<BTreeMap<_, _>>())?)
         .bind(&rule.set_by)
         .bind(rule.set_ms)
-        .execute(&self.pool)
+        .execute(&mut *tx)
         .await?;
-        let labelled = self.labelled_by(rule).await?;
-        for (node_id, id, labels) in &labelled {
-            self.write_labels(node_id, id, labels).await?;
+        let labelled = labelled_by(&mut tx, rule).await?;
+        for (id, labels) in &labelled {
+            write_labels(&mut tx, id, labels).await?;
         }
+        tx.commit().await?;
         Ok(labelled.len() as u32)
     }
 
     /// How many sessions a rule would give a label.
     pub async fn would_label(&self, rule: &LabelRule) -> Result<u32> {
-        Ok(self.labelled_by(rule).await?.len() as u32)
-    }
-
-    /// The sessions there are under a rule's directory that lack labels of it, each with its node and all its
-    /// labels with those.
-    async fn labelled_by(&self, rule: &LabelRule) -> Result<Vec<(String, String, HashMap<String, String>)>> {
-        let rows = sqlx::query("SELECT node_id, id, cwd, labels FROM sessions WHERE cwd = ?1 OR substr(cwd, 1, length(?1) + 1) = ?1 || '/'")
-            .bind(rule.cwd_prefix.trim_end_matches('/'))
-            .fetch_all(&self.pool)
-            .await?;
-        let mut out = Vec::new();
-        for r in rows {
-            let mut labels: HashMap<String, String> = serde_json::from_str(r.get("labels")).unwrap_or_default();
-            if fill(&mut labels, &rule.labels) {
-                out.push((r.get("node_id"), r.get("id"), labels));
-            }
-        }
-        Ok(out)
+        Ok(labelled_by(&mut *self.pool.acquire().await?, rule).await?.len() as u32)
     }
 
     pub async fn delete_label_rule(&self, id: &str) -> Result<bool> {
@@ -124,17 +97,20 @@ impl Db {
     }
 
     /// Gives a session first stored now the rules' labels it lacks.
-    pub(crate) async fn label_by_rules(&self, node_id: &str, id: &str, cwd: &str) -> Result<()> {
-        let rules = self.label_rules().await?;
-        let given = from_rules(&rules, cwd);
-        if given.is_empty() {
+    pub(crate) async fn label_by_rules(&self, id: &str, cwd: &str) -> Result<()> {
+        if from_rules(&self.label_rules().await?, cwd).is_empty() {
             return Ok(());
         }
-        let Some(s) = self.session(node_id, id).await? else { return Ok(()) };
-        let mut labels = s.labels;
+        // Again, with nobody else at them.
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let given = from_rules(&rules(&mut tx).await?, cwd);
+        let text: String =
+            sqlx::query_scalar("SELECT labels FROM sessions WHERE id = ?1").bind(id).fetch_one(&mut *tx).await?;
+        let mut labels: HashMap<String, String> = serde_json::from_str(&text).unwrap_or_default();
         if fill(&mut labels, &given) {
-            self.write_labels(node_id, id, &labels).await?;
+            write_labels(&mut tx, id, &labels).await?;
         }
+        tx.commit().await?;
         Ok(())
     }
 
@@ -172,17 +148,45 @@ impl Db {
         tx.commit().await?;
         Ok(Some(all))
     }
+}
 
-    async fn write_labels(&self, node_id: &str, id: &str, labels: &HashMap<String, String>) -> Result<()> {
-        let text = serde_json::to_string(&labels.iter().collect::<BTreeMap<_, _>>())?;
-        sqlx::query("UPDATE sessions SET labels = ?3 WHERE node_id = ?1 AND id = ?2")
-            .bind(node_id)
-            .bind(id)
-            .bind(&text)
-            .execute(&self.pool)
+async fn rules(c: &mut SqliteConnection) -> Result<Vec<LabelRule>> {
+    let rows = sqlx::query("SELECT id, cwd_prefix, labels, set_by, set_ms FROM label_rules ORDER BY cwd_prefix, id")
+        .fetch_all(c)
+        .await?;
+    Ok(rows
+        .iter()
+        .map(|r| LabelRule {
+            id: r.get("id"),
+            cwd_prefix: r.get("cwd_prefix"),
+            labels: serde_json::from_str(r.get("labels")).unwrap_or_default(),
+            set_by: r.get("set_by"),
+            set_ms: r.get("set_ms"),
+        })
+        .collect())
+}
+
+/// The sessions there are under a rule's directory that lack labels of it, each with all its labels with those.
+async fn labelled_by(c: &mut SqliteConnection, rule: &LabelRule) -> Result<Vec<(String, HashMap<String, String>)>> {
+    let rows =
+        sqlx::query("SELECT id, labels FROM sessions WHERE cwd = ?1 OR substr(cwd, 1, length(?1) + 1) = ?1 || '/'")
+            .bind(rule.cwd_prefix.trim_end_matches('/'))
+            .fetch_all(c)
             .await?;
-        Ok(())
+    let mut out = Vec::new();
+    for r in rows {
+        let mut labels: HashMap<String, String> = serde_json::from_str(r.get("labels")).unwrap_or_default();
+        if fill(&mut labels, &rule.labels) {
+            out.push((r.get("id"), labels));
+        }
     }
+    Ok(out)
+}
+
+async fn write_labels(c: &mut SqliteConnection, id: &str, labels: &HashMap<String, String>) -> Result<()> {
+    let text = serde_json::to_string(&labels.iter().collect::<BTreeMap<_, _>>())?;
+    sqlx::query("UPDATE sessions SET labels = ?2 WHERE id = ?1").bind(id).bind(&text).execute(c).await?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -212,6 +216,38 @@ mod tests {
             [rule("a", "/w", &[("project", "work"), ("team", "x")]), rule("b", "/w/app", &[("project", "app")])];
         let got = from_rules(&rules, "/w/app/crates");
         assert_eq!((got["project"].as_str(), got["team"].as_str()), ("app", "x"));
+    }
+
+    /// A rule is put over the sessions there are while others come and some are labelled by hand: each has what both say,
+    /// and the rule says of how many it was.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_rule_overwrites_nothing_that_is_set_meanwhile() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(&dir.path().join("hub.db")).await.unwrap();
+        let (node, _) = db.register_node("mac", "0.1.0", 1).await.unwrap();
+        let ids: Vec<String> = (0..60).map(|n| format!("s{n}")).collect();
+        let s = |id: &str| Session { id: id.into(), cwd: "/w/app".into(), ..Default::default() };
+        for id in &ids {
+            db.store_session(&node, &s(id)).await.unwrap();
+        }
+        for round in 0..12 {
+            let mut by_hand = tokio::task::JoinSet::new();
+            for some in ids.chunks(10) {
+                let (db, some, round) = (db.clone(), some.to_vec(), round.to_string());
+                by_hand.spawn(async move {
+                    for id in &some {
+                        db.set_labels(&[id], &[("job".into(), round.clone())].into(), &[]).await.unwrap();
+                    }
+                });
+            }
+            let key = format!("k{round}");
+            assert_eq!(db.set_label_rule(&rule(&key, "/w/app", &[(&key, "app")])).await.unwrap(), 60);
+            by_hand.join_all().await;
+            for id in &ids {
+                let labels = db.session(&node, id).await.unwrap().unwrap().labels;
+                assert_eq!((labels.len(), &labels["job"]), (round + 2, &round.to_string()), "{id}: {labels:?}");
+            }
+        }
     }
 
     #[tokio::test]

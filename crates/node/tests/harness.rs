@@ -322,7 +322,7 @@ esac; done
     };
     assert_eq!((held.session_id.as_str(), held.tool_name.as_str()), (id.as_str(), "shell"));
     let allow = Resolution { pending_id: held.id, decision: Some(resolution::Decision::Allow(Default::default())) };
-    n.pending.resolve(&allow).await.unwrap();
+    n.pending.resolve(&allow, "phone").await.unwrap();
     while !matches!(n.next().await, node_message::Body::Session(s) if s.status() == SessionStatus::Idle) {}
     let got = std::fs::read_to_string(n.dir.path().join("got")).unwrap();
     let prompt = got.lines().find(|l| l.contains("session/prompt")).unwrap();

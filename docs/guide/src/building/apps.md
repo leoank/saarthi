@@ -2,8 +2,8 @@
 
 An app of yours can use the hub as the phone does: start Claude Code sessions for its own
 work on your machines, follow them, answer what they ask and collect what they did. It is
-a client of the hub's control service, the same gRPC API the app and `saarthi ctl` use,
-defined in `crates/proto/proto/saarthi/control/v1/control.proto`.
+a client of the hub's control service, `saarthi.control.v2`, a gRPC API defined in
+`crates/proto/proto/saarthi/control/v2/`.
 
 > [!NOTE]
 > **An app is a client of a person's.** It acts as that person: with the default policies
@@ -20,7 +20,7 @@ defined in `crates/proto/proto/saarthi/control/v1/control.proto`.
    secret of its deployment. (Or add a line `reports 9c1e…` to the hub's client-token file
    and restart the hub; that one is the owner's.) The name is how the hub knows the app:
    sessions it starts are launched by `client:reports`, which the app can filter on.
-2. **Where it runs sessions.** On the person's machines, as any client spawns; or on a
+2. **Where it runs sessions.** On the person's machines, as any client does; or on a
    node of the app's own, [embedded](embedded-node.md) in it, with a `node` token whose
    *in app* is `reports`.
 3. **What it may do.** Write the limits as stored policies on the admin page's
@@ -39,9 +39,8 @@ defined in `crates/proto/proto/saarthi/control/v1/control.proto`.
 
 ## From Rust
 
-`saarthi-client` is the client `saarthi ctl` and the phone's core use: a connection to the
-hub that puts the app's token on every call, with the generated client and every message
-re-exported. Depend on it by git revision, the same as your hub's.
+`saarthi-client` is the library for it. Depend on it by git revision, the same as your
+hub's.
 
 ```toml
 [dependencies]
@@ -50,67 +49,158 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
 
 ```rust
-use saarthi_client::{Client, control::*};
+use saarthi_client::{On, connect};
 
 #[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let token = std::fs::read_to_string("/run/secrets/reports-token")?;
-    let mut hub = Client::connect("http://hub:7700", &token).await?;
+async fn main() -> Result<(), saarthi_client::Failure> {
+    let hub = connect().await?;
+    let mut s = hub
+        .start(On::node("ghost001").dir("/srv/reports/1234"))
+        .create()
+        .prompt("Summarise yesterday's failures in failures.md")
+        .label("job", "1234")
+        .await?;
+    println!("started {}", s.id());
+    println!("{}", s.wait().await?.reply);
 
-    // Which node to run on, and what the hub calls this app.
-    let nodes = hub.list_nodes(ListNodesRequest {}).await?.into_inner();
-    let node = nodes.nodes.iter().find(|n| n.name == "ghost001" && n.connected).ok_or("ghost001 is offline")?;
-    println!("this app is {}", nodes.you); // client:reports
-
-    // A session for job 1234, labelled so it can be found again.
-    let spawned = hub
-        .spawn(SpawnRequest {
-            node_id: node.id.clone(),
-            cwd: "/srv/reports/1234".into(),
-            create: true,
-            prompt: "Summarise yesterday's failures in failures.md".into(),
-            labels: [("job".to_string(), "1234".to_string())].into(),
-            ..Default::default()
-        })
-        .await?
-        .into_inner();
-    if !spawned.ok {
-        return Err(spawned.error.into());
-    }
-    println!("started {}", spawned.session_id);
-
-    // Later: this app's sessions for that job, live or ended.
-    let mine = hub
-        .list_sessions(ListSessionsRequest {
-            include_ended: true,
-            launched_by: nodes.you.clone(),
-            labels: [("job".to_string(), "1234".to_string())].into(),
-            ..Default::default()
-        })
-        .await?
-        .into_inner()
-        .sessions;
-    for s in mine {
-        println!("{} {:?} ended={}", s.id, s.status(), s.ended_ms.is_some());
-    }
+    s.send("Now open a ticket for each").await?;
+    println!("{}", s.wait().await?.reply);
     Ok(())
 }
 ```
 
-`Client` derefs to the generated client, so every call of the control service is a method
-taking its request message; `node_id` finds a node by name, and `collect_turn` waits for a
-turn's result (below). `Client::with_channel` takes a channel made otherwise, such as
-through a tailnet identity; `saarthi_client::endpoint` gives the phone's connect timeout
-and keepalives for one.
+`connect` takes the hub's address from `SAARTHI_HUB` (`http://hub:7700`) and the token from
+the file that `SAARTHI_TOKEN_FILE` names. `connect_to` takes both, `Hub::at` too, for a
+program that may start before its hub does, and `Hub::over` a channel made otherwise, such
+as through a tailnet identity. A token from a file is read again when the hub does not know
+it any more, so it can be changed while the app runs.
 
-## An example
+What the library takes care of, so that your app does not:
 
-[`crates/node/examples/app.rs`](https://github.com/leoank/saarthi/blob/main/crates/node/examples/app.rs)
-is a whole app in one file: it runs a node of its own (see
-[Embedding a node](embedded-node.md)) and a client in one process, finds its node among the
-hub's as the app's, spawns a labelled session there under one of the hub's Claude
-accounts, and prints Claude's reply when the turn ends. The hub needs the app's client
-token (`reports <token>`) and its node's token with the app named
+- **Nothing is done twice.** A start, a prompt, a resume and a question have an id of their
+  own. When no answer comes, the same is asked for again by the same id, and the hub and
+  the machine do it once. Give one yourself (`.request_id("job-1234")`) and an app that was
+  itself restarted finds the session it had started, for a day.
+- **A hub that is away for a moment is waited for**: a call for 30 seconds
+  (`hub.patience(…)`), and what you wait for, follow or watch for as long as you hold it.
+- **`wait` after a prompt is for that prompt's turn**, not for the one before.
+
+`cargo doc -p saarthi-client --open` has all of it, with examples.
+
+## When a call fails
+
+Every call fails with a `Failure`, whose words are for a person and whose kind says what
+your app can do:
+
+| `Failure` | What it means | What to do |
+|---|---|---|
+| `Refused` | the hub's policies do not give it to this app | have them changed; asking again does not help |
+| `Unsupported` | the session's harness cannot do `what` | do without |
+| `WrongState` | the session `is` ended, or waits for a person | `resume` it; or answer it, or send the prompt `queued()` |
+| `Closed` | somebody else decided the request: `closed.by` | nothing |
+| `Away` | the machine, `node`, is not connected; nothing was done | try later |
+| `Unreached` | the hub did not answer; nothing was done | try later |
+| `Unsure` | it was asked for, and nobody can say what came of it | ask again with the same `request_id`; without one, look first |
+| `Unauthenticated` | the hub does not know the token | give it another |
+| `NotFound`, `Invalid` | there is no such thing, or it makes no sense | correct the call |
+| `Outdated` | the hub or the app is too old for the other | update the one it names |
+
+## Collecting a turn's result
+
+An app that starts work and comes back for the answer need not follow the session.
+`wait` waits for a turn to end, for as long as that takes, and gives a `Turn`:
+
+- `end`: `Done` (`reply` has the agent's last message, whole), `Interrupted`, `Killed`,
+  `Error` (the model's API refused it; `error` has its words) or `Ended` (the session itself
+  ended).
+- `agents`: how many of the agents that it started still work. The turn is over and the session takes a
+  prompt; when they are done another turn begins by itself, which the next `wait` gives. 0 is the last word.
+
+The next `wait` is for the next turn. For a session that your app did not just start,
+`hub.session(id)` is the handle, and its first `wait` is for the turn after the latest
+prompt, at once if that has ended. For a limit, put `tokio::time::timeout` around it: the
+next `wait` goes on from the same place. `wait_or_asked` also returns when the session comes
+to wait for a person.
+
+A held permission request blocks the turn until someone answers it; see
+[Its sessions' requests](#its-sessions-requests). From a shell, `saarthi ctl wait`:
+
+```console
+$ saarthi ctl wait ghost001 <session id>             # the reply on stdout, "stopped 812" on stderr
+$ saarthi ctl prompt ghost001 <session id> "now open a ticket for each"
+$ saarthi ctl wait ghost001 <session id> --after 812 --timeout 600
+```
+
+## Following a session
+
+`s.items()` is what is said and done in it, as a person reads it: prompts, answers, tool
+calls. `s.events()` has everything: turns, usage, state.
+
+```rust
+let mut items = s.items().last(20).follow(); // or `.all().await?`, for what there is now
+while let Some(item) = items.next().await {
+    let item = item?;
+    println!("{:?} {}", item.role(), item.text);
+}
+```
+
+A tool call comes again under the same `id` once its result is there. The stream goes on
+over a hub that is restarted, without a gap; `items.place()` is where your app is, and
+`s.items().after(place)` goes on from there another day. It ends with a `Failure` when the
+session is deleted, or your app may not read it any more.
+
+## Watching all of them
+
+```rust
+let mut watch = hub.watch(mine()); // the sessions this app launched; a filter for others
+while let Some(change) = watch.next().await {
+    match change? {
+        Change::Session(s) => println!("{} is {:?}", s.title, s.state()),
+        Change::Request(r) if r.can_resolve => hub.allow(&r.id).await?,
+        Change::Away(why) => eprintln!("{why}"),
+        _ => {}
+    }
+}
+```
+
+It begins with all there is, then `Ready`, then each change: of machines, sessions, requests
+and drafts. When the connection breaks it says `Away`, and once it is back it tells what
+changed meanwhile, a session's end among it. `watch.keep()` keeps the whole for you instead, to look at from
+any thread.
+
+`session.can` has what your app would not be refused on a session now, `node.can` the same of
+a machine. A session is `Idle` up to two seconds before `last_turn` and `last_reply` say how
+its turn ended; `wait` has the end that belongs to a prompt.
+
+## Everything else
+
+Each call of the hub's API is there with its messages in `saarthi_client::v2`. `hub.ask`
+makes one that reads or sets something, again when no answer comes, and `hub.act` one that
+must not be done twice:
+
+```rust
+let ask = v2::SetLabelsRequest { sessions: vec![id], set, ..Default::default() };
+hub.ask(ask, |c, r| async move { c.sessions().set_labels(r).await }).await?;
+```
+
+## Examples
+
+In [`crates/client/examples`](https://github.com/leoank/saarthi/tree/main/crates/client/examples),
+each run by the hub's own tests or as short as this page's:
+
+```console
+$ export SAARTHI_HUB=http://hub:7700 SAARTHI_TOKEN_FILE=/run/secrets/reports-token
+$ cargo run -p saarthi-client --example job -- ghost001 /srv/x   # start, interrupt, answer what is asked
+$ cargo run -p saarthi-client --example follow -- <session id>
+$ cargo run -p saarthi-client --example answer
+```
+
+`teachers.rs` there is a whole driver: by it another program, yajna, runs the teachers of its
+lessons. And [`crates/node/examples/app.rs`](https://github.com/leoank/saarthi/blob/main/crates/node/examples/app.rs)
+is an app with a node of its own in the same process (see
+[Embedding a node](embedded-node.md)): it finds its node among the hub's, starts a labelled
+session there under one of the hub's Claude accounts, and prints Claude's reply. The hub
+needs the app's client token (`reports <token>`) and its node's token with the app named
 (`reports-node <token> app=reports`).
 
 ```console
@@ -122,62 +212,34 @@ $ SAARTHI_HUB=http://hub:7700 \
 Summary written to failures.md.
 ```
 
-The hub's test suite runs the same code against a test hub (`crates/hub/tests/example_app.rs`).
-
 ## From other languages
 
 Generate a client from the protos in
 [`crates/proto/proto`](https://github.com/leoank/saarthi/tree/main/crates/proto/proto),
-`saarthi/control/v1/control.proto` and the `event` and `node` files it imports, with your
+`saarthi/control/v2/` and `saarthi/event/v2/`, with your
 language's gRPC tools (`grpcio-tools` for Python, `@grpc/proto-loader` for Node, `protoc`
 with `protoc-gen-go-grpc` for Go). Send the token on every call as the metadata
-`authorization: Bearer <token>`. There is no library of ours beyond the protos.
+`authorization: Bearer <token>`. There is no library of ours beyond the protos, so what the
+Rust one takes care of is yours to do:
 
-## Collecting a turn's result
-
-An app that starts work and comes back for the answer need not follow the session's
-stream. `AwaitTurn` waits for a turn to end and answers with how it ended and Claude's last
-reply, whole:
-
-- `end`: `stopped` (Claude finished; `reply` is its last message), `interrupted` (by a client, or
-  by the person at its terminal), `killed`, `error` (the API refused it; `error` has its words) or
-  `ended` (the session itself ended). By then the session's stream has everything the turn said.
-- `seq`: pass it as `after_seq` to collect the next turn, after a `Prompt`.
-- `after_seq` 0 is the turn after the session's latest prompt: for a new spawn its first
-  turn, answered at once if that has already ended.
-- `agents`: how many of the agents Claude started still work. The turn is over and takes a prompt; each that
-  is done begins another turn by itself, which you collect with `seq` like any other. 0 is the last word.
-- `timeout_s` (5 minutes by default, an hour at most): when it passes the answer is
-  `done: false`; ask again with its `seq`.
-
-```rust
-let first = hub.collect_turn(&node.id, &spawned.session_id, 0).await?;
-println!("{}: {}", first.end, first.reply);
-// Then a follow-up, collected after the first turn's end.
-hub.prompt(PromptRequest { node_id: node.id.clone(), session_id: spawned.session_id.clone(), text: "Now open a ticket for each".into(), ..Default::default() }).await?;
-let second = hub.collect_turn(&node.id, &spawned.session_id, first.seq).await?;
-```
-
-`collect_turn` asks again each time the hub's wait times out; call `await_turn` yourself
-for a deadline of your own.
-
-Waiting is reading the session (`AwaitTurn`, in the `read` group of the hub's policies).
-A held permission request blocks the turn until someone answers it; see
-[Its sessions' requests](#its-sessions-requests). From a shell, `saarthi ctl wait`:
-
-```console
-$ saarthi ctl wait ghost001 <session id>             # the reply on stdout, "stopped 812" on stderr
-$ saarthi ctl prompt ghost001 <session id> "now open a ticket for each"
-$ saarthi ctl wait ghost001 <session id> --after 812 --timeout 600
-```
+- Give every `Start`, `Send`, `Resume` and `Ask` a random `request_id`, and when no answer
+  comes, or the failure is `Unsure`, or `Started.starting` is set, make the same call again.
+- Read why a call failed from `grpc-status-details-bin`, a `google.rpc.Status` with a
+  `saarthi.control.v2.Failure`.
+- Give `Wait` the `cursor` of `Started`, `SendResponse` or the last `WaitResponse`, whole.
+- Open `Events` again with `after`: the last event's `seq` and `from_record` with the
+  `reading` of the stream's first event. When the new stream's first event has another
+  `seq`, drop what you had.
+- Open `Watch` again with the ids of the sessions you know (`known`) and the `mark` of the
+  last `ready` (`since`). What is not named by the next `ready` is no more.
 
 ## A session's agents
 
 Claude may start agents within a session. Each `Session` lists those at work as `agents`, with what each
-was asked for and did last; one whose turn is over is not done while there are any. `StreamSession` tells of
-each, whole, whenever something of it is new, and has none of their steps: ask for an agent's own
-conversation with its id as `agent`. In a stream an item of role `USER` is always a person's prompt; what
-agents, or other sessions, send is a `MESSAGE`, which says from whom.
+was asked for and did last; one whose turn is over is not done while there are any. `s.events()` tells of
+each, whole, whenever something of it is new, and has none of their steps: `s.items().agent(id)` is an
+agent's own conversation. An item of role `User` is always a person's prompt; what
+agents, or other sessions, send is a `Message`, which says from whom.
 
 ## Labels
 
@@ -190,23 +252,37 @@ the hub's alone (`Session.launched_by`), and no request can set it.
 ## Its sessions' requests
 
 A permission request or question held for an app's session reaches the owner's phone
-and may be answered by the owner or the app (`Resolve`), unless the hub's policies say
+and may be answered by the owner or the app (`hub.allow`, `hub.deny`, `hub.answer`), unless the hub's policies say
 otherwise: per app, the owner can leave the answering to the app and keep its requests
 off the phone. The app hears of its own sessions on its `Notifications` stream either
 way. See [An app's requests](../setup/hub.md#an-apps-requests).
 
+An app can put a question of its own to people, on a session it launched. It shows on the
+phone like any other, with the app's name, and the agent hears nothing of it:
+
+```rust
+let asked = s.ask([question("Which lesson next?", ["Loops", "Traits"])]).await?;
+let next = asked.answered().await?; // `asked.withdraw()` takes it back
+```
+
 ## Finding your sessions
 
-`ListSessions`, `History`, `Search` and `Watch` each take the same filter:
+`hub.sessions`, `hub.requests` and `hub.watch` take the same `Filter`, whose parts must all
+hold:
 
-- `launched_by`: one launcher exactly (`client:reports`), or every launcher of a kind,
-  ending in `:` (`client:` for every client or app, `node:` for sessions started by hand
-  at a machine). `ListNodes` returns this client's own as `you`.
-- `labels`: only sessions with every one of these.
+- `launched_by`: one launcher exactly (`client:reports`), every launcher of a kind, ending
+  in `:` (`client:` for every client or app, `node:` for sessions started by hand at a
+  machine), or `me`, which is what `mine()` gives.
+- `labels`, with every one of these, and `without`, with none of these.
+- `life`: live, ended or both; `node`; `cwd`, a directory and all under it.
+- `text`, for `hub.sessions` alone: every word of it was said in the session.
 
-`Watch` with a filter still sends every node and request update, and session updates only
-for the sessions it keeps. `History` lists sessions with a transcript, so one that has not
-started a turn yet is in `ListSessions` but not in `History`.
+```rust
+let job = Filter { labels: [("job".into(), "1234".into())].into(), ..mine() };
+for s in hub.sessions(job).await? {
+    println!("{} {:?} {}", s.id, s.state(), s.title);
+}
+```
 
 From a shell, `saarthi ctl` does the same:
 

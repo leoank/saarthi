@@ -349,15 +349,30 @@ impl State {
         self.status_ms = now_ms();
     }
 
+    /// A text pasted whole, into the box that takes what is typed; without one it goes nowhere.
+    pub fn paste(&mut self, text: &str) {
+        let text = text.replace("\r\n", "\n").replace('\r', "\n").replace('\t', "    ");
+        self.typed_by(|state| {
+            for c in text.trim_end_matches('\n').chars().filter(|c| *c == '\n' || !c.is_control()) {
+                state.key_inner(Key::Pasted(c));
+            }
+            None
+        });
+    }
+
     /// A key in the current mode; Some when the event loop has work to do.
     pub fn key(&mut self, key: Key) -> Option<Action> {
+        self.typed_by(|state| state.key_inner(key))
+    }
+
+    fn typed_by(&mut self, keys: impl FnOnce(&mut Self) -> Option<Action>) -> Option<Action> {
         // What is typed is remembered as typed, for the drafts the hub keeps (item 7).
         let box_before = self.screen.as_ref().map(|sc| sc.draft.clone());
         let form_before = match self.mode() {
             Mode::New(f) if f.fork.is_none() => Some(f.prompt.clone()),
             _ => None,
         };
-        let action = match self.key_inner(key) {
+        let action = match keys(self) {
             // An answer to the question the transcript shows open, not one the hub holds.
             Some(Action::Answer { node, pending, answers }) if pending.is_empty() => {
                 let session = self.screen.as_ref().map(|sc| sc.session.clone()).unwrap_or_default();
@@ -531,6 +546,8 @@ pub fn busy(s: &Session) -> bool {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
     Char(char),
+    /// A letter of a pasted text: for a text being typed, and no command anywhere.
+    Pasted(char),
     Ctrl(char),
     Enter,
     Esc,
