@@ -1108,6 +1108,7 @@ mod tests {
             open: false,
             summary: None,
             steps: None,
+            thread: saarthi_core::rows::Thread::Out,
             caption_ms: None,
         };
         assert_eq!(
@@ -1149,6 +1150,7 @@ mod tests {
             open: false,
             summary: None,
             steps: None,
+            thread: saarthi_core::rows::Thread::Out,
             caption_ms: None,
         };
         let ask = call(
