@@ -45,10 +45,12 @@ $ mkdir v2 && mv hub.db* v2/
 $ cp v1/hub.db* .
 ```
 
-Then start the old hub and nodes. What happened in between is in the new file only; to have the
-conversations of that time in the old one too, delete `transcripts-acked.json` in each node's state
-directory (`~/.local/state/saarthi`) before starting it: it then sends every transcript again, and the hub
-keeps the lines it lacks.
+Then start the old hub and nodes. The old nodes send the transcripts of the sessions that run then, whole,
+and the old hub keeps the lines it lacks. A session that ended in between it never hears of: that one is in the
+new file, and in its transcript on its machine.
 
-To move again later, do as the first time with another folder than `v1`. Nothing is to be deleted at the
-nodes: a node sees that the hub has less than it had, and sends that again.
+To move again later, do as the first time with a folder that is not there yet in the place of `v1`. Nothing
+is to be deleted at the nodes: a new node sees that an old one has run since it did, and sends every
+transcript again, of the sessions that ended too. So the new record has every conversation then. What is in
+no transcript stays in `v2/hub.db`: a name, a label or a draft given in between, who allowed a request, and
+which account a session ran under. Those sessions have other ids than they had there.

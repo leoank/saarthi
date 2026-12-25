@@ -250,7 +250,7 @@ took and in which mode, which go on the call's item.
   never reuses a number (ADR-0019), and above what the hub or its own state has when the clock went back;
   that number is for acks alone and no client sees it. A record is
   known by its kind and id. The node keeps how far the hub has acked each file
-  (`transcripts-acked.json`) and after a restart sends only the lines past it (ADR-0090,
+  (`transcripts.json`) and after a restart sends only the lines past it (ADR-0090,
   [[EXP-20261216-jbnhg2]]); and what is not acked, for a restart to send, in `unacked`, at most 64 MB,
   from which lines are left out first as they can be read again. A transcript is read no more than
   20,000 lines and 64 MB ahead of the acks, so a hub that is away for long costs none of them, and
@@ -263,6 +263,8 @@ took and in which mode, which go on the call's item.
   short. Of a session what goes is in the order it was written: lines that waited for the hub are
   dropped and read again, and what no transcript has, such as a turn's end, waits until its session's lines
   are on their way. What only a hook had said to the hub that is gone is lost.
+  A node of 0.29 and before kept its marks in `transcripts-acked.json`, which is taken over once and removed:
+  when it is there again such a node has run since, for an older record, and everything goes again.
 - **Nothing stops a node's record.** A message holds up to 64 MB (`MESSAGE_MOST`), as a picture or a
   document is in its line whole. What is larger the node leaves out: a notice in the conversation says so,
   and the line stays in the transcript on its machine. What the hub cannot store it sets aside whole

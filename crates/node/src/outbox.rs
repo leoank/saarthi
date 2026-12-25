@@ -2,7 +2,7 @@
 //! their per-node sequence number and time here, so the order the hub sees is the order the
 //! node observed.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -47,6 +47,8 @@ struct Marks {
     acked: HashMap<PathBuf, u64>,
     /// The highest number the hub has acknowledged: a hub that has less is an earlier one, put back.
     acked_seq: u64,
+    /// The hub is another than the one that is told of here, whatever it says it has.
+    anew: bool,
     /// What is added to a number given here before it goes on the link, for a clock that went back.
     shift: u64,
     /// How many lines may be on their way, and how many bytes of them: more are not read until the hub has
@@ -70,11 +72,10 @@ impl Marks {
         if !self.dirty {
             return;
         }
-        let mut map: std::collections::BTreeMap<String, u64> =
-            self.acked.iter().map(|(p, o)| (p.to_string_lossy().into_owned(), *o)).collect();
-        map.insert(ACKED_SEQ.into(), self.acked_seq);
+        let files = self.acked.iter().map(|(p, o)| (p.to_string_lossy().into_owned(), *o)).collect();
+        let kept = Kept { acked_seq: self.acked_seq, anew: self.anew, files };
         let tmp = file.with_extension("json.tmp");
-        if std::fs::write(&tmp, serde_json::to_vec(&map).unwrap_or_default()).is_ok()
+        if std::fs::write(&tmp, serde_json::to_vec(&kept).unwrap_or_default()).is_ok()
             && std::fs::rename(&tmp, file).is_ok()
         {
             self.dirty = false;
@@ -82,8 +83,18 @@ impl Marks {
     }
 }
 
-/// The key of `Marks::acked_seq` among the files', none of which is called so.
-const ACKED_SEQ: &str = "acked seq";
+/// The marks on disk.
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+struct Kept {
+    acked_seq: u64,
+    #[serde(default)]
+    anew: bool,
+    files: BTreeMap<String, u64>,
+}
+
+/// Where a node of 0.29 and before kept its marks, beside today's: the files alone, and how far the hub had
+/// each.
+const MARKS_OF_029: &str = "transcripts-acked.json";
 
 /// Where numbering starts: the time in microseconds, so a restarted node continues above
 /// every seq it sent before (unless the clock went back or it sent over a million events a
@@ -119,15 +130,34 @@ impl Outbox {
     }
 
     /// Keeps how far the hub has acknowledged each transcript in `file`, reading what an
-    /// earlier run kept there; files no longer on disk are forgotten.
+    /// earlier run kept there; files no longer on disk are forgotten. What a node of 0.29 left beside it is
+    /// taken over the first time, as the hub's record was. When it is there again, such a node has run since,
+    /// with a hub that never heard of what was acknowledged here: then everything is sent again.
     pub fn remember_in(&self, file: PathBuf) {
         let mut m = self.marks.lock().unwrap();
-        let mut kept: std::collections::BTreeMap<String, u64> =
-            std::fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-        // A hub that has nothing at all is behind one that has some of them.
-        m.acked_seq = kept.remove(ACKED_SEQ).unwrap_or(u64::from(!kept.is_empty()));
-        m.acked = kept.into_iter().map(|(p, o)| (PathBuf::from(p), o)).filter(|(p, _)| p.exists()).collect();
-        m.file = Some(file);
+        let read = |path: &Path| std::fs::read(path).ok();
+        let old = file.with_file_name(MARKS_OF_029);
+        let own: Option<Kept> = read(&file).and_then(|b| serde_json::from_slice(&b).ok());
+        let theirs: Option<BTreeMap<String, u64>> = read(&old).map(|b| serde_json::from_slice(&b).unwrap_or_default());
+        let kept = match (own, theirs) {
+            (Some(own), None) => own,
+            // A hub that has nothing at all is behind one that has some of them.
+            (None, Some(files)) => Kept { acked_seq: u64::from(!files.is_empty()), anew: false, files },
+            (Some(mut own), Some(theirs)) => {
+                tracing::info!("a node of 0.29 or before has run here since: every transcript is sent again");
+                own.files.extend(theirs);
+                own.files.values_mut().for_each(|at| *at = 0);
+                Kept { anew: true, ..own }
+            }
+            (None, None) => Kept::default(),
+        };
+        (m.acked_seq, m.anew) = (kept.acked_seq, kept.anew);
+        m.acked = kept.files.into_iter().map(|(p, o)| (PathBuf::from(p), o)).filter(|(p, _)| p.exists()).collect();
+        (m.file, m.dirty) = (Some(file), true);
+        m.save();
+        if !m.dirty {
+            let _ = std::fs::remove_file(old);
+        }
     }
 
     /// How far into `path` the hub has every line, as far as this node knows.
@@ -206,7 +236,8 @@ impl Outbox {
     /// Whether the hub, which has this node's events up to `last_seq`, has less than it once acknowledged:
     /// its database is a new one, or an earlier one put back.
     pub fn is_behind(&self, last_seq: u64) -> bool {
-        last_seq < self.marks.lock().unwrap().acked_seq
+        let m = self.marks.lock().unwrap();
+        m.anew || last_seq < m.acked_seq
     }
 
     /// Every file is to be sent again from its start, to a hub that has this node's events up to `last_seq`.
@@ -218,7 +249,7 @@ impl Outbox {
         m.bytes = 0;
         self.room.notify_waiters();
         m.acked.values_mut().for_each(|at| *at = 0);
-        (m.dirty, m.acked_seq) = (true, last_seq);
+        (m.dirty, m.anew, m.acked_seq) = (true, false, last_seq);
         m.save();
     }
 

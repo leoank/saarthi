@@ -704,10 +704,14 @@ mod tests {
         let transcript = dir.path().join("s1.jsonl");
         let (a, b, c) = (assistant("msg_1", "text"), assistant("msg_2", "text"), assistant("msg_3", "text"));
         std::fs::write(&transcript, format!("{a}\n{b}\n{c}\n")).unwrap();
-        let marks = dir.path().join("acked.json");
-        // what an earlier run kept: the hub has the first two lines
+        let marks = dir.path().join("transcripts.json");
+        // what a run of 0.29 kept: the hub has the first two lines
         let two = (a.len() + b.len() + 2) as u64;
-        std::fs::write(&marks, serde_json::json!({ transcript.to_string_lossy(): two }).to_string()).unwrap();
+        std::fs::write(
+            dir.path().join("transcripts-acked.json"),
+            serde_json::json!({ transcript.to_string_lossy(): two }).to_string(),
+        )
+        .unwrap();
 
         let run = |marks: std::path::PathBuf| {
             let transcript = transcript.clone();

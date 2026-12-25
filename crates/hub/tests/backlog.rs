@@ -33,29 +33,12 @@ fn node(
     let (outbox, rx) = Outbox::new(1024);
     ["s1", "s2", "late"].iter().for_each(|s| outbox.ids().bind(s, s));
     if state {
-        outbox.remember_in(dir.join("acked.json"));
+        outbox.remember_in(dir.join("transcripts.json"));
     }
     let sessions = Arc::new(Sessions::new(dir.join(".claude"), outbox.clone(), Duration::from_millis(20), Vec::new()));
     let pending = Pending::new(outbox.clone());
     let dialled = saarthi_node::hub_client::HubClient::new(format!("http://{addr}").into(), "t-node".into());
-    let parts = link::Parts {
-        sessions: sessions.clone(),
-        pending: pending.clone(),
-        wrappers: saarthi_node::wrapper::Wrappers::new(sessions.clone(), pending.clone(), Some(dialled.clone())),
-        spawner: saarthi_node::spawner::Spawner::new(
-            "claude".into(),
-            "/bin/sh".into(),
-            &[],
-            None,
-            Default::default(),
-            sessions.clone(),
-            Some(dialled.clone()),
-        ),
-        keep_awake: Default::default(),
-        services: Default::default(),
-        queue: saarthi_node::queue::Queue::new(sessions.clone()),
-        uploads: std::env::temp_dir().join("saarthi-test-uploads"),
-    };
+    let parts = common::parts(&dialled, &sessions, &pending);
     let cfg = link::Config {
         hub: dialled.clone(),
         name: "test-node".into(),
@@ -448,6 +431,50 @@ async fn a_hub_put_back_to_an_earlier_day_is_sent_what_it_lost() {
         hub.stop();
         drop(again);
     }
+}
+
+/// After a while back on 0.29, a hub that has all of that time's numbers and nothing of the time before it is
+/// sent that: the node of 0.29 left marks of its own, which say that the hub has it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_record_moved_again_after_a_while_on_029_is_sent_what_it_lacks() {
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("hub.db");
+    let (hub, addr) = HubProc::start(&db_path, "127.0.0.1:0");
+    let (outbox, _, task) = {
+        let (outbox, sessions, task) = node(&addr, dir.path(), 1000, true);
+        for (id, ends) in [("live", false), ("over", true)] {
+            let hook = transcript(dir.path(), id, 0..4);
+            sessions.apply_hook(&hook).await;
+            if ends {
+                sessions.apply_hook(&end_of(&hook)).await;
+            }
+            all_acked(&outbox, &hook).await;
+        }
+        (outbox, sessions, task)
+    };
+    outbox.save();
+    task.abort();
+    hub.stop();
+    assert!(!dir.path().join("transcripts-acked.json").exists(), "a node of 0.29 would believe it");
+
+    put_back(dir.path(), std::path::Path::new("/nowhere"));
+    let live = transcript(dir.path(), "live", 4..6);
+    let path = std::path::Path::new(live["transcript_path"].as_str().unwrap());
+    let theirs = serde_json::json!({ path.to_str().unwrap(): std::fs::metadata(path).unwrap().len() });
+    std::fs::write(dir.path().join("transcripts-acked.json"), theirs.to_string()).unwrap();
+    let db = Db::open(&db_path).await.unwrap();
+    db.register_node("test-node", "0", 1).await.unwrap();
+    let pool = sqlx::SqlitePool::connect(&format!("sqlite://{}", db_path.display())).await.unwrap();
+    let now = saarthi_node::outbox::now_ms() * 1000;
+    sqlx::query("UPDATE nodes SET last_seq = ?1").bind(now).execute(&pool).await.unwrap();
+    pool.close().await;
+
+    let (_outbox, sessions, _task) = node(&addr, dir.path(), 1000, true);
+    sessions.apply_hook(&live).await;
+    let (hub, _) = HubProc::start(&db_path, &addr);
+    whole(&db, "live", 6).await;
+    whole(&db, "over", 4).await;
+    hub.stop();
 }
 
 /// What is to be sent again is known to a node that is stopped in the middle of it.

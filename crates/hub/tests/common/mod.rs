@@ -236,6 +236,26 @@ async fn start_node_full(
     NodeProc { outbox, sessions, pending, hooks, task, shells, _shells_dir: shells_dir }
 }
 
+/// The parts of a node that starts no sessions and offers nothing.
+pub fn parts(
+    hub: &Arc<saarthi_node::hub_client::HubClient>,
+    sessions: &Arc<Sessions>,
+    pending: &Arc<Pending>,
+) -> link::Parts {
+    let (hub, sessions, pending) = (Some(hub.clone()), sessions.clone(), pending.clone());
+    let (claude, sh) = ("claude".into(), "/bin/sh".into());
+    link::Parts {
+        wrappers: saarthi_node::wrapper::Wrappers::new(sessions.clone(), pending.clone(), hub.clone()),
+        spawner: saarthi_node::spawner::Spawner::new(claude, sh, &[], None, Default::default(), sessions.clone(), hub),
+        keep_awake: Default::default(),
+        services: Default::default(),
+        queue: saarthi_node::queue::Queue::new(sessions.clone()),
+        uploads: std::env::temp_dir().join("saarthi-test-uploads"),
+        sessions,
+        pending,
+    }
+}
+
 async fn axum_serve(listener: TcpListener, app: axum::Router) {
     let _ = axum::serve(listener, app).await;
 }
