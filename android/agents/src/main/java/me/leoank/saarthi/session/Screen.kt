@@ -1,6 +1,7 @@
 package me.leoank.saarthi
 
 import android.os.SystemClock
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,8 +22,10 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,6 +33,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -39,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import uniffi.saarthi_core.NodeInfo
 import uniffi.saarthi_core.SessionInfo
+import uniffi.saarthi_core.sessionWorking
 import uniffi.saarthi_core.typedAnswer
 
 /** One session (docs/design, *A session*): its head, the conversation live as a terminal has it, and
@@ -128,10 +133,18 @@ fun SessionScreen(
     // The turn at which the sheet with the steps began.
     var sheet by remember(v) { mutableStateOf<ULong?>(null) }
     val beside = wide && model.stepsBeside
+    // The agents' list, and the one whose conversation is open: over the talk, or in the pane beside it.
+    var team by remember(v) { mutableStateOf(false) }
+    var agent by rememberSaveable(nodeId, sessionId) { mutableStateOf<String?>(null) }
+    val openAgent = { id: String -> if (wide) model.showStepsBeside(true); agent = id }
+    // Hidden, the pane takes with it what it held.
+    LaunchedEffect(beside) { if (wide && !beside) { agent = null; team = false } }
+    BackHandler(enabled = agent != null || beside && team) { if (agent != null) agent = null else team = false }
     val turn = reading.turn
 
-    CompositionLocalProvider(LocalWrap provides Wrap(model.wrap, model::toggleWrap), LocalWays provides reading.ways) {
-        Row(Modifier.fillMaxSize()) {
+    CompositionLocalProvider(LocalWrap provides Wrap(model.wrap, model::toggleWrap), LocalWays provides reading.ways, LocalTeam provides Team(v.agents, s.cwd, open = openAgent)) {
+        val over = agent != null && !beside
+        Row(Modifier.fillMaxSize().then(if (over) Modifier.clearAndSetSemantics {} else Modifier)) {
         Box(Modifier.weight(1f)) { Half(alone = !beside) { Column(Modifier.fillMaxSize()) {
             if (find != null) FindHead(
                 find.orEmpty(), { find = it; findAt = null }, findCount, findAt ?: (findCount - 1),
@@ -157,6 +170,7 @@ fun SessionScreen(
                     reading = reading, beside = if (beside) ({ place.asked = it }) else null,
                     steps = if (beside) null else ({ start -> if (wide) model.showStepsBeside(true) else sheet = start }),
                     find = find, findAt = findAt, found = { n -> findCount = n; if ((findAt ?: 0) >= n) findAt = null },
+                    under = agent != null && !beside,
                 )
                 Notices(snackbar, Modifier.align(Alignment.TopCenter))
             }
@@ -194,6 +208,8 @@ fun SessionScreen(
                     more = {
                         // Prompts the node holds until this turn ends, oldest first.
                         for (q in model.queueOf(s)) QueuedLine(q, sendNow = { model.unqueue(s, q, true) }, discard = { model.unqueue(s, q, false) })
+                        // The agents that work, for whom Claude waits; not where it waits for the person.
+                        if (model.pendingFor(s).isEmpty()) TeamLine(v.agents) { if (wide) model.showStepsBeside(true); agent = null; team = true }
                         // The shells Claude runs in the background, as Claude Code counts them.
                         if (s.backgroundTasks.isNotEmpty()) ShellsLine(s.backgroundTasks) { showShells = true }
                     },
@@ -227,10 +243,18 @@ fun SessionScreen(
         } } }
         if (beside) {
             Box(Modifier.width(1.dp).fillMaxHeight().background(paint.rule))
-            Box(Modifier.weight(1f)) { Half { if (turn != null) StepsList(model, v, turn, s.busy && !ended, place, Modifier.fillMaxSize()) } }
+            Box(Modifier.weight(1f)) { Half {
+                val of = agent
+                if (of != null) key(of) { AgentPage(model, v, s, of, beside, back = { agent = null }, open = openAgent) }
+                else if (team) AgentsList(v.agents, openAgent, Modifier.fillMaxSize(), steps = { team = false })
+                else if (turn != null) StepsList(model, v, turn, s.busy && !ended, place, Modifier.fillMaxSize(), team = if (v.agents.isEmpty()) null else ({ team = true }))
+            } }
         }
         }
-        sheet?.let { of -> Sheet({ sheet = null }) { StepsList(model, v, of, s.busy && !ended, place, Modifier.fillMaxHeight(0.92f)) { sheet = null } } }
+        // Over the talk, which keeps its place under it.
+        agent?.takeIf { over }?.let { of -> key(of) { AgentPage(model, v, s, of, beside, back = { agent = null }, open = openAgent) } }
+        if (team && agent == null && !beside) Sheet({ team = false }) { AgentsList(v.agents, openAgent, if (v.agents.size > 6) Modifier.fillMaxHeight(0.92f) else Modifier) }
+        sheet?.takeIf { agent == null }?.let { of -> Sheet({ sheet = null }) { StepsList(model, v, of, s.busy && !ended, place, Modifier.fillMaxHeight(0.92f)) { sheet = null } } }
     }
 
     if (menu) Sheet({ menu = false }) {
@@ -239,13 +263,14 @@ fun SessionScreen(
         fun then(what: () -> Unit) = { menu = false; what() }
         Column(Modifier.verticalScroll(rememberScrollState())) {
             Lines(foot = 15.dp) {
-                Line(Modifier.step(34.dp), end = { Words(if (ended) "ended" else if (s.busy) "works" else "ready", color = paint.textDim) }) { Words(s.title(), strong = true, lines = 3) }
+                Line(Modifier.step(34.dp), end = { Words(if (ended) "ended" else if (sessionWorking(s)) "works" else "ready", color = paint.textDim) }) { Words(s.title(), strong = true, lines = 3) }
             }
             Hairline()
             Act("about this session", contextNote(model, s), leads = true, onClick = then { model.loadAbout(s); showUsage = true })
             Act("project", model.projects.of(s).ifEmpty { "none yet" }, icon = "project", onClick = then { askProject = true })
             if (model.conn.node(nodeId)?.let { it.connected && CHANGES_SERVICE in it.services } == true) Act("what it changed", leads = true, onClick = then(openChanges))
             Act("this machine", node, leads = true, onClick = then(openHealth))
+            if (v.agents.isNotEmpty()) Act("agents", v.agents.count(::atWork).let { if (it > 0) "$it at work" else "${v.agents.size}" }, icon = "agent", onClick = then { if (wide) model.showStepsBeside(true); agent = null; team = true })
             Act("find in it", icon = "find", onClick = then { find = ""; findAt = null })
             Act("wrap long lines", if (model.wrap) "on" else "off", onClick = { model.toggleWrap() })
             // For `claude --resume <id>` at a terminal; the rest of the session's

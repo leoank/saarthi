@@ -36,9 +36,7 @@ import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import uniffi.saarthi_core.Item
-import uniffi.saarthi_core.Message
 import uniffi.saarthi_core.Role
-import uniffi.saarthi_core.Sender
 import uniffi.saarthi_core.Thread
 import uniffi.saarthi_core.ToolKind
 import uniffi.saarthi_core.ToolResult
@@ -69,7 +67,7 @@ internal fun ConversationRow(item: Item, cwd: String, gap: Dp, thread: Thread = 
             Reply(item.text, item.timeMs)
         }
         Role.THINKING -> Box(Modifier.thread(threaded, thread == Thread.ON, gap, p.ruleStrong)) { Opening("thinking", gap, threaded) { Markdown(item.text, 24.dp, p.textDim) } }
-        Role.TOOL -> if (item.kind == ToolKind.ASK) AskedLine(item, gap) else {
+        Role.TOOL -> if (item.kind == ToolKind.ASK) AskedLine(item, gap) else LocalTeam.current.startedBy(item)?.let { AgentLine(it, gap, over = threaded, under = thread == Thread.ON) } ?: run {
             var open by remember(item.id) { mutableStateOf(false) }
             StepLine(item, cwd, open, gap, over = threaded, under = thread == Thread.ON) { open = !open; if (open) opened() }
         }
@@ -81,7 +79,7 @@ internal fun ConversationRow(item: Item, cwd: String, gap: Dp, thread: Thread = 
         // Claude Code's summary for itself after a compaction: folded, as it is not the person's.
         Role.COMPACTION -> Opening("compaction summary", gap) { Markdown(item.text, 24.dp, p.textSoft) }
         // Nobody typed it: it is from an agent or another session, or to an agent.
-        Role.MESSAGE -> Opening(messageLabel(item.message), gap) { Markdown(item.text, 24.dp, p.textSoft) }
+        Role.MESSAGE -> MessageLine(item, gap)
         // Among steps the line passes beside it.
         Role.SYSTEM -> Lines(if (threaded) Modifier.drawBehind { drawLine(p.ruleStrong, Offset(Guide.Sign.toPx(), 0f), Offset(Guide.Sign.toPx(), size.height), 1.dp.toPx()) } else Modifier, hang = threaded) { Line(Modifier.step(gap)) { Words(item.text, color = p.textDim, lines = MANY) } }
         // What stopped the turn, with an error's own words under it.
@@ -91,12 +89,6 @@ internal fun ConversationRow(item: Item, cwd: String, gap: Dp, thread: Thread = 
         }
         Role.TURN -> TurnEnd(item.text, gap)
     }
-}
-
-internal fun messageLabel(m: Message?): String = when (m?.from) {
-    Sender.AGENT -> if (m.report) "an agent's report" else "a message from an agent"
-    Sender.PARENT -> "a message to an agent"
-    else -> "a message from another session"
 }
 
 @Composable

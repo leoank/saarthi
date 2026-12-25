@@ -514,6 +514,18 @@ to it. A turn of one step or none has its time there. The only stretch of a turn
 line over it has their number. While a turn runs the number goes up and nothing moves. The
 owner had both in the hand and the one that scrolls went.
 
+**A session's agents** (दल). Whoever scans the talk sees how each stands without opening anything, so where one was started
+is never folded among the steps: the wheel while it works, then the sign `agent`, its name on two lines at most, its state at the
+right, in `run` while it works and in `bad` with its reason under it when it failed. A message has an arrow, `back` for what came from an agent and
+`to` for what went to it, the name in semibold and three lines of what it says in `text-soft`, on the same guides as a step. **The pane stays the
+person's**: under निर्देश stands one line with the wheel, "3 agents at work", and it goes while something is asked.
+The list has the order of urgency too, an agent under the one that started it, 20 further in and at most three deep, on a line in
+`rule-strong`. One at work has three lines, one that is over two. **One not heard of for long is neither at work nor done**: the
+sign without the wheel, *not heard of*, no time, and it is in no number. An agent's page is a session's, with *agent of …* under its name,
+and its foot is a pane without a prompt: state and time, what it does, what it took, and under a hairline its place in
+the list and the next one's name. While the session needs the person that pane has the border in `attention` and a line that leads
+back, unless the session stands beside it.
+
 Times and *copy* are dim
 under a reply. A turn that is over says its time and its cost; a tap adds the tokens.
 
@@ -771,6 +783,7 @@ new session.
 | sessions | सत्र | satra | session, term | proposed; it follows from नव सत्र |
 | the five hours | अवधि | avadhi | a period | proposed |
 | shells | टर्मिनल | ṭarminal | terminal | proposed |
+| a session's agents | दल | dal | a team, a troop | proposed; our pick over सहायक, a helper |
 | effort | प्रयास | prayās | effort | proposed in place of तप, which sounded religious |
 | refusals | अस्वीकृत | asvīkṛt | refused | proposed in place of निषेध, a signboard's word |
 | runs with | विन्यास | vinyās | arrangement | proposed |

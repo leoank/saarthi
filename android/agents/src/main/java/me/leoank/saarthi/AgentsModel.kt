@@ -67,7 +67,12 @@ private const val TAKEN_MS = 10_000L
  *  and not yet echoed, its usage, and the paging of older lines. Several can be open at
  *  once, one per pane (ADR-0076); each streams while a screen shows it and a few minutes
  *  after. */
-class OpenSession(val nodeId: String, val id: String, first: SessionInfo, internal val core: OpenedSession) {
+class OpenSession(val nodeId: String, val id: String, first: SessionInfo, internal val core: OpenedSession, /** The agent whose conversation it is; empty for the session's own. */ val agent: String = "") {
+    /** What it is kept under. */
+    internal val key = "${nodeId}_$id" + if (agent.isEmpty()) "" else "/$agent"
+    /** The session's agents, those at work first and each after whoever started it (ADR-0104); of an agent's own conversation, that one. */
+    var agents by mutableStateOf(core.agents())
+        private set
     /** The session as last seen: from the watch while it runs, as opened once it ended. */
     var session by mutableStateOf(first)
         internal set
@@ -110,6 +115,7 @@ class OpenSession(val nodeId: String, val id: String, first: SessionInfo, intern
     /** What the stream brought goes into the view, and the prompts it echoed are delivered. */
     internal fun applied() {
         changed(core.apply())
+        agents = core.agents()
         val waiting = core.sending()
         if (waiting.size != sending.size) {
             sending.clear()
@@ -200,9 +206,9 @@ class AgentsModel(val conn: Connection) {
 
     fun turnOpen(s: SessionInfo, turn: ULong): Boolean? = turnsOpened["${s.nodeId}/${s.id}/$turn"]
 
-    fun setTurnOpen(s: SessionInfo, turn: ULong, open: Boolean) {
-        turnsOpened["${s.nodeId}/${s.id}/$turn"] = open
-        opened(s.nodeId, s.id)?.let { v -> v.changed(v.view.setOpen(turn, open)) }
+    fun setTurnOpen(v: OpenSession, turn: ULong, open: Boolean) {
+        if (v.agent.isEmpty()) turnsOpened["${v.nodeId}/${v.id}/$turn"] = open
+        v.changed(v.view.setOpen(turn, open))
     }
 
     /** Opens or folds a line of like steps, by its first one. */
@@ -632,7 +638,15 @@ class AgentsModel(val conn: Connection) {
             v.usage.addAll(d.usage)
             v.olderMore = false
         }
-        open[key(s)] = v
+        return kept(v)
+    }
+
+    /** The conversation of an agent of [v]'s, which is read and not written to (ADR-0104). */
+    fun openAgent(v: OpenSession, agent: String): OpenSession =
+        open["${v.key}/$agent"] ?: kept(OpenSession(v.nodeId, v.id, v.session, OpenedSession.ofAgent(v.nodeId, v.id, agent, openTurns), agent))
+
+    private fun kept(v: OpenSession): OpenSession {
+        open[v.key] = v
         // Too many open: the one longest unseen goes, its cache kept.
         if (open.size > OPEN_MOST) open.values.filter { it.shown == 0 && it !== v }.minByOrNull { it.seenMs }?.let { drop(it) }
         return v
@@ -669,7 +683,7 @@ class AgentsModel(val conn: Connection) {
         v.linger?.cancel()
         v.core.stop()
         persist(v)
-        open.remove("${v.nodeId}_${v.id}")
+        open.remove(v.key)
     }
 
     /** Brings in the page before what is loaded, at the top of the conversation. */
@@ -694,7 +708,7 @@ class AgentsModel(val conn: Connection) {
     private fun key(s: SessionInfo) = "${s.nodeId}_${s.id}"
 
     private suspend fun startStream(h: Hub, v: OpenSession) {
-        val k = "${v.nodeId}_${v.id}"
+        val k = v.key
         val mine = ++v.starts
         v.core.start(h, object : OpenedListener {
             override fun onChanged() = conn.onMain { v.applied() }

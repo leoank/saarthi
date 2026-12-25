@@ -120,8 +120,10 @@ Tap a session to open it. The conversation reads loosely like the terminal:
   printed, an agent's task and its report; the first lines at once, and the whole thing full screen
   when you tap them;
 - a question Claude asked you with your answer, which never folds;
-- a message from an agent or another session, or an agent's report, as a quiet line that says so and opens;
-  it is no prompt of yours;
+- where Claude started an [agent](#agents-of-a-session), what for and how it stands now: *works*, *reported*,
+  *limit reached*, *not heard of*; a tap goes to its conversation;
+- what an agent wrote to Claude (`←` and its name) and what Claude wrote to it (`→`), with the first three lines, and
+  whole when you tap it; the same for a message from another session. None is a prompt of yours;
 - a turn that was interrupted or killed, and one the API refused, with its words, in pink at the turn's
   end;
 - notices from Claude Code and from saarthi (a slash command, a compaction) as quiet lines;
@@ -150,6 +152,27 @@ right of that list; *hide list* gives it the whole width. A session chosen from 
 and its steps at the right, and a stretch of steps you tap in the conversation is gone to there. *hide
 steps* gives the conversation the whole width, and *split* puts the session beside another
 place, as the other tabs have it; the app remembers both.
+
+### Agents of a session
+
+Claude can start agents within a session, and those can start others. While any of them works the session is
+among those that work, not among the ready ones, and its row says how many: *2 agents at work*. You are told that
+it is done when the last of them is.
+
+In the session the pane at the foot stays yours: you can write while they work. A line in it says how many do, unless
+Claude asks you something, which comes first. Tap the line, or *agents* behind the title, for the list. Those at work
+stand first with what each does, then those not heard of for long, then the latest to end, and one that an agent started hangs
+under that agent. With each stand how long it worked, its tokens, its model and its kind, and for one that failed the reason.
+When there are more than eight, *all*, *at work* and *failed* over the list sift them.
+
+A tap on an agent, there, in the talk or among the steps, opens its conversation. It reads as the session's does, what it was
+asked, its steps and its reports, but nobody writes in it: Claude does. At the foot stand how it is, and the
+ways to the agent before it and the next in the list. When the session needs you meanwhile, the foot says so and
+leads there. On an unfolded phone the list and an agent's conversation stand at the right, in place of the steps;
+*agents* and *steps* at their head change between them.
+
+*not heard of* is an agent that has said nothing for 20 minutes, or for two hours in the middle of a step. It may work still
+or be long over; saarthi does not know, so it says neither and no longer waits for it.
 
 While Claude is on a turn, the pane at the foot says *working*, with the tokens Claude has written
 and how long since the prompt that began the turn (*3.4k tokens, 2m 14s*; opened in the middle of a

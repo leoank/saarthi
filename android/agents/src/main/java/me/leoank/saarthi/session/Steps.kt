@@ -267,7 +267,7 @@ internal class StepsPlace {
  *  older comes in as one goes up. Words at its head sift the steps, a line searches them, and two words at its foot go
  *  from failure to failure. */
 @Composable
-internal fun StepsList(model: AgentsModel, v: OpenSession, at: ULong, running: Boolean, place: StepsPlace, modifier: Modifier = Modifier, close: (() -> Unit)? = null) {
+internal fun StepsList(model: AgentsModel, v: OpenSession, at: ULong, running: Boolean, place: StepsPlace, modifier: Modifier = Modifier, /** To the list of agents, where that stands in the same place. */ team: (() -> Unit)? = null, close: (() -> Unit)? = null) {
     val p = paint
     val scope = rememberCoroutineScope()
     val list = remember(v) { LazyListState() }
@@ -336,7 +336,7 @@ internal fun StepsList(model: AgentsModel, v: OpenSession, at: ULong, running: B
     }
     Column(modifier.imePadding()) {
         Lines(foot = 9.dp) {
-            Line(Modifier.step(34.dp), end = close?.let { { GlyphButton("down", "Close the steps", p.textSoft, before = 24.dp, after = Guide.Bearing, modifier = Modifier.beside(), onClick = it) } }) {
+            Line(Modifier.step(34.dp), end = if (close != null) ({ GlyphButton("down", "Close the steps", p.textSoft, before = 24.dp, after = Guide.Bearing, modifier = Modifier.beside(), onClick = close) }) else if (team != null) ({ Quiet("agents ${v.agents.size}", "Show the agents", onClick = team) }) else null) {
                 Row {
                     Words("steps", Modifier.alignByBaseline(), strong = true)
                     // How far back it knows of any.
@@ -364,7 +364,7 @@ internal fun StepsList(model: AgentsModel, v: OpenSession, at: ULong, running: B
                 val heads = all.indices.filter { all[it] is Entrance.Head }
                 for ((k, h) in heads.withIndex()) {
                     val turn = all[h].of
-                    stickyHeader(key = turn.key, contentType = "turn") { TurnHead(turn, remember(v.version, turn.turn) { v.view.countSteps(turn.turn) }, turn.key in place.open) { place.toggle(turn.key) } }
+                    stickyHeader(key = turn.key, contentType = "turn") { TurnHead(v, turn, remember(v.version, turn.turn) { v.view.countSteps(turn.turn) }, turn.key in place.open) { place.toggle(turn.key) } }
                     items((heads.getOrNull(k + 1) ?: all.size) - h - 1, key = { i -> all[h + 1 + i].key }) { n ->
                         val i = h + 1 + n
                         val e = all[i]
@@ -406,17 +406,19 @@ private fun StepsPlace.toggle(key: String) { if (!open.remove(key)) open.add(key
 /** A turn in the list: the prompt that began it, how many steps it took and when. It stays at the head while its
  *  steps are read, and a tap shows the prompt whole. */
 @Composable
-private fun TurnHead(t: Listed, count: StepCount, open: Boolean, toggle: () -> Unit) {
+private fun TurnHead(v: OpenSession, t: Listed, count: StepCount, open: Boolean, toggle: () -> Unit) {
     val p = paint
     val known = t.said.isNotEmpty()
+    // Nobody typed what an agent or another session wrote.
+    val message = remember(t) { v.view.item(t.item) }?.takeIf { it.role == Role.MESSAGE }?.let { LocalTeam.current.whose(it) }
     Box(Modifier.background(p.ground).fillMaxWidth().height(TURN * grown).press(if (open) "Fold the prompt" else "Show the prompt whole", enabled = known, onClick = toggle)) {
         Lines(hang = true) {
-            Line(Modifier.step(25.dp), sign = { GlyphSign("prompt", if (known) p.text else p.textDim) }, end = {
+            Line(Modifier.step(25.dp), sign = { GlyphSign(if (message == null) "prompt" else if (message.first) "to" else "back", if (known) p.text else p.textDim) }, end = {
                 Row {
                     if (count.steps > 0u) Words(stepsShort(count), Modifier.padding(end = if (LocalNarrow.current) 0.dp else 12.dp).alignByBaseline(), color = p.textDim)
                     if (!LocalNarrow.current) Words(clockTime(t.timeMs), Modifier.alignByBaseline(), color = p.textDim)
                 }
-            }) { Words(if (known) found(t.said) else AnnotatedString("begun earlier"), color = if (known) p.textSoft else p.textDim) }
+            }) { Words(if (known) AnnotatedString(message?.let { "${it.second}: " }.orEmpty()) + found(plainText(t.said)) else AnnotatedString("begun earlier"), color = if (known) p.textSoft else p.textDim) }
         }
         Hairline(Modifier.align(Alignment.BottomCenter))
     }
@@ -444,8 +446,9 @@ private fun One(v: OpenSession, s: Step, c: Item, place: StepsPlace, query: Stri
         if (words.isEmpty() || words.all { it in c.text.lowercase() }) null
         else sequenceOf(c.result?.diff, c.detail, c.result?.text).filterNotNull().flatMap { it.lineSequence() }.firstOrNull { l -> words.any { it in l.lowercase() } }?.trim()
     }
+    val agent = LocalTeam.current.startedBy(c)
     Box(if (s.key == place.gone) Modifier.wash(paint.surface) else Modifier) {
-        StepLine(c, v.session.cwd, open, over = over, under = under, where = where.takeIf { !open && !s.failed }) { place.toggle(s.key) }
+        if (agent != null) AgentLine(agent, over = over, under = under) else StepLine(c, v.session.cwd, open, over = over, under = under, where = where.takeIf { !open && !s.failed }) { place.toggle(s.key) }
     }
 }
 
@@ -458,10 +461,10 @@ private fun SaidBetween(v: OpenSession, s: Listed, first: Boolean, open: Boolean
     val who = when (item?.role) {
         Role.TOOL -> "asked: "
         Role.USER -> "you: "
-        Role.MESSAGE -> messageLabel(item.message) + ": "
+        Role.MESSAGE -> LocalTeam.current.whose(item).second + ": "
         else -> ""
     }
-    if (item == null || !open) Lines(Modifier.press("Show it whole", onClick = toggle), foot = 13.dp) { Line(Modifier.step(23.dp)) { Words(AnnotatedString(who) + found(s.said), color = paint.textSoft) } }
+    if (item == null || !open) Lines(Modifier.press("Show it whole", onClick = toggle), foot = 13.dp) { Line(Modifier.step(23.dp)) { Words(AnnotatedString(who) + found(plainText(s.said)), color = paint.textSoft) } }
     else Box(Modifier.press("Fold it", onClick = toggle)) {
         if (item.role == Role.TOOL) AskedLine(item, 23.dp)
         else Lines(foot = 13.dp) {

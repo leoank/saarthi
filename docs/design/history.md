@@ -339,6 +339,23 @@ Drawn for the hub by another agent, beside each other in all states.
   it. A is in the seventh build. B is louder than what needs you; C pushes its words into a corner.
 - **New:** the steps of the whole conversation in one sheet, with a search, and what was said opens in it. What an app
   runs, its node and its sessions, stands apart from the person's own.
+## On the phone: a session's agents
+
+Drawn before the app had its steps in a sheet (`agents.html`, with three answers for where agents stand) and built after, so
+the drawings and the seventh build had to be brought together. The owner has not chosen yet; they see it as pictures
+of the app itself ([[ART-20261225-m2n113]]), as their phone cannot run it before its hub is of the same version. Ours stand until then: the talk in the order it happened, the
+pane the person's, the list saying how many work, the word दल.
+
+What is other than drawn, and why:
+
+- **An agent's start does not fold.** In the drawings the talk had few steps. Folded among twenty steps, one that hit its
+  limit would be a number in a line.
+- **A finished agent has no first line of its report in the list**, only its state. The hub keeps an agent's state and not its
+  words, and thirty of them on two lines are shorter than on three.
+- **The way to the next agent** has its name and that of the one before has not: two names had ten letters
+  each, and said nothing.
+- **"3 agents at work" goes while Claude asks something.** At 1.3 letters it left less than a line of the command to be allowed.
+
 ## Round 8: the terminal
 
 [ART-20261225-cmdb7v](../../notes/artifacts/ART-20261225-cmdb7v-the-design-s-gallery-round-8-the-terminal.md)

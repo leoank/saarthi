@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
+import uniffi.saarthi_core.Agent
 import uniffi.saarthi_core.ConversationView
 import uniffi.saarthi_core.Found
 import uniffi.saarthi_core.Role
@@ -53,6 +54,7 @@ import uniffi.saarthi_core.RowKind
 import uniffi.saarthi_core.SessionInfo
 import uniffi.saarthi_core.Thread
 import uniffi.saarthi_core.ToolKind
+import uniffi.saarthi_core.agentWorks
 import uniffi.saarthi_core.isEditTool
 
 /** The rows of an open session's view, fetched a page at a time as the list asks for them;
@@ -86,6 +88,10 @@ internal fun Conversation(
     beside: ((ULong) -> Unit)? = null,
     /** Shows the steps, from the turn on that starts there; null while they stand beside. */
     steps: ((ULong) -> Unit)?,
+    /** The agent whose conversation it is, in which nobody but Claude writes. */
+    agent: Agent? = null,
+    /** Something lies over it, whose place in its own talk the page's border shows. */
+    under: Boolean = false,
 ) {
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -96,9 +102,9 @@ internal fun Conversation(
     val version = v.version
     val rows = remember(version) { RowsWindow(v.view, v.rows) { v.version == version } }
     val sent = v.sending
-    val waiting = model.pendingFor(s)
+    val waiting = if (v.agent.isEmpty()) model.pendingFor(s) else emptyList()
     val ended = model.conn.sessions.none { it.nodeId == s.nodeId && it.id == s.id }
-    val working = s.busy && !ended && waiting.isEmpty()
+    val working = !ended && waiting.isEmpty() && if (v.agent.isEmpty()) s.busy else agent != null && agentWorks(agent.state)
     // Follow new items while the person stays at the end. Any scroll that is not ours decides otherwise, by a
     // finger, a wheel or a screen reader: once it settles, follow again if it ended at the bottom, else stop
     // until they come back down or go to the end; and so does opening something in it.
@@ -189,7 +195,7 @@ internal fun Conversation(
     }
     // The place in the conversation is the lit leaf in the page's upper border, read as it is drawn.
     val whereabouts = LocalWhereabouts.current
-    DisposableEffect(list, whereabouts) {
+    DisposableEffect(list, whereabouts, under) {
         val at: () -> Float = {
             val info = list.layoutInfo
             val last = info.visibleItemsInfo.lastOrNull()
@@ -198,7 +204,7 @@ internal fun Conversation(
             // How far down the rows the screen's end is, the last one in part.
             else ((last.index + (info.viewportEndOffset - last.offset).toFloat() / last.size.coerceAtLeast(1)) / info.totalItemsCount)
         }
-        whereabouts.at = at
+        if (!under) whereabouts.at = at
         onDispose { if (whereabouts.at === at) whereabouts.at = null }
     }
     val p = paint
@@ -229,7 +235,7 @@ internal fun Conversation(
                     RowKind.STEPS -> Stretch(row.steps!!, only = remember(version) { v.view.countSteps(row.turnStart) } == row.steps, row.open && beside == null, gap) {
                         if (beside != null) beside(row.item.seq) else {
                             following.on = false
-                            model.setTurnOpen(s, row.item.seq, !row.open)
+                            model.setTurnOpen(v, row.item.seq, !row.open)
                         }
                     }
                     RowKind.LIKE -> LikeLine(remember(row.like, version) { row.like.mapNotNull { v.view.item(it.item) } }, s.cwd, row.open, gap, over = true, under = row.thread == Thread.ON) {
@@ -287,7 +293,7 @@ private fun Over(modifier: Modifier, words: @Composable () -> Unit) =
 /** Whether a row is a call without a result that a line of the pane says whole: a question, or
  *  anything but an edit or a script, which show what they change while they run. */
 private fun inPane(row: Row): Boolean =
-    row.item.role == Role.TOOL && row.item.result == null && !isEditTool(row.item.kind) && (row.item.kind == ToolKind.ASK || row.item.detail?.contains('\n') != true)
+    row.item.role == Role.TOOL && row.item.kind != ToolKind.AGENT && row.item.result == null && !isEditTool(row.item.kind) && (row.item.kind == ToolKind.ASK || row.item.detail?.contains('\n') != true)
 
 /** From the last baseline of the row before to this one's first, less the row's own foot: calls
  *  belong together, a prompt and a reply stand alone. */

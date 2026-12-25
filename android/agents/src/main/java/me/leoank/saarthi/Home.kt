@@ -28,6 +28,7 @@ import uniffi.saarthi_core.NodeInfo
 import uniffi.saarthi_core.PendingInfo
 import uniffi.saarthi_core.SessionInfo
 import uniffi.saarthi_core.SessionsFilter
+import uniffi.saarthi_core.agentsSaid
 import uniffi.saarthi_core.sessionWorking
 
 /** Everything waiting on the person first, then what works, then what is ready (docs/design,
@@ -94,7 +95,7 @@ fun HomeScreen(
                     if (list.isEmpty()) continue
                     item(key = "t$pane") { Section(pane, list.size) }
                     items(list, key = { "s" + it.nodeId + it.id }) { s ->
-                        SessionRow(model, s, sign, s.startedMs, lastLine(s)) { openSession(s) }
+                        SessionRow(model, s, sign, s.startedMs, now(s)) { openSession(s) }
                     }
                 }
                 if (ours.isEmpty() && waiting.isEmpty()) item(key = "quiet") { if (conn.link == Link.Connected) Nobody(model) else Away(model) }
@@ -110,7 +111,7 @@ fun HomeScreen(
                             }
                         }
                     }
-                    if (open) items(theirs, key = { "s" + it.nodeId + it.id }) { s -> SessionRow(model, s, if (sessionWorking(s)) Sign.Works else Sign.Ready, s.startedMs, lastLine(s)) { openSession(s) } }
+                    if (open) items(theirs, key = { "s" + it.nodeId + it.id }) { s -> SessionRow(model, s, if (sessionWorking(s)) Sign.Works else Sign.Ready, s.startedMs, now(s)) { openSession(s) } }
                 }
                 item(key = "earlier") {
                     Act("earlier sessions", "by project", icon = "find", onClick = openHistory)
@@ -209,6 +210,9 @@ private fun SessionRow(model: AgentsModel, s: SessionInfo, sign: Sign, sinceMs: 
 private fun askLine(p: PendingInfo): String =
     p.questions.firstOrNull()?.question?.let { "asks: $it" }
         ?: listOf("allow", p.toolName.takeIf { it != "Bash" || p.summary.isBlank() }.orEmpty(), p.summary.trim().replace('\n', ' ')).filter { it.isNotBlank() }.joinToString(" ")
+
+/** How many agents work while Claude waits for them, else what it said last. */
+private fun now(s: SessionInfo): String = if (s.busy) lastLine(s) else agentsSaid(s.agents).ifEmpty { lastLine(s) }
 
 /** The opening of the last reply, without its Markdown. */
 private fun lastLine(s: SessionInfo): String = plainText(s.lastReply).replace(Regex("(^| )[#>]+ "), " ").trim().ifEmpty { "no reply yet" }

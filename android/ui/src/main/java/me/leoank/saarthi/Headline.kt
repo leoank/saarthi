@@ -64,6 +64,7 @@ enum class Pane(val hindi: String, val english: String) {
     Load("भार", "load"),
     Sessions("सत्र", "sessions"),
     Shells("टर्मिनल", "shells"),
+    Agents("दल", "agents"),
     RunsWith("विन्यास", "runs with"),
     History("इतिहास", "history"),
     Usage("उपयोग", "usage"),
@@ -150,11 +151,9 @@ fun Headline(
         if (LocalHindi.current) HindiInLine(pane.hindi, color, Modifier.padding(start = Guide.Bearing, end = 11.dp).alignByBaseline().then(if (alone) Modifier.semantics { contentDescription = english } else Modifier))
         if (alone) Spacer(Modifier.weight(1f)) else Words(english, Modifier.weight(1f).alignByBaseline(), strong = true)
         val ways = LocalWays.current
-        if (ways != null) Row(Modifier.alignByBaseline().padding(end = taken)) {
-            Way("down", "The prompt before", up = true, go = ways.before)
-            // Where there is little room, on from there is the end.
-            if (taken == 0.dp && !(enlarged && LocalNarrow.current)) Way("down", "The next prompt", go = ways.next)
-            Way("end", "The end", last = true, go = ways.end)
+        // Where there is little room, on from there is the end.
+        if (ways != null) Box(Modifier.alignByBaseline().padding(end = taken)) {
+            WaysThrough(ways, next = taken == 0.dp && !(enlarged && LocalNarrow.current))
         } else if (taken > 0.dp) Spacer(Modifier.width(taken))
         else if (note.isNotEmpty()) Words(note, Modifier.padding(start = 8.dp).alignByBaseline(), color = if (count) color else p.textDim, strong = count)
     }
@@ -190,6 +189,14 @@ fun Headline(
 @Composable
 private fun RowScope.Way(glyph: String, label: String, up: Boolean = false, last: Boolean = false, go: () -> Unit) =
     Glyph(glyph, paint.text, Modifier.alignByBaseline().semantics { contentDescription = label }.press(onClick = go).padding(start = 14.dp, end = if (last) Guide.Bearing else 13.dp, top = 14.dp, bottom = 14.dp).beside().rotate(if (up) 180f else 0f))
+
+/** The ways as they stand at a line's end. */
+@Composable
+fun WaysThrough(ways: Ways, next: Boolean = true) = Row {
+    Way("down", "The prompt before", up = true, go = ways.before)
+    if (next) Way("down", "The next prompt", go = ways.next)
+    Way("end", "The end", last = true, go = ways.end)
+}
 
 /** The ways through a conversation: to the prompt before, to the next one, and to the end. */
 class Ways(val before: () -> Unit, val next: () -> Unit, val end: () -> Unit)
