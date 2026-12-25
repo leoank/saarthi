@@ -64,7 +64,7 @@ made it and was not; a number then said why.
 | **Things line up** | Every edge is on a guide, every baseline on the 4 px base, every distance on the scale. | Half a pixel | `align` |
 | **Air says what belongs together** | The step between sections is larger than between rows, and that larger than between lines: 52, 28, 20. | An inbox of six sessions has about 120 words | `align` for the steps; count the words |
 | **Terminal first** | One mono face in one size, hairlines, a prompt, a block cursor. No cards, shadows, gradients or rounded boxes. | A thing on the phone has a form in cells | your eye |
-| **A motif does a job** | The leaf marks a state or your place, the wheel turns while an agent works, a seal names a machine. | Take it away: if nothing is lost but looks, and it is not the border, leave it out | your eye |
+| **A motif does a job** | The leaf marks a state or your place, the wheel turns while an agent works, a seal names what has a name. | Take it away: if nothing is lost but looks, and it is not the border, leave it out | your eye |
 | **Text can be read** | Every word, also the quiet ones, on whatever lies under it. | 4.5 to 1 on the drawn pixels; the lowest today is 4.76 | `contrast`, token test |
 
 The colours measured, with the two rounds that taught the first principle. *Liked* and *disliked*
@@ -270,25 +270,61 @@ noise.
 
 ![Eight seals, and eight made from a name](img/seals.webp)
 
-A machine has a seal like those of the Indus valley: a figure, three strokes over it, a stone. Eight
-figures (bull, elephant, antelope, fish, crane, gharial, boat, jar), eight stones of one lightness,
-seven strokes. The strokes are invented and say nothing, and each mirrors itself, so none can turn
-like a swastika.
+Whatever has a name has a seal like those of the Indus valley: an object, three strokes over it, a stone.
+**The seal is the same square for everything; the object alone says the kind.**
 
-- From a name: take the SHA-256 of the machine's name. Byte 0 picks the figure, byte 1 the stone,
-  the bytes after that three different strokes. If a machine before it has that figure or that
-  stone, the next free one is taken. `from_name` in `design/tools/seals.py` is that rule, and the
-  lower row of the picture was made by it. The upper row, the demo machines, was set by hand to show
-  all eight.
-- That rule needs an order of machines, so that a new one never changes an old one's seal. See *What
-  is not settled*.
-- Sizes: 16 to 18 in a line of text, 24 in a session's head, 40 in the list of machines, 56 on the
-  hub's page, 72 on *About*, 96 on the machine's own page. **Under 28 px** the strokes and the
-  halftone go and the figure takes the whole tile.
-- A machine that is off has its seal without colour and with a dashed edge.
+![What stands on the seals](img/badges.webp)
+
+| Kind | Object | Drawn in |
+|---|---|---|
+| a machine | one of eight animals: bull, elephant, antelope, fish, crane, gharial, hare, rhinoceros | `seals.py` |
+| a person | one body in eight poses. No hair, dress, tool or trade, and in the page's own ink, never a stone's colour: nothing says who somebody is | `badges.py` |
+| a client | what it is said to be: phone, terminal, web page, app; a plug while nobody has said it | `badges.py` |
+| an account | a punched coin with one of eight signs, in ash: an account has no colour | `badges.py` |
+| a notebook | palm leaves on a cord | `badges.py` |
+
+There are eight stones of one lightness and seven strokes. The strokes are invented and say nothing. Each
+mirrors itself, so none can turn like a swastika, and none is a letter: on a person's seal it would be an
+initial.
+
+- From a name: take the SHA-256 of it. Byte 0 picks the object, byte 1 the stone, the bytes after that
+  three different strokes. If one of its kind before it has that object or that stone, the next free one is
+  taken. `from_name` in `design/tools/seals.py` is that rule, and the lower row of the picture was made by
+  it. The upper row, the demo machines, was set by hand to show all eight.
+- That rule needs an order, so that a new name never changes an old one's seal. See *What is not settled*.
+- **A machine that had a pot or a boat**, as there were until 2026-12-25, has the rhinoceros or the hare in
+  its place and keeps its stone and strokes. No other machine's animal changes.
+- Sizes: 16 to 20 in a line of text, 24 in a session's head, 40 in a list, 56 for machines on the hub's
+  page, 72 on *About*, 80 in the hub's settings, 96 on the machine's own page. **Under 28 px** the strokes
+  and the halftone go and the object takes the whole tile.
+- **At 20 px, without colour,** the kinds can be told by their objects. Blurred as well, which eight coins
+  there are cannot be told, a person with a kite or in a tree is only a figure, and leaves come near a
+  fish. So a name always stands beside a small one.
+- What is off, revoked or gone has its seal without colour and with a dashed edge.
 - In a terminal a seal is its figure in braille dots, five cells by two.
-- The machine's name stands beside the seal. Round 5 had the seal alone; the name came back when the
-  owner asked for more information on the screen.
+- The name stands beside the seal. Round 5 had the seal alone; the name came back when the owner asked for
+  more information on the screen.
+
+**Buttons.** One system in two forms, and the place says which:
+
+![The two forms of a button, in every state](img/buttons.webp)
+
+| Where | Form |
+|---|---|
+| in a table: in a row, or in the row that opened under it | **a ground of its own**, `rule`; where it cannot be undone, `bad-wash` |
+| the one act a page is for | **the prompt**: a line to write on, over the list it adds to, on `surface` under a cream hairline, with the cursor that waits |
+| in a dialog, and in the question asked before something is done, wherever it is asked | **the prompt's chevron** before the word; the act itself on `surface`, or on `bad-wash` when it cannot be undone |
+| in the app | the prompt's chevron |
+
+- A page has at most one main act.
+- **What cannot be undone** never stands in a list's row. It is in the opened row, alone at the right, in
+  `bad`. Pressed, it asks in its own place, with the safe answer first and the keyboard on it.
+- While it works the wheel turns in it and the word says so. What is not allowed is dashed, or dim behind
+  its chevron, and says why beside it. The keyboard's place is a line of 2 px round it.
+- **Not a button:** a link has a line under it and leads; your place has the leaf; a filter is a field or a
+  tick; a setting is a line with its value at the end.
+- `page` checks that each button has the form of its place, that a page has one main act, and that a
+  row's cells, its button and its arrow stand on one line under their columns' names.
 
 **Icons.** Drawn in a box of 16, one weight (1.6), round caps, no fill.
 
@@ -434,10 +470,14 @@ The page is wide, so the width is used for air and not for more panes. Drawn at 
 
 - **One frame** round the page, 16 px from the edge: borders on all four sides, a tile at each
   corner. It is the only ornament on the page.
-- The sidebar is a plain list: the Hindi word at 11 px over the baseline, the English, a count.
-  **The lit leaf in the left border** points at the current page.
-- From the left edge: 44 margin, 140 the sidebar's English, 264 its counts end, a rule at 288, 320
-  the page begins, 1236 it ends. Items in the sidebar are 40 apart. The first headline is on 144.
+- There is no head. The mark stands over the list, and the page's first headline is at its height, on 46.
+- **The list has one mark for each page**: the Hindi word, 21.6 px, and its own headline going on over the
+  English in the same weight, 1.8 px. A choice in settings has the Hindi at the open page alone; with the
+  Hindi off there is one list and the choice is grey. **The lit leaf in the left border** points at the
+  open page.
+- **At its foot is who is here**: badge, name, role, *settings* and *sign out*.
+- From the left edge: 44 margin, 264 the list's counts end, a rule at 288, 320 the page begins, 1236 it
+  ends. Items are 44 apart, 40 where they are English alone.
 - *Overview* leads with four figures, the one that matters first (machines up), each with a sentence
   that explains it. Then machines and clients side by side. A client's requests are a line of seven
   days on one common scale, so that the lines can be compared.
@@ -446,23 +486,27 @@ The page is wide, so the width is used for air and not for more panes. Drawn at 
 
 ![The hub's machines by day](img/hub-day.webp)
 
-That is as it was drawn. The page is in `crates/hub/src/admin`, with `design/web`; `nix run .#design --
-admin` puts it into one file with invented answers, to look at without a hub. What was decided there,
-since no round drew it and the owner has not judged it:
+These are pictures of the page itself, in `crates/hub/src/admin`, with `design/web`. `nix run .#design --
+admin` puts it into one file with invented answers, to look at without a hub, and `-- built` that with
+every badge and button. The owner chose its list, its buttons and its settings in a second round on
+2026-12-25: [history.md](history.md#the-hub-after-it-was-built).
 
-- **The other pages** follow these two: one headline, one table, no box. What one can do stands at the
-  headline's right end (`+ add a client`) or at a row's.
-- **A row of clients or machines opens.** The row has what is compared; under it is the rest, and the
-  token with *rotate* and *revoke*. So nothing that cannot be undone stands in a list.
+- **The other pages** follow these two: one headline, one table, no box.
+- **A row opens**: of people, clients, machines, accounts, passkeys. The row has what is compared; under
+  it is the rest, and what can be done.
+- **All cells of a row stand on one line**, the name's. What stands under the name (a role, a person) is as
+  high with it as the badge beside them.
+- **Settings**: who is here, the four themes as pictures, the system's choice, the Hindi and where it
+  stands in the list, each a line with its value at the end; then the passkeys.
 - **Two signs answer**: a cross in `bad` for refused or failed, an open leaf in `run-bright` for allowed
   or right. What needs you has the full leaf.
-- **A field** has an edge in `rule-strong` and the crimson block; a button the same edge, the one that
-  does it on `surface`. Where one begins, *sign in*, it is the phone's new-session line.
+- **A field** has an edge in `rule-strong` and the crimson block.
 - **A dialog** is a pane with a headline and one hairline round it, over the page dimmed to 28%.
 - **Narrower**: under 1160 px the list loses its Hindi and the charts of a row their lines, the numbers
-  stay; under 760 px the frame is the phone's, the list opens over the page from *pages*, and a
-  machine's load is in its opened row.
-- **Seals** are kept in the browser, by the rule and in the hub's order at the first look, as the phone
+  stay; under 760 px the frame is the phone's, the mark stands over the page, and a line over the lower
+  border says where one is and opens the list, with who is here at its foot. A machine's load is then in
+  its opened row.
+- **Badges** are kept in the browser, by the rule and in the hub's order at the first look, as the phone
   keeps its own. So the two can differ: see *What is not settled*, 5.
 
 ## The guide
@@ -550,6 +594,7 @@ new session.
 | accounts | कोष | koṣ | the treasury | seen, not objected to |
 | passkeys | मुद्रा | mudrā | the signet | seen, not objected to |
 | history | इतिहास | itihās | "thus it was" | seen, not objected to |
+| look | रूप | rūp | form, how it looks | proposed; in the hub's settings and the app's |
 | about | परिचय | paricay | an introduction | seen, not objected to; no screen uses it today |
 | sessions | सत्र | satra | session, term | proposed; it follows from नव सत्र |
 | the five hours | अवधि | avadhi | a period | proposed |
@@ -601,13 +646,12 @@ Left open, and the builder must ask or decide, and write down which:
 3. **The unfolded phone.** No round drew two panes. ADR-0076 wants them.
 4. **What scrolls.** The tall pages here are drawn at full length with the border at the end. The
    intent: both borders stay at the screen's ends and the page moves between them.
-5. **Who keeps a machine's seal.** The rule needs an order. Either the hub gives a seal when a
-   machine enrols and keeps it, or it is worked out from the order of enrolment. Today each phone and
+5. **Who keeps a seal.** The rule needs an order. Either the hub gives a seal when a machine enrols
+   or a token is added and keeps it, or it is worked out from that order. Today each phone and
    each browser keeps its own, so a machine may have two.
 6. **Motion** when a page or a sheet opens, when a row changes its section, when an answer is sent.
 7. **Screens nobody drew**: history, a failed turn, a wide diff (on a phone, code wraps at 38
-   letters), the notebook, a shell, statistics, settings and its choice of theme. (The hub's other
-   pages and sign-in are built, not drawn: see [The hub](#the-hub).)
+   letters), the notebook, a shell, statistics, the app's settings.
 8. **The launcher icon.** Only round 2 drew one, in colours that were rejected. The wheel is the
    mark; it has a drawing for each size.
 9. How the TUI finds out that a terminal has OSC 66, and what 16 colours look like.
@@ -633,20 +677,20 @@ changed. `check` takes about 35 seconds.
 | `web` | `design/web`, the shapes and fonts that the hub is built with, not being what is drawn. `--write` puts the drawn ones there | `page.css` there is written by hand |
 | `admin` | Nothing: puts the hub's page, as it is, into `design/out/admin.html` with invented answers, for `page` and for you | What the hub's content policy refuses; passkeys |
 | `calm` | A ground or a page with too much colour. Give it any picture, a screenshot from the phone too: `nix run .#design -- calm shot.png` | Whether the page is pleasant. It tells why one is not |
-| `page` | On real web pages, files or URLs: a word under 4.5, a loud ground or page, a page that scrolls sideways; in the four themes, at 1440, 1024 and 412. Between the hub's width and the phone's the limits of *calm* lie between theirs, and tint is counted under the words: ink itself is just over that chroma. `nix run .#design -- page result/index.html` | A Hindi word or a sign that CSS puts there. What is closed when the page opens. Whether anything is on a guide |
+| `page` | On real web pages, files or URLs: a word under 4.5, a loud ground or page, a page that scrolls sideways; a table's row whose cells, button and arrow are not on one line under their columns' names; a button in the wrong form for its place; in the four themes, at 1440, 1024 and 412. Between the hub's width and the phone's the limits of *calm* lie between theirs, and tint is counted under the words: ink itself is just over that chroma. The hub's pictures of the four themes are left out of *calm*: their colours are those themes'. `nix run .#design -- page result/index.html` | A Hindi word or a sign that CSS puts there. What is closed when the page opens. Whether anything is on a guide |
 | `views` | Nothing by itself: it draws the four states in grey, without green and without red, for you to look at | A real person's eyes |
 | `tui` | Nothing by itself: writes the terminal's screens to `cat`, and draws them with kitty's parser and rasteriser, without a window, if kitty is on `PATH` | tmux, other terminals, a window's real colours. It uses functions of kitty's own tests, seen in 0.51 |
 | `paths` | Nothing: writes every drawn shape as SVG path data to `design/out/shapes.json`, for a `PathParser`, a web page or an icon | |
 | `pictures` | Nothing: draws the pictures of this page. It fails no check, but keep them all under 1.5 MB | |
 | `gallery` | Nothing: draws round 7's page again. A new round starts from a copy of `gallery.py` | |
-| `hub2` | Nothing: writes the hub's second round, proposed and not chosen yet, to `design/gallery-hub2` | |
+| `built` | Nothing: writes the hub's page as built, live, with every badge and every state of a button, to `design/gallery-hub2` | |
 
 Beside them `cargo test -p xtask` holds every theme to the limits in *Principles* and the generated
 files to `tokens.json`.
 
 The files, for who has to change a drawing: `grid.py` is the surface, its guides and the icons;
 `art.py` and `shapes.py` the leaf, the wheel, the borders and the Hindi as outlines; `seals.py` the
-seals; `parts.py` what screens share; `phone.py`, `hub.py`, `terminal.py` the screens; `content.py`
+seals with their animals and `badges.py` what else stands on them; `parts.py` what screens share; `phone.py`, `hub.py`, `terminal.py` the screens; `content.py`
 what they say, with invented names only; `theme.py` reads the tokens. `browser.py` opens a page that
 is not a drawing, and `web.py` makes what the web pages take: masks, seals, fonts, the icon.
 

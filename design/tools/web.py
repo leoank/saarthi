@@ -10,6 +10,7 @@ import re
 from pathlib import Path
 
 import art
+import badges
 import seals
 import shapes
 import theme
@@ -55,11 +56,31 @@ def masks():
         "leaves-down": leaves([(6, pitch * (i + 0.5), 9.4, 0) for i in range(7)], 12, 72),
         "turn": leaves([(6, 5.6, 9.4, 0), (6, 14.6, 7, 0)], 12, 22),
         "wheel": file(100, 100, art.wheel_body(48), "-50 -50 100 100"),
+        "wheel-small": file(100, 100, art.wheel_body(16), "-50 -50 100 100"),
         "saarthi": file(x1 - x0, y1 - y0, word),
         "sign-note": sign("ready"),
         "sign-needs": sign("needs"),
         "sign-fail": sign("fail"),
     }
+
+
+def looks():
+    """Each theme as a small page of its own, to choose it by: the border, the headline, a few lines."""
+    made = {}
+    for name in theme.THEMES:
+        p = theme.load(name)
+        band = "".join(art.leaf(12 + 9.6 * (i + 0.5), 8, 8.8, p["leaves"][i % 7], p["ground"], rot=-90, vw=0.08) for i in range(18))
+        x0, y0, x1, y1 = art.BW.bounds
+        word = f'<path transform="translate(16 27) scale(.62)" fill-rule="evenodd" fill="{p["text"]}" d="{shapes.geom_d(art.BW, 1, -x0, -y0)}"/>'
+        tile = "".join(f'<rect x="{x}" y="3.5" width="9" height="9" fill="{p["ground"]}" stroke="{p["rule-strong"]}"/>' + art.diamond(x + 4.5, 8, 2.6, 2.6, p["corner"]) for x in (2.5, 184.5))
+        row = lambda y, w, c, x=16: f'<path d="M{x} {y}h{w}" stroke="{c}" stroke-width="3"/>'
+        made[f"look-{name}"] = file(
+            196, 112,
+            f'<rect width="196" height="112" fill="{p["ground"]}"/><rect width="196" height="8" fill="{p["shade"]}"/>{band}{tile}{word}'
+            f'<path d="M64 28.5H180" stroke="{p["rule"]}"/>' + row(60, 60, p["text"]) + row(70, 92, p["text-soft"]) + row(88, 44, p["attention"]) + row(98, 76, p["text-dim"])
+            + row(60, 22, p["run"], 158) + f'<rect x=".5" y=".5" width="195" height="111" fill="none" stroke="{p["rule-strong"]}"/>',
+        )  # fmt: skip
+    return made
 
 
 def url_of(name, data):
@@ -98,14 +119,18 @@ def lighter(drawn, body):
 
 
 def sprite():
-    """The lit leaf, and the seals' eight figures and seven strokes for 28 to 63 px, in the stone's four tones: --stone-ground,
-    -shade, -figure and -edge. A page puts tile, figure and strokes together: `seal` in crates/hub/src/admin/app.js."""
+    """The lit leaf, and what stands on the seals: every class's objects, large (28 to 96 px) and small (`-s`, under 28), and the
+    seven strokes, in the stone's four tones: --stone-ground, -shade, -figure and -edge, a person in --badge-ink. A page puts tile,
+    object and strokes together: `badge` in crates/hub/src/admin/app.js."""
     out = f'<symbol id="leaf" viewBox="0 0 24 24">{lit()}</symbol>'
-    for name in seals.FIG:
-        drawn = seals.figure(name, 40, ("var(--stone-ground)", "var(--stone-shade)", "var(--stone-figure)", "var(--stone-edge)"))
-        drawn = lighter(drawn, seals.FIG[name]["body"]).replace("<g clip-path", '<g class="tone" stroke-linecap="round" clip-path')
-        drawn = re.sub(r"\bs\d+\b", f"clip-{name}", drawn)
-        out += f'<symbol id="seal-{name}" viewBox="0 0 64 64">{drawn}</symbol>'
+    for kind, objects in badges.OBJECTS.items():
+        for name, make in objects.items():
+            for small, tail in ((False, ""), (True, "-s")):
+                drawn = make(small)
+                if kind == "machine" and not small:
+                    drawn = lighter(drawn, seals.FIG[name]["body"]).replace("<g clip-path", '<g class="tone" stroke-linecap="round" clip-path')
+                drawn = re.sub(r"\bs\d+\b", f"clip-{name}", drawn)
+                out += f'<symbol id="{kind}-{name}{tail}" viewBox="0 0 64 64">{drawn}</symbol>'
     for i, d in enumerate(seals.STROKE):
         out += (
             f'<symbol id="stroke-{i}" viewBox="0 0 6 8" overflow="visible"><path d="{d}" fill="none" stroke="var(--stone-edge)" '
@@ -187,6 +212,7 @@ def kept():
     css += "".join(face(n, *f[:3], f"/{n}") for n, f in cut.items())
     css += ":root {\n" + "".join(f"  --{n}: url('/{n}.svg');\n" for n in masks()) + "}\n"
     made = {f"{n}.svg": svg.encode() for n, svg in masks().items()}
+    made |= {f"{n}.svg": svg.encode() for n, svg in looks().items()}
     made |= {"icon.svg": icon().encode(), "sprite.svg": sprite().encode(), "drawn.css": css.encode()}
     made |= {n: f[3] for n, f in cut.items()} | {n: t.encode() for n, t in licences().items()}
     return made

@@ -480,13 +480,18 @@ macro_rules! drawn {
         [$(($name, include_bytes!(concat!("../../../../design/web/", $name)).as_slice())),*]
     };
 }
-const DRAWN: [(&str, &[u8]); 14] = drawn![
+const DRAWN: [(&str, &[u8]); 19] = drawn![
     "icon.svg",
     "leaves.svg",
     "leaves-down.svg",
     "turn.svg",
     "wheel.svg",
+    "wheel-small.svg",
     "saarthi.svg",
+    "look-dusk.svg",
+    "look-soot.svg",
+    "look-lac.svg",
+    "look-day.svg",
     "sign-note.svg",
     "sign-needs.svg",
     "sign-fail.svg",

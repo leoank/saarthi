@@ -11,7 +11,7 @@ STEPS = {
     "contrast": "every word and icon against the pixels under it",
     "calm": "the chroma of the ground and of the page, on the three nights, or of the pictures named",
     "admin": "the hub's admin page as it is, with invented answers, in design/out/admin.html",
-    "hub2": "the hub's second round, proposed: its page to look at, in design/gallery-hub2",
+    "built": "the hub's page as built, with every badge and every state of its buttons, in design/gallery-hub2",
     "page": "contrast, calm and width of the web pages named, files or URLs, in each theme at 1440, 1024 and 412",
     "web": "the shapes and fonts in design/web, for the hub's page, against what is drawn (--write to change them)",
     "views": "the four states in grey and as two kinds of colour-blind eyes see them",

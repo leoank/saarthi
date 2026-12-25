@@ -3,12 +3,14 @@ they were cut from those rounds' galleries once."""
 
 import io
 
+import admin
 import art
-import hub
+import built
 import phone
 import seals
 import shapes
 import theme
+from browser import Browser
 from chrome import HERE, OUT, page, shot
 from content import HI
 from grid import FRAMED, S
@@ -132,19 +134,37 @@ def ornament(p):
     draw("ornament", s.html(), 836, 340, 2)
 
 
+def built_hub():
+    """The hub's page itself, and the sheets of its badges and buttons."""
+    admin.run()
+    at = OUT / "sheet.html"
+    with Browser() as b:
+
+        def take(name, url, width, height, scale, light=False):
+            b.view(width, height, scale, light)
+            b.open(f"file://{url}")
+            b.ask("await new Promise((r) => setTimeout(r, 300))")
+            keep(name, Image.open(b.shot(OUT / "picture.png")))
+
+        take("hub", f"{OUT}/admin.html#/overview", 1280, 728, 1.2)
+        take("hub-day", f"{OUT}/admin.html#/nodes", 1280, 728, 1, light=True)
+        for name, body, width, height in (("badges", built.sets(sizes=(48,), notebooks=1), 580, 380), ("buttons", built.buttons(), 1290, 580)):
+            at.write_text(built.sheet(body, "dusk"))
+            take(name, at, width, height, 1.5 if name == "badges" else 1.2)
+
+
 def themes():
     body, w, h = beside([phone.inbox(theme.load(n)).html() for n in theme.THEMES], 500)
     draw("themes", body, w, h, 1.2)
 
 
 def run():
-    p, day = theme.DUSK, theme.DAY
+    p = theme.DUSK
     IMG.mkdir(parents=True, exist_ok=True)
     draw("phone", *beside([phone.inbox(p).html(), phone.session(p).html(), phone.machines(p).html()], 916))
     draw("phone-pages", *beside([phone.about(p).html(), phone.machine(p).html(), phone.new_sheet(p)[0]], 1196))
     themes()
-    draw("hub", hub.overview(p).html(), 1280, hub.HH, 1.2)
-    draw("hub-day", hub.machines_page(day).html(), 1280, hub.HH, 1)
+    built_hub()
     draw("prompt", *beside([phone.foot(p, q).html() for q in ("at rest", "typing", "while it works")], 272))
     draw("icons", phone.icon_sheet(p).html(), 1236, 560, 1)
     draw("states", FILTERS + '<div style="display:flex">' + "".join(states(p, v) for _, v in VIEWS) + "</div>", 412 * len(VIEWS), 324, 1)

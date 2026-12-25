@@ -1,5 +1,5 @@
-// How the page looks, kept in this browser: the theme, whether the Hindi words show, the lit leaf in the frame and, on a
-// narrow window, the list of pages. It runs before the page is drawn, so that no other theme is seen first.
+// How the page looks, kept in this browser: the theme, whether the Hindi words show and where in the list of pages, the lit
+// leaf in the frame and, on a narrow window, the list itself. It runs before the page is drawn, so that no other theme is seen first.
 "use strict";
 
 (() => {
@@ -23,17 +23,18 @@
   const wear = () => (root.dataset.theme = theme === "system" ? (dark.matches ? "dusk" : "day") : theme);
   wear();
   root.classList.toggle("latin", get("saarthi-latin") === "yes");
-  dark.addEventListener("change", wear);
+  root.classList.toggle("here", get("saarthi-list") === "here"); // the Hindi at the open page alone
+  let say = () => {}; // the settings, once they are there
+  dark.addEventListener("change", () => (wear(), say()));
 
   // The leaf stands beside the open page while the list stands at the side, else above, at how far one has read.
   function place() {
     const frame = document.querySelector(".frame"), lit = document.getElementById("lit");
     const current = document.querySelector('#nav a[aria-current="page"]');
     const box = frame.getBoundingClientRect();
-    root.style.setProperty("--head", `${document.querySelector("header.top").offsetHeight}px`);
     lit.toggleAttribute("hidden", !current || document.getElementById("app").hidden);
     if (!narrow.matches && current) {
-      const line = current.querySelector("span").getBoundingClientRect();
+      const line = current.querySelector(".la").getBoundingClientRect();
       lit.style.translate = `-12px ${line.top + line.height / 2 - box.top - 12}px`;
     } else {
       const count = 7 * Math.round((box.width - 16) / 72), rest = root.scrollHeight - innerHeight;
@@ -45,43 +46,49 @@
   document.addEventListener("DOMContentLoaded", () => {
     const $ = (id) => document.getElementById(id);
     const open = (button, on) => button.setAttribute("aria-expanded", on);
-    const menu = $("themes"), pages = $("pages"), hindi = $("hindi");
-    const show = (on) => {
-      menu.style.display = on ? "block" : "none";
-      open($("theme"), on);
+    const pages = $("pages"), themes = $("themes"), system = $("theme-system"), words = $("words"), list = $("list");
+    const show = (on) => pages.setAttribute("aria-expanded", root.classList.toggle("pages-open", on));
+    const set = (row, on, value = on ? "on" : "off") => {
+      row.setAttribute("aria-checked", on);
+      row.querySelector("b").textContent = value;
     };
-    const say = () => {
-      for (const b of menu.querySelectorAll('[id^="theme-"]')) {
-        b.classList.toggle("theme-selected", b.id === `theme-${theme}`);
-        b.setAttribute("aria-checked", b.id === `theme-${theme}`);
-      }
-      hindi.setAttribute("aria-checked", !root.classList.contains("latin"));
+    say = () => {
+      for (const b of themes.children) b.setAttribute("aria-checked", b.id === `theme-${root.dataset.theme}`);
+      const latin = root.classList.contains("latin");
+      set(system, theme === "system");
+      set(words, !latin);
+      list.disabled = latin; // without the Hindi there is one list
+      list.querySelector("b").textContent = latin ? "the Hindi is off" : root.classList.contains("here") ? "at the open one" : "at every page";
+    };
+    const choose = (name) => {
+      theme = name;
+      keep("saarthi-theme", name);
+      wear();
+      say();
     };
     say();
-    $("theme").onclick = () => show(menu.style.display !== "block");
-    menu.onclick = (e) => {
+    themes.onclick = (e) => {
       const b = e.target.closest("button");
-      if (!b) return;
-      if (b === hindi) keep("saarthi-latin", root.classList.toggle("latin") ? "yes" : "no");
-      else {
-        theme = b.id.slice("theme-".length);
-        keep("saarthi-theme", theme);
-        wear();
-      }
-      say();
-      place();
+      if (b) choose(b.id.slice("theme-".length));
     };
-    pages.onclick = () => open(pages, root.classList.toggle("pages-open"));
+    system.onclick = () => choose(theme === "system" ? root.dataset.theme : "system");
+    words.onclick = () => {
+      keep("saarthi-latin", root.classList.toggle("latin") ? "yes" : "no");
+      say();
+    };
+    list.onclick = () => {
+      keep("saarthi-list", root.classList.toggle("here") ? "here" : "every");
+      say();
+    };
+    pages.onclick = () => show(true);
     document.addEventListener("click", (e) => {
-      if (!e.target.closest(".tools")) show(false);
-      if (e.target.closest("#nav a")) open(pages, root.classList.toggle("pages-open", false));
+      if (e.target.closest("#nav :is(a, button)")) show(false);
     });
     document.addEventListener("keydown", (e) => {
-      if (e.key !== "Escape") return;
-      show(false);
-      open(pages, root.classList.toggle("pages-open", false));
+      if (e.key === "Escape") show(false);
     });
     // Whatever moves the open page's line: another page, another width, a scroll, the fonts.
+    new MutationObserver(place).observe(root, { attributes: true, attributeFilter: ["class"] });
     new MutationObserver(place).observe($("app"), { attributes: true, subtree: true, attributeFilter: ["aria-current", "hidden"] });
     addEventListener("scroll", place, { passive: true });
     addEventListener("resize", place);

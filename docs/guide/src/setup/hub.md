@@ -328,30 +328,34 @@ link works once and for 24 hours; make another for each further device. Making o
 action `ManagePeople`, an admin's, and the page's own calls are checked against the
 policies as you (`Saarthi::Person::"owner"`), as any client's are.
 
-The page has a part for each side of the hub, chosen from the list at the side (behind *pages* on
-a phone), and shows only those you may see. Each has its own address (`#/nodes`, `#/people`, …), so
+The page has a part for each side of the hub, chosen from the list at the side (on
+a phone from the line at the foot, which says where you are), and shows only those you may see. Each has its own address (`#/nodes`, `#/people`, …), so
 a bookmark or the back button returns to it.
 
 - **overview**: machines up, open streams, people and the day's refusals at a glance, whether the
   secrets key is missing, each machine's state, the busiest clients of the week and the latest
   refusals.
-- **people**: each person with their role, passkeys, last sign-in and how many clients and
-  machines they hold.
+- **people**: each person with their role, last sign-in and how many clients and machines they hold.
+  Open a row for their passkeys, since when they are here, and to offboard them.
 - **clients** and **machines** (the hub's nodes): one row per name. A client's says its last call (its
   method, such as `Watch` or `Prompt`, and when), its calls per hour over the last week as a line, each
-  hour with its count on hover, and the calls open now (mostly streams: a phone watching). A machine's
-  has its seal, its version, and its processor, memory and disk over the last hour. Open a row for the
+  hour with its count on hover, and the calls open now (mostly streams: a phone watching). Open its row to
+  say what it is, a phone, a terminal, a web page or an app: the hub cannot tell, and draws its badge by it. A machine's
+  has its badge, its version, and its processor, memory and disk over the last hour. Open a row for the
   rest: whose it is, where the last call came from (the machine and its tailnet when it came over one of
   the hub's tailnets, otherwise the IP address), the sessions it launched, and its token, to rotate or
   revoke. Each list filters by name or person and can show the revoked tokens too.
-- **accounts** (Claude's), **policies** and **refusals**, below; and **passkeys**, the ones that sign
-  you in.
+- **accounts** (Claude's), **policies** and **refusals**, below.
 
-A machine's seal is made from its name and kept in the browser, so it can differ from the phone's when
-the two first saw your machines in another order.
+At the foot of the list you are, with *sign out* and **settings**: the four themes, *dusk*, *soot*, *lac*
+and *day*, or the system's choice between dusk and day; whether the Hindi words show, and in the list at
+every page or at the open one alone; and the passkeys that sign you in. How the page looks is kept in the
+browser.
 
-*theme* at the top has the four themes, *dusk*, *soot*, *lac* and *day*, or the system's choice between
-dusk and day, and a switch that leaves the Hindi words out. Both are kept in the browser.
+Everything with a name has a badge: a square with three strokes and an object that says what it is. An
+animal is a machine, a figure a person, a coin an account, and a client is the thing you said it is, or a
+plug. Which animal, which strokes and which colour come from the name. They are kept in the browser too, so
+a machine's can differ from the phone's when the two first saw your machines in another order.
 
 The overview, the clients, machines and people, and the refusals update every half minute.
 
@@ -362,8 +366,8 @@ counts for 30 days. Seeing this is the action `ViewAudit`, as the refusals are.
 
 An admin manages people and secrets on the page too, with no restart. Adding something
 opens a form over the page; a new token or link is shown once in a box with a *Copy*
-button, and anything that cannot be undone (revoking, offboarding, deleting a policy) asks
-first.
+button. What cannot be undone (revoking, offboarding, removing a passkey, deleting a policy) is in the
+opened row and asks there first.
 
 - **Onboard** a person by name and role: the page shows a one-time link that registers
   their first passkey; *New link* makes another, for a further device. **Offboard** one, and
@@ -371,7 +375,7 @@ first.
   closes at once), their passkeys, sign-ins and unused links go, and their Claude accounts
   stop. Their sessions stay in history under them. You cannot offboard the owner, or
   yourself.
-- **Add a token** for a client or a node of a person's, by name: the page shows it once, as
+- **Add a token** for a client or a node of a person's, by name, and for a client what it is: the page shows it once, as
   `sc_…` or `sn_…`, and the hub keeps only its SHA-256. Give a client's to `ctl`
   (`token_file` in `ctl.toml`) or the app; a node's to `saarthi-node serve --token-file`. A
   node's token may name an app it is embedded in. **Rotate** one for a new token under the

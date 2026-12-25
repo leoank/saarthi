@@ -1,13 +1,17 @@
 /* The admin page, in the design of docs/design/README.md, *The hub*. The hub serves this after design/tokens.css and
  * design/web's drawn.css (fonts and shapes) and page.css (the frame, the mark, the menu of themes).
  *
- * From the left at 1280: 44 the margin, 140 the list's English, 264 its counts end, 288 a rule, 320 the page, 1236 its end. */
+ * From the left at 1280: 44 the margin, 264 the list's counts end, 288 a rule, 320 the page, 1236 its end. The list and the page
+ * begin at 46, where the mark's headline and the page's are one height. */
 
 :root {
   --mono: "Saarthi Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --hindi: "Anek Devanagari", sans-serif;
   --edge: 44px;
   --side: 245px;
+  --top: 40px;
+  /* a person on a seal is in the page's ink, never in a stone's colour */
+  --badge-ink: color-mix(in srgb, var(--theme-text) 45%, var(--theme-text-soft));
   color-scheme: dark;
 }
 :root[data-theme="day"] {
@@ -126,73 +130,226 @@ textarea {
   font: inherit;
 }
 button {
-  border: 1px solid var(--theme-rule-strong);
-  border-radius: 0;
-  padding: 9px 16px;
+  border: 0;
+  padding: 0;
   background: none;
   cursor: pointer;
-  white-space: nowrap;
-}
-button:hover {
-  background: var(--theme-surface);
 }
 button:disabled {
-  color: var(--theme-text-dim);
   cursor: default;
 }
-button.primary {
-  border-color: var(--theme-text-soft);
-  background: var(--theme-surface);
-  font-weight: 600;
-}
-.danger {
-  color: var(--theme-bad);
-}
-/* a word that does something, in a row or a head */
-.act,
-.head button,
-.tools > button,
-.secret button {
-  border: 0;
+/* a word that leads out of the page's own business: sign out */
+.act {
   padding: 14px 0;
-  margin: -14px 0;
-  background: none;
   color: var(--theme-text-soft);
 }
-.act.danger {
-  color: var(--theme-bad);
-}
-:is(.act, .head button, .tools > button, .secret button):hover {
-  background: none;
+.act:hover {
   color: var(--theme-text);
 }
-.act.danger:hover {
-  color: var(--theme-bad);
+a.link,
+.head > a {
   text-decoration: underline;
+  text-decoration-color: var(--theme-rule-strong);
   text-underline-offset: 4px;
 }
-/* where one begins: a line on the surface, under a cream hairline, as the phone's new session */
-.line {
+
+/* A button, in two forms and one rule for which (docs/design/README.md, *Buttons*). In a table it lies on a ground of its own.
+ * Everywhere else it begins with the prompt's chevron: the one act a page is for (main), and the answers to a dialog or a
+ * question. `end` cannot be undone; `sure` is that act once it was asked; `does` is what a dialog is there for. */
+.btn {
   position: relative;
-  width: 100%;
-  border: 0;
-  border-top: 1px solid var(--theme-text-soft);
-  padding: 17px 16px 18px 48px;
-  background: var(--theme-surface);
-  font-weight: 600;
-  text-align: left;
+  flex: none;
+  padding: 10px 16px;
+  background: var(--theme-rule);
+  color: var(--theme-text);
+  white-space: nowrap;
 }
-.line::before {
+.btn::after {
+  /* a target of 48 */
   content: "";
   position: absolute;
-  left: 18px;
-  top: 23px;
+  inset: 50% 0 auto;
+  height: 48px;
+  translate: 0 -50%;
+}
+.btn.row {
+  /* its text stands on the row's line and under its column's name */
+  margin: -4px -8px;
+  padding: 4px 8px;
+}
+.btn.row::after {
+  height: 40px;
+}
+.btn:focus-visible {
+  outline: 2px solid var(--theme-text);
+  outline-offset: 3px;
+}
+.btn:hover {
+  background: color-mix(in srgb, var(--theme-rule) 60%, var(--theme-rule-strong));
+}
+.btn:active {
+  background: var(--theme-rule-strong);
+}
+.btn.end {
+  background: var(--theme-bad-wash);
+  color: var(--theme-bad);
+}
+.btn.end:hover {
+  background: color-mix(in srgb, var(--theme-bad-wash) 82%, var(--theme-bad));
+  color: color-mix(in srgb, var(--theme-bad) 50%, var(--theme-text));
+}
+.btn.end:active {
+  background: color-mix(in srgb, var(--theme-bad-wash) 66%, var(--theme-bad));
+  color: var(--theme-text);
+}
+.btn:disabled {
+  background: none;
+  outline: 1px dashed var(--theme-rule-strong);
+  outline-offset: -1px;
+  color: var(--theme-text-dim);
+}
+/* while it works the wheel turns in it */
+.btn[aria-busy] {
+  background: var(--theme-surface);
+  color: var(--theme-text-soft);
+}
+.btn[aria-busy]::before {
+  content: "";
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  margin-right: 10px;
+  vertical-align: -3px;
+  background: currentColor;
+  mask: var(--wheel-small) center / 100% 100% no-repeat;
+  animation: turn 8s linear infinite;
+}
+@keyframes turn {
+  to {
+    rotate: 360deg;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .btn[aria-busy]::before {
+    animation: none;
+  }
+}
+
+.btn.prompt {
+  padding-left: 24px;
+  padding-right: 8px;
+  background: none;
+}
+.btn.prompt.row {
+  margin: -4px 0;
+}
+.btn.prompt:not([aria-busy])::before {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: calc(50% - 4px);
   width: 8px;
   height: 8px;
   border: solid currentColor;
   border-width: 1.6px 1.6px 0 0;
-  transform: rotate(45deg);
+  rotate: 45deg;
 }
+.btn.prompt:hover {
+  background: var(--theme-surface);
+}
+.btn.prompt:active {
+  background: var(--theme-rule);
+}
+.btn.prompt.does {
+  background: var(--theme-surface);
+  font-weight: 600;
+}
+.btn.prompt.does:hover {
+  background: var(--theme-rule);
+}
+.btn.prompt.does:active {
+  background: var(--theme-rule-strong);
+}
+.btn.prompt.sure.end {
+  background: var(--theme-bad-wash);
+  font-weight: 600;
+}
+.btn.prompt.sure.end:hover {
+  background: color-mix(in srgb, var(--theme-bad-wash) 82%, var(--theme-bad));
+}
+.btn.prompt.sure.end:active {
+  background: color-mix(in srgb, var(--theme-bad-wash) 66%, var(--theme-bad));
+}
+.btn.prompt[aria-busy],
+.btn.prompt.sure.end[aria-busy] {
+  padding-left: 0;
+  background: none;
+  color: var(--theme-text-soft);
+}
+.btn.prompt[aria-busy]::before {
+  margin-right: 8px;
+}
+.btn.prompt:disabled {
+  background: none;
+  outline: 0;
+}
+/* the one act of a page: a line to write on, as the phone's new session */
+.btn.main {
+  display: flex;
+  align-items: baseline;
+  width: 100%;
+  margin: 0 0 24px;
+  border-top: 1px solid var(--theme-text-soft);
+  padding: 17px 16px 18px 40px;
+  background: var(--theme-surface);
+  font-weight: 600;
+  text-align: left;
+}
+.btn.main:not([aria-busy])::before {
+  left: 16px;
+}
+.btn.main:hover {
+  background: var(--theme-rule);
+}
+.btn.main:active {
+  background: var(--theme-rule-strong);
+}
+.btn.main span::after {
+  /* the cursor that waits */
+  content: "";
+  display: inline-block;
+  width: 8.4px;
+  height: 17px;
+  margin-left: 8px;
+  vertical-align: -3px;
+  background: var(--theme-text);
+}
+.btn.main small {
+  flex: 1;
+  min-width: 0;
+  padding-left: 16px;
+  overflow: hidden;
+  color: var(--theme-text-dim);
+  font: inherit;
+  font-weight: 400;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.btn.main[aria-busy] {
+  padding-left: 16px;
+  background: var(--theme-surface);
+}
+.btn.main[aria-busy]::before {
+  align-self: center;
+}
+.btn.main:disabled {
+  border-top: 1px dashed var(--theme-rule-strong);
+}
+.btn.main:disabled span::after {
+  content: none;
+}
+
 :is(input, select, textarea):not([type="checkbox"], [type="radio"]) {
   width: 100%;
   min-width: 0;
@@ -282,41 +439,19 @@ textarea {
 
 /* ---- the head */
 
+/* only signed out, and on a narrow window: else the mark stands over the list */
 header.top {
-  position: sticky;
-  top: 0;
-  z-index: 10;
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  height: 97px;
-  margin: 0 calc(0px - var(--edge));
-  padding: 22px var(--edge) 0;
-  background: linear-gradient(var(--theme-rule), var(--theme-rule)) var(--edge) 100% / calc(100% - 2 * var(--edge)) 1px no-repeat
-    var(--theme-ground);
-  color: var(--theme-text-soft);
+  padding-top: var(--top);
 }
-.tools {
-  position: relative;
-  display: flex;
-  gap: 0 24px;
+@media (min-width: 760px) {
+  body:has(#app:not([hidden])) header.top {
+    display: none;
+  }
 }
 .mark:hover {
   text-decoration: none;
 }
-#who-role {
-  color: var(--theme-text-dim);
-}
-#signout {
-  color: var(--theme-text);
-}
-#pages {
-  display: none;
-}
-.menu button {
-  margin: 0;
-}
-
 /* ---- a pane hangs from its headline: the rule stops where the Hindi word begins and goes on after it */
 
 .head {
@@ -357,69 +492,126 @@ header.top {
 .head > :empty {
   display: none;
 }
-.head > button {
-  /* its target is 48 high, its line is the headline's */
-  position: relative;
-  margin: 0;
-  padding: 3.75px 0 0 24px;
-  border-top: 1px solid var(--theme-rule);
-  color: var(--theme-text);
-}
-.head > button::after {
-  content: "";
-  position: absolute;
-  inset: -14px 0 -14px 12px;
-}
 
 /* ---- the list of pages */
 
 .nav {
   position: fixed;
-  top: 97px;
-  bottom: 32px;
+  top: var(--top);
+  bottom: 36px;
   left: max(44px, 50% - 676px);
+  display: flex;
+  flex-direction: column;
   width: var(--side);
-  border-right: 1px solid var(--theme-rule);
-  padding-top: 24px;
+}
+.nav::after {
+  /* the rule beside the list begins where the headline does */
+  content: "";
+  position: absolute;
+  inset: 6px 0 0 auto;
+  width: 1px;
+  background: var(--theme-rule);
+}
+.nav .mark {
+  height: 40px;
+  margin-bottom: 32px;
+  color: var(--theme-text-soft);
 }
 .nav a {
   display: flex;
   align-items: baseline;
   height: 40px;
-  padding: 7px 24px 0 0;
+  padding: 7px 25px 0 0;
   color: var(--theme-text-soft);
 }
 .nav a:hover {
   color: var(--theme-text);
   text-decoration: none;
 }
-.nav a::before {
-  content: attr(data-word);
-  content: attr(data-word) / "";
-  width: 96px;
-  font: 600 1.0775rem/1.25rem var(--hindi);
-}
-.latin .nav a::before {
-  content: none;
-}
-.nav span {
-  flex: 1;
-}
-.nav b {
-  color: var(--theme-text-dim);
-  font-weight: 400;
-}
 .nav a[aria-current="page"] {
   color: var(--theme-text);
   font-weight: 600;
+}
+.nav .la {
+  position: relative;
+}
+.nav a b {
+  margin-left: auto;
+  color: var(--theme-text-dim);
+  font-weight: 400;
+}
+/* One mark of two words: the Hindi's own headline goes on over the English, in its weight and colour. `here` has it at the open
+ * page alone; without the Hindi there is only the English. */
+.nav .hi {
+  display: none;
+  font: 600 1.35rem/1.25rem var(--hindi);
+}
+:root:not(.latin, .here) .nav a:not(.plain) {
+  height: 44px;
+}
+:is(:root:not(.latin, .here) .nav a:not(.plain), :root.here:not(.latin) .nav a[aria-current="page"]:not(.plain)) {
+  & .hi {
+    display: block;
+  }
+  & .la {
+    padding-left: 7px;
+  }
+  & .la::before {
+    content: "";
+    position: absolute;
+    inset: auto 0 17px 0;
+    height: 1.8px;
+    background: currentColor;
+  }
+}
+
+/* who is here, at the list's foot */
+.you {
+  margin: auto 25px 0 0;
+  border-top: 1px solid var(--theme-rule);
+  padding-top: 20px;
+}
+.who {
+  display: grid;
+  grid-template-columns: 40px 1fr;
+  gap: 0 12px;
+  height: 40px;
+  margin-bottom: 12px;
+}
+.who > :first-child {
+  grid-row: span 2;
+}
+.who b {
+  overflow: hidden;
+  color: var(--theme-text);
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+.who span {
+  color: var(--theme-text-dim);
+}
+.ways {
+  display: flex;
+  justify-content: space-between;
+}
+.nav .ways a {
+  padding-right: 0;
+}
+.ways > * {
+  height: 40px;
+  padding: 7px 0 13px;
+  white-space: nowrap;
+}
+#pages {
+  display: none;
 }
 
 /* ---- the page */
 
 .view {
-  min-height: calc(100vh - 97px);
+  min-height: 100vh;
   margin-left: calc(var(--side) + 31px);
-  padding: 27px 0 72px;
+  padding: calc(var(--top) + 6px) 0 72px;
 }
 .toolbar {
   display: flex;
@@ -437,6 +629,14 @@ header.top {
   height: 16px;
   background: var(--theme-text-soft);
   mask: var(--sign-fail) center / 16px 16px no-repeat;
+}
+
+/* a name with its small badge */
+.with {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  vertical-align: top;
 }
 
 /* the figures, the one that matters first */
@@ -484,7 +684,7 @@ header.top {
   height: 56px;
 }
 .list.slim li {
-  height: 36px;
+  height: 40px;
 }
 .list li.empty {
   padding: 0;
@@ -544,6 +744,7 @@ td {
 }
 .num {
   text-align: right;
+  white-space: nowrap;
 }
 .name {
   color: var(--theme-text);
@@ -559,33 +760,58 @@ tr:is(.gone, .off) .name {
 tr.gone td {
   color: var(--theme-text-dim);
 }
+/* what can be done with a row, under it; what ends something stands apart */
 .actions {
-  text-align: right;
-  white-space: nowrap;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
 }
-.actions .act + .act {
-  margin-left: 24px;
+.actions > .end {
+  margin-left: auto;
+}
+.asks {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+}
+.asks > span {
+  flex: 1 1 32ch;
+  color: var(--theme-text);
 }
 .bad {
   color: var(--theme-bad);
 }
 
-/* clients and machines: a row opens */
-.callers tbody tr:not(.rest, .gone) {
+/* A row that opens. Every cell's first line is one line: the name's, over what stands under it, which the badge is as high as
+ * both; the button's and the arrow's too. `page` measures it. */
+.opens tbody tr:not(.rest, .gone) {
   cursor: pointer;
 }
-.callers tr:has(+ .rest:not([hidden])) td {
+.opens tr:has(+ .rest:not([hidden])) td {
   border-bottom-color: transparent;
+}
+.opens td {
+  padding-top: 15px;
+  padding-bottom: 16px;
+}
+.opens :is(th, td).of-badge {
+  width: 56px;
+  padding-right: 16px;
+}
+.opens .badge {
+  display: block;
+}
+.of-more {
+  width: 20px;
 }
 .more {
   position: relative;
+  display: block;
   width: 20px;
   height: 20px;
-  border: 0;
-  padding: 0;
-}
-.more:hover {
-  background: none;
 }
 .more::before {
   content: "";
@@ -607,9 +833,15 @@ tr.gone td {
   position: absolute;
   inset: -14px;
 }
+.opens .rest td {
+  padding: 4px 0 24px;
+}
+.opens:has(.of-badge) .rest td {
+  padding-left: 56px;
+}
 .rest dl {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(25ch, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 20px 24px;
   margin: 0 0 20px;
 }
@@ -623,21 +855,28 @@ tr.gone td {
   margin: 0;
   color: var(--theme-text);
 }
-.rest .actions {
-  text-align: left;
+/* a value one may change, on the line of the others */
+.rest dd select:not([type="checkbox"], [type="radio"]) {
+  width: auto;
+  height: 21px;
+  border-width: 0 0 1px;
+  padding: 0 24px 0 0;
+  background-position: right 9px center, right 4px center;
 }
-.machines td {
-  padding: 29px 24px 30px 0;
+/* a machine's seal is 56, eight more over and under the two lines */
+.machines tbody tr:not(.rest) td {
+  padding-top: 29px;
+  padding-bottom: 30px;
 }
-.machines td:last-child {
-  padding-right: 0;
+.machines tbody tr:not(.rest) td.of-badge {
+  padding-top: 21px;
+  padding-bottom: 22px;
 }
-.machines td.of-seal {
+.opens.machines :is(th, td).of-badge {
   width: 72px;
-  padding: 21px 16px 20px 0;
 }
-.machines .rest td {
-  padding: 0 0 20px 72px;
+.opens.machines .rest td {
+  padding-left: 72px;
 }
 .machines .load {
   white-space: nowrap;
@@ -659,7 +898,7 @@ tr.gone td {
   display: none;
 }
 
-/* ---- charts and seals */
+/* ---- charts and badges */
 
 .chart {
   overflow: visible;
@@ -695,7 +934,7 @@ tr.gone td {
 .sprite {
   position: absolute;
 }
-.seal {
+.badge {
   flex: none;
   vertical-align: top;
 }
@@ -703,6 +942,9 @@ tr.gone td {
   fill: var(--stone-ground);
   stroke: var(--stone-figure);
   stroke-width: 1.2;
+}
+.badge.small .tile {
+  stroke-width: 2.4;
 }
 .tone {
   opacity: var(--tone, 1);
@@ -755,14 +997,15 @@ tr.gone td {
   --stone-figure: var(--seal-slate-figure);
   --stone-edge: var(--seal-slate-edge);
 }
-.seal.off {
+.badge.off {
   --stone-ground: var(--theme-ground);
   --stone-shade: var(--theme-surface);
-  --stone-figure: var(--theme-leaf-1);
+  --stone-figure: var(--theme-rule-strong);
   --stone-edge: var(--theme-text-dim);
+  --badge-ink: var(--theme-text-dim);
   --tone: 0;
 }
-.seal.off .tile {
+.badge.off .tile {
   stroke-dasharray: 5 4;
 }
 
@@ -772,18 +1015,102 @@ tr.gone td {
   display: grid;
   align-content: center;
   width: min(100%, 440px);
-  min-height: calc(100vh - 97px);
+  min-height: calc(100vh - 88px);
   margin: 0 auto;
   padding: 32px 0 96px;
 }
 .gate p {
   color: var(--theme-text-soft);
 }
-.gate .line {
+.gate .btn {
   margin: 8px 0 24px;
 }
 .gate .wrong {
   color: var(--theme-bad);
+}
+
+/* ---- settings */
+
+.me {
+  display: grid;
+  grid-template-columns: 80px 1fr;
+  gap: 0 24px;
+  margin-bottom: 44px;
+}
+.me > :first-child {
+  grid-row: span 2;
+  height: 80px;
+}
+.me b {
+  align-self: end;
+  padding-bottom: 4px;
+  color: var(--theme-text);
+  font-size: 1.0625rem;
+  font-weight: 600;
+}
+.group {
+  margin-bottom: 48px;
+}
+.looks {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 24px;
+  margin-bottom: 24px;
+}
+.looks button {
+  color: var(--theme-text-soft);
+  text-align: left;
+}
+.looks button:hover {
+  color: var(--theme-text);
+}
+.looks img {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-bottom: 12px;
+}
+.looks [aria-checked="true"] {
+  color: var(--theme-text);
+  font-weight: 600;
+}
+.looks [aria-checked="true"]::after {
+  content: "";
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  margin-left: 8px;
+  vertical-align: -3px;
+  background: var(--theme-place);
+  mask: var(--sign-needs) center / 16px 16px no-repeat;
+}
+.setting {
+  display: flex;
+  align-items: baseline;
+  width: 100%;
+  border-top: 1px solid var(--theme-rule);
+  padding: 13px 0 14px;
+  color: var(--theme-text);
+  text-align: left;
+}
+.setting:hover:enabled {
+  background: var(--theme-surface);
+}
+.setting span {
+  margin-left: 24px;
+  color: var(--theme-text-dim);
+}
+.setting b {
+  margin-left: auto;
+  color: var(--theme-text-dim);
+  font-weight: 400;
+}
+.setting[aria-checked="true"] b,
+#list:enabled b {
+  color: var(--theme-run-bright);
+}
+.setting:disabled {
+  color: var(--theme-text-dim);
 }
 
 /* ---- policies */
@@ -813,7 +1140,6 @@ tr.gone td {
   position: relative;
   display: block;
   width: 100%;
-  border: 0;
   border-bottom: 1px solid var(--theme-rule);
   padding: 13px 12px 14px;
   text-align: left;
@@ -904,13 +1230,12 @@ dialog .hint {
 
 /* ---- what the page says after something was done */
 
-/* under the list of pages, where it lies over nothing that can be pressed */
 #toasts {
   position: fixed;
-  left: max(44px, 50% - 676px);
+  right: max(44px, 50% - 676px);
   bottom: 44px;
   z-index: 15;
-  width: calc(var(--side) - 24px);
+  width: min(44ch, 100% - 2 * var(--edge));
 }
 .toast {
   display: flex;
@@ -928,14 +1253,14 @@ dialog .hint {
   margin: 0;
 }
 
-/* ---- narrower: the Hindi leaves the list first, then columns go under a row, then the list goes over the page */
+/* ---- narrower: the Hindi leaves the list first, then columns go under a row, then the list goes behind a line at the foot */
 
 @media (max-width: 1160px) {
   :root {
     --side: 180px;
   }
-  .nav a::before {
-    content: none;
+  .looks {
+    grid-template-columns: 1fr 1fr;
   }
   .two {
     grid-template-columns: minmax(0, 1fr);
@@ -946,8 +1271,26 @@ dialog .hint {
   }
 }
 @media (max-width: 1160px) and (min-width: 760px) {
+  .opens :is(.name, td:nth-child(3)) {
+    white-space: nowrap;
+  }
+  .opens:not(.machines) td > .chart {
+    width: 150px;
+  }
+  .nav .hi {
+    display: none !important;
+  }
+  .nav .la {
+    padding-left: 0 !important;
+  }
+  .nav .la::before {
+    content: none !important;
+  }
   td.load .chart {
     display: none;
+  }
+  td.load span {
+    min-width: 0; /* under its column's name */
   }
 }
 @media (max-width: 1000px) {
@@ -960,56 +1303,92 @@ dialog .hint {
     --edge: 20px;
   }
   header.top {
-    flex-wrap: wrap;
-    column-gap: 16px;
-    height: auto;
-    padding-top: 28px;
-    padding-bottom: 8px;
-    background: var(--theme-ground);
-  }
-  .tools {
-    flex-wrap: wrap;
-    gap: 0 16px;
-  }
-  .head > :not(h1, h2) {
-    padding-left: 8px;
-  }
-  #who {
-    display: none;
-  }
-  #pages {
-    display: block;
-  }
-  #pages[aria-expanded="true"] {
-    color: var(--theme-text);
+    padding: 32px 0 8px;
   }
   .nav {
     display: none;
-    inset: var(--head, 84px) 0 20px;
+    inset: 20px 0;
     z-index: 9;
     width: auto;
     overflow-y: auto;
-    border: 0;
-    padding: 8px var(--edge) 40px;
+    padding: 20px 20px 24px;
     background: var(--theme-ground);
   }
+  .nav::after {
+    content: none;
+  }
   .pages-open .nav {
-    display: block;
+    display: flex;
   }
   .pages-open {
     overflow: hidden;
   }
-  .nav a {
+  .nav a,
+  :root:not(.latin, .here) .nav a:not(.plain) {
     height: 48px;
     padding: 11px 0 0;
   }
-  .nav a::before {
-    content: attr(data-word);
-    content: attr(data-word) / "";
+  .nav a[aria-current="page"] .la::after {
+    /* the frame has no side here to hold the leaf */
+    content: "";
+    position: absolute;
+    left: calc(100% + 10px);
+    bottom: 2px;
+    width: 16px;
+    height: 16px;
+    background: var(--theme-place);
+    mask: var(--sign-needs) center / 16px 16px no-repeat;
+    transform: scaleX(-1);
+  }
+  .you {
+    margin-right: 0;
+  }
+  .nav .ways :is(a, button) {
+    height: 48px;
+    padding: 11px 0 17px;
+  }
+  /* where one is, and the way to the list, where a thumb is: as the guide's line of chapters */
+  #pages {
+    position: fixed;
+    inset: auto 0 20px;
+    z-index: 8;
+    display: flex;
+    align-items: baseline;
+    height: 56px;
+    padding: 18px 20px 0;
+    background: linear-gradient(var(--theme-rule), var(--theme-rule)) 20px 0 / calc(100% - 40px) 1px no-repeat var(--theme-ground);
+    font-weight: 600;
+  }
+  #pages b {
+    margin-left: 12px;
+    color: var(--theme-text-dim);
+    font-weight: 400;
+  }
+  #pages::after {
+    content: "";
+    width: 8px;
+    height: 8px;
+    margin-left: auto;
+    border: solid var(--theme-text-soft);
+    border-width: 1.6px 0 0 1.6px;
+    rotate: 45deg;
+  }
+  .setting span {
+    display: none;
+  }
+  .opens :is(th, td) {
+    padding-right: 12px;
+  }
+  .opens :is(th, td).of-badge {
+    padding-right: 12px;
+  }
+  .opens:has(.of-badge) .rest td {
+    padding-left: 0;
   }
   .view {
+    min-height: 0;
     margin-left: 0;
-    padding-top: 27px;
+    padding: 16px 0 112px;
   }
   .opt {
     display: none;
@@ -1029,16 +1408,11 @@ dialog .hint {
   .list strong {
     width: 13ch;
   }
-  .machines .rest td {
-    padding-left: 0;
-  }
   .gate {
     align-content: start;
-    padding-top: 27px;
+    padding-top: 16px;
   }
   #toasts {
-    left: 20px;
-    bottom: 28px;
-    width: calc(100% - 40px);
+    bottom: 84px;
   }
 }

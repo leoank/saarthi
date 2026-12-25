@@ -16,6 +16,8 @@ from chrome import OUT
 
 ADMIN = web.ROOT / "crates/hub/src/admin"
 HOUR = 3_600_000
+# What the clients are said to be; of ines-tui nobody has said it.
+DEVICES = {"phone": "phone", "desk": "terminal", "tomas-phone": "phone", "review-bot": "app"}
 
 
 def answers():
@@ -36,7 +38,7 @@ def answers():
         )  # fmt: skip
 
     token = lambda i, kind, name, person, made, app="", revoked=None, file=False: dict(
-        id=str(i), kind=kind, name=name, person=person, app=app, created_ms=made, created_by='Saarthi::Person::"maya"',
+        id=str(i), kind=kind, name=name, person=person, app=app, device=DEVICES.get(name, ""), created_ms=made, created_by='Saarthi::Person::"maya"',
         revoked_ms=revoked, revoked_by='Saarthi::Person::"maya"' if revoked else None, bootstrap=file,
     )  # fmt: skip
     refusal = lambda i, at, who, action, on, why: dict(id=i, time_ms=at, principal=who, action=action, resource=on, reason=why)
@@ -134,6 +136,7 @@ def html():
     css += (ADMIN / "app.css").read_text()
     data = lambda name: web.url_of(name, (web.WEB / name).read_bytes())
     css = re.sub(r"url\('/([\w.-]+)'\)", lambda m: data(m[1]), css)
+    page = re.sub(r'src="/(look-\w+\.svg)"', lambda m: f'src="{data(m[1])[5:-2]}"', page)
     script = lambda text: f"<script>{text.replace('</script', '<\\/script')}</script>"
     page = page.replace('<link rel="stylesheet" href="/app.css">', f"<style>{css}</style>")
     page = page.replace('<link rel="icon" href="/icon.svg">', f'<link rel="icon" href="{data("icon.svg")[5:-2]}">')

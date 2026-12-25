@@ -18,20 +18,6 @@
 
 <header class="top">
   <a class="mark" href="#/" aria-label="saarthi, the hub"><span class="wheel"></span><span class="saarthi"></span><span>hub</span></a>
-  <div class="tools">
-    <span id="who" hidden><span id="who-name"></span> <span id="who-role"></span></span>
-    <button type="button" id="pages" aria-expanded="false" aria-controls="nav" hidden>pages</button>
-    <button type="button" id="theme" aria-haspopup="true" aria-expanded="false" aria-controls="themes">theme</button>
-    <button type="button" id="signout" hidden>sign out</button>
-    <ul id="themes" class="menu" aria-label="Themes" role="menu">
-      <li role="none"><button type="button" role="menuitemradio" id="theme-dusk">dusk</button></li>
-      <li role="none"><button type="button" role="menuitemradio" id="theme-soot">soot</button></li>
-      <li role="none"><button type="button" role="menuitemradio" id="theme-lac">lac</button></li>
-      <li role="none"><button type="button" role="menuitemradio" id="theme-day">day</button></li>
-      <li role="none"><button type="button" role="menuitemradio" id="theme-system">as the system</button></li>
-      <li role="none"><button type="button" role="menuitemcheckbox" id="hindi">Hindi words</button></li>
-    </ul>
-  </div>
 </header>
 
 <!-- Signed out: enrolment from a one-time link, or sign-in. -->
@@ -39,12 +25,12 @@
   <section id="enrol" hidden>
     <div class="head" data-word="मुद्रा"><h1>register a passkey</h1></div>
     <p>This one-time link registers a passkey for you on this hub. Your browser keeps it on this device or in your password manager.</p>
-    <button id="enrol-go" class="line">register a passkey</button>
+    <button id="enrol-go" class="btn prompt main">register a passkey</button>
   </section>
   <section id="signin" hidden>
     <div class="head" data-word="मुद्रा"><h1>sign in</h1></div>
     <p>Use a passkey you registered for this hub. An admin's one-time link registers your first one.</p>
-    <button id="signin-go" class="line">sign in with a passkey</button>
+    <button id="signin-go" class="btn prompt main">sign in with a passkey</button>
   </section>
   <p id="gate-message" class="wrong" role="alert" hidden></p>
 </main>
@@ -52,15 +38,20 @@
 <!-- Signed in. -->
 <div id="app" class="app" hidden>
   <nav id="nav" class="nav" aria-label="Pages">
-    <a href="#/overview" data-view="overview" data-word="विवरण"><span>overview</span></a>
-    <a href="#/people" data-view="people" data-word="सभा"><span>people</span><b data-count="people"></b></a>
-    <a href="#/clients" data-view="clients" data-word="दूत"><span>clients</span><b data-count="clients"></b></a>
-    <a href="#/nodes" data-view="nodes" data-word="यंत्र"><span>machines</span><b data-count="nodes"></b></a>
-    <a href="#/claude" data-view="claude" data-word="कोष"><span>accounts</span><b data-count="claude"></b></a>
-    <a href="#/policies" data-view="policies" data-word="नीति"><span>policies</span></a>
-    <a href="#/refusals" data-view="refusals" data-word="अस्वीकृत"><span>refusals</span><b data-count="refusals"></b></a>
-    <a href="#/account" data-view="account" data-word="मुद्रा"><span>passkeys</span></a>
+    <div class="mark"><span class="wheel"></span><span class="saarthi"></span><span>hub</span></div>
+    <a href="#/overview" data-view="overview"><span class="hi" aria-hidden="true">विवरण</span><span class="la">overview</span></a>
+    <a href="#/people" data-view="people"><span class="hi" aria-hidden="true">सभा</span><span class="la">people</span><b data-count="people"></b></a>
+    <a href="#/clients" data-view="clients"><span class="hi" aria-hidden="true">दूत</span><span class="la">clients</span><b data-count="clients"></b></a>
+    <a href="#/nodes" data-view="nodes"><span class="hi" aria-hidden="true">यंत्र</span><span class="la">machines</span><b data-count="nodes"></b></a>
+    <a href="#/claude" data-view="claude"><span class="hi" aria-hidden="true">कोष</span><span class="la">accounts</span><b data-count="claude"></b></a>
+    <a href="#/policies" data-view="policies"><span class="hi" aria-hidden="true">नीति</span><span class="la">policies</span></a>
+    <a href="#/refusals" data-view="refusals"><span class="hi" aria-hidden="true">अस्वीकृत</span><span class="la">refusals</span><b data-count="refusals"></b></a>
+    <div class="you">
+      <div class="who"><span id="who-badge"></span><b id="who-name"></b><span id="who-role"></span></div>
+      <div class="ways"><a href="#/settings" data-view="settings" class="plain"><span class="la">settings</span></a><button type="button" id="signout" class="act">sign out</button></div>
+    </div>
   </nav>
+  <button type="button" id="pages" aria-expanded="false" aria-controls="nav" aria-label="pages"><span></span><b></b></button>
 
   <main class="view">
     <!-- Overview -->
@@ -89,43 +80,46 @@
 
     <!-- People -->
     <section data-view="people" hidden>
-      <div class="head" data-word="सभा"><h1>people</h1><button id="onboard-open" data-may="people">+ onboard a person</button></div>
+      <div class="head" data-word="सभा"><h1>people</h1></div>
       <p class="lead">Everyone who may sign in here, with their role and what they hold.</p>
+      <button type="button" id="onboard-open" class="btn prompt main" data-may="people"><span>onboard a person</span><small>a name and a role</small></button>
       <div class="toolbar">
         <input type="search" id="people-filter" placeholder="filter by name" autocomplete="off" aria-label="Filter people">
         <label class="toggle"><input type="checkbox" id="people-gone"> show offboarded</label>
       </div>
-      <div class="scroll"><table>
-        <thead><tr><th>name</th><th>role</th><th>last sign-in</th><th class="num opt">passkeys</th><th class="num">clients</th><th class="num">machines</th><th class="opt">since</th><th></th></tr></thead>
+      <table class="opens">
+        <thead><tr><th class="of-badge"></th><th>name</th><th>last sign-in</th><th class="num opt">clients</th><th class="num opt">machines</th><th class="opt of-act">link</th><th></th></tr></thead>
         <tbody id="people-rows"></tbody>
-      </table></div><p class="empty" id="people-empty" hidden></p>
+      </table><p class="empty" id="people-empty" hidden></p>
       <p class="hint">Offboarding revokes every token a person holds, ends their streams and sign-ins, removes their passkeys and stops their Claude accounts; their sessions stay in history.</p>
     </section>
 
     <!-- Clients and nodes share one shape: a row, and under it, when it is opened, the rest and what can be done. -->
     <section data-view="clients" hidden>
-      <div class="head" data-word="दूत"><h1>clients</h1><button id="client-open" data-may="clients">+ add a client</button></div>
+      <div class="head" data-word="दूत"><h1>clients</h1></div>
       <p class="lead">Phones, <code>ctl</code> and apps: each acts as its person.</p>
+      <button type="button" id="client-open" class="btn prompt main" data-may="clients"><span>add a client</span><small>its name and kind</small></button>
       <div class="toolbar">
         <input type="search" id="clients-filter" placeholder="filter by name or person" autocomplete="off" aria-label="Filter clients">
         <label class="toggle"><input type="checkbox" id="clients-revoked"> show revoked</label>
       </div>
-      <table class="callers">
-        <thead><tr><th>name</th><th data-audit>last call</th><th data-audit class="opt">calls, 7 days</th><th data-audit class="num opt"></th><th data-audit class="num">open</th><th></th></tr></thead>
+      <table class="opens">
+        <thead><tr><th class="of-badge"></th><th>name</th><th data-audit>last call</th><th data-audit class="opt">calls, 7 days</th><th data-audit class="num opt"></th><th data-audit class="num">open</th><th></th></tr></thead>
         <tbody id="clients-rows"></tbody>
       </table><p class="empty" id="clients-empty" hidden></p>
       <p class="hint">A token is shown once; the hub keeps only its hash. A line of the token file can be revoked here, which holds while the line stays, and only editing the file replaces it. Open counts calls still being answered, mostly streams.</p>
     </section>
 
     <section data-view="nodes" hidden>
-      <div class="head" data-word="यंत्र"><h1>machines</h1><button id="node-open" data-may="tokens">+ add a machine</button></div>
+      <div class="head" data-word="यंत्र"><h1>machines</h1></div>
       <p class="lead">Machines and apps that run sessions for their person.</p>
+      <button type="button" id="node-open" class="btn prompt main" data-may="tokens"><span>add a machine</span><small>a name, and whose it is</small></button>
       <div class="toolbar">
         <input type="search" id="nodes-filter" placeholder="filter by name or person" autocomplete="off" aria-label="Filter machines">
         <label class="toggle"><input type="checkbox" id="nodes-revoked"> show revoked</label>
       </div>
-      <table class="callers machines">
-        <thead><tr><th></th><th>name</th><th data-audit class="opt">version</th><th data-audit class="load">cpu</th><th data-audit class="load">memory</th><th data-audit class="load">disk</th><th data-audit class="num">last seen</th><th></th></tr></thead>
+      <table class="opens machines">
+        <thead><tr><th class="of-badge"></th><th>name</th><th data-audit class="opt">version</th><th data-audit class="load">cpu</th><th data-audit class="load">memory</th><th data-audit class="load">disk</th><th data-audit class="num">last seen</th><th></th></tr></thead>
         <tbody id="nodes-rows"></tbody>
       </table><p class="empty" id="nodes-empty" hidden></p>
       <p class="hint">The load is the last hour's. A node's token may name the app it is embedded in. Revoking a token ends its link at once.</p>
@@ -133,19 +127,21 @@
 
     <!-- Claude accounts -->
     <section data-view="claude" hidden>
-      <div class="head" data-word="कोष"><h1>accounts</h1><button id="claude-open">+ add an account</button></div>
+      <div class="head" data-word="कोष"><h1>accounts</h1></div>
       <p class="lead">The Claude accounts that sessions run under. Nodes relay their sessions' requests here, and only the hub adds the token.</p>
+      <button type="button" id="claude-open" class="btn prompt main"><span>add an account</span><small>a name and a token</small></button>
       <p id="no-key" class="needs" hidden>The hub has no secrets key (<code>--secrets-key-file</code>), so it cannot keep a Claude token added here. Accounts from the token file still work.</p>
-      <table>
-        <thead><tr><th>name</th><th>person</th><th>added</th><th>state</th><th></th></tr></thead>
+      <table class="opens">
+        <thead><tr><th class="of-badge"></th><th>name</th><th>added</th><th>state</th><th></th></tr></thead>
         <tbody id="claude-rows"></tbody>
       </table><p class="empty" id="claude-empty" hidden></p>
     </section>
 
     <!-- Policies -->
     <section data-view="policies" hidden>
-      <div class="head" data-word="नीति"><h1>policies</h1><button id="policy-new" data-may="policies">+ new policy</button></div>
+      <div class="head" data-word="नीति"><h1>policies</h1></div>
       <p class="lead">The Cedar policies every client and this page are checked against.</p>
+      <button type="button" id="policy-new" class="btn prompt main" data-may="policies"><span>write a policy</span><small>in Cedar</small></button>
       <div class="policy-layout">
         <div>
           <div class="head"><h2>stored</h2></div>
@@ -157,7 +153,7 @@
 
         <div>
           <div id="bootstrap-card" hidden>
-            <div class="head"><h2>bootstrap set</h2><button type="button" id="bootstrap-hide">close</button></div>
+            <div class="head"><h2>bootstrap set</h2><button type="button" id="bootstrap-hide" class="btn prompt row">close</button></div>
             <p class="hint">Changed only in its file. <span id="bootstrap-source"></span></p>
             <pre id="bootstrap-text"></pre>
           </div>
@@ -169,10 +165,10 @@
               <textarea name="text" rows="12" spellcheck="false" placeholder='forbid (principal == Saarthi::Client::"ci", action == Saarthi::Action::"Kill", resource);'></textarea></label>
             <div id="policy-status" class="status" hidden></div>
             <div class="actions-row">
-              <button type="button" id="policy-delete" class="danger" hidden>delete</button>
+              <button type="button" id="policy-delete" class="btn prompt end" hidden>delete</button>
               <span class="spacer"></span>
-              <button type="button" id="policy-check">check</button>
-              <button class="primary">save</button>
+              <button type="button" id="policy-check" class="btn prompt">check</button>
+              <button id="policy-save" class="btn prompt does">save</button>
             </div>
           </form>
 
@@ -191,7 +187,7 @@
             <div class="actions-row">
               <label class="toggle"><input type="checkbox" name="draft"> with the policy being edited</label>
               <span class="spacer"></span>
-              <button class="primary">try</button>
+              <button class="btn prompt does">try</button>
             </div>
             <datalist id="try-pids"></datalist>
             <datalist id="try-rids"></datalist>
@@ -212,11 +208,27 @@
       </table></div><p class="empty" id="refusals-empty" hidden></p>
     </section>
 
-    <!-- Your passkeys -->
-    <section data-view="account" hidden>
-      <div class="head" data-word="मुद्रा"><h1>passkeys</h1></div>
-      <p class="lead">The passkeys that sign you in to this hub. A sign-in lasts 12 hours.</p>
-      <table>
+    <!-- Settings: who is here, how it looks in this browser, and the passkeys -->
+    <section data-view="settings" hidden>
+      <div class="head"><h1>settings</h1></div>
+      <div class="me"><span id="me-badge"></span><b id="me-name"></b><span id="me-role" class="dim"></span></div>
+
+      <div class="group">
+        <div class="head" data-word="रूप"><h2>look</h2></div>
+        <div id="themes" class="looks" role="radiogroup" aria-label="theme">
+          <button type="button" role="radio" id="theme-dusk"><img src="/look-dusk.svg" alt="" width="196" height="112">dusk</button>
+          <button type="button" role="radio" id="theme-soot"><img src="/look-soot.svg" alt="" width="196" height="112">soot</button>
+          <button type="button" role="radio" id="theme-lac"><img src="/look-lac.svg" alt="" width="196" height="112">lac</button>
+          <button type="button" role="radio" id="theme-day"><img src="/look-day.svg" alt="" width="196" height="112">day</button>
+        </div>
+        <button type="button" role="switch" id="theme-system" class="setting">day and night as the system has them<span>dusk by night</span><b></b></button>
+        <button type="button" role="switch" id="words" class="setting">Hindi beside the English<span>a page's name in both</span><b></b></button>
+        <button type="button" id="list" class="setting">Hindi in the list of pages<span>at every page, or at the open one alone</span><b></b></button>
+      </div>
+
+      <div class="head" data-word="मुद्रा"><h2>passkeys</h2></div>
+      <p class="lead">They sign you in to this hub, for 12 hours each time.</p>
+      <table class="opens">
         <thead><tr><th>added</th><th>last used</th><th></th></tr></thead>
         <tbody id="passkeys"></tbody>
       </table>
@@ -236,7 +248,7 @@
       <label class="choice"><input type="radio" name="role" value="admin"><span><strong>admin</strong><span>anything, including people, tokens and policies</span></span></label>
     </fieldset>
     <p class="hint">You get a one-time link that registers their first passkey.</p>
-    <div class="actions-row"><span class="spacer"></span><button type="button" data-close>cancel</button><button class="primary">onboard</button></div>
+    <div class="actions-row"><span class="spacer"></span><button type="button" class="btn prompt" data-close>cancel</button><button class="btn prompt does">onboard</button></div>
   </form>
 </dialog>
 
@@ -246,9 +258,10 @@
     <input type="hidden" name="kind" value="client">
     <label class="field"><span>name</span><input name="name" required pattern="[A-Za-z0-9_\-]+" autocomplete="off" placeholder="pixel, ci, laptop"></label>
     <label class="field"><span>for</span><select name="person"></select></label>
+    <label class="field" id="token-device"><span>it is</span><select name="device"><option value="">not said</option><option value="phone">a phone</option><option value="terminal">a terminal</option><option value="web">a web page</option><option value="app">an app</option></select></label>
     <label class="field" id="token-app"><span>in app (optional: the client an embedded node belongs to)</span><input name="app" pattern="[A-Za-z0-9_\-]*" autocomplete="off"></label>
     <p class="hint" id="token-hint"></p>
-    <div class="actions-row"><span class="spacer"></span><button type="button" data-close>cancel</button><button class="primary">make the token</button></div>
+    <div class="actions-row"><span class="spacer"></span><button type="button" class="btn prompt" data-close>cancel</button><button class="btn prompt does">make the token</button></div>
   </form>
 </dialog>
 
@@ -259,23 +272,17 @@
     <label class="field"><span>for</span><select name="person"></select></label>
     <label class="field"><span>token, from <code>claude setup-token</code></span><input name="token" type="password" required autocomplete="off"></label>
     <p class="hint">Kept encrypted under the hub's secrets key and never shown again.</p>
-    <div class="actions-row"><span class="spacer"></span><button type="button" data-close>cancel</button><button class="primary">add the account</button></div>
+    <div class="actions-row"><span class="spacer"></span><button type="button" class="btn prompt" data-close>cancel</button><button class="btn prompt does">add the account</button></div>
   </form>
 </dialog>
 
 <dialog id="dlg-secret">
   <div class="head"><h2 id="secret-title"></h2></div>
   <p id="secret-what"></p>
-  <div class="secret"><code id="secret-value"></code><button type="button" id="secret-copy">copy</button></div>
+  <div class="secret"><code id="secret-value"></code><button type="button" id="secret-copy" class="btn prompt row">copy</button></div>
   <p class="hint" id="secret-hint"></p>
-  <div class="actions-row"><span class="spacer"></span><button type="button" id="secret-done" class="primary">done</button></div>
-</dialog>
-
-<dialog id="dlg-confirm">
-  <div class="head"><h2 id="confirm-title"></h2></div>
-  <p id="confirm-body"></p>
-  <div class="actions-row"><span class="spacer"></span><button type="button" id="confirm-no">cancel</button><button type="button" id="confirm-yes" class="danger"></button></div>
+  <div class="actions-row"><span class="spacer"></span><button type="button" id="secret-done" class="btn prompt does">done</button></div>
 </dialog>
 
 <div id="toasts" aria-live="polite"></div>
-<!-- The hub adds design/web/sprite.svg here: the leaf and the seals. -->
+<!-- The hub adds design/web/sprite.svg here: the leaf and what stands on the seals. -->

@@ -54,8 +54,51 @@ function nameCell(name, sub, title) {
 function timeCell(ms, now, extra = {}) {
   return td({ title: ms ? when(ms) : undefined, ...extra }, ago(ms, now));
 }
-function button(text, f, cls = "act") {
-  return el("button", { type: "button", class: cls, onclick: () => act(f) }, text);
+// A button: `during` is its word while `f` works. Its form is its class: a ground of its own in a table, the prompt's
+// chevron everywhere else (docs/design/README.md, *Buttons*).
+function button(text, during, f, cls = "") {
+  const b = el("button", { type: "button", class: `btn ${cls}` }, text);
+  b.onclick = (e) => {
+    e.stopPropagation(); // the row under it opens by a click
+    return busy(b, during, f);
+  };
+  return b;
+}
+// Runs `f` with the wheel turning in the button and a second press going nowhere.
+async function busy(b, during, f) {
+  if (b.getAttribute("aria-busy")) return;
+  const was = [...b.childNodes];
+  b.setAttribute("aria-busy", "true");
+  b.replaceChildren(during);
+  try {
+    return await act(f);
+  } finally {
+    b.removeAttribute("aria-busy");
+    b.replaceChildren(...was);
+  }
+}
+
+// Asks in the place of what was pressed, before something that cannot be undone: `row` holds the question and two answers
+// until one is given. What `f` throws is said, and the question stays.
+function askHere(row, question, yes, during, no, f, end = "end") {
+  const covered = [...row.children].filter((c) => !c.hidden);
+  for (const c of covered) c.hidden = true;
+  const back = () => {
+    box.remove();
+    for (const c of covered) c.hidden = false;
+    covered.find((c) => c.matches("button"))?.focus();
+  };
+  const keep = button(no, no, back, "prompt");
+  const box = el("div", { class: "asks", role: "group", "aria-label": question }, el("span", {}, question), keep,
+    button(yes, during, async () => {
+      await f();
+      if (box.isConnected) back();
+    }, `prompt sure ${end}`));
+  box.onkeydown = (e) => {
+    if (e.key === "Escape") back();
+  };
+  row.append(box);
+  keep.focus();
 }
 function fill(tbody, rows, empty, emptyText) {
   $(tbody).replaceChildren(...rows);
@@ -86,7 +129,7 @@ function toast(text, bad = false) {
   }
   const t = el("div", { class: "toast", role: bad ? "alert" : "status" }, el("span", { class: bad ? "wrong" : "" }, text));
   const close = () => t.remove();
-  t.append(el("button", { type: "button", class: "act", onclick: close }, "dismiss"));
+  t.append(el("button", { type: "button", class: "btn prompt row", onclick: close }, "dismiss"));
   $("toasts").append(t);
   setTimeout(close, bad ? 9000 : 4000);
 }
@@ -129,37 +172,11 @@ function dialogForm(id, f) {
   form.onsubmit = (e) => {
     e.preventDefault();
     const data = Object.fromEntries(new FormData(form));
-    const submit = form.querySelector("button.primary");
-    submit.disabled = true;
-    act(async () => {
-      try {
-        await f(data);
-        d.close();
-      } finally {
-        submit.disabled = false;
-      }
+    busy(form.querySelector(".does"), "a moment", async () => {
+      await f(data);
+      d.close();
     });
   };
-}
-
-// Asks before something that cannot be undone; resolves to whether to go on.
-function ask(title, body, yes) {
-  $("confirm-title").textContent = title;
-  $("confirm-body").textContent = body;
-  $("confirm-yes").textContent = yes;
-  const d = $("dlg-confirm");
-  return new Promise((resolve) => {
-    let answer = false;
-    $("confirm-yes").onclick = () => {
-      answer = true;
-      d.close();
-    };
-    $("confirm-no").onclick = () => d.close();
-    d.addEventListener("close", () => resolve(answer), { once: true });
-    d.querySelector(".dialog-error")?.remove();
-    d.showModal();
-    $("confirm-no").focus();
-  });
 }
 
 // A secret shown once: a new token, or an enrolment link.
@@ -232,15 +249,13 @@ const VIEWS = {
   claude: (m) => m.tokens,
   policies: (m) => m.audit || m.policies,
   refusals: (m) => m.audit,
-  account: () => true,
+  settings: () => true,
 };
 const allowed = (v) => me && VIEWS[v] && VIEWS[v](me.may);
 
-// What stands in the head only for somebody signed in.
 function signedIn(is) {
   $("app").hidden = !is;
   $("gate").hidden = is;
-  for (const id of ["who", "pages", "signout"]) $(id).hidden = !is;
 }
 
 function gate(section) {
@@ -265,7 +280,7 @@ async function load() {
     may.audit || may.policies ? call("GET", "/api/policies") : null,
   ]);
   signedIn(true);
-  await giveSeals(seen ? seen.known : []);
+  await giveBadges();
   render();
 }
 
@@ -273,15 +288,19 @@ async function load() {
 async function refresh() {
   if (!me || !me.may.audit) return;
   [seen, refusals] = await Promise.all([call("GET", "/api/activity"), call("GET", "/api/refusals").then((r) => r.refusals)]);
-  await giveSeals(seen.known);
+  await giveBadges();
   render();
 }
 
 function render() {
   const may = me.may;
   const mine = all.people.find((p) => p.name === me.person);
-  $("who-name").textContent = me.person;
-  $("who-role").textContent = mine ? (mine.owner ? "admin" : mine.role) : "";
+  const role = mine ? (mine.owner ? "admin" : mine.role) : "";
+  $("who-badge").replaceChildren(badge("person", me.person));
+  $("who-name").textContent = $("me-name").textContent = me.person;
+  $("who-role").textContent = role;
+  $("me-badge").replaceChildren(badge("person", me.person, 80));
+  $("me-role").textContent = mine && mine.owner ? "owner of this hub, an admin" : role;
   for (const a of document.querySelectorAll("#nav a")) a.hidden = !allowed(a.dataset.view);
   const can = {
     people: may.people,
@@ -308,7 +327,8 @@ let shown = null; // the view on screen
 function route() {
   if (!me) return;
   let v = location.hash.replace(/^#\/?/, "");
-  if (!allowed(v)) v = ["overview", "clients", "account"].find(allowed);
+  if (v === "account") v = "settings"; // its address until the settings came
+  if (!allowed(v)) v = ["overview", "clients", "settings"].find(allowed);
   for (const s of document.querySelectorAll("main.view > section")) s.hidden = s.dataset.view !== v;
   if (v !== shown) {
     if (shown !== null) window.scrollTo(0, 0); // a new view starts at its top
@@ -318,7 +338,10 @@ function route() {
     if (a.dataset.view === v) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
   }
-  document.title = `${document.querySelector(`#nav a[data-view="${v}"] span`).textContent}, saarthi hub`;
+  const [name, count] = ["span.la", "b"].map((e) => (document.querySelector(`#nav a[data-view="${v}"] ${e}`) || {}).textContent || "");
+  $("pages").firstChild.textContent = name;
+  $("pages").lastChild.textContent = count;
+  document.title = `${name}, saarthi hub`;
 }
 
 function counts() {
@@ -358,7 +381,7 @@ function overview() {
   $("o-nodes").replaceChildren(
     ...byState.map((n) =>
       el("li", { class: n.connected ? "" : "off" },
-        seal(n.name, !n.connected),
+        badge("machine", n.name, 40, !n.connected),
         el("strong", {}, n.name),
         el("span", { class: "dim" }, n.app ? `in ${n.app}` : n.version || ""),
         el("span", { class: "dim end", title: when(n.last_ms) }, n.connected ? "now" : `off, ${ago(n.last_ms, now)}`))),
@@ -370,6 +393,7 @@ function overview() {
   $("o-clients").replaceChildren(
     ...busy.map((c) =>
       el("li", { title: `${c.name} is ${c.person}'s` },
+        badge("client", c.name),
         el("strong", {}, c.name),
         week(c.calls, seen.first_hour_ms, top),
         el("span", { class: "end" }, String(total(c))))),
@@ -379,7 +403,7 @@ function overview() {
     ...refusals.slice(0, 5).map((r) =>
       el("li", { title: r.reason },
         el("strong", {}, r.action),
-        el("span", {}, `${short(r.principal)}, on ${short(r.resource)}`),
+        el("span", {}, named(r.principal), " on ", named(r.resource)),
         el("span", { class: "dim end", title: when(r.time_ms) }, ago(r.time_ms, now)))),
     ...(refusals.length ? [] : [el("li", { class: "empty" }, "The policies have refused nothing.")]),
   );
@@ -387,6 +411,13 @@ function overview() {
 
 // `Saarthi::Client::"pixel"` as `Client pixel`.
 const short = (uid) => (uid || "").replace(/^Saarthi::/, "").replace(/::"(.*)"$/, " $1");
+
+// The same with the badge of what it names, where that has one; its kind is then the badge's to say.
+function named(uid) {
+  const [, kind, id] = /^Saarthi::(\w+)::"(.*)"$/.exec(uid) || [];
+  const of = { Client: "client", Node: "machine", Person: "person", ClaudeAccount: "account" }[kind];
+  return of && Object.hasOwn(badges[of], id) ? el("span", { class: "with" }, badge(of, id, 20), id) : short(uid);
+}
 
 // ---- Drawings ----
 
@@ -424,47 +455,94 @@ function week(counts, firstHourMs, top = Math.max(1, ...counts)) {
   return svg;
 }
 
-// ---- Seals ----
+// ---- Badges ----
 
-// A machine's seal comes from its name (design/tools/seals.py, `from_name`): the name's SHA-256 picks figure, stone and
-// strokes, and what a machine before it has goes to the next free one. The order is the hub's; a seal once given is kept in
-// this browser, so that a new machine never changes another's.
-const FIGURES = ["bull", "elephant", "antelope", "fish", "crane", "gharial", "boat", "jar"];
+// Everything has a seal by its name (design/tools/seals.py, `from_name`): the name's SHA-256 picks object, stone and strokes,
+// and what one before it has goes to the next free one. What stands on it says the kind: an animal is a machine, a figure a
+// person, a coin an account; a client is what it is said to be. The order is the hub's, and a seal once given is kept in this
+// browser, so that a new name never changes another's.
+const OBJECTS = {
+  machine: ["bull", "elephant", "antelope", "fish", "crane", "gharial", "hare", "rhinoceros"],
+  person: ["waves", "runs", "leaps", "rests", "throws", "tumbles", "kite", "climbs"],
+  account: ["sun", "hills", "river", "tank", "well", "pools", "field", "flower"],
+  client: ["unsaid"],
+};
+const DEVICES = { phone: "a phone", terminal: "a terminal", web: "a web page", app: "an app" };
 const STONES = ["ash", "clay", "lilac", "moss", "plum", "sand", "sea", "slate"];
 const STROKES = 7;
-let seals = {};
+let badges = { machine: {}, person: {}, account: {}, client: {} };
 try {
-  seals = JSON.parse(localStorage.getItem("saarthi-seals")) || {};
+  Object.assign(badges, JSON.parse(localStorage.getItem("saarthi-badges")));
 } catch {}
 
-async function sealFrom(name, taken) {
+async function badgeFrom(kind, name, taken) {
   const d = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(name)));
   const free = (all, at, used) => {
     const turn = all.map((_, i) => all[(at + i) % all.length]);
     return turn.find((x) => !used.includes(x)) || turn[0];
   };
   return {
-    figure: free(FIGURES, d[0], taken.map((t) => t.figure)),
-    stone: free(STONES, d[1], taken.map((t) => t.stone)),
+    object: free(OBJECTS[kind], d[0], taken.map((t) => t.object)),
+    stone: kind === "account" ? "ash" : free(STONES, d[1], taken.map((t) => t.stone)), // an account has no colour
     strokes: [...new Set([...d.slice(2)].map((b) => b % STROKES))].slice(0, 3),
   };
 }
 
-async function giveSeals(names) {
-  const fresh = names.filter((n) => !Object.hasOwn(seals, n));
-  for (const n of fresh) seals[n] = await sealFrom(n, Object.values(seals));
-  if (!fresh.length) return;
+async function giveBadges() {
+  const inOrder = (rows) => [...rows].sort((a, b) => a.created_ms - b.created_ms).map((r) => r.name);
+  const names = {
+    machine: seen ? seen.known : [],
+    person: [...inOrder(all.people), me.person, ...(seen ? seen.people.map((p) => p.person) : [])],
+    account: inOrder(all.claude),
+    client: [...inOrder(all.tokens.filter((t) => t.kind === "client")), ...(seen ? seen.clients.map((c) => c.name) : [])],
+  };
+  let fresh = false;
+  for (const [kind, list] of Object.entries(names)) {
+    for (const n of list) {
+      if (Object.hasOwn(badges[kind], n)) continue;
+      badges[kind][n] = await badgeFrom(kind, n, Object.values(badges[kind]));
+      fresh = true;
+    }
+  }
+  if (!fresh) return;
   try {
-    localStorage.setItem("saarthi-seals", JSON.stringify(seals));
+    localStorage.setItem("saarthi-badges", JSON.stringify(badges));
   } catch {}
 }
 
-// A machine that was never connected has no seal yet: an empty tile.
-function seal(name, off, size = 40) {
-  const s = Object.hasOwn(seals, name) ? seals[name] : null;
-  return draw("svg", { class: `seal${s ? " stone-" + s.stone : ""}${off || !s ? " off" : ""}`, width: size, height: size, viewBox: "0 0 64 64", "aria-hidden": "true" },
-    draw("rect", { class: "tile", x: 1, y: 1, width: 62, height: 62, rx: 2.5 }),
-    ...(s ? [draw("use", { href: `#seal-${s.figure}` }), ...s.strokes.map((k, i) => draw("use", { href: `#stroke-${k}`, x: 9 + i * 9.5, y: 7, width: 6, height: 8 }))] : []));
+// Under 28 px the strokes go and the object takes the tile. What has no badge yet, a machine never connected, is an empty tile.
+function badge(kind, name, size = 40, off = false) {
+  const s = Object.hasOwn(badges[kind], name) ? badges[kind][name] : null;
+  const token = kind === "client" && all.tokens.find((t) => t.kind === kind && t.name === name && !t.revoked_ms);
+  const small = size < 28;
+  return draw("svg", { class: `badge${small ? " small" : ""}${s ? " stone-" + s.stone : ""}${off || !s ? " off" : ""}`, width: size, height: size, viewBox: "0 0 64 64", ...(small ? { role: "img", "aria-label": kind } : { "aria-hidden": "true" }) },
+    draw("rect", { class: "tile", x: 1, y: 1, width: 62, height: 62, rx: small ? 4 : 2.5 }),
+    ...(s ? [draw("use", { href: `#${kind}-${(token && token.device) || s.object}${small ? "-s" : ""}` })] : []),
+    ...(s && !small ? s.strokes.map((k, i) => draw("use", { href: `#stroke-${k}`, x: 9 + i * 9.5, y: 7, width: 6, height: 8 })) : []));
+}
+const badgeCell = (...of) => td({ class: "of-badge" }, badge(...of));
+const personOf = (name, more = "") => el("span", { class: "with" }, badge("person", name, 20), name + more);
+
+// ---- Rows that open: under a row is the rest, and what can be done ----
+
+const opened = new Set(); // the rows that are open, by kind and name, over the half minute's drawing
+function opens(id, tr, columns, ...rest) {
+  const under = el("tr", { class: "rest", hidden: !opened.has(id) }, td({ colspan: columns }, ...rest));
+  const more = el("button", { type: "button", class: "more", "aria-expanded": String(opened.has(id)), "aria-label": `more about ${id}` });
+  tr.append(td({ class: "of-more" }, more));
+  tr.onclick = () => {
+    if (!opened.delete(id)) opened.add(id);
+    under.hidden = !opened.has(id);
+    more.setAttribute("aria-expanded", String(!under.hidden));
+  };
+  return [tr, under];
+}
+const fact = (label, ...value) => el("div", {}, el("dt", {}, label), el("dd", {}, ...value));
+const doing = (...buttons) => el("div", { class: "actions" }, ...buttons);
+// What ends something: apart from the rest, and it asks in its own row.
+function ending(text, question, during, no, f) {
+  const b = button(text, text, () => askHere(b.parentElement, question, text, during, no, f), "end");
+  return b;
 }
 
 // ---- People ----
@@ -488,45 +566,47 @@ function people() {
     if (p.offboarded_ms && !gone) continue;
     if (!matches(q, p.name)) continue;
     const c = counts.get(p.name);
-    const tr = el("tr", { class: p.offboarded_ms ? "gone" : "" });
-    const name = nameCell(p.name, p.name === me.person ? "you" : "");
-    const role = td({}, p.owner ? said("owner", "", "the hub's owner, an admin") : p.role || "");
-    const actions = td({ class: "actions" });
-    if (p.offboarded_ms) {
-      actions.append(el("span", { class: "dim", title: p.offboarded_by || "" }, `offboarded ${ago(p.offboarded_ms, now)} `));
-      if (all.may.people) {
-        actions.append(button("onboard again", async () => {
-          const r = await call("POST", "/api/people", { name: p.name, role: p.role });
-          await load();
-          showOnce(`${p.name} is back`, "Send them this one-time link to register a passkey:", r.link, `It works once, until ${when(r.expires_ms)}.`);
-        }));
-      }
-    } else if (all.may.people) {
-      actions.append(button("new link", async () => {
-        const r = await call("POST", `/api/people/${encodeURIComponent(p.name)}/link`, {});
-        showOnce("A one-time link", `It registers a passkey for ${p.name} on the device they open it on:`, r.link, `It works once, until ${when(r.expires_ms)}.`);
+    const id = `person ${p.name}`, path = `/api/people/${encodeURIComponent(p.name)}`;
+    const role = p.owner ? "owner" : p.role || "";
+    const invite = (cls) => button("new link", "making one", async () => {
+      const r = await call("POST", `${path}/link`, {});
+      showOnce("A one-time link", `It registers a passkey for ${p.name} on the device they open it on:`, r.link, `It works once, until ${when(r.expires_ms)}.`);
+    }, cls);
+    const tr = el("tr", { class: p.offboarded_ms ? "gone" : "" },
+      badgeCell("person", p.name, 40, !!p.offboarded_ms),
+      nameCell(p.name, [role, p.name === me.person && "you"].filter(Boolean).join(", ")),
+      p.offboarded_ms ? td({ title: when(p.offboarded_ms) }, `left ${ago(p.offboarded_ms, now)}`) : c ? timeCell(c.last_signin_ms, now) : td({}, "–"),
+      td({ class: "num opt" }, c ? String(c.clients) : "–"),
+      td({ class: "num opt" }, c ? String(c.nodes) : "–"),
+      td({ class: "opt of-act" }, all.may.people && !p.offboarded_ms ? invite("row") : ""));
+    const acts = doing();
+    if (all.may.people && p.offboarded_ms) {
+      acts.append(button("onboard again", "onboarding", async () => {
+        const r = await call("POST", "/api/people", { name: p.name, role: p.role });
+        await load();
+        showOnce(`${p.name} is back`, "Send them this one-time link to register a passkey:", r.link, `It works once, until ${when(r.expires_ms)}.`);
       }));
-      if (!p.owner && p.name !== me.person) {
-        actions.append(button("offboard", async () => {
-          const held = c ? ` They hold ${plural(c.clients, "client")} and ${plural(c.nodes, "node")}.` : "";
-          if (!(await ask(`Offboard ${p.name}?`, `Every token they hold is revoked and what it has open closes, and their passkeys, sign-ins and Claude accounts go.${held} Their sessions stay in history.`, "offboard"))) return;
-          await call("POST", `/api/people/${encodeURIComponent(p.name)}/offboard`, {});
+    } else if (all.may.people) {
+      acts.append(invite("narrow")); // its column is gone there
+      if (p.owner || p.name === me.person) {
+        const no = el("button", { type: "button", class: "btn end", disabled: true }, "offboard");
+        acts.append(no, el("span", { class: "dim" }, p.owner ? "the owner cannot be offboarded" : "you cannot offboard yourself"));
+      } else {
+        const held = c ? ` They hold ${plural(c.clients, "client")} and ${plural(c.nodes, "machine")}.` : "";
+        acts.append(ending("offboard", `Offboard ${p.name}? Their tokens, passkeys, sign-ins and Claude accounts stop now.${held}`, "offboarding", "keep them", async () => {
+          await call("POST", `${path}/offboard`, {});
           await load();
           toast(`${p.name} is offboarded.`);
-        }, "act danger"));
+        }));
       }
     }
-    tr.append(
-      name,
-      role,
-      c ? timeCell(c.last_signin_ms, now) : td({}, "–"),
-      td({ class: "num opt" }, c ? String(c.passkeys) : "–"),
-      td({ class: "num" }, c ? String(c.clients) : "–"),
-      td({ class: "num" }, c ? String(c.nodes) : "–"),
-      td({ class: "opt", title: p.created_by || "" }, p.owner ? "the start" : p.created_ms ? new Date(p.created_ms).toLocaleDateString() : "–"),
-      actions,
-    );
-    rows.push(tr);
+    rows.push(...opens(id, tr, 7,
+      el("dl", {},
+        fact("role", role || "–"),
+        fact("passkeys", c ? String(c.passkeys) : "–"),
+        el("div", { class: "narrow" }, el("dt", {}, "holds"), el("dd", {}, c ? `${plural(c.clients, "client")}, ${plural(c.nodes, "machine")}` : "–")),
+        fact("since", p.owner ? "the start" : p.created_ms ? el("span", { title: p.created_by || "" }, new Date(p.created_ms).toLocaleDateString()) : "–")),
+      acts));
   }
   fill("people-rows", rows, "people-empty", q ? "No one matches." : "No one yet.");
 }
@@ -559,28 +639,36 @@ function tokenSaid(t, now) {
 }
 
 function tokenActions(t) {
-  const cell = el("div", { class: "actions" });
-  if (!t || t.revoked_ms || !mayChange(t)) return cell;
-  const what = `${t.kind} ${t.name}`;
+  const acts = doing();
+  if (!t || t.revoked_ms || !mayChange(t)) return acts;
+  const what = `${t.kind === "node" ? "machine" : "client"} ${t.name}`;
   if (!t.bootstrap) {
-    cell.append(button("rotate the token", async () => {
-      if (!(await ask(`Rotate the token of ${what}?`, "It gets a new token under the same name. The one it holds stops working now.", "rotate"))) return;
+    const rotate = button("rotate the token", "", () => askHere(acts, `Rotate the token of ${t.name}? The one it holds stops working now.`, "rotate", "rotating", "keep it", async () => {
       const r = await call("POST", `/api/tokens/${encodeURIComponent(t.id)}/rotate`, {});
       await load();
       showOnce(`The new token for ${what}`, "Copy it now: the hub keeps only its hash. The old one no longer works.", r.token, t.kind === "node" ? "Give it to saarthi-node serve --token-file." : "Give it to ctl (token_file in ctl.toml) or the app.");
-    }));
+    }, "does"));
+    acts.append(rotate);
   }
-  cell.append(button("revoke it", async () => {
-    const file = t.bootstrap ? " It stays revoked while its line is in the token file; only editing the file replaces it." : "";
-    if (!(await ask(`Revoke the token of ${what}?`, `It stops working now, and what it has open closes.${file}`, "revoke"))) return;
+  const file = t.bootstrap ? " It stays revoked while its line is in the token file; only editing the file replaces it." : "";
+  acts.append(ending("revoke", `Revoke ${t.name}? Its token stops working now, and what it has open closes.${file}`, "revoking", "keep it", async () => {
     await call("POST", `/api/tokens/${encodeURIComponent(t.id)}/revoke`, {});
     await load();
     toast(`${what} is revoked.`);
-  }, "act danger"));
-  return cell;
+  }));
+  return acts;
 }
 
-const opened = new Set(); // the rows that are open, by kind and name, over the half minute's drawing
+// What a client is, as somebody said; who may change its token may say it here.
+function deviceOf(t) {
+  if (!t || !mayChange(t)) return (t && DEVICES[t.device]) || "not said";
+  const pick = el("select", { "aria-label": `what ${t.name} is` }, ...Object.entries({ "": "not said", ...DEVICES }).map(([v, text]) => el("option", { value: v, selected: v === t.device }, text)));
+  pick.onchange = () => act(async () => {
+    await call("PUT", `/api/tokens/${encodeURIComponent(t.id)}/device`, { device: pick.value });
+    await load();
+  });
+  return pick;
+}
 
 function callers(kind) {
   const plural_ = kind + "s";
@@ -597,10 +685,9 @@ function callers(kind) {
     const app = (a && a.app) || (r.token && r.token.app);
     const off = node && a && !a.connected;
     const calls = a ? a.calls.reduce((x, y) => x + y, 0) : 0;
-    const more = el("button", { type: "button", class: "more", "aria-expanded": String(opened.has(id)), "aria-label": `more about ${r.name}` });
     const tr = el("tr", { class: off ? "off" : "" });
-    if (node) tr.append(td({ class: "of-seal" }, seal(r.name, off, 56)));
-    tr.append(nameCell(r.name, [app && `in ${app}`, off && "off"].filter(Boolean).join(", ") || r.person));
+    tr.append(node ? badgeCell("machine", r.name, 56, off) : badgeCell("client", r.name));
+    tr.append(nameCell(r.name, personOf(r.person, off ? ", off" : "")));
     if (seen && node) {
       tr.append(td({ class: "opt dim" }, (a && a.version) || ""), ...["cpu", "mem", "disk"].map((k) => td({ class: "load" }, ...loadOf(a && !off ? a.load[k] : [], k))));
       tr.append(td({ class: "num", title: a && a.last_ms ? when(a.last_ms) : undefined }, a && a.connected ? "now" : ago(a && a.last_ms, now)));
@@ -612,13 +699,11 @@ function callers(kind) {
         td({ class: "num" }, a ? String(a.open) : "–"),
       );
     }
-    tr.append(td({ class: "num" }, more));
-    const fact = (label, ...value) => el("div", {}, el("dt", {}, label), el("dd", {}, ...value));
     const narrowFact = (label, value) => el("div", { class: "narrow" }, el("dt", {}, label), el("dd", { class: "load" }, ...value));
-    const rest = el("tr", { class: "rest", hidden: !opened.has(id) },
-      td({ colspan: columns },
+    rows.push(...opens(id, tr, columns,
         el("dl", {},
-          fact("person", r.person),
+          node ? null : fact("is", deviceOf(r.token)),
+          app ? fact("in the app", app) : null,
           ...(a && node && !off ? [["cpu", "cpu"], ["memory", "mem"], ["disk", "disk"]].map(([label, k]) => narrowFact(label, loadOf(a.load[k], k))) : []),
           a && node ? fact("last call", a.last_ms ? `${a.last_call}, ${ago(a.last_ms, now)}` : "never") : null,
           a ? fact("from", a.address || "–") : null,
@@ -627,19 +712,13 @@ function callers(kind) {
           a && node ? fact("calls, 7 days", week(a.calls, seen.first_hour_ms, top), ` ${calls}`) : null,
           fact("token", tokenSaid(r.token, now))),
         tokenActions(r.token)));
-    tr.onclick = () => {
-      if (!opened.delete(id)) opened.add(id);
-      rest.hidden = !opened.has(id);
-      more.setAttribute("aria-expanded", String(!rest.hidden));
-    };
-    rows.push(tr, rest);
   }
   if ($(`${plural_}-revoked`).checked) {
     for (const t of all.tokens.filter((t) => t.kind === kind && t.revoked_ms)) {
       if (!matches(q, t.name, t.person, t.app)) continue;
       const tr = el("tr", { class: "gone" });
-      if (node) tr.append(td({}));
-      tr.append(nameCell(t.name, t.app ? `in ${t.app}` : t.person), td({ class: "num", colspan: columns - (node ? 2 : 1) }, tokenSaid(t, now)));
+      tr.append(badgeCell(node ? "machine" : "client", t.name, node ? 56 : 40, true));
+      tr.append(nameCell(t.name, personOf(t.person, t.app ? `, in ${t.app}` : "")), td({ class: "num", colspan: columns - 2 }, tokenSaid(t, now)));
       rows.push(tr);
     }
   }
@@ -661,6 +740,7 @@ function openToken(kind) {
   forWhom(f.person);
   $("token-title").textContent = kind === "node" ? "add a machine" : "add a client";
   $("token-app").hidden = kind !== "node";
+  $("token-device").hidden = kind === "node";
   $("token-hint").textContent =
     kind === "node"
       ? "The node runs sessions for this person. Its token is shown once, for saarthi-node serve --token-file."
@@ -674,24 +754,20 @@ function claude() {
   $("no-key").hidden = !!all.secrets_key;
   $("claude-open").disabled = !all.secrets_key;
   $("claude-open").title = all.secrets_key ? "" : "The hub has no secrets key";
-  const rows = all.claude.map((c) => {
-    const tr = el("tr", { class: c.revoked_ms ? "gone" : "" }, nameCell(c.name), td({}, c.person));
+  const rows = all.claude.flatMap((c) => {
+    const tr = el("tr", { class: c.revoked_ms ? "gone" : "" }, badgeCell("account", c.name, 40, !!c.revoked_ms), nameCell(c.name, personOf(c.person)));
     tr.append(c.bootstrap ? td({}, said("from the file", "", "from the Claude-token file")) : timeCell(c.created_ms, now));
     if (c.revoked_ms) {
-      tr.append(td({ title: c.revoked_by || "" }, `revoked ${ago(c.revoked_ms, now)}`), td({}));
-      return tr;
+      tr.append(td({ colspan: 2, title: c.revoked_by || "" }, `revoked ${ago(c.revoked_ms, now)}`));
+      return [tr];
     }
-    tr.append(
-      td({}, "active"),
-      td({ class: "actions" }, button("revoke", async () => {
-        const file = c.bootstrap ? " It stays revoked until the token file has another token under this name." : "";
-        if (!(await ask(`Revoke ${c.name}?`, `The hub stops relaying under this Claude account now.${file}`, "revoke"))) return;
-        await call("POST", `/api/claude/${encodeURIComponent(c.name)}/revoke`, {});
-        await load();
-        toast(`${c.name} is revoked.`);
-      }, "act danger")),
-    );
-    return tr;
+    tr.append(td({}, "active"));
+    const file = c.bootstrap ? " It stays revoked until the token file has another token under this name." : "";
+    return opens(`account ${c.name}`, tr, 5, doing(ending("revoke", `Revoke ${c.name}? The hub stops relaying under this Claude account now.${file}`, "revoking", "keep it", async () => {
+      await call("POST", `/api/claude/${encodeURIComponent(c.name)}/revoke`, {});
+      await load();
+      toast(`${c.name} is revoked.`);
+    })));
   });
   fill("claude-rows", rows, "claude-empty", "No Claude accounts.");
 }
@@ -736,7 +812,7 @@ function editPolicy(s, focus = true) {
   $("policy-meta").textContent = s ? `set ${ago(s.updated_ms)} by ${short(s.updated_by)}` : "";
   $("policy-status").hidden = true;
   $("policy-delete").hidden = !(s && edit);
-  for (const b of f.querySelectorAll("#policy-check, button.primary")) b.hidden = !edit;
+  for (const b of f.querySelectorAll("#policy-check, #policy-save")) b.hidden = !edit;
   $("try").elements.draft.disabled = !edit;
   $("bootstrap-card").hidden = true;
   for (const b of document.querySelectorAll("#stored-list button")) {
@@ -816,16 +892,16 @@ function wirePolicies() {
     policyStatus(r.fits, r.fits ? "It fits the schema, with every other policy." : r.error);
   });
   $("policy-new").onclick = () => editPolicy(null);
-  $("policy-delete").onclick = () => act(async () => {
+  $("policy-delete").onclick = () => {
     const id = editing;
-    if (!(await ask(`Delete ${id}?`, "The stored policy stops applying now, for every client and this page.", "delete"))) return;
-    await call("DELETE", `/api/policies/${encodeURIComponent(id)}`);
-    editing = null;
-    pol = await call("GET", "/api/policies");
-    editPolicy(null);
-    policies();
-    toast(`${id} is deleted.`);
-  });
+    askHere($("policy-delete").parentElement, `Delete ${id}? It stops applying now, for every client and this page.`, "delete", "deleting", "keep it", async () => {
+      await call("DELETE", `/api/policies/${encodeURIComponent(id)}`);
+      editing = null;
+      pol = await call("GET", "/api/policies");
+      policies();
+      toast(`${id} is deleted.`);
+    });
+  };
   $("policy-edit").onsubmit = (e) => {
     e.preventDefault();
     act(async () => {
@@ -851,7 +927,7 @@ function refusalList() {
   const q = $("refusals-filter").value.trim().toLowerCase();
   const rows = refusals
     .filter((r) => matches(q, r.principal, r.action, r.resource))
-    .map((r) => el("tr", {}, timeCell(r.time_ms, now), td({}, short(r.principal)), td({}, el("strong", {}, r.action)), nameCell(short(r.resource), r.reason)));
+    .map((r) => el("tr", {}, timeCell(r.time_ms, now), td({}, named(r.principal)), td({}, el("strong", {}, r.action)), nameCell(named(r.resource), r.reason)));
   fill("refusals-rows", rows, "refusals-empty", q ? "Nothing matches." : "The policies have refused nothing.");
 }
 
@@ -861,16 +937,15 @@ function passkeys() {
   const now = Date.now();
   const last = me.passkeys.length === 1;
   $("passkeys").replaceChildren(
-    ...me.passkeys.map((k) =>
-      el("tr", {},
-        timeCell(k.created_ms, now),
-        timeCell(k.last_used_ms, now),
-        td({ class: "actions" }, last ? el("span", { class: "dim" }, "your only passkey") : button("remove", async () => {
-          if (!(await ask("Remove this passkey?", "It will no longer sign in to this hub.", "remove"))) return;
-          await call("DELETE", "/api/passkeys/" + encodeURIComponent(k.id));
-          await load();
-          toast("The passkey is removed.");
-        }, "act danger")))),
+    ...me.passkeys.flatMap((k, i) =>
+      last
+        ? [el("tr", {}, timeCell(k.created_ms, now), timeCell(k.last_used_ms, now), td({ class: "num dim" }, "your only passkey"))]
+        : opens(`passkey ${i + 1}`, el("tr", {}, timeCell(k.created_ms, now), timeCell(k.last_used_ms, now)), 3,
+            doing(ending("remove", "Remove this passkey? It no longer signs in to this hub.", "removing", "keep it", async () => {
+              await call("DELETE", "/api/passkeys/" + encodeURIComponent(k.id));
+              await load();
+              toast("The passkey is removed.");
+            })))),
   );
 }
 
@@ -905,7 +980,7 @@ function wire() {
   $("client-open").onclick = () => openToken("client");
   $("node-open").onclick = () => openToken("node");
   dialogForm("dlg-token", async (d) => {
-    if (d.kind !== "node") delete d.app;
+    delete d[d.kind === "node" ? "device" : "app"];
     const r = await call("POST", "/api/tokens", d);
     await load();
     showOnce(`The token for ${d.kind} ${d.name}`, "Copy it now: the hub keeps only its hash and will not show it again.", r.token,
@@ -929,7 +1004,7 @@ function wire() {
   $("dlg-secret").addEventListener("close", () => ($("secret-value").textContent = ""));
 
   setInterval(() => {
-    if (!document.hidden && !$("app").hidden && !document.querySelector("dialog[open]")) refresh().catch(() => {});
+    if (!document.hidden && !$("app").hidden && !document.querySelector("dialog[open], .asks")) refresh().catch(() => {});
   }, 30000);
 }
 

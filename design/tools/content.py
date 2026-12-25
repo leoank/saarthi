@@ -111,4 +111,5 @@ HI = dict(
     sessions=("सत्र", "sessions"),
     prompt=("निर्देश", "your prompt"),
     window=("अवधि", "5 hours"),
+    look=("रूप", "look"),
 )

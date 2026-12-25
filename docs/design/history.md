@@ -149,9 +149,9 @@ opened with a click, drawn again by a script in minutes.
 
 ## The hub, after it was built
 
-[A page](../../design/tools/hub2_gallery.py) of the hub itself with invented answers, that can be clicked
-(`nix run .#design -- hub2`), beside the first version as built. Shown on 2026-12-25; the owner has not
-answered yet.
+A page of the hub itself with invented answers, that can be clicked
+beside the first version as built. Shown on 2026-12-25:
+[ART-20261225-6std5t](../../notes/artifacts/ART-20261225-6std5t-the-hub-s-page-second-round.md).
 
 - **The owner,** of the first version: *"Feedback for the hub: I don't like the sidebar items. the way we
   have hindi and latin separated is not good. We should either have only one of those or find a way to
@@ -174,6 +174,27 @@ answered yet.
 - **Thrown out by us:** one Hindi letter as a sign before the English; Hindi over English, which made
   fourteen lines of seven; people as heads, by trade, or in a stone's brown; coins that looked like the
   sign for users and like a trident; a notebook like a music cassette.
+- **The owner,** of the round: *"Feedback for the hub: For sidebar, I like both A and C. Add a setting
+  options to toggle between them. For buttons, I like a mix of A and B. The prompts for the main call to
+  actions looks really nice. And A buttons looks nice and more readable inside a table. B buttons in the
+  dialogs looks nicer. The buttons are not properly aligned in the people page table. I also liked the B
+  buttons in the app more. Settings page looks good. Phone views of the hub also looks good. For the
+  badges, I was thinking of the outer shape of everything to remain square like and also three letter
+  motifs should also stay for every class. Only the object inside the square should change. Palm leaver
+  for the notebooks look good."*
+- **Chosen:** both lists, the choice in settings, the one line at every page by default; the prompt's
+  chevron for a page's act, dialogs, questions and the app; a ground for buttons in a table; settings,
+  the phone, and with them the page without a head, of which the owner said nothing; a square seal with
+  three strokes for every class.
+- **Turned down:** the folded line for buttons; a shape of its own for each class (roundel, free device,
+  coin, bundle); the lit block as a page's act.
+- **The fault the owner saw:** the names had two lines and began at the top of the row, everything else
+  had one and stood in its middle, 10 px lower, and the button's column had no name. All cells stand on
+  the name's line now, and `page` measures it.
+- **Learned:** the owner wants one family. What told the kinds apart best in our test, an outline of its
+  own, was what made them look like five sets.
+- **Changed on the way:** two of the seven strokes were an H and a T. On a person's seal they would be
+  taken for initials, so they are drawn anew, for machines too.
 
 ## Rejected, and why
 
@@ -199,6 +220,10 @@ answered yet.
 | The prompt in a box with a row of tools | today, 1 to 5 | Looked laid over the design |
 | Hindi words from the chariot (reins, chariots, fruit) | 6 | The owner wrote plain working words instead |
 | शंख, conch, for *shells*; तप for *effort*; निषेध for *refusals* | 6 | A joke; a religious note; a word from a signboard |
+| The Hindi and the English of a list as two columns | the hub | Read as two lists |
+| An act as a word with a plus | the hub | Looked like the links beside it |
+| A lit block, or a folded line, for a page's act | the hub | The owner liked the prompt's line more |
+| A shape of its own for each class of badge | the hub | The square seal with its strokes is what they share |
 | A seal's strokes that looked like letters or numerals, a leaf like a heart or a map pin, a stroke like a trident, a wash like blood | 2 to 4 | Taken out by us before the owner saw them: they said something nobody meant |
 
 Never to be used, whatever the round: anything near a swastika (some Indus seals carry one),
