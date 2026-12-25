@@ -41,8 +41,10 @@ use crate::wrapper::{TURN_WAIT, Wrappers};
 const MIN_BACKOFF: Duration = Duration::from_secs(1);
 const MAX_BACKOFF: Duration = Duration::from_secs(30);
 
-/// How many lines of transcripts are held for the hub: some 150 MB of them.
+/// How many lines of transcripts are held for the hub, and how many bytes of them: pictures and documents are
+/// whole in their lines. In memory twice while they are sent.
 const LINES_MOST: usize = 20_000;
+const BYTES_MOST: usize = 64 << 20;
 
 /// How long a command's answer is kept to be sent again on a new link: about what it takes to
 /// notice that the old one is dead and to be back.
@@ -51,7 +53,7 @@ const ANSWER_KEPT: Duration = Duration::from_secs(60);
 pub struct Config {
     pub hub: Arc<HubClient>,
     pub name: String,
-    /// Unacked events kept at most; the oldest are dropped beyond it.
+    /// Unacked events kept at most; beyond it the oldest is dropped that is in no transcript.
     pub buffer_cap: usize,
     /// Where they are kept over a restart too; `None` for not at all.
     pub unacked: Option<std::path::PathBuf>,
@@ -95,7 +97,7 @@ pub async fn run(cfg: Config, mut rx: mpsc::Receiver<NodeMessage>, parts: Parts)
     let holder = cfg.terminal.is_some().then(|| cfg.shells.clone());
     let mut commands = Commands::new(parts.clone(), holder);
     // Those of a transcript are read as they fit, so that what is full leaves none of them out.
-    parts.sessions.outbox().lines_at_most(LINES_MOST.min(cfg.buffer_cap / 2));
+    parts.sessions.outbox().lines_at_most(LINES_MOST.min(cfg.buffer_cap / 2), BYTES_MOST);
     let (log, unacked) = Unacked::open(cfg.unacked.as_ref());
     // What this run numbers goes above what an earlier one did, whatever the clock says.
     let earlier = unacked.iter().map(|a| a.seq).max().unwrap_or(0).max(parts.sessions.outbox().acked_seq());
@@ -212,8 +214,11 @@ impl Buffer {
             self.answers.push_back((Instant::now(), msg.clone()));
         }
         if let Some(Body::Event(e)) = &msg.body {
-            if self.events.len() == self.cap {
-                self.events.pop_front();
+            // Never a line: the next one's acknowledgement would count for it. They are few enough.
+            if self.events.len() >= self.cap
+                && let Some(at) = self.events.iter().position(|a| !unacked::again(a))
+            {
+                self.events.remove(at);
                 self.dropped += 1;
                 if self.dropped.is_power_of_two() {
                     tracing::warn!(dropped = self.dropped, "event buffer full, dropping the oldest");
@@ -794,5 +799,13 @@ mod tests {
         assert_eq!(b.dropped, 1);
         b.ack(3);
         assert_eq!(b.events.iter().map(|e| e.seq).collect::<Vec<_>>(), [4]);
+        b.ack(4);
+        // A line is not dropped, or what comes after it would be taken for all there is.
+        let mut line = event(5);
+        let Some(Body::Event(a)) = &mut line.body else { unreachable!() };
+        a.record = Some(v2::Record { kind: RecordKind::Line.into(), ..Default::default() });
+        b.keep(line);
+        (6..=9).for_each(|seq| drop(b.keep(event(seq))));
+        assert_eq!(b.events.iter().map(|e| e.seq).collect::<Vec<_>>(), [5, 8, 9]);
     }
 }

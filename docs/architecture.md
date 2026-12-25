@@ -92,7 +92,8 @@ or a logind lock (ADR-0031, 0045). `--ignore-cwd` leaves a directory's sessions 
 - *The node restarts*: the sessions it spawned end, as it owns their input; a session at a
   terminal runs on and is found again. Queued prompts are lost; what the hub had not
   acked goes again. Shells are the holder's and stay.
-- *The link drops*: events wait in the node's buffer (200,000 by default, the oldest dropped).
+- *The link drops*: events wait in the node's buffer (200,000 by default; beyond it the oldest that is
+  in no transcript is dropped).
 
 ## 3. A session's life, by how it was started
 
@@ -252,7 +253,8 @@ took and in which mode, which go on the call's item.
   (`transcripts-acked.json`) and after a restart sends only the lines past it (ADR-0090,
   [[EXP-20261216-jbnhg2]]); and what is not acked, for a restart to send, in `unacked`, at most 64 MB,
   from which lines are left out first as they can be read again. A transcript is read no more than
-  20,000 lines ahead of the acks, so a hub that is away for long costs none of them.
+  20,000 lines and 64 MB ahead of the acks, so a hub that is away for long costs none of them, and
+  little memory.
 - **A hub that has less than it had**, by the last number the node kept, is an earlier one put back or a new
   one: every transcript the node had sent goes again, those of ended sessions too, and the hub keeps the
   lines it lacks. That file is also the list of what is still to be sent: it names each transcript the

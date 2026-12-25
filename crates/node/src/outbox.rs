@@ -25,6 +25,8 @@ pub struct Outbox {
     first: u64,
     /// Told when lines were acknowledged, for whoever waits to send more.
     room: Arc<Notify>,
+    /// Taken by whoever sends a line.
+    lines: Arc<Mutex<()>>,
     /// By session, what no transcript has of a time whose lines go again: it goes after them.
     held: Arc<std::sync::Mutex<HashMap<String, VecDeque<Arrival>>>>,
     /// Taken by whoever sends some of that.
@@ -39,18 +41,27 @@ pub struct Outbox {
 /// acknowledged of it is still to be sent, whatever became of its session or of the node since.
 #[derive(Default)]
 struct Marks {
-    /// Lines sent and not yet acked: their event's seq, file and where the line ends.
-    sent: VecDeque<(u64, PathBuf, u64)>,
+    /// Lines sent and not yet acked, and `bytes` of them.
+    sent: VecDeque<Sent>,
+    bytes: usize,
     acked: HashMap<PathBuf, u64>,
     /// The highest number the hub has acknowledged: a hub that has less is an earlier one, put back.
     acked_seq: u64,
     /// What is added to a number given here before it goes on the link, for a clock that went back.
     shift: u64,
-    /// How many lines may be on their way: more are not read until the hub has some of those, as they stay
-    /// where they are. Without a limit, until the link sets one.
-    most: Option<usize>,
+    /// How many lines may be on their way, and how many bytes of them: more are not read until the hub has
+    /// some of those, as they stay where they are. Without a limit, until the link sets one.
+    most: Option<(usize, usize)>,
     file: Option<PathBuf>,
     dirty: bool,
+}
+
+/// A line on its way: its event's seq, its size, its file and where it ends there.
+struct Sent {
+    seq: u64,
+    bytes: usize,
+    path: PathBuf,
+    end: u64,
 }
 
 impl Marks {
@@ -94,6 +105,7 @@ impl Outbox {
                 marks: Default::default(),
                 ids: Default::default(),
                 room: Default::default(),
+                lines: Default::default(),
                 held: Default::default(),
                 releasing: Default::default(),
             },
@@ -150,8 +162,8 @@ impl Outbox {
         if m.acked.get(path).is_some_and(|at| *at >= end) {
             return;
         }
-        match m.sent.back().map(|(seq, ..)| *seq) {
-            Some(seq) => m.sent.push_back((seq, path.to_path_buf(), end)),
+        match m.sent.back().map(|s| s.seq) {
+            Some(seq) => m.sent.push_back(Sent { seq, bytes: 0, path: path.to_path_buf(), end }),
             None => {
                 m.acked.insert(path.to_path_buf(), end);
                 m.dirty = true;
@@ -180,8 +192,9 @@ impl Outbox {
             (m.acked_seq, m.dirty) = (seq, true);
         }
         let given = seq.saturating_sub(m.shift);
-        while m.sent.front().is_some_and(|(s, _, _)| *s <= given) {
-            let (_, path, end) = m.sent.pop_front().expect("not empty");
+        while m.sent.front().is_some_and(|s| s.seq <= given) {
+            let Sent { bytes, path, end, .. } = m.sent.pop_front().expect("not empty");
+            m.bytes -= bytes;
             let at = m.acked.entry(path).or_insert(0);
             if end > *at {
                 *at = end;
@@ -202,6 +215,7 @@ impl Outbox {
     pub fn forget_all(&self, last_seq: u64) {
         let mut m = self.marks.lock().unwrap();
         m.sent.clear();
+        m.bytes = 0;
         self.room.notify_waiters();
         m.acked.values_mut().for_each(|at| *at = 0);
         (m.dirty, m.acked_seq) = (true, last_seq);
@@ -264,20 +278,22 @@ impl Outbox {
         self.marks.lock().unwrap().save();
     }
 
-    /// At most `lines` lines are on their way to the hub from now on.
-    pub fn lines_at_most(&self, lines: usize) {
-        self.marks.lock().unwrap().most = Some(lines.max(1));
+    /// At most `lines` lines are on their way to the hub from now on, and `bytes` bytes of them; one always
+    /// may be.
+    pub fn lines_at_most(&self, lines: usize, bytes: usize) {
+        self.marks.lock().unwrap().most = Some((lines, bytes));
     }
 
-    /// Waits until one more line may be sent.
-    async fn room(&self) {
+    /// Waits until one more line of `bytes` may be sent.
+    async fn room(&self, bytes: usize) {
         loop {
             let told = self.room.notified();
             tokio::pin!(told);
             told.as_mut().enable();
             {
                 let m = self.marks.lock().unwrap();
-                if m.most.is_none_or(|most| m.sent.len() < most) {
+                let fits = |(lines, most): (usize, usize)| m.sent.len() < lines && m.bytes + bytes <= most;
+                if m.sent.is_empty() || m.most.is_none_or(fits) {
                     return;
                 }
             }
@@ -316,13 +332,22 @@ impl Outbox {
     }
 
     async fn number_and_send(&self, event: Event, record: Option<Record>, line: Option<(&Path, u64)>) {
-        if line.is_some() {
-            self.room().await;
-        }
+        let bytes = record.as_ref().map_or(0, |r| r.body.len());
+        // One reader at a time, or each would take the same room.
+        let _next = match line {
+            Some(_) => {
+                let next = self.lines.lock().await;
+                self.room(bytes).await;
+                Some(next)
+            }
+            None => None,
+        };
         let mut seq = self.seq.lock().await;
         *seq += 1;
         if let Some((path, end)) = line {
-            self.marks.lock().unwrap().sent.push_back((*seq, path.to_path_buf(), end));
+            let mut m = self.marks.lock().unwrap();
+            m.sent.push_back(Sent { seq: *seq, bytes, path: path.to_path_buf(), end });
+            m.bytes += bytes;
         }
         self.send(Body::Event(Arrival { seq: *seq, event: Some(event), record })).await;
     }
@@ -356,4 +381,40 @@ impl Outbox {
 
 pub fn now_ms() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use saarthi_proto::event::v2::RecordKind;
+
+    /// Lines wait where they are until the hub has some of those before them, by their number and by their
+    /// size; one alone goes whatever its size.
+    #[tokio::test]
+    async fn no_more_is_read_than_the_hub_has_room_for() {
+        let (outbox, mut rx) = Outbox::new(100);
+        outbox.lines_at_most(3, 100);
+        let from = outbox.clone();
+        tokio::spawn(async move {
+            for (n, size) in [40, 60, 10, 500, 1, 1, 1, 1].into_iter().enumerate() {
+                let record = Record { kind: RecordKind::Line.into(), id: n.to_string(), body: vec![b'x'; size].into() };
+                from.record("s", record, Vec::new(), 1, Some((Path::new("/t"), n as u64 + 1))).await;
+            }
+        });
+        let mut seen = Vec::new();
+        loop {
+            tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+            let mut now = (0, 0);
+            while let Ok(NodeMessage { body: Some(Body::Event(a)) }) = rx.try_recv() {
+                now = (now.0 + 1, a.seq);
+            }
+            if now.0 == 0 {
+                break;
+            }
+            seen.push(now.0);
+            outbox.acked(now.1);
+        }
+        assert_eq!(seen, [2, 1, 1, 3, 1]);
+        assert_eq!(outbox.acked_to(Path::new("/t")), 8);
+    }
 }
