@@ -114,6 +114,17 @@ async fn a_client_streams_a_session_reads_health_and_is_notified() {
         .into_inner();
     assert_eq!(later.message().await.unwrap().unwrap().seq, live.seq - 1, "where it begins");
     assert_eq!(later.message().await.unwrap().unwrap().seq, live.seq);
+    // One that has what an earlier reading of the records said is sent the last page anew.
+    let other = StreamSessionRequest {
+        node_id: node_id.clone(),
+        session_id: "s1".into(),
+        after_seq: live.seq,
+        tail: 300,
+        reading: Some(9),
+        ..Default::default()
+    };
+    let mut anew = c.stream_session(req(other)).await.unwrap().into_inner();
+    assert_eq!(anew.message().await.unwrap().unwrap().seq, 0);
 
     // Health history.
     let sample = HealthSample {
