@@ -44,7 +44,14 @@ request stays with it while you look elsewhere, and when you fold the phone.
 When Claude asks a question with options (its AskUserQuestion tool), the phone shows the
 question over the prompt with its answers numbered, and your **own words** as the last of them. For one
 question with one answer a tap on it is enough, and on the prompt's line you can type its number, or
-anything else. With several questions, or where you may pick several answers (*pick several* stands over it), choose and tap *answer*.
+anything else. Where you may pick several answers (*pick several* stands over it), choose and tap *answer*.
+
+Several questions are asked one at a time, with the names of all over the one you see: a tick is answered, a dot is open, and
+a tap goes to any of them. An answer takes you to the next that is open; where you may pick several, *go on* does. A number you type,
+or two for a question with several answers (*1 3*), or your own words, answer the question you see. At the end one page has all the questions with your answers: tap one to change
+it, and *answer* sends them. Until then nothing goes to Claude, and what you chose is there when you leave the session and come back, or fold
+the phone.
+
 What you began to type before a question came was a prompt: it is sent only after you have been told what
 it goes to now. Claude continues with your answer; the terminal never shows the question dialog. Questions are held and fall
 through to the terminal exactly like permission dialogs. A question that fell through stays

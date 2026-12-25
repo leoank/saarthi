@@ -108,8 +108,12 @@ fun SessionScreen(
     val asking = waiting.firstOrNull { it.id == turned } ?: waiting.firstOrNull()
     // What is typed answers the one that is shown, where it can: an option's number, or the person's own
     // words (phase PHS-20261117-f22kxe item 2).
-    val asked = asking?.takeIf { typedAnswer(it, "1") != null }
-    fun write(to: String) { model.type(nodeId, sessionId, to); addressed.typed(to, asked?.id) }
+    val several = asking?.questions.orEmpty().takeIf { it.size > 1 }
+    // Of several questions the one that is shown.
+    val at = if (asking != null && several != null) model.reply(asking.id).at else 0
+    val asked = asking?.takeIf { if (several != null) at < several.size else typedAnswer(it, "1") != null }
+    val to = asked?.let { "${it.id}/$at" }
+    fun write(words: String) { model.type(nodeId, sessionId, words); addressed.typed(words, to) }
     LaunchedEffect(text.isEmpty()) { if (text.isEmpty()) addressed.typed("", null) }
     // A question its transcript shows open that the hub no longer holds (phase items 26 and 27).
     val open = remember(v.version, v.rows) { v.view.openQuestion() }
@@ -165,7 +169,7 @@ fun SessionScreen(
                 )
                 if (waiting.isEmpty() && open != null) OpenQuestionCard(model, s, open, Modifier.weight(1f, fill = false))
                 PromptBar(
-                    text, ::write,
+                    text, { write(it) },
                     controls = !tight,
                     stoppable = steered,
                     busy = s.busy,
@@ -196,7 +200,8 @@ fun SessionScreen(
                     send = {
                         val said = text
                         val answer = asked?.let { typedAnswer(it, said) }
-                        if (!addressed.may(asked?.id)) model.conn.say(if (asked != null) "Claude asks something now: send again to answer it with this" else "The question is gone: send again to say this as a prompt")
+                        if (!addressed.may(to)) model.conn.say(if (several != null && asked != null) "This was begun for something else: send again to answer this question with it" else if (asked != null) "Claude asks something now: send again to answer it with this" else "The question is gone: send again to say this as a prompt")
+                        else if (asked != null && several != null) { model.reply(asked.id).say(several, said); model.draftTaken(nodeId, sessionId, said) }
                         else if (asked != null && answer != null) model.answer(asked, answer) { model.draftTaken(nodeId, sessionId, said) }
                         else model.prompt(s, said.trim())
                     },
@@ -205,7 +210,7 @@ fun SessionScreen(
             } else if (model.resumable(s)) Column(Modifier.rim(asks = false)) {
                 // Sending resumes the session in place with the text as its next turn.
                 PromptBar(
-                    text, ::write,
+                    text, { write(it) },
                     stoppable = false,
                     busy = false,
                     waiting = false,
