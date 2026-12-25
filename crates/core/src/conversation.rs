@@ -458,6 +458,7 @@ pub fn items(e: &Event) -> Vec<Item> {
         error: false,
     };
     let mut out = Vec::new();
+    let queued = queued_prompt(&e.kind, &v);
     match e.source() {
         EventSource::Transcript => match e.kind.as_str() {
             // Written as the person's turn, but Claude Code's own summary for itself.
@@ -469,9 +470,10 @@ pub fn items(e: &Event) -> Vec<Item> {
                 };
                 out.push(item(Role::Compaction, summary.trim().to_string()));
             }
-            "user" => {
+            "attachment" if queued.is_none() => {}
+            "user" | "attachment" => {
                 let meta = v["isMeta"].as_bool().unwrap_or(false);
-                match &v["message"]["content"] {
+                match queued.unwrap_or(&v["message"]["content"]) {
                     Value::String(s) => out.extend(user_text(s, meta).map(|(r, t)| item(r, t))),
                     Value::Array(blocks) => {
                         for b in blocks {
@@ -539,6 +541,15 @@ pub fn items(e: &Event) -> Vec<Item> {
         _ => {}
     }
     out
+}
+
+/// What the person typed while Claude worked. It is given to Claude within the turn, and stands in this
+/// attachment alone: one still queued at the turn's end is a user line instead.
+fn queued_prompt<'a>(kind: &str, v: &'a Value) -> Option<&'a Value> {
+    let a = &v["attachment"];
+    let persons = a["origin"]["kind"].as_str().is_none_or(|k| k == "human") && a["isMeta"] != true;
+    let typed = kind == "attachment" && a["type"] == "queued_command" && a["commandMode"] == "prompt";
+    (typed && persons).then_some(&a["prompt"])
 }
 
 /// A user line's text as the person should see it, or nothing. Claude Code writes several
@@ -871,6 +882,29 @@ mod tests {
 
     fn shown(e: Event) -> Vec<(Role, String)> {
         items(&e).into_iter().map(|i| (i.role, i.text)).collect()
+    }
+
+    #[test]
+    fn a_prompt_typed_during_a_turn_is_in_the_talk() {
+        let queued = |mode: &str, origin: Value, prompt: Value| {
+            let a =
+                serde_json::json!({"type": "queued_command", "commandMode": mode, "origin": origin, "prompt": prompt});
+            let line = serde_json::json!({"type": "attachment", "attachment": a});
+            items(&event(EventSource::Transcript, "attachment", line))
+                .into_iter()
+                .map(|i| (i.role, i.text))
+                .collect::<Vec<_>>()
+        };
+        let human = serde_json::json!({"kind": "human"});
+        assert_eq!(queued("prompt", human.clone(), "and the docs".into()), [(Role::User, "and the docs".into())]);
+        assert_eq!(queued("prompt", Value::Null, "and the docs".into()), [(Role::User, "and the docs".into())]);
+        let photo = serde_json::json!([{"type": "image", "source": {}}, {"type": "text", "text": "look"}]);
+        assert_eq!(queued("prompt", human, photo), [(Role::User, "look".into())]);
+        assert!(queued("prompt", serde_json::json!({"kind": "peer"}), "hello".into()).is_empty());
+        let told = serde_json::json!({"kind": "task-notification"});
+        assert!(queued("task-notification", told, "done".into()).is_empty());
+        let other = serde_json::json!({"type": "attachment", "attachment": {"type": "environment"}});
+        assert!(items(&event(EventSource::Transcript, "attachment", other)).is_empty());
     }
 
     #[test]
