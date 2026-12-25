@@ -9,10 +9,10 @@ session_id: 6e3f698c-7c9a-4cc9-b37d-8e5593ad313e
 host: rogue
 started: 2026-12-25T04:34+00:00
 active: 2026-12-25T05:02+00:00
-finished: null
+finished: 2026-12-25T05:07+00:00
 created_entities: []
 edited_entities: []
-outcome: pending          # done | failed | aborted | pending
+outcome: done          # done | failed | aborted | pending
 created: 2026-12-25
 author: agent:claude-saarthi-design-system
 ---
@@ -37,6 +37,11 @@ test build, and drawings to choose from for a session's left side and the steps 
 - With the hub away since the start, the page said "all quiet" and "No machine yet". It says now that it knows nothing.
 - The steps, measured on a task of 42 (heights worked out from the design's distances): 12.7 folded screens, 71% of it changed lines.
   `design -- steps` draws the page with the answers.
+
+- The screens that no round had drawn are on a page too (`design -- rest`): history by day or by project, settings as one page or as a list
+  that leads, a shell between the borders or on the whole screen, and unfolded a list with what was chosen beside it.
+
+Open, for the owner to choose by looking: the left side and the steps (`design -- steps`), and the four questions of `design -- rest`.
 
 Decided without asking:
 
