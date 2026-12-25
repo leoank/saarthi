@@ -281,6 +281,12 @@
             saarthi-hub = mkBin "saarthi-hub" [ "saarthi-hub" ];
             saarthi = mkBin "saarthi" [ "saarthi" "saarthi-node" ];
             inherit (thirdParty) notices;
+            # What a release attaches for this system: the three programs for a machine without Nix (ADR-0107).
+            portable = import ./nix/portable.nix {
+              inherit pkgs lib common deps libtailscale libghostty-vt;
+              inherit (inputs) crane;
+              inherit (thirdParty) notices;
+            };
             # The user guide for GitHub Pages: mdBook, with the command-line reference and
             # the decision records added by docs/guide/build.py, and its look drawn by
             # docs/guide/drawn.py with the design's own tools.
