@@ -1,0 +1,51 @@
+// The lit leaf: beside the open chapter while the chapters stand at the side, else in the upper border at how far the page
+// has been read. In the border above it moves a leaf at a time. There is never more than one.
+(function () {
+  const root = document.documentElement;
+  const frame = document.querySelector(".frame");
+  const lit = document.getElementById("lit");
+  const chapters = document.querySelector(".sidebar-scrollbox");
+  const narrow = window.matchMedia("(max-width: 759px)");
+
+  function place() {
+    const box = frame.getBoundingClientRect();
+    const beside = root.classList.contains("sidebar-visible") && !narrow.matches;
+    const active = beside && chapters.querySelector("a.active");
+    const length = (beside ? box.height : box.width) - 16;
+    let middle;
+    if (active) {
+      const line = active.getBoundingClientRect();
+      const shown = chapters.getBoundingClientRect();
+      middle = line.top + 14;
+      lit.toggleAttribute("hidden", middle < shown.top || middle > shown.bottom);
+      middle -= box.top;
+    } else {
+      const rest = root.scrollHeight - window.innerHeight;
+      lit.toggleAttribute("hidden", beside);
+      const count = 7 * Math.round(length / 72);
+      const at = rest > 0 ? Math.round((window.scrollY / rest) * (count - 1)) : 0;
+      middle = 8 + ((at + 0.5) * length) / count;
+    }
+    lit.style.translate = active ? `-12px ${middle - 12}px` : `${middle - 12}px -12px`;
+  }
+
+  document.addEventListener("scroll", place, { passive: true, capture: true });
+  window.addEventListener("resize", place);
+  document.getElementById("mdbook-sidebar-toggle-anchor").addEventListener("change", place);
+  document.addEventListener("click", (ev) => {
+    const link = ev.target.closest(".chapter a:not(.chapter-fold-toggle)");
+    if (!link) return;
+    if (link.classList.contains("header-in-summary")) {
+      // over a narrow page the chapters make way for the section
+      const open = document.getElementById("mdbook-sidebar-toggle-anchor");
+      if (narrow.matches && open.checked) open.click();
+    } else if (link.classList.contains("active")) {
+      // the open chapter's own title folds its sections away, where mdBook would load the page again
+      ev.preventDefault();
+      link.closest("li").classList.toggle("expanded");
+    }
+    place();
+  });
+  place();
+  document.fonts.ready.then(place);
+})();

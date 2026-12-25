@@ -5,6 +5,7 @@ work on your machines, follow them, answer what they ask and collect what they d
 a client of the hub's control service, the same gRPC API the app and `saarthi ctl` use,
 defined in `crates/proto/proto/saarthi/control/v1/control.proto`.
 
+> [!NOTE]
 > **An app is a client of a person's.** It acts as that person: with the default policies
 > an admin's app may do everything the admin's phone can, and a member's app what the
 > member may. Hold it to less with [policies](../setup/hub.md#who-may-do-what) that name

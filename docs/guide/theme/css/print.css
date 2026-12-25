@@ -1,0 +1,54 @@
+/* On paper: ink, no frame, a chapter a page. variables.css gives it day's colours. */
+
+.frame,
+#mdbook-menu-bar,
+#mdbook-sidebar,
+#mdbook-search-wrapper,
+#mdbook-help-container,
+.nav-wrapper,
+footer,
+pre > .buttons {
+  display: none !important;
+}
+#mdbook-body-container {
+  max-width: none;
+  padding: 0;
+}
+#mdbook-page-wrapper.page-wrapper {
+  margin: 0;
+  padding: 0;
+}
+:root {
+  --size: 9.5pt;
+  --column: none;
+}
+body {
+  line-height: 1.6;
+}
+main h1 {
+  break-before: page;
+}
+main > h1:first-child {
+  break-before: auto;
+}
+main :is(h1, h2, h3, h4) {
+  break-after: avoid;
+}
+main :not(pre) > code {
+  background: none;
+  box-shadow: none;
+}
+main pre {
+  border: 1px solid var(--theme-rule);
+  background: none;
+  break-inside: avoid;
+}
+main pre > code {
+  white-space: pre-wrap;
+}
+main tr {
+  break-inside: avoid;
+}
+.table-wrapper {
+  overflow: visible;
+}

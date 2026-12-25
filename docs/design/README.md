@@ -8,8 +8,8 @@ screen. A change to the design changes this page in the same commit
 [history.md](history.md) tells how it came to be, what was turned down and why. Read its two lists,
 *Rejected* and *Lessons*, before you propose something new.
 
-**No code draws this design yet.** The pictures here are drawings, made by `design/tools` from
-`design/tokens.json`. Nobody has seen them on a phone, in Compose, in a kitty window or under tmux.
+**Only [the guide](#the-guide) has this design yet.** The pictures here are drawings, made by
+`design/tools` from `design/tokens.json`. Nobody has seen them on a phone, in Compose, in a kitty window or under tmux.
 *What is not settled*, near the end, says what that leaves open.
 
 ![Agents, a session that asks, and Machines, in dusk](img/phone.webp)
@@ -24,11 +24,12 @@ screen. A change to the design changes this page in the same commit
 8. [The phone](#the-phone)
 9. [The terminal](#the-terminal)
 10. [The hub](#the-hub)
-11. [The words](#the-words)
-12. [Accessibility](#accessibility)
-13. [What is not settled](#what-is-not-settled)
-14. [The tools](#the-tools)
-15. [How to change it](#how-to-change-it)
+11. [The guide](#the-guide)
+12. [The words](#the-words)
+13. [Accessibility](#accessibility)
+14. [What is not settled](#what-is-not-settled)
+15. [The tools](#the-tools)
+16. [How to change it](#how-to-change-it)
 
 ## What it is for
 
@@ -444,6 +445,46 @@ The page is wide, so the width is used for air and not for more panes. Drawn at 
 The other pages have not been drawn. They follow these two: one headline, one table or one row of
 figures, no box.
 
+## The guide
+
+The web site made from `docs/guide`, a page to read. No round drew it and the owner has not judged
+it: it was built from the hub's page and the phone's. The theme is in `docs/guide/theme`;
+`docs/guide/drawn.py` takes colours, shapes and fonts from here when the site is built. Look at it
+with `nix build .#docs` and `result/index.html`.
+
+- **The frame** is the hub's, fixed to the window, and the page moves inside it. It is 1440 px wide
+  at most and stands in the middle of a wider screen. Under 760 px it is the phone's: two lines with
+  strips of `shade` outside them, and corners that end.
+- **The lit leaf** stands beside the open chapter. With the chapters closed, and always on a phone,
+  it goes to the upper border and says how far the page has been read, as in a session.
+- **The head**: wheel, सारथी, *guide*, and three words: *chapters*, *search*, *theme*. No icons. On a
+  phone it goes away with the page and comes back when you scroll up; the chapters open over the page.
+- **Text is Plex Mono, 14 px**, as everywhere, but on lines of 24 and not 20, since it is read for
+  long. A line has 70 letters at most. Code, tables and rules may take 100, so the page is 840 wide,
+  at the left as on the hub.
+- **Headings hang from the headline.** A chapter's title is 17 semibold under its rule, a section's
+  14 semibold under a rule, a part of a section 14 semibold without one.
+- **A Hindi word** stands at the head of a chapter only when the chapter is about its thing: परिचय
+  (introduction), यंत्र (a node), सत्र (sessions), अनुमति (permissions), भार (node health), उपयोग
+  (statistics), टर्मिनल (the terminal), विघ्न (troubleshooting, and the page that is not there). The
+  other chapters have none, nor have sections. The words are in `theme/css/general.css`.
+- **A link** is ink with a line under it in `rule-strong`. No colour is free to say "link".
+- **Code** lies on `surface`: a block without an edge, a phone's from side to side; in a sentence the
+  same ground under the word, which in a mono face is all that tells it apart. This is the third use
+  of `surface`. Highlighting has weight and two greys, no hue: a word of the language is semibold, a
+  string `text-soft`, a comment and the `$` `text-dim`. Only a diff has colours, a change's own.
+- **A table** has a hairline under each row and none between columns, labels in `text-dim`. A wide
+  one scrolls in itself.
+- **A note** (`> [!NOTE]` in the source) has no box: the open leaf and the word *note*, and its text
+  32 px in. *Important* and *warning* have the full leaf in `attention`; *caution* the cross in `bad`.
+- **Search** is a line to write on, with the prompt's chevron and the crimson block.
+- **Themes**: day for a system that asks for light, dusk for every other, until the reader chooses.
+- **On paper**: day's ink on white, no frame, a page for each chapter.
+- **Fonts** come with the site, cut to the letters it uses. Cut, Plex may not keep its name: it is
+  called *Saarthi Mono*.
+- The icon in a browser's tab is the wheel's smallest drawing, dark or light with the system. A link
+  to the site shows the largest one with सारथी.
+
 ## The words
 
 Each pane has a Hindi word of its own, with the plain English always beside it. They are short words
@@ -533,10 +574,12 @@ Left open, and the builder must ask or decide, and write down which:
 7. **Screens nobody drew**: history, a failed turn, a wide diff (on a phone, code wraps at 38
    letters), the notebook, a shell, statistics, settings and its choice of theme, the hub's six
    other pages, sign-in.
-8. **The launcher icon and the favicon.** Only round 2 drew one, in colours that were rejected. The
-   wheel is the mark; it has a drawing for each size. The guide's web pages still have the old look,
-   too.
-9. How the TUI finds out that a terminal has OSC 66, and what 16 colours look like.
+8. **The launcher icon.** Only round 2 drew one, in colours that were rejected. The wheel is the
+   mark; it has a drawing for each size.
+9. **The guide's prose in a sans.** The design has one face. The owner has not said whether that
+   holds for a page read for ten minutes. The guide has no setting that leaves the
+   Hindi out, either.
+10. How the TUI finds out that a terminal has OSC 66, and what 16 colours look like.
 
 ## The tools
 

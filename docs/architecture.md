@@ -567,7 +567,8 @@ hub. Each reads the hub and its token file from `~/.config/saarthi/ctl.toml`.
 **Colours, type and space** are written once, in `design/tokens.json` (DTCG format, ADR-0097): the design's
 four themes, the seals' stones, its type, its distances (ADR-0102, `docs/design/README.md`), and beside them
 today's roles, each naming what takes its place. `cargo xtask tokens` writes from it `Tokens.kt` and `tokens.xml`
-for the app, `tokens.rs` for the TUI and `design/tokens.css` for the admin page and the guide. The
+for the app, `tokens.rs` for the TUI and `design/tokens.css` for the admin page and the guide
+(whose other shapes and fonts `docs/guide/drawn.py` takes from `design/tools`). The
 copies are committed. Tests in the workspace's suite fail where a copy is not what the file says, or a theme
 leaves the design's limits. `design/tools` draws the design from the same file and checks the drawings
 (`nix run .#design -- check`). No surface reads the themes yet: each does when it is rebuilt.

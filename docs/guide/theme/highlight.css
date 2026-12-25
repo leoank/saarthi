@@ -1,0 +1,29 @@
+/* Code is ink. A comment and a prompt stand back, a string a little; a word of the language stands out. The two colours are a
+ * change's: added, removed. */
+
+.hljs-comment,
+.hljs-quote,
+.hljs-meta {
+  color: var(--theme-text-dim);
+}
+.hljs-string,
+.hljs-regexp,
+.hljs-literal,
+.hljs-number,
+.hljs-symbol {
+  color: var(--theme-text-soft);
+}
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-section,
+.hljs-title {
+  font-weight: 600;
+}
+.hljs-addition {
+  color: var(--theme-run-bright);
+  background: var(--theme-run-wash);
+}
+.hljs-deletion {
+  color: var(--theme-bad);
+  background: var(--theme-bad-wash);
+}

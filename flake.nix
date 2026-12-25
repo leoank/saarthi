@@ -252,6 +252,8 @@
             cargoExtraArgs = "--locked " + lib.concatMapStringsSep " " (b: "--bin ${b}") bins;
             meta.mainProgram = builtins.head bins;
           });
+          # What design/tools draws with, for the design and for the guide's look.
+          designPython = pkgs.python3.withPackages (p: [ p.brotli p.fonttools p.numpy p.pillow p.shapely p.uharfbuzz ]);
         in
         {
           _module.args.pkgs = pkgs;
@@ -262,15 +264,22 @@
             saarthi-hub = mkBin "saarthi-hub" [ "saarthi-hub" ];
             saarthi = mkBin "saarthi" [ "saarthi" "saarthi-node" ];
             # The user guide for GitHub Pages: mdBook, with the command-line reference and
-            # the decision records added by docs/guide/build.py.
+            # the decision records added by docs/guide/build.py, and its look drawn by
+            # docs/guide/drawn.py with the design's own tools.
             docs = pkgs.runCommand "saarthi-docs" {
-              nativeBuildInputs = [ saarthi saarthi-hub pkgs.mdbook pkgs.python3 ];
-            } ''
-              python3 ${./docs/guide/build.py} ${lib.fileset.toSource {
+              nativeBuildInputs = [
+                saarthi
+                saarthi-hub
+                pkgs.mdbook
+                designPython
+              ];
+              IBM_PLEX = pkgs.ibm-plex;
+              PYTHONDONTWRITEBYTECODE = 1;
+              src = lib.fileset.toSource {
                 root = ./.;
-                fileset = lib.fileset.unions [ ./docs ./notes ./design/tokens.css ];
-              }} $out
-            '';
+                fileset = lib.fileset.unions [ ./docs ./notes ./design/tokens.css ./design/tokens.json ./design/tools ];
+              };
+            } "python3 $src/docs/guide/build.py $src $out";
           };
 
           devShells.default = pkgs.mkShell {
@@ -304,7 +313,7 @@
               name = "saarthi-design";
               runtimeInputs = [
                 pkgs.git
-                (pkgs.python3.withPackages (p: [ p.brotli p.fonttools p.numpy p.pillow p.shapely p.uharfbuzz ]))
+                designPython
               ];
               text = ''
                 root=$(git rev-parse --show-toplevel)

@@ -12,15 +12,16 @@ src = "src"
 # silently create an empty page.
 create-missing = false
 
-# The theme is the yajna guide's (theme/), so the sites look alike.
+# The theme (theme/) is saarthi's own design, docs/design/README.md. Its colours, fonts and
+# shapes are put beside it by drawn.py. It replaces mdBook's page template and styles, so an
+# mdBook of another version needs a look at theme/index.hbs.
 [output.html]
 site-url = "/saarthi/"
 git-repository-url = "https://github.com/leoank/saarthi"
-git-repository-icon = "fab-github"
-default-theme = "light"
-preferred-dark-theme = "navy"
-additional-css = ["theme/tokens.css", "theme/saarthi.css"]
-additional-js = ["theme/sidebar.js"]
+# What a system that asks for light gets, and every other. The reader's choice comes first.
+default-theme = "day"
+preferred-dark-theme = "dusk"
+additional-js = ["theme/guide.js"]
 no-section-label = true
 # Keep `--flag` from turning into an en dash in prose.
 smart-punctuation = false
@@ -33,6 +34,10 @@ smart-punctuation = false
 # Sections stay folded until you navigate into them (or click the chevron).
 enable = true
 level = 0
+
+# The examples need saarthi's crates, which the Rust playground does not have.
+[output.html.playground]
+runnable = false
 
 [output.html.search]
 limit-results = 40
