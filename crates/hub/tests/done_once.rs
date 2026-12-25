@@ -148,6 +148,15 @@ async fn never_asked(dir: &Path) {
     db.close().await;
 }
 
+/// Whether claude ever said something in a session, by its own file: there is nothing else to fork.
+fn said(dir: &Path, session: &str) -> bool {
+    let ids = std::fs::read_to_string(dir.join("state/session-ids")).unwrap_or_default();
+    let own = ids.lines().rfind(|l| l.ends_with(session)).and_then(|l| l.split(' ').next()).unwrap_or("none");
+    let projects = std::fs::read_dir(dir.join("state/claude/projects")).into_iter().flatten().flatten();
+    let mut files = projects.map(|p| p.path().join(format!("{own}.jsonl")));
+    files.any(|f| std::fs::read_to_string(f).is_ok_and(|t| t.contains(r#""role":"assistant""#)))
+}
+
 async fn linked(addr: &str) {
     // Two processes begin, on a machine that may be busy with others.
     for _ in 0..3000 {
@@ -297,10 +306,15 @@ async fn story(seed: u64) {
         let (times, told) = (log.matches(&call.words).count(), call.told.lock().unwrap().clone());
         let named: std::collections::BTreeSet<&String> = told.iter().filter_map(|t| t.as_ref().ok()).collect();
         let queued = matches!(&call.ask, Ask::Send(r) if r.when() == When::Queued);
+        // Refused for good, and rightly.
+        let nothing = match &call.ask {
+            Ask::Start(r) => r.from.as_ref().is_some_and(|f| !said(dir, &f.session)),
+            _ => false,
+        };
         if times > 1
             || named.len() > 1
             || (times == 0 && !named.is_empty() && !queued)
-            || (!call.settled() && !told.is_empty())
+            || (!call.settled() && !told.is_empty() && !nothing)
         {
             wrong.push(format!("call {n} reached claude {times} times, and was told {told:?}"));
         }

@@ -773,7 +773,10 @@ impl Sessions {
     async fn read_out(&self, file: &Path, profiles: &[(String, PathBuf)]) {
         let (harness, path) = (self.harness().clone(), file.to_path_buf());
         let told = tokio::task::spawn_blocking(move || transcript::session_of(&*harness, &path)).await;
-        let Ok(Some(mut session)) = told else { return };
+        let Ok(Some(mut session)) = told else {
+            tracing::warn!(file = %file.display(), "it does not say where its session ran, so its lines stay here");
+            return;
+        };
         if self.ignored(&session.cwd) {
             return;
         }

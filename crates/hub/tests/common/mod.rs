@@ -365,9 +365,9 @@ while IFS= read -r line; do
       text=$(printf %s "$line" | sed 's/.*"content":"\([^"]*\)".*/\1/')
       n=$(wc -l < "$file" | tr -d ' ')
       before=$([ "$n" -gt 0 ] && tail -1 "$file" | sed 's/.*"uuid":"\([^"]*\)".*/"\1"/' || echo null)
-      echo '{"type":"user","uuid":"'"$sid-$n"'","parentUuid":'"$before"',"sessionId":"'"$sid"'","message":{"role":"user","content":"'"$text"'"}}' >> "$file"
+      echo '{"type":"user","uuid":"'"$sid-$n"'","parentUuid":'"$before"',"sessionId":"'"$sid"'","cwd":"'"$PWD"'","message":{"role":"user","content":"'"$text"'"}}' >> "$file"
       case "$text" in *slow*) sleep 2 ;; esac
-      echo '{"type":"assistant","uuid":"'"$sid-$n"'a","parentUuid":"'"$sid-$n"'","sessionId":"'"$sid"'","message":{"id":"m'"$sid-$n"'","model":"claude-opus-5-6","role":"assistant","content":[{"type":"text","text":"did: '"$text"'"}],"usage":{"input_tokens":10,"output_tokens":20}}}' >> "$file"
+      echo '{"type":"assistant","uuid":"'"$sid-$n"'a","parentUuid":"'"$sid-$n"'","sessionId":"'"$sid"'","cwd":"'"$PWD"'","message":{"id":"m'"$sid-$n"'","model":"claude-opus-5-6","role":"assistant","content":[{"type":"text","text":"did: '"$text"'"}],"usage":{"input_tokens":10,"output_tokens":20}}}' >> "$file"
       echo '{"type":"result","subtype":"success"}'
       ;;
   esac
