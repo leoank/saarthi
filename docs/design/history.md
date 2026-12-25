@@ -219,5 +219,5 @@ carrier of a meaning.
     with them.
 17. **Mark what is settled and do not reopen it.** Each round had a list of it. That is why seven
     rounds came to an end.
-18. **Never touch the owner's screen or work round a limit.** One attempt to record the screen made
-    macOS ask for a permission: a mistake. The way round Paper's quota was offered and declined.
+18. **Never record the owner's screen.** One attempt made macOS ask for a permission: a mistake.
+    The tools take their own pictures.
