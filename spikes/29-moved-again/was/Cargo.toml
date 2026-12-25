@@ -9,7 +9,11 @@ publish = false
 anyhow = "1.0.104"
 saarthi-core = { path = "OLD/crates/core" }
 saarthi-proto = { path = "OLD/crates/proto" }
+# As in a build with the hub in it, where cedar asks for it: without, a call's input printed as JSON has its keys sorted.
+serde_json = { version = "1", features = ["preserve_order"] }
 sqlx = { version = "0.9.0", default-features = false, features = ["sqlite", "runtime-tokio"] }
 tokio = { version = "1.53.3", features = ["macros", "rt-multi-thread"] }
 
 [workspace]
+# A path dependency below a workspace is taken for a member of it; OLD has a workspace of its own.
+exclude = ["OLD"]
