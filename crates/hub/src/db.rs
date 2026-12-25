@@ -348,19 +348,21 @@ impl Db {
         Ok(row.map(|r| pending_from_row(&r)))
     }
 
-    /// A request, open or closed.
+    /// A request, open or closed. One that was decided is closed, though that may not have been said yet.
     pub async fn request(&self, id: &str) -> Result<Option<Asked>> {
-        let row =
-            sqlx::query("SELECT node_id, session_id, closed_ms, reason, by, decision FROM requests WHERE id = ?1")
-                .bind(id)
-                .fetch_optional(&self.pool)
-                .await?;
+        let row = sqlx::query(
+            "SELECT node_id, session_id, closed_ms IS NOT NULL OR decision <> '' AS over, reason, by, decision
+             FROM requests WHERE id = ?1",
+        )
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?;
         Ok(row.map(|r| Asked {
             node: r.get("node_id"),
             session: r.get("session_id"),
-            closed: r.get::<Option<i64>, _>("closed_ms").map(|_| RequestClosed {
+            closed: r.get::<bool, _>("over").then(|| RequestClosed {
                 id: id.into(),
-                reason: CloseReason::from_str_name(r.get("reason")).unwrap_or_default().into(),
+                reason: CloseReason::from_str_name(r.get("reason")).unwrap_or(CloseReason::Resolved).into(),
                 by: r.get("by"),
                 decision: r.get("decision"),
             }),

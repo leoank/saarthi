@@ -1,15 +1,27 @@
 //! What waits for a person: a tool call held for a decision, and an agent's question.
 
+use std::time::Duration;
+
+use saarthi_proto::control::v2::failure::Why;
 use saarthi_proto::event::v1::{Answers, PendingRequest, Resolution, resolution};
+use saarthi_proto::event::v2::RequestClosed;
+use saarthi_proto::failure::fail;
 use saarthi_proto::node::v2::{AnswerQuestion, CommandResult, command::Action};
 use serde_json::json;
 use tonic::Status;
 
 use super::internal;
 use crate::authz::Res;
+use crate::db::Asked;
 use crate::node_service::Hub;
 
 pub(crate) type Decision = resolution::Decision;
+
+/// Why somebody else's decision is not taken.
+pub(crate) fn taken(closed: RequestClosed) -> Status {
+    let by = if closed.by.is_empty() { "it is closed".into() } else { format!("{} answered it", closed.by) };
+    fail(by, Why::Closed(closed))
+}
 
 impl Hub {
     /// The open requests of the sessions a client may see, each with its node. One left out is no refusal.
@@ -38,7 +50,12 @@ impl Hub {
         decision: Option<Decision>,
     ) -> Result<CommandResult, Status> {
         let Some(open) = self.db.open_pending(node, id).await.map_err(internal)? else {
-            return Err(Status::not_found("no such open request"));
+            let known = self.db.request(id).await.map_err(internal)?.filter(|r| r.node == node);
+            let Some(Asked { session, closed: Some(closed), .. }) = known else {
+                return Err(Status::not_found("no such open request"));
+            };
+            self.may_session(client, "Resolve", node, &session, json!({})).await?;
+            return Err(taken(closed));
         };
         self.may_session(client, "Resolve", node, &open.session_id, json!({})).await?;
         if let Some(done) = self.decide_asked(client, id, &decision).await? {
@@ -52,6 +69,15 @@ impl Hub {
         };
         let action = Action::Resolve(Resolution { pending_id: id.into(), decision });
         let result = self.ask(node, &open.session_id, action).await?;
+        if !result.ok && result.code == tonic::Code::NotFound as i32 {
+            // Another's was the first there, which is written down by now or in a moment.
+            for _ in 0..20 {
+                if let Some(closed) = self.db.request(id).await.map_err(internal)?.and_then(|r| r.closed) {
+                    return Err(taken(closed));
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        }
         if result.ok {
             self.db.record_resolution(id, client, how).await.map_err(internal)?;
         }

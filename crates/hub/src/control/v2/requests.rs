@@ -1,16 +1,14 @@
 use std::collections::HashSet;
 
 use saarthi_harness::wire;
-use saarthi_proto::control::v2::failure::Why;
 use saarthi_proto::control::v2::requests_server::Requests;
 use saarthi_proto::control::v2::*;
 use saarthi_proto::event::v1::{self, PendingKind, PendingRequest};
 use saarthi_proto::event::v2::RequestKind;
-use saarthi_proto::failure::fail;
 use tonic::{Request, Response, Status};
 
 use super::{done, internal};
-use crate::control::requests::Decision;
+use crate::control::requests::{Decision, taken};
 use crate::db::Asked;
 use crate::node_service::Hub;
 
@@ -83,9 +81,7 @@ impl Requests for Hub {
                 let Asked { node, session, closed } = self.db.request(&id).await.map_err(internal)?.ok_or_else(none)?;
                 self.found(&client, &session).await.map_err(|_| none())?;
                 if let Some(closed) = closed {
-                    let by =
-                        if closed.by.is_empty() { "it is closed".into() } else { format!("{} answered it", closed.by) };
-                    return Err(fail(by, Why::Closed(closed)));
+                    return Err(taken(closed));
                 }
                 let decision = match how {
                     How::Allow(_) => Decision::Allow(Default::default()),

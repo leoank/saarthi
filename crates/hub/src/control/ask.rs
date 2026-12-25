@@ -18,6 +18,7 @@ use sqlx::Row;
 use tokio::sync::broadcast::error::RecvError;
 use tonic::Status;
 
+use super::requests::taken;
 use super::{Decision, internal};
 use crate::db::{Db, Known};
 use crate::live::News;
@@ -176,7 +177,7 @@ impl Hub {
         decision: &Option<Decision>,
     ) -> Result<Option<CommandResult>, Status> {
         let Some(held) = self.db.held_here(id).await.map_err(internal)? else { return Ok(None) };
-        let how = match decision {
+        let (how, answers) = match decision {
             Some(Decision::Answers(answers)) => {
                 let harness = self.db.session(&held.node, &held.session).await.map_err(internal)?;
                 let harness = harness.and_then(|s| saarthi_harness::named(&s.harness));
@@ -185,47 +186,56 @@ impl Hub {
                 let given =
                     answers.answers.iter().map(|(q, a)| (q.clone(), a.values.clone())).collect::<BTreeMap<_, _>>();
                 saarthi_harness::checked(&questions, &given).map_err(Status::invalid_argument)?;
-                self.db.keep_answers(id, answers).await.map_err(internal)?;
-                "answers"
+                ("answers", Some(answers))
             }
-            Some(Decision::Deny(_)) => "deny",
+            Some(Decision::Deny(_)) => ("deny", None),
             _ => return Err(Status::invalid_argument("a question is answered, or turned down")),
         };
-        self.close_asked(&held.node, &held.session, id, CloseReason::Resolved, client, how).await?;
+        self.decided(&held, id, client, how, answers).await?;
         Ok(Some(CommandResult { ok: true, ..Default::default() }))
     }
 
     /// Takes a question back, as its asker alone may.
     pub(crate) async fn withdraw(&self, client: &str, id: &str) -> Result<(), Status> {
         let Some(held) = self.db.held_here(id).await.map_err(internal)? else {
-            return Err(Status::failed_precondition("only a question that an app put is withdrawn"));
+            return Err(match self.db.request(id).await.map_err(internal)?.and_then(|r| r.closed) {
+                Some(closed) => taken(closed),
+                None => Status::failed_precondition("only a question that an app put is withdrawn"),
+            });
         };
         if held.asked_by != format!("client:{client}") {
             let why = Refused { action: "Ask".into(), resource: id.into(), reason: "another asked it".into() };
             return Err(fail("only who asked a question withdraws it", Why::Refused(why)));
         }
-        self.close_asked(&held.node, &held.session, id, CloseReason::Resolved, client, "withdrawn").await
+        self.decided(&held, id, client, "withdrawn", None).await
+    }
+
+    /// Takes the first decision on a question, and closes it by that.
+    async fn decided(
+        &self,
+        held: &Held,
+        id: &str,
+        by: &str,
+        how: &str,
+        answers: Option<&Answers>,
+    ) -> Result<(), Status> {
+        if !self.db.decide(id, by, how, answers).await.map_err(internal)? {
+            let closed = self.db.request(id).await.map_err(internal)?.and_then(|r| r.closed);
+            return Err(taken(closed.unwrap_or_default()));
+        }
+        self.close_asked(held, id, CloseReason::Resolved).await
     }
 
     /// Closes the questions whose time is over, and those of sessions that are.
     pub(crate) async fn close_overdue(&self, now: i64) -> Result<(), Status> {
-        for (id, held, over) in self.db.overdue(now).await.map_err(internal)? {
-            let reason = if over { CloseReason::SessionEnded } else { CloseReason::Timeout };
-            self.close_asked(&held.node, &held.session, &id, reason, "", "").await?;
+        for (id, held, reason) in self.db.overdue(now).await.map_err(internal)? {
+            self.close_asked(&held, &id, reason).await?;
         }
         Ok(())
     }
 
-    async fn close_asked(
-        &self,
-        node: &str,
-        session: &str,
-        id: &str,
-        reason: CloseReason,
-        by: &str,
-        how: &str,
-    ) -> Result<(), Status> {
-        self.db.record_resolution(id, by, how).await.map_err(internal)?;
+    async fn close_asked(&self, held: &Held, id: &str, reason: CloseReason) -> Result<(), Status> {
+        let (node, session) = (&held.node, &held.session);
         let closed = RequestClosed { id: id.into(), reason: reason.into(), ..Default::default() };
         let said = vec![v2::Fact { body: Some(Body::Closed(closed)) }];
         for s in self.db.said(node, session, now_ms(), said).await.map_err(internal)? {
@@ -237,7 +247,7 @@ impl Hub {
             _ => ReleaseReason::Resolved,
         };
         let closed = Some(PendingClosed { pending_id: id.into(), reason: reason.into() });
-        let on = PendingClosedOnNode { node_id: node.into(), closed };
+        let on = PendingClosedOnNode { node_id: node.clone(), closed };
         self.live.publish(saarthi_proto::control::v1::Update { body: Some(update::Body::PendingClosed(on)) });
         Ok(())
     }
@@ -263,13 +273,19 @@ impl Db {
         Ok(sqlx::query_scalar("SELECT closes_ms FROM requests WHERE id = ?1").bind(id).fetch_one(&self.pool).await?)
     }
 
-    async fn keep_answers(&self, id: &str, answers: &Answers) -> anyhow::Result<()> {
-        sqlx::query("UPDATE requests SET answers = ?2 WHERE id = ?1 AND closed_ms IS NULL")
-            .bind(id)
-            .bind(answers.encode_to_vec())
-            .execute(&self.pool)
-            .await?;
-        Ok(())
+    /// Whether this is the first decision on a question, which is kept.
+    async fn decide(&self, id: &str, by: &str, how: &str, answers: Option<&Answers>) -> anyhow::Result<bool> {
+        let done = sqlx::query(
+            "UPDATE requests SET by = ?2, decision = ?3, answers = ?4
+             WHERE id = ?1 AND closed_ms IS NULL AND decision = ''",
+        )
+        .bind(id)
+        .bind(by)
+        .bind(how)
+        .bind(answers.map(|a| a.encode_to_vec()))
+        .execute(&self.pool)
+        .await?;
+        Ok(done.rows_affected() == 1)
     }
 
     async fn answers(&self, id: &str) -> anyhow::Result<Option<Answers>> {
@@ -296,16 +312,22 @@ impl Db {
         Ok(row.as_ref().map(held))
     }
 
-    /// Those that are over by now, each with whether its session is.
-    async fn overdue(&self, now: i64) -> anyhow::Result<Vec<(String, Held, bool)>> {
+    /// Those that are over by now, each with why: decided by a hub that stopped before it said so, with its session,
+    /// or with its time.
+    async fn overdue(&self, now: i64) -> anyhow::Result<Vec<(String, Held, CloseReason)>> {
         let rows = sqlx::query(
             "SELECT r.*, s.ended_ms IS NOT NULL AS over FROM requests r JOIN sessions s ON s.id = r.session_id
-             WHERE r.closed_ms IS NULL AND r.asked_by <> '' AND (r.closes_ms <= ?1 OR s.ended_ms IS NOT NULL)",
+             WHERE r.closed_ms IS NULL AND r.asked_by <> '' AND (r.closes_ms <= ?1 OR s.ended_ms IS NOT NULL OR r.decision <> '')",
         )
         .bind(now)
         .fetch_all(&self.pool)
         .await?;
-        Ok(rows.iter().map(|r| (r.get("id"), held(r), r.get("over"))).collect())
+        let why = |r: &sqlx::sqlite::SqliteRow| match (r.get::<&str, _>("decision"), r.get("over")) {
+            ("", true) => CloseReason::SessionEnded,
+            ("", false) => CloseReason::Timeout,
+            _ => CloseReason::Resolved,
+        };
+        Ok(rows.iter().map(|r| (r.get("id"), held(r), why(r))).collect())
     }
 }
 

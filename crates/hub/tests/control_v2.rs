@@ -296,6 +296,12 @@ while IFS= read -r line; do
 done
 "#;
 
+fn as_phone<T>(body: T) -> tonic::Request<T> {
+    let mut r = tonic::Request::new(body);
+    r.metadata_mut().insert("authorization", "Bearer t-phone".parse().unwrap());
+    r
+}
+
 /// A hub and a node that starts that claude under `work`.
 struct Machine {
     dir: tempfile::TempDir,
@@ -315,7 +321,11 @@ impl Machine {
         let q = |p: &Path| p.to_string_lossy().into_owned();
         std::fs::write(&fake, FAKE.replace("LOG", &q(&at.join("log"))).replace("CLAUDE", &q(&claude))).unwrap();
         std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let cfg = Config { accounts: Accounts::parse("work t-work\n").unwrap(), ..config(&at.join("hub.db")) };
+        let cfg = Config {
+            client_tokens: Tokens::parse("test-client t-client\nphone t-phone\n").unwrap(),
+            accounts: Accounts::parse("work t-work\n").unwrap(),
+            ..config(&at.join("hub.db"))
+        };
         let (hub, addr) = HubProc::start_as(cfg, "127.0.0.1:0", None);
         let node = start_spawning_node(&addr, "t-node", &claude, HOLD, &q(&fake), &[work], Default::default()).await;
         connected(&mut NodesClient::new(channel(&addr).await)).await;
@@ -560,12 +570,7 @@ async fn sessions_are_listed_by_a_filter_in_pages_and_labelled_together() {
     };
     requests.resolve(decide()).await.unwrap();
     assert!(held.await.unwrap().contains("allow"));
-    let e = loop {
-        match requests.resolve(decide()).await {
-            Err(e) if matches!(why(&e), Some(Why::Closed(_))) => break e,
-            _ => tokio::time::sleep(Duration::from_millis(20)).await,
-        }
-    };
+    let e = requests.resolve(decide()).await.unwrap_err();
     assert!(matches!(why(&e), Some(Why::Closed(c)) if c.by == "test-client" && c.decision == "allow"), "{e:?}");
     m.hub.unwrap().stop();
 }
@@ -963,6 +968,61 @@ async fn an_app_asks_people_on_a_session_of_its_own() {
     until(&mut c, "s1", |_| true).await;
     let theirs = AskRequest { session: "s1".into(), questions: vec![question], ..Default::default() };
     assert!(matches!(why(&c.ask(req(theirs)).await.unwrap_err()), Some(Why::Refused(r)) if r.action == "Ask"));
+    m.hub.unwrap().stop();
+}
+
+/// Of two who answer at once one is taken: that is what the asker hears and what is written down, and the other is
+/// told whose it was.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_question_that_two_answer_at_once_has_one_answer() {
+    let m = Machine::start().await;
+    let mut c = m.sessions().await;
+    let id = c.start(req(m.asked("begin"))).await.unwrap().into_inner().session;
+    until(&mut c, &id, |s| s.last_turn.is_some()).await;
+    let option = |label: &str| saarthi_proto::event::v2::Option { label: label.into(), description: String::new() };
+    let options = vec![option("test-client"), option("phone")];
+    let question =
+        saarthi_proto::event::v2::Question { text: "Who?".into(), header: "Who".into(), multi: false, options };
+    let (mut one, mut two) = (RequestsClient::new(channel(&m.addr).await), RequestsClient::new(channel(&m.addr).await));
+    for n in 0..30 {
+        let ask = AskRequest {
+            request_id: n.to_string(),
+            session: id.clone(),
+            questions: vec![question.clone()],
+            timeout_s: 1,
+            open_s: 0,
+        };
+        let mut asker = c.clone();
+        let waits = tokio::spawn({
+            let ask = AskRequest { timeout_s: 20, ..ask.clone() };
+            async move { asker.ask(req(ask)).await }
+        });
+        let request = loop {
+            let open = one.list(req(ListRequestsRequest::default())).await.unwrap().into_inner().requests;
+            if let Some(r) = open.into_iter().next() {
+                break r.id;
+            }
+        };
+        let decide = |pick: &str| {
+            let picks = Picks { values: vec![pick.into()] };
+            let answers = Answers { answers: [("Who?".to_string(), picks)].into() };
+            let which = Some(resolve_request::Which::Request(request.clone()));
+            ResolveRequest { which, decision: Some(resolve_request::Decision::Answers(answers)) }
+        };
+        let (mine, theirs) = tokio::join!(one.resolve(req(decide("test-client"))), async {
+            two.resolve(as_phone(decide("phone"))).await
+        });
+        let (taken, late) = match (mine, theirs) {
+            (Ok(_), Err(e)) => ("test-client", e),
+            (Err(e), Ok(_)) => ("phone", e),
+            both => panic!("{n}: {both:?}"),
+        };
+        assert!(matches!(why(&late), Some(Why::Closed(c)) if c.by == taken), "{n}: {taken} {late:?}");
+        for got in [waits.await.unwrap(), c.ask(req(ask)).await] {
+            let got = got.unwrap().into_inner().answers.unwrap();
+            assert_eq!(got.answers["Who?"].values, [taken], "{n}");
+        }
+    }
     m.hub.unwrap().stop();
 }
 
