@@ -728,14 +728,17 @@ impl Sessions {
             if entry.tail.is_some() || entry.session.ended_ms.is_none() {
                 return;
             }
-            let state = TailState::new(entry.harness.clone(), entry.session.started_ms);
+            let (harness, began) = (entry.harness.clone(), entry.session.started_ms);
             let (stop, stopped) = watch::channel(entry.session.ended_ms);
             let (tell, told) = mpsc::unbounded_channel();
             let (outbox, poll, seen) = (self.outbox.reader(), self.poll, self.seen.clone());
             let (id, file) = (id.clone(), file.to_path_buf());
             let task = tokio::spawn(async move {
                 let _done = done;
-                transcript::tail(id, file, outbox, poll, stopped, told, state, seen).await
+                let state = TailState::new(harness.clone(), began);
+                transcript::tail(id, file, outbox, poll, stopped, told, state, seen).await;
+                // Of hundreds of these none is likely to go on: one that does is read from its start.
+                TailState::new(harness, began)
             });
             entry.tail = Some(Tail { tell, stop, task });
         }

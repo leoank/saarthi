@@ -517,6 +517,7 @@ async fn read_new_lines(path: &Path, follow: &mut Follow) -> (Vec<(String, u64)>
         return (Vec::new(), more);
     };
     let complete: Vec<u8> = follow.partial.drain(..=end).collect();
+    follow.partial.shrink_to_fit();
     let mut out = Vec::new();
     let mut from = 0;
     for (i, _) in complete.iter().enumerate().filter(|(_, b)| **b == b'\n') {
@@ -792,5 +793,7 @@ mod tests {
         write!(f, "{long}\nend\n").unwrap();
         assert_eq!(read_new_lines(&path, &mut follow).await, (vec![(long, 11 + READ_MAX)], true));
         assert_eq!(read_new_lines(&path, &mut follow).await, (vec![("end".to_string(), 15 + READ_MAX)], false));
+        // It is kept for as long as the node runs, one for each file there ever was.
+        assert!(follow.partial.capacity() < 1024, "holds {} bytes", follow.partial.capacity());
     }
 }
