@@ -62,7 +62,7 @@ class NewProject(val model: YajnaModel, val spawned: (nodeId: String, sessionId:
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
             Pick("machine", "notebook", lab.namespace, seal = node?.name) { choosing = Choosing.Book }
             Pick("folder", "kind", projectKinds.first { it.first == kind }.second) { choosing = Choosing.Kind }
-            if (conn.claudeTokens.isNotEmpty()) Pick("account", "account", account.ifEmpty { "own login" }) { choosing = Choosing.Account }
+            if (conn.claudeTokens.isNotEmpty()) Pick("account", "account", account.ifEmpty { "own login" }, seal = account.ifEmpty { null }, kind = SealKind.Account) { choosing = Choosing.Account }
             Pick("model", "model", (llms.firstOrNull { it.value == llm }?.label ?: llm).lowercase().ifEmpty { "the account's" }) { choosing = Choosing.Model }
             Headline(Pane.Prompt, Modifier.padding(top = 27.dp))
             Lines(foot = 11.dp, hang = true) {

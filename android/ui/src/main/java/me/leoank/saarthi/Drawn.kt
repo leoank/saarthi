@@ -1,6 +1,8 @@
 package me.leoank.saarthi
 
 import android.content.Context
+import androidx.compose.ui.graphics.Matrix
+import kotlin.math.hypot
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.geometry.Offset
@@ -22,9 +24,11 @@ import org.json.JSONObject
 /** A shape as `nix run .#design -- paths` writes it, in its own units: filled with the even-odd
  *  rule, or a line [stroke] wide. */
 internal class Shape(o: JSONObject) {
-    val path: Path = path(o.getString("d"))
+    /** Drawn where `at` puts it, where its drawing has parts that are moved and turned. */
+    private val at: Matrix? = o.optJSONArray("at")?.let { a -> Matrix().apply { this[0, 0] = a.f(0); this[0, 1] = a.f(1); this[1, 0] = a.f(2); this[1, 1] = a.f(3); this[3, 0] = a.f(4); this[3, 1] = a.f(5) } }
+    val path: Path = path(o.getString("d")).also { p -> at?.let(p::transform) }
     val box: Rect? = o.optJSONArray("box")?.let { Rect(it.f(0), it.f(1), it.f(0) + it.f(2), it.f(1) + it.f(3)) }
-    val stroke: Float? = o.optDouble("stroke").takeIf { !it.isNaN() }?.toFloat()
+    val stroke: Float? = o.optDouble("stroke").takeIf { !it.isNaN() }?.toFloat()?.let { w -> at?.let { m -> w * hypot(m[0, 0], m[0, 1]) } ?: w }
     /** An icon's drawn left and right in its box of 16. */
     val ink: Pair<Float, Float>? = o.optJSONArray("ink")?.let { it.f(0) to it.f(1) }
     /** The role that paints it, in a drawing of several. */
@@ -38,6 +42,8 @@ internal class Figure(o: JSONObject) {
     val body = path(o.getString("body"))
     val cut = o.getJSONArray("cut").shapes()
     val strokes = o.getJSONArray("strokes").shapes()
+    /** The largest scale of one that would fill more of the tile than the others do. */
+    val most = o.getDouble("most").toFloat()
     val eye = o.optJSONArray("eye")?.let { Offset(it.f(0), it.f(1)) }
     val tone = o.getJSONArray("tone").let { Triple(it.f(0), it.f(1), it.f(2)) }
 }
@@ -54,6 +60,8 @@ internal class Shapes private constructor(o: JSONObject) {
     val niche = Shape(o.getJSONObject("niche"))
     val icons = o.getJSONObject("icons").let { i -> i.keys().asSequence().associateWith { Shape(i.getJSONObject(it)) } }
     val figures = o.getJSONObject("seal-figures").let { f -> f.keys().asSequence().associateWith { Figure(f.getJSONObject(it)) } }
+    /** What stands on the seals of people and accounts: large, and small. */
+    val objects = o.getJSONObject("seal-objects").let { k -> k.keys().asSequence().associateWith { kind -> k.getJSONObject(kind).let { n -> n.keys().asSequence().associateWith { name -> n.getJSONArray(name).let { a -> List(a.length()) { a.getJSONArray(it).shapes() } } } } } }
     val sealStrokes = o.getJSONArray("seal-strokes").shapes()
     val monastery = o.getJSONObject("monastery").getJSONArray("layers").shapes()
 

@@ -209,7 +209,7 @@ fun HealthScreen(
             if (up) {
                 item(key = "runs") {
                     Headline(Pane.RunsWith, Modifier.padding(top = 43.dp, bottom = 14.dp))
-                    if (conn.claudeTokens.isNotEmpty()) Pick("account", "account", node.defaultClaudeToken.ifEmpty { "own login" }) { account = true }
+                    if (conn.claudeTokens.isNotEmpty()) Pick("account", "account", node.defaultClaudeToken.ifEmpty { "own login" }, seal = node.defaultClaudeToken.ifEmpty { null }, kind = SealKind.Account) { account = true }
                     if (keepAwake != null) Pick("awake", "awake", if (keepAwake) "kept awake" else "may sleep") { awake = true }
                 }
             }

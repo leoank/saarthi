@@ -73,10 +73,11 @@ fun SealsPreview() = Themes {
     for (size in listOf(40, 24, 18)) Row(Modifier.padding(horizontal = 20.dp, vertical = 6.dp), Arrangement.spacedBy(6.dp)) {
         val given = ArrayList<SealOf>()
         for (name in names) {
-            given += sealFrom(name, given)
-            CompositionLocalProvider(LocalSeals provides mapOf(name to given.last())) { Seal(name, size.dp, off = size == 40 && name == "meadow") }
+            given += sealFrom(SealKind.Machine, name, given)
+            CompositionLocalProvider(LocalSeals provides mapOf(SealKind.Machine to mapOf(name to given.last()))) { Seal(name, size.dp, off = size == 40 && name == "meadow") }
         }
     }
+    for (kind in SealKind.entries) for (size in listOf(40, 18)) Row(Modifier.padding(horizontal = 20.dp, vertical = 6.dp), Arrangement.spacedBy(6.dp)) { for (o in kind.objects) CompositionLocalProvider(LocalSeals provides mapOf(kind to mapOf(o to SealOf(o, "sea", listOf(0, 3, 5))))) { Seal(o, size.dp, kind = kind) } }
     Row(Modifier.padding(20.dp), Arrangement.spacedBy(8.dp)) { Seal("orchard", 96.dp); Seal("lantern", 72.dp) }
 }
 

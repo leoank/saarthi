@@ -1,4 +1,4 @@
-"""Eight seals, one to a machine. Each figure is drawn here from points: a flat shape, one thin outline that is a lighter cousin of its fill, a second
+"""Eight seals, one to a machine, each an animal (badges.py has what stands on the others). Each figure is drawn here from points: a flat shape, one thin outline that is a lighter cousin of its fill, a second
 tone of halftone and fine lines, and three invented strokes over it. Under 28 px the strokes and the fine tone go and the figure takes the tile."""
 
 import hashlib
@@ -249,66 +249,89 @@ FIG = {
         eye=(34.5, 32),
         tone=lambda x, y: (y - 28) / 20 * 0.9,
     ),
-    "boat": dict(
-        box=(2, 2, 96, 68),
-        back=[[(50, 4, 1), (80, 9), (84, 28), (78, 42), (50, 42, 1)]],
+    "hare": dict(
+        box=(4, -3, 88, 71),
+        back=[[(34, 48), (30, 58), (22, 67, 1), (33, 68, 1), (42, 56)]],
         body=[
-            (2, 36, 1),
-            (12, 44),
-            (28, 49),
-            (50, 50),
-            (72, 49),
-            (88, 43),
-            (98, 33, 1),
-            (94, 54),
-            (82, 66),
-            (66, 69),
-            (34, 69),
-            (18, 66),
-            (7, 54),
+            (5, 34),
+            (8, 27),
+            (15, 22),
+            (22, 21),
+            (29, 12),
+            (42, 2),
+            (51, -2),
+            (49, 7),
+            (41, 17),
+            (33, 26),
+            (41, 31),
+            (56, 24),
+            (70, 25),
+            (82, 34),
+            (87, 46),
+            (91, 44),
+            (92, 51),
+            (86, 56),
+            (80, 62),
+            (76, 68, 1),
+            (50, 68, 1),
+            (53, 63),
+            (62, 61),
+            (52, 55),
+            (42, 56),
+            (38, 62),
+            (40, 68, 1),
+            (28, 68, 1),
+            (30, 60),
+            (28, 50),
+            (24, 41),
+            (13, 41),
         ],
-        cut=[([(8, 50), (28, 57), (50, 58), (72, 57), (92, 49)], 1.6)],
-        strokes=[
-            ([(48, 2), (48, 50)], 2.6),
-            ([(48, 8), (28, 24), (16, 44)], 1.3),
-            ([(56, 12), (74, 15)], 1.1),
-            ([(56, 20), (77, 22)], 1.1),
-            ([(56, 28), (76, 30)], 1.1),
-        ],
-        eye=None,
-        tone=lambda x, y: (x - 10) / 80 * 0.8,
+        cut=[([(80, 60), (68, 60), (60, 52), (62, 42), (70, 37)], 1.7), ([(28, 21), (38, 11), (45, 5)], 1.5)],
+        strokes=[([(27, 21), (30, 11), (37, 3), (43, -1)], 2.4)],
+        eye=(17.5, 28.5),
+        tone=lambda x, y: (x - 34) / 60 * 0.7 + (y - 24) / 45 * 0.3,
     ),
-    "jar": dict(
-        box=(12, 3, 76, 68),
-        back=[],
+    "rhinoceros": dict(
+        box=(1, 4, 97, 64),
+        back=[
+            [(34, 44), (37, 56), (36, 68, 1), (28, 68, 1), (27, 56), (26, 44)],
+            [(82, 44), (78, 56), (78, 68, 1), (70, 68, 1), (69, 56), (68, 44)],
+        ],
         body=[
-            (35, 4, 1),
-            (65, 4, 1),
-            (67, 9),
-            (60, 14),
-            (61, 20),
-            (76, 27),
-            (87, 42),
-            (82, 58),
-            (68, 68),
-            (60, 71, 1),
-            (40, 71, 1),
-            (32, 68),
-            (18, 58),
-            (13, 42),
-            (24, 27),
-            (39, 20),
-            (40, 14),
-            (33, 9),
+            (3, 43),
+            (4, 34),
+            (7, 27),
+            (3, 11, 1),
+            (15, 22),
+            (22, 19),
+            (25, 11, 1),
+            (31, 17),
+            (38, 12),
+            (52, 9),
+            (70, 9),
+            (85, 14),
+            (93, 25),
+            (94, 40),
+            (91, 52),
+            (93, 68, 1),
+            (83, 68, 1),
+            (80, 55),
+            (74, 49),
+            (60, 52),
+            (47, 50),
+            (47, 58),
+            (48, 68, 1),
+            (38, 68, 1),
+            (36, 56),
+            (31, 50),
+            (22, 48),
+            (13, 49),
+            (6, 48),
         ],
-        cut=[
-            ([(18, 33), (50, 38), (82, 33)], 1.6),
-            ([(14, 46), (50, 52), (86, 46)], 1.6),
-            ([(20, 39), (26, 45), (32, 41), (38, 47), (44, 42), (50, 49), (56, 42), (62, 47), (68, 41), (74, 45), (80, 39)], 1.3),
-        ],
-        strokes=[],
-        eye=None,
-        tone=lambda x, y: (x - 34) / 50 * 0.85,
+        cut=[([(38, 13), (35, 26), (39, 40), (47, 49)], 1.9), ([(68, 10), (66, 26), (70, 40), (78, 50)], 1.9), ([(39, 40), (52, 43), (69, 39)], 1.4)],
+        strokes=[([(93, 24), (97, 33), (96, 43)], 1.9)],
+        eye=(17.5, 30),
+        tone=lambda x, y: (x - 24) / 70 * 0.5 + (y - 12) / 45 * 0.5,
     ),
 }
 # The demo machines' seals, set by hand so that all eight figures and stones are seen; any other name goes by from_name.
@@ -316,16 +339,17 @@ MINE = dict(
     heron=("crane", "slate", (0, 5, 2)),
     kestrel=("elephant", "clay", (3, 1, 6)),
     laptop=("bull", "moss", (4, 2, 5)),
-    wren=("jar", "lilac", (6, 0, 3)),
+    wren=("rhinoceros", "lilac", (6, 0, 3)),
     magpie=("fish", "sea", (1, 3, 4)),
     lapwing=("antelope", "sand", (5, 4, 0)),
     bulbul=("gharial", "plum", (2, 6, 1)),
-    myna=("boat", "ash", (6, 5, 4)),
+    myna=("hare", "ash", (6, 5, 4)),
 )
-# invented strokes in a 6 by 8 cell; each mirrors itself, so none can turn like a pinwheel
+# invented strokes in a 6 by 8 cell; each mirrors itself, so none can turn like a pinwheel, and none is a letter: on a
+# person's seal it would be taken for an initial (the first two were an H and a T until the hub's second round)
 STROKE = [
-    "M1.4 0V8M4.6 0V8M1.4 4H4.6",
-    "M.6 .4H5.4M3 .4V8M1 4.6H5",
+    "M.6 .8H5.4M.6 4H5.4M.6 7.2H5.4",
+    "M.8 .4H5.2L.8 7.6H5.2Z",
     "M.6 0V8M3 1.8V6.2M5.4 0V8",
     "M.5 4L3 1L5.5 4M.5 8L3 5L5.5 8",
     "M3 .3L5.6 4L3 7.7L.4 4Z",
@@ -349,29 +373,20 @@ def from_name(name, taken=()):
     return figure, stone, tuple(strokes)
 
 
-def seal(name, size, p, x=None, y=None, off=False):
-    fg, st, gl = MINE.get(name) or from_name(name)
-    g, d, m, e = p["seals"][st]
-    F = FIG[fg]
+def figure(fg, size, tones, off=False):
+    """A figure, one of FIG by its name or one like them, in its place on a tile of 64, drawn for a seal of `size`, in the four
+    tones of a stone. `most` is the largest scale of one that would fill more of the tile than the animals do."""
+    g, d, m, e = tones
+    F = FIG[fg] if isinstance(fg, str) else fg
     big = size >= 28
     q = uid("s")
-    if off:
-        g, d, m, e = p["ground"], p["surface"], p["leaf-1"], p["text-dim"]
     bx, by, bw, bh = F["box"]
     ax, ay, aw, ah = (8, 20, 48, 38) if big else (4, 5, 56, 54)
-    k = min(aw / bw, ah / bh)
+    k = min(aw / bw, ah / bh, F.get("most", 9) * (1 if big else 1.2))
     tx = ax + (aw - bw * k) / 2 - bx * k
     ty = ay + ah - (by + bh) * k if big else ay + (ah - bh * k) / 2 - by * k
     ew = (1.0 if size >= 96 else 1.3 if big else 2.2) / k
     body = smooth(F["body"])
-    o = ""
-    o += (
-        f'<rect x="1" y="1" width="62" height="62" rx="{2.5 if big else 4}" fill="{g}" stroke="{m}" stroke-width="{1.2 if big else 2.4}"'
-        + (' stroke-dasharray="5 4"' if off else "")
-        + "/>"
-    )
-    if size >= 64:
-        o += f'<rect x="3.6" y="3.6" width="56.8" height="56.8" rx="1" fill="none" stroke="{d}" stroke-width=".7"/>'
     w = '<g transform="translate(%s %s) scale(%s)">' % (f(tx), f(ty), f"{k:.4f}")
     w += "".join(
         f'<path d="{smooth(b)}" fill="{d}"' + (f' stroke="{m}" stroke-width="{f(ew * 0.7)}"' if big else "") + "/>" for b in F["back"]
@@ -407,7 +422,21 @@ def seal(name, size, p, x=None, y=None, off=False):
     )
     if F["eye"] and size >= 24:
         w += f'<circle cx="{F["eye"][0]}" cy="{F["eye"][1]}" r="{f(1.7 if big else 2.6)}" fill="{g}"/>'
-    o += w + "</g>"
+    return w + "</g>"
+
+
+def seal(name, size, p, x=None, y=None, off=False):
+    fg, st, gl = MINE.get(name) or from_name(name)
+    g, d, m, e = tones = (p["ground"], p["surface"], p["leaf-1"], p["text-dim"]) if off else p["seals"][st]
+    big = size >= 28
+    o = (
+        f'<rect x="1" y="1" width="62" height="62" rx="{2.5 if big else 4}" fill="{g}" stroke="{m}" stroke-width="{1.2 if big else 2.4}"'
+        + (' stroke-dasharray="5 4"' if off else "")
+        + "/>"
+    )
+    if size >= 64:
+        o += f'<rect x="3.6" y="3.6" width="56.8" height="56.8" rx="1" fill="none" stroke="{d}" stroke-width=".7"/>'
+    o += figure(fg, size, tones, off)
     if big:
         o += "".join(
             f'<path transform="translate({f(9 + i * 9.5)} 7)" d="{STROKE[k_]}" fill="none" stroke="{e}" stroke-width="{1.1 if size >= 64 else 1.5}" stroke-linecap="round" stroke-linejoin="round"/>'

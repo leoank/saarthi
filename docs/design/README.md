@@ -277,25 +277,43 @@ noise.
 
 ![Eight seals, and eight made from a name](img/seals.webp)
 
-A machine has a seal like those of the Indus valley: a figure, three strokes over it, a stone. Eight
-figures (bull, elephant, antelope, fish, crane, gharial, boat, jar), eight stones of one lightness,
-seven strokes. The strokes are invented and say nothing, and each mirrors itself, so none can turn
-like a swastika.
+Whatever has a name has a seal like those of the Indus valley: an object, three strokes over it, a stone.
+**The seal is the same square for everything; the object alone says the kind.**
 
-- From a name: take the SHA-256 of the machine's name. Byte 0 picks the figure, byte 1 the stone,
-  the bytes after that three different strokes. If a machine before it has that figure or that
-  stone, the next free one is taken. `from_name` in `design/tools/seals.py` is that rule, and the
-  lower row of the picture was made by it. The upper row, the demo machines, was set by hand to show
-  all eight.
-- That rule needs an order of machines, so that a new one never changes an old one's seal. See *What
-  is not settled*.
-- Sizes: 16 to 18 in a line of text, 24 in a session's head, 40 in the list of machines, 56 on the
-  hub's page, 72 on *About*, 96 on the machine's own page. **Under 28 px** the strokes and the
-  halftone go and the figure takes the whole tile.
-- A machine that is off has its seal without colour and with a dashed edge.
+![What stands on the seals](img/badges.webp)
+
+| Kind | Object | Drawn in |
+|---|---|---|
+| a machine | one of eight animals: bull, elephant, antelope, fish, crane, gharial, hare, rhinoceros | `seals.py` |
+| a person | one body in eight poses. No hair, dress, tool or trade, and in the page's own ink, never a stone's colour: nothing says who somebody is | `badges.py` |
+| a client | one of eight things that carry word or that a messenger travels with: boat, cart, drum, jar, flag, letter, satchel, lantern. Never a device; what a client is, a phone or an app, stands as a word in its opened row | `badges.py` |
+| an account | a punched coin with one of eight signs, in ash: an account has no colour | `badges.py` |
+| a notebook | palm leaves on a cord | `badges.py` |
+
+There are eight stones of one lightness and seven strokes. The strokes are invented and say nothing. Each
+mirrors itself, so none can turn like a swastika, and none is a letter: on a person's seal it would be an
+initial.
+
+- From a name: take the SHA-256 of it. Byte 0 picks the object, byte 1 the stone, the bytes after that
+  three different strokes. If one of its kind before it has that object or that stone, the next free one is
+  taken. `from_name` in `design/tools/seals.py` is that rule, and the lower row of the picture was made by
+  it. The upper row, the demo machines, was set by hand to show all eight.
+- That rule needs an order, so that a new name never changes an old one's seal. See *What is not settled*.
+- **A machine that had a pot or a boat**, as there were until 2026-12-25, has the rhinoceros or the hare in
+  its place and keeps its stone and strokes. No other machine's animal changes.
+- Sizes: 16 to 20 in a line of text, 24 in a session's head, 40 in a list, 56 for machines on the hub's
+  page, 72 on *About*, 80 in the hub's settings, 96 on the machine's own page. **Under 28 px** the strokes
+  and the halftone go and the object takes the whole tile.
+- **An object takes as much of the tile as an animal does**, 11 to 29% of it, a fifth in the middle, and has
+  the animals' line, 1.3 in a tile of 64. `badges` measures it and holds the clients' to it. The clients'
+  first objects, phones and screens, were heavier and looked it.
+- **At 20 px, without colour,** the kinds can be told by their objects. Blurred as well, which eight coins
+  there are cannot be told, a person with a kite or in a tree is only a figure, and leaves come near a
+  fish. So a name always stands beside a small one.
+- What is off, revoked or gone has its seal without colour and with a dashed edge.
 - In a terminal a seal is its figure in braille dots, five cells by two.
-- The machine's name stands beside the seal. Round 5 had the seal alone; the name came back when the
-  owner asked for more information on the screen.
+- The name stands beside the seal. Round 5 had the seal alone; the name came back when the owner asked for
+  more information on the screen.
 
 **Icons.** Drawn in a box of 16, one weight (1.6), round caps, no fill.
 

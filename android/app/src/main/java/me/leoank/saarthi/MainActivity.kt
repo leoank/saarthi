@@ -497,9 +497,9 @@ fun App(
             panes = if (split) slots.mapIndexed { i, sl -> sl.w to if (i == 0) "L" else "R" }.groupBy({ it.first }, { it.second }).mapValues { it.value.joinToString("") } else emptyMap(),
         )
     }
-    // Every machine has a seal, given in the order the hub lists them and kept.
+    // Whatever has a name has a seal, given in the hub's order as its page does, and kept.
     val seals = remember { Seals(conn.prefs) }
-    val names = conn.nodes.map { it.name }
+    val names = mapOf(SealKind.Machine to conn.nodes.map { it.name }, SealKind.Account to conn.claudeTokens.sortedBy { it.firstSeenMs }.map { it.name })
     CompositionLocalProvider(LocalSeals provides remember(names) { seals.of(names) }, LocalFoot provides androidx.compose.ui.Modifier.barGestures({ switcher = true }, ::step)) {
         Frame(if (inSession) null else ({ slots[focus].passing.at }), foot = if (inSession) null else foot) {
             if (settings) Over(focus) { SettingsScreen(

@@ -124,7 +124,7 @@ fun ColumnScope.NewSessionForm(c: NewSessionChoice, nodes: List<NodeInfo>, focus
         Pick("machine", "machine", node.name, seal = node.name) { choosing = Choosing.Machine }
         Pick("folder", "folder", short(c.cwd).let { if (it.length <= 20) it else "…/" + it.trimEnd('/').substringAfterLast('/') }) { choosing = Choosing.Folder }
         Pick("project", "project", c.projectOr(forkOf).ifEmpty { "none yet" }) { choosing = Choosing.Project }
-        if (conn.claudeTokens.isNotEmpty()) Pick("account", "account", account.ifEmpty { "own login" }) { choosing = Choosing.Account }
+        if (conn.claudeTokens.isNotEmpty()) Pick("account", "account", account.ifEmpty { "own login" }, seal = account.ifEmpty { null }, kind = SealKind.Account) { choosing = Choosing.Account }
         if (node.profiles.isNotEmpty() && forkOf == null) Pick("prompt", "runs as", profile?.name ?: "this node's user") { choosing = Choosing.Profile }
         if (c.mode == "bypassPermissions") Lines(hang = true) { Line(Modifier.step(24.dp)) { Words("Every tool runs without asking.", color = p.bad, lines = 2) } }
         if (profile?.sandboxed == true) Lines(hang = true) { Line(Modifier.step(24.dp)) { Words("In the ${profile.name} sandbox it cannot ask questions.", color = p.textDim, lines = 2) } }

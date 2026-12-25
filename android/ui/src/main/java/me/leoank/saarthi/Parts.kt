@@ -382,12 +382,12 @@ fun AsksFirst(what: String, why: String, keep: String, go: String, dismiss: () -
 /** What can be changed, in the one form for it: its icon on the signs' line, its name, its value,
  *  and an arrow. 48 high. */
 @Composable
-fun Pick(icon: String, name: String, value: String, seal: String? = null, onClick: () -> Unit) {
+fun Pick(icon: String, name: String, value: String, seal: String? = null, kind: SealKind = SealKind.Machine, onClick: () -> Unit) {
     val p = paint
     Lines(Modifier.press("Change it", onClick = onClick), foot = 15.dp) {
         Line(Modifier.step(25.dp), sign = { GlyphSign(icon) }, end = {
             Row {
-                if (seal != null) Seal(seal, 18.dp, Modifier.beside().alignByBaseline())
+                if (seal != null) Seal(seal, 18.dp, Modifier.beside().alignByBaseline(), kind = kind)
                 Words(value, Modifier.padding(start = 8.dp).alignByBaseline())
                 Glyph("down", p.textDim, Modifier.padding(start = 12.dp, end = Guide.Bearing).beside().alignByBaseline())
             }

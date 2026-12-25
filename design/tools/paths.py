@@ -4,9 +4,12 @@ Filled with the even-odd rule unless it has a `stroke`, the line's width in the 
 The app's copy (`APP`) is committed: the same, without the two wheels that no screen of it is large enough for."""
 
 import json
+import math
 import re
+import xml.etree.ElementTree as ET
 
 import art
+import badges
 import seals
 import shapes
 from charts import vihara
@@ -23,9 +26,8 @@ def path(d, *box, stroke=None):
 APP = ROOT / "android/ui/src/main/res/raw/shapes.json"
 
 
-def tone(name):
+def tone(name, at):
     """How dense a figure's second tone is: a plane, as three numbers to work out `x * a + y * b + c` with."""
-    at = seals.FIG[name]["tone"]
     a, b = (at(80, 40) - at(60, 40)) / 20, (at(60, 60) - at(60, 40)) / 20
     plane = (round(a, 5), round(b, 5), round(at(60, 40) - 60 * a - 40 * b, 5))
     for x, y in ((40, 20), (70, 30), (90, 65)):
@@ -57,16 +59,61 @@ def layers(svg):
     return made
 
 
-def figure(name):
-    f = seals.FIG[name]
+def placed(svg):
+    """A drawing in groups that are moved, turned and made larger: each path or circle with the role that fills or strokes it
+    and the six numbers that put it on its tile of 64."""
+
+    def times(m, n):
+        a, b, c, d, e, f = m
+        g, h, i, j, k, l = n
+        return (a * g + c * h, b * g + d * h, a * i + c * j, b * i + d * j, a * k + c * l + e, b * k + d * l + f)
+
+    def read(text):
+        m = (1, 0, 0, 1, 0, 0)
+        for how, of in re.findall(r"(\w+)\(([^)]*)\)", text or ""):
+            v = [float(x) for x in re.split(r"[ ,]+", of.strip())]
+            if how == "translate":
+                n = (1, 0, 0, 1, v[0], v[1])
+            elif how == "scale":
+                n = (v[0], 0, 0, v[-1], 0, 0)
+            else:
+                q = math.radians(v[0])
+                n = (math.cos(q), math.sin(q), -math.sin(q), math.cos(q), 0, 0)
+            m = times(m, n)
+        return m
+
+    role = lambda c: re.sub(r"var\(--(?:stone-|badge-)?|\)", "", c)
+    made = []
+
+    def walk(node, m, over):
+        m = times(m, read(node.get("transform")))
+        a = over | dict(node.attrib)
+        if node.tag == "circle":
+            x, y, q = (float(node.get(k)) for k in ("cx", "cy", "r"))
+            a["d"] = f"M{x - q:g} {y:g}a{q:g} {q:g} 0 1 0 {2 * q:g} 0a{q:g} {q:g} 0 1 0 {-2 * q:g} 0"
+        if "d" in a and node.tag in ("path", "circle"):
+            at = [round(v, 4) for v in m]
+            if a.get("fill", "none") != "none":
+                made.append({"d": a["d"], "role": role(a["fill"]), "at": at})
+            if a.get("stroke", "none") != "none":
+                made.append({"d": a["d"], "role": role(a["stroke"]), "at": at, "stroke": float(a.get("stroke-width", 1))})
+        for child in node:
+            walk(child, m, {k: v for k, v in a.items() if k in ("fill", "stroke", "stroke-width")})
+
+    walk(ET.fromstring(f"<g>{svg}</g>"), (1, 0, 0, 1, 0, 0), {})
+    return made
+
+
+def figure(name, f):
     return {
         "box": f["box"],
+        "most": f.get("most", 9),
         "back": [seals.smooth(b) for b in f["back"]],
         "body": seals.smooth(f["body"]),
         "cut": [{"d": seals.smooth(c, False), "stroke": w} for c, w in f["cut"]],
         "strokes": [{"d": seals.smooth(c, False), "stroke": w} for c, w in f["strokes"]],
         "eye": f["eye"],
-        "tone": tone(name),
+        "tone": tone(name, f["tone"]),
     }
 
 
@@ -83,7 +130,12 @@ def run():
         "leaf-rib": path(art.RIB, -0.46, 0, 0.92, 1, stroke=0.08),
         "niche": path(art.cusped(), -36, 0, 36, 56, stroke=1.2),
         "icons": {name: path(d, 0, 0, 16, 16, stroke=1.6) | {"ink": (l, r)} for name, (d, l, r) in ICON.items()},
-        "seal-figures": {name: figure(name) for name in seals.FIG},
+        "seal-figures": {name: figure(name, f) for name, f in (seals.FIG | badges.THINGS).items()},
+        # What stands on the seals of people and accounts: large, and small, under 28.
+        "seal-objects": {
+            kind: {name: [placed(draw(small)) for small in (False, True)] for name, draw in badges.OBJECTS[kind].items()}
+            for kind in ("person", "account")
+        },
         "seal-strokes": [path(d, 0, 0, 6, 8, stroke=1.1) for d in seals.STROKE],
     }
     plan, high = vihara(Roles(), 264)
