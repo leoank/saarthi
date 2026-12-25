@@ -212,6 +212,16 @@ unfolded.
 - **New:** every session belongs to a project. One without is asked for it, and never held up by it.
 - **To mend:** a leaf that marks the chosen line points **at** it. At a line's right end it pointed away.
 
+## Buttons, for all of saarthi
+
+Drawn for the hub by another agent, beside each other in all states.
+
+- **The owner:** *"For buttons, I like a mix of A and B. The prompts for the main call to actions looks
+  really nice. And A buttons looks nice and more readable inside a table. B buttons in the dialogs looks
+  nicer. [...] I also liked the B buttons in the app more."*
+- **In the app:** B, a word behind the prompt's chevron, for a page's or a sheet's main act and in every
+  question that asks before something is done.
+
 ## Rejected, and why
 
 | Idea | Round | Why it went |
