@@ -5,7 +5,8 @@ the screens beside it. No request leaves the machine: a macOS sandbox denies it,
 place: first, tool (after a tool call), agent (an agent's second request, the main session served), all (whoever asks, from
 the first request), late (whoever asks, after a tool call), both (an agent's second request, and from then on whoever asks),
 helpers (claude's own requests, the session served). Options: quiet=<s with nothing sent after the end>, bg=1 (the
-agent in the background), helpers=1 (titles and suggestions on), judge=1 (only auto mode's classifier is refused), watch=1 (CLAUDE_CODE_RETRY_WATCHDOG), text=1 (the agent says something first)."""
+agent in the background), helpers=1 (titles and suggestions on), judge=1 (only auto mode's classifier is refused), watch=1 (CLAUDE_CODE_RETRY_WATCHDOG), text=1 (the agent says something first),
+warm=<n prompts answered before anything is refused>."""
 import fcntl, glob, hashlib, http.server, json, os, pty, re, select, shutil, signal, socketserver, struct, subprocess, sys, tempfile, termios, threading, time, uuid
 
 WAY, PLACE, MODE, OUT = sys.argv[1:5]
@@ -34,10 +35,10 @@ root = os.path.realpath(tempfile.mkdtemp(prefix="rf."))
 cfg, home, work, shims = f"{root}/cfg", f"{root}/home", f"{root}/work", f"{root}/shims"
 for d in (cfg, home, work, shims):
     os.makedirs(d)
-t0 = time.time()
+t0, warm = time.time(), 0
 at = lambda: round(time.time() - t0, 2)
 asked, hooks, elsewhere, notes = [], [], [], []
-refusing = True
+refusing = "warm" not in OPT
 
 
 def blocks(m):
@@ -302,7 +303,7 @@ one = ended
 def ended(n):
     """The end of turn n. An agent's refusal is over when the main session has been told of it and is done with that."""
     if PLACE not in ("agent", "both") or n > 1:
-        return one(n)
+        return one(n + warm if n == 1 else n)
     first = next((a["t"] for a in asked if a.get("refused")), None)
     heard = first and next((a["t"] for a in asked if a["kind"] == "main" and a["t"] > first and a["prompt"] != "TASK-SECOND"), None)
     ends = [h for h in hooks if h["name"] in ("Stop", "StopFailure") and not h.get("agent_id")] if MODE == "terminal" else [m for m in stream if m["type"] == "result"]
@@ -317,6 +318,10 @@ try:
         until(lambda: "\u276f" in shown(), 60)
         until(lambda: None, 2)
         screens["start"] = shown()
+    for i in range(int(OPT.get("warm", 0))):
+        say("TASK-WARM say a word")
+        until(lambda: one(i + 1), 60), until(lambda: None, 2)
+    warm, refusing = int(OPT.get("warm", 0)), True
     said = at()
     say(FIRST)
     if MODE == "terminal" and not until(lambda: ended(1), 6):
