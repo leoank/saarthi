@@ -4,13 +4,14 @@ type: experiment
 schema_version: 1
 title: Does claude take a fork's notice as a line of its transcript, across machines, back again and inside a cut turn
 asks: "whether claude reads the notice a fork's transcript ends with, and still marks a cut call as interrupted with it after"                # what it asks; with found:, its line in lists
-found: null               # what came of it, written when it is concluded
+found: "positive (draft): claude reads the notice as a line of the transcript, across machines and back, but leaves out an open call that comes before it, so the restore has to give that call a result itself" # what came of it, written when it is concluded
 project: PRJ-0001
-status: active            # planned | active | paused | concluded | abandoned
-outcome: null             # null | positive | negative | inconclusive | infra
+status: concluded         # planned | active | paused | concluded | abandoned
+outcome: positive           # null | positive | negative | inconclusive | infra
 influenced_by: [EXP-20261224-g67txn]
 created: 2026-12-25
 author: agent:claude
+review: pending
 protocols: []
 materials: []
 tags: [fork]
@@ -53,4 +54,22 @@ Listed from each run's `asks:` and `found:`; metric runs also land in
 results.tsv. Notes on the runs as a whole go here.
 
 ## Conclusion
-Written when status becomes `concluded`; an agent's draft waits for a human to approve it.
+Draft (agent:claude, 2026-12-25), for the owner to approve.
+
+The notice can be a line of the transcript, but not by itself where a call is open.
+
+| | | |
+|---|---|---|
+| P1 | every fork resumes | yes, 7 of 7 ([[RUN-20261225-1cewm7]], [[RUN-20261225-1dm1st]], [[RUN-20261225-1g3b9w]]) |
+| P2 | the model names the machines in order, and where it is | yes, there, back, and where it was |
+| P3 | the uncommitted changes the notice names | yes |
+| P4 | a cut call is said to be interrupted | **no**, 2 of 2: claude leaves it out, and the model says that it ran nothing. Yes, 2 of 2, once the restore writes the call's result itself |
+| P5 | claude goes on from the notice | yes |
+| P6 | no path of the other machine but in the notices; the memory's directory is the target's | yes |
+
+P4 was one of the success criteria. The restore was changed for it: before the notice it gives each open call
+a result, in the words claude uses for one that it finds last. The outcome is called positive for the forks
+as they are written now, not as they were when the predictions were made.
+
+Not tried: another model than haiku; a real turn with two calls cut between their results; a session at a terminal;
+a fork through a deployed hub and two nodes, which the hub's tests do with a stand-in for claude.

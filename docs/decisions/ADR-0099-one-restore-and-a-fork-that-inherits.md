@@ -67,6 +67,8 @@ in place; and afterwards the file's last line is the one meant.
 
 **The model is told where it is.** A fork's first item is a notice of facts alone: from which machine,
 directory, branch and commit, with how many files changed there; now on which.
+Before it goes a result for each call the fork is cut off from, since claude leaves an open call out when a line
+follows it ([[EXP-20261225-1brvhb]]).
 
 **The memory** follows ADR-0096. The answer lists what was added and what was kept, and `memory: skip`
 leaves the target's alone.
@@ -88,6 +90,9 @@ leaves the target's alone.
 - A child now also shows its parent's subagents, which its copy left out.
 - A fork made while the hub is away is registered with its parent and point when the link returns, as its
   labels are.
+- A resume whose transcript is here under a directory that is gone becomes a fork, as one of diverged copies does: a
+  second transcript of the same id is not written.
+- Where a line that a session was given was written is kept with it, as the session that wrote it is gone.
 - At the migration a fork inherits its first lines as far as its parent holds them, in order, and keeps the
   rest. Sessions that share lines with no known link keep theirs.
 - Not carried, and said in the guide: subagents' own transcripts, background shells, file-history snapshots, the old
