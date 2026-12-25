@@ -144,6 +144,11 @@ class H(http.server.BaseHTTPRequestHandler):
             more = {"retry_after": "1", "anthropic_ratelimit_unified_5h_utilization": "1.0", "anthropic_ratelimit_unified_5h_reset": str(int(time.time()) + 900)} if r["fail"] == 429 else {}
             return self.give(r["fail"], {"type": "error", "error": {"type": kind, "message": f"stand-in says {r['fail']}", "code": kind}}, **more)
         out = max(1, len(r["say"]) // 4 + 10 * len(r["tools"]))
+        if path.endswith(":countTokens"):
+            return self.give(200, {"totalTokens": r["input"]})
+        if path.endswith(":generateContent"):  # Gemini CLI's own side questions, which want no stream
+            log.write(json.dumps(entry | {"answer": 200, "aside": True}) + "\n")
+            return self.give(200, {"candidates": [{"index": 0, "content": {"role": "model", "parts": [{"text": "{}"}]}, "finishReason": "STOP"}], "usageMetadata": {"promptTokenCount": 1, "candidatesTokenCount": 1, "totalTokenCount": 2}})
         self.send_response(200)
         for k, v in {"content-type": "text/event-stream", "request-id": f"req_{count[0]}", "x-request-id": f"req_{count[0]}", "connection": "close",
                      "anthropic-ratelimit-unified-5h-utilization": "0.25", "anthropic-ratelimit-unified-5h-reset": str(int(time.time()) + 900)}.items():
@@ -243,8 +248,9 @@ class H(http.server.BaseHTTPRequestHandler):
         for k, (name, given) in enumerate(r["tools"]):
             # Codex's apply_patch is a tool with free text and not with JSON.
             custom = "raw" in given
+            space, _, name = name.rpartition("::")  # Codex names an MCP server's tools within the server
             item = {"id": f"fc_{n}_{k}", "type": "custom_tool_call" if custom else "function_call", "status": "completed", "call_id": f"call_{n}_{k}", "name": name,
-                    **({"input": given["raw"]} if custom else {"arguments": json.dumps(given)})}
+                    **({"namespace": space} if space else {}), **({"input": given["raw"]} if custom else {"arguments": json.dumps(given)})}
             e("response.output_item.added", output_index=len(items), item=item | ({"input": ""} if custom else {"arguments": ""}))
             if not custom:
                 e("response.function_call_arguments.delta", item_id=item["id"], output_index=len(items), delta=item["arguments"])

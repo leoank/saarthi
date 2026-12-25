@@ -89,6 +89,7 @@ check("stdin closed at an open gate: it ends and the tool does not run", not os.
 # ---- the example of subagents
 example = f"{os.path.dirname(DOCS)}/examples/extensions/subagent"
 shutil.copytree(example, f"{AGENT}/extensions/subagent", copy_function=shutil.copyfile)
+os.system(f"chmod -R u+w {AGENT}/extensions")  # the store's directories are read-only
 os.makedirs(f"{AGENT}/agents", exist_ok=True)
 open(f"{AGENT}/agents/scout.md", "w").write("---\nname: scout\ndescription: looks\ntools: read, bash\n---\n\nYou look.\n")
 p = Pi("subagent")
