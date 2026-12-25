@@ -229,6 +229,10 @@ plan's.
   ADR-0107, proposed.
 
 ### The cut-over (plan section 13)
+The owner decided on 2026-12-25: soon, as 0.30.0, without phase D.
+- [ ] X0. What still changes the new record or node v2: the windows' readings over time, the first words of an agent's report, the session in the relay's request
+- [ ] X6. yajna on saarthi 0.30's crates, as the new hub refuses the node it embeds today
+- [ ] X7. A review of the whole difference to 0.29.4, and the runbook for the owner's fleet
 - [ ] X1. The live hub's database, on a copy, through every migration of B to D
 - [ ] X2. A rehearsal with one scratch node
 - [ ] X3. Verified by the owner, for phase A: a quote's bar on the phone, and a fork between rogue and ghost001 with the deployed build

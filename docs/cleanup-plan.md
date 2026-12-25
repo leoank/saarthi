@@ -1753,6 +1753,20 @@ is the cut-over. Around it:
   go in the release after. The owner allowed one cut-over and agreed to this second half of
   it on 2026-12-24 (0.2).
 
+**Decided by the owner on 2026-12-25: the cut-over comes soon, as 0.30.0 without phase D**, for what is on main by then: the record of
+facts, control v2 beside v1, the app, the hub's page and the TUI in the design, agents within a session, projects, and
+confinement if F7 has landed. D is a second and smaller step later, by migrations that go forward, as 0001 of the new record is
+edited in place for the last time before this release. The app and the CLI may stay on control v1, which the new hub serves. Until then:
+
+1. What still changes the new record or node v2, so that no release has to change it again soon: the readings of each
+   account's windows kept over time, the first words of an agent's report, and in the relay's request the session it is of
+   (for the quotas). 2. The app's eighth round and F7 on main. 3. A review of the whole difference to 0.29.4 by somebody who has not
+   seen it, for the move and a day of use. 4. The move on a fresh copy of the live record, and the rehearsal with one machine,
+   both below. 5. **yajna**: it embeds a saarthi node of 0.28.10, which a hub of 0.30 refuses. It needs a release on saarthi 0.30's
+   crates, ready to be switched on the same evening, or its sessions are missing until it has one. nitya's spike uses the
+   crates too and may wait. 6. The runbook for the owner's own fleet: which lines of rebelfleet change, in which order
+   the machines go, what to look at after each, and the way back. 7. The protos' baseline moved to 0.30.0 after its tag.
+
 Before the cut-over, on a copy:
 
 1. A copy of the live hub's database on ghost001, beside the running hub, taken through every
