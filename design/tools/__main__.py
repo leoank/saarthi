@@ -11,12 +11,13 @@ STEPS = {
     "contrast": "every word and icon against the pixels under it",
     "calm": "the chroma of the ground and of the page, on the three nights, or of the pictures named",
     "page": "contrast, calm and width of the web pages named, files or URLs, in each theme at 1440, 1024 and 412",
+    "web": "the shapes and fonts in design/web, for the hub's page, against what is drawn (--write to change them)",
     "views": "the four states in grey and as two kinds of colour-blind eyes see them",
     "tui": "the terminal's screens as files, and as kitty draws them",
     "paths": "every drawn shape's path, for the app, the web and icon files, in design/out/shapes.json",
     "pictures": "the pictures of docs/design",
     "gallery": "the page of round 7, with what the steps before it found",
-    "check": "derive, align, contrast and calm",
+    "check": "derive, web, align, contrast and calm",
     "all": "check, views, tui, paths and gallery",
 }
 
@@ -26,6 +27,10 @@ def step(name, args):
         import derive
 
         return derive.run(args.write)
+    if name == "web":
+        import web
+
+        return web.run(args.write)
     if name == "views":
         import theme
         import views
@@ -42,9 +47,9 @@ def main():
     )
     parser.add_argument("step", choices=STEPS, metavar="step")
     parser.add_argument("pictures", nargs="*", help="for calm: pictures to measure; for page: pages")
-    parser.add_argument("--write", action="store_true", help="for derive: write the colours into design/tokens.json")
+    parser.add_argument("--write", action="store_true", help="for derive: write the colours into design/tokens.json; for web: the files into design/web")
     args = parser.parse_args()
-    check = ("derive", "align", "contrast", "calm")
+    check = ("derive", "web", "align", "contrast", "calm")
     steps = {"check": check, "all": (*check, "views", "tui", "paths", "gallery")}.get(args.step, (args.step,))
     failed = [name for name in steps if step(name, args)]
     if failed:

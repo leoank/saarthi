@@ -1,93 +1,14 @@
-/* What stands round the page: the frame of leaves, the head, the chapters, search and the foot. On a wide window the hub's
- * frame with four sides; on a narrow one the phone's two lines with corners that end. */
+/* What stands round the page: the head, the chapters, search and the foot. The frame of leaves, the mark and the menu of
+ * themes are the hub's too: design/web/page.css, which drawn.py puts into variables.css. */
 
 :root {
-  --line: max(16px, 50% - 704px); /* where the frame's left side runs; 1440 px at most from side to side */
   --edge: 44px;
   --side: 276px;
-  --leaf-colours: var(--theme-leaf-1) 0 14.286%, var(--theme-leaf-2) 0 28.571%, var(--theme-leaf-3) 0 42.857%,
-    var(--theme-leaf-4) 0 57.143%, var(--theme-leaf-5) 0 71.429%, var(--theme-leaf-6) 0 85.714%, var(--theme-leaf-7) 0;
 }
 #mdbook-body-container {
   max-width: 1440px;
   margin: 0 auto;
   padding: 0 var(--edge);
-}
-
-/* ---- the frame. `round` keeps a border a whole number of leaves, seven colours at a time. */
-
-.frame {
-  position: fixed;
-  inset: 16px var(--line);
-  z-index: 20;
-  pointer-events: none;
-}
-.frame::after {
-  /* the page goes under the frame's foot */
-  content: "";
-  position: absolute;
-  inset: auto 0 -16px;
-  height: 28px;
-  z-index: -1;
-  background: var(--theme-ground);
-}
-.frame i {
-  position: absolute;
-}
-.frame :is(i.top, i.foot) {
-  left: 8px;
-  right: 8px;
-  height: 12px;
-  background: linear-gradient(90deg, var(--leaf-colours)) 0 0 / 72px 12px round;
-  mask: var(--leaves) 0 0 / 72px 12px round;
-}
-.frame :is(i.left, i.right) {
-  top: 8px;
-  bottom: 8px;
-  width: 12px;
-  background: linear-gradient(var(--leaf-colours)) 0 0 / 12px 72px round;
-  mask: var(--leaves-down) 0 0 / 12px 72px round;
-}
-.frame .top {
-  top: -6px;
-}
-.frame .foot {
-  bottom: -6px;
-}
-.frame .left {
-  left: -6px;
-}
-.frame .right {
-  right: -6px;
-}
-.frame :is(i.left, i.right) {
-  top: 8px;
-}
-.frame :is(i.top, i.foot) {
-  left: 8px;
-}
-.frame b {
-  position: absolute;
-  width: 12px;
-  height: 12px;
-  border: 1px solid var(--theme-rule-strong);
-  background: var(--theme-ground);
-}
-.frame b::after {
-  content: "";
-  position: absolute;
-  inset: 1.8px;
-  background: var(--theme-corner);
-  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
-}
-#lit {
-  position: absolute;
-  overflow: visible;
-  /* no leaf shows beside it */
-  background: linear-gradient(var(--theme-ground), var(--theme-ground)) center / 14px 14px no-repeat;
-}
-#lit[hidden] {
-  display: none;
 }
 
 /* ---- the head */
@@ -106,26 +27,6 @@
   background: linear-gradient(var(--theme-rule), var(--theme-rule)) var(--edge) 100% / calc(100% - 2 * var(--edge)) 1px no-repeat
     var(--theme-ground);
   color: var(--theme-text-soft);
-}
-.menu-title {
-  display: flex;
-  align-items: center;
-  height: 48px;
-  text-decoration: none;
-}
-.menu-title .wheel {
-  width: 40px;
-  height: 40px;
-  margin-right: 12px;
-  background: var(--theme-text);
-  mask: var(--wheel) center / 100% 100% no-repeat;
-}
-.menu-title .saarthi {
-  width: 56px;
-  height: 26px;
-  margin: -4px 13px 0 0;
-  background: var(--theme-text);
-  mask: var(--saarthi) center / 100% 100% no-repeat;
 }
 .tools {
   position: relative;
@@ -154,89 +55,6 @@
 }
 html:not(.js) .tools > button {
   display: none;
-}
-
-/* ---- the choice of theme */
-
-#mdbook-theme-list {
-  display: none;
-  position: absolute;
-  top: 48px;
-  right: 0;
-  z-index: 30;
-  width: 272px;
-  margin: 0;
-  padding: 8px 0;
-  border: 1px solid var(--theme-rule-strong);
-  background: var(--theme-ground);
-  list-style: none;
-}
-#mdbook-theme-list button {
-  position: relative;
-  display: flex;
-  align-items: baseline;
-  width: 100%;
-  border: 0;
-  padding: 12px 16px 12px 44px;
-  background: none;
-  color: var(--theme-text-soft);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-#mdbook-theme-list button:is(:hover, :focus-visible) {
-  outline: 0;
-  background: var(--theme-surface);
-}
-#mdbook-theme-list button::before {
-  content: var(--word, "");
-  content: var(--word, "") / "";
-  width: 60px;
-  font: 600 1.0775rem/1.5rem var(--hindi);
-}
-#mdbook-theme-dusk {
-  --word: "साँझ";
-}
-#mdbook-theme-soot {
-  --word: "काजल";
-}
-#mdbook-theme-lac {
-  --word: "लाख";
-}
-#mdbook-theme-day {
-  --word: "दिन";
-}
-.latin #mdbook-theme-list button::before {
-  content: none;
-}
-#mdbook-theme-list #hindi {
-  justify-content: space-between;
-  margin-top: 8px;
-  border-top: 1px solid var(--theme-rule);
-}
-#hindi::after {
-  content: "on";
-  color: var(--theme-text);
-}
-#hindi[aria-checked="false"]::after {
-  content: "off";
-}
-#mdbook-theme-list #hindi::before {
-  content: none;
-}
-#mdbook-theme-list .theme-selected {
-  color: var(--theme-text);
-  font-weight: 600;
-}
-#mdbook-theme-list .theme-selected::after {
-  content: "";
-  position: absolute;
-  left: 16px;
-  top: 16px;
-  width: 16px;
-  height: 16px;
-  background: var(--theme-place);
-  mask: var(--sign-needs) center / 16px 16px no-repeat;
 }
 
 /* ---- the chapters */
@@ -520,42 +338,6 @@ footer a:hover {
   :root {
     --edge: 20px;
   }
-  .frame {
-    inset: 12px 8px;
-  }
-  .frame :is(i.left, i.right) {
-    display: none;
-  }
-  .frame::before,
-  .frame::after {
-    content: "";
-    position: absolute;
-    inset: -12px -8px auto;
-    height: 20px;
-    z-index: -1;
-    background: linear-gradient(var(--theme-shade) 12px, var(--theme-ground) 0);
-  }
-  .frame::after {
-    inset: auto -8px -12px;
-    background: linear-gradient(0deg, var(--theme-shade) 12px, var(--theme-ground) 0);
-  }
-  #lit {
-    background-image: linear-gradient(var(--theme-shade) 50%, var(--theme-ground) 0);
-  }
-  .frame b::before {
-    content: "";
-    position: absolute;
-    left: -1px;
-    top: 12px;
-    width: 12px;
-    height: 22px;
-    background: linear-gradient(var(--theme-leaf-1) 11px, var(--theme-leaf-2) 0);
-    mask: var(--turn) 0 0 / 12px 22px no-repeat;
-  }
-  .frame b.foot::before {
-    top: -24px;
-    transform: scaleY(-1);
-  }
   #mdbook-menu-bar {
     position: relative;
     top: 0 !important;
@@ -567,12 +349,6 @@ footer a:hover {
   }
   #mdbook-menu-bar.sticky {
     position: sticky; /* it comes back when the reader scrolls up: book.js */
-  }
-  .menu-title span:last-child {
-    display: none;
-  }
-  .menu-title .saarthi {
-    margin-right: 0;
   }
   .tools {
     flex-wrap: wrap;

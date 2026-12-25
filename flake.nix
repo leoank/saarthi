@@ -202,6 +202,7 @@
               ./crates
               ./design/tokens.json
               ./design/tokens.css
+              ./design/web
               ./android/app/src/main/assets/demo.json
               ./android/app/src/main/res/values/tokens.xml
               ./android/ui/src/main/java/me/leoank/saarthi/Tokens.kt
@@ -277,7 +278,7 @@
               PYTHONDONTWRITEBYTECODE = 1;
               src = lib.fileset.toSource {
                 root = ./.;
-                fileset = lib.fileset.unions [ ./docs ./notes ./design/tokens.css ./design/tokens.json ./design/tools ];
+                fileset = lib.fileset.unions [ ./docs ./notes ./design/tokens.css ./design/tokens.json ./design/tools ./design/web ];
               };
             } "python3 $src/docs/guide/build.py $src $out";
           };
