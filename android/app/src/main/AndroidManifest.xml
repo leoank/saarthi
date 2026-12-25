@@ -23,6 +23,7 @@
 
     <!-- What it keeps opens a hub, or is a copy of what the hub holds: none of it leaves the phone. -->
     <application
+        android:name=".SaarthiApp"
         android:allowBackup="false"
         android:fullBackupContent="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
