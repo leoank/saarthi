@@ -1,6 +1,6 @@
 # ADR-0039: Sessions run under named `claude setup-token` tokens the hub holds, not leased slots
 
-Status: accepted; amended by ADR-0051, ADR-0079, ADR-0082 and ADR-0103
+Status: accepted; amended by ADR-0051, ADR-0079, ADR-0082, ADR-0103 and ADR-0108
 Date: 2026-11-10
 Supersedes: ADR-0018
 

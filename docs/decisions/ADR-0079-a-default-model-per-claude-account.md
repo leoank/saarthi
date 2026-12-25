@@ -1,6 +1,6 @@
 # ADR-0079: A default model per Claude account
 
-Status: accepted
+Status: accepted; amended by ADR-0108
 Date: 2026-11-24
 Amends: ADR-0039, ADR-0046
 

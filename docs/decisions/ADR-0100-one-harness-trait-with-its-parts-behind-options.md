@@ -1,6 +1,6 @@
 # ADR-0100: One harness trait, its parts behind options, and one control for each way a session came to be
 
-Status: proposed
+Status: proposed; amended by ADR-0108
 Date: 2026-12-24
 Supersedes: ADR-0010
 Amends: ADR-0099

@@ -1,6 +1,6 @@
 # ADR-0092: Each answer is charged to the account the hub's relay saw serve it
 
-Status: accepted (ank, 2026-12-24)
+Status: accepted (ank, 2026-12-24); amended by ADR-0108
 Date: 2026-12-16
 
 ## Context
