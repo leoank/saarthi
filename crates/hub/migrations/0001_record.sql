@@ -94,6 +94,17 @@ CREATE TABLE records (
 );
 CREATE UNIQUE INDEX records_by_name ON records (id >> 32, kind, name);
 
+-- What a node sent that could not be stored, whole, so that it stops nothing that comes after it and can
+-- be looked at: `saarthi-hub set-aside` lists it.
+CREATE TABLE set_aside (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  node_id    TEXT NOT NULL,
+  session_id TEXT NOT NULL,
+  time_ms    INTEGER NOT NULL,               -- when it was set aside
+  why        TEXT NOT NULL,
+  body       BLOB NOT NULL                   -- a saarthi.node.v2.Arrival
+);
+
 -- A session's turns, by seq: what waiting for one reads.
 CREATE TABLE turns (
   session    INTEGER NOT NULL,               -- a session's n

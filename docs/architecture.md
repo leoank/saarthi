@@ -253,7 +253,10 @@ took and in which mode, which go on the call's item.
   from which lines are left out first as they can be read again.
 - **Nothing stops a node's record.** A message holds up to 64 MB (`MESSAGE_MOST`), as a picture or a
   document is in its line whole. What is larger the node leaves out: a notice in the conversation says so,
-  and the line stays in the transcript on its machine.
+  and the line stays in the transcript on its machine. What the hub cannot store it sets aside whole
+  (`set_aside`, listed by `saarthi-hub set-aside`), says so once in its log and in the conversation, and
+  goes on; a report beside the events it logs and passes over. Only the hub's own trouble, a full disk or
+  a busy database, breaks the link, and the node sends it again.
 - **Everything but events goes ahead of them** on the link: a command's answer, a session's
   state, a request.
 - **Commands run beside the link** (`commands.rs`), those of one session one at a time and in
@@ -442,6 +445,7 @@ One SQLite file in WAL mode. The tables are those of `crates/hub/migrations/`; t
 | `given` | Where the lines were written that a fork was given when its parent went |
 | `records` | The harness's own lines and hooks those facts were read from, for a restore and for reading again |
 | `turns` | Where each turn began and ended, by seq |
+| `set_aside` | Events that could not be stored, whole, and why |
 | `requests` | Permission requests and questions, how each ended, and who decided it |
 | `sent_prompts` | Prompts on their way to a session that takes them as another session's message |
 | `health` | Node health, a row per sample and metric |

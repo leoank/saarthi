@@ -28,7 +28,7 @@ use crate::claude_tokens::ClaudeTokens;
 use crate::db::Db;
 use crate::live::{Live, Serving, ToNode};
 use crate::notify::Notifier;
-use crate::record::{Arrival, Stored};
+use crate::record::{Arrival, Stored, own_trouble};
 use crate::tokens::Tokens;
 
 /// The hub's state, shared by the node and the control service.
@@ -311,8 +311,12 @@ async fn serve_node(
     db.set_node_tailnet(&node_id, &tailnet, &peer).await?;
     let mut names = Vec::new();
     for s in &mut register.sessions {
-        names.extend(rename(db, &node_id, s).await?);
-        db.store_session(&node_id, s).await?;
+        let taken = async {
+            let name = rename(db, &node_id, s).await?;
+            db.store_session(&node_id, s).await?;
+            anyhow::Ok(name)
+        };
+        names.extend(passed_over(taken.await, "a session's state", &s.id)?.flatten());
     }
     let mut renamed: Renamed = names.iter().map(|(old, name)| (old.clone(), name.id.clone())).collect();
     register.pending.iter_mut().for_each(|p| renamed.apply(&mut p.session_id));
@@ -396,7 +400,6 @@ async fn serve_link(
     tx: &ToNode,
     renamed: &mut Renamed,
 ) -> Result<()> {
-    let db = &hub.db;
     let mut next = None;
     loop {
         let msg = match next.take() {
@@ -410,47 +413,60 @@ async fn serve_link(
                 next = more_events(inbound, &mut events);
                 store(hub, node_id, name, events, renamed, tx).await?;
             }
-            Some(Body::Session(mut s)) => {
-                if let Some((old, name)) = rename(db, node_id, &mut s).await? {
-                    renamed.0.insert(old, name.id.clone());
-                    send(tx, hub_message::Body::SessionName(name)).await?;
-                }
-                // A session deleted from a client stays deleted (ADR-0065).
-                if db.is_deleted(node_id, &s.id) {
-                    continue;
-                }
-                if db.store_session(node_id, &s).await? {
-                    hub.notifier.ended(name, node_id, &s);
-                }
-                // As stored: the node's copy lacks what the hub keeps of it, such as its title.
-                let s = db.session(node_id, &s.id).await?.unwrap_or(s);
-                publish_session(hub, node_id, s).await?;
-            }
-            Some(Body::Health(h)) => {
-                db.store_health(node_id, &h).await?;
-                hub.notifier.health(name, node_id, &h).await;
-            }
-            Some(Body::Pending(mut p)) => {
-                renamed.apply(&mut p.session_id);
-                if db.is_deleted(node_id, &p.session_id) {
-                    continue;
-                }
-                asked(hub, node_id, name, p).await?;
-            }
-            Some(Body::PendingClosed(c)) => {
-                if let Some(p) = db.open_pending(node_id, &c.pending_id).await? {
-                    closed(hub, node_id, name, &p.session_id, &c.pending_id, c.reason()).await?;
-                }
-                publish(
-                    hub,
-                    update::Body::PendingClosed(PendingClosedOnNode { node_id: node_id.to_string(), closed: Some(c) }),
-                );
-            }
             Some(Body::CommandResult(r)) => hub.live.finish(r).await,
             Some(Body::Register(_)) => bail!("registered twice on one stream"),
+            Some(other) => {
+                passed_over(report(hub, node_id, name, other, renamed, tx).await, "what a node reported", name)?;
+            }
             None => tracing::debug!(node = %name, "empty message"),
         }
     }
+}
+
+/// Takes what a node reports beside its events: a session's state, its health, a request.
+async fn report(hub: &Hub, node_id: &str, name: &str, what: Body, renamed: &mut Renamed, tx: &ToNode) -> Result<()> {
+    let db = &hub.db;
+    match what {
+        Body::Session(mut s) => {
+            if let Some((old, name)) = rename(db, node_id, &mut s).await? {
+                renamed.0.insert(old, name.id.clone());
+                send(tx, hub_message::Body::SessionName(name)).await?;
+            }
+            // A session deleted from a client stays deleted (ADR-0065).
+            if db.is_deleted(node_id, &s.id) {
+                return Ok(());
+            }
+            if db.store_session(node_id, &s).await? {
+                hub.notifier.ended(name, node_id, &s);
+            }
+            // As stored: the node's copy lacks what the hub keeps of it, such as its title.
+            let s = db.session(node_id, &s.id).await?.unwrap_or(s);
+            publish_session(hub, node_id, s).await?;
+        }
+        Body::Health(h) => {
+            db.store_health(node_id, &h).await?;
+            hub.notifier.health(name, node_id, &h).await;
+        }
+        Body::Pending(mut p) => {
+            renamed.apply(&mut p.session_id);
+            if db.is_deleted(node_id, &p.session_id) {
+                return Ok(());
+            }
+            asked(hub, node_id, name, p).await?;
+        }
+        Body::PendingClosed(c) => {
+            if let Some(p) = db.open_pending(node_id, &c.pending_id).await? {
+                closed(hub, node_id, name, &p.session_id, &c.pending_id, c.reason()).await?;
+            }
+            publish(
+                hub,
+                update::Body::PendingClosed(PendingClosedOnNode { node_id: node_id.to_string(), closed: Some(c) }),
+            );
+        }
+        // Taken where they come.
+        Body::Event(_) | Body::Register(_) | Body::CommandResult(_) => {}
+    }
+    Ok(())
 }
 
 /// The most events and bytes one transaction takes.
@@ -487,18 +503,33 @@ async fn store(
     renamed: &Renamed,
     tx: &ToNode,
 ) -> Result<()> {
-    let seq = events.last().map_or(0, |e| e.seq);
+    let last = events.last().map_or(0, |e| e.seq);
     let arrival = |a: node::Arrival| {
         let mut event = a.event.unwrap_or_default();
         renamed.apply(&mut event.session);
         Arrival { link_seq: a.seq, event, record: a.record }
     };
-    let stored = hub.db.ingest(node_id, events.into_iter().map(arrival).collect()).await?;
+    let (stored, seq) = hub.db.take_in(node_id, events.into_iter().map(arrival).collect()).await?;
     send(tx, hub_message::Body::Ack(Ack { seq })).await?;
     for s in stored {
         tell(hub, name, s).await?;
     }
+    if seq < last {
+        bail!("the hub could not store all of it");
+    }
     Ok(())
+}
+
+/// What could not be done with one message of a node's, unless it is the hub's own trouble: said, and
+/// passed over, as the node would send the same again.
+fn passed_over<T>(done: Result<T>, what: &str, of: &str) -> Result<Option<T>> {
+    match done {
+        Err(e) if !own_trouble(&e) => {
+            tracing::error!(%of, error = %format!("{e:#}"), "{what} could not be taken and is passed over");
+            Ok(None)
+        }
+        done => done.map(Some),
+    }
 }
 
 /// Tells of an event just stored: a turn's end to the phone, what a list shows to the watchers, an

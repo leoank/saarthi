@@ -11,6 +11,8 @@ use common::{HubProc, say_line, start_node};
 use saarthi_hub::db::Db;
 use saarthi_node::outbox::{Outbox, now_ms};
 use saarthi_proto::event::v2::{Record, RecordKind, fact::Body};
+use sqlx::Connection;
+use sqlx::sqlite::{SqliteConnectOptions, SqliteConnection};
 
 const HOLD: Duration = Duration::from_secs(5);
 
@@ -152,5 +154,58 @@ async fn a_large_line_is_stored_and_one_too_large_is_passed_over() {
         })
         .collect();
     assert!(said.iter().any(|t| t.contains("70 MB")), "{said:?}");
+    hub.stop();
+}
+
+/// What the database will not take is set aside, said in its session, and passed over: an event, and a
+/// session's state too, as the node registers with it and as it reports it.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_event_that_cannot_be_stored_is_set_aside_and_stops_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("hub.db");
+    let (hub, addr) = HubProc::start(&db_path, "127.0.0.1:0");
+    let db = Db::open(&db_path).await.unwrap();
+    let mut c = SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&db_path)).await.unwrap();
+    for (table, column) in [("records", "name"), ("sessions", "cwd")] {
+        let refuse = format!(
+            "CREATE TRIGGER no_{table} BEFORE INSERT ON {table} WHEN new.{column} = 'bad'
+             BEGIN SELECT RAISE(ABORT, 'refused for a test'); END"
+        );
+        sqlx::raw_sql(sqlx::AssertSqlSafe(refuse)).execute(&mut c).await.unwrap();
+    }
+    let node = start_node(&addr, "t-node", dir.path(), HOLD).await;
+    let hook =
+        |id: &str, cwd: &str| serde_json::json!({"hook_event_name": "UserPromptSubmit", "session_id": id, "cwd": cwd});
+    node.sessions.apply_hook(&hook("s2", "bad")).await;
+    for id in ["one", "bad", "two", "three"] {
+        say_line(&node.outbox, "s1", format!(r#"{{"type":"user","uuid":"{id}"}}"#)).await;
+    }
+    let lines = async |wanted: &[&str]| {
+        for _ in 0..200 {
+            let events = db.session_events("s1", 0, 99).await.unwrap();
+            let lines: Vec<String> =
+                events.iter().map(|(e, _)| e.from_record.clone()).filter(|r| !r.is_empty()).collect();
+            if lines == wanted {
+                return events;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        panic!("never {wanted:?}");
+    };
+    lines(&["one", "two", "three"]).await;
+    let aside = db.set_aside().await.unwrap();
+    assert_eq!(aside.iter().map(|a| (a.node.as_str(), a.session.as_str())).collect::<Vec<_>>(), [("test-node", "s1")]);
+    assert!(aside[0].why.contains("refused for a test"), "{}", aside[0].why);
+
+    // A node that registers with such a session is linked all the same.
+    node.task.abort();
+    let again = start_node(&addr, "t-node", dir.path(), HOLD).await;
+    again.sessions.apply_hook(&hook("s2", "bad")).await;
+    say_line(&again.outbox, "s1", r#"{"type":"user","uuid":"four"}"#.into()).await;
+    let events = lines(&["one", "two", "three", "four"]).await;
+    let told = |e: &(saarthi_proto::event::v2::Event, Option<Record>)| {
+        e.0.facts.iter().any(|f| matches!(&f.body, Some(Body::Item(i)) if i.text.contains("could not be stored")))
+    };
+    assert_eq!(events.iter().filter(|e| told(e)).count(), 1, "{events:?}");
     hub.stop();
 }

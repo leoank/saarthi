@@ -39,6 +39,11 @@ enum Task {
         /// failed is simply run again.
         new: PathBuf,
     },
+    /// Lists what nodes sent that the hub could not store, and why.
+    SetAside {
+        /// The hub's database.
+        db: PathBuf,
+    },
     /// Reads the lines and hooks the hub keeps again, after an upgrade that reads them better, with the
     /// hub stopped.
     Reindex {
@@ -151,10 +156,14 @@ async fn main() -> Result<()> {
             print!("{report}");
             return Ok(());
         }
-        Some(Task::Reindex { db, session }) => {
-            if !db.is_file() {
-                anyhow::bail!("there is no database at {}", db.display());
+        Some(Task::SetAside { db }) => {
+            for a in Db::open(&there(db)?).await?.set_aside().await? {
+                println!("{}  {}  {}  {} bytes  {}", a.time_ms, a.node, a.session, a.bytes, a.why);
             }
+            return Ok(());
+        }
+        Some(Task::Reindex { db, session }) => {
+            let db = there(db)?;
             let (sessions, events) = saarthi_hub::reindex::run(&Db::open(&db).await?, session.as_deref()).await?;
             println!("{sessions} sessions read again, {events} events say something else now");
             return Ok(());
@@ -283,6 +292,13 @@ async fn main() -> Result<()> {
 
 /// How long what still runs has before the hub stops without closing its database.
 const CLOSING: std::time::Duration = std::time::Duration::from_secs(5);
+
+fn there(db: PathBuf) -> Result<PathBuf> {
+    if !db.is_file() {
+        anyhow::bail!("there is no database at {}", db.display());
+    }
+    Ok(db)
+}
 
 /// Joins one tailnet and serves on it; failures are logged and leave the rest running.
 async fn serve_tailnet(opts: saarthi_tailnet::Options, port: u16, hub: Hub) {

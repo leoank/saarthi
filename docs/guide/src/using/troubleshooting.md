@@ -74,6 +74,13 @@ It exists only for sessions started with `saarthi run` or from a client. When `s
 Check that the daemon is running and that both use the same `--wrapper-socket`, if you
 set one.
 
+## "Something of this session could not be stored"
+
+The hub met an event it could not put in its database. It kept it, whole, and went on; the rest of the
+conversation is there. `saarthi-hub set-aside hub.db`, on the hub's machine, lists all of these with why:
+it is a fault of saarthi's to report. *A line of the transcript is 70 MB, too large for the hub* is
+another matter: that line is only in the transcript on the session's machine.
+
 ## No notifications
 
 - The ntfy app must be installed on the phone, and saarthi allowed to post notifications

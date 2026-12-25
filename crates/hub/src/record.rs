@@ -10,6 +10,7 @@ use saarthi_proto::event::v2::{
     Before, Ended, Event, Fact, Item, Reason, Record, RecordKind, Request, RequestClosed, Role, Spent, State, Turn,
     Usage, Windows, fact::Body,
 };
+use saarthi_proto::node::v2::Arrival as NodeArrival;
 use saarthi_proto::prost::Message;
 use sqlx::sqlite::SqliteRow;
 use sqlx::{Row, SqliteConnection};
@@ -35,6 +36,32 @@ pub struct Arrival {
     pub link_seq: u64,
     pub event: Event,
     pub record: Option<Record>,
+}
+
+/// An event that could not be stored.
+#[derive(Debug, sqlx::FromRow)]
+pub struct SetAside {
+    pub node: String,
+    pub session: String,
+    pub time_ms: i64,
+    pub why: String,
+    pub bytes: i64,
+}
+
+/// Whether an error is the hub's own trouble, which will pass or a person has to end, and not that of what
+/// was to be stored: a database that is busy, full, not to be read or written, or closed.
+pub(crate) fn own_trouble(e: &anyhow::Error) -> bool {
+    match e.downcast_ref::<sqlx::Error>() {
+        // SQLite's own numbers: BUSY, LOCKED, NOMEM, READONLY, IOERR, FULL, CANTOPEN.
+        Some(sqlx::Error::Database(d)) => {
+            let code = d.code().and_then(|c| c.parse::<u32>().ok()).unwrap_or(0);
+            matches!(code & 0xff, 5 | 6 | 7 | 8 | 10 | 13 | 14)
+        }
+        Some(sqlx::Error::Io(_) | sqlx::Error::PoolTimedOut | sqlx::Error::PoolClosed | sqlx::Error::WorkerCrashed) => {
+            true
+        }
+        _ => false,
+    }
 }
 
 /// An event the hub did not have, as it stored it.
@@ -151,6 +178,88 @@ impl Db {
             .await?;
         tx.commit().await?;
         Ok(out)
+    }
+
+    /// Takes what a node sent, and gives back what is new and the link's number up to which all of it is the
+    /// hub's now. An event that cannot be stored is set aside: it would be sent again on every link, and
+    /// nothing after it would ever come. Only the hub's own trouble, such as a full disk, is waited out.
+    pub(crate) async fn take_in(&self, node_id: &str, arrivals: Vec<Arrival>) -> Result<(Vec<Stored>, u64)> {
+        let mut upto = arrivals.last().map_or(0, |a| a.link_seq);
+        let first = match self.try_ingest(node_id, arrivals.clone()).await {
+            Ok(stored) => return Ok((stored, upto)),
+            Err(e) => e,
+        };
+        if own_trouble(&first) {
+            return Err(first);
+        }
+        // One of them it is.
+        let mut out = Vec::new();
+        for a in arrivals {
+            let done = match self.try_ingest(node_id, vec![a.clone()]).await {
+                Err(e) if !own_trouble(&e) => self.set_one_aside(node_id, &a, &e).await,
+                done => done,
+            };
+            match done {
+                Ok(stored) => out.extend(stored),
+                Err(e) if out.is_empty() => return Err(e),
+                // What is stored is told of; the rest is sent again.
+                Err(e) => {
+                    tracing::warn!(error = %format!("{e:#}"), "events of a node wait to be stored");
+                    return Ok((out, upto));
+                }
+            }
+            upto = a.link_seq;
+        }
+        Ok((out, upto))
+    }
+
+    /// [`Self::ingest`], a fault of the hub's own code taken for an error too.
+    async fn try_ingest(&self, node_id: &str, arrivals: Vec<Arrival>) -> Result<Vec<Stored>> {
+        let (db, node_id) = (self.clone(), node_id.to_string());
+        tokio::spawn(async move { db.ingest(&node_id, arrivals).await }).await?
+    }
+
+    /// Keeps an event that cannot be stored where a person can find it, and says so in its session.
+    async fn set_one_aside(&self, node_id: &str, a: &Arrival, why: &anyhow::Error) -> Result<Vec<Stored>> {
+        let (session, why) = (&a.event.session, format!("{why:#}"));
+        let whole = NodeArrival { seq: a.link_seq, event: Some(a.event.clone()), record: a.record.clone() };
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        sqlx::query("INSERT INTO set_aside (node_id, session_id, time_ms, why, body) VALUES (?1, ?2, ?3, ?4, ?5)")
+            .bind(node_id)
+            .bind(session)
+            .bind(crate::node_service::now_ms())
+            .bind(&why)
+            .bind(whole.encode_to_vec())
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("UPDATE nodes SET last_seq = max(last_seq, ?2) WHERE id = ?1")
+            .bind(node_id)
+            .bind(a.link_seq as i64)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        tracing::error!(%session, error = %why, "an event could not be stored and is set aside: `saarthi-hub set-aside <database>` lists it");
+        let notice = Item {
+            id: format!("set-aside-{}", a.link_seq),
+            role: Role::Notice.into(),
+            text: format!("Something of this session could not be stored, and the hub set it aside: {why}"),
+            ..Default::default()
+        };
+        // It may be the session that nothing can be stored of.
+        Ok(self
+            .said(node_id, session, a.event.time_ms, vec![Fact { body: Some(Body::Item(notice)) }])
+            .await
+            .unwrap_or_default())
+    }
+
+    /// What could not be stored, oldest first.
+    pub async fn set_aside(&self) -> Result<Vec<SetAside>> {
+        Ok(sqlx::query_as(
+            "SELECT n.name AS node, a.session_id AS session, a.time_ms, a.why, length(a.body) AS bytes
+             FROM set_aside a JOIN nodes n ON n.id = a.node_id ORDER BY a.id",
+        )
+        .fetch_all(&self.pool)
+        .await?)
     }
 
     /// The number of the session called `id`, and whom it reads from.
