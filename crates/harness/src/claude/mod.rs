@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::json;
 
-use crate::{AskTool, Caps, Driver, Harness, Invocation, Launch, Needs, Observer, Origin, Records, Terminal};
+use crate::{AskTool, Caps, Driver, Harness, Invocation, Launch, Needs, Observer, Origin, Records, Server, Terminal};
 
 mod agents;
 mod defaults;
@@ -112,7 +112,7 @@ impl Harness for Claude {
             ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", how, l.id]
                 .map(String::from)
                 .into();
-        let mut env = Vec::new();
+        let (mut env, mut servers, mut allowed) = (Vec::new(), serde_json::Map::new(), Vec::new());
         let mut add = |more: &[&str]| args.extend(more.iter().map(|a| a.to_string()));
         if let Some(settings) = l.settings {
             add(&["--settings", settings]);
@@ -134,23 +134,52 @@ impl Harness for Claude {
         if let Some(ask) = &l.ask {
             let server =
                 json!({"type": "http", "url": ask.url, "headers": {"Authorization": format!("Bearer {}", ask.bearer)}});
-            let config = json!({"mcpServers": {ask.server: server}}).to_string();
-            let tool = mcp_name(ask);
-            add(&["--mcp-config", &config, "--allowedTools", &tool]);
+            servers.insert(ask.server.into(), server);
+            allowed.push(mcp_name(ask));
             let ms = ask.hold.as_millis().to_string();
             env.push(("MCP_TOOL_TIMEOUT".into(), ms.clone()));
             env.push(("CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT".into(), ms));
+        }
+        for (name, server) in l.servers {
+            let server = match server {
+                Server::Program { command, args, env } => {
+                    json!({"type": "stdio", "command": command, "args": args, "env": env})
+                }
+                Server::Http { url, headers } => json!({"type": "http", "url": url, "headers": headers}),
+            };
+            servers.insert(name.clone(), server);
+        }
+        let mut private = None;
+        if !servers.is_empty() {
+            let config = json!({"mcpServers": servers}).to_string();
+            args.push("--mcp-config".into());
+            match l.private.filter(|_| !l.servers.is_empty()) {
+                Some(file) => {
+                    args.push(file.to_string_lossy().into_owned());
+                    private = Some(config);
+                }
+                None => args.push(config),
+            }
+        }
+        allowed.extend_from_slice(l.allowed);
+        // Each takes all that follows up to the next flag.
+        for (flag, tools) in [("--allowedTools", &allowed[..]), ("--disallowedTools", l.disallowed)] {
+            if !tools.is_empty() {
+                args.push(flag.into());
+                args.extend_from_slice(tools);
+            }
         }
         let added = self.added(l);
         if !added.is_empty() {
             args.extend(["--append-system-prompt".to_string(), added]);
         }
-        Invocation { args, env }
+        Invocation { args, env, private }
     }
 
     /// Claude Code takes one such prompt.
     fn added(&self, l: &Launch) -> String {
-        l.ask.as_ref().map(|ask| ask_prompt(&mcp_name(ask))).unwrap_or_default()
+        let ask = l.ask.as_ref().map(|ask| ask_prompt(&mcp_name(ask)));
+        ask.into_iter().chain(Some(l.prompt.to_string()).filter(|p| !p.is_empty())).collect::<Vec<_>>().join("\n\n")
     }
 
     fn stop_task_prompt(&self, task: &str) -> Option<String> {
@@ -183,6 +212,14 @@ impl Harness for Claude {
 
     fn config_env(&self, config: &Path) -> (String, String) {
         ("CLAUDE_CONFIG_DIR".into(), config.to_string_lossy().into_owned())
+    }
+
+    fn starts_in(&self) -> &'static [&'static str] {
+        &LAUNCH_MODES
+    }
+
+    fn owns(&self, variable: &str) -> bool {
+        self.marks_child(variable) || variable.starts_with("ANTHROPIC") || variable.starts_with("MCP_")
     }
 
     fn marks_child(&self, variable: &str) -> bool {
@@ -287,6 +324,33 @@ mod tests {
         assert!(args.contains("Bearer b") && args.contains("call the mcp__saarthi__ask tool instead"), "{args}");
         assert!(all.env.contains(&("MCP_TOOL_TIMEOUT".into(), "1000".into())), "{:?}", all.env);
         assert!(all.env.contains(&("CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION".into(), "1".into())));
+        // What it is held to and lent. A secret is in no argument, the node's own neither once there is a file.
+        let one = |k: &str, v: &str| [(k.to_string(), v.to_string())].into();
+        let program = Server::Program { command: "notes".into(), args: vec!["-q".into()], env: one("KEY", "s3cret") };
+        let servers = [
+            ("notes".to_string(), program),
+            ("web".to_string(), Server::Http { url: "http://w".into(), headers: one("Authorization", "s3cret") }),
+        ];
+        let held = Claude.invocation(&Launch {
+            id: "s1",
+            ask: Some(ask),
+            prompt: "Teach.",
+            allowed: &["Bash(git log:*)".to_string()],
+            disallowed: &["Write".to_string(), "Bash(rm:*)".to_string()],
+            servers: &servers,
+            private: Some(Path::new("/run/x/mcp")),
+            ..Default::default()
+        });
+        let at = |flag: &str| held.args.iter().position(|a| a == flag).unwrap();
+        assert_eq!(held.args[at("--mcp-config") + 1], "/run/x/mcp");
+        assert_eq!(held.args[at("--allowedTools") + 1..][..2], ["mcp__saarthi__ask", "Bash(git log:*)"]);
+        assert_eq!(held.args[at("--disallowedTools") + 1..][..2], ["Write", "Bash(rm:*)"]);
+        assert!(held.args[at("--append-system-prompt") + 1].ends_with("can ask.\n\nTeach."));
+        assert!(!held.args.join(" ").contains("s3cret") && !held.args.join(" ").contains("Bearer"));
+        let config: serde_json::Value = serde_json::from_str(&held.private.unwrap()).unwrap();
+        assert_eq!(config["mcpServers"]["notes"]["env"]["KEY"], "s3cret");
+        assert_eq!(config["mcpServers"]["web"]["url"], "http://w");
+        assert!(config["mcpServers"]["saarthi"]["headers"]["Authorization"].is_string());
         // Asked for, a mode is what it runs in, hub or not.
         let plan = Claude.invocation(&Launch { id: "s1", mode: "plan", proxied: true, ..Default::default() });
         assert!(plan.args.join(" ").ends_with("--permission-mode plan"));

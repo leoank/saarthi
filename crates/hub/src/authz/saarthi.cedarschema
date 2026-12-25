@@ -57,6 +57,11 @@ namespace Saarthi {
     appliesTo { principal: [Person, Client, App], resource: [Node], context: SpawnContext };
   action SetKeepAwake, ServiceRequest in ["operate"]
     appliesTo { principal: [Person, Client, App], resource: [Node] };
+  // What a start there is given beside its person's settings (ADR-0103): a prompt after the harness's own, tools that
+  // run without asking and tools that never do, variables and MCP servers. Asked beside Spawn, and for a session
+  // that is gone on with or forked when it is given others than it had.
+  action AddSystemPrompt, AllowTools, ForbidTools, LendVariables, LendServers in ["operate"]
+    appliesTo { principal: [Person, Client, App], resource: [Node] };
   action Terminal, ListShells, Exec in ["shell"]
     appliesTo { principal: [Person, Client, App], resource: [Node] };
   action KillShell in ["shell"]

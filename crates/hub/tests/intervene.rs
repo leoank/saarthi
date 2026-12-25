@@ -193,7 +193,7 @@ async fn a_terminal_gets_its_dialogs_back_while_the_hub_is_away() {
     let (hub, addr) = HubProc::start(&db, "127.0.0.1:0");
     let node = start_node(&addr, "t-node", dir.path(), LONG_HOLD).await;
     let harness = node.sessions.harness().clone();
-    node.sessions.add_spawned(harness, "spawned", std::process::id(), "/w", dir.path(), "", "", true).await;
+    node.sessions.add_spawned(harness, "spawned", std::process::id(), "/w", dir.path(), "", "", "", true).await;
     let mut c = client(&addr).await;
     let held = tokio::spawn(post_hook(node.hooks, permission("s1")));
     let spawned = tokio::spawn(post_hook(node.hooks, permission("spawned")));

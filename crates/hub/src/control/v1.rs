@@ -18,7 +18,7 @@ use tokio_stream::wrappers::ReceiverStream;
 use tonic::{Request, Response, Status};
 
 use super::events::{Span, Waited};
-use super::{Attempt, Begin, Begun, Onward, Outgoing, Stream_, async_stream, filter, internal};
+use super::{Attempt, Begin, Begun, Beside, Onward, Outgoing, Stream_, async_stream, filter, internal};
 use crate::authz::Res;
 use crate::db::Filter;
 use crate::live::News;
@@ -405,18 +405,17 @@ impl ControlService for Hub {
             create: r.create,
             prompt: r.prompt,
             model: r.model,
-            mode: r.permission_mode,
             profile: r.profile,
             account: r.claude_token,
             harness: String::new(),
-            labels: r.labels,
+            beside: Beside { labels: r.labels, mode: r.permission_mode, ..Default::default() },
         };
         self.begin(&client, &Attempt::new(), begin).await.map(started)
     }
 
     async fn fork(&self, request: Request<ForkRequest>) -> Result<Response<CommandResponse>, Status> {
         let client = self.client(&request)?;
-        self.fork_session(&client, &Attempt::new(), request.into_inner(), &Default::default(), None).await.map(started)
+        self.fork_session(&client, &Attempt::new(), request.into_inner(), Default::default(), None).await.map(started)
     }
 
     async fn resume(&self, request: Request<ResumeRequest>) -> Result<Response<CommandResponse>, Status> {
@@ -428,6 +427,7 @@ impl ControlService for Hub {
             prompt: r.prompt,
             model: r.model,
             account: r.claude_token,
+            extras: None,
         };
         self.resume_session(&client, &Attempt::new(), on).await.map(started)
     }

@@ -153,7 +153,7 @@ esac; done
     let mut n = node(Arc::new(Claude), agent);
     let id = uuid::Uuid::new_v4().to_string();
     let cwd = n.root.to_string_lossy().into_owned();
-    n.controls.spawner.spawn("", &id, &cwd, "go", "", false, "", "", None).await.unwrap();
+    n.controls.spawner.spawn("", &id, &cwd, "go", "", false, "", "", None, &Default::default()).await.unwrap();
     let control = n.controls.of(&id, soon()).await;
     control.interrupt(None).await.unwrap();
     assert_eq!(n.events(event::Reason::Interrupted).await, ["p begins", "u", "m", "p Interrupted after m"]);
@@ -310,7 +310,7 @@ esac; done
     let mut n = node(Arc::new(Agent), agent);
     let id = uuid::Uuid::new_v4().to_string();
     let cwd = n.root.to_string_lossy().into_owned();
-    n.controls.spawner.spawn("", &id, &cwd, "build it", "", false, "", "", None).await.unwrap();
+    n.controls.spawner.spawn("", &id, &cwd, "build it", "", false, "", "", None, &Default::default()).await.unwrap();
     let held = loop {
         match n.next().await {
             node_message::Body::Pending(p) => break p,
@@ -343,7 +343,7 @@ async fn a_session_is_of_the_harness_named_for_it() {
     let cwd = n.root.to_string_lossy().into_owned();
     for (named, is) in [("", "acp:made"), ("claude-code", "claude-code")] {
         let id = uuid::Uuid::new_v4().to_string();
-        spawner.spawn(named, &id, &cwd, "", "", false, "", "", None).await.unwrap();
+        spawner.spawn(named, &id, &cwd, "", "", false, "", "", None, &Default::default()).await.unwrap();
         assert_eq!(sessions.harness_of(&id).await.id(), is);
         assert_eq!(sessions.transcript_path(&id).await.is_some(), is == "claude-code");
         let listed = sessions.snapshot().await.into_iter().find(|s| s.id == id).unwrap();
@@ -351,7 +351,7 @@ async fn a_session_is_of_the_harness_named_for_it() {
         n.controls.of(&id, soon()).await.kill().await.unwrap();
     }
     let id = uuid::Uuid::new_v4().to_string();
-    let err = spawner.spawn("codex", &id, &cwd, "", "", false, "", "", None).await.unwrap_err();
+    let err = spawner.spawn("codex", &id, &cwd, "", "", false, "", "", None, &Default::default()).await.unwrap_err();
     assert_eq!(&*err, "this node runs no sessions of codex");
 }
 

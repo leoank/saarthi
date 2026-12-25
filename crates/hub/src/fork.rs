@@ -15,8 +15,8 @@ use sqlx::{Row, SqliteConnection};
 use tonic::Status;
 
 use crate::authz::{Res, account_context, spawn_context};
-use crate::control::{Attempt, Begun, LINE_WAIT, internal};
-use crate::db::Db;
+use crate::control::{Attempt, Begun, Beside, LINE_WAIT, internal, kept_mode};
+use crate::db::{Db, Held};
 use crate::live::CARRY_TIMEOUT;
 use crate::node_service::{Hub, now_ms};
 use crate::record::{Chain, REPLY_CHARS, add_up, find, opening, place};
@@ -53,6 +53,7 @@ pub struct Child<'a> {
     pub upto: u64,
     /// Beside its parent's, and in place of those of the same key.
     pub labels: &'a HashMap<String, String>,
+    pub held: &'a Held,
 }
 
 /// The seqs an event of session `n` at `at` may have, for a query.
@@ -112,8 +113,8 @@ impl Db {
         // With no harness it is no session yet; its node's first word of it makes it one.
         let n: i64 = sqlx::query_scalar(
             "INSERT INTO sessions (id, node_id, harness, harness_session, cwd, transcript_path, launch, pid,
-                 account_label, status, started_ms, ended_ms, launched_by, labels, title, title_source, model, effort, forked_at, forked_from)
-             SELECT ?1, ?2, '', '', '', '', '', 0, '', '', ?3, ?3, ?4, json_patch(labels, ?7), title, title_source, model, effort, ?5, node_id
+                 account_label, status, started_ms, ended_ms, launched_by, labels, title, title_source, model, effort, forked_at, forked_from, bounds, lent)
+             SELECT ?1, ?2, '', '', '', '', '', 0, '', '', ?3, ?3, ?4, json_patch(labels, ?7), title, title_source, model, effort, ?5, node_id, ?8, ?9
              FROM sessions WHERE id = ?6 RETURNING n",
         )
         .bind(child.id)
@@ -123,6 +124,8 @@ impl Db {
         .bind(child.upto as i64)
         .bind(&parent.id)
         .bind(serde_json::to_string(child.labels)?)
+        .bind(child.held.bounds.encode_to_vec())
+        .bind(serde_json::to_string(&child.held.lent)?)
         .fetch_one(&mut *tx)
         .await?;
         crate::keep::inherit(&mut tx, child.id, &parent.id, child.upto).await?;
@@ -402,11 +405,11 @@ impl Hub {
         client: &str,
         by: &Attempt,
         r: ForkRequest,
-        labels: &HashMap<String, String>,
+        beside: Beside,
         instead: Option<&str>,
     ) -> Result<Begun, Status> {
         let mut parent = self.source(&r.node_id, &r.session_id).await?;
-        let both = parent.labels.clone().into_iter().chain(labels.clone()).collect();
+        let both = parent.labels.clone().into_iter().chain(beside.labels.clone()).collect();
         crate::control::check_labels(&both)?;
         let whose = "the session's last; pick another";
         let under = self.under(r.claude_token, parent.account.clone(), whose, r.model).await?;
@@ -418,6 +421,13 @@ impl Hub {
         let account = self.account(&under)?;
         let context = spawn_context(&r.to_node_id, &profile, &under.name, &under.model);
         self.authz.check(client, "Spawn", Res::Node(&r.to_node_id), context)?;
+        let was = self.held(&parent.id).await?;
+        let (held, without) = beside.held(&was);
+        self.may_hold(client, &r.to_node_id, &held.bounds, &was.bounds, &beside.extras)?;
+        let mode = match beside.mode.is_empty() {
+            true => kept_mode(&parent.harness, &parent.permission_mode),
+            false => beside.mode,
+        };
         let Some(harness) = saarthi_harness::named(&parent.harness) else {
             return Err(Status::failed_precondition(format!("the hub reads no records of {}", parent.harness)));
         };
@@ -476,7 +486,14 @@ impl Hub {
         notes.extend(point.note);
 
         let launcher = format!("client:{client}");
-        let child = Child { id: &id, node_id: &r.to_node_id, by: &launcher, upto: point.upto, labels };
+        let child = Child {
+            id: &id,
+            node_id: &r.to_node_id,
+            by: &launcher,
+            upto: point.upto,
+            labels: &beside.labels,
+            held: &held,
+        };
         // Written down already, when it is asked for again.
         if !by.again || self.db.lineage(&id).await.map_err(internal)?.is_none() {
             self.db.begin_fork(&parent, &child).await.map_err(internal)?;
@@ -502,6 +519,9 @@ impl Hub {
             from: Some(standing),
             machine: self.node_name(&r.to_node_id).await?,
             memory: memory.unwrap_or_default(),
+            permission_mode: mode,
+            bounds: Some(held.bounds.clone()),
+            extras: beside.extras,
         });
         let result = match self.ask_by(by, &r.to_node_id, &id, action, CARRY_TIMEOUT).await {
             // It may have been made all the same, and is told of when its node is back.
@@ -523,7 +543,8 @@ impl Hub {
             (Some(n), 0) => format!("forked; the project here already had the {n} memory files"),
             (Some(n), k) => format!("forked, with {k} of the old project's {n} memory files added here"),
         };
-        let said = instead.map(str::to_string).into_iter().chain([memory, result.note.clone()]).chain(notes);
+        let said =
+            instead.map(str::to_string).into_iter().chain([memory, result.note.clone()]).chain(without).chain(notes);
         let note = said.filter(|n| !n.is_empty()).collect::<Vec<_>>().join("; ");
         Ok(Begun { id, cursor, result: CommandResult { note, ..result } })
     }

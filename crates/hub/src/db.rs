@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
-use saarthi_proto::control::v2::LastTurn;
+use saarthi_proto::control::v2::{Bounds, LastTurn};
 use saarthi_proto::event::v1::{HealthSample, Launch, Metric, PendingKind, PendingRequest, Session, SessionStatus};
 use saarthi_proto::event::v2::{Caps, CloseReason, RequestClosed, RequestKind, Spent};
 use saarthi_proto::prost::Message;
@@ -232,11 +232,14 @@ impl Db {
         let just_ended = s.ended_ms.is_some() && matches!(known, Some((None, _)));
         sqlx::query(
             "INSERT INTO sessions (node_id, id, harness, cwd, transcript_path, launch, pid, account_label, status,
-                                   started_ms, ended_ms, profile, account, launched_by, labels, permission_mode, prompt_suggestion, background_tasks, harness_session, caps, at_dialog)
+                                   started_ms, ended_ms, profile, account, launched_by, labels, permission_mode, prompt_suggestion, background_tasks, harness_session, caps, at_dialog,
+                                   bounds, lent)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13,
                      COALESCE((SELECT launched_by FROM launches WHERE node_id = ?1 AND session_id = ?2),
                               'node:' || COALESCE((SELECT name FROM nodes WHERE id = ?1), '')),
-                     COALESCE((SELECT labels FROM launches WHERE node_id = ?1 AND session_id = ?2), '{}'), ?14, ?15, ?16, ?17, ?18, ?19)
+                     COALESCE((SELECT labels FROM launches WHERE node_id = ?1 AND session_id = ?2), '{}'), ?14, ?15, ?16, ?17, ?18, ?19,
+                     COALESCE((SELECT bounds FROM launches WHERE node_id = ?1 AND session_id = ?2), X''),
+                     COALESCE((SELECT lent FROM launches WHERE node_id = ?1 AND session_id = ?2), '[]'))
              ON CONFLICT (id) DO UPDATE SET
                harness = excluded.harness, harness_session = excluded.harness_session, cwd = excluded.cwd, transcript_path = excluded.transcript_path,
                launch = excluded.launch, pid = excluded.pid, account_label = excluded.account_label,
@@ -440,25 +443,32 @@ impl Db {
         id: &str,
         launched_by: &str,
         labels: &std::collections::HashMap<String, String>,
+        held: &Held,
     ) -> Result<()> {
         let labels = serde_json::to_string(labels)?;
+        let (bounds, lent) = (held.bounds.encode_to_vec(), serde_json::to_string(&held.lent)?);
         sqlx::query(
-            "INSERT OR REPLACE INTO launches (node_id, session_id, launched_by, labels) VALUES (?1, ?2, ?3, ?4)",
+            "INSERT OR REPLACE INTO launches (node_id, session_id, launched_by, labels, bounds, lent)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
         )
         .bind(node_id)
         .bind(id)
         .bind(launched_by)
         .bind(&labels)
+        .bind(&bounds)
+        .bind(&lent)
         .execute(&self.pool)
         .await?;
         sqlx::query(
-            "UPDATE sessions SET launched_by = ?3, labels = ?4
+            "UPDATE sessions SET launched_by = ?3, labels = ?4, bounds = ?5, lent = ?6
              WHERE node_id = ?1 AND id = ?2 AND launched_by LIKE 'node:%'",
         )
         .bind(node_id)
         .bind(id)
         .bind(launched_by)
         .bind(&labels)
+        .bind(&bounds)
+        .bind(&lent)
         .execute(&self.pool)
         .await?;
         Ok(())
@@ -659,6 +669,16 @@ impl Db {
         Ok(known)
     }
 
+    /// Keeps what a session was lent now too.
+    pub async fn set_lent(&self, id: &str, lent: &[String]) -> Result<()> {
+        sqlx::query("UPDATE sessions SET lent = ?2 WHERE id = ?1")
+            .bind(id)
+            .bind(serde_json::to_string(lent)?)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
     /// The seq of a session's latest event, and which reading that is of.
     pub async fn cursor(&self, id: &str) -> Result<(u64, u32)> {
         let seq: Option<i64> = sqlx::query_scalar("SELECT max(last_seq, upto) FROM sessions WHERE id = ?1")
@@ -840,6 +860,14 @@ pub(crate) fn session_from(r: &sqlx::sqlite::SqliteRow) -> Session {
     }
 }
 
+/// What a session was started with beside its person's settings.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Held {
+    pub bounds: Bounds,
+    /// The names of the variables and servers it was lent, which may have been secrets and are not kept.
+    pub lent: Vec<String>,
+}
+
 /// A session with what its row says beside what its node does.
 #[derive(Debug, Clone, Default)]
 pub struct Known {
@@ -849,6 +877,7 @@ pub struct Known {
     pub model: String,
     pub effort: String,
     pub last_turn: Option<LastTurn>,
+    pub held: Held,
     pub spent: Vec<Spent>,
     /// By which a page goes on: when it started, and which row it is.
     pub at: (i64, i64),
@@ -871,6 +900,10 @@ fn known_from(r: &SqliteRow) -> Known {
         last_turn: Some(r.get::<&[u8], _>("last_turn"))
             .filter(|t| !t.is_empty())
             .and_then(|t| LastTurn::decode(t).ok()),
+        held: Held {
+            bounds: Bounds::decode(r.get::<&[u8], _>("bounds")).unwrap_or_default(),
+            lent: serde_json::from_str(r.get("lent")).unwrap_or_default(),
+        },
         spent: spent(r.get("usage")),
         at: (r.get("started_ms"), r.get("n")),
     }
@@ -998,16 +1031,16 @@ mod tests {
         db.store_session(&node, &Session { launched_by: "client:me".into(), ..s("own") }).await.unwrap();
         assert_eq!(by("own").await, "node:mac");
         // Spawned by a client: recorded before the node reports it, kept through every report.
-        db.record_launch(&node, "spawned", "client:phone", &Default::default()).await.unwrap();
+        db.record_launch(&node, "spawned", "client:phone", &Default::default(), &Default::default()).await.unwrap();
         db.store_session(&node, &s("spawned")).await.unwrap();
         db.store_session(&node, &Session { ended_ms: Some(5), ..s("spawned") }).await.unwrap();
         assert_eq!(by("spawned").await, "client:phone");
         // A fork named after the node's reply takes its resumer, even reported first.
         db.store_session(&node, &s("fork")).await.unwrap();
-        db.record_launch(&node, "fork", "client:ctl", &Default::default()).await.unwrap();
+        db.record_launch(&node, "fork", "client:ctl", &Default::default(), &Default::default()).await.unwrap();
         assert_eq!(by("fork").await, "client:ctl");
         // A client's session is never handed to another by a later record.
-        db.record_launch(&node, "spawned", "client:other", &Default::default()).await.unwrap();
+        db.record_launch(&node, "spawned", "client:other", &Default::default(), &Default::default()).await.unwrap();
         assert_eq!(by("spawned").await, "client:phone");
     }
 
@@ -1019,9 +1052,11 @@ mod tests {
         let map =
             |kv: &[(&str, &str)]| kv.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect::<HashMap<_, _>>();
         let s = |id: &str| Session { id: id.into(), harness: "h".into(), cwd: "/w".into(), ..Default::default() };
-        db.record_launch(&node, "a", "client:app", &map(&[("job", "1234"), ("app/run.id", "7")])).await.unwrap();
+        db.record_launch(&node, "a", "client:app", &map(&[("job", "1234"), ("app/run.id", "7")]), &Default::default())
+            .await
+            .unwrap();
         db.store_session(&node, &s("a")).await.unwrap();
-        db.record_launch(&node, "b", "client:app", &map(&[("job", "99")])).await.unwrap();
+        db.record_launch(&node, "b", "client:app", &map(&[("job", "99")]), &Default::default()).await.unwrap();
         db.store_session(&node, &s("b")).await.unwrap();
         db.store_session(&node, &s("c")).await.unwrap();
         let ids = |l: HashMap<String, String>| {

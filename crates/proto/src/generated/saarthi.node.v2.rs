@@ -530,6 +530,13 @@ pub struct Fork {
     pub machine: ::prost::alloc::string::String,
     #[prost(message, repeated, tag = "12")]
     pub memory: ::prost::alloc::vec::Vec<MemoryFile>,
+    /// as for Spawn
+    #[prost(string, tag = "13")]
+    pub permission_mode: ::prost::alloc::string::String,
+    #[prost(message, optional, tag = "14")]
+    pub bounds: ::core::option::Option<super::super::control::v2::Bounds>,
+    #[prost(message, optional, tag = "15")]
+    pub extras: ::core::option::Option<super::super::control::v2::Extras>,
 }
 /// The shells this machine's holder keeps (ADR-0078), in `CommandResult.shells`; no session.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -596,7 +603,7 @@ pub struct Interrupt {
 pub struct Kill {}
 /// Starts a headless session (ADR-0034) that is to have the command's session_id. Node-level: no
 /// session exists yet.
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Spawn {
     /// must lie under one of the node's spawn roots
     #[prost(string, tag = "1")]
@@ -626,6 +633,11 @@ pub struct Spawn {
     /// which of the node's; empty for its first
     #[prost(string, tag = "8")]
     pub harness: ::prost::alloc::string::String,
+    #[prost(message, optional, tag = "9")]
+    pub bounds: ::core::option::Option<super::super::control::v2::Bounds>,
+    /// never logged
+    #[prost(message, optional, tag = "10")]
+    pub extras: ::core::option::Option<super::super::control::v2::Extras>,
 }
 /// One of the hub's accounts, by its name: its token never leaves the hub (ADR-0051).
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -636,7 +648,7 @@ pub struct Account {
 /// Continues the finished session named by the command's session_id headless, in place
 /// (ADR-0036, EXP-20261106-62st4b): same id, same transcript, its directory under a spawn
 /// root.
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Resume {
     /// the session's directory, from the hub's record
     #[prost(string, tag = "1")]
@@ -664,6 +676,14 @@ pub struct Resume {
     /// which it is of
     #[prost(string, tag = "8")]
     pub harness: ::prost::alloc::string::String,
+    /// What it was started with, which the harness keeps nothing of: as for Spawn. The mode only where the
+    /// bounds rest on it; empty for the person's own.
+    #[prost(string, tag = "9")]
+    pub permission_mode: ::prost::alloc::string::String,
+    #[prost(message, optional, tag = "10")]
+    pub bounds: ::core::option::Option<super::super::control::v2::Bounds>,
+    #[prost(message, optional, tag = "11")]
+    pub extras: ::core::option::Option<super::super::control::v2::Extras>,
 }
 /// Node-level: one throwaway Haiku turn under a Claude account, for the account's rate-limit
 /// windows (ADR-0043): in an empty config directory under a temporary directory, never

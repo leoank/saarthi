@@ -48,6 +48,21 @@ when {
    else principal in resource.owner)
 };
 
+// And what they give it beside their settings.
+@id("member-beside")
+permit (
+  principal,
+  action in [
+    Saarthi::Action::"AddSystemPrompt",
+    Saarthi::Action::"AllowTools",
+    Saarthi::Action::"ForbidTools",
+    Saarthi::Action::"LendVariables",
+    Saarthi::Action::"LendServers"
+  ],
+  resource is Saarthi::Node
+)
+when { principal in resource.owner || principal in resource.shared_with };
+
 @id("member-resume")
 permit (principal, action == Saarthi::Action::"Resume", resource is Saarthi::Session)
 when {

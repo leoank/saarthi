@@ -30,7 +30,11 @@ impl Hub {
             (NodeAct::KeepAwake, connected && allows("SetKeepAwake", json!({}))),
             (NodeAct::SetAccount, allows("SetDefaultAccount", account_context(&row.default_account))),
         ];
-        let harness = |name: String| Harness { caps: named(&name).map(|h| wire::caps(&h.caps(Origin::Spawned))), name };
+        let harness = |name: String| Harness {
+            caps: named(&name).map(|h| wire::caps(&h.caps(Origin::Spawned))),
+            modes: named(&name).into_iter().flat_map(|h| h.starts_in()).map(|m| m.to_string()).collect(),
+            name,
+        };
         let profile = |p: saarthi_proto::event::v1::LaunchProfile| Profile {
             name: p.name,
             description: p.description,

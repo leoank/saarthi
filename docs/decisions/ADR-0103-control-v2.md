@@ -71,6 +71,12 @@ may be called so.
   `bypassPermissions`; only the mode `dontAsk`, which has to be offered, runs those and nothing else. It keeps the
   first added prompt and ignores another, so a fork given one of its own has the recorded prompt left out.
 
+- **As built**: the five rights are `AddSystemPrompt`, `AllowTools`, `ForbidTools`, `LendVariables` and `LendServers`, on the
+  node where the session starts; the default policies give them to whoever may start one there, and an app none of them. A
+  fork or a resume asks for one only where it is given another than the session has. Of `Extras` the names are kept. A mode of
+  `Harness.modes` that is none of `Caps.modes`, as `dontAsk`, is one to start in and not to switch to, and is kept over a
+  resume. A sandboxed session is lent nothing yet.
+
 **7. One `Filter`** for `Sessions.List`, `Requests.List`, `Watch` and `Stats`: alive or ended, words, node,
 launcher (`me` for the caller), labels, labels it lacks, a directory with all under it, repository, one session. `List` is v1's
 `ListSessions`, `History` and `Search`; its pages go by an opaque `next`, and only an empty one is the end, since

@@ -26,6 +26,14 @@ pub trait Harness: Send + Sync + 'static {
     /// What a client may offer for a session, by how it was started: one harness does more for a
     /// session the node drives than for one it only watches.
     fn caps(&self, origin: Origin) -> Caps;
+    /// The modes it can be started in.
+    fn starts_in(&self) -> &'static [&'static str] {
+        &[]
+    }
+    /// Whether a variable is the harness's own, by which a session would leave its account or its place.
+    fn owns(&self, _variable: &str) -> bool {
+        false
+    }
     /// What such a start tells the session beside the harness's own prompt; empty for nothing.
     fn added(&self, _: &Launch) -> String {
         String::new()
@@ -166,7 +174,23 @@ pub struct Launch<'a> {
     pub ask: Option<AskTool<'a>>,
     /// Its API requests go through the node, so it cannot read its account's settings.
     pub proxied: bool,
+    /// What it is told beside the harness's own prompt and the node's.
+    pub prompt: &'a str,
+    /// Tools that run without asking, each as the harness writes such a rule, and tools that never do.
+    pub allowed: &'a [String],
+    pub disallowed: &'a [String],
+    /// MCP servers beside the person's, and the file that they are written to for the harness to read: they may
+    /// hold secrets, which the arguments of a process show to everybody on the machine.
+    pub servers: &'a [(String, Server)],
+    pub private: Option<&'a Path>,
     pub suggest: bool,
+}
+
+/// An MCP server that a session is lent.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Server {
+    Program { command: String, args: Vec<String>, env: BTreeMap<String, String> },
+    Http { url: String, headers: BTreeMap<String, String> },
 }
 
 /// An MCP server of the node's with one tool, which holds a question until it is answered.
@@ -185,6 +209,8 @@ pub struct AskTool<'a> {
 pub struct Invocation {
     pub args: Vec<String>,
     pub env: Vec<(String, String)>,
+    /// What the file at [`Launch::private`] is to hold, when there is to be one.
+    pub private: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]

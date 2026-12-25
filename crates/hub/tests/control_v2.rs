@@ -269,10 +269,14 @@ async fn accounts_labels_and_people_are_read_and_set() {
 /// something slow; what it was started with and what it read is in LOG.
 const FAKE: &str = r#"#!/bin/sh
 for a in "$@"; do
-  case "$last" in --session-id | --resume) sid=$a ;; esac
+  case "$last" in
+    --session-id | --resume) sid=$a ;;
+    --mcp-config) config=$a ;;
+  esac
   last=$a
 done
-echo "started $sid" >> LOG
+echo "started $sid $* " >> LOG
+[ -f "$config" ] && echo "lent $LENT $(cat "$config")" >> LOG
 file=CLAUDE/projects/$(pwd -P | sed 's/[^A-Za-z0-9]/-/g')/$sid.jsonl
 mkdir -p "$(dirname "$file")"
 touch "$file"
@@ -387,7 +391,7 @@ async fn a_session_is_started_once_steered_and_gone_on_with() {
     assert!(id.starts_with("s_") && seq(&one.cursor) == 0 && !one.starting);
 
     let s = until(&mut c, &id, |s| s.state() == State::Idle && s.last_turn.is_some()).await;
-    assert_eq!(m.log().matches("started").count(), 1);
+    assert_eq!(m.log().matches("started ").count(), 1);
     assert_eq!((s.origin(), s.harness.as_str(), s.profile.as_str()), (Origin::Spawned, "claude-code", "host"));
     assert_eq!((s.first_prompt.as_str(), s.last_reply.as_str()), ("write the tests", "did: write the tests"));
     assert_eq!((s.model.as_str(), s.account.as_str()), ("claude-opus-5-6", "local"));
@@ -761,4 +765,93 @@ async fn a_watch_is_all_there_is_and_then_what_changes() {
     forbid("no-sight", "ViewSession").await;
     assert_eq!(told(&mut all, left).await, one);
     m.hub.unwrap().stop();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_session_is_held_to_holds_through_a_resume_and_what_it_is_lent_is_kept_nowhere() {
+    let m = Machine::start().await;
+    let mut c = m.sessions().await;
+    let teacher = Bounds {
+        system_prompt: "Teach, and do no work.".into(),
+        allowed_tools: vec!["Read".into(), "Bash(git log:*)".into()],
+        disallowed_tools: vec!["Write".into()],
+    };
+    let server = McpServer {
+        way: Some(mcp_server::Way::Http(mcp_server::Http {
+            url: "http://127.0.0.1:1/mcp".into(),
+            headers: labels(&[("Authorization", "Bearer s3cret")]),
+        })),
+    };
+    let extras = Extras { env: labels(&[("LENT", "s3cret-too")]), mcp_servers: [("notes".to_string(), server)].into() };
+    let start = StartRequest {
+        mode: "dontAsk".into(),
+        bounds: Some(teacher.clone()),
+        extras: Some(extras.clone()),
+        ..m.asked("begin")
+    };
+    let id = c.start(req(start.clone())).await.unwrap().into_inner().session;
+    let s = until(&mut c, &id, |s| s.last_turn.is_some()).await;
+    assert_eq!((s.bounds.as_ref(), s.mode.as_str()), (Some(&teacher), "dontAsk"));
+    let started = |m: &Machine| m.log().lines().rfind(|l| l.starts_with("started")).unwrap().to_string();
+    let held =
+        "--allowedTools Read Bash(git log:*) --disallowedTools Write --append-system-prompt Teach, and do no work. ";
+    assert!(started(&m).ends_with(held) && started(&m).contains("--permission-mode dontAsk"), "{}", started(&m));
+    let lent = m.log().lines().find(|l| l.starts_with("lent")).unwrap().to_string();
+    assert!(lent.starts_with("lent s3cret-too ") && lent.contains(r#""Authorization":"Bearer s3cret""#), "{lent}");
+    // In no argument, which everybody on the machine reads, and in no file once the session is over.
+    assert!(!started(&m).contains("s3cret"));
+    let file = started(&m).split_whitespace().skip_while(|a| *a != "--mcp-config").nth(1).unwrap().to_string();
+    assert!(Path::new(&file).exists());
+    c.kill(req(KillRequest { session: id.clone() })).await.unwrap();
+    until(&mut c, &id, |s| s.state() == State::Ended).await;
+    assert!(!Path::new(&file).exists());
+
+    // Gone on with by whoever, it is held as it was, and it is said what it has no more.
+    let on = ResumeRequest { session: id.clone(), prompt: "go on".into(), ..Default::default() };
+    let note = c.resume(req(on)).await.unwrap().into_inner().note;
+    assert!(note.contains("without the server notes, the variable LENT"), "{note}");
+    let s = until(&mut c, &id, |s| s.last_reply == "did: go on").await;
+    assert_eq!((s.bounds, s.mode.as_str()), (Some(teacher.clone()), "dontAsk"));
+    assert!(started(&m).ends_with(held) && started(&m).contains("--permission-mode dontAsk"), "{}", started(&m));
+
+    // A fork has its parent's, unless it is given others.
+    let from = Some(From { session: id.clone(), ..Default::default() });
+    let fork = StartRequest { from: from.clone(), prompt: "as it was".into(), ..Default::default() };
+    let as_it_was = c.start(req(fork)).await.unwrap().into_inner().session;
+    assert_eq!(until(&mut c, &as_it_was, |s| s.last_turn.is_some()).await.bounds, Some(teacher.clone()));
+    assert!(started(&m).ends_with(held), "{}", started(&m));
+    let others = Bounds { system_prompt: "Do the work.".into(), ..Default::default() };
+    let fork = StartRequest { from, mode: "plan".into(), bounds: Some(others.clone()), ..Default::default() };
+    let other = c.start(req(fork)).await.unwrap().into_inner().session;
+    let s = until(&mut c, &other, |s| s.state() == State::Idle).await;
+    assert_eq!(s.bounds, Some(others));
+    // With no prompt it is idle before its process has said a word.
+    while !started(&m).contains(&s.harness_session) {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let now = started(&m);
+    assert!(now.contains("--permission-mode plan") && now.ends_with("--append-system-prompt Do the work. "), "{now}");
+    assert!(!now.contains("Tools"), "{now}");
+
+    // What may not be: its own account's variable, a flag for a tool, and what the policies keep.
+    let lend = |name: &str| Extras { env: labels(&[(name, "x")]), ..Default::default() };
+    let e = c.start(req(StartRequest { extras: Some(lend("CLAUDE_CODE_OAUTH_TOKEN")), ..m.asked("") })).await;
+    assert_eq!(e.unwrap_err().code(), Code::InvalidArgument);
+    let flag = Bounds { allowed_tools: vec!["--dangerously-skip-permissions".into()], ..Default::default() };
+    let e = c.start(req(StartRequest { bounds: Some(flag), ..m.asked("") })).await;
+    assert_eq!(e.unwrap_err().code(), Code::InvalidArgument);
+    let mut admin = AdminClient::new(channel(&m.addr).await);
+    let text = r#"forbid (principal, action == Saarthi::Action::"LendServers", resource);"#.to_string();
+    admin.set_policy(req(SetPolicyRequest { id: "no-servers".into(), text })).await.unwrap();
+    let e = c.start(req(start)).await.unwrap_err();
+    assert!(matches!(why(&e), Some(Why::Refused(r)) if r.action == "LendServers"), "{e:?}");
+    // Nowhere in the hub's record, but for its names.
+    m.hub.unwrap().stop();
+    let at = m.dir.path().canonicalize().unwrap();
+    for file in
+        std::fs::read_dir(&at).unwrap().flatten().filter(|f| f.file_name().to_string_lossy().starts_with("hub.db"))
+    {
+        let bytes = std::fs::read(file.path()).unwrap();
+        assert!(!bytes.windows(6).any(|w| w == b"s3cret"), "{:?}", file.path());
+    }
 }

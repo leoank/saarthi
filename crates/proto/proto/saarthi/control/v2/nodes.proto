@@ -54,6 +54,8 @@ message Profile {
 message Harness {
   string name = 1;
   saarthi.event.v2.Caps caps = 2; // of a session started there: its modes, its efforts
+  // Those it can be started in: `dontAsk`, which refuses what is not allowed beforehand, is no mode to switch to.
+  repeated string modes = 3;
 }
 
 message ListNodesRequest {}

@@ -17,8 +17,9 @@ use saarthi_harness::{Harness, Place};
 use saarthi_proto::node::v2::{Account, MemoryFile, Standing};
 use tokio::io::AsyncReadExt;
 
-use super::Spawner;
+use super::{Given, Spawner};
 use crate::containment::Profile;
+use crate::refusal::Refusal;
 use crate::restore::{Behind, Job, Notice, Outcome, Source};
 
 /// How a resume went.
@@ -102,7 +103,9 @@ impl Spawner {
         account: Option<&Account>,
         ran_in: &str,
         last_line_id: &str,
-    ) -> Result<Resumed, String> {
+        mode: &str,
+        given: &Given,
+    ) -> Result<Resumed, Refusal> {
         if uuid::Uuid::parse_str(id).is_err() {
             return Err("the session id is not a UUID".into());
         }
@@ -170,7 +173,7 @@ impl Spawner {
                 ));
             }
         }
-        self.start(harness, id, &dir, prompt, model, "", true, profile.as_ref(), account).await?;
+        self.start(harness, id, &dir, prompt, model, mode, true, profile.as_ref(), account, given).await?;
         Ok(Resumed::InPlace)
     }
 
@@ -180,7 +183,7 @@ impl Spawner {
     /// resumed, under the profile asked for as any start is. Where the source itself ran, its lines
     /// are written as they are but for the session's id: claude keeps its thinking and its prompt cache
     /// only while nothing before them changed.
-    pub async fn fork(self: &Arc<Self>, id: &str, f: &saarthi_proto::node::v2::Fork) -> Result<Carried, String> {
+    pub async fn fork(self: &Arc<Self>, id: &str, f: &saarthi_proto::node::v2::Fork) -> Result<Carried, Refusal> {
         if uuid::Uuid::parse_str(id).is_err() {
             return Err("the session id is not a UUID".into());
         }
@@ -208,7 +211,7 @@ impl Spawner {
             Bring { to: to.clone(), path: &path, own, until: &f.last_line_id, behind: None, notice: Some(notice) };
         self.bring(&harness, id, bring).await?;
 
-        let carried = || {
+        let carried = || -> Result<Carried, String> {
             let root = Path::new(&to.project);
             let Some(memory) = records.memory(Path::new(&to.config), root).filter(|_| !f.memory.is_empty()) else {
                 return Ok(Carried::default());
@@ -223,11 +226,25 @@ impl Spawner {
             Ok(Carried { added, kept })
         };
         let started = match carried() {
-            Ok(carried) => self
-                .start(harness.clone(), id, &dir, &f.prompt, &f.model, "", true, profile.as_ref(), f.account.as_ref())
+            Ok(carried) => {
+                let (mode, given) = (&f.permission_mode, Given::new(&f.bounds, &f.extras));
+                let account = f.account.as_ref();
+                self.start(
+                    harness.clone(),
+                    id,
+                    &dir,
+                    &f.prompt,
+                    &f.model,
+                    mode,
+                    true,
+                    profile.as_ref(),
+                    account,
+                    &given,
+                )
                 .await
-                .map(|()| carried),
-            Err(e) => Err(e),
+                .map(|()| carried)
+            }
+            Err(e) => Err(Refusal::from(e)),
         };
         if started.is_err() {
             let _ = std::fs::remove_file(&path);

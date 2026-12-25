@@ -7,6 +7,7 @@ package saarthi.node.v2;
 import "saarthi/event/v1/event.proto";
 import "saarthi/control/v2/errors.proto";
 import "saarthi/control/v2/nodes.proto";
+import "saarthi/control/v2/sessions.proto";
 import "saarthi/event/v2/event.proto";
 import "saarthi/shells/v1/shells.proto";
 
@@ -346,6 +347,9 @@ message Fork {
   Standing from = 10;           // and how that one's directory stands
   string machine = 11;          // what this node is called
   repeated MemoryFile memory = 12;
+  string permission_mode = 13;  // as for Spawn
+  saarthi.control.v2.Bounds bounds = 14;
+  saarthi.control.v2.Extras extras = 15;
 }
 
 // The shells this machine's holder keeps (ADR-0078), in `CommandResult.shells`; no session.
@@ -416,6 +420,8 @@ message Spawn {
   // (ADR-0051).
   Account account = 7;
   string harness = 8;           // which of the node's; empty for its first
+  saarthi.control.v2.Bounds bounds = 9;
+  saarthi.control.v2.Extras extras = 10; // never logged
 }
 
 // One of the hub's accounts, by its name: its token never leaves the hub (ADR-0051).
@@ -440,6 +446,11 @@ message Resume {
   // The harness's own id of the session, for a node that lost its state.
   string harness_session = 7;
   string harness = 8;           // which it is of
+  // What it was started with, which the harness keeps nothing of: as for Spawn. The mode only where the
+  // bounds rest on it; empty for the person's own.
+  string permission_mode = 9;
+  saarthi.control.v2.Bounds bounds = 10;
+  saarthi.control.v2.Extras extras = 11;
 }
 
 // Node-level: one throwaway Haiku turn under a Claude account, for the account's rate-limit

@@ -5700,6 +5700,9 @@ pub struct Harness {
     /// of a session started there: its modes, its efforts
     #[prost(message, optional, tag = "2")]
     pub caps: ::core::option::Option<super::super::event::v2::Caps>,
+    /// Those it can be started in: `dontAsk`, which refuses what is not allowed beforehand, is no mode to switch to.
+    #[prost(string, repeated, tag = "3")]
+    pub modes: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ListNodesRequest {}

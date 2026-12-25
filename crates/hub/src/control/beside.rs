@@ -1,0 +1,80 @@
+//! What a start is given beside its person's settings (ADR-0103, 6): `Bounds`, kept with the session and given to
+//! its node again at every start, and `Extras`, of which the hub keeps the names alone. Each part is a right of its
+//! own.
+
+use std::collections::HashMap;
+
+use saarthi_proto::control::v2::{Bounds, Extras};
+use serde_json::json;
+use tonic::Status;
+
+use crate::authz::Res;
+use crate::db::Held;
+use crate::node_service::Hub;
+
+/// What comes with a start or a fork.
+#[derive(Default)]
+pub(crate) struct Beside {
+    pub labels: HashMap<String, String>,
+    /// Empty for the person's own, or the one that a session's bounds rest on.
+    pub mode: String,
+    /// None for those of the session it is made from.
+    pub bounds: Option<Bounds>,
+    pub extras: Option<Extras>,
+}
+
+/// What a session is lent, by the names alone.
+fn names(extras: &Extras) -> Vec<String> {
+    let variables = extras.env.keys().map(|k| format!("the variable {k}"));
+    let mut all: Vec<String> = variables.chain(extras.mcp_servers.keys().map(|k| format!("the server {k}"))).collect();
+    all.sort();
+    all
+}
+
+impl Beside {
+    /// What the session is held to and has been lent, after `was`; and for the person what it goes on without.
+    pub fn held(&self, was: &Held) -> (Held, Option<String>) {
+        let mut lent = self.extras.as_ref().map(names).unwrap_or_default();
+        let lacks: Vec<String> = was.lent.iter().filter(|name| !lent.contains(name)).cloned().collect();
+        let without = (!lacks.is_empty())
+            .then(|| format!("it goes on without {}, which it had been lent and are not kept", lacks.join(", ")));
+        lent.extend(lacks);
+        (Held { bounds: self.bounds.clone().unwrap_or_else(|| was.bounds.clone()), lent }, without)
+    }
+}
+
+impl Hub {
+    /// Whether a client may start a session on a node held to `is` instead of `was`, and lend it `extras`.
+    pub(crate) fn may_hold(
+        &self,
+        client: &str,
+        node: &str,
+        is: &Bounds,
+        was: &Bounds,
+        extras: &Option<Extras>,
+    ) -> Result<(), Status> {
+        let none = Extras::default();
+        let lent = extras.as_ref().unwrap_or(&none);
+        for (action, asked) in [
+            ("AddSystemPrompt", is.system_prompt != was.system_prompt),
+            ("AllowTools", is.allowed_tools != was.allowed_tools),
+            ("ForbidTools", is.disallowed_tools != was.disallowed_tools),
+            ("LendVariables", !lent.env.is_empty()),
+            ("LendServers", !lent.mcp_servers.is_empty()),
+        ] {
+            if asked {
+                self.authz.check(client, action, Res::Node(node), json!({}))?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The mode a session goes on in: one it was started in that nothing switches to, or that its bounds would be none
+/// without. Any other is the person's own again.
+pub(crate) fn kept_mode(harness: &str, mode: &str) -> String {
+    let Some(harness) = saarthi_harness::named(harness) else { return String::new() };
+    let switched_to = harness.caps(saarthi_harness::Origin::Spawned).modes;
+    let kept = harness.starts_in().contains(&mode) && !switched_to.iter().any(|m| m == mode);
+    if kept { mode.into() } else { String::new() }
+}

@@ -35,7 +35,7 @@ use crate::outbox::Outbox;
 use crate::pending::Pending;
 use crate::refusal::Refusal;
 use crate::sessions::Sessions;
-use crate::spawner::{Carried, Resumed, Spawner};
+use crate::spawner::{Carried, Given, Resumed, Spawner};
 use crate::unacked::{self, Unacked};
 use crate::wrapper::{TURN_WAIT, Wrappers};
 
@@ -596,7 +596,7 @@ pub(crate) async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path:
             wanted = Some(spawner.for_a_fork(id, &m.cwd, m.skip).await);
             Ok(String::new())
         }
-        Some(command::Action::Fork(f)) => spawner.fork(id, f).await.map_err(Refusal::from).map(|c| {
+        Some(command::Action::Fork(f)) => spawner.fork(id, f).await.map(|c| {
             carried = c;
             String::new()
         }),
@@ -654,20 +654,31 @@ pub(crate) async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path:
                 &s.permission_mode,
                 &s.profile,
                 s.account.as_ref(),
+                &Given::new(&s.bounds, &s.extras),
             )
             .await
             .map(|()| String::new()),
         Some(command::Action::Resume(r)) => spawner
-            .resume(&r.harness, id, &r.cwd, &r.prompt, &r.model, r.account.as_ref(), &r.profile, &r.last_line_id)
+            .resume(
+                &r.harness,
+                id,
+                &r.cwd,
+                &r.prompt,
+                &r.model,
+                r.account.as_ref(),
+                &r.profile,
+                &r.last_line_id,
+                &r.permission_mode,
+                &Given::new(&r.bounds, &r.extras),
+            )
             .await
             .and_then(|done| match done {
                 Resumed::InPlace => Ok(String::new()),
                 Resumed::Fork { cwd, why } => {
                     fork_in = cwd;
-                    Err(why)
+                    Err(why.into())
                 }
-            })
-            .map_err(Refusal::from),
+            }),
         Some(command::Action::SetKeepAwake(k)) => {
             keep_awake.store(k.on, Ordering::Relaxed);
             tracing::info!(on = k.on, "keep-awake switched from a client");

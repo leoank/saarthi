@@ -4,6 +4,7 @@
 
 mod accounts;
 mod admin;
+mod beside;
 mod events;
 mod labels;
 mod nodes;
@@ -32,6 +33,7 @@ use crate::db::Filter;
 use crate::node_service::Hub;
 
 pub(crate) use admin::Caller;
+pub(crate) use beside::{Beside, kept_mode};
 pub use once::Once;
 pub(crate) use once::{Attempt, Came};
 pub(crate) use sessions::{Begin, Begun, Onward, Outgoing};

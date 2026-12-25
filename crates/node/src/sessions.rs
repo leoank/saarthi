@@ -462,6 +462,7 @@ impl Sessions {
         claude_dir: &Path,
         profile: &str,
         account: &str,
+        mode: &str,
         busy: bool,
     ) {
         {
@@ -476,6 +477,10 @@ impl Sessions {
             s.status = if busy { SessionStatus::Busy } else { SessionStatus::Idle }.into();
             s.profile = profile.to_string();
             s.account = account.to_string();
+            // Until its stream says so itself.
+            if !mode.is_empty() {
+                s.permission_mode = mode.to_string();
+            }
             s.ended_ms = None;
             self.ensure_tail(entry);
         }
@@ -1281,7 +1286,7 @@ mod tests {
             let (outbox, mut rx) = Outbox::new(256);
             let sessions = Sessions::new(dir.path().to_path_buf(), outbox, Duration::from_millis(10), Vec::new());
             let harness = sessions.harness().clone();
-            sessions.add_spawned(harness, "s", 41, "/w", dir.path(), "", "", true).await;
+            sessions.add_spawned(harness, "s", 41, "/w", dir.path(), "", "", "", true).await;
             let killed = Said::Mark(Mark::Soon { reason: Reason::Killed, reply: None });
             sessions.tell("s", vec![killed], Read::Later).await;
             sessions.finish("s").await;

@@ -41,6 +41,8 @@ CREATE TABLE sessions (
   -- The hub's own.
   launched_by       TEXT NOT NULL DEFAULT '', -- `client:<name>` or `node:<name>` (ADR-0082)
   labels            TEXT NOT NULL DEFAULT '{}',
+  bounds            BLOB NOT NULL DEFAULT X'', -- what it is held to at every start, a saarthi.control.v2.Bounds
+  lent              TEXT NOT NULL DEFAULT '[]', -- what it was lent, by the names alone
   -- Kept as facts arrive.
   title             TEXT NOT NULL DEFAULT '',
   title_source      TEXT NOT NULL DEFAULT '',
@@ -193,6 +195,8 @@ CREATE TABLE launches (
   session_id  TEXT NOT NULL,
   launched_by TEXT NOT NULL,
   labels      TEXT NOT NULL DEFAULT '{}',
+  bounds      BLOB NOT NULL DEFAULT X'',
+  lent        TEXT NOT NULL DEFAULT '[]',
   PRIMARY KEY (node_id, session_id)
 );
 

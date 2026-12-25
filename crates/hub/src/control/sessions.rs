@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use saarthi_proto::control::v1::{self, Draft, ForkRequest, Update, update};
 use saarthi_proto::control::v2::failure::Why;
-use saarthi_proto::control::v2::{State, Unsupported, WrongState};
+use saarthi_proto::control::v2::{Extras, State, Unsupported, WrongState};
 use saarthi_proto::event::v1::{Launch, Session, SessionStatus};
 use saarthi_proto::failure::fail;
 use saarthi_proto::node::v2::{
@@ -15,8 +15,9 @@ use saarthi_proto::node::v2::{
 use serde_json::json;
 use tonic::Status;
 
-use super::{Attempt, check_labels, internal};
+use super::{Attempt, Beside, check_labels, internal, kept_mode};
 use crate::authz::{Res, account_context, spawn_context};
+use crate::db::Held;
 use crate::live::{CARRY_TIMEOUT, COMMAND_TIMEOUT, News};
 use crate::node_service::{Hub, now_ms};
 
@@ -29,11 +30,10 @@ pub(crate) struct Begin {
     pub create: bool,
     pub prompt: String,
     pub model: String,
-    pub mode: String,
     pub profile: String,
     pub account: Option<String>,
     pub harness: String,
-    pub labels: HashMap<String, String>,
+    pub beside: Beside,
 }
 
 /// A session that ended, as somebody goes on with it. Of `account`, none is the one it last ran under.
@@ -43,6 +43,7 @@ pub(crate) struct Onward {
     pub prompt: String,
     pub model: String,
     pub account: Option<String>,
+    pub extras: Option<Extras>,
 }
 
 /// What a start came to.
@@ -101,23 +102,27 @@ impl Hub {
 
     /// Starts a session under an id given here, so that a client can open it as soon as this returns.
     pub(crate) async fn begin(&self, client: &str, by: &Attempt, b: Begin) -> Result<Begun, Status> {
-        check_labels(&b.labels)?;
+        check_labels(&b.beside.labels)?;
         let usual = self.db.default_account(&b.node).await.map_err(internal)?.unwrap_or_default();
         let under = self.under(b.account, usual, "the node's default; pick another or change it", b.model).await?;
         let account = self.account(&under)?;
         let context = spawn_context(&b.node, &b.profile, &under.name, &under.model);
         self.authz.check(client, "Spawn", Res::Node(&b.node), context)?;
-        let id = by.session.clone();
-        self.db.record_launch(&b.node, &id, &format!("client:{client}"), &b.labels).await.map_err(internal)?;
+        let (held, _) = b.beside.held(&Default::default());
+        self.may_hold(client, &b.node, &held.bounds, &Default::default(), &b.beside.extras)?;
+        let (id, launcher) = (by.session.clone(), format!("client:{client}"));
+        self.db.record_launch(&b.node, &id, &launcher, &b.beside.labels, &held).await.map_err(internal)?;
         let action = Action::Spawn(Spawn {
             cwd: b.cwd,
             prompt: b.prompt,
             model: under.model,
             create: b.create,
-            permission_mode: b.mode,
+            permission_mode: b.beside.mode,
             profile: b.profile,
             account,
             harness: b.harness,
+            bounds: Some(held.bounds),
+            extras: b.beside.extras,
         });
         let result = self.ask_by(by, &b.node, &id, action, COMMAND_TIMEOUT).await?;
         if result.ok {
@@ -128,7 +133,7 @@ impl Hub {
 
     /// Goes on with a session that ended: under its own id, or as a fork, whose id comes back.
     pub(crate) async fn resume_session(&self, client: &str, by: &Attempt, on: Onward) -> Result<Begun, Status> {
-        let Onward { node, session: id, prompt, model, account } = on;
+        let Onward { node, session: id, prompt, model, account, extras } = on;
         let (node, id) = (node.as_str(), id.as_str());
         // The node may have restarted since the session ran, so the hub says where it ran.
         let Some(session) = self.db.session(node, id).await.map_err(internal)? else {
@@ -143,6 +148,10 @@ impl Hub {
         let under = self.under(account.clone(), session.account, whose, model.clone()).await?;
         self.may_session(client, "Resume", node, id, account_context(&under.name)).await?;
         let account_ = self.account(&under)?;
+        let was = self.held(id).await?;
+        let beside = Beside { extras, ..Default::default() };
+        let (held, without) = beside.held(&was);
+        self.may_hold(client, node, &held.bounds, &was.bounds, &beside.extras)?;
         let cursor = self.db.cursor(id).await.map_err(internal)?;
         // The last of its own thread, which is what its transcript has.
         let end = match saarthi_harness::named(&session.harness) {
@@ -157,9 +166,12 @@ impl Hub {
             profile: session.profile,
             last_line_id: end.map(|p| p.line).unwrap_or_default(),
             harness_session: session.harness_session,
+            permission_mode: kept_mode(&session.harness, &session.permission_mode),
             harness: session.harness,
+            bounds: Some(held.bounds),
+            extras: beside.extras.clone(),
         });
-        let result = self.ask_by(by, node, id, action, CARRY_TIMEOUT).await?;
+        let mut result = self.ask_by(by, node, id, action, CARRY_TIMEOUT).await?;
         // The node cannot go on from the copy it has, so what the hub has goes on beside it (ADR-0099).
         if !result.fork_in.is_empty() {
             let fork = ForkRequest {
@@ -174,12 +186,24 @@ impl Hub {
             };
             // Another command, and the same each time that this one is asked again.
             let by = Attempt { command: format!("{}-fork", by.command), ..by.clone() };
-            return self.fork_session(client, &by, fork, &HashMap::new(), Some(&result.error)).await;
+            return self.fork_session(client, &by, fork, beside, Some(&result.error)).await;
         }
         if result.ok {
             self.db.set_session_account(node, id, &under.name).await.map_err(internal)?;
+            self.db.set_lent(id, &held.lent).await.map_err(internal)?;
+            result.note = [result.note, without.unwrap_or_default()]
+                .into_iter()
+                .filter(|n| !n.is_empty())
+                .collect::<Vec<_>>()
+                .join("; ");
         }
         Ok(Begun { id: String::new(), cursor, result })
+    }
+
+    /// What a session was started with beside its person's settings.
+    pub(crate) async fn held(&self, id: &str) -> Result<Held, Status> {
+        let known = self.db.sessions_of(&[id.to_string()]).await.map_err(internal)?.pop();
+        Ok(known.map(|k| k.held).unwrap_or_default())
     }
 
     pub(crate) async fn send_prompt(

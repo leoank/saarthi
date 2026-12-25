@@ -17,7 +17,7 @@ use super::watch::again;
 use super::{called, done, internal, picked, unsupported};
 use crate::authz::{Res, account_context};
 use crate::control::events::{Span, Waited};
-use crate::control::{Attempt, Begin, Begun, Came, Onward, Outgoing, Stream_};
+use crate::control::{Attempt, Begin, Begun, Beside, Came, Onward, Outgoing, Stream_};
 use crate::db::{Filter as Kept, Known};
 use crate::node_service::{Hub, now_ms};
 
@@ -130,7 +130,7 @@ impl Hub {
             effort: k.effort,
             mode: s.permission_mode,
             profile: if s.profile.is_empty() { HOST.into() } else { s.profile },
-            bounds: None,
+            bounds: Some(k.held.bounds).filter(|b| *b != Bounds::default()),
             launched_by: s.launched_by,
             parent: s.parent_id,
             labels: labels(s.labels),
@@ -200,11 +200,10 @@ impl Hub {
             create: r.create,
             prompt: r.prompt,
             model: r.model,
-            mode: r.mode,
             profile: if r.profile == HOST { String::new() } else { r.profile },
             account: picked(r.account),
             harness: r.harness,
-            labels: r.labels,
+            beside: Beside { labels: r.labels, mode: r.mode, bounds: r.bounds, extras: r.extras },
         };
         self.begin(client, by, begin).await
     }
@@ -213,9 +212,6 @@ impl Hub {
         let parent = self.found(&from.session).await?.session;
         if !r.harness.is_empty() && r.harness != parent.harness {
             return Err(unsupported("harness", "a fork goes on in the harness of the session it is made from"));
-        }
-        if !r.mode.is_empty() {
-            return Err(unsupported("mode", "a fork begins in the person's own mode: set another once it runs"));
         }
         let fork = ForkRequest {
             to_node_id: if r.node.is_empty() { parent.node_id.clone() } else { self.node_called(&r.node).await? },
@@ -234,7 +230,8 @@ impl Hub {
             at: Some(from.at).filter(|at| !at.is_empty()),
             skip_memory: from.skip_memory,
         };
-        self.fork_session(client, by, fork, &r.labels, None).await
+        let beside = Beside { labels: r.labels, mode: r.mode, bounds: r.bounds, extras: r.extras };
+        self.fork_session(client, by, fork, beside, None).await
     }
 }
 
@@ -266,9 +263,6 @@ impl sessions_server::Sessions for Hub {
     async fn start(&self, request: Request<StartRequest>) -> Result<Response<Started>, Status> {
         let client = self.client(&request)?;
         let mut r = request.into_inner();
-        if r.bounds.is_some() || r.extras.is_some() {
-            return Err(unsupported("bounds", "this hub starts sessions with nothing beside their person's settings"));
-        }
         let (hub, who) = (self.clone(), client.clone());
         let id = Some(std::mem::take(&mut r.request_id)).filter(|id| !id.is_empty());
         let id = id.map(|id| format!("Start {id}")).unwrap_or_default();
@@ -287,9 +281,6 @@ impl sessions_server::Sessions for Hub {
     async fn resume(&self, request: Request<ResumeRequest>) -> Result<Response<Started>, Status> {
         let client = self.client(&request)?;
         let r = request.into_inner();
-        if r.extras.is_some() {
-            return Err(unsupported("extras", "this hub starts sessions with nothing beside their person's settings"));
-        }
         let (hub, who, session) = (self.clone(), client.clone(), r.session.clone());
         let id = if r.request_id.is_empty() { String::new() } else { format!("Resume {}", r.request_id) };
         let act = |by: Attempt| async move {
@@ -301,6 +292,7 @@ impl sessions_server::Sessions for Hub {
                 prompt: r.prompt,
                 model: r.model,
                 account: picked(r.account),
+                extras: r.extras,
             };
             let begun = hub.resume_session(&who, &by, on).await?;
             hub.told(prompted).await;

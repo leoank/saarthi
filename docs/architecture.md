@@ -119,6 +119,14 @@ what can be done with it.
 Refusals say why, and clients show the reason as it is. In the node the table's columns are three
 kinds of one trait (`SessionControl`, `control.rs`): spawned, wrapped and bare.
 
+**What a start adds** (ADR-0103; v2's `Bounds` and `Extras`). A prompt after the harness's own, tools allowed and
+tools forbidden are kept on the session's row, as Claude Code keeps no tool's limit, and given to the node at every
+start: a resume by anybody, and a fork that is not given others. A session started in a mode that nothing
+switches to, `dontAsk`, goes on in it, since only there an allowed list is a limit. Variables and MCP servers may
+hold secrets: the hub keeps their names, to say what a resume goes on without; the node writes the servers to a
+file of the user's alone, which is gone when the session ends, and refuses both for a sandbox. Each part is an
+action of the policies.
+
 **Starting one from a client** (`Spawn`). The hub checks the caller, picks the account and the
 model, chooses the session's id, writes a `launches` row (who, labels) and sends the command.
 The node takes a directory under one of its spawn roots, by canonical path, and makes a
@@ -358,7 +366,10 @@ and the moving of a transcript are read by `crates/harness/claude`; the node ope
   ([[EXP-20261016-rq1404]]). Once the hold has ended, a client finds it open in the transcript,
   and at a wrapped terminal the node types the answer (ADR-0091). `-p` has no such tool, so the
   node serves its sessions one over MCP on the hook port, with a bearer for each session
-  (ADR-0061).
+  (ADR-0061), and tells them of it in a prompt after Claude's own. Claude goes on with the prompt it
+  recorded at a session's start, whatever it is told later, so where that lacks what the node tells now, as in a
+  session begun at a terminal, the node leaves it out of the transcript before it goes on, and keeps the file as it
+  was beside it ([[EXP-20261225-e3a6d1]]).
 - **What is typed** at a wrapped terminal is keys and pauses the harness gives (`keys.rs`). One
   thing is typed at a time: a prompt sent during a switch of model waits for its last key. A typed
   `/model` or `/effort` is saved by Claude Code as the user's default, so the node puts the old one

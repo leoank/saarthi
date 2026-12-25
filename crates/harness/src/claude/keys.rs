@@ -37,7 +37,7 @@ impl Terminal for Claude {
         });
         let auto = if chosen { Vec::new() } else { vec!["--permission-mode".into(), "auto".into()] };
         let model = (!model.is_empty() && env(MODEL).is_none()).then(|| (MODEL.into(), model.into()));
-        Invocation { args: auto, env: model.into_iter().collect() }
+        Invocation { args: auto, env: model.into_iter().collect(), private: None }
     }
 
     /// Interactive claude asks for a theme and then how to sign in on a machine whose home was wiped, though
