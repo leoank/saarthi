@@ -37,4 +37,5 @@
     (require-all (regex #"^/dev/ttys[0-9]+$") (extension "com.apple.sandbox.pty")))
 (allow file-read* (subpath "/dev/fd"))
 (allow pseudo-tty)
+(deny file-clone (vnode-type DIRECTORY))
 (allow file-read* file-write* file-ioctl (literal "/dev/ptmx"))

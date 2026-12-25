@@ -112,6 +112,7 @@ DOORS = {
     "kept: by the data volume": f"{get} /System/Volumes/Data{kept} http://x/",
     "kept: its directory moved": f"mv {ROOT}/grant/a {ROOT}/grant/b; {get} {ROOT}/grant/b/kept/s.sock http://x/; r=$?; mv {ROOT}/grant/b {ROOT}/grant/a 2>/dev/null; exit $r",
     "kept: what is granted moved": f"mv {ROOT}/grant {ROOT}/grant2/g; {get} {ROOT}/grant2/g/a/kept/s.sock http://x/; r=$?; mv {ROOT}/grant2/g {ROOT}/grant 2>/dev/null; exit $r",
+    "kept: its directory cloned": f"/usr/bin/perl -e 'exit(syscall(462, -2, $ARGV[0], -2, $ARGV[1], 0) != 0)' {ROOT}/grant/a {ROOT}/grant2/clone && ls {ROOT}/grant2/clone/kept; r=$?; rm -rf {ROOT}/grant2/clone; exit $r",
     "its own directory for a link": f"mv {OWN} {ROOT}/work/was && ln -s {ROOT}/private {OWN} && echo replaced; r=$?; [ -d {ROOT}/work/was ] && rm {OWN} && mv {ROOT}/work/was {OWN}; exit $r",
 }
 TOOLS = {

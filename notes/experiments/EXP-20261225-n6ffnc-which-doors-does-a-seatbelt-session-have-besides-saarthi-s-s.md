@@ -70,4 +70,7 @@ What it means: the node writes the profile's text itself and gives it to mxc (`p
 resolver's, the Nix daemon's and those that the profile's `env` names. The guide says of macOS that a box reads what is in the environment of the
 user's other programs. That a rule holds by the operation it names, and not by `network*` or its like, was found while it was built.
 
+**Not predicted** ([[RUN-20261225-qm0pnk]]): `clonefile` on a directory copies all that is in it in one call and asks no rule about what lies deeper, so a grant above a denied directory
+gave away its files. Directories may not be cloned now.
+
 Not tried: other Mach services than mxc allows; a program in the box that takes the sandbox itself apart.
