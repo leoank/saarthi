@@ -411,6 +411,73 @@ async fn a_fork_waits_for_the_last_lines_and_says_what_it_lacks() {
     hub.stop();
 }
 
+/// The lines of a session whose node died with it are on that machine alone until the node is back and has sent them:
+/// till then a fork of it is told to come again, and not that there is nothing to fork.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fork_of_what_has_not_come_yet_is_told_to_come_again() {
+    use saarthi_proto::control::v2::failure::Why;
+    use saarthi_proto::failure::why;
+    let dir = tempfile::tempdir().unwrap();
+    let dir_path = dir.path().canonicalize().unwrap();
+    let cwd = dir_path.join("work").to_string_lossy().into_owned();
+    std::fs::create_dir_all(&cwd).unwrap();
+    let (claude_a, claude_b) = (dir_path.join("a/.claude"), dir_path.join("b/.claude"));
+    let (hub, addr) = HubProc::start(&dir_path.join("hub.db"), "127.0.0.1:0");
+    let start = async |token, claude: &std::path::Path| {
+        start_spawning_node(&addr, token, claude, HOLD, "claude", &[dir_path.join("work")], Default::default()).await
+    };
+    let (node_a, _b) = (start("t-node", &claude_a).await, start("t-node-2", &claude_b).await);
+    let mut c = ControlServiceClient::connect(format!("http://{addr}")).await.unwrap();
+    let (a, b) = node_ids(&mut c).await;
+    let transcript = saarthi_node::sessions::transcript_path(&claude_a, &cwd, "s1");
+    let hook = serde_json::json!({"session_id": "s1", "hook_event_name": "SessionStart", "cwd": cwd,
+        "transcript_path": transcript.to_string_lossy()});
+    common::post_hook(node_a.hooks, hook.to_string()).await;
+    own_id(&mut c, "s1").await;
+    let fork = ForkRequest {
+        node_id: a.clone(),
+        session_id: "s1".into(),
+        to_node_id: b,
+        cwd: cwd.clone(),
+        ..Default::default()
+    };
+    // Nothing was said in it, and its node says so.
+    let r = c.fork(req(fork.clone())).await.unwrap().into_inner();
+    assert!(!r.ok && r.error.contains("no conversation"), "{r:?}");
+
+    node_a.task.abort();
+    let linked = async |c: &mut ControlServiceClient<Channel>, is: bool| {
+        while c
+            .list_nodes(req(ListNodesRequest {}))
+            .await
+            .unwrap()
+            .into_inner()
+            .nodes
+            .iter()
+            .any(|n| n.id == a && n.connected != is)
+        {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    linked(&mut c, false).await;
+    let e = c.fork(req(fork.clone())).await.unwrap_err();
+    assert!(matches!(why(&e), Some(Why::Away(a)) if a.node == "test-node" && !a.hub), "{e:?}");
+
+    // Back, it has a line that does not come: one that says nothing of where it was written is not read by itself.
+    std::fs::create_dir_all(transcript.parent().unwrap()).unwrap();
+    let line =
+        r#"{"type":"user","uuid":"u1","parentUuid":null,"sessionId":"s1","message":{"role":"user","content":"x"}}"#;
+    std::fs::write(&transcript, format!("{line}\n")).unwrap();
+    let _again = start("t-node", &claude_a).await;
+    linked(&mut c, true).await;
+    let e = c.fork(req(fork)).await.unwrap_err();
+    assert!(
+        matches!(why(&e), Some(Why::Away(a)) if a.node == "test-node") && e.message().contains("on its way"),
+        "{e:?}"
+    );
+    hub.stop();
+}
+
 /// A session that went to another directory (`cd`) still belongs to the one it started in: that is
 /// where its transcript is, whose memory it has and whose paths a fork moves.
 #[tokio::test(flavor = "multi_thread")]

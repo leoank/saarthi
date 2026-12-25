@@ -40,7 +40,7 @@ its details, in the envelope of `google.rpc.Status` that every gRPC library read
 | `Refused {action, resource, reason}` | stops: the policies do not give it |
 | `Unsupported {what}` | stops: this harness cannot, or not for a session started so |
 | `WrongState {is}` | resumes one that ENDED; answers one that is WAITING, or queues the prompt |
-| `Away {hub, node}` | tries later: nothing was done |
+| `Away {hub, node}` | tries later: nothing was done, as its node is not there, or has lines of a session to be forked that have not come |
 | `Again` | opens the stream again from where it is |
 | `Unsure` | makes the same call again if it had a `request_id`, else looks |
 | `closed` (a `RequestClosed`) | shows who answered it first |
