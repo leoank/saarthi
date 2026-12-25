@@ -2843,6 +2843,7 @@ pub struct Bounds {
 /// with each resume. Each needs a right of its own.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Extras {
+    /// None by which it would run as another or elsewhere: HOME, USER, XDG\_\* and the harness's own.
     #[prost(map = "string, string", tag = "1")]
     pub env: ::std::collections::HashMap<
         ::prost::alloc::string::String,

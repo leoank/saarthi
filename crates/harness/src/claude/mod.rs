@@ -223,7 +223,10 @@ impl Harness for Claude {
     }
 
     fn owns(&self, variable: &str) -> bool {
-        self.marks_child(variable) || variable.starts_with("ANTHROPIC") || variable.starts_with("MCP_")
+        // Its login and settings are in the home, or on a Mac in the keychain under the user's name, and the sockets
+        // it is reached by in a directory of XDG's.
+        let of_the_user = matches!(variable, "HOME" | "USER" | "LOGNAME") || variable.starts_with("XDG_");
+        self.marks_child(variable) || of_the_user || variable.starts_with("ANTHROPIC") || variable.starts_with("MCP_")
     }
 
     fn marks_child(&self, variable: &str) -> bool {

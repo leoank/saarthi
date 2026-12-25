@@ -872,8 +872,10 @@ async fn what_a_session_is_held_to_holds_through_a_resume_and_what_it_is_lent_is
 
     // What may not be: its own account's variable, a flag for a tool, and what the policies keep.
     let lend = |name: &str| Extras { env: labels(&[(name, "x")]), ..Default::default() };
-    let e = c.start(req(StartRequest { extras: Some(lend("CLAUDE_CODE_OAUTH_TOKEN")), ..m.asked("") })).await;
-    assert_eq!(e.unwrap_err().code(), Code::InvalidArgument);
+    for its_own in ["CLAUDE_CODE_OAUTH_TOKEN", "HOME", "USER", "XDG_RUNTIME_DIR"] {
+        let e = c.start(req(StartRequest { extras: Some(lend(its_own)), ..m.asked("") })).await;
+        assert_eq!(e.unwrap_err().code(), Code::InvalidArgument, "{its_own}");
+    }
     let flag = Bounds { allowed_tools: vec!["--dangerously-skip-permissions".into()], ..Default::default() };
     let e = c.start(req(StartRequest { bounds: Some(flag), ..m.asked("") })).await;
     assert_eq!(e.unwrap_err().code(), Code::InvalidArgument);

@@ -202,6 +202,7 @@ message Bounds {
 // What a session is lent. It may hold secrets, so it is neither kept nor logged, and is given again
 // with each resume. Each needs a right of its own.
 message Extras {
+  // None by which it would run as another or elsewhere: HOME, USER, XDG_* and the harness's own.
   map<string, string> env = 1;
   map<string, McpServer> mcp_servers = 2;
 }
