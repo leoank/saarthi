@@ -367,8 +367,8 @@ object Step {
     val X72 = 72.dp
     val X80 = 80.dp
     val Margin = 20.dp
-    val Sign = 40.dp
-    val Text = 72.dp
+    val Sign = 28.dp
+    val Text = 48.dp
 }
 
 /** The design's type but for its faces, IBM Plex Mono and, for the Hindi, Anek Devanagari, which the app has yet to carry. */

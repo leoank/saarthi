@@ -187,6 +187,7 @@ internal fun Conversation(
                 val row = rows[i]
                 val gap = airOver(rows.getOrNull(i - 1), row)
                 when (row.kind) {
+                    RowKind.STEPS -> Unit // asked for by no one yet
                     RowKind.HEADER -> {
                         val summary = row.summary!!
                         TurnHeader(summary, row.open, working = !summary.finished && s.busy && !ended, gap) { model.setTurnOpen(s, row.turnStart, !row.open) }

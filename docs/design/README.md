@@ -168,11 +168,21 @@ A phone screen is drawn at 412 dp wide. Distances from the left edge:
 
 | Guide | At | What lies on it |
 |---|---|---|
-| margin | 20 | rules begin; the right margin is the same |
-| sign | 40 | the **centre** of every sign, icon and wheel |
-| text | 72 | the left edge of titles, Hindi words, seals in a row |
+| margin | 20 | rules, Hindi words and **every line without a sign** begin; the right margin is the same |
+| sign | 28 | the **centre** of every sign and icon |
+| text | 48 | the left edge of a line behind its sign, and of the lines that belong to it |
 | middle | 206 | tab labels and an empty screen's sentence are centred by it |
 | right | 392 | numbers, ages, arrows **end** here |
+
+**Text begins at the margin.** Only a line that has a sign stands in, behind it, and what belongs to
+that line hangs under its text: a row's second and third lines, a prompt's. A grid of 40 for the
+sign and 72 for all text, as the rounds had it, left a column that was empty on most lines and 32
+letters on a folded phone; it is 38 now. What is 40 wide in a sign's place, the dial, a machine's
+seal in its list and the niche, has its centre at 40 and its text at 72. The ground under code or
+changed lines runs from edge to edge, with `+` and `−` at the margin.
+
+The pictures of the phone in this document and `design/tools/phone.py` still show the older guides;
+the app is what is true.
 
 On a wider or narrower screen the first three keep their place, and *right* is the width less 20.
 
@@ -204,7 +214,7 @@ Every section hangs from a line, as Devanagari hangs from its headline (शि�
 idea that holds the design together, and the owner has kept it since round 2.
 
 - The section's rule and the Hindi word's own headline are **one line**. The rule begins at the
-  margin, the word hangs at the text guide, the rule goes on to the right edge.
+  margin, where the word hangs too, and goes on after it to the right edge.
 - The word, the English beside it and the count share one baseline, 20 px under the rule. In Anek
   the headline is 0.638 em over the baseline, so the size is 20 ÷ 0.638 = 31.35 px. The English
   follows 12 px after the word's ink, semibold. The count or a note ends at the right guide.
@@ -215,7 +225,7 @@ idea that holds the design together, and the owner has kept it since round 2.
   म, य and घ. भार, load, turns into मार, a beating. Round 5 had this fault and nobody saw it.
 - Vowel signs reach above the line (कार्यरत, निर्देश). They need the free space over the rule;
   nothing else may stand there.
-- With the Hindi off, the rule is whole and the English stands at the text guide.
+- With the Hindi off, the rule is whole and the English stands at the margin.
 
 In the terminal the same line is the pane's box rule: see [The terminal](#the-terminal).
 
@@ -352,7 +362,7 @@ cells empty round a court. "Nobody is waiting for you."
 **A session.** The title and `repository:branch on machine`, the seal at the right. Then the
 conversation as a terminal has it: what you said behind a chevron, what Claude said without a sign,
 a file with its count of lines, the changed lines on `run-wash` and `bad-wash` across the full width
-with `+` and `−` on the sign guide, a command with its result at the right. Times and *copy* are dim
+with `+` and `−` at the margin, a command with its result at the right. Times and *copy* are dim
 under a reply.
 
 **When Claude asks**, प्रश्न hangs over the prompt with the niche: the question in semibold, the

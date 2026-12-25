@@ -78,9 +78,9 @@ fun ColumnScope.NewSessionForm(c: NewSessionChoice, nodes: List<NodeInfo>, focus
         Pick("folder", "folder", short(c.cwd).let { if (it.length <= 20) it else "…/" + it.trimEnd('/').substringAfterLast('/') }) { choosing = Choosing.Folder }
         if (conn.claudeTokens.isNotEmpty()) Pick("account", "account", account.ifEmpty { "own login" }) { choosing = Choosing.Account }
         if (node.profiles.isNotEmpty() && forkOf == null) Pick("prompt", "runs as", profile?.name ?: "this node's user") { choosing = Choosing.Profile }
-        if (c.mode == "bypassPermissions") Lines { Line(Modifier.step(24.dp)) { Words("Every tool runs without asking.", color = p.bad, lines = 2) } }
-        if (profile?.sandboxed == true) Lines { Line(Modifier.step(24.dp)) { Words("In the ${profile.name} sandbox it cannot ask questions.", color = p.textDim, lines = 2) } }
-        if (forkOf != null) Lines { Line(Modifier.step(24.dp)) { Words("The conversation comes with it, its paths moved there. Say what else differs.", color = p.textDim, lines = 3) } }
+        if (c.mode == "bypassPermissions") Lines(hang = true) { Line(Modifier.step(24.dp)) { Words("Every tool runs without asking.", color = p.bad, lines = 2) } }
+        if (profile?.sandboxed == true) Lines(hang = true) { Line(Modifier.step(24.dp)) { Words("In the ${profile.name} sandbox it cannot ask questions.", color = p.textDim, lines = 2) } }
+        if (forkOf != null) Lines(hang = true) { Line(Modifier.step(24.dp)) { Words("The conversation comes with it, its paths moved there. Say what else differs.", color = p.textDim, lines = 3) } }
         Headline(Pane.Prompt, Modifier.padding(top = 27.dp))
         Lines(foot = 32.dp) {
             ButtonLine(Modifier.step(35.dp), sign = { GlyphSign("prompt", p.text) }, buttons = {
@@ -147,7 +147,7 @@ private fun FolderSheet(c: NewSessionChoice, node: NodeInfo, known: List<String>
         Lines(foot = 11.dp) { Line(Modifier.step(34.dp), sign = { GlyphSign("folder", p.text) }) { Words("in which folder", strong = true) } }
         for (d in known) OneOf(d.trimEnd('/').substringAfterLast('/'), short(d), d == c.cwd) { dismiss(); c.cwd = d }
         Hairline(Modifier.padding(top = 12.dp))
-        Lines(foot = 11.dp) {
+        Lines(foot = 11.dp, hang = true) {
             ButtonLine(Modifier.step(33.dp), sign = { GlyphSign("prompt", p.text) }, buttons = {
                 GlyphButton("enter", "Take this folder", p.text, enabled = written.text.isNotBlank()) { dismiss(); c.cwd = written.text.trim() }
             }) { Writing(written, { written = it.copy(text = it.text.replace("\n", "")) }, "another folder", waits = false) }

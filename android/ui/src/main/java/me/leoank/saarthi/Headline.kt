@@ -122,7 +122,7 @@ fun Headline(
             .fillMaxWidth()
             .semantics(mergeDescendants = true) { heading() }
             .drawBehind {
-                val text = Guide.Text.toPx()
+                val text = Guide.Margin.toPx()
                 val left = if (ledge) 0f else Guide.Margin.toPx()
                 val right = if (ledge) size.width else size.width - Guide.Right.toPx()
                 val thick = 1.dp.toPx()
@@ -136,7 +136,7 @@ fun Headline(
             .padding(end = Guide.Right - Guide.Bearing)
             .hung(20.sp),
     ) {
-        Spacer(Modifier.width(Guide.Text + after - Guide.Bearing))
+        Spacer(Modifier.width(Guide.Margin + after - Guide.Bearing))
         Words(english, Modifier.weight(1f).alignByBaseline(), strong = true)
         if (note.isNotEmpty()) Words(note, Modifier.padding(start = 8.dp).alignByBaseline(), color = if (count) color else p.textDim, strong = count)
         if (end != null) androidx.compose.foundation.layout.Box(Modifier.alignByBaseline()) { end() }

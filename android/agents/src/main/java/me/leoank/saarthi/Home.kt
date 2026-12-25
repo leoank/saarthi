@@ -176,7 +176,7 @@ private fun Nobody(model: AgentsModel) {
                 model.filter.count() > 0 -> "No live session passes the filter."
                 else -> "Nobody is waiting for you."
             },
-            Modifier.padding(horizontal = Guide.Text),
+            Modifier.padding(horizontal = Guide.BroadText),
             color = p.textSoft,
             lines = 5,
         )

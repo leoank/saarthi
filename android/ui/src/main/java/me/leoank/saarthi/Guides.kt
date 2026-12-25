@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -39,13 +40,19 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 /** The lines everything on a page stands on (docs/design, *Guides and distances*), from the
- *  left edge; [Right] is measured from the right one. A screen puts its content in [Line] and
- *  [Lines], which know them, and names no guide itself. */
+ *  left edge; [Right] is measured from the right one. Text begins at the margin; a line that has a
+ *  sign stands in behind it. A screen puts its content in [Line] and [Lines], which know them, and
+ *  names no guide itself. */
 object Guide {
     val Margin = Step.Margin
     /** The centre of every sign, icon and wheel. */
     val Sign = Step.Sign
+    /** Where text begins behind a sign. */
     val Text = Step.Text
+    /** The centre of what is 40 wide in a sign's place, a machine's seal or the dial, and where text
+     *  begins behind it. */
+    val Broad = 40.dp
+    val BroadText = 72.dp
     val Right = Step.Margin
 
     /** A letter's own space at its left and right: text hangs so far outside its guide, and what is
@@ -81,9 +88,17 @@ fun FootLine(content: @Composable () -> Unit) {
 /** Lines of text one under the other, each so far from the one before as its [step] says, from
  *  baseline to baseline; the first from the top edge, and the bottom edge [foot] under the last
  *  baseline. The distances are the design's at its size of text: with text enlarged by the
- *  system they grow with it, and a line that wraps moves what is under it down. */
+ *  system they grow with it, and a line that wraps moves what is under it down. With [hang] the
+ *  lines belong to one that has a sign, or may have one, and all begin where its text does. */
 @Composable
-fun Lines(modifier: Modifier = Modifier, foot: Dp = Guide.Below, content: @Composable () -> Unit) {
+fun Lines(modifier: Modifier = Modifier, foot: Dp = Guide.Below, hang: Boolean = false, content: @Composable () -> Unit) =
+    CompositionLocalProvider(LocalHang provides hang) { Stacked(modifier, foot, content) }
+
+/** Whether a line without a sign stands under one that has it, and begins where that one's text does. */
+private val LocalHang = compositionLocalOf { false }
+
+@Composable
+private fun Stacked(modifier: Modifier, foot: Dp, content: @Composable () -> Unit) {
     Layout(content, modifier) { children, constraints ->
         val grown = grown()
         // Kept as fractions of a pixel, so that nothing drifts from line to line.
@@ -118,18 +133,21 @@ private class Distance(val dp: Dp) : ParentDataModifier {
 }
 
 /** One line on the guides: a sign with its centre on the signs' line and in the middle of the
- *  capitals, what it says from the text's edge, and what ends at the right edge. */
+ *  capitals, what it says behind it or, without one, from the margin, and what ends at the right
+ *  edge. A [broad] one leaves the room of a seal or a dial in the sign's place. */
 @Composable
 fun Line(
     modifier: Modifier = Modifier,
+    broad: Boolean = false,
     sign: (@Composable () -> Unit)? = null,
     end: (@Composable () -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val middle = with(LocalDensity.current) { Guide.Middle.roundToPx() }
     Row(modifier.fillMaxWidth().padding(end = Guide.Right - Guide.Bearing)) {
-        Box(Modifier.width(Guide.Signs).alignBy { it.measuredHeight / 2 + middle }) {
-            if (sign != null) Box(Modifier.centredOn(Guide.Sign)) { sign() }
+        val text = if (broad) Guide.BroadText else if (sign != null || LocalHang.current) Guide.Text else Guide.Margin
+        Box(Modifier.width(text - Guide.Bearing).alignBy { it.measuredHeight / 2 + middle }) {
+            if (sign != null) Box(Modifier.centredOn(if (broad) Guide.Broad else Guide.Sign)) { sign() }
         }
         Box(Modifier.weight(1f).alignByBaseline(), content = content)
         if (end != null) Box(Modifier.padding(start = 8.dp).alignByBaseline()) { end() }

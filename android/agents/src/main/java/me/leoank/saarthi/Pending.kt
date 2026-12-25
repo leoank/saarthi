@@ -79,7 +79,7 @@ fun OpenQuestionCard(model: AgentsModel, s: SessionInfo, questionsJson: String, 
 @Composable
 private fun Asked(text: String, first: Boolean, niche: Boolean) = Lines(foot = 19.dp) {
     Row(Modifier.step(if (first) 35.dp else 21.dp).padding(end = Guide.Right - Guide.Bearing), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.width(Guide.Signs).centredOn(Guide.Sign)) { if (niche) Niche() else if (first) SignMark(Sign.NeedsYou) }
+        Box(Modifier.width((if (niche) Guide.BroadText else Guide.Text) - Guide.Bearing).centredOn(if (niche) Guide.Broad else Guide.Sign)) { if (niche) Niche() else if (first) SignMark(Sign.NeedsYou) }
         Words(text, Modifier.weight(1f), strong = true, lines = MANY)
     }
 }
@@ -90,7 +90,7 @@ private fun Asked(text: String, first: Boolean, niche: Boolean) = Lines(foot = 1
 private fun Answer(number: Int, label: String, meaning: String, note: String = "", chosen: Boolean = false, onClick: () -> Unit) {
     val p = paint
     val more = meaning.isNotBlank()
-    Lines(Modifier.press(onClick = onClick).semantics { selected = chosen }, foot = if (more) 11.dp else 19.dp) {
+    Lines(Modifier.press(onClick = onClick).semantics { selected = chosen }, foot = if (more) 11.dp else 19.dp, hang = true) {
         Line(
             Modifier.step(if (more) 21.dp else 29.dp),
             sign = { Words("$number", color = p.attention, strong = true) },

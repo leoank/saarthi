@@ -74,15 +74,15 @@ private fun MachineRow(model: MachinesModel, n: NodeInfo, open: () -> Unit) {
                     Words("${v.toInt()}%")
                 }
             }
-            Line(Modifier.step(28.dp), end = { measure("cpu", m["cpu.util_pct"]) }) { Words(n.name, color = if (n.connected) p.text else p.textSoft, strong = true) }
+            Line(Modifier.step(28.dp), broad = true, end = { measure("cpu", m["cpu.util_pct"]) }) { Words(n.name, color = if (n.connected) p.text else p.textSoft, strong = true) }
             if (!n.connected) {
-                Line(Modifier.step(20.dp)) { Words("off, last seen ${shortAge(n.lastSeenMs)} ago", color = p.textDim) }
+                Line(Modifier.step(20.dp), broad = true) { Words("off, last seen ${shortAge(n.lastSeenMs)} ago", color = p.textDim) }
                 return@Lines
             }
-            Line(Modifier.step(20.dp), end = { measure("mem", memory(m)) }) { Words(sessionsOn(model.conn, n), color = p.textSoft) }
+            Line(Modifier.step(20.dp), broad = true, end = { measure("mem", memory(m)) }) { Words(sessionsOn(model.conn, n), color = p.textSoft) }
             val wrong = wrong(m)
             val held = model.held[n.id].orEmpty().size
-            Line(Modifier.step(20.dp), end = {
+            Line(Modifier.step(20.dp), broad = true, end = {
                 val busy = model.busy[n.id].orEmpty()
                 if (busy.size > 1) Chart(busy, 100.0, Modifier.padding(end = Guide.Bearing).size(if (narrow) 64.dp else 80.dp, 16.dp).beside().semantics { contentDescription = "CPU over the last hour" })
             }) {
@@ -97,7 +97,7 @@ private fun MachineRow(model: MachinesModel, n: NodeInfo, open: () -> Unit) {
             }
         }
         // Its middle between the first two lines.
-        Seal(n.name, 40.dp, Modifier.align(Alignment.TopStart).padding(start = Guide.Sign - 20.dp, top = 13.dp), off = !n.connected)
+        Seal(n.name, 40.dp, Modifier.align(Alignment.TopStart).padding(start = Guide.Broad - 20.dp, top = 13.dp), off = !n.connected)
     }
 }
 

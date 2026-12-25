@@ -223,7 +223,7 @@ fun HealthScreen(
     }
     if (account && node != null) Sheet({ account = false }) {
         Column(Modifier.verticalScroll(rememberScrollState())) {
-            Lines(foot = 11.dp) {
+            Lines(foot = 11.dp, hang = true) {
                 Line(Modifier.step(34.dp)) { Words("account", strong = true) }
                 Line(Modifier.step(20.dp)) { Words("What sessions started here run under when none is picked.", color = p.textDim, lines = 3) }
             }
@@ -267,7 +267,7 @@ fun HealthScreen(
 /** A machine opened as itself: its seal at 96, its name, whether it is up and how the hub reaches
  *  it, and what is wrong with it. */
 @Composable
-private fun Itself(node: NodeInfo?, latest: Map<String, Double>) = Row(Modifier.padding(start = Guide.Text, end = Guide.Right)) {
+private fun Itself(node: NodeInfo?, latest: Map<String, Double>) = Row(Modifier.padding(start = Guide.Margin, end = Guide.Right)) {
     val p = paint
     val up = node?.connected == true
     Seal(node?.name.orEmpty(), 96.dp, off = !up)
@@ -299,7 +299,7 @@ private fun Measure(s: Series, values: List<Pair<Long, Double>>, detail: String?
                 Words(listOfNotNull(s.name, detail).joinToString(", "), color = p.textDim)
             }
         }
-        Chart(values, s.max ?: (values.maxOf { it.second }.coerceAtLeast(1e-9) * 1.1), Modifier.padding(start = Guide.Text, end = Guide.Right).fillMaxWidth().height(36.dp), bad)
+        Chart(values, s.max ?: (values.maxOf { it.second }.coerceAtLeast(1e-9) * 1.1), Modifier.padding(start = Guide.Margin, end = Guide.Right).fillMaxWidth().height(36.dp), bad)
         if (facts) Lines(foot = 0.dp) {
             Line(Modifier.step(20.dp), end = { Words("peak ${s.label(values.maxOf { it.second })}", color = p.textDim) }) { Words("${clockTime(values.first().first)} to ${clockTime(values.last().first)}", color = p.textDim) }
         }

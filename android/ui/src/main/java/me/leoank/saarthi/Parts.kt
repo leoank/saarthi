@@ -103,7 +103,7 @@ fun SessionLines(
     onClick: () -> Unit,
 ) {
     val p = paint
-    Lines(modifier.fillMaxWidth().press(onClick = onClick), foot = 13.dp) {
+    Lines(modifier.fillMaxWidth().press(onClick = onClick), foot = 13.dp, hang = true) {
         val large = enlarged
         val narrow = LocalNarrow.current
         Line(Modifier.step(Guide.Above), sign = { SignMark(sign) }, end = { Words(age, color = p.textDim) }) {
@@ -135,11 +135,12 @@ fun SessionLines(
 
 /** Something to do or to open, in the one form for it: an [icon] on the signs' line, a word, and
  *  at the right a quiet [note] of what it will do, with an arrow when it [leads] somewhere. 48
- *  high; pink when it destroys. */
+ *  high; pink when it destroys. Without an icon it stands under those that have one, unless it does
+ *  not [hang]. */
 @Composable
-fun Act(name: String, note: String = "", icon: String? = null, modifier: Modifier = Modifier, leads: Boolean = false, bad: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
+fun Act(name: String, note: String = "", icon: String? = null, modifier: Modifier = Modifier, leads: Boolean = false, bad: Boolean = false, enabled: Boolean = true, hang: Boolean = true, onClick: () -> Unit) {
     val p = paint
-    Lines(modifier.fillMaxWidth().press(enabled = enabled, onClick = onClick), foot = 19.dp) {
+    Lines(modifier.fillMaxWidth().press(enabled = enabled, onClick = onClick), foot = 19.dp, hang = hang) {
         Line(
             Modifier.step(29.dp),
             sign = icon?.let { { GlyphSign(it, if (bad) p.bad else p.textSoft) } },
@@ -162,6 +163,7 @@ fun PageTop(used: Float?, account: String, openAccounts: () -> Unit) {
         // 80 on the page, whose content begins 46 down.
         Line(
             Modifier.step(34.dp),
+            broad = true,
             sign = { Dial(used ?: 0f, 40.dp) },
             end = used?.let {
                 {
@@ -369,7 +371,7 @@ fun Quiet(word: String, label: String? = null, modifier: Modifier = Modifier, on
 /** Asks before what cannot be taken back, in a sheet: what it does, the way out, and it in pink. */
 @Composable
 fun AsksFirst(what: String, why: String, keep: String, go: String, dismiss: () -> Unit, then: () -> Unit) = Sheet(dismiss) {
-    Lines(foot = 15.dp) {
+    Lines(foot = 15.dp, hang = true) {
         Line(Modifier.step(34.dp), sign = { GlyphSign("close", paint.bad) }) { Words(what, strong = true) }
         Line(Modifier.step(20.dp)) { Words(why, color = paint.textSoft, lines = MANY) }
     }
@@ -398,7 +400,7 @@ fun Pick(icon: String, name: String, value: String, seal: String? = null, onClic
 @Composable
 fun OneOf(name: String, note: String, chosen: Boolean, onClick: () -> Unit) {
     val p = paint
-    Lines(Modifier.press("Choose it", enabled = !chosen, onClick = onClick), foot = if (note.isEmpty()) 19.dp else 13.dp) {
+    Lines(Modifier.press("Choose it", enabled = !chosen, onClick = onClick), foot = if (note.isEmpty()) 19.dp else 13.dp, hang = true) {
         Line(Modifier.step(if (note.isEmpty()) 29.dp else 23.dp), sign = if (chosen) ({ SignMark(Sign.Here) }) else null) {
             Words(name, color = if (chosen) p.text else p.textSoft, strong = chosen)
         }

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
@@ -301,7 +302,7 @@ private fun Head(title: String, where: String, machine: String, others: Int, off
     val p = paint
     Box {
         // 80 and 100 on the page, whose content begins 46 down. The titles stop before the seal.
-        Lines(Modifier.press("About this session, and what it can be asked", onClick = more), foot = 13.dp) {
+        Lines(Modifier.press("About this session, and what it can be asked", onClick = more), foot = 13.dp, hang = true) {
             Line(Modifier.step(34.dp), sign = { GlyphSign("back", p.text) }) { Words(title, Modifier.padding(end = 33.dp), strong = true, lines = if (enlarged || LocalNarrow.current) 2 else 1) }
             Line(Modifier.step(20.dp), sign = if (others > 0) ({ Waits(others) }) else null) { Words(where, Modifier.padding(end = 33.dp), color = p.textDim, lines = if (enlarged) 2 else 1) }
         }
@@ -312,9 +313,10 @@ private fun Head(title: String, where: String, machine: String, others: Int, off
 }
 
 /** How many other sessions need the person, under the way back, which leads to them: a session has
- *  no tabs to say it. The leaf's own middle keeps the signs' line, and the number stands at its tip. */
+ *  no tabs to say it. The leaf lies a little out into the margin, so that the number at its tip keeps
+ *  clear of the text. */
 @Composable
-private fun Waits(others: Int) = Row {
+private fun Waits(others: Int) = Row(Modifier.offset(x = (-6).dp)) {
     SignMark(Sign.NeedsYou, Modifier.beside().alignByBaseline())
     Words("$others", Modifier.padding(start = 3.dp).alignByBaseline(), color = paint.attention, strong = true)
 }
@@ -327,7 +329,7 @@ private fun FindHead(words: String, onWords: (String) -> Unit, count: Int, at: I
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     var field by remember { mutableStateOf(TextFieldValue(words, TextRange(words.length))) }
-    Lines(foot = 8.dp) {
+    Lines(foot = 8.dp, hang = true) {
         Line(Modifier.step(34.dp), sign = { GlyphSign("find", p.text) }, end = {
             GlyphButton("close", "Stop searching", p.textSoft, after = Guide.Bearing, modifier = Modifier.beside(), onClick = close)
         }) { Writing(field, { field = it; onWords(it.text.replace("\n", "")) }, "find in this session", Modifier.focusRequester(focus), lines = 1) }

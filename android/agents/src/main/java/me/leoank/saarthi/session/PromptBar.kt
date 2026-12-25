@@ -474,7 +474,7 @@ internal fun ModeSheet(now: String, dismiss: () -> Unit, all: Boolean = false, p
     for ((mode, what) in MODES) {
         val on = mode == now
         if (mode == "bypassPermissions" && !on && !all) continue
-        Lines(Modifier.press("Switch to it", enabled = !on) { dismiss(); pick(mode) }, foot = 17.dp) {
+        Lines(Modifier.press("Switch to it", enabled = !on) { dismiss(); pick(mode) }, foot = 17.dp, hang = true) {
             val c = if (on) p.text else p.textSoft
             Line(Modifier.step(23.dp), sign = { GlyphSign(modeIcon(mode), c) }, end = if (on) ({ SignMark(Sign.Here, Modifier.beside()) }) else null) {
                 Words(modeLabel(mode), color = c, strong = on)
@@ -504,7 +504,7 @@ internal fun ModelSheet(now: ModelInUse?, choices: List<ModelChoice>, account: C
         Headline(Pane.Model, Modifier.padding(top = 34.dp, bottom = 10.dp))
         for (c in rows) {
             val on = c.value == nowValue
-            Lines(Modifier.press("Switch to it", enabled = !on) { pick(c.value, "") }, foot = 19.dp) {
+            Lines(Modifier.press("Switch to it", enabled = !on) { pick(c.value, "") }, foot = 19.dp, hang = true) {
                 Line(Modifier.step(29.dp), sign = if (on) ({ SignMark(Sign.Here) }) else null, end = { Words(listOf(if (c.label.endsWith(LATEST)) "latest" else "", c.detail).filter { it.isNotEmpty() }.joinToString(", "), color = p.textDim) }) {
                     Words(c.label.removeSuffix(LATEST), color = if (on) p.text else p.textSoft, strong = on)
                 }
@@ -513,7 +513,7 @@ internal fun ModelSheet(now: ModelInUse?, choices: List<ModelChoice>, account: C
         Headline(Pane.Effort, Modifier.padding(top = 16.dp), note = now?.effort.orEmpty())
         val chosen = efforts.indexOf(now?.effort.orEmpty())
         if (efforts.isEmpty()) Lines { Line(Modifier.step(35.dp)) { Words("This model takes no effort.", color = p.textDim) } }
-        Row(Modifier.padding(start = Guide.Text, end = Guide.Right, top = 15.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.padding(start = Guide.Margin, end = Guide.Right, top = 15.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             efforts.forEachIndexed { i, e ->
                 Column(Modifier.weight(1f).press("Switch to it") { pick("", e) }, horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(Modifier.height(44.dp), contentAlignment = Alignment.BottomCenter) {
@@ -527,7 +527,7 @@ internal fun ModelSheet(now: ModelInUse?, choices: List<ModelChoice>, account: C
         if (account != null && used != null) {
             Headline(Pane.Window, Modifier.padding(top = 35.dp), note = account.name)
             Lines(foot = 23.dp) {
-                Line(Modifier.step(35.dp), sign = { Dial((used / 100).toFloat(), 32.dp) }, end = account.fiveHourResetsS?.let { { Words("back " + backIn(it), color = p.textDim) } }) {
+                Line(Modifier.step(35.dp), broad = true, sign = { Dial((used / 100).toFloat(), 32.dp) }, end = account.fiveHourResetsS?.let { { Words("back " + backIn(it), color = p.textDim) } }) {
                     Row {
                         Words("${used.roundToInt()}%", strong = true)
                         Words(" used", color = p.textDim)

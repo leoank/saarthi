@@ -129,7 +129,7 @@ private fun UserTurn(text: String, gap: Dp, time: Long, state: String?, open: Bo
     // Photos the node saved and named in the text (ADR-0071) stand under it.
     val (words, images) = remember(text) { splitImages(text) }
     val dir = LocalPhotos.current
-    Lines(if (open) Modifier else Modifier.press(if (facts) "Hide its time" else "Show its time, edit and copy") { facts = !facts }) {
+    Lines(if (open) Modifier else Modifier.press(if (facts) "Hide its time" else "Show its time, edit and copy") { facts = !facts }, hang = true) {
         Line(Modifier.step(gap), sign = { GlyphSign("prompt") }) { Words(found(words), lines = MANY) }
         if (images.isNotEmpty()) Line(Modifier.step(12.dp).block()) {
             Row(Modifier.padding(start = Guide.Bearing).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

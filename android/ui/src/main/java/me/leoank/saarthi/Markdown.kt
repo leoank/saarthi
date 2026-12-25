@@ -94,7 +94,7 @@ fun Markdown(text: String, gap: Dp = 20.dp, color: Color = paint.text) {
 /** As many lines as it takes. */
 const val MANY = Int.MAX_VALUE
 
-/** Text as it was typed or printed, on `surface` from margin to margin: code, a command, what a
+/** Text as it was typed or printed, on `surface` from edge to edge: code, a command, what a
  *  tool wrote. It wraps or scrolls sideways, as the app-wide choice says. */
 @Composable
 fun CodeBlock(text: String, modifier: Modifier = Modifier, color: Color = paint.text, wrap: Boolean = LocalWrap.current.on) {
@@ -103,11 +103,9 @@ fun CodeBlock(text: String, modifier: Modifier = Modifier, color: Color = paint.
     }
 }
 
-/** A ground under lines, from margin to margin. */
-fun Modifier.wash(color: Color): Modifier = drawBehind {
-    val left = Guide.Margin.toPx()
-    drawRect(color, Offset(left, 0f), Size(size.width - left - Guide.Right.toPx(), size.height))
-}
+/** A ground under lines, from edge to edge: their text begins at the margin, and a ground that began
+ *  there too would cut into it. */
+fun Modifier.wash(color: Color): Modifier = drawBehind { drawRect(color) }
 
 @Composable
 private fun inline(text: String): AnnotatedString {

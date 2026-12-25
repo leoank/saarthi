@@ -209,8 +209,8 @@ private fun DiffBlock(f: ChangedFile, named: Boolean) {
     if (full) FullScreen(f.path.ifEmpty { "what changed" }, f.lines, close = { full = false })
 }
 
-/** Changed lines on their washes from margin to margin, `+` and `−` on the signs' line and the
- *  code from the text's edge. Unwrapped, the code alone moves sideways. */
+/** Changed lines on their washes from edge to edge: `+` and `−` at the margin and the code
+ *  behind them. Unwrapped, the code alone moves sideways. */
 @Composable
 private fun DiffLines(lines: List<Changed>, modifier: Modifier = Modifier) {
     val p = paint
@@ -224,11 +224,10 @@ private fun DiffLines(lines: List<Changed>, modifier: Modifier = Modifier) {
     val high = with(LocalDensity.current) { 20.sp.roundToPx().toDp() }
     Row(
         modifier.drawBehind {
-            val left = Guide.Margin.toPx()
-            lines.forEachIndexed { i, l -> drawRect(wash(l.kind), Offset(left, i * high.toPx()), Size(size.width - left - Guide.Right.toPx(), high.toPx())) }
-        }.padding(end = Guide.Right),
+            lines.forEachIndexed { i, l -> drawRect(wash(l.kind), Offset(0f, i * high.toPx()), Size(size.width, high.toPx())) }
+        }.padding(start = Guide.Margin - Guide.Bearing),
     ) {
-        Column(Modifier.width(Guide.Signs)) { for (l in lines) Box(Modifier.height(high).centredOn(Guide.Sign)) { DiffSign(l.kind) } }
+        Column(Modifier.width(DiffSigns)) { for (l in lines) Box(Modifier.height(high)) { DiffSign(l.kind) } }
         Column(Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
             for (l in lines) Words(found(l.text), Modifier.height(high), color = inkOf(l.kind), wrap = false)
         }
@@ -236,9 +235,15 @@ private fun DiffLines(lines: List<Changed>, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun DiffLine(l: Changed, modifier: Modifier = Modifier) = Line(modifier, sign = { DiffSign(l.kind) }) {
-    Words(found(l.text), color = inkOf(l.kind), lines = MANY)
+private fun DiffLine(l: Changed, modifier: Modifier = Modifier) = Line(modifier) {
+    Row {
+        Box(Modifier.width(DiffSigns).alignByBaseline()) { DiffSign(l.kind) }
+        Words(found(l.text), Modifier.alignByBaseline(), color = inkOf(l.kind), lines = MANY)
+    }
 }
+
+/** A sign and a letter's space. */
+private val DiffSigns = 17.dp
 
 @Composable
 private fun DiffSign(kind: Char?) = Words(when (kind) { '+' -> "+"; '-' -> "−"; else -> "" }, color = inkOf(kind))
@@ -268,11 +273,11 @@ private fun FullScreen(title: String, lines: List<Changed>, close: () -> Unit) {
                 items(lines) { DiffLine(it, Modifier.wash(when (it.kind) { '+' -> p.runWash; '-' -> p.badWash; else -> Color.Transparent })) }
             } else Box(Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
                 // As wide as its longest line, so that all move together.
-                val wide = with(LocalDensity.current) { (8.4.sp * (lines.maxOfOrNull { it.text.length } ?: 0)).toDp() } + Guide.Text + Guide.Right
+                val wide = with(LocalDensity.current) { (8.4.sp * (lines.maxOfOrNull { it.text.length } ?: 0)).toDp() } + Guide.Margin + DiffSigns + Guide.Right
                 LazyColumn(Modifier.width(wide).fillMaxSize(), contentPadding = PaddingValues(vertical = 12.dp)) {
                     items(lines) {
                         Row(Modifier.width(wide).background(when (it.kind) { '+' -> p.runWash; '-' -> p.badWash; else -> Color.Transparent })) {
-                            Box(Modifier.width(Guide.Signs).centredOn(Guide.Sign)) { DiffSign(it.kind) }
+                            Box(Modifier.padding(start = Guide.Margin - Guide.Bearing).width(DiffSigns)) { DiffSign(it.kind) }
                             Words(found(it.text), color = inkOf(it.kind), wrap = false)
                         }
                     }
