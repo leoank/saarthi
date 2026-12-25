@@ -10,6 +10,8 @@ use common::{HubProc, req, start_node};
 use saarthi_proto::control::v1::control_service_client::ControlServiceClient;
 use saarthi_proto::control::v1::{DeleteSessionRequest, ListSessionsRequest};
 use saarthi_proto::event::v1::Session;
+use saarthi_proto::node::v2::node_service_client::NodeServiceClient;
+use saarthi_proto::node::v2::{NodeMessage, Register, hub_message, node_message::Body};
 
 fn record(id: &str) -> saarthi_node::registry::Record {
     saarthi_node::registry::Record {
@@ -65,6 +67,39 @@ async fn a_session_the_node_lost_ends_when_it_registers_again() {
     // "kept" was reported after the registration, so it may end and come back; it ends live.
     tokio::time::sleep(Duration::from_millis(300)).await;
     session(&addr, "kept", false).await;
+    hub.stop();
+}
+
+/// What a node's older stream still holds is older than its registration on a new one, and is not taken.
+#[tokio::test(flavor = "multi_thread")]
+async fn nothing_of_a_node_s_older_link_is_taken_once_it_registers_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let (hub, addr) = HubProc::start(&dir.path().join("hub.db"), "127.0.0.1:0");
+    let lost = Session {
+        id: "lost".into(),
+        harness: "claude-code".into(),
+        harness_session: "lost".into(),
+        started_ms: 1,
+        ..Default::default()
+    };
+    let link = async |sessions: Vec<Session>| {
+        let mut c = NodeServiceClient::connect(format!("http://{addr}")).await.unwrap();
+        let (tx, rx) = tokio::sync::mpsc::channel(8);
+        let register = Register { name: "test-node".into(), sessions, ..Default::default() };
+        tx.send(NodeMessage { body: Some(Body::Register(register)) }).await.unwrap();
+        let mut request = tonic::Request::new(tokio_stream::wrappers::ReceiverStream::new(rx));
+        request.metadata_mut().insert("authorization", "Bearer t-node".parse().unwrap());
+        let mut answers = c.link(request).await.unwrap().into_inner();
+        assert!(matches!(answers.message().await.unwrap().unwrap().body, Some(hub_message::Body::Registered(_))));
+        (tx, answers)
+    };
+    let (older, _older) = link(vec![lost.clone()]).await;
+    session(&addr, "lost", false).await;
+    let _newer = link(Vec::new()).await;
+    session(&addr, "lost", true).await;
+    let _ = older.send(NodeMessage { body: Some(Body::Session(lost)) }).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    session(&addr, "lost", true).await;
     hub.stop();
 }
 

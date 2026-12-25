@@ -77,9 +77,17 @@ pub struct Live {
     terminals: Mutex<HashMap<String, PendingTerminal>>,
     execs: Mutex<HashMap<String, PendingExec>>,
     links: AtomicU64,
+    /// The stream each node is served on, by its token's name, to be over before the next one's registration is taken.
+    serving: Mutex<HashMap<String, Serving>>,
     updates: broadcast::Sender<Update>,
     /// Newly stored events, for session streams.
     events: broadcast::Sender<Arc<Stored>>,
+}
+
+/// A node's stream while it is served: `stop` ends that, and `over` comes back when it has ended.
+pub struct Serving {
+    pub stop: oneshot::Sender<()>,
+    pub over: oneshot::Receiver<()>,
 }
 
 struct NodeLink {
@@ -104,9 +112,20 @@ impl Live {
             terminals: Mutex::new(HashMap::new()),
             execs: Mutex::new(HashMap::new()),
             links: AtomicU64::new(0),
+            serving: Mutex::new(HashMap::new()),
             updates: broadcast::channel(1024).0,
             events: broadcast::channel(4096).0,
         })
+    }
+
+    /// Serves a node on a new stream, once nothing of its older one is taken any more. What that one still
+    /// held is older than the registration, and what it had of events the node sends again.
+    pub async fn serve(&self, node: &str, new: Serving) {
+        let older = self.serving.lock().await.insert(node.to_string(), new);
+        if let Some(older) = older {
+            let _ = older.stop.send(());
+            let _ = older.over.await;
+        }
     }
 
     /// Marks a node linked through `tx`, replacing an older link of the same node. The

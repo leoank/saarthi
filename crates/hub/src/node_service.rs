@@ -19,14 +19,14 @@ use saarthi_proto::node::v2::{
     Ack, ClaudeApiRequest, ClaudeToken, ClaudeTokenReply, ClaudeTokenRequest, HubMessage, NodeMessage, Registered,
     ServiceUp, SessionName, SessionTranscriptPart, SessionTranscriptRequest, hub_message, node_message::Body,
 };
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 use tokio_stream::wrappers::ReceiverStream;
 use tokio_stream::{Stream, StreamExt};
 use tonic::{Request, Response, Status, Streaming};
 
 use crate::claude_tokens::ClaudeTokens;
 use crate::db::Db;
-use crate::live::{Live, ToNode};
+use crate::live::{Live, Serving, ToNode};
 use crate::notify::Notifier;
 use crate::record::{Arrival, Stored};
 use crate::tokens::Tokens;
@@ -291,6 +291,8 @@ async fn serve_node(
     if register.name != name {
         tracing::info!(node = %name, claimed = %register.name, "node registered under another name than its token's");
     }
+    let ((stop, stopped), (_over, over)) = (oneshot::channel(), oneshot::channel());
+    hub.live.serve(name, Serving { stop, over }).await;
     let (node_id, last_seq) = db.register_node(name, &register.version, now_ms()).await?;
     // Whose it is comes from the hub's token file, never from the node (phase item 16).
     let app = hub.node_tokens.app_of(name).map(|a| format!("client:{a}")).unwrap_or_default();
@@ -373,7 +375,11 @@ async fn serve_node(
         );
     }
 
-    let outcome = serve_link(hub, &node_id, name, &mut inbound, tx, &mut renamed).await;
+    let outcome = tokio::select! {
+        outcome = serve_link(hub, &node_id, name, &mut inbound, tx, &mut renamed) => outcome,
+        // The node is back on another stream.
+        _ = stopped => return Ok(()),
+    };
     db.touch_node(&node_id, now_ms()).await?;
     if hub.live.unlink(&node_id, link).await {
         publish_node(hub, &node_id).await?;

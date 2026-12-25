@@ -213,7 +213,8 @@ the right one as it registers or as it reports the session.
 
 **Ending.** The node sees a spawned process exit, a pid leave the registry, or a SessionEnd
 hook. When a node registers, the hub ends every session it has as live that the node does not
-report.
+report. What an older link of the node still held is dropped first: it is older than the registration, and
+the node sends its events again.
 
 ## 4. The harness
 
