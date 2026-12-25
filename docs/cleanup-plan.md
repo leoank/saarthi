@@ -1762,9 +1762,11 @@ edited in place for the last time before this release. The app and the CLI may s
    account's windows kept over time, the first words of an agent's report, and in the relay's request the session it is of
    (for the quotas). 2. The app's eighth round and F7 on main. 3. A review of the whole difference to 0.29.4 by somebody who has not
    seen it, for the move and a day of use. 4. The move on a fresh copy of the live record, and the rehearsal with one machine,
-   both below. 5. **yajna**: it embeds a saarthi node of 0.28.10, which a hub of 0.30 refuses. It needs a release on saarthi 0.30's
-   crates, ready to be switched on the same evening, or its sessions are missing until it has one. nitya's spike uses the
-   crates too and may wait. 6. The runbook for the owner's own fleet: which lines of rebelfleet change, in which order
+   both below. 5. **yajna**: its lessons' teachers
+   are started through `saarthi-client` at f4aa6801 (control v1). A hub of 0.30 still starts them, but a session's id is no longer
+   Claude Code's, which the lesson's page has, and `StreamSession` gives facts and no transcript lines; so yajna loses a teacher once it
+   has attached. It needs a release on 0.30's client, ready on the same evening; the owner has a handoff for it. The node
+   `yajna-node-rogue` that the hub lists is an experiment's. nitya's spike uses the crates too and may wait. 6. The runbook for the owner's own fleet: which lines of rebelfleet change, in which order
    the machines go, what to look at after each, and the way back. 7. The protos' baseline moved to 0.30.0 after its tag.
 
 Before the cut-over, on a copy:
