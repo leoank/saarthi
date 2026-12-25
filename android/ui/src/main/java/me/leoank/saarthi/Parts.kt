@@ -59,6 +59,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
@@ -238,13 +239,14 @@ fun Writing(
 }
 
 /** The sheet that lies closed at the foot of a page and is drawn up from there (docs/design, *The
- *  new-session line*): closed, its [line] alone shows, on `surface` under a lit edge. A tap on it or a
+ *  new-session line*): closed, its border shows with its [line] under it. A tap on it or a
  *  drag upwards brings the rest, the edge under the finger; a drag down, a tap beside it or back lets
  *  it down again. [line] and [body] are told how far it is open, 0 to 1; [body] is there only while
  *  some of it shows. [opened] is called once it stands open by a tap. */
 @Composable
 fun BoxScope.Rising(open: Boolean, onOpen: (Boolean) -> Unit, label: String, opened: () -> Unit = {}, line: @Composable (Float) -> Unit, body: @Composable ColumnScope.() -> Unit) {
     val p = paint
+    val s = shapes()
     val scope = rememberCoroutineScope()
     val one = LocalDensity.current.density
     val closed = with(LocalDensity.current) { (RISING * grown).roundToPx() }
@@ -275,9 +277,16 @@ fun BoxScope.Rising(open: Boolean, onOpen: (Boolean) -> Unit, label: String, ope
                     if (shows) high = sheet.height
                     layout(c.maxWidth, c.maxHeight) { sheet.place(0, c.maxHeight - closed - up.value.coerceAtMost((sheet.height - closed).coerceAtLeast(0).toFloat()).roundToInt()) }
                 }
-                .drawBehind {
-                    drawRect(p.surface)
-                    drawRect(p.textSoft, size = Size(size.width, 1.dp.toPx()))
+                .drawWithCache {
+                    val n = leaves(size.width.toDp())
+                    // Closed it lies close over the page's own border, and is the quieter of the two.
+                    val k = 0.4f + 0.6f * far
+                    val q = p.copy(leaves = p.leaves.map { lerp(p.ground, it, k) }, corner = lerp(p.ground, p.corner, k), ruleStrong = lerp(p.ground, p.ruleStrong, k))
+                    onDrawBehind {
+                        drawRect(p.shade)
+                        drawRect(p.ground, Offset(0f, RIM.toPx()), size)
+                        border(s, q, RIM.toPx(), n, null, down = true)
+                    }
                 }
                 .draggable(
                     rememberDraggableState { d -> scope.launch { up.snapTo((up.value - d).coerceIn(0f, if (most > 0f) most else Float.MAX_VALUE)) } },
@@ -290,7 +299,7 @@ fun BoxScope.Rising(open: Boolean, onOpen: (Boolean) -> Unit, label: String, ope
                     },
                 ),
         ) {
-            OnSurface {
+            Column {
                 Box(Modifier.height(RISING * grown).fillMaxWidth().press(if (open) "Close it" else label) { if (open) onOpen(false) else { onOpen(true); opened() } }) { line(far) }
                 if (shows) Column(content = body)
             }
@@ -298,28 +307,30 @@ fun BoxScope.Rising(open: Boolean, onOpen: (Boolean) -> Unit, label: String, ope
     }
 }
 
-/** How much of a [Rising] sheet shows while it is closed. */
-val RISING = 56.dp
+/** How much of a [Rising] sheet shows while it is closed, and how far down its border lies. */
+val RISING = 64.dp
+private val RIM = 14.dp
 
 /** The line a new session's sheet hangs from, and all of it that shows while it is closed: the arrow
  *  that says which way it goes, its name, and the [machine] it would start on, which steps aside as
  *  the sheet opens ([far]) and says it in full. */
 @Composable
-fun NewSessionLine(machine: String, far: Float, name: String = "new session") {
+fun NewSessionLine(machine: String, far: Float) {
     val p = paint
+    val large = enlarged
     Lines {
-        Line(Modifier.step(33.dp), sign = { Glyph("down", p.text, Modifier.rotate(180f * (1 - far))) }, end = {
+        Line(Modifier.step(47.dp), sign = { Glyph("down", p.text, Modifier.rotate(180f * (1 - far))) }, end = if (far == 1f) null else ({
             Row(Modifier.alpha(1 - far)) {
                 Seal(machine, 18.dp, Modifier.beside().alignByBaseline())
-                Words(machine, Modifier.padding(start = 7.dp).widthIn(max = 110.dp).alignByBaseline(), color = p.textDim)
+                if (!large) Words(machine, Modifier.padding(start = 7.dp).widthIn(max = 110.dp).alignByBaseline(), color = p.textDim)
             }
-        }) {
+        })) {
             Row {
                 if (LocalHindi.current) {
                     HindiInLine(Pane.NewSession.hindi, p.text, Modifier.padding(start = Guide.Bearing).alignByBaseline())
                     Spacer(Modifier.width(11.dp))
                 }
-                Words(name, Modifier.alignByBaseline(), strong = true)
+                Words("new session", Modifier.alignByBaseline(), strong = true)
             }
         }
     }
@@ -328,7 +339,7 @@ fun NewSessionLine(machine: String, far: Float, name: String = "new session") {
 /** A sheet from below with the page's two borders and corners; the page behind it dims to 28%. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun Sheet(dismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) = CompositionLocalProvider(LocalPalette provides (LocalPageColors.current ?: paint)) {
+fun Sheet(dismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val p = paint
     val s = shapes()
     val foot = maxOf(36.dp, WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 8.dp)
