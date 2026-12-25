@@ -123,7 +123,7 @@ main:is(
     [data-chapter="using/troubleshooting.md"],
     [data-chapter="404.md"]
   )
-  > h1 {
+  > h1:where(html:not(.latin) *) {
   &::before {
     content: var(--word);
     content: var(--word) / "";

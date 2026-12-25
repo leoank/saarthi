@@ -467,7 +467,8 @@ with `nix build .#docs` and `result/index.html`.
 - **A Hindi word** stands at the head of a chapter only when the chapter is about its thing: परिचय
   (introduction), यंत्र (a node), सत्र (sessions), अनुमति (permissions), भार (node health), उपयोग
   (statistics), टर्मिनल (the terminal), विघ्न (troubleshooting, and the page that is not there). The
-  other chapters have none, nor have sections. The words are in `theme/css/general.css`.
+  other chapters have none, nor have sections. The words are in `theme/css/general.css`. The menu
+  *theme* has a switch that leaves them out, kept in the browser.
 - **A link** is ink with a line under it in `rule-strong`. No colour is free to say "link".
 - **Code** lies on `surface`: a block without an edge, a phone's from side to side; in a sentence the
   same ground under the word, which in a mono face is all that tells it apart. This is the third use
@@ -577,8 +578,7 @@ Left open, and the builder must ask or decide, and write down which:
 8. **The launcher icon.** Only round 2 drew one, in colours that were rejected. The wheel is the
    mark; it has a drawing for each size.
 9. **The guide's prose in a sans.** The design has one face. The owner has not said whether that
-   holds for a page read for ten minutes. The guide has no setting that leaves the
-   Hindi out, either.
+   holds for a page read for ten minutes.
 10. How the TUI finds out that a terminal has OSC 66, and what 16 colours look like.
 
 ## The tools

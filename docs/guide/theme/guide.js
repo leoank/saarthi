@@ -4,10 +4,12 @@
   const root = document.documentElement;
   const frame = document.querySelector(".frame");
   const lit = document.getElementById("lit");
+  const head = document.getElementById("mdbook-menu-bar");
   const chapters = document.querySelector(".sidebar-scrollbox");
   const narrow = window.matchMedia("(max-width: 759px)");
 
   function place() {
+    root.style.setProperty("--head", `${head.offsetHeight}px`);
     const box = frame.getBoundingClientRect();
     const beside = root.classList.contains("sidebar-visible") && !narrow.matches;
     const active = beside && chapters.querySelector("a.active");
@@ -48,4 +50,18 @@
   });
   place();
   document.fonts.ready.then(place);
+
+  // The Hindi words can be left out; the name stays.
+  const hindi = document.getElementById("hindi");
+  const say = () => hindi.setAttribute("aria-checked", !root.classList.contains("latin"));
+  hindi.addEventListener("click", () => {
+    const latin = root.classList.toggle("latin");
+    try {
+      localStorage.setItem("saarthi-latin", latin ? "yes" : "no");
+    } catch {
+      // the choice lasts as long as the page
+    }
+    say();
+  });
+  say();
 })();

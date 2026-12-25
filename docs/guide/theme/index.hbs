@@ -58,6 +58,7 @@
             if (!["dusk", "soot", "lac", "day"].includes(theme)) { theme = default_theme; }
             html.classList.remove("{{ preferred_dark_theme }}");
             html.classList.add(theme, "js");
+            try { html.classList.toggle("latin", localStorage.getItem("saarthi-latin") === "yes"); } catch (e) { }
         </script>
 
         <input type="checkbox" id="mdbook-sidebar-toggle-anchor">
@@ -94,6 +95,7 @@
                     <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-lac">lac</button></li>
                     <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-day">day</button></li>
                     <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-default_theme">as the system</button></li>
+                    <li role="none"><button role="menuitemcheckbox" id="hindi" aria-checked="true">Hindi words</button></li>
                 </ul>
             </div>
         </header>
