@@ -3,8 +3,9 @@
  *
  * Only the light and navy themes are retuned (they're the defaults in
  * book.toml); the others keep mdBook's stock colours but still pick up
- * the typography and spacing below. Colours live in the variable blocks
- * at the top — change the accent there. */
+ * the typography and spacing below. The accent is the design tokens'
+ * (design/tokens.css, ADR-0097, which build.py puts beside this); the other
+ * colours live in the variable blocks at the top. */
 
 @import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap");
 
@@ -25,17 +26,17 @@ html:not(.js) {
   --border: #e5e7eb;
   --surface: #f6f8fa;
 
-  --links: #4f46e5;
+  --links: var(--color-light-accent);
   --sidebar-bg: #fafbfc;
   --sidebar-fg: #3d444d;
-  --sidebar-active: #4f46e5;
-  --sidebar-active-bg: #eef2ff;
+  --sidebar-active: var(--links);
+  --sidebar-active-bg: color-mix(in srgb, var(--links) var(--tint-wash), var(--bg));
   --sidebar-spacer: var(--border);
 
   --inline-code-color: #1f2328;
   --inline-code-bg: #eff1f3;
   --quote-bg: #f6f8fa;
-  --quote-border: #4f46e5;
+  --quote-border: var(--links);
   --table-border-color: var(--border);
   --table-header-bg: #f6f8fa;
   --table-alternate-bg: transparent;
@@ -44,8 +45,8 @@ html:not(.js) {
   --theme-hover: #f3f4f6;
   --searchbar-border-color: var(--border);
   --searchbar-bg: #f6f8fa;
-  --searchresults-li-bg: #eef2ff;
-  --search-mark-bg: #c7d2fe;
+  --searchresults-li-bg: var(--sidebar-active-bg);
+  --search-mark-bg: color-mix(in srgb, var(--links) 28%, var(--bg));
   --icons: #8c959f;
   --icons-hover: #1f2328;
 }
@@ -57,17 +58,17 @@ html:not(.js) {
   --border: #23262f;
   --surface: #161922;
 
-  --links: #8b93ff;
+  --links: var(--color-accent);
   --sidebar-bg: #0c0e13;
   --sidebar-fg: #aab0bb;
-  --sidebar-active: #a5abff;
-  --sidebar-active-bg: #1b1e2b;
+  --sidebar-active: var(--color-accent-core);
+  --sidebar-active-bg: color-mix(in srgb, var(--links) var(--tint-fill), var(--bg));
   --sidebar-spacer: var(--border);
 
   --inline-code-color: #e2e5ea;
   --inline-code-bg: #1d2029;
   --quote-bg: #151821;
-  --quote-border: #8b93ff;
+  --quote-border: var(--links);
   --table-border-color: var(--border);
   --table-header-bg: #161922;
   --table-alternate-bg: transparent;
@@ -77,8 +78,8 @@ html:not(.js) {
   --searchbar-border-color: var(--border);
   --searchbar-bg: #161922;
   --searchbar-fg: #d4d7dd;
-  --searchresults-li-bg: #1b1e2b;
-  --search-mark-bg: #3b3f7a;
+  --searchresults-li-bg: var(--sidebar-active-bg);
+  --search-mark-bg: color-mix(in srgb, var(--links) var(--tint-edge), var(--bg));
   --icons: #6e7681;
   --icons-hover: #d4d7dd;
 }

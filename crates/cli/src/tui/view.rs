@@ -15,8 +15,8 @@ use saarthi_proto::event::v1::{Launch, Session};
 
 use super::state::{FORM_FIELDS, MODES, Mode, PAGE_ROWS, Purpose, Row, State, Tab, summary};
 
-/// Terracotta, as in the app.
-pub const ACCENT: Color = Color::Rgb(0xd9, 0x77, 0x57);
+/// The app's (ADR-0097).
+pub const ACCENT: Color = super::tokens::ACCENT.rgb;
 /// The selected card's background.
 const SELECTED: Color = Color::Indexed(236);
 

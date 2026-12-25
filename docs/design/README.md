@@ -1,0 +1,591 @@
+# The design
+
+This page is saarthi's design as it stands: what it should feel like, the rules with their limits,
+the parts, each screen, and the tools that check it. It is written for whoever builds or changes a
+screen. A change to the design changes this page in the same commit
+([ADR-0102](../decisions/ADR-0102-one-design-for-phone-terminal-and-hub.md)).
+
+[history.md](history.md) tells how it came to be, what was turned down and why. Read its two lists,
+*Rejected* and *Lessons*, before you propose something new.
+
+**No code draws this design yet.** The pictures here are drawings, made by `design/tools` from
+`design/tokens.json`. Nobody has seen them on a phone, in Compose, in a kitty window or under tmux.
+*What is not settled*, near the end, says what that leaves open.
+
+![Agents, a session that asks, and Machines, in dusk](img/phone.webp)
+
+1. [What it is for](#what-it-is-for)
+2. [Principles, and how each is measured](#principles-and-how-each-is-measured)
+3. [Colour](#colour)
+4. [Type](#type)
+5. [Guides and distances](#guides-and-distances)
+6. [The headline](#the-headline)
+7. [The parts](#the-parts)
+8. [The phone](#the-phone)
+9. [The terminal](#the-terminal)
+10. [The hub](#the-hub)
+11. [The words](#the-words)
+12. [Accessibility](#accessibility)
+13. [What is not settled](#what-is-not-settled)
+14. [The tools](#the-tools)
+15. [How to change it](#how-to-change-it)
+
+## What it is for
+
+saarthi is the charioteer: one person watches many coding agents from it and steps in when one needs
+an answer. So a screen has to say at a glance **who waits for me**, then who works, then what is
+done. Everything else stays back.
+
+The owner's own words for it, from the seven rounds:
+
+> Our design should hint at these elements including the nalanda or indian culture related very
+> tastefully while remaining mostly professional, clean and functional.
+
+> … a fully graphic capable terminal, but nevertheless a terminal first.
+
+> … on the dark background other colors felt quiet and out of the way. Visually it looked pleasant.
+
+The first says how much ornament, the second what kind of thing it is, the third how it should feel.
+If a screenshot looks like a poster, the design has failed. If it could be any dark dashboard, it
+has failed too.
+
+## Principles, and how each is measured
+
+Each has a number or a test. More than once in the seven rounds a drawing looked fine to those who
+made it and was not; a number then said why.
+
+| Principle | In practice | The limit | Who checks |
+|---|---|---|---|
+| **The ground is calm** | The page is nearly without colour. Colours stand on it small. | OKLCH chroma of a night's ground 0.005 or less; the mean of the picture 0.006 on the hub, 0.008 on the phone; pixels over chroma 0.02 at most 2% and 4% | `calm`, and the token test for the ground |
+| **Ornament stays under the text** | Leaves, tiles and rules are close to the ground. You see them on the second look. | Contrast against the ground: a leaf 1.10 to 1.45, a rule 1.3 to 1.6 | token test |
+| **One colour, one meaning** | Apricot needs you. Teal works. Pink has failed. Crimson is where you are. No other use. | Crimson and pink differ by 0.12 in lightness or 40° in hue | token test; for the use, your eye |
+| **Every sign has its own form** | A state can be told in grey. Colour only makes it faster. | The four states in grey and in two kinds of colour blindness | `views`, by eye |
+| **Things line up** | Every edge is on a guide, every baseline on the 4 px base, every distance on the scale. | Half a pixel | `align` |
+| **Air says what belongs together** | The step between sections is larger than between rows, and that larger than between lines: 52, 28, 20. | An inbox of six sessions has about 120 words | `align` for the steps; count the words |
+| **Terminal first** | One mono face in one size, hairlines, a prompt, a block cursor. No cards, shadows, gradients or rounded boxes. | A thing on the phone has a form in cells | your eye |
+| **A motif does a job** | The leaf marks a state or your place, the wheel turns while an agent works, a seal names a machine. | Take it away: if nothing is lost but looks, and it is not the border, leave it out | your eye |
+| **Text can be read** | Every word, also the quiet ones, on whatever lies under it. | 4.5 to 1 on the drawn pixels; the lowest today is 4.76 | `contrast`, token test |
+
+The colours measured, with the two rounds that taught the first principle. *Liked* and *disliked*
+are the owner's:
+
+| Picture | Mean chroma | Ground | Its chroma | Over .02 | Over .05 |
+|---|---|---|---|---|---|
+| Round 5, hub (liked) | 0.0084 | `#14110e` | 0.0078 | 2.0% | 0.22% |
+| Round 6, hub (disliked) | 0.0202 | `#160c10` | 0.0188 | 9.1% | 0.23% |
+| **Dusk, hub** | 0.0040 | `#121010` | 0.0033 | 1.2% | 0.21% |
+| Soot, hub | 0.0050 | `#11100e` | 0.0044 | 1.0% | 0.21% |
+| Lac, hub | 0.0056 | `#131010` | 0.0050 | 1.0% | 0.21% |
+| Round 5, phone in lac (liked) | 0.0197 | `#150d0e` | 0.0139 | 23.0% | 2.09% |
+| Round 6, phone (disliked) | 0.0219 | `#160c10` | 0.0188 | 16.9% | 1.01% |
+| **Dusk, phone** | 0.0060 | `#121010` | 0.0033 | 3.1% | 0.90% |
+| Soot, phone | 0.0070 | `#11100e` | 0.0044 | 2.9% | 0.89% |
+| Lac, phone | 0.0075 | `#131010` | 0.0050 | 3.0% | 0.89% |
+
+Read the hub's rows: rounds 5 and 6 had the same share of strongly coloured pixels. What changed
+between liked and disliked was the **tint of the ground**, not the hue of the marks.
+
+## Colour
+
+![The four themes: dusk, soot, lac, day](img/themes.webp)
+
+Four themes, chosen in the settings. **Dusk is the default.**
+
+- **Dusk** (साँझ): a black without colour, teal in the shade at head and foot and in six leaves of
+  the border, lac in the seventh leaf and in the corners.
+- **Soot** (काजल): a slightly warmer black, teal in the shade, no red in the border.
+- **Lac** (लाख): red in the shade and in the leaves.
+- **Day** (दिन): the light theme. Paper, dark teal ink; lamp yellow only behind what needs you.
+
+The values are in `design/tokens.json` under `theme`. `cargo xtask tokens` writes them to
+`design/tokens.css` (`--theme-…`), to the app (`Palettes` in `Tokens.kt`) and to the TUI (`THEMES`
+in `tui/tokens.rs`). **Never write a hex value in a screen.** The roles:
+
+| Role | Dusk | Day | On the ground | What it is for |
+|---|---|---|---|---|
+| `ground` | `#121010` | `#f1e9db` | | The page |
+| `shade` | `#111d1d` | `#dee4d7` | 1.10 | The strips at the head and foot, outside the border |
+| `surface` | `#1e1b1a` | `#f8f2e7` | 1.11 | What is pressed or chosen, and the new-session line |
+| `rule` | `#363331` | `#b8cac1` | 1.51 | Hairlines. Never text |
+| `rule-strong` | `#575352` | `#7d9a93` | 2.50 | A control's edge, an axis, an unlit step |
+| `text` | `#e9e2d2` | `#0b1f21` | 14.7 | Titles, values, what a person or Claude wrote |
+| `text-soft` | `#b3aea3` | `#314446` | 8.6 | Second lines, icons, Hindi headlines without a state |
+| `text-dim` | `#808986` | `#506161` | 5.3 | Ages, branches, labels |
+| `attention` | `#d7b586` | `#904518` | 9.8 | Needs you: the word, the number, the second line |
+| `run` | `#6da598` | `#1c6f65` | 6.8 | Works: the headline, bars, chart lines |
+| `run-bright` | `#8bbeae` | `#10635a` | 9.1 | The turning wheel; what was added, what passed |
+| `bad` | `#d592af` | `#8f286b` | 7.7 | Failed, removed, a full disk, ending a session |
+| `place` | `#bb474b` | `#c52d1f` | 3.7 | Where you are: the lit leaf, the cursor. **Never text**, so it may be under 4.5 |
+| `leaf-1` … `leaf-7` | | | 1.25 to 1.42 | The seven leaves of a border, in order |
+| `corner` | `#6e4246` | `#7d9a93` | 2.3 | The diamond in a corner tile |
+
+`attention`, `place`, `run` and `bad` have a few helpers each (`-edge`, `-vein`, `-rule`, `-wash`,
+`-dot`, `-mid`): the outline and veins of a leaf, a pane's rule, a diff line's ground, the dots
+under a chart. `tokens.json` says of each role what it is for. `plan` and `plan-dot` are the
+monastery's walls on the empty screen.
+
+Rules of use:
+
+- **A row is not tinted by its state.** Its sign and its second line carry the colour. A whole lit
+  row was tried and is loud.
+- **Text has three steps** and no more. A Hindi headline takes the state's colour, or `text-soft`
+  when it has none.
+- **The three reds** must never be taken for each other. Crimson (`place`) is a leaf or a cursor.
+  Pink (`bad`) is a cross and words. The lac of the border is `leaf-2` and `corner`, almost the
+  ground's own lightness.
+- **An account or a workspace has no colour.** ADR-0068 gave each workspace a hue. That has gone.
+- **A colour is found from a contrast ratio, not picked.** `design/tools/derive.py` holds the
+  recipe: a ground, then every role from a hue, a chroma and its ratio against that ground. A new
+  theme is one more call with its own ground, shade and seven leaves.
+
+The old roles (`bg`, `accent`, `ok` …) are still in the file with today's values, because today's
+screens read them. Each one names in `becomes` what takes its place. `accent` becomes three things:
+`text` for what can be pressed, `place` for where you are, `run` for what works.
+
+## Type
+
+- **IBM Plex Mono**, 14 px on a line of 20, regular and semibold. A letter is 8.4 px wide, so a
+  letter is a cell. All text is in it: titles, conversation, buttons.
+- A page's own title (a session's or a machine's name on its page) is 17 semibold. The hub's figures
+  are 30 semibold. There is no other size on a screen.
+- **Anek Devanagari** for the Hindi, weight 600, width 92. The font is variable (weight and width).
+- सारथी at the head of a page is **drawn, not typed**: a word cut like brick. Take its path from
+  `nix run .#design -- paths`.
+
+Why Plex Mono: a mono face makes the phone and the terminal one thing, and this one is easy to read
+at 14 px. Why Anek: its headline and its own Latin capitals stand at one height, and it has a width
+axis, so a long word can be set narrower.
+
+Bold means *this is the thing itself*: a title, a value, a number that counts. It is never used for
+a sentence.
+
+## Guides and distances
+
+![The phone's guides](img/guides.webp)
+
+A phone screen is drawn at 412 dp wide. Distances from the left edge:
+
+| Guide | At | What lies on it |
+|---|---|---|
+| margin | 20 | rules begin; the right margin is the same |
+| sign | 40 | the **centre** of every sign, icon and wheel |
+| text | 72 | the left edge of titles, Hindi words, seals in a row |
+| middle | 206 | tab labels and an empty screen's sentence are centred by it |
+| right | 392 | numbers, ages, arrows **end** here |
+
+On a wider or narrower screen the first three keep their place, and *right* is the width less 20.
+
+**Every distance is one of** 4 8 12 16 20 24 28 32 40 44 48 56 60 64 72 80 (`step` in the tokens).
+**Baselines are on the 4 px base.** Work with baselines and not with boxes: a font's own box is not
+where the letters are.
+
+From baseline to baseline: 20 from a title to its second line, 24 from there to the line with the
+seal, 28 to the next row's title. From the last baseline of a section it is 32 to the next rule, 20
+from that rule to the headline's baseline, 40 to the first row. A row is 72 high.
+
+Three details that made the difference between "precise" and "cheap":
+
+- A sign beside text has its centre **5 px over the baseline**: the middle of the capitals, not the
+  middle of the line box.
+- **Ink meets the guide.** A letter has about 1 px of empty space at its left, so text is set 1 px
+  outside its guide. A Hindi word and an icon are placed by the bounds of what is drawn, not of
+  their box.
+- A leaf or a wheel is centred by its drawn bounds too.
+
+A target to touch is at least 48 by 48, also where the drawing is small. Rows are 72, the
+new-session line 56, each half of the controls line 48.
+
+## The headline
+
+![Right, and wrong](img/headline.webp)
+
+Every section hangs from a line, as Devanagari hangs from its headline (शिरोरेखा). It is the one
+idea that holds the design together, and the owner has kept it since round 2.
+
+- The section's rule and the Hindi word's own headline are **one line**. The rule begins at the
+  margin, the word hangs at the text guide, the rule goes on to the right edge.
+- The word, the English beside it and the count share one baseline, 20 px under the rule. In Anek
+  the headline is 0.638 em over the baseline, so the size is 20 ÷ 0.638 = 31.35 px. The English
+  follows 12 px after the word's ink, semibold. The count or a note ends at the right guide.
+- Colours: the word in its state's colour or `text-soft`; the rule in `rule`, but `attention-rule`
+  for what needs you; the English always in `text`.
+- **The rule stops where the word begins and goes on where it ends. Never draw it behind the word.**
+  भ, थ and ध have a gap in their own headline. With a line over that gap they become other letters:
+  म, य and घ. भार, load, turns into मार, a beating. Round 5 had this fault and nobody saw it.
+- Vowel signs reach above the line (कार्यरत, निर्देश). They need the free space over the rule;
+  nothing else may stand there.
+- With the Hindi off, the rule is whole and the English stands at the text guide.
+
+In the terminal the same line is the pane's box rule: see [The terminal](#the-terminal).
+
+## The parts
+
+![The wheel, the signs, the border and the niche](img/ornament.webp)
+
+**Signs.** 16 px, centred on the sign guide, on the baseline of the row's title.
+
+| State | Form | Colour | In a terminal |
+|---|---|---|---|
+| needs you | a full pipal leaf, lying, its tip to the text | `attention` | `▸` |
+| works | the wheel, turning, once in 8 seconds | `run-bright` | `⊕` |
+| ready | the same leaf, open | `text-soft` | `▹` |
+| failed | a cross | `bad` | `×` |
+| your place | the full leaf, in a border or beside the chosen one | `place` | `▸`, or `▐` beside a chosen row |
+
+**The wheel** is Konark's: eight broad spokes and eight thin ones. A broad spoke leaves the hub
+narrow, swells to its widest a third of the way out, runs in a long curve to a slim neck and flares
+at the rim. There are five drawings, each for a range of sizes: under 20 px, under 36, under 110,
+under 420, and larger. Each smaller one leaves out a **whole element** (the beads, then the scrolls,
+then the medallions, then the thin spokes) and never shows a wrong count. Use the drawing for the
+size; do not scale one.
+
+**The dial.** The wheel's rim, filled clockwise from the top. It says one thing only: **how much of
+the account's five-hour window is used**. It stands at the head of the phone's pages, in *Model and
+effort* and on *About*. Do not use it for another number.
+
+**A border** is a row of leaves lying head to tail with a dot at each joint, 12 px high, a leaf 9.4
+px. It always has a **whole number of leaves** (36 on the phone, 120 and 68 on the hub), takes the
+seven leaf colours in order, and ends on a **corner tile**: 12 px square, edge in `rule-strong`, a
+small diamond in `corner`.
+
+**The corners on the phone** are ends. From each tile the border turns inward for two leaves, the
+second smaller, and stops at a dot. Nothing joins them down the sides. (On the hub the sides are
+borders too.)
+
+**The lit leaf** is one leaf of the border, larger (14 px) and in crimson, at your place: in the
+phone's lower border under the current tab (leaf 4, 13, 22 or 31, counted from 0), in a session's
+upper border at the place in the conversation (0 the beginning, 35 the end), in the hub's left
+border beside the current page. There is never more than one.
+
+**The niche** is a cusped arch with halftone light in it and the full leaf inside, 56 by 36. It
+appears **only where Claude asks**, once. It was tried on every row that waits, and repeated it is
+noise.
+
+**Seals.**
+
+![Eight seals, and eight made from a name](img/seals.webp)
+
+A machine has a seal like those of the Indus valley: a figure, three strokes over it, a stone. Eight
+figures (bull, elephant, antelope, fish, crane, gharial, boat, jar), eight stones of one lightness,
+seven strokes. The strokes are invented and say nothing, and each mirrors itself, so none can turn
+like a swastika.
+
+- From a name: take the SHA-256 of the machine's name. Byte 0 picks the figure, byte 1 the stone,
+  the bytes after that three different strokes. If a machine before it has that figure or that
+  stone, the next free one is taken. `from_name` in `design/tools/seals.py` is that rule, and the
+  lower row of the picture was made by it. The upper row, the demo machines, was set by hand to show
+  all eight.
+- That rule needs an order of machines, so that a new one never changes an old one's seal. See *What
+  is not settled*.
+- Sizes: 16 to 18 in a line of text, 24 in a session's head, 40 in the list of machines, 56 on the
+  hub's page, 72 on *About*, 96 on the machine's own page. **Under 28 px** the strokes and the
+  halftone go and the figure takes the whole tile.
+- A machine that is off has its seal without colour and with a dashed edge.
+- In a terminal a seal is its figure in braille dots, five cells by two.
+- The machine's name stands beside the seal. Round 5 had the seal alone; the name came back when the
+  owner asked for more information on the screen.
+
+**Icons.** Drawn in a box of 16, one weight (1.6), round caps, no fill.
+
+![The icons](img/icons.webp)
+
+Permission mode is said with the prompt's own chevron: with dots it only plans, before a bar it
+asks, two go ahead with edits, with the model's diamond Claude decides, three ask nothing. The model
+is a diamond in a diamond, effort is five steps, an account is a coin. **An icon always has its word
+beside it**, except photo, voice, send, stop, back, copy and the arrows.
+
+**Charts.** One line of 1.5 px, dots under it, an axis, and the number beside it. No motif in a
+chart. A line is in `run`; it is in `bad` only when it says something is wrong, as a disk at 90% or
+more.
+
+**Rendering.** Flat shapes. An outline is a lighter cousin of its fill and never black. Tone is made
+of dots and fine lines, which a terminal can do too; there are no gradients and no shadows.
+
+**Motion.** Only the wheel turns, only while an agent works, and not at all when the system asks for
+less motion. Nothing else has been designed.
+
+## The phone
+
+Common to every screen: a strip of `shade` at the top to y 40 and at the bottom from y 880 of 916,
+the two borders on those lines with tiles at x 8 and 404, `ground` between them. The clock and the
+home indicator are the system's.
+
+Heights on a screen of 916, as baselines unless it says otherwise. A taller or shorter screen keeps
+the distances to its own top and bottom, and the middle gives.
+
+| From the top | | From the bottom | |
+|---|---|---|---|
+| 28 | the system's clock | edge at 916 − 36 = 880 | lower border |
+| edge at 40 | upper border; it runs from x 16 to 396 | 852 | tabs, or the controls under the prompt |
+| 80 | wheel, सारथी, window; or back, title, seal | rule at 824 | over the tabs or the controls |
+| 100 | a session's second line | 768 to 824 | the new-session line |
+| 120 | what the list shows | 792 | the prompt's own line |
+| 144 | the first line of a conversation | 752 | the prompt's headline |
+
+**Agents** (the first picture). The order is the order of urgency: *needs you*, *failed*, *working*,
+*ready*. A section with nothing in it is not shown.
+
+1. The wheel as dial, सारथी, and the window as a number, on baseline 80.
+2. What is shown: "all 6 sessions, 3 of 4 machines", with an arrow that opens the filter. Baseline
+   120.
+3. The sections. A row has three lines: title and age; one line that says *what it wants* or *what
+   it last said*; seal, machine, `repository:branch` and account. The second line is in `attention`
+   when it waits for you.
+4. The new-session line, then the tabs. The list scrolls under them.
+
+Five sessions that wait are five plain rows. They must look calm.
+
+**The new-session line** stands over the tabs, 56 high across the whole width, on `surface` under a
+cream hairline (`text-soft`): the chevron, नव सत्र, *new session*, a block cursor that waits, and
+under it where it will start (the last machine and folder). Tap it and write. The arrow at the right
+is a target of its own and opens the sheet to change machine, folder and account. It is a line and
+not a button because beginning a session is saying something, and it is no tab because it is no
+place.
+
+**Tabs**: agents, yajna, machines, more. Words, no icons; the lit leaf in the border says which.
+
+**When nobody waits and nobody works**: विश्राम, all quiet, and the plan of a Nalanda monastery, its
+cells empty round a court. "Nobody is waiting for you."
+
+**A session.** The title and `repository:branch on machine`, the seal at the right. Then the
+conversation as a terminal has it: what you said behind a chevron, what Claude said without a sign,
+a file with its count of lines, the changed lines on `run-wash` and `bad-wash` across the full width
+with `+` and `−` on the sign guide, a command with its result at the right. Times and *copy* are dim
+under a reply.
+
+**When Claude asks**, प्रश्न hangs over the prompt with the niche: the question in semibold, the
+answers numbered in `attention` with a dim line of explanation, and **your own words as the last
+answer**, behind the prompt's chevron. It is one list, not a box and a prompt. The numbers are what
+you would type in a terminal.
+
+**The prompt**, निर्देश.
+
+![The prompt at rest, while typing, while an agent works](img/prompt.webp)
+
+- A pane with a headline and no box. The loudest thing is the line you write on; its cursor is a
+  crimson block.
+- Under it, behind a hairline, two halves: at the left what it may do (icon and word), at the right
+  what thinks (model and effort). Each half is a target 48 high and opens its sheet. While pressed
+  it lies on `surface`; after a change it stays bright until the next reply has taken it.
+- At the line's right end: photo and voice at rest; send while there is text; stop while listening;
+  queue while an agent works.
+- While an agent works, the pane's headline is कार्यरत in place of निर्देश: the time at its end,
+  then a line with the turning wheel, what it does and *stop*, then your own line. What you write
+  meanwhile is queued.
+- A photo stands over the line as a small picture with a cross to remove it.
+
+**About a session, a machine, a new session.**
+
+![About a session, one machine, a new session](img/phone-pages.webp)
+
+*About* opens with the session itself: its sign and title, what it waits for, the seal at 72 with
+machine, folder and branch, and what it was forked from. Then विन्यास, *runs with*: what can be
+changed. Then उपयोग, *usage*, drawn and not only listed: the turns on one time line, the context,
+the tokens by kind with their price, the account's window. Then interrupt and fork, and **ending
+apart from them, in pink, and it asks first**. Everything there is what the app knows today, except
+the turns on a time line, which are in the transcript only.
+
+*One machine* has the same order: itself, load, sessions, shells, what it runs with.
+
+**What can be changed has one form everywhere**: icon on the sign guide, name in `text-dim`, value
+in `text`, an arrow. The new-session sheet, *About* and the machine's page share it.
+
+**A sheet** comes up from below with the same two borders and corners. The page behind it is dimmed
+to 28%. The chosen item in a sheet has the crimson leaf.
+
+## The terminal
+
+![Agents in the terminal](img/terminal-agents.webp)
+
+The TUI is the same design in cells. These pictures were drawn by kitty's own rasteriser from
+`design/out/tui-*.ansi`, 100 columns by 41 rows; `cat` one of those files to see it in your own
+terminal.
+
+- `shade` behind the first four rows and the last three. Between them `ground`.
+- Two cells of margin, signs in column 3, text from column 5. The list is 60 cells wide; behind a
+  rule in column 64 the chosen session is shown, so that you can answer without opening it.
+- A row is two lines and one line of rest. The chosen one is on `surface` with `▐` in crimson at its
+  left.
+- **On the phone the headline is an open line. Here it is the box rule** `─`, and where Claude asks
+  the pane is a whole box. The owner chose both.
+- The keys that work now are always in the last row, and the account's window at its right.
+
+**Hindi in a terminal.** Printed plainly, kitty 0.51 gives a cluster one cell and drops vowel signs.
+Its text-sizing protocol (OSC 66) draws a word whole: `\e]66;s=2:w=N:n=3:d=4;word\a`, where N is
+half the cells the word takes. At three quarters of double size the word's headline falls exactly
+where `─` is, and the box rule joins it. This was seen with kitty's rasteriser and not in a window:
+it needs an experiment (an `EXP` page in the notebook) before the TUI is built on it.
+
+**The plain form** has the English alone, `⊕ saarthi` for the mark, and the same cells otherwise. It
+is for the Latin setting and for every terminal that does not say it has OSC
+66. In 16 colours a role falls back to the `ansi` name it has in `tokens.json`; nobody has looked at
+    that yet.
+
+## The hub
+
+![The hub's overview](img/hub.webp)
+
+The page is wide, so the width is used for air and not for more panes. Drawn at 1280 by 728.
+
+- **One frame** round the page, 16 px from the edge: borders on all four sides, a tile at each
+  corner. It is the only ornament on the page.
+- The sidebar is a plain list: the Hindi word at 11 px over the baseline, the English, a count.
+  **The lit leaf in the left border** points at the current page.
+- From the left edge: 44 margin, 140 the sidebar's English, 264 its counts end, a rule at 288, 320
+  the page begins, 1236 it ends. Items in the sidebar are 40 apart. The first headline is on 144.
+- *Overview* leads with four figures, the one that matters first (machines up), each with a sentence
+  that explains it. Then machines and clients side by side. A client's requests are a line of seven
+  days on one common scale, so that the lines can be compared.
+- *Machines* is a table without lines between columns: seal, name, version, three charts with
+  numbers, last seen.
+
+![The hub's machines by day](img/hub-day.webp)
+
+The other pages have not been drawn. They follow these two: one headline, one table or one row of
+figures, no box.
+
+## The words
+
+Each pane has a Hindi word of its own, with the plain English always beside it. They are short words
+a Hindi reader knows, taken from work and from the story behind the name, never a deity and never a
+sacred syllable.
+
+The owner's corrections show the taste: **plain working words over images**. कर्म, the action,
+became कार्यरत, engaged in work; फल, the fruit, became परिणाम, the result; रथ, chariots, became
+यंत्र, machines; लगाम, the reins, became अनुमति, permission; प्रस्थान, setting out, became नव सत्र,
+new session.
+
+| English | Hindi | Said | It means | Who |
+|---|---|---|---|---|
+| working | कार्यरत | kāryarat | engaged in work | **the owner** |
+| ready | परिणाम | pariṇām | the result | **the owner** |
+| machines | यंत्र | yantra | machine | **the owner** |
+| permission mode | अनुमति | anumati | permission | **the owner** |
+| overview | विवरण | vivaraṇ | the account of it | **the owner** |
+| new session | नव सत्र | nav satra | new session | **the owner** |
+| your prompt | निर्देश | nirdeś | an instruction | **the owner** |
+| needs you | आज्ञा | ājñā | your word is awaited | seen, not objected to |
+| Claude asks | प्रश्न | praśna | a question | seen, not objected to |
+| failed | विघ्न | vighna | an obstacle on the way | seen, not objected to |
+| all quiet | विश्राम | viśrām | rest | seen, not objected to |
+| model | बुद्धि | buddhi | the intellect | seen, not objected to |
+| load | भार | bhār | what it carries | seen, not objected to |
+| people | सभा | sabhā | the assembly | seen, not objected to |
+| clients | दूत | dūt | envoys | seen, not objected to |
+| policies | नीति | nīti | the art of conduct | seen, not objected to |
+| accounts | कोष | koṣ | the treasury | seen, not objected to |
+| passkeys | मुद्रा | mudrā | the signet | seen, not objected to |
+| history | इतिहास | itihās | "thus it was" | seen, not objected to |
+| about | परिचय | paricay | an introduction | seen, not objected to; no screen uses it today |
+| sessions | सत्र | satra | session, term | proposed; it follows from नव सत्र |
+| the five hours | अवधि | avadhi | a period | proposed |
+| shells | टर्मिनल | ṭarminal | terminal | proposed |
+| effort | प्रयास | prayās | effort | proposed in place of तप, which sounded religious |
+| refusals | अस्वीकृत | asvīkṛt | refused | proposed in place of निषेध, a signboard's word |
+| runs with | विन्यास | vinyās | arrangement | proposed |
+| usage | उपयोग | upayog | use | proposed |
+
+*Proposed* words were in the pictures of round 7 and nobody objected. That is not the same as
+chosen. A new pane needs a new word: propose one or two with sound and meaning, and ask.
+
+**सारथी** is the name and is always there, also with the Hindi off.
+
+## Accessibility
+
+![The four states: as they are, in grey, without green, without red](img/states.webp)
+
+- **A setting leaves the Hindi out.** Nothing is lost with it: a Hindi word is never the only
+  carrier of a meaning. To a screen reader the word is its English (`aria-label`,
+  `contentDescription`), and the pair is read once.
+- Every state has a form, a colour and a word in its headline.
+- Contrast is measured on the drawn pixels and is 4.5 or more for all text and icons, the quiet ones
+  too. The crimson leaf and the cursor are at 3.7: they mark a place that a word also names.
+- With reduced motion the wheel stands still. Nothing depends on its turning.
+- Targets are 48 px.
+- **Not solved:** text enlarged by the system. All distances were drawn at 14 px. A title may wrap
+  to a second line and the third line of a row may wrap under itself; the guides stay. Try it at 1.3
+  and 2.0.
+
+## What is not settled
+
+Not yet seen on hardware, so be ready to change it:
+
+- **Dusk's ground may be a little cold.** It has a chroma of 0.0033; round 5's hub, which the owner
+  found pleasant, had 0.0078 and was warmer. Look at it on the phone beside soot.
+- On a dim panel or in sunlight the ornament may vanish, and on a poor panel the three nights may
+  look the same but for their ends.
+- The corners stand 2 px from the screen's edge. A phone with round corners may cut them.
+- The Hindi's thin strokes at 18.8 px, in the new-session line.
+
+Left open, and the builder must ask or decide, and write down which:
+
+1. **Do the tabs show inside a session?** ADR-0076 says that the bar never hides. The drawings have
+   none there, as the prompt takes the foot. The owner has seen the drawings and said nothing of it.
+   **ADR-0076 holds until the owner is asked.** Then the prompt needs a place over the tabs, 56 px
+   less of conversation.
+2. **Where the settings gear goes**, and *Nitya*. The drawings have a tab *more* and no gear.
+3. **The unfolded phone.** No round drew two panes. ADR-0076 wants them.
+4. **What scrolls.** The tall pages here are drawn at full length with the border at the end. The
+   intent: both borders stay at the screen's ends and the page moves between them.
+5. **Who keeps a machine's seal.** The rule needs an order. Either the hub gives a seal when a
+   machine enrols and keeps it, or it is worked out from the order of enrolment.
+6. **Motion** when a page or a sheet opens, when a row changes its section, when an answer is sent.
+7. **Screens nobody drew**: history, a failed turn, a wide diff (on a phone, code wraps at 38
+   letters), the notebook, a shell, statistics, settings and its choice of theme, the hub's six
+   other pages, sign-in.
+8. **The launcher icon and the favicon.** Only round 2 drew one, in colours that were rejected. The
+   wheel is the mark; it has a drawing for each size. The guide's web pages still have the old look,
+   too.
+9. How the TUI finds out that a terminal has OSC 66, and what 16 colours look like.
+
+## The tools
+
+The drawings and the checks are code in `design/tools`, run by one command from anywhere in the
+repository:
+
+```console
+$ nix run .#design -- check      # must be green before a change to the design is committed
+$ nix run .#design -- all        # that, and everything that can be looked at, into design/out
+```
+
+Everything is drawn from `design/tokens.json`. `design/out` is not in git; delete it when a font has
+changed. `check` takes about 35 seconds.
+
+| Step | What it catches | What it cannot see |
+|---|---|---|
+| `derive` | A colour in `tokens.json` that the recipe does not give: somebody changed a hex value by hand. `--write` puts the recipe's values in; then run `cargo xtask tokens`. | Whether the recipe is good |
+| `align` | Anything off its guide, baseline or scale by half a pixel; a border with a cut leaf; text that touches text; a rule that does not go on from its word. It asks Chrome where each thing was drawn, on 40 screens and parts. | Whether the guides are well chosen. A thing drawn without a `data-k`. A diff's coloured lines. The terminal's cells |
+| `contrast` | A word or icon under 4.5 against the pixels that are really under it. It draws the screen without its words to find them. The terminal is counted from its cells | Whether a word is understood; what a phone's panel makes of a dark colour; small Hindi strokes that are thinner than a letter's |
+| `calm` | A ground or a page with too much colour. Give it any picture, a screenshot from the phone too: `nix run .#design -- calm shot.png` | Whether the page is pleasant. It tells why one is not |
+| `views` | Nothing by itself: it draws the four states in grey, without green and without red, for you to look at | A real person's eyes |
+| `tui` | Nothing by itself: writes the terminal's screens to `cat`, and draws them with kitty's parser and rasteriser, without a window, if kitty is on `PATH` | tmux, other terminals, a window's real colours. It uses functions of kitty's own tests, seen in 0.51 |
+| `paths` | Nothing: writes every drawn shape as SVG path data to `design/out/shapes.json`, for a `PathParser`, a web page or an icon | |
+| `pictures` | Nothing: draws the pictures of this page. It fails no check, but keep them all under 1.5 MB | |
+| `gallery` | Nothing: draws round 7's page again. A new round starts from a copy of `gallery.py` | |
+
+Beside them `cargo test -p xtask` holds every theme to the limits in *Principles* and the generated
+files to `tokens.json`.
+
+The files, for who has to change a drawing: `grid.py` is the surface, its guides and the icons;
+`art.py` and `shapes.py` the leaf, the wheel, the borders and the Hindi as outlines; `seals.py` the
+seals; `parts.py` what screens share; `phone.py`, `hub.py`, `terminal.py` the screens; `content.py`
+what they say, with invented names only; `theme.py` reads the tokens.
+
+What no tool can do is **look**. Every fault the owner found had passed whatever checks there were
+at the time. Enlarge a drawing three times and go over it before anybody else sees it.
+
+## How to change it
+
+- **A value** (a colour, a distance): change the recipe or the token, run `check`, look at `all`,
+  change the table here, commit all of it together.
+- **A new screen**: use the parts above, in the order *what waits for you*, *what it is*, *what you
+  can do*. Draw it in `phone.py`, `hub.py` or `terminal.py` first and add it to `screens.py`, so
+  that the checks see it. Then build it.
+- **A new idea**: that is a round. `AGENTS.md` in the root says how a round goes, and
+  [history.md](history.md) gets a section.
+- **What the build finds wrong**: a phone is right and a drawing is not. Change the drawing and this
+  page to what works.
+
+The fonts are under the SIL Open Font License. Anek Devanagari is in `design/tools/fonts` with its
+licence. IBM Plex comes from nixpkgs; its name is reserved, so a cut-down copy of it must not be
+committed or shipped under that name.

@@ -192,10 +192,20 @@
 
           # The workspace source, shared by the checks and the binary packages:
           # spikes/, docs/ and android/ stay out of it, but for the app's demo
-          # recording, which the core's tests read.
+          # recording, which the core's tests read, and its copies of the design
+          # tokens, which xtask's test holds to design/ (ADR-0097).
           saarthiSrc = lib.fileset.toSource {
             root = ./.;
-            fileset = lib.fileset.unions [ ./Cargo.toml ./Cargo.lock ./crates ./android/app/src/main/assets/demo.json ];
+            fileset = lib.fileset.unions [
+              ./Cargo.toml
+              ./Cargo.lock
+              ./crates
+              ./design/tokens.json
+              ./design/tokens.css
+              ./android/app/src/main/assets/demo.json
+              ./android/app/src/main/res/values/tokens.xml
+              ./android/ui/src/main/java/me/leoank/saarthi/Tokens.kt
+            ];
           };
           # The workspace's build with crane: what everything shares, then the dependencies
           # alone, built once for both packages and the tests.
@@ -258,7 +268,7 @@
             } ''
               python3 ${./docs/guide/build.py} ${lib.fileset.toSource {
                 root = ./.;
-                fileset = lib.fileset.unions [ ./docs ./notes ];
+                fileset = lib.fileset.unions [ ./docs ./notes ./design/tokens.css ];
               }} $out
             '';
           };
@@ -282,6 +292,31 @@
             # The shell holder's screen (ADR-0078), linked into the node.
             LIBGHOSTTY_VT = "${libghostty-vt}";
             RUST_SRC_PATH = "${pkgs.rustPlatform.rustLibSrc}";
+          };
+
+          # How the design is drawn and checked (docs/design/README.md): `nix run .#design -- check`,
+          # from the repository, whose design/tokens.json it reads and whose design/out it writes.
+          # Its Python and its Chrome are nobody else's, so they stay out of the default shell.
+          apps.design = {
+            type = "app";
+            meta.description = "Draws saarthi's design and checks it";
+            program = lib.getExe (pkgs.writeShellApplication {
+              name = "saarthi-design";
+              runtimeInputs = [
+                pkgs.git
+                (pkgs.python3.withPackages (p: [ p.brotli p.fonttools p.numpy p.pillow p.shapely p.uharfbuzz ]))
+              ];
+              text = ''
+                root=$(git rev-parse --show-toplevel)
+                export IBM_PLEX=${pkgs.ibm-plex}
+                # On macOS and on Linux the program has a name of its own.
+                for chrome in ${pkgs.playwright-driver.components.chromium-headless-shell}/*/{chrome-headless-shell,headless_shell}; do
+                  if [ -x "$chrome" ]; then export DESIGN_CHROME="$chrome"; fi
+                done
+                export PYTHONDONTWRITEBYTECODE=1
+                exec python3 "$root/design/tools" "$@"
+              '';
+            });
           };
 
           # The Android app and the client core for Android: the SDK with an arm64 emulator

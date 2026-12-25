@@ -4,7 +4,7 @@
 
 Copies docs/guide/ to a temporary directory, adds what is generated so it cannot drift from
 the code (the command-line reference from `saarthi --help`, `saarthi-node --help` and `saarthi-hub --help`, the decision
-records from docs/decisions/ with one sidebar entry each), turns the notebook's `[[ID]]` links
+records from docs/decisions/ with one sidebar entry each, the design tokens' CSS), turns the notebook's `[[ID]]` links
 into links to the page on GitHub, checks every relative link, and runs `mdbook build` into
 <out dir>. Needs `saarthi`, `saarthi-node`, `saarthi-hub` and `mdbook` on PATH; `nix build .#docs` provides
 them.
@@ -22,6 +22,7 @@ work = Path(tempfile.mkdtemp(prefix="saarthi-book-"))
 shutil.copytree(root / "docs/guide", work, dirs_exist_ok=True, ignore=shutil.ignore_patterns("build.py"))
 for p in [work, *work.rglob("*")]:  # sources from the Nix store are read-only
     p.chmod(p.stat().st_mode | 0o200)
+shutil.copyfile(root / "design/tokens.css", work / "theme/tokens.css")
 src = work / "src"
 REPO = "https://github.com/leoank/saarthi/blob/main"
 

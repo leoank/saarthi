@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Written by `cargo xtask tokens` from design/tokens.json; edit that. -->
+<resources>
+    <color name="bg">#090B10</color>
+    <color name="surface_0">#0D1016</color>
+    <color name="surface_1">#131922</color>
+    <color name="surface_2">#1A222E</color>
+    <color name="surface_3">#202935</color>
+    <color name="line">#222B38</color>
+    <color name="line_strong">#323C4C</color>
+    <color name="text">#EAEEF5</color>
+    <color name="text_soft">#BCC5D1</color>
+    <color name="text_dim">#8B95A4</color>
+    <color name="accent">#5388D7</color>
+    <color name="accent_core">#91C8E5</color>
+    <color name="on_accent">#04101F</color>
+    <color name="attention">#E6AC58</color>
+    <color name="ok">#68BC9B</color>
+    <color name="bad">#DF7676</color>
+    <color name="code_bg">#1A222E</color>
+    <color name="selection">#1A2A42</color>
+    <color name="agents">#6999DC</color>
+    <color name="yajna">#D09C68</color>
+    <color name="machines">#61C099</color>
+    <color name="nitya">#AF9BE8</color>
+</resources>

@@ -44,7 +44,7 @@ others can be onboarded, in roles.
 | Client | `client` | The generated control client with the token on every call; what `core`, `cli` and Rust apps use |
 | Wire | `proto` | The `.proto` files and the Rust generated from them, committed so that no build needs `protoc`; a test holds the two together |
 | Tailnet | `tailnet` | One tailnet identity in the process, through libtailscale |
-| Chores | `xtask`, `uniffi-bindgen` | `cargo xtask bump`; the Kotlin bindings |
+| Chores | `xtask`, `uniffi-bindgen` | `cargo xtask bump` and `cargo xtask tokens`; the Kotlin bindings |
 | App | `android/` | Compose; a Gradle module per part (section 9) |
 
 `saarthi` and `saarthi-node` ship in one package, since `saarthi run` and the daemon speak a
@@ -563,6 +563,14 @@ saved on the node, and the session may read it without asking (ADR-0071).
 session, history, search, statistics and health come through the core. `saarthi ctl` is a
 command per call, for scripts. `saarthi connect` and `saarthi cp` are ssh and scp through the
 hub. Each reads the hub and its token file from `~/.config/saarthi/ctl.toml`.
+
+**Colours, type and space** are written once, in `design/tokens.json` (DTCG format, ADR-0097): the design's
+four themes, the seals' stones, its type, its distances (ADR-0102, `docs/design/README.md`), and beside them
+today's roles, each naming what takes its place. `cargo xtask tokens` writes from it `Tokens.kt` and `tokens.xml`
+for the app, `tokens.rs` for the TUI and `design/tokens.css` for the admin page and the guide. The
+copies are committed. Tests in the workspace's suite fail where a copy is not what the file says, or a theme
+leaves the design's limits. `design/tools` draws the design from the same file and checks the drawings
+(`nix run .#design -- check`). No surface reads the themes yet: each does when it is rebuilt.
 
 **Apps** use `saarthi-client` or the protos, and may embed a node.
 `crates/node/examples/app.rs` does both, and a hub test runs it.

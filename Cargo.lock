@@ -5432,6 +5432,9 @@ dependencies = [
 [[package]]
 name = "xtask"
 version = "0.29.0"
+dependencies = [
+ "serde_json",
+]
 
 [[package]]
 name = "yoke"

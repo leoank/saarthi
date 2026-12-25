@@ -5,3 +5,11 @@ __pycache__/
 /result-*
 .direnv/
 .nvim.session
+/design/out/
+/design/gallery
+/design/gallery-2
+/design/gallery-3
+/design/gallery-4
+/design/gallery-5
+/design/gallery-6
+/design/gallery-7
