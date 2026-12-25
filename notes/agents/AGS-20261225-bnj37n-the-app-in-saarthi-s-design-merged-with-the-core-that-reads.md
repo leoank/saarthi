@@ -33,7 +33,8 @@ Merge `saarthi/design-system` into main in a clone, after the lists in [[AGS-202
 - Tried against a hub and four nodes of this tree with a stand-in claude, folded and unfolded: every page once, and the
   review's findings 1, 3, 6, 9 and 11 again.
 - Two calls made at once have each its own result now. Before, by the order of the lines, the app gave one to the other.
-- Tried on top of it and thrown away: C9 as it stands (543eb6b0). `rows.rs` merges by itself and the core's tests pass. What is
-  left is the deleted `Session.kt`, whose branch for `Role.MESSAGE` goes to `session/Rows.kt`, and a paragraph of the guide.
+- C9 came to main meanwhile and was merged after it. `rows.rs` merged by itself. A message, or an agent's report, is a folded line
+  that says what it is; a turn that one began has no prompt on its line; a prompt typed during a turn is on the map of prompts. Tried
+  with a stand-in that writes an agent's start, its report, another session's word and a prompt typed meanwhile.
 
 Not tested: a real phone, a real claude, a record that `migrate-v1` moved, a harness that cannot do everything.
