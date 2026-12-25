@@ -222,6 +222,15 @@ Drawn for the hub by another agent, beside each other in all states.
 - **In the app:** B, a word behind the prompt's chevron, for a page's or a sheet's main act and in every
   question that asks before something is done.
 
+## The area over the tabs
+
+- **The owner,** on the garland and on the acts: *"go with you suggestions. Also, for each tab, the new
+  session area should also morph into the main call to action on that tab. Add some good transition effects
+  there."*
+- **Settled:** the garland under the chosen tab.
+- **New:** the area over the tabs is on every tab, one area whose words change, and carries what that tab is
+  for.
+
 ## Rejected, and why
 
 | Idea | Round | Why it went |
