@@ -13,6 +13,7 @@ STEPS = {
     "views": "the four states in grey and as two kinds of colour-blind eyes see them",
     "tui": "the terminal's screens as files, and as kitty draws them",
     "paths": "every drawn shape's path, for the app, the web and icon files, in design/out/shapes.json",
+    "app": "the app's icon, its sign in the status bar and the logo its boot log begins with, into android/app",
     "pictures": "the pictures of docs/design",
     "gallery": "the page of round 7, with what the steps before it found",
     "check": "derive, align, contrast and calm",

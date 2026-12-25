@@ -7,15 +7,18 @@ import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Process
 import android.os.SystemClock
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -30,10 +33,17 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -42,6 +52,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -55,7 +66,7 @@ import java.net.InetAddress
  *  boot: the app, the phone and the core, the settings, the network, the hub and what it
  *  lists. Every line is a real step's outcome; nothing is staged. */
 class BootLog {
-    enum class Kind { Kernel, Banner, Ok, Failed, Info, Job }
+    enum class Kind { Kernel, Ok, Failed, Info, Job }
     data class Line(val kind: Kind, val text: String, val atUs: Long)
     enum class State { Running, Done, Failed, NoHub }
 
@@ -91,7 +102,6 @@ class BootLog {
             return
         }
         add(Kind.Kernel, "saarthi-core ${core.getOrNull()} loaded")
-        add(Kind.Banner, "<<< saarthi >>>")
 
         val hubs = model.hubs.size
         val active = model.active
@@ -260,8 +270,9 @@ fun BootScreen(log: BootLog, retry: () -> Unit, settings: () -> Unit, finished: 
         }
     }
     val list = rememberLazyListState()
+    // The logo is the first item.
     LaunchedEffect(shown, over) {
-        if (shown > 0) list.animateScrollToItem(shown)
+        if (shown > 0) list.animateScrollToItem(shown + 1)
     }
     val style = TextStyle(fontFamily = Mono, fontSize = 12.sp, lineHeight = 17.sp, color = Text)
     Box(Modifier.fillMaxSize().background(Black).systemBarsPadding()) {
@@ -269,6 +280,7 @@ fun BootScreen(log: BootLog, retry: () -> Unit, settings: () -> Unit, finished: 
             state = list,
             modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 8.dp),
         ) {
+            item { Logo() }
             itemsIndexed(log.lines.take(shown)) { _, line -> Text(render(line, clock), style = style) }
             item {
                 if (over && log.state == BootLog.State.Failed) {
@@ -284,6 +296,50 @@ fun BootScreen(log: BootLog, retry: () -> Unit, settings: () -> Unit, finished: 
     }
 }
 
+/** The wheel and सारथी in a terminal's cells (`nix run .#design -- app` cuts them from the design's paths), a
+ *  row at a time as one prints them. Its room is there from the start, so the log under it goes on
+ *  meanwhile. The cells are drawn, as terminals draw them, so that none leaves a gap to the next. */
+@Composable
+private fun Logo() {
+    val context = LocalContext.current
+    val rows = remember { context.resources.openRawResource(R.raw.logo).bufferedReader().readLines() }
+    var printed by rememberSaveable { mutableIntStateOf(0) }
+    // By the clock: a slow first frame prints several rows and costs no time.
+    LaunchedEffect(Unit) {
+        val began = SystemClock.elapsedRealtime()
+        while (printed < rows.size) withFrameMillis {
+            printed = ((SystemClock.elapsedRealtime() - began) / 16).toInt().coerceIn(printed, rows.size)
+        }
+    }
+    BoxWithConstraints(Modifier.padding(top = 8.dp, bottom = 20.dp).semantics { contentDescription = "saarthi" }) {
+        val wide = rows.maxOf { it.length }
+        // As wide as a letter of the log, or less where the phone is too narrow.
+        val cell = minOf(7.2.dp, maxWidth / wide)
+        Canvas(Modifier.size(cell * wide, cell * 2 * rows.size)) {
+            val w = cell.toPx()
+            for (y in 0 until printed) rows[y].forEachIndexed { x, c ->
+                val at = Offset(x * w, y * 2 * w)
+                // On whole pixels, so that one cell's edge is the next one's.
+                fun block(from: Int, to: Int) = Offset(at.x.roundToInt().toFloat(), ((2 * y + from) * w).roundToInt().toFloat()).let {
+                    drawRect(Cream, it, Size((at.x + w).roundToInt() - it.x, ((2 * y + to) * w).roundToInt() - it.y))
+                }
+                when (c) {
+                    '█' -> block(0, 2)
+                    '▀' -> block(0, 1)
+                    '▄' -> block(1, 2)
+                    in '\u2801'..'\u28FF' -> Braille.forEachIndexed { bit, (i, j) ->
+                        if ((c.code - 0x2800) shr bit and 1 == 1) drawCircle(Cream, w * 0.21f, at + Offset((i + 0.5f) * w / 2, (j + 0.5f) * w / 2))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Braille's dots, column and row, from the lowest bit of its code. */
+private val Braille = listOf(0 to 0, 0 to 1, 0 to 2, 1 to 0, 1 to 1, 1 to 2, 0 to 3, 1 to 3)
+private val Cream = Palettes.Dusk.text
+
 private fun render(line: BootLog.Line, clock: Long) = buildAnnotatedString {
     fun tag(color: Color, text: String) {
         append("[")
@@ -295,7 +351,6 @@ private fun render(line: BootLog.Line, clock: Long) = buildAnnotatedString {
             withStyle(SpanStyle(color = Dim)) { append("[%5d.%06d] ".format(line.atUs / 1_000_000, line.atUs % 1_000_000)) }
             append(line.text)
         }
-        BootLog.Kind.Banner -> withStyle(SpanStyle(color = White, fontWeight = FontWeight.Bold)) { append("\n${line.text}\n") }
         BootLog.Kind.Ok -> { tag(Green, "  OK  "); append(line.text) }
         BootLog.Kind.Failed -> { tag(Red, "FAILED"); append(line.text) }
         BootLog.Kind.Info -> { tag(Yellow, " INFO "); append(line.text) }

@@ -39,7 +39,8 @@ The phone has to reach the hub. Either install the
 hub a tailnet auth key in saarthi and let the app join that tailnet itself (see
 [On the hub's tailnet](#on-the-hubs-tailnet)). Then open saarthi.
 
-Every start shows a boot log on black while the app connects: the app, the phone and the
+Every start shows saarthi's wheel and name in a terminal's cells, and under them a boot log on
+black while the app connects: the app, the phone and the
 core, the settings, the network, the push distributor, the hub and each of its nodes, one
 line per step as it happens. When the hub answers, the app goes on to its sessions. When
 it does not, the log ends in a `[FAILED]` line with the reason, and *Retry* or *Settings*.
