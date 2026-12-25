@@ -270,7 +270,7 @@ fun SettingsScreen(
                     Column(Modifier.weight(1f)) {
                         Text("Show every step", style = MaterialTheme.typography.bodyLarge)
                         Text(
-                            "Finished turns open with each tool call shown, instead of folded under one line",
+                            "Between what Claude says, instead of folded under one line",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

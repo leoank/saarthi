@@ -507,7 +507,9 @@ the app and the TUI:
   prompt inside a peer banner is unwrapped, slash commands and notices become captions, text injected
   for the model is dropped, a compaction's summary is an item of its own. The price table behind cost
   estimates is here.
-- `rows.rs`: the rows to draw. A call sits with its result and a turn folds under a summary.
+- `rows.rs`: the rows to draw. A call sits with its result and a turn folds under a summary
+  or, for the app, the steps between two things Claude said fold under a count; a turn's steps can
+  also be asked for as a list.
   Rows are asked for by range, as passing the whole list to Kotlin costs about 150 ms at 5,000
   items ([[EXP-20261209-gmkec8]]).
 - `opened.rs`: a session a client has open: its stream, older pages, prompts not yet echoed,

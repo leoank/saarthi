@@ -37,24 +37,6 @@ import kotlinx.coroutines.withContext
 import uniffi.saarthi_core.Role
 import uniffi.saarthi_core.TurnSummary
 
-/** A turn's one line: how long Claude worked and what it did, "worked for 2m 36s, 2 edits,
- *  3 reads", failures in pink; a tap opens or folds it. */
-@Composable
-internal fun TurnHeader(summary: TurnSummary, open: Boolean, working: Boolean, gap: Dp, toggle: () -> Unit) {
-    val p = paint
-    val failed = summary.failed.toInt()
-    Fold(open, if (open) "Fold this turn" else "Show every step of this turn", gap, toggle) {
-        Words(
-            buildAnnotatedString {
-                append((listOf(if (working) "so far" else "worked for ${summary.worked}") + summary.parts).joinToString(", "))
-                if (failed > 0) withStyle(SpanStyle(color = p.bad)) { append(", $failed failed") }
-            },
-            color = p.textDim,
-            lines = 2,
-        )
-    }
-}
-
 /** A quiet line that opens on a tap: the arrow on the signs' line says which way. */
 @Composable
 internal fun Fold(open: Boolean, label: String, gap: Dp, toggle: () -> Unit, words: @Composable () -> Unit) {
@@ -62,6 +44,9 @@ internal fun Fold(open: Boolean, label: String, gap: Dp, toggle: () -> Unit, wor
         Line(Modifier.step(gap), sign = { GlyphSign(if (open) "down" else "next", paint.textDim) }) { words() }
     }
 }
+
+/** Claude's question to the person, by its own tool or by the node's. */
+internal fun asksPerson(tool: String): Boolean = tool == "AskUserQuestion" || tool.endsWith("__ask_user_question")
 
 /** A row of the conversation as a terminal has it: what the person said behind the chevron, what
  *  Claude said without a sign, a call as one line with its result, thinking and a compaction's
@@ -77,7 +62,10 @@ internal fun ConversationRow(e: Entry, cwd: String, gap: Dp, delivered: Boolean 
             Reply(item.text, item.timeMs)
         }
         Role.THINKING -> Opening("thinking", gap) { Markdown(item.text, 24.dp, p.textDim) }
-        Role.TOOL -> ToolCall(item, e.result, cwd, gap)
+        Role.TOOL -> if (asksPerson(item.tool)) AskedLine(item, e.result, gap) else {
+            var open by remember(item.seq) { mutableStateOf(false) }
+            StepLine(item, e.result, cwd, open, gap) { open = !open }
+        }
         Role.TOOL_RESULT -> {
             var open by remember(item.seq) { mutableStateOf(false) }
             Lines(Modifier.press { open = !open }) { Output(item, open, gap) }

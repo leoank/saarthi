@@ -9,6 +9,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -101,8 +104,11 @@ fun Headline(
     note: String = "",
     count: Boolean = note.toIntOrNull() != null,
     english: String = pane.english,
-    /** The first of a [Ledge]: its rule is the ledge's edge, across the screen and in the state's colour. */
-    ledge: Boolean = false,
+    /** Where a conversation ends and its pane begins: the rule folds round both corners and runs down
+     *  a little at the sides ([shoulders]). Here too is the way to the latest, [LocalLatest]. */
+    edge: Boolean = false,
+    /** The room at its right end that something else takes. */
+    taken: Dp = 0.dp,
     end: (@Composable () -> Unit)? = null,
 ) {
     val p = paint
@@ -112,7 +118,12 @@ fun Headline(
         Pane.Failed -> p.bad
         else -> p.textSoft
     }
-    val rule = if (ledge) color else if (pane == Pane.NeedsYou || pane == Pane.Asks) p.attentionRule else p.rule
+    val rule = when {
+        // By day the quiet apricot is too near the ground to be an edge.
+        pane == Pane.NeedsYou || pane == Pane.Asks -> if (edge && p.light) p.attention else p.attentionRule
+        edge -> p.textDim
+        else -> p.rule
+    }
     val density = LocalDensity.current
     val under = with(density) { 20.sp.toPx() }
     val word = if (LocalHindi.current) hindi(pane.hindi, under / HEADLINE) else null
@@ -123,13 +134,13 @@ fun Headline(
             .semantics(mergeDescendants = true) { heading() }
             .drawBehind {
                 val text = Guide.Margin.toPx()
-                val left = if (ledge) 0f else Guide.Margin.toPx()
-                val right = if (ledge) size.width else size.width - Guide.Right.toPx()
+                val left = Guide.Margin.toPx()
+                val right = size.width - Guide.Right.toPx()
                 val thick = 1.dp.toPx()
                 fun rule(from: Float, to: Float) = drawRect(rule, Offset(from, 0f), androidx.compose.ui.geometry.Size(to - from, thick))
-                if (word == null) rule(left, right) else {
-                    rule(left, text)
-                    rule(text + word.ink.width, right)
+                if (edge) shoulders(rule, if (word == null) null else text to text + word.ink.width)
+                else if (word == null) rule(left, right) else rule(text + word.ink.width, right)
+                if (word != null) {
                     translate(text - word.ink.left, under) { drawPath(word.path, color) }
                 }
             }
@@ -138,9 +149,39 @@ fun Headline(
     ) {
         Spacer(Modifier.width(Guide.Margin + after - Guide.Bearing))
         Words(english, Modifier.weight(1f).alignByBaseline(), strong = true)
-        if (note.isNotEmpty()) Words(note, Modifier.padding(start = 8.dp).alignByBaseline(), color = if (count) color else p.textDim, strong = count)
+        val latest = LocalLatest.current.takeIf { edge }
+        if (latest != null) Row(Modifier.alignByBaseline().press("Go to the latest", onClick = latest).padding(start = 16.dp, top = 14.dp, bottom = 14.dp, end = taken)) {
+            if (taken == 0.dp) Words("latest", Modifier.padding(end = 8.dp).alignByBaseline())
+            Glyph("down", p.text, Modifier.padding(end = Guide.Bearing).beside().alignByBaseline())
+        } else if (note.isNotEmpty()) Words(note, Modifier.padding(start = 8.dp).alignByBaseline(), color = if (count) color else p.textDim, strong = count)
         if (end != null) androidx.compose.foundation.layout.Box(Modifier.alignByBaseline()) { end() }
     }
+}
+
+/** Goes to the end of a conversation, while the person is away from it. It stands in the headline of
+ *  the pane under it and in place of its note: a strip of its own between the two hid where one
+ *  ended and the other began. */
+val LocalLatest = compositionLocalOf<(() -> Unit)?> { null }
+
+/** The air between the last that scrolls and the edge, into which a word's vowel signs reach. */
+val LEDGE = 16.dp
+
+/** The edge's line, from corner to corner of the page and round them: it stops for a word's ink. It
+ *  goes down at 8, where the page's corners stand. */
+private fun DrawScope.shoulders(color: Color, word: Pair<Float, Float>?) {
+    val one = 1.dp.toPx()
+    val x = 8 * one
+    val r = 12 * one
+    val y = one / 2
+    val down = 40 * one
+    fun side(from: Float, turn: Float, to: Float) = drawPath(Path().apply {
+        moveTo(from, down)
+        lineTo(from, y + r)
+        quadraticTo(from, y, from + turn * r, y)
+        lineTo(to, y)
+    }, color, style = Stroke(one))
+    side(x, 1f, word?.first ?: (size.width / 2))
+    side(size.width - x, -1f, word?.second ?: (size.width / 2))
 }
 
 /** Its first baseline so far under the top edge, and the line's own foot under it. */

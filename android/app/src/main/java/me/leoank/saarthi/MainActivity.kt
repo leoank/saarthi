@@ -130,15 +130,16 @@ private class Slot(w: Workspace) {
 
 /** A pane's header on a wide screen: its workspace, bright while focused, and words that swap the
  *  panes and give this one the whole width, or, while it has it ([swap] null), split the screen
- *  again. */
+ *  again; over a session of that width also whether its [steps] stand beside it. */
 @Composable
-private fun PaneHeader(w: Workspace, focused: Boolean, swap: (() -> Unit)?, whole: () -> Unit) {
+private fun PaneHeader(w: Workspace, focused: Boolean, swap: (() -> Unit)?, steps: Pair<Boolean, () -> Unit>? = null, whole: () -> Unit) {
     val m = androidx.compose.ui.Modifier
     androidx.compose.foundation.layout.Column {
         Lines(foot = 13.dp) {
             Line(m.step(29.dp), end = {
                 androidx.compose.foundation.layout.Row {
                     if (swap != null) Words("swap", m.press("Swap the panes", onClick = swap).padding(horizontal = 8.dp, vertical = 14.dp), color = paint.textDim)
+                    if (steps != null) Words(if (steps.first) "hide steps" else "show steps", m.press(onClick = steps.second).padding(horizontal = 8.dp, vertical = 14.dp), color = paint.textDim)
                     Words(if (swap != null) "whole" else "split", m.press(if (swap != null) "Give it the whole screen" else "Split the screen", onClick = whole).padding(start = 8.dp).padding(vertical = 14.dp), color = paint.textDim)
                 }
             }) { Words(w.label, color = if (focused) paint.text else paint.textDim, strong = focused) }
@@ -165,7 +166,11 @@ fun App(
     var focus by remember { mutableStateOf(0) }
     val wide = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600
     var full by remember { mutableStateOf(false) }
-    val split = wide && !full
+    // A session takes both panes, its steps beside it, unless the person split it off; the choice
+    // is remembered.
+    var splitSessions by remember { mutableStateOf(conn.prefs.getBoolean("split_sessions", false)) }
+    fun splitSessions(on: Boolean) { splitSessions = on; conn.prefs.edit().putBoolean("split_sessions", on).apply() }
+    val split = wide && !full && (splitSessions || slots[focus].let { it.screens[it.w] } !is Screen.Session)
     var tab by object : kotlin.properties.ReadWriteProperty<Any?, Workspace> {
         override fun getValue(thisRef: Any?, property: kotlin.reflect.KProperty<*>) = slots[focus].w
         override fun setValue(thisRef: Any?, property: kotlin.reflect.KProperty<*>, value: Workspace) { slots[focus].w = value }
@@ -404,6 +409,7 @@ fun App(
                     openChanges = { set(Screen.Changes(s.nodeId, s.sessionId, s)) },
                     openSession = { id -> spawnedFrom = s.from; spawned = s.nodeId to id },
                     openForked = { node, id -> spawnedFrom = s.from; spawned = node to id },
+                    wide = wide && !split,
                 )
                 is Screen.Health -> HealthScreen(
                     model.machines, snackbar, s.nodeId, back = { set(s.from) },
@@ -449,8 +455,13 @@ fun App(
                 start = settingsFrom,
                 openAccounts = { settings = false; tab = Workspace.Agents; screen = Screen.Tokens },
                 openStats = { settings = false; tab = Workspace.Agents; screen = Screen.Stats },
-            ) else if (wide && full) androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.fillMaxSize()) {
-                PaneHeader(slots[focus].w, focused = true, swap = null, whole = { full = false })
+            ) else if (wide && !split) androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.fillMaxSize()) {
+                val session = screen is Screen.Session
+                PaneHeader(
+                    slots[focus].w, focused = true, swap = null,
+                    steps = if (session) agents.stepsBeside to { agents.showStepsBeside(!agents.stepsBeside) } else null,
+                    whole = { if (session) splitSessions(true); full = false },
+                )
                 androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.weight(1f).consumeWindowInsets(androidx.compose.foundation.layout.WindowInsets.statusBars)) { Pane(focus) }
             } else if (!split) Pane(focus) else androidx.compose.foundation.layout.Row(androidx.compose.ui.Modifier.fillMaxSize()) {
                 for (i in slots.indices) {
@@ -475,7 +486,7 @@ fun App(
                                 val m = a.screens.toMap(); a.screens.clear(); a.screens.putAll(b.screens); b.screens.clear(); b.screens.putAll(m)
                                 focus = 1 - focus
                             },
-                            whole = { focus = i; full = true },
+                            whole = { focus = i; if (screen is Screen.Session) splitSessions(false) else full = true },
                         )
                         androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.weight(1f).consumeWindowInsets(androidx.compose.foundation.layout.WindowInsets.statusBars)) { Pane(i) }
                     }

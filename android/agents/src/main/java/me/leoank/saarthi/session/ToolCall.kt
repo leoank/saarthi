@@ -49,56 +49,17 @@ import uniffi.saarthi_core.isEditTool
 import uniffi.saarthi_core.questionsOf
 import uniffi.saarthi_core.toolVerb
 
-/** A call as one line: a file with its count of lines and what changed in it, a command with its
- *  result at the right, any other tool by what it did. A tap opens the call's detail and what came
- *  of it. */
+/** What a step holds, under its line: the change Claude Code computed or, without one, an edit's own
+ *  old and new text; a long command and what it printed; an agent's task and its report. */
 @Composable
-internal fun ToolCall(call: Item, result: Item?, cwd: String, gap: Dp) {
-    val p = paint
-    // The diff Claude Code computed for the files the call changed shows at once, as the
-    // terminal does; without one, an edit's own old and new text or a multi-line command
-    // (the file being written, usually) shows instead. Everything else folds until tapped.
-    val diff = result?.diff
-    val edits = isEditTool(call.tool)
-    val script = call.tool == "Bash" && call.detail?.contains('\n') == true
-    var open by remember(call.seq) { mutableStateOf(diff == null && (edits || script)) }
-    // A path under the session's directory reads better without it.
-    val headline = call.text.removePrefix(cwd.trimEnd('/') + "/")
-    val more = result != null || call.detail != null || headline.length > 80
-    val changed = diff ?: call.detail?.takeIf { edits }
-    val files = remember(changed) { changed?.let { filesOf(it, cwd) }.orEmpty() }
-    // A file's name and its count stand over its lines: once, for a call that changes one.
-    val one = files.singleOrNull()?.takeIf { edits }
-    val came = result?.let { outcome(it, call.tool) }
-    Lines(Modifier.press("Open or fold it", enabled = more) { open = !open }) {
-        val line = if (edits) headline else said(call, headline)
-        // Beside it where both fit on a line, else under it.
-        val beside = came != null && line.length + came.first.length < 36
-        Line(
-            Modifier.step(gap),
-            end = when {
-                one != null -> ({ Count(one) })
-                beside -> ({ Words(came!!.first, color = came.second) })
-                else -> null
-            },
-        ) { Words(found(line), color = p.textSoft, lines = if (open) MANY else 2) }
-        if (came != null && !beside && one == null && !(open && diff == null)) Line(Modifier.step(20.dp)) { Words(came.first, color = came.second) }
-        if (result?.error == true && one != null) Line(Modifier.step(20.dp)) { Words(came!!.first, color = p.bad) }
-        when {
-            diff != null || edits && open -> for (f in files) DiffBlock(f, named = one == null)
-            open && script -> LongText(call.detail!!, headline)
-            // Its questions as asked, as JSON in the core's detail: listed with their options.
-            open && call.tool == "AskUserQuestion" && call.detail != null -> CodeBlock(
-                questionsOf(call.detail!!).joinToString("\n\n") { q ->
-                    (if (q.header.isEmpty()) q.question else "${q.header}: ${q.question}") +
-                        q.options.mapIndexed { i, o -> "\n  ${i + 1}. $o" }.joinToString("")
-                },
-                Modifier.step(24.dp),
-            )
-            open && call.detail != null -> CodeBlock(call.detail!!, Modifier.step(24.dp))
-        }
-        if (result != null && result.text.isNotBlank() && open && !edits && diff == null) Output(result, open = true, gap = 24.dp)
+internal fun StepOpened(call: Item, result: Item?, headline: String, files: List<ChangedFile>) {
+    when {
+        files.isNotEmpty() -> for (f in files) DiffBlock(f, named = files.size > 1)
+        call.tool == "Bash" && call.detail?.contains('\n') == true -> LongText(call.detail!!, headline)
+        // Not what its line says already.
+        call.detail != null && call.detail!!.trim() != headline.trim() -> CodeBlock(call.detail!!, Modifier.step(24.dp))
     }
+    if (result != null && files.isEmpty() && result.text.trim().let { '\n' in it || !result.error && it.length > 17 }) Output(result, open = true, gap = 24.dp)
 }
 
 /** A call in a line's few words: a command by itself, any other tool by what it did or its name. */
@@ -111,7 +72,7 @@ internal fun said(call: Item, headline: String = call.text): String = when (call
 
 /** What came of a call in a few words, and their colour: its one line, else how many it wrote. */
 @Composable
-private fun outcome(result: Item, tool: String): Pair<String, Color> {
+internal fun outcome(result: Item, tool: String): Pair<String, Color> {
     val text = result.text.trim()
     val lines = if (text.isEmpty()) 0 else text.count { it == '\n' } + 1
     return when {
@@ -186,15 +147,15 @@ internal fun filesOf(diff: String, cwd: String): List<ChangedFile> {
 
 /** How many lines came and went. */
 @Composable
-private fun Count(f: ChangedFile) {
+internal fun Count(added: Int, removed: Int) {
     val p = paint
     Words(
         buildAnnotatedString {
-            if (f.added > 0) withStyle(SpanStyle(color = p.runBright)) { append("+${f.added}") }
-            if (f.added > 0 && f.removed > 0) append(" ")
-            if (f.removed > 0) withStyle(SpanStyle(color = p.bad)) { append("−${f.removed}") }
+            if (added > 0) withStyle(SpanStyle(color = p.runBright)) { append("+${added}") }
+            if (added > 0 && removed > 0) append(" ")
+            if (removed > 0) withStyle(SpanStyle(color = p.bad)) { append("−${removed}") }
         },
-        Modifier.semantics { contentDescription = "${f.added} lines added, ${f.removed} removed" },
+        Modifier.semantics { contentDescription = "${added} lines added, ${removed} removed" },
     )
 }
 
@@ -203,7 +164,7 @@ private fun Count(f: ChangedFile) {
 private fun DiffBlock(f: ChangedFile, named: Boolean) {
     var full by remember(f) { mutableStateOf(false) }
     val shown = if (f.lines.size <= SHORT_LINES) f.lines else f.lines.take(FIRST_LINES)
-    if (named) Line(Modifier.step(24.dp), end = { Count(f) }) { Words(f.path, color = paint.textSoft) }
+    if (named) Line(Modifier.step(24.dp), end = { Count(f.added, f.removed) }) { Words(f.path, color = paint.textSoft) }
     DiffLines(shown, Modifier.step(24.dp).press("Show it whole") { full = true })
     if (shown.size < f.lines.size) MoreLines(f.lines.size - shown.size) { full = true }
     if (full) FullScreen(f.path.ifEmpty { "what changed" }, f.lines, close = { full = false })

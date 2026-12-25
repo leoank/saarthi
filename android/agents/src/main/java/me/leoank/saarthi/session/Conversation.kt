@@ -82,6 +82,9 @@ internal fun Conversation(
     find: String? = null,
     findAt: Int? = null,
     found: (Int) -> Unit = {},
+    reading: Reading,
+    /** Goes to a stretch's steps where they stand beside; null, and it opens in its place. */
+    beside: ((ULong) -> Unit)? = null,
 ) {
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -155,6 +158,13 @@ internal fun Conversation(
     val inView by remember {
         derivedStateOf { list.layoutInfo.visibleItemsInfo.let { v -> if (v.isEmpty()) IntRange.EMPTY else v.first().index..v.last().index } }
     }
+    // What stands under the conversation says whose steps they are, and has the way to its end.
+    val foot by remember { derivedStateOf { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index } }
+    LaunchedEffect(foot, version) { reading.turn = rows.getOrNull((foot ?: rows.size).coerceAtMost(rows.size - 1))?.turnStart; reading.prompt = prompts.lastOrNull { it.first <= (foot ?: rows.size) }?.second.orEmpty() }
+    val away = !atBottom && rows.size > 0
+    LaunchedEffect(away, count) {
+        reading.latest = if (away) ({ stick = true; scope.launch { list.animateScrollToItem(count - 1, Int.MAX_VALUE) } }) else null
+    }
     // The place in the conversation is the lit leaf in the page's upper border, read as it is drawn.
     val whereabouts = LocalWhereabouts.current
     DisposableEffect(list, whereabouts) {
@@ -187,10 +197,12 @@ internal fun Conversation(
                 val row = rows[i]
                 val gap = airOver(rows.getOrNull(i - 1), row)
                 when (row.kind) {
-                    RowKind.STEPS -> Unit // asked for by no one yet
-                    RowKind.HEADER -> {
-                        val summary = row.summary!!
-                        TurnHeader(summary, row.open, working = !summary.finished && s.busy && !ended, gap) { model.setTurnOpen(s, row.turnStart, !row.open) }
+                    RowKind.HEADER -> Unit // turns do not fold here, their stretches do
+                    RowKind.STEPS -> Stretch(row.steps!!, row.open && beside == null, gap) {
+                        if (beside != null) beside(row.item.seq) else {
+                            stick = false
+                            model.setTurnOpen(s, row.item.seq, !row.open)
+                        }
                     }
                     // The call that is open stands in the pane under the conversation, as what it does
                     // or asks, and not in both; here once it has a result.
@@ -228,13 +240,10 @@ internal fun Conversation(
         if (!promptShown && !v.olderLoading) Over(Modifier.align(Alignment.TopCenter), "Go to your last prompt", { stick = false; scope.launch { list.animateScrollToItem(lastPrompt) } }, sign = "prompt") {
             Words(prompts.lastOrNull()?.second?.replace('\n', ' ') ?: "your last prompt", color = p.textDim)
         }
-        if (!atBottom && rows.size > 0) Over(Modifier.align(Alignment.BottomCenter), "Jump to the latest", { stick = true; scope.launch { list.animateScrollToItem(count - 1, Int.MAX_VALUE) } }, sign = "down") {
-            Words("the latest", color = p.textDim)
-        }
     }
 }
 
-/** A quiet line that keeps its place at the head or foot of the conversation, on the page's own
+/** A quiet line that keeps its place at the head of the conversation, on the page's own
  *  ground: a way to somewhere else in it, where a button would lie on a row. */
 @Composable
 private fun Over(modifier: Modifier, label: String? = null, go: (() -> Unit)? = null, sign: String? = null, words: @Composable () -> Unit) {
@@ -252,10 +261,16 @@ private fun inPane(row: Row): Boolean =
  *  belong together, a prompt and a reply stand alone. */
 private fun airOver(before: Row?, row: Row): Dp = when {
     before == null -> 15.dp
-    before.kind == RowKind.HEADER || row.kind == RowKind.HEADER -> 23.dp
-    before.item.role == Role.TOOL && row.item.role == Role.TOOL -> 19.dp
+    // A step has its own air to the next one.
+    isStep(row) && isStep(before) -> 21.dp
+    isStep(row) && before.kind == RowKind.STEPS -> 27.dp
+    before.kind == RowKind.STEPS || isStep(row) || row.kind == RowKind.STEPS -> 31.dp
+    // A step has more air under it than another row.
+    isStep(before) -> if (row.item.role == Role.THINKING) 21.dp else 37.dp
     else -> 43.dp
 }
+
+private fun isStep(row: Row): Boolean = row.kind == RowKind.SHOWN && row.item.role == Role.TOOL && !asksPerson(row.item.tool)
 
 /** The person's prompts as ticks down the right edge, those on screen bright: a touch or a
  *  drag shows the nearest prompt beside it, and letting go scrolls there. */

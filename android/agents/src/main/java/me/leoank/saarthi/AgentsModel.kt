@@ -74,7 +74,7 @@ class OpenSession(val nodeId: String, val id: String, first: SessionInfo, intern
     var session by mutableStateOf(first)
         internal set
     /** Its conversation, kept in the core, which says what rows to show (ADR-0083). */
-    val view = core.view()
+    val view = core.view().apply { setStretches(true) }
     /** The turn under way: since its prompt, and the output tokens since, when known (phase
      *  item 30). */
     fun working(): uniffi.saarthi_core.TurnProgress? = core.working()
@@ -174,7 +174,7 @@ class AgentsModel(val conn: Connection) {
         launchedBy().takeIf { it.isNotEmpty() || filter.launcher.isEmpty() }
             ?.let { uniffi.saarthi_core.SessionFilter(it, filter.labels) }
 
-    /** Finished turns open with every step shown, instead of folded under their header. */
+    /** Steps stand open between what Claude says, instead of folded a stretch at a time. */
     var openTurns by mutableStateOf(prefs.getBoolean("open_turns", false))
         private set
 
@@ -182,6 +182,15 @@ class AgentsModel(val conn: Connection) {
         openTurns = !openTurns
         prefs.edit().putBoolean("open_turns", openTurns).apply()
         for (v in open.values) v.changed(v.view.setOpenAll(openTurns))
+    }
+
+    /** Unfolded, a session's steps stand beside its conversation, until the person hides them. */
+    var stepsBeside by mutableStateOf(prefs.getBoolean("steps_beside", true))
+        private set
+
+    fun showStepsBeside(on: Boolean) {
+        stepsBeside = on
+        prefs.edit().putBoolean("steps_beside", on).apply()
     }
 
     /** Turns the person opened or folded by hand, by session and the turn's first item,

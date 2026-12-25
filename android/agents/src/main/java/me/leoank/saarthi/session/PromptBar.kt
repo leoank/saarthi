@@ -73,7 +73,6 @@ import uniffi.saarthi_core.ModelChoice
 import uniffi.saarthi_core.ModelInUse
 import uniffi.saarthi_core.QueuedPrompt
 import uniffi.saarthi_core.Role
-import uniffi.saarthi_core.RowKind
 import uniffi.saarthi_core.SessionInfo
 import uniffi.saarthi_core.elapsed
 
@@ -174,7 +173,7 @@ internal fun PromptBar(
         val above = full && note.isEmpty()
         if (busy && !waiting && !resuming && v != null) Works(v, if (stoppable) stop else null, full, if (full) tools else null)
         else if (!waiting) Box {
-            Headline(Pane.Prompt, note = note, ledge = true)
+            Headline(Pane.Prompt, note = note, edge = true, taken = if (above) 82.dp else 0.dp)
             if (above) Box(Modifier.align(Alignment.TopEnd).padding(top = 5.dp).lineHigh()) { tools() }
         }
         more()
@@ -297,12 +296,10 @@ private fun Works(v: OpenSession, stop: (() -> Unit)?, then: Boolean, tools: (@C
     }.orEmpty()
     // The call that is still open is what it does; between calls it thinks.
     val doing = remember(v.version) {
-        v.view.rows((v.rows - 1).coerceAtLeast(0).toUInt(), 1u).lastOrNull()
-            ?.takeIf { it.kind == RowKind.SHOWN && it.item.role == Role.TOOL && it.result == null }
-            ?.item?.let { said(it) }
+        v.view.lastItems(1u).lastOrNull()?.takeIf { it.role == Role.TOOL }?.let { said(it) }
             ?: "thinking"
     }
-    Headline(Pane.Working, note = note, ledge = true)
+    Headline(Pane.Working, note = note, edge = true)
     // A tap shows a long command whole: while it runs it stands nowhere else.
     var whole by remember(doing) { mutableStateOf(false) }
     Lines(Modifier.press(if (whole) "Show its first line" else "Show it whole") { whole = !whole }) {

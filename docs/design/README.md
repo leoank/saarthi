@@ -346,8 +346,9 @@ the distances to its own top and bottom, and the middle gives.
 
 Five sessions that wait are five plain rows. They must look calm.
 
-**The new-session line** stands over the tabs, 56 high across the whole width, on `surface` under a
-cream hairline (`text-soft`): an arrow that points up, नव सत्र, *new session*, and at the right the
+**The new-session line** stands over the tabs, 64 high across the whole width, under **the sheet's own
+border** and its strip of shade. Closed, that border has 40% of its strength, so that it and the page's
+own under the tabs do not weigh the same; it comes to full as the sheet opens. In it: an arrow that points up, नव सत्र, *new session*, and at the right the
 machine it would start on. It is the closed edge of a sheet: a tap or a drag upwards brings the rest
 up from it, the edge under the finger, with machine, folder, account and the prompt, what it may do
 and what thinks; a drag down, a tap beside it or back closes it and keeps what was written. It is a line and
@@ -361,8 +362,10 @@ cells empty round a court. "Nobody is waiting for you."
 
 **A session.** The title and `repository:branch on machine`, the seal at the right. Then the
 conversation as a terminal has it: what you said behind a chevron, what Claude said without a sign,
-a file with its count of lines, the changed lines on `run-wash` and `bad-wash` across the full width
-with `+` and `−` at the margin, a command with its result at the right. Times and *copy* are dim
+and **the steps between two things it said folded into one line**: "20 steps, 8 edits, 4 failed".
+Opened, a step is one line of 32: what it changed in `text`, what it ran in `text-soft`, what it only
+read in `text-dim`, and at the right what came of it; a failure has its reason under it. A step opens
+alone, its changed lines on `run-wash` and `bad-wash` from edge to edge with `+` and `−` at the margin. Times and *copy* are dim
 under a reply.
 
 **When Claude asks**, प्रश्न hangs over the prompt with the niche: the question in semibold, the
@@ -374,10 +377,17 @@ you would type in a terminal.
 
 ![The prompt at rest, while typing, while an agent works](img/prompt.webp)
 
-- The conversation ends at a **ledge**: the pane lies on `surface` from edge to edge and down to the
-  lower border, and its headline is the lit edge, in the state's colour and across the whole screen.
-  What scrolls stops 12 before it. On the conversation's own ground, with a hairline, the owner did
-  not see where one ended and the other began.
+- **Where the conversation ends**, the headline's rule folds round both corners, radius 12, and runs
+  down 40 at the sides, at 8 from the edge where the page's corners stand. The pane has the
+  conversation's own ground. The line is `text-dim`, 5.3 to 1 against it, where a rule has 1.5; what
+  scrolls stops 16 before it, into which the vowel signs reach. **Nothing stands between the two**:
+  a strip that said *the latest* did, and hid the edge. The way to the latest is in the headline
+  itself, in place of its note.
+- **The steps line** stands over it: the closed edge of the steps' sheet, 40 high on `surface` under a
+  `text-soft` line, with the ground seen again under it. It says the steps of the turn that is looked at.
+- **The steps' sheet**: the turn's prompt, words that sift, the list with what was said between steps on
+  a dim line under a hairline, and at its foot the ways from failure to failure. Unfolded the same list is
+  a pane at the right, which can be hidden.
 - A pane with a headline and no box. The loudest thing is the line you write on; its cursor is a
   crimson block.
 - Under it, behind a hairline, two halves: at the left what it may do (icon and word), at the right
@@ -573,8 +583,7 @@ the owner has seen it.
 - **Earlier sessions**, as the last line of the list; the page *more*.
 - **While something is on the prompt's line**, photo and voice move up to the headline's end. The
   drawing has *send* alone there, and then no photo could follow a word.
-- **Your last prompt** at the head of a conversation that has left it behind, and *the latest* at its
-  foot when you are not at the end: lines on `ground`, no buttons.
+- **Your last prompt** at the head of a conversation that has left it behind: a line on `ground`, no button.
 - **A prompt's time, edit and copy** come with a tap on it.
 - **On a phone whose status bar is higher than 32**, the upper border stands 8 under the bar, and
   the lower one 8 over the navigation bar's top. With the keyboard up there is no lower border.
@@ -588,7 +597,7 @@ the owner has seen it.
   and *whole*, over a hairline.
 - **The hub away since the app started**: that nothing is known until it answers, why, and *try again*. Not
   विश्राम, which says that nobody waits.
-- **An open call** is said by the pane alone, and joins the conversation when it has a result.
+- **An open call** is said by the pane; in the conversation it counts among its stretch's steps.
 - **On a machine's page** *up 6 days* is not there, as no node reports it: it says how the hub reaches the
   machine. Beyond the three charts drawn, the others are behind *and 6 more*. The span is three quiet words
   at the end of *load*'s headline.

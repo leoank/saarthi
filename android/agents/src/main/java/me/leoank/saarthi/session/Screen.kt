@@ -58,6 +58,8 @@ fun SessionScreen(
     openChanges: () -> Unit = {},
     /** Opens another session of the same node, by id: one a resume forked into. */
     openSession: (String) -> Unit = {},
+    /** Unfolded, with the whole width: its steps may stand beside the conversation. */
+    wide: Boolean = false,
     /** Opens a session on any node: one this session was forked into (ADR-0087). */
     openForked: (nodeId: String, sessionId: String) -> Unit = { _, _ -> },
 ) {
@@ -102,8 +104,19 @@ fun SessionScreen(
     var modelChanged by remember(nodeId, sessionId, s.lastReply) { mutableStateOf(false) }
     val steered = s.wrapped || s.spawned
 
-    CompositionLocalProvider(LocalWrap provides Wrap(model.wrap, model::toggleWrap)) {
-        Column(Modifier.fillMaxSize()) {
+    val reading = remember(v) { Reading() }
+    val place = remember(v) { StepsPlace() }
+    var showSteps by remember(v) { mutableStateOf(false) }
+    val beside = wide && model.stepsBeside
+    val turn = reading.turn
+    val line = !beside && turn != null && remember(v.version) { v.view.hasSteps() }
+    val steps: @Composable (Modifier, (() -> Unit)?) -> Unit = { m, close ->
+        if (turn != null) StepsList(v, turn, reading.prompt, s.busy && !ended, place, m, close)
+    }
+
+    CompositionLocalProvider(LocalWrap provides Wrap(model.wrap, model::toggleWrap), LocalLatest provides reading.latest) {
+        Row(Modifier.fillMaxSize()) {
+        Box(Modifier.weight(1f)) { Page { Column(Modifier.fillMaxSize()) {
             if (find != null) FindHead(
                 find.orEmpty(), { find = it; findAt = null }, findCount, findAt ?: (findCount - 1),
                 go = { findAt = it.mod(findCount.coerceAtLeast(1)) },
@@ -117,22 +130,24 @@ fun SessionScreen(
                 },
                 node, others = model.conn.pending.map { it.nodeId to it.sessionId }.distinct().count { it != nodeId to sessionId }, off = ended || model.conn.node(nodeId)?.connected != true, back = back, more = { menu = true },
             )
-            Box(Modifier.weight(1f).padding(bottom = LEDGE)) {
+            Box(Modifier.weight(1f).padding(bottom = if (line) 0.dp else LEDGE)) {
                 // *Edit* puts a prompt back on the line, in place of what was there.
                 Conversation(
                     model, v, s, Modifier, edit = { text = it },
+                    reading = reading, beside = if (beside) ({ place.asked = it }) else null,
                     find = find, findAt = findAt, found = { n -> findCount = n; if ((findAt ?: 0) >= n) findAt = null },
                 )
-                Notices(snackbar, Modifier.align(Alignment.BottomCenter))
+                Notices(snackbar, Modifier.align(Alignment.TopCenter))
             }
-            if (!ended) Ledge {
+            if (line) StepsLine(remember(turn, v.version) { v.view.countSteps(turn!!) }) { if (wide) model.showStepsBeside(true) else showSteps = true }
+            if (!ended) Column {
                 val waiting = model.pendingFor(s)
                 // A single question waiting takes what is typed as its answer: an option's
                 // number, or the person's own words (phase PHS-20261117-f22kxe item 2).
                 val asked = waiting.singleOrNull()?.takeIf { typedAnswer(it, "1") != null }
                 // What waits on the person stands over the line, not in the scroll.
                 val maxBody = (LocalConfiguration.current.screenHeightDp * 0.35f).dp
-                waiting.forEachIndexed { i, p -> PendingCard(model, p, null, maxBody = maxBody, prompt = true, ledge = i == 0) }
+                waiting.forEachIndexed { i, p -> PendingCard(model, p, null, maxBody = maxBody, prompt = true, edge = i == 0) }
                 // A question its transcript shows open that the hub no longer holds
                 // (phase items 26 and 27).
                 val open = remember(v.version, v.rows) { v.view.openQuestion() }
@@ -174,7 +189,7 @@ fun SessionScreen(
                     },
                     stop = { confirmStop = true },
                 )
-            } else if (model.resumable(s)) Ledge {
+            } else if (model.resumable(s)) Column {
                 // Sending resumes the session in place with the text as its next turn.
                 PromptBar(
                     text, { text = it },
@@ -186,7 +201,13 @@ fun SessionScreen(
                     stop = {},
                 )
             }
+        } } }
+        if (beside) {
+            Box(Modifier.width(1.dp).fillMaxHeight().background(paint.rule))
+            Box(Modifier.weight(1f)) { Page { if (turn != null) steps(Modifier.fillMaxSize(), null) } }
         }
+        }
+        if (showSteps && turn != null) Sheet({ showSteps = false }) { steps(Modifier.fillMaxHeight(0.84f)) { showSteps = false } }
     }
 
     if (menu) Sheet({ menu = false }) {

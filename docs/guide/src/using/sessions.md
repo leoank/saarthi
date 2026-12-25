@@ -104,24 +104,34 @@ Tap a session to open it. The conversation reads loosely like the terminal:
 
 - what you said behind a chevron, Claude's replies as formatted text without a sign, its thinking
   folded;
-- each tool call as one line, a command by itself, such as `cargo test`, any other by what it did,
-  with its result at the right or under it: its one line, or a count of lines, or in pink the
-  error's first line, until you tap it;
-- an edit shows the file with how many lines came and went, and the changed lines on their
-  colours, `+` and `−` at the left; a long command its script: the first lines under the call, and
-  the whole thing full screen when you tap them;
+- the steps Claude took between one thing it said and the next folded into a line, *20 steps, 8
+  edits, 4 failed*, which a tap opens; a single step stands by itself;
+- each step as one line: a file it changed, with how many lines came and went; a command by
+  itself, such as `cargo test`; what it only read or searched, dimmer; with what came of it at the
+  right, and for one that failed its first error line under it in pink. A tap opens the step alone:
+  the changed lines on their colours, `+` and `−` at the left, a command's script and what it
+  printed, an agent's task and its report; the first lines at once, and the whole thing full screen
+  when you tap them;
+- a question Claude asked you with your answer, which never folds;
 - notices from Claude Code and from saarthi (interrupted, killed, a slash command) as quiet
   lines;
 - a compaction as the line *Conversation compacted* and, folded under it, the summary
-  Claude Code wrote for itself to carry on with, tapped to read; both stay in view when the
-  turn before them is folded. It is not one of your prompts: it does not
+  Claude Code wrote for itself to carry on with, tapped to read. It is not one of your prompts: it does not
   start a turn, count as your last prompt, title a session in History or turn up in search.
+
+Over the pane at the foot a line says how many **steps** the turn you are looking at took and how many
+failed. Tap it, or draw it up, for the steps in a list, one line each, with what Claude said between
+them: *edits*, *failed* and *agents* sift them, and *failure before* and *next failure* go from one to the
+next and open it. On an unfolded phone a session has the whole width, the conversation at the left
+and its steps at the right, and a stretch of steps you tap in the conversation is gone to there. *hide
+steps* gives the conversation the whole width, and *split* puts the session beside another
+place, as the other tabs have it; the app remembers both.
 
 While Claude is on a turn, the pane at the foot says *working*, with the tokens Claude has written
 and how long since the prompt that began the turn (*3.4k tokens, 2m 14s*; opened in the middle of a
 turn, the time only), and under it a turning wheel with the call it is on. The crimson leaf in the
 upper border is your place in the conversation, from its beginning at the left to its end. The view
-follows new output while you are at the end; scroll up to read and *the latest* at the foot brings
+follows new output while you are at the end; scroll up to read, and *latest* in the pane's first line brings
 you back. When your last prompt is off screen, it stands at the top, and a tap goes to it.
 Long-press any text to select and copy it.
 
