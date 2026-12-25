@@ -823,6 +823,11 @@ policies the page could write from a form.
 
 ## 5. One identity model
 
+ADR-0109 (invites, a machine's identity, its socket) and ADR-0110 (apps and sessions as callers) decide it (D1, 2026-12-25)
+and hold where this section says otherwise: whoever joins makes its own secret and sends its hash; the machine's sockets lie in a
+directory of their own, which is what a sandbox is denied; a session under a hub's account moves to the machine's token while it runs
+and not to its login; a session answers no request, its children's neither.
+
 ### 5.1 Principals
 `Person` (in roles), `Client` (a person's device: a phone, a CLI or TUI; acts as them), `Node` (a person's
 machine, or an app's), `App` (belongs to a person; acts only within its grant) and `Session`
@@ -1436,8 +1441,7 @@ answer); the sessions of a folder, for its likely project (today the last 200 of
 sessions in one call (today one a session); an ended session's new labels told to a `Watch` (v2's filter begins with live
 ones, and a client shows ended ones too); and a fork given labels of its own.
 
-D3 needs of the node what [[EXP-20261225-4b44z6]] found missing: a turn's end kept after the hub has it, and a second reader
-of its outbox.
+D3 needs of the node what [[EXP-20261225-4b44z6]] and [[EXP-20261225-fwr5vj]] found missing: it is step 2 of phase D's order.
 
 ### Phase D: identity
 Goal: section 5.
@@ -1477,6 +1481,46 @@ refused a terminal and sees only its own sessions (the phase PHS-20261126-f3e51h
 criterion, at last); a second person, onboarded, sees their node and nothing else; with the hub stopped,
 `saarthi start`, `send`, `allow` and `show` work on a machine with its own login, and the
 session is in the hub's record once it is back.
+
+**The order to build D2 to D8 in, beside C3 to C8** (D1, 2026-12-25). Each line is a commit or a few that leave the suite green.
+
+*Now, beside C3*, which is in `crates/client` and the hub's tests:
+1. D7's layer, taken forward: who calls is found once, in a layer, and `Authz` asks a chain of one. No change of behaviour. It touches
+   every function of `crates/hub/src/control`, so nothing else of the hub's is built beside it.
+2. What the node lacks for its socket ([[EXP-20261225-fwr5vj]]), node, hub and protos: `Cursor.turn`; requests and their ends as facts
+   while the hub is away; a command's id from the caller and its `request_id`, and the session in its answer; the outbox's second
+   reader and turns' ends kept; the link's state. The first and the third change what C3 is written against: they come first, in a day.
+3. D2 without its screens: the store, `Invited`, `Redeem`, the hub's own socket, `identity.toml` and `identityFile`, `saarthi invite`
+   and `join` as files of their own in `crates/cli`.
+
+*After C3*:
+4. D3, the socket while the link is up, with its directory denied to every sandbox, and the route in C3's `connect()`. **C5 before
+   or beside it, and closed after it**, since C5's example needs no configuration only then.
+5. D3, `LocalControl` and the change of sides, with the two tests of item 3. In `crates/node` alone, so beside C5, C4 and C8.
+6. D4. In the hub, so not beside C8, and **before it**: C8 keeps who set a label, and an app is one of the three.
+7. D5 for sessions on the host, then D6. In the node.
+
+*After C7 and C8*, and after they are drawn:
+8. D2's screens: the page's, on what C8 left of it, and the app's *join*, on C7's core. C7 leaves *Add a hub* as it is, to be made once.
+9. The rest of D7: lists narrowed, sharing, entities removed, and the owner's name last, as each table before it may add a column to rename.
+10. D8, whose module options 3 brings and which writes the three pages of the guide; ADR-0110's table is for them.
+
+**What the screens have to say.** None is drawn. Each needs a round of `docs/design` first.
+
+| Screen | Says | Asks |
+|---|---|---|
+| The hub's page: *Invite* (from *People*, *Clients*, *Nodes*, *Apps*) | the four kinds, each in a line; for whom; that it is good for ten minutes and once | the kind, the person, a name; for an app its grant; whether the tailnet's key goes in, with the word that it outlives the invite |
+| The hub's page: the invite made | the QR, the link to copy, a clock that runs down, `saarthi join <link>` for a machine; then **who took it**: name, address, when | withdraw; another |
+| The hub's page: a phone's pairing | the same, from one button *Pair a phone* at *Clients*, two taps from signing in | nothing but the name |
+| The hub's page: invites | the open ones, and the last that were used, by whom made | withdraw |
+| The hub's page: an app | its grant in words, what its owner has lost of it, its sessions and its node, its last call; that the profile `host` is the machine's user | change the grant; revoke |
+| The hub's page: revoking | what it opens, what goes on without it, **what it had invited** | revoke these too |
+| The app: *join* (from the camera's link, or pasted) | the hub's name and address, as whom, that it gets a credential of its own; then that it is in; that the invite was used, or is over; that the hub is not reached, which spends nothing | a name for the phone; yes or no |
+| A machine's own page (the app, the hub's page) | what it is and whose; its two credentials with their last use; what it runs on by itself (a token, a login, neither) and until when; since when the hub is without it; a new identity that waits for its first use | revoke the socket's, or both; a new identity; share it with a person (D7) |
+| The terminal: `saarthi join` | the hub, as whom, this machine's name, where it is kept; that the node has it | yes or no |
+| The terminal UI and `saarthi ls` | one line, *hub away: this machine only*, or *the hub refuses this machine*; what of a refused call needs the hub | |
+| A session (all clients) | that a session started it, and which; those it started; that a request comes from one that another started | |
+| The app and the terminal UI, a session's account | *this machine's token* or *this machine's login*; that the move to the login ends the session first | |
 
 ### Phase E: Pi, then ACP
 Goal: two more implementations of the trait, proving it.
