@@ -115,8 +115,8 @@ over, by the id that its node gave it, so that a cursor of the one is good at th
 the first end of a turn that began after that one, whether that one's own end has been told of yet or not. `Started` and
 `SendResponse` give one from before the prompt, and `Wait` after it has that prompt's turn; without, a wait right after a
 send could meet the turn before. For a prompt after an interrupt it names the turn that is broken off; for one that a
-session at work takes, and for a queued one, the turn before the one at work, whose end is then the first. When the call
-was made before and what came of it was lost there is none, and `Wait` goes by the latest prompt. A cursor without a
+session at work takes, and for a queued one, the turn before the one at work, whose end is then the first. The hub writes it
+down before it asks the node, so a call that is made again has the same. A cursor without a
 turn, as a client makes of an event, waits from its place on.
 
 **12. Changing sides.** When the hub goes or comes, every stream and `Wait` on a machine's socket ends with
@@ -165,8 +165,13 @@ And it showed three things the servers lack, for C2 and D3: a node gives its ref
 - A `Watch` began without the drafts, so one typed while a client was not connected never came to it. And a session labelled
   into a filter was told of as WAITING, and its request never.
 - "Not named by `ready`" says of a session that it has ended *or* has left, and a client that waits for its end has to know which.
-  So it says which sessions it knows of (`known`), and each is named as it is, ended or not, or has `left`. By `Sessions.List` it would be a call for
+  So it says which sessions it knows of (`known`), and each is named as it is, ended or not, or has `left`. One that began and ended while nobody
+  listened it knows nothing of: it hands back the mark that came with the last `ready` (`since`), and those that began after it are named too. By `Sessions.List` it would be a call for
   each, with the changes since coming in between.
+- A prompt asked for again after the hub had lost its answer came without a cursor, "and `Wait` goes by the latest prompt": which was the one
+  before, as long as the node had not told of the new one. A test that kills both at random was given another prompt's answer.
+- A start that was made, and lost with its node before the hub heard of the session, gave an id by which there was nothing. It is written
+  down as one that is over.
 - `timeout_s` of `Wait` and `Ask` could not say *now*: 0 meant five minutes. An app that puts a question needs its id at once, to take the
   question back when it was answered in the app. Absent is five minutes now, and 0 is how it is.
 - `RequestClosed.by` was a bare name where every other `by` is a launcher (`client:phone`), so a client could not tell its own answer

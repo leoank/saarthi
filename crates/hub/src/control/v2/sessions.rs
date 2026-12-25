@@ -265,7 +265,7 @@ impl Hub {
 const HOST: &str = "host";
 
 /// The answer to a start of the session called so.
-fn started(session: &str, b: Begun, by: &Attempt) -> Result<Started, Status> {
+fn started(session: &str, b: Begun) -> Result<Started, Status> {
     let result = done(Ok(b.result))?;
     Ok(Started {
         session: if b.id.is_empty() { session.into() } else { b.id },
@@ -273,8 +273,7 @@ fn started(session: &str, b: Begun, by: &Attempt) -> Result<Started, Status> {
         note: result.note,
         memory_added: result.memory_added,
         memory_kept: result.memory_kept,
-        // Asked for before, that may be past its first turn.
-        cursor: (!by.again).then_some(b.cursor),
+        cursor: Some(b.cursor),
     })
 }
 
@@ -299,7 +298,7 @@ impl sessions_server::Sessions for Hub {
                 Some(from) => hub.start_from(&who, &by, from, r).await?,
             };
             hub.told(prompted).await;
-            started("", begun, &by)
+            started("", begun)
         };
         Ok(or_starting(self.once(&client, "Start", &id, ANSWERS_IN, act).await?, None))
     }
@@ -322,7 +321,7 @@ impl sessions_server::Sessions for Hub {
             };
             let begun = hub.resume_session(&who, &by, on).await?;
             hub.told(prompted).await;
-            started(&r.session, begun, &by)
+            started(&r.session, begun)
         };
         Ok(or_starting(self.once(&client, "Resume", &id, ANSWERS_IN, act).await?, Some(session)))
     }
@@ -337,11 +336,7 @@ impl sessions_server::Sessions for Hub {
         let id = std::mem::take(&mut r.request_id);
         let act = |by: Attempt| async move {
             let k = hub.living(&who, &r.session).await?;
-            // Asked for before, it may be past the prompt.
-            let cursor = match by.again {
-                true => None,
-                false => Some(hub.before_a_prompt(&k, r.when() == When::Interrupt).await?),
-            };
+            let cursor = hub.place(&by, hub.before_a_prompt(&k, r.when() == When::Interrupt).await?).await?;
             let (node, id) = (&k.session.node_id, &r.session);
             let result = if r.when() == When::Interrupt {
                 hub.may_session(&who, "Prompt", node, id, json!({})).await?;
@@ -354,7 +349,7 @@ impl sessions_server::Sessions for Hub {
             };
             let result = done(result)?;
             hub.told(result.queued.is_empty()).await;
-            Ok(SendResponse { queued: result.queued, note: result.note, cursor })
+            Ok(SendResponse { queued: result.queued, note: result.note, cursor: Some(cursor) })
         };
         match self.once(&client, "Send", &id, ANSWERS_IN, act).await? {
             Came::To(sent) => Ok(Response::new(sent)),

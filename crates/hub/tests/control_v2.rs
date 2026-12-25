@@ -778,14 +778,14 @@ async fn a_watch_says_what_a_session_brings_and_which_machine_left() {
     // To whoever begins, all of it is said before `ready`.
     let mut anew = watches.watch(req(WatchRequest::default())).await.unwrap().into_inner();
     let (mut requests, mut drafts) = (Vec::new(), Vec::new());
-    loop {
+    let mark = loop {
         match anew.message().await.unwrap().unwrap().body.unwrap() {
             Told::Request(r) => requests.push(r.id),
             Told::Draft(d) => drafts.push(d.text),
-            Told::Ready(_) => break,
+            Told::Ready(ready) => break ready.mark,
             _ => {}
         }
-    }
+    };
     drafts.sort();
     assert_eq!((requests, drafts), (vec![asked], vec!["and th".to_string(), "begin with".into()]));
 
@@ -806,6 +806,18 @@ async fn a_watch_says_what_a_session_brings_and_which_machine_left() {
         }
         assert_eq!((is, left), (becomes, known.into_iter().skip(1).collect::<Vec<_>>()));
     }
+    // One that began and ended meanwhile, which nobody knows.
+    let new = c.start(req(m.asked("two"))).await.unwrap().into_inner().session;
+    c.kill(req(KillRequest { session: new.clone() })).await.unwrap();
+    until(&mut c, &new, |s| s.state() == State::Ended).await;
+    let since = WatchRequest { since: mark, ..Default::default() };
+    let mut again = watches.watch(req(since)).await.unwrap().into_inner();
+    let ended = told(&mut again, |t| match t {
+        Told::Session(s) => Some((s.id.clone(), s.state())),
+        Told::Ready(_) => panic!("it was not named"),
+        _ => None,
+    });
+    assert_eq!(ended.await, (new, State::Ended));
 
     let node = connected(&mut NodesClient::new(channel(&m.addr).await)).await.id;
     let text = r#"forbid (principal, action == Saarthi::Action::"ViewNode", resource);"#;
@@ -1352,7 +1364,7 @@ async fn a_prompt_after_an_interrupt_is_waited_for_and_not_the_turn_that_it_brok
     c.send(req(send("slow one", When::Unspecified))).await.unwrap();
     until(&mut c, &id, |s| s.state() == State::Busy).await;
     let after = c.send(req(send("another", When::Interrupt))).await.unwrap().into_inner().cursor;
-    let broken = after.as_ref().unwrap().turn.clone();
+    let (broken, prompted) = (after.as_ref().unwrap().turn.clone(), after.clone());
     let wait = WaitRequest { session: id.clone(), after, timeout_s: Some(20), or_request: false };
     let what = c.wait(req(wait)).await.unwrap().into_inner().what;
     let Some(wait_response::What::Turn(turn)) = what else { panic!("{what:?}") };
@@ -1370,9 +1382,9 @@ async fn a_prompt_after_an_interrupt_is_waited_for_and_not_the_turn_that_it_brok
     assert_eq!(last, turn.id);
     assert!(by_turn(&last).await.unwrap().what.is_none());
     assert_eq!(by_turn("another's").await.unwrap_err().code(), Code::NotFound);
-    // Asked again, where it was before the prompt is not known any more; what came of the latest one is.
+    // Asked again of a hub that lost what came of it, it is still where it was before the prompt.
     forget_the_answers(&m).await;
-    assert_eq!(c.send(req(send("another", When::Interrupt))).await.unwrap().into_inner().cursor, None);
+    assert_eq!(c.send(req(send("another", When::Interrupt))).await.unwrap().into_inner().cursor, prompted);
     m.hub.unwrap().stop();
 }
 

@@ -119,7 +119,7 @@ impl Watcher {
     }
 
     /// Everything there is now. What was named before, and is no more, has left.
-    async fn all(&mut self, begins_with: Option<bool>) -> Result<(), Over> {
+    async fn all(&mut self, begins_with: Option<bool>, since: Vec<String>) -> Result<(), Over> {
         self.all_nodes().await?;
         let first = Kept { ended: self.filter.ended.or(begins_with), ..self.filter.clone() };
         let (live, all);
@@ -137,7 +137,7 @@ impl Watcher {
                 self.session(k.clone(), *asked).await?;
             }
         }
-        let before = self.shown.keys().chain(&self.known);
+        let before = self.shown.keys().chain(&self.known).chain(&since);
         for id in before.filter(|id| !told.contains(id)).cloned().collect::<Vec<_>>() {
             self.look(&id).await?;
         }
@@ -203,7 +203,7 @@ impl Watcher {
                 _ => Ok(()),
             },
             News::Gone(id) => self.look(&id).await,
-            News::Rights => self.all(Some(false)).await,
+            News::Rights => self.all(Some(false), Vec::new()).await,
             News::Mark(mark) => {
                 self.at.send_replace(mark);
                 Ok(())
@@ -218,7 +218,7 @@ impl watch_server::Watch for Hub {
 
     async fn watch(&self, request: Request<WatchRequest>) -> Result<Response<Self::WatchStream>, Status> {
         let client = self.client(&request)?;
-        let WatchRequest { filter, known } = request.into_inner();
+        let WatchRequest { filter, known, since } = request.into_inner();
         let filter = filter.unwrap_or_default();
         // It begins with the live ones alone, unless it is told otherwise.
         let begins_with = (filter.life() == Life::Unspecified).then_some(false);
@@ -232,8 +232,14 @@ impl watch_server::Watch for Hub {
             let known = known.into_iter().collect();
             let mut watcher = Watcher { hub, client, filter, shown, nodes, known, to, at };
             let watch = async {
-                watcher.all(begins_with).await?;
-                watcher.say(Body::Ready(Ready {})).await?;
+                // Read first, so that one that begins meanwhile is after it.
+                let mark = watcher.hub.db.newest_session().await.map_err(internal)?.to_string();
+                let since = match since.parse() {
+                    Ok(since) => watcher.hub.db.sessions_after(since).await.map_err(internal)?,
+                    Err(_) => Vec::new(),
+                };
+                watcher.all(begins_with, since).await?;
+                watcher.say(Body::Ready(Ready { mark })).await?;
                 loop {
                     match news.recv().await {
                         Ok(news) => watcher.heard(news).await?,

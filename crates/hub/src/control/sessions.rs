@@ -19,7 +19,7 @@ use super::{Attempt, Beside, check_labels, internal, kept_mode};
 use crate::authz::{Res, account_context, spawn_context};
 use crate::db::Held;
 use crate::live::{CARRY_TIMEOUT, COMMAND_TIMEOUT, News};
-use crate::node_service::{Hub, now_ms};
+use crate::node_service::{Hub, now_ms, publish_session};
 
 /// A new session, as somebody asks for it. Of `account`, none is the node's usual one and an empty name the
 /// machine's own login.
@@ -118,6 +118,13 @@ impl Hub {
         let (held, _) = b.beside.held(&Default::default());
         self.may_hold(client, &b.node, &held.bounds, &Default::default(), &b.beside.extras)?;
         let (id, launcher) = (by.session.clone(), format!("client:{client}"));
+        let begun = Session {
+            harness: b.harness.clone(),
+            cwd: b.cwd.clone(),
+            profile: b.profile.clone(),
+            account: under.name.clone(),
+            ..Default::default()
+        };
         self.db.record_launch(&b.node, &id, &launcher, &b.beside.labels, &held).await.map_err(internal)?;
         let action = Action::Spawn(Spawn {
             cwd: b.cwd,
@@ -134,12 +141,36 @@ impl Hub {
         let result = self.ask_by(by, &b.node, &id, action, COMMAND_TIMEOUT).await?;
         if let Some(id) = made_before(&id, &result) {
             self.db.forget_launch(&b.node, &by.session).await.map_err(internal)?;
+            self.lost(&b.node, &id, begun).await?;
             return Ok(Begun { id, cursor: Cursor::default(), result });
         }
         if result.ok {
+            self.lost(&b.node, &id, begun).await?;
             self.db.set_session_account(&b.node, &id, &under.name).await.map_err(internal)?;
         }
         Ok(Begun { id, cursor: Cursor::default(), result })
+    }
+
+    /// One that its node made and lost again before the hub heard of it, as when both were killed: it is over, and is
+    /// written down as that. Else whoever started it finds nothing by the id that it has. Its records at the node, if
+    /// there are any, say the rest.
+    pub(crate) async fn lost(&self, node: &str, id: &str, begun: Session) -> Result<(), Status> {
+        if !self.db.sessions_of(&[id.to_string()]).await.map_err(internal)?.is_empty() {
+            return Ok(());
+        }
+        let usual = self.live.offers(node).await.and_then(|o| o.harnesses.into_iter().next()).unwrap_or_default();
+        let over = Session {
+            id: id.into(),
+            harness: if begun.harness.is_empty() { usual } else { begun.harness },
+            launch: Launch::Spawned.into(),
+            status: SessionStatus::Idle.into(),
+            started_ms: now_ms(),
+            ended_ms: Some(now_ms()),
+            ..begun
+        };
+        self.db.store_session(node, &over).await.map_err(internal)?;
+        let stored = self.db.session(node, id).await.map_err(internal)?.unwrap_or(over);
+        publish_session(self, node, stored).await.map_err(internal)
     }
 
     /// Goes on with a session that ended: under its own id, or as a fork, whose id comes back.
@@ -163,7 +194,7 @@ impl Hub {
         let beside = Beside { extras, ..Default::default() };
         let (held, without) = beside.held(&was);
         self.may_hold(client, node, &held.bounds, &was.bounds, &beside.extras)?;
-        let cursor = self.db.cursor(id, false).await.map_err(internal)?;
+        let cursor = self.place(by, self.db.cursor(id, false).await.map_err(internal)?).await?;
         // The last of its own thread, which is what its transcript has.
         let end = match saarthi_harness::named(&session.harness) {
             Some(harness) => self.db.fork_point(harness, id, None, false).await.map_err(internal)?.ok(),

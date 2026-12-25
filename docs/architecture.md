@@ -627,7 +627,10 @@ once and not kept, as nothing was done. After a restart
 of the hub its node is asked by the same command, which knows whether it has done it, also when it was restarted
 (`asked.rs` in the node, `asked` in its state directory); as long as that cannot be asked, the answer is that it may have
 been done. The command's id is made of the caller, the call and the client's id, so a call that the node was asked for by
-itself, or that a hub lost its record of, is known too, and answered with the session that it made. In v2 a session is one record
+itself, or that a hub lost its record of, is known too, and answered with the session that it made. Where the session stood
+before is written down first, so that whoever asks again waits from there (`asked.cursor`). A session that was lost with its node before the
+hub heard of it is written down as one that is over (`Hub::lost`); what an earlier run of the node left unsaid has it tell
+of that session too, from its transcript. In v2 a session is one record
 with its state (idle, busy, waiting for a person, ended), how its last turn ended, its model, and what this
 caller may do with it now, which the policies, the harness and the state are asked for together.
 `Ask` puts an app's question to people on a session it launched (`control/ask.rs`): a request of the hub's own, in the
@@ -635,7 +638,8 @@ session's events as any other, answered or turned down as an agent's is, which i
 with its time, a day or as long as was said, and with its session.
 `Watch` begins with all there is and goes on with what changes: each watcher keeps what it was told of a session
 last, looks at it again whenever something is said of it, and says what is new, or that it has left. A change of
-the policies has it look at everything again. A prompt is answered for once every watcher has heard that its
+the policies has it look at everything again. A watch opened anew names the sessions its client knew (`known`), of which it says
+what became, and hands back the mark of its last `ready` (`since`), after which it is told of those that began and ended unheard. A prompt is answered for once every watcher has heard that its
 session works (`Live::heard`), or after a second; one that took longer is not waited for until it has caught up.
 `ListNodes`, `ListSessions` and `ListPending` give the state and `Watch` its changes; a
 client that falls behind is told to list again. `StreamSession` sends a session's events, as nodes sent

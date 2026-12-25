@@ -503,13 +503,20 @@ impl Hub {
             self.db.begin_fork(&parent, &child).await.map_err(internal)?;
         }
         let reading = self.db.reading(&id).await.map_err(internal)?;
-        let cursor = Cursor { seq: point.upto, reading, ..Default::default() };
+        let cursor = self.place(by, Cursor { seq: point.upto, reading, ..Default::default() }).await?;
         let carried = memory.as_ref().map(Vec::len);
         let author = Author {
             node_id: r.node_id,
             harness_session: parent.harness_session.clone(),
             cwd: parent.cwd.clone(),
             transcript_path: parent.transcript_path.clone(),
+        };
+        let begun = Session {
+            harness: parent.harness.clone(),
+            cwd: r.cwd.clone(),
+            profile: profile.clone(),
+            account: under.name.clone(),
+            ..Default::default()
         };
         let action = command::Action::Fork(node::Fork {
             harness: parent.harness.clone(),
@@ -536,11 +543,13 @@ impl Hub {
         }
         let result = result?;
         if let Some(id) = before {
+            self.lost(&r.to_node_id, &id, begun).await?;
             return Ok(Begun { id, cursor: Cursor::default(), result });
         }
         if !result.ok {
             return Ok(Begun { id, cursor, result });
         }
+        self.lost(&r.to_node_id, &id, begun).await?;
         self.db.set_session_account(&r.to_node_id, &id, &under.name).await.map_err(internal)?;
         let memory = match (carried, result.memory_added.len()) {
             _ if r.skip_memory => "forked, the project's memory left alone".to_string(),

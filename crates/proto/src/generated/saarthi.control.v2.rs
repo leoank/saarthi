@@ -2670,7 +2670,8 @@ pub struct Session {
     pub first_prompt: ::prost::alloc::string::String,
     #[prost(string, tag = "14")]
     pub last_reply: ::prost::alloc::string::String,
-    /// absent before the first has ended
+    /// Absent before the first has ended. It and `last_reply` come up to two seconds after the word that the session is
+    /// IDLE: `Wait` has the end that belongs to a prompt.
     #[prost(message, optional, tag = "15")]
     pub last_turn: ::core::option::Option<LastTurn>,
     /// `local` for the machine's own login or token
@@ -2934,7 +2935,7 @@ pub struct Started {
     /// and those left as they were
     #[prost(string, repeated, tag = "5")]
     pub memory_kept: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
-    /// before its first turn: what `Wait` goes on from; absent as in `SendResponse`
+    /// before its first turn: what `Wait` goes on from
     #[prost(message, optional, tag = "6")]
     pub cursor: ::core::option::Option<Cursor>,
 }
@@ -2968,8 +2969,8 @@ pub struct SendResponse {
     /// for the person, as when they have to approve it at its terminal
     #[prost(string, tag = "2")]
     pub note: ::prost::alloc::string::String,
-    /// Where `Wait` has the prompt's own turn from: before the prompt, or after the turn that it interrupted. Absent
-    /// when the same call was made before, as that turn may be over: wait without one then.
+    /// Where `Wait` has the prompt's own turn from: before the prompt, or after the turn that it interrupted. The
+    /// same when the same call is made again, though that turn may be over by then.
     #[prost(message, optional, tag = "3")]
     pub cursor: ::core::option::Option<Cursor>,
 }
@@ -8252,6 +8253,9 @@ pub struct WatchRequest {
     /// The sessions that an earlier stream told of. Each is said as it is, or to have `left`, before `ready`.
     #[prost(string, repeated, tag = "2")]
     pub known: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    /// Its `Ready.mark`: a session that began after it is named though it is over by now.
+    #[prost(string, tag = "3")]
+    pub since: ::prost::alloc::string::String,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Update {
@@ -8283,8 +8287,12 @@ pub mod update {
         Ready(super::Ready),
     }
 }
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct Ready {}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Ready {
+    /// to hand back, unread, as `since`
+    #[prost(string, tag = "1")]
+    pub mark: ::prost::alloc::string::String,
+}
 /// Generated client implementations.
 pub mod watch_client {
     #![allow(
