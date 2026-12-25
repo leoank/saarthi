@@ -677,14 +677,13 @@ impl Sessions {
                 let Some(records) = all.harness().records() else { return Default::default() };
                 let (now, since, known) = (now_ms(), all.outbox.looked(), all.outbox.files());
                 let dirs = std::iter::once(&all.claude_dir).chain(dirs.iter().map(|(_, dir)| dir));
-                for file in dirs.flat_map(|dir| records.all(dir)).filter(|f| !known.contains_key(f)) {
-                    let new = crate::disk::written_ms(&file).is_some_and(|at| at >= since);
-                    let session = new.then(|| transcript::session_of(&**all.harness(), &file)).flatten();
-                    if session.is_some_and(|s| !all.ignored(&s.cwd)) {
-                        all.outbox.follows(&file);
-                    }
-                }
-                all.outbox.have_looked(now);
+                let mut found: Vec<PathBuf> = dirs.flat_map(|dir| records.all(dir)).collect();
+                found.retain(|file| {
+                    let new = !known.contains_key(file) && crate::disk::written_ms(file).is_some_and(|at| at >= since);
+                    let session = new.then(|| transcript::session_of(&**all.harness(), file)).flatten();
+                    session.is_some_and(|s| !all.ignored(&s.cwd))
+                });
+                all.outbox.have_looked(now, found);
                 transcript::owed(records, &all.outbox.files(), |file, end| outbox.read_to(file, end))
             });
             let owed = owed.await.unwrap_or_default();

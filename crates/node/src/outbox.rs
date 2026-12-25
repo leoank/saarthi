@@ -92,11 +92,15 @@ impl Marks {
         let files = self.acked.iter().map(|(p, o)| (p.to_string_lossy().into_owned(), *o)).collect();
         let kept = Kept { acked_seq: self.acked_seq, anew: self.anew, looked_ms: self.looked_ms, files };
         let tmp = file.with_extension("json.tmp");
-        if std::fs::write(&tmp, serde_json::to_vec(&kept).unwrap_or_default()).is_ok()
-            && std::fs::rename(&tmp, file).is_ok()
-        {
-            self.dirty = false;
-        }
+        let write = || {
+            use std::io::Write;
+            let mut f = std::fs::File::create(&tmp)?;
+            f.write_all(&serde_json::to_vec(&kept)?)?;
+            // Before it takes the other's place: a machine that loses its power has the old one or this.
+            f.sync_all()?;
+            std::fs::rename(&tmp, file)
+        };
+        self.dirty = write().is_err();
     }
 }
 
@@ -154,12 +158,22 @@ impl Outbox {
     /// Keeps how far the hub has acknowledged each transcript in `file`, reading what an
     /// earlier run kept there; files no longer on disk are forgotten. What a node of 0.29 left beside it is
     /// taken over the first time, as the hub's record was. When it is there again, such a node has run since,
-    /// with a hub that never heard of what was acknowledged here: then everything is sent again.
+    /// with a hub that never heard of what was acknowledged here: then everything is sent again. So it is when
+    /// the file is there and cannot be read, and what is owed is looked for since a node first ran here.
     pub fn remember_in(&self, file: PathBuf) {
         let mut m = self.marks.lock().unwrap();
         let read = |path: &Path| std::fs::read(path).ok();
         let old = file.with_file_name(MARKS_OF_029);
-        let own: Option<Kept> = read(&file).and_then(|b| serde_json::from_slice(&b).ok());
+        let own = match std::fs::read(&file).map(|b| serde_json::from_slice::<Kept>(&b).map_err(Into::into)) {
+            Ok(Ok(own)) => Some(own),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Ok(Err(e)) | Err(e) => {
+                tracing::error!(file = %file.display(), error = %e, "how far the hub has each transcript cannot be read: all are sent again");
+                let began = file.parent().and_then(|dir| dir.metadata().ok()?.created().ok());
+                let looked_ms = began.and_then(crate::disk::ms).unwrap_or(0);
+                Some(Kept { anew: true, looked_ms, ..Default::default() })
+            }
+        };
         let theirs: Option<BTreeMap<String, u64>> = read(&old).map(|b| serde_json::from_slice(&b).unwrap_or_default());
         let before = crate::disk::written_ms(&old).unwrap_or_else(now_ms) - UNSENT_MS;
         let kept = match (own, theirs) {
@@ -233,9 +247,10 @@ impl Outbox {
         self.marks.lock().unwrap().looked_ms
     }
 
-    /// Those written up to `at` are among [`Self::files`].
-    pub fn have_looked(&self, at: i64) {
+    /// These were found, and with them all that were written up to `at` are among [`Self::files`].
+    pub fn have_looked(&self, at: i64, found: Vec<PathBuf>) {
         let mut m = self.marks.lock().unwrap();
+        found.into_iter().for_each(|f| drop(m.acked.entry(f).or_insert(0)));
         (m.looked_ms, m.dirty) = (at, true);
         m.save();
     }

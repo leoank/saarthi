@@ -474,6 +474,29 @@ async fn a_transcript_that_is_rewritten_loses_nothing_that_comes_after() {
     hub.stop();
 }
 
+/// Marks that cannot be read, empty after a machine lost its power or spoilt, are not those of a first start:
+/// what is owed is looked for as far back as a node has run here.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_node_that_cannot_read_its_marks_sends_everything_again() {
+    for spoilt in ["", "{\"acked_seq\": 17"] {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("hub.db");
+        let addr = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().to_string();
+        let (_, sessions, task) = node(&addr, dir.path(), 1000, true);
+        let hook = transcript(dir.path(), "over", 0..100);
+        sessions.apply_hook(&hook).await;
+        sessions.apply_hook(&end_of(&hook)).await;
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        task.abort();
+        std::fs::write(dir.path().join("transcripts.json"), spoilt).unwrap();
+        let _ = std::fs::remove_file(dir.path().join("unacked"));
+        let _again = node(&addr, dir.path(), 1000, true);
+        let (hub, _) = HubProc::start(&db_path, &addr);
+        whole(&Db::open(&db_path).await.unwrap(), "over", 100).await;
+        hub.stop();
+    }
+}
+
 /// The marks are saved now and then, and what waits for the hub is forgotten as it is acknowledged. A node
 /// that is killed between the two, and then meets a hub of a moment between, sends what that lacks first.
 #[tokio::test(flavor = "multi_thread")]
