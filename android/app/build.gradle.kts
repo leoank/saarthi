@@ -10,7 +10,7 @@ val workspaceVersion = Regex("""^version = "(\d+)\.(\d+)\.(\d+)"""", RegexOption
 
 // Which test build of the design this is: raised for each one handed over, so that it installs over
 // the last while the workspace's version stays.
-val DUSK = 6
+val DUSK = 7
 androidComponents {
     onVariants(selector().withBuildType("dusk")) { v -> v.outputs.forEach { it.versionCode.set(it.versionCode.get()!! + DUSK) } }
 }
