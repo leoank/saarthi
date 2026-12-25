@@ -113,7 +113,9 @@ plan's.
 - [ ] C3. `saarthi-client`, with tests and examples
 - [ ] C4. The core's `HubState`, formatters, vocabulary, `lib.rs` split
 - [ ] C5. The CLI's verbs, `--json`, exit codes, `saarthi mcp`
-- [ ] C6. File splits with no behaviour change
+- [x] C6. File splits with no behaviour change
+  The TUI's state, drawing and event loop and ctl, moves alone but for the one TextInput; every
+  cell of the TUI tests' screens is as before.
 - [ ] C7. The app on v2 through the core
 - [ ] C8. Projects on the admin page, where labels came from, rules; its ADR
 
