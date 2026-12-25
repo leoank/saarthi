@@ -26,6 +26,7 @@
   display: none !important;
 }
 html {
+  scrollbar-gutter: stable; /* a page that grows past the window is no narrower for it */
   background: var(--theme-ground);
   color: var(--theme-text);
   font: 400 1rem/1.25 var(--mono);
@@ -230,6 +231,9 @@ a.link,
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  .more::before {
+    transition: none !important;
+  }
   .btn[aria-busy]::before {
     animation: none;
   }
@@ -760,15 +764,16 @@ tr:is(.gone, .off) .name {
 tr.gone td {
   color: var(--theme-text-dim);
 }
-/* what can be done with a row, under it; what ends something stands apart */
+/* what can be done with a row, under it, from the edge its name stands on */
 .actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 16px;
 }
-.actions > .end {
-  margin-left: auto;
+/* what cannot be undone is the last, twice as far from the one before it */
+.actions > .btn:not(.narrow) + .end {
+  margin-left: 16px;
 }
 .asks {
   display: flex;
@@ -778,7 +783,8 @@ tr.gone td {
   gap: 12px 16px;
 }
 .asks > span {
-  flex: 1 1 32ch;
+  flex: 1 0 100%;
+  padding-right: max(0px, 100% - 80ch);
   color: var(--theme-text);
 }
 .bad {
@@ -789,6 +795,52 @@ tr.gone td {
  * both; the button's and the arrow's too. `page` measures it. */
 .opens tbody tr:not(.rest, .gone) {
   cursor: pointer;
+}
+/* Its columns are as wide as they are said to be, not as what is in them, so that nothing in a row, nor a row that opens, moves
+ * another sideways. The name has what the others leave. */
+.opens {
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
+}
+.people th:nth-child(3) {
+  width: 22%;
+}
+.people th:nth-child(4) {
+  width: 13%;
+}
+.people th:nth-child(5) {
+  width: 14%;
+}
+.people th:nth-child(6) {
+  width: 17%;
+}
+.clients th:nth-child(3) {
+  width: 170px;
+}
+.clients th:nth-child(4) {
+  width: 264px;
+}
+.clients th:nth-child(5) {
+  width: 84px;
+}
+.clients th:nth-child(6) {
+  width: 68px;
+}
+.machines th:nth-child(3) {
+  width: 100px;
+}
+.machines th.load {
+  width: 154px;
+}
+.machines th:nth-child(7) {
+  width: 108px;
+}
+.accounts th:is(:nth-child(3), :nth-child(4)) {
+  width: 28%;
+}
+.keys th:first-child {
+  width: 45%;
 }
 .opens tr:has(+ .rest:not([hidden])) td {
   border-bottom-color: transparent;
@@ -823,6 +875,7 @@ tr.gone td {
   border: solid var(--theme-text-soft);
   border-width: 0 1.6px 1.6px 0;
   transform: rotate(45deg);
+  transition: transform 200ms cubic-bezier(0.2, 0, 0, 1), top 200ms cubic-bezier(0.2, 0, 0, 1);
 }
 .more[aria-expanded="true"]::before {
   top: 9px;
@@ -834,9 +887,31 @@ tr.gone td {
   inset: -14px;
 }
 .opens .rest td {
-  padding: 4px 0 24px;
+  border: 0;
+  padding: 0;
 }
-.opens:has(.of-badge) .rest td {
+/* what opens: as high as it is drawn to be at the moment, its content in full under the edge that comes down */
+.fold {
+  display: flow-root;
+  position: relative;
+}
+.moving {
+  overflow: clip;
+}
+.gliding {
+  overflow-anchor: none;
+}
+.rest .fold::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 1px;
+  background: var(--theme-rule);
+}
+.under {
+  padding: 4px 0 25px;
+}
+.opens:has(.of-badge) .under {
   padding-left: 56px;
 }
 .rest dl {
@@ -849,7 +924,7 @@ tr.gone td {
   color: var(--theme-text-dim);
 }
 .rest .chart {
-  max-width: 100%;
+  max-width: calc(100% - 7ch);
 }
 .rest dd {
   margin: 0;
@@ -875,7 +950,7 @@ tr.gone td {
 .opens.machines :is(th, td).of-badge {
   width: 72px;
 }
-.opens.machines .rest td {
+.opens.machines .under {
   padding-left: 72px;
 }
 .machines .load {
@@ -1271,12 +1346,6 @@ dialog .hint {
   }
 }
 @media (max-width: 1160px) and (min-width: 760px) {
-  .opens :is(.name, td:nth-child(3)) {
-    white-space: nowrap;
-  }
-  .opens:not(.machines) td > .chart {
-    width: 150px;
-  }
   .nav .hi {
     display: none !important;
   }
@@ -1286,6 +1355,20 @@ dialog .hint {
   .nav .la::before {
     content: none !important;
   }
+}
+@media (max-width: 1240px) {
+  .clients th:nth-child(3) {
+    width: 150px;
+  }
+  .clients th:nth-child(4) {
+    width: 174px;
+  }
+  .clients td > .chart {
+    width: 150px;
+  }
+  .machines th.load {
+    width: 74px;
+  }
   td.load .chart {
     display: none;
   }
@@ -1294,6 +1377,22 @@ dialog .hint {
   }
 }
 @media (max-width: 1000px) {
+  .opt,
+  .machines :is(th, td).load {
+    display: none;
+  }
+  .rest .narrow {
+    display: block;
+  }
+  .rest dl {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .actions > .narrow + .end {
+    margin-left: 16px;
+  }
+  .people th:nth-child(3) {
+    width: 38%;
+  }
   .figures {
     grid-template-columns: 1fr 1fr;
   }
@@ -1380,30 +1479,37 @@ dialog .hint {
     padding-right: 12px;
   }
   .opens :is(th, td).of-badge {
+    width: 52px;
     padding-right: 12px;
   }
-  .opens:has(.of-badge) .rest td {
-    padding-left: 0;
+  .opens :is(th, td).of-more {
+    padding-right: 0;
+  }
+  .opens:has(.of-badge) .under {
+    padding-left: 52px;
+  }
+  .clients th:nth-child(3) {
+    width: 122px;
+  }
+  .clients th:nth-child(6) {
+    width: 46px;
+  }
+  .machines th:nth-child(7) {
+    width: 96px;
+  }
+  .opens.machines :is(th, td).of-badge {
+    width: 68px;
+  }
+  .opens.machines .under {
+    padding-left: 68px;
   }
   .view {
     min-height: 0;
     margin-left: 0;
     padding: 16px 0 112px;
   }
-  .opt {
-    display: none;
-  }
   .toolbar input[type="search"] {
     width: 100%;
-  }
-  .machines :is(th, td).load {
-    display: none;
-  }
-  .rest .narrow {
-    display: block;
-  }
-  .rest dl {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .list strong {
     width: 13ch;

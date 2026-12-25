@@ -10,7 +10,8 @@ import tempfile
 
 
 class Browser:
-    def __init__(self):
+    def __init__(self, bars=False):
+        """`bars` leaves the scrollbars, which take their width from the page as they do for somebody with a mouse."""
         self.home = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         out, self.write = os.pipe()
         self.read, into = os.pipe()
@@ -21,7 +22,7 @@ class Browser:
             os.dup2(b, 4)
 
         self.chrome = subprocess.Popen(
-            [os.environ["DESIGN_CHROME"], "--headless", "--remote-debugging-pipe", "--hide-scrollbars", f"--user-data-dir={self.home.name}"],
+            [os.environ["DESIGN_CHROME"], "--headless", "--remote-debugging-pipe", *([] if bars else ["--hide-scrollbars"]), f"--user-data-dir={self.home.name}"],
             preexec_fn=fds,
             close_fds=False,
             stderr=subprocess.DEVNULL,

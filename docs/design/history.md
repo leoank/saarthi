@@ -196,6 +196,27 @@ beside the first version as built. Shown on 2026-12-25:
 - **Changed on the way:** two of the seven strokes were an H and a T. On a person's seal they would be
   taken for initials, so they are drawn anew, for machines too.
 
+### As built
+
+[The page](../../design/tools/built.py), live with invented answers, before the merge.
+
+- **The owner:** *"The offboarding button on the people page looks misaligned in the context of everything
+  around it. The badges for the clients don't look right. The objects are too large. also, can we use
+  something else for them and not comptuers or phones? On expanding an accordion in the table, the whole
+  table shifts both horizontally and vertically, which feels jarring. we can't do much about vertical
+  shifts, that will happen but we can make it smooth and also only shift the rows below the accordian. We
+  should be able to fix the horizontal shifts completely. Other things looks good"*
+- **Changed:** what can be done with a row begins on the edge of its name; the clients have eight things
+  that carry word, drawn as the animals are; columns of a set width and room kept for the scrollbar; a row
+  opens in one movement of 200 ms, and nothing above it moves.
+- **What failed, in numbers:** *offboard* stood 906 px from the edge its row begins on, *revoke* 756 px
+  from *rotate*. The scrollbar took 15 px from the page when it came, and what opened made the browser
+  work the columns out anew: 20 to 36 px among machines and people.
+- **Shown beside the one taken:** a letter for every client, with eight signs on its seal. It says
+  *messenger* at once, and which one only by its sign and colour.
+- **Learned:** we had told "what cannot be undone" by distance. Distance reads as misalignment; colour and
+  the last place are enough.
+
 ## Rejected, and why
 
 | Idea | Round | Why it went |
@@ -223,6 +244,8 @@ beside the first version as built. Shown on 2026-12-25:
 | The Hindi and the English of a list as two columns | the hub | Read as two lists |
 | An act as a word with a plus | the hub | Looked like the links beside it |
 | A lit block, or a folded line, for a page's act | the hub | The owner liked the prompt's line more |
+| Phones and screens on the clients' seals | the hub | Too large, and of another world than the animals |
+| An act alone at the far end of its row | the hub | Looked misaligned |
 | A shape of its own for each class of badge | the hub | The square seal with its strokes is what they share |
 | A seal's strokes that looked like letters or numerals, a leaf like a heart or a map pin, a stroke like a trident, a wash like blood | 2 to 4 | Taken out by us before the owner saw them: they said something nobody meant |
 

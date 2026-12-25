@@ -13,6 +13,7 @@ STEPS = {
     "admin": "the hub's admin page as it is, with invented answers, in design/out/admin.html",
     "built": "the hub's page as built, with every badge and every state of its buttons, in design/gallery-hub2",
     "badges": "how much of its tile each object on a seal takes, the clients' held to the animals'",
+    "opens": "what the hub's tables move when a row opens, asks and closes: nothing sideways, and nothing above it",
     "page": "contrast, calm and width of the web pages named, files or URLs, in each theme at 1440, 1024 and 412",
     "web": "the shapes and fonts in design/web, for the hub's page, against what is drawn (--write to change them)",
     "views": "the four states in grey and as two kinds of colour-blind eyes see them",
@@ -20,7 +21,7 @@ STEPS = {
     "paths": "every drawn shape's path, for the app, the web and icon files, in design/out/shapes.json",
     "pictures": "the pictures of docs/design",
     "gallery": "the page of round 7, with what the steps before it found",
-    "check": "derive, web, badges, align, contrast and calm",
+    "check": "derive, web, badges, align, contrast, calm and opens",
     "all": "check, views, tui, paths and gallery",
 }
 
@@ -52,7 +53,7 @@ def main():
     parser.add_argument("pictures", nargs="*", help="for calm: pictures to measure; for page: pages")
     parser.add_argument("--write", action="store_true", help="for derive: write the colours into design/tokens.json; for web: the files into design/web")
     args = parser.parse_args()
-    check = ("derive", "web", "badges", "align", "contrast", "calm")
+    check = ("derive", "web", "badges", "align", "contrast", "calm", "opens")
     steps = {"check": check, "all": (*check, "views", "tui", "paths", "gallery")}.get(args.step, (args.step,))
     failed = [name for name in steps if step(name, args)]
     if failed:

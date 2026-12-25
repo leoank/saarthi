@@ -87,8 +87,8 @@
         <input type="search" id="people-filter" placeholder="filter by name" autocomplete="off" aria-label="Filter people">
         <label class="toggle"><input type="checkbox" id="people-gone"> show offboarded</label>
       </div>
-      <table class="opens">
-        <thead><tr><th class="of-badge"></th><th>name</th><th>last sign-in</th><th class="num opt">clients</th><th class="num opt">machines</th><th class="opt of-act">link</th><th></th></tr></thead>
+      <table class="opens people">
+        <thead><tr><th class="of-badge"></th><th>name</th><th>last sign-in</th><th class="num opt">clients</th><th class="num opt">machines</th><th class="opt of-act">link</th><th class="of-more"></th></tr></thead>
         <tbody id="people-rows"></tbody>
       </table><p class="empty" id="people-empty" hidden></p>
       <p class="hint">Offboarding revokes every token a person holds, ends their streams and sign-ins, removes their passkeys and stops their Claude accounts; their sessions stay in history.</p>
@@ -103,8 +103,8 @@
         <input type="search" id="clients-filter" placeholder="filter by name or person" autocomplete="off" aria-label="Filter clients">
         <label class="toggle"><input type="checkbox" id="clients-revoked"> show revoked</label>
       </div>
-      <table class="opens">
-        <thead><tr><th class="of-badge"></th><th>name</th><th data-audit>last call</th><th data-audit class="opt">calls, 7 days</th><th data-audit class="num opt"></th><th data-audit class="num">open</th><th></th></tr></thead>
+      <table class="opens clients">
+        <thead><tr><th class="of-badge"></th><th>name</th><th data-audit>last call</th><th data-audit class="opt">calls, 7 days</th><th data-audit class="num opt"></th><th data-audit class="num">open</th><th class="of-more"></th></tr></thead>
         <tbody id="clients-rows"></tbody>
       </table><p class="empty" id="clients-empty" hidden></p>
       <p class="hint">A token is shown once; the hub keeps only its hash. A line of the token file can be revoked here, which holds while the line stays, and only editing the file replaces it. Open counts calls still being answered, mostly streams.</p>
@@ -119,7 +119,7 @@
         <label class="toggle"><input type="checkbox" id="nodes-revoked"> show revoked</label>
       </div>
       <table class="opens machines">
-        <thead><tr><th class="of-badge"></th><th>name</th><th data-audit class="opt">version</th><th data-audit class="load">cpu</th><th data-audit class="load">memory</th><th data-audit class="load">disk</th><th data-audit class="num">last seen</th><th></th></tr></thead>
+        <thead><tr><th class="of-badge"></th><th>name</th><th data-audit class="opt">version</th><th data-audit class="load">cpu</th><th data-audit class="load">memory</th><th data-audit class="load">disk</th><th data-audit class="num">last seen</th><th class="of-more"></th></tr></thead>
         <tbody id="nodes-rows"></tbody>
       </table><p class="empty" id="nodes-empty" hidden></p>
       <p class="hint">The load is the last hour's. A node's token may name the app it is embedded in. Revoking a token ends its link at once.</p>
@@ -131,8 +131,8 @@
       <p class="lead">The Claude accounts that sessions run under. Nodes relay their sessions' requests here, and only the hub adds the token.</p>
       <button type="button" id="claude-open" class="btn prompt main"><span>add an account</span><small>a name and a token</small></button>
       <p id="no-key" class="needs" hidden>The hub has no secrets key (<code>--secrets-key-file</code>), so it cannot keep a Claude token added here. Accounts from the token file still work.</p>
-      <table class="opens">
-        <thead><tr><th class="of-badge"></th><th>name</th><th>added</th><th>state</th><th></th></tr></thead>
+      <table class="opens accounts">
+        <thead><tr><th class="of-badge"></th><th>name</th><th>added</th><th>state</th><th class="of-more"></th></tr></thead>
         <tbody id="claude-rows"></tbody>
       </table><p class="empty" id="claude-empty" hidden></p>
     </section>
@@ -228,8 +228,8 @@
 
       <div class="head" data-word="मुद्रा"><h2>passkeys</h2></div>
       <p class="lead">They sign you in to this hub, for 12 hours each time.</p>
-      <table class="opens">
-        <thead><tr><th>added</th><th>last used</th><th></th></tr></thead>
+      <table class="opens keys">
+        <thead><tr><th>added</th><th>last used</th><th class="of-more"></th></tr></thead>
         <tbody id="passkeys"></tbody>
       </table>
       <p class="hint">To add a passkey on another device, an admin makes you a new link (<em>new link</em> under people, or <code>saarthi ctl admin enrol &lt;person&gt;</code>). Your last passkey cannot be removed.</p>

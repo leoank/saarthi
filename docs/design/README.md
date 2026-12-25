@@ -279,7 +279,7 @@ Whatever has a name has a seal like those of the Indus valley: an object, three 
 |---|---|---|
 | a machine | one of eight animals: bull, elephant, antelope, fish, crane, gharial, hare, rhinoceros | `seals.py` |
 | a person | one body in eight poses. No hair, dress, tool or trade, and in the page's own ink, never a stone's colour: nothing says who somebody is | `badges.py` |
-| a client | what it is said to be: phone, terminal, web page, app; a plug while nobody has said it | `badges.py` |
+| a client | one of eight things that carry word or that a messenger travels with: boat, cart, drum, jar, flag, letter, satchel, lantern. Never a device; what a client is, a phone or an app, stands as a word in its opened row | `badges.py` |
 | an account | a punched coin with one of eight signs, in ash: an account has no colour | `badges.py` |
 | a notebook | palm leaves on a cord | `badges.py` |
 
@@ -297,6 +297,9 @@ initial.
 - Sizes: 16 to 20 in a line of text, 24 in a session's head, 40 in a list, 56 for machines on the hub's
   page, 72 on *About*, 80 in the hub's settings, 96 on the machine's own page. **Under 28 px** the strokes
   and the halftone go and the object takes the whole tile.
+- **An object takes as much of the tile as an animal does**, 11 to 29% of it, a fifth in the middle, and has
+  the animals' line, 1.3 in a tile of 64. `badges` measures it and holds the clients' to it. The clients'
+  first objects, phones and screens, were heavier and looked it.
 - **At 20 px, without colour,** the kinds can be told by their objects. Blurred as well, which eight coins
   there are cannot be told, a person with a kite or in a tree is only a figure, and leaves come near a
   fish. So a name always stands beside a small one.
@@ -317,8 +320,10 @@ initial.
 | in the app | the prompt's chevron |
 
 - A page has at most one main act.
-- **What cannot be undone** never stands in a list's row. It is in the opened row, alone at the right, in
-  `bad`. Pressed, it asks in its own place, with the safe answer first and the keyboard on it.
+- **An opened row begins on the edge of its name**: its facts, and under them on one line what can be done.
+- **What cannot be undone** never stands in a list's row. It is in the opened row, the last, in `bad`, 32
+  from the one before it where others are 16 apart. Pressed, it asks in its own place: the question on a
+  line, the answers under it on the same edge, the safe one first and the keyboard on it.
 - While it works the wheel turns in it and the word says so. What is not allowed is dashed, or dim behind
   its chevron, and says why beside it. The keyboard's place is a line of 2 px round it.
 - **Not a button:** a link has a line under it and leads; your place has the leaf; a filter is a field or a
@@ -342,8 +347,19 @@ more.
 **Rendering.** Flat shapes. An outline is a lighter cousin of its fill and never black. Tone is made
 of dots and fine lines, which a terminal can do too; there are no gradients and no shadows.
 
-**Motion.** Only the wheel turns, only while an agent works, and not at all when the system asks for
-less motion. Nothing else has been designed.
+**Motion.** The wheel turns while an agent works, and not at all when the system asks for less motion. On
+the hub what changes its height does so in 200 ms, `cubic-bezier(0.2, 0, 0, 1)`: a row that opens or
+closes, a question in it, a message. For less motion it is there at once.
+
+- **Nothing moves sideways.** A table's columns are as wide as they are said to be, not as what is in
+  them, and the page keeps room for the scrollbar.
+- **Only what is below moves**, all of it in one movement. The pressed row stays where it is on the screen,
+  also when one above it is still closing, and at the end of a page that gets shorter: the page keeps the
+  room until one scrolls up. One case is left: at the very top there is nothing to scroll, and a row
+  pressed within the 200 ms in which one above it closes goes up with it.
+- What opens is not squeezed: it is there in full, and its lower edge comes down over it. Turned round
+  halfway, it goes on from where it is.
+- `opens` measures all of this on the page, at three widths, just before the page scrolls and past it.
 
 ## The phone
 
@@ -667,7 +683,7 @@ $ nix run .#design -- all        # that, and everything that can be looked at, i
 ```
 
 Everything is drawn from `design/tokens.json`. `design/out` is not in git; delete it when a font has
-changed. `check` takes about 35 seconds.
+changed. `check` takes about a minute and a half.
 
 | Step | What it catches | What it cannot see |
 |---|---|---|
@@ -683,6 +699,8 @@ changed. `check` takes about 35 seconds.
 | `paths` | Nothing: writes every drawn shape as SVG path data to `design/out/shapes.json`, for a `PathParser`, a web page or an icon | |
 | `pictures` | Nothing: draws the pictures of this page. It fails no check, but keep them all under 1.5 MB | |
 | `gallery` | Nothing: draws round 7's page again. A new round starts from a copy of `gallery.py` | |
+| `badges` | An object on a client's seal that takes more or less of the tile than the animals do. It prints the share of every class | Whether one can tell what it is |
+| `opens` | A row of the hub's tables that moves anything sideways, or itself, or what is above it, when it opens, asks or closes; a jump at the end; what can be done off the name's edge or not on one line; movement for somebody who asked for less | Whether it feels right. Late frames are said and fail nothing: they depend on how busy the machine is |
 | `built` | Nothing: writes the hub's page as built, live, with every badge and every state of a button, to `design/gallery-hub2` | |
 
 Beside them `cargo test -p xtask` holds every theme to the limits in *Principles* and the generated

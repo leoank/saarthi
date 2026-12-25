@@ -82,11 +82,12 @@ async function busy(b, during, f) {
 // until one is given. What `f` throws is said, and the question stays.
 function askHere(row, question, yes, during, no, f, end = "end") {
   const covered = [...row.children].filter((c) => !c.hidden);
-  for (const c of covered) c.hidden = true;
   const back = () => {
-    box.remove();
-    for (const c of covered) c.hidden = false;
-    covered.find((c) => c.matches("button"))?.focus();
+    glide(row, () => {
+      box.remove();
+      for (const c of covered) c.hidden = false;
+    });
+    covered.find((c) => c.matches("button"))?.focus({ preventScroll: true });
   };
   const keep = button(no, no, back, "prompt");
   const box = el("div", { class: "asks", role: "group", "aria-label": question }, el("span", {}, question), keep,
@@ -97,8 +98,94 @@ function askHere(row, question, yes, during, no, f, end = "end") {
   box.onkeydown = (e) => {
     if (e.key === "Escape") back();
   };
-  row.append(box);
-  keep.focus();
+  glide(row, () => {
+    for (const c of covered) c.hidden = true;
+    row.append(box);
+  });
+  keep.focus({ preventScroll: true });
+}
+
+// ---- Movement ----
+
+// What changes its height does it in one movement, and what lies below goes with it; nothing above moves. The height itself is
+// drawn at each step, so two that move at once add up, one that is turned round goes on from where it is, and the last step is
+// the page as it stands. For somebody who asked for less motion there are no steps.
+const STEP = { duration: 200, easing: "cubic-bezier(0.2, 0, 0, 1)" };
+const still = matchMedia("(prefers-reduced-motion: reduce)");
+const view = document.querySelector("main.view");
+const moving = new Map(); // what moves: its animation
+let pin = null; // the row that was pressed, and where on the screen it stays
+
+// From the height `box` has to the one it has after `change`, or to `to`; `done` comes with the last step.
+function glide(box, change, to, done) {
+  const from = box.getBoundingClientRect().height;
+  moving.get(box)?.cancel();
+  if (change) change();
+  const end = to ?? box.getBoundingClientRect().height;
+  if (end < from) keepRoom();
+  const finish = () => {
+    moving.delete(box);
+    box.classList.remove("moving");
+    if (done) done();
+    settled();
+  };
+  if (still.matches || !box.isConnected) return finish();
+  box.classList.add("moving");
+  const steps = box.animate({ height: [`${from}px`, `${end}px`] }, { ...STEP, fill: "forwards" });
+  moving.set(box, steps);
+  steps.onfinish = () => {
+    finish(); // first what it leads to, then the height it was held at goes
+    steps.cancel();
+  };
+  if (moving.size === 1) follow();
+}
+
+// While something moves, the row that was pressed stays where it was on the screen, also when one above it is still closing.
+function follow() {
+  if (!moving.size) return;
+  document.documentElement.classList.add("gliding"); // the browser's own keeping of the place would add to this
+  if (pin && pin.row.isConnected) {
+    const by = pin.row.getBoundingClientRect().top - pin.top;
+    if (Math.abs(by) >= 1) scrollBy({ top: by, behavior: "instant" });
+  }
+  requestAnimationFrame(follow);
+}
+function settled() {
+  if (moving.size) return;
+  pin = null;
+  document.documentElement.classList.remove("gliding");
+  leaveRoom();
+}
+for (const by of ["wheel", "touchmove"]) addEventListener(by, () => (pin = null), { passive: true }); // the reader's own scroll
+
+// A page that gets shorter than what is scrolled would pull everything down: it keeps the room until one scrolls up from it.
+function keepRoom() {
+  view.style.minHeight = `${view.getBoundingClientRect().height}px`;
+}
+function leaveRoom() {
+  if (!view.style.minHeight || moving.size) return;
+  const section = view.querySelector(":scope > section:not([hidden])");
+  const top = view.getBoundingClientRect().top;
+  const own = (section ? section.getBoundingClientRect().bottom - top : 0) + parseFloat(getComputedStyle(view).paddingBottom);
+  const seen = innerHeight - top;
+  view.style.minHeight = seen > own + 0.5 ? `${seen}px` : "";
+}
+addEventListener("scroll", leaveRoom, { passive: true });
+
+// The page drawn anew: what stands elsewhere after it goes there from where it was.
+function drawAnew() {
+  const things = () => [...view.querySelectorAll("section:not([hidden]) > :not(table), section:not([hidden]) tr[data-id]")].map((e) => [e.dataset.id || e, e]);
+  if (shown === null || still.matches) return render();
+  const before = new Map(things().map(([key, e]) => [key, e.getBoundingClientRect().top]));
+  for (const steps of moving.values()) steps.cancel();
+  moving.clear();
+  keepRoom();
+  render();
+  for (const [key, e] of things()) {
+    const by = before.get(key) - e.getBoundingClientRect().top;
+    if (Math.abs(by) > 0.5) e.animate({ transform: [`translateY(${by}px)`, "none"] }, STEP);
+  }
+  settled();
 }
 function fill(tbody, rows, empty, emptyText) {
   $(tbody).replaceChildren(...rows);
@@ -128,9 +215,12 @@ function toast(text, bad = false) {
     return;
   }
   const t = el("div", { class: "toast", role: bad ? "alert" : "status" }, el("span", { class: bad ? "wrong" : "" }, text));
-  const close = () => t.remove();
+  const box = el("div", { class: "fold" }, t);
+  const close = () => glide(box, null, 0, () => box.remove());
   t.append(el("button", { type: "button", class: "btn prompt row", onclick: close }, "dismiss"));
-  $("toasts").append(t);
+  $("toasts").append(box);
+  box.style.height = "0px";
+  glide(box, () => (box.style.height = ""));
   setTimeout(close, bad ? 9000 : 4000);
 }
 
@@ -281,7 +371,7 @@ async function load() {
   ]);
   signedIn(true);
   await giveBadges();
-  render();
+  drawAnew();
 }
 
 // The activity and refusals again, every half minute while the page is in view.
@@ -289,7 +379,7 @@ async function refresh() {
   if (!me || !me.may.audit) return;
   [seen, refusals] = await Promise.all([call("GET", "/api/activity"), call("GET", "/api/refusals").then((r) => r.refusals)]);
   await giveBadges();
-  render();
+  drawAnew();
 }
 
 function render() {
@@ -319,6 +409,7 @@ function render() {
   if (pol) policies();
   refusalList();
   passkeys();
+  span();
   route();
 }
 
@@ -331,6 +422,7 @@ function route() {
   if (!allowed(v)) v = ["overview", "clients", "settings"].find(allowed);
   for (const s of document.querySelectorAll("main.view > section")) s.hidden = s.dataset.view !== v;
   if (v !== shown) {
+    view.style.minHeight = "";
     if (shown !== null) window.scrollTo(0, 0); // a new view starts at its top
     shown = v;
   }
@@ -525,17 +617,30 @@ const personOf = (name, more = "") => el("span", { class: "with" }, badge("perso
 // ---- Rows that open: under a row is the rest, and what can be done ----
 
 const opened = new Set(); // the rows that are open, by kind and name, over the half minute's drawing
-function opens(id, tr, columns, ...rest) {
-  const under = el("tr", { class: "rest", hidden: !opened.has(id) }, td({ colspan: columns }, ...rest));
+function opens(id, tr, ...rest) {
+  const fold = el("div", { class: "fold" }, el("div", { class: "under" }, ...rest));
+  const under = el("tr", { class: "rest", "data-id": `${id}, opened`, hidden: !opened.has(id) }, td({ "data-but": 0 }, fold));
+  tr.dataset.id = id;
   const more = el("button", { type: "button", class: "more", "aria-expanded": String(opened.has(id)), "aria-label": `more about ${id}` });
   tr.append(td({ class: "of-more" }, more));
   tr.onclick = () => {
-    if (!opened.delete(id)) opened.add(id);
-    under.hidden = !opened.has(id);
-    more.setAttribute("aria-expanded", String(!under.hidden));
+    const open = !opened.delete(id);
+    if (open) opened.add(id);
+    more.setAttribute("aria-expanded", String(open));
+    pin = { row: tr, top: tr.getBoundingClientRect().top };
+    if (open) glide(fold, () => (under.hidden = false));
+    else glide(fold, null, 0, () => (under.hidden = true));
   };
   return [tr, under];
 }
+// A cell over all columns but so many spans those that are shown at this width, and no more: one more is one that takes room.
+function span() {
+  for (const table of document.querySelectorAll("table.opens")) {
+    const columns = [...table.tHead.rows[0].cells].filter((th) => getComputedStyle(th).display !== "none").length;
+    for (const cell of table.querySelectorAll("td[data-but]")) cell.colSpan = columns - cell.dataset.but;
+  }
+}
+addEventListener("resize", span);
 const fact = (label, ...value) => el("div", {}, el("dt", {}, label), el("dd", {}, ...value));
 const doing = (...buttons) => el("div", { class: "actions" }, ...buttons);
 // What ends something: apart from the rest, and it asks in its own row.
@@ -599,7 +704,7 @@ function people() {
         }));
       }
     }
-    rows.push(...opens(id, tr, 7,
+    rows.push(...opens(id, tr,
       el("dl", {},
         fact("role", role || "–"),
         fact("passkeys", c ? String(c.passkeys) : "–"),
@@ -674,7 +779,6 @@ function callers(kind) {
   const now = seen ? seen.now_ms : Date.now();
   const q = $(`${plural_}-filter`).value.trim().toLowerCase();
   const node = kind === "node";
-  const columns = document.querySelectorAll(`[data-view="${plural_}"] th:not([hidden])`).length;
   const list = rowsOf(kind);
   const top = Math.max(1, ...list.flatMap((r) => (r.act ? r.act.calls : [])));
   const rows = [];
@@ -699,7 +803,7 @@ function callers(kind) {
       );
     }
     const narrowFact = (label, value) => el("div", { class: "narrow" }, el("dt", {}, label), el("dd", { class: "load" }, ...value));
-    rows.push(...opens(id, tr, columns,
+    rows.push(...opens(id, tr,
         el("dl", {},
           node ? null : fact("is", deviceOf(r.token)),
           app ? fact("in the app", app) : null,
@@ -717,7 +821,7 @@ function callers(kind) {
       if (!matches(q, t.name, t.person, t.app)) continue;
       const tr = el("tr", { class: "gone" });
       tr.append(badgeCell(node ? "machine" : "client", t.name, node ? 56 : 40, true));
-      tr.append(nameCell(t.name, personOf(t.person, t.app ? `, in ${t.app}` : "")), td({ class: "num", colspan: columns - 2 }, tokenSaid(t, now)));
+      tr.append(nameCell(t.name, personOf(t.person, t.app ? `, in ${t.app}` : "")), td({ class: "num", "data-but": 2 }, tokenSaid(t, now)));
       rows.push(tr);
     }
   }
@@ -762,7 +866,7 @@ function claude() {
     }
     tr.append(td({}, "active"));
     const file = c.bootstrap ? " It stays revoked until the token file has another token under this name." : "";
-    return opens(`account ${c.name}`, tr, 5, doing(ending("revoke", `Revoke ${c.name}? The hub stops relaying under this Claude account now.${file}`, "revoking", "keep it", async () => {
+    return opens(`account ${c.name}`, tr, doing(ending("revoke", `Revoke ${c.name}? The hub stops relaying under this Claude account now.${file}`, "revoking", "keep it", async () => {
       await call("POST", `/api/claude/${encodeURIComponent(c.name)}/revoke`, {});
       await load();
       toast(`${c.name} is revoked.`);
@@ -937,10 +1041,10 @@ function passkeys() {
   const last = me.passkeys.length === 1;
   $("passkeys").replaceChildren(
     ...me.passkeys.flatMap((k, i) =>
-      last
-        ? [el("tr", {}, timeCell(k.created_ms, now), timeCell(k.last_used_ms, now), td({ class: "num dim" }, "your only passkey"))]
-        : opens(`passkey ${i + 1}`, el("tr", {}, timeCell(k.created_ms, now), timeCell(k.last_used_ms, now)), 3,
-            doing(ending("remove", "Remove this passkey? It no longer signs in to this hub.", "removing", "keep it", async () => {
+      opens(`passkey ${i + 1}`, el("tr", {}, timeCell(k.created_ms, now), timeCell(k.last_used_ms, now)),
+        last
+          ? doing(el("button", { type: "button", class: "btn end", disabled: true }, "remove"), el("span", { class: "dim" }, "your only passkey cannot be removed"))
+          : doing(ending("remove", "Remove this passkey? It no longer signs in to this hub.", "removing", "keep it", async () => {
               await call("DELETE", "/api/passkeys/" + encodeURIComponent(k.id));
               await load();
               toast("The passkey is removed.");
@@ -1003,7 +1107,7 @@ function wire() {
   $("dlg-secret").addEventListener("close", () => ($("secret-value").textContent = ""));
 
   setInterval(() => {
-    if (!document.hidden && !$("app").hidden && !document.querySelector("dialog[open], .asks")) refresh().catch(() => {});
+    if (!document.hidden && !$("app").hidden && !moving.size && !document.querySelector("dialog[open], .asks")) refresh().catch(() => {});
   }, 30000);
 }
 
