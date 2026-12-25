@@ -1487,7 +1487,12 @@ Goal: two more implementations of the trait, proving it.
 4. Providers on the accounts table; the relay per provider; `ListModels` per provider.
 5. `harness/pi`: the launcher, the RPC driver, the facts mapper, the gate extension (a small
    TypeScript file the node writes into the session's Pi directory), usage from
-   `get_session_stats`, restore from the session tree.
+   `get_session_stats`, restore from the session tree. First, a gate asked in a harness's stream has to
+   end with its session: when the process exits the spawner clears answers, accounts and questions, but
+   not what `Pending` holds, so the phone shows the request for up to nine minutes more and an *Allow* is
+   answered ok and reaches nobody (T29 of [[REV-20261224-fyf1kz]]). `release_session` beside `finish` in
+   the spawner's exit task, tested on the second harness of `node/tests/harness.rs`. Claude Code's end
+   with their hook's connection.
 6. **EXP-E3** (ACP against two real agents, for example Gemini CLI and Codex through its
    adapter, before the driver): which calls each supports. *Predict*: both do `initialize`,
    `session/new`, `session/prompt`, updates, cancel and permission requests; neither reports
