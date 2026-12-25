@@ -71,6 +71,14 @@ impl Unacked {
         self.write(&kept.flatten().collect::<Vec<u8>>());
     }
 
+    /// Keeps these and no other, as their numbers have changed.
+    pub(crate) fn again<'a>(&mut self, all: impl Iterator<Item = &'a Arrival> + Clone) {
+        self.clear();
+        for (n, a) in all.clone().enumerate() {
+            self.add(a, all.clone().take(n + 1));
+        }
+    }
+
     /// Everything is acknowledged.
     pub(crate) fn clear(&mut self) {
         (self.len, self.full) = (0, false);

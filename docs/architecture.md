@@ -246,12 +246,16 @@ The bodies of the tool hooks are neither sent nor stored: the lines have them, b
 took and in which mode, which go on the call's item.
 
 - **Once, in order.** A node numbers what it sends from the clock in microseconds, so a restart
-  never reuses a number (ADR-0019); that number is for acks alone and no client sees it. A record is
+  never reuses a number (ADR-0019), and above what the hub or its own state has when the clock went back;
+  that number is for acks alone and no client sees it. A record is
   known by its kind and id. The node keeps how far the hub has acked each file
   (`transcripts-acked.json`) and after a restart sends only the lines past it (ADR-0090,
   [[EXP-20261216-jbnhg2]]); and what is not acked, for a restart to send, in `unacked`, at most 64 MB,
   from which lines are left out first as they can be read again. A transcript is read no more than
   20,000 lines ahead of the acks, so a hub that is away for long costs none of them.
+- **A hub that has less than it had**, by the last number the node kept, is an earlier one put back or a new
+  one: every transcript the node had sent goes again, those of ended sessions too, and the hub keeps the
+  lines it lacks. What only a hook said since then is lost.
 - **Nothing stops a node's record.** A message holds up to 64 MB (`MESSAGE_MOST`), as a picture or a
   document is in its line whole. What is larger the node leaves out: a notice in the conversation says so,
   and the line stays in the transcript on its machine. What the hub cannot store it sets aside whole

@@ -19,6 +19,8 @@ pub struct Outbox {
     seq: Arc<Mutex<u64>>,
     marks: Arc<std::sync::Mutex<Marks>>,
     ids: Arc<Ids>,
+    /// What numbering started above.
+    first: u64,
     /// Told when lines were acknowledged, for whoever waits to send more.
     room: Arc<Notify>,
 }
@@ -33,6 +35,10 @@ struct Marks {
     /// Lines sent and not yet acked: their event's seq, file and where the line ends.
     sent: std::collections::VecDeque<(u64, std::path::PathBuf, u64)>,
     acked: std::collections::HashMap<std::path::PathBuf, u64>,
+    /// The highest number the hub has acknowledged: a hub that has less is an earlier one, put back.
+    acked_seq: u64,
+    /// What is added to a number given here before it goes on the link, for a clock that went back.
+    shift: u64,
     /// How many lines may be on their way: more are not read until the hub has some of those, as they stay
     /// where they are. Without a limit, until the link sets one.
     most: Option<usize>,
@@ -46,8 +52,9 @@ impl Marks {
         if !self.dirty {
             return;
         }
-        let map: std::collections::BTreeMap<String, u64> =
+        let mut map: std::collections::BTreeMap<String, u64> =
             self.acked.iter().map(|(p, o)| (p.to_string_lossy().into_owned(), *o)).collect();
+        map.insert(ACKED_SEQ.into(), self.acked_seq);
         let tmp = file.with_extension("json.tmp");
         if std::fs::write(&tmp, serde_json::to_vec(&map).unwrap_or_default()).is_ok()
             && std::fs::rename(&tmp, file).is_ok()
@@ -57,9 +64,13 @@ impl Marks {
     }
 }
 
+/// The key of `Marks::acked_seq` among the files', none of which is called so.
+const ACKED_SEQ: &str = "acked seq";
+
 /// Where numbering starts: the time in microseconds, so a restarted node continues above
 /// every seq it sent before (unless the clock went back or it sent over a million events a
-/// second), and the hub's "already stored" check by seq stays correct across restarts.
+/// second), and the hub's "already stored" check by seq stays correct across restarts. A clock that went
+/// back is made up for when the node meets the hub ([`Outbox::above`]).
 fn first_seq() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_micros() as u64).unwrap_or(0)
 }
@@ -67,10 +78,12 @@ fn first_seq() -> u64 {
 impl Outbox {
     pub fn new(capacity: usize) -> (Self, mpsc::Receiver<NodeMessage>) {
         let (tx, rx) = mpsc::channel(capacity);
+        let first = first_seq();
         (
             Self {
                 tx,
-                seq: Arc::new(Mutex::new(first_seq())),
+                seq: Arc::new(Mutex::new(first)),
+                first,
                 marks: Default::default(),
                 ids: Default::default(),
                 room: Default::default(),
@@ -88,8 +101,9 @@ impl Outbox {
     /// earlier run kept there; files no longer on disk are forgotten.
     pub fn remember_in(&self, file: std::path::PathBuf) {
         let mut m = self.marks.lock().unwrap();
-        let kept: std::collections::BTreeMap<String, u64> =
+        let mut kept: std::collections::BTreeMap<String, u64> =
             std::fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        m.acked_seq = kept.remove(ACKED_SEQ).unwrap_or(0);
         m.acked = kept.into_iter().map(|(p, o)| (std::path::PathBuf::from(p), o)).filter(|(p, _)| p.exists()).collect();
         m.file = Some(file);
     }
@@ -121,7 +135,11 @@ impl Outbox {
     pub fn acked(&self, seq: u64) {
         let mut m = self.marks.lock().unwrap();
         self.room.notify_waiters();
-        while m.sent.front().is_some_and(|(s, _, _)| *s <= seq) {
+        if seq > m.acked_seq {
+            (m.acked_seq, m.dirty) = (seq, true);
+        }
+        let given = seq.saturating_sub(m.shift);
+        while m.sent.front().is_some_and(|(s, _, _)| *s <= given) {
             let (_, path, end) = m.sent.pop_front().expect("not empty");
             let at = m.acked.entry(path).or_insert(0);
             if end > *at {
@@ -131,16 +149,40 @@ impl Outbox {
         }
     }
 
-    /// The hub holds nothing of this node (a new hub, or its database lost): everything is
-    /// sent again.
-    pub fn forget_all(&self) {
+    /// Whether the hub, which has this node's events up to `last_seq`, has less than it once acknowledged:
+    /// its database is a new one, or an earlier one put back.
+    pub fn is_behind(&self, last_seq: u64) -> bool {
+        let m = self.marks.lock().unwrap();
+        last_seq < m.acked_seq || last_seq == 0 && !m.acked.is_empty()
+    }
+
+    /// Everything is to be sent again: the files of which the hub had something. Nothing may be on its way
+    /// from any of them, or its acknowledgement would count for lines not yet sent again.
+    pub fn forget_all(&self) -> Vec<std::path::PathBuf> {
         let mut m = self.marks.lock().unwrap();
         m.sent.clear();
         self.room.notify_waiters();
-        if !m.acked.is_empty() {
-            m.acked.clear();
-            m.dirty = true;
-        }
+        (m.dirty, m.acked_seq) = (true, 0);
+        std::mem::take(&mut m.acked).into_keys().collect()
+    }
+
+    /// The number an event goes on the link with.
+    pub fn number(&self, seq: u64) -> u64 {
+        seq + self.marks.lock().unwrap().shift
+    }
+
+    /// Everything numbered since the node started goes above `seq`: how much is added to what has a number
+    /// already.
+    pub fn above(&self, seq: u64) -> u64 {
+        let mut m = self.marks.lock().unwrap();
+        let more = (seq + 1).saturating_sub(self.first + m.shift);
+        m.shift += more;
+        more
+    }
+
+    /// The highest number the hub has acknowledged, as far as this node knows.
+    pub fn acked_seq(&self) -> u64 {
+        self.marks.lock().unwrap().acked_seq
     }
 
     /// Writes what was acked since the last save.

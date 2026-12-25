@@ -351,3 +351,92 @@ async fn a_full_buffer_costs_no_line_of_a_transcript() {
     }
     hub.stop();
 }
+
+/// A hub whose database is an earlier one, a backup put back, has less than the node was told it has: the
+/// node sends that again, of the sessions that ended since too, whether it ran on or was started anew.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_hub_put_back_to_an_earlier_day_is_sent_what_it_lost() {
+    for restarted in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("hub.db");
+        let (hub, addr) = HubProc::start(&db_path, "127.0.0.1:0");
+        let (outbox, sessions, task) = node(&addr, dir.path(), 1000, true);
+        let live = transcript(dir.path(), "live", 0..3);
+        sessions.apply_hook(&live).await;
+        let db = Db::open(&db_path).await.unwrap();
+        whole(&db, "live", 3).await;
+        db.close().await;
+        hub.stop();
+        // The backup, with its `-wal`.
+        let kept = dir.path().join("backup");
+        std::fs::create_dir(&kept).unwrap();
+        let files = || ["hub.db", "hub.db-wal"].into_iter();
+        for f in files().filter(|f| dir.path().join(f).exists()) {
+            std::fs::copy(dir.path().join(f), kept.join(f)).unwrap();
+        }
+
+        let (hub, _) = HubProc::start(&db_path, &addr);
+        transcript(dir.path(), "live", 3..6);
+        // One that began and ended since.
+        let over = transcript(dir.path(), "over", 0..4);
+        sessions.apply_hook(&over).await;
+        let mut end = over.clone();
+        end["hook_event_name"] = "SessionEnd".into();
+        sessions.apply_hook(&end).await;
+        let db = Db::open(&db_path).await.unwrap();
+        whole(&db, "live", 6).await;
+        whole(&db, "over", 4).await;
+        db.close().await;
+        let acked = |h: &serde_json::Value| outbox.acked_to(h["transcript_path"].as_str().unwrap().as_ref());
+        while acked(&live) == 0 || acked(&over) == 0 {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        outbox.save();
+        hub.stop();
+
+        for f in ["hub.db", "hub.db-wal", "hub.db-shm"] {
+            let _ = std::fs::remove_file(dir.path().join(f));
+        }
+        for f in files().filter(|f| kept.join(f).exists()) {
+            std::fs::copy(kept.join(f), dir.path().join(f)).unwrap();
+        }
+        let mut again = None;
+        if restarted {
+            task.abort();
+            let (_, sessions, task) = node(&addr, dir.path(), 1000, true);
+            sessions.apply_hook(&live).await;
+            again = Some((sessions, task));
+        }
+        let (hub, _) = HubProc::start(&db_path, &addr);
+        let db = Db::open(&db_path).await.unwrap();
+        whole(&db, "live", 6).await;
+        whole(&db, "over", 4).await;
+        // And it goes on.
+        transcript(dir.path(), "live", 6..8);
+        whole(&db, "live", 8).await;
+        hub.stop();
+        drop(again);
+    }
+}
+
+/// A node whose clock is behind what it once numbered by, and that lost its state, numbers above what the hub
+/// has of it: below, all it says would be taken for known.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_clock_that_went_back_costs_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("hub.db");
+    let (hub, addr) = HubProc::start(&db_path, "127.0.0.1:0");
+    let db = Db::open(&db_path).await.unwrap();
+    db.register_node("test-node", "0", 1).await.unwrap();
+    let pool = sqlx::SqlitePool::connect(&format!("sqlite://{}", db_path.display())).await.unwrap();
+    let ahead = 4_000_000_000_000_000i64;
+    sqlx::query("UPDATE nodes SET last_seq = ?1").bind(ahead).execute(&pool).await.unwrap();
+    let (_outbox, sessions, _task) = node(&addr, dir.path(), 1000, true);
+    sessions.apply_hook(&transcript(dir.path(), "s1", 0..5)).await;
+    whole(&db, "s1", 5).await;
+    transcript(dir.path(), "s1", 5..7);
+    whole(&db, "s1", 7).await;
+    let last: i64 = sqlx::query_scalar("SELECT last_seq FROM nodes").fetch_one(&pool).await.unwrap();
+    assert!(last > ahead);
+    hub.stop();
+}

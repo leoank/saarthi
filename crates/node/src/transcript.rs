@@ -13,6 +13,7 @@ use std::time::Duration;
 use saarthi_harness::fact::{Body, Fact, Mark, TaskNews, Turn};
 use saarthi_harness::turns::Turns;
 use saarthi_harness::{Harness, ParseState, Records, wire};
+use saarthi_proto::event::v1::Session;
 use saarthi_proto::event::v2::{Record, RecordKind, State, Title, fact::Body as Said};
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use tokio::sync::{mpsc, watch};
@@ -134,6 +135,32 @@ impl Meta {
 /// Whether a raw line is the record `id`, parsed only when it has the id in it at all.
 pub fn is_record(records: &dyn Records, raw: &str, id: &str) -> bool {
     raw.contains(id) && records.read(raw, true).is_some_and(|r| r.id == id)
+}
+
+/// The session a transcript is of, as far as that says, for one the node knows no more of: it ended. How it
+/// was started is not said, and a hub that knows the session takes none of this.
+pub fn session_of(harness: &dyn Harness, path: &Path) -> Option<Session> {
+    use std::io::BufRead;
+    let records = harness.records()?;
+    let meta = std::fs::metadata(path).ok()?;
+    let ms = |t: std::io::Result<std::time::SystemTime>| {
+        t.ok()?.duration_since(std::time::UNIX_EPOCH).ok().map(|d| d.as_millis() as i64)
+    };
+    let ended_ms = ms(meta.modified())?;
+    let id = path.file_stem()?.to_str()?.to_string();
+    let lines = std::io::BufReader::new(std::fs::File::open(path).ok()?).lines();
+    let cwd = lines.take(200).map_while(Result::ok).find_map(|raw| records.cwd(&raw))?;
+    Some(Session {
+        harness_session: id.clone(),
+        id,
+        harness: harness.id().into(),
+        cwd,
+        transcript_path: path.to_string_lossy().into_owned(),
+        started_ms: ms(meta.created()).unwrap_or(ended_ms).min(ended_ms),
+        ended_ms: Some(ended_ms),
+        caps: Some(wire::caps(&harness.caps(saarthi_harness::Origin::Bare))),
+        ..Default::default()
+    })
 }
 
 /// The uuid of the last line of the transcript at `path` that the hub is sent, empty when it

@@ -31,6 +31,7 @@ use crate::commands::Commands;
 use crate::control::Controls;
 use crate::hub_client::HubClient;
 use crate::ids::Ids;
+use crate::outbox::Outbox;
 use crate::pending::Pending;
 use crate::sessions::Sessions;
 use crate::spawner::{Carried, Resumed, Spawner};
@@ -96,7 +97,18 @@ pub async fn run(cfg: Config, mut rx: mpsc::Receiver<NodeMessage>, parts: Parts)
     // Those of a transcript are read as they fit, so that what is full leaves none of them out.
     parts.sessions.outbox().lines_at_most(LINES_MOST.min(cfg.buffer_cap / 2));
     let (log, unacked) = Unacked::open(cfg.unacked.as_ref());
-    let mut buffer = Buffer { events: unacked.into(), log, answers: VecDeque::new(), cap: cfg.buffer_cap, dropped: 0 };
+    // What this run numbers goes above what an earlier one did, whatever the clock says.
+    let earlier = unacked.last().map_or(0, |a| a.seq).max(parts.sessions.outbox().acked_seq());
+    parts.sessions.outbox().above(earlier);
+    let mut buffer = Buffer {
+        events: unacked.into(),
+        log,
+        answers: VecDeque::new(),
+        cap: cfg.buffer_cap,
+        dropped: 0,
+        earlier: Some(earlier),
+        outbox: parts.sessions.outbox().clone(),
+    };
     let mut backoff = MIN_BACKOFF;
     // Down until `stream` has registered.
     parts.pending.linked(false);
@@ -175,12 +187,18 @@ struct Buffer {
     answers: VecDeque<(Instant, NodeMessage)>,
     cap: usize,
     dropped: u64,
+    /// The highest number of an earlier run's, until the hub was first met in this one.
+    earlier: Option<u64>,
+    outbox: Outbox,
 }
 
 impl Buffer {
     /// Keeps an event until it is acked, and a command's answer for a while; returns it as a
     /// message to send now. Other messages pass through unbuffered.
-    fn keep(&mut self, msg: NodeMessage) -> NodeMessage {
+    fn keep(&mut self, mut msg: NodeMessage) -> NodeMessage {
+        if let Some(Body::Event(a)) = &mut msg.body {
+            a.seq = self.outbox.number(a.seq);
+        }
         let msg = fitting(msg);
         if let Some(Body::CommandResult(_)) = &msg.body {
             self.forget_old_answers();
@@ -203,6 +221,18 @@ impl Buffer {
     fn forget_old_answers(&mut self) {
         while self.answers.front().is_some_and(|(made, _)| made.elapsed() > ANSWER_KEPT) {
             self.answers.pop_front();
+        }
+    }
+
+    /// The hub has this node's events up to `last_seq`. When the first of this run's numbers is not above
+    /// that, as none was sent yet, the clock went back: they are numbered anew.
+    fn meet(&mut self, last_seq: u64) {
+        let Some(earlier) = self.earlier.take() else { return };
+        let more = self.outbox.above(last_seq);
+        if more > 0 {
+            tracing::warn!(last_seq, "the clock is behind what the hub has of this node: numbering goes on above that");
+            self.events.iter_mut().filter(|a| a.seq > earlier).for_each(|a| a.seq += more);
+            self.log.again(self.events.iter());
         }
     }
 
@@ -336,17 +366,22 @@ async fn stream(
     let Some(hub_message::Body::Registered(registered)) = inbound.message().await?.and_then(|m| m.body) else {
         bail!("the hub did not answer the registration");
     };
+    let behind = outbox.is_behind(registered.last_seq);
+    buffer.meet(registered.last_seq);
     buffer.ack(registered.last_seq);
     for name in &registered.names {
         outbox.ids().bind(&name.harness_session, &name.id);
     }
-    // How far the hub has each transcript (item 20): nothing at all of this node, a new or
-    // emptied hub, means every line goes again.
-    if registered.last_seq == 0 {
-        outbox.forget_all();
-    } else {
-        outbox.acked(registered.last_seq);
+    // How far the hub has each transcript (item 20). One with less than it once had is a new one, or an
+    // earlier one put back: every line goes again, and it keeps those it lacks.
+    if behind {
+        tracing::warn!(
+            last_seq = registered.last_seq,
+            "the hub has less of this node than it had: the transcripts are sent again"
+        );
+        parts.sessions.send_again().await;
     }
+    outbox.acked(registered.last_seq);
     let mut keep = tokio::time::interval(Duration::from_secs(3));
     tracing::info!(node_id = %registered.node_id, resending = buffer.events.len(), "registered with the hub");
     *backoff = MIN_BACKOFF;
@@ -709,8 +744,15 @@ mod tests {
 
     #[test]
     fn buffer_drops_acked_and_oldest() {
-        let mut b =
-            Buffer { events: VecDeque::new(), log: Default::default(), answers: VecDeque::new(), cap: 3, dropped: 0 };
+        let mut b = Buffer {
+            events: VecDeque::new(),
+            log: Default::default(),
+            answers: VecDeque::new(),
+            cap: 3,
+            dropped: 0,
+            earlier: None,
+            outbox: Outbox::new(1).0,
+        };
         for seq in 1..=4 {
             b.keep(event(seq));
         }

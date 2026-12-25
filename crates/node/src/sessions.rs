@@ -600,6 +600,48 @@ impl Sessions {
         }
     }
 
+    /// Has every transcript the hub had something of sent again from its start, those of sessions that ended
+    /// long ago one after the other.
+    pub async fn send_again(&self) {
+        let mut entries = self.entries.lock().await;
+        // Each is stopped before what was sent is forgotten, and begins anew after.
+        let mut live = Vec::new();
+        for (id, entry) in entries.iter_mut() {
+            let Some(tail) = entry.tail.take() else { continue };
+            tail.task.abort();
+            let _ = tail.task.await;
+            if tail.stop.borrow().is_none() {
+                live.push(id.clone());
+            }
+        }
+        let mut files = self.outbox.forget_all();
+        for id in live {
+            let entry = entries.get_mut(&id).expect("found there");
+            self.ensure_tail(entry);
+            files.retain(|f| *f != Path::new(&entry.session.transcript_path));
+        }
+        drop(entries);
+        let harness = self.harness().clone();
+        let Some(records) = harness.records() else { return };
+        // A subagent's goes with its session's.
+        let beside: HashSet<PathBuf> = files.iter().filter_map(|f| records.beside(f)).collect();
+        files.retain(|f| f.parent().is_none_or(|dir| !beside.contains(dir)));
+        let (outbox, poll, seen) = (self.outbox.clone(), self.poll, self.seen.clone());
+        tokio::spawn(async move {
+            for file in files {
+                let (of, path) = (harness.clone(), file.clone());
+                let told = tokio::task::spawn_blocking(move || transcript::session_of(&*of, &path)).await;
+                let Ok(Some(session)) = told else { continue };
+                let (id, ended) = (session.id.clone(), session.ended_ms);
+                let state = TailState::new(harness.clone(), session.started_ms);
+                outbox.session(session).await;
+                let (_stop, stopped) = watch::channel(ended);
+                let nothing = mpsc::unbounded_channel().1;
+                transcript::tail(id, file, outbox.clone(), poll, stopped, nothing, state, seen.clone()).await;
+            }
+        });
+    }
+
     /// Has a session's records followed, from where they were left when they were before.
     fn ensure_tail(&self, entry: &mut Entry) {
         if entry.session.transcript_path.is_empty() && entry.harness.records().is_some() {

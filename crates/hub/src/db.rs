@@ -196,6 +196,10 @@ impl Db {
                 .bind(&s.id)
                 .fetch_optional(&self.pool)
                 .await?;
+        // One told of from its transcript alone, of which this hub knows more.
+        if known.is_some() && s.launch() == Launch::Unspecified {
+            return Ok(false);
+        }
         let just_ended = s.ended_ms.is_some() && matches!(known, Some((None, _)));
         sqlx::query(
             "INSERT INTO sessions (node_id, id, harness, cwd, transcript_path, launch, pid, account_label, status,
