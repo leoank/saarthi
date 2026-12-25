@@ -231,6 +231,22 @@ Drawn for the hub by another agent, beside each other in all states.
 - **New:** the area over the tabs is on every tab, one area whose words change, and carries what that tab is
   for.
 
+## On the phone: the third build in the hand
+
+- **The owner:** *"for the app, in the session page, drop the vertical lines further and make meet the bottom
+  corners tastefully. And then think about showing steps properly again. Opening a steps accordian in the
+  transcript should show me catergory icons like bash, read etc. there should also be proper separation
+  between two actions.. maybe use a timeline like thing to make it clear. Also, things should be added to
+  sheet as well. Now the steps sheet right now currently feel like a part of the prompt box. which looks odd.
+  because of our border which already separates the prompt box from the rest. So, try making the sheet line a
+  part of the scrolling transcript. Also, I no longer have a way here to jump back to previous prompt or
+  latest prompt/end of transcript."*
+- **And on the steps' line, after that:** *"the steps line shouldn't scroll with the conversation. it should be
+  sticky but not attached to the prompt box but rather the "transcript box". Or maybe also try the scrolling
+  version."*
+- **Our mistake:** the ways to the prompt before and to the end were lost when the strip went that had killed
+  the edge. A way to move is not an ornament of the place it stood in.
+
 ## Rejected, and why
 
 | Idea | Round | Why it went |
