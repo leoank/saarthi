@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
 
-use super::{Child, Containment, May, Prepared, Rule};
+use super::{Child, Containment, May, Network, Prepared, Rule};
 
 pub struct Seatbelt;
 
@@ -23,10 +23,12 @@ const SOCKETS: &str = "network-bind network-outbound";
 /// The profile's text: of the rules that have a filter the last one that matches holds.
 fn text(at: &Prepared) -> String {
     let mut out = BASE.to_string();
-    // Not to this machine, by any of its addresses, and to no socket but where a rule below says so.
-    out += "(allow network-outbound)\n(allow network-bind (local ip))\n(allow system-socket)\n\
-            (deny network-outbound (remote ip \"localhost:*\"))\n(deny network-outbound (subpath \"/\"))\n";
-    let _ = writeln!(out, "(allow network-outbound (literal {}))", quoted(Path::new(RESOLVER)));
+    if at.network == Network::Open {
+        // Not to this machine, by any of its addresses, and to no socket but where a rule below says so.
+        out += "(allow network-outbound)\n(allow network-bind (local ip))\n(allow system-socket)\n\
+                (deny network-outbound (remote ip \"localhost:*\"))\n(deny network-outbound (subpath \"/\"))\n";
+        let _ = writeln!(out, "(allow network-outbound (literal {}))", quoted(Path::new(RESOLVER)));
+    }
     if let Some(dir) = developer_dir() {
         let _ = writeln!(out, "(allow file-read* (subpath {}))", quoted(&dir));
     }

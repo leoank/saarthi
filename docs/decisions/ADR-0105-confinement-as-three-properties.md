@@ -78,8 +78,12 @@ decided by sandhi's `rules`, used as a library. The provider need not be listed,
   HTTP decided by the same rules. git over ssh goes by a `ProxyCommand`, node by `NODE_USE_ENV_PROXY`; both are set.
 - A refused flow is a notice on the session, one a host, and a line of `saarthi why`.
 
-**6. The Nix daemon is not given under `allowlist`** unless the profile says `nix = true` (decided by the owner, 2026-12-25). Then the profile is shown as one whose list
-Nix gets past: it holds programs to the list and does not keep data in. Under `open` the daemon is in reach as now.
+**6. The Nix daemon is not given under `allowlist` or `none`**, as it would fetch for either, unless the profile says `nix = true` (decided by the owner, 2026-12-25). Then the profile is shown as one whose list
+Nix gets past: it holds programs to the list and does not keep data in. Under `open` the daemon is in reach as now, but with `nix = false`. A node says of each profile
+its `network` and whether it has the daemon (`LaunchProfile`), so that a client can show it.
+
+**A profile that a node cannot hold to is refused by its name**, with what to write instead, and the file's others are offered: a backend that is another system's, `allowlist` until it is built, limits on the
+host. It is refused at each start, a resume's too, and never started with less.
 
 **The threat model**, for the guide: with `open`, a guard rail against accidents. With `allowlist` without Nix, data leaves only by
 the listed hosts' own channels: a push to GitHub, a paste on a listed site, another site behind the same front. None of it

@@ -190,15 +190,18 @@ impl Spawner {
         self.contained.profiles.all().flat_map(|p| p.claude_dirs().into_iter().map(|d| (p.name.clone(), d))).collect()
     }
 
-    /// The launch profiles, as the node registers them for the app to offer.
+    /// The launch profiles, as the node registers them for the app to offer: those that a session can be started under.
     pub fn launch_profiles(&self) -> Vec<LaunchProfile> {
         self.contained
             .profiles
             .all()
+            .filter(|p| self.contained.profiles.refused(&p.name).is_none())
             .map(|p| LaunchProfile {
                 name: p.name.clone(),
                 description: p.description.clone(),
                 sandboxed: p.sandboxed().is_some(),
+                network: p.sandboxed().map(|_| p.network.name().to_string()).unwrap_or_default(),
+                nix: p.sandboxed().is_some() && p.nix(),
             })
             .collect()
     }
@@ -256,6 +259,10 @@ impl Spawner {
             Some(t) => Some(self.via_hub(&t.name)?),
             None => None,
         };
+        if let Some(p) = profile {
+            // One that was found by where its session's transcript is, too.
+            self.contained.profiles.get(&p.name).map_err(Refusal::invalid)?;
+        }
         let contained = profile.and_then(|p| Some((p, p.own(id)?)));
         if contained.is_none() && hub.is_none() && self.contained.own_claude.is_some() {
             return Err("this node runs its sessions only under the hub's accounts: name one, or set the node's default at the hub".into());
@@ -489,7 +496,11 @@ impl Spawner {
         let hooked = self.hooked.get().map(|h| h.serve_only(id, own.clone())).transpose();
         let hooked = hooked.map_err(|e| format!("the session's hook socket: {e}"))?;
         let env = p.env(&std::env::var("USER").unwrap_or_default(), own);
-        Ok((Prepared { cwd: dir.to_path_buf(), env, rules, ..Default::default() }, Some(proxy), hooked))
+        Ok((
+            Prepared { cwd: dir.to_path_buf(), env, rules, network: p.network, ..Default::default() },
+            Some(proxy),
+            hooked,
+        ))
     }
 
     /// Where what session `id` is lent is written, in a directory of this user's alone.
@@ -1099,7 +1110,13 @@ echo closed >> LOG
         assert_eq!(spawner.claude_dirs(), [("box".to_string(), base.join("state/claude"))]);
         assert_eq!(
             spawner.launch_profiles(),
-            [LaunchProfile { name: "box".into(), description: String::new(), sandboxed: true }]
+            [LaunchProfile {
+                name: "box".into(),
+                sandboxed: true,
+                network: "open".into(),
+                nix: true,
+                ..Default::default()
+            }]
         );
         let cwd = f.root.join("repo").to_string_lossy().into_owned();
         let id = uuid::Uuid::new_v4().to_string();

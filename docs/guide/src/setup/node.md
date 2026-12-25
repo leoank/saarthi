@@ -287,7 +287,7 @@ PATH, or named with `--claude`. It runs with this machine's own Claude login.
 On macOS a started session can run confined, under a *launch profile* (ADR-0038). The
 session then sees only its working directory, the Nix store and the paths the profile
 lists; the rest of your home directory, your SSH keys and other sessions are out of reach.
-It has the network, but no inbound connections. It never sees your own Claude login: it
+It has the network unless the profile says otherwise, but no inbound connections. It never sees your own Claude login: it
 runs under one of the hub's accounts, the one picked when it starts or the node's default, from
 the [hub's Claude accounts](hub.md#claude-accounts). It never sees that token either: Claude
 inside holds a dummy and sends its API requests over a socket of the session's own to the node, which relays them to the hub, which adds the token (ADR-0050,
@@ -313,6 +313,7 @@ readonly = ["/private/etc/profiles", "/private/var/run/current-system", "~/.nix-
             "~/.local/state/nix/profiles", "~/.config/git", "~/.ssh/config", "~/.ssh/known_hosts"]
 claude_files = ["CLAUDE.md", "skills", "commands", "agents"]
 env = { GIT_CONFIG_GLOBAL = "~/.config/git/config", SSH_AUTH_SOCK = "~/.bitwarden-ssh-agent.sock" }
+network = "open"                                 # the default; or "none"
 ```
 
 - `state_dir` holds a directory for each session of the profile, `s/<id>/`, with its Claude
@@ -331,6 +332,13 @@ env = { GIT_CONFIG_GLOBAL = "~/.config/git/config", SSH_AUTH_SOCK = "~/.bitwarde
 - `env` adds variables. With `SSH_AUTH_SOCK` naming your agent's socket, the session can
   fetch and push with your keys without seeing them; leave it out to keep it from pushing.
   `nix develop` works through the Nix daemon.
+- `network` is `"open"`, every host but the machine itself, or `"none"`, no host at all: Claude still
+  works, as its requests go through the node. (`"allowlist"`, a list of hosts, is refused until it
+  is built.) With `"none"` the sockets that `env` names are out of reach too unless `readwrite` has them.
+- `nix` says whether the session reaches the Nix daemon: with `"open"` it does unless you write
+  `nix = false`, and with `"none"` it does not unless you write `nix = true`. The daemon downloads
+  whatever it is asked for, so with it `"none"` keeps programs off the network and does not keep
+  your data in.
 - **Sockets**: a session reaches the Unix sockets under the paths it may write, the Nix daemon's and any that `env`
   names. Every other one on the machine is out of reach, a tmux server's or Docker's too, as whoever answers there could
   start a program outside the sandbox. An agent that only your `~/.ssh/config` names (`IdentityAgent`) goes into
@@ -340,6 +348,10 @@ env = { GIT_CONFIG_GLOBAL = "~/.config/git/config", SSH_AUTH_SOCK = "~/.bitwarde
 
 A `host` profile runs without a sandbox: its `path` goes before the login shell's `PATH` and its `env` is added; its
 lists of paths mean nothing there, and the node says so in its log.
+
+A profile that this machine cannot hold to is refused, with the reason in the node's log and at
+each start under it: seatbelt on Linux, `"allowlist"`, a limit on a `host` profile. The other
+profiles of the file work.
 
 The app's *New session* offers the node's profiles under *Runs as*, with each one's
 `description`; `saarthi ctl spawn ... --profile sandbox` does the same from a terminal. A

@@ -52,6 +52,31 @@ pub struct Prepared {
     pub path: Vec<String>,
     /// In a box: what it may do on the disk.
     pub rules: Vec<Rule>,
+    /// In a box.
+    pub network: Network,
+}
+
+/// What a box reaches of the network.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Network {
+    /// Every host but this machine.
+    #[default]
+    Open,
+    /// Nothing, but for the sockets it is given.
+    None,
+    /// What its profile lists. Not built yet, so refused.
+    Allowlist,
+}
+
+impl Network {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Open => "open",
+            Self::None => "none",
+            Self::Allowlist => "allowlist",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -92,6 +117,17 @@ pub struct Profile {
     /// readable inside, such as `CLAUDE.md`, `skills`, `commands`, `agents`.
     #[serde(default)]
     pub claude_files: Vec<String>,
+    #[serde(default)]
+    pub network: Network,
+    /// The hosts of an `allowlist`, and whether it only tells what it would refuse.
+    #[serde(default)]
+    pub allow: Vec<String>,
+    #[serde(default)]
+    pub audit: bool,
+    /// Whether the Nix daemon is in reach; unless it says, only with the network open, as the daemon fetches from any host for whoever
+    /// asks it and so is a way around the other two.
+    #[serde(default)]
+    pub nix: Option<bool>,
     /// More environment, after the node's own variables, so a profile can override them.
     #[serde(default)]
     pub env: BTreeMap<String, String>,
@@ -106,14 +142,19 @@ struct File {
 
 /// The profiles a node offers, by name.
 #[derive(Debug, Default, Clone)]
-pub struct Profiles(BTreeMap<String, Profile>);
+pub struct Profiles {
+    all: BTreeMap<String, Profile>,
+    /// Why no session is started under one of them, by its name. It is not left out: a session of it must not be taken for
+    /// one of the host's, nor started there.
+    refused: BTreeMap<String, String>,
+}
 
 impl Profiles {
     /// Reads a profiles file; `~/` in any path is the user's home. Refuses what could not
-    /// run: an unknown field, seatbelt off macOS, a sandbox without a state directory, two
+    /// run: an unknown field, a sandbox without a state directory, two
     /// profiles sharing a state directory (a session's profile is found again from where its
-    /// transcript lives). A sandbox without `token_file` runs only under a token the hub
-    /// sends.
+    /// transcript lives). What cannot run here, or not yet, costs its profile alone. A sandbox without
+    /// `token_file` runs only under a token the hub sends.
     pub fn load(path: &Path, home: &Path) -> Result<Self, String> {
         let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
         Self::parse(&text, home).map_err(|e| format!("{}: {e}", path.display()))
@@ -122,7 +163,7 @@ impl Profiles {
     pub fn parse(text: &str, home: &Path) -> Result<Self, String> {
         let file: File = toml::from_str(text).map_err(|e| e.to_string())?;
         let mut dirs = BTreeSet::new();
-        let mut out = BTreeMap::new();
+        let mut out = Self::default();
         for (name, mut p) in file.profiles {
             if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
                 return Err(format!("profile name {name:?}: letters, digits, - and _ only"));
@@ -140,10 +181,7 @@ impl Profiles {
                 .into_iter()
                 .map(|(k, v)| (k, expand(Path::new(&v), home).to_string_lossy().into_owned()))
                 .collect();
-            if p.backend == Backend::Seatbelt {
-                if !cfg!(target_os = "macos") {
-                    return Err(format!("profile {name}: seatbelt runs only on macOS"));
-                }
+            if p.backend != Backend::Host {
                 let Some(state) = &p.state_dir else {
                     return Err(format!("profile {name}: a sandbox needs state_dir"));
                 };
@@ -154,24 +192,40 @@ impl Profiles {
                     return Err(format!("profile {name}: another profile has the same state_dir"));
                 }
             }
-            out.insert(name, p);
+            if let Err(why) = p.can_be() {
+                out.refuse(&name, why);
+            }
+            out.all.insert(name, p);
         }
-        Ok(Self(out))
+        Ok(out)
     }
 
-    /// The profile by name; the empty name is the host and has none.
+    /// Starts no session under the profile `name` from here on.
+    pub fn refuse(&mut self, name: &str, why: String) {
+        self.refused.entry(name.to_string()).or_insert(why);
+    }
+
+    /// Why no session starts under `name`, if so.
+    pub fn refused(&self, name: &str) -> Option<&str> {
+        self.refused.get(name).map(String::as_str)
+    }
+
+    /// The profile by name, for a session to be started under; the empty name is the host and has none.
     pub fn get(&self, name: &str) -> Result<Option<&Profile>, String> {
         if name.is_empty() {
             return Ok(None);
         }
-        match self.0.get(name) {
+        if let Some(why) = self.refused(name) {
+            return Err(format!("the launch profile {name} is refused on this node: {why}"));
+        }
+        match self.all.get(name) {
             Some(p) => Ok(Some(p)),
             None => Err(format!("this node has no launch profile {name}")),
         }
     }
 
     pub fn all(&self) -> impl Iterator<Item = &Profile> {
-        self.0.values()
+        self.all.values()
     }
 }
 
@@ -180,9 +234,42 @@ fn expand(p: &Path, home: &Path) -> PathBuf {
         Ok(rest) => home.join(rest),
         Err(_) => p.to_path_buf(),
     }
+    .components()
+    .collect()
 }
 
 impl Profile {
+    /// What it asks for that this node cannot do, with what to write instead.
+    fn can_be(&self) -> Result<(), String> {
+        let host = self.backend == Backend::Host;
+        if self.backend == Backend::Seatbelt && !cfg!(target_os = "macos") {
+            return Err("seatbelt runs only on macOS".into());
+        }
+        if host && (self.network != Network::Open || self.nix.is_some()) {
+            return Err("a profile on the host has no walls: `network` and `nix` need a sandbox as its backend".into());
+        }
+        if self.network == Network::Allowlist {
+            return Err(
+                "network = \"allowlist\" is not built yet: say \"none\", or \"open\" for no limit at all".into()
+            );
+        }
+        if !self.allow.is_empty() || self.audit {
+            return Err("`allow` and `audit` belong to network = \"allowlist\"".into());
+        }
+        let paths = self.readonly.iter().chain(&self.readwrite).chain(&self.denied).chain(&self.state_dir);
+        let bad = |p: &&PathBuf| !p.is_absolute() || p.components().any(|c| c == std::path::Component::ParentDir);
+        match paths.into_iter().find(bad).filter(|_| !host) {
+            // A rule for it would hold nothing.
+            Some(p) => Err(format!("{}: write the whole path, without ..", p.display())),
+            None => Ok(()),
+        }
+    }
+
+    /// Whether its sessions reach the Nix daemon.
+    pub fn nix(&self) -> bool {
+        self.nix.unwrap_or(self.network == Network::Open)
+    }
+
     /// The state directory of one that is a sandbox.
     pub fn sandboxed(&self) -> Option<&Path> {
         self.state_dir.as_deref().filter(|_| self.backend != Backend::Host)
@@ -353,12 +440,13 @@ backend = "host"
     #[test]
     fn a_profiles_file_parses_with_home_expanded() {
         let home = Path::new("/home/me");
-        let p = Profiles::parse(FILE, home);
+        let p = Profiles::parse(FILE, home).unwrap();
         if !cfg!(target_os = "macos") {
-            assert!(p.unwrap_err().contains("only on macOS"));
+            // It costs that profile and not the file.
+            assert!(p.get("sandbox").unwrap_err().contains("only on macOS"));
+            assert!(p.get("plain").unwrap().is_some());
             return;
         }
-        let p = p.unwrap();
         let s = p.get("sandbox").unwrap().unwrap();
         assert_eq!(s.backend, Backend::Seatbelt);
         assert_eq!(s.state_dir.as_deref(), Some(Path::new("/home/me/.local/state/saarthi/sandbox")));
@@ -388,6 +476,31 @@ backend = "host"
                        [profiles.b]\nbackend = \"seatbelt\"\nstate_dir = \"/s\"\ntoken_file = \"/t\"\n";
             assert!(bad(two).contains("same state_dir"));
         }
+    }
+
+    /// One that this node cannot hold to what it says is refused by its name, and never started with less.
+    #[test]
+    fn a_profile_that_asks_for_what_is_not_there_is_refused_with_what_to_write() {
+        let backend = if cfg!(target_os = "macos") { "seatbelt" } else { "bubblewrap" };
+        let of = |more: &str| {
+            let text = format!("[profiles.x]\nbackend = \"{backend}\"\nstate_dir = \"/s\"\n{more}\n");
+            Profiles::parse(&text, Path::new("/h")).unwrap()
+        };
+        for (more, why) in [
+            ("network = \"allowlist\"\nallow = [\"github.com:443\"]\naudit = true", "not built yet"),
+            ("allow = [\"github.com:443\"]", "belong to network"),
+            ("denied = [\"~/a/../b\"]", "without .."),
+            ("readonly = [\"b\"]", "the whole path"),
+        ] {
+            let refused = of(more).get("x").unwrap_err();
+            assert!(refused.contains(why), "{refused}");
+        }
+        let host = Profiles::parse("[profiles.x]\nbackend = \"host\"\nnetwork = \"none\"\n", Path::new("/h")).unwrap();
+        assert!(host.get("x").unwrap_err().contains("no walls"));
+
+        let nix = |more: &str| of(more).get("x").unwrap().unwrap().nix();
+        assert!(nix("") && nix("network = \"open\"") && nix("network = \"none\"\nnix = true"));
+        assert!(!nix("network = \"none\"") && !nix("nix = false"));
     }
 
     #[test]

@@ -727,7 +727,7 @@ each, with their previews in `Previews.kt`. The drawn shapes are the design's ow
 
 A launch profile (`--profiles`, ADR-0038) is a named way to start a session: `host`, or
 `seatbelt` on macOS, through mxc with a profile of ours. The node registers its profiles, and a client names one in a
-spawn. On Linux a profiles file that names seatbelt is refused whole.
+spawn. One that asks for what the node cannot do is refused by its name, at a resume too, and never started with less.
 
 What holds everywhere: **no account's token is in a session's reach**, only the dummy, for every
 session under a hub account (section 5).
@@ -737,11 +737,13 @@ What seatbelt adds:
 - Files: the working directory, the session's own directory and the profile's `readwrite` paths can be
   written; `/nix/store`, its `readonly` paths and the linked Claude files read; the rest of the
   home directory is closed ([[EXP-20261016-rq1407]]).
-- Network: outbound is open; inbound and loopback TCP are closed. Allowing loopback in seatbelt
+- Network: `network = "open"`, the default, has every host but the machine itself; `"none"` has nothing but the session's own
+  sockets; `"allowlist"` is not built yet and refused. Inbound and loopback TCP are closed in all. Allowing loopback in seatbelt
   allows every inbound connection, so hooks leave as `curl` to a unix socket of the
   session's own ([[EXP-20261107-413q82]]). What comes there is that session's, and one that names another is refused.
-- Sockets: open egress covers unix sockets too, so all are refused but those under what may be written, the
-  resolver's, the Nix daemon's and those that the profile's `env` names ([[EXP-20261225-n6ffnc]]).
+- Sockets: open egress covers unix sockets too, so all are refused but those under what may be written, and with `open` the
+  resolver's, the Nix daemon's and those that the profile's `env` names ([[EXP-20261225-n6ffnc]]). With `none` the daemon needs
+  `nix = true`, as it fetches from any host for whoever asks; the node tells clients of both (`LaunchProfile`).
 - What is saarthi's own is kept from every box whatever its profile grants (`containment/kept.rs`): the node's state
   directory, `~/.config/saarthi`, where the wrappers, the API proxies and the shell holder listen, every profile's state
   directory but one's own, the token files. No directory above these can be renamed from inside.
@@ -753,7 +755,7 @@ What seatbelt adds:
   it is resumed. The node reads every session's transcript there and no registry: a session in a box is its own child.
 
 **Against what.** Seatbelt is a guard rail against accidents and stray writes. It does not keep
-data in, since egress is open. One session of a profile does not see another, but for what they write into the same
+data in while egress is open. One session of a profile does not see another, but for what they write into the same
 project and its memory. A host session, however started, has the user's whole account.
 
 ## 11. Network
@@ -831,7 +833,7 @@ Identity:
 
 Confinement:
 
-- Nothing on Linux; no limits on egress, CPU, memory or time.
+- Nothing on Linux; no list of hosts, and no limits on CPU, memory or time.
 - On macOS a box reads the arguments and the environment of the user's other processes, which the system gives to all of
   them and no profile can keep back.
 - The hook endpoint for sessions on the host takes events for any session id from any local process.

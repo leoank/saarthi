@@ -301,7 +301,11 @@ impl Node {
         );
         spawner.set_prompt_suggestions(opts.prompt_suggestions);
         for p in spawner.profiles().all() {
-            tracing::info!(profile = %p.name, backend = ?p.backend, "launch profile");
+            if let Some(why) = spawner.profiles().refused(&p.name) {
+                tracing::error!(profile = %p.name, "launch profile refused, no session starts under it: {why}");
+                continue;
+            }
+            tracing::info!(profile = %p.name, backend = ?p.backend, network = p.network.name(), "launch profile");
             for what in p.void(spawner.kept()) {
                 tracing::warn!(profile = %p.name, "{what}");
             }
