@@ -408,6 +408,16 @@ What is other than drawn, and why:
 - **Chosen:** *"For button, A looks fine."*
 - **Settled:** a session's agents as built, each by itself in the talk; दल; the Hindi words for now.
 
+## On the phone: several questions at once
+
+- **The owner:** *"I have also noticed that the claude ask prompts in the app is just a single long list. I prefer the way it is
+  displayed in a tui. each question with it own section. On a long set of questions, it is hard to stay oriented in the current long
+  list."* And, of the two answers described to them: *"go with A"*.
+- **A, one at a time**, as Claude Code's own dialog has it, with the names of all over it and a page at the end to look them over. **B**, all in one list, each
+  folded but the open one, was not drawn: the owner decided from the words.
+- **Seen on the way**, and changed: a row of names whose ticks came as one answered grew from one line to two under the finger; at 1.3 letters three lines of names
+  left one answer to be read; a fourth answer under the button's edge could not be known to be there.
+
 ## Rejected, and why
 
 | Idea | Round | Why it went |
@@ -430,6 +440,7 @@ What is other than drawn, and why:
 | The wheel as the new-session button | 6 | The wheel means *works*; beside the tabs a button is taken for a tab |
 | A floating or boxed new-session button | 1 to 5 | Lies over a row; belongs to nothing |
 | A tile in the middle of the border for the act over the tabs | the seventh build | An answer to words we had misread; the line was fine |
+| Several questions in one long list | the ninth build | One does not know where one is |
 | A sheet's act as a line with the prompt's chevron and a cursor | the seventh build | Reads as a field, beside a real one |
 | The prompt in a box with a row of tools | today, 1 to 5 | Looked laid over the design |
 | Hindi words from the chariot (reins, chariots, fruit) | 6 | The owner wrote plain working words instead |
