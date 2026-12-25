@@ -62,6 +62,11 @@ impl TailState {
     pub fn drive(&mut self, now: i64) {
         self.turns.drive(now);
     }
+
+    /// It is at a terminal from here on.
+    pub fn at_a_terminal(&mut self) {
+        self.turns.at_a_terminal();
+    }
 }
 
 /// What a hook, the registry or the stream says that concerns a session's turns.

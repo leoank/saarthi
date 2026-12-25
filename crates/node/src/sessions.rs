@@ -524,6 +524,7 @@ impl Sessions {
         if event.ended {
             entry.end();
         } else {
+            entry.goes_on_at_a_terminal();
             entry.session.ended_ms = None;
             self.ensure_tail(entry);
             marks.extend(event.before.clone().map(|(call, text)| Body::Before { call, text }));
@@ -553,6 +554,10 @@ impl Sessions {
             let claude_dir = record.claude_dir.as_deref().unwrap_or(&self.claude_dir);
             entry.config = claude_dir.to_path_buf();
             let wrapped = self.wrapped.lock().await.contains(&record.pid);
+            // Its own process may still be listed a moment after it ended.
+            if entry.session.pid != record.pid {
+                entry.goes_on_at_a_terminal();
+            }
             let s = &mut entry.session;
             s.pid = record.pid;
             if wrapped {
@@ -667,8 +672,9 @@ impl Sessions {
                 Some(tail) => tail.task.await.unwrap_or(fresh),
                 None => fresh,
             };
-            if let Some(from) = driven_from {
-                state.drive(from);
+            match driven_from {
+                Some(from) => state.drive(from),
+                None => state.at_a_terminal(),
             }
             transcript::tail(id, file, outbox, poll, stop_rx, told, state, seen).await
         });
@@ -677,6 +683,15 @@ impl Sessions {
 }
 
 impl Entry {
+    /// A session that ended is there again, and not by the spawner, which says so first: the person went on
+    /// with it at a terminal, whoever started it before.
+    fn goes_on_at_a_terminal(&mut self) {
+        if self.spawned && self.session.ended_ms.is_some() {
+            self.spawned = false;
+            self.session.launch = Launch::Bare.into();
+        }
+    }
+
     /// The session is over; whether it was not before.
     fn end(&mut self) -> bool {
         if self.session.ended_ms.is_some() {
@@ -768,6 +783,8 @@ pub fn transcript_path(claude_dir: &Path, cwd: &str, session_id: &str) -> PathBu
 #[cfg(test)]
 mod tests {
     use super::*;
+    use saarthi_harness::fact::{Body as Said, Mark, Reason};
+    use saarthi_proto::event::v2::{self, fact::Body as Fact};
     use saarthi_proto::node::v2::node_message::Body;
     use tokio::sync::mpsc;
 
@@ -1003,6 +1020,76 @@ mod tests {
         let s = sessions.snapshot().await.pop().unwrap();
         assert_eq!(s.profile, "box");
         assert_eq!(Path::new(&s.transcript_path), transcript_path(&boxed, "/w", "s2"));
+    }
+
+    /// Started or killed from here, then gone on with at a terminal by the person: a session like any other
+    /// there, whose lines end its turns.
+    #[tokio::test]
+    async fn a_session_gone_on_with_at_a_terminal_is_driven_and_killed_no_more() {
+        use std::io::Write;
+        for registry in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let (outbox, mut rx) = Outbox::new(256);
+            let sessions = Sessions::new(dir.path().to_path_buf(), outbox, Duration::from_millis(10), Vec::new());
+            let harness = sessions.harness().clone();
+            sessions.add_spawned(harness, "s", 41, "/w", dir.path(), "", "", true).await;
+            let killed = Said::Mark(Mark::Soon { reason: Reason::Killed, reply: None });
+            sessions.tell("s", vec![killed], Read::Later).await;
+            sessions.finish("s").await;
+            // Its last word.
+            let over = |f: &v2::Fact| matches!(&f.body, Some(Fact::State(s)) if s.ended_ms.is_some());
+            while !matches!(rx.recv().await.unwrap().body, Some(Body::Event(a)) if a.event.as_ref().unwrap().facts.iter().any(over))
+            {
+            }
+            if registry {
+                let record = Record {
+                    pid: 42,
+                    session_id: "s".into(),
+                    cwd: "/w".into(),
+                    started_at: 7,
+                    status: "busy".into(),
+                    messaging_socket_path: String::new(),
+                    claude_dir: None,
+                    profile: String::new(),
+                };
+                sessions.apply_registry(&[record]).await;
+            }
+            let hook = |name: &str| serde_json::json!({"hook_event_name": name, "session_id": "s", "cwd": "/w", "prompt_id": "p"});
+            sessions.apply_hook(&hook("UserPromptSubmit")).await;
+            assert!(!sessions.is_spawned("s").await);
+            let s = sessions.snapshot().await.remove(0);
+            assert_eq!((s.launch(), s.caps.unwrap().interrupt), (Launch::Bare, false));
+            let file = PathBuf::from(&s.transcript_path);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            let mut file = std::fs::File::create(file).unwrap();
+            let at = |ms: i64| jiff::Timestamp::from_millisecond(now_ms() + ms).unwrap().to_string();
+            for (n, line) in [
+                serde_json::json!({"type": "user", "promptId": "p", "message": {"content": "go"}}),
+                serde_json::json!({"type": "assistant", "message": {"id": "m", "stop_reason": "end_turn",
+                    "content": [{"type": "text", "text": "did it"}]}}),
+                serde_json::json!({"type": "system", "subtype": "turn_duration", "durationMs": 9}),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let mut line = line;
+                (line["uuid"], line["timestamp"]) = (format!("u{n}").into(), at(n as i64).into());
+                writeln!(file, "{line}").unwrap();
+            }
+            let ended = async {
+                loop {
+                    if let Some(Body::Event(a)) = rx.recv().await.unwrap().body {
+                        for f in a.event.unwrap().facts {
+                            if let Some(Fact::Turn(v2::Turn { ended: Some(e), .. })) = f.body {
+                                return (e.reason(), e.reply, e.duration_ms);
+                            }
+                        }
+                    }
+                }
+            };
+            let ended = tokio::time::timeout(Duration::from_secs(5), ended).await.expect("its lines end it");
+            assert_eq!(ended, (v2::Reason::Done, "did it".into(), Some(9)), "by the registry: {registry}");
+        }
     }
 
     #[tokio::test]

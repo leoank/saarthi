@@ -67,6 +67,11 @@ impl Turns {
         (self.driven_from, self.killed) = (Some(now), false);
     }
 
+    /// The person goes on with the session at a terminal, whatever ended it before.
+    pub fn at_a_terminal(&mut self) {
+        (self.driven_from, self.killed) = (None, false);
+    }
+
     /// When to ask again if nothing else comes.
     pub fn due(&self) -> Option<i64> {
         self.soon.as_ref().filter(|s| !s.idle).map(|s| s.until)
