@@ -15,6 +15,12 @@ use crate::{Place, Restore};
 /// What the line that says where a fork goes on is wrapped in, by which it is known again.
 const NOTICE: &str = "saarthi-fork";
 
+/// The result of a call the fork was cut off from, in claude's own words for one it finds last in a transcript.
+/// With a line after it claude leaves such a call out instead, and the model takes it for never made
+/// ([[EXP-20261225-1brvhb]]).
+const CUT: &str = "[Tool call interrupted: the session was forked before this call's result was recorded, so its \
+    outcome is unknown. Check whether it took effect before relying on it or running it again.]";
+
 /// What a fork's notice says, of a user line's text that is one.
 pub(super) fn notice(said: &str) -> Option<&str> {
     said.strip_prefix(&format!("<{NOTICE}>\n"))?.strip_suffix(&format!("\n</{NOTICE}>"))
@@ -192,6 +198,8 @@ fn move_strings(v: &mut Value, moves: &[(String, String)]) -> bool {
 struct Chain {
     /// The session written for; empty to leave each line's.
     session: String,
+    /// The calls whose results have not come, each with the line that made it.
+    open: Vec<(String, String)>,
     seen: HashSet<String>,
     last: Option<String>,
 }
@@ -205,6 +213,13 @@ impl Chain {
         let uuid = v["uuid"].as_str()?.to_string();
         if !self.seen.insert(uuid.clone()) {
             return None;
+        }
+        for b in v["message"]["content"].as_array().into_iter().flatten() {
+            match (b["type"].as_str(), b["id"].as_str(), b["tool_use_id"].as_str()) {
+                (Some("tool_use"), Some(call), _) => self.open.push((call.into(), uuid.clone())),
+                (Some("tool_result"), _, Some(call)) => self.open.retain(|(open, _)| open != call),
+                _ => {}
+            }
         }
         let lost = v["parentUuid"].as_str().is_some_and(|p| !self.seen.contains(p));
         let before = self.last.replace(uuid);
@@ -288,15 +303,29 @@ impl Restore for Restoring {
         self.chain.line(&moved)
     }
 
-    fn notice(&mut self, id: &str, at: &str, text: &str) -> String {
+    fn notice(&mut self, ids: &mut dyn FnMut() -> String, at: &str, text: &str) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut say = |chain: &mut Chain, parent: Option<String>, meta: bool, content: Value| {
+            let id = ids();
+            let mut line = json!({"parentUuid": parent, "isSidechain": false, "type": "user",
+                "message": {"role": "user", "content": content}, "uuid": id, "timestamp": at, "userType": "external",
+                "cwd": self.to.cwd, "sessionId": self.to.session});
+            if meta {
+                line["isMeta"] = true.into();
+            }
+            chain.seen.insert(id.clone());
+            chain.last = Some(id);
+            out.push(line.to_string());
+        };
+        for (call, made) in std::mem::take(&mut self.chain.open) {
+            let result = json!([{"type": "tool_result", "tool_use_id": call, "content": CUT, "is_error": true}]);
+            // Each after its own call, as claude writes the results of several.
+            say(&mut self.chain, Some(made), false, result);
+        }
         // `isMeta` is what claude marks the words with that are for the model and no prompt of the person's.
-        let content = format!("<{NOTICE}>\n{text}\n</{NOTICE}>");
-        let line = json!({"parentUuid": self.chain.last, "isSidechain": false, "type": "user", "isMeta": true,
-            "message": {"role": "user", "content": content}, "uuid": id, "timestamp": at, "userType": "external",
-            "cwd": self.to.cwd, "sessionId": self.to.session});
-        self.chain.seen.insert(id.to_string());
-        self.chain.last = Some(id.to_string());
-        line.to_string()
+        let last = self.chain.last.clone();
+        say(&mut self.chain, last, true, format!("<{NOTICE}>\n{text}\n</{NOTICE}>").into());
+        out
     }
 
     fn last(&self) -> Option<&str> {
@@ -485,7 +514,7 @@ mod tests {
         let mut second = Restoring::new(b.clone());
         second.from(&a);
         assert!(second.line(&line("u1", "", "in /a/app")).unwrap().contains("in /b/app"));
-        let told = second.notice("n1", "2026-12-25T00:00:00Z", "from /a/app to /b/app");
+        let told = second.notice(&mut || "n1".into(), "2026-12-25T00:00:00Z", "from /a/app to /b/app").remove(0);
         let mut third = Restoring::new(place("c", "three", "/c/app", "/c", ""));
         third.from(&a);
         assert!(third.line(&line("u1", "", "in /a/app, not /b/app")).unwrap().contains("in /c/app, not /b/app"));
@@ -494,8 +523,34 @@ mod tests {
         assert_eq!(notice(kept["message"]["content"].as_str().unwrap()), Some("from /a/app to /b/app"));
         assert_eq!((kept["cwd"].as_str(), kept["sessionId"].as_str()), (Some("/c/app"), Some("three")));
         assert!(third.line(&line("u2", "n1", "in /b/app")).unwrap().contains("in /c/app"));
-        let last: Value = serde_json::from_str(&third.notice("n2", "2026-12-25T00:00:01Z", "on")).unwrap();
+        let last = third.notice(&mut || "n2".into(), "2026-12-25T00:00:01Z", "on");
+        let last: Value = serde_json::from_str(&last[0]).unwrap();
         assert_eq!((last["parentUuid"].as_str(), third.last()), (Some("u2"), Some("n2")));
+    }
+
+    /// Two calls at once, one of them answered when it was cut.
+    #[test]
+    fn a_call_the_fork_is_cut_off_from_gets_a_result_that_says_so() {
+        let mut fork = Restoring::new(place("here", "new", "/w", "/h", ""));
+        let block = |id: &str, parent: &str, kind: &str, block: Value| {
+            json!({"type": kind, "uuid": id, "parentUuid": parent, "message": {"content": [block]}}).to_string()
+        };
+        let call = |id: &str| json!({"type": "tool_use", "id": id, "name": "Bash", "input": {}});
+        fork.line(&block("c1", "", "assistant", call("t1"))).unwrap();
+        fork.line(&block("c2", "c1", "assistant", call("t2"))).unwrap();
+        fork.line(&block("r2", "c2", "user", json!({"type": "tool_result", "tool_use_id": "t2"}))).unwrap();
+        let mut n = 0;
+        let mut ids = || {
+            n += 1;
+            format!("n{n}")
+        };
+        let end = fork.notice(&mut ids, "2026-12-25T00:00:00Z", "on");
+        let end: Vec<Value> = end.iter().map(|l| serde_json::from_str(l).unwrap()).collect();
+        assert_eq!(end.len(), 2);
+        let result = &end[0]["message"]["content"][0];
+        assert_eq!((result["tool_use_id"].as_str(), end[0]["parentUuid"].as_str()), (Some("t1"), Some("c1")));
+        assert!(result["content"].as_str().unwrap().contains("outcome is unknown") && end[0]["isMeta"].is_null());
+        assert_eq!((end[1]["parentUuid"].as_str(), fork.last()), (Some("n1"), Some("n2")));
     }
 
     #[test]

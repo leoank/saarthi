@@ -366,6 +366,12 @@ async fn a_fork_is_cut_where_it_was_asked_to_be() {
     let r = f.fork(at(Some("toolu_4"))).await;
     assert_eq!(end(f, &r).await, all[5]);
     assert!(r.note.contains("it ends inside a turn, \"use a TOOL for it\", with"), "{}", r.note);
+    // At the call itself, by its line: it has no result, so the fork is given one that says so.
+    let r = f.fork(at(Some(&all[4]))).await;
+    let cut = lines(&f.file("t-node", &cwd, &r.session_id).await);
+    let result = &cut[cut.len() - 2]["message"]["content"][0];
+    assert!(cut.len() == 7 && cut[4]["uuid"] == all[4].as_str(), "{cut:?}");
+    assert!(result["content"].as_str().unwrap().contains("its outcome is unknown"), "{result}");
     let r = f.fork(at(Some("nothing"))).await;
     assert!(!r.ok && r.error.contains("no such item"), "{r:?}");
 

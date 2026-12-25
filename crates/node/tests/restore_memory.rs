@@ -84,7 +84,7 @@ async fn a_long_conversation_is_written_and_read_in_little_memory() {
     };
     let path = dir.path().join("new.jsonl");
     let until = format!("{:08}-0000-4000-8000-000000000000", n - 1);
-    let notice = Notice { id: "notice".into(), at: "2026-12-25T00:00:00Z".into(), text: "Forked.".into() };
+    let notice = Notice { at: "2026-12-25T00:00:00Z".into(), text: "Forked.".into() };
     let source = Source { file, authors: vec![(0, author)] };
     let job = Job { path: &path, until: &until, behind: None, notice: Some(notice) };
     let (done, wrote, took) = peak!(write(&Claude, to, &source, job).unwrap());

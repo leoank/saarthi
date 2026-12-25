@@ -381,9 +381,10 @@ pub trait Restore: Send {
     fn from(&mut self, from: &Place);
     /// The line to write for a record, or none for one that stays behind.
     fn line(&mut self, raw: &str) -> Option<String>;
-    /// The line that tells the model where a fork goes on, after the last of them: `text`, for a person to
-    /// read too, under the id `id` and written `at` (RFC 3339).
-    fn notice(&mut self, id: &str, at: &str, text: &str) -> String;
+    /// The lines that end a fork, after the last of those copied: what became of the calls it was cut off
+    /// from, and `text`, which tells the model where it goes on, for a person to read too. Written `at` (RFC
+    /// 3339), each under an id of its own from `ids`.
+    fn notice(&mut self, ids: &mut dyn FnMut() -> String, at: &str, text: &str) -> Vec<String>;
     /// The id of the last line given.
     fn last(&self) -> Option<&str>;
     /// A text that goes along with the conversation, such as its memory, as the place has it.

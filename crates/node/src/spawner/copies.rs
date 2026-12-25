@@ -203,11 +203,7 @@ impl Spawner {
         };
         let sandboxed = profile.as_ref().is_some_and(|p| p.claude_dir().is_some());
         let now = Standing { machine: f.machine.clone(), ..self.standing(&dir, sandboxed).await };
-        let notice = Notice {
-            id: uuid::Uuid::new_v4().to_string(),
-            at: jiff::Timestamp::now().to_string(),
-            text: crate::fork::notice(&from, &now),
-        };
+        let notice = Notice { at: jiff::Timestamp::now().to_string(), text: crate::fork::notice(&from, &now) };
         let bring =
             Bring { to: to.clone(), path: &path, own, until: &f.last_line_id, behind: None, notice: Some(notice) };
         self.bring(&harness, id, bring).await?;

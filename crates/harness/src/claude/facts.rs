@@ -633,8 +633,9 @@ mod tests {
     fn a_fork_s_notice_is_an_item_and_no_prompt() {
         let claude = super::super::Claude;
         let records = claude.records().unwrap();
-        let line = records.restore(Default::default()).notice("n1", "2026-12-25T00:00:00Z", "Forked: a to b.");
-        let read = records.read(&line, true).unwrap();
+        let mut fork = records.restore(Default::default());
+        let lines = fork.notice(&mut || "n1".into(), "2026-12-25T00:00:00Z", "Forked: a to b.");
+        let read = records.read(&lines[0], true).unwrap();
         assert!(read.kept);
         let facts = records.facts(&read, &mut ParseState::default());
         let [Fact { body: Body::Item(i), time_ms: Some(_) }] = &facts[..] else { panic!("{facts:?}") };

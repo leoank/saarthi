@@ -38,9 +38,8 @@ pub struct Behind {
     pub last: String,
 }
 
-/// The line that tells a fork's model where it goes on.
+/// What tells a fork's model where it goes on.
 pub struct Notice {
-    pub id: String,
     /// When, in RFC 3339.
     pub at: String,
     pub text: String,
@@ -202,7 +201,9 @@ fn written(
     }
     let held = size;
     if let Some(n) = &job.notice {
-        writeln!(out, "{}", restore.notice(&n.id, &n.at, &n.text))?;
+        for line in restore.notice(&mut || uuid::Uuid::new_v4().to_string(), &n.at, &n.text) {
+            writeln!(out, "{line}")?;
+        }
     }
     out.into_inner().map_err(|e| e.into_error())?.sync_data()?;
     // What the harness would go on from.

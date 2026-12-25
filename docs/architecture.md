@@ -182,6 +182,9 @@ is none of that name.
    directory on its own machine the lines go as they are, but for the session's id.
 5. A line of the node's own ends it, for the model and shown to people: where the conversation
    took place and where it goes on, each with its branch, commit and changes, and nothing else.
+   Before it goes a result for each call the fork is cut off from, that its outcome is unknown:
+   claude writes one only for a call that comes last, and would leave this one out
+   ([[EXP-20261225-1brvhb]]).
    Git is not asked for the changes of a sandboxed session's directory, as it would run what
    the repository's configuration names.
 6. The memory is added to the project's there, overwriting nothing, unless the fork is to leave
