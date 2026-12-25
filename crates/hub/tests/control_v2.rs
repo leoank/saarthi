@@ -1101,3 +1101,48 @@ async fn what_may_have_been_done_is_not_done_again_while_nobody_can_say() {
     }
     m.hub.unwrap().stop();
 }
+
+/// What a caller may not see counts for nothing in a list of the rest, and in no word, label or directory of a filter.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_list_tells_nothing_of_what_is_left_out_of_it() {
+    let m = Machine::start().await;
+    let mut c = m.sessions().await;
+    let mut all = Vec::new();
+    for (prompt, of) in [("begin one", &[][..]), ("the zanzibar merger", &[("private", "acme")]), ("begin two", &[])] {
+        for _ in 0..2 {
+            let start = StartRequest { labels: labels(of), ..m.asked(prompt) };
+            let id = c.start(req(start)).await.unwrap().into_inner().session;
+            until(&mut c, &id, |s| s.last_turn.is_some()).await;
+            all.push(id);
+        }
+    }
+    let text = r#"forbid (principal, action, resource is Saarthi::Session) when { resource.hasTag("private") };"#;
+    let policy = SetPolicyRequest { id: "blind".into(), text: text.into() };
+    AdminClient::new(channel(&m.addr).await).set_policy(req(policy)).await.unwrap();
+    let any = Filter::default;
+    for hidden in [
+        Filter { session: all[2].clone(), ..any() },
+        Filter { labels: labels(&[("private", "acme")]), ..any() },
+        Filter { cwd: m.at("work/app"), labels: labels(&[("private", "acme")]), ..any() },
+        Filter { text: "zanzibar".into(), ..any() },
+    ] {
+        let r = c.list(req(ListRequest { filter: Some(hidden), limit: 1, ..Default::default() })).await.unwrap();
+        assert_eq!(r.into_inner(), ListResponse::default());
+    }
+    for (text, limit, pages) in [("", 1, 4), ("", 3, 2), ("", 4, 1), ("begin", 1, 4), ("begin", 2, 2)] {
+        let (mut page, mut paged, mut n) = (String::new(), Vec::new(), 0);
+        while n == 0 || !page.is_empty() {
+            let filter = Some(Filter { text: text.into(), ..any() });
+            let r = c.list(req(ListRequest { filter, page, limit })).await.unwrap().into_inner();
+            paged.extend(r.found.into_iter().map(|f| f.session.unwrap().id));
+            (page, n) = (r.next, n + 1);
+        }
+        assert_eq!(paged.len(), 4, "{text} by {limit}");
+        assert_eq!(n, pages, "{text} by {limit}");
+        assert!(!paged.contains(&all[2]) && !paged.contains(&all[3]));
+    }
+    let mut v1 = saarthi_proto::control::v1::control_service_client::ControlServiceClient::new(channel(&m.addr).await);
+    let history = saarthi_proto::control::v1::HistoryRequest { limit: 3, ..Default::default() };
+    assert_eq!(v1.history(req(history)).await.unwrap().into_inner().sessions.len(), 3);
+    m.hub.unwrap().stop();
+}

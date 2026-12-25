@@ -275,7 +275,7 @@ async fn an_old_record_is_read_into_a_new_file_whole() {
     let found = |q: &'static str| {
         let db = db.clone();
         async move {
-            db.search(q, 9, T0, &Default::default())
+            db.search(q, 9, T0, |_| true)
                 .await
                 .unwrap()
                 .into_iter()

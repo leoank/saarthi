@@ -84,8 +84,9 @@ may be called so.
 
 **7. One `Filter`** for `Sessions.List`, `Requests.List`, `Watch` and `Stats`: alive or ended, words, node,
 launcher (`me` for the caller), labels, labels it lacks, a directory with all under it, repository, one session. `List` is v1's
-`ListSessions`, `History` and `Search`; its pages go by an opaque `next`, and only an empty one is the end, since
-what a caller may not see leaves a page short. What an answerer cannot judge is refused and not passed over.
+`ListSessions`, `History` and `Search`; its pages go by an opaque `next`, and only an empty one is the end.
+What a caller may not see takes no place in a page and is in no `next`, which would tell of it to whoever asks for its
+words, a label or a directory. What an answerer cannot judge is refused and not passed over.
 
 **8. `Watch` is the whole of now, then what changes**: every node, the live sessions of the filter, their open
 requests, `ready`, and from there each change. Whoever loses it opens it again; what was not named by `ready`

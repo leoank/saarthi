@@ -3129,7 +3129,6 @@ pub struct ListRequest {
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ListResponse {
-    /// A page may be short, or empty, as what the caller may not see is left out of it.
     #[prost(message, repeated, tag = "1")]
     pub found: ::prost::alloc::vec::Vec<Found>,
     /// empty: there are no more

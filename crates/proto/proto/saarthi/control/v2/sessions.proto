@@ -376,7 +376,6 @@ message ListRequest {
 }
 
 message ListResponse {
-  // A page may be short, or empty, as what the caller may not see is left out of it.
   repeated Found found = 1;
   string next = 2;              // empty: there are no more
 }

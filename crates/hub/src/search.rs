@@ -5,7 +5,7 @@
 //! counting five times, and an older session lower. The snippet is cut from the matching event,
 //! which the record still holds.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use anyhow::Result;
 use saarthi_proto::event::v1::Session;
@@ -103,65 +103,90 @@ impl Db {
         Ok(())
     }
 
-    /// The sessions matching `query`, that `filter` keeps, best first.
-    pub async fn search(&self, query: &str, limit: usize, now_ms: i64, filter: &crate::db::Filter) -> Result<Vec<Hit>> {
+    /// The sessions matching `query`, that `keeps` keeps, best first. What it does not keep takes the place of nothing.
+    pub async fn search(
+        &self,
+        query: &str,
+        limit: usize,
+        now_ms: i64,
+        keeps: impl Fn(&Session) -> bool + Send + Sync,
+    ) -> Result<Vec<Hit>> {
         let Some(q) = fts_query(query) else {
             return Ok(Vec::new());
         };
-        // Each session's best line: bm25 is negative, lower is better.
-        let mut best: HashMap<String, (f64, u64, String)> = HashMap::new();
-        let mut sessions: HashMap<String, Session> = HashMap::new();
-        let lines = sqlx::query(
-            "SELECT s.*, e.id & 4294967295 AS seq, e.body, m.rank AS score
-             FROM (SELECT rowid AS at, bm25(search_text) AS rank FROM search_text WHERE search_text MATCH ?1) m
-             JOIN events e ON e.id = m.at JOIN sessions s ON s.n = m.at >> 32
-             WHERE ?2 = '' OR s.node_id = ?2 ORDER BY score LIMIT ?3",
-        )
-        .bind(&q)
-        .bind(&filter.node)
-        .bind(LINES)
-        .fetch_all(&self.pool)
-        .await?;
-        for r in &lines {
-            let (id, rank): (String, f64) = (r.get("id"), r.get("score"));
-            if best.get(&id).is_none_or(|b| rank < b.0) {
-                let text = words_of(&Event::decode(r.get::<&[u8], _>("body"))?).join("\n");
-                best.insert(id.clone(), (rank, r.get::<i64, _>("seq") as u64, snippet(&text, query)));
-                sessions.entry(id).or_insert_with(|| session_from(r));
+        // By their rows; none for one that is not kept.
+        let mut sessions = HashMap::new();
+        // Each session's best line, by the event's row: bm25 is negative, lower is better.
+        let mut best: HashMap<i64, (f64, Option<i64>)> = HashMap::new();
+        let mut most = LINES;
+        loop {
+            let lines: Vec<(i64, f64)> = sqlx::query_as(
+                "SELECT rowid, bm25(search_text) AS score FROM search_text WHERE search_text MATCH ?1
+                 ORDER BY score LIMIT ?2",
+            )
+            .bind(&q)
+            .bind(most)
+            .fetch_all(&self.pool)
+            .await?;
+            self.keep(&mut sessions, lines.iter().map(|(at, _)| at >> 32), &keeps).await?;
+            let kept = lines.iter().filter(|(at, _)| sessions[&(at >> 32)].is_some()).take(LINES as usize);
+            let mut n = 0;
+            for (at, rank) in kept {
+                best.entry(at >> 32).or_insert((*rank, Some(*at)));
+                n += 1;
             }
+            if n == LINES || (lines.len() as i64) < most {
+                break;
+            }
+            most *= 10;
         }
-        let titles = sqlx::query(
-            "SELECT s.*, bm25(search_title) AS rank
-             FROM search_title JOIN sessions s ON s.n = search_title.rowid
-             WHERE search_title MATCH ?1 AND (?2 = '' OR s.node_id = ?2)
-             ORDER BY rank LIMIT ?3",
-        )
-        .bind(&q)
-        .bind(&filter.node)
-        .bind(LINES)
-        .fetch_all(&self.pool)
-        .await?;
-        for r in &titles {
-            let s = session_from(r);
-            let key = s.id.clone();
-            let rank = r.get::<f64, _>("rank") * TITLE_WEIGHT;
-            let e = best.entry(key.clone()).or_insert((rank, 0, String::new()));
-            if rank < e.0 {
-                e.0 = rank;
-            }
-            sessions.insert(key, s);
+        let titles: Vec<(i64, f64)> =
+            sqlx::query_as("SELECT rowid, bm25(search_title) FROM search_title WHERE search_title MATCH ?1")
+                .bind(&q)
+                .fetch_all(&self.pool)
+                .await?;
+        self.keep(&mut sessions, titles.iter().map(|(n, _)| *n), &keeps).await?;
+        for (n, rank) in titles {
+            let e = best.entry(n).or_insert((0.0, None));
+            e.0 = e.0.min(rank * TITLE_WEIGHT);
         }
         let mut ranked = Vec::new();
-        for (key, (rank, seq, snippet)) in best {
-            let Some(session) = sessions.remove(&key) else { continue };
-            if !filter.matches(&session) {
-                continue;
-            }
+        for (n, (rank, at)) in best {
+            let Some(session) = sessions.remove(&n).flatten() else { continue };
             let last = session.ended_ms.unwrap_or(now_ms);
-            ranked.push((rank * freshness(last, now_ms), Hit { session, snippet, seq }));
+            ranked.push((rank * freshness(last, now_ms), session, at));
         }
         ranked.sort_by(|a, b| a.0.total_cmp(&b.0));
-        Ok(ranked.into_iter().take(limit).map(|(_, h)| h).collect())
+        let mut hits = Vec::new();
+        for (_, session, at) in ranked.into_iter().take(limit) {
+            let body: Option<Vec<u8>> =
+                sqlx::query_scalar("SELECT body FROM events WHERE id = ?1").bind(at).fetch_optional(&self.pool).await?;
+            let (snippet, seq) = match (body, at) {
+                (Some(body), Some(at)) => {
+                    (snippet(&words_of(&Event::decode(&*body)?).join("\n"), query), at as u64 & 0xffff_ffff)
+                }
+                _ => Default::default(),
+            };
+            hits.push(Hit { session, snippet, seq });
+        }
+        Ok(hits)
+    }
+
+    /// Adds the sessions of these rows to `known`, none for each that `keeps` does not keep or that is not there.
+    async fn keep(
+        &self,
+        known: &mut HashMap<i64, Option<Session>>,
+        rows: impl Iterator<Item = i64>,
+        keeps: impl Fn(&Session) -> bool,
+    ) -> Result<()> {
+        let new: HashSet<i64> = rows.filter(|n| !known.contains_key(n)).collect();
+        let found = sqlx::query("SELECT * FROM sessions WHERE n IN (SELECT value FROM json_each(?1))")
+            .bind(serde_json::to_string(&new)?)
+            .fetch_all(&self.pool)
+            .await?;
+        known.extend(new.into_iter().map(|n| (n, None)));
+        known.extend(found.iter().map(|r| (r.get("n"), Some(session_from(r)).filter(&keeps))));
+        Ok(())
     }
 }
 
@@ -238,20 +263,22 @@ mod tests {
             put(&db, &node, session, id, line).await;
         }
 
-        let all = crate::db::Filter::default();
-        let hits =
-            db.search("parse", 10, now, &crate::db::Filter { node: node.clone(), ..Default::default() }).await.unwrap();
+        let all = |_: &Session| true;
+        let hits = db.search("parse", 10, now, |s: &Session| s.node_id == node).await.unwrap();
         let ids: Vec<&str> = hits.iter().map(|h| h.session.id.as_str()).collect();
         // The title counts five times; of the same words, the newer session first.
         assert_eq!(ids, ["titled", "new", "old"]);
         assert_eq!(hits[0].seq, 0);
         assert!(hits[1].snippet.contains("parser"), "{}", hits[1].snippet);
-        assert_eq!(db.search("parser tabs", 10, now, &all).await.unwrap().len(), 2);
-        assert!(db.search("nothing like it", 10, now, &all).await.unwrap().is_empty());
+        assert_eq!(db.search("parser tabs", 10, now, all).await.unwrap().len(), 2);
+        assert!(db.search("nothing like it", 10, now, all).await.unwrap().is_empty());
         // Only what the filter keeps: these were all started at their machine.
-        let by = |l: &str| crate::db::Filter { launched_by: l.into(), ..Default::default() };
-        assert_eq!(db.search("parser tabs", 10, now, &by("node:")).await.unwrap().len(), 2);
-        assert!(db.search("parser tabs", 10, now, &by("client:")).await.unwrap().is_empty());
+        let by = |l: &str| {
+            let filter = crate::db::Filter { launched_by: l.into(), ..Default::default() };
+            move |s: &Session| filter.matches(s)
+        };
+        assert_eq!(db.search("parser tabs", 10, now, by("node:")).await.unwrap().len(), 2);
+        assert!(db.search("parser tabs", 10, now, by("client:")).await.unwrap().is_empty());
         // What a fork inherits is found in the session that wrote it, its own in itself.
         let copy = Session { id: "copy".into(), harness: "h".into(), started_ms: 1, ..Default::default() };
         db.store_session(&node, &copy).await.unwrap();
@@ -259,12 +286,12 @@ mod tests {
         put(&db, &node, "copy", "2", line("user", "fix the parser for tabs")).await;
         put(&db, &node, "copy", "7", line("user", "now the spaces too")).await;
         let ids: Vec<String> =
-            db.search("parser tabs", 10, now, &all).await.unwrap().into_iter().map(|h| h.session.id).collect();
+            db.search("parser tabs", 10, now, all).await.unwrap().into_iter().map(|h| h.session.id).collect();
         assert!(!ids.contains(&"copy".to_string()), "{ids:?}");
-        let hit = &db.search("spaces", 10, now, &all).await.unwrap()[0];
+        let hit = &db.search("spaces", 10, now, all).await.unwrap()[0];
         assert_eq!((hit.session.id.as_str(), hit.seq), ("copy", 3));
         // A title that changes is found by its new words.
         titled(&db, &node, "old", "Tab handling").await;
-        assert_eq!(db.search("handling", 10, now, &all).await.unwrap()[0].session.id, "old");
+        assert_eq!(db.search("handling", 10, now, all).await.unwrap()[0].session.id, "old");
     }
 }

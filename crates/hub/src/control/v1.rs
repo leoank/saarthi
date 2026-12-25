@@ -504,11 +504,14 @@ impl ControlService for Hub {
         let r = request.into_inner();
         let limit = if r.limit > 0 { r.limit.min(100) } else { 30 } as usize;
         let filter = Filter { node: r.node_id, ..filter(r.launched_by, r.labels)? };
-        let hits = self.db.search(&r.query, limit, now_ms(), &filter).await.map_err(internal)?;
+        let hits = self
+            .db
+            .search(&r.query, limit, now_ms(), |s| filter.matches(s) && self.sees(&client, s))
+            .await
+            .map_err(internal)?;
         Ok(Response::new(SearchResponse {
             hits: hits
                 .into_iter()
-                .filter(|h| self.sees(&client, &h.session))
                 .map(|h| SearchHit { session: Some(h.session), snippet: h.snippet, seq: h.seq })
                 .collect(),
         }))
@@ -517,17 +520,24 @@ impl ControlService for Hub {
     async fn history(&self, request: Request<HistoryRequest>) -> Result<Response<HistoryResponse>, Status> {
         let client = self.client(&request)?;
         let r = request.into_inner();
-        let before = if r.before_ms > 0 { r.before_ms } else { i64::MAX };
-        let limit = if r.limit > 0 { r.limit.min(200) } else { 50 };
+        let mut before = if r.before_ms > 0 { r.before_ms } else { i64::MAX };
+        let limit = if r.limit > 0 { r.limit.min(200) } else { 50 } as usize;
         let db = &self.db;
         let mut sessions = Vec::new();
         let filter = Filter { node: r.node_id, ..filter(r.launched_by, r.labels)? };
-        let found = db.history(before, limit.into(), &filter).await.map_err(internal)?;
-        for (session, first_prompt, spent) in found {
-            if !self.sees(&client, &session) {
-                continue;
+        // What the caller may not see takes no place in the page.
+        while sessions.len() < limit {
+            let found = db.history(before, limit as i64, &filter).await.map_err(internal)?;
+            let over = found.len() < limit;
+            before = found.last().map_or(before, |(s, ..)| s.started_ms);
+            for (session, first_prompt, spent) in found {
+                if sessions.len() < limit && self.sees(&client, &session) {
+                    sessions.push(SessionHistory { session: Some(session), first_prompt, spent });
+                }
             }
-            sessions.push(SessionHistory { session: Some(session), first_prompt, spent });
+            if over {
+                break;
+            }
         }
         Ok(Response::new(HistoryResponse { sessions }))
     }

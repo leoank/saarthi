@@ -633,19 +633,19 @@ impl Db {
         Ok(rows.iter().map(|r| (session_from(r), r.get("first_prompt"), spent(r.get("usage")))).collect())
     }
 
-    /// A page of the sessions that `filter` keeps, newest first and from the one after `after` on: those that
+    /// A page of the sessions that `filter` keeps, newest first and from the one after `after` on, a start and an id: those that
     /// live, and of those that ended the ones that said anything.
-    pub async fn page(&self, filter: &Filter, after: Option<(i64, i64)>, limit: u32) -> Result<Vec<Known>> {
-        let (started_ms, n) = after.unwrap_or((i64::MAX, i64::MAX));
+    pub async fn page(&self, filter: &Filter, after: Option<(i64, &str)>, limit: u32) -> Result<Vec<Known>> {
+        let (started_ms, id) = after.unwrap_or((i64::MAX, ""));
         let rows = sqlx::query(concat!(
             "SELECT * FROM sessions s WHERE ",
             filter_sql!(),
-            " AND harness <> '' AND (ended_ms IS NULL OR lines > 0) AND (started_ms, n) < (?2, ?3)
-              ORDER BY started_ms DESC, n DESC LIMIT ?4"
+            " AND harness <> '' AND (ended_ms IS NULL OR lines > 0) AND (started_ms, id) < (?2, ?3)
+              ORDER BY started_ms DESC, id DESC LIMIT ?4"
         ))
         .bind(filter.json())
         .bind(started_ms)
-        .bind(n)
+        .bind(id)
         .bind(limit)
         .fetch_all(&self.pool)
         .await?;
@@ -880,8 +880,6 @@ pub struct Known {
     pub last_turn: Option<LastTurn>,
     pub held: Held,
     pub spent: Vec<Spent>,
-    /// By which a page goes on: when it started, and which row it is.
-    pub at: (i64, i64),
 }
 
 /// A request that a node holds or held.
@@ -906,7 +904,6 @@ fn known_from(r: &SqliteRow) -> Known {
             lent: serde_json::from_str(r.get("lent")).unwrap_or_default(),
         },
         spent: spent(r.get("usage")),
-        at: (r.get("started_ms"), r.get("n")),
     }
 }
 

@@ -447,48 +447,50 @@ impl sessions_server::Sessions for Hub {
         let text = std::mem::take(&mut filter.text);
         let filter: Kept = self.filter_of(&client, Some(filter)).await?;
         let bad = || Status::invalid_argument("not a page of this list");
-        let page: Vec<i64> = r
-            .page
-            .split('.')
-            .filter(|p| !p.is_empty())
-            .map(|p| p.parse().map_err(|_| bad()))
-            .collect::<Result<_, _>>()?;
         let asking = self.asking().await?;
+        // One more than the page has, which says whether there are more. What the caller may not see is as if it were
+        // not there: counted, it would tell of itself.
+        let most = limit as usize + 1;
         let mut found = Vec::new();
-        let next;
+        let mut next = None;
         if text.trim().is_empty() {
-            let after = match page[..] {
-                [] => None,
-                [started_ms, n] => Some((started_ms, n)),
-                _ => return Err(bad()),
+            let mut after = match r.page.split_once('.') {
+                None if r.page.is_empty() => None,
+                None => return Err(bad()),
+                Some((started_ms, id)) => Some((started_ms.parse().map_err(|_| bad())?, id.to_string())),
             };
-            let page = self.db.page(&filter, after, limit).await.map_err(internal)?;
-            next = page.last().filter(|_| page.len() == limit as usize).map(|k| format!("{}.{}", k.at.0, k.at.1));
-            found.extend(page.into_iter().map(|k| (k, String::new(), 0)));
+            let of = |k: &Known| (k.session.started_ms, k.session.id.clone());
+            while found.len() < most {
+                let at_once = most.max(50) as u32;
+                let after_ = after.as_ref().map(|(ms, id)| (*ms, id.as_str()));
+                let page = self.db.page(&filter, after_, at_once).await.map_err(internal)?;
+                let over = page.len() < at_once as usize;
+                after = page.last().map(of);
+                let seen = page.into_iter().filter(|k| self.sees(&client, &k.session));
+                found.extend(seen.map(|k| (k, String::new(), 0)));
+                if over {
+                    break;
+                }
+            }
+            if found.len() >= most {
+                found.truncate(limit as usize);
+                next = found.last().map(|(k, ..)| of(k)).map(|(ms, id)| format!("{ms}.{id}"));
+            }
         } else {
             // The best of all are found anew for each page, so a page may shift with what is said meanwhile.
-            let from = match page[..] {
-                [] => 0,
-                [from] => usize::try_from(from).map_err(|_| bad())?,
-                _ => return Err(bad()),
-            };
-            let to = from + limit as usize;
-            let mut hits = self.db.search(&text, to + 1, now_ms(), &filter).await.map_err(internal)?;
-            next = (hits.len() > to).then(|| to.to_string());
-            hits.truncate(to);
-            let hits = hits.split_off(from.min(hits.len()));
+            let from: usize = if r.page.is_empty() { 0 } else { r.page.parse().map_err(|_| bad())? };
+            let keeps = |s: &saarthi_proto::event::v1::Session| filter.matches(s) && self.sees(&client, s);
+            let hits = self.db.search(&text, from.saturating_add(most), now_ms(), keeps).await.map_err(internal)?;
+            let mut hits = hits.into_iter().skip(from).collect::<Vec<_>>();
+            if hits.len() == most {
+                hits.pop();
+                next = Some((from + limit as usize).to_string());
+            }
             let ids: Vec<String> = hits.iter().map(|h| h.session.id.clone()).collect();
-            let mut known: HashMap<String, Known> = self
-                .db
-                .sessions_of(&ids)
-                .await
-                .map_err(internal)?
-                .into_iter()
-                .map(|k| (k.session.id.clone(), k))
-                .collect();
+            let known = self.db.sessions_of(&ids).await.map_err(internal)?;
+            let mut known: HashMap<String, Known> = known.into_iter().map(|k| (k.session.id.clone(), k)).collect();
             found.extend(hits.into_iter().filter_map(|h| Some((known.remove(&h.session.id)?, h.snippet, h.seq))));
         }
-        found.retain(|(k, ..)| self.sees(&client, &k.session));
         let mut all = Vec::with_capacity(found.len());
         for (mut k, snippet, seq) in found {
             let at = match seq {

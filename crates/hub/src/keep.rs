@@ -511,7 +511,7 @@ mod tests {
                     assert_eq!(hub.page_start(id, "", 0, was.len() as u32).await.unwrap(), was[1].0);
                 }
                 // What was found in the parent is found in who holds its lines now.
-                let found = hub.search("word2", 9, 1, &Default::default()).await.unwrap();
+                let found = hub.search("word2", 9, 1, |_| true).await.unwrap();
                 assert_eq!(found.len(), usize::from(!kept.is_empty()).max(usize::from(thin)), "{goes:?} {thin}");
             }
         }
