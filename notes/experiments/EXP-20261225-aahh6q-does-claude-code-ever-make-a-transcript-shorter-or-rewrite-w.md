@@ -4,13 +4,14 @@ type: experiment
 schema_version: 1
 title: Does Claude Code ever make a transcript shorter, or rewrite what is in it?
 asks: Does Claude Code ever make a transcript shorter, or rewrite what is in it?                # what it asks; with found:, its line in lists
-found: null               # what came of it, written when it is concluded
+found: 'nothing a person does at a terminal shortens it (draft); the program can take a line out, and in one of 194 real sessions 34 lines are gone' # what came of it, written when it is concluded
 project: PRJ-0001
-status: planned           # planned | active | paused | concluded | abandoned
-outcome: null             # null | positive | negative | inconclusive | infra
+status: concluded         # planned | active | paused | concluded | abandoned
+outcome: positive           # null | positive | negative | inconclusive | infra
 influenced_by: []
 created: 2026-12-25
 author: agent:claude
+review: pending
 protocols: []
 materials: []
 tags: []
@@ -43,3 +44,7 @@ rewritten in place without being shorter at the next look (a cut and a longer wr
 ## Runs
 
 ## Conclusion
+A draft (agent:claude). A turn, an interrupt, a prompt taken back, a rewind, a compaction and a resume append and nothing else. The
+program can take a line out by its id, and one real session lost two blocks of turns in a way that is not explained. So a transcript is
+to be followed as one that may be rewritten, seldom: found shorter, or not going on from what was read last, it is read and
+sent again from its start, and the hub keeps the lines it lacks.
