@@ -191,7 +191,26 @@ line of a new session.
 - **Learned:** the edge was weak because a strip, *the latest*, stood between the talk and the line. We had
   made the line louder; the owner saw what stood in front of it.
 - **Asked for:** the chosen tab needs more than its leaf.
-- **Not decided:** history, notebooks, statistics, settings, a shell.
+
+## On the phone: the screens no round had drawn
+
+[A page](../../design/tools/rest.py) with history, notebooks, statistics, settings and a shell, folded and
+unfolded.
+
+- **The owner:** *"In the permission mode screen, the red leaf should be pointed in the opposite direction.
+  History should be by project. If a session doesn't have a project tag, then both the app and tui should ask
+  the user to add or select an existing tag. I'll later run a model to tag my sessions automatically, or
+  suggest ways to do this. We should have project tags for all our sessions. For shells, between the borders
+  version looks better. Go with your suggestion for the unfloded case. I am not sure about the single page
+  settings, we eventually might have a lot of settings. I like the current separation and organization. Also
+  in most screens you showed me, there is a lot of wasted space in the left. Everything else you asked me to
+  look for is working and looks great."*
+- **Chosen:** history by project; a shell between the borders; unfolded, a list at the left and what was
+  chosen from it at the right; notebooks, statistics and the four new words as drawn.
+- **Turned down:** settings as one page, and as a list that leads. The four sections stay.
+- **Said again:** the left. These screens were drawn before the margin was chosen; it holds for all.
+- **New:** every session belongs to a project. One without is asked for it, and never held up by it.
+- **To mend:** a leaf that marks the chosen line points **at** it. At a line's right end it pointed away.
 
 ## Rejected, and why
 
@@ -218,6 +237,9 @@ line of a new session.
 | Hindi words from the chariot (reins, chariots, fruit) | 6 | The owner wrote plain working words instead |
 | शंख, conch, for *shells*; तप for *effort*; निषेध for *refusals* | 6 | A joke; a religious note; a word from a signboard |
 | A conversation's pane on a surface of its own under a lit edge | second look | The edge had been killed by the strip in front of it; without the strip the quiet line is enough |
+| History by day | the undrawn screens | Work is remembered by project |
+| Settings on one page, or as a list that leads | the undrawn screens | There will be more of them, and today's four sections are good |
+| A shell on the whole screen, without the borders | the undrawn screens | Four rows more were not worth the page's look |
 | A seal's strokes that looked like letters or numerals, a leaf like a heart or a map pin, a stroke like a trident, a wash like blood | 2 to 4 | Taken out by us before the owner saw them: they said something nobody meant |
 
 Never to be used, whatever the round: anything near a swastika (some Indus seals carry one),
