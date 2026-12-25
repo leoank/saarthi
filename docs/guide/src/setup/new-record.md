@@ -52,7 +52,21 @@ written by the old names goes on working:
 | `saarthi run --claude-token`, and on `ctl`'s `spawn`, `resume` and `fork` | `--account` | works |
 | `ctl tokens`, `token-expiry`, `token-model`, `default-token` | `accounts`, `account-expiry`, `account-model`, `default-account` | works |
 | in policies: `ClaudeAccount`; `SetClaudeTokenExpiry`, `SetClaudeTokenModel`, `SetDefaultClaudeToken`; `GetClaudeToken`, `UseClaudeApi` | `Account`; `SetAccountExpiry`, `SetAccountModel`, `SetDefaultAccount`; `GetAccount`, `UseAccount` | works, in the policies file and in those stored; the move writes the stored ones by today's names |
-| an account called `local` | | refused, and the log says so: a machine's own login will be called that. Rename it in the file before the move |
+| an account called `local` | | refused: a machine's own login is called that. One line of it in the accounts file leaves out **all** of the file's accounts, and the log says so. One that the old record knows stops the move. Rename it before, as below |
+
+To rename an account called `local`, to `mine` here, give it that name in the accounts file, and in the old record with
+`sqlite3 hub.db`, once the old hub is stopped and its file is kept beside:
+
+```sql
+UPDATE claude_tokens SET name = 'mine' WHERE name = 'local';
+UPDATE sessions SET claude_token = 'mine' WHERE claude_token = 'local';
+UPDATE session_accounts SET claude_token = 'mine' WHERE claude_token = 'local';
+UPDATE answer_accounts SET claude_token = 'mine' WHERE claude_token = 'local';
+UPDATE nodes SET default_claude_token = 'mine' WHERE default_claude_token = 'local';
+DELETE FROM claude_secrets WHERE name = 'local';
+```
+
+One that was added on the admin page has to be added there again, under its new name: its token was sealed under the old.
 
 `saarthi.control.v1`, which the app and your own programs speak, keeps its names. A push for an account carries it as
 `account`, and as `claude_token` as before.

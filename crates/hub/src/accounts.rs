@@ -102,19 +102,25 @@ impl Accounts {
 
     /// At start: of the file's, the ones revoked from the admin page go, while the file has the same token under
     /// the name; those added on the page are opened with the key and put beside them, a name in both being the
-    /// file's; and the table is brought up to the tokens there are. Without the key the page's are left out, and
+    /// file's, whatever became of the page's; and the table is brought up to the tokens there are. Without the key the page's are left out, and
     /// said so.
     pub async fn load(&self, db: &Db, key: Option<&SecretsKey>, authz: &Authz) -> Result<()> {
-        let rows = sqlx::query("SELECT name, person, fingerprint, nonce, sealed, revoked_ms FROM accounts")
+        let rows = sqlx::query("SELECT name, person, fingerprint, nonce, sealed, added_ms, revoked_ms FROM accounts")
             .fetch_all(&db.pool)
             .await?;
         for r in &rows {
             let (name, print): (String, String) = (r.get("name"), r.get("fingerprint"));
             let revoked = r.get::<Option<i64>, _>("revoked_ms").is_some();
             if let Some(token) = self.get(&name) {
-                if revoked && fingerprint(&token) == print {
+                if r.get::<Option<i64>, _>("added_ms").is_some() {
+                    db.is_the_files(&name).await?;
+                } else if revoked && fingerprint(&token) == print {
                     self.remove(&name);
                 }
+                continue;
+            }
+            if let Err(why) = valid_name(&name) {
+                tracing::error!(%name, "an account added on the admin page is left out: {why}");
                 continue;
             }
             let (Some(nonce), Some(sealed)) =
@@ -243,6 +249,18 @@ impl Db {
             .await?;
         }
         tx.commit().await?;
+        Ok(())
+    }
+
+    /// The file has an account by the name of one that was added on the admin page: it is nobody's of there any more.
+    async fn is_the_files(&self, name: &str) -> Result<()> {
+        sqlx::query(
+            "UPDATE accounts SET person = '', nonce = NULL, sealed = NULL, added_ms = NULL, added_by = NULL,
+               revoked_ms = NULL, revoked_by = NULL WHERE name = ?1",
+        )
+        .bind(name)
+        .execute(&self.pool)
+        .await?;
         Ok(())
     }
 
@@ -479,5 +497,62 @@ mod tests {
         assert_eq!(start("work sk-a\nhome sk-h").await, ["home"]);
         assert_eq!(start("work sk-new\nhome sk-h").await, ["home", "work"]);
         assert_eq!(start("work sk-new").await, ["work"]);
+    }
+    async fn with_a_page(db: &Db, name: &str, person: &str, token: &str) -> SecretsKey {
+        let key = SecretsKey::parse(&"ab".repeat(32)).unwrap();
+        let (nonce, sealed) = key.seal(name, token);
+        sqlx::query(
+            "INSERT INTO accounts (name, person, fingerprint, first_seen_ms, nonce, sealed, added_ms, added_by)
+             VALUES (?1, ?2, ?3, 1, ?4, ?5, 1, 'me')",
+        )
+        .bind(name)
+        .bind(person)
+        .bind(fingerprint(token))
+        .bind(nonce)
+        .bind(sealed)
+        .execute(&db.pool)
+        .await
+        .unwrap();
+        key
+    }
+
+    /// `local` is a machine's own login, wherever an account called so comes from.
+    #[tokio::test]
+    async fn an_account_of_the_record_called_local_is_left_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(&dir.path().join("hub.db")).await.unwrap();
+        let authz = Authz::new(crate::authz::DEFAULT_POLICIES, [], []).unwrap();
+        let key = with_a_page(&db, "local", "ana", "sk-ana").await;
+        with_a_page(&db, "team", "ana", "sk-team").await;
+        let accounts = Accounts::parse("").unwrap();
+        accounts.load(&db, Some(&key), &authz).await.unwrap();
+        assert_eq!(accounts.names(), ["team"]);
+    }
+
+    /// An account that was Ana's on the admin page, revoked there, whose name and even token the file has later, is the
+    /// file's: it is served, and nothing of Ana's is on it by which it would go when she does.
+    #[tokio::test]
+    async fn the_files_account_owes_nothing_to_one_of_the_page_by_its_name() {
+        for token in ["sk-ana", "sk-new"] {
+            let dir = tempfile::tempdir().unwrap();
+            let db = Db::open(&dir.path().join("hub.db")).await.unwrap();
+            let authz = Authz::new(crate::authz::DEFAULT_POLICIES, [], []).unwrap();
+            let key = with_a_page(&db, "team", "ana", "sk-ana").await;
+            sqlx::query("UPDATE accounts SET revoked_ms = 5, revoked_by = 'me', nonce = NULL, sealed = NULL")
+                .execute(&db.pool)
+                .await
+                .unwrap();
+            for _ in 0..2 {
+                let accounts = Accounts::parse(&format!("team {token}")).unwrap();
+                accounts.load(&db, Some(&key), &authz).await.unwrap();
+                assert_eq!(accounts.names(), ["team"], "{token}");
+            }
+            let left: (String, Option<i64>, Option<String>, Option<i64>) =
+                sqlx::query_as("SELECT person, added_ms, added_by, revoked_ms FROM accounts")
+                    .fetch_one(&db.pool)
+                    .await
+                    .unwrap();
+            assert_eq!(left, (String::new(), None, None, None), "{token}");
+        }
     }
 }

@@ -363,6 +363,7 @@ async fn the_accounts_come_along() {
     let hex = |b: &[u8]| b.iter().map(|b| format!("{b:02x}")).collect::<String>();
     let (work, stopped, renewed, team) =
         (print("tok-work"), print("tok-stopped"), print("tok-renewed"), print("tok-team"));
+    let back = print("tok-back");
     v1.sql(&format!(
         "INSERT INTO claude_tokens (name, fingerprint, first_seen_ms, expires_ms, reminded_ms, usage_ms, five_hour_pct, seven_day_pct, seven_day_resets_s, default_model)
            VALUES ('work', '{work}', 5, 99, 7, 8, 12.5, 40.0, 123, 'opus'), ('stopped', '{stopped}', 5, NULL, NULL, NULL, NULL, NULL, NULL, ''),
@@ -370,7 +371,8 @@ async fn the_accounts_come_along() {
          INSERT INTO claude_secrets (name, person, bootstrap, fingerprint, nonce, sealed, created_ms, created_by, revoked_ms, revoked_by)
            VALUES ('team', 'ana', 0, '{team}', x'{}', x'{}', 7, 'me', NULL, NULL),
                   ('stopped', 'owner', 1, '{stopped}', x'', x'', 8, 'the token file', 8, 'me'),
-                  ('renewed', 'owner', 1, 'an older one', x'', x'', 3, 'the token file', 3, 'me');
+                  ('renewed', 'owner', 1, 'an older one', x'', x'', 3, 'the token file', 3, 'me'),
+                  ('back', 'ana', 0, '{back}', x'', x'', 3, 'me', 4, 'me');
          INSERT INTO policies VALUES ('mine', '{mine}', 1, 'me');
          UPDATE nodes SET default_claude_token = 'work'; UPDATE sessions SET claude_token = 'team' WHERE id = 'one';",
         hex(&nonce),
@@ -379,13 +381,14 @@ async fn the_accounts_come_along() {
     .await;
     let (old, new) = (v1.path.clone(), dir.path().join("new.db"));
     v1.c.close().await.unwrap();
-    assert_eq!(migrate::run(&old, &new).await.unwrap().get("accounts"), 4);
+    assert_eq!(migrate::run(&old, &new).await.unwrap().get("accounts"), 5);
 
     let db = Db::open(&new).await.unwrap();
     let authz = saarthi_hub::authz::Authz::new(saarthi_hub::authz::DEFAULT_POLICIES, [], []).unwrap();
-    let accounts = Accounts::parse("work tok-work\nstopped tok-stopped\nrenewed tok-renewed\n").unwrap();
+    let accounts = Accounts::parse("work tok-work\nstopped tok-stopped\nrenewed tok-renewed\nback tok-back\n").unwrap();
     accounts.load(&db, Some(&key), &authz).await.unwrap();
-    assert_eq!(accounts.names(), ["renewed", "team", "work"], "and not the one that was stopped");
+    // Not the one that was stopped, but the one the file has back after it was revoked on the page.
+    assert_eq!(accounts.names(), ["back", "renewed", "team", "work"]);
     assert!(accounts.get("team").is_some_and(|t| t == "tok-team"), "it opens under the key");
     let kept = db.accounts(&["work".into(), "team".into()]).await.unwrap();
     let windows = Windows {
@@ -407,6 +410,26 @@ async fn the_accounts_come_along() {
     assert_eq!(db.default_account("n1").await.unwrap().as_deref(), Some("work"));
     let sessions = db.history(i64::MAX, 9, &Default::default()).await.unwrap();
     assert_eq!(sessions.iter().find(|(s, ..)| s.harness_session == "one").unwrap().0.account, "team");
+}
+
+/// An account called as a machine's own login would be taken for that: the move stops, and names it.
+#[tokio::test]
+async fn an_account_called_local_stops_the_move() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut v1 = record(dir.path()).await;
+    v1.sql("INSERT INTO claude_tokens (name, fingerprint, first_seen_ms) VALUES ('local', 'aa', 5)").await;
+    let (old, new) = (v1.path.clone(), dir.path().join("new.db"));
+    v1.c.close().await.unwrap();
+    let why = format!("{:#}", migrate::run(&old, &new).await.unwrap_err());
+    assert!(why.contains("called local"), "{why}");
+    assert!(!new.exists());
+    // Renamed as the guide says, it comes along.
+    let guide = include_str!("../../../docs/guide/src/setup/new-record.md");
+    let rename = guide.split("```sql\n").nth(1).unwrap().split("```").next().unwrap();
+    let mut c = sqlx::SqliteConnection::connect(&format!("sqlite://{}", old.display())).await.unwrap();
+    sqlx::raw_sql(rename).execute(&mut c).await.unwrap();
+    c.close().await.unwrap();
+    assert_eq!(migrate::run(&old, &new).await.unwrap().get("accounts"), 1);
 }
 
 /// What retention dropped before the move is not taken again after it, whoever sends it; a session that lost

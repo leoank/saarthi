@@ -104,6 +104,19 @@ pub async fn run(from: &Path, to: &Path) -> Result<Report> {
     if !v1 {
         bail!("{} is not a database of a hub from 0.28.8 to 0.29", from.display());
     }
+    // What ran under it would be taken for a session of the machine's own login.
+    let local: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM claude_tokens WHERE name = ?1) OR EXISTS (SELECT 1 FROM claude_secrets WHERE name = ?1)",
+    )
+    .bind(crate::accounts::LOCAL)
+    .fetch_one(&old)
+    .await?;
+    if local {
+        bail!(
+            "an account there is called local, which is what a machine's own login is called now: give it another name \
+             first, as the guide's page on the new record says (Names that changed)"
+        );
+    }
     let mut watch = old.acquire().await?;
     let version = "PRAGMA data_version";
     let before: i64 = sqlx::query_scalar(version).fetch_one(&mut *watch).await?;
