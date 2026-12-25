@@ -1,0 +1,467 @@
+// Sessions. One is named by its id alone; nothing here takes a node beside it. Every call answers
+// within 20 seconds, but for `Wait` and `Ask`, which say how long they wait, and the streams.
+syntax = "proto3";
+
+package saarthi.control.v2;
+
+import "saarthi/control/v2/filter.proto";
+import "saarthi/control/v2/requests.proto";
+import "saarthi/event/v2/event.proto";
+
+service Sessions {
+  // Starts a session: new, or from another one at a point, which is a fork (ADR-0099).
+  rpc Start(StartRequest) returns (Started);
+  // Goes on with one that has ended, under its own id, or as a fork where that cannot be.
+  rpc Resume(ResumeRequest) returns (Started);
+  // Whoever watches has been told that it is BUSY by the time this answers for a prompt that went out,
+  // or a start for one it began with: no client has to guess it.
+  rpc Send(SendRequest) returns (SendResponse);
+  rpc Unqueue(UnqueueRequest) returns (UnqueueResponse);
+  rpc Interrupt(InterruptRequest) returns (InterruptResponse);
+  rpc Kill(KillRequest) returns (KillResponse);
+  rpc SetModel(SetModelRequest) returns (SetModelResponse);
+  rpc SetMode(SetModeRequest) returns (SetModeResponse);
+  rpc SetAccount(SetAccountRequest) returns (SetAccountResponse);
+  rpc TaskOutput(TaskOutputRequest) returns (TaskOutputResponse);
+  rpc StopTask(StopTaskRequest) returns (StopTaskResponse);
+
+  rpc Get(GetRequest) returns (GetResponse);
+  // Newest first, or with words to find, best first.
+  rpc List(ListRequest) returns (ListResponse);
+  // What a session did, and does.
+  rpc Events(EventsRequest) returns (stream saarthi.event.v2.Event);
+  // The end of a turn, without following the events.
+  rpc Wait(WaitRequest) returns (WaitResponse);
+
+  // From here on the hub's alone: a node that answers for itself refuses them.
+  rpc SetLabels(SetLabelsRequest) returns (SetLabelsResponse);
+  // Deletes one that has ended from the record, for good (ADR-0065).
+  rpc Delete(DeleteRequest) returns (DeleteResponse);
+  // The prompt typed and not sent, the same on every client (ADR-0089). The last write wins.
+  rpc GetDraft(GetDraftRequest) returns (Draft);
+  rpc SetDraft(SetDraftRequest) returns (Draft);
+  // An app puts a question to people on a session it launched. The agent does not hear of it.
+  rpc Ask(AskRequest) returns (AskResponse);
+}
+
+enum State {
+  STATE_UNSPECIFIED = 0;
+  STATE_IDLE = 1;
+  STATE_BUSY = 2;
+  STATE_WAITING = 3;            // for a person: a request is open, or a dialog at its terminal
+  STATE_ENDED = 4;              // said as soon as it is known; its last events may be on their way
+}
+
+// How it came to be. What can be done with it is in `can` and `caps`, never read out of this.
+enum Origin {
+  ORIGIN_UNSPECIFIED = 0;
+  ORIGIN_BARE = 1;              // by hand, at a terminal
+  ORIGIN_WRAPPED = 2;           // at a terminal, under `saarthi run`
+  ORIGIN_SPAWNED = 3;           // by a node
+}
+
+// What a caller may do.
+enum Act {
+  ACT_UNSPECIFIED = 0;
+  ACT_READ = 1;                 // Events, Wait, Get, TaskOutput
+  ACT_SEND = 2;                 // Send, Unqueue, SetDraft
+  ACT_INTERRUPT = 3;
+  ACT_KILL = 4;
+  ACT_RESUME = 5;
+  ACT_FORK = 6;                 // the session's part of it; the target's is `Node.can`
+  ACT_SET_MODEL = 7;
+  ACT_SET_MODE = 8;
+  ACT_SET_ACCOUNT = 9;
+  ACT_STOP_TASK = 10;
+  ACT_SET_LABELS = 11;
+  ACT_DELETE = 12;
+  ACT_ASK = 13;
+}
+
+message Session {
+  string id = 1;                // `s_…`, for good
+  string node = 2;              // the machine's id
+  string harness = 3;           // `claude-code`
+  string harness_session = 4;   // its own id there, as `claude --resume` takes it
+  string cwd = 5;
+  string branch = 6;
+  string remote = 7;            // the git remote the directory is a checkout of
+  Origin origin = 8;
+  State state = 9;
+  int64 started_ms = 10;
+  int64 ended_ms = 11;          // 0 while it lives
+
+  string title = 12;            // the best there is
+  string first_prompt = 13;     // their openings, for a list
+  string last_reply = 14;
+  LastTurn last_turn = 15;      // absent before the first has ended
+
+  string account = 16;          // `local` for the machine's own login or token
+  string model = 17;
+  string effort = 18;
+  string mode = 19;             // the permission mode
+  string profile = 20;          // `host`, or a launch profile of the node's
+  Bounds bounds = 21;           // what it was started with
+
+  string launched_by = 22;      // `client:phone`, `node:ghost001`, `session:s_…`; the hub's word
+  string parent = 23;           // the session it was forked or resumed from
+  map<string, Label> labels = 24;
+
+  repeated Task tasks = 25;     // in the background: running, and the latest that ended
+  string suggestion = 26;       // the next prompt, as the harness suggests it
+
+  saarthi.event.v2.Caps caps = 27; // what its harness can do, with the modes and efforts to offer
+  // What this caller would not be refused now: the policies allow it, the harness can, and the
+  // session is in a state for it. A client offers what is here.
+  repeated Act can = 28;
+}
+
+message LastTurn {
+  saarthi.event.v2.Reason reason = 1;
+  string error = 2;             // what the API said, for ERROR
+  int64 ended_ms = 3;
+}
+
+message Label {
+  string value = 1;
+  Setter set = 2;
+  string by = 3;                // `client:phone`, or the rule's id
+}
+
+enum Setter {
+  SETTER_UNSPECIFIED = 0;
+  SETTER_RULE = 1;              // goes and changes with its rule
+  SETTER_PERSON = 2;
+  SETTER_APP = 3;
+}
+
+message Task {
+  string id = 1;
+  string kind = 2;              // `shell`, or as the harness calls it
+  TaskState state = 3;
+  string description = 4;
+  string command = 5;
+  int64 started_ms = 6;
+  int64 ended_ms = 7;           // 0 while it runs, or when nobody said
+}
+
+enum TaskState {
+  TASK_STATE_UNSPECIFIED = 0;   // it is over, and nobody said how
+  TASK_STATE_RUNNING = 1;
+  TASK_STATE_COMPLETED = 2;
+  TASK_STATE_FAILED = 3;
+  TASK_STATE_STOPPED = 4;
+}
+
+// Where a client is in a session's events. It hands back what the last answer or event gave, and
+// reads nothing out of it: the hub goes by `seq` and `reading`, a node that answers for itself by
+// `record`, and each passes over the other's.
+message Cursor {
+  uint64 seq = 1;
+  uint32 reading = 2;           // `Before.reading` of the stream that gave `seq`
+  string record = 3;            // the last `Event.from_record`
+}
+
+// ---- starting
+
+message StartRequest {
+  // The caller's own, random. A second call with it is answered as the first was and starts
+  // nothing, for a day. Without one, a start whose answer is lost has to be looked for.
+  string request_id = 1;
+  string node = 2;              // by id or name; empty: the caller's own machine, a fork's parent's
+  string cwd = 3;               // under one of the node's spawn roots; empty: a fork's parent's
+  bool create = 4;
+  string profile = 5;           // empty: a fork's parent's, else `host`
+  From from = 6;                // absent: a new conversation
+  string prompt = 7;            // empty: it waits for one
+  string harness = 8;           // empty: a fork's parent's, else the node's first
+  string account = 9;           // empty: a fork's parent's, else the node's; `local`: the machine's own
+  string model = 10;            // empty: the account's, else the harness's
+  string mode = 11;             // empty: the person's own setting
+  map<string, string> labels = 12; // beside a fork's parent's
+  Bounds bounds = 13;           // absent: a fork's parent's
+  Extras extras = 14;
+}
+
+message From {
+  string session = 1;
+  string at = 2;                // up to this item, it included; empty: the last finished turn's end
+  bool skip_memory = 3;         // the project's memory stays behind
+}
+
+// What a session is told beside its person's settings, and held to. Kept with it: it holds through
+// every resume, and a fork has it unless it is given another. Each needs a right of its own.
+message Bounds {
+  string system_prompt = 1;     // after the harness's own
+  repeated string allowed_tools = 2;    // run without asking, as the harness writes such a rule
+  repeated string disallowed_tools = 3; // never
+}
+
+// What a session is lent. It may hold secrets, so it is neither kept nor logged, and is given again
+// with each resume. Each needs a right of its own.
+message Extras {
+  map<string, string> env = 1;
+  map<string, McpServer> mcp_servers = 2;
+}
+
+message McpServer {
+  oneof way {
+    Program program = 1;
+    Http http = 2;
+  }
+  message Program {
+    string command = 1;
+    repeated string args = 2;
+    map<string, string> env = 3;
+  }
+  message Http {
+    string url = 1;
+    map<string, string> headers = 2;
+  }
+}
+
+message ResumeRequest {
+  string request_id = 1;        // as for Start
+  string session = 2;
+  string prompt = 3;            // empty: it waits for one
+  string account = 4;           // empty: the one it last ran under
+  string model = 5;             // empty: the account's, else the harness's
+  Extras extras = 6;
+}
+
+message Started {
+  string session = 1;           // for a resume, another than was named when it became a fork
+  // The machine is still at it, as when it fetches a long conversation. The same call again waits
+  // for the rest, and has the refusal if it comes to one; the id is good already.
+  bool starting = 2;
+  string note = 3;              // for the person: what a fork leaves out, why a resume became one
+  repeated string memory_added = 4;  // a fork's: the project's memory files written or added to
+  repeated string memory_kept = 5;   // and those left as they were
+  Cursor cursor = 6;            // before its first turn: what `Wait` goes on from
+}
+
+// ---- steering
+
+enum When {
+  WHEN_UNSPECIFIED = 0;         // now: a session at work takes it at its next step
+  WHEN_QUEUED = 1;              // once it is idle
+  WHEN_INTERRUPT = 2;           // after an interrupt of what it does
+}
+
+message SendRequest {
+  string request_id = 1;        // as for Start
+  string session = 2;
+  string text = 3;
+  When when = 4;
+  repeated Attachment attachments = 5; // photos, saved on the node (ADR-0071)
+}
+
+message Attachment {
+  string name = 1;
+  bytes data = 2;
+}
+
+message SendResponse {
+  string queued = 1;            // its id in the queue; empty when it went out
+  string note = 2;              // for the person, as when they have to approve it at its terminal
+  Cursor cursor = 3;            // before the prompt: `Wait` after it has the prompt's own turn
+}
+
+message UnqueueRequest {
+  string session = 1;
+  string queued = 2;
+  bool send = 3;                // deliver it now; else it is dropped
+}
+
+message UnqueueResponse {
+  bool was_gone = 1;            // it had gone out, or been dropped
+}
+
+message InterruptRequest {
+  string session = 1;
+}
+
+message InterruptResponse {}
+
+message KillRequest {
+  string session = 1;
+}
+
+message KillResponse {
+  bool was_over = 1;            // nothing of it ran any more; it is marked as ended
+}
+
+message SetModelRequest {
+  string session = 1;
+  string model = 2;             // empty: as it is
+  string effort = 3;            // empty: as it is
+}
+
+message SetModelResponse {
+  string note = 1;
+}
+
+message SetModeRequest {
+  string session = 1;
+  string mode = 2;              // one of `Caps.modes`
+}
+
+message SetModeResponse {
+  string note = 1;
+}
+
+message SetAccountRequest {
+  string session = 1;
+  string account = 2;           // `local` for the machine's own
+}
+
+message SetAccountResponse {
+  bool at_resume = 1;           // it has ended, and runs under it from its next resume
+}
+
+message TaskOutputRequest {
+  string session = 1;
+  string task = 2;
+}
+
+message TaskOutputResponse {
+  string output = 1;            // the end of it
+  bool truncated = 2;
+}
+
+message StopTaskRequest {
+  string session = 1;
+  string task = 2;
+}
+
+message StopTaskResponse {
+  string note = 1;
+}
+
+// ---- reading
+
+message GetRequest {
+  string session = 1;
+}
+
+message GetResponse {
+  Session session = 1;
+  uint32 pid = 2;
+  string transcript = 3;        // its path on the machine
+  Held held = 4;                // absent from a node that answers for itself
+  Lineage lineage = 5;          // for one the hub forked
+}
+
+// What the hub holds of it.
+message Held {
+  uint64 events = 1;
+  uint64 bytes = 2;
+  uint64 lines = 3;             // the harness's own
+  int64 first_ms = 4;
+  int64 last_ms = 5;
+}
+
+message Lineage {
+  string parent = 1;
+  string node = 2;              // where the parent ran
+  Cursor at = 3;
+}
+
+message ListRequest {
+  Filter filter = 1;
+  string page = 2;              // `ListResponse.next` of the page before
+  uint32 limit = 3;             // 0 for 50, at most 200
+}
+
+message ListResponse {
+  // A page may be short, or empty, as what the caller may not see is left out of it.
+  repeated Found found = 1;
+  string next = 2;              // empty: there are no more
+}
+
+message Found {
+  Session session = 1;
+  repeated saarthi.event.v2.Spent spent = 2; // by model, all its messages
+  string snippet = 3;           // around the words found; empty for a match in the title
+  Cursor at = 4;                // where they are
+}
+
+message EventsRequest {
+  string session = 1;
+  // Go on from here. The first event is always the answerer's own (`Before`), and carries the part of
+  // the cursor it went on by: `seq` at the hub, `from_record` at a node, and at the hub for a cursor
+  // that only a node had given. When it carries neither as asked, the stream begins elsewhere, and
+  // what the client held is to be dropped.
+  Cursor after = 2;
+  // Only what is before here, for a page further back.
+  Cursor before = 3;
+  uint32 tail = 4;              // with no `after`: at most this many of the harness's last lines; 0: all
+  bool follow = 5;              // stay, for what comes; else the stream ends where the record does
+}
+
+message WaitRequest {
+  string session = 1;
+  // The first end after here. Absent: of the turn after the latest prompt, at once if it has ended.
+  // After a `Send`, give its cursor: the prompt itself may not have been recorded yet.
+  Cursor after = 2;
+  uint32 timeout_s = 3;         // 0 for 300, at most 3600
+  bool or_request = 4;          // also when the session comes to wait for a person
+}
+
+message WaitResponse {
+  oneof what {                  // none: the time is over; ask again with `cursor`
+    saarthi.event.v2.Turn turn = 1; // ended, everything it said recorded before it
+    OpenRequest request = 2;
+  }
+  Cursor cursor = 3;            // the `after` for the next
+  int64 time_ms = 4;
+}
+
+// ---- the hub's alone
+
+message SetLabelsRequest {
+  string session = 1;
+  map<string, string> set = 2;
+  repeated string remove = 3;
+}
+
+message SetLabelsResponse {
+  map<string, Label> labels = 1; // all of them, after
+}
+
+message DeleteRequest {
+  string session = 1;
+}
+
+message DeleteResponse {}
+
+message GetDraftRequest {
+  string session = 1;           // empty: the caller's person's new-session form
+}
+
+message SetDraftRequest {
+  string session = 1;
+  string text = 2;
+}
+
+message Draft {
+  string session = 1;
+  string text = 2;
+  int64 updated_ms = 3;
+  string by = 4;                // the launcher that wrote it, so a client knows its own echo
+}
+
+message AskRequest {
+  string request_id = 1;        // the same again waits on for the same question
+  string session = 2;
+  repeated saarthi.event.v2.Question questions = 3;
+  uint32 timeout_s = 4;         // how long this call waits; 0 for 300, at most 3600
+  uint32 open_s = 5;            // how long the question stays; 0 for a day
+}
+
+message AskResponse {
+  string request = 1;           // its id, by which it is answered, or withdrawn
+  // Absent while nobody has answered: ask again. One withdrawn, or over with its time or its session,
+  // is a failure, `closed`.
+  Answers answers = 2;
+}

@@ -1,0 +1,37 @@
+// Everything there is now, and then what changes: one stream, no list beside it.
+syntax = "proto3";
+
+package saarthi.control.v2;
+
+import "saarthi/control/v2/filter.proto";
+import "saarthi/control/v2/nodes.proto";
+import "saarthi/control/v2/requests.proto";
+import "saarthi/control/v2/sessions.proto";
+import "saarthi/event/v2/event.proto";
+
+service Watch {
+  // Begins with every node, the live sessions the filter keeps and their open requests; then
+  // `ready`; then each change. A client that lost it opens it again and has the whole anew: what
+  // was not named by `ready` is over.
+  rpc Watch(WatchRequest) returns (stream Update);
+}
+
+message WatchRequest {
+  Filter filter = 1;            // of sessions, and by them of requests and drafts
+}
+
+message Update {
+  oneof body {
+    Node node = 1;
+    Session session = 2;
+    // A session shown before is none of this stream's any more: deleted, relabelled out of the
+    // filter, or out of the caller's sight.
+    string left = 3;
+    OpenRequest request = 4;
+    saarthi.event.v2.RequestClosed closed = 5;
+    Draft draft = 6;
+    Ready ready = 7;
+  }
+}
+
+message Ready {}

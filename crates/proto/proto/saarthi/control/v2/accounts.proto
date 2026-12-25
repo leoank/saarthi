@@ -1,0 +1,62 @@
+// The accounts sessions run under. Their secrets are never in an answer.
+syntax = "proto3";
+
+package saarthi.control.v2;
+
+import "saarthi/event/v2/event.proto";
+
+service Accounts {
+  rpc List(ListAccountsRequest) returns (ListAccountsResponse);
+  rpc Set(SetAccountDefaultsRequest) returns (Account);
+  // What the account can use (ADR-0093), newest first.
+  rpc Models(ModelsRequest) returns (ModelsResponse);
+}
+
+message Account {
+  string name = 1;              // never `local`, which is a machine's own
+  string provider = 2;          // `anthropic`
+  Kind kind = 3;
+  string person = 4;            // whose it is
+  int64 first_seen_ms = 5;
+  int64 expires_ms = 6;
+  bool expiry_set = 7;          // by hand; else a year after it was first seen
+  string default_model = 8;     // empty: the harness's own
+  saarthi.event.v2.Windows windows = 9; // its quota as last heard, absent when never
+  int64 windows_ms = 10;
+  bool can_set = 11;            // whether this caller may
+
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    KIND_OAUTH_TOKEN = 1;
+    KIND_API_KEY = 2;
+  }
+}
+
+message ListAccountsRequest {}
+
+message ListAccountsResponse {
+  repeated Account accounts = 1;
+}
+
+message SetAccountDefaultsRequest {
+  string name = 1;
+  optional int64 expires_ms = 2;     // 0: as when it was not set by hand
+  optional string default_model = 3; // empty: the harness's own
+}
+
+message ModelsRequest {
+  string account = 1;           // empty: the first the caller may see
+}
+
+message ModelsResponse {
+  string account = 1;
+  repeated Model models = 2;
+}
+
+message Model {
+  string id = 1;                // `claude-opus-5-6`
+  string name = 2;              // `Claude Opus 5.6`
+  string line = 3;              // `opus`, the alias of its newest
+  repeated string efforts = 4;
+  int64 created_ms = 5;
+}

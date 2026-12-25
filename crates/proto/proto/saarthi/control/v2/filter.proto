@@ -1,0 +1,24 @@
+syntax = "proto3";
+
+package saarthi.control.v2;
+
+// Which sessions: those that match everything set here. The one filter of `Sessions.List`,
+// `Requests.List`, `Watch` and `Stats`. What the answerer cannot judge is refused and never passed over,
+// as words in a `Watch`, or a label at a node that answers for itself.
+message Filter {
+  Life life = 1;
+  string text = 2;              // every word, the last may be the start of one; `Sessions.List` alone
+  string node = 3;              // by id or name
+  string launched_by = 4;       // `client:phone`; a kind, `node:`; the caller, `me`
+  map<string, string> labels = 5;
+  repeated string without = 6;  // none of these labels, by key
+  string remote = 7;            // the repository
+  string session = 8;           // this one alone
+}
+
+enum Life {
+  LIFE_UNSPECIFIED = 0;         // both, but that a `Watch` begins with the live ones alone
+  LIFE_LIVE = 1;
+  LIFE_ENDED = 2;
+  LIFE_BOTH = 3;                // for a `Watch` to begin with the ended ones too: narrow it, as to `me`
+}

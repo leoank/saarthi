@@ -1,0 +1,199 @@
+// Who may use the hub, and how it is used. The admin page's handlers call what serves these.
+syntax = "proto3";
+
+package saarthi.control.v2;
+
+service Admin {
+  rpc People(PeopleRequest) returns (PeopleResponse);
+  rpc Onboard(OnboardRequest) returns (OnboardResponse);
+  rpc Offboard(OffboardRequest) returns (OffboardResponse);
+  // A single-use link, shown this once.
+  rpc Invite(InviteRequest) returns (InviteResponse);
+  // Their names and dates, never their values.
+  rpc Credentials(CredentialsRequest) returns (CredentialsResponse);
+  rpc RevokeCredential(RevokeCredentialRequest) returns (RevokeCredentialResponse);
+  rpc AddAccount(AddAccountRequest) returns (AddAccountResponse);
+  rpc RevokeAccount(RevokeAccountRequest) returns (RevokeAccountResponse);
+  rpc Policies(PoliciesRequest) returns (PoliciesResponse);
+  rpc SetPolicy(SetPolicyRequest) returns (SetPolicyResponse);
+  rpc DeletePolicy(DeletePolicyRequest) returns (DeletePolicyResponse);
+  // What the policies say of a request, as they are and with a change; nothing is saved.
+  rpc TryPolicy(TryPolicyRequest) returns (TryPolicyResponse);
+  rpc Refusals(RefusalsRequest) returns (RefusalsResponse);
+  rpc Activity(ActivityRequest) returns (ActivityResponse);
+}
+
+message Person {
+  string name = 1;
+  string role = 2;              // `admin`, `member`, `monitor`
+  bool owner = 3;
+  int64 created_ms = 4;
+  string created_by = 5;
+  int64 offboarded_ms = 6;      // 0 while they are here
+  string offboarded_by = 7;
+  uint32 passkeys = 8;
+  int64 last_signin_ms = 9;
+}
+
+message PeopleRequest {}
+
+message PeopleResponse {
+  repeated Person people = 1;
+}
+
+message OnboardRequest {
+  string name = 1;
+  string role = 2;
+}
+
+message OnboardResponse {}
+
+message OffboardRequest {
+  string name = 1;
+}
+
+message OffboardResponse {}
+
+message InviteRequest {
+  oneof kind {
+    string person = 1;          // a passkey of theirs on the admin page (ADR-0082)
+  }
+}
+
+message InviteResponse {
+  string link = 1;
+  int64 expires_ms = 2;
+}
+
+message Credential {
+  string id = 1;
+  string kind = 2;              // `client`, `node`
+  string name = 3;
+  string person = 4;
+  string app = 5;
+  bool from_file = 6;           // of the hub's token files
+  int64 created_ms = 7;
+  string created_by = 8;
+  int64 revoked_ms = 9;         // 0 while it holds
+  string revoked_by = 10;
+}
+
+message CredentialsRequest {}
+
+message CredentialsResponse {
+  repeated Credential credentials = 1;
+}
+
+message RevokeCredentialRequest {
+  string id = 1;
+}
+
+message RevokeCredentialResponse {}
+
+message AddAccountRequest {
+  string name = 1;
+  string provider = 2;
+  string secret = 3;
+  string person = 4;
+}
+
+message AddAccountResponse {}
+
+message RevokeAccountRequest {
+  string name = 1;
+}
+
+message RevokeAccountResponse {}
+
+message Policy {
+  string id = 1;                // 1 to 64 letters, digits, `-` or `_`
+  string text = 2;              // Cedar
+  int64 updated_ms = 3;
+  string updated_by = 4;
+}
+
+message PoliciesRequest {}
+
+message PoliciesResponse {
+  string bootstrap = 1;
+  string bootstrap_source = 2;  // its file, or `built in`
+  repeated Policy stored = 3;
+}
+
+message SetPolicyRequest {
+  string id = 1;
+  string text = 2;
+}
+
+message SetPolicyResponse {}
+
+message DeletePolicyRequest {
+  string id = 1;
+}
+
+message DeletePolicyResponse {}
+
+message TryPolicyRequest {
+  Entity principal = 1;
+  string action = 2;
+  Entity resource = 3;
+  string context_json = 4;      // as the schema has it for the action
+  Change change = 5;
+
+  message Entity {
+    string type = 1;
+    string id = 2;
+  }
+  // A stored policy as it would be; without a text, removed.
+  message Change {
+    string id = 1;
+    optional string text = 2;
+  }
+}
+
+message TryPolicyResponse {
+  Trial now = 1;
+  Trial changed = 2;            // absent with no change
+
+  message Trial {
+    bool allowed = 1;
+    repeated string policies = 2; // those that decided it
+    repeated string errors = 3;
+  }
+}
+
+message Refusal {
+  int64 id = 1;
+  int64 time_ms = 2;
+  string principal = 3;
+  string action = 4;
+  string resource = 5;
+  string reason = 6;
+}
+
+message RefusalsRequest {
+  int64 before = 1;             // older than this one; 0 for the newest
+  uint32 limit = 2;             // 0 for 100, at most 1000
+}
+
+message RefusalsResponse {
+  repeated Refusal refusals = 1;
+}
+
+message ActivityRequest {}
+
+message ActivityResponse {
+  int64 first_hour_ms = 1;
+  repeated Caller callers = 2;
+}
+
+message Caller {
+  string launcher = 1;          // `client:phone`, `node:ghost001`
+  string person = 2;
+  int64 last_ms = 3;
+  string last_call = 4;
+  string address = 5;
+  uint32 open = 6;              // streams
+  uint64 launched = 7;          // sessions
+  repeated uint32 calls = 8;    // an hour each, from `first_hour_ms`
+}

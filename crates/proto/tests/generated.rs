@@ -16,8 +16,24 @@ fn the_committed_code_is_what_the_definitions_give() {
         .type_attribute(".saarthi.event.v2", "#[derive(serde::Serialize, serde::Deserialize)]")
         .message_attribute(".saarthi.event.v2", "#[serde(default)]")
         .compile_protos(
-            &[("event", 1), ("event", 2), ("node", 2), ("control", 1), ("shells", 1)]
-                .map(|(p, v)| root.join(format!("proto/saarthi/{p}/v{v}/{p}.proto"))),
+            &[
+                "event/v1/event",
+                "event/v2/event",
+                "node/v2/node",
+                "control/v1/control",
+                "control/v2/accounts",
+                "control/v2/admin",
+                "control/v2/errors",
+                "control/v2/hub",
+                "control/v2/nodes",
+                "control/v2/notifications",
+                "control/v2/requests",
+                "control/v2/sessions",
+                "control/v2/stats",
+                "control/v2/watch",
+                "shells/v1/shells",
+            ]
+            .map(|p| root.join(format!("proto/saarthi/{p}.proto"))),
             &[root.join("proto")],
         )
         .expect("protoc, from the dev shell");

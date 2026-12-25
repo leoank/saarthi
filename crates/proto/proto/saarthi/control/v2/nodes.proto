@@ -1,0 +1,192 @@
+// Machines, and what is reached on them. A node is named by its id or its name.
+syntax = "proto3";
+
+package saarthi.control.v2;
+
+import "saarthi/event/v2/event.proto";
+
+service Nodes {
+  rpc List(ListNodesRequest) returns (ListNodesResponse);
+  rpc Health(HealthRequest) returns (HealthResponse);
+  rpc Set(SetNodeRequest) returns (SetNodeResponse);
+  // The shells its holder keeps (ADR-0078).
+  rpc Shells(ShellsRequest) returns (ShellsResponse);
+  rpc KillShell(KillShellRequest) returns (KillShellResponse);
+  // The three tunnels: the first message up says what to open, then bytes go both ways until either
+  // side closes. What could not be opened is the call's failure.
+  rpc Terminal(stream TerminalUp) returns (stream TerminalDown); // ADR-0054
+  rpc Exec(stream ExecUp) returns (stream ExecDown);             // `ssh host command`, ADR-0084
+  rpc Service(stream ServiceUp) returns (stream ServiceDown);    // an HTTP request, ADR-0052
+}
+
+enum NodeAct {
+  NODE_ACT_UNSPECIFIED = 0;
+  NODE_ACT_START = 1;           // it is connected, takes sessions, and the caller may start them
+  NODE_ACT_SHELL = 2;           // Terminal, Exec, Shells, KillShell
+  NODE_ACT_SERVICE = 3;
+  NODE_ACT_KEEP_AWAKE = 4;
+  NODE_ACT_SET_ACCOUNT = 5;
+}
+
+message Node {
+  string id = 1;
+  string name = 2;
+  string version = 3;
+  bool connected = 4;
+  int64 last_seen_ms = 5;
+  repeated string spawn_roots = 6; // where a session may start; from here on only while it is connected
+  repeated Profile profiles = 7;   // beside `host`
+  repeated Harness harnesses = 8;  // the first when none is named
+  repeated string services = 9;
+  string account = 10;          // its sessions' when none is picked; `local` for its own
+  string tailnet = 11;          // the one its link came over; empty for plain TCP (ADR-0048)
+  string tailnet_peer = 12;     // who that tailnet said it was: recorded, not checked
+  string app = 13;              // the app it is embedded in, as a launcher; empty for a machine
+  repeated NodeAct can = 14;
+}
+
+message Profile {
+  string name = 1;
+  string description = 2;
+  bool sandboxed = 3;
+}
+
+message Harness {
+  string name = 1;
+  saarthi.event.v2.Caps caps = 2; // of a session started there: its modes, its efforts
+}
+
+message ListNodesRequest {}
+
+message ListNodesResponse {
+  repeated Node nodes = 1;
+}
+
+message HealthRequest {
+  string node = 1;
+  int64 since_ms = 2;
+}
+
+message HealthResponse {
+  repeated Sample samples = 1;
+}
+
+message Sample {
+  int64 time_ms = 1;
+  map<string, double> metrics = 2; // `cpu.util`, `mem.used_bytes`, …
+}
+
+message SetNodeRequest {
+  string node = 1;
+  oneof change {
+    bool keep_awake = 2;
+    string account = 3;         // `local` for its own
+  }
+}
+
+message SetNodeResponse {
+  string note = 1;
+}
+
+message ShellsRequest {
+  string node = 1;
+}
+
+message ShellsResponse {
+  repeated Shell shells = 1;
+}
+
+message Shell {
+  string id = 1;
+  int64 started_ms = 2;
+  uint32 clients = 3;
+  Size size = 4;
+  string title = 5;
+}
+
+message KillShellRequest {
+  string node = 1;
+  string shell = 2;
+}
+
+message KillShellResponse {}
+
+message Size {
+  uint32 cols = 1;
+  uint32 rows = 2;
+  uint32 width_px = 3;          // for programs that draw images; 0 when not known
+  uint32 height_px = 4;
+}
+
+message TerminalUp {
+  oneof body {
+    Open open = 1;
+    bytes input = 2;
+    Size resize = 3;
+  }
+  message Open {
+    string node = 1;
+    string shell = 2;           // to attach to; empty: a new one
+    Size size = 3;
+  }
+}
+
+message TerminalDown {
+  oneof body {
+    string attached = 1;        // first: the shell; then its screen as it is
+    bytes output = 2;
+    string ended = 3;           // the shell is over, and why
+  }
+}
+
+message ExecUp {
+  oneof body {
+    Open open = 1;
+    bytes stdin = 2;
+    Eof eof = 3;
+  }
+  message Open {
+    string node = 1;
+    string command = 2;
+  }
+  message Eof {}
+}
+
+message ExecDown {
+  oneof body {
+    bytes stdout = 1;
+    bytes stderr = 2;
+    int32 exited = 3;           // its status; 128 + the signal that killed it
+  }
+}
+
+message ServiceUp {
+  oneof body {
+    Open open = 1;
+    bytes body_piece = 2;       // at most 1 MB
+  }
+  message Open {
+    string node = 1;
+    string service = 2;
+    string method = 3;
+    string path = 4;            // with its query
+    repeated HttpHeader headers = 5;
+    bool has_body = 6;
+  }
+}
+
+message ServiceDown {
+  oneof body {
+    Head head = 1;
+    bytes body_piece = 2;
+  }
+  message Head {
+    uint32 status = 1;
+    repeated HttpHeader headers = 2;
+  }
+}
+
+message HttpHeader {
+  string name = 1;
+  bytes value = 2;
+}

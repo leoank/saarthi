@@ -1,0 +1,69 @@
+// What waits for a person: a tool call held for a decision, an agent's question, an app's.
+syntax = "proto3";
+
+package saarthi.control.v2;
+
+import "saarthi/event/v2/event.proto";
+import "saarthi/control/v2/filter.proto";
+
+service Requests {
+  rpc List(ListRequestsRequest) returns (ListRequestsResponse);
+  rpc Resolve(ResolveRequest) returns (ResolveResponse);
+}
+
+message OpenRequest {
+  string id = 1;                // unique across nodes
+  string session = 2;
+  saarthi.event.v2.RequestKind kind = 3;
+  // The call as an item shows it: its kind, one line of what it was given, the change it would make,
+  // the questions. No client reads a harness's words.
+  saarthi.event.v2.Tool tool = 4;
+  string input_json = 5;        // the call's input as the harness has it, for an app that decides by it
+  int64 created_ms = 6;
+  string asked_by = 7;          // the app whose question it is (`Sessions.Ask`); empty for the agent's
+  bool can_resolve = 8;         // whether this caller may
+}
+
+message ListRequestsRequest {
+  Filter filter = 1;            // of their sessions
+}
+
+message ListRequestsResponse {
+  repeated OpenRequest requests = 1;
+}
+
+message ResolveRequest {
+  oneof which {
+    string request = 1;
+    // The question this session has open, though its request is closed: it stands at the terminal
+    // once the node holds it no longer.
+    string session = 2;
+  }
+  oneof decision {
+    Allow allow = 3;
+    Deny deny = 4;
+    Answers answers = 5;
+    Withdraw withdraw = 6;      // the asker's own, of an app's question
+  }
+}
+
+message Allow {}
+
+message Deny {
+  string message = 1;           // the agent reads it
+}
+
+message Withdraw {}
+
+// By the question's text, whole.
+message Answers {
+  map<string, Picks> answers = 1;
+}
+
+message Picks {
+  repeated string values = 1;   // the labels chosen, or a text of the person's own
+}
+
+message ResolveResponse {
+  string note = 1;
+}

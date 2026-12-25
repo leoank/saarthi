@@ -1,0 +1,32 @@
+// Who answers, and who the caller is to them.
+syntax = "proto3";
+
+package saarthi.control.v2;
+
+service Hub {
+  // The first call of a connection.
+  rpc Hello(HelloRequest) returns (HelloResponse);
+}
+
+message HelloRequest {
+  string client = 1;            // `saarthi-android 0.30.0`, for the hub's log
+  uint32 revision = 2;          // the revision of this package it was built with
+}
+
+message HelloResponse {
+  string version = 1;           // of the hub, or of the node that answers for itself
+  // Goes up by one with each release that adds to this package. A client asks for what came with
+  // a later one than its hub's only after saying that the hub is too old for it.
+  uint32 revision = 2;
+  uint32 oldest = 3;            // clients of an older revision are told to update
+  bool hub_away = 4;            // a node answers, for its own sessions alone
+  You you = 5;
+}
+
+// The caller, by its credential.
+message You {
+  string launcher = 1;          // `client:phone`, as `Session.launched_by` names it
+  string person = 2;
+  string node = 3;              // its own machine's id, when its credential came with a node's
+  string tailnet = 4;           // the one this call came over; empty for plain TCP
+}

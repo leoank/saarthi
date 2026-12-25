@@ -1,0 +1,117 @@
+// What was used and how long it took (ADR-0088), and the labels it is told apart by.
+syntax = "proto3";
+
+package saarthi.control.v2;
+
+import "saarthi/control/v2/filter.proto";
+import "saarthi/control/v2/sessions.proto";
+
+service Stats {
+  rpc Query(StatsRequest) returns (StatsResponse);
+}
+
+// Rules that label the sessions they match.
+service Labels {
+  rpc Rules(RulesRequest) returns (RulesResponse);
+  rpc SetRule(SetRuleRequest) returns (SetRuleResponse);
+  rpc DeleteRule(DeleteRuleRequest) returns (DeleteRuleResponse);
+}
+
+enum GroupBy {
+  GROUP_BY_UNSPECIFIED = 0;     // a label's values, `project`'s when `label` is empty
+  GROUP_BY_NODE = 1;
+  GROUP_BY_ACCOUNT = 2;
+  GROUP_BY_MODEL = 3;
+  GROUP_BY_DIRECTORY = 4;
+  GROUP_BY_LAUNCHER = 5;
+}
+
+message StatsRequest {
+  Filter filter = 1;
+  int64 since_ms = 2;           // 0: from the start
+  int64 until_ms = 3;           // 0: now
+  GroupBy group_by = 4;
+  string label = 5;
+}
+
+message StatsResponse {
+  repeated Group groups = 1;    // most output first
+  Group total = 2;
+}
+
+message Group {
+  string key = 1;               // empty for the sessions with none
+  uint32 sessions = 2;
+  Tokens tokens = 3;
+  Tokens subagents = 4;         // the part of `tokens` that was theirs
+  repeated Split by_account = 5;
+  repeated Split by_model = 6;
+  repeated Split by_effort = 7;
+  Turns turns = 8;
+  int64 wall_ms = 9;            // first to last answer of each session, together; mostly idle
+  uint64 tool_uses = 10;
+  int64 first_ms = 11;
+  int64 last_ms = 12;
+}
+
+message Tokens {
+  uint64 messages = 1;          // API answers
+  uint64 input = 2;
+  uint64 output = 3;
+  uint64 cache_read = 4;
+  uint64 cache_write = 5;
+}
+
+message Split {
+  string key = 1;
+  Tokens tokens = 2;
+}
+
+// From a person's prompt to the last answer before the next.
+message Turns {
+  uint32 count = 1;
+  uint32 of_peers = 2;          // begun by another session's message: in `active_ms` and nothing else here
+  int64 active_ms = 3;          // together: time spent
+  int64 ms_p50 = 4;
+  int64 ms_p90 = 5;
+  int64 ms_max = 6;
+  uint32 messages_p90 = 7;
+  uint32 tool_uses_p90 = 8;
+  uint64 output_p90 = 9;
+}
+
+message Rule {
+  string id = 1;
+  string cwd = 2;               // the directory and all under it; `~` is each session's own home
+  string remote = 3;            // or the git remote; one of the two
+  string node = 4;              // on this machine alone; empty: on every one
+  map<string, string> labels = 5;
+  string person = 6;            // whose sessions it labels
+  bool everyone = 7;            // or everybody's, an admin's to say
+  string set_by = 8;
+  int64 set_ms = 9;
+}
+
+message RulesRequest {}
+
+message RulesResponse {
+  repeated Rule rules = 1;
+}
+
+message SetRuleRequest {
+  Rule rule = 1;                // `set_by` and `set_ms` are the hub's
+  bool dry_run = 2;             // only say what it would do
+}
+
+message SetRuleResponse {
+  uint32 filed = 1;             // sessions that gain a label by it
+  uint32 cleared = 2;           // and that lose one it gave before
+}
+
+message DeleteRuleRequest {
+  string id = 1;
+}
+
+message DeleteRuleResponse {
+  uint32 cleared = 1;
+}

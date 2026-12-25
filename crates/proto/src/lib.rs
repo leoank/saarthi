@@ -28,6 +28,10 @@ pub mod control {
     pub mod v1 {
         include!("generated/saarthi.control.v1.rs");
     }
+    /// What takes v1's place (ADR-0103). Nothing serves it yet.
+    pub mod v2 {
+        include!("generated/saarthi.control.v2.rs");
+    }
 }
 
 /// Between the node and the shell holder on its machine (ADR-0078).

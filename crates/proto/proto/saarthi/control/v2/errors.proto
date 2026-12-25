@@ -1,0 +1,65 @@
+// How a call fails: a gRPC status whose message is for the person, as it is, and whose details say
+// to a program which of these it was. No answer carries an error in its body.
+syntax = "proto3";
+
+package saarthi.control.v2;
+
+import "saarthi/control/v2/sessions.proto";
+import "saarthi/event/v2/event.proto";
+
+// `google.rpc.Status` by another name, field for field, as every gRPC library looks for it in
+// `grpc-status-details-bin`: one detail, a `Failure`.
+message Details {
+  int32 code = 1;
+  string message = 2;
+  repeated Detail details = 3;
+}
+
+message Detail {
+  string type_url = 1;          // `type.googleapis.com/saarthi.control.v2.Failure`
+  bytes value = 2;
+}
+
+// What is missing here has nothing to add to its code: UNAUTHENTICATED, INVALID_ARGUMENT, NOT_FOUND.
+message Failure {
+  oneof why {
+    Refused refused = 1;        // PERMISSION_DENIED
+    Unsupported unsupported = 2; // FAILED_PRECONDITION
+    WrongState state = 3;       // FAILED_PRECONDITION
+    Away away = 4;              // UNAVAILABLE
+    Again again = 5;            // UNAVAILABLE
+    Unsure unsure = 6;          // DEADLINE_EXCEEDED
+    saarthi.event.v2.RequestClosed closed = 7; // NOT_FOUND: a request somebody has answered
+  }
+}
+
+// The policies do not give it to this caller.
+message Refused {
+  string action = 1;            // as the policies name it
+  string resource = 2;
+  string reason = 3;
+}
+
+// The session's harness cannot do it, or not for a session started as this one was.
+message Unsupported {
+  string what = 1;              // the field of `Caps`, or of the request
+}
+
+// The session is not as the call needs it, and can be brought there.
+message WrongState {
+  State is = 1;                 // ENDED: resume it. WAITING: answer it, or queue the prompt
+}
+
+// Who could do it is not there. Nothing was done.
+message Away {
+  bool hub = 1;                 // a node answers for itself, and this needs the hub
+  string node = 2;              // else the machine, by its name
+}
+
+// A stream ended that goes on when it is opened again from where the client is: the client fell
+// behind, or the other side of a machine's socket answers now.
+message Again {}
+
+// It was asked for and no answer came, so it may have been done. A call with a `request_id` is made
+// again with the same one; of any other, look first.
+message Unsure {}

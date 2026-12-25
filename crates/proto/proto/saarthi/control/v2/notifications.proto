@@ -1,0 +1,24 @@
+// What a person is told of when no client is open.
+syntax = "proto3";
+
+package saarthi.control.v2;
+
+service Notifications {
+  // Held open by the app itself (ADR-0075): meanwhile nothing goes to the caller's endpoints.
+  rpc Subscribe(SubscribeRequest) returns (stream Notification);
+  // Adds or removes a UnifiedPush endpoint (ADR-0026).
+  rpc RegisterPush(RegisterPushRequest) returns (RegisterPushResponse);
+}
+
+message SubscribeRequest {}
+
+message Notification {
+  string push_json = 1;         // what an endpoint would get, so that a phone parses one thing; empty: a beat
+}
+
+message RegisterPushRequest {
+  string endpoint = 1;
+  bool unregister = 2;
+}
+
+message RegisterPushResponse {}
