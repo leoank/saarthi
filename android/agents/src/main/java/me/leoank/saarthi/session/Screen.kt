@@ -115,7 +115,7 @@ fun SessionScreen(
                     ended -> "${s.where()} on $node, ended"
                     else -> "${s.where()} on $node"
                 },
-                node, off = ended || model.conn.node(nodeId)?.connected != true, back = back, more = { menu = true },
+                node, others = model.conn.pending.map { it.nodeId to it.sessionId }.distinct().count { it != nodeId to sessionId }, off = ended || model.conn.node(nodeId)?.connected != true, back = back, more = { menu = true },
             )
             Box(Modifier.weight(1f)) {
                 // *Edit* puts a prompt back on the line, in place of what was there.
@@ -299,18 +299,26 @@ fun DeleteDialog(dismiss: () -> Unit, delete: () -> Unit) = AsksFirst(
 /** A session's head: back, its title, what it works on and where, and the machine's seal. The
  *  title and the seal open what else can be asked of it. */
 @Composable
-private fun Head(title: String, where: String, machine: String, off: Boolean, back: () -> Unit, more: () -> Unit) {
+private fun Head(title: String, where: String, machine: String, others: Int, off: Boolean, back: () -> Unit, more: () -> Unit) {
     val p = paint
     Box {
         // 80 and 100 on the page, whose content begins 46 down. The titles stop before the seal.
         Lines(Modifier.press("About this session, and what it can be asked", onClick = more), foot = 13.dp) {
             Line(Modifier.step(34.dp), sign = { GlyphSign("back", p.text) }) { Words(title, Modifier.padding(end = 28.dp), strong = true, lines = if (enlarged) 2 else 1) }
-            Line(Modifier.step(20.dp)) { Words(where, Modifier.padding(end = 28.dp), color = p.textDim, lines = if (enlarged) 2 else 1) }
+            Line(Modifier.step(20.dp), sign = if (others > 0) ({ Waits(others) }) else null) { Words(where, Modifier.padding(end = 28.dp), color = p.textDim, lines = if (enlarged) 2 else 1) }
         }
         Seal(machine, 24.dp, Modifier.align(Alignment.TopEnd).padding(top = 39.dp * grown - 12.dp, end = Guide.Right), off = off)
         // The way back is the whole left end of the head.
-        Box(Modifier.matchParentSize()) { Box(Modifier.width(64.dp).fillMaxHeight().press("Back", onClick = back).semantics { contentDescription = "Back" }) }
+        Box(Modifier.matchParentSize()) { Box(Modifier.width(64.dp).fillMaxHeight().press("Back", onClick = back).semantics { contentDescription = if (others > 0) "Back, $others others need you" else "Back" }) }
     }
+}
+
+/** How many other sessions need the person, under the way back, which leads to them: a session has
+ *  no tabs to say it. The leaf's own middle keeps the signs' line, and the number stands at its tip. */
+@Composable
+private fun Waits(others: Int) = Row {
+    SignMark(Sign.NeedsYou, Modifier.beside().alignByBaseline())
+    Words("$others", Modifier.padding(start = 3.dp).alignByBaseline(), color = paint.attention, strong = true)
 }
 
 /** The head while it searches: the words, which match is shown of how many, and the ways to the
