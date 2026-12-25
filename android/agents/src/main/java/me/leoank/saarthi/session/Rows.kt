@@ -115,11 +115,6 @@ private fun Reply(text: String, timeMs: Long) {
     ) { Words(clockTime(timeMs), color = paint.textDim) }
 }
 
-/** A quiet word to touch. */
-@Composable
-internal fun Quiet(word: String, label: String? = null, modifier: Modifier = Modifier, onClick: () -> Unit) =
-    Words(word, modifier.press(label, onClick = onClick), color = paint.textDim)
-
 /** A prompt the hub took from here, before the transcript echoes it, with the node's note. */
 @Composable
 internal fun SentTurn(x: Sent, gap: Dp) = UserTurn(x.text, gap, time = x.timeMs, state = x.note?.removePrefix("Sent · ")?.let { "sent, $it" } ?: "sent", open = true)

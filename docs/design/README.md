@@ -8,8 +8,8 @@ screen. A change to the design changes this page in the same commit
 [history.md](history.md) tells how it came to be, what was turned down and why. Read its two lists,
 *Rejected* and *Lessons*, before you propose something new.
 
-**The app draws the inbox and a session by it**, in `android/ui` and `android/agents`; no other screen
-or surface does yet. The pictures here are drawings, made by `design/tools` from
+**The app draws the inbox, a session, Machines and one machine by it**, in `android/ui`, `android/agents` and
+`android/machines`; no other screen or surface does yet. The pictures here are drawings, made by `design/tools` from
 `design/tokens.json`. Nobody has seen them in a kitty window or under tmux.
 *What is not settled*, near the end, says what that leaves open.
 
@@ -525,7 +525,8 @@ Left open, and the builder must ask or decide, and write down which:
 1. **Do the tabs show inside a session?** Built without, as drawn, for the owner to judge on the
    phone (ADR-0102). With them the prompt needs a place over the tabs, 56 px less of conversation.
 2. *Settled:* the settings and *Nitya* are under *more*. That page itself nobody has drawn.
-3. **The unfolded phone.** No round drew two panes. ADR-0076 wants them.
+3. **The unfolded phone.** No round drew two panes. They are built as two pages side by side, each
+   about as wide as the folded phone.
 4. *Settled:* both borders stay at the screen's ends and the page moves between them, though the
    tall pages here are drawn at full length with the border at the end.
 5. **Who keeps a machine's seal.** The phone does, in the order the hub lists the machines. Two
@@ -564,6 +565,16 @@ the owner has seen it.
   the lower one 8 over the navigation bar's top. With the keyboard up there is no lower border.
 - **On another width** a border has a whole, odd number of leaves for each tab, so that one of them
   lies under the tab's middle: 28, 36 or 44.
+
+- **Others that wait, inside a session**, which has no tabs to say it: the leaf in apricot and their number,
+  on the signs' line under the way back. Nothing when nobody waits.
+- **A page of some 345**, a folded phone or a pane of an unfolded one: a title and what a session asks
+  may wrap once, and a pane's note keeps only the time. A pane has a head of its own: its name, *swap*
+  and *whole*, over a hairline.
+- **An open call** is said by the pane alone, and joins the conversation when it has a result.
+- **On a machine's page** *up 6 days* is not there, as no node reports it: it says how the hub reaches the
+  machine. Beyond the three charts drawn, the others are behind *and 6 more*. The span is three quiet words
+  at the end of *load*'s headline.
 
 Two of the page's own rules cannot both be kept: photo and voice stand 15 apart, and each target is
 48 wide. The app gives them the height, and the voice what is left to the screen's edge.

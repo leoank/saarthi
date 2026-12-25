@@ -16,13 +16,13 @@ and you can come back to it from any phone with the app.
 
 ## In the app
 
-*machines* in the tabs at the bottom has a card for each machine that is up, and a line for
-each that is off. A card shows how the machine is doing from its latest health sample (CPU,
-memory, disk and, with a battery, its charge), its sessions and how many are working, the
-account sessions started there run under (*account … ▾* to change it), and whether it is
-kept awake (*◉ kept awake* or *○ may sleep*, tapped to switch). Under that are the shells it
-keeps: what each last set as its title, when it started, and how many phones are on it,
-*open here* when this phone has it; then *new shell* and *health*, its charts over time.
+*machines* in the tabs at the bottom lists your machines, those that are up first. A row says what
+runs on one, its CPU and memory with the CPU's last hour as a line, and either what is wrong (a disk
+that is 90% full, a battery under 20%) or the account its sessions start under, whether it is kept
+awake and how many shells it keeps; for one that is off, when it was last seen. Tap it for its page:
+its [load](health.md), its sessions, its shells and what it runs with, the account and keep-awake,
+each changed by a tap. A shell shows what it last set as its title, how many phones are on it or *open
+here* when this phone has it, and when it started; under them is *new shell*.
 Tapping a shell opens it with its screen as it is; *new shell* starts one at the size of the
 screen. Turning
 the phone or opening the keyboard resizes it, and full-screen programs such as `top` or an
@@ -46,7 +46,7 @@ the shell left it, full-screen programs too, with 10,000 lines of scrollback kep
 machine. Two phones can be on one shell at once and see the same.
 
 The ✕ in the shell's top bar leaves it running. To end a shell, use *End this shell* in its
-menu, or the ✕ beside it on *machines*; it is killed with whatever runs in it, for every
+menu, or the cross beside it on its machine's page; it is killed with whatever runs in it, for every
 phone on it. When a shell exits, a banner says why, with *Open again* to start a new one.
 
 ## What it does not do yet

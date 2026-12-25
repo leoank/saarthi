@@ -42,6 +42,7 @@ What this replaces:
 - **Four tabs**: agents, yajna, machines, more. *Settings*, history and, once it has something to show, *Nitya* are under *more*.
   The number of sessions that wait stands beside *agents* while another tab is in front, which no drawing has: without it
   nothing there would say so.
+- **A session says how many others wait**, a leaf and a number under its way back, as it has no tabs to say it.
 - **The borders stay and the page moves between them.** The lower one steps aside while the keyboard is up.
 - **The phone keeps the seals**: a machine gets one by its name when the hub first lists it, in the hub's order, and keeps it.
   Two phones that met the machines in another order can differ, until the hub keeps them.
@@ -55,7 +56,7 @@ The other candidates of the seven rounds, in `docs/design/history.md`: three on 
 Primer, Flexoki), a flat plum, a watercolour, a teal one, and lac on every surface.
 
 ## Consequences
-- Every screen is drawn again. In the app the inbox and a session are; the others keep today's form in the new
+- Every screen is drawn again. In the app the inbox, a session, Machines and one machine are; the others keep today's form in the new
   colours, as the old names there are the new roles.
 - The app carries two more fonts, both under the OFL.
 - What does not hold there is changed in the page and here.

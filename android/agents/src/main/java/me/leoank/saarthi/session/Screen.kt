@@ -5,10 +5,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
@@ -273,18 +271,6 @@ fun SessionScreen(
         else "It was started outside saarthi: it gets SIGTERM, and a terminal it runs in ends its session. What was said stays.",
         keep = "keep it", go = "end it", dismiss = { confirmKill = false },
     ) { confirmKill = false; model.kill(s); back() }
-}
-
-/** Asks before what cannot be taken back, in a sheet: what it does, the way out, and it in pink. */
-@Composable
-private fun AsksFirst(what: String, why: String, keep: String, go: String, dismiss: () -> Unit, then: () -> Unit) = Sheet(dismiss) {
-    Lines(foot = 15.dp) {
-        Line(Modifier.step(34.dp), sign = { GlyphSign("close", paint.bad) }) { Words(what, strong = true) }
-        Line(Modifier.step(20.dp)) { Words(why, color = paint.textSoft, lines = MANY) }
-    }
-    Act(keep, onClick = dismiss)
-    Act(go, bad = true, onClick = then)
-    Spacer(Modifier.height(16.dp))
 }
 
 /** Asks before a session is deleted from the hub for good (ADR-0065). */

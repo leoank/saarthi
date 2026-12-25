@@ -261,7 +261,7 @@ private fun FullScreen(title: String, lines: List<Changed>, close: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 GlyphButton("close", "Close", p.text, before = 34.dp, after = 20.dp, onClick = close)
                 Words(title, Modifier.weight(1f), strong = true)
-                Quiet(if (wrap.on) "wrapped" else "unwrapped", "Wrap long lines or not", Modifier.padding(horizontal = Guide.Right, vertical = 14.dp), wrap.toggle)
+                Quiet(if (wrap.on) "wrapped" else "unwrapped", "Wrap long lines or not", Modifier.padding(horizontal = Guide.Right, vertical = 14.dp), onClick = wrap.toggle)
             }
             Hairline()
             if (wrap.on) LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(vertical = 12.dp)) {

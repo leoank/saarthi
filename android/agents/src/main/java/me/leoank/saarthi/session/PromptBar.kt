@@ -394,7 +394,7 @@ internal fun QueuedLine(q: QueuedPrompt, sendNow: () -> Unit, discard: () -> Uni
         sign = { Box(Modifier.semantics { contentDescription = "Queued" }) { GlyphSign("queue", paint.textDim) } },
         buttons = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Quiet("now", "Send it now", Modifier.padding(vertical = 14.dp, horizontal = 12.dp), sendNow)
+                Quiet("now", "Send it now", Modifier.padding(vertical = 14.dp, horizontal = 12.dp), onClick = sendNow)
                 GlyphButton("close", "Drop it", paint.textDim, before = 4.dp, onClick = discard)
             }
         },

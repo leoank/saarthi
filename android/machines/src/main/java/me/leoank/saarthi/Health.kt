@@ -1,36 +1,21 @@
 package me.leoank.saarthi
 
-import androidx.compose.material3.FilterChip
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.SnackbarHost
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -41,14 +26,20 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import uniffi.saarthi_core.NodeInfo
+import uniffi.saarthi_core.SessionInfo
+import uniffi.saarthi_core.ShellInfo
+import uniffi.saarthi_core.sessionWorking
 
-private val ranges = listOf("1 h" to 1L, "6 h" to 6L, "24 h" to 24L)
+private val ranges = listOf("1h" to 1L, "6h" to 6L, "24h" to 24L)
+
+/** How many measures a machine's page shows at first; the rest are a tap away. */
+private val FIRST = listOf("cpu", "memory", "disk")
 
 /** One line of a chart: the metric's name, its value per sample, and how to show it. A
  *  [rate] series is a count since the previous sample, charted per second between the two. */
@@ -68,39 +59,84 @@ private class Series(
 }
 
 private val series = listOf(
-    Series("CPU", "%", 100.0) { it["cpu.util_pct"] },
-    Series("Memory", "%", 100.0) { m ->
+    Series("cpu", "%", 100.0) { it["cpu.util_pct"] },
+    Series("memory", "%", 100.0) { m ->
         val used = m["mem.used_bytes"]; val total = m["mem.total_bytes"]
         if (used != null && total != null && total > 0) 100 * used / total else null
     },
-    Series("GPU", "%", 100.0) { it["gpu.util_pct"] },
-    Series("Disk", "%", 100.0) { m ->
+    Series("gpu", "%", 100.0) { it["gpu.util_pct"] },
+    Series("disk", "%", 100.0) { m ->
         val used = m["disk.used_bytes"]; val total = m["disk.total_bytes"]
         if (used != null && total != null && total > 0) 100 * used / total else null
     },
     // Only from a machine with a battery.
-    Series("Battery", "%", 100.0) { it["battery.charge_pct"] },
-    Series("Battery health", "%", 100.0) { it["battery.health_pct"] },
-    Series("Load, 1 min", "", null) { it["cpu.load_1m"] },
+    Series("battery", "%", 100.0) { it["battery.charge_pct"] },
+    Series("battery health", "%", 100.0) { it["battery.health_pct"] },
+    Series("load, 1 min", "", null) { it["cpu.load_1m"] },
     // Bytes on all interfaces since the node's previous sample.
-    Series("Network in", "MB/s", null, rate = true) { it["net.rx_bytes"]?.div(1_000_000) },
-    Series("Network out", "MB/s", null, rate = true) { it["net.tx_bytes"]?.div(1_000_000) },
+    Series("network in", "MB/s", null, rate = true) { it["net.rx_bytes"]?.div(1_000_000) },
+    Series("network out", "MB/s", null, rate = true) { it["net.tx_bytes"]?.div(1_000_000) },
     // The account's rate limits, from the usage endpoint when the node polls it, else
     // Claude Code's own cached value, which only /usage refreshes.
-    Series("Claude 5-hour limit", "%", 100.0) { it["usage.five_hour_pct"] },
-    Series("Claude 7-day limit", "%", 100.0) { it["usage.seven_day_pct"] },
-    Series("Claude 7-day Fable limit", "%", 100.0) { it["usage.seven_day_fable_pct"] },
+    Series("claude, 5 hours", "%", 100.0) { it["usage.five_hour_pct"] },
+    Series("claude, 7 days", "%", 100.0) { it["usage.seven_day_pct"] },
+    Series("claude, 7 days, Fable", "%", 100.0) { it["usage.seven_day_fable_pct"] },
 )
 
-/** The node's health over a chosen span as a chart per metric, refreshed every minute. */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+/** What a chart's name leaves out: how much of how much, how a battery stands, how old a limit is. */
+private fun detailOf(s: Series, latest: Map<String, Double>): String? {
+    return when {
+        s.name == "memory" -> {
+            val used = latest["mem.used_bytes"]; val total = latest["mem.total_bytes"]
+            if (used != null && total != null) "${gigabytes(used)} of ${gigabytes(total)}" else null
+        }
+        s.name == "battery" -> latest["battery.charge_pct"]?.let {
+            when {
+                latest["battery.charging"] == 1.0 -> "charging"
+                latest["battery.on_power"] == 1.0 -> "on power"
+                latest["battery.on_power"] == 0.0 -> "on battery"
+                else -> null
+            }
+        }
+        s.name == "battery health" -> listOfNotNull(
+            "full charge against new",
+            latest["battery.cycles"]?.let { "%.0f cycles".format(it) },
+            latest["battery.temp_c"]?.let { "%.0f °C".format(it) },
+        ).joinToString(", ")
+        s.name.startsWith("claude") -> when (val age = latest["usage.age_s"]) {
+            null -> null
+            0.0 -> "live from the usage endpoint"
+            else -> "from /usage, ${relative(System.currentTimeMillis() - (age * 1000).toLong())}"
+        }
+        else -> null
+    }
+}
+
+/** One machine (docs/design, *About a session, a machine*): itself, its load over a chosen span,
+ *  refreshed every minute, its sessions, its shells, and what it runs with. */
 @Composable
-fun HealthScreen(model: MachinesModel, snackbar: SnackbarHostState, nodeId: String, back: () -> Unit) {
-    val node = model.conn.node(nodeId)
+fun HealthScreen(
+    model: MachinesModel,
+    snackbar: SnackbarHostState,
+    nodeId: String,
+    back: () -> Unit,
+    openSession: (SessionInfo) -> Unit,
+    openShell: (Shell) -> Unit,
+) {
+    val conn = model.conn
+    val p = paint
+    val node = conn.node(nodeId)
+    val up = node?.connected == true
     var range by remember { mutableIntStateOf(0) }
+    var all by remember { mutableStateOf(false) }
+    // The time and the peak under each chart, from a tap on one.
+    var facts by remember { mutableStateOf(false) }
+    var awake by remember { mutableStateOf(false) }
+    var account by remember { mutableStateOf(false) }
+    var ending by remember { mutableStateOf<ShellInfo?>(null) }
     // Each metric's latest value, not the latest sample's: the usage poller's samples carry
     // only the usage windows, and keep-awake's own only its two flags.
-    val latest = buildMap { for (p in model.health) for (m in p.metrics) put(m.name, m.value) }
+    val latest = buildMap { for (point in model.health) for (m in point.metrics) put(m.name, m.value) }
     // The keep-awake switch as the node last reported it, or as just set from here until
     // the node reports that (ADR-0034).
     val reported = latest["node.keep_awake_enabled"]?.let { it == 1.0 }
@@ -108,223 +144,164 @@ fun HealthScreen(model: MachinesModel, snackbar: SnackbarHostState, nodeId: Stri
     LaunchedEffect(reported) { if (reported == switched) switched = null }
     val keepAwake = switched ?: reported
     val scope = rememberCoroutineScope()
+    fun load() = model.loadHealth(nodeId, System.currentTimeMillis() - ranges[range].second * 3_600_000)
     LaunchedEffect(nodeId, range) {
         while (true) {
-            model.loadHealth(nodeId, System.currentTimeMillis() - ranges[range].second * 3_600_000)
+            load()
             delay(60_000)
         }
     }
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(node?.name ?: "Node")
-                        node?.let {
-                            // Said the way the switch is: on and holding, on and waiting for
-                            // a session to work, or nothing when off.
-                            val holding = latest["node.keep_awake"] == 1.0
-                            Text(
-                                listOfNotNull(
-                                    if (it.connected) "online · v${it.version}" else "offline · last seen ${relative(it.lastSeenMs)}",
-                                    when {
-                                        !it.connected || keepAwake != true -> null
-                                        switched != null -> "keep awake on"
-                                        holding -> "keep awake on, holding the machine awake"
-                                        else -> "keep awake on, nothing working"
-                                    },
-                                ).joinToString(" · "),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+    LaunchedEffect(conn.link, up, model.shells.size) { model.loadHeld() }
+    val points = model.health.map { q -> q.timeMs to q.metrics.associate { it.name to it.value } }
+    val charts = series.mapNotNull { s ->
+        val values = if (s.rate) {
+            // Between samples that carry the metric: the usage poller's own samples
+            // fall in between and carry only the usage windows.
+            points.mapNotNull { (t, m) -> s.pick(m)?.let { t to it } }
+                .zipWithNext { (t0, _), (t, v) -> t to v / ((t - t0) / 1000.0).coerceAtLeast(1.0) }
+        } else points.mapNotNull { (t, m) -> s.pick(m)?.let { t to it } }
+        if (values.isEmpty()) null else s to values
+    }
+    val sessions = conn.sessions.filter { it.nodeId == nodeId }
+    val held = model.held[nodeId].orEmpty()
+    Box(Modifier.fillMaxSize()) {
+        // The head stays, so that its way back is in reach from the page's end.
+        LazyColumn(Modifier.fillMaxSize().padding(top = 50.dp * grown), contentPadding = PaddingValues(top = 16.dp, bottom = 24.dp)) {
+            item(key = "itself") { Itself(node, latest) }
+            item(key = "load") {
+                Headline(Pane.Load, Modifier.padding(top = 36.dp), end = {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        ranges.forEachIndexed { i, (name, _) -> Quiet(name, "The last $name", Modifier.padding(vertical = 8.dp), on = i == range) { range = i } }
                     }
-                },
-                navigationIcon = { IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
-            )
-        },
-        snackbarHost = { SnackbarHost(snackbar) },
-    ) { padding ->
-        val points = model.health.map { p -> p.timeMs to p.metrics.associate { it.name to it.value } }
-        val memory = latest.takeIf { it.isNotEmpty() }
-        LazyColumn(
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.fillMaxSize().padding(padding),
+                })
+                if (charts.isEmpty()) Lines { Line(Modifier.step(35.dp)) { Words(if (model.healthLoading) "one moment" else "No samples in this time. A node reports twice a minute while it runs.", color = p.textDim, lines = 3) } }
+            }
+            items(charts.filter { all || it.first.name in FIRST }, key = { it.first.name }) { (s, values) ->
+                Measure(s, values, detailOf(s, latest), facts) { facts = !facts }
+            }
+            if (charts.any { it.first.name !in FIRST }) item(key = "all") {
+                Lines(Modifier.press { all = !all }) {
+                    Line(Modifier.step(39.dp), sign = { GlyphSign(if (all) "down" else "next", p.textDim) }) {
+                        Words(if (all) "the first three" else charts.map { it.first.name }.filter { it !in FIRST }.let { "and ${it.size} more" }, color = p.textDim)
+                    }
+                }
+            }
+            if (sessions.isNotEmpty()) {
+                item(key = "sessions") { Headline(Pane.Sessions, Modifier.padding(top = 47.dp, bottom = 10.dp), note = "${sessions.size}") }
+                items(sessions.sortedByDescending { it.startedMs }, key = { "s" + it.id }) { s ->
+                    val waits = conn.pending.any { it.nodeId == s.nodeId && it.sessionId == s.id }
+                    Lines(Modifier.press("Open the session") { openSession(s) }, foot = 15.dp) {
+                        Line(Modifier.step(25.dp), sign = { SignMark(if (waits) Sign.NeedsYou else if (sessionWorking(s)) Sign.Works else Sign.Ready) }, end = { Words(shortAge(s.startedMs), color = p.textDim) }) { Words(s.title()) }
+                    }
+                }
+            }
+            if (up && (node.terminal || held.isNotEmpty())) {
+                item(key = "shells") { Headline(Pane.Shells, Modifier.padding(top = 43.dp, bottom = 6.dp), note = "${held.size}") }
+                items(held, key = { "h" + it.id }) { info ->
+                    val here = model.shells.any { it.nodeId == nodeId && it.shellId == info.id && it.ended == null }
+                    val note = listOfNotNull(
+                        if (here) "open here" else info.clients.toInt().takeIf { it > 0 }?.let { "$it on it" },
+                        shortAge(info.startedMs),
+                    ).joinToString(", ")
+                    ShellLine(info.title.ifEmpty { "shell ${info.id.take(6)}" }, note, "End this shell", { ending = info }) { openShell(model.attach(node, info)) }
+                }
+                if (node.terminal) item(key = "new") { Act("new shell", icon = "plus") { openShell(model.newShell(node)) } }
+            }
+            if (up) {
+                item(key = "runs") {
+                    Headline(Pane.RunsWith, Modifier.padding(top = 43.dp, bottom = 14.dp))
+                    if (conn.claudeTokens.isNotEmpty()) Pick("account", "account", node.defaultClaudeToken.ifEmpty { "own login" }) { account = true }
+                    if (keepAwake != null) Pick("awake", "awake", if (keepAwake) "kept awake" else "may sleep") { awake = true }
+                }
+            }
+        }
+        Lines(foot = 16.dp) {
+            Line(Modifier.step(34.dp), sign = { GlyphSign("back", p.text) }, end = { Words(node?.version.orEmpty(), color = p.textDim) }) { Words("this machine", strong = true) }
+        }
+        Box(Modifier.size(width = 64.dp, height = 50.dp).press("Back", onClick = back).semantics { contentDescription = "Back" })
+        Notices(snackbar, Modifier.align(Alignment.BottomCenter))
+    }
+    if (account && node != null) Sheet({ account = false }) {
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            Lines(foot = 11.dp) {
+                Line(Modifier.step(34.dp)) { Words("account", strong = true) }
+                Line(Modifier.step(20.dp)) { Words("What sessions started here run under when none is picked.", color = p.textDim, lines = 3) }
+            }
+            for ((name, label) in listOf("" to "${node.name}'s own login") + conn.claudeTokens.map { it.name to it.name }) {
+                OneOf(label, "", name == node.defaultClaudeToken) { account = false; conn.setDefaultClaudeToken(nodeId, name) }
+            }
+        }
+    }
+    if (awake) Sheet({ awake = false }) {
+        fun set(on: Boolean) {
+            awake = false
+            switched = on
+            model.setKeepAwake(nodeId, on)
+            // The node reports a change within seconds; read it back.
+            scope.launch {
+                delay(5_000)
+                load()
+                // Then what the node says, even if it is not what was asked.
+                delay(3_000)
+                switched = null
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        OneOf("kept awake", "no idle sleep while a session works" + if (keepAwake == true && switched == null) (if (latest["node.keep_awake"] == 1.0) "; it holds the machine awake now" else "; nothing works now") else "", keepAwake == true) { set(true) }
+        OneOf("may sleep", "as the machine's own settings say", keepAwake != true) { set(false) }
+        Spacer(Modifier.height(16.dp))
+    }
+    ending?.let { info ->
+        AsksFirst(
+            "end this shell?",
+            "${info.title.ifEmpty { "The shell" }} on ${node?.name.orEmpty()} is killed, with whatever runs in it, for everybody on it.",
+            keep = "keep it", go = "end it", dismiss = { ending = null },
         ) {
-            item {
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    ranges.forEachIndexed { i, (label, _) ->
-                        SegmentedButton(
-                            selected = range == i,
-                            onClick = { range = i },
-                            shape = SegmentedButtonDefaults.itemShape(i, ranges.size),
-                        ) { Text(label) }
-                    }
-                }
-                if (model.healthLoading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
-            }
-            if (node?.connected == true && keepAwake != null) {
-                item(key = "awake") {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Keep awake", style = MaterialTheme.typography.titleSmall)
-                            Text(
-                                "Hold the machine out of idle sleep while a session works (macOS)",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Switch(
-                            checked = keepAwake,
-                            onCheckedChange = { on ->
-                                switched = on
-                                model.setKeepAwake(nodeId, on)
-                                // The node reports a change within seconds; read it back.
-                                scope.launch {
-                                    delay(5_000)
-                                    model.loadHealth(nodeId, System.currentTimeMillis() - ranges[range].second * 3_600_000)
-                                    // Then what the node says, even if it is not what was asked.
-                                    delay(3_000)
-                                    switched = null
-                                }
-                            },
-                        )
-                    }
-                }
-            }
-            if (node != null && model.conn.claudeTokens.isNotEmpty()) {
-                item(key = "token") {
-                    Column(Modifier.fillMaxWidth()) {
-                        Text("Default Claude account", style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            "What sessions started from here run under when none is picked",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterChip(
-                                selected = node.defaultClaudeToken.isEmpty(),
-                                onClick = { model.conn.setDefaultClaudeToken(nodeId, "") },
-                                label = { Text("Node's login") },
-                            )
-                            for (t in model.conn.claudeTokens) {
-                                FilterChip(
-                                    selected = node.defaultClaudeToken == t.name,
-                                    onClick = { model.conn.setDefaultClaudeToken(nodeId, t.name) },
-                                    label = { Text(t.name) },
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-            if (points.isEmpty() && !model.healthLoading) {
-                item { Empty("No samples", "The node reports health once a minute while it runs.") }
-            }
-            for (s in series) {
-                val values = if (s.rate) {
-                    // Between samples that carry the metric: the usage poller's own samples
-                    // fall in between and carry only the usage windows.
-                    points.mapNotNull { (t, m) -> s.pick(m)?.let { t to it } }
-                        .zipWithNext { (t0, _), (t, v) -> t to v / ((t - t0) / 1000.0).coerceAtLeast(1.0) }
-                } else {
-                    points.mapNotNull { (t, m) -> s.pick(m)?.let { t to it } }
-                }
-                if (values.isEmpty()) continue
-                item(key = s.name) {
-                    val detail = when {
-                        s.name == "Memory" && memory != null -> {
-                            val used = memory["mem.used_bytes"]; val total = memory["mem.total_bytes"]
-                            if (used != null && total != null) "${gigabytes(used)} of ${gigabytes(total)}" else null
-                        }
-                        s.name == "Battery" -> latest["battery.charge_pct"]?.let {
-                            when {
-                                latest["battery.charging"] == 1.0 -> "charging"
-                                latest["battery.on_power"] == 1.0 -> "on power, not charging"
-                                latest["battery.on_power"] == 0.0 -> "on battery"
-                                else -> null
-                            }
-                        }
-                        s.name == "Battery health" -> listOfNotNull(
-                            "full charge against new",
-                            latest["battery.cycles"]?.let { "%.0f cycles".format(it) },
-                            latest["battery.temp_c"]?.let { "%.0f °C".format(it) },
-                        ).joinToString(" · ")
-                        s.name.startsWith("Claude") && memory != null -> when (val age = memory["usage.age_s"]) {
-                            null -> null
-                            0.0 -> "live from the usage endpoint"
-                            else -> "from /usage, ${relative(System.currentTimeMillis() - (age * 1000).toLong())}"
-                        }
-                        else -> null
-                    }
-                    ChartCard(s, values, detail)
-                }
-            }
+            ending = null
+            model.shells.filter { it.nodeId == nodeId && it.shellId == info.id }.forEach(model::closeShell)
+            model.killShell(nodeId, info.id)
         }
     }
 }
 
+/** A machine opened as itself: its seal at 96, its name, whether it is up and how the hub reaches
+ *  it, and what is wrong with it. */
 @Composable
-private fun ChartCard(s: Series, values: List<Pair<Long, Double>>, detail: String?) {
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
-        Column(Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.Bottom) {
-                Column(Modifier.weight(1f)) {
-                    Text(s.name, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                }
-                Text(s.label(values.last().second), style = MaterialTheme.typography.headlineSmall)
-            }
-            LineChart(values, s.max, Modifier.fillMaxWidth().height(110.dp).padding(top = 8.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(clockTime(values.first().first), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                val peak = values.maxOf { it.second }
-                Text("peak ${s.label(peak)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(clockTime(values.last().first), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
+private fun Itself(node: NodeInfo?, latest: Map<String, Double>) = Row(Modifier.padding(start = Guide.Text, end = Guide.Right)) {
+    val p = paint
+    val up = node?.connected == true
+    Seal(node?.name.orEmpty(), 96.dp, off = !up)
+    Lines(Modifier.padding(start = 15.dp).weight(1f)) {
+        Words(androidx.compose.ui.text.AnnotatedString(node?.name ?: "a gone machine"), Modifier.step(24.dp), style = Type.Title)
+        Words(
+            when {
+                node == null -> "the hub knows it no more"
+                !up -> "off, seen ${shortAge(node.lastSeenMs)} ago"
+                node.tailnet.isEmpty() -> "up, plain tcp"
+                else -> "up, on ${node.tailnet}"
+            },
+            Modifier.step(28.dp), color = p.textSoft, lines = 2,
+        )
+        wrong(latest)?.let { Words(it, Modifier.step(24.dp), color = p.bad) }
     }
 }
 
-/** A line over time, from 0 to [max] (or the series' own peak), with quarter gridlines and
- *  the area beneath it tinted. */
+/** A measure: its name and number, and its line; with [facts] when it began and its peak under it. */
 @Composable
-private fun LineChart(values: List<Pair<Long, Double>>, max: Double?, modifier: Modifier) {
-    val color = MaterialTheme.colorScheme.primary
-    val grid = MaterialTheme.colorScheme.outlineVariant
-    val top = max ?: values.maxOf { it.second }.coerceAtLeast(1e-9) * 1.1
-    Canvas(modifier) {
-        for (q in 0..4) {
-            val y = size.height - size.height * q / 4
-            drawLine(grid, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
-        }
-        if (values.size < 2) {
-            values.firstOrNull()?.let { (_, v) ->
-                val y = size.height - (v / top).coerceIn(0.0, 1.0).toFloat() * size.height
-                drawCircle(color, radius = 4.dp.toPx(), center = Offset(size.width, y))
-            }
-            return@Canvas
-        }
-        val t0 = values.first().first
-        val span = (values.last().first - t0).coerceAtLeast(1).toFloat()
-        val line = Path()
-        val area = Path()
-        values.forEachIndexed { i, (t, v) ->
-            val x = (t - t0) / span * size.width
-            val y = size.height - (v / top).coerceIn(0.0, 1.0).toFloat() * size.height
-            if (i == 0) {
-                line.moveTo(x, y)
-                area.moveTo(x, size.height)
-                area.lineTo(x, y)
-            } else {
-                line.lineTo(x, y)
-                area.lineTo(x, y)
+private fun Measure(s: Series, values: List<Pair<Long, Double>>, detail: String?, facts: Boolean, tap: () -> Unit) {
+    val p = paint
+    val now = values.last().second
+    // Pink says that something is wrong. A busy machine is not.
+    val bad = if (s.name == "battery") now < 20 else (s.name == "disk" || s.name.startsWith("claude")) && now >= FULL
+    Column(Modifier.press("Its peak and times", onClick = tap)) {
+        Lines(foot = 12.dp) {
+            Line(Modifier.step(35.dp), end = { Words(s.label(now), color = if (bad) p.bad else p.text, strong = true) }) {
+                Words(listOfNotNull(s.name, detail).joinToString(", "), color = p.textDim)
             }
         }
-        area.lineTo(size.width, size.height)
-        area.close()
-        drawPath(area, color.copy(alpha = 0.15f))
-        drawPath(line, color, style = Stroke(width = 2.dp.toPx()))
+        Chart(values, s.max ?: (values.maxOf { it.second }.coerceAtLeast(1e-9) * 1.1), Modifier.padding(start = Guide.Text, end = Guide.Right).fillMaxWidth().height(36.dp), bad)
+        if (facts) Lines(foot = 0.dp) {
+            Line(Modifier.step(20.dp), end = { Words("peak ${s.label(values.maxOf { it.second })}", color = p.textDim) }) { Words("${clockTime(values.first().first)} to ${clockTime(values.last().first)}", color = p.textDim) }
+        }
     }
 }

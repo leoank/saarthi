@@ -106,7 +106,7 @@ fun HomeScreen(
                         SessionRow(model, s, sign, s.startedMs, lastLine(s)) { openSession(s) }
                     }
                 }
-                if (live.isEmpty() && waiting.isEmpty()) item(key = "quiet") { Quiet(model) }
+                if (live.isEmpty() && waiting.isEmpty()) item(key = "quiet") { Nobody(model) }
                 item(key = "earlier") {
                     Hairline(Modifier.padding(top = 19.dp))
                     Act("earlier sessions", "search", icon = "find", onClick = openHistory)
@@ -159,7 +159,7 @@ private fun Section(pane: Pane, count: Int) = Headline(pane, Modifier.padding(to
 
 /** Nobody waits and nobody works. */
 @Composable
-private fun Quiet(model: AgentsModel) {
+private fun Nobody(model: AgentsModel) {
     val p = paint
     Headline(Pane.AllQuiet, Modifier.padding(top = 19.dp))
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {

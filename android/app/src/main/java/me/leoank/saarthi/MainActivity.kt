@@ -373,9 +373,9 @@ fun App(
                 Screen.More -> MoreScreen(settings = { openSettings(null) }, history = { set(Screen.History) })
                 Screen.Machines -> MachinesScreen(
                     model.machines,
+                    open = { set(Screen.Health(it.id, Screen.Machines)) },
                     openShell = { set(Screen.Terminal(it.id, Screen.Machines)) },
-                    newShell = { set(Screen.Terminal(model.machines.newShell(it).id, Screen.Machines)) },
-                    openHealth = { set(Screen.Health(it.id, Screen.Machines)) },
+                    openAccounts = { set(Screen.Tokens) },
                 )
                 Screen.Yajna -> NotebooksScreen(
                     model.yajna, snackbar,
@@ -405,7 +405,11 @@ fun App(
                     openSession = { id -> spawnedFrom = s.from; spawned = s.nodeId to id },
                     openForked = { node, id -> spawnedFrom = s.from; spawned = node to id },
                 )
-                is Screen.Health -> HealthScreen(model.machines, snackbar, s.nodeId, back = { set(s.from) })
+                is Screen.Health -> HealthScreen(
+                    model.machines, snackbar, s.nodeId, back = { set(s.from) },
+                    openSession = { agents.open(it); go(Place(Workspace.Agents, Screen.Session(it.nodeId, it.id))) },
+                    openShell = { set(Screen.Terminal(it.id, s)) },
+                )
                 is Screen.Terminal -> model.machines.shell(s.shellId)?.let { shell ->
                     TerminalScreen(model.machines, shell, back = { set(s.from) }, close = { model.machines.closeShell(shell); set(s.from) })
                 } ?: LaunchedEffect(s) { set(s.from) }

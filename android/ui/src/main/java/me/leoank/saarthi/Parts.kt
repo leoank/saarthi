@@ -303,3 +303,47 @@ fun Sheet(dismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
         )
     }
 }
+
+/** A quiet word to touch; of several, the one that is [on] is bright. */
+@Composable
+fun Quiet(word: String, label: String? = null, modifier: Modifier = Modifier, on: Boolean = false, onClick: () -> Unit) =
+    Words(word, modifier.press(label, onClick = onClick), color = if (on) paint.text else paint.textDim, strong = on)
+
+/** Asks before what cannot be taken back, in a sheet: what it does, the way out, and it in pink. */
+@Composable
+fun AsksFirst(what: String, why: String, keep: String, go: String, dismiss: () -> Unit, then: () -> Unit) = Sheet(dismiss) {
+    Lines(foot = 15.dp) {
+        Line(Modifier.step(34.dp), sign = { GlyphSign("close", paint.bad) }) { Words(what, strong = true) }
+        Line(Modifier.step(20.dp)) { Words(why, color = paint.textSoft, lines = MANY) }
+    }
+    Act(keep, onClick = dismiss)
+    Act(go, bad = true, onClick = then)
+    Spacer(Modifier.height(16.dp))
+}
+
+/** What can be changed, in the one form for it: its icon on the signs' line, its name, its value,
+ *  and an arrow. 48 high. */
+@Composable
+fun Pick(icon: String, name: String, value: String, onClick: () -> Unit) {
+    val p = paint
+    Lines(Modifier.press("Change it", onClick = onClick), foot = 15.dp) {
+        Line(Modifier.step(25.dp), sign = { GlyphSign(icon) }, end = {
+            Row {
+                Words(value, Modifier.alignByBaseline())
+                Glyph("down", p.textDim, Modifier.padding(start = 12.dp, end = Guide.Bearing).beside().alignByBaseline())
+            }
+        }) { Words(name, color = p.textDim) }
+    }
+}
+
+/** One of several in a sheet: the chosen one has the crimson leaf. */
+@Composable
+fun OneOf(name: String, note: String, chosen: Boolean, onClick: () -> Unit) {
+    val p = paint
+    Lines(Modifier.press("Choose it", enabled = !chosen, onClick = onClick), foot = if (note.isEmpty()) 19.dp else 13.dp) {
+        Line(Modifier.step(if (note.isEmpty()) 29.dp else 23.dp), sign = if (chosen) ({ SignMark(Sign.Here) }) else null) {
+            Words(name, color = if (chosen) p.text else p.textSoft, strong = chosen)
+        }
+        if (note.isNotEmpty()) Line(Modifier.step(20.dp)) { Words(note, color = p.textDim, lines = 3) }
+    }
+}
