@@ -129,8 +129,8 @@ them: a failed HTTP hook does not block a session.
   <key>Label</key><string>me.leoank.saarthi-node</string>
   <key>ProgramArguments</key>
   <array>
-    <string>/Users/you/.nix-profile/bin/saarthi</string>
-    <string>node</string><string>serve</string>
+    <string>/Users/you/.nix-profile/bin/saarthi-node</string>
+    <string>serve</string>
     <string>--hub</string><string>http://hub:7700</string>
     <string>--token-file</string><string>/Users/you/.config/saarthi/node-token</string>
   </array>
