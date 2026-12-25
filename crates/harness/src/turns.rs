@@ -25,6 +25,8 @@ pub struct Turns {
     driven_from: Option<i64>,
     open: Option<Open>,
     soon: Option<Soon>,
+    /// A Stop after which it went on, or may have: another word, or the harness idle, makes it the end.
+    held: Option<Soon>,
     /// The error of a request that failed, until the turn goes on.
     failed: Option<String>,
     /// A prompt taken when the open turn was as good as over: the next turn's.
@@ -104,6 +106,10 @@ impl Turns {
         let mut out = self.tick(now);
         let driven = self.driven(at);
         match fact {
+            Body::Status(Status::Idle) if self.held.is_some() => {
+                let stop = self.held.take().expect("just seen");
+                self.end(stop.reason, stop.reply, None, now, true, &mut out);
+            }
             Body::Status(Status::Idle) if !driven && self.open.is_some() => match &self.soon {
                 None => {
                     self.soon =
@@ -123,6 +129,10 @@ impl Turns {
             },
             Body::Status(Status::Busy | Status::Waiting) => {
                 self.soon.take_if(|s| s.idle);
+                // Its Stop hook runs, or has sent it on.
+                if let Some(stop) = self.soon.take_if(|s| s.reason == Reason::Done) {
+                    self.held = Some(stop);
+                }
             }
             Body::Mark(mark) => self.mark(mark, at, now, driven, &mut out),
             _ => {}
@@ -176,6 +186,16 @@ impl Turns {
             Mark::Answer { record, text, finished } => {
                 self.failed = None;
                 self.soon.take_if(|s| s.reason == Reason::Interrupted);
+                // The line a Stop outran has its reply; any other says that there is more.
+                let its = |s: &Soon| *finished && s.reply.as_ref().is_none_or(|r| r == text);
+                if let Some(stop) = self.soon.take_if(|s| s.reason == Reason::Done && !its(s)) {
+                    self.held = Some(stop);
+                } else if let Some(stop) = self.held.take_if(|s| its(s)) {
+                    self.soon = Some(Soon { until: now + WAIT_MS, ..stop });
+                }
+                if let Some(e) = self.guessed.as_mut().and_then(|t| t.ended.as_mut()).filter(|_| !text.is_empty()) {
+                    e.reply.clone_from(text);
+                }
                 if self.open.is_none() && self.guessed.is_none() {
                     // It went on by itself: a hook's output or a command of the person's set it off.
                     self.start(Open { id: record.clone(), ..Default::default() }, at, out);
@@ -200,6 +220,7 @@ impl Turns {
             Mark::Soon { reason, reply } if self.open.is_some() => match self.failed.take() {
                 Some(error) if *reason == Reason::Error => self.end(*reason, Some(error), None, at, false, out),
                 _ => {
+                    self.held = None;
                     self.soon = Some(Soon { reason: *reason, reply: reply.clone(), until: now + WAIT_MS, idle: false });
                 }
             },
@@ -240,7 +261,9 @@ impl Turns {
     ) {
         let Some(open) = self.open.take() else { return };
         let reason = if self.killed { Reason::Killed } else { reason };
+        // What a Stop said of a turn that went on is not what that came to.
         let said = self.soon.take().and_then(|s| s.reply);
+        self.held = None;
         self.failed = None;
         let reply = match reason {
             Reason::Done => reply.or(said).unwrap_or(open.reply),
@@ -325,6 +348,45 @@ mod tests {
             ],
         );
         assert_eq!(got, ["a", "a Done ok", "b", "b Done yes ?", "b Done yes"]);
+    }
+
+    /// A Stop hook can send the harness on: that Stop was no end, and the end has the last reply.
+    #[test]
+    fn a_turn_that_goes_on_after_its_stop_ends_with_the_last_reply() {
+        let is = |s| Body::Status(s);
+        let first = || {
+            vec![(0, asked("a")), (1, prompt("a", "")), (50, soon(Reason::Done, "first")), (60, answer("first", true))]
+        };
+        let run = |more: Vec<(i64, Body)>| said(&mut Turns::default(), &[first(), more].concat());
+        // Something else came after it in time.
+        let got = run(vec![
+            (1000, answer("", false)),
+            (9000, soon(Reason::Done, "real")),
+            (9100, answer("real", true)),
+            (9101, end(9)),
+        ]);
+        assert_eq!(got, ["a", "a Done real"]);
+        // It thinks for longer, which the registry tells.
+        let got =
+            run(vec![(1500, is(Status::Busy)), (3500, is(Status::Busy)), (7000, answer("real", true)), (7001, end(9))]);
+        assert_eq!(got, ["a", "a Done real"]);
+        // Nothing tells: it is said again, with what it came to.
+        let got = run(vec![(3000, answer("", false)), (9000, answer("real", true)), (9001, end(9))]);
+        assert_eq!(got, ["a", "a Done first ?", "a Done real"]);
+        // Looked at while the hook ran, and no closing line: over once it is idle.
+        let got = run(vec![(100, is(Status::Busy)), (2100, is(Status::Idle))]);
+        assert_eq!(got, ["a", "a Done first ?"]);
+        // The lines the Stop outran are no sign of more.
+        let mut t = Turns::default();
+        let late = [
+            (0, asked("a")),
+            (50, soon(Reason::Done, "ok")),
+            (60, prompt("a", "")),
+            (61, answer("", false)),
+            (62, answer("ok", true)),
+            (2100, Body::Mode("plan".into())),
+        ];
+        assert_eq!(said(&mut t, &late), ["a", "a Done ok ?"]);
     }
 
     #[test]

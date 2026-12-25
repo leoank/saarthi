@@ -74,7 +74,9 @@ they say falls in order with the lines they outrun. One machine does it for ever
    `[Request interrupted by user`, alone or in a tool result's line, interrupted; StopFailure and an
    `isApiErrorMessage` line, in either order, error, with a failure followed by an answer being no end;
    two seconds after a Stop, a StopFailure or the node's own interrupt with none of these, as each says,
-   and a Stop's marked as possibly early.
+   and a Stop's marked as possibly early. A Stop hook can send claude on: a Stop is held back when the
+   registry says `busy` after it, or an answer follows that is not the one it told of, and ends the turn
+   only at the next word, or at `idle`.
 3. *At a terminal, with nothing more to come* (a prompt taken back before any answer, or hooks that are
    not registered): the registry's `idle` at two scans in a row, at least 1.5 seconds apart, with nothing
    else said between. It ends as its lines went: an API error's, error; a finished answer's, done, possibly
