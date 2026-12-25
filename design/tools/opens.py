@@ -42,11 +42,13 @@ const watch = (seen, what, still, dir) => {
   const above = Math.max(...seen.map((s) => apart(s[1].slice(0, row + 1), still.slice(0, row + 1))));
   if (above > NEAR) said.push(`${what}: the row or one above it moves by ${above.toFixed(1)} px`);
   const below = seen.map((s) => s[1][row + 1]).filter((y) => y !== undefined);
+  const gap = seen.slice(1).map((s, i) => s[0] - seen[i][0]);
   for (let i = 1; i < below.length; i++) if ((below[i] - below[i - 1]) * dir < -NEAR) { said.push(`${what}: what is below turns back`); break; }
   const steps = below.slice(1).map((y, i) => Math.abs(y - below[i])), end = steps.findLastIndex((s) => s > 0.05);
   const all = Math.abs(below.at(-1) - below[0]);
-  if (below.length && all > 20 && steps[end] > all / 4) said.push(`${what}: the last step is ${steps[end].toFixed(1)} px of ${all.toFixed(0)}`);
-  gaps.push(...seen.slice(1).map((s, i) => s[0] - seen[i][0]));
+  if (below.length && all > 20 && steps[end] > all / 4 && gap[end] < 25)   // after a late frame a step is larger, and no jump
+     said.push(`${what}: the last step is ${steps[end].toFixed(1)} px of ${all.toFixed(0)}`);
+  gaps.push(...gap);
 };
 const gaps = [];
 watch(await trace(() => more()[at].click()), 'opening', y0, 1);
