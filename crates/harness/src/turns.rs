@@ -7,6 +7,8 @@
 //! What it holds to: a turn ends once, after every item of its own thread. A guess that turns out
 //! too early is said again, under the same id, when the sure word comes.
 
+use std::collections::HashSet;
+
 use crate::fact::{Body, Ended, Mark, Reason, Status, Turn};
 
 /// How long the sure word is waited for: it came within 125 ms where there was one.
@@ -29,6 +31,8 @@ pub struct Turns {
     next: Option<Open>,
     /// The last turn, when it was ended by a guess.
     guessed: Option<Turn>,
+    /// The turns that ended. A hook may be heard of after the lines it outran, and begins none of them again.
+    over: HashSet<String>,
     /// The session is being killed, which is what ends any turn from then on, one not yet heard of too.
     killed: bool,
 }
@@ -129,6 +133,7 @@ impl Turns {
         }
         self.killed |= matches!(mark, Mark::Soon { reason: Reason::Killed, .. });
         match mark {
+            Mark::Asked { id } if self.over.contains(id) => {}
             Mark::Asked { id } => match &self.open {
                 None => self.start(Open { id: id.clone(), ..Default::default() }, at, out),
                 // The turn's end was said and its last lines are on their way.
@@ -236,6 +241,9 @@ impl Turns {
             Reason::Done => reply.or(said).unwrap_or(open.reply),
             _ => reply.or(said).unwrap_or_default(),
         };
+        if !open.id.is_empty() {
+            self.over.insert(open.id.clone());
+        }
         let maybe_early = guess && reason == Reason::Done;
         let turn = Turn { id: open.id, at_ms, ended: Some(Ended { reason, reply, duration_ms, maybe_early }) };
         out.push(turn.clone());
@@ -277,6 +285,17 @@ mod tests {
             Some(e) => format!("{} {:?} {}{}", t.id, e.reason, e.reply, if e.maybe_early { " ?" } else { "" }),
         };
         out.into_iter().map(show).collect()
+    }
+
+    /// A whole turn's lines can be read before its hooks are heard of, when both wait for the same reader.
+    #[test]
+    fn hooks_heard_after_the_lines_of_their_turn_begin_none() {
+        let mut t = Turns::default();
+        let lines = [(1, prompt("a", "")), (2, answer("one", true)), (3, end(5))];
+        assert_eq!(said(&mut t, &lines), ["a", "a Done one"]);
+        let late = [(4, asked("a")), (4, soon(Reason::Done, "one")), (5, asked("b")), (6, prompt("b", "r-one"))];
+        assert_eq!(said(&mut t, &late), ["b"]);
+        assert_eq!(said(&mut t, &[(7, answer("two", true)), (8, end(5))]), ["b Done two"]);
     }
 
     #[test]
