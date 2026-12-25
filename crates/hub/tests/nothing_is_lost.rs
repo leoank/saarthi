@@ -131,7 +131,8 @@ impl Said {
             let size = if dice.roll(40) == 0 { 300_000 } else { dice.roll(300) };
             let mut line = json!({"type": "user", "uuid": id, "sessionId": session, "cwd": "/w",
                 "isSidechain": sub.is_some(), "message": {"content": "x".repeat(size)}});
-            if dice.roll(6) == 0 {
+            // A transcript begins with what was asked, by which the node knows where its session is.
+            if dice.roll(6) == 0 && !ids.is_empty() {
                 line = json!({"type": "file-history-snapshot", "messageId": id});
             } else {
                 ids.push(id);
