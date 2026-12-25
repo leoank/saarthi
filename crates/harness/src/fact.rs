@@ -123,6 +123,8 @@ pub struct Agent {
     /// What it came to and when.
     pub state: Option<(AgentState, i64)>,
     pub error: String,
+    /// The opening of its report, where no message has it: that of one its call waited for.
+    pub report: String,
 }
 
 /// How long an agent at work can say nothing before it is no longer waited for: its end may have been lost

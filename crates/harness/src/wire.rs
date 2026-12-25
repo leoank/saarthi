@@ -120,6 +120,7 @@ pub fn agent(a: &Agent) -> v2::Agent {
         call: a.call.clone(),
         state: state.into(),
         error: a.error.clone(),
+        report: a.report.clone(),
         since_ms: a.state.map_or(0, |(_, at)| at),
         ..Default::default()
     }

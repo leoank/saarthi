@@ -7,9 +7,12 @@ use std::path::Path;
 
 use serde_json::Value;
 
-use super::facts::{said, tagged, text, written};
+use super::facts::{clip, said, tagged, text, written};
 use crate::ParseState;
 use crate::fact::{Agent, AgentState, Body, Fact};
+
+/// How much of a report an agent's fact has, of which the hub keeps the opening.
+const REPORT_CHARS: usize = 600;
 
 /// Its ids: a shell's are shorter and a session's are UUIDs.
 pub(super) fn is_agent(id: &str) -> bool {
@@ -97,7 +100,11 @@ pub(super) fn in_line(v: &Value, st: &mut ParseState) -> Vec<Agent> {
             }
             _ => AgentState::Failed,
         };
+        // Its report comes first, and something for the model after it.
+        let first = b["content"][0]["text"].as_str().unwrap_or(&told);
+        let report = if state == AgentState::Done { clip(first, REPORT_CHARS) } else { String::new() };
         out.push(Agent {
+            report,
             id: text(&result["agentId"]),
             name: text(&result["description"]),
             model: text(&result["resolvedModel"]),
@@ -180,7 +187,7 @@ mod tests {
     const AT: &str = "2026-12-25T00:00:01Z";
     const MS: i64 = 1_798_156_801_000;
 
-    /// What lines read one after another say: of agents as `id or call state`, and each item.
+    /// What lines read one after another say: of agents as `id or call state report`, and each item.
     fn read(lines: &[Value]) -> (Vec<String>, Vec<Item>) {
         let (records, mut st) = (super::super::Claude.records().unwrap(), ParseState::default());
         let (mut agents, mut items) = (Vec::new(), Vec::new());
@@ -197,7 +204,8 @@ mod tests {
                             assert_eq!(at, MS);
                             format!(" {s:?}")
                         });
-                        agents.push(format!("{who}{}", state.unwrap_or_default()));
+                        let report = if a.report.is_empty() { String::new() } else { format!(" {}", a.report) };
+                        agents.push(format!("{who}{}{report}", state.unwrap_or_default()));
                     }
                     Body::Item(i) => items.push(i),
                     _ => {}
@@ -300,7 +308,7 @@ mod tests {
             line
         };
         for (line, wanted) in [
-            (result("t1", "It said deep.", Value::Null), "t1 Done"),
+            (result("t1", "It said deep.", Value::Null), "t1 Done It said deep."),
             (refused("[Request interrupted by user for tool use]"), "t1 Stopped"),
             (refused("no such type"), "t1 Failed"),
         ] {

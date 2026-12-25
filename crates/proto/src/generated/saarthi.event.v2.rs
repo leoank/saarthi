@@ -188,6 +188,9 @@ pub struct Agent {
     /// The hub says so when it comes to that, and again when the agent is heard of.
     #[prost(bool, tag = "14")]
     pub silent: bool,
+    /// The opening of its report on what it was last asked, once it gave one.
+    #[prost(string, tag = "15")]
+    pub report: ::prost::alloc::string::String,
 }
 /// The agents that work now, all of them: one that is not here is done, however little was said of it.
 #[derive(serde::Serialize, serde::Deserialize)]

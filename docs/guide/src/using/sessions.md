@@ -162,7 +162,7 @@ it is done when the last of them is.
 In the session the pane at the foot stays yours: you can write while they work. A line in it says how many do, unless
 Claude asks you something, which comes first. Tap the line, or *agents* behind the title, for the list. Those at work
 stand first with what each does, then those not heard of for long, then the latest to end, and one that an agent started hangs
-under that agent. With each stand how long it worked, its tokens, its model and its kind, and for one that failed the reason.
+under that agent. With each stand how long it worked, its tokens, its model and its kind, for one that is done the first words of its report, and for one that failed the reason.
 When there are more than eight, *all*, *at work* and *failed* over the list sift them.
 
 A tap on an agent, there, in the talk or among the steps, opens its conversation. It reads as the session's does, what it was

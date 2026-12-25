@@ -911,6 +911,7 @@ pub fn team_lines(
             }
             _ if a.silent => (format!("not heard of since: {}", a.doing), t::bad()),
             AgentState::Working if !a.doing.is_empty() => (a.doing.clone(), t::text()),
+            AgentState::Done if !a.report.is_empty() => (a.report.clone(), t::soft()),
             state => (agent_word(state), t::soft()),
         };
         let facts = format!("{} tokens, {}, {}", amount(a.tokens), a.model.trim_start_matches("claude-"), a.kind);

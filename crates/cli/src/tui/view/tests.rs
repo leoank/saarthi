@@ -399,7 +399,7 @@ fn with_agents() -> (State, std::sync::Arc<saarthi_core::opened::OpenedSession>)
         ..Default::default()
     };
     s.heard_of(vec![
-        agent("a1", "Who calls push", "t1", "", Done),
+        Agent { report: "Seven callers. All of them push.".into(), ..agent("a1", "Who calls push", "t1", "", Done) },
         Agent { doing: "reads docs/tus.md".into(), ..agent("a2", "How servers answer", "t2", "", Working) },
         Agent { error: "You've hit your limit".into(), ..agent("a3", "What old files look like", "t3", "", Limit) },
         Agent { doing: "runs ls".into(), ..agent("a4", "Read the notes", "t9", "a2", Working) },
@@ -428,6 +428,7 @@ fn a_session_s_agents_are_in_its_talk_and_beside_it_while_they_work() {
         "You've hit your limit",
         "61k tokens",
         "2 agents at work ctrl-a",
+        "Seven callers. All of them push.",
     ] {
         assert!(screen.contains(want), "{want:?} missing from\n{screen}");
     }

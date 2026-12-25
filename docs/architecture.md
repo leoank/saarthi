@@ -558,7 +558,8 @@ One SQLite file in WAL mode. The tables are those of `crates/hub/migrations/`; t
 - **Agents** (`agents.rs`, ADR-0104). An agent's lines, its parent's and the file beside them are read one
   beside the other and arrive in any order. So its row keeps the latest of each kind of word, its last end,
   its last own line, when it was last woken, and what it is follows from the row: the same words give the
-  same agent whichever came first, live or read again. One that a session took with it is LOST, and one a
+  same agent whichever came first, live or read again. The opening of its latest report is kept with it, from the
+message that brought it or, for one its call waited for, from the call's result, and told of until it is woken. One that a session took with it is LOST, and one a
   Stop hook no longer lists is done. An end can be lost all the same: 20
   minutes after its last word, or two hours in the middle of a call, the hub calls an agent `silent` and tells of
   that (only time in which it could hear the node counts; once kept, in `agents.silent_ms`, nothing but its next word takes it back), and nothing waits for it: neither a push, nor the count `AwaitTurn` gives, nor the node's keep-awake. An
