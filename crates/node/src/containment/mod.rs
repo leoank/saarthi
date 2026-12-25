@@ -11,10 +11,14 @@
 //! - outbound network, no inbound and no loopback TCP: its hooks come back over a unix socket of its own
 //!   (EXP-20261107-413q82).
 
+// Each is built everywhere and runs on one system.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub mod bubblewrap;
 mod host;
 mod kept;
 mod own;
 mod rules;
+#[cfg_attr(not(all(target_os = "macos", feature = "sandbox")), allow(dead_code))]
 mod seatbelt;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -24,11 +28,12 @@ use saarthi_harness::Harness;
 use saarthi_harness::claude::Claude;
 use serde::Deserialize;
 
+use bubblewrap::Bubblewrap;
 pub use host::Host;
 pub use kept::{Told, kept};
 pub use own::{HOOK_SOCKET, Own, may_hold};
 pub use rules::{May, Rule, Start, real, rules};
-pub use seatbelt::Seatbelt;
+use seatbelt::Seatbelt;
 
 /// The base `PATH` entries every sandboxed session gets after the profile's own.
 const SYSTEM_PATH: [&str; 4] = ["/usr/bin", "/bin", "/usr/sbin", "/sbin"];
@@ -84,8 +89,34 @@ impl Network {
 pub enum Backend {
     /// No containment: the user's own privileges, as for the empty profile.
     Host,
-    /// mxc's seatbelt backend, macOS only.
+    /// macOS's.
     Seatbelt,
+    /// Linux's.
+    Bubblewrap,
+}
+
+impl Backend {
+    /// Why this machine cannot hold a session so, in the words of what to do about it.
+    fn ready(self, network: Network) -> Result<(), String> {
+        match self {
+            Self::Host => Ok(()),
+            Self::Seatbelt if cfg!(all(target_os = "macos", feature = "sandbox")) => Ok(()),
+            Self::Seatbelt if cfg!(target_os = "macos") => {
+                Err("this node is built without sandboxes (saarthi-node's feature `sandbox`)".into())
+            }
+            Self::Seatbelt => Err("seatbelt runs only on macOS; on Linux it is bubblewrap".into()),
+            Self::Bubblewrap if cfg!(target_os = "linux") => bubblewrap::ready(network),
+            Self::Bubblewrap => Err("bubblewrap runs only on Linux; on macOS it is seatbelt".into()),
+        }
+    }
+
+    /// How a session of a sandboxed profile is started.
+    pub fn sandbox(self) -> &'static dyn Containment {
+        match self {
+            Self::Bubblewrap => &Bubblewrap,
+            _ => &Seatbelt,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -193,16 +224,20 @@ impl Profiles {
                 }
             }
             if let Err(why) = p.can_be() {
-                out.refuse(&name, why);
+                out.refused.insert(name.clone(), why);
             }
             out.all.insert(name, p);
         }
         Ok(out)
     }
 
-    /// Starts no session under the profile `name` from here on.
-    pub fn refuse(&mut self, name: &str, why: String) {
-        self.refused.entry(name.to_string()).or_insert(why);
+    /// Refuses the profiles that this machine cannot hold a session to.
+    pub fn check(&mut self) {
+        for p in self.all.values() {
+            if let Err(why) = p.backend.ready(p.network) {
+                self.refused.entry(p.name.clone()).or_insert(why);
+            }
+        }
     }
 
     /// Why no session starts under `name`, if so.
@@ -242,9 +277,6 @@ impl Profile {
     /// What it asks for that this node cannot do, with what to write instead.
     fn can_be(&self) -> Result<(), String> {
         let host = self.backend == Backend::Host;
-        if self.backend == Backend::Seatbelt && !cfg!(target_os = "macos") {
-            return Err("seatbelt runs only on macOS".into());
-        }
         if host && (self.network != Network::Open || self.nix.is_some()) {
             return Err("a profile on the host has no walls: `network` and `nix` need a sandbox as its backend".into());
         }
@@ -323,6 +355,10 @@ impl Profile {
         env.extend(Claude.needs(&own.dir).env);
         env.extend(Claude.api_env(&own.api_socket()));
         env.extend(self.env.clone());
+        if cfg!(target_os = "linux") && self.nix() {
+            // Without it nix takes the empty directory above the daemon's socket for a store of its own.
+            env.entry("NIX_REMOTE".into()).or_insert("daemon".into());
+        }
         // Not the profile's to say.
         env.insert(HOOK_SOCKET.into(), s(own.hook_socket()));
         env.into_iter().collect()
@@ -440,10 +476,11 @@ backend = "host"
     #[test]
     fn a_profiles_file_parses_with_home_expanded() {
         let home = Path::new("/home/me");
-        let p = Profiles::parse(FILE, home).unwrap();
-        if !cfg!(target_os = "macos") {
+        let mut p = Profiles::parse(FILE, home).unwrap();
+        p.check();
+        if !cfg!(all(target_os = "macos", feature = "sandbox")) {
             // It costs that profile and not the file.
-            assert!(p.get("sandbox").unwrap_err().contains("only on macOS"));
+            assert!(p.get("sandbox").unwrap_err().contains("is refused on this node"));
             assert!(p.get("plain").unwrap().is_some());
             return;
         }
@@ -505,9 +542,6 @@ backend = "host"
 
     #[test]
     fn the_sandbox_sees_its_state_the_work_and_the_store_but_not_other_sessions() {
-        if !cfg!(target_os = "macos") {
-            return;
-        }
         let dir = tempfile::tempdir().unwrap();
         let token = dir.path().join("token");
         std::fs::write(&token, "tok-123\n").unwrap();

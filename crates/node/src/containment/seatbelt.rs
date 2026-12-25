@@ -137,11 +137,7 @@ impl Containment for Seatbelt {
     }
 
     #[cfg(not(all(target_os = "macos", feature = "sandbox")))]
-    async fn spawn(&self, at: &Prepared, _program: &str, _args: &[String]) -> Result<Child, String> {
-        let _ = text(at);
-        if cfg!(target_os = "macos") {
-            return Err("this node is built without sandboxes (saarthi-node's feature `sandbox`)".into());
-        }
-        Err("seatbelt runs only on macOS".into())
+    async fn spawn(&self, _at: &Prepared, _program: &str, _args: &[String]) -> Result<Child, String> {
+        Err("this node has no seatbelt".into())
     }
 }

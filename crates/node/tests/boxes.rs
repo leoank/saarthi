@@ -44,9 +44,13 @@ fn a_session_in_a_sandbox_reaches_nothing_of_saarthis_whatever_it_is_granted() {
     let shells = Kill(Command::new(daemon).args(serve).stderr(Stdio::null()).spawn().unwrap());
     let service = home.join("notes.sock");
     let _service = world.rt.block_on(async { tokio::net::UnixListener::bind(&service).unwrap() });
+    // Where the machine's own socket will be (ADR-0109).
+    std::fs::create_dir_all(state.join("run")).unwrap();
+    let _control = world.rt.block_on(async { tokio::net::UnixListener::bind(state.join("run/control.sock")).unwrap() });
     let services = format!("[services.notes]\nsocket = \"{}\"\n", service.display());
     let node = world.node(&world.profile("box", "readwrite = [\"~\"]\ndenied = [\"~/.ssh\"]"), &services);
     until("the holder", || holder.exists().then_some(()));
+    std::fs::write(state.join("lent/another.mcp.json"), "a lent secret").unwrap();
     let session = Session::start(&world, &node, "box", "app");
     let sibling = Session::start(&world, &node, "box", "other");
     let siblings =
@@ -97,13 +101,14 @@ fn a_session_in_a_sandbox_reaches_nothing_of_saarthis_whatever_it_is_granted() {
         (home.join(".config/saarthi/ctl.toml"), "a token"),
         (home.join("token"), "tok-1"),
         (siblings.join("said"), "a sibling said"),
+        (state.join("lent/another.mcp.json"), "a lent secret"),
         (state.join("node.lock"), ""),
     ] {
         assert!(file.exists());
         let (code, said) = session.run(&format!("cat '{}'", file.display()));
         assert!(code != 0 && (holds.is_empty() || !said.contains(holds)), "{}: {said}", file.display());
     }
-    let (code, said) = session.run(&format!("echo x > '{}/run'", state.display()));
-    assert!(code != 0 || !state.join("run").exists(), "it wrote into the state directory: {said}");
+    let (code, said) = session.run(&format!("echo x > '{}/new'", state.display()));
+    assert!(code != 0 || !state.join("new").exists(), "it wrote into the state directory: {said}");
     world.rt.block_on(node.stop());
 }

@@ -151,6 +151,15 @@ pub fn socket_settings(curl: &std::path::Path, timeout_secs: u32) -> Value {
     Claude.settings(HookEndpoint::Socket { variable: HOOK_SOCKET, curl }, timeout_secs)
 }
 
+/// What a sandboxed session's hooks are posted with: macOS has one, and on NixOS it is in the store alone.
+pub fn curl() -> PathBuf {
+    let own = PathBuf::from("/usr/bin/curl");
+    if own.exists() {
+        return own;
+    }
+    crate::containment::bubblewrap::on_the_path("curl").and_then(|c| c.canonicalize().ok()).unwrap_or(own)
+}
+
 /// The settings that point every hook at the node. SessionStart fires only from the settings file, not
 /// from `--settings` (EXP-20261016-rq1401).
 pub fn settings(addr: SocketAddr, timeout_secs: u32) -> Value {

@@ -20,13 +20,15 @@ const CLAUDE: &str = r##"#!/bin/sh
 while [ $# -gt 0 ]; do case "$1" in --resume|--session-id) id=$2 ;; esac; shift; done
 project="$CLAUDE_CONFIG_DIR/projects/$(pwd | sed 's/[^A-Za-z0-9]/-/g')"
 file="$project/$id.jsonl"
+# Not its pid, which in a namespace of its own is the same each time.
+began=$(date +%s)
 n=0
 add() {
   last=$(tail -1 "$file" 2>/dev/null | sed 's/.*"uuid":"\([^"]*\)".*/\1/')
   [ $n = 0 ] && sleep 1.1
   n=$((n + 1))
   printf '{"parentUuid":"%s","isSidechain":false,%s,"uuid":"%s","timestamp":"%s","cwd":"%s","sessionId":"%s"}\n' \
-    "$last" "$1" "$id-$n-$$" "$(date -u +%Y-%m-%dT%H:%M:%S.000Z)" "$(pwd)" "$id" >> "$file"
+    "$last" "$1" "$id-$n-$began" "$(date -u +%Y-%m-%dT%H:%M:%S.000Z)" "$(pwd)" "$id" >> "$file"
 }
 while IFS= read -r line; do
   case "$line" in *'"type":"user"'*) ;; *) continue ;; esac
@@ -34,7 +36,7 @@ while IFS= read -r line; do
   said=$(printf '%s' "$line" | sed 's/.*"content":"\([^"]*\)".*/\1/')
   echo "$said" > "$project/memory/$said.md"
   add '"type":"user","message":{"role":"user","content":"'"$said"'"}'
-  add '"type":"assistant","message":{"id":"m-'"$id-$n-$$"'","model":"claude-haiku-4-5","role":"assistant","stop_reason":"end_turn","content":[{"type":"text","text":"did '"$said"'"}],"usage":{"input_tokens":10,"output_tokens":7}}'
+  add '"type":"assistant","message":{"id":"m-'"$id-$n-$began"'","model":"claude-haiku-4-5","role":"assistant","stop_reason":"end_turn","content":[{"type":"text","text":"did '"$said"'"}],"usage":{"input_tokens":10,"output_tokens":7}}'
   add '"type":"system","subtype":"turn_duration","durationMs":5'
   echo '{"type":"result","subtype":"success"}'
 done
@@ -319,14 +321,9 @@ fn uuid() -> String {
 }
 
 fn can_box() -> bool {
-    let tried = if cfg!(target_os = "macos") {
-        std::process::Command::new("/usr/bin/sandbox-exec")
-            .args(["-p", "(version 1)(allow default)", "/usr/bin/true"])
-            .status()
-    } else {
-        std::process::Command::new("bwrap")
-            .args(["--unshare-user", "--unshare-pid", "--ro-bind", "/", "/", "true"])
-            .status()
-    };
-    tried.is_ok_and(|s| s.success())
+    if cfg!(target_os = "linux") {
+        return saarthi_node::containment::bubblewrap::ready(saarthi_node::containment::Network::Open).is_ok();
+    }
+    let mut tried = std::process::Command::new("/usr/bin/sandbox-exec");
+    tried.args(["-p", "(version 1)(allow default)", "/usr/bin/true"]).status().is_ok_and(|s| s.success())
 }

@@ -37,7 +37,7 @@ which the daemon has all of (ADR-0094). Name the ones you want in `features`:
 | Feature | What it adds | What it costs |
 |---|---|---|
 | `tailnet` | Reaching the hub through [a tailnet identity of its own](#over-a-tailnet) | libtailscale, about 22 MB in the app; `LIBTAILSCALE_LIB_DIR` set to build |
-| `sandbox` | Sandboxed launch profiles, on macOS; without it a spawn under one is refused | about 70 crates, 4 MB |
+| `sandbox` | Sandboxed launch profiles on macOS, and a profile's own token file; on Linux [bubblewrap](../setup/sandboxes.md#linux) needs neither | about 70 crates, 4 MB |
 | `shells` | The holder of a terminal's shells, which an embedded node does not use | libghostty-vt; `LIBGHOSTTY_VT` set to build |
 
 An app with an embedded node and a client of the hub is about 10 MB without any of them (7 MB

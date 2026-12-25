@@ -96,7 +96,7 @@ What else you can do depends on how it was started:
 `saarthi run` starts `claude` under a terminal the daemon can type into and mirrors it to
 yours, so it looks and behaves like plain `claude`. Use it for sessions you may want to steer
 from the phone. A session started from a client can run in a
-[sandbox](setup/node.md#sandboxed-sessions) on macOS. Any session can be
+[sandbox](setup/sandboxes.md). Any session can be
 [forked onto another machine](using/sessions.md#forking-a-session-onto-another-machine), with
 its conversation and the project's memory. Starting, resuming and forking need a directory the
 machine [allows](setup/node.md#starting-sessions-from-the-app). See

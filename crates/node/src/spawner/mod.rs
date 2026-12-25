@@ -35,7 +35,7 @@ use tokio::sync::{Mutex, mpsc, oneshot};
 pub use copies::{Carried, ForFork, Resumed};
 
 use crate::claude_api::{Proxy, Upstream};
-use crate::containment::{Child, Containment, Host, Own, Prepared, Profile, Profiles, Seatbelt, Start, rules};
+use crate::containment::{Child, Containment, Host, Own, Prepared, Profile, Profiles, Start, rules};
 use crate::hooks::{Hooks, Served};
 use crate::hub_client::HubClient;
 use crate::pending::Pending;
@@ -184,6 +184,10 @@ impl Spawner {
         &self.contained.profiles
     }
 
+    pub fn sessions(&self) -> &Arc<Sessions> {
+        &self.sessions
+    }
+
     pub fn kept(&self) -> &[PathBuf] {
         &self.contained.kept
     }
@@ -329,7 +333,7 @@ impl Spawner {
         };
         let way: &dyn Containment = match contained {
             // Inside, claude is found on the profile's PATH; no login shell runs there.
-            Some(_) => &Seatbelt,
+            Some((p, _)) => p.backend.sandbox(),
             None => &Host { shell: self.shell.clone() },
         };
         let child = way.spawn(&at, &self.claude, &invocation.args).await?;

@@ -76,7 +76,7 @@ down, a tap beside the sheet or back closes it and keeps what you wrote. In it y
   as the hub lists them from Anthropic's Models API: a new model shows up within the hour
   it is released, with no update to saarthi. It stands under the prompt, at the right;
 - **runs as**, when the node has launch profiles: *this node's user*, or a profile such
-  as a sandbox (see [Sandboxed sessions](../setup/node.md#sandboxed-sessions)). A session
+  as a sandbox (see [Sandboxed sessions](../setup/sandboxes.md)). A session
   under a profile shows its name beside it;
 - the **Claude account**, when the hub holds [named tokens](../setup/hub.md#claude-accounts):
   the node's default account, another one, or *own login*, the Claude login of the machine

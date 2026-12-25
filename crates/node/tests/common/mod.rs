@@ -98,6 +98,11 @@ impl World {
             eprintln!("no sandbox can start here, skipping");
             return None;
         }
+        Some(Self::bare())
+    }
+
+    /// One whether they can or not.
+    pub fn bare() -> Self {
         let dir = tempfile::Builder::new().prefix("b").tempdir_in(Path::new("/tmp").canonicalize().unwrap()).unwrap();
         let home = dir.path().join("h");
         let state = home.join(".local/state/saarthi");
@@ -115,7 +120,7 @@ impl World {
         std::fs::set_permissions(home.join("bin/claude"), may).unwrap();
         std::fs::write(home.join("token"), "tok-1").unwrap();
         let rt = tokio::runtime::Runtime::new().unwrap();
-        Some(Self { holder: state.join("shells.sock"), home, state, rt, dir })
+        Self { holder: state.join("shells.sock"), home, state, rt, dir }
     }
 
     /// A sandbox's profile, with what the test adds.
@@ -140,7 +145,7 @@ impl World {
             home: self.home.clone(),
             claude_dir: self.home.join(".claude"),
             claude_json: self.home.join(".claude.json"),
-            registry_every: Duration::from_secs(60),
+            registry_every: Duration::from_millis(100),
             wrapper_socket: saarthi_node::wrapper::default_socket(),
             terminal: true,
             shells_socket: self.holder.clone(),
@@ -157,10 +162,9 @@ pub fn get(socket: &Path) -> String {
 
 /// Whether a sandbox can start here at all: not inside another one, as a Nix build is on macOS.
 fn can_box() -> bool {
-    let tried = if cfg!(target_os = "macos") {
-        Command::new("/usr/bin/sandbox-exec").args(["-p", "(version 1)(allow default)", "/usr/bin/true"]).status()
-    } else {
-        Command::new("bwrap").args(["--unshare-user", "--unshare-pid", "--ro-bind", "/", "/", "true"]).status()
-    };
-    tried.is_ok_and(|s| s.success())
+    if cfg!(target_os = "linux") {
+        return saarthi_node::containment::bubblewrap::ready(saarthi_node::containment::Network::Open).is_ok();
+    }
+    let mut tried = Command::new("/usr/bin/sandbox-exec");
+    tried.args(["-p", "(version 1)(allow default)", "/usr/bin/true"]).status().is_ok_and(|s| s.success())
 }

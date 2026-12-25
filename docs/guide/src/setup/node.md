@@ -284,85 +284,9 @@ PATH, or named with `--claude`. It runs with this machine's own Claude login.
 
 ## Sandboxed sessions
 
-On macOS a started session can run confined, under a *launch profile* (ADR-0038). The
-session then sees only its working directory, the Nix store and the paths the profile
-lists; the rest of your home directory, your SSH keys and other sessions are out of reach.
-It has the network unless the profile says otherwise, but no inbound connections. It never sees your own Claude login: it
-runs under one of the hub's accounts, the one picked when it starts or the node's default, from
-the [hub's Claude accounts](hub.md#claude-accounts). It never sees that token either: Claude
-inside holds a dummy and sends its API requests over a socket of the session's own to the node, which relays them to the hub, which adds the token (ADR-0050,
-ADR-0051). Its other traffic goes out directly. A profile can also name a token file
-of its own, used when the session runs under no hub account (none picked and no default);
-then the node adds that token itself:
-
-```console
-$ claude setup-token        # in your own terminal; paste the token into a file
-$ chmod 600 ~/.config/saarthi/claude-oauth-token
-```
-
-The profiles live in a TOML file given with `--profiles`:
-
-```toml
-[profiles.sandbox]
-backend = "seatbelt"
-description = "Confined: the working directory, the nix store, git identity and the SSH agent"
-state_dir = "~/.local/state/saarthi/sandbox"     # a directory for each of its sessions
-token_file = "~/.config/saarthi/claude-oauth-token"   # optional, see above
-path = ["~/.nix-profile/bin", "/etc/profiles/per-user/me/bin", "/run/current-system/sw/bin"]
-readonly = ["/private/etc/profiles", "/private/var/run/current-system", "~/.nix-profile",
-            "~/.local/state/nix/profiles", "~/.config/git", "~/.ssh/config", "~/.ssh/known_hosts"]
-claude_files = ["CLAUDE.md", "skills", "commands", "agents"]
-env = { GIT_CONFIG_GLOBAL = "~/.config/git/config", SSH_AUTH_SOCK = "~/.bitwarden-ssh-agent.sock" }
-network = "open"                                 # the default; or "none"
-```
-
-- `state_dir` holds a directory for each session of the profile, `s/<id>/`, with its Claude
-  config directory, its scratch and its home. A session sees its own and no other's; the
-  memory Claude keeps of a project is shared by the profile's sessions there. History and
-  resume find the transcripts, and a resumed session runs under the same profile. Keep the
-  path short: a unix socket path may be at most about 100 characters, and a spawn under a
-  longer one is refused.
-- Each session's home is empty at first, so what it downloads is downloaded again in the next.
-  A cache its sessions are to share goes into `readwrite`, with the variable that names it in
-  `env`. Nothing deletes the directory of a session that is over: it is what a resume needs.
-- `path` and `readonly` bring in your tools; the profile directories are links into the
-  Nix store, which is always readable.
-- `claude_files` links those entries of `~/.claude` into the profile, so a sandboxed
-  session follows your `CLAUDE.md` and has your skills.
-- `env` adds variables. With `SSH_AUTH_SOCK` naming your agent's socket, the session can
-  fetch and push with your keys without seeing them; leave it out to keep it from pushing.
-  `nix develop` works through the Nix daemon.
-- `network` is `"open"`, every host but the machine itself, or `"none"`, no host at all: Claude still
-  works, as its requests go through the node. (`"allowlist"`, a list of hosts, is refused until it
-  is built.) With `"none"` the sockets that `env` names are out of reach too unless `readwrite` has them.
-- `nix` says whether the session reaches the Nix daemon: with `"open"` it does unless you write
-  `nix = false`, and with `"none"` it does not unless you write `nix = true`. The daemon downloads
-  whatever it is asked for, so with it `"none"` keeps programs off the network and does not keep
-  your data in.
-- **Sockets**: a session reaches the Unix sockets under the paths it may write, the Nix daemon's and any that `env`
-  names. Every other one on the machine is out of reach, a tmux server's or Docker's too, as whoever answers there could
-  start a program outside the sandbox. An agent that only your `~/.ssh/config` names (`IdentityAgent`) goes into
-  `readwrite`.
-- What is saarthi's own (its state directory, `~/.config/saarthi`, the sockets it listens on) is out of a sandbox's reach
-  whatever the lists say, so `readwrite = ["~"]` does not open it.
-
-A `host` profile runs without a sandbox: its `path` goes before the login shell's `PATH` and its `env` is added; its
-lists of paths mean nothing there, and the node says so in its log.
-
-A profile that this machine cannot hold to is refused, with the reason in the node's log and at
-each start under it: seatbelt on Linux, `"allowlist"`, a limit on a `host` profile. The other
-profiles of the file work.
-
-The app's *New session* offers the node's profiles under *Runs as*, with each one's
-`description`; `saarthi ctl spawn ... --profile sandbox` does the same from a terminal. A
-session started under a profile shows its name in the session list, its header and
-History.
-
-**From 0.29 and before.** A profile's sessions shared one config directory, scratch and home, in
-`state_dir` itself. Their history stays, and one of them that you resume is moved to a directory
-of its own. What does not go on: a `settings.json`, `.claude.json` or anything else you put into
-that shared `claude/` by hand (name it in `claude_files`, from `~/.claude`), and what was in the
-shared `home/`, such as its caches.
+A started session can run confined, with its working directory and what a *launch profile* lists in its reach and
+nothing else of yours: see [Sandboxed sessions](sandboxes.md) for what that holds and what it does not. The profiles
+are in a TOML file given with `--profiles`.
 
 ## Local services
 

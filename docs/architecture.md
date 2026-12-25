@@ -725,14 +725,15 @@ each, with their previews in `Previews.kt`. The drawn shapes are the design's ow
 
 ## 10. Confinement
 
-A launch profile (`--profiles`, ADR-0038) is a named way to start a session: `host`, or
-`seatbelt` on macOS, through mxc with a profile of ours. The node registers its profiles, and a client names one in a
+A launch profile (`--profiles`, ADR-0038) is a named way to start a session: `host`, `seatbelt` on macOS, through mxc with a profile of ours, or
+`bubblewrap` on Linux, by `bwrap` alone (ADR-0105). What a session may do is worked out once, as a list of rules on paths, an environment and
+a kind of network (`containment/rules.rs`), and each backend behind the `Containment` trait makes it its own. The node registers its profiles, and a client names one in a
 spawn. One that asks for what the node cannot do is refused by its name, at a resume too, and never started with less.
 
 What holds everywhere: **no account's token is in a session's reach**, only the dummy, for every
 session under a hub account (section 5).
 
-What seatbelt adds:
+What a sandbox adds:
 
 - Files: the working directory, the session's own directory and the profile's `readwrite` paths can be
   written; `/nix/store`, its `readonly` paths and the linked Claude files read; the rest of the
@@ -741,20 +742,28 @@ What seatbelt adds:
   sockets; `"allowlist"` is not built yet and refused. Inbound and loopback TCP are closed in all. Allowing loopback in seatbelt
   allows every inbound connection, so hooks leave as `curl` to a unix socket of the
   session's own ([[EXP-20261107-413q82]]). What comes there is that session's, and one that names another is refused.
-- Sockets: open egress covers unix sockets too, so all are refused but those under what may be written, and with `open` the
+- Sockets: on macOS open egress covers unix sockets too, so all are refused but those under what may be written, and with `open` the
   resolver's, the Nix daemon's and those that the profile's `env` names ([[EXP-20261225-n6ffnc]]). With `none` the daemon needs
   `nix = true`, as it fetches from any host for whoever asks; the node tells clients of both (`LaunchProfile`).
 - What is saarthi's own is kept from every box whatever its profile grants (`containment/kept.rs`): the node's state
   directory, `~/.config/saarthi`, where the wrappers, the API proxies and the shell holder listen, every profile's state
-  directory but one's own, the token files. No directory above these can be renamed from inside.
+  directory but one's own, the token files. No directory above these can be renamed from inside, on macOS by
+  a rule, on Linux as it is mounted on itself: moved, what is denied would be in the open under another name.
 - Terminals: only one that was made inside can be opened.
 - Environment: only the profile's, not the node's.
 - A directory per session, `<state_dir>/s/<id>/` (`containment/own.rs`): its Claude config directory, scratch and home, its
   hook socket and its API proxy's (ADR-0050, [[EXP-20261110-g5mh89]]). A project's memory is the profile's, in
   `<state_dir>/claude/`, where all sessions of a profile were until 0.29; one of those is moved to its own directory when
-  it is resumed. The node reads every session's transcript there and no registry: a session in a box is its own child.
+  it is resumed. Where a session was started is written beside its directory, `s/<id>.cwd`, as what is in it is the session's to
+  write. The node reads every session's transcript there and no registry: a session in a box is its own child.
 
-**Against what.** Seatbelt is a guard rail against accidents and stray writes. It does not keep
+What is different on Linux: what is not granted is not there. The box has its own user, mount, pid and network namespaces. The node starts `bwrap` with
+nothing between, from a thread that lasts as long as the process, since `--die-with-parent` means a thread
+([[EXP-20261225-n6fpkk]]); its arguments, with the environment in them, go by a descriptor, as `ps` shows the others to everybody. With an open network
+`pasta` joins the namespace from beside while the box waits, and forwards names to the machine's resolver. A kill ends all that is in the box. A machine that allows no user
+namespace has the profile refused at the node's start, with what to set.
+
+**Against what.** Either is a guard rail against accidents and stray writes. It does not keep
 data in while egress is open. One session of a profile does not see another, but for what they write into the same
 project and its memory. A host session, however started, has the user's whole account.
 
@@ -833,7 +842,8 @@ Identity:
 
 Confinement:
 
-- Nothing on Linux; no list of hosts, and no limits on CPU, memory or time.
+- No list of hosts, and no limits on CPU, memory or time.
+- On Linux an open box dials the machine by its other addresses, as a tailnet's, as any host of that network does.
 - On macOS a box reads the arguments and the environment of the user's other processes, which the system gives to all of
   them and no profile can keep back.
 - The hook endpoint for sessions on the host takes events for any session id from any local process.

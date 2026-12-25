@@ -156,8 +156,8 @@ struct Serve {
     /// they start through.
     #[arg(long, default_value = "claude")]
     claude: String,
-    /// A TOML file of launch profiles a spawn may name, such as a seatbelt sandbox
-    /// (ADR-0038). Without it every spawned session runs on the host.
+    /// A TOML file of launch profiles a spawn may name, such as a sandbox (ADR-0038,
+    /// ADR-0105). Without it every spawned session runs on the host.
     #[arg(long)]
     profiles: Option<PathBuf>,
     /// A TOML file of local HTTP services on unix sockets that the owner's clients reach

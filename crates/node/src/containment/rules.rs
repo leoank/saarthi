@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use super::{Network, Profile};
+use super::{Backend, Network, Profile};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum May {
@@ -45,11 +45,14 @@ pub fn rules(p: &Profile, s: &Start) -> Result<Vec<Rule>, String> {
         ));
     }
     let claude_files = p.claude_files.iter().map(|f| s.user_claude.join(f));
-    let read = std::iter::once(PathBuf::from("/nix/store")).chain(p.readonly.iter().cloned()).chain(claude_files);
+    // On Linux a directory of its `PATH` that is not granted is not there.
+    let programs = p.path.iter().map(PathBuf::from).filter(|_| p.backend == Backend::Bubblewrap);
+    let read = std::iter::once(PathBuf::from("/nix/store")).chain(p.readonly.iter().cloned());
+    let read = read.chain(claude_files).chain(programs);
     let write = std::iter::once(s.cwd.to_path_buf()).chain(p.readwrite.iter().cloned());
     // Of a path that is named twice the lesser holds.
     let mut out: Vec<Rule> = write.map(rule(May::Write)).chain(read.map(rule(May::Read))).collect();
-    out.sort_by_key(|r| r.path.components().count());
+    out.sort_by_key(|r| real(&r.path).components().count());
     let granted = out.clone();
     // Of the machine's sockets those that the profile's own environment names, as an SSH agent's. Whoever answers there may be
     // on the network, so without one it has to be among what is granted.
@@ -58,7 +61,9 @@ pub fn rules(p: &Profile, s: &Start) -> Result<Vec<Rule>, String> {
     out.push(rule(if p.nix() { May::Connect } else { May::Nothing })(NIX_DAEMON.into()));
     out.extend(s.kept.iter().cloned().map(rule(May::Nothing)));
     out.extend(granted.into_iter().filter(|r| p.shares(&r.path)));
-    out.extend(s.memory.into_iter().chain([s.own]).map(real).map(rule(May::Write)));
+    // By the path it is told, too, where a link leads to the home.
+    let its = s.memory.into_iter().chain([s.own]).flat_map(|p| [real(p), p.to_path_buf()]);
+    out.extend(its.map(rule(May::Write)));
     out.extend(p.denied.iter().flat_map(|d| [d.clone(), real(d)]).map(rule(May::Nothing)));
     Ok(out)
 }

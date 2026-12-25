@@ -207,7 +207,15 @@ impl Node {
     /// multi-threaded (the health sampler blocks in place). Fails when the state directory
     /// is held by another node or its sockets' paths are too long, or a socket or the hook
     /// port cannot be bound.
-    pub async fn start(opts: Options) -> Result<Node> {
+    pub async fn start(mut opts: Options) -> Result<Node> {
+        opts.profiles = tokio::task::spawn_blocking({
+            let mut profiles = std::mem::take(&mut opts.profiles);
+            move || {
+                profiles.check();
+                profiles
+            }
+        })
+        .await?;
         let state = &opts.state_dir;
         std::fs::create_dir_all(state).with_context(|| format!("creating {}", state.display()))?;
         let lock = lock(state).await?;
@@ -277,7 +285,7 @@ impl Node {
             files: opts.tokens.clone(),
         };
         let contained = Contained {
-            hooks: Some(hooks::socket_settings(Path::new("/usr/bin/curl"), HOOK_TIMEOUT_SECS)),
+            hooks: Some(hooks::socket_settings(&hooks::curl(), HOOK_TIMEOUT_SECS)),
             user_claude: opts.user_claude.clone(),
             // The shell holder starts any program, the wrappers' socket would let a sandbox pose as `saarthi run`, the
             // proxies of host and terminal sessions spend the hub's tokens (ADR-0051), the local services answer the
@@ -430,6 +438,11 @@ impl Node {
     #[doc(hidden)]
     pub fn spawner(&self) -> &Arc<Spawner> {
         &self.spawner
+    }
+
+    #[doc(hidden)]
+    pub fn sessions(&self) -> &Arc<Sessions> {
+        self.spawner.sessions()
     }
 
     /// Resolves when the link to the hub (or the stdout sink) ends, which happens only when
