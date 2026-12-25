@@ -337,9 +337,10 @@ the distances to its own top and bottom, and the middle gives.
 Five sessions that wait are five plain rows. They must look calm.
 
 **The new-session line** stands over the tabs, 56 high across the whole width, on `surface` under a
-cream hairline (`text-soft`): the chevron, नव सत्र, *new session*, a block cursor that waits, and
-under it where it will start (the last machine and folder). Tap it and write. The arrow at the right
-is a target of its own and opens the sheet to change machine, folder and account. It is a line and
+cream hairline (`text-soft`): an arrow that points up, नव सत्र, *new session*, and at the right the
+machine it would start on. It is the closed edge of a sheet: a tap or a drag upwards brings the rest
+up from it, the edge under the finger, with machine, folder, account and the prompt, what it may do
+and what thinks; a drag down, a tap beside it or back closes it and keeps what was written. It is a line and
 not a button because beginning a session is saying something, and it is no tab because it is no
 place.
 

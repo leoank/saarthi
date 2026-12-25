@@ -144,7 +144,7 @@ fun SessionScreen(
                     answering = asked != null,
                     outgoing = "${s.nodeId}/${s.id}" in model.outgoing,
                     modelInUse = model.modelOf(s),
-                    mode = s.permissionMode,
+                    mode = modeOf(s),
                     suggestion = s.promptSuggestion,
                     // Switched where the node can: spawned, or under saarthi run. A session started
                     // outside it is shown, not switched.
@@ -219,7 +219,7 @@ fun SessionScreen(
         }
     }
 
-    if (pickMode) ModeSheet(s.permissionMode, dismiss = { pickMode = false }) { m ->
+    if (pickMode) ModeSheet(modeOf(s), dismiss = { pickMode = false }) { m ->
         model.setPermissionMode(s, m)
         modeChanged = true
     }
@@ -243,9 +243,9 @@ fun SessionScreen(
     if (forking) {
         val spawnable = model.conn.nodes.filter { it.connected && it.spawnRoots.isNotEmpty() }
         if (spawnable.isEmpty()) forking = false
-        else NewSessionDialog(model, spawnable, model.conn.claudeTokens, dismiss = { forking = false }, forkOf = s) { to, cwd, prompt, m, create, _, _, token ->
+        else ForkSheet(model, s, spawnable, dismiss = { forking = false }) { c ->
             forking = false
-            model.fork(s, to, cwd, prompt, m, create, token) { id -> openForked(to, id) }
+            model.fork(s, c.nodeId, c.cwd, c.prompt.text, c.llm, c.create, c.token) { id -> openForked(c.nodeId, id) }
         }
     }
 

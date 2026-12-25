@@ -74,6 +74,7 @@ import uniffi.saarthi_core.ModelInUse
 import uniffi.saarthi_core.QueuedPrompt
 import uniffi.saarthi_core.Role
 import uniffi.saarthi_core.RowKind
+import uniffi.saarthi_core.SessionInfo
 import uniffi.saarthi_core.elapsed
 
 /** The prompt (docs/design, *The prompt*): a pane without a box, its loudest thing the line one
@@ -401,20 +402,24 @@ internal fun QueuedLine(q: QueuedPrompt, sendNow: () -> Unit, discard: () -> Uni
     ) { Words(q.text, color = paint.textSoft, lines = 2) }
 }
 
+/** The mode as a running session has it: started to ask, it may still say Claude Code's launch name. */
+internal fun modeOf(s: SessionInfo): String = if (s.permissionMode == "manual") "default" else s.permissionMode
+
 /** How a permission mode is drawn: the prompt's chevron with what holds it back. */
 internal fun modeIcon(mode: String): String = when (mode) {
     "plan" -> "plan"
     "acceptEdits" -> "edits"
     "auto" -> "auto"
     "bypassPermissions" -> "bypass"
-    else -> "ask"
+    "default" -> "ask"
+    else -> "prompt"
 }
 
 /** Under the line: how freely it goes at the left, which model and how hard it thinks at the
  *  right. Each half is a target 48 high that opens its sheet; what was changed is bright until a
  *  reply has taken it. */
 @Composable
-private fun Controls(mode: String, pickMode: (() -> Unit)?, modeChanged: Boolean, model: ModelInUse?, pickModel: (() -> Unit)?, modelChanged: Boolean) = FootLine {
+internal fun Controls(mode: String, pickMode: (() -> Unit)?, modeChanged: Boolean, model: ModelInUse?, pickModel: (() -> Unit)?, modelChanged: Boolean) = FootLine {
     val p = paint
     Column {
         Hairline()
@@ -460,14 +465,15 @@ private val MODES = listOf(
     "bypassPermissions" to "every tool runs without asking",
 )
 
-/** Picks the permission mode: a tap switches it. */
+/** Picks the permission mode: a tap switches it. [all] for a session that is only begun, which can
+ *  still be started in any. */
 @Composable
-internal fun ModeSheet(now: String, dismiss: () -> Unit, pick: (String) -> Unit) = Sheet(dismiss) {
+internal fun ModeSheet(now: String, dismiss: () -> Unit, all: Boolean = false, pick: (String) -> Unit) = Sheet(dismiss) {
     val p = paint
     Headline(Pane.Mode, Modifier.padding(top = 34.dp, bottom = 16.dp))
     for ((mode, what) in MODES) {
         val on = mode == now
-        if (mode == "bypassPermissions" && !on) continue
+        if (mode == "bypassPermissions" && !on && !all) continue
         Lines(Modifier.press("Switch to it", enabled = !on) { dismiss(); pick(mode) }, foot = 17.dp) {
             val c = if (on) p.text else p.textSoft
             Line(Modifier.step(23.dp), sign = { GlyphSign(modeIcon(mode), c) }, end = if (on) ({ SignMark(Sign.Here, Modifier.beside()) }) else null) {
@@ -480,7 +486,7 @@ internal fun ModeSheet(now: String, dismiss: () -> Unit, pick: (String) -> Unit)
 }
 
 /** How the core marks an alias, which always names a line's newest. */
-private const val LATEST = " (latest)"
+internal const val LATEST = " (latest)"
 
 /** Picks a model and an effort for the session: a tap switches it, from the next reply on. The
  *  models are the aliases and the session's account's list ([choices], ADR-0093), then Claude

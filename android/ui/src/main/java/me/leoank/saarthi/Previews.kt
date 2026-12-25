@@ -97,9 +97,8 @@ fun RowsPreview() = Themes {
 @Preview
 @Composable
 fun NewSessionPreview() = On {
-    NewSessionLine("heron", "~/parcel", null, {}, write = {}, send = {}, change = {})
+    NewSessionLine("heron", 0f)
     Box(Modifier.height(24.dp).fillMaxWidth())
-    NewSessionLine("heron", "~/parcel", TextFieldValue("Send failed uploads again"), {}, write = {}, send = {}, change = {})
 }
 
 @Preview

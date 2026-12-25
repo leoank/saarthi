@@ -55,32 +55,34 @@ once when a prompt you sent is waiting on it.
 The *new session* line at the end of the home screen starts Claude Code on a node, headless.
 It shows only when a connected node allows it: the node must run
 with at least one `--spawn-root` (see [A node](../setup/node.md#starting-sessions-from-the-app)).
-Tap the line, write what it should do and send: it starts on the machine and in the folder named
-under it, those of the last one you started. The arrow at its right opens the sheet, with what you
-have written, to choose:
+Tap the line, or draw it upwards, and a sheet rises from it: write what the session should do and
+send. It starts on the machine and in the folder shown, those of the last one you started. A drag
+down, a tap beside the sheet or back closes it and keeps what you wrote. In it you choose:
 
 - the **node**, when more than one allows it;
 - the **directory**: one of the node's spawn roots, the directory of a live session under
-  them, or any path you type below a root. With *Create it if it does not exist* on (the
+  them, or any path you type below a root. With *made if it is missing* at *yes* (the
   default), a path that does not exist yet is made first;
 - the **first prompt**, optional: left empty, the session starts idle and you type the
   first prompt in its screen;
 - the **model**: Claude Code's default, the newest of a line (*Opus (latest)*, with the
   model it names now beside it), or any model the session's account can use, newest first,
   as the hub lists them from Anthropic's Models API: a new model shows up within the hour
-  it is released, with no update to saarthi;
-- **runs as**, when the node has launch profiles: *This node's user*, or a profile such
+  it is released, with no update to saarthi. It stands under the prompt, at the right;
+- **runs as**, when the node has launch profiles: *this node's user*, or a profile such
   as a sandbox (see [Sandboxed sessions](../setup/node.md#sandboxed-sessions)). A session
   under a profile shows its name beside it;
 - the **Claude account**, when the hub holds [named tokens](../setup/hub.md#claude-accounts):
-  *Default* (the node's default account, named in brackets), one of the accounts, or
-  *Node's login*, the Claude login of the machine itself;
-- the **permissions**: *Ask* (your default mode: what needs approval comes to the app),
-  *Accept edits* (file edits go ahead, the rest asks), *Plan* (Claude plans and changes
-  nothing) or *Bypass*, which runs every tool without asking anyone, as
-  `--dangerously-skip-permissions` does.
+  the node's default account, another one, or *own login*, the Claude login of the machine
+  itself;
+- the **permissions**, under the prompt at the left: *plan* (Claude plans and changes nothing),
+  *ask* (what needs approval comes to the app), *accept edits* (file edits go ahead, the rest
+  asks), *auto* (Claude decides what is safe) or *bypass*, which runs every tool without asking
+  anyone, as `--dangerously-skip-permissions` does. Until you choose, a session under an account
+  of the hub runs in *auto*, and one under the machine's own login *as set there*, in Claude
+  Code's settings on that machine.
 
-*Start* opens the new session as soon as its node has started it. It runs under the
+Sending opens the new session as soon as its node has started it. It runs under the
 account chosen (with no accounts at the hub, the node's own login, or a sandboxed
 profile's token), as `claude -p` with its input and output owned by the node, so:
 
@@ -335,7 +337,7 @@ node's copy is left as it was, so nothing is merged or lost (ADR-0066).
 ## Forking a session onto another machine
 
 *fork* in a session's sheet starts a copy of it on any machine, the same or another, in
-a directory there: the dialog of a new session, with the machine, the directory (made if it
+a directory there: a sheet like a new session's, with the machine, the directory (made if it
 is missing), a first prompt, the model and the account. The new session has the whole
 conversation, with every path under the old directory, and under the old home, moved to the
 new ones, so Claude works in the new place, and it is told the new machine's system and

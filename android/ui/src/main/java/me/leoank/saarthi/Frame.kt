@@ -55,10 +55,19 @@ fun Ledge(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> 
     val p = paint
     val down = if (LocalToBorder.current) HALF else 0.dp
     Column(modifier.fillMaxWidth().drawBehind { drawRect(p.surface, size = Size(size.width, size.height + down.toPx())) }) {
-        // What is pressed or is code lies on a surface, which here has to be another one.
-        CompositionLocalProvider(LocalPalette provides p.copy(ground = p.surface, surface = p.rule)) { content() }
+        OnSurface { content() }
     }
 }
+
+/** Content on `surface`: what is pressed or is code lies on another one here, and a sheet that is
+ *  opened from it has the page's colours again ([LocalPageColors]). */
+@Composable
+internal fun OnSurface(content: @Composable () -> Unit) {
+    val p = paint
+    CompositionLocalProvider(LocalPageColors provides p, LocalPalette provides p.copy(ground = p.surface, surface = p.rule), content = content)
+}
+
+internal val LocalPageColors = compositionLocalOf<Palette?> { null }
 
 val LEDGE = 12.dp
 

@@ -1,7 +1,7 @@
 package me.leoank.saarthi
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,7 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
@@ -50,7 +50,7 @@ fun HomeScreen(
     openAccounts: () -> Unit,
 ) {
     val conn = model.conn
-    var choosing by remember { mutableStateOf(false) }
+    var beginning by rememberSaveable { mutableStateOf(false) }
     // A node embedded in an app is the app's (phase PHS-20261126-f3e51h item 16): kept apart
     // from the person's machines, counted on its own and not offered for a new session.
     val machines = conn.nodes.filter { it.app.isEmpty() }
@@ -63,14 +63,8 @@ fun HomeScreen(
             refreshing = false
         }
     }
-    fun start(nodeId: String, cwd: String, prompt: String, m: String, create: Boolean, mode: String, profile: String, token: String?) {
-        conn.prefs.edit().putString("last_node", nodeId).putString("last_folder", cwd).apply()
-        conn.spawn(nodeId, cwd, prompt, m, create, mode, profile, token) { id -> spawned(nodeId, id) }
-        // Started: the new-session draft is used up (item 7).
-        model.setDraft("", "", "")
-    }
-    Column(Modifier.fillMaxSize()) {
-        PullToRefreshBox(isRefreshing = refreshing, onRefresh = { refreshing = true }, modifier = Modifier.weight(1f)) {
+    Box(Modifier.fillMaxSize().imePadding()) {
+        PullToRefreshBox(isRefreshing = refreshing, onRefresh = { refreshing = true }, modifier = Modifier.fillMaxSize().padding(bottom = if (spawnable.isEmpty()) 0.dp else RISING * grown)) {
             // One list across machines, by what each session needs (phase PHS-20261117-f22kxe
             // item 4).
             val live = conn.sessions.filter { model.inScope(it.nodeId, it) }
@@ -114,13 +108,7 @@ fun HomeScreen(
             }
             Notices(snackbar, Modifier.align(Alignment.BottomCenter))
         }
-        if (spawnable.isNotEmpty()) NewSession(model, spawnable, change = { choosing = true }, ::start)
-    }
-    if (choosing && spawnable.isNotEmpty()) {
-        NewSessionDialog(model, spawnable, conn.claudeTokens, dismiss = { choosing = false }) { nodeId, cwd, prompt, m, create, mode, profile, token ->
-            choosing = false
-            start(nodeId, cwd, prompt, m, create, mode, profile, token)
-        }
+        if (spawnable.isNotEmpty()) NewSession(model, spawnable, beginning, { beginning = it }, spawned)
     }
 }
 
@@ -198,33 +186,44 @@ private fun askLine(p: PendingInfo): String =
 /** The opening of the last reply, without its Markdown. */
 private fun lastLine(s: SessionInfo): String = plainText(s.lastReply).replace(Regex("(^| )[#>]+ "), " ").trim().ifEmpty { "no reply yet" }
 
-/** The new-session line with what it holds: where the last session was started from here, or the
- *  first machine that takes one; a tap, and it is the line one writes on. */
+/** A new session, begun where the list ends: its line, and the sheet that rises from it with where
+ *  the last session was started from here, or the first machine that takes one. */
 @Composable
-private fun NewSession(
-    model: AgentsModel,
-    spawnable: List<NodeInfo>,
-    change: () -> Unit,
-    start: (nodeId: String, cwd: String, prompt: String, model: String, create: Boolean, mode: String, profile: String, token: String?) -> Unit,
-) {
-    val prefs = model.conn.prefs
-    val node = spawnable.firstOrNull { it.id == prefs.getString("last_node", null) } ?: spawnable.first()
-    val folder = prefs.getString("last_folder", null)?.takeIf { f -> node.id == prefs.getString("last_node", null) && node.spawnRoots.any { f.startsWith(it) } }
-        ?: model.spawnDirs(node).first()
-    var writing by remember { mutableStateOf<TextFieldValue?>(null) }
+private fun BoxScope.NewSession(model: AgentsModel, spawnable: List<NodeInfo>, open: Boolean, onOpen: (Boolean) -> Unit, spawned: (nodeId: String, sessionId: String) -> Unit) {
+    val conn = model.conn
+    val c = remember {
+        val last = conn.prefs.getString("last_node", null)
+        val node = spawnable.firstOrNull { it.id == last } ?: spawnable.first()
+        val folder = conn.prefs.getString("last_folder", null)?.takeIf { f -> node.id == last && node.spawnRoots.any { f.startsWith(it) } }
+        NewSessionChoice(model, node.id, folder ?: model.spawnDirs(node).first(), model.draft("", ""))
+    }
+    // The prompt is this person's draft, on the hub too (item 7).
+    LaunchedEffect(open) { if (open) model.loadDraft("", "") }
+    LaunchedEffect(c.prompt.text) { model.setDraft("", "", c.prompt.text) }
+    val remote = conn.drafts["/"]
+    LaunchedEffect(remote) {
+        if (remote != null && model.draftReplaces("", "", remote.text, c.prompt.text)) c.prompt = TextFieldValue(remote.text, TextRange(remote.text.length))
+    }
     val focus = remember { FocusRequester() }
-    LaunchedEffect(writing != null) { if (writing != null) focus.requestFocus() }
-    // The prompt is this person's new-session draft, on the hub too (item 7), as in the sheet.
-    fun wrote(v: TextFieldValue) { writing = v; model.setDraft("", "", v.text) }
-    BackHandler(enabled = writing != null) { writing = null }
-    NewSessionLine(
-        node.name,
-        short(folder).let { if (it.length <= 22) it else "…/" + it.trimEnd('/').substringAfterLast('/') },
-        writing,
-        ::wrote,
-        Modifier.imePadding().focusRequester(focus),
-        write = { model.draft("", "").let { writing = TextFieldValue(it, TextRange(it.length)) } },
-        send = { writing?.let { start(node.id, folder, it.text, "", true, "", "", null) }; writing = null },
-        change = { writing = null; change() },
-    )
+    val away = LocalFocusManager.current
+    // A tap is for writing; a drag may be for a look only.
+    var write by remember { mutableStateOf(false) }
+    LaunchedEffect(open) {
+        if (!open) away.clearFocus()
+        else if (write) {
+            delay(240)
+            runCatching { focus.requestFocus() }
+        }
+        write = false
+    }
+    Rising(open, onOpen, "Begin a session", opened = { write = true }, line = { far -> NewSessionLine(spawnable.firstOrNull { it.id == c.nodeId }?.name.orEmpty(), far) }) {
+        NewSessionForm(c, spawnable, focus) {
+            conn.prefs.edit().putString("last_node", c.nodeId).putString("last_folder", c.cwd).apply()
+            val node = c.nodeId
+            conn.spawn(node, c.cwd, c.prompt.text, c.llm, c.create, c.mode, c.profile, c.token) { id -> spawned(node, id) }
+            // Started: the draft is used up (item 7).
+            c.started()
+            onOpen(false)
+        }
+    }
 }
