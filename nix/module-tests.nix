@@ -384,6 +384,25 @@ let
     linux = "x86_64-linux";
   };
 
+  # What a sandbox on Linux is made with comes along only where a profile asks for one.
+  nodeBoxes =
+    let
+      of = profiles: line (node "x86_64-linux" { inherit profiles; });
+      has = l: map (p: lib.hasInfix "-${p}-" l) [ "bubblewrap" "passt" "curl" ];
+    in
+    {
+      test-node-boxes = {
+        expr = {
+          boxed = has (of { box.backend = "bubblewrap"; });
+          host = has (of { plain.backend = "host"; });
+        };
+        expected = {
+          boxed = [ true true true ];
+          host = [ false false false ];
+        };
+      };
+    };
+
   nodeHooks =
     let
       h = (node "x86_64-linux" { }).config.programs.claude-code.settings.hooks;
@@ -425,7 +444,7 @@ let
       };
     };
 
-  failures = lib.runTests (hubTests // nodeTests // nodeShells // nodeHooks);
+  failures = lib.runTests (hubTests // nodeTests // nodeShells // nodeBoxes // nodeHooks);
 in
 if failures == [ ] then
   pkgs.runCommand "saarthi-modules" { } "touch $out"
