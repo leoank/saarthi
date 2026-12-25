@@ -23,7 +23,7 @@ has become of it since; the decision's own text is left as it was taken.
 | [ADR-0001](ADR-0001-observe-through-hooks-and-transcript.md) | Observe sessions through hooks and the transcript, drive them through a PTY wrapper, and spawn headless sessions in phase 2 | accepted |
 | [ADR-0002](ADR-0002-phase-1-intervention.md) | Phase 1 intervention is allow or deny, answering questions, interrupting and prompting | accepted |
 | [ADR-0003](ADR-0003-node-daemons-and-one-hub.md) | One daemon per node keeps an outbound link to one hub on the tailnet; clients talk only to the hub | accepted; amended by ADR-0080 |
-| [ADR-0004](ADR-0004-tailnet-and-pre-shared-tokens.md) | Tailnet only with pre-shared tokens, moving to embedded tsnet on many tailnets | accepted |
+| [ADR-0004](ADR-0004-tailnet-and-pre-shared-tokens.md) | Tailnet only with pre-shared tokens, moving to embedded tsnet on many tailnets | accepted; amended by ADR-0109 |
 | [ADR-0005](ADR-0005-grpc-with-separate-node-and-control-services.md) | gRPC and protobuf on the wire, with separate node and control services | accepted; amended by ADR-0103 |
 | [ADR-0006](ADR-0006-sqlite-in-the-hub.md) | SQLite in WAL mode inside the hub keeps the full event stream, with Postgres later | accepted |
 | [ADR-0007](ADR-0007-health-as-a-time-series.md) | Node health is a time series sampled every 30 seconds | accepted; amended by ADR-0101 |
@@ -83,7 +83,7 @@ has become of it since; the decision's own text is left as it was taken.
 | [ADR-0061](ADR-0061-spawned-sessions-ask-through-a-question-tool-the-node-serves.md) | Spawned sessions ask through a question tool the node serves | accepted |
 | [ADR-0062](ADR-0062-the-node-holds-prompts-queued-while-a-session-works.md) | The node holds prompts queued while a session works | accepted |
 | [ADR-0063](ADR-0063-search-across-sessions-with-a-contentless-fts5-index-at-the-hub.md) | Search across sessions with a contentless FTS5 index at the hub, and paged sessions | accepted; amended by ADR-0101 |
-| [ADR-0064](ADR-0064-pairing-through-a-link-the-phone-camera-opens.md) | Pairing through a link the phone's camera opens, and a recorded demo | accepted |
+| [ADR-0064](ADR-0064-pairing-through-a-link-the-phone-camera-opens.md) | Pairing through a link the phone's camera opens, and a recorded demo | accepted; amended by ADR-0109 |
 | [ADR-0065](ADR-0065-deleted-sessions-stay-deleted-and-old-transcripts-can-be-dropped.md) | Deleted sessions stay deleted, and old transcripts can be dropped | accepted; amended by ADR-0099, ADR-0101 |
 | [ADR-0066](ADR-0066-a-resume-catches-up-or-forks-never-merges.md) | A resume catches up or forks, never merges | accepted; amended by ADR-0099 |
 | [ADR-0067](ADR-0067-a-node-serves-a-session-s-changes-through-yajna-serve.md) | A node serves a session's changes through yajna-serve | superseded by ADR-0095 |
@@ -101,10 +101,10 @@ has become of it since; the decision's own text is left as it was taken.
 | [ADR-0079](ADR-0079-a-default-model-per-claude-account.md) | A default model per Claude account | accepted; amended by ADR-0108 |
 | [ADR-0080](ADR-0080-the-node-as-a-library.md) | The node as a library | accepted; amended by ADR-0094 |
 | [ADR-0081](ADR-0081-authorization-with-cedar.md) | Authorization with Cedar | accepted |
-| [ADR-0082](ADR-0082-identity-and-secrets.md) | Identity and secrets | accepted |
+| [ADR-0082](ADR-0082-identity-and-secrets.md) | Identity and secrets | accepted; amended by ADR-0109 |
 | [ADR-0083](ADR-0083-a-terminal-app-sharing-the-app-s-logic-through-the-core.md) | A terminal app with conversations, sharing the app's logic through the core | accepted |
 | [ADR-0084](ADR-0084-ssh-and-scp-through-the-hub.md) | ssh and scp through the hub: `saarthi connect` and `saarthi cp`, over the terminal relay and a new `Exec` relay | accepted |
-| [ADR-0085](ADR-0085-the-cli-through-an-agent-on-the-tailnet.md) | The CLI reaches the hub through an agent holding its own tailnet identity, by default; `--direct` for the local network | accepted |
+| [ADR-0085](ADR-0085-the-cli-through-an-agent-on-the-tailnet.md) | The CLI reaches the hub through an agent holding its own tailnet identity, by default; `--direct` for the local network | accepted; amended by ADR-0109 |
 | [ADR-0086](ADR-0086-a-session-switches-account-between-requests.md) | A session switches Claude account between two requests, through the hub's relay; the hub records each account's span | accepted |
 | [ADR-0087](ADR-0087-a-session-forks-onto-another-machine.md) | A session forks onto another machine from the hub's copy, its directory and home moved in every line and its project memory carried | accepted; amended by ADR-0096; superseded by ADR-0099 |
 | [ADR-0088](ADR-0088-labels-as-tags-and-statistics-from-the-hubs-record.md) | Labels are the tags, set on any session and given by directory rules; statistics by project, account, model and more from per-message rows the hub keeps | accepted; amended by ADR-0101, ADR-0104 |
@@ -122,12 +122,13 @@ has become of it since; the decision's own text is left as it was taken.
 | [ADR-0100](ADR-0100-one-harness-trait-with-its-parts-behind-options.md) | A harness is one trait in a crate with no IO, what it may lack behind options, and a session is controlled in one of three ways by how it came to be | proposed; amended by ADR-0108 |
 | [ADR-0101](ADR-0101-events-v2-facts-and-records.md) | A node sends facts, each an upsert, with the harness's own lines beside them as records; `seq` numbers arrivals; a turn's end follows every item of its own thread | proposed; amended by ADR-0104 |
 | [ADR-0102](ADR-0102-one-design-for-phone-terminal-and-hub.md) | One design for the phone, the terminal and the hub, chosen by the owner in seven rounds: four themes, a colour for each meaning, one signature; `docs/design` describes it and tools measure its limits | proposed |
-| [ADR-0103](ADR-0103-control-v2.md) | Control v2: a session by its one id, one way to fail with a typed reason, one filter, a watch that begins with all there is, what each caller may do, starts made once, and a node that can answer it while the hub is away | proposed; amended by ADR-0104 |
+| [ADR-0103](ADR-0103-control-v2.md) | Control v2: a session by its one id, one way to fail with a typed reason, one filter, a watch that begins with all there is, what each caller may do, starts made once, and a node that can answer it while the hub is away | proposed; amended by ADR-0104, ADR-0109 |
 | [ADR-0104](ADR-0104-agents-within-a-session.md) | Agents within a session are facts with a state and a conversation of their own; a line says who sent it, and only a person's is a prompt; a session is not ready while its agents work | proposed |
 | [ADR-0105](ADR-0105-confinement-as-three-properties.md) | Confinement is three properties, named apart; each session has a box and a state directory of its own behind one trait, seatbelt through mxc and `bwrap` directly; egress is decided by rules, by a TUN on Linux and a proxy on macOS; a list does not come with the Nix daemon | proposed |
 | [ADR-0106](ADR-0106-the-terminal-ui-in-the-design.md) | The TUI has the design in its cells, on the terminal's own ground unless a theme is asked for; it asks the terminal once what it can draw | proposed |
 | [ADR-0107](ADR-0107-a-tag-makes-a-draft-release.md) | A tag makes a draft release: static programs for Linux, ad hoc signed ones for macOS, the app under the owner's key, checksums and where each file was built; the owner publishes it | proposed |
 | [ADR-0108](ADR-0108-accounts-by-provider.md) | An account is one provider's, of one kind; what a provider needs is a row of a table at the hub; a harness says which accounts it takes, and a Claude subscription's token goes to Claude Code alone; a default account is a harness's at a node | proposed |
+| [ADR-0109](ADR-0109-invites-and-the-machine-s-own-socket.md) | An invite makes every credential, and whoever joins makes the secret itself; the hub's own machine makes the first; a machine keeps its two in one file, `saarthi join`'s or `identityFile`; its node answers `control.v2` on a socket of the user's, through the hub or, while that is away, by itself | proposed |
 
 Each record:
 

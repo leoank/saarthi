@@ -1,6 +1,6 @@
 # ADR-0004: Tailnet only with pre-shared tokens, moving to embedded tsnet on many tailnets
 
-Status: accepted
+Status: accepted; amended by ADR-0109
 Date: 2026-10-16
 
 ## Context

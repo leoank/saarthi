@@ -1,6 +1,6 @@
 # ADR-0064: Pairing through a link the phone's camera opens, and a recorded demo
 
-Status: accepted
+Status: accepted; amended by ADR-0109
 Date: 2026-11-18
 
 ## Context
