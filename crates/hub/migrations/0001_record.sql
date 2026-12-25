@@ -77,6 +77,8 @@ CREATE TABLE sessions (
   waits             INTEGER NOT NULL DEFAULT 0
 );
 CREATE UNIQUE INDEX sessions_by_harness ON sessions (node_id, harness, harness_session) WHERE harness_session <> '';
+CREATE INDEX sessions_by_start ON sessions (started_ms, id);
+CREATE INDEX sessions_live ON sessions (started_ms) WHERE ended_ms IS NULL;
 CREATE INDEX sessions_that_wait ON sessions (waits) WHERE waits;
 CREATE INDEX sessions_by_inherits ON sessions (inherits) WHERE inherits IS NOT NULL;
 

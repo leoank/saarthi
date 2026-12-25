@@ -31,6 +31,9 @@ pub(crate) const HEALTH_DAYS: i64 = 7;
 const PAST_DAYS: i64 = 30;
 const DAY_MS: i64 = 86_400_000;
 
+/// Health is a row for each figure of each sample, by node and time.
+pub(crate) const OLD_HEALTH: &str = "DELETE FROM health WHERE node_id IN (SELECT id FROM nodes) AND time_ms < ?1";
+
 impl Db {
     pub fn is_deleted(&self, node_id: &str, session_id: &str) -> bool {
         self.deleted.read().is_ok_and(|d| d.contains(&(node_id.to_string(), session_id.to_string())))
@@ -171,7 +174,7 @@ impl Db {
         .await?;
         for (sql, days) in [
             ("DELETE FROM answer_accounts WHERE time_ms < ?1", HEALTH_DAYS),
-            ("DELETE FROM health WHERE time_ms < ?1", HEALTH_DAYS),
+            (OLD_HEALTH, HEALTH_DAYS),
             ("DELETE FROM usage_alerts WHERE created_ms < ?1", PAST_DAYS),
             ("DELETE FROM requests WHERE closed_ms < ?1", PAST_DAYS),
             ("DELETE FROM sent_prompts WHERE time_ms < ?1", PAST_DAYS),
