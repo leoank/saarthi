@@ -413,7 +413,8 @@ fun App(
                 )
                 is Screen.Health -> HealthScreen(
                     model.machines, snackbar, s.nodeId, back = { set(s.from) },
-                    openSession = { agents.open(it); go(Place(Workspace.Agents, Screen.Session(it.nodeId, it.id))) },
+                    // Back from it is this machine again.
+                    openSession = { agents.open(it); set(Screen.Session(it.nodeId, it.id, s)) },
                     openShell = { set(Screen.Terminal(it.id, s)) },
                 )
                 is Screen.Terminal -> model.machines.shell(s.shellId)?.let { shell ->
