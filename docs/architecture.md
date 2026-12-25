@@ -266,6 +266,8 @@ took and in which mode, which go on the call's item.
   session what goes is in the order it was written: lines that waited for the hub are
   dropped and read again, and what no transcript has, such as a turn's end, waits until its session's lines
   are on their way. What only a hook had said to the hub that is gone is lost.
+  A transcript that got shorter, or does not go on from what was read last, was rewritten and is sent from its
+  start: Claude Code only appends, but for a line it can take out ([[EXP-20261225-aahh6q]]).
   A node of 0.29 and before kept its marks in `transcripts-acked.json`, which is taken over once and removed:
   when it is there again such a node has run since, for an older record, and everything goes again.
 - **Nothing stops a node's record.** A message holds up to 64 MB (`MESSAGE_MOST`), as a picture or a

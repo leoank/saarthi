@@ -245,12 +245,15 @@ impl Outbox {
         self.marks.lock().unwrap().acked.clone()
     }
 
-    /// `path` is shorter than what was acked of it: it was replaced, so all of it is sent.
+    /// `path` is shorter than what was acked of it, or another file by now: it was replaced, so all of it is
+    /// sent, and what is still to be acknowledged of the one before counts for nothing.
     pub fn forget(&self, path: &Path) {
         let mut m = self.marks.lock().unwrap();
         if !self.counts(&m) {
             return;
         }
+        m.sent.iter_mut().filter(|s| s.path == path).for_each(|s| s.end = 0);
+        m.read.remove(path);
         m.acked.insert(path.to_path_buf(), 0);
         m.dirty = true;
     }

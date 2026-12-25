@@ -707,6 +707,14 @@ impl Sessions {
         *self.catching.lock().unwrap() = Some(task);
     }
 
+    /// The transcript of a session that is over was written anew: it is read from its start when it goes on,
+    /// and not as one that somebody changed.
+    pub async fn begin_anew(&self, id: &str) {
+        if let Some(entry) = self.entries.lock().await.get_mut(id).filter(|e| e.session.ended_ms.is_some()) {
+            entry.tail = None;
+        }
+    }
+
     /// Reads the transcript of a session that is over to its end, unless it is followed.
     async fn read_out(&self, file: &Path, profiles: &[(String, PathBuf)]) {
         let (harness, path) = (self.harness().clone(), file.to_path_buf());

@@ -20,9 +20,11 @@ use tokio::sync::{mpsc, watch};
 
 use crate::outbox::{Outbox, now_ms};
 
-/// One file being followed: how far it has been read and any partial last line.
+/// One file being followed: how far it has been read, the last bytes before that, and any partial last line.
+#[derive(Default)]
 struct Follow {
     offset: u64,
+    last: Vec<u8>,
     partial: Vec<u8>,
 }
 
@@ -391,7 +393,7 @@ impl Tailer {
             }
         }
         for path in paths {
-            let follow = self.state.files.entry(path.clone()).or_insert(Follow { offset: 0, partial: Vec::new() });
+            let follow = self.state.files.entry(path.clone()).or_default();
             let main = path == self.transcript;
             // What the hub already has of this file is read, for its title and its turns, and not
             // sent again (item 20); a file shorter than that was replaced, and goes whole.
@@ -402,10 +404,15 @@ impl Tailer {
                     self.outbox.forget(&path);
                 }
             }
-            let has = self.outbox.acked_to(&path);
+            let mut has = self.outbox.acked_to(&path);
             loop {
                 let follow = self.state.files.get_mut(&path).expect("put there above");
-                let (lines, more) = read_new_lines(&path, follow).await;
+                let Some((lines, more)) = read_new_lines(&path, follow).await else {
+                    tracing::warn!(file = %path.display(), "a transcript was rewritten: it is read and sent from its start");
+                    self.outbox.forget(&path);
+                    (*follow, has) = (Follow::default(), 0);
+                    continue;
+                };
                 for (raw, end) in lines {
                     self.line(records, &raw, main, (&path, end), end <= has).await;
                 }
@@ -493,28 +500,40 @@ pub fn line_record(r: &saarthi_harness::Record) -> Record {
 /// How much of a file is read at a time: a transcript runs to hundreds of megabytes.
 const READ_MAX: u64 = 4 << 20;
 
+/// How many of the bytes read last are kept, to tell whether a file still has them there: with a line's id or its
+/// time in them no two are alike.
+const LAST: usize = 512;
+
 /// Complete lines appended since the last read, each with where it ends in the file, and whether there is
-/// more to read. A file that shrank is read from the start.
-async fn read_new_lines(path: &Path, follow: &mut Follow) -> (Vec<(String, u64)>, bool) {
-    let nothing = || (Vec::new(), false);
+/// more to read. `None` when the file is not what was read of it with more behind it: Claude Code only appends,
+/// but can take a line out ([[EXP-20261225-aahh6q]]), and a person can put another file in its place.
+async fn read_new_lines(path: &Path, follow: &mut Follow) -> Option<(Vec<(String, u64)>, bool)> {
+    let nothing = || Some((Vec::new(), false));
     let Ok(mut file) = tokio::fs::File::open(path).await else {
         return nothing();
     };
     let len = file.metadata().await.map(|m| m.len()).unwrap_or(0);
     if len < follow.offset {
-        *follow = Follow { offset: 0, partial: Vec::new() };
+        return None;
     }
-    if len == follow.offset || file.seek(SeekFrom::Start(follow.offset)).await.is_err() {
+    let mut last = vec![0; follow.last.len()];
+    let from = SeekFrom::Start(follow.offset - last.len() as u64);
+    if len == follow.offset || file.seek(from).await.is_err() || file.read_exact(&mut last).await.is_err() {
         return nothing();
     }
+    if last != follow.last {
+        return None;
+    }
     // where the held partial line starts in the file
-    let start = follow.offset - follow.partial.len() as u64;
+    let (start, had) = (follow.offset - follow.partial.len() as u64, follow.partial.len());
     let read = file.take(READ_MAX).read_to_end(&mut follow.partial).await;
     follow.offset = start + follow.partial.len() as u64;
+    last.extend(&follow.partial[had.max(follow.partial.len().saturating_sub(LAST))..]);
+    follow.last = last.split_off(last.len().saturating_sub(LAST));
     let more = read.is_ok_and(|n| n > 0) && follow.offset < len;
     // Only complete lines are decoded, so a character split across two reads stays whole.
     let Some(end) = follow.partial.iter().rposition(|&b| b == b'\n') else {
-        return (Vec::new(), more);
+        return Some((Vec::new(), more));
     };
     let complete: Vec<u8> = follow.partial.drain(..=end).collect();
     follow.partial.shrink_to_fit();
@@ -528,7 +547,7 @@ async fn read_new_lines(path: &Path, follow: &mut Follow) -> (Vec<(String, u64)>
         }
         from = i + 1;
     }
-    (out, more)
+    Some((out, more))
 }
 
 #[cfg(test)]
@@ -783,16 +802,16 @@ mod tests {
         let path = dir.path().join("t.jsonl");
         let mut f = std::fs::File::create(&path).unwrap();
         write!(f, "ab\ncd").unwrap();
-        let mut follow = Follow { offset: 0, partial: Vec::new() };
-        assert_eq!(read_new_lines(&path, &mut follow).await, (vec![("ab".to_string(), 3)], false));
+        let mut follow = Follow::default();
+        assert_eq!(read_new_lines(&path, &mut follow).await, Some((vec![("ab".to_string(), 3)], false)));
         write!(f, "e\n\nfg\n").unwrap();
         let both = vec![("cde".to_string(), 7), ("fg".to_string(), 11)];
-        assert_eq!(read_new_lines(&path, &mut follow).await, (both, false));
+        assert_eq!(read_new_lines(&path, &mut follow).await, Some((both, false)));
         // A long one comes in pieces, a line cut between two of them whole.
         let long = "x".repeat(READ_MAX as usize - 1);
         write!(f, "{long}\nend\n").unwrap();
-        assert_eq!(read_new_lines(&path, &mut follow).await, (vec![(long, 11 + READ_MAX)], true));
-        assert_eq!(read_new_lines(&path, &mut follow).await, (vec![("end".to_string(), 15 + READ_MAX)], false));
+        assert_eq!(read_new_lines(&path, &mut follow).await, Some((vec![(long, 11 + READ_MAX)], true)));
+        assert_eq!(read_new_lines(&path, &mut follow).await, Some((vec![("end".to_string(), 15 + READ_MAX)], false)));
         // It is kept for as long as the node runs, one for each file there ever was.
         assert!(follow.partial.capacity() < 1024, "holds {} bytes", follow.partial.capacity());
     }

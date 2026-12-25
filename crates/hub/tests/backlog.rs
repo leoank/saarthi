@@ -433,6 +433,47 @@ async fn a_hub_put_back_to_an_earlier_day_is_sent_what_it_lost() {
     }
 }
 
+/// A transcript that gets shorter, or is another than it was from some line on, is read and sent anew: what is
+/// written next is not taken for what was there before.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_transcript_that_is_rewritten_loses_nothing_that_comes_after() {
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("hub.db");
+    let (hub, addr) = HubProc::start(&db_path, "127.0.0.1:0");
+    let (outbox, sessions, _task) = node(&addr, dir.path(), 1000, true);
+    let db = Db::open(&db_path).await.unwrap();
+    let (mut lines, mut hook) = (0, serde_json::Value::Null);
+    // Cut and looked at before more is written, and cut and gone on with between two looks.
+    for looked in [true, false] {
+        hook = transcript(dir.path(), "s1", lines..lines + 6);
+        lines += 6;
+        sessions.apply_hook(&hook).await;
+        whole(&db, "s1", lines).await;
+        all_acked(&outbox, &hook).await;
+        let path = std::path::Path::new(hook["transcript_path"].as_str().unwrap());
+        let text = std::fs::read_to_string(path).unwrap();
+        let kept: Vec<&str> = text.lines().take(lines - 3).collect();
+        let cut = kept.join("\n") + "\n";
+        if looked {
+            std::fs::write(path, cut).unwrap();
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            transcript(dir.path(), "s1", lines..lines + 2);
+        } else {
+            let line = |i| {
+                text.lines().next().unwrap().replace("s1-0", &format!("s1-{i}")).replace("line 0", &format!("line {i}"))
+            };
+            let more: String = (lines..lines + 8).map(|i| line(i) + "\n").collect();
+            let new = path.with_extension("new");
+            std::fs::write(&new, cut + &more).unwrap();
+            std::fs::rename(new, path).unwrap();
+        }
+        lines += if looked { 2 } else { 8 };
+        whole(&db, "s1", lines).await;
+    }
+    all_acked(&outbox, &hook).await;
+    hub.stop();
+}
+
 /// The marks are saved now and then, and what waits for the hub is forgotten as it is acknowledged. A node
 /// that is killed between the two, and then meets a hub of a moment between, sends what that lacks first.
 #[tokio::test(flavor = "multi_thread")]

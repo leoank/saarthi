@@ -317,6 +317,7 @@ impl Spawner {
         drop(fetched);
         if let Outcome::Written { lines, held } = done {
             self.sessions.outbox().holds(b.path, held);
+            self.sessions.begin_anew(id).await;
             tracing::info!(session = %id, path = %b.path.display(), lines, "wrote a conversation to go on from");
         }
         Ok(done)
