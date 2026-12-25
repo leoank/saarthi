@@ -266,23 +266,29 @@ impl Node {
         } else if let Err(e) = crate::claude_api::make_host_socket_dir() {
             tracing::warn!(error = %e, "the Claude API sockets' directory could not be made");
         }
+        // Without what a node that was killed left there: the lock says that no other has it. It is made now, so that a
+        // sandbox can be denied it.
+        let lent = state.join("lent");
+        let _ = std::fs::remove_dir_all(&lent);
+        crate::sockets::private_dir(&lent).with_context(|| format!("making {}", lent.display()))?;
         let api_deny = api_dir.clone().unwrap_or_else(crate::claude_api::host_socket_dir);
         let contained = Contained {
             hooks: Some(hooks::socket_settings(&hook_socket, HOOK_TIMEOUT_SECS)),
             user_claude: opts.user_claude.clone(),
             // The wrappers' socket would let a sandbox pose as `saarthi run`, the proxies of
             // host and terminal sessions spend the hub's tokens (ADR-0051), and the local
-            // services answer the owner (ADR-0052).
+            // services answer the owner (ADR-0052). What sessions are lent is another's secret.
             deny: opts
                 .machine
                 .iter()
                 .map(|m| m.wrapper_socket.clone())
-                .chain([api_deny])
+                .chain([api_deny, lent.clone()])
                 .chain(services.sockets())
                 .collect(),
             profiles: opts.profiles,
             own_claude: own.then(|| claude_dir.clone()),
             api_dir,
+            lent,
         };
         // The hooks block `saarthi-node hooks` prints by default, so it matches the user's own
         // and Claude Code asks each hook once (EXP-20261106-qt94y4).

@@ -287,8 +287,10 @@ async fn serve(args: Serve) -> Result<()> {
         }),
     };
     let mut node = node::Node::start(opts).await?;
+    let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     tokio::select! {
         _ = tokio::signal::ctrl_c() => tracing::info!("stopping"),
+        _ = term.recv() => tracing::info!("stopping"),
         _ = node.finished() => {}
     }
     node.stop().await;

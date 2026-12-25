@@ -206,7 +206,7 @@ async fn start_node_full(
         "/bin/sh".into(),
         roots,
         None,
-        contained,
+        saarthi_node::spawner::Contained { lent: claude_dir.join("lent"), ..contained },
         sessions.clone(),
         Some(hub),
     );

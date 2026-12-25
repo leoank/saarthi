@@ -52,3 +52,40 @@ fn a_node_with_a_missing_root_and_a_bad_profiles_file_still_serves() {
     assert!(node.0.try_wait().unwrap().is_none(), "the node exited");
     assert!(missing.is_dir(), "the missing root was not created");
 }
+
+/// Whoever ends the node with a signal, as a service manager does, has it end its sessions; and what one that was
+/// killed left of what its sessions were lent, which may hold secrets, is gone when the next starts.
+#[test]
+fn a_terminated_node_stops_and_the_next_sweeps_what_one_left() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let left = home.join("state/lent/s_1.mcp.json");
+    std::fs::create_dir_all(left.parent().unwrap()).unwrap();
+    std::fs::write(&left, "a secret").unwrap();
+    let addr = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+    let mut node = Kill(
+        Command::new(env!("CARGO_BIN_EXE_saarthi-node"))
+            .args(["serve", "--hook-addr", &addr.to_string()])
+            .arg("--claude-dir")
+            .arg(home.join(".claude"))
+            .arg("--wrapper-socket")
+            .arg(home.join("w.sock"))
+            .arg("--state-dir")
+            .arg(home.join("state"))
+            .env("HOME", home)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    let start = Instant::now();
+    while std::net::TcpStream::connect(addr).is_err() {
+        assert!(start.elapsed() < Duration::from_secs(20), "the node never served");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(!left.exists());
+    // SAFETY: the process is this test's own.
+    unsafe { libc::kill(node.0.id() as i32, libc::SIGTERM) };
+    assert!(node.0.wait().unwrap().success());
+}

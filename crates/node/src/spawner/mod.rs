@@ -115,6 +115,8 @@ pub struct Contained {
     /// Where the Claude API proxies of sessions on the host listen; `None` for the per-user
     /// [`crate::claude_api::host_socket_dir`].
     pub api_dir: Option<PathBuf>,
+    /// Where what sessions are lent is written, this node's alone.
+    pub lent: PathBuf,
 }
 
 impl Spawner {
@@ -461,8 +463,8 @@ impl Spawner {
 
     /// Where what session `id` is lent is written, in a directory of this user's alone.
     fn private_file(&self, id: &str) -> Result<PathBuf, String> {
-        let dir = self.contained.api_dir.clone().unwrap_or_else(crate::claude_api::host_socket_dir);
-        crate::sockets::private_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        let dir = &self.contained.lent;
+        crate::sockets::private_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         Ok(dir.join(format!("{id}.mcp.json")))
     }
 
