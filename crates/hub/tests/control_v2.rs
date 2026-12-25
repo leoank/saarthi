@@ -718,7 +718,11 @@ async fn a_watch_is_all_there_is_and_then_what_changes() {
         which: Some(resolve_request::Which::Request(asked.id.clone())),
         decision: Some(resolve_request::Decision::Deny(Deny { message: "no".into() })),
     };
-    RequestsClient::new(channel(&m.addr).await).resolve(req(resolve)).await.unwrap();
+    let mut requests = RequestsClient::new(channel(&m.addr).await);
+    requests.resolve(req(resolve)).await.unwrap();
+    // Whoever decided it finds it open no more, though its node may not have said so yet.
+    assert!(requests.list(req(ListRequestsRequest::default())).await.unwrap().into_inner().requests.is_empty());
+    assert_ne!(until(&mut c, &one, |_| true).await.state(), State::Waiting);
     held.await.unwrap();
     let closed = told(&mut all, |t| if let Told::Closed(c) = t { Some(c) } else { None }).await;
     assert_eq!((closed.id, closed.by.as_str(), closed.decision.as_str()), (asked.id, "client:test-client", "deny"));

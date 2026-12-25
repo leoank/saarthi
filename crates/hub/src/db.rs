@@ -369,11 +369,12 @@ impl Db {
         }))
     }
 
-    /// Every open request, oldest first, with its node id.
+    /// Every open request, oldest first, with its node id. One that was decided is none, though its node may not have
+    /// said yet that it is closed: whoever decided it is not asked again.
     pub async fn open_pendings(&self) -> Result<Vec<(String, PendingRequest)>> {
         let rows = sqlx::query(
             "SELECT node_id, id, session_id, kind, tool, input, created_ms FROM requests
-             WHERE closed_ms IS NULL ORDER BY created_ms",
+             WHERE closed_ms IS NULL AND decision = '' ORDER BY created_ms",
         )
         .fetch_all(&self.pool)
         .await?;
@@ -383,7 +384,8 @@ impl Db {
     /// The sessions with a request open, each with whose.
     pub async fn asking(&self) -> Result<HashMap<String, Asker>> {
         let all: Vec<(String, bool)> = sqlx::query_as(
-            "SELECT session_id, max(asked_by = '') FROM requests WHERE closed_ms IS NULL GROUP BY session_id",
+            "SELECT session_id, max(asked_by = '') FROM requests
+             WHERE closed_ms IS NULL AND decision = '' GROUP BY session_id",
         )
         .fetch_all(&self.pool)
         .await?;

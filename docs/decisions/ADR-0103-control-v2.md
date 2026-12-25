@@ -171,6 +171,9 @@ And it showed three things the servers lack, for C2 and D3: a node gives its ref
   question back when it was answered in the app. Absent is five minutes now, and 0 is how it is.
 - `RequestClosed.by` was a bare name where every other `by` is a launcher (`client:phone`), so a client could not tell its own answer
   from another's by comparing it with what `Hello` calls it.
+- A request that a client had just decided was open for a moment more, until its node said that it was closed: a program that decides what
+  waits, and asks again, was given the same one and then told that it had answered it. Decided is closed now, in `Requests.List`, in
+  `Wait` and in the session's state, as it was already for whoever decided second.
 
 ## Alternatives considered
 - **v1 with fields added**: no break, and every awkwardness above stays, as the old way has to be served too. The
