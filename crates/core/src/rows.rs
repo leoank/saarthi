@@ -17,11 +17,23 @@ const CAPTION_GAP_MS: i64 = 10 * 60_000;
 pub enum RowKind {
     /// An item, with a tool call's result attached.
     Shown,
-    /// The header a foldable turn folds under.
+    /// The header a foldable turn folds under; with [`ConversationView::set_stretches`] the line
+    /// that stands over every turn, with its steps, and folds nothing.
     Header,
     /// With [`ConversationView::set_stretches`]: the line a stretch of steps folds under, between
     /// one thing Claude said and the next.
     Steps,
+}
+
+/// Where a row stands among the steps of an opened stretch.
+#[derive(Debug, Clone, Copy, PartialEq, uniffi::Enum)]
+pub enum Thread {
+    /// In none.
+    Out,
+    /// Others follow it.
+    On,
+    /// It is the last one.
+    End,
 }
 
 /// How many steps, and of which kinds one looks for.
@@ -89,8 +101,11 @@ pub struct Row {
     /// For a header: whether its turn is open.
     pub open: bool,
     pub summary: Option<TurnSummary>,
-    /// For a stretch of steps: how many. It is opened by its first item's seq.
+    /// For a stretch of steps: how many. It is opened by its first item's seq. For the line over a
+    /// turn among stretches, all of the turn's.
     pub steps: Option<StepCount>,
+    /// Where it stands in an opened stretch, for the line that is drawn down one.
+    pub thread: Thread,
     /// A time to caption the row with: the first row, and a row long after the one before.
     pub caption_ms: Option<i64>,
 }
@@ -342,6 +357,7 @@ struct Placed {
     open: bool,
     caption_ms: Option<i64>,
     steps: Option<StepCount>,
+    thread: Thread,
 }
 
 struct State {
@@ -360,6 +376,7 @@ struct State {
 impl State {
     fn rebuild(&mut self) {
         let items = &self.items;
+        let stretches_on = self.stretches;
         self.turns = turns(items, entries(items));
         let mut rows: Vec<Placed> = Vec::new();
         let mut seen: HashMap<u64, u32> = HashMap::new();
@@ -367,7 +384,9 @@ impl State {
             let item = &items[e.item];
             let n = seen.entry(item.seq).or_insert(0);
             *n += 1;
-            let caption_ms = match rows.last() {
+            // Among stretches a turn's line stands between a row and the one before it.
+            let before = rows.iter().rev().find(|r| !stretches_on || r.kind != RowKind::Header);
+            let caption_ms = match before {
                 None => Some(item.time_ms),
                 Some(p) if p.kind == RowKind::Shown && item.time_ms - items[p.item].time_ms > CAPTION_GAP_MS => {
                     Some(item.time_ms)
@@ -383,9 +402,24 @@ impl State {
                 open: false,
                 caption_ms,
                 steps: None,
+                thread: Thread::Out,
             });
         };
         for (k, t) in self.turns.iter().enumerate() {
+            if self.stretches {
+                let first = t.first().item;
+                rows.push(Placed {
+                    kind: RowKind::Header,
+                    key: format!("turn-{}", items[first].seq),
+                    item: first,
+                    result: None,
+                    turn: k,
+                    open: true,
+                    caption_ms: None,
+                    steps: Some(count_steps(items, &t.body)),
+                    thread: Thread::Out,
+                });
+            }
             if let Some(p) = t.prompt {
                 shown(&mut rows, &mut seen, p, k);
             }
@@ -403,11 +437,18 @@ impl State {
                             open,
                             caption_ms: None,
                             steps: Some(count_steps(items, &run)),
+                            thread: Thread::Out,
                         });
                     }
                     // Folded, its notices stay in view.
                     for e in run.iter().filter(|e| open || items[e.item].role == Role::System) {
                         shown(&mut rows, &mut seen, *e, k);
+                        if folds && open {
+                            rows.last_mut().unwrap().thread = Thread::On;
+                        }
+                    }
+                    if folds && open {
+                        rows.last_mut().unwrap().thread = Thread::End;
                     }
                 }
                 continue;
@@ -429,6 +470,7 @@ impl State {
                 open,
                 caption_ms: None,
                 steps: None,
+                thread: Thread::Out,
             });
             for e in if open { t.body.clone() } else { t.folded(items) } {
                 shown(&mut rows, &mut seen, e, k);
@@ -454,6 +496,7 @@ impl State {
             open: p.open,
             summary: (p.kind == RowKind::Header).then(|| turn.summary(&self.items)),
             steps: p.steps.clone(),
+            thread: p.thread,
             caption_ms: p.caption_ms,
         }
     }
@@ -794,34 +837,49 @@ mod tests {
         v.push(session());
         v.set_stretches(true);
         // the thinking and the notice are the stretch's; the notice stays in view, both replies do,
-        // and the running turn's single step is no stretch
+        // and the running turn's single step is no stretch; over each turn stands its line
         let folded = vec![
+            (Header, 1, None, true),
             (Shown, 1, None, false),
             (Steps, 2, None, false),
             (Shown, 4, None, false),
             (Shown, 8, None, false),
             (Shown, 9, None, false),
             (Shown, 10, None, false),
+            (Header, 11, None, true),
             (Shown, 11, None, false),
             (Shown, 12, Some(13), false),
         ];
         assert_eq!(shape(&v), folded);
-        let line = v.rows(1, 1).remove(0);
+        let line = v.rows(2, 1).remove(0);
         assert_eq!((line.key.as_str(), line.turn_start), ("steps-2", 1));
         assert_eq!(line.steps, Some(StepCount { steps: 2, edits: 1, failed: 1, agents: 0 }));
-        assert_eq!(v.set_open_all(true), 11);
-        assert_eq!(v.set_open(2, false), 8);
+        assert_eq!(v.set_open_all(true), 13);
+        assert_eq!(v.set_open(2, false), 10);
         v.set_open_all(false);
         // what is found in a fold says what opens it
         let found = v.find("text 7".into()).remove(0);
         assert_eq!((found.turn_start, found.hidden), (2, true));
         v.set_open(found.turn_start, true);
-        assert_eq!(v.row_of(found.index), Some(5));
+        assert_eq!(v.row_of(found.index), Some(6));
+        // an opened stretch is a thread from its first row to its last
+        let threads: Vec<_> = v.rows(1, 8).iter().map(|r| r.thread).collect();
+        use Thread::*;
+        assert_eq!(threads, vec![Out, Out, On, On, On, End, Out, Out]);
         // a question to the person is talk
         let mut ask = tool(21, "AskUserQuestion");
         ask.detail = Some("{}".into());
         v.replace(vec![item(20, Role::User), ask, item(22, Role::ToolResult), tool(23, "Read"), tool(24, "Agent")]);
-        assert_eq!(shape(&v), vec![(Shown, 20, None, false), (Shown, 21, Some(22), false), (Steps, 23, None, false)]);
+        assert_eq!(
+            shape(&v),
+            vec![
+                (Header, 20, None, true),
+                (Shown, 20, None, false),
+                (Shown, 21, Some(22), false),
+                (Steps, 23, None, false)
+            ]
+        );
+        assert_eq!(v.rows(0, 1)[0].steps, Some(v.count_steps(20)));
         assert_eq!(v.count_steps(20), StepCount { steps: 2, edits: 0, failed: 0, agents: 1 });
     }
 
