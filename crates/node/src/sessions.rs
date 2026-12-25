@@ -554,7 +554,8 @@ impl Sessions {
     pub async fn prompt_target(&self, id: &str) -> Result<PromptTarget, Refusal> {
         let entries = self.entries.lock().await;
         let Some(e) = entries.get(id) else {
-            return Err(Refusal::missing("no such session on this node"));
+            // The hub asks its own node: it ran with an earlier run of this one, and ended with that.
+            return Err(Refusal::state(State::Ended, "the session has ended: this node runs nothing of it"));
         };
         if e.session.ended_ms.is_some() {
             return Err(Refusal::state(State::Ended, "the session has ended"));
@@ -1196,6 +1197,10 @@ mod tests {
             "permission_mode": "bypassPermissions"});
         sessions.apply_hook(&start).await;
         assert!(sessions.prompt_target("s1").await.is_err(), "no socket known yet");
+        let of_before = sessions.prompt_target("s0").await.unwrap_err();
+        let r = of_before.on(Default::default());
+        let ended = saarthi_proto::control::v2::WrongState { is: State::Ended.into() };
+        assert_eq!(r.failure.unwrap().why, Some(saarthi_proto::control::v2::failure::Why::State(ended)), "{}", r.error);
         let record = Record {
             pid: 42,
             session_id: "s1".into(),
