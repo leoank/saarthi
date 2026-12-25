@@ -708,7 +708,7 @@ async fn token_usage(hub: &Hub, node_id: &str, id: &str, windows: &v2::Windows, 
     let Some(w) = crate::accounts::windows(windows, time_ms) else {
         return Ok(());
     };
-    hub.db.record_account_windows(&session.account, &w).await?;
+    hub.db.record_account_windows(&session.account, id, &w).await?;
     hub.notifier.token_usage(&session.account, node_id, &w).await;
     Ok(())
 }

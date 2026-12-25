@@ -431,7 +431,11 @@ Models API, kept an hour (ADR-0093), and its 5-hour and 7-day windows. The usage
 refuses a setup-token ([[EXP-20261110-g5mht5]]), so the windows come from the rate-limit
 headers of the answers the hub relays, and from `rate_limit` events (ADR-0042). With
 `--usage-probe-node`, one node runs a throwaway Haiku turn for each idle account about every
-half hour (ADR-0043).
+half hour (ADR-0043). Beside the latest, every reading that says another whole percent, or another window,
+is kept in `readings` with its time to the millisecond and the session whose answer brought it, as long as
+the usage is: a quota is to give each rise of a window to the sessions that worked meanwhile
+([[EXP-20261225-q7x22b]]). An answer's headers tell of the window as it was when the answer began, so of two
+answers at once the later to be told of may say less.
 
 **Which account paid**: the relay notes the account behind each answer, and the session it was for, by its
 request id, which the transcript names too (ADR-0092); switch times are the fallback.
@@ -519,6 +523,7 @@ One SQLite file in WAL mode. The tables are those of `crates/hub/migrations/`; t
 | `search_text` | Full-text index of prompts and replies |
 | `search_title` | Full-text index of titles and directories |
 | `accounts` | Each account: provider and kind, its token's fingerprint and dates, default model, latest windows, whether it is revoked; and the token, sealed, of one added on the admin page |
+| `readings` | What each account's windows said over time: a row for each whole percent and each new window |
 | `usage_alerts` | Rate-limit alerts already sent |
 | `people` | People besides the owner, with their role |
 | `tokens` | Client and node tokens, as hashes; what kind of thing a client is, when somebody said it |

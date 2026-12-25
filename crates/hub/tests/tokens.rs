@@ -455,6 +455,23 @@ async fn a_session_switches_account_between_requests_without_a_restart() {
     }
     let of = ["work", "personal", "work"].map(|account| (account.to_string(), id.clone()));
     assert_eq!(served, of, "one per answer, under the account that served it, of the session that asked");
+    // And what each answer said of the account's windows, with whose it was.
+    let mut told: Vec<(String, String, i64, String)> = Vec::new();
+    for _ in 0..500 {
+        told = sqlx::query_as(
+            "SELECT DISTINCT account, window, pct, session_id FROM readings WHERE pct IN (57, 13) ORDER BY account, pct",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        if told.len() >= 4 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let said = |account: &str, window: &str, pct| (account.to_string(), window.to_string(), pct, id.clone());
+    let both = |account| [said(account, "seven_day", 13), said(account, "five_hour", 57)];
+    assert_eq!(told, [both("personal"), both("work")].concat());
     hub.stop();
 }
 

@@ -251,7 +251,7 @@ pub async fn relay(hub: &Hub, node: &str, mut inbound: Streaming<ClaudeApiReques
     if let Some(w) = windows(resp.headers(), now_ms())
         && hub.claude_api.due(&head.account, &w)
     {
-        record_usage(hub, node, &head.account, w);
+        record_usage(hub, node, &head.account, &head.session, w);
     }
     // Which account served this answer, by its request id, which the transcript names too
     // (phase PHS-20261214-rk9bm8 item 22, EXP-20261216-jz81e0): off the answer's path.
@@ -287,10 +287,10 @@ pub async fn relay(hub: &Hub, node: &str, mut inbound: Streaming<ClaudeApiReques
 }
 
 /// Records the windows on the token and alerts on them, off the request's path.
-fn record_usage(hub: &Hub, node: &str, name: &str, w: Windows) {
-    let (hub, node, name) = (hub.clone(), node.to_string(), name.to_string());
+fn record_usage(hub: &Hub, node: &str, name: &str, session: &str, w: Windows) {
+    let (hub, node, name, session) = (hub.clone(), node.to_string(), name.to_string(), session.to_string());
     tokio::spawn(async move {
-        if let Err(e) = hub.db.record_account_windows(&name, &w).await {
+        if let Err(e) = hub.db.record_account_windows(&name, &session, &w).await {
             tracing::warn!(error = %format!("{e:#}"), "recording a token's usage failed");
             return;
         }

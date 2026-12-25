@@ -352,6 +352,18 @@ CREATE TABLE accounts (
   revoked_by         TEXT
 );
 
+-- What the windows of an account said over time, for what is to be worked out of how they rise: a row when a whole
+-- percent or the reset of one changed, and whose answer brought it. Kept as long as the usage is.
+CREATE TABLE readings (
+  account    TEXT NOT NULL,
+  window     TEXT NOT NULL,                  -- five_hour, seven_day
+  time_ms    INTEGER NOT NULL,
+  pct        INTEGER NOT NULL,
+  resets_s   INTEGER,                        -- which window of its kind it is
+  session_id TEXT NOT NULL,                  -- empty for a probe's, or one that was not known
+  PRIMARY KEY (account, window, time_ms)
+) WITHOUT ROWID;
+
 -- Rate-limit alerts sent, so each goes out once (ADR-0032).
 CREATE TABLE usage_alerts (
   key        TEXT PRIMARY KEY,               -- <window>:<reset minute>:<rule>
