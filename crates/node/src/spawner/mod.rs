@@ -32,6 +32,8 @@ use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::{Mutex, mpsc, oneshot};
 
+pub use copies::{Carried, ForFork, Resumed};
+
 use crate::containment::{self, Child, Proc, Profile, Profiles};
 use crate::hub_client::HubClient;
 use crate::pending::Pending;
@@ -1052,6 +1054,45 @@ echo closed >> LOG
         assert!(text.contains(&format!("--resume {id}")), "{text}");
         assert!(text.contains("proxy=403"), "resumed inside the sandbox, with its proxy: {text}");
         spawner.kill(&id).await.unwrap();
+
+        // A fork of it is written in the profile's directory and runs inside too, with the memory of the
+        // project there and not of the host's project of the same name.
+        std::fs::write(
+            &transcript,
+            format!("{}\n", json!({"type": "user", "uuid": "u1", "cwd": cwd, "sessionId": id})),
+        )
+        .unwrap();
+        for (dir, text) in [(f.sessions.claude_dir().to_path_buf(), "host"), (base.join("state/claude"), "box")] {
+            let memory = crate::sessions::transcript_path(&dir, &cwd, "x").with_file_name("memory");
+            std::fs::create_dir_all(&memory).unwrap();
+            std::fs::write(memory.join("a.md"), text).unwrap();
+        }
+        let wanted = spawner.for_a_fork(&id, &cwd, false).await;
+        assert_eq!((wanted.last_line.as_str(), wanted.memory.len()), ("u1", 1));
+        assert_eq!(wanted.memory[0].content, b"box");
+        assert_eq!(wanted.standing.changed, None, "git is not asked in a directory a sandboxed session writes");
+        std::fs::remove_file(&log).unwrap();
+        let fork = saarthi_proto::node::v2::Fork {
+            cwd: cwd.clone(),
+            prompt: "another way".into(),
+            profile: "box".into(),
+            last_line_id: "u1".into(),
+            source: Some(saarthi_proto::node::v2::Author {
+                here: true,
+                harness_session: id.clone(),
+                cwd: cwd.clone(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let new = uuid::Uuid::new_v4().to_string();
+        assert!(spawner.fork(&id, &fork).await.unwrap_err().contains("already here"));
+        spawner.fork(&new, &fork).await.unwrap();
+        let text = log_has(&log, "another way").await;
+        assert!(text.contains(&format!("--resume {new}")) && text.contains("proxy=403"), "{text}");
+        let copy = std::fs::read_to_string(transcript.with_file_name(format!("{new}.jsonl"))).unwrap();
+        assert!(copy.lines().count() == 2 && !copy.contains(&id), "{copy}");
+        spawner.kill(&new).await.unwrap();
     }
 
     #[tokio::test]
@@ -1079,7 +1120,8 @@ echo closed >> LOG
     }
 
     /// The hub names the directory a session was last in; on a node started since, which knows no
-    /// more of it, its transcript says where it belongs. That gone, the last one is what is left.
+    /// more of it, its transcript says where it belongs. That gone, the session cannot go on under its own
+    /// id, as a second transcript of it would have to be written where it was last: it is forked there.
     #[tokio::test]
     async fn a_session_of_before_a_restart_resumes_where_its_transcript_is() {
         for gone in [false, true] {
@@ -1096,11 +1138,12 @@ echo closed >> LOG
             }
             let resumed = f.spawner.resume("", &id, &last_s, "go on", "", None, "", "").await;
             if gone {
-                // As ever: from the hub's copy, which this node has no hub to ask for.
-                assert!(resumed.unwrap_err().contains("no hub to ask"));
+                let Resumed::Fork { cwd, why } = resumed.unwrap() else { panic!("resumed in place") };
+                assert!(cwd == last_s && why.contains(&*own_s), "{cwd}: {why}");
+                assert!(!at(&last_s).exists());
                 continue;
             }
-            resumed.unwrap();
+            assert_eq!(resumed.unwrap(), Resumed::InPlace);
             log_has(&f.log, "go on").await;
             assert_eq!(f.sessions.snapshot().await[0].cwd, own_s);
             assert!(!at(&last_s).exists());

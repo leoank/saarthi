@@ -1,0 +1,531 @@
+//! Forks (ADR-0099): where one is cut, what it reads of its parent, written down before its node is asked
+//! for it, and where each line it reads was written, which is where a restore moves its paths from.
+
+use std::time::{Duration, Instant};
+
+use anyhow::Result;
+use saarthi_harness::Harness;
+use saarthi_proto::control::v1::{CommandResponse, ForkRequest, Lineage};
+use saarthi_proto::event::v1::{Session, SessionStatus};
+use saarthi_proto::event::v2::{Event, RecordKind, Role, fact::Body};
+use saarthi_proto::node::v2::{self as node, ReadMemory, Standing, command};
+use saarthi_proto::prost::Message;
+use sqlx::{Row, SqliteConnection};
+use tonic::Status;
+
+use crate::authz::{Res, account_context, spawn_context};
+use crate::control_service::{LINE_WAIT, internal};
+use crate::db::Db;
+use crate::live::CARRY_TIMEOUT;
+use crate::node_service::{Hub, now_ms};
+use crate::record::{Chain, REPLY_CHARS, add_up, find, opening, place};
+
+/// How much of a prompt names its turn.
+const NAMED_CHARS: usize = 60;
+
+/// Where a fork is cut.
+#[derive(Debug, PartialEq)]
+pub struct Point {
+    /// The seq up to which it reads what its parent has.
+    pub upto: u64,
+    /// The last line of the session's own thread by then.
+    pub line: String,
+    /// What of a turn it lacks, for the person.
+    pub note: Option<String>,
+}
+
+/// A session that wrote some of the lines another reads, and where it ran.
+#[derive(Debug, Clone, PartialEq, sqlx::FromRow)]
+pub struct Author {
+    pub node_id: String,
+    pub harness_session: String,
+    pub cwd: String,
+    pub transcript_path: String,
+}
+
+/// A fork about to be made.
+pub struct Child<'a> {
+    pub id: &'a str,
+    pub node_id: &'a str,
+    /// Who forked, `client:<name>`.
+    pub by: &'a str,
+    pub upto: u64,
+}
+
+/// The seqs an event of session `n` at `at` may have, for a query.
+fn within(n: i64, from: u64, to: u64) -> (i64, i64) {
+    (place(n, from), place(n, to))
+}
+
+impl Db {
+    /// Where a fork of session `id` is cut: at the item `at`, or where the turn begins that `working` says
+    /// it is at, or at its end. The error says why it cannot be.
+    pub async fn fork_point(
+        &self,
+        harness: &dyn Harness,
+        id: &str,
+        at: Option<&str>,
+        working: bool,
+    ) -> Result<Result<Point, &'static str>> {
+        let mut c = self.pool.acquire().await?;
+        let chain = self.chain_of(&mut c, id).await?.unwrap_or_default();
+        let Some(&(n, _)) = chain.first() else { return Ok(Err("the hub has no such session")) };
+        let (upto, note) = match at {
+            Some(at) => {
+                let Some(seq) = item_seq(&mut c, &chain, at).await? else {
+                    return Ok(Err("the session has no such item to fork at"));
+                };
+                (seq, cut_turn(&mut c, harness, &chain, seq).await?)
+            }
+            None => {
+                let end: i64 = sqlx::query_scalar("SELECT max(last_seq, upto) FROM sessions WHERE n = ?1")
+                    .bind(n)
+                    .fetch_one(&mut *c)
+                    .await?;
+                match open_turn(&mut c, n).await? {
+                    Some(began) if working => {
+                        let what = asked(&mut c, n, began).await?.map(|p| format!(", {p:?},")).unwrap_or_default();
+                        (began - 1, Some(format!("the turn the session was working on{what} is left out")))
+                    }
+                    _ if working => (end as u64, Some("the turn the session was working on is left out".into())),
+                    _ => (end as u64, None),
+                }
+            }
+        };
+        let Some(line) = line_before(&mut c, harness, &chain, upto).await? else {
+            return Ok(Err(match note {
+                Some(_) => "the session has finished no turn yet: name an item of the one it works on to fork at",
+                None => "the hub holds no conversation of that session to fork",
+            }));
+        };
+        Ok(Ok(Point { upto, line, note }))
+    }
+
+    /// Writes a fork of `parent` down, with whom it reads its conversation through and how it was made, before
+    /// its node is asked for it: no event of its own may come first.
+    pub async fn begin_fork(&self, parent: &Session, child: &Child<'_>) -> Result<()> {
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let now = now_ms();
+        // With no harness it is no session yet; its node's first word of it makes it one.
+        let n: i64 = sqlx::query_scalar(
+            "INSERT INTO sessions (id, node_id, harness, harness_session, cwd, transcript_path, launch, pid,
+                 account_label, status, started_ms, ended_ms, launched_by, labels, title, title_source, forked_at, forked_from)
+             SELECT ?1, ?2, '', '', '', '', '', 0, '', '', ?3, ?3, ?4, labels, title, title_source, ?5, node_id
+             FROM sessions WHERE id = ?6 RETURNING n",
+        )
+        .bind(child.id)
+        .bind(child.node_id)
+        .bind(now)
+        .bind(child.by)
+        .bind(child.upto as i64)
+        .bind(&parent.id)
+        .fetch_one(&mut *tx)
+        .await?;
+        crate::keep::inherit(&mut tx, child.id, &parent.id, child.upto).await?;
+        let chain = self.chain_of(&mut tx, child.id).await?.expect("just written");
+        add_up(&mut tx, n, &chain).await?;
+        if let Some(reply) = last_reply(&mut tx, &chain).await? {
+            sqlx::query("UPDATE sessions SET last_reply = ?2 WHERE n = ?1")
+                .bind(n)
+                .bind(reply)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// How a session was forked, when the hub made it.
+    pub async fn lineage(&self, id: &str) -> Result<Option<Lineage>> {
+        let row: Option<(String, String, i64)> =
+            sqlx::query_as("SELECT parent_id, forked_from, forked_at FROM sessions WHERE id = ?1 AND forked_at > 0")
+                .bind(id)
+                .fetch_optional(&self.pool)
+                .await?;
+        Ok(row.map(|(parent_id, node_id, seq)| Lineage { parent_id, node_id, seq: seq as u64 }))
+    }
+
+    /// Who wrote the lines a session reads, in their order, each with the last seq that is theirs.
+    pub async fn authors(&self, id: &str) -> Result<Vec<(u64, Author)>> {
+        let mut c = self.pool.acquire().await?;
+        let mut out: Vec<(u64, Author)> = Vec::new();
+        for (n, upto) in self.chain_of(&mut c, id).await?.unwrap_or_default().into_iter().rev() {
+            // What it was given is another's, up to where that goes; after it come its own.
+            let given =
+                sqlx::query("SELECT * FROM given WHERE session = ?1 ORDER BY upto").bind(n).fetch_all(&mut *c).await?;
+            for r in &given {
+                if out.last().is_none_or(|(last, _)| *last < upto) {
+                    out.push((upto.min(r.get::<i64, _>("upto") as u64), sqlx::FromRow::from_row(r)?));
+                }
+            }
+            if out.last().is_none_or(|(last, _)| *last < upto) {
+                let own = "SELECT node_id, harness_session, cwd, transcript_path FROM sessions WHERE n = ?1";
+                out.push((upto, sqlx::query_as(own).bind(n).fetch_one(&mut *c).await?));
+            }
+        }
+        Ok(out)
+    }
+}
+
+/// The seq an item was read at along what a session reads, the last when several events told of it, as of a
+/// call and its result. A line's own id stands for its last item.
+async fn item_seq(c: &mut SqliteConnection, chain: &Chain, at: &str) -> Result<Option<u64>> {
+    let record = at.split('#').next().unwrap_or(at);
+    for kind in [RecordKind::Line, RecordKind::Hook] {
+        if let Some(seq) = find(c, chain, kind as i32, record).await? {
+            return Ok(Some(seq));
+        }
+    }
+    for (n, upto) in chain {
+        let (from, to) = within(*n, 0, *upto);
+        // Every event of the session is looked at, for its bytes alone.
+        let rows = sqlx::query(
+            "SELECT id, body FROM events WHERE id > ?1 AND id <= ?2 AND instr(body, CAST(?3 AS BLOB)) ORDER BY id DESC",
+        )
+        .bind(from)
+        .bind(to)
+        .bind(at)
+        .fetch_all(&mut *c)
+        .await?;
+        for r in rows {
+            let e = Event::decode(r.get::<&[u8], _>("body"))?;
+            let of = |b: &Body| matches!(b, Body::Item(i) if i.id == at);
+            if !e.from_record.is_empty() && e.facts.iter().filter_map(|f| f.body.as_ref()).any(of) {
+                return Ok(Some((r.get::<i64, _>("id") - from) as u64));
+            }
+        }
+    }
+    Ok(None)
+}
+
+/// Where the last turn of session `n` began, when nobody said that it ended.
+async fn open_turn(c: &mut SqliteConnection, n: i64) -> Result<Option<u64>> {
+    let last: Option<(String, i64, bool)> =
+        sqlx::query_as("SELECT id, started, ended IS NULL FROM turns WHERE session = ?1 ORDER BY started DESC LIMIT 1")
+            .bind(n)
+            .fetch_optional(&mut *c)
+            .await?;
+    let Some((id, started, true)) = last else { return Ok(None) };
+    // One that an answer began, with nothing asked, is named after that answer's line and told of after it.
+    let line = find(c, &vec![(n, u32::MAX.into())], RecordKind::Line as i32, &id).await?;
+    Ok(Some(line.map_or(started as u64, |seq| seq.min(started as u64))))
+}
+
+/// The opening of what was asked in the turn of session `n` that began at `began`.
+async fn asked(c: &mut SqliteConnection, n: i64, began: u64) -> Result<Option<String>> {
+    let (from, to) = within(n, began, u32::MAX.into());
+    let next: Vec<Vec<u8>> =
+        sqlx::query_scalar("SELECT body FROM events WHERE id >= ?1 AND id <= ?2 ORDER BY id LIMIT 20")
+            .bind(from)
+            .bind(to)
+            .fetch_all(&mut *c)
+            .await?;
+    for body in next {
+        for f in Event::decode(body.as_slice())?.facts {
+            if let Some(Body::Item(i)) = f.body
+                && i.role() == Role::User
+                && i.parent.is_empty()
+            {
+                return Ok(Some(opening(&i.text, NAMED_CHARS)));
+            }
+        }
+    }
+    Ok(None)
+}
+
+/// What to say of a cut at `seq` when it is inside a turn: there is more of that turn's own thread than what
+/// closes it.
+async fn cut_turn(c: &mut SqliteConnection, harness: &dyn Harness, chain: &Chain, seq: u64) -> Result<Option<String>> {
+    for (n, _) in chain.iter().filter(|(_, upto)| seq <= *upto) {
+        let turn: Option<(i64, Option<i64>)> = sqlx::query_as(
+            "SELECT started, ended FROM turns WHERE session = ?1 AND started <= ?2
+             AND EXISTS (SELECT 1 FROM events WHERE id = ?3) ORDER BY started DESC LIMIT 1",
+        )
+        .bind(n)
+        .bind(seq as i64)
+        .bind(place(*n, seq))
+        .fetch_optional(&mut *c)
+        .await?;
+        let Some((started, ended)) = turn else { continue };
+        if ended.is_some_and(|ended| ended as u64 <= seq) {
+            return Ok(None);
+        }
+        let (from, to) = within(*n, seq, ended.map_or(u32::MAX.into(), |e| e as u64));
+        let after: Vec<Vec<u8>> = sqlx::query_scalar(
+            "SELECT body FROM records WHERE id > ?1 AND id < ?2 AND kind = ?3 ORDER BY id LIMIT 200",
+        )
+        .bind(from)
+        .bind(to)
+        .bind(RecordKind::Line as i32)
+        .fetch_all(&mut *c)
+        .await?;
+        let goes_on = |raw: &[u8]| {
+            let raw = String::from_utf8_lossy(raw);
+            harness.records().and_then(|r| r.read(&raw, true)).is_some_and(|r| r.main && r.spoken)
+        };
+        if ended.is_some() && !after.iter().any(|raw| goes_on(raw)) {
+            return Ok(None);
+        }
+        let what = asked(c, *n, started as u64).await?.map(|p| format!(", {p:?}")).unwrap_or_default();
+        return Ok(Some(format!(
+            "it ends inside a turn{what}, with any tool call still running there marked as interrupted"
+        )));
+    }
+    Ok(None)
+}
+
+/// The last line of the session's own thread at or before `upto`.
+async fn line_before(
+    c: &mut SqliteConnection,
+    harness: &dyn Harness,
+    chain: &Chain,
+    upto: u64,
+) -> Result<Option<String>> {
+    let Some(records) = harness.records() else { return Ok(None) };
+    for (n, end) in chain {
+        let (from, mut to) = within(*n, 0, upto.min(*end));
+        loop {
+            let rows: Vec<(i64, String, Vec<u8>)> = sqlx::query_as(
+                "SELECT id, name, body FROM records WHERE id > ?1 AND id <= ?2 AND kind = ?3 ORDER BY id DESC LIMIT 50",
+            )
+            .bind(from)
+            .bind(to)
+            .bind(RecordKind::Line as i32)
+            .fetch_all(&mut *c)
+            .await?;
+            for (_, name, body) in &rows {
+                if records.read(&String::from_utf8_lossy(body), true).is_some_and(|r| r.main) {
+                    return Ok(Some(name.clone()));
+                }
+            }
+            match rows.last() {
+                Some((id, ..)) => to = id - 1,
+                None => break,
+            }
+        }
+    }
+    Ok(None)
+}
+
+/// The opening of the last reply along what a session reads.
+async fn last_reply(c: &mut SqliteConnection, chain: &Chain) -> Result<Option<String>> {
+    for (n, upto) in chain {
+        let (from, mut to) = within(*n, 0, *upto);
+        loop {
+            let rows: Vec<(i64, Vec<u8>)> =
+                sqlx::query_as("SELECT id, body FROM events WHERE id > ?1 AND id <= ?2 ORDER BY id DESC LIMIT 100")
+                    .bind(from)
+                    .bind(to)
+                    .fetch_all(&mut *c)
+                    .await?;
+            for (_, body) in &rows {
+                let said = Event::decode(body.as_slice())?.facts.into_iter().filter_map(|f| match f.body {
+                    Some(Body::Item(i)) if i.role() == Role::Assistant && i.parent.is_empty() => Some(i.text),
+                    _ => None,
+                });
+                let said = said.filter(|t| !t.is_empty()).collect::<Vec<_>>().join("\n\n");
+                if !said.is_empty() {
+                    return Ok(Some(opening(&said, REPLY_CHARS)));
+                }
+            }
+            match rows.last() {
+                Some((id, _)) => to = id - 1,
+                None => break,
+            }
+        }
+    }
+    Ok(None)
+}
+
+impl Author {
+    /// The place as the node `asks` is told of it, read from where Claude Code keeps a transcript:
+    /// `<config>/projects/<name>/<id>.jsonl`, the config directory `~/.claude` unless it was given another.
+    pub fn place(self, asks: &str) -> node::Author {
+        let path = std::path::Path::new(&self.transcript_path);
+        let up = |n: usize| path.ancestors().nth(n).unwrap_or(std::path::Path::new(""));
+        let text = |p: &std::path::Path| p.to_string_lossy().into_owned();
+        let config = up(3);
+        node::Author {
+            here: self.node_id == asks,
+            project: up(1).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+            home: if config.ends_with(".claude") {
+                config.parent().map(text).unwrap_or_default()
+            } else {
+                String::new()
+            },
+            config: text(config),
+            harness_session: self.harness_session,
+            cwd: self.cwd,
+        }
+    }
+}
+
+fn at_work(s: &Session) -> bool {
+    s.ended_ms.is_none() && s.status() == SessionStatus::Busy
+}
+
+impl Hub {
+    /// Waits up to [`LINE_WAIT`] for the record to have a session's line `line`, or, with none, for the end
+    /// of its turn when it is idle, as it is on its way then; whether it has.
+    async fn comes(&self, node: &str, id: &str, line: Option<&str>) -> Result<bool, Status> {
+        let until = Instant::now() + LINE_WAIT;
+        loop {
+            let there = match line {
+                Some(line) => self.db.has_line(id, line).await.map_err(internal)?,
+                None => {
+                    let turn = self.db.latest_turn(id).await.map_err(internal)?;
+                    let working = self.db.session(node, id).await.map_err(internal)?.is_none_or(|s| at_work(&s));
+                    working || !self.db.in_a_turn(id, turn).await.map_err(internal)?
+                }
+            };
+            if there {
+                return Ok(true);
+            }
+            if Instant::now() >= until {
+                return Ok(false);
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+
+    /// Forks a session for `client`. `instead` is why it is one and no resume, when its node could not go on
+    /// from its own copy: that lacks the hub's last lines for good, so they are not waited for.
+    pub(crate) async fn fork_session(
+        &self,
+        client: &str,
+        r: ForkRequest,
+        instead: Option<&str>,
+    ) -> Result<CommandResponse, Status> {
+        let mut parent = self.source(&r.node_id, &r.session_id).await?;
+        let (name, why) = match r.claude_token {
+            Some(name) => (name, "picked"),
+            None => (parent.claude_token.clone(), "the session's last; pick another"),
+        };
+        // It stays in the sandbox it is in, unless told.
+        let profile = r.profile.unwrap_or_else(|| parent.profile.clone());
+        // Carrying the session on, as a resume would (reading is not enough: the fork takes
+        // its project's memory along), and starting one on the target as a spawn there would.
+        self.may_session(client, "Resume", &r.node_id, &r.session_id, account_context(&name)).await?;
+        let claude_token = self.claude_token(&name, why)?;
+        let model = self.model(r.model, &name).await?;
+        let context = spawn_context(&r.to_node_id, &profile, &name, &model);
+        self.authz.check(client, "Spawn", Res::Node(&r.to_node_id), context)?;
+        let Some(harness) = saarthi_harness::named(&parent.harness) else {
+            return Err(Status::failed_precondition(format!("the hub reads no records of {}", parent.harness)));
+        };
+
+        let mut notes = Vec::new();
+        // The project's memory, the session's last line and how its directory stands, from its own node if
+        // it is there to ask.
+        let read = ReadMemory {
+            cwd: parent.cwd.clone(),
+            harness_session: parent.harness_session.clone(),
+            skip: r.skip_memory,
+        };
+        let asked = self.live.command(&r.node_id, &r.session_id, command::Action::ReadMemory(read)).await;
+        let mut standing = Standing { directory: parent.cwd.clone(), ..Default::default() };
+        let memory = match asked {
+            Ok(m) if m.ok => {
+                standing = m.standing.unwrap_or(standing);
+                // A turn's end is reported before its last lines arrive (ADR-0096).
+                let waits = r.at.is_none() && instead.is_none();
+                if waits && m.last_line_id.is_empty() {
+                    notes.push(
+                        "its node did not say which line of the conversation is the last, so the newest may be missing"
+                            .into(),
+                    );
+                } else if waits && !self.comes(&r.node_id, &r.session_id, Some(&m.last_line_id)).await? {
+                    notes.push("the newest lines of the conversation had not reached the hub and are missing".into());
+                }
+                Some(m.memory)
+            }
+            asked => {
+                let why = asked.map_or_else(|e| e.message().to_string(), |m| m.error);
+                let lines =
+                    if r.at.is_some() { "" } else { ", and the newest lines of the conversation may be missing" };
+                notes.push(format!("its memory stayed behind{lines}: {why}"));
+                None
+            }
+        };
+        standing.machine = self.node_name(&r.node_id).await?;
+
+        if r.at.is_none() && parent.ended_ms.is_none() {
+            self.comes(&r.node_id, &r.session_id, None).await?;
+            parent = self.source(&r.node_id, &r.session_id).await?;
+        }
+        let working = at_work(&parent);
+        let point = self.db.fork_point(harness, &parent.id, r.at.as_deref(), working).await.map_err(internal)?;
+        let point = match point {
+            Ok(point) => point,
+            Err(why) => return Ok(CommandResponse { error: why.into(), ..Default::default() }),
+        };
+        notes.extend(point.note);
+
+        // The hub names the session and writes down what it is a fork of; the forker launched it, and it
+        // carries on the work, under the same labels.
+        let id = crate::db::new_session_id();
+        let by = format!("client:{client}");
+        let child = Child { id: &id, node_id: &r.to_node_id, by: &by, upto: point.upto };
+        self.db.begin_fork(&parent, &child).await.map_err(internal)?;
+        let carried = memory.as_ref().map(Vec::len);
+        let author = Author {
+            node_id: r.node_id,
+            harness_session: parent.harness_session.clone(),
+            cwd: parent.cwd.clone(),
+            transcript_path: parent.transcript_path.clone(),
+        };
+        let action = command::Action::Fork(node::Fork {
+            harness: parent.harness.clone(),
+            cwd: r.cwd,
+            create: r.create,
+            prompt: r.prompt,
+            model,
+            claude_token,
+            profile,
+            last_line_id: point.line,
+            source: Some(author.place(&r.to_node_id)),
+            from: Some(standing),
+            machine: self.node_name(&r.to_node_id).await?,
+            memory: memory.unwrap_or_default(),
+        });
+        let result = match self.live.command_within(&r.to_node_id, &id, action, CARRY_TIMEOUT).await {
+            // It may have been made all the same, and is told of when its node is back.
+            Err(e) if e.code() == tonic::Code::DeadlineExceeded => return Err(e),
+            done => done,
+        };
+        if !result.as_ref().is_ok_and(|r| r.ok) {
+            self.db.undo_fork(&id).await.map_err(internal)?;
+        }
+        let result = result?;
+        if !result.ok {
+            return Ok(CommandResponse { error: result.error, ..Default::default() });
+        }
+        self.db.set_session_claude_token(&r.to_node_id, &id, &name).await.map_err(internal)?;
+        let memory = match (carried, result.memory_added.len()) {
+            _ if r.skip_memory => "forked, the project's memory left alone".to_string(),
+            (None, _) => "forked".into(),
+            (Some(0), _) => "forked; the old project had no memory to carry".into(),
+            (Some(n), 0) => format!("forked; the project here already had the {n} memory files"),
+            (Some(n), k) => format!("forked, with {k} of the old project's {n} memory files added here"),
+        };
+        let said = instead.map(str::to_string).into_iter().chain([memory, result.note]).chain(notes);
+        Ok(CommandResponse {
+            ok: true,
+            note: said.filter(|n| !n.is_empty()).collect::<Vec<_>>().join("; "),
+            session_id: id,
+            memory_added: result.memory_added,
+            memory_kept: result.memory_kept,
+            ..Default::default()
+        })
+    }
+
+    /// The session to fork, which one only written down is not yet.
+    async fn source(&self, node: &str, id: &str) -> Result<Session, Status> {
+        let known = self.db.session(node, id).await.map_err(internal)?.filter(|s| !s.harness.is_empty());
+        known.ok_or_else(|| Status::not_found("no such session on this node"))
+    }
+
+    async fn node_name(&self, id: &str) -> Result<String, Status> {
+        Ok(self.db.node(id).await.map_err(internal)?.map(|n| n.name).unwrap_or_default())
+    }
+}

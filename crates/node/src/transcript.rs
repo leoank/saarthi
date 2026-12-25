@@ -131,23 +131,9 @@ impl Meta {
     }
 }
 
-/// What a resume does with a node's transcript that lacks the hub's last line (ADR-0066).
-#[derive(Debug, PartialEq)]
-pub enum CatchUp {
-    /// The hub's copy has the node's last line: append the hub's lines from this index.
-    From(usize),
-    /// Neither has the other's last line: the copies diverged.
-    Fork,
-}
-
 /// Whether a raw line is the record `id`, parsed only when it has the id in it at all.
 pub fn is_record(records: &dyn Records, raw: &str, id: &str) -> bool {
     raw.contains(id) && records.read(raw, true).is_some_and(|r| r.id == id)
-}
-
-/// The id of the last record of a transcript that has one.
-pub fn last_id(records: &dyn Records, transcript: &str) -> Option<String> {
-    transcript.lines().rev().find_map(|l| records.read(l, true).map(|r| r.id).filter(|id| !id.is_empty()))
 }
 
 /// The uuid of the last line of the transcript at `path` that the hub is sent, empty when it
@@ -172,17 +158,6 @@ pub fn last_kept(records: &dyn Records, path: &Path) -> std::io::Result<String> 
             return Ok(String::new());
         }
         take *= 4;
-    }
-}
-
-/// Whether a node behind the hub catches up, from where, or the copies diverged.
-pub fn catch_up(records: &dyn Records, hub_lines: &[String], node_last: Option<&str>) -> CatchUp {
-    let Some(last) = node_last else {
-        return CatchUp::From(0);
-    };
-    match hub_lines.iter().position(|l| is_record(records, l, last)) {
-        Some(i) => CatchUp::From(i + 1),
-        None => CatchUp::Fork,
     }
 }
 
@@ -343,8 +318,15 @@ impl Tailer {
                 }
             }
             let has = self.outbox.acked_to(&path);
-            for (raw, end) in read_new_lines(&path, follow).await {
-                self.line(records, &raw, main, (&path, end), end <= has).await;
+            loop {
+                let follow = self.state.files.get_mut(&path).expect("put there above");
+                let (lines, more) = read_new_lines(&path, follow).await;
+                for (raw, end) in lines {
+                    self.line(records, &raw, main, (&path, end), end <= has).await;
+                }
+                if !more {
+                    break;
+                }
             }
         }
         self.about().await;
@@ -420,30 +402,35 @@ pub fn line_record(r: &saarthi_harness::Record) -> Record {
     Record { kind: RecordKind::Line.into(), id: r.id.clone(), body: r.raw.into() }
 }
 
-/// Complete lines appended since the last read, each with where it ends in the file. A file
-/// that shrank is read from the start.
-async fn read_new_lines(path: &Path, follow: &mut Follow) -> Vec<(String, u64)> {
+/// How much of a file is read at a time: a transcript runs to hundreds of megabytes.
+const READ_MAX: u64 = 4 << 20;
+
+/// Complete lines appended since the last read, each with where it ends in the file, and whether there is
+/// more to read. A file that shrank is read from the start.
+async fn read_new_lines(path: &Path, follow: &mut Follow) -> (Vec<(String, u64)>, bool) {
+    let nothing = || (Vec::new(), false);
     let Ok(mut file) = tokio::fs::File::open(path).await else {
-        return Vec::new();
+        return nothing();
     };
     let len = file.metadata().await.map(|m| m.len()).unwrap_or(0);
     if len < follow.offset {
         *follow = Follow { offset: 0, partial: Vec::new() };
     }
     if len == follow.offset || file.seek(SeekFrom::Start(follow.offset)).await.is_err() {
-        return Vec::new();
+        return nothing();
     }
     let mut bytes = Vec::new();
-    if file.read_to_end(&mut bytes).await.is_err() {
-        return Vec::new();
+    if file.take(READ_MAX).read_to_end(&mut bytes).await.is_err() {
+        return nothing();
     }
     // where the held partial line starts in the file
     let start = follow.offset - follow.partial.len() as u64;
     follow.offset += bytes.len() as u64;
+    let more = !bytes.is_empty() && follow.offset < len;
     follow.partial.extend_from_slice(&bytes);
     // Only complete lines are decoded, so a character split across two reads stays whole.
     let Some(end) = follow.partial.iter().rposition(|&b| b == b'\n') else {
-        return Vec::new();
+        return (Vec::new(), more);
     };
     let complete: Vec<u8> = follow.partial.drain(..=end).collect();
     let mut out = Vec::new();
@@ -456,7 +443,7 @@ async fn read_new_lines(path: &Path, follow: &mut Follow) -> Vec<(String, u64)> 
         }
         from = i + 1;
     }
-    out
+    (out, more)
 }
 
 #[cfg(test)]
@@ -516,17 +503,6 @@ mod tests {
         // A name cleared falls back to the generated title (after the parent, below).
         m.observe(r#"{"type":"agent-name","agentName":"","sessionId":"s"}"#);
         assert_eq!(m.changed().unwrap().0, "Fix the parser");
-    }
-
-    #[test]
-    fn a_node_behind_catches_up_and_one_that_diverged_forks() {
-        let hub: Vec<String> =
-            ["a", "b", "c", "d"].iter().map(|u| format!(r#"{{"type":"user","uuid":"{u}"}}"#)).collect();
-        let node = "{\"type\":\"mode\"}\n{\"type\":\"user\",\"uuid\":\"a\"}\n{\"type\":\"user\",\"uuid\":\"b\"}\n{\"type\":\"custom-title\"}\n";
-        assert_eq!(last_id(&Claude, node).as_deref(), Some("b"));
-        assert_eq!(catch_up(&Claude, &hub, last_id(&Claude, node).as_deref()), CatchUp::From(2));
-        assert_eq!(catch_up(&Claude, &hub, Some("x")), CatchUp::Fork);
-        assert_eq!(catch_up(&Claude, &hub, None), CatchUp::From(0));
     }
 
     #[test]
@@ -689,8 +665,14 @@ mod tests {
         let mut f = std::fs::File::create(&path).unwrap();
         write!(f, "ab\ncd").unwrap();
         let mut follow = Follow { offset: 0, partial: Vec::new() };
-        assert_eq!(read_new_lines(&path, &mut follow).await, vec![("ab".to_string(), 3)]);
+        assert_eq!(read_new_lines(&path, &mut follow).await, (vec![("ab".to_string(), 3)], false));
         write!(f, "e\n\nfg\n").unwrap();
-        assert_eq!(read_new_lines(&path, &mut follow).await, vec![("cde".to_string(), 7), ("fg".to_string(), 11)]);
+        let both = vec![("cde".to_string(), 7), ("fg".to_string(), 11)];
+        assert_eq!(read_new_lines(&path, &mut follow).await, (both, false));
+        // A long one comes in pieces, a line cut between two of them whole.
+        let long = "x".repeat(READ_MAX as usize - 1);
+        write!(f, "{long}\nend\n").unwrap();
+        assert_eq!(read_new_lines(&path, &mut follow).await, (vec![(long, 11 + READ_MAX)], true));
+        assert_eq!(read_new_lines(&path, &mut follow).await, (vec![("end".to_string(), 15 + READ_MAX)], false));
     }
 }

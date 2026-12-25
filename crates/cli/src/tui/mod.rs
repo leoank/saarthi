@@ -1199,6 +1199,7 @@ async fn call(c: &mut Client, action: Action) -> Result<String, String> {
                 prompt,
                 model,
                 claude_token: token,
+                ..Default::default()
             };
             match c.fork(req).await {
                 Ok(r) => {

@@ -17,7 +17,7 @@ use crate::db::Db;
 
 /// How much of a first prompt and of a reply a list shows.
 const PROMPT_CHARS: usize = 300;
-const REPLY_CHARS: usize = 280;
+pub(crate) const REPLY_CHARS: usize = 280;
 
 /// How long after it was sent a prompt may arrive: one queued waits for its session to be idle.
 const SENT_MS: i64 = 86_400_000;
@@ -97,6 +97,8 @@ pub(crate) struct Open {
     title: (String, String),
     branch: String,
     parent: String,
+    /// The hub made it as a fork: its parent, and its title until it has one, are what the hub wrote.
+    forked: bool,
     pub(crate) first_prompt: String,
     pub(crate) last_reply: String,
     state: State,
@@ -149,7 +151,7 @@ impl Db {
     }
 
     /// The number of the session called `id`, and whom it reads from.
-    async fn chain_of(&self, c: &mut SqliteConnection, id: &str) -> Result<Option<Chain>> {
+    pub(crate) async fn chain_of(&self, c: &mut SqliteConnection, id: &str) -> Result<Option<Chain>> {
         let n: Option<i64> =
             sqlx::query_scalar("SELECT n FROM sessions WHERE id = ?1").bind(id).fetch_optional(&mut *c).await?;
         Ok(match n {
@@ -162,6 +164,14 @@ impl Db {
     pub async fn session_events(&self, id: &str, after: u64, limit: usize) -> Result<Vec<(Event, Option<Record>)>> {
         let mut c = self.pool.acquire().await?;
         let mut out = Vec::new();
+        // By way of whom it was forked from, or given to it when that one went.
+        let inherited: Option<i64> = sqlx::query_scalar(
+            "SELECT max(upto, coalesce((SELECT max(g.upto) FROM given g WHERE g.session = n), 0)) FROM sessions WHERE id = ?1",
+        )
+        .bind(id)
+        .fetch_optional(&mut *c)
+        .await?;
+        let inherited = inherited.unwrap_or(0) as u64;
         for (n, upto) in self.chain_of(&mut c, id).await?.unwrap_or_default().into_iter().rev() {
             let rows = sqlx::query(
                 "SELECT e.id, e.body, r.kind, r.name, r.body AS record FROM events e LEFT JOIN records r ON r.id = e.id
@@ -173,11 +183,14 @@ impl Db {
             .fetch_all(&mut *c)
             .await?;
             for r in rows {
-                let event = Event {
+                let mut event = Event {
                     session: id.to_string(),
                     seq: seq_of(r.get("id")),
                     ..Event::decode(r.get::<&[u8], _>("body"))?
                 };
+                if event.seq <= inherited {
+                    event.facts.retain_mut(|f| f.body.as_mut().is_some_and(is_inherited));
+                }
                 let record = r.get::<Option<i32>, _>("kind").map(|kind| Record {
                     kind,
                     id: r.get("name"),
@@ -406,6 +419,19 @@ pub(crate) async fn decided(c: &mut SqliteConnection, id: &str, by: &str, decisi
     Ok(())
 }
 
+/// Whether a fork has a fact of its parent's too: the conversation, and not what the parent waited for, had
+/// queued or was called.
+fn is_inherited(body: &mut Body) -> bool {
+    match body {
+        Body::Item(_) | Body::Usage(_) | Body::Turn(_) => true,
+        Body::State(s) => {
+            *s = State { context: s.context, model: s.model.take(), effort: s.effort.take(), ..Default::default() };
+            *s != State::default()
+        }
+        Body::Request(_) | Body::Closed(_) => false,
+    }
+}
+
 /// Where the line `name` is in what session `n` reads.
 pub(crate) async fn line_along(c: &mut SqliteConnection, n: i64, name: &str) -> Result<Option<u64>> {
     let chain = chain(c, n).await?;
@@ -417,7 +443,7 @@ async fn known(c: &mut SqliteConnection, chain: &Chain, kind: i32, name: &str) -
     Ok(find(c, chain, kind, name).await?.is_some())
 }
 
-async fn find(c: &mut SqliteConnection, chain: &Chain, kind: i32, name: &str) -> Result<Option<u64>> {
+pub(crate) async fn find(c: &mut SqliteConnection, chain: &Chain, kind: i32, name: &str) -> Result<Option<u64>> {
     for (n, upto) in chain {
         let at: Option<i64> =
             sqlx::query_scalar("SELECT id FROM records WHERE id >> 32 = ?1 AND kind = ?2 AND name = ?3")
@@ -442,7 +468,7 @@ pub(crate) fn words_of(e: &Event) -> Vec<&str> {
 }
 
 /// The start of a text on one line.
-fn opening(text: &str, chars: usize) -> String {
+pub(crate) fn opening(text: &str, chars: usize) -> String {
     let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
     match flat.char_indices().nth(chars) {
         Some((at, _)) => format!("{}…", &flat[..at]),
@@ -491,7 +517,7 @@ impl<'a> Batch<'a> {
         .await?;
         let r = sqlx::query(
             "SELECT n, node_id, last_seq, upto, lines, title, title_source, git_branch, parent_id, first_prompt,
-                    last_reply, state FROM sessions WHERE id = ?1",
+                    last_reply, state, forked_at FROM sessions WHERE id = ?1",
         )
         .bind(id)
         .fetch_one(&mut *self.c)
@@ -510,6 +536,7 @@ impl<'a> Batch<'a> {
             title: (r.get("title"), r.get("title_source")),
             branch: r.get("git_branch"),
             parent: r.get("parent_id"),
+            forked: r.get::<i64, _>("forked_at") > 0,
             first_prompt: r.get("first_prompt"),
             last_reply: r.get("last_reply"),
             state: State::decode(r.get::<&[u8], _>("state"))?,
@@ -658,6 +685,8 @@ impl<'a> Batch<'a> {
     async fn state(&mut self, s: &mut Open, p: &mut State, stored: &mut Stored) -> Result<bool> {
         let title = p.title.as_ref().map(|t| (t.text.clone(), t.source.clone()));
         match title {
+            // Its lines name none, which is not to say that it has none.
+            Some((text, _)) if text.is_empty() && s.forked => p.title = None,
             Some(title) if title != s.title => {
                 sqlx::query("INSERT OR REPLACE INTO search_title (rowid, title, cwd) SELECT n, ?2, cwd FROM sessions WHERE n = ?1")
                     .bind(s.n)
@@ -673,7 +702,7 @@ impl<'a> Batch<'a> {
             _ => p.branch = None,
         }
         // Whom it inherits from is the hub's own record.
-        if s.chain.len() > 1 {
+        if s.chain.len() > 1 || s.forked {
             p.parent = None;
         }
         if let Some(own) = &p.parent {
@@ -825,25 +854,30 @@ impl<'a> Batch<'a> {
             .execute(&mut *self.c)
             .await?;
             if s.counted {
-                let chain = serde_json::to_string(&s.chain)?;
-                sqlx::query(
-                    "UPDATE sessions SET usage = (
-                       SELECT json_group_object(model, json_object('messages', n, 'input_tokens', i, 'output_tokens', o,
-                              'cache_read_input_tokens', r, 'cache_creation_input_tokens', w))
-                       FROM (SELECT model, count(*) n, sum(i) i, sum(o) o, sum(r) r, sum(w) w FROM (
-                             SELECT u.model, max(u.input) i, max(u.output) o, max(u.cache_read) r, max(u.cache_write) w
-                             FROM json_each(?2) c JOIN sessions a ON a.n = c.value ->> 0
-                             JOIN usage_messages u ON u.session_id = a.id AND u.seq <= c.value ->> 1
-                             GROUP BY u.message_id) GROUP BY model)) WHERE n = ?1",
-                )
-                .bind(s.n)
-                .bind(chain)
-                .execute(&mut *self.c)
-                .await?;
+                add_up(self.c, s.n, &s.chain).await?;
             }
         }
         Ok(())
     }
+}
+
+/// Puts what the messages a session reads cost on its row, by model.
+pub(crate) async fn add_up(c: &mut SqliteConnection, n: i64, chain: &Chain) -> Result<()> {
+    sqlx::query(
+        "UPDATE sessions SET usage = (
+           SELECT json_group_object(model, json_object('messages', n, 'input_tokens', i, 'output_tokens', o,
+                  'cache_read_input_tokens', r, 'cache_creation_input_tokens', w))
+           FROM (SELECT model, count(*) n, sum(i) i, sum(o) o, sum(r) r, sum(w) w FROM (
+                 SELECT u.model, max(u.input) i, max(u.output) o, max(u.cache_read) r, max(u.cache_write) w
+                 FROM json_each(?2) c JOIN sessions a ON a.n = c.value ->> 0
+                 JOIN usage_messages u ON u.session_id = a.id AND u.seq <= c.value ->> 1
+                 GROUP BY u.message_id) GROUP BY model)) WHERE n = ?1",
+    )
+    .bind(n)
+    .bind(serde_json::to_string(chain)?)
+    .execute(c)
+    .await?;
+    Ok(())
 }
 
 #[cfg(test)]

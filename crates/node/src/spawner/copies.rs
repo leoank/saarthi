@@ -1,26 +1,96 @@
-//! A conversation in two places, this node's and the hub's: continued here from either, brought level
-//! with the hub's, written anew where it is lost, or forked from another session's.
+//! A conversation in two places, this node's and the hub's: continued here from either, or carried on by a
+//! fork. What is written for it is written in one way ([`Spawner::bring`], ADR-0099), and two answers tell
+//! the cases apart: under the same id or a new one, and up to which line.
+//!
+//! | | id | up to |
+//! |---|---|---|
+//! | resume in place | same | nothing is written |
+//! | the transcript is gone, or behind the hub's | same | the hub's last line |
+//! | the copies went different ways | new | the hub's last line |
+//! | fork | new | the chosen point |
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
-use saarthi_harness::{Harness, Place, Restore};
-use saarthi_proto::node::v2::ClaudeToken;
+use saarthi_harness::{Harness, Place};
+use saarthi_proto::node::v2::{ClaudeToken, MemoryFile, Standing};
+use tokio::io::AsyncReadExt;
 
 use super::Spawner;
 use crate::containment::Profile;
+use crate::restore::{Behind, Job, Notice, Outcome, Source};
+
+/// How a resume went.
+#[derive(Debug, PartialEq)]
+pub enum Resumed {
+    InPlace,
+    /// It cannot go on under its own id: a fork of what the hub has of it can, in `cwd`, which the hub is
+    /// told as it is the hub that makes one.
+    Fork {
+        cwd: String,
+        why: String,
+    },
+}
+
+/// What a fork needs of the node its source ran on.
+#[derive(Debug, Default)]
+pub struct ForFork {
+    pub memory: Vec<MemoryFile>,
+    /// The last line of its transcript that the hub is sent, by its id, to wait for (ADR-0096); empty when
+    /// this node has no transcript of it.
+    pub last_line: String,
+    pub standing: Standing,
+}
+
+/// The names of a project's memory files a fork wrote or added to, and of those it left as they were.
+#[derive(Debug, Default, PartialEq)]
+pub struct Carried {
+    pub added: Vec<String>,
+    pub kept: Vec<String>,
+}
+
+/// How a directory stands, by git: a line for each thing known. Counting what changed runs what the
+/// repository's own configuration names, so it is done only when `$2` says so.
+const STANDING: &str = r#"cd "$1" && commit=$(git rev-parse --short HEAD) || exit 0
+printf 'commit=%s\nbranch=%s\n' "$commit" "$(git branch --show-current)"
+[ -n "$2" ] && changes=$(git --no-optional-locks status --porcelain) || exit 0
+printf 'changed=%s\n' "$(printf '%s' "$changes" | grep -c .)""#;
+
+/// How long git may take over it: a fork does not wait longer to say how many files changed.
+const STANDING_WAIT: Duration = Duration::from_secs(4);
+
+/// The hub's copy of a conversation as it is fetched, gone when it has been read.
+struct Fetched(PathBuf);
+
+impl Drop for Fetched {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// A conversation to write here.
+struct Bring<'a> {
+    to: Place,
+    path: &'a Path,
+    /// Its own file, when this node has one with the line `until` in it.
+    own: Option<Source>,
+    until: &'a str,
+    behind: Option<Behind>,
+    notice: Option<Notice>,
+}
 
 impl Spawner {
     /// Continues the finished session `id` headless in the directory its transcript belongs to,
-    /// where claude looks for it, or, that gone, in `cwd`, where it was last. In place: the same
-    /// id and transcript, its context kept (EXP-20261106-62st4b). Refused while the session runs,
+    /// where claude looks for it, or, when this node has none, in `cwd`, where it was last. In place: the
+    /// same id and transcript, its context kept (EXP-20261106-62st4b). Refused while the session runs,
     /// and when neither this node nor the hub has a transcript of it. It runs under the profile
     /// whose config directory holds its transcript, so a sandboxed session stays one.
     ///
     /// The hub names the last line it holds (`last_line_id`, ADR-0066): a transcript here that
-    /// lacks it catches up from the hub's copy, or, when the two diverged, the session forks
-    /// into a new one from the hub's copy, whose id comes back; this transcript is left as it
-    /// was. Lines of two copies are never merged.
+    /// lacks it catches up from the hub's copy. Lines of two copies are never merged: when they
+    /// went different ways, or the transcript is under a directory no session can start in now, this one is
+    /// left as it is and the answer is to fork.
     #[allow(clippy::too_many_arguments)]
     pub async fn resume(
         self: &Arc<Self>,
@@ -32,16 +102,17 @@ impl Spawner {
         claude_token: Option<&ClaudeToken>,
         ran_in: &str,
         last_line_id: &str,
-    ) -> Result<Option<String>, String> {
+    ) -> Result<Resumed, String> {
         if uuid::Uuid::parse_str(id).is_err() {
             return Err("the session id is not a UUID".into());
         }
-        if self.sessions.is_live(id).await || self.procs.lock().await.contains_key(id) {
+        if self.runs(id).await {
             return Err("the session is still running".into());
         }
         let harness = self.sessions.harness_called(harness)?;
-        let own = self.belongs_here(&*harness, cwd, id).await.and_then(|(path, own)| {
-            let own = self.allowed(&own, false).ok()?;
+        let here = self.belongs_here(&*harness, cwd, id).await;
+        let own = here.as_ref().and_then(|(path, own)| {
+            let own = self.allowed(own, false).ok()?;
             // Where claude would find it, and no other.
             let name = crate::fork::project(harness.records()?, &own.to_string_lossy());
             path.parent()?.ends_with(name).then_some(own)
@@ -53,21 +124,206 @@ impl Spawner {
         } else {
             self.contained.profiles.all().find(|p| p.claude_dir().is_some_and(|d| has(&d))).map(|p| Some(p.clone()))
         };
-        let profile = match local {
-            Some(profile) => {
-                let claude_dir = profile
-                    .as_ref()
-                    .and_then(|p| p.claude_dir())
-                    .unwrap_or_else(|| self.sessions.claude_dir().to_path_buf());
-                if let Some(fork) = self.reconcile(&*harness, id, &dir, &claude_dir, last_line_id).await? {
-                    self.start(harness, &fork, &dir, prompt, model, "", true, profile.as_ref(), claude_token).await?;
-                    return Ok(Some(fork));
-                }
-                profile
+        let fork = |why: String| Resumed::Fork { cwd: dir.to_string_lossy().into_owned(), why };
+        let profile = match (local, here) {
+            (Some(profile), _) => profile,
+            // A second transcript of the same id is not written: which is the session's would be a guess.
+            (None, Some((_, own))) => {
+                return Ok(fork(format!(
+                    "the session belongs to {own}, where none can be started now, so what the hub has of it goes on \
+                     in {} as a new session",
+                    dir.display()
+                )));
             }
-            None => self.restore(&*harness, id, &dir, ran_in).await?,
+            (None, None) => {
+                self.contained.profiles.get(ran_in).map_err(|e| format!("the session ran in a sandbox: {e}"))?.cloned()
+            }
         };
-        self.start(harness, id, &dir, prompt, model, "", true, profile.as_ref(), claude_token).await.map(|()| None)
+        let (to, path) = self.place(&*harness, &dir, profile.as_ref(), id)?;
+        let records = harness.records().ok_or("its harness keeps no records to go on from")?;
+        let read = |e: std::io::Error| format!("could not read the transcript {}: {e}", path.display());
+        let there = path.exists();
+        let whole = there
+            && (last_line_id.is_empty()
+                || self.hub.is_none()
+                || crate::restore::has(records, &path, last_line_id).map_err(read)?);
+        if !whole {
+            if self.hub.is_none() {
+                return Err("this node has no transcript of the session, and no hub to ask for one".into());
+            }
+            if last_line_id.is_empty() {
+                return Err("neither this node nor the hub has a transcript of the session".into());
+            }
+            let behind = match there {
+                true => Some(Behind {
+                    stamp: crate::restore::stamp(&path).map_err(read)?,
+                    last: crate::transcript::last_kept(records, &path).map_err(read)?,
+                }),
+                false => None,
+            };
+            let bring = Bring { to, path: &path, own: None, until: last_line_id, behind, notice: None };
+            if self.bring(&harness, id, bring).await? == Outcome::Diverged {
+                return Ok(fork(
+                    "this machine's copy of the session and the hub's went different ways, so the hub's resumed as \
+                     a new session; this machine's copy is untouched"
+                        .into(),
+                ));
+            }
+        }
+        self.start(harness, id, &dir, prompt, model, "", true, profile.as_ref(), claude_token).await?;
+        Ok(Resumed::InPlace)
+    }
+
+    /// Starts the new session `id` as a fork of another, as the hub has written it down (ADR-0099): the
+    /// conversation up to the point it names, written as `id`'s transcript, moved to this place by
+    /// its harness, with a notice of where it goes on; the old project's memory added to this one's; then
+    /// resumed, under the profile asked for as any start is. Where the source itself ran, its lines
+    /// are written as they are but for the session's id: claude keeps its thinking and its prompt cache
+    /// only while nothing before them changed.
+    pub async fn fork(self: &Arc<Self>, id: &str, f: &saarthi_proto::node::v2::Fork) -> Result<Carried, String> {
+        if uuid::Uuid::parse_str(id).is_err() {
+            return Err("the session id is not a UUID".into());
+        }
+        let harness = self.sessions.harness_called(&f.harness)?;
+        let records = harness.records().ok_or("its harness keeps no records to fork from")?;
+        let profile = self.contained.profiles.get(&f.profile)?.cloned();
+        let dir = self.allowed(&f.cwd, f.create)?;
+        if self.transcript_here(&f.cwd, id).await.is_some() {
+            return Err("a session with that id is already here".into());
+        }
+        let (to, path) = self.place(&*harness, &dir, profile.as_ref(), id)?;
+        let (source, from) = (f.source.clone().unwrap_or_default(), f.from.clone().unwrap_or_default());
+        // Its own file has it all and need not be fetched. With no hub to ask it is the only one there is,
+        // which is how one is forked while the hub is away (the plan's 5.7), once that is built.
+        let own = match self.transcript_here(&source.cwd, &source.harness_session).await.filter(|_| source.here) {
+            Some(file) if crate::restore::has(records, &file, &f.last_line_id).unwrap_or(false) => {
+                Some(Source { file, authors: vec![(0, source.clone())] })
+            }
+            _ => None,
+        };
+        let sandboxed = profile.as_ref().is_some_and(|p| p.claude_dir().is_some());
+        let now = Standing { machine: f.machine.clone(), ..self.standing(&dir, sandboxed).await };
+        let notice = Notice {
+            id: uuid::Uuid::new_v4().to_string(),
+            at: jiff::Timestamp::now().to_string(),
+            text: crate::fork::notice(&from, &now),
+        };
+        let bring =
+            Bring { to: to.clone(), path: &path, own, until: &f.last_line_id, behind: None, notice: Some(notice) };
+        self.bring(&harness, id, bring).await?;
+
+        let carried = || {
+            let root = Path::new(&to.project);
+            let Some(memory) = records.memory(Path::new(&to.config), root).filter(|_| !f.memory.is_empty()) else {
+                return Ok(Carried::default());
+            };
+            let mut restore = records.restore(to.clone());
+            let was =
+                crate::restore::place_of(records, &source, &to, [from.directory.clone()].into_iter(), [].into_iter());
+            restore.from(&Place { cwd: from.directory.clone(), project: from.project.clone(), ..was });
+            let inside = |p: &Path| !sandboxed || crate::fork::within(Path::new(&to.config), p);
+            let (added, kept) = crate::fork::add_memory(&memory, &f.memory, |t| restore.text(t), inside)
+                .map_err(|e| format!("could not add the project's memory in {}: {e}", memory.display()))?;
+            Ok(Carried { added, kept })
+        };
+        let started = match carried() {
+            Ok(carried) => self
+                .start(
+                    harness.clone(),
+                    id,
+                    &dir,
+                    &f.prompt,
+                    &f.model,
+                    "",
+                    true,
+                    profile.as_ref(),
+                    f.claude_token.as_ref(),
+                )
+                .await
+                .map(|()| carried),
+            Err(e) => Err(e),
+        };
+        if started.is_err() {
+            let _ = std::fs::remove_file(&path);
+        }
+        started
+    }
+
+    async fn runs(&self, id: &str) -> bool {
+        self.sessions.is_live(id).await || self.procs.lock().await.contains_key(id)
+    }
+
+    /// Where session `id` goes when it is run in `dir` under `profile`, and its transcript's file.
+    fn place(
+        &self,
+        harness: &dyn Harness,
+        dir: &Path,
+        profile: Option<&Profile>,
+        id: &str,
+    ) -> Result<(Place, PathBuf), String> {
+        let text = |p: &Path| p.to_string_lossy().into_owned();
+        let boxed = profile.and_then(Profile::claude_dir);
+        let config = boxed.clone().unwrap_or_else(|| self.sessions.claude_dir().to_path_buf());
+        let to = Place {
+            machine: "this".into(),
+            session: id.into(),
+            cwd: text(dir),
+            last: String::new(),
+            checkout: text(crate::fork::checkout(dir).unwrap_or(Path::new(""))),
+            home: std::env::var("HOME").unwrap_or_default(),
+            config: text(&config),
+            project: text(&crate::fork::memory_root(dir)),
+        };
+        let path = harness.records().ok_or("its harness keeps no records")?.path(&config, &to.cwd, id);
+        if let Some(config) = boxed {
+            std::fs::create_dir_all(&config).map_err(|e| format!("{}: {e}", config.display()))?;
+            if !crate::fork::within(&config, &path) {
+                return Err(format!("{} leads out of the sandbox's own directory", path.display()));
+            }
+        }
+        Ok((to, path))
+    }
+
+    /// Writes a conversation as the transcript of session `id`, from its own file or, fetched, the hub's
+    /// copy, a line at a time. Its lines are the hub's already, so none of them is sent back.
+    async fn bring(&self, harness: &Arc<dyn Harness>, id: &str, b: Bring<'_>) -> Result<Outcome, String> {
+        let failed = |e: std::io::Error| format!("could not write the transcript {}: {e}", b.path.display());
+        if let Some(parent) = b.path.parent() {
+            tokio::fs::create_dir_all(parent).await.map_err(failed)?;
+        }
+        let mut fetched = None;
+        let source = match b.own {
+            Some(own) => own,
+            None => {
+                let hub = self.hub.as_ref().ok_or("this node has no hub to ask for the conversation")?;
+                let file = b.path.with_extension("jsonl.hub");
+                let _ = tokio::fs::remove_file(&file).await;
+                let mut out = tokio::io::BufWriter::new(tokio::fs::File::create_new(&file).await.map_err(failed)?);
+                fetched = Some(Fetched(file.clone()));
+                let authors = hub
+                    .transcript_of(&self.sessions.outbox().ids().id(id), &mut out)
+                    .await
+                    .map_err(|e| format!("the hub's copy of the session did not come: {e}"))?;
+                Source { file, authors }
+            }
+        };
+        // Never written while a process has it open.
+        if self.runs(id).await {
+            return Err("the session is running".into());
+        }
+        let (harness, path, until) = (harness.clone(), b.path.to_path_buf(), b.until.to_string());
+        let writing = tokio::task::spawn_blocking(move || {
+            let records = harness.records().expect("asked for its place");
+            let job = Job { path: &path, until: &until, behind: b.behind, notice: b.notice };
+            crate::restore::write(records, b.to, &source, job)
+        });
+        let done = writing.await.map_err(|e| e.to_string())??;
+        drop(fetched);
+        if let Outcome::Written { lines, held } = done {
+            self.sessions.outbox().holds(b.path, held);
+            tracing::info!(session = %id, path = %b.path.display(), lines, "wrote a conversation to go on from");
+        }
+        Ok(done)
     }
 
     /// This node's claude config directories: its own, then each sandboxed profile's.
@@ -89,16 +345,21 @@ impl Spawner {
         })
     }
 
-    /// What a fork needs of session `id`, last in `cwd`, from the node it ran on: its project's
-    /// memory, and the last line of its transcript that the hub is sent, by its uuid, to wait for
-    /// (ADR-0096); that is empty when this node has no transcript of it.
-    pub async fn for_a_fork(&self, id: &str, cwd: &str) -> (Vec<saarthi_proto::node::v2::MemoryFile>, String) {
+    /// What a fork needs of session `id`, last in `cwd`, from the node it ran on; its project's memory
+    /// unless that is to stay.
+    pub async fn for_a_fork(&self, id: &str, cwd: &str, no_memory: bool) -> ForFork {
         let harness = self.sessions.harness_of(id).await;
-        let Some((path, own)) = self.belongs_here(&*harness, cwd, id).await else {
-            return (self.read_memory(cwd), String::new());
-        };
-        let last = |r| crate::transcript::last_kept(r, &path).ok();
-        (self.read_memory(&own), harness.records().and_then(last).unwrap_or_default())
+        let here = self.belongs_here(&*harness, cwd, id).await;
+        let own = here.as_ref().map_or(cwd, |(_, own)| own);
+        // The one it ran in. A sandboxed session's project is another than the host's of the same name.
+        let config = here.as_ref().and_then(|(path, _)| self.config_dirs().find(|d| path.starts_with(d)));
+        let sandboxed = config.as_ref().is_some_and(|c| c != self.sessions.claude_dir());
+        let last = |(path, _): &(PathBuf, String)| crate::transcript::last_kept(harness.records()?, path).ok();
+        ForFork {
+            memory: if no_memory { Vec::new() } else { self.read_memory(own, config.as_deref()) },
+            last_line: here.as_ref().and_then(last).unwrap_or_default(),
+            standing: self.standing(Path::new(own), sandboxed).await,
+        }
     }
 
     /// The transcript of session `id`, last in `cwd`, if this node has it, and the directory it
@@ -113,202 +374,48 @@ impl Spawner {
         Some((path, own))
     }
 
-    /// The project memory of the directory `cwd`, from the config directory a session there
-    /// ran in: this node's own, else a sandboxed profile's that has one (ADR-0087).
-    fn read_memory(&self, cwd: &str) -> Vec<saarthi_proto::node::v2::MemoryFile> {
+    /// How `dir` stands now. A session in a sandbox can write the configuration of the repository it is in,
+    /// so nothing that runs what that names is asked of git there.
+    async fn standing(&self, dir: &Path, sandboxed: bool) -> Standing {
+        let mut out = Vec::new();
+        // Through the login shell, as a session is started: the node itself may have no git.
+        let git = tokio::process::Command::new(&self.shell)
+            .args(["-l", "-c", r#"exec "$0" "$@""#, "/bin/sh", "-c", STANDING, "sh"])
+            .arg(dir)
+            .arg(if sandboxed { "" } else { "count" })
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .kill_on_drop(true)
+            .spawn();
+        if let Ok(mut git) = git
+            && let Some(mut said) = git.stdout.take()
+        {
+            // What it said by then is kept.
+            let _ = tokio::time::timeout(STANDING_WAIT, said.read_to_end(&mut out)).await;
+        }
+        let out = String::from_utf8_lossy(&out);
+        let of = |name: &str| out.lines().find_map(|l| l.strip_prefix(name)).unwrap_or_default().to_string();
+        Standing {
+            machine: String::new(),
+            directory: dir.to_string_lossy().into_owned(),
+            branch: of("branch="),
+            commit: of("commit="),
+            changed: of("changed=").parse().ok(),
+            project: crate::fork::memory_root(dir).to_string_lossy().into_owned(),
+        }
+    }
+
+    /// The project memory of the directory `cwd`, from the config directory `ran_in` of a session there, or,
+    /// that not known, this node's own, else a sandboxed profile's that has one (ADR-0087).
+    fn read_memory(&self, cwd: &str, ran_in: Option<&Path>) -> Vec<MemoryFile> {
         let (harness, root) = (self.sessions.harness(), crate::fork::memory_root(Path::new(cwd)));
         let Some(records) = harness.records() else { return Vec::new() };
-        let dir = self.config_dirs().filter_map(|d| records.memory(&d, &root)).find(|d| d.is_dir());
+        let dirs = self.config_dirs().filter(|d| ran_in.is_none_or(|r| r == d));
+        let own = self.sessions.claude_dir();
+        let dir = dirs
+            .filter_map(|d| records.memory(&d, &root).filter(|m| d == own || crate::fork::within(&d, m)))
+            .find(|d| d.is_dir());
         dir.map(|d| crate::fork::read_memory(&d)).unwrap_or_default()
     }
-
-    /// Starts the new session `id` in `f.cwd`, forked from another session, here or on another
-    /// node (ADR-0087, ADR-0096): the hub's copy of its conversation written as `id`'s
-    /// transcript, moved to this place by its harness, the old project's memory
-    /// added to this one's, then resumed on the host. Where the session itself ran, the lines
-    /// are written as they are: claude keeps its thinking and its prompt cache only while nothing
-    /// before them changed. Returns a note of what was carried.
-    pub async fn fork(self: &Arc<Self>, id: &str, f: &saarthi_proto::node::v2::Fork) -> Result<String, String> {
-        if uuid::Uuid::parse_str(id).is_err() || uuid::Uuid::parse_str(&f.from_harness_session).is_err() {
-            return Err("a session id is not a UUID".into());
-        }
-        let dir = self.allowed(&f.cwd, f.create)?;
-        let claude_dir = self.sessions.claude_dir().to_path_buf();
-        let path = crate::sessions::transcript_path(&claude_dir, &dir.to_string_lossy(), id);
-        if path.exists() {
-            return Err("a session with that id is already here".into());
-        }
-        let api = self.hub.as_ref().ok_or("this node has no hub to fork from")?;
-        let lines = api
-            .transcript_of(&f.from_node_id, &f.from_session_id)
-            .await
-            .map_err(|e| format!("the hub's copy of the session did not come: {e}"))?;
-        let harness = self.sessions.harness_called(&f.harness)?;
-        let records = harness.records().ok_or("its harness keeps no records to fork from")?;
-        // The session's own transcript is only where it ran: this machine, this directory and
-        // this config directory.
-        let same_place = path.with_file_name(format!("{}.jsonl", f.from_harness_session)).exists();
-        let root = crate::fork::memory_root(&dir);
-        let here = Place {
-            machine: "here".into(),
-            session: id.into(),
-            cwd: dir.to_string_lossy().into_owned(),
-            last: String::new(),
-            checkout: crate::fork::checkout(&dir).unwrap_or(Path::new("")).to_string_lossy().into_owned(),
-            home: std::env::var("HOME").unwrap_or_default(),
-            project: root.to_string_lossy().into_owned(),
-        };
-        let there = Place {
-            machine: "there".into(),
-            session: f.from_harness_session.clone(),
-            cwd: crate::fork::own_dir(records, &lines, &f.from_project).unwrap_or_else(|| f.from_cwd.clone()),
-            last: f.from_cwd.clone(),
-            checkout: String::new(),
-            home: f.from_home.clone(),
-            project: lines.iter().find_map(|l| records.project(l)).unwrap_or_default(),
-        };
-        let mut restore = records.restore(here.clone());
-        restore.from(if same_place { &here } else { &there });
-        let transcript = written(&mut *restore, &lines);
-        if transcript.is_empty() {
-            return Err("the hub holds no conversation of that session to fork".into());
-        }
-        let memory = records.memory(&claude_dir, &root);
-        let write = async {
-            if let Some(parent) = path.parent() {
-                tokio::fs::create_dir_all(parent).await?;
-            }
-            tokio::fs::write(&path, transcript.as_bytes()).await
-        };
-        write.await.map_err(|e| format!("could not write the forked transcript {}: {e}", path.display()))?;
-        let carried = match &memory {
-            Some(memory) => crate::fork::add_memory(memory, &f.memory, |t| restore.text(t))
-                .map_err(|e| format!("could not add the project's memory in {}: {e}", memory.display()))?,
-            None => 0,
-        };
-        tracing::info!(session = %id, from = %f.from_session_id, cwd = %dir.display(), lines = transcript.lines().count(),
-            memory = carried, "forked a session here");
-        self.start(harness, id, &dir, &f.prompt, &f.model, "", true, None, f.claude_token.as_ref()).await?;
-        Ok(match (f.memory.len(), carried) {
-            (0, _) => "forked; the old project had no memory to carry".into(),
-            (n, 0) => format!("forked; the project here already had the {n} memory files"),
-            (n, k) => format!("forked, with {k} of the old project's {n} memory files added here"),
-        })
-    }
-
-    /// Brings this node's transcript of `id` level with the hub's before a resume (ADR-0066):
-    /// nothing when it has the hub's last line; the hub's later lines appended when it is
-    /// behind; when the copies diverged, the hub's copy written as a new session, whose id
-    /// it returns.
-    async fn reconcile(
-        &self,
-        harness: &dyn Harness,
-        id: &str,
-        dir: &Path,
-        claude_dir: &Path,
-        last_line_id: &str,
-    ) -> Result<Option<String>, String> {
-        if last_line_id.is_empty() {
-            return Ok(None);
-        }
-        let path = crate::sessions::transcript_path(claude_dir, &dir.to_string_lossy(), id);
-        let local = tokio::fs::read_to_string(&path)
-            .await
-            .map_err(|e| format!("could not read the transcript {}: {e}", path.display()))?;
-        let Some(records) = harness.records() else { return Ok(None) };
-        if local.lines().any(|l| crate::transcript::is_record(records, l, last_line_id)) {
-            return Ok(None);
-        }
-        let Some(api) = &self.hub else {
-            return Ok(None);
-        };
-        let lines = api
-            .transcript_of("", &self.sessions.outbox().ids().id(id))
-            .await
-            .map_err(|e| format!("this node's transcript is behind the hub's, and the hub's did not come: {e}"))?;
-        // Never written while a process has it open.
-        if self.sessions.is_live(id).await || self.procs.lock().await.contains_key(id) {
-            return Err("the session is running".into());
-        }
-        let last = crate::transcript::last_id(records, &local);
-        match crate::transcript::catch_up(records, &lines, last.as_deref()) {
-            crate::transcript::CatchUp::From(from) => {
-                let mut more = String::new();
-                for line in &lines[from..] {
-                    more.push_str(line);
-                    more.push('\n');
-                }
-                let mut text = local;
-                if !text.is_empty() && !text.ends_with('\n') {
-                    text.push('\n');
-                }
-                text.push_str(&more);
-                tokio::fs::write(&path, text).await.map_err(|e| format!("could not catch the transcript up: {e}"))?;
-                tracing::info!(session = %id, lines = lines.len() - from, "caught a transcript up with the hub's to resume");
-                Ok(None)
-            }
-            crate::transcript::CatchUp::Fork => {
-                let fork = uuid::Uuid::new_v4().to_string();
-                let to = crate::sessions::transcript_path(claude_dir, &dir.to_string_lossy(), &fork);
-                tokio::fs::write(&to, written(&mut *records.restore(Place::default()), &lines))
-                    .await
-                    .map_err(|e| format!("could not write the forked transcript {}: {e}", to.display()))?;
-                tracing::info!(session = %id, %fork, "this node's transcript and the hub's diverged; resuming the hub's as a new session");
-                Ok(Some(fork))
-            }
-        }
-    }
-
-    /// Writes the transcript of session `id` in `dir` from the hub's copy, for a node that
-    /// no longer has it (wiped, or a fresh disk), where the launch profile it ran under keeps
-    /// its transcripts; returns that profile, `None` for the host.
-    async fn restore(
-        &self,
-        harness: &dyn Harness,
-        id: &str,
-        dir: &Path,
-        ran_in: &str,
-    ) -> Result<Option<Profile>, String> {
-        let profile = match ran_in {
-            "" => None,
-            name => match self.contained.profiles.all().find(|p| p.name == name) {
-                Some(p) => Some(p.clone()),
-                None => {
-                    return Err(format!(
-                        "the session ran under the launch profile {name}, which this node does not have"
-                    ));
-                }
-            },
-        };
-        let claude_dir = match profile.as_ref().and_then(|p| p.claude_dir()) {
-            Some(d) => d,
-            None => self.sessions.claude_dir().to_path_buf(),
-        };
-        let api = self.hub.as_ref().ok_or("this node has no transcript of the session, and no hub to ask for one")?;
-        let lines = api
-            .transcript_of("", &self.sessions.outbox().ids().id(id))
-            .await
-            .map_err(|e| format!("this node has no transcript of the session, and the hub's did not come: {e}"))?;
-        let records = harness.records().ok_or("its harness keeps no records to restore")?;
-        let transcript = written(&mut *records.restore(Place::default()), &lines);
-        if transcript.is_empty() {
-            return Err("neither this node nor the hub has a transcript of the session".into());
-        }
-        let path = crate::sessions::transcript_path(&claude_dir, &dir.to_string_lossy(), id);
-        let write = async {
-            if let Some(parent) = path.parent() {
-                tokio::fs::create_dir_all(parent).await?;
-            }
-            tokio::fs::write(&path, transcript.as_bytes()).await
-        };
-        write.await.map_err(|e| format!("could not write the restored transcript {}: {e}", path.display()))?;
-        tracing::info!(session = %id, path = %path.display(), lines = transcript.lines().count(),
-            "restored a transcript from the hub to resume");
-        Ok(profile)
-    }
-}
-
-/// A conversation as `restore` writes it.
-fn written(restore: &mut dyn Restore, lines: &[String]) -> String {
-    lines.iter().filter_map(|l| restore.line(l)).map(|l| l + "\n").collect()
 }

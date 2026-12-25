@@ -295,14 +295,13 @@ two after it arrives (ADR-0063).
 
 ## Resuming a session
 
-A finished session can be continued from the phone when its node is online and its
-directory is under one of the node's spawn roots (see
-[Starting a session](#starting-a-session)), whether it was started from the app or in a
-terminal. Its screen then keeps the prompt bar: type and send, and the node runs
-`claude --resume` on it in its directory, headless, with your text as the next turn.
-*Resume* in the menu resumes it without a prompt, waiting for one.
-Its directory is the one it started in, also when Claude had changed to another since; if that
-one is gone, it is the one it was last in.
+A finished session can be continued from the phone when its node is online and its directory is
+under one of the node's spawn roots (see [Starting a session](#starting-a-session)), whether it
+was started from the app or in a terminal. Its screen then keeps the prompt bar: type and send,
+and the node runs `claude --resume` on it in its directory, headless, with your text as the
+next turn. *Resume* in the menu resumes it without a prompt, waiting for one. Its directory is
+the one it started in, also when Claude had changed to another since; if that one is gone, the
+conversation goes on in the one it was last in, as a new session listed under the old.
 
 It continues in place: the same session, the same conversation, with everything Claude
 knew before, under the Claude account it last ran under. From then on it is like a session started from the app: prompts, interrupt
@@ -314,45 +313,65 @@ A session that is still running somewhere cannot be resumed; end it first.
 
 The node resumes the conversation you see in the app, which is the hub's copy. When the
 node's own copy of the transcript is behind it (restored from a backup, say), the node
-first adds the lines it is missing, then resumes in place. When the two went different
+first adds the lines it is missing, then resumes in place; the file as it was stays beside it, as
+`<session id>.jsonl.before`. When the two went different
 ways (the node's copy has lines the hub never got, and the hub's lines the node lost), the
 hub's copy resumes as a new session, listed under the old one, and the app opens it; the
-node's copy is left as it was, so nothing is merged or lost (ADR-0066).
+node's copy is left as it was, so nothing is merged or lost (ADR-0099).
 
 ## Forking a session onto another machine
 
 *Fork to…* in a session's menu starts a copy of it on any machine, the same or another, in
 a directory there: the dialog of a new session, with the machine, the directory (made if it
-is missing), a first prompt, the model and the account. The new session has the whole
+is missing), a first prompt, the model and the account. The new session has the
 conversation, with every path under the old directory, and under the old home, moved to the
-new ones, so Claude works in the new place, and it is told the new machine's system and
-directory. The old project's memory (what Claude Code remembers of the project, which all the
-worktrees of a repository share) is added to the project's memory there, keeping what the new
-place already had. Anything else that differs (tools, files not in the repository, another
-commit checked out) is for you to say, in the first prompt. The old session is left as it was,
-and the new one lists under it (ADR-0087, ADR-0096).
+new ones, so Claude works in the new place. The old session is left as it was, and the new one lists
+under it (ADR-0099).
+
+**What Claude is told.** The fork's first line of its own is a note that you see too: on which
+machine and in which directory the conversation took place, and where it goes on, each with its
+branch, commit and number of uncommitted changes. It is facts and no more: making the files
+match, or saying what else differs, is yours to do, in the first prompt.
+
+**Where it is cut.** A fork has everything up to the end of the last finished turn. While the
+session works, the turn it is at is left out, and the message after the fork names it. From the
+command line you can fork at any earlier item, or inside a turn, with
+[`--at`](ctl.md#forking-a-session). A tool call cut off from its result counts as interrupted
+in the fork, its outcome unknown: Claude checks before it runs it again.
+
+**The memory.** What Claude Code remembers of the project, which all the worktrees of a
+repository share, is added to the project's memory in the new place, keeping what that already
+had. It comes from the old machine, so that must be online; without it the fork goes ahead and
+says the memory stayed behind, and that the newest lines of the conversation may be missing if
+they had not reached the hub. With the machine online, the fork waits up to five seconds for
+them, and says if they did not come.
+
+**The sandbox.** A fork of a session in a [launch profile](../setup/node.md) starts in the
+profile of the same name. A machine that has none of that name refuses it.
+
+**What it costs.** The hub keeps the shared part of the conversation once, however many forks
+there are, and each fork's tokens are what it used itself. Deleting the old session, or having
+old conversations dropped, leaves its forks whole.
+
+What a fork does not carry:
+
+- what Claude thought, as opposed to what it said and did, except into the session's own
+  directory on its own machine;
+- subagents' own transcripts, though what they answered is there;
+- background shells;
+- the snapshots of files behind Claude Code's `/rewind`;
+- the old machine's settings, MCP servers and `CLAUDE.md`: the new one's apply;
+- the working tree: the files are what the new directory has.
 
 The old directory is the one the session belongs to, where it started, also when Claude has
 changed to another since. Forked into a directory below it that Claude had gone to, which the
 dialog offers, or the same one in another checkout of a repository, the old directory's paths
 go to the directory at the same height there.
 
-What Claude thought before the fork, as opposed to what it said and did, does not go to
-another place; a fork into the session's own directory on its own machine keeps it.
-
-You can fork a session while it works. The fork then ends inside the turn, and a tool call
-still running there counts as interrupted in it, its outcome unknown: Claude checks before it
-runs it again. The message after the fork says so.
-
-The memory comes from the old machine, so it must be online for it; without it the fork goes
-ahead and says the memory stayed behind, and that the newest lines of the conversation may be
-missing if they had not reached the hub. With the machine online, the fork waits up to five
-seconds for them, and says if they did not come.
-
-The new machine fetches the whole conversation from the hub first, which takes a while when it
-is long and the network slow. After three minutes it gives up and says so, and nothing was
-started. If the machine itself does not answer, the message says that the fork may still have
-been made: look for it in the list before you fork again.
+A machine that does not have the conversation fetches it from the hub first, which takes a
+while when it is long and the network slow. After three minutes it gives up and says so, and
+nothing was started. If the machine itself does not answer, the message says that the fork may
+still have been made: look for it in the list before you fork again.
 
 A session started from the app can be continued at a terminal on its machine too: end it
 here (*Kill session*), take Claude's id for it with *Copy session id* in the menu, then run

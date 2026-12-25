@@ -1,15 +1,24 @@
 //! Writing a conversation of Claude Code's at a place, line by line (ADR-0096, ADR-0099,
 //! [[EXP-20261224-g67txn]]): the paths moved with the names claude makes of them, thinking and encoded
-//! data as they were, the recorded prompt and environment left behind, and the chain of parents whole.
+//! data as they were, the recorded prompt and environment left behind, the chain of parents whole, and
+//! the lines under the id of the session they are written for.
 
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::records::project_name;
 use crate::{Place, Restore};
+
+/// What the line that says where a fork goes on is wrapped in, by which it is known again.
+const NOTICE: &str = "saarthi-fork";
+
+/// What a fork's notice says, of a user line's text that is one.
+pub(super) fn notice(said: &str) -> Option<&str> {
+    said.strip_prefix(&format!("<{NOTICE}>\n"))?.strip_suffix(&format!("\n</{NOTICE}>"))
+}
 
 /// The paths to move: each `(from, to)` with both set and different. A directory's second
 /// spelling through a symlink (macOS's `/private/var` and `/var`) is moved too.
@@ -147,7 +156,11 @@ impl Relocation {
             self.left.insert(uuid.to_string(), v["parentUuid"].clone());
             return None;
         }
-        changed |= move_strings(&mut v, &self.moves);
+        // An earlier fork's notice names the places it was made between, which are where they were.
+        changed |= match v["message"]["content"].as_str().and_then(notice) {
+            Some(_) => move_strings(&mut v["cwd"], &self.moves),
+            None => move_strings(&mut v, &self.moves),
+        };
         Some(if changed { v.to_string() } else { line.to_string() })
     }
 }
@@ -172,11 +185,13 @@ fn move_strings(v: &mut Value, moves: &[(String, String)]) -> bool {
     }
 }
 
-/// The chain a transcript is written with ([`Restore`]): subagents' lines and repeats left out, and a
+/// The chain a transcript is written with ([`Restore`]): subagents' lines and repeats left out, a
 /// line whose parent is not there chained to the one before it, as claude follows each line's
-/// `parentUuid` back from the last.
+/// `parentUuid` back from the last, and each under the session's id, as claude's own fork writes them.
 #[derive(Default)]
 struct Chain {
+    /// The session written for; empty to leave each line's.
+    session: String,
     seen: HashSet<String>,
     last: Option<String>,
 }
@@ -193,12 +208,29 @@ impl Chain {
         }
         let lost = v["parentUuid"].as_str().is_some_and(|p| !self.seen.contains(p));
         let before = self.last.replace(uuid);
+        let copied = v["sessionId"].as_str().filter(|s| !self.session.is_empty() && *s != self.session);
         if !lost {
-            return Some(raw.to_string());
+            let Some(old) = copied else { return Some(raw.to_string()) };
+            // In the line's text, so that the rest of it stays as it was to the byte: what the API is sent
+            // is made of it, and it drops thinking that comes after a change.
+            let (from, to) = (session_field(old), session_field(&self.session));
+            if raw.matches(&from).count() == 1 {
+                return Some(raw.replacen(&from, &to, 1));
+            }
         }
-        v["parentUuid"] = before.map_or(Value::Null, Value::String);
+        if copied.is_some() {
+            v["sessionId"] = self.session.clone().into();
+        }
+        if lost {
+            v["parentUuid"] = before.map_or(Value::Null, Value::String);
+        }
         Some(v.to_string())
     }
+}
+
+/// As claude writes it; inside a string the quotes would be escaped.
+fn session_field(id: &str) -> String {
+    format!(r#""sessionId":"{id}""#)
 }
 
 /// A restore at `to`, from one place after another.
@@ -212,7 +244,8 @@ pub(super) struct Restoring {
 
 impl Restoring {
     pub(super) fn new(to: Place) -> Self {
-        Self { from: to.clone(), to, chain: Chain::default(), moving: None }
+        let chain = Chain { session: to.session.clone(), ..Default::default() };
+        Self { from: to.clone(), to, chain, moving: None }
     }
 
     fn moves(&self, project: &str) -> Vec<(String, String)> {
@@ -224,6 +257,9 @@ impl Restoring {
             (&from.cwd, &from.session),
             (&to.cwd, &to.session),
         ));
+        if !from.config.is_empty() && !to.config.is_empty() && from.config != to.config {
+            all.push((from.config.clone(), to.config.clone()));
+        }
         all
     }
 }
@@ -231,7 +267,7 @@ impl Restoring {
 impl Restore for Restoring {
     fn from(&mut self, from: &Place) {
         self.from = from.clone();
-        let place = |p: &Place| (p.machine.clone(), p.cwd.clone(), p.home.clone());
+        let place = |p: &Place| (p.machine.clone(), p.cwd.clone(), p.home.clone(), p.config.clone());
         self.moving =
             (place(from) != place(&self.to)).then(|| Relocation::new(self.moves(&project_name(&from.project))));
     }
@@ -251,6 +287,22 @@ impl Restore for Restoring {
         let moved = self.moving.as_mut().expect("checked above").line(raw)?;
         self.chain.line(&moved)
     }
+
+    fn notice(&mut self, id: &str, at: &str, text: &str) -> String {
+        // `isMeta` is what claude marks the words with that are for the model and no prompt of the person's.
+        let content = format!("<{NOTICE}>\n{text}\n</{NOTICE}>");
+        let line = json!({"parentUuid": self.chain.last, "isSidechain": false, "type": "user", "isMeta": true,
+            "message": {"role": "user", "content": content}, "uuid": id, "timestamp": at, "userType": "external",
+            "cwd": self.to.cwd, "sessionId": self.to.session});
+        self.chain.seen.insert(id.to_string());
+        self.chain.last = Some(id.to_string());
+        line.to_string()
+    }
+
+    fn last(&self) -> Option<&str> {
+        self.chain.last.as_deref()
+    }
+
     fn text(&self, text: &str) -> String {
         self.moving.as_ref().map_or_else(|| text.to_string(), |m| rewrite(text, &m.moves))
     }
@@ -355,11 +407,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(call["message"]["content"][0]["input"]["command"], "cat /home/ank/app-wt/note.txt");
-        assert_eq!(
-            (call["cwd"].as_str(), call["sessionId"].as_str()),
-            (Some("/home/ank/app-wt"), Some("old-id")),
-            "its lineage is read from the old id"
-        );
+        assert_eq!((call["cwd"].as_str(), call["sessionId"].as_str()), (Some("/home/ank/app-wt"), Some("old-id")));
         let image = r#"{"type":"user","uuid":"u2","message":{"content":[{"type":"image","source":{"type":"base64","data":"/Users/ank/src"}}]}}"#;
         assert_eq!(to.line(image).as_deref(), Some(image));
     }
@@ -410,12 +458,44 @@ mod tests {
             assert_eq!((out[0]["parentUuid"].clone(), out[1]["parentUuid"].as_str()), (Value::Null, Some("u1")));
             assert_eq!(restore.text("/Users/ank/src/app/main/x"), "/home/ank/app-wt/x");
         }
-        // Where the session ran, not a byte is changed.
+        // Where the session ran, not a byte is changed but the session's id.
         let mut same = Restoring::new(to.clone());
         same.from(&to);
-        assert!(same.line(SNAPSHOT).is_some());
-        let l = r#"{"uuid":"z","parentUuid":"p1", "cwd":"/home/ank/app-wt"}"#;
-        assert_eq!(same.line(l).as_deref(), Some(l));
+        assert!(same.line(SNAPSHOT).unwrap().contains(r#""sessionId":"new""#));
+        let l = r#"{"uuid":"z","parentUuid":"p1", "sessionId":"old-id","cwd":"/home/ank/app-wt","n":1.0}"#;
+        assert_eq!(same.line(l).unwrap(), l.replace("old-id", "new"));
+        let spaced = r#"{"uuid":"y","parentUuid":"z","sessionId": "old-id"}"#;
+        assert_eq!(serde_json::from_str::<Value>(&same.line(spaced).unwrap()).unwrap()["sessionId"], "new");
+        // The same directory under another config directory, as in a sandbox, is another place.
+        let boxed = |config: &str| Place { config: config.into(), ..to.clone() };
+        let mut inside = Restoring::new(boxed("/box/claude"));
+        inside.from(&boxed("/home/ank/.claude"));
+        assert_eq!(inside.line(SNAPSHOT), None);
+        assert_eq!(inside.text("/home/ank/.claude/projects/-w/x /home/ank/y"), "/box/claude/projects/-w/x /home/ank/y");
+    }
+
+    /// Two authors and a fork of theirs: each one's paths go from its own place, the notice between them
+    /// stays true, and the last says where it goes on.
+    #[test]
+    fn a_fork_of_a_fork_moves_each_stretch_from_its_author_s_place() {
+        let (a, b) = (place("a", "one", "/a/app", "/a", ""), place("b", "two", "/b/app", "/b", ""));
+        let line = |uuid: &str, parent: &str, said: &str| {
+            format!(r#"{{"parentUuid":"{parent}","type":"user","uuid":"{uuid}","message":{{"content":"{said}"}}}}"#)
+        };
+        let mut second = Restoring::new(b.clone());
+        second.from(&a);
+        assert!(second.line(&line("u1", "", "in /a/app")).unwrap().contains("in /b/app"));
+        let told = second.notice("n1", "2026-12-25T00:00:00Z", "from /a/app to /b/app");
+        let mut third = Restoring::new(place("c", "three", "/c/app", "/c", ""));
+        third.from(&a);
+        assert!(third.line(&line("u1", "", "in /a/app, not /b/app")).unwrap().contains("in /c/app, not /b/app"));
+        third.from(&b);
+        let kept: Value = serde_json::from_str(&third.line(&told).unwrap()).unwrap();
+        assert_eq!(notice(kept["message"]["content"].as_str().unwrap()), Some("from /a/app to /b/app"));
+        assert_eq!((kept["cwd"].as_str(), kept["sessionId"].as_str()), (Some("/c/app"), Some("three")));
+        assert!(third.line(&line("u2", "n1", "in /b/app")).unwrap().contains("in /c/app"));
+        let last: Value = serde_json::from_str(&third.notice("n2", "2026-12-25T00:00:01Z", "on")).unwrap();
+        assert_eq!((last["parentUuid"].as_str(), third.last()), (Some("u2"), Some("n2")));
     }
 
     #[test]

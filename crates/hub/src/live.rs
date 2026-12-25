@@ -80,9 +80,6 @@ pub struct Live {
     updates: broadcast::Sender<Update>,
     /// Newly stored events, for session streams.
     events: broadcast::Sender<Arc<Stored>>,
-    /// Forks under way (ADR-0087): the node a fork was sent to may read the source session's
-    /// transcript, by (that node, the source's node, the source session), until the time.
-    forks: std::sync::Mutex<HashMap<(String, String, String), i64>>,
 }
 
 struct NodeLink {
@@ -109,21 +106,7 @@ impl Live {
             links: AtomicU64::new(0),
             updates: broadcast::channel(1024).0,
             events: broadcast::channel(4096).0,
-            forks: Default::default(),
         })
-    }
-
-    /// Lets node `to` read session `id` of node `from` for five minutes, for a fork.
-    pub fn grant_fork(&self, to: &str, from: &str, id: &str, now_ms: i64) {
-        let mut forks = self.forks.lock().expect("not poisoned");
-        forks.retain(|_, until| *until > now_ms);
-        forks.insert((to.into(), from.into(), id.into()), now_ms + 5 * 60_000);
-    }
-
-    /// Whether node `to` may read session `id` of node `from` now.
-    pub fn may_fork(&self, to: &str, from: &str, id: &str, now_ms: i64) -> bool {
-        let forks = self.forks.lock().expect("not poisoned");
-        forks.get(&(to.into(), from.into(), id.into())).is_some_and(|until| *until > now_ms)
     }
 
     /// Marks a node linked through `tx`, replacing an older link of the same node. The

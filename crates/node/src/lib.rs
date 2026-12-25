@@ -25,6 +25,7 @@ pub mod pending;
 pub mod questions;
 pub mod queue;
 pub mod registry;
+pub mod restore;
 #[cfg(feature = "daemon")]
 pub mod run;
 pub mod services;

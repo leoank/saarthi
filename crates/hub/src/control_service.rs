@@ -3,15 +3,15 @@
 //! authenticate with a pre-shared token, as nodes do, from their own token file.
 
 use std::pin::Pin;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use saarthi_proto::control::v1::control_service_server::ControlService;
 use saarthi_proto::control::v1::*;
-use saarthi_proto::event::v1::{Launch, SessionStatus, resolution};
+use saarthi_proto::event::v1::{Launch, resolution};
 use saarthi_proto::event::v2::{Ended, Event, Reason};
 use saarthi_proto::node::v2::{
-    self as node, CommandResult, Interrupt, Kill, KillShell, ListShells, Prompt, ReadMemory, Resume, SetKeepAwake,
-    SetModel, SetPermissionMode, Spawn, StopTask, SwitchAccount, TaskOutput, Unqueue, command,
+    self as node, CommandResult, Interrupt, Kill, KillShell, ListShells, Prompt, Resume, SetKeepAwake, SetModel,
+    SetPermissionMode, Spawn, StopTask, SwitchAccount, TaskOutput, Unqueue, command,
 };
 use tokio::sync::broadcast::error::RecvError;
 use tokio_stream::Stream;
@@ -22,8 +22,8 @@ use crate::live::CARRY_TIMEOUT;
 use crate::node_service::Hub;
 use serde_json::json;
 
-/// How long a fork waits for the last lines of its session to come from the node.
-const LINE_WAIT: Duration = Duration::from_secs(5);
+/// How long the last lines of a session are waited for to come from its node.
+pub(crate) const LINE_WAIT: Duration = Duration::from_secs(5);
 
 type Stream_<T> = Pin<Box<dyn Stream<Item = Result<T, Status>> + Send>>;
 
@@ -62,21 +62,6 @@ impl Hub {
             return Err(Status::not_found("no such session on this node"));
         }
         self.authz.check(client, action, Res::Session { node, id }, context)
-    }
-
-    /// Waits up to [`LINE_WAIT`] for a line of a session's transcript to reach the hub;
-    /// whether it did.
-    async fn holds_line(&self, id: &str, line_id: &str) -> Result<bool, Status> {
-        let until = Instant::now() + LINE_WAIT;
-        loop {
-            if self.db.has_line(id, line_id).await.map_err(internal)? {
-                return Ok(true);
-            }
-            if Instant::now() >= until {
-                return Ok(false);
-            }
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
     }
 
     /// Notes a prompt about to be sent to a session started by hand, which takes it as another session's
@@ -202,7 +187,7 @@ impl Hub {
     /// The token to name to a node for a spawn or resume under `name`, without its value
     /// (ADR-0051); None for the node's own login (the empty name). `why` says where the
     /// name came from, for the error.
-    fn claude_token(&self, name: &str, why: &str) -> Result<Option<node::ClaudeToken>, Status> {
+    pub(crate) fn claude_token(&self, name: &str, why: &str) -> Result<Option<node::ClaudeToken>, Status> {
         if name.is_empty() {
             return Ok(None);
         }
@@ -214,7 +199,7 @@ impl Hub {
 
     /// The model a spawn or resume runs on: the one picked, else the default of the token it
     /// runs under (ADR-0079), else none, for Claude Code's own default.
-    async fn model(&self, picked: String, token: &str) -> Result<String, Status> {
+    pub(crate) async fn model(&self, picked: String, token: &str) -> Result<String, Status> {
         if !picked.is_empty() || token.is_empty() {
             return Ok(picked);
         }
@@ -241,7 +226,7 @@ fn valid_model(m: &str) -> bool {
     m.len() <= 64 && m.chars().all(|c| c.is_ascii_alphanumeric() || "-_.[]".contains(c))
 }
 
-fn internal(e: anyhow::Error) -> Status {
+pub(crate) fn internal(e: anyhow::Error) -> Status {
     tracing::warn!(error = %format!("{e:#}"), "control request failed");
     Status::internal("the hub could not read its record")
 }
@@ -280,26 +265,8 @@ fn draft_ids(node_id: &str, session_id: &str) -> Result<(), Status> {
     Ok(())
 }
 
-/// The home of the machine a session ran on, from where its transcript was (`<home>/.claude/
-/// projects/…`); empty when its config directory is elsewhere, and its home not rewritten.
-fn home_of(transcript_path: &str) -> String {
-    transcript_path.find("/.claude/projects/").map(|i| transcript_path[..i].to_string()).unwrap_or_default()
-}
-
-/// The name of the directory a session's transcript is in (`…/projects/<name>/<id>.jsonl`).
-fn project_of(transcript_path: &str) -> String {
-    let dir = std::path::Path::new(transcript_path).parent().and_then(|d| d.file_name());
-    dir.map(|d| d.to_string_lossy().into_owned()).unwrap_or_default()
-}
-
 fn response(r: CommandResult) -> Response<CommandResponse> {
-    Response::new(CommandResponse {
-        ok: r.ok,
-        error: r.error,
-        note: r.note,
-        session_id: String::new(),
-        queued: r.queued,
-    })
+    Response::new(CommandResponse { ok: r.ok, error: r.error, note: r.note, queued: r.queued, ..Default::default() })
 }
 
 #[tonic::async_trait]
@@ -717,7 +684,8 @@ impl ControlService for Hub {
         self.may_session(&client, "SessionAbout", &r.node_id, &r.session_id, json!({})).await?;
         let (events, bytes, transcript_lines, first_ms, last_ms) =
             self.db.session_about(&r.session_id).await.map_err(internal)?;
-        Ok(Response::new(SessionAboutResponse { events, bytes, transcript_lines, first_ms, last_ms }))
+        let lineage = self.db.lineage(&r.session_id).await.map_err(internal)?;
+        Ok(Response::new(SessionAboutResponse { events, bytes, transcript_lines, first_ms, last_ms, lineage }))
     }
 
     async fn set_model(&self, request: Request<SetModelRequest>) -> Result<Response<CommandResponse>, Status> {
@@ -897,96 +865,7 @@ impl ControlService for Hub {
 
     async fn fork(&self, request: Request<ForkRequest>) -> Result<Response<CommandResponse>, Status> {
         let client = self.client(&request)?;
-        let r = request.into_inner();
-        let Some(source) = self.db.session(&r.node_id, &r.session_id).await.map_err(internal)? else {
-            return Err(Status::not_found("no such session on this node"));
-        };
-        let (name, why) = match r.claude_token {
-            Some(name) => (name, "picked"),
-            None => (source.claude_token.clone(), "the session's last; pick another"),
-        };
-        // Carrying the session on, as a resume would (reading is not enough: the fork takes
-        // its project's memory along), and starting one on the target as a spawn there would.
-        self.may_session(&client, "Resume", &r.node_id, &r.session_id, account_context(&name)).await?;
-        let claude_token = self.claude_token(&name, why)?;
-        let model = self.model(r.model, &name).await?;
-        self.authz.check(
-            &client,
-            "Spawn",
-            Res::Node(&r.to_node_id),
-            spawn_context(&r.to_node_id, "", &name, &model),
-        )?;
-        let mut notes = Vec::new();
-        if source.status() == SessionStatus::Busy && source.ended_ms.is_none() {
-            // Claude itself marks a call without a result as interrupted ([[EXP-20261224-g67txn]]).
-            notes.push("the session was working, so the fork ends inside its turn, with any tool call still running marked as interrupted".to_string());
-        }
-        // The project's memory and the session's last line, from its own node if it is there
-        // to ask.
-        let asked = self
-            .live
-            .command(
-                &r.node_id,
-                &r.session_id,
-                command::Action::ReadMemory(ReadMemory {
-                    cwd: source.cwd.clone(),
-                    harness_session: source.harness_session.clone(),
-                }),
-            )
-            .await;
-        let memory = match asked {
-            Ok(m) if m.ok => {
-                // A turn's end is reported before its last lines arrive (ADR-0096).
-                if m.last_line_id.is_empty() {
-                    notes.push(
-                        "its node did not say which line of the conversation is the last, so the newest may be missing"
-                            .into(),
-                    );
-                } else if !self.holds_line(&r.session_id, &m.last_line_id).await? {
-                    notes.push("the newest lines of the conversation had not reached the hub and are missing".into());
-                }
-                m.memory
-            }
-            asked => {
-                let why = asked.map_or_else(|e| e.message().to_string(), |m| m.error);
-                notes.push(format!(
-                    "its memory stayed behind, and the newest lines of the conversation may be missing: {why}"
-                ));
-                Vec::new()
-            }
-        };
-        let session_id = crate::db::new_session_id();
-        // A fork carries on the session's work, under its labels; the forker launched it.
-        self.db
-            .record_launch(&r.to_node_id, &session_id, &format!("client:{client}"), &source.labels)
-            .await
-            .map_err(internal)?;
-        self.live.grant_fork(&r.to_node_id, &r.node_id, &r.session_id, crate::node_service::now_ms());
-        let action = command::Action::Fork(node::Fork {
-            from_session_id: r.session_id.clone(),
-            from_harness_session: source.harness_session.clone(),
-            harness: source.harness.clone(),
-            from_node_id: r.node_id.clone(),
-            from_cwd: source.cwd.clone(),
-            from_home: home_of(&source.transcript_path),
-            cwd: r.cwd,
-            create: r.create,
-            prompt: r.prompt,
-            model,
-            claude_token,
-            memory,
-            from_project: project_of(&source.transcript_path),
-        });
-        let result = self.live.command_within(&r.to_node_id, &session_id, action, CARRY_TIMEOUT).await?;
-        let mut response = response(result);
-        if response.get_ref().ok {
-            self.db.set_session_claude_token(&r.to_node_id, &session_id, &name).await.map_err(internal)?;
-            let r = response.get_mut();
-            r.session_id = session_id;
-            notes.insert(0, std::mem::take(&mut r.note));
-            r.note = notes.into_iter().filter(|n| !n.is_empty()).collect::<Vec<_>>().join("; ");
-        }
-        Ok(response)
+        self.fork_session(&client, request.into_inner(), None).await.map(Response::new)
     }
 
     async fn set_labels(&self, request: Request<SetLabelsRequest>) -> Result<Response<CommandResponse>, Status> {
@@ -1118,19 +997,22 @@ impl ControlService for Hub {
             return Err(Status::failed_precondition("the session is still running"));
         }
         // A token picked, else the one the session last ran under (ADR-0039).
-        let (name, why) = match r.claude_token {
+        let (name, why) = match r.claude_token.clone() {
             Some(name) => (name, "picked"),
             None => (session.claude_token, "the session's last; pick another"),
         };
         self.may_session(&client, "Resume", &r.node_id, &r.session_id, account_context(&name)).await?;
         let claude_token = self.claude_token(&name, why)?;
-        let model = self.model(r.model, &name).await?;
-        // A fork carries on the session's work, under its labels.
-        let labels = session.labels;
-        let last_line_id = self.db.last_line_id(&r.session_id).await.map_err(internal)?;
+        let model = self.model(r.model.clone(), &name).await?;
+        // The last of its own thread, which is what its transcript has.
+        let end = match saarthi_harness::named(&session.harness) {
+            Some(harness) => self.db.fork_point(harness, &r.session_id, None, false).await.map_err(internal)?.ok(),
+            None => None,
+        };
+        let last_line_id = end.map(|p| p.line).unwrap_or_default();
         let action = command::Action::Resume(Resume {
             cwd: session.cwd,
-            prompt: r.prompt,
+            prompt: r.prompt.clone(),
             model,
             claude_token,
             profile: session.profile,
@@ -1139,18 +1021,24 @@ impl ControlService for Hub {
             harness: session.harness,
         });
         let result = self.live.command_within(&r.node_id, &r.session_id, action, CARRY_TIMEOUT).await?;
-        let forked = result.session_id.clone();
-        // A resume keeps its session's launcher; a fork is a new session, the resumer's.
-        if result.ok && !forked.is_empty() {
-            self.db.record_launch(&r.node_id, &forked, &format!("client:{client}"), &labels).await.map_err(internal)?;
+        // The node cannot go on from the copy it has, so what the hub has goes on beside it (ADR-0099).
+        if !result.fork_in.is_empty() {
+            let fork = ForkRequest {
+                to_node_id: r.node_id.clone(),
+                node_id: r.node_id,
+                session_id: r.session_id,
+                cwd: result.fork_in,
+                prompt: r.prompt,
+                model: r.model,
+                claude_token: r.claude_token,
+                ..Default::default()
+            };
+            return self.fork_session(&client, fork, Some(&result.error)).await.map(Response::new);
         }
         if result.ok {
             self.db.set_session_claude_token(&r.node_id, &r.session_id, &name).await.map_err(internal)?;
         }
-        let mut response = response(result);
-        // A resume that forked (ADR-0066) names the new session.
-        response.get_mut().session_id = forked;
-        Ok(response)
+        Ok(response(result))
     }
 
     async fn search(&self, request: Request<SearchRequest>) -> Result<Response<SearchResponse>, Status> {

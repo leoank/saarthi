@@ -165,9 +165,12 @@ impl Db {
             return Ok(id);
         }
         let taken: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM sessions WHERE id = ?1) OR EXISTS (SELECT 1 FROM deleted_sessions WHERE session_id = ?1)",
+            // The row of one the hub has only written down, or had events of, waits for this.
+            "SELECT EXISTS (SELECT 1 FROM sessions WHERE id = ?1 AND NOT (node_id = ?2 AND harness = ''))
+             OR EXISTS (SELECT 1 FROM deleted_sessions WHERE session_id = ?1)",
         )
         .bind(&s.id)
+        .bind(node_id)
         .fetch_one(&self.pool)
         .await?;
         Ok(if taken || s.id.is_empty() { new_session_id() } else { s.id.clone() })
@@ -645,7 +648,9 @@ impl Db {
     /// Sessions of one node, or of every node when `node_id` is empty, that `filter` keeps.
     pub async fn sessions(&self, node_id: &str, include_ended: bool, filter: &Filter) -> Result<Vec<Session>> {
         let rows = sqlx::query(concat!(
-            "SELECT * FROM sessions s WHERE (?1 = '' OR node_id = ?1) AND (?2 OR ended_ms IS NULL) AND ",
+            "SELECT * FROM sessions s WHERE (?1 = '' OR node_id = ?1) AND (?2 OR ended_ms IS NULL)
+               -- a fork whose node has not answered yet is none
+               AND NOT (harness = '' AND forked_at > 0) AND ",
             filter_sql!("3", "4"),
             " ORDER BY started_ms",
         ))

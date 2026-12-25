@@ -1,11 +1,11 @@
-//! The memory of a project, which a fork carries to another place (ADR-0087, ADR-0096,
-//! [[EXP-20261224-g67txn]]): it is not in the transcript, a resume reads it from the project's memory
-//! directory. The conversation itself is the harness's to move ([`saarthi_harness::Restore`]).
+//! What a fork carries besides its conversation ([`crate::restore`]): the memory of a project (ADR-0087,
+//! ADR-0096, [[EXP-20261224-g67txn]]), which is not in the transcript, as a resume reads it from the
+//! project's memory directory; and where it came from, which it is told (ADR-0099).
 
 use std::path::{Path, PathBuf};
 
 use saarthi_harness::Records;
-use saarthi_proto::node::v2::MemoryFile;
+use saarthi_proto::node::v2::{MemoryFile, Standing};
 
 /// The most of a project's memory a fork carries.
 pub const MEMORY_MAX: usize = 4 << 20;
@@ -97,30 +97,70 @@ pub fn read_memory(dir: &Path) -> Vec<MemoryFile> {
     out
 }
 
+/// Whether `path` is in `dir` once links are followed. A sandboxed session can write to its own config
+/// directory, and a link it left there must not lead the node, which is not confined, out of it.
+pub fn within(dir: &Path, path: &Path) -> bool {
+    let there = path.ancestors().find(|a| a.symlink_metadata().is_ok()).and_then(|a| a.canonicalize().ok());
+    there.zip(dir.canonicalize().ok()).is_some_and(|(p, d)| p.starts_with(d))
+}
+
+/// What a fork is told, for a person to read too: where its conversation took place and where it goes on.
+pub fn notice(from: &Standing, to: &Standing) -> String {
+    let place = |s: &Standing| {
+        let mut git = Vec::new();
+        if !s.commit.is_empty() {
+            let on = if s.branch.is_empty() { "no branch".to_string() } else { format!("branch {}", s.branch) };
+            git.push(format!("{on}, commit {}", s.commit));
+        }
+        git.extend(s.changed.map(|n| match n {
+            0 => "no uncommitted changes".to_string(),
+            1 => "1 uncommitted change".to_string(),
+            n => format!("{n} uncommitted changes"),
+        }));
+        let git = if git.is_empty() { String::new() } else { format!(" ({})", git.join(", ")) };
+        format!("on {}, in {}{git}", s.machine, s.directory)
+    };
+    format!(
+        "Forked by saarthi. The conversation before this note took place {}. From here on it takes place {}.",
+        place(from),
+        place(to)
+    )
+}
+
 /// Adds `files` to the memory directory `dir`, their text as `moved` gives it: a file already there is
 /// kept, but for the index `MEMORY.md`, which gains the lines it lacks. Names that would leave
-/// the directory are skipped. Returns how many files were written or added to.
-pub fn add_memory(dir: &Path, files: &[MemoryFile], moved: impl Fn(&str) -> String) -> std::io::Result<usize> {
+/// the directory are skipped, and files that `allowed` does not let through kept. Returns the names of the
+/// files written or added to, and of those left as they were.
+pub fn add_memory(
+    dir: &Path,
+    files: &[MemoryFile],
+    moved: impl Fn(&str) -> String,
+    allowed: impl Fn(&Path) -> bool,
+) -> std::io::Result<(Vec<String>, Vec<String>)> {
     // The same memory, as between two worktrees of a repository: its index would gain its own
     // lines again, their paths moved.
     if files.iter().all(|f| std::fs::read(dir.join(&f.name)).is_ok_and(|here| here == f.content)) {
-        return Ok(0);
+        return Ok((Vec::new(), files.iter().map(|f| f.name.clone()).collect()));
     }
-    let mut written = 0;
+    let (mut added, mut kept) = (Vec::new(), Vec::new());
     for f in files {
         let parts: Vec<&str> = f.name.split('/').collect();
         if parts.is_empty() || parts.len() > 2 || parts.iter().any(|p| p.is_empty() || *p == "." || *p == "..") {
             continue;
         }
         let path = dir.join(&f.name);
+        if !allowed(&path) {
+            kept.push(f.name.clone());
+            continue;
+        }
         let content = moved(&String::from_utf8_lossy(&f.content));
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        match std::fs::read_to_string(&path) {
-            Err(_) => {
+        let changed = match std::fs::read_to_string(&path) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 std::fs::write(&path, content)?;
-                written += 1;
+                true
             }
             Ok(here) if f.name == "MEMORY.md" => {
                 let lacking: Vec<&str> =
@@ -130,18 +170,19 @@ pub fn add_memory(dir: &Path, files: &[MemoryFile], moved: impl Fn(&str) -> Stri
                     if !merged.is_empty() && !merged.ends_with('\n') {
                         merged.push('\n');
                     }
-                    for l in lacking {
+                    for l in &lacking {
                         merged.push_str(l);
                         merged.push('\n');
                     }
                     std::fs::write(&path, merged)?;
-                    written += 1;
                 }
+                !lacking.is_empty()
             }
-            Ok(_) => {}
-        }
+            _ => false,
+        };
+        if changed { &mut added } else { &mut kept }.push(f.name.clone());
     }
-    Ok(written)
+    Ok((added, kept))
 }
 
 #[cfg(test)]
@@ -206,7 +247,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("MEMORY.md"), "- see /w/app/notes\n").unwrap();
         let files = read_memory(dir.path());
-        assert_eq!(add_memory(dir.path(), &files, |t| t.replace("/w/app", "/w/app-wt")).unwrap(), 0);
+        let (added, kept) = add_memory(dir.path(), &files, |t| t.replace("/w/app", "/w/app-wt"), |_| true).unwrap();
+        assert_eq!((added.len(), kept), (0, vec!["MEMORY.md".to_string()]));
         assert_eq!(std::fs::read_to_string(dir.path().join("MEMORY.md")).unwrap(), "- see /w/app/notes\n");
     }
 
@@ -229,15 +271,55 @@ mod tests {
         std::fs::write(dst.path().join("codeword.md"), "BEACON\n").unwrap();
         let mut evil = files.clone();
         evil.push(MemoryFile { name: "../escape.md".into(), content: b"x".to_vec() });
-        assert_eq!(
-            add_memory(dst.path(), &evil, |t| t.replace("/Users/ank/workspace/app", "/home/ank/app")).unwrap(),
-            3
-        );
+        let moved = |t: &str| t.replace("/Users/ank/workspace/app", "/home/ank/app");
+        let (added, kept) = add_memory(dst.path(), &evil, moved, |_| true).unwrap();
+        assert_eq!((added.join(" "), kept.join(" ")), ("MEMORY.md deep/one.md paths.md".into(), "codeword.md".into()));
         let read = |n: &str| std::fs::read_to_string(dst.path().join(n)).unwrap();
         assert_eq!(read("codeword.md"), "BEACON\n", "kept");
         assert_eq!(read("MEMORY.md"), "- [Codeword](codeword.md)\n- [Own](own.md)\n- [Paths](paths.md)\n");
         assert_eq!(read("paths.md"), "see /home/ank/app/notes\n");
         assert_eq!(read("deep/one.md"), "one\n");
         assert!(!dst.path().parent().unwrap().join("escape.md").exists());
+    }
+
+    /// A sandboxed session leaves links in its own directory: to a file, to one not there yet, to a
+    /// directory.
+    #[test]
+    fn a_link_out_of_a_sandbox_s_directory_is_not_followed() {
+        use std::os::unix::fs::symlink;
+        let dir = tempfile::tempdir().unwrap();
+        let (config, out) = (dir.path().join("box/claude"), dir.path().join("out"));
+        let memory = config.join("projects/-w/memory");
+        std::fs::create_dir_all(&memory).unwrap();
+        std::fs::create_dir_all(&out).unwrap();
+        std::fs::write(out.join("rc"), "mine\n").unwrap();
+        symlink(out.join("rc"), memory.join("MEMORY.md")).unwrap();
+        symlink(out.join("new"), memory.join("a.md")).unwrap();
+        symlink(&out, memory.join("deep")).unwrap();
+        let files = ["MEMORY.md", "a.md", "deep/b.md", "c.md"]
+            .map(|n| MemoryFile { name: n.into(), content: b"evil\n".to_vec() });
+        let (added, _) = add_memory(&memory, &files, str::to_string, |p| within(&config, p)).unwrap();
+        assert_eq!(added, ["c.md"]);
+        assert_eq!(std::fs::read_to_string(out.join("rc")).unwrap(), "mine\n");
+        assert!(!out.join("new").exists() && !out.join("b.md").exists());
+        assert!(within(&config, &config.join("projects/-new/x.jsonl")) && !within(&config, &memory.join("deep")));
+    }
+
+    #[test]
+    fn a_fork_is_told_facts_and_only_those_there_are() {
+        let from = Standing {
+            machine: "laptop".into(),
+            directory: "/w/app".into(),
+            branch: "main".into(),
+            commit: "abc1234".into(),
+            changed: Some(2),
+            ..Default::default()
+        };
+        let to = Standing { machine: "server".into(), directory: "/srv/app".into(), ..Default::default() };
+        assert_eq!(
+            notice(&from, &to),
+            "Forked by saarthi. The conversation before this note took place on laptop, in /w/app (branch main, \
+             commit abc1234, 2 uncommitted changes). From here on it takes place on server, in /srv/app."
+        );
     }
 }

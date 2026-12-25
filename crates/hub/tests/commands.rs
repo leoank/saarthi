@@ -258,6 +258,12 @@ async fn a_fork_that_fetches_for_long_is_waited_for() {
     let line = serde_json::json!({"type": "user", "uuid": "u1", "parentUuid": null, "cwd": cwd,
         "sessionId": own, "message": {"role": "user", "content": "hello"}});
     std::fs::write(&transcript, format!("{line}\n")).unwrap();
+    let about = SessionAboutRequest { node_id: node_id.clone(), session_id: session_id.clone() };
+    while c.session_about(req(about.clone())).await.unwrap().into_inner().transcript_lines == 0 {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    // Here it would be read, and nothing fetched.
+    std::fs::remove_file(&transcript).unwrap();
 
     let asked = Instant::now();
     let fork = ForkRequest {

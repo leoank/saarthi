@@ -202,30 +202,27 @@ impl NodeService for Hub {
             .await
             .map_err(internal)?
             .ok_or_else(|| Status::failed_precondition("the node has not registered"))?;
-        let r = request.into_inner();
-        let session_id = r.session_id;
-        if r.node_id.is_empty() || r.node_id == node_id {
-            // Its own sessions' transcripts (phase item 9).
-            self.know_session(&node_id, &session_id).await?;
-            if !self.authz.knows_session(&node_id, &session_id) {
-                return Err(Status::not_found("no such session on this node"));
-            }
-            self.authz.check_node(
-                &node_id,
-                "GetTranscript",
-                crate::authz::Res::Session { node: &node_id, id: &session_id },
-                serde_json::json!({}),
-            )?;
-        } else if !self.live.may_fork(&node_id, &r.node_id, &session_id, now_ms()) {
-            // Another node's, unless for a fork the hub sent it (ADR-0087).
-            return Err(Status::permission_denied("not allowed: another node's session, with no fork of it under way"));
+        let session_id = request.into_inner().session_id;
+        // Its own sessions' transcripts (phase item 9). A fork's is one from before its node is asked to
+        // start it, and what it inherits is all that a node reads of another's.
+        self.know_session(&node_id, &session_id).await?;
+        if !self.authz.knows_session(&node_id, &session_id) {
+            return Err(Status::not_found("no such session on this node"));
         }
+        self.authz.check_node(
+            &node_id,
+            "GetTranscript",
+            crate::authz::Res::Session { node: &node_id, id: &session_id },
+            serde_json::json!({}),
+        )?;
+        let mut authors = self.db.authors(&session_id).await.map_err(internal)?.into_iter();
         let (tx, rx) = mpsc::channel(4);
         let db = self.db.clone();
         tokio::spawn(async move {
             let mut after = 0;
-            let mut part = Vec::new();
+            let mut part = SessionTranscriptPart::default();
             let mut size = 0;
+            let mut upto = 0;
             loop {
                 let rows = match db.transcript(&session_id, after, PAGE).await {
                     Ok(rows) => rows,
@@ -237,22 +234,28 @@ impl NodeService for Hub {
                 let done = rows.len() < PAGE;
                 for (seq, line) in rows {
                     after = seq;
-                    if size + line.len() > PART_BYTES && !part.is_empty() {
-                        let lines = std::mem::take(&mut part);
-                        if tx.send(Ok(SessionTranscriptPart { lines })).await.is_err() {
+                    let mut author = None;
+                    while seq > upto
+                        && let Some((last, a)) = authors.next()
+                    {
+                        (upto, author) = (last, Some(a.place(&node_id)));
+                    }
+                    if (author.is_some() || size + line.len() > PART_BYTES) && !part.lines.is_empty() {
+                        if tx.send(Ok(std::mem::take(&mut part))).await.is_err() {
                             return;
                         }
                         size = 0;
                     }
+                    part.author = author.or(part.author);
                     size += line.len();
-                    part.push(line);
+                    part.lines.push(line);
                 }
                 if done {
                     break;
                 }
             }
-            if !part.is_empty() {
-                let _ = tx.send(Ok(SessionTranscriptPart { lines: part })).await;
+            if !part.lines.is_empty() {
+                let _ = tx.send(Ok(part)).await;
             }
         });
         Ok(Response::new(ReceiverStream::new(rx)))

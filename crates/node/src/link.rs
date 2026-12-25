@@ -30,7 +30,7 @@ use crate::hub_client::HubClient;
 use crate::ids::Ids;
 use crate::pending::Pending;
 use crate::sessions::Sessions;
-use crate::spawner::Spawner;
+use crate::spawner::{Carried, Resumed, Spawner};
 use crate::unacked::Unacked;
 use crate::wrapper::{TURN_WAIT, Wrappers};
 
@@ -355,16 +355,8 @@ async fn stream(
                                 command_id: cmd.id.clone(),
                                 ok,
                                 error,
-                                note: String::new(),
                                 windows,
-                                gone: false,
-                                queued: false,
-                                session_id: String::new(),
-                                shells: Vec::new(),
-                                output: String::new(),
-                                truncated: false,
-                                memory: Vec::new(),
-                                last_line_id: String::new(),
+                                ..Default::default()
                             })
                             .await;
                     });
@@ -398,7 +390,6 @@ fn named(mut msg: NodeMessage, ids: &Ids) -> NodeMessage {
         Some(Body::Session(s)) => s.id = ids.id(&s.harness_session),
         Some(Body::Event(Arrival { event: Some(e), .. })) => e.session = ids.id(&e.session),
         Some(Body::Pending(p)) => p.session_id = ids.id(&p.session_id),
-        Some(Body::CommandResult(r)) if !r.session_id.is_empty() => r.session_id = ids.id(&r.session_id),
         _ => {}
     }
     msg
@@ -428,10 +419,10 @@ pub(crate) async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path:
     let mut gone = false;
     let mut shells = Vec::new();
     let mut queued = false;
-    let mut forked = String::new();
+    let mut fork_in = String::new();
     let mut output = (String::new(), false);
-    let mut memory = Vec::new();
-    let mut last_line_id = String::new();
+    let mut wanted = None;
+    let mut carried = Carried::default();
     let Parts { sessions, pending, wrappers, spawner, keep_awake, queue, .. } = parts;
     let controls = parts.controls();
     let id = &cmd.session_id;
@@ -454,10 +445,13 @@ pub(crate) async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path:
         }
         Some(command::Action::SetModel(m)) => controls.of(id, by).await.set_model(&m.model, &m.effort).await,
         Some(command::Action::ReadMemory(m)) => {
-            (memory, last_line_id) = spawner.for_a_fork(id, &m.cwd).await;
+            wanted = Some(spawner.for_a_fork(id, &m.cwd, m.skip).await);
             Ok(String::new())
         }
-        Some(command::Action::Fork(f)) => spawner.fork(id, f).await,
+        Some(command::Action::Fork(f)) => spawner.fork(id, f).await.map(|c| {
+            carried = c;
+            String::new()
+        }),
         Some(command::Action::SwitchAccount(a)) if a.claude_token.is_empty() => {
             Err("name one of the hub's Claude tokens to move the session to".into())
         }
@@ -515,15 +509,12 @@ pub(crate) async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path:
         Some(command::Action::Resume(r)) => spawner
             .resume(&r.harness, id, &r.cwd, &r.prompt, &r.model, r.claude_token.as_ref(), &r.profile, &r.last_line_id)
             .await
-            .map(|fork| match fork {
-                Some(fork) => {
-                    let note = "this machine's copy of the session and the hub's went different ways, so the hub's \
-                        resumed as a new session; this machine's copy is untouched"
-                        .to_string();
-                    forked = fork;
-                    note
+            .and_then(|done| match done {
+                Resumed::InPlace => Ok(String::new()),
+                Resumed::Fork { cwd, why } => {
+                    fork_in = cwd;
+                    Err(why)
                 }
-                None => String::new(),
             }),
         Some(command::Action::SetKeepAwake(k)) => {
             keep_awake.store(k.on, Ordering::Relaxed);
@@ -562,6 +553,7 @@ pub(crate) async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path:
         Ok(note) => (true, note, String::new()),
         Err(error) => (false, String::new(), error),
     };
+    let wanted = wanted.unwrap_or_default();
     CommandResult {
         command_id: cmd.id.clone(),
         ok,
@@ -570,12 +562,15 @@ pub(crate) async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path:
         windows: None,
         gone,
         queued,
-        session_id: forked,
+        fork_in,
         shells,
         output: output.0,
         truncated: output.1,
-        memory,
-        last_line_id,
+        memory: wanted.memory,
+        last_line_id: wanted.last_line,
+        standing: Some(wanted.standing),
+        memory_added: carried.added,
+        memory_kept: carried.kept,
     }
 }
 

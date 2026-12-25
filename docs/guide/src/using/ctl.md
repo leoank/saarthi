@@ -137,19 +137,6 @@ $ saarthi ctl token-expiry work 2027-10-01        # or clear, for a year after f
 $ saarthi ctl switch-account laptop <session id> personal   # move a session to another account
 ```
 
-```console
-$ saarthi ctl fork laptop <session id> ghost001 '~/src/app' "we are on ghost001 now" --create
-3f6c…                                            # the new session, on ghost001
-```
-
-`fork` starts a copy of a session on any machine, in a directory there (`--create` makes
-it): the conversation with its paths moved to the new place and the project's memory
-carried, running under the account the session last ran under unless `--claude-token` or
-`--own-login` picks another. What else changed is yours to say in the prompt. Quote a `~`
-meant for the other machine, or give the whole path, so your own shell does not expand it.
-What the fork lacks, such as the end of a turn still at work, it says on stderr; see
-[Forking a session](sessions.md#forking-a-session-onto-another-machine).
-
 `label`, `label-rule` and `stats` tag sessions and report on them; see
 [Labels and statistics](statistics.md).
 
@@ -177,5 +164,29 @@ node's keep-awake hold, as the switch on its health screen does.
 `saarthi ctl service <node> <service> [path]` sends a GET to one of the node's
 [local services](../setup/node.md#local-services) through the hub, with `-H 'name: value'`
 for headers: the status and headers go to stderr and the body to stdout as it arrives.
+
+## Forking a session
+
+```console
+$ saarthi ctl fork laptop <session id> ghost001 '~/src/app' "we are on ghost001 now" --create
+3f6c…                                            # the new session, on ghost001
+```
+
+`fork` starts a copy of a session on any machine, in a directory there (`--create` makes it):
+the conversation up to the end of its last finished turn, with its paths moved to the new place
+and the project's memory carried, running under the account the session last ran under unless
+`--claude-token` or `--own-login` picks another, and in the launch profile the session ran in.
+Claude is told where it came from; what else changed is yours to say in the prompt. Quote a `~`
+meant for the other machine, or give the whole path, so your own shell does not expand it.
+
+| Option | |
+|---|---|
+| `--at <item>` | fork at this item, it included: an item's id, a tool call's (`toolu_…`), or the `uuid` of a line in the transcript. Inside a turn it cuts the turn |
+| `--profile <name>`, `--on-host` | another launch profile than the session's, or none |
+| `--skip-memory` | leave the project's memory behind, and the other place's as it is |
+
+What the fork lacks, such as a turn still at work, and which memory files were added and kept,
+it says on stderr; see [Forking a session](sessions.md#forking-a-session-onto-another-machine)
+for what a fork carries and what not.
 
 For a live overview with keys to act on it, see [the terminal app](tui.md). Every command and flag is in the [command line reference](../reference/cli.md).

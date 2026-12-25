@@ -49,30 +49,7 @@ impl Db {
             Some((Some(_), own)) => own,
         };
         let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
-        let n: i64 =
-            sqlx::query_scalar("SELECT n FROM sessions WHERE id = ?1").bind(session_id).fetch_one(&mut *tx).await?;
-        give(&mut tx, n).await?;
-        for sql in [
-            "DELETE FROM search_text WHERE rowid > ?1 << 32 AND rowid < ?1 + 1 << 32",
-            "DELETE FROM search_title WHERE rowid = ?1",
-            "DELETE FROM events WHERE id > ?1 << 32 AND id < ?1 + 1 << 32",
-            "DELETE FROM records WHERE id > ?1 << 32 AND id < ?1 + 1 << 32",
-            "DELETE FROM turns WHERE session = ?1",
-            "DELETE FROM sessions WHERE n = ?1",
-        ] {
-            sqlx::query(sql).bind(n).execute(&mut *tx).await?;
-        }
-        for sql in [
-            "DELETE FROM requests WHERE session_id = ?1",
-            "DELETE FROM launches WHERE session_id = ?1",
-            "DELETE FROM usage_messages WHERE session_id = ?1",
-            "DELETE FROM session_prompts WHERE session_id = ?1",
-            "DELETE FROM session_accounts WHERE session_id = ?1",
-            "DELETE FROM sent_prompts WHERE session_id = ?1",
-            "DELETE FROM drafts WHERE session_id = ?1",
-        ] {
-            sqlx::query(sql).bind(session_id).execute(&mut *tx).await?;
-        }
+        erase(&mut tx, session_id).await?;
         sqlx::query(
             "INSERT OR REPLACE INTO deleted_sessions (node_id, session_id, deleted_ms, harness_session) VALUES (?1, ?2, ?3, ?4)",
         )
@@ -150,6 +127,31 @@ impl Db {
             sqlx::query(sql).bind(now_ms - days * DAY_MS).execute(&mut *tx).await?;
         }
         tx.commit().await?;
+        // A fork whose node never answered, and never told of it since.
+        let never: Vec<String> =
+            sqlx::query_scalar("SELECT id FROM sessions WHERE harness = '' AND forked_at > 0 AND started_ms < ?1")
+                .bind(now_ms - DAY_MS)
+                .fetch_all(&self.pool)
+                .await?;
+        for id in never {
+            self.undo_fork(&id).await?;
+        }
+        Ok(())
+    }
+
+    /// Takes back a fork written down before its node was asked, which refused it.
+    pub async fn undo_fork(&self, id: &str) -> Result<()> {
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let unborn: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM sessions WHERE id = ?1 AND harness = '' AND forked_at > 0)",
+        )
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await?;
+        if unborn {
+            erase(&mut tx, id).await?;
+        }
+        tx.commit().await?;
         Ok(())
     }
 
@@ -171,6 +173,35 @@ pub(crate) async fn inherit(c: &mut SqliteConnection, child: &str, parent: &str,
     .bind(upto as i64)
     .execute(c)
     .await?;
+    Ok(())
+}
+
+/// Drops a session and all that is kept of it, its lines handed on first.
+async fn erase(c: &mut SqliteConnection, id: &str) -> Result<()> {
+    let n: i64 = sqlx::query_scalar("SELECT n FROM sessions WHERE id = ?1").bind(id).fetch_one(&mut *c).await?;
+    give(c, n).await?;
+    for sql in [
+        "DELETE FROM search_text WHERE rowid > ?1 << 32 AND rowid < ?1 + 1 << 32",
+        "DELETE FROM search_title WHERE rowid = ?1",
+        "DELETE FROM events WHERE id > ?1 << 32 AND id < ?1 + 1 << 32",
+        "DELETE FROM records WHERE id > ?1 << 32 AND id < ?1 + 1 << 32",
+        "DELETE FROM turns WHERE session = ?1",
+        "DELETE FROM given WHERE session = ?1",
+        "DELETE FROM sessions WHERE n = ?1",
+    ] {
+        sqlx::query(sql).bind(n).execute(&mut *c).await?;
+    }
+    for sql in [
+        "DELETE FROM requests WHERE session_id = ?1",
+        "DELETE FROM launches WHERE session_id = ?1",
+        "DELETE FROM usage_messages WHERE session_id = ?1",
+        "DELETE FROM session_prompts WHERE session_id = ?1",
+        "DELETE FROM session_accounts WHERE session_id = ?1",
+        "DELETE FROM sent_prompts WHERE session_id = ?1",
+        "DELETE FROM drafts WHERE session_id = ?1",
+    ] {
+        sqlx::query(sql).bind(id).execute(&mut *c).await?;
+    }
     Ok(())
 }
 
@@ -207,6 +238,15 @@ async fn give(c: &mut SqliteConnection, n: i64) -> Result<()> {
             "UPDATE {table} SET id = ?3 << 32 | (id & 4294967295) WHERE id > ?1 << 32 AND id <= (?1 << 32 | ?2)"
         );
         sqlx::query(sqlx::AssertSqlSafe(sql)).bind(n).bind(upto).bind(heir).execute(&mut *c).await?;
+    }
+    // Where they were written: what was given to it itself first, as far as that goes.
+    for sql in [
+        "INSERT OR IGNORE INTO given (session, upto, node_id, harness_session, cwd, transcript_path)
+         SELECT ?3, min(upto, ?2), node_id, harness_session, cwd, transcript_path FROM given WHERE session = ?1 ORDER BY upto",
+        "INSERT OR IGNORE INTO given (session, upto, node_id, harness_session, cwd, transcript_path)
+         SELECT ?3, ?2, node_id, harness_session, cwd, transcript_path FROM sessions WHERE n = ?1",
+    ] {
+        sqlx::query(sql).bind(n).bind(upto).bind(heir).execute(&mut *c).await?;
     }
     // What they cost stays in the totals of those who read them, and is counted for nobody else.
     sqlx::query(

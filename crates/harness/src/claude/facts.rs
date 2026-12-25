@@ -7,7 +7,7 @@ use std::collections::HashSet;
 
 use serde_json::Value;
 
-use super::{hooks, tasks};
+use super::{hooks, restore, tasks};
 use crate::fact::{Body, Fact, Item, Mark, Reason, Role, Tool, ToolKind, ToolStatus, Usage};
 use crate::{ParseState, Record};
 
@@ -317,6 +317,9 @@ fn user_text(s: &str, meta: bool) -> Option<(Role, String)> {
         let sent = rest.split("\n\nThis came from another Claude session").next().unwrap_or(rest).trim_end();
         return Some((Role::User, sent.to_string()));
     }
+    if let Some(told) = restore::notice(s) {
+        return Some((Role::Notice, told.to_string()));
+    }
     if meta {
         // Skill bodies, hook output and other text injected for the model.
         return None;
@@ -623,5 +626,18 @@ mod tests {
         let Body::Item(i) = &hook("a").facts[1].body else { panic!("no item") };
         let made = i.tool.as_ref().unwrap().made.as_ref().unwrap();
         assert_eq!((i.id.as_str(), made.duration_ms, made.mode.as_str()), ("a", Some(12), "plan"));
+    }
+
+    /// A person reads where a fork came from, and it is no prompt that begins a turn.
+    #[test]
+    fn a_fork_s_notice_is_an_item_and_no_prompt() {
+        let claude = super::super::Claude;
+        let records = claude.records().unwrap();
+        let line = records.restore(Default::default()).notice("n1", "2026-12-25T00:00:00Z", "Forked: a to b.");
+        let read = records.read(&line, true).unwrap();
+        assert!(read.kept);
+        let facts = records.facts(&read, &mut ParseState::default());
+        let [Fact { body: Body::Item(i), time_ms: Some(_) }] = &facts[..] else { panic!("{facts:?}") };
+        assert_eq!((i.role, i.text.as_str()), (Role::Notice, "Forked: a to b."));
     }
 }

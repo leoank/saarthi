@@ -1067,7 +1067,8 @@ impl Hub {
         model: String,
         claude_token: Option<String>,
     ) -> Result<Resumed, CoreError> {
-        let req = ForkRequest { node_id, session_id, to_node_id, cwd, create, prompt, model, claude_token };
+        let to = ForkRequest { to_node_id, cwd, create, prompt, model, claude_token, ..Default::default() };
+        let req = ForkRequest { node_id, session_id, ..to };
         let r = self.client.clone().fork(req).await?.into_inner();
         let id = r.session_id.clone();
         Ok(Resumed { note: outcome(r)?, session_id: id })

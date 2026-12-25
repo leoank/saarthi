@@ -54,10 +54,26 @@ CREATE TABLE sessions (
   -- and records through `inherits`, up to the seq `upto`, and its own come after.
   parent_id         TEXT NOT NULL DEFAULT '',
   inherits          INTEGER,
-  upto              INTEGER NOT NULL DEFAULT 0
+  upto              INTEGER NOT NULL DEFAULT 0,
+  -- Of a fork the hub made: the point, and the node its parent was on. 0 for any other, whose parent
+  -- is what its node read out of its lines.
+  forked_at         INTEGER NOT NULL DEFAULT 0,
+  forked_from       TEXT NOT NULL DEFAULT ''
 );
 CREATE UNIQUE INDEX sessions_by_harness ON sessions (node_id, harness, harness_session) WHERE harness_session <> '';
 CREATE INDEX sessions_by_inherits ON sessions (inherits) WHERE inherits IS NOT NULL;
+
+-- Where the lines were written that a session was given when the one it was forked from went: those
+-- up to `upto`, and after the row before. A restore moves their paths from there.
+CREATE TABLE given (
+  session         INTEGER NOT NULL,          -- a session's n
+  upto            INTEGER NOT NULL,
+  node_id         TEXT NOT NULL,
+  harness_session TEXT NOT NULL,
+  cwd             TEXT NOT NULL,
+  transcript_path TEXT NOT NULL,
+  PRIMARY KEY (session, upto)
+) WITHOUT ROWID;
 
 -- A session's `n` and an event's `seq` in one number, `n << 32 | seq`: a session's lie together and
 -- in order.

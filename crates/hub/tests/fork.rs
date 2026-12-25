@@ -2,8 +2,8 @@
 //! nodes: the new session's transcript on the target is the hub's copy of the conversation with
 //! the old directory and home moved to the new ones, the old project's memory is added to the
 //! project's memory there (what is there kept), and it resumes there with the prompt; a node
-//! may read another node's session only for a fork under way. And when it is forked: while it
-//! works, before its last lines are in, and with its node away.
+//! may read of another node's session only what a fork of its own inherits. And when it is forked: while
+//! it works, before its last lines are in, and with its node away.
 
 mod common;
 
@@ -138,8 +138,8 @@ async fn a_session_forks_onto_another_node_with_its_paths_moved_and_its_memory()
 
     // b may not read a's session on its own.
     let b_api = saarthi_node::hub_client::HubClient::new(format!("http://{addr}").into(), "t-node-2".into());
-    let refused = b_api.transcript_of(&a, &id).await.unwrap_err();
-    assert!(refused.contains("not allowed"), "{refused}");
+    let refused = b_api.transcript_of(&id, &mut Vec::new()).await.unwrap_err();
+    assert!(refused.contains("no such session on this node"), "{refused}");
 
     // Forked onto b, into a directory made for it, with a prompt.
     let cwd_b = root_b.join("proj").to_string_lossy().into_owned();
@@ -160,7 +160,14 @@ async fn a_session_forks_onto_another_node_with_its_paths_moved_and_its_memory()
 
     let new_own = own_id(&mut c, &new).await;
     let transcript_b = saarthi_node::sessions::transcript_path(&claude_b, &cwd_b, &new_own);
-    let moved = std::fs::read_to_string(&transcript_b).unwrap();
+    let whole = std::fs::read_to_string(&transcript_b).unwrap();
+    let (moved, notice) = whole.trim_end().rsplit_once('\n').unwrap();
+    // It is told where it was and where it is, which the hub has as its own first line.
+    let notice: serde_json::Value = serde_json::from_str(notice).unwrap();
+    let told = notice["message"]["content"].as_str().unwrap();
+    assert!(
+        told.contains(&format!("on test-node, in {cwd_a}")) && told.contains(&format!("on other-node, in {cwd_b}"))
+    );
     let target_home = std::env::var("HOME").unwrap();
     assert!(!moved.contains(&cwd_a) && !moved.contains(&*home), "{moved}");
     let first: serde_json::Value = serde_json::from_str(moved.lines().next().unwrap()).unwrap();
@@ -177,6 +184,7 @@ async fn a_session_forks_onto_another_node_with_its_paths_moved_and_its_memory()
         "{named}"
     );
     assert_eq!(std::fs::read_to_string(memory_b.join("codeword.md")).unwrap(), format!("LANTERN, in {cwd_b}\n"));
+    assert_eq!((r.memory_added.join(" "), r.memory_kept.len()), ("MEMORY.md codeword.md".to_string(), 0));
     // It resumes there, with the prompt.
     let log = log_has(&log_b, "we are on another machine now").await;
     assert!(log.contains(&format!("--resume {new_own}")), "{log}");
@@ -207,7 +215,13 @@ async fn a_session_forks_onto_another_node_with_its_paths_moved_and_its_memory()
     let again = c.fork(req(fork(&id))).await.unwrap().into_inner();
     assert!(again.ok, "{}", again.error);
     assert!(again.note.contains("the project here already had the 2 memory files"), "{}", again.note);
+    assert_eq!((again.memory_added.len(), again.memory_kept.join(" ")), (0, "MEMORY.md codeword.md".to_string()));
     assert_eq!(std::fs::read_to_string(memory_b.join("codeword.md")).unwrap(), "BEACON\n");
+    // Asked to, a fork leaves the memory where it is.
+    std::fs::remove_file(memory_b.join("codeword.md")).unwrap();
+    let without = c.fork(req(ForkRequest { skip_memory: true, ..fork(&id) })).await.unwrap().into_inner();
+    assert!(without.ok && without.note.contains("memory left alone"), "{without:?}");
+    assert!(!memory_b.join("codeword.md").exists() && without.memory_added.is_empty());
 
     let missing = c.fork(req(fork("00000000-0000-4000-8000-000000000000"))).await.unwrap_err();
     assert_eq!(missing.code(), tonic::Code::NotFound);
@@ -320,24 +334,24 @@ async fn a_fork_waits_for_the_last_lines_and_says_what_it_lacks() {
     assert!(r.ok, "{}", r.error);
     assert_eq!(r.note, "forked; the old project had no memory to carry");
     // (its first line's parent was never there)
-    assert_eq!(
-        forked(&claude_a, &own_id(&mut c, &r.session_id).await).replace("\"parentUuid\":null", "\"parentUuid\":\"u0\""),
-        whole
-    );
+    let new = own_id(&mut c, &r.session_id).await;
+    let lines = forked(&claude_a, &new);
+    let (copied, notice) = lines.trim_end().rsplit_once('\n').unwrap();
+    assert_eq!(copied.replace("\"parentUuid\":null", "\"parentUuid\":\"u0\"").replace(&new, &own), whole.trim_end());
+    assert!(notice.contains("Forked by saarthi") && notice.contains("\"parentUuid\":\"a1\""), "{notice}");
     // The same directory on another machine is another place: the environment stays behind.
     let r = c.fork(req(fork(&b))).await.unwrap().into_inner();
     assert!(r.ok, "{}", r.error);
     assert!(!forked(&claude_b, &own_id(&mut c, &r.session_id).await).contains("environment"));
 
-    // While it works, the fork says that it cuts the turn.
-    c.prompt(req(PromptRequest {
-        node_id: a.clone(),
-        session_id: id.clone(),
-        text: "HANG".into(),
-        ..Default::default()
-    }))
-    .await
-    .unwrap();
+    // While it works, the fork leaves that turn out and says so. (The one before it is answered.)
+    for text in ["go on", "HANG"] {
+        let prompt =
+            PromptRequest { node_id: a.clone(), session_id: id.clone(), text: text.into(), ..Default::default() };
+        c.prompt(req(prompt)).await.unwrap();
+        let wait = AwaitTurnRequest { node_id: a.clone(), session_id: id.clone(), after_seq: 1, timeout_s: 5 };
+        assert!(c.await_turn(req(wait)).await.unwrap().into_inner().done);
+    }
     for _ in 0..250 {
         let all = c.list_sessions(req(ListSessionsRequest::default())).await.unwrap().into_inner().sessions;
         if all.iter().any(|s| s.id == id && s.status() == saarthi_proto::event::v1::SessionStatus::Busy) {
@@ -347,7 +361,7 @@ async fn a_fork_waits_for_the_last_lines_and_says_what_it_lacks() {
     }
     let r = c.fork(req(fork(&b))).await.unwrap().into_inner();
     assert!(r.ok, "{}", r.error);
-    assert!(r.note.contains("the session was working"), "{}", r.note);
+    assert!(r.note.contains("the turn the session was working on is left out"), "{}", r.note);
 
     // A line the hub never gets, written once the session is over, is waited for and then
     // forked without.
@@ -393,7 +407,7 @@ async fn a_fork_waits_for_the_last_lines_and_says_what_it_lacks() {
     let r = c.fork(req(fork(&b))).await.unwrap().into_inner();
     assert!(r.ok, "{}", r.error);
     assert!(r.note.contains("its memory stayed behind, and the newest lines of the conversation may be missing: the node is not connected"), "{}", r.note);
-    assert_eq!(forked(&claude_b, &own_id(&mut c, &r.session_id).await).lines().count(), 2);
+    assert_eq!(forked(&claude_b, &own_id(&mut c, &r.session_id).await).lines().count(), 3, "u1, a1 and the notice");
     hub.stop();
 }
 
@@ -475,7 +489,9 @@ async fn a_fork_of_a_session_that_changed_directory_is_of_the_one_it_belongs_to(
     };
     let forked = |cwd: &str, id: &str| {
         let path = saarthi_node::sessions::transcript_path(&claude, cwd, id);
-        (std::fs::read_to_string(&path).unwrap(), path.with_file_name("memory/codeword.md"))
+        let lines = std::fs::read_to_string(&path).unwrap();
+        // But for the notice, which names the old place.
+        (lines.trim_end().rsplit_once('\n').unwrap().0.to_string(), path.with_file_name("memory/codeword.md"))
     };
 
     gone_to(&mut c, &sub).await;

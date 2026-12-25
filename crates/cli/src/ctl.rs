@@ -110,9 +110,10 @@ pub enum Ctl {
         token: TokenChoice,
     },
     /// Fork a session onto a machine, the same or another, in a directory under one of its
-    /// spawn roots (ADR-0087): a new session from the hub's copy of the conversation, its
-    /// paths moved to the new place and its project memory carried; prints the new id. Tell
-    /// Claude what else changed in its first prompt.
+    /// spawn roots (ADR-0099): a new session with the conversation up to the end of its last
+    /// finished turn, the paths moved to the new place and the project memory carried; prints the
+    /// new id, and on stderr what the fork lacks and which memory files it took. Claude is told
+    /// where it came from; tell it what else changed in its first prompt.
     Fork {
         node: String,
         session_id: String,
@@ -120,12 +121,26 @@ pub enum Ctl {
         cwd: String,
         #[arg(default_value = "")]
         prompt: String,
+        /// Fork at this item, it included, by its id or its line's uuid. Inside a turn it cuts the
+        /// turn there.
+        #[arg(long)]
+        at: Option<String>,
         /// Create the directory, and its missing parents, if it does not exist.
         #[arg(long)]
         create: bool,
         /// The model, as claude's `--model` takes it; the account's default when omitted.
         #[arg(long, default_value = "")]
         model: String,
+        /// The target's launch profile (ADR-0038); the session's own when omitted, so that a fork of
+        /// a sandboxed session is sandboxed too.
+        #[arg(long)]
+        profile: Option<String>,
+        /// On the host, in no profile.
+        #[arg(long, conflicts_with = "profile")]
+        on_host: bool,
+        /// Leave the project's memory behind, and the target's as it is.
+        #[arg(long)]
+        skip_memory: bool,
         #[command(flatten)]
         token: TokenChoice,
     },
@@ -640,17 +655,44 @@ pub async fn run(route: &crate::route::Route, token: &str, cmd: Ctl) -> Result<(
             let req = ResumeRequest { node_id, session_id, prompt, model, claude_token: token.pick() };
             report(c.resume(req).await?.into_inner())?;
         }
-        Ctl::Fork { node, session_id, to_node, cwd, prompt, create, model, token } => {
-            let node_id = c.node_id(&node).await?;
-            let to_node_id = c.node_id(&to_node).await?;
-            let req =
-                ForkRequest { node_id, session_id, to_node_id, cwd, create, prompt, model, claude_token: token.pick() };
+        Ctl::Fork {
+            node,
+            session_id,
+            to_node,
+            cwd,
+            prompt,
+            at,
+            create,
+            model,
+            profile,
+            on_host,
+            skip_memory,
+            token,
+        } => {
+            let req = ForkRequest {
+                node_id: c.node_id(&node).await?,
+                session_id,
+                to_node_id: c.node_id(&to_node).await?,
+                cwd,
+                create,
+                prompt,
+                model,
+                claude_token: token.pick(),
+                at,
+                profile: if on_host { Some(String::new()) } else { profile },
+                skip_memory,
+            };
             let r = c.fork(req).await?.into_inner();
             if !r.ok {
                 bail!("the node refused: {}", r.error);
             }
             if !r.note.is_empty() {
                 eprintln!("{}", r.note);
+            }
+            for (what, files) in [("added", r.memory_added), ("kept", r.memory_kept)] {
+                if !files.is_empty() {
+                    eprintln!("memory {what}: {}", files.join(", "));
+                }
             }
             println!("{}", r.session_id);
         }

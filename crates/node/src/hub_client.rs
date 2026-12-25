@@ -5,9 +5,10 @@ use std::sync::Arc;
 
 use saarthi_proto::node::v2::node_service_client::NodeServiceClient;
 use saarthi_proto::node::v2::{
-    ClaudeTokenReply, ClaudeTokenRequest, ExecIn, ExecOut, ServiceDown, ServiceUp, SessionTranscriptRequest,
+    Author, ClaudeTokenReply, ClaudeTokenRequest, ExecIn, ExecOut, ServiceDown, ServiceUp, SessionTranscriptRequest,
     TerminalIn, TerminalOut,
 };
+use tokio::io::{AsyncWrite, AsyncWriteExt};
 use tokio_stream::wrappers::ReceiverStream;
 use tonic::transport::Channel;
 use tonic::{Request, Response, Status, Streaming};
@@ -93,22 +94,35 @@ impl HubClient {
         self.answer(self.client().await?.claude_token(request).await).await
     }
 
-    /// A session's transcript lines as the hub kept them, in order: another node's for a fork the hub
-    /// sent this one (ADR-0087), or, with `node_id` empty, this node's own.
-    pub async fn transcript_of(&self, node_id: &str, session_id: &str) -> Answer<Vec<String>> {
-        let fetched = tokio::time::timeout(FETCH_WAIT, self.fetch_transcript(node_id, session_id)).await;
+    /// Writes the lines the hub has of one of this node's sessions to `out`, in order, and says who wrote
+    /// them, with where in it each one's begin.
+    pub async fn transcript_of(
+        &self,
+        session_id: &str,
+        out: &mut (impl AsyncWrite + Unpin),
+    ) -> Answer<Vec<(u64, Author)>> {
+        let fetched = tokio::time::timeout(FETCH_WAIT, self.fetch_transcript(session_id, out)).await;
         fetched.unwrap_or_else(|_| Err(format!("it was not all here after {} s", FETCH_WAIT.as_secs())))
     }
 
-    async fn fetch_transcript(&self, node_id: &str, session_id: &str) -> Answer<Vec<String>> {
-        let request = SessionTranscriptRequest { session_id: session_id.into(), node_id: node_id.into() };
+    async fn fetch_transcript(
+        &self,
+        session_id: &str,
+        out: &mut (impl AsyncWrite + Unpin),
+    ) -> Answer<Vec<(u64, Author)>> {
+        let request = SessionTranscriptRequest { session_id: session_id.into() };
         // A transcript line can be large (a screenshot, a whole file): no part limit here.
         let mut client = self.client().await?.max_decoding_message_size(usize::MAX);
         let mut stream = self.answer(client.session_transcript(self.authed(request)?).await).await?;
-        let mut lines = Vec::new();
+        let (mut authors, mut size) = (Vec::new(), 0);
         while let Some(part) = stream.message().await.map_err(|s| s.message().to_string())? {
-            lines.extend(part.lines);
+            authors.extend(part.author.map(|a| (size, a)));
+            for line in part.lines {
+                size += line.len() as u64 + 1;
+                out.write_all((line + "\n").as_bytes()).await.map_err(|e| e.to_string())?;
+            }
         }
-        Ok(lines)
+        out.flush().await.map_err(|e| e.to_string())?;
+        Ok(authors)
     }
 }

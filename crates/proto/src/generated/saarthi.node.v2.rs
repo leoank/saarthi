@@ -3,10 +3,6 @@
 pub struct SessionTranscriptRequest {
     #[prost(string, tag = "1")]
     pub session_id: ::prost::alloc::string::String,
-    /// Another node's session, for a fork the hub sent this node (ADR-0087); empty for this
-    /// node's own.
-    #[prost(string, tag = "2")]
-    pub node_id: ::prost::alloc::string::String,
 }
 /// What a session of the node's is called, here and everywhere: a node that lost its state calls
 /// one the hub knows by a new id, and is told the one it has.
@@ -22,6 +18,29 @@ pub struct SessionTranscriptPart {
     /// raw transcript lines, without their newline
     #[prost(string, repeated, tag = "1")]
     pub lines: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    /// Where these and the ones after them were written; absent when that is as for the part before.
+    #[prost(message, optional, tag = "2")]
+    pub author: ::core::option::Option<Author>,
+}
+/// The session that wrote some of a conversation's lines, and where it ran.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Author {
+    /// on the node that asks
+    #[prost(bool, tag = "1")]
+    pub here: bool,
+    #[prost(string, tag = "2")]
+    pub harness_session: ::prost::alloc::string::String,
+    /// where it was last, which a `cd` changes
+    #[prost(string, tag = "3")]
+    pub cwd: ::prost::alloc::string::String,
+    /// From where its transcript was, `<config>/projects/<project>/`. The project is the name made of
+    /// the directory it belongs to, and the home is empty when the config directory is elsewhere.
+    #[prost(string, tag = "4")]
+    pub config: ::prost::alloc::string::String,
+    #[prost(string, tag = "5")]
+    pub project: ::prost::alloc::string::String,
+    #[prost(string, tag = "6")]
+    pub home: ::prost::alloc::string::String,
 }
 /// The request head in the first message only; the body in pieces of at most 1 MB.
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -428,9 +447,8 @@ pub struct SwitchAccount {
     #[prost(string, tag = "1")]
     pub claude_token: ::prost::alloc::string::String,
 }
-/// The project memory of the session's directory (ADR-0087): the files of Claude Code's
-/// `projects/<the directory>/memory/` in the config directory the session ran in, for a fork
-/// to carry; in the result's `memory`. None is no error.
+/// What a fork of the session needs of the node it ran on (ADR-0087, ADR-0096): its project's memory
+/// files, the last line of its transcript, and how its directory stands. None is no error.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ReadMemory {
     /// the session's directory, from the hub's record
@@ -439,6 +457,28 @@ pub struct ReadMemory {
     /// as for Resume
     #[prost(string, tag = "2")]
     pub harness_session: ::prost::alloc::string::String,
+    /// the memory stays behind
+    #[prost(bool, tag = "3")]
+    pub skip: bool,
+}
+/// A directory a session works in, as it is now.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Standing {
+    #[prost(string, tag = "1")]
+    pub machine: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub directory: ::prost::alloc::string::String,
+    /// Of the repository it is in; empty and absent when it is in none or could not be asked.
+    #[prost(string, tag = "3")]
+    pub branch: ::prost::alloc::string::String,
+    #[prost(string, tag = "4")]
+    pub commit: ::prost::alloc::string::String,
+    /// uncommitted changes; not counted for a sandboxed session
+    #[prost(uint32, optional, tag = "5")]
+    pub changed: ::core::option::Option<u32>,
+    /// the directory the project's memory goes by, which worktrees share
+    #[prost(string, tag = "6")]
+    pub project: ::prost::alloc::string::String,
 }
 /// A file of a project's memory, its path inside the memory directory.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -448,43 +488,43 @@ pub struct MemoryFile {
     #[prost(bytes = "vec", tag = "2")]
     pub content: ::prost::alloc::vec::Vec<u8>,
 }
-/// A new session, the command's session_id, forked from another session (ADR-0087,
-/// [EXP-20261214-rkr5d2](EXP-20261214-rkr5d2)): the hub's copy of its conversation written under `cwd` with the
-/// source's directory, and its home, rewritten to this one's in every line, `memory` added
-/// to the project's memory here (a file already there kept), then resumed.
+/// A new session, the command's session_id, forked from another (ADR-0099). The hub has recorded what it
+/// inherits; the node writes that as its transcript, from the source's own file where it has it and
+/// else from the hub, its paths moved from each author's place to this one, and a notice of where it
+/// goes on; `memory` is added to the project's memory here; then it is resumed.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Fork {
-    #[prost(string, tag = "1")]
-    pub from_session_id: ::prost::alloc::string::String,
-    #[prost(string, tag = "12")]
-    pub from_harness_session: ::prost::alloc::string::String,
     /// which it is of
-    #[prost(string, tag = "13")]
+    #[prost(string, tag = "1")]
     pub harness: ::prost::alloc::string::String,
     #[prost(string, tag = "2")]
-    pub from_node_id: ::prost::alloc::string::String,
-    #[prost(string, tag = "3")]
-    pub from_cwd: ::prost::alloc::string::String,
-    /// the source machine's home, when known; empty to leave it
-    #[prost(string, tag = "4")]
-    pub from_home: ::prost::alloc::string::String,
-    #[prost(string, tag = "5")]
     pub cwd: ::prost::alloc::string::String,
-    #[prost(bool, tag = "6")]
+    #[prost(bool, tag = "3")]
     pub create: bool,
-    #[prost(string, tag = "7")]
+    #[prost(string, tag = "4")]
     pub prompt: ::prost::alloc::string::String,
-    #[prost(string, tag = "8")]
+    #[prost(string, tag = "5")]
     pub model: ::prost::alloc::string::String,
     /// as for Spawn
-    #[prost(message, optional, tag = "9")]
+    #[prost(message, optional, tag = "6")]
     pub claude_token: ::core::option::Option<ClaudeToken>,
-    #[prost(message, repeated, tag = "10")]
-    pub memory: ::prost::alloc::vec::Vec<MemoryFile>,
-    /// The name claude made of the directory the session belongs to, that of its transcript's
-    /// directory: `from_cwd` is where it was last, which a `cd` changes. Empty from an older hub.
+    /// as for Spawn
+    #[prost(string, tag = "7")]
+    pub profile: ::prost::alloc::string::String,
+    /// the last line it inherits
+    #[prost(string, tag = "8")]
+    pub last_line_id: ::prost::alloc::string::String,
+    /// the session it was made from
+    #[prost(message, optional, tag = "9")]
+    pub source: ::core::option::Option<Author>,
+    /// and how that one's directory stands
+    #[prost(message, optional, tag = "10")]
+    pub from: ::core::option::Option<Standing>,
+    /// what this node is called
     #[prost(string, tag = "11")]
-    pub from_project: ::prost::alloc::string::String,
+    pub machine: ::prost::alloc::string::String,
+    #[prost(message, repeated, tag = "12")]
+    pub memory: ::prost::alloc::vec::Vec<MemoryFile>,
 }
 /// The shells this machine's holder keeps (ADR-0078), in `CommandResult.shells`; no session.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -613,7 +653,7 @@ pub struct Resume {
     #[prost(string, tag = "5")]
     pub profile: ::prost::alloc::string::String,
     /// The uuid of the last transcript line the hub holds of it (ADR-0066): a node whose
-    /// transcript lacks it catches up from the hub's copy, or forks when the two diverged.
+    /// transcript lacks it catches up from the hub's copy, or says that the two diverged.
     #[prost(string, tag = "6")]
     pub last_line_id: ::prost::alloc::string::String,
     /// The harness's own id of the session, for a node that lost its state.
@@ -664,9 +704,10 @@ pub struct CommandResult {
     /// Prompt only: held in the session's queue rather than delivered.
     #[prost(bool, tag = "7")]
     pub queued: bool,
-    /// Resume only: the new session a resume forked into, when the copies diverged (ADR-0066).
+    /// Resume only: it cannot go on under its own id, for the reason in `error`, and nothing was done;
+    /// a fork of what the hub has of it can, in this directory (ADR-0066, ADR-0099).
     #[prost(string, tag = "8")]
-    pub session_id: ::prost::alloc::string::String,
+    pub fork_in: ::prost::alloc::string::String,
     /// ListShells only: the shells the holder keeps (ADR-0078).
     #[prost(message, repeated, tag = "9")]
     pub shells: ::prost::alloc::vec::Vec<super::super::shells::v1::Shell>,
@@ -683,6 +724,14 @@ pub struct CommandResult {
     /// older one.
     #[prost(string, tag = "13")]
     pub last_line_id: ::prost::alloc::string::String,
+    /// ReadMemory only
+    #[prost(message, optional, tag = "15")]
+    pub standing: ::core::option::Option<Standing>,
+    /// Fork only: the project's memory files that were written or added to, and those left as they were.
+    #[prost(string, repeated, tag = "16")]
+    pub memory_added: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    #[prost(string, repeated, tag = "17")]
+    pub memory_kept: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
 }
 /// Generated client implementations.
 pub mod node_service_client {
@@ -932,9 +981,9 @@ pub mod node_service_client {
                 .insert(GrpcMethod::new("saarthi.node.v2.NodeService", "ExecStream"));
             self.inner.streaming(req, path, codec).await
         }
-        /// A session's transcript as the hub stored it, for a node that resumes a session whose
-        /// transcript it no longer has: the node's own session's transcript lines, in the order
-        /// they were read, in parts.
+        /// The lines the hub has of one of the node's own sessions, in order and in parts, for a node that
+        /// lacks some of them: the transcript is gone, or behind, or the session is a fork about to start,
+        /// whose lines are those it inherits (ADR-0099).
         pub async fn session_transcript(
             &mut self,
             request: impl tonic::IntoRequest<super::SessionTranscriptRequest>,
@@ -1056,9 +1105,9 @@ pub mod node_service_server {
             >
             + std::marker::Send
             + 'static;
-        /// A session's transcript as the hub stored it, for a node that resumes a session whose
-        /// transcript it no longer has: the node's own session's transcript lines, in the order
-        /// they were read, in parts.
+        /// The lines the hub has of one of the node's own sessions, in order and in parts, for a node that
+        /// lacks some of them: the transcript is gone, or behind, or the session is a fork about to start,
+        /// whose lines are those it inherits (ADR-0099).
         async fn session_transcript(
             &self,
             request: tonic::Request<super::SessionTranscriptRequest>,

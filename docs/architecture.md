@@ -149,33 +149,55 @@ queued prompt waits, and an interrupt refuses the dialog before the prompt that 
 node's memory and goes when the session is next idle, one per turn. The app queues; the TUI
 and `ctl` send at once, and the TUI shows the queue and can send or drop its first.
 
-**Resume** (`Resume`, ADR-0036, 0059, 0066) continues an ended session under its own id,
-always headless, on the node it ran on, in the directory its transcript belongs to, whatever
-directory it changed to since; claude looks for it nowhere else. The hub names the last
-transcript line it holds. A node whose transcript lacks that line takes the hub's later lines;
-one with no transcript writes the hub's copy; one that diverged leaves its own alone and
-resumes the hub's copy as a new session. Two copies are never merged.
+**Resume** (`Resume`, ADR-0036, 0099) continues an ended session under its own id, always
+headless, on the node it ran on, in the directory its transcript belongs to, whatever directory
+it changed to since; claude looks for it nowhere else. The hub names the last line it holds of
+the session's own thread. A node whose transcript has it writes nothing; one whose transcript
+lacks it adds the hub's later lines; one with no transcript writes the hub's copy. Where that
+cannot be, as the two copies went different ways or the transcript's directory is gone, the
+node leaves its own alone and says so, and the hub forks what it has. Two copies are never
+merged.
 
-**Fork** (`Fork`, ADR-0087, 0096, [[EXP-20261224-g67txn]]) makes a new session on any node, on
-the host, from the hub's copy of a conversation.
+**Fork** (`Fork`, ADR-0099, 0096, [[EXP-20261224-g67txn]]) makes a new session on any node from
+another's conversation up to a point, through the same choice of account, model, profile and
+policy as any start. It stays in its parent's profile unless told, and is refused where there
+is none of that name.
 
-1. The hub asks the session's node for the project's memory files and the id of the
-   transcript's last line, and waits up to five seconds to hold that line: a turn's end is
-   reported before its last lines are written.
-2. It lets the target node read that one transcript for five minutes.
-3. The target moves the old directory (the one the session belongs to, by its transcript's path,
-   whatever directory it has changed to since), the old home and the names claude makes of them to its
-   own, in every string of every line but signed thinking and encoded data. It leaves out the
-   system prompt and the environment claude recorded, which name the old place.
-4. It adds the memory to the project's there, overwriting nothing, and resumes.
+1. The hub asks the parent's node for the project's memory files, how its directory stands
+   (branch, commit, uncommitted changes) and the id of the transcript's last line, and waits up
+   to five seconds to hold that line: a turn's end is reported before its last lines are
+   written.
+2. It finds the point (`hub/src/fork.rs`): the item `at` names, else the parent's end, or,
+   while the parent works, the end of its last finished turn. The answer's note says which turn
+   was left out or cut.
+3. It writes the fork down before the target is asked: the parent, the point, who forked it and
+   from which node. The fork reads the parent's events through it from then on (section 7).
+4. The target writes the transcript, from the parent's own file where it has it and else from
+   the hub, which gives a node what its own sessions inherit and nothing else of another's. The
+   old directory (the one the session belongs to, by its transcript's path, whatever directory
+   it has changed to since), home and config directory, and the names claude makes of them,
+   become the target's in every string of every line but signed thinking and encoded data; each
+   stretch of a fork of a fork moves from where it was said. The system prompt and the
+   environment claude recorded, which name the old place, stay behind. Into the session's own
+   directory on its own machine the lines go as they are, but for the session's id.
+5. A line of the node's own ends it, for the model and shown to people: where the conversation
+   took place and where it goes on, each with its branch, commit and changes, and nothing else.
+   Git is not asked for the changes of a sandboxed session's directory, as it would run what
+   the repository's configuration names.
+6. The memory is added to the project's there, overwriting nothing, unless the fork is to leave
+   it; the answer lists the files. Then it resumes.
+
+**One way to write a conversation** (`restore.rs` in the node, ADR-0099), for a resume and a
+fork alike: a line at a time, so that the largest transcript takes the memory of its longest
+line; into a file beside the one meant, which takes its place once its last line is the one
+that should be there. An id that has a transcript here already gets no second one. A file that
+is added to is hashed before the hub is asked and again before it is replaced, and stays beside
+the new one as `<id>.jsonl.before`. What was written the node marks as held by the hub, and
+never sends.
 
 The hub waits four minutes for a fork or a resume, as the node may have the whole conversation
 to fetch; the node gives the fetch up after three, before it starts anything, so the hub's
 answer is what happened.
-
-Into the session's own directory on its own machine the lines go as they are. A working
-session can be forked; the answer's note says that the turn is cut, and what stayed behind
-when the source's node was away.
 
 **Names.** A session has one id, `s_` and 24 random hex digits, unique across nodes and kept for
 good: made by the hub for a start that goes through it, by the node for a session it finds, the hub
@@ -268,7 +290,8 @@ and the moving of a transcript are read by `crates/harness/claude`; the node ope
   `assistant`, `system` and `attachment` lines that have a uuid go to the hub, since a
   conversation is chained through all four; the rest are state. Usage counts once per
   `message.id`, as one message is written as several lines. A title given by hand outranks
-  Claude Code's own. A resumed or forked session is told by its copied lines.
+  Claude Code's own. A fork made at a terminal is told by its first line, which is its
+  parent's; of one the hub made, the hub knows. A file is read four megabytes at a time.
 - **The session registry**, `sessions/<pid>.json` ([[EXP-20261016-rq1405]]), read every two
   seconds: sessions that predate the node, pid, idle, busy or, at a dialog, waiting, which is busy to
   clients and to the queue ([[EXP-20261224-n6p7bs]]), and the messaging socket. An
@@ -405,6 +428,7 @@ One SQLite file in WAL mode. The tables are those of `crates/hub/migrations/`; t
 | `nodes` | Each node: id, name, version, last seen, how far its link was stored, default account, the tailnet it came over, its app |
 | `sessions` | Each session as last reported, with its account, launcher and labels; what is kept of its facts: title, first prompt, last reply, token totals, state; and its lineage |
 | `events` | What sessions did, as facts (`saarthi.event.v2`), by session and seq |
+| `given` | Where the lines were written that a fork was given when its parent went |
 | `records` | The harness's own lines and hooks those facts were read from, for a restore and for reading again |
 | `turns` | Where each turn began and ended, by seq |
 | `requests` | Permission requests and questions, how each ended, and who decided it |
@@ -450,10 +474,16 @@ One SQLite file in WAL mode. The tables are those of `crates/hub/migrations/`; t
 - **Reading again.** `saarthi-hub reindex` (`reindex.rs`) reads the records it keeps with the harness
   crate, puts the facts of each event in the place of the old at its seq, and makes what is kept of them
   anew. What had no record, turns above all, stays as it was said.
-- **Lineage** (ADR-0099). `parent_id` is what History shows. A session with `inherits` reads its first
-  events and records through that session, up to the seq `upto`, and numbers its own after it.
-  Before a parent is deleted or thinned, its fork with the furthest point takes the lines, at the
-  seqs they have, and the others read them there.
+- **Lineage** (ADR-0099). `parent_id` is what History shows. A session with `inherits` reads
+  its first events and records through that session, up to the seq `upto`, and numbers its own
+  after it. What it reads there is the conversation: not what its parent waited for, had queued
+  or was called. Search finds a line in the session that wrote it, and statistics count what
+  each session added itself. `forked_at` and `forked_from` say how the hub made it, and outlive
+  the parent; a session without them has the parent its node read out of its lines. Before a
+  parent is deleted or thinned, its fork with the furthest point takes the lines, at the seqs
+  they have, with where they were written (`given`), and the others read them there. A fork is
+  written down before its node is asked: one that is refused is taken back, one never heard of
+  again after a day.
 - **Statistics** come from `usage_messages` and `session_prompts`, so a query reads small rows
   (ADR-0088, [[EXP-20261214-rkr6pb]]). A prompt is what was asked: not a compaction's summary, nor a
   fork's copy; a turn that another session's message began is counted apart. A prompt the hub sent
@@ -638,7 +668,10 @@ The hub:
 - While it is away nothing answers clients, on the session's own machine either, and sessions
   under its accounts stop.
 - It does not rejoin a tailnet that logged it out until it is restarted; nor does the agent.
-- A fork's lines are stored and its prompts counted again: nothing makes a session inherit yet.
+- A fork made at a terminal (`claude --fork-session`) is stored whole, beside its parent; only
+  what the hub forks inherits, and what `migrate-v1` moved.
+- A fork needs the hub, on the parent's machine too, though the node could write it from its
+  own file.
 
 Clients and releases:
 

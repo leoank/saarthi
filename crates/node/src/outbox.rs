@@ -85,6 +85,15 @@ impl Outbox {
         self.marks.lock().unwrap().acked.get(path).copied().unwrap_or(0)
     }
 
+    /// The hub has all of `path` up to `end`, which came from it or is a fork's, inherited there from its
+    /// parent (ADR-0099): it is read and not sent.
+    pub fn holds(&self, path: &std::path::Path, end: u64) {
+        let mut m = self.marks.lock().unwrap();
+        m.acked.insert(path.to_path_buf(), end);
+        m.dirty = true;
+        m.save();
+    }
+
     /// `path` is shorter than what was acked of it: it was replaced, so all of it is sent.
     pub fn forget(&self, path: &std::path::Path) {
         let mut m = self.marks.lock().unwrap();

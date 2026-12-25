@@ -49,8 +49,8 @@ service ControlService {
   rpc Spawn(SpawnRequest) returns (CommandResponse);
   // Continues a finished session headless, in place (ADR-0036).
   rpc Resume(ResumeRequest) returns (CommandResponse);
-  // Forks a session onto a node, the same or another, in a directory there (ADR-0087): a new
-  // session from the hub's copy of its conversation, its paths moved to the new place and its
+  // Forks a session onto a node, the same or another, in a directory there (ADR-0099): a new
+  // session with its conversation up to a point, the paths moved to the new place and the
   // project memory carried over; the response names the new session.
   rpc Fork(ForkRequest) returns (CommandResponse);
   // Sets and removes labels on any session, live or ended, wherever it was started
@@ -350,6 +350,14 @@ message SessionAboutResponse {
   uint64 transcript_lines = 3;
   int64 first_ms = 4;           // when its first and last events arrived; 0 when none
   int64 last_ms = 5;
+  Lineage lineage = 6;          // a session the hub forked from another
+}
+
+// How a fork was made, recorded as it started; who made it is its `launched_by`.
+message Lineage {
+  string parent_id = 1;
+  string node_id = 2;           // the parent's node
+  uint64 seq = 3;               // up to which event of the parent's
 }
 
 message UnqueueRequest {
@@ -406,6 +414,12 @@ message ForkRequest {
   // As for Resume: absent for the account the session last ran under, empty for the target
   // node's own login.
   optional string claude_token = 8;
+  // Up to which item, by its id or its line's, it included; absent for the end of the last finished
+  // turn (ADR-0099).
+  optional string at = 9;
+  // The target's launch profile: absent for the one the session ran under, empty for the host.
+  optional string profile = 10;
+  bool skip_memory = 11;        // leave the project's memory behind, and the target's alone
 }
 
 message SetLabelsRequest {
@@ -623,8 +637,11 @@ message CommandResponse {
   bool ok = 1;
   string error = 2;
   string note = 3;
-  string session_id = 4;        // Spawn only: the new session's id
+  string session_id = 4;        // the new session's id: a spawn's, a fork's, a resume's that forked
   bool queued = 5;              // Prompt only: held in the session's queue
+  // Fork only: the project's memory files written or added to, and those left as they were.
+  repeated string memory_added = 6;
+  repeated string memory_kept = 7;
 }
 
 message TerminalUp {

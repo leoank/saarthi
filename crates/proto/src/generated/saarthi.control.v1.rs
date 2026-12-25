@@ -338,7 +338,7 @@ pub struct SessionAboutRequest {
     #[prost(string, tag = "2")]
     pub session_id: ::prost::alloc::string::String,
 }
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SessionAboutResponse {
     /// everything stored for it: transcript lines, hooks, reports
     #[prost(uint64, tag = "1")]
@@ -353,6 +353,21 @@ pub struct SessionAboutResponse {
     pub first_ms: i64,
     #[prost(int64, tag = "5")]
     pub last_ms: i64,
+    /// a session the hub forked from another
+    #[prost(message, optional, tag = "6")]
+    pub lineage: ::core::option::Option<Lineage>,
+}
+/// How a fork was made, recorded as it started; who made it is its `launched_by`.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Lineage {
+    #[prost(string, tag = "1")]
+    pub parent_id: ::prost::alloc::string::String,
+    /// the parent's node
+    #[prost(string, tag = "2")]
+    pub node_id: ::prost::alloc::string::String,
+    /// up to which event of the parent's
+    #[prost(uint64, tag = "3")]
+    pub seq: u64,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct UnqueueRequest {
@@ -457,6 +472,16 @@ pub struct ForkRequest {
     /// node's own login.
     #[prost(string, optional, tag = "8")]
     pub claude_token: ::core::option::Option<::prost::alloc::string::String>,
+    /// Up to which item, by its id or its line's, it included; absent for the end of the last finished
+    /// turn (ADR-0099).
+    #[prost(string, optional, tag = "9")]
+    pub at: ::core::option::Option<::prost::alloc::string::String>,
+    /// The target's launch profile: absent for the one the session ran under, empty for the host.
+    #[prost(string, optional, tag = "10")]
+    pub profile: ::core::option::Option<::prost::alloc::string::String>,
+    /// leave the project's memory behind, and the target's alone
+    #[prost(bool, tag = "11")]
+    pub skip_memory: bool,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct SetLabelsRequest {
@@ -834,12 +859,17 @@ pub struct CommandResponse {
     pub error: ::prost::alloc::string::String,
     #[prost(string, tag = "3")]
     pub note: ::prost::alloc::string::String,
-    /// Spawn only: the new session's id
+    /// the new session's id: a spawn's, a fork's, a resume's that forked
     #[prost(string, tag = "4")]
     pub session_id: ::prost::alloc::string::String,
     /// Prompt only: held in the session's queue
     #[prost(bool, tag = "5")]
     pub queued: bool,
+    /// Fork only: the project's memory files written or added to, and those left as they were.
+    #[prost(string, repeated, tag = "6")]
+    pub memory_added: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    #[prost(string, repeated, tag = "7")]
+    pub memory_kept: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct TerminalUp {
@@ -1662,8 +1692,8 @@ pub mod control_service_client {
                 .insert(GrpcMethod::new("saarthi.control.v1.ControlService", "Resume"));
             self.inner.unary(req, path, codec).await
         }
-        /// Forks a session onto a node, the same or another, in a directory there (ADR-0087): a new
-        /// session from the hub's copy of its conversation, its paths moved to the new place and its
+        /// Forks a session onto a node, the same or another, in a directory there (ADR-0099): a new
+        /// session with its conversation up to a point, the paths moved to the new place and the
         /// project memory carried over; the response names the new session.
         pub async fn fork(
             &mut self,
@@ -2601,8 +2631,8 @@ pub mod control_service_server {
             &self,
             request: tonic::Request<super::ResumeRequest>,
         ) -> std::result::Result<tonic::Response<super::CommandResponse>, tonic::Status>;
-        /// Forks a session onto a node, the same or another, in a directory there (ADR-0087): a new
-        /// session from the hub's copy of its conversation, its paths moved to the new place and its
+        /// Forks a session onto a node, the same or another, in a directory there (ADR-0099): a new
+        /// session with its conversation up to a point, the paths moved to the new place and the
         /// project memory carried over; the response names the new session.
         async fn fork(
             &self,

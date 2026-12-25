@@ -348,6 +348,8 @@ pub struct Place {
     /// The top of the checkout `cwd` is in; empty when it is in none.
     pub checkout: String,
     pub home: String,
+    /// The harness's own directory there, which a sandbox has another of; empty when not known.
+    pub config: String,
     /// The directory whose project holds the memory: the repository's, which its worktrees share.
     /// Empty for a session recorded before the node said it.
     pub project: String,
@@ -379,6 +381,11 @@ pub trait Restore: Send {
     fn from(&mut self, from: &Place);
     /// The line to write for a record, or none for one that stays behind.
     fn line(&mut self, raw: &str) -> Option<String>;
+    /// The line that tells the model where a fork goes on, after the last of them: `text`, for a person to
+    /// read too, under the id `id` and written `at` (RFC 3339).
+    fn notice(&mut self, id: &str, at: &str, text: &str) -> String;
+    /// The id of the last line given.
+    fn last(&self) -> Option<&str>;
     /// A text that goes along with the conversation, such as its memory, as the place has it.
     fn text(&self, text: &str) -> String;
 }

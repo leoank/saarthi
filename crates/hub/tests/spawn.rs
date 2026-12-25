@@ -433,13 +433,29 @@ async fn a_session_resumes_on_a_node_that_lost_its_transcript_from_the_hubs_copy
     assert!(r.note.contains("new session"), "{}", r.note);
     assert_eq!(read(&transcript), [lines[0].clone(), elsewhere], "this node's copy untouched");
     let fork = saarthi_node::sessions::transcript_path(&claude_dir, &cwd, &own_id(&mut c, &r.session_id).await);
-    assert_eq!(read(&fork), lines[..3], "the hub's copy, under the new id");
+    let copy = read(&fork);
+    assert_eq!(copy[..3], lines[..3], "the hub's copy, under the new id");
+    assert!(copy.len() == 4 && copy[3]["message"]["content"].as_str().unwrap().contains("Forked by saarthi"));
+    assert_eq!(r.session_id, forked_from(&mut c, &node.id, &id).await, "written down as the fork it is");
     let forked = session(&mut c, &r.session_id, false).await;
     assert_eq!(forked.cwd, cwd);
     // The fork carries on the session's work: its labels, and its resumer as launcher.
     assert_eq!(forked.labels["job"], "7");
     assert_eq!(forked.launched_by, "client:test-client");
     hub.stop();
+}
+
+/// The session the hub made as a fork of `parent`.
+async fn forked_from(c: &mut ControlServiceClient<Channel>, node_id: &str, parent: &str) -> String {
+    let all = ListSessionsRequest { include_ended: true, ..Default::default() };
+    for s in c.list_sessions(req(all)).await.unwrap().into_inner().sessions {
+        let about = SessionAboutRequest { node_id: node_id.into(), session_id: s.id.clone() };
+        let lineage = c.session_about(req(about)).await.unwrap().into_inner().lineage;
+        if lineage.is_some_and(|l| l.parent_id == parent) {
+            return s.id;
+        }
+    }
+    String::new()
 }
 
 /// Logs where it is started and with what, then every input line; answers a prompt.
