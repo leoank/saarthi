@@ -57,7 +57,7 @@ reports-node 51ab… app=reports
 
 The hub knows the node by that name, `reports-node`, whatever it calls itself, and records
 it as the app's: `Node.app` is `client:reports`, which the app can compare with the
-`you` of `ListNodes` to find its own node. Without `app=` it is a machine like any other.
+`you` of `hub.hello()` to find its own node. Without `app=` it is a machine like any other.
 The app on your phone keeps app nodes apart from your machines: they are counted on their
 own in the Agents header, listed under *app nodes* in the filter, and not offered for a new
 session; `saarthi ctl nodes` marks them `app: reports`. Only the hub says whose a node is,

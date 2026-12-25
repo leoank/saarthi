@@ -2,13 +2,12 @@
 
 mod common;
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::time::Duration;
 
 use common::{
-    CLIENT_TOKENS, FAKE, HubProc, NodeProc, TOKENS, config, fake_claude_api, post_hook, req, start_node,
-    start_spawning_node,
+    CLIENT_TOKENS, HubProc, NodeProc, TOKENS, config, fake_claude_api, post_hook, req, start_node, start_spawning_node,
+    write_fake,
 };
 use saarthi_hub::accounts::Accounts;
 use saarthi_hub::config::Config;
@@ -290,8 +289,7 @@ impl Machine {
         std::fs::create_dir_all(work.join("other")).unwrap();
         let fake = at.join("claude");
         let q = |p: &Path| p.to_string_lossy().into_owned();
-        std::fs::write(&fake, FAKE.replace("LOG", &q(&at.join("log"))).replace("CLAUDE", &q(&claude))).unwrap();
-        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        write_fake(&fake, &at.join("log"), &claude);
         let cfg = Config {
             client_tokens: Tokens::parse("test-client t-client\nphone t-phone\n").unwrap(),
             accounts: Accounts::parse("work t-work\n").unwrap(),

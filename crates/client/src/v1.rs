@@ -1,7 +1,5 @@
-//! A client of the saarthi hub's control service (phase PHS-20261126-f3e51h item 14): the one
-//! `saarthi ctl` and the phone's core use, for apps. Every call carries the client's token;
-//! the generated client and the messages are re-exported, so an app depends on this crate
-//! alone.
+//! The client of `saarthi.control.v1`, which `saarthi ctl`, the TUI and the phone's core use until they
+//! have moved to what the crate has beside it. Then this file goes.
 //!
 //! ```no_run
 //! use saarthi_client::{Client, control::*};
@@ -27,12 +25,11 @@ use tonic::metadata::{Ascii, MetadataValue};
 use tonic::service::interceptor::InterceptedService;
 use tonic::transport::{Channel, Endpoint};
 
-pub use saarthi_proto as proto;
+use crate::proto;
 /// The control service's messages.
 pub use saarthi_proto::control::v1 as control;
 /// Sessions, events and requests, as the hub reports them.
 pub use saarthi_proto::event::v1 as event;
-pub use tonic;
 
 /// The generated client, with the token on every call: every RPC of the control service.
 pub type Control = ControlServiceClient<InterceptedService<Channel, Bearer>>;

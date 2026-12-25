@@ -1,6 +1,8 @@
 //! A real hub and a real node on loopback, shared by the hub's end-to-end tests.
 #![allow(dead_code)]
 
+pub mod apart;
+
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -344,8 +346,10 @@ pub async fn through_socket(socket: &std::path::Path, path: &str) -> (String, se
 }
 
 /// A claude that keeps a transcript and answers each prompt with what it was asked, slowly when it is asked for
-/// something slow; what it was started with and what it read is in LOG.
-pub const FAKE: &str = r#"#!/bin/sh
+/// something slow, after its person allowed it when that begins with `ask`, never when it begins with `long`, until it is
+/// interrupted, and with its API's error when it begins with `fail`; what it was started with and what it read is in LOG.
+const FAKE: &str = r#"#!/bin/sh
+now() { DATE -u +%Y-%m-%dT%H:%M:%S.%3NZ; }
 for a in "$@"; do
   case "$last" in
     --session-id | --resume) sid=$a ;;
@@ -365,11 +369,171 @@ while IFS= read -r line; do
       text=$(printf %s "$line" | sed 's/.*"content":"\([^"]*\)".*/\1/')
       n=$(wc -l < "$file" | tr -d ' ')
       before=$([ "$n" -gt 0 ] && tail -1 "$file" | sed 's/.*"uuid":"\([^"]*\)".*/"\1"/' || echo null)
-      echo '{"type":"user","uuid":"'"$sid-$n"'","parentUuid":'"$before"',"sessionId":"'"$sid"'","message":{"role":"user","content":"'"$text"'"}}' >> "$file"
-      case "$text" in *slow*) sleep 2 ;; esac
-      echo '{"type":"assistant","uuid":"'"$sid-$n"'a","parentUuid":"'"$sid-$n"'","sessionId":"'"$sid"'","message":{"id":"m'"$sid-$n"'","model":"claude-opus-5-6","role":"assistant","content":[{"type":"text","text":"did: '"$text"'"}],"usage":{"input_tokens":10,"output_tokens":20}}}' >> "$file"
+      echo '{"type":"user","uuid":"'"$sid-$n"'","parentUuid":'"$before"',"sessionId":"'"$sid"'","timestamp":"'"$(now)"'","message":{"role":"user","content":"'"$text"'"}}' >> "$file"
+      case "$text" in
+        *slow*) sleep 2 ;;
+        long*) long=1; continue ;;
+        fail*)
+          echo '{"type":"assistant","uuid":"'"$sid-$n"'e","parentUuid":"'"$sid-$n"'","sessionId":"'"$sid"'","timestamp":"'"$(now)"'","isApiErrorMessage":true,"error":"rate_limit","message":{"model":"<synthetic>","role":"assistant","content":[{"type":"text","text":"You have hit your limit"}]}}' >> "$file"
+          echo '{"type":"result","subtype":"success","is_error":true,"result":"You have hit your limit"}'
+          continue ;;
+        ask*)
+          hook=$(grep -o 'http://[^"]*/hook' CLAUDE/settings.json | head -1)
+          curl -s -X POST -H 'Content-Type: application/json' --data-binary '{"hook_event_name":"PermissionRequest","session_id":"'"$sid"'","cwd":"'"$(pwd -P)"'","tool_name":"Bash","tool_input":{"command":"make"}}' "$hook" >> LOG ;;
+      esac
+      echo '{"type":"assistant","uuid":"'"$sid-$n"'a","parentUuid":"'"$sid-$n"'","sessionId":"'"$sid"'","timestamp":"'"$(now)"'","message":{"id":"m'"$sid-$n"'","model":"claude-opus-5-6","role":"assistant","content":[{"type":"text","text":"did: '"$text"'"}],"usage":{"input_tokens":10,"output_tokens":20}}}' >> "$file"
       echo '{"type":"result","subtype":"success"}'
+      ;;
+    *'"interrupt"'*)
+      [ -n "$long" ] || continue
+      long=
+      echo '{"type":"user","uuid":"'"$sid-$n"'i","parentUuid":"'"$sid-$n"'","sessionId":"'"$sid"'","timestamp":"'"$(now)"'","message":{"role":"user","content":[{"type":"text","text":"[Request interrupted by user]"}]}}' >> "$file"
+      echo '{"type":"result","subtype":"error_during_execution","is_error":true}'
       ;;
   esac
 done
 "#;
+
+/// Writes [`FAKE`] to `file`, with its log and the folder of its transcripts.
+pub fn write_fake(file: &std::path::Path, log: &std::path::Path, claude: &std::path::Path) {
+    use std::os::unix::fs::PermissionsExt;
+    // This one's `date` says milliseconds; a session's PATH may have a Mac's own first.
+    let path = std::env::var_os("PATH").unwrap();
+    let date = std::env::split_paths(&path).map(|dir| dir.join("date")).find(|d| d.exists()).unwrap();
+    let text = |p: &std::path::Path| p.to_string_lossy().into_owned();
+    let fake = FAKE.replace("LOG", &text(log)).replace("CLAUDE", &text(claude)).replace("DATE", &text(&date));
+    std::fs::write(file, fake).unwrap();
+    std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+/// A folder with what a hub and a node of an app's tests need: their tokens, an account, and [`FAKE`] as `claude`, which may
+/// run under `work`.
+pub fn folder() -> (tempfile::TempDir, std::path::PathBuf) {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().canonicalize().unwrap();
+    std::fs::create_dir_all(dir.join("work/app")).unwrap();
+    std::fs::write(dir.join("nodes"), "test-node t-node\n").unwrap();
+    std::fs::write(dir.join("clients"), "test-client t-client\nphone t-phone\n").unwrap();
+    std::fs::write(dir.join("accounts"), "work t-work\n").unwrap();
+    write_fake(&dir.join("claude"), &dir.join("log"), &dir.join("state/claude"));
+    (tmp, dir)
+}
+
+/// An address for a hub that is stopped and started again. Its port is none that the system gives to whoever connects,
+/// which would take it while the hub is away.
+pub fn free() -> String {
+    static LAST: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    loop {
+        let n = std::process::id() * 64 + LAST.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let addr = format!("127.0.0.1:{}", 12_000 + n % 20_000);
+        if std::net::TcpListener::bind(&addr).is_ok() {
+            return addr;
+        }
+    }
+}
+
+/// The node of a [`folder`], for the hub at `addr`.
+pub async fn node_of(dir: &std::path::Path, addr: &str) -> saarthi_node::node::Node {
+    use saarthi_node::node::{Hub, Node, Options};
+    let opts = Options {
+        hub: Some(Hub::direct(format!("http://{addr}"), "t-node".to_string())),
+        claude: dir.join("claude").to_string_lossy().into_owned(),
+        shell: "/bin/sh".into(),
+        spawn_roots: vec![dir.join("work")],
+        user_claude: dir.join("nobody's"),
+        transcript_poll: Duration::from_millis(20),
+        ..Options::new("test-node", dir.join("state"))
+    };
+    Node::start(opts).await.unwrap()
+}
+
+/// A hub, and a node that starts [`FAKE`], as an app meets them.
+pub struct Fleet {
+    pub dir: std::path::PathBuf,
+    pub addr: String,
+    pub hub: Option<HubProc>,
+    pub node: Option<saarthi_node::node::Node>,
+    _tmp: tempfile::TempDir,
+}
+
+impl Fleet {
+    pub async fn start() -> Self {
+        let (_tmp, dir) = folder();
+        let addr = free();
+        let mut fleet = Self { hub: None, node: Some(node_of(&dir, &addr).await), dir, addr, _tmp };
+        fleet.hub_starts();
+        linked(&fleet.client()).await;
+        fleet
+    }
+
+    pub fn hub_starts(&mut self) {
+        let read = |name: &str| std::fs::read_to_string(self.dir.join(name)).unwrap();
+        let tokens = |name: &str| Tokens::parse(&read(name)).unwrap();
+        let cfg = Config {
+            accounts: Accounts::parse(&read("accounts")).unwrap(),
+            quiet: Some(Default::default()),
+            ..Config::new(self.dir.join("hub.db"), tokens("nodes"), tokens("clients"))
+        };
+        self.hub = Some(HubProc::start_as(cfg, &self.addr, None).0);
+    }
+
+    pub fn hub_stops(&mut self) {
+        self.hub.take().unwrap().stop();
+    }
+
+    /// The app, by a connection of its own.
+    pub fn client(&self) -> saarthi_client::Hub {
+        app(&self.addr)
+    }
+
+    pub fn on(&self) -> saarthi_client::On {
+        saarthi_client::On::node("test-node").dir(self.dir.join("work/app").to_string_lossy())
+    }
+
+    /// A session under the account that there is.
+    pub fn starts(&self, prompt: &str) -> saarthi_client::Start {
+        self.client().start(self.on()).account("work").prompt(prompt)
+    }
+
+    /// What claude was started with, and read.
+    pub fn log(&self) -> String {
+        std::fs::read_to_string(self.dir.join("log")).unwrap_or_default()
+    }
+
+    pub async fn stop(mut self) {
+        self.node.take().unwrap().stop().await;
+        self.hub_stops();
+    }
+}
+
+/// The client of [`CLIENT_TOKENS`], as an app.
+pub fn app(addr: &str) -> saarthi_client::Hub {
+    saarthi_client::Hub::at(&format!("http://{addr}"), "t-client").unwrap()
+}
+
+/// A session once the hub has it and `f` holds of it.
+pub async fn until(
+    s: &saarthi_client::Session,
+    f: impl Fn(&saarthi_client::v2::Session) -> bool,
+) -> saarthi_client::v2::Session {
+    let mut last = None;
+    for _ in 0..1000 {
+        last = s.get().await.ok();
+        if let Some(s) = last.take_if(|s| f(s)) {
+            return s;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("it never came to it: {last:?}");
+}
+
+/// Waits until the hub has a node, on a machine that may be busy with others.
+pub async fn linked(hub: &saarthi_client::Hub) -> saarthi_client::v2::Node {
+    for _ in 0..3000 {
+        if let Some(n) = hub.nodes().await.unwrap_or_default().into_iter().find(|n| n.connected) {
+            return n;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("the node never came");
+}
