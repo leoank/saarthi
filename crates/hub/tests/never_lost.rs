@@ -122,6 +122,8 @@ async fn app(n: usize, hub: Hub, on: On, story: Story, mut dice: Dice) {
             match within(&what, asked).await {
                 Ok(answers) => assert_eq!(answers[&words], [format!("yes-{words}")]),
                 Err(Failure::Closed { .. } | Failure::WrongState { .. } | Failure::Away { .. }) => {}
+                // The hub did not come back for as long as the app has patience: it may ask again by the same id.
+                Err(Failure::Unreached { .. } | Failure::Unsure { request_id: Some(_), .. }) => {}
                 Err(e) => panic!("{what}: {e:?}"),
             }
         }
