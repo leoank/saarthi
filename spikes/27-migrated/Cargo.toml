@@ -1,0 +1,21 @@
+[package]
+name = "migrated"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# EXP-20261224-k2gsd2 again with the hub's own `migrate-v1`: what the old hub and the core say of the old
+# database against what the new hub's store says of the new one; and what a commit costs on a disk.
+[dependencies]
+anyhow = "1.0.104"
+saarthi-core = { path = "../../crates/core" }
+saarthi-hub = { path = "../../crates/hub" }
+saarthi-proto = { path = "../../crates/proto" }
+serde_json = "1.0.154"
+sqlx = { version = "0.9.0", default-features = false, features = ["sqlite", "runtime-tokio", "migrate", "macros"] }
+tokio = { version = "1.53.3", features = ["macros", "rt-multi-thread", "sync", "time"] }
+
+[profile.release]
+debug = false
+
+[workspace]
