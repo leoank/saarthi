@@ -209,3 +209,55 @@ async fn an_event_that_cannot_be_stored_is_set_aside_and_stops_nothing() {
     assert_eq!(events.iter().filter(|e| told(e)).count(), 1, "{events:?}");
     hub.stop();
 }
+
+/// A node that goes in the middle of a backlog sends the rest again, and what was stored of it by then is
+/// known: whoever follows the session has all of it, in order, on the stream they have.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stream_has_every_event_though_the_link_breaks_as_they_are_stored() {
+    use saarthi_proto::control::v1::{StreamSessionRequest, control_service_client::ControlServiceClient};
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("hub.db");
+    let (hub, addr) = HubProc::start(&db_path, "127.0.0.1:0");
+    let db = Db::open(&db_path).await.unwrap();
+    let node = start_node(&addr, "t-node", dir.path(), HOLD).await;
+    let start = serde_json::json!({"hook_event_name": "SessionStart", "session_id": "s1", "cwd": "/w"});
+    node.sessions.apply_hook(&start).await;
+    say_line(&node.outbox, "s1", r#"{"type":"user","uuid":"first"}"#.into()).await;
+    wait_for(&db, 1).await;
+    let node_id = db.node_id("test-node").await.unwrap().unwrap();
+    let mut c = ControlServiceClient::connect(format!("http://{addr}")).await.unwrap();
+    let r = StreamSessionRequest { node_id, session_id: "s1".into(), ..Default::default() };
+    let mut stream = c.stream_session(common::req(r)).await.unwrap().into_inner();
+
+    let mut link = node;
+    for round in 0..4 {
+        let sending = tokio::spawn({
+            let outbox = link.outbox.clone();
+            async move {
+                for i in 0..200 {
+                    say_line(&outbox, "s1", format!(r#"{{"type":"user","uuid":"r{round}-{i}"}}"#)).await;
+                }
+            }
+        });
+        let had = seqs(&db).await.len();
+        while seqs(&db).await.len() < had + 20 {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        link.task.abort();
+        sending.abort();
+        link = start_node(&addr, "t-node", dir.path(), HOLD).await;
+        link.sessions.apply_hook(&start).await;
+        say_line(&link.outbox, "s1", format!(r#"{{"type":"user","uuid":"end{round}"}}"#)).await;
+        while !db.has_line("s1", &format!("end{round}")).await.unwrap() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }
+    let stored = seqs(&db).await;
+    let mut told = vec![];
+    while told.last() != stored.last() {
+        let e = tokio::time::timeout(Duration::from_secs(10), stream.message()).await.expect("all of it");
+        told.push(e.unwrap().unwrap().seq);
+    }
+    assert_eq!(told[1..], stored, "0 is where it begins");
+    hub.stop();
+}

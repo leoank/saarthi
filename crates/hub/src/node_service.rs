@@ -291,7 +291,8 @@ async fn serve_node(
     if register.name != name {
         tracing::info!(node = %name, claimed = %register.name, "node registered under another name than its token's");
     }
-    let ((stop, stopped), (_over, over)) = (oneshot::channel(), oneshot::channel());
+    let ((stop, stopped), (going, over)) = (oneshot::channel(), oneshot::channel());
+    let going = Arc::new(going);
     hub.live.serve(name, Serving { stop, over }).await;
     let (node_id, last_seq) = db.register_node(name, &register.version, now_ms()).await?;
     // Whose it is comes from the hub's token file, never from the node (phase item 16).
@@ -380,7 +381,7 @@ async fn serve_node(
     }
 
     let outcome = tokio::select! {
-        outcome = serve_link(hub, &node_id, name, &mut inbound, tx, &mut renamed) => outcome,
+        outcome = serve_link(hub, &node_id, name, &going, &mut inbound, tx, &mut renamed) => outcome,
         // The node is back on another stream.
         _ = stopped => return Ok(()),
     };
@@ -396,6 +397,7 @@ async fn serve_link(
     hub: &Hub,
     node_id: &str,
     name: &str,
+    going: &Arc<oneshot::Sender<()>>,
     inbound: &mut Streaming<NodeMessage>,
     tx: &ToNode,
     renamed: &mut Renamed,
@@ -411,7 +413,7 @@ async fn serve_link(
             Some(Body::Event(e)) => {
                 let mut events = vec![e];
                 next = more_events(inbound, &mut events);
-                store(hub, node_id, name, events, renamed, tx).await?;
+                store(hub, node_id, name, going, events, renamed, tx).await?;
             }
             Some(Body::CommandResult(r)) => hub.live.finish(r).await,
             Some(Body::Register(_)) => bail!("registered twice on one stream"),
@@ -494,11 +496,14 @@ fn more_events(inbound: &mut Streaming<NodeMessage>, events: &mut Vec<node::Arri
     None
 }
 
-/// Stores events, says so to the node, and tells whoever listens.
+/// Stores events, tells whoever listens and says so to the node, in that order: what is stored is told of
+/// though the link goes meanwhile, as the node that sends it again is told that the hub has it. `over`
+/// keeps the node's next link waiting until then.
 async fn store(
     hub: &Hub,
     node_id: &str,
     name: &str,
+    over: &Arc<oneshot::Sender<()>>,
     events: Vec<node::Arrival>,
     renamed: &Renamed,
     tx: &ToNode,
@@ -509,11 +514,20 @@ async fn store(
         renamed.apply(&mut event.session);
         Arrival { link_seq: a.seq, event, record: a.record }
     };
-    let (stored, seq) = hub.db.take_in(node_id, events.into_iter().map(arrival).collect()).await?;
+    let events = events.into_iter().map(arrival).collect();
+    let (of, node_id, name, over) = (hub.clone(), node_id.to_string(), name.to_string(), over.clone());
+    let seq = tokio::spawn(async move {
+        let _over = over;
+        let (stored, seq) = of.db.take_in(&node_id, events).await?;
+        for s in stored {
+            if let Err(e) = tell(&of, &name, s).await {
+                tracing::warn!(error = %format!("{e:#}"), "an event is stored, and not everybody was told of it");
+            }
+        }
+        anyhow::Ok(seq)
+    })
+    .await??;
     send(tx, hub_message::Body::Ack(Ack { seq })).await?;
-    for s in stored {
-        tell(hub, name, s).await?;
-    }
     if seq < last {
         bail!("the hub could not store all of it");
     }
@@ -535,6 +549,9 @@ fn passed_over<T>(done: Result<T>, what: &str, of: &str) -> Result<Option<T>> {
 /// Tells of an event just stored: a turn's end to the phone, what a list shows to the watchers, an
 /// account's windows to its record, and the event to the session's streams.
 pub(crate) async fn tell(hub: &Hub, name: &str, s: Stored) -> Result<()> {
+    // The streams first: nothing here is to keep an event from them.
+    let s = Arc::new(s);
+    hub.live.publish_event(s.clone());
     let (node_id, id) = (s.node_id.as_str(), s.event.session.as_str());
     if let Some(began) = s.turn_began_ms {
         hub.notifier.turn(name, &s, began).await;
@@ -547,7 +564,6 @@ pub(crate) async fn tell(hub: &Hub, name: &str, s: Stored) -> Result<()> {
     {
         publish_session(hub, node_id, session).await?;
     }
-    hub.live.publish_event(Arc::new(s));
     Ok(())
 }
 
