@@ -557,6 +557,7 @@ changed. `check` takes about 35 seconds.
 | `align` | Anything off its guide, baseline or scale by half a pixel; a border with a cut leaf; text that touches text; a rule that does not go on from its word. It asks Chrome where each thing was drawn, on 40 screens and parts. | Whether the guides are well chosen. A thing drawn without a `data-k`. A diff's coloured lines. The terminal's cells |
 | `contrast` | A word or icon under 4.5 against the pixels that are really under it. It draws the screen without its words to find them. The terminal is counted from its cells | Whether a word is understood; what a phone's panel makes of a dark colour; small Hindi strokes that are thinner than a letter's |
 | `calm` | A ground or a page with too much colour. Give it any picture, a screenshot from the phone too: `nix run .#design -- calm shot.png` | Whether the page is pleasant. It tells why one is not |
+| `page` | On real web pages, files or URLs: a word under 4.5, a loud ground or page, a page that scrolls sideways; in the four themes, at 1440, 1024 and 412. Between the hub's width and the phone's the limits of *calm* lie between theirs, and tint is counted under the words: ink itself is just over that chroma. `nix run .#design -- page result/index.html` | A Hindi word or a sign that CSS puts there. What is closed when the page opens. Whether anything is on a guide |
 | `views` | Nothing by itself: it draws the four states in grey, without green and without red, for you to look at | A real person's eyes |
 | `tui` | Nothing by itself: writes the terminal's screens to `cat`, and draws them with kitty's parser and rasteriser, without a window, if kitty is on `PATH` | tmux, other terminals, a window's real colours. It uses functions of kitty's own tests, seen in 0.51 |
 | `paths` | Nothing: writes every drawn shape as SVG path data to `design/out/shapes.json`, for a `PathParser`, a web page or an icon | |
@@ -569,7 +570,8 @@ files to `tokens.json`.
 The files, for who has to change a drawing: `grid.py` is the surface, its guides and the icons;
 `art.py` and `shapes.py` the leaf, the wheel, the borders and the Hindi as outlines; `seals.py` the
 seals; `parts.py` what screens share; `phone.py`, `hub.py`, `terminal.py` the screens; `content.py`
-what they say, with invented names only; `theme.py` reads the tokens.
+what they say, with invented names only; `theme.py` reads the tokens. `browser.py` opens a page that
+is not a drawing.
 
 What no tool can do is **look**. Every fault the owner found had passed whatever checks there were
 at the time. Enlarge a drawing three times and go over it before anybody else sees it.

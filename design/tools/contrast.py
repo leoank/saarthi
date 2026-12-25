@@ -49,7 +49,11 @@ def of_screen(source):
     """[(contrast, word)], the lowest first."""
     width, height = size(source)
     words = ask(page(source), WORDS, width, height)
-    under = shot(page(source, CLEAR), OUT / "under.png", width, height)
+    return over(words, shot(page(source, CLEAR), OUT / "under.png", width, height))
+
+
+def over(words, under):
+    """The contrast of each [word, colour, x, y, width, height] with the picture `under` it, two pixels to one."""
     a = light(np.asarray(Image.open(under).convert("RGB"), float) / 255)
     a = a.reshape(a.shape[0] // 2, 2, a.shape[1] // 2, 2).mean((1, 3))
     found = []
