@@ -2,72 +2,71 @@
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
-use ratatui::style::{Color, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Wrap};
 use saarthi_core::format::{amount, span};
 
-use super::ACCENT;
 use crate::tui::state::State;
+use crate::tui::theme::{self as t, Ink};
 
 /// Usage and time by project, account, model, machine, directory or launcher (ADR-0088): a
 /// table of the groups, and under it the one under the cursor in full.
 pub(super) fn stats(f: &mut Frame, area: Rect, s: &State) {
     let st = &s.stats;
     let (by, (range, _)) = (crate::tui::state::STATS_BY[st.by], crate::tui::state::STATS_RANGE[st.range]);
-    let mut lines = vec![Line::from(vec![
-        Span::raw(" by ").dim(),
-        Span::raw(by).fg(ACCENT).bold(),
-        Span::raw(" over the last ").dim(),
-        Span::raw(range).fg(ACCENT).bold(),
-        Span::raw(if st.loading { "  loading…" } else { "" }).dim(),
-    ])];
+    let width = area.width as usize;
+    let note = Span::styled(if st.loading { "loading… " } else { "" }, t::soft());
+    let title = format!("by {}, the last {range}", by.trim_start_matches("label:"));
+    let mut lines = vec![t::heading(t::USAGE, Some(&title), note, t::soft(), t::rule(), width), Line::from("")];
     if let Some(e) = &st.error {
-        lines.push(Line::from(format!(" {e}")).fg(Color::Red));
+        lines.push(Line::from(format!("   {e}")).ink(t::bad()));
     }
     let Some(d) = &st.data else {
         f.render_widget(Paragraph::new(lines), area);
         return;
     };
-    lines.push(Line::from(""));
-    lines.push(
-        Line::from(format!(
-            "   {:<26} {:>5} {:>6} {:>9} {:>11} {:>7} {:>7}",
-            "", "sess", "turns", "active", "turn p50/90", "output", "in"
-        ))
-        .dim(),
-    );
     let row = st.row.min(d.groups.len().saturating_sub(1));
+    // Each group's part of the output as a bar, where the window has the room for it.
+    let bars = (width.saturating_sub(84)).min(40);
     let line = |g: &saarthi_core::StatsGroupInfo, name: &str| {
         let mut name = name.to_string();
         if name.chars().count() > 26 {
             name =
                 format!("…{}", name.chars().rev().take(25).collect::<Vec<_>>().into_iter().rev().collect::<String>());
         }
-        format!(
-            "{:<26} {:>5} {:>6} {:>9} {:>11} {:>7} {:>7}",
-            name,
+        let rest = format!(
+            " {:>5} {:>6} {:>9} {:>11} {:>7} {:>7}",
             g.sessions,
             g.turns,
             span(g.active_ms),
             format!("{}/{}", span(g.turn_ms_p50), span(g.turn_ms_p90)),
             amount(g.output),
             amount(g.input + g.cache_write),
-        )
+        );
+        (format!(" {name:<26}"), rest)
     };
+    lines.push(
+        Line::from(format!(
+            "  {:<26} {:>5} {:>6} {:>9} {:>11} {:>7} {:>7}",
+            "", "sess", "turns", "active", "turn p50/90", "output", "in"
+        ))
+        .ink(t::dim()),
+    );
+    let most = d.groups.iter().map(|g| g.output).max().unwrap_or(0).max(1);
     for (i, g) in d.groups.iter().enumerate() {
-        let name = if g.key.is_empty() { "(none)" } else { g.key.as_str() };
-        let text = line(g, name);
-        lines.push(if i == row {
-            Line::from(vec![Span::raw(" ▌ ").fg(ACCENT), Span::raw(text).bold()])
-        } else {
-            Line::from(format!("   {text}"))
-        });
+        let (name, rest) = line(g, if g.key.is_empty() { "(none)" } else { g.key.as_str() });
+        let mut spans = vec![Span::styled(name, t::strong()), Span::styled(rest, t::text())];
+        if bars >= 10 {
+            let full = ((g.output * bars as u64).div_ceil(most)) as usize;
+            spans.push(Span::styled(format!("   {}", "━".repeat(full)), t::works()));
+        }
+        lines.push(t::pick(i == row, Line::from(spans), width));
     }
     if d.groups.is_empty() {
-        lines.push(Line::from("   Nothing used in this period.").dim());
+        lines.push(Line::from("   Nothing used in this period.").ink(t::dim()));
     }
-    lines.push(Line::from(format!("   {}", line(&d.total, "total"))).dim());
+    let (name, rest) = line(&d.total, "total");
+    lines.push(Line::from(format!(" {name}{rest}")).ink(t::soft()));
     if let Some(g) = d.groups.get(row) {
         let pct = |part: u64| (part * 100).checked_div(g.output).unwrap_or(0);
         let split = |v: &[saarthi_core::StatsSplitInfo]| {
@@ -84,7 +83,12 @@ pub(super) fn stats(f: &mut Frame, area: Rect, s: &State) {
                 .join(" · ")
         };
         lines.push(Line::from(""));
-        lines.push(Line::from(format!(" {}", if g.key.is_empty() { "(none)" } else { &g.key })).bold());
+        let name = if g.key.is_empty() { "(none)" } else { g.key.as_str() };
+        lines.push(Line::from(vec![
+            Span::styled("── ", t::rule()),
+            Span::styled(format!("{name} "), t::strong()),
+            Span::styled("─".repeat(width.saturating_sub(name.chars().count() + 4)), t::rule()),
+        ]));
         for (label, text) in [
             ("accounts", split(&g.by_account)),
             ("models", split(&g.by_model)),
@@ -123,7 +127,11 @@ pub(super) fn stats(f: &mut Frame, area: Rect, s: &State) {
                 ),
             ),
         ] {
-            lines.push(Line::from(vec![Span::raw(format!("   {label:>10}  ")).dim(), Span::raw(text)]));
+            lines.extend(crate::tui::session::wrap(
+                &[(format!("   {label:<10}  "), t::dim()), (text, t::text())],
+                width,
+                15,
+            ));
         }
     }
     f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), area);

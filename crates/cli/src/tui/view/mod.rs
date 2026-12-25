@@ -16,23 +16,17 @@ mod tests;
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Clear, Paragraph, Wrap};
 
-use super::state::{Mode, State, Tab};
+use super::state::{Mode, Row, State, Tab};
+use super::theme::{self as t, Ink};
 use agents::agents;
 use history::history;
 use machines::{accounts, machines};
 use overlay::overlay;
 use saarthi_core::format::until;
 use stats::stats;
-
-/// The app's (ADR-0097).
-pub const ACCENT: Color = super::tokens::ACCENT.rgb;
-
-/// The selected card's background.
-const SELECTED: Color = Color::Indexed(236);
 
 /// Draws the dashboard, or the session `open` full screen; `previewed` is the conversation of
 /// the session the Agents tab previews, when it is being followed (item 12).
@@ -43,9 +37,39 @@ pub fn draw(
     previewed: Option<&saarthi_core::opened::OpenedSession>,
     now_ms: i64,
 ) {
+    let area = f.area();
+    let foot = Rect { y: area.bottom().saturating_sub(1), height: 1.min(area.height), ..area };
+    t::ground(f.buffer_mut(), Rect { height: 1.min(area.height), ..area }, foot);
+    page(f, s, open, previewed, now_ms);
+    if over(s, area.width) {
+        t::veil(f.buffer_mut());
+        if let Some(line) = status_line(s, now_ms) {
+            f.render_widget(Paragraph::new(line).style(t::page().patch(t::strip())), foot);
+        }
+    }
+    overlay(f, s, now_ms);
+    t::hang(f.buffer_mut());
+}
+
+/// Whether something lies over the page.
+fn over(s: &State, width: u16) -> bool {
+    match s.mode() {
+        Mode::Normal => false,
+        // In an open session the question is asked in its pane, and its agents stand beside the talk.
+        Mode::Answer { .. } => s.screen.is_none(),
+        Mode::Agents { .. } => width < super::session::TEAM_FROM || s.under.is_some(),
+        _ => true,
+    }
+}
+
+fn page(
+    f: &mut Frame,
+    s: &State,
+    open: Option<&saarthi_core::opened::OpenedSession>,
+    previewed: Option<&saarthi_core::opened::OpenedSession>,
+    now_ms: i64,
+) {
     if let (Some(sc), Some(o)) = (&s.screen, open) {
-        let [top, main] = Layout::vertical([Constraint::Length(1), Constraint::Min(6)]).areas(f.area());
-        header(f, top, s, false);
         let session = s.sessions.get(&(sc.node.clone(), sc.session.clone()));
         let waiting: Vec<_> = s
             .waiting()
@@ -54,20 +78,30 @@ pub fn draw(
             .map(|(_, p)| p)
             .collect();
         let unfiled = s.unfiled(&sc.node, &sc.session);
-        super::session::draw(f, main, sc, s.mode(), o, session, &waiting, unfiled, now_ms);
-        overlay(f, s, now_ms);
+        let machine = s.nodes.get(&sc.node).map(|n| n.name.clone()).unwrap_or_default();
+        super::session::draw(f, f.area(), sc, s.mode(), o, session, &machine, &waiting, unfiled, now_ms);
+        // What just happened stands on the keys' line for a moment.
+        if let Some(line) = status_line(s, now_ms) {
+            let area = f.area();
+            let at = Rect { y: area.bottom().saturating_sub(1), height: 1, ..area };
+            f.render_widget(Clear, at);
+            f.render_widget(Paragraph::new(line).style(t::page().patch(t::strip())), at);
+        }
         return;
     }
-    let [top, rule, main, status, keys] = Layout::vertical([
+    let [top, rule, main, status, foot] = Layout::vertical([
         Constraint::Length(1),
-        Constraint::Length(1),
+        // A strip parts the head from the page by itself; the line of rest under it goes first.
+        Constraint::Length(if t::painted() && f.area().height < 30 { 0 } else { 1 }),
         Constraint::Min(5),
         Constraint::Length(1),
         Constraint::Length(1),
     ])
     .areas(f.area());
-    header(f, top, s, true);
-    f.render_widget(Paragraph::new("─".repeat(rule.width as usize)).dim(), rule);
+    header(f, top, s, now_ms);
+    if !t::painted() {
+        f.render_widget(Paragraph::new("─".repeat(rule.width as usize)).style(t::rule()), rule);
+    }
     match s.tab {
         Tab::Agents => agents(f, main, s, previewed, now_ms),
         Tab::History => history(f, main, s, now_ms),
@@ -77,46 +111,50 @@ pub fn draw(
     }
     // The accounts keep their line; what just happened, or what is loading, takes the keys'
     // line for a moment instead.
-    f.render_widget(Paragraph::new(accounts_line(s, now_ms)), status);
-    match status_line(s, now_ms) {
-        Some(line) => f.render_widget(Paragraph::new(line), keys),
-        None => f.render_widget(Paragraph::new(keys_line(s)).dim(), keys),
-    }
-    overlay(f, s, now_ms);
+    f.render_widget(Paragraph::new(accounts_line(s, now_ms, status.width as usize)), status);
+    let keys = status_line(s, now_ms).unwrap_or_else(|| t::keys(&keys_of(s), foot.width as usize));
+    f.render_widget(Paragraph::new(keys), foot);
 }
 
-/// The brand, the tabs and, at the right, the hub and its link.
-fn header(f: &mut Frame, area: Rect, s: &State, tabs: bool) {
-    let mut spans = vec![Span::raw(" ◆ saarthi ").fg(ACCENT).bold()];
-    if tabs {
-        for (i, t) in Tab::ALL.iter().enumerate() {
-            spans.push(Span::raw(" "));
-            let label = format!(" {} {} ", i + 1, t.label());
-            spans.push(if *t == s.tab {
-                Span::raw(label).fg(Color::Black).bg(ACCENT).bold()
-            } else {
-                Span::raw(label).dim()
-            });
+/// The mark, the tabs and, at the right, the hub. With little room the hub goes first, then the names of the tabs
+/// one is not on; that there is no link is always said.
+fn header(f: &mut Frame, area: Rect, s: &State, now_ms: i64) {
+    let width = area.width as usize;
+    let tabs = |names: bool| {
+        let mut spans = vec![Span::styled(" ⊕ saarthi ", t::strong())];
+        for (i, tab) in Tab::ALL.iter().enumerate() {
+            let on = *tab == s.tab;
+            spans.push(Span::styled(if on { "  ▸" } else { "   " }, t::place()));
+            spans.push(Span::styled(format!("{}", i + 1), t::dim()));
+            if on || names {
+                let style = if on { t::strong() } else { t::soft() };
+                spans.push(Span::styled(format!(" {}", tab.label().to_lowercase()), style));
+            }
         }
-    }
+        spans
+    };
     let hub = s.hub.trim_start_matches("http://").trim_start_matches("https://").to_string();
-    let link = if s.linked { Span::raw("● ").fg(Color::Green) } else { Span::raw("● ").fg(Color::Yellow) };
-    let right =
-        vec![link, Span::raw(hub).dim(), Span::raw(if s.linked { " " } else { " reconnecting… " }).fg(Color::Yellow)];
-    let used: usize =
-        spans.iter().map(|sp| sp.width()).sum::<usize>() + right.iter().map(|sp| sp.width()).sum::<usize>();
-    spans.push(Span::raw(" ".repeat((area.width as usize).saturating_sub(used))));
-    spans.extend(right);
-    f.render_widget(Paragraph::new(Line::from(spans)), area);
+    let link = |hub: &str| match s.linked {
+        true => vec![Span::styled(format!("{hub} "), t::dim())],
+        false => vec![
+            Span::styled(format!("{} ", t::wheel(now_ms)), t::works()),
+            Span::styled(format!("reconnecting {hub} "), t::soft()),
+        ],
+    };
+    let wide = |left: &[Span], right: &[Span]| left.iter().chain(right).map(|s| s.width()).sum::<usize>() + 2 <= width;
+    let none = if s.linked { Vec::new() } else { link("") };
+    let (left, right) = [(true, link(&hub)), (true, none.clone()), (false, none)]
+        .into_iter()
+        .map(|(names, right)| (tabs(names), right))
+        .find(|(l, r)| wide(l, r))
+        .unwrap_or_else(|| (tabs(false), Vec::new()));
+    f.render_widget(Paragraph::new(t::ends(left, right, width)), area);
 }
 
-/// What just happened, or else the accounts' usage at a glance.
-/// A spinner while the hub is asked for something, else the last outcome while it is fresh;
-/// None leaves the line to the keys.
+/// The wheel while the hub is asked for something, else the last outcome while it is fresh; None leaves the line to
+/// the keys.
 fn status_line(s: &State, now_ms: i64) -> Option<Line<'static>> {
     if s.loading() {
-        const FRAMES: [char; 10] = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
-        let frame = FRAMES[((now_ms / 120).rem_euclid(FRAMES.len() as i64)) as usize];
         let what = if s.reloading_since.is_some() {
             "reloading…"
         } else if s.stats.loading {
@@ -124,19 +162,22 @@ fn status_line(s: &State, now_ms: i64) -> Option<Line<'static>> {
         } else {
             "loading sessions…"
         };
-        return Some(Line::from(vec![Span::raw(format!(" {frame} ")).fg(ACCENT), Span::raw(what).fg(ACCENT)]));
+        return Some(Line::from(vec![
+            Span::styled(format!(" {} ", t::wheel(now_ms)), t::bright()),
+            Span::styled(what, t::soft()),
+        ]));
     }
     let (text, error) = s.fresh_status(now_ms)?;
-    let style = if error { Style::new().fg(Color::Red) } else { Style::new().fg(Color::Green) };
-    Some(Line::from(vec![Span::raw(" "), Span::styled(text.to_string(), style)]))
+    let (sign, style) = if error { ("×", t::bad()) } else { ("✓", t::bright()) };
+    Some(Line::from(vec![
+        Span::styled(format!(" {sign} "), style),
+        Span::styled(text.to_string(), if error { t::bad() } else { t::text() }),
+    ]))
 }
 
-fn block(title: &str, focused: bool) -> Block<'static> {
-    let style = if focused { Style::new().fg(ACCENT) } else { Style::new().dim() };
-    Block::bordered()
-        .border_type(BorderType::Rounded)
-        .border_style(style)
-        .title(Span::styled(format!(" {title} "), style.bold()))
+/// A sheet's edge, over the page that lies veiled behind it.
+fn block() -> Block<'static> {
+    Block::bordered().border_type(BorderType::Rounded).border_style(t::edge()).style(t::page())
 }
 
 /// A drawn line's text, without its styles.
@@ -144,100 +185,183 @@ pub fn line_text(l: &Line) -> String {
     l.spans.iter().map(|s| s.content.as_ref()).collect()
 }
 
-fn accounts_line(s: &State, now_ms: i64) -> Line<'static> {
+/// The accounts' use; with little room when each window resets goes first, then the days its token has.
+fn accounts_line(s: &State, now_ms: i64, width: usize) -> Line<'static> {
     if s.tokens.is_empty() {
-        return Line::from(Span::raw(" No Claude accounts on the hub").dim());
+        return Line::from(" No Claude accounts on the hub").ink(t::dim());
     }
-    let mut spans = vec![Span::raw(" ")];
-    for (i, t) in s.tokens.iter().enumerate() {
-        if i > 0 {
-            spans.push(Span::raw("   "));
-        }
-        spans.push(Span::raw(t.name.clone()).bold());
-        // Each window's use and, after ↻, how long until it resets.
-        let window = |p: Option<f64>, resets: Option<i64>| {
-            let pct = p.map(|p| format!("{p:.0}%")).unwrap_or_else(|| "–".into());
-            match resets.map(|r| r * 1000 - now_ms).filter(|ms| *ms > 0) {
-                Some(ms) => format!("{pct} ↻{}", until(ms)),
-                None => pct,
+    let line = |resets_too: bool, days_too: bool| {
+        let mut spans = vec![Span::raw(" ")];
+        for (i, a) in s.tokens.iter().enumerate() {
+            if i > 0 {
+                spans.push(Span::raw("   "));
             }
-        };
-        if t.usage_ms > 0 {
-            spans.push(
-                Span::raw(format!(
-                    " 5h {} · 7d {}",
-                    window(t.five_hour_pct, t.five_hour_resets_s),
-                    window(t.seven_day_pct, t.seven_day_resets_s)
-                ))
-                .dim(),
-            );
-        }
-        let days = (t.expires_ms - now_ms) / 86_400_000;
-        let left = Span::raw(format!(" · {days}d left"));
-        spans.push(if days < 30 { left.fg(Color::Red) } else { left.dim() });
-    }
-    Line::from(spans)
-}
-
-fn keys_line(s: &State) -> String {
-    let keys = match s.mode() {
-        Mode::Normal => match s.tab {
-            Tab::Agents if s.preview_focus => {
-                " ↑↓ PgUp PgDn scroll the preview · Home End · y copy the latest reply · V select · ⏎ open · ← h esc back · ? keys"
+            spans.push(Span::styled(a.name.clone(), t::soft()));
+            // Each window's use, louder as it runs out, and after ↻ how long until it resets.
+            for (label, pct, resets) in
+                [(" 5h ", a.five_hour_pct, a.five_hour_resets_s), (" · 7d ", a.seven_day_pct, a.seven_day_resets_s)]
+            {
+                if a.usage_ms == 0 {
+                    break;
+                }
+                spans.push(Span::styled(label, t::dim()));
+                let style = if pct.is_some_and(|p| p >= 90.0) { t::bad() } else { t::text() };
+                spans.push(Span::styled(pct.map(|p| format!("{p:.0}%")).unwrap_or_else(|| "–".into()), style));
+                if resets_too && let Some(ms) = resets.map(|r| r * 1000 - now_ms).filter(|ms| *ms > 0) {
+                    spans.push(Span::styled(format!(" ↻{}", until(ms)), t::dim()));
+                }
             }
-            Tab::Agents => {
-                " ↑↓ move · ⏎ open · → preview · p prompt · t account · a/d answer · i interrupt · x end · n new · f filter · ? keys"
+            let days = (a.expires_ms - now_ms) / 86_400_000;
+            if days_too || days < 30 {
+                spans.push(Span::styled(format!(" · {days}d left"), if days < 30 { t::bad() } else { t::dim() }));
             }
-            Tab::History => {
-                " ↑↓ move · ⏎ open · / search · m machine · R resume · D delete · r reload · 1-4 tabs · q quit"
-            }
-            Tab::Machines => {
-                " ↑↓ move · ⏎ its health · w keep awake on/off · a default account · r reload · 1-4 tabs · q quit"
-            }
-            Tab::Accounts => " ↑↓ move · e token expiry · m default model · r reload · 1-5 tabs · q quit",
-            Tab::Stats => " ↑↓ a group · g group by · t period · r reload · 1-5 tabs · q quit",
-        },
-        Mode::Input { .. } => " type, ctrl-j new line, ⏎ send, esc cancel",
-        Mode::Model { .. } => " ↑↓ model  ←→ effort  ⏎ switch  esc cancel",
-        Mode::Account { .. } => " ↑↓ pick  ⏎ move it there, from its next request  esc cancel",
-        Mode::Tasks { .. } if s.sheet_focus => {
-            " ↑↓ PgUp PgDn scroll the detail  y copy the command  V select  ← h esc back to the list"
         }
-        Mode::Tasks { .. } => {
-            " ↑↓ pick  ⏎ its output  → its detail  y copy the command  V select  s stop it  e whole command  esc back"
-        }
-        Mode::Agents { .. } => " ↑↓ pick  ⏎ its conversation  esc back",
-        Mode::Resume { .. } => " ←→ account  type a prompt (or none: idle)  ⏎ resume  esc cancel",
-        Mode::ConfirmDelete { .. } => " y delete it, anything else cancels",
-        Mode::DefaultAccount { .. } | Mode::AccountModel { .. } => " ↑↓ pick  ⏎ set  esc cancel",
-        Mode::Project { .. } => " type to find or name one  ↑↓ PgUp PgDn pick  ⏎ file it  esc leave it",
-        Mode::Filter { pick: Some(_), .. } => " type to narrow  ↑↓ PgUp PgDn pick  ⏎ set it  ctrl-l clear  esc back",
-        Mode::Filter { .. } => " ↑↓ field  ⏎ its values  ⌫ any  c clear all  esc done",
-        Mode::Output { .. } => {
-            " ↑↓ PgUp PgDn scroll  Home End  r again  s stop it  e whole command  y copy  V select  esc back"
-        }
-        Mode::Select { .. } => " ↑↓ PgUp PgDn Home End extend the selection  y or ⏎ copy it  esc cancel",
-        Mode::ConfirmKill { .. } => " y end it, anything else cancels",
-        Mode::Answer { .. } => {
-            " ↑↓ move · a number picks · space ticks (multi) · type on the last · ⏎ next / send · esc cancel"
-        }
-        Mode::New(_) => " tab/↑↓ field  ←→ change  type to edit  ⏎ start  esc cancel",
-        Mode::Help { .. } => " ↑↓ PgUp PgDn Home End scroll · esc, ? or q close",
+        Line::from(spans)
     };
-    keys.to_string()
+    let all = [(true, true), (false, true), (false, false)].map(|(r, d)| line(r, d));
+    let [.., least] = &all;
+    all.iter().find(|l| l.width() <= width).unwrap_or(least).clone()
 }
 
-fn popup(f: &mut Frame, title: &str, lines: Vec<Line>, width: u16, height: u16) {
+/// The keys that work here, the ones that matter most first.
+fn keys_of(s: &State) -> Vec<(&'static str, &'static str)> {
+    const TABS: (&str, &str) = ("1-5", "tabs");
+    const KEYS: (&str, &str) = ("?", "keys");
+    match s.mode() {
+        Mode::Normal => match s.tab {
+            Tab::Agents if s.preview_focus => vec![
+                ("↑↓", "scroll"),
+                ("←", "back"),
+                ("⏎", "open"),
+                ("y", "copy the reply"),
+                ("V", "select"),
+                ("Home End", "its ends"),
+                KEYS,
+            ],
+            Tab::Agents => {
+                let mut keys = vec![("⏎", "open")];
+                if matches!(s.rows().get(s.row), Some(Row::Waiting(..))) {
+                    keys.extend([("a", "allow, answer"), ("d", "deny")]);
+                    keys.extend([("p", "prompt"), ("n", "new"), ("→", "preview"), ("f", "filter")]);
+                } else {
+                    keys.extend([("p", "prompt"), ("n", "new"), ("a d", "answer, deny"), ("i", "interrupt")]);
+                    keys.extend([("→", "preview"), ("f", "filter"), ("P", "project"), ("x", "end"), ("t", "account")]);
+                }
+                keys.extend([("v", "hide the preview"), TABS, ("q", "quit"), KEYS]);
+                keys
+            }
+            Tab::History => vec![
+                ("⏎", "open"),
+                ("/", "search"),
+                ("R", "resume"),
+                ("f", "filter"),
+                ("P", "project"),
+                ("space", "mark"),
+                ("m", "machine"),
+                ("D", "delete"),
+                ("r", "reload"),
+                TABS,
+                ("q", "quit"),
+                KEYS,
+            ],
+            Tab::Machines => vec![
+                ("⏎", "its health"),
+                ("w", "keep awake"),
+                ("a", "default account"),
+                ("r", "reload"),
+                TABS,
+                ("q", "quit"),
+                KEYS,
+            ],
+            Tab::Accounts => {
+                vec![("e", "token expiry"), ("m", "default model"), ("r", "reload"), TABS, ("q", "quit"), KEYS]
+            }
+            Tab::Stats => vec![("g", "group by"), ("t", "period"), ("r", "reload"), TABS, ("q", "quit"), KEYS],
+        },
+        Mode::Input { .. } => vec![("⏎", "send"), ("ctrl-j", "new line"), ("esc", "leave it")],
+        Mode::Model { .. } => vec![("↑↓", "model"), ("←→", "effort"), ("⏎", "switch"), ("esc", "leave it")],
+        Mode::Account { .. } => {
+            vec![("↑↓", "pick"), ("⏎", "move it there, from its next request"), ("esc", "leave it")]
+        }
+        Mode::Tasks { .. } if s.sheet_focus => {
+            vec![("↑↓", "scroll"), ("←", "the list"), ("y", "copy the command"), ("V", "select"), ("esc", "back")]
+        }
+        Mode::Tasks { .. } => vec![
+            ("⏎", "its output"),
+            ("s", "stop it"),
+            ("→", "its detail"),
+            ("e", "whole command"),
+            ("y", "copy it"),
+            ("V", "select"),
+            ("esc", "back"),
+        ],
+        Mode::Agents { .. } => vec![("↑↓", "pick"), ("⏎", "its conversation"), ("esc", "back")],
+        Mode::Resume { .. } => vec![("⏎", "resume"), ("←→", "account"), ("esc", "leave it")],
+        Mode::ConfirmDelete { .. } => vec![("y", "delete it"), ("any other", "keep it")],
+        Mode::DefaultAccount { .. } | Mode::AccountModel { .. } => {
+            vec![("↑↓", "pick"), ("⏎", "set"), ("esc", "leave it")]
+        }
+        Mode::Project { .. } => {
+            vec![("⏎", "file it"), ("↑↓", "pick"), ("type", "to find or name one"), ("esc", "leave it")]
+        }
+        Mode::Filter { pick: Some(_), .. } => {
+            vec![("⏎", "set it"), ("↑↓", "pick"), ("type", "to narrow"), ("ctrl-l", "clear"), ("esc", "back")]
+        }
+        Mode::Filter { .. } => {
+            vec![("⏎", "its values"), ("↑↓", "field"), ("⌫", "any"), ("c", "clear all"), ("esc", "done")]
+        }
+        Mode::Output { .. } => vec![
+            ("↑↓", "scroll"),
+            ("s", "stop it"),
+            ("r", "again"),
+            ("e", "whole command"),
+            ("y", "copy"),
+            ("V", "select"),
+            ("esc", "back"),
+        ],
+        Mode::Select { .. } => vec![("⏎", "copy"), ("↑↓", "extend"), ("Home End", "to its ends"), ("esc", "leave it")],
+        Mode::ConfirmKill { .. } => vec![("y", "end it"), ("any other", "keep it")],
+        Mode::Answer { .. } => vec![
+            ("⏎", "next, or send"),
+            ("1-9", "picks"),
+            ("space", "ticks"),
+            ("↑↓", "move"),
+            ("type", "on the last"),
+            ("esc", "later"),
+        ],
+        Mode::New(_) => vec![("⏎", "start"), ("tab", "next field"), ("←→", "change"), ("esc", "leave it")],
+        Mode::Help { .. } => vec![("↑↓", "scroll"), ("Home End", "its ends"), ("esc", "close")],
+    }
+}
+
+/// A sheet over the page: its heading, what it holds, and the keys that work in it.
+fn popup(f: &mut Frame, s: &State, word: Option<usize>, title: &str, lines: Vec<Line>, width: u16, height: u16) {
     let area = f.area();
     let w = width.min(area.width.saturating_sub(4));
-    let h = height.min(area.height.saturating_sub(2));
+    let h = (height + 2).min(area.height.saturating_sub(2));
     let rect = Rect {
         x: area.x + (area.width.saturating_sub(w)) / 2,
         y: area.y + (area.height.saturating_sub(h)) / 3,
         width: w,
         height: h,
     };
+    sheet(f, rect, word, title, &keys_of(s));
+    let inner = Rect { x: rect.x + 2, y: rect.y + 2, width: w.saturating_sub(4), height: h.saturating_sub(3) };
+    f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
+}
+
+/// A sheet's edges, empty: the heading in the upper one, the keys in the lower.
+fn sheet(f: &mut Frame, rect: Rect, word: Option<usize>, title: &str, keys: &[(&str, &str)]) {
     f.render_widget(Clear, rect);
-    let p = Paragraph::new(lines).wrap(Wrap { trim: false }).block(block(title, true));
-    f.render_widget(p, rect);
+    let w = rect.width as usize;
+    let foot = t::keys(keys, w.saturating_sub(4));
+    f.render_widget(block().title_bottom(foot), rect);
+    let head = match word {
+        Some(word) => t::heading(word, Some(title), Span::raw(""), t::soft(), t::edge(), w.saturating_sub(3)),
+        None => Line::from(vec![Span::styled("── ", t::edge()), Span::styled(format!("{title} "), t::strong())]),
+    };
+    f.render_widget(
+        Paragraph::new(head),
+        Rect { x: rect.x + 1, height: 1, width: rect.width.saturating_sub(2), ..rect },
+    );
 }

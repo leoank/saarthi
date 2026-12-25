@@ -2,12 +2,12 @@
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
-use ratatui::style::Stylize;
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Clear, Paragraph, Wrap};
+use ratatui::widgets::Paragraph;
 
-use super::ACCENT;
+use super::{keys_of, sheet};
 use crate::tui::state::{State, Tab};
+use crate::tui::theme as t;
 
 /// Every key the terminal app takes, by where it takes it (phase PHS-20261214-rk9bm8 item 6).
 const HELP: &[(&str, &[(&str, &str)])] = &[
@@ -164,21 +164,6 @@ pub(super) fn help(f: &mut Frame, s: &State, scroll: u16) {
     let mut order: Vec<&(&str, &[(&str, &str)])> = HELP.iter().filter(|(name, _)| *name == here).collect();
     order.extend(HELP.iter().filter(|(name, _)| *name != here));
     let width = HELP.iter().flat_map(|(_, keys)| keys.iter().map(|(k, _)| k.chars().count())).max().unwrap_or(10);
-    let mut lines = Vec::new();
-    for (name, keys) in order {
-        let mut head = vec![Span::raw((*name).to_string()).bold()];
-        if *name == here {
-            head.push(Span::raw("  (here)").fg(ACCENT));
-        }
-        lines.push(Line::from(head));
-        for (key, what) in keys.iter() {
-            lines.push(Line::from(vec![
-                Span::raw(format!("  {key:<width$}  ")).fg(ACCENT),
-                Span::raw((*what).to_string()),
-            ]));
-        }
-        lines.push(Line::from(""));
-    }
     let area = f.area();
     let area = Rect {
         x: area.x + 2,
@@ -186,21 +171,34 @@ pub(super) fn help(f: &mut Frame, s: &State, scroll: u16) {
         width: area.width.saturating_sub(4),
         height: area.height.saturating_sub(3),
     };
-    let block = Block::bordered()
-        .border_type(BorderType::Rounded)
-        .title(" Keys ")
-        .title_bottom(Line::from(" ↑↓ PgUp PgDn scroll · esc, ? or q close ").dim());
-    let inner = block.inner(area);
-    // Rows the lines take once wrapped at words, as the paragraph wraps them, so the last
-    // stays reachable and no further.
-    let w = inner.width.max(1) as usize;
-    let total = lines.iter().map(|l| wrapped_rows(&l.to_string(), w)).sum::<usize>() as u16;
-    let text = Paragraph::new(lines).wrap(Wrap { trim: false });
-    let max = total.saturating_sub(inner.height);
+    sheet(f, area, None, "keys", &keys_of(s));
+    let inner = Rect {
+        x: area.x + 2,
+        y: area.y + 1,
+        width: area.width.saturating_sub(4),
+        height: area.height.saturating_sub(2),
+    };
+    let mut lines = Vec::new();
+    for (name, keys) in order {
+        let mut head = vec![Span::styled((*name).to_string(), t::strong())];
+        if *name == here {
+            head.push(Span::styled("  (here)", t::works()));
+        }
+        lines.push(Line::from(head));
+        for (key, what) in keys.iter() {
+            let said = [(format!("  {key:<width$}  "), t::strong()), ((*what).to_string(), t::soft())];
+            lines.extend(crate::tui::session::wrap(
+                &said,
+                inner.width as usize,
+                if inner.width > 60 { width + 4 } else { 4 },
+            ));
+        }
+        lines.push(Line::from(""));
+    }
+    let max = (lines.len() as u16).saturating_sub(inner.height);
     s.help_max.set(max);
     let scroll = scroll.min(max);
-    f.render_widget(Clear, area);
-    f.render_widget(text.block(block).scroll((scroll, 0)), area);
+    f.render_widget(Paragraph::new(lines).scroll((scroll, 0)), inner);
 }
 
 /// How many rows `text` takes wrapped at words in `width` columns, a word longer than a

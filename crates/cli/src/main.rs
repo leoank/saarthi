@@ -138,6 +138,13 @@ struct TuiArgs {
     /// the CLI's own identity on its tailnet (`tailnet_hub`), the default (ADR-0085).
     #[arg(long, env = "SAARTHI_DIRECT")]
     direct: bool,
+    /// How it looks: `terminal`, on the terminal's own ground, or `dusk`, `soot`, `lac`, `day`. Defaults to `theme`
+    /// in `~/.config/saarthi/ctl.toml`, else `terminal`.
+    #[arg(long, env = "SAARTHI_THEME")]
+    theme: Option<String>,
+    /// The Hindi in the headings, where the terminal can draw it. Defaults to `hindi` in ctl.toml, else true.
+    #[arg(long, env = "SAARTHI_HINDI")]
+    hindi: Option<bool>,
 }
 
 #[derive(Args)]
@@ -208,7 +215,9 @@ async fn main() -> Result<()> {
         }
         Command::Tui(args) => {
             let (route, token) = hub_route(args.hub, args.token_file, args.direct)?;
-            tui::run(&route, &token).await
+            let config = ctl::Config::load(&ctl::config_path().context("HOME is not set")?)?;
+            let theme = args.theme.filter(|t| !t.is_empty()).or(config.theme);
+            tui::run(&route, &token, tui::Looks { theme, hindi: args.hindi.or(config.hindi).unwrap_or(true) }).await
         }
         Command::Ctl(args) => {
             let (route, token) = hub_route(args.hub, args.token_file, args.direct)?;

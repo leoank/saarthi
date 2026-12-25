@@ -14,6 +14,8 @@ tailnet_authkey_file = "~/.config/saarthi/tailnet-authkey"
 hub = "http://ghost001:7700"
 ```
 
+The same file says how `saarthi tui` looks, with `theme` and `hindi`: see [How it looks](tui.md#how-it-looks).
+
 By default `saarthi ctl`, `saarthi tui`, `saarthi connect` and `saarthi cp` reach the hub
 through a tailnet identity of their own, as the app does, whatever network this machine is
 on and whether or not a node runs here. One background process per user, `saarthi agent`,

@@ -2,37 +2,37 @@
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
-use ratatui::style::{Color, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Wrap};
 use saarthi_core::format::{ago, short_path, until};
 use saarthi_proto::control::v1::Node;
 use std::collections::HashMap;
 
-use super::ACCENT;
 use crate::tui::state::State;
+use crate::tui::theme::{self as t, Ink};
 
 /// The machines the hub knows, with what the hub says of each now; their health and
 /// keep-awake are still to come.
 pub(super) fn machines(f: &mut Frame, area: Rect, s: &State, now_ms: i64) {
-    let mut lines = vec![Line::from("")];
     let nodes = s.sorted_nodes();
+    let up = nodes.iter().filter(|n| n.connected).count();
+    let note = Span::styled(format!("{up} of {} up ", nodes.len()), t::soft());
+    let width = area.width as usize;
+    let head = t::heading(t::MACHINES, None, note, t::soft(), t::rule(), width);
+    f.render_widget(Paragraph::new(head), Rect { height: 1, ..area });
+    let area = Rect { y: area.y + 2, height: area.height.saturating_sub(2), ..area };
+    let mut lines = Vec::new();
     let row = s.machine_row.min(nodes.len().saturating_sub(1));
     for (i, n) in nodes.iter().enumerate() {
-        let mut card = machine_card(s, n, now_ms);
+        lines.extend(machine_card(s, n, now_ms).into_iter().map(|l| t::pick(i == row, l, width)));
         if i == row {
-            if let Some(first) = card.first_mut() {
-                first.spans.insert(0, Span::raw("▌").fg(ACCENT));
-            }
-            card.extend(health_lines(s, &n.id, now_ms));
-        } else if let Some(first) = card.first_mut() {
-            first.spans.insert(0, Span::raw(" "));
+            lines.push(Line::from(""));
+            lines.extend(health_lines(s, &n.id, now_ms));
         }
-        lines.extend(card);
         lines.push(Line::from(""));
     }
     if s.nodes.is_empty() {
-        lines.push(Line::from("  No machine has linked to the hub yet.").dim());
+        lines.push(Line::from("   No machine has linked to the hub yet.").ink(t::dim()));
     }
     // Keep the cursor's machine in sight.
     let above: usize = nodes.iter().take(row).map(|n| machine_card(s, n, now_ms).len() + 1).sum();
@@ -44,7 +44,7 @@ pub(super) fn machines(f: &mut Frame, area: Rect, s: &State, now_ms: i64) {
 /// latest value and a line of its course (phase item 10), and its keep-awake hold.
 fn health_lines(s: &State, node: &str, now_ms: i64) -> Vec<Line<'static>> {
     let Some(points) = s.health.get(node) else {
-        return vec![Line::from("     ⏎ its health").dim()];
+        return vec![Line::from("     ⏎ its health").ink(t::dim())];
     };
     let latest = s.latest_health(node);
     type Pick = fn(&HashMap<String, f64>) -> Option<f64>;
@@ -88,29 +88,36 @@ fn health_lines(s: &State, node: &str, now_ms: i64) -> Vec<Line<'static>> {
             .collect();
         let value = if percent { format!("{last:>3.0}%") } else { format!("{last:>4.2}") };
         out.push(Line::from(vec![
-            Span::raw(format!("     {name:<8} ")).dim(),
-            Span::raw(value),
-            Span::raw(format!("  {spark}")).fg(ACCENT),
+            Span::styled(format!("     {name:<8} "), t::dim()),
+            Span::styled(value, if percent && last >= 90.0 { t::bad() } else { t::text() }),
+            Span::styled(format!("  {spark}"), t::works()),
         ]));
     }
     let on = latest.get("node.keep_awake_enabled") == Some(&1.0);
     let holding = latest.get("node.keep_awake") == Some(&1.0);
     out.push(Line::from(vec![
-        Span::raw("     keep awake ").dim(),
-        if on {
-            Span::raw(if holding { "on, holding it awake" } else { "on, nothing working" }).fg(ACCENT)
-        } else {
-            Span::raw("off")
-        },
+        Span::styled("     keep awake ", t::dim()),
+        Span::styled(
+            match (on, holding) {
+                (true, true) => "on, holding it awake",
+                (true, false) => "on, nothing working",
+                _ => "off",
+            },
+            if on { t::works() } else { t::text() },
+        ),
     ]));
     if let Some(at) = points.last().map(|p| p.time_ms) {
-        out.push(Line::from(format!("     reported {} · the last hour", ago(at, now_ms))).dim());
+        out.push(Line::from(format!("     reported {} · the last hour", ago(at, now_ms))).ink(t::dim()));
     }
     out
 }
 
 fn machine_card(s: &State, n: &Node, now_ms: i64) -> Vec<Line<'static>> {
-    let dot = if n.connected { Span::raw(" ● ").fg(Color::Green) } else { Span::raw(" ○ ").dim() };
+    // Off is a hollow ring, its name dimmed with it.
+    let (dot, name) = match n.connected {
+        true => (Span::styled(" ● ", t::bright()), t::strong()),
+        false => (Span::styled(" ○ ", t::dim()), t::dim()),
+    };
     let mut facts =
         vec![if n.connected { "online".to_string() } else { format!("offline, seen {}", ago(n.last_seen_ms, now_ms)) }];
     if !n.version.is_empty() {
@@ -125,8 +132,9 @@ fn machine_card(s: &State, n: &Node, now_ms: i64) -> Vec<Line<'static>> {
     }
     let mut lines = vec![Line::from(vec![
         dot,
-        Span::raw(n.name.clone()).bold(),
-        Span::raw(format!("   {}", facts.join(" · "))).dim(),
+        Span::styled(n.name.clone(), name),
+        Span::styled(format!("  {}", t::strokes(&n.name)), t::soft()),
+        Span::styled(format!("   {}", facts.join(" · ")), t::soft()),
     ])];
     let mut more = Vec::new();
     if !n.default_claude_token.is_empty() {
@@ -139,65 +147,56 @@ fn machine_card(s: &State, n: &Node, now_ms: i64) -> Vec<Line<'static>> {
         more.push(format!("tailnet {}", n.tailnet));
     }
     if !more.is_empty() {
-        lines.push(Line::from(format!("     {}", more.join(" · "))).dim());
+        lines.push(Line::from(format!("   {}", more.join(" · "))).ink(t::dim()));
     }
     if !n.spawn_roots.is_empty() {
         let roots: Vec<String> = n.spawn_roots.iter().map(|r| short_path(r)).collect();
-        lines.push(Line::from(format!("     starts sessions under {}", roots.join(", "))).dim());
+        lines.push(Line::from(format!("   starts sessions under {}", roots.join(", "))).ink(t::dim()));
     }
     lines
 }
 
-/// A bar of `width` cells, `pct` of it full.
-fn bar(pct: f64, width: usize) -> Span<'static> {
-    let full = ((pct / 100.0) * width as f64).round().clamp(0.0, width as f64) as usize;
-    let color = if pct >= 90.0 {
-        Color::Red
-    } else if pct >= 70.0 {
-        Color::Yellow
-    } else {
-        ACCENT
-    };
-    Span::raw(format!("{}{}", "█".repeat(full), "░".repeat(width - full))).fg(color)
-}
-
 /// The Claude accounts with their usage, expiry and default model; `e` and `m` change them.
 pub(super) fn accounts(f: &mut Frame, area: Rect, s: &State, now_ms: i64) {
-    let mut lines = vec![Line::from("")];
+    let width = area.width as usize;
+    let note = Span::styled(format!("{} ", s.tokens.len()), t::soft());
+    let head = t::heading(t::ACCOUNTS, None, note, t::soft(), t::rule(), width);
+    let mut lines = vec![head, Line::from("")];
     if s.tokens.is_empty() {
-        lines.push(Line::from("  No Claude accounts on the hub.").dim());
+        lines.push(Line::from("   No Claude accounts on the hub.").ink(t::dim()));
     }
     let row = s.account_row.min(s.tokens.len().saturating_sub(1));
-    for (i, t) in s.tokens.iter().enumerate() {
-        let days = (t.expires_ms - now_ms) / 86_400_000;
-        let mut head =
-            vec![if i == row { Span::raw(" ▌").fg(ACCENT) } else { Span::raw("  ") }, Span::raw(t.name.clone()).bold()];
-        let left = Span::raw(format!("   token expires in {days} d{}", if t.expiry_set { "" } else { " (estimated)" }));
-        head.push(if days < 30 { left.fg(Color::Red) } else { left.dim() });
-        if !t.default_model.is_empty() {
-            head.push(Span::raw(format!(" · default model {}", t.default_model)).dim());
+    for (i, a) in s.tokens.iter().enumerate() {
+        let days = (a.expires_ms - now_ms) / 86_400_000;
+        let left = format!("   token expires in {days} d{}", if a.expiry_set { "" } else { " (estimated)" });
+        let mut head = vec![
+            Span::styled(format!(" {}", a.name), t::strong()),
+            Span::styled(left, if days < 30 { t::bad() } else { t::dim() }),
+        ];
+        if !a.default_model.is_empty() {
+            head.push(Span::styled(format!(" · default model {}", a.default_model), t::dim()));
         }
-        lines.push(Line::from(head));
-        if t.usage_ms > 0 {
+        lines.push(t::pick(i == row, Line::from(head), width));
+        if a.usage_ms > 0 {
             for (label, pct, resets) in
-                [("5 hours", t.five_hour_pct, t.five_hour_resets_s), ("7 days ", t.seven_day_pct, t.seven_day_resets_s)]
+                [("5 hours", a.five_hour_pct, a.five_hour_resets_s), ("7 days ", a.seven_day_pct, a.seven_day_resets_s)]
             {
-                let mut l = vec![Span::raw(format!("    {label}  "))];
+                let mut l = vec![Span::styled(format!("  {label}  "), t::soft())];
                 match pct {
                     Some(p) => {
-                        l.push(bar(p, 24));
-                        l.push(Span::raw(format!(" {p:.0}%")));
+                        l.extend(t::bar(p, 24));
+                        l.push(Span::styled(format!(" {p:>3.0}%"), if p >= 90.0 { t::bad() } else { t::strong() }));
                     }
-                    None => l.push(Span::raw("–").dim()),
+                    None => l.push(Span::styled("–", t::dim())),
                 }
                 if let Some(ms) = resets.map(|r| r * 1000 - now_ms).filter(|ms| *ms > 0) {
-                    l.push(Span::raw(format!("  resets in {}", until(ms))).dim());
+                    l.push(Span::styled(format!("   resets in {}", until(ms)), t::dim()));
                 }
                 lines.push(Line::from(l));
             }
-            lines.push(Line::from(format!("    usage as of {}", ago(t.usage_ms, now_ms))).dim());
+            lines.push(Line::from(format!("  usage as of {}", ago(a.usage_ms, now_ms))).ink(t::dim()));
         } else {
-            lines.push(Line::from("    no usage seen yet").dim());
+            lines.push(Line::from("  no usage seen yet").ink(t::dim()));
         }
         lines.push(Line::from(""));
     }

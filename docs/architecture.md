@@ -653,6 +653,13 @@ session, history, search, statistics and health come through the core. `saarthi 
 command per call, for scripts. `saarthi connect` and `saarthi cp` are ssh and scp through the
 hub. Each reads the hub and its token file from `~/.config/saarthi/ctl.toml`.
 
+What the TUI looks like is in one file, `tui/theme.rs` (ADR-0106): a style for each meaning over the generated
+`tokens.rs`, in 24-bit colours, 256, 16 or none, the mark of what is chosen, the headings, the bar of keys. No screen
+names a colour. `tui/ask.rs` asks the terminal once, before the first drawing and before anything reads the keys, for
+its ground (OSC 11) and whether it draws a word larger than a line (OSC 66); `CSI c`, which every terminal answers,
+ends the wait. An answer that comes later is swallowed by the reader of the keys, for ten seconds. A Hindi word is one cell
+of the buffer that is as wide as the word, put in after all else is drawn, where nothing lies under it.
+
 **Colours, type and space** are written once, in `design/tokens.json` (DTCG format, ADR-0097): the design's
 four themes, the seals' stones, its type, its distances (ADR-0102, `docs/design/README.md`), and beside them
 today's roles, each naming what takes its place. `cargo xtask tokens` writes from it `Tokens.kt` and `tokens.xml`

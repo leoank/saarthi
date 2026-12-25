@@ -2,7 +2,6 @@
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Clear, List, ListItem, ListState, Padding, Paragraph};
 use saarthi_core::format::{ago, amount, short_path};
@@ -11,9 +10,8 @@ use saarthi_core::session_info;
 use saarthi_core::vocabulary::{SessionState, session_state, state_sign, state_word};
 use saarthi_proto::event::v1::{Launch, Session};
 
-use super::shells::fold;
-use super::{ACCENT, SELECTED, line_text};
 use crate::tui::state::{PAGE_ROWS, Row, State, summary};
+use crate::tui::theme::{self as t, Ink};
 
 /// The last part of a path, and the rest with the home directory as `~`.
 fn place(cwd: &str) -> (String, String) {
@@ -33,42 +31,41 @@ pub(super) fn agents(
 ) {
     let [summary_area, list_area] = Layout::vertical([Constraint::Length(2), Constraint::Min(1)]).areas(area);
     let up = s.nodes.values().filter(|n| n.connected).count();
-    let mut counts = vec![
-        Span::raw(" ● ").fg(if up > 0 { Color::Green } else { Color::DarkGray }),
-        Span::raw(format!(
-            "{up}/{} machines up · {} live session{}",
+    let mut counts = vec![Span::styled(
+        format!(
+            " {up}/{} machines up · {} live session{}",
             s.nodes.len(),
             s.sessions.len(),
             if s.sessions.len() == 1 { "" } else { "s" }
-        )),
-    ];
+        ),
+        t::dim(),
+    )];
     if !s.pending.is_empty() {
-        counts.push(Span::raw(format!(" · {} waiting for you", s.pending.len())).fg(Color::Yellow));
+        counts.push(Span::styled(format!(" · {} waiting for you", s.pending.len()), t::asks()));
     }
     let shells: usize = s.sessions.values().map(crate::tui::state::running_shells).sum();
     if shells > 0 {
-        counts.push(Span::raw(format!(" · {} in the background", crate::tui::state::shells(shells))).fg(ACCENT));
+        counts.push(Span::styled(format!(" · {} in the background", crate::tui::state::shells(shells)), t::works()));
     }
     let phrases = {
         let name = s.nodes.get(&s.filter.node_id).map(|n| n.name.clone()).unwrap_or_else(|| "a gone machine".into());
         saarthi_core::lists::filter_phrases(&s.filter, name, s.you.clone(), true)
     };
     let filter = if phrases.is_empty() {
-        Span::raw("f filter: all sessions ").dim()
+        Span::styled("all sessions ", t::dim())
     } else {
-        Span::raw(format!("f filter: {} ", phrases.join(" · "))).fg(ACCENT)
+        Span::styled(format!("only {} ", phrases.join(" · ")), t::strong())
     };
-    let used: usize = counts.iter().map(|c| c.width()).sum::<usize>() + filter.width();
-    counts.push(Span::raw(" ".repeat((area.width as usize).saturating_sub(used))));
-    counts.push(filter);
-    f.render_widget(Paragraph::new(Line::from(counts)), summary_area);
+    f.render_widget(Paragraph::new(t::ends(counts, vec![filter], area.width as usize)), summary_area);
 
     let rows = s.rows();
     if rows.is_empty() {
         let text = vec![
             Line::from(""),
-            Line::from("No live sessions on any machine.").centered(),
-            Line::from("n starts one on a machine that allows it.").dim().centered(),
+            t::heading(t::QUIET, None, Span::raw(""), t::soft(), t::rule(), list_area.width as usize),
+            Line::from(""),
+            Line::from("   No live sessions on any machine.").ink(t::text()),
+            Line::from("   n starts one on a machine that allows it.").ink(t::dim()),
         ];
         f.render_widget(Paragraph::new(text), list_area);
         return;
@@ -88,60 +85,105 @@ pub(super) fn agents(
         (list_area, None)
     };
     let width = list_area.width as usize;
+    // A line of rest under each row, where the window is high enough for more than a few.
+    let airy = list_area.height >= 24;
     let items: Vec<ListItem> = rows
         .iter()
-        .map(|row| match row {
-            Row::Section(label, n) => {
-                let color = if *label == "waiting for you" { Color::Yellow } else { Color::DarkGray };
-                let head = format!(" ── {label} ");
-                let tail = format!(" {n} ");
-                let fill = width.saturating_sub(head.chars().count() + tail.len());
-                ListItem::new(vec![
-                    Line::from(""),
-                    Line::from(vec![
-                        Span::raw(head).fg(color),
-                        Span::raw("─".repeat(fill)).fg(color).dim(),
-                        Span::raw(tail).dim(),
-                    ]),
-                ])
+        .enumerate()
+        .map(|(k, row)| {
+            let mut lines = match row {
+                Row::Section(label, n) => return ListItem::new(section(label, *n, width, k > 0, airy)),
+                Row::Waiting(node, id) => request_row(s, node, id, now_ms, width - 1),
+                Row::Session(node, id) => match s.sessions.get(&(node.clone(), id.clone())) {
+                    Some(sess) => session_row(s, sess, now_ms, width - 1),
+                    None => Vec::new(),
+                },
+            };
+            let on = k == s.row;
+            for l in &mut lines {
+                l.spans.insert(0, t::mark(on));
+                if on {
+                    *l = std::mem::take(l).ink(t::chosen());
+                }
             }
-            Row::Waiting(node, id) => {
-                let Some((_, p)) = s.pending.iter().find(|(n, p)| n == node && &p.id == id) else {
-                    return ListItem::new("");
-                };
-                let machine = s.nodes.get(node).map(|n| n.name.clone()).unwrap_or_default();
-                let sess = s.sessions.get(&(node.clone(), p.session_id.clone()));
-                let title = sess.map(card_title).unwrap_or_else(|| "a session".into());
-                let question = p.kind() == saarthi_proto::event::v1::PendingKind::Question;
-                ListItem::new(vec![
-                    Line::from(vec![
-                        Span::raw(format!("  {} ", state_sign(SessionState::NeedsYou))).fg(Color::Yellow).bold(),
-                        Span::raw(summary(p)).bold(),
-                    ]),
-                    Line::from(vec![
-                        Span::raw(format!("    {title} · {machine} · {}", ago(p.created_ms, now_ms))).dim(),
-                        Span::raw(if question {
-                            "   ⏎ open · a answer · d decline"
-                        } else {
-                            "   ⏎ open · a allow · d deny"
-                        })
-                        .dim(),
-                    ]),
-                ])
+            if airy {
+                lines.push(Line::from(""));
             }
-            Row::Session(node, id) => match s.sessions.get(&(node.clone(), id.clone())) {
-                Some(sess) => session_card(s, sess, now_ms, width),
-                None => ListItem::new(""),
-            },
+            ListItem::new(lines)
         })
         .collect();
     s.preview_shown.set(preview_area.is_some());
     let mut state = ListState::default().with_selected(Some(s.row));
-    let list = List::new(items).highlight_style(Style::new().bg(SELECTED)).highlight_symbol(Line::from("▌").fg(ACCENT));
-    f.render_stateful_widget(list, list_area, &mut state);
+    f.render_stateful_widget(List::new(items), list_area, &mut state);
     if let Some(area) = preview_area {
         preview(f, area, s, previewed, now_ms);
     }
+}
+
+/// A heading of the list: what waits is in the colour of that, and nothing else is.
+fn section(label: &str, n: usize, width: usize, after: bool, airy: bool) -> Vec<Line<'static>> {
+    let (word, ink, line) = match label {
+        "waiting for you" => (t::NEEDS_YOU, t::asks(), t::asks_rule()),
+        "working" => (t::WORKING, t::works(), t::rule()),
+        _ => (t::READY, t::soft(), t::rule()),
+    };
+    let note = Span::styled(format!("{n} "), if word == t::NEEDS_YOU { t::asks() } else { t::soft() });
+    let mut out = vec![t::heading(word, None, note, ink, line, width)];
+    if t::hangs() || airy {
+        out.push(Line::from(""));
+    }
+    // Where rows have a line of rest under them, that parts the sections too.
+    if after && !airy {
+        out.insert(0, Line::from(""));
+    }
+    out
+}
+
+/// A row of the list: how it stands and its title, with where and when at the right end; under them what it wants or
+/// said last, with what it works on.
+fn row(
+    sign: Span<'static>,
+    title: String,
+    right: Vec<Span<'static>>,
+    said: Vec<Span<'static>>,
+    works_on: Vec<Span<'static>>,
+    width: usize,
+) -> Vec<Line<'static>> {
+    let width = width.saturating_sub(1);
+    vec![
+        t::ends(vec![Span::raw(" "), sign, Span::raw(" "), Span::styled(title, t::strong())], right, width),
+        t::ends([vec![Span::raw("   ")], said].concat(), works_on, width),
+    ]
+}
+
+/// Where and when, a machine by its strokes and name.
+fn whence(machine: &str, age: String) -> Vec<Span<'static>> {
+    vec![
+        Span::styled(format!("{} ", t::strokes(machine)), t::dim()),
+        Span::styled(machine.to_string(), t::soft()),
+        Span::styled(format!(" {:>10}", age), t::dim()),
+    ]
+}
+
+fn request_row(s: &State, node: &str, id: &str, now_ms: i64, width: usize) -> Vec<Line<'static>> {
+    let Some((_, p)) = s.pending.iter().find(|(n, p)| n == node && p.id == id) else { return Vec::new() };
+    let machine = s.nodes.get(node).map(|n| n.name.clone()).unwrap_or_default();
+    let sess = s.sessions.get(&(node.to_string(), p.session_id.clone()));
+    let title = sess.map(card_title).unwrap_or_else(|| "a session".into());
+    let asks = match p.kind() {
+        saarthi_proto::event::v1::PendingKind::Question => {
+            format!("asks: {}", summary(p).trim_start_matches("Question").trim())
+        }
+        _ => format!("allow {}", summary(p)),
+    };
+    row(
+        Span::styled(state_sign(SessionState::NeedsYou), t::asks()),
+        title,
+        whence(&machine, ago(p.created_ms, now_ms)),
+        vec![Span::styled(asks, t::asks())],
+        sess.map(works_on).unwrap_or_default(),
+        width,
+    )
 }
 
 /// The session under the cursor (phase PHS-20261214-rk9bm8 items 5 and 12): its state and
@@ -155,42 +197,39 @@ pub(super) fn preview(
     previewed: Option<&saarthi_core::opened::OpenedSession>,
     now_ms: i64,
 ) {
-    let title = if s.preview_focus {
-        Span::raw(" preview · y copy · V select · ← back ").fg(ACCENT)
-    } else {
-        Span::raw(" preview · → scrolls · v hides ").dim()
-    };
-    let border = if s.preview_focus { Style::new().fg(ACCENT) } else { Style::new().dim() };
+    // Beside the list a line parts them, under it another; it is lit while the keys are here.
+    let beside = area.x > 0;
     let block = Block::default()
-        .borders(Borders::LEFT | Borders::TOP)
-        .title(title)
-        .border_style(border)
-        .padding(Padding::horizontal(1));
+        .borders(if beside { Borders::LEFT } else { Borders::TOP })
+        .border_style(if s.preview_focus { t::place() } else { t::rule() })
+        .padding(Padding::horizontal(if beside { 2 } else { 1 }));
     let inner = block.inner(area);
     f.render_widget(block, area);
     let Some((node, id)) = s.selected_session() else {
-        f.render_widget(Paragraph::new(Line::from("Nothing under the cursor.").dim()), inner);
+        f.render_widget(Paragraph::new(Line::from("Nothing under the cursor.").ink(t::dim())), inner);
         return;
     };
     let Some(sess) = s.sessions.get(&(node.clone(), id.clone())) else {
-        f.render_widget(Paragraph::new(Line::from("Its session is not listed.").dim()), inner);
+        f.render_widget(Paragraph::new(Line::from("Its session is not listed.").ink(t::dim())), inner);
         return;
     };
     let width = inner.width as usize;
     let waiting = s.waiting_for(&node, &id);
     let state = session_state(&session_info(sess.clone()), waiting as u32);
-    let state = Span::raw(standing(sess, state)).fg(state_color(state));
+    let sign = if state == SessionState::Working { t::wheel(now_ms).to_string() } else { state_sign(state) };
+    let state = Span::styled(format!("{sign} {}", standing(sess, state)), t::state(state));
     // Everything item 5 showed, as it showed it (the owner, after item 12 shortened it).
-    let field =
-        |label: &str, value: String| Line::from(vec![Span::raw(format!("{label:<9} ")).dim(), Span::raw(value)]);
-    let mut head = vec![Line::from(vec![Span::raw(format!("{}  ", card_title(sess))).bold(), state])];
+    let field = |label: &str, value: String| {
+        Line::from(vec![Span::styled(format!("{label:<9} "), t::dim()), Span::styled(value, t::soft())])
+    };
+    let mut head = vec![Line::from(vec![Span::styled(format!("{}  ", card_title(sess)), t::strong()), state])];
     let machine = s.nodes.get(&node).map(|n| n.name.clone()).unwrap_or_else(|| "a gone machine".into());
     let how = match sess.launch() {
         Launch::Wrapper => "at a terminal, under saarthi run",
         Launch::Spawned => "headless, started from saarthi",
         _ => "at a terminal, plain claude",
     };
-    head.push(field("machine", format!("{machine} · {how}")));
+    head.push(field("machine", format!("{machine}, {how}")));
     head.push(field("folder", sess.cwd.clone()));
     if !sess.git_branch.is_empty() {
         head.push(field("branch", sess.git_branch.clone()));
@@ -216,7 +255,7 @@ pub(super) fn preview(
         head.push(field("mode", sess.permission_mode.clone()));
     }
     if !sess.labels.contains_key(PROJECT) {
-        head.push(field("project", "none yet · P files it".into()).dim());
+        head.push(field("project", "none yet · P files it".into()));
     }
     if !sess.labels.is_empty() {
         let labels: std::collections::BTreeMap<_, _> = sess.labels.iter().collect();
@@ -224,16 +263,20 @@ pub(super) fn preview(
     }
     // What waits on the person.
     for (_, p) in s.pending.iter().filter(|(n, p)| n == &node && p.session_id == id) {
-        head.push(Line::from(vec![Span::raw("! ").fg(Color::Yellow).bold(), Span::raw(summary(p)).fg(Color::Yellow)]));
+        head.push(Line::from(Span::styled(
+            format!("{} {}", state_sign(SessionState::NeedsYou), summary(p)),
+            t::asks(),
+        )));
     }
     // Its running shells with their whole commands.
-    let running: Vec<_> = sess.background_tasks.iter().filter(|t| t.status == "running").collect();
+    let running: Vec<_> = sess.background_tasks.iter().filter(|shell| shell.status == "running").collect();
     if !running.is_empty() {
         head.push(Line::from(""));
-        head.push(Line::from(format!("◌ {} in the background", crate::tui::state::shells(running.len()))).fg(ACCENT));
-        for t in running {
-            let what = if t.command.is_empty() { t.description.clone() } else { t.command.clone() };
-            head.push(Line::from(format!("  {what}  ({})", ago(t.started_ms, now_ms))));
+        let shells = format!("{} {} in the background", t::wheel(now_ms), crate::tui::state::shells(running.len()));
+        head.push(Line::from(Span::styled(shells, t::works())));
+        for shell in running {
+            let what = if shell.command.is_empty() { &shell.description } else { &shell.command };
+            head.push(Line::from(Span::styled(format!("  {what}  ({})", ago(shell.started_ms, now_ms)), t::soft())));
         }
     }
     // Wrapped here, so the conversation below starts where the details end.
@@ -243,8 +286,10 @@ pub(super) fn preview(
             if l.width() <= width {
                 return vec![l];
             }
-            let style = l.style;
-            fold(&line_text(&l), width, usize::MAX).0.into_iter().map(|t| Line::from(t).style(style)).collect()
+            // A field's value goes on under itself.
+            let indent = if l.spans.len() == 2 && l.spans[0].width() == 10 { 10 } else { 2 };
+            let pieces: Vec<_> = l.spans.into_iter().map(|s| (s.content.to_string(), s.style)).collect();
+            crate::tui::session::wrap(&pieces, width, indent)
         })
         .collect();
     // In a short pane the details keep at least a few lines for the conversation.
@@ -274,7 +319,7 @@ pub(super) fn preview(
             // Until its conversation comes: the latest reply the hub knows.
             let mut lines = vec![
                 Line::from(if previewed.is_some() { "its conversation, coming…" } else { "Claude's latest reply" })
-                    .dim(),
+                    .ink(t::dim()),
             ];
             lines.extend(sess.last_reply.lines().map(|l| Line::from(l.to_string())));
             lines
@@ -286,20 +331,11 @@ pub(super) fn preview(
         f.render_widget(Clear, at);
         f.render_widget(
             Paragraph::new(Line::from(vec![
-                Span::raw("suggests  ").dim(),
-                Span::raw(sess.prompt_suggestion.clone()).italic(),
+                Span::styled("suggests  ", t::dim()),
+                Span::styled(sess.prompt_suggestion.clone(), t::soft()),
             ])),
             at,
         );
-    }
-}
-
-fn state_color(state: SessionState) -> Color {
-    match state {
-        SessionState::NeedsYou => Color::Yellow,
-        SessionState::Working => ACCENT,
-        SessionState::Ready => Color::Green,
-        SessionState::Ended => Color::DarkGray,
     }
 }
 
@@ -318,55 +354,50 @@ fn card_title(sess: &Session) -> String {
     if sess.title.is_empty() { place(&sess.cwd).0 } else { sess.title.clone() }
 }
 
-/// A live session as the app's home shows it: its state and title, where it runs, and the
-/// start of Claude's last reply.
-fn session_card(s: &State, sess: &Session, now_ms: i64, width: usize) -> ListItem<'static> {
+/// What a session works on, `parcel:retry-queue`, and the project it is of, or that it has none.
+fn works_on(sess: &Session) -> Vec<Span<'static>> {
+    let (mut place, _) = place(&sess.cwd);
+    if !sess.git_branch.is_empty() {
+        place = format!("{place}:{}", sess.git_branch);
+    }
+    let mut out = vec![Span::styled(place, t::dim())];
+    match sess.labels.get(PROJECT) {
+        Some(p) => out.push(Span::styled(format!("  {p}"), t::soft())),
+        None => out.push(Span::styled("  no project: P", t::dim())),
+    }
+    out
+}
+
+/// A live session: how it stands and its title, and the start of Claude's last reply.
+fn session_row(s: &State, sess: &Session, now_ms: i64, width: usize) -> Vec<Line<'static>> {
     let waiting = s.waiting_for(&sess.node_id, &sess.id);
     let state = session_state(&session_info(sess.clone()), waiting as u32);
-    let color = state_color(state);
-    let mark = Span::raw(state_sign(state)).fg(color);
-    let mark = if state == SessionState::NeedsYou { mark.bold() } else { mark };
-    let state = Span::raw(standing(sess, state)).fg(color);
-    let title = card_title(sess);
-    let launch = match sess.launch() {
-        Launch::Wrapper => "terminal",
-        Launch::Spawned => "headless",
-        _ => "bare",
-    };
-    // Its running background shells beside its state, as Claude Code keeps them in view.
-    let running = crate::tui::state::running_shells(sess);
-    let shells =
-        Span::raw(if running > 0 { format!("◌ {}  ", crate::tui::state::shells(running)) } else { String::new() })
-            .fg(ACCENT);
-    let used = 4 + title.chars().count() + shells.width() + state.width();
-    let first = Line::from(vec![
-        Span::raw(" "),
-        mark,
-        Span::raw(format!(" {title}")).bold(),
-        Span::raw(" ".repeat(width.saturating_sub(used + 2).max(2))),
-        shells,
-        state,
-    ]);
-    let (name, _) = place(&sess.cwd);
-    let mut where_ = name;
-    if !sess.git_branch.is_empty() {
-        where_ = format!("{where_}:{}", sess.git_branch);
-    }
+    let sign = if state == SessionState::Working { t::wheel(now_ms).to_string() } else { state_sign(state) };
     let machine = s.nodes.get(&sess.node_id).map(|n| n.name.clone()).unwrap_or_default();
-    let mut info = vec![where_, machine, launch.to_string(), ago(sess.started_ms, now_ms)];
-    if !sess.claude_token.is_empty() {
-        info.push(sess.claude_token.clone());
+    let running = crate::tui::state::running_shells(sess);
+    let reply = sess.last_reply.lines().find(|l| !l.trim().is_empty()).unwrap_or_default().trim().to_string();
+    // What the section over it does not say: that it waits, its agents, its shells.
+    let mut notes = Vec::new();
+    if state == SessionState::NeedsYou {
+        notes.push(state_word(state));
+    } else if !sess.agents.is_empty() {
+        notes.push(saarthi_core::agents::agents_said(&session_info(sess.clone()).agents));
     }
-    if !sess.labels.contains_key(PROJECT) {
-        info.push("no project: P".into());
+    if running > 0 {
+        notes.push(crate::tui::state::shells(running));
     }
-    let mut lines = vec![first, Line::from(format!("   {}", info.join(" · "))).dim()];
-    let reply: String = sess.last_reply.lines().find(|l| !l.trim().is_empty()).unwrap_or_default().trim().to_string();
-    if !reply.is_empty() {
-        let room = width.saturating_sub(6);
-        let cut: String = reply.chars().take(room).collect();
-        let more = if reply.chars().count() > room { "…" } else { "" };
-        lines.push(Line::from(format!("   {cut}{more}")).italic().dim());
+    let mut said = Vec::new();
+    if !notes.is_empty() {
+        let style = if state == SessionState::NeedsYou { t::asks() } else { t::works() };
+        said.push(Span::styled(format!("{}  ", notes.join(", ")), style));
     }
-    ListItem::new(lines)
+    said.push(Span::styled(reply, t::soft()));
+    row(
+        Span::styled(sign, t::state(state)),
+        card_title(sess),
+        whence(&machine, ago(sess.started_ms, now_ms)),
+        said,
+        works_on(sess),
+        width,
+    )
 }

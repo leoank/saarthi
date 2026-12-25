@@ -1,35 +1,33 @@
-//! Drawing a session open full screen (ADR-0083), the way Claude Code's terminal shows a
-//! conversation and the app follows it: the person's prompts as `❯` on a band, Claude's
-//! replies after `⏺` as Markdown, a tool call as `⏺` and what it did with `⎿` and the first
-//! lines of its output under it, thinking as `✻`, a finished turn folded under its line, and
-//! the prompt box at the bottom (or, while a request waits, the request's box). Rows come
-//! from the core's view; text is wrapped here, so each row's height is known and the window
-//! scrolls by lines, through a row taller than itself too.
+//! Drawing a session open full screen (ADR-0083, ADR-0106): the person's prompts behind `❯`, Claude's replies as they
+//! are written, its tool calls as a timeline of steps, each with its sign, what it did and how it came out, a finished
+//! turn folded under its line, and the prompt's pane at the bottom (or, while a request waits, the request). Rows come
+//! from the core's view; text is wrapped here, so each row's height is known and the window scrolls by lines, through a
+//! row taller than itself too.
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
-use ratatui::style::{Color, Modifier, Style, Stylize};
+use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use saarthi_core::agents::{agent_sign, agent_word, agent_works, agents_said, in_order};
-use saarthi_core::format::{ago, amount, dollars, elapsed};
+use saarthi_core::format::{ago, amount, dollars, elapsed, short_path};
 use saarthi_core::markdown::{BlockKind, markdown_blocks, markdown_spans};
 use saarthi_core::opened::OpenedSession;
 use saarthi_core::rows::{Row, RowKind};
-use saarthi_core::vocabulary::{self, verb};
-use saarthi_core::{Agent, AgentState, Item, Role, Sender, ToolKind, ToolResult};
+use saarthi_core::vocabulary::{self, SessionState, session_state, state_sign, verb};
+use saarthi_core::{Agent, AgentState, Item, Role, Sender, ToolKind, ToolResult, session_info};
 use saarthi_proto::event::v1::{PendingRequest, Session};
-use unicode_width::UnicodeWidthChar;
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use super::state::{Mode, Question, Screen};
-use super::view::ACCENT;
+use super::theme::{self as t, Ink};
 
 /// Lines of a tool's output or a diff shown when a row is opened whole, at most.
 const WHOLE_LINES: usize = 400;
 
 /// Words wrapped to `width` columns, each piece keeping its style; a word longer than a line
 /// is cut. `first` and `rest` go before the first and the following lines.
-fn wrap(pieces: &[(String, Style)], width: usize, first: Span<'static>, rest: Span<'static>) -> Vec<Line<'static>> {
+fn wrap_in(pieces: &[(String, Style)], width: usize, first: Span<'static>, rest: Span<'static>) -> Vec<Line<'static>> {
     let indent = first.width().max(rest.width());
     let room = width.saturating_sub(indent).max(8);
     let mut lines = Vec::new();
@@ -91,9 +89,20 @@ fn wrap(pieces: &[(String, Style)], width: usize, first: Span<'static>, rest: Sp
     lines
 }
 
+/// The same with what follows the first line `indent` in, where the first line's first piece may end.
+pub fn wrap(pieces: &[(String, Style)], width: usize, indent: usize) -> Vec<Line<'static>> {
+    let first = pieces.first().filter(|(text, _)| text.width() == indent);
+    match first {
+        Some((text, style)) => {
+            wrap_in(&pieces[1..], width, Span::styled(text.clone(), *style), Span::raw(" ".repeat(indent)))
+        }
+        None => wrap_in(pieces, width, Span::raw(""), Span::raw(" ".repeat(indent))),
+    }
+}
+
 fn plain(text: &str, style: Style, width: usize, lead: &str) -> Vec<Line<'static>> {
     let pad = " ".repeat(lead.chars().count());
-    wrap(&[(text.to_string(), style)], width, Span::styled(lead.to_string(), style), Span::raw(pad))
+    wrap_in(&[(text.to_string(), style)], width, Span::styled(lead.to_string(), style), Span::raw(pad))
 }
 
 /// Claude's Markdown, block by block.
@@ -105,8 +114,8 @@ fn markdown(text: &str, width: usize) -> Vec<Line<'static>> {
             out.push(Line::from(""));
         }
         was = Some(b.kind);
-        let spans = |t: &str, base: Style| -> Vec<(String, Style)> {
-            markdown_spans(t.to_string())
+        let spans = |text: &str, base: Style| -> Vec<(String, Style)> {
+            markdown_spans(text.to_string())
                 .into_iter()
                 .map(|s| {
                     let mut st = base;
@@ -117,10 +126,10 @@ fn markdown(text: &str, width: usize) -> Vec<Line<'static>> {
                         st = st.add_modifier(Modifier::ITALIC);
                     }
                     if s.code {
-                        st = st.fg(Color::Cyan);
+                        st = st.patch(t::code());
                     }
                     if s.link.is_some() {
-                        st = st.fg(ACCENT).add_modifier(Modifier::UNDERLINED);
+                        st = st.add_modifier(Modifier::UNDERLINED);
                     }
                     (s.text, st)
                 })
@@ -128,25 +137,35 @@ fn markdown(text: &str, width: usize) -> Vec<Line<'static>> {
         };
         match b.kind {
             BlockKind::Paragraph => {
-                out.extend(wrap(&spans(&b.text, Style::new()), width, Span::raw(""), Span::raw("")))
+                out.extend(wrap_in(&spans(&b.text, t::text()), width, Span::raw(""), Span::raw("")))
             }
             BlockKind::Heading => {
-                out.extend(wrap(&spans(&b.text, Style::new().bold()), width, Span::raw(""), Span::raw("")))
+                out.extend(wrap_in(&spans(&b.text, t::strong()), width, Span::raw(""), Span::raw("")))
             }
             BlockKind::ListItem => {
                 let lead = format!("{}{} ", "  ".repeat(b.level as usize), b.marker);
                 let pad = " ".repeat(lead.chars().count());
-                out.extend(wrap(&spans(&b.text, Style::new()), width, Span::raw(lead).dim(), Span::raw(pad)));
+                out.extend(wrap_in(&spans(&b.text, t::text()), width, Span::styled(lead, t::dim()), Span::raw(pad)));
             }
-            BlockKind::Quote => out.extend(wrap(
-                &spans(&b.text, Style::new().italic().dim()),
+            BlockKind::Quote => out.extend(wrap_in(
+                &spans(&b.text, t::soft().add_modifier(Modifier::ITALIC)),
                 width,
-                Span::raw("▎ ").dim(),
-                Span::raw("▎ ").dim(),
+                Span::styled("│ ", t::edge()),
+                Span::styled("│ ", t::edge()),
             )),
             BlockKind::Code => {
+                // On its own ground as wide as the text's, a cell in from its edge.
                 for l in b.text.lines() {
-                    out.extend(plain(l, Style::new().fg(Color::Cyan), width, "│ "));
+                    out.extend(
+                        wrap_in(&[(l.to_string(), t::text())], width, Span::raw(" "), Span::raw(" ")).into_iter().map(
+                            |l| {
+                                let pad = width.saturating_sub(l.width());
+                                let mut l = l;
+                                l.push_span(Span::raw(" ".repeat(pad)));
+                                l.ink(t::block())
+                            },
+                        ),
+                    );
                 }
             }
         }
@@ -160,50 +179,50 @@ fn diff(text: &str, width: usize) -> Vec<Line<'static>> {
         .take(WHOLE_LINES)
         .flat_map(|l| {
             let style = if l.starts_with("===") {
-                Style::new().bold()
+                t::strong()
             } else if l.starts_with("@@") {
-                Style::new().fg(Color::Cyan)
+                t::dim()
             } else if l.starts_with('+') {
-                Style::new().fg(Color::Green)
+                t::added()
             } else if l.starts_with('-') {
-                Style::new().fg(Color::Red)
+                t::removed()
             } else {
-                Style::new().dim()
+                t::soft()
             };
-            plain(l, style, width, "    ")
+            let washed = l.starts_with(['+', '-']);
+            plain(l, style, width, "").into_iter().map(move |mut l| {
+                if washed {
+                    l.push_span(Span::styled(" ".repeat(width.saturating_sub(l.width())), style));
+                }
+                l
+            })
         })
         .collect()
 }
 
 /// Lines of a tool call's own input shown before it is opened.
 const HEADLINE_LINES: usize = 3;
-/// Lines of a tool's output shown under it before it is opened, as Claude Code shows them.
+/// Lines of a tool's output shown under it before it is opened.
 const PREVIEW_LINES: usize = 3;
-/// Lines of a diff shown at once, as Claude Code shows an edit.
+/// Lines of a diff shown at once.
 const DIFF_LINES: usize = 12;
-/// The band a prompt of the person's sits on.
-const BAND: Color = Color::Indexed(236);
-
-/// `n` more lines, as Claude Code says it.
-fn more(n: usize, width: usize) -> Vec<Line<'static>> {
-    plain(&format!("… +{n} line{} (⏎ to expand)", if n == 1 { "" } else { "s" }), Style::new().dim(), width, "     ")
+/// `n` more lines, and the key that shows them.
+fn more(n: usize) -> Line<'static> {
+    Line::from(Span::styled(format!("… {n} more line{} ⏎", if n == 1 { "" } else { "s" }), t::dim()))
 }
 
-/// What a tool returned, under its call: `⎿` and its first lines, or an error's in red.
+/// What a tool returned, under its call: its first lines, or an error's.
 fn output(r: &ToolResult, open: bool, width: usize) -> Vec<Line<'static>> {
     let text = r.text.trim_end();
-    let style = if r.error { Style::new().fg(Color::Red) } else { Style::new().dim() };
-    let mut out = Vec::new();
-    let mut lines = text.lines();
-    let first = lines.next().unwrap_or(if r.error { "failed" } else { "(no output)" });
-    out.extend(wrap(&[(first.to_string(), style)], width, Span::raw("  ⎿  ").dim(), Span::raw("     ")));
-    let rest: Vec<&str> = lines.collect();
-    let shown = if open { WHOLE_LINES } else { PREVIEW_LINES.saturating_sub(1) };
-    for l in rest.iter().take(shown) {
-        out.extend(plain(l, style, width, "     "));
-    }
-    if rest.len() > shown {
-        out.extend(more(rest.len() - shown, width));
+    let style = if r.error { t::bad() } else { t::dim() };
+    let lines: Vec<&str> = match text {
+        "" => vec![if r.error { "failed" } else { "(no output)" }],
+        _ => text.lines().filter(|l| open || !l.trim().is_empty()).collect(),
+    };
+    let shown = if open { WHOLE_LINES } else { PREVIEW_LINES };
+    let mut out: Vec<Line<'static>> = lines.iter().take(shown).flat_map(|l| plain(l, style, width, "")).collect();
+    if lines.len() > shown {
+        out.push(more(lines.len() - shown));
     }
     out
 }
@@ -211,49 +230,15 @@ fn output(r: &ToolResult, open: bool, width: usize) -> Vec<Line<'static>> {
 /// Lines of a message shown before it is opened: what it says first.
 const MESSAGE_LINES: usize = 3;
 
-fn agent_color(state: AgentState) -> Color {
-    match state {
-        s if agent_works(s) => ACCENT,
-        AgentState::Failed | AgentState::Limit => Color::Red,
-        _ => Color::DarkGray,
-    }
-}
-
-/// How an agent stands, in words and colour: one at work that has been silent for long may be over.
-fn standing(a: &Agent) -> (String, Color) {
-    if a.silent {
-        return ("not heard of".into(), Color::Yellow);
-    }
-    (agent_word(a.state), agent_color(a.state))
-}
-
-/// `text` cut to `width` columns.
-fn cut(text: &str, width: usize) -> String {
-    if text.chars().map(|c| c.width().unwrap_or(0)).sum::<usize>() <= width {
-        return text.to_string();
-    }
-    let mut used = 0;
-    let fits = |c: &char| {
-        used += c.width().unwrap_or(0);
-        used < width
+/// How an agent stands, in words and style: one at work that has been silent for long may be over.
+fn standing(a: &Agent) -> (String, Style) {
+    let style = match a.state {
+        s if a.silent && agent_works(s) => return ("not heard of".into(), t::bad()),
+        s if agent_works(s) => t::works(),
+        AgentState::Failed | AgentState::Limit => t::bad(),
+        _ => t::dim(),
     };
-    text.chars().take_while(fits).chain(['…']).collect()
-}
-
-/// Two ends of a line, the first cut to leave room for the second.
-fn ends(lead: Span<'static>, left: &str, style: Style, right: Span<'static>, width: usize) -> Line<'static> {
-    let room = width.saturating_sub(lead.width() + right.width() + 2);
-    let left = Span::styled(cut(left, room), style);
-    let gap = width.saturating_sub(lead.width() + left.width() + right.width());
-    Line::from(vec![lead, left, Span::raw(" ".repeat(gap)), right])
-}
-
-/// Where an agent was started: what for, and how it stands now.
-fn started(a: &Agent, width: usize) -> Line<'static> {
-    let (word, c) = standing(a);
-    let style = if agent_works(a.state) { Style::new() } else { Style::new().dim() };
-    let lead = Span::raw(format!("{} ", agent_sign(a.state))).fg(c);
-    ends(lead, &a.name, style, Span::raw(word).fg(c), width)
+    (agent_word(a.state), style)
 }
 
 /// Whose message it is, and whether it went from here: in the talk its agent's name says it; in an agent's own
@@ -275,7 +260,8 @@ fn whose(i: &Item, agents: &[Agent], of: Option<&str>) -> (&'static str, String)
 
 fn message(i: &Item, agents: &[Agent], of: Option<&str>, open: bool, width: usize) -> Vec<Line<'static>> {
     let (arrow, who) = whose(i, agents, of);
-    let mut out = vec![Line::from(vec![Span::raw(arrow).fg(ACCENT), Span::raw(cut(&who, width - 2)).bold()])];
+    let mut out =
+        vec![Line::from(vec![Span::styled(arrow, t::works()), Span::styled(t::cut(&who, width - 2), t::strong())])];
     let mut text = markdown(&i.text, width.saturating_sub(2));
     if !open {
         text.retain(|l| l.width() > 0);
@@ -288,18 +274,19 @@ fn message(i: &Item, agents: &[Agent], of: Option<&str>, open: bool, width: usiz
         Line::from(spans)
     }));
     if n > shown {
-        out.extend(plain(
-            &format!("… {} more line{} (⏎)", n - shown, if n - shown == 1 { "" } else { "s" }),
-            Style::new().dim(),
-            width,
-            "  ",
-        ));
+        out.push(under(more(n - shown), Span::raw("  ")));
     }
     // It did not go.
     if let Some(r) = i.result.as_ref().filter(|r| r.error) {
-        out.extend(output(r, open, width));
+        out.extend(output(r, open, width - 2).into_iter().map(|l| under(l, Span::raw("  "))));
     }
     out
+}
+
+/// A line behind `lead`.
+fn under(mut l: Line<'static>, lead: Span<'static>) -> Line<'static> {
+    l.spans.insert(0, lead);
+    l
 }
 
 /// What the conversation a row is of has beside its rows.
@@ -312,14 +299,152 @@ struct Of<'a> {
     agent: Option<&'a str>,
 }
 
+/// Whether a step stands right before a row and right after it, which the line of the timeline joins it to.
+#[derive(Clone, Copy, Default)]
+struct Joined {
+    before: bool,
+    after: bool,
+}
+
+fn is_step(r: &Row) -> bool {
+    r.kind != RowKind::Header && r.item.role == Role::Tool
+}
+
+/// A step's sign, by what it does.
+fn step_sign(kind: ToolKind) -> &'static str {
+    match kind {
+        ToolKind::Shell => "$",
+        ToolKind::Read => "◦",
+        ToolKind::Edit => "~",
+        ToolKind::Write => "+",
+        ToolKind::Search => "/",
+        ToolKind::Fetch => "↓",
+        ToolKind::Agent => "⊕",
+        ToolKind::Todo => "☐",
+        ToolKind::Ask => "?",
+        ToolKind::Other => "·",
+    }
+}
+
+/// How a step came out, for the end of its line: what an edit changed, that it failed, that it is not over.
+fn outcome(item: &Item, working: bool, now_ms: i64) -> Vec<Span<'static>> {
+    match &item.result {
+        Some(r) if r.error => vec![Span::styled("failed", t::bad())],
+        Some(ToolResult { diff: Some(d), .. }) => {
+            let (add, del) = changed(d);
+            vec![Span::styled(format!("+{add}"), t::bright()), Span::styled(format!(" −{del}"), t::bad())]
+        }
+        None if working => vec![Span::styled(t::wheel(now_ms), t::bright())],
+        _ => Vec::new(),
+    }
+}
+
+/// A step: its sign, what it did, and at the right end how it came out.
+fn step(
+    sign: Span<'static>,
+    what: &[(String, Style)],
+    right: Vec<Span<'static>>,
+    rest: Span<'static>,
+    width: usize,
+) -> Vec<Line<'static>> {
+    let end: usize = right.iter().map(|s| s.width()).sum();
+    let room = if end > 0 { width.saturating_sub(end + 2) } else { width };
+    let lead = Span::styled(format!("{} ", sign.content), sign.style);
+    let mut out = wrap_in(what, room, lead, rest);
+    if end > 0
+        && let Some(l) = out.first_mut()
+    {
+        l.push_span(Span::raw(" ".repeat(width.saturating_sub(l.width() + end))));
+        l.spans.extend(right);
+    }
+    out
+}
+
+/// A tool call as a step of the timeline: the line goes down from it to the next, past what it returned.
+fn step_lines(item: &Item, open: bool, of: Of, joined: Joined, width: usize, now_ms: i64) -> Vec<Line<'static>> {
+    let Of { working, cwd, agents, .. } = of;
+    let mut out = Vec::new();
+    if !joined.before {
+        out.push(Line::from(""));
+    }
+    let rest = if joined.after { Span::styled("│ ", t::edge()) } else { Span::raw("  ") };
+    let inner = width.saturating_sub(2);
+    let mut below: Vec<Line<'static>> = Vec::new();
+    // The line an agent was started at says how it stands; its report comes as a message, but for one that was waited
+    // for, whose report is what the call returned.
+    if let Some(a) = agents.iter().find(|a| a.call == item.id) {
+        let (word, style) = standing(a);
+        let name = if agent_works(a.state) { t::strong() } else { t::soft() };
+        let sign = Span::styled(agent_sign(a.state), style);
+        out.extend(step(sign, &[(a.name.clone(), name)], vec![Span::styled(word, style)], rest.clone(), width));
+        if let Some(res) = item.result.as_ref().filter(|r| !r.text.starts_with("Async agent launched")) {
+            below.extend(report(res, inner));
+        }
+        out.extend(below.into_iter().map(|l| under(l, rest.clone())));
+        return out;
+    }
+    let headline = match item.text.strip_prefix(&format!("{}/", cwd.trim_end_matches('/'))) {
+        Some(rel) if !cwd.is_empty() => rel.to_string(),
+        _ => item.text.clone(),
+    };
+    let failed = item.result.as_ref().is_some_and(|r| r.error);
+    let sign = Span::styled(step_sign(item.kind), if failed { t::bad() } else { t::works() });
+    let what = [(format!("{} ", verb(item.kind, &item.tool)), t::soft()), (headline, t::text())];
+    let mut call = step(sign, &what, outcome(item, working, now_ms), rest.clone(), width);
+    // A long call folds to its first lines until opened, as the app folds it.
+    if !open && call.len() > HEADLINE_LINES {
+        call.truncate(HEADLINE_LINES);
+        if let Some(l) = call.last_mut() {
+            l.push_span(Span::styled(" …", t::dim()));
+        }
+    }
+    out.extend(call);
+    match (item.kind, &item.result) {
+        // What these two came to is in the drawing of them, not under it.
+        (ToolKind::Ask, res) => {
+            below.extend(questions(&item.questions, res.as_ref().map(|r| r.text.as_str()), inner));
+        }
+        (ToolKind::Todo, _) => below.extend(todos(item.detail.as_deref().unwrap_or_default(), inner)),
+        // A subagent's report, longer folded than a tool's output: it is what it found.
+        (ToolKind::Agent, Some(res)) if !open => below.extend(report(res, inner)),
+        (_, res) => {
+            if open && let Some(d) = &item.detail {
+                below.extend(whole(d, t::soft(), inner));
+            }
+            match res {
+                // An edit shows its diff at once.
+                Some(ToolResult { diff: Some(d), .. }) => {
+                    // One file's name is in the line above.
+                    let one = d.lines().filter(|l| l.starts_with("===")).count() == 1;
+                    let lines: Vec<&str> = d.lines().filter(|l| !(one && l.starts_with("==="))).collect();
+                    let shown = if open { WHOLE_LINES } else { DIFF_LINES };
+                    below.extend(diff(&lines.iter().take(shown).copied().collect::<Vec<_>>().join("\n"), inner));
+                    if lines.len() > shown {
+                        below.push(more(lines.len() - shown));
+                    }
+                }
+                Some(r) => below.extend(output(r, open, inner)),
+                None => {}
+            }
+        }
+    }
+    out.extend(below.into_iter().map(|l| under(l, rest.clone())));
+    out
+}
+
+/// A line that something folds under: `›` closed, `▾` open.
+fn fold_line(open: bool, what: Vec<Span<'static>>) -> Line<'static> {
+    let mut spans = vec![Span::styled(if open { "▾ " } else { "› " }, t::soft())];
+    spans.extend(what);
+    Line::from(spans)
+}
+
 /// A row's lines, without the cursor's gutter.
-fn row_lines(r: &Row, open: bool, of: Of, width: usize, now_ms: i64) -> Vec<Line<'static>> {
-    let Of { working, cwd, agents, agent } = of;
+fn row_lines(r: &Row, open: bool, of: Of, joined: Joined, width: usize, now_ms: i64) -> Vec<Line<'static>> {
     let mut out = Vec::new();
     if let Some(ms) = r.caption_ms {
-        out.push(Line::from(format!("── {} ──", ago(ms, now_ms))).dim().centered());
+        out.push(Line::from(format!("── {} ──", ago(ms, now_ms))).ink(t::dim()).centered());
     }
-    let dot = |c: Color| Span::raw("⏺ ").fg(c);
     if r.kind == RowKind::Header {
         let s = r.summary.clone().unwrap_or(saarthi_core::rows::TurnSummary {
             finished: true,
@@ -327,174 +452,90 @@ fn row_lines(r: &Row, open: bool, of: Of, width: usize, now_ms: i64) -> Vec<Line
             parts: Vec::new(),
             failed: 0,
         });
-        let mut spans = vec![Span::raw("✻ ").fg(ACCENT)];
-        if working && !s.finished {
-            spans.push(Span::raw("Working…").fg(ACCENT).italic());
+        out.push(Line::from(""));
+        let mut said = Vec::new();
+        if of.working && !s.finished {
+            said.push(Span::styled("at work", t::works()));
         } else {
-            spans.push(Span::raw(format!("Worked for {}", s.worked)).dim());
+            said.push(Span::styled(s.worked.clone(), t::soft()));
         }
         for p in &s.parts {
-            spans.push(Span::raw(format!(" · {p}")).dim());
+            said.push(Span::styled(format!(", {p}"), t::dim()));
         }
         if s.failed > 0 {
-            spans.push(Span::raw(format!(" · {} failed", s.failed)).fg(Color::Red));
+            said.push(Span::styled(format!(", {} failed", s.failed), t::bad()));
         }
-        if !r.open {
-            spans.push(Span::raw("  (⏎ for every step)").dim());
-        }
-        out.push(Line::from(""));
-        out.push(Line::from(spans));
+        out.push(fold_line(r.open, said));
         return out;
     }
     let item = &r.item;
+    let indented = |l: Line<'static>| under(l, Span::raw("  "));
     match item.role {
         Role::User => {
             out.push(Line::from(""));
-            let lines = wrap(
-                &[(item.text.clone(), Style::new().fg(Color::White).bg(BAND))],
-                width,
-                Span::raw("❯ ").fg(ACCENT).bold().bg(BAND),
-                Span::raw("  ").bg(BAND),
-            );
-            // the band runs the window's width
-            out.extend(lines.into_iter().map(|mut l| {
-                let pad = width.saturating_sub(l.width());
-                l.push_span(Span::raw(" ".repeat(pad)).bg(BAND));
-                l
-            }));
+            let lead = Span::styled(format!("{} ", t::PROMPT), t::place());
+            out.extend(wrap_in(&[(item.text.clone(), t::strong())], width, lead, Span::raw("  ")));
         }
         Role::Assistant => {
             out.push(Line::from(""));
-            let md = markdown(&item.text, width.saturating_sub(2));
-            for (k, l) in md.into_iter().enumerate() {
-                let mut spans = vec![if k == 0 { dot(Color::White) } else { Span::raw("  ") }];
-                spans.extend(l.spans);
-                out.push(Line::from(spans));
-            }
+            out.extend(markdown(&item.text, width.saturating_sub(2)).into_iter().map(indented));
         }
         Role::Thinking => {
             out.push(Line::from(""));
-            out.push(Line::from(vec![Span::raw("✻ ").dim(), Span::raw("Thinking…").dim().italic()]));
+            out.push(fold_line(open, vec![Span::styled("thinking", t::dim())]));
             if open {
-                out.extend(whole(&item.text, Style::new().dim().italic(), width));
+                let style = t::soft().add_modifier(Modifier::ITALIC);
+                out.extend(whole(&item.text, style, width - 2).into_iter().map(indented));
             }
         }
-        // The line an agent was started at says how it stands; its report comes as a message, but for one that
-        // was waited for, whose report is what the call returned.
-        Role::Tool if agents.iter().any(|a| a.call == item.id) => {
-            let a = agents.iter().find(|a| a.call == item.id).expect("just found");
-            out.push(Line::from(""));
-            out.push(started(a, width));
-            if let Some(res) = item.result.as_ref().filter(|r| !r.text.starts_with("Async agent launched")) {
-                out.extend(report(res, width));
-            }
-        }
-        Role::Tool => {
-            out.push(Line::from(""));
-            let headline = match item.text.strip_prefix(&format!("{}/", cwd.trim_end_matches('/'))) {
-                Some(rel) if !cwd.is_empty() => rel.to_string(),
-                _ => item.text.clone(),
-            };
-            let color = match &item.result {
-                Some(res) if res.error => Color::Red,
-                Some(_) => Color::Green,
-                None => Color::DarkGray,
-            };
-            let verb = verb(item.kind, &item.tool);
-            let lead = Span::raw("⏺ ").fg(color);
-            let mut call = wrap(
-                &[(format!("{verb} "), Style::new().bold()), (headline, Style::new())],
-                width,
-                lead,
-                Span::raw("  "),
-            );
-            // A long call folds to its first lines until opened, as the app folds it.
-            if !open && call.len() > HEADLINE_LINES {
-                call.truncate(HEADLINE_LINES);
-                if let Some(l) = call.last_mut() {
-                    l.push_span(Span::raw(" …").dim());
-                }
-            }
-            out.extend(call);
-            // Three tools drawn as Claude Code draws them (item 25); their results are in the
-            // drawing, not under it.
-            match item.kind {
-                ToolKind::Ask => {
-                    out.extend(questions(&item.questions, item.result.as_ref().map(|res| res.text.as_str()), width));
-                    return out;
-                }
-                ToolKind::Todo => {
-                    out.extend(todos(item.detail.as_deref().unwrap_or_default(), width));
-                    return out;
-                }
-                _ => {}
-            }
-            if open && let Some(d) = &item.detail {
-                out.extend(whole(d, Style::new().dim(), width));
-            }
-            // A subagent's report, longer folded than a tool's output: it is what it found.
-            if item.kind == ToolKind::Agent
-                && let Some(res) = &item.result
-                && !open
-            {
-                out.extend(report(res, width));
-                return out;
-            }
-            if let Some(res) = &item.result {
-                match &res.diff {
-                    // An edit shows its diff at once, as Claude Code shows it.
-                    Some(d) => {
-                        out.extend(plain(&diff_summary(d), Style::new().dim(), width, "  ⎿  "));
-                        let lines: Vec<&str> = d.lines().collect();
-                        let shown = if open { WHOLE_LINES } else { DIFF_LINES };
-                        out.extend(diff(&lines.iter().take(shown).copied().collect::<Vec<_>>().join("\n"), width));
-                        if lines.len() > shown {
-                            out.extend(more(lines.len() - shown, width));
-                        }
-                    }
-                    None => out.extend(output(res, open, width)),
-                }
-            }
-        }
+        Role::Tool => out.extend(step_lines(item, open, of, joined, width, now_ms)),
         Role::Output => {
-            out.extend(output(&ToolResult { text: item.text.clone(), ..Default::default() }, open, width));
+            let r = ToolResult { text: item.text.clone(), ..Default::default() };
+            out.extend(output(&r, open, width - 2).into_iter().map(indented));
         }
         Role::Compaction => {
             out.push(Line::from(""));
-            out.push(Line::from(vec![
-                Span::raw("✻ ").dim(),
-                Span::raw("Conversation compacted").dim(),
-                Span::raw("  (⏎ for its summary)").dim(),
-            ]));
+            out.push(fold_line(open, vec![Span::styled("the conversation was compacted", t::dim())]));
             if open {
-                out.extend(markdown(&item.text, width.saturating_sub(4)).into_iter().map(|l| {
-                    let mut spans = vec![Span::raw("    ")];
-                    spans.extend(l.spans);
-                    Line::from(spans)
-                }));
+                out.extend(markdown(&item.text, width.saturating_sub(2)).into_iter().map(indented));
             }
         }
         Role::Message => {
             out.push(Line::from(""));
-            out.extend(message(item, agents, agent, open, width));
+            out.extend(message(item, of.agents, of.agent, open, width));
         }
-        Role::System => out.extend(plain(&item.text, Style::new().dim(), width, "  ⎿  ")),
+        Role::System => out.extend(plain(&item.text, t::dim(), width, "  ")),
         Role::Stopped => {
             out.push(Line::from(""));
-            out.extend(wrap(
-                &[(item.text.to_uppercase(), Style::new().fg(Color::Red))],
-                width,
-                dot(Color::Red),
-                Span::raw("  "),
-            ));
+            let lead = Span::styled("× ", t::bad());
+            out.extend(wrap_in(&[(item.text.to_uppercase(), t::bad())], width, lead, Span::raw("  ")));
             // The error's own words.
             if let Some(why) = &item.detail {
-                out.extend(plain(why, Style::new().fg(Color::Red), width, "  ⎿  "));
+                out.extend(plain(why, t::bad(), width, "  "));
             }
         }
-        Role::Turn => out.push(Line::from(item.text.clone()).dim().right_aligned()),
+        Role::Turn => out.push(Line::from(item.text.clone()).ink(t::dim()).right_aligned()),
     }
     out
+}
+
+/// The row `i` of `n` as it is drawn, joined to the steps beside it.
+fn lines_at(
+    view: &saarthi_core::rows::ConversationView,
+    (i, n): (usize, usize),
+    open: impl Fn(&Row) -> bool,
+    of: Of,
+    width: usize,
+    now_ms: i64,
+) -> Vec<Line<'static>> {
+    let from = i.saturating_sub(1);
+    let near = view.rows(from as u32, 3);
+    let Some(r) = near.get(i - from) else { return Vec::new() };
+    let joined = Joined {
+        before: i > 0 && is_step(&near[0]) && r.caption_ms.is_none(),
+        after: i + 1 < n && near.get(i - from + 1).is_some_and(|r| is_step(r) && r.caption_ms.is_none()),
+    };
+    row_lines(r, open(r), of, joined, width, now_ms)
 }
 
 /// The end of a conversation, as many lines as `want` (or all it has), oldest first, drawn
@@ -515,14 +556,14 @@ pub fn tail_lines(
     let mut tail: Vec<Line<'static>> = Vec::new();
     if working {
         tail.push(Line::from(""));
-        tail.push(Line::from(vec![Span::raw("✻ ").fg(ACCENT), Span::raw("Working…").fg(ACCENT).italic()]));
+        tail.push(at_work_line(now_ms, String::new()));
     }
     let mut out: Vec<Line<'static>> = Vec::new();
-    let mut i = view.len() as usize;
+    let n = view.len() as usize;
+    let mut i = n;
     while i > 0 && out.len() + tail.len() < want {
         i -= 1;
-        let Some(r) = view.rows(i as u32, 1).pop() else { break };
-        let mut lines = row_lines(&r, false, of, width, now_ms);
+        let mut lines = lines_at(&view, (i, n), |_| false, of, width, now_ms);
         lines.append(&mut out);
         out = lines;
     }
@@ -534,7 +575,13 @@ pub fn tail_lines(
     out
 }
 
-/// What a call asks, with the options, those picked marked ✔ once `result` has the answers, or a note
+/// Claude at work, the wheel turning.
+fn at_work_line(now_ms: i64, progress: String) -> Line<'static> {
+    let wheel = Span::styled(format!("{} ", t::wheel(now_ms)), t::bright());
+    Line::from(vec![wheel, Span::styled("working", t::works()), Span::styled(progress, t::soft())])
+}
+
+/// What a call asks, with the options, those picked marked ✓ once `result` has the answers, or a note
 /// that it waits for one.
 fn questions(asked: &[Question], result: Option<&str>, width: usize) -> Vec<Line<'static>> {
     let answers = result.map(saarthi_core::conversation::question_answers).unwrap_or_default();
@@ -550,61 +597,41 @@ fn questions(asked: &[Question], result: Option<&str>, width: usize) -> Vec<Line
             .collect();
         let head = if q.header.is_empty() { q.question.clone() } else { format!("{}: {}", q.header, q.question) };
         let head = if q.multi_select { format!("{head} (any of them)") } else { head };
-        out.extend(wrap(&[(head, Style::new().bold())], width, Span::raw("  ⎿  ").dim(), Span::raw("     ")));
+        out.extend(plain(&head, t::strong(), width, ""));
         for (i, (label, desc)) in q.options.iter().zip(&q.descriptions).enumerate() {
             let chosen = picked.iter().any(|p| p == label);
-            let (mark, style) =
-                if chosen { ("✔ ", Style::new().fg(Color::Green).bold()) } else { ("  ", Style::new().dim()) };
+            let (mark, style) = if chosen { ("✓ ", t::bright()) } else { ("  ", t::dim()) };
             let text = if desc.is_empty() || desc == label {
                 format!("{}. {label}", i + 1)
             } else {
-                format!("{}. {label} — {desc}", i + 1)
+                format!("{}. {label}: {desc}", i + 1)
             };
-            out.extend(wrap(
-                &[(text, style)],
-                width,
-                Span::styled(format!("     {mark}"), style),
-                Span::raw("       "),
-            ));
+            out.extend(wrap_in(&[(text, style)], width, Span::styled(mark, style), Span::raw("     ")));
         }
         // an answer in the person's own words, not one of the options
         for own in picked.iter().filter(|p| !q.options.contains(p)) {
-            out.extend(wrap(
-                &[(own.clone(), Style::new().fg(Color::Green).bold())],
-                width,
-                Span::raw("     ✔ ").fg(Color::Green),
-                Span::raw("       "),
-            ));
+            out.extend(wrap_in(&[(own.clone(), t::bright())], width, Span::styled("✓ ", t::bright()), Span::raw("  ")));
         }
     }
     if result.is_none() {
-        out.push(Line::from(vec![Span::raw("     "), Span::raw("waiting for an answer").fg(Color::Yellow).italic()]));
+        out.push(Line::from(Span::styled("waiting for an answer", t::asks())));
     }
     out
 }
 
-/// TodoWrite's list as Claude Code shows it: ☒ done, ◼ under way, ☐ to do.
+/// TodoWrite's list: ✓ done, ▸ under way, ☐ to do.
 fn todos(detail: &str, width: usize) -> Vec<Line<'static>> {
-    detail
-        .lines()
-        .enumerate()
-        .flat_map(|(k, l)| {
-            let (mark, text, style) = if let Some(t) = l.strip_prefix("[x] ") {
-                ("☒ ", t, Style::new().dim().add_modifier(Modifier::CROSSED_OUT))
-            } else if let Some(t) = l.strip_prefix("[~] ") {
-                ("◼ ", t, Style::new().bold())
-            } else {
-                ("☐ ", l.strip_prefix("[ ] ").unwrap_or(l), Style::new())
-            };
-            let lead = if k == 0 { "  ⎿  " } else { "     " };
-            wrap(
-                &[(text.to_string(), style)],
-                width,
-                Span::styled(format!("{lead}{mark}"), style),
-                Span::raw("       "),
-            )
-        })
-        .collect()
+    let of = |l: &str| {
+        let (mark, text, style) = if let Some(text) = l.strip_prefix("[x] ") {
+            ("✓ ", text, t::dim())
+        } else if let Some(text) = l.strip_prefix("[~] ") {
+            ("▸ ", text, t::strong())
+        } else {
+            ("☐ ", l.strip_prefix("[ ] ").unwrap_or(l), t::soft())
+        };
+        wrap_in(&[(text.to_string(), style)], width, Span::styled(mark, style), Span::raw("  "))
+    };
+    detail.lines().flat_map(of).collect()
 }
 
 /// Lines of a subagent's report shown before it is opened.
@@ -615,20 +642,11 @@ fn report(res: &ToolResult, width: usize) -> Vec<Line<'static>> {
     if res.error {
         return output(res, false, width);
     }
-    let md = markdown(res.text.trim(), width.saturating_sub(5));
-    let n = md.len();
-    let mut out: Vec<Line<'static>> = md
-        .into_iter()
-        .take(REPORT_LINES)
-        .enumerate()
-        .map(|(k, l)| {
-            let mut spans = vec![Span::raw(if k == 0 { "  ⎿  " } else { "     " }).dim()];
-            spans.extend(l.spans);
-            Line::from(spans)
-        })
-        .collect();
+    let mut out = markdown(res.text.trim(), width);
+    let n = out.len();
     if n > REPORT_LINES {
-        out.extend(more(n - REPORT_LINES, width));
+        out.truncate(REPORT_LINES);
+        out.push(more(n - REPORT_LINES));
     }
     out
 }
@@ -644,19 +662,19 @@ pub fn open_question(o: &OpenedSession) -> Option<Vec<Question>> {
 /// a tool call with what it returned (an edit's diff), a turn's header as its summary.
 pub fn row_text(r: &Row) -> String {
     if r.kind == RowKind::Header {
-        return r.summary.as_ref().map(|s| format!("✻ Worked for {}", s.worked)).unwrap_or_default();
+        return r.summary.as_ref().map(|s| format!("worked for {}", s.worked)).unwrap_or_default();
     }
     let i = &r.item;
     match i.role {
-        Role::User => format!("❯ {}", i.text),
+        Role::User => format!("{} {}", t::PROMPT, i.text),
         Role::Message => i.text.clone(),
         Role::Tool => {
-            let mut t = format!("⏺ {} {}", verb(i.kind, &i.tool), i.text);
+            let mut said = format!("{} {} {}", step_sign(i.kind), verb(i.kind, &i.tool), i.text);
             if let Some(res) = &i.result {
-                t.push('\n');
-                t.push_str(res.diff.as_deref().unwrap_or(&res.text));
+                said.push('\n');
+                said.push_str(res.diff.as_deref().unwrap_or(&res.text));
             }
-            t
+            said
         }
         _ => [Some(i.text.as_str()), i.detail.as_deref()].into_iter().flatten().collect::<Vec<_>>().join("\n"),
     }
@@ -684,9 +702,9 @@ pub fn conversation_text(o: &OpenedSession) -> (Vec<String>, Vec<usize>) {
     (lines, starts)
 }
 
-/// "Updated · +2 −1", from a diff's lines.
-fn diff_summary(d: &str) -> String {
-    let (add, del) = d.lines().fold((0, 0), |(a, m), l| {
+/// Lines a diff adds and takes away.
+fn changed(d: &str) -> (usize, usize) {
+    d.lines().fold((0, 0), |(a, m), l| {
         if l.starts_with('+') && !l.starts_with("+++") {
             (a + 1, m)
         } else if l.starts_with('-') && !l.starts_with("---") {
@@ -694,12 +712,11 @@ fn diff_summary(d: &str) -> String {
         } else {
             (a, m)
         }
-    });
-    format!("Updated · +{add} −{del}")
+    })
 }
 
 fn whole(text: &str, style: Style, width: usize) -> Vec<Line<'static>> {
-    text.lines().take(WHOLE_LINES).flat_map(|l| plain(l, style, width, "     ")).collect()
+    text.lines().take(WHOLE_LINES).flat_map(|l| plain(l, style, width, "")).collect()
 }
 
 /// Pads a centered or right-aligned line itself, so the gutter stays at the left edge.
@@ -715,7 +732,7 @@ fn placed(l: Line<'static>, width: usize, gutter: Span<'static>) -> Line<'static
     Line::from(spans)
 }
 
-/// A question as Claude Code asks it: the question, each option numbered with its
+/// A question as it is answered: the question, each option numbered with its
 /// description under it, and the person's own answer after them; ↑↓ move, a number picks.
 pub fn question_lines(
     questions: &[Question],
@@ -728,56 +745,78 @@ pub fn question_lines(
     let Some(q) = questions.get(at) else { return Vec::new() };
     let mut out = Vec::new();
     let count = if questions.len() > 1 { format!("  ({} of {})", at + 1, questions.len()) } else { String::new() };
-    out.extend(wrap(
-        &[(q.question.clone(), Style::new().bold()), (count, Style::new().dim())],
-        width,
-        Span::raw(""),
-        Span::raw(""),
-    ));
+    out.extend(wrap_in(&[(q.question.clone(), t::strong()), (count, t::dim())], width, Span::raw(""), Span::raw("")));
     out.push(Line::from(""));
     for (i, (label, desc)) in q.options.iter().zip(&q.descriptions).enumerate() {
         let on = i == cursor;
-        let tick = if q.multi_select {
-            if picks.get(at).is_some_and(|p| p.contains(&i)) { "[x] " } else { "[ ] " }
-        } else {
-            ""
+        let tick = match picks.get(at).is_some_and(|p| p.contains(&i)) {
+            _ if !q.multi_select => "",
+            true => "☑ ",
+            false => "☐ ",
         };
-        let style = if on { Style::new().fg(ACCENT).bold() } else { Style::new() };
-        out.extend(wrap(
-            &[(format!("{}. {tick}{label}", i + 1), style)],
-            width,
-            Span::styled(if on { "❯ " } else { "  " }, style),
-            Span::raw("     "),
-        ));
+        let text = [(format!("{tick}{label}"), if on { t::strong() } else { t::text() })];
+        let mut lines = wrap_in(&text, width - 1, number(i, on), Span::raw("    "));
         if !desc.is_empty() {
-            out.extend(plain(desc, Style::new().dim(), width, "     "));
+            lines.extend(plain(desc, t::soft(), width - 5, "").into_iter().map(|l| under(l, Span::raw("    "))));
         }
+        out.extend(lines.into_iter().map(|l| t::pick(on, l, width)));
     }
     let typing = cursor == q.options.len();
     let typed = own.get(at).cloned().unwrap_or_default();
-    let style = if typing { Style::new().fg(ACCENT).bold() } else { Style::new().dim() };
-    let mut pieces = vec![(format!("{}. ", q.options.len() + 1), style)];
+    let mut pieces = Vec::new();
     if typed.is_empty() && !typing {
-        pieces.push(("Type your own answer".into(), Style::new().dim()));
+        pieces.push(("Type your own answer".into(), t::dim()));
     } else {
-        pieces.push((typed, Style::new()));
+        pieces.push((typed, t::text()));
         if typing {
-            pieces.push(("▏".into(), Style::new().fg(ACCENT)));
+            pieces.push((t::CURSOR.into(), t::place()));
         }
     }
-    out.extend(wrap(&pieces, width, Span::styled(if typing { "❯ " } else { "  " }, style), Span::raw("     ")));
-    out.push(Line::from(""));
-    let keys = if q.multi_select {
-        "↑↓ move · space or a number ticks · ⏎ next · esc back"
-    } else {
-        "↑↓ move · a number or ⏎ picks · esc back"
-    };
-    out.push(Line::from(keys).dim());
+    let lines = wrap_in(&pieces, width - 1, number(q.options.len(), typing), Span::raw("    "));
+    out.extend(lines.into_iter().map(|l| t::pick(typing, l, width)));
     out
 }
 
-/// The box at the bottom: the prompt being typed, as in Claude Code, or a request of the
-/// session's waiting for an answer.
+/// A choice's number, the key that picks it.
+fn number(k: usize, on: bool) -> Span<'static> {
+    Span::styled(format!(" {}  ", k + 1), if on { t::asks() } else { t::soft() })
+}
+
+/// A pane's edges round its lines: the heading in the upper one, and none below when `closed` is not set, as the keys
+/// end it. Where there is a word to hang, the row under it is left free.
+fn pane(
+    word: usize,
+    note: Span<'static>,
+    line: Style,
+    lines: Vec<Line<'static>>,
+    closed: bool,
+    width: usize,
+) -> Vec<Line<'static>> {
+    let ink = if closed { t::asks() } else { t::soft() };
+    let mut head = t::heading(word, None, note, ink, line, width.saturating_sub(2));
+    head.spans.insert(0, Span::styled("╭", line));
+    head.spans.push(Span::styled("╮", line));
+    let side = |l: Line<'static>| {
+        let pad = width.saturating_sub(4 + l.width());
+        // A ground of its own ends where its line does.
+        let own = l.style;
+        let mut spans = vec![Span::styled("│ ", line)];
+        spans.extend(l.spans.into_iter().map(|s| Span::styled(s.content, own.patch(s.style))));
+        spans.extend([Span::raw(" ".repeat(pad)), Span::styled(" │", line)]);
+        Line::from(spans)
+    };
+    let mut out = vec![head];
+    if t::hangs() {
+        out.push(side(Line::from("")));
+    }
+    out.extend(lines.into_iter().map(side));
+    if closed {
+        out.push(Line::from(Span::styled(format!("╰{}╯", "─".repeat(width.saturating_sub(2))), line)));
+    }
+    out
+}
+
+/// The pane at the bottom: the prompt being typed, or a request of the session's waiting for an answer.
 fn input_box(
     sc: &Screen,
     waiting: &[&PendingRequest],
@@ -788,122 +827,64 @@ fn input_box(
     width: usize,
 ) -> Vec<Line<'static>> {
     let inner = width.saturating_sub(4);
-    let edge = |l: &str, r: &str, c: Color| {
-        Line::from(Span::raw(format!("{l}{}{r}", "─".repeat(width.saturating_sub(2)))).fg(c))
+    let asked = |lines: Vec<Line<'static>>| pane(t::ASKS, Span::raw(""), t::asks_rule(), lines, true, width);
+    // As it is asked, before the first key.
+    let untouched = |qs: &[Question]| {
+        let picks = vec![Default::default(); qs.len()];
+        let own = vec![String::new(); qs.len()];
+        question_lines(qs, 0, 0, &picks, &own, inner)
     };
-    let side = |l: Line<'static>, c: Color| {
-        let pad = inner.saturating_sub(l.width());
-        let mut spans = vec![Span::raw("│ ").fg(c)];
-        spans.extend(l.spans);
-        spans.push(Span::raw(" ".repeat(pad)));
-        spans.push(Span::raw(" │").fg(c));
-        Line::from(spans)
-    };
-    let mut out = Vec::new();
-    // A question: answered in the box, as it is asked, or shown there before the first key.
-    let question = waiting.first().filter(|p| p.kind() == saarthi_proto::event::v1::PendingKind::Question);
-    let answering = match mode {
-        Mode::Answer { pending, questions, at, cursor, picks, own, .. }
-            if question.is_some_and(|p| &p.id == pending) =>
-        {
+    // The one that is being answered, by its request's id, or none's (item 26).
+    let answering = |id: &str| match mode {
+        Mode::Answer { pending, questions, at, cursor, picks, own, .. } if id == pending => {
             Some(question_lines(questions, *at, *cursor, picks, own, inner))
         }
         _ => None,
     };
-    if let Some(p) = question {
-        let lines = answering.unwrap_or_else(|| {
-            let qs = saarthi_core::lists::questions_of(&p.tool_input_json);
-            let picks = vec![Default::default(); qs.len()];
-            let own = vec![String::new(); qs.len()];
-            question_lines(&qs, 0, 0, &picks, &own, inner)
-        });
-        let c = Color::Yellow;
-        out.push(edge("╭", "╮", c));
-        for l in lines {
-            out.push(side(l, c));
-        }
-        out.push(edge("╰", "╯", c));
-        return out;
+    let is_question = |p: &&&PendingRequest| p.kind() == saarthi_proto::event::v1::PendingKind::Question;
+    if let Some(p) = waiting.first().filter(is_question) {
+        return asked(
+            answering(&p.id).unwrap_or_else(|| untouched(&saarthi_core::lists::questions_of(&p.tool_input_json))),
+        );
     }
-    // A question the transcript shows open, the hub holding none (item 26): in the box as it is
-    // answered, else as it was asked; said to be the terminal's when keys cannot reach it.
+    // A question the transcript shows open, the hub holding none (item 26); said to be the terminal's when keys
+    // cannot reach it.
     if waiting.is_empty()
         && let Some(qs) = &sc.open_question
     {
-        let lines = match mode {
-            Mode::Answer { pending, questions, at, cursor, picks, own, .. } if pending.is_empty() => {
-                question_lines(questions, *at, *cursor, picks, own, inner)
-            }
-            _ => {
-                let picks = vec![Default::default(); qs.len()];
-                let own = vec![String::new(); qs.len()];
-                question_lines(qs, 0, 0, &picks, &own, inner)
-            }
-        };
-        let c = Color::Yellow;
-        out.push(edge("╭", "╮", c));
-        for l in lines {
-            out.push(side(l, c));
-        }
+        let mut lines = answering("").unwrap_or_else(|| untouched(qs));
         if !here {
-            out.push(side(
-                Line::from("Answer it at its terminal: this session is not under saarthi run.").fg(Color::Yellow),
-                c,
-            ));
+            let where_ = "Answer it at its terminal: this session is not under saarthi run.";
+            lines.push(Line::from(Span::styled(where_, t::asks())));
         }
-        out.push(edge("╰", "╯", c));
-        return out;
+        return asked(lines);
     }
     if let Some(p) = waiting.first() {
-        let c = Color::Yellow;
-        out.push(edge("╭", "╮", c));
-        let question = p.kind() == saarthi_proto::event::v1::PendingKind::Question;
-        for l in wrap(&[(super::state::summary(p), Style::new().bold())], inner, Span::raw(""), Span::raw("")) {
-            out.push(side(l, c));
-        }
-        out.push(side(Line::from(if question { "Claude has a question." } else { "Do you want to proceed?" }), c));
-        let choices = if question {
-            ["Answer it", "Decline, and tell Claude what to do instead"]
-        } else {
-            ["Yes", "No, and tell Claude what to do differently"]
-        };
-        for (k, text) in choices.iter().enumerate() {
+        let mut lines = wrap_in(&[(super::state::summary(p), t::strong())], inner, Span::raw(""), Span::raw(""));
+        lines.push(Line::from(""));
+        for (k, text) in ["Yes", "No, and tell Claude what to do differently"].iter().enumerate() {
             let on = sc.choice.min(1) == k;
-            let l = Line::from(vec![
-                Span::raw(if on { "❯ " } else { "  " }).fg(ACCENT),
-                Span::raw(format!("{}. {text}", k + 1)),
-            ]);
-            out.push(side(if on { l.fg(ACCENT) } else { l }, c));
+            let text = Span::styled(*text, if on { t::strong() } else { t::text() });
+            lines.push(t::pick(on, Line::from(vec![number(k, on), text]), inner));
         }
-        out.push(edge("╰", "╯", c));
-        return out;
+        return pane(t::NEEDS_YOU, Span::raw(""), t::asks_rule(), lines, true, width);
     }
-    let c = Color::DarkGray;
-    out.push(edge("╭", "╮", c));
-    let typed = if sc.draft.is_empty() && !suggestion.is_empty() {
-        // Claude Code's suggested next prompt, dim, for Tab to take (EXP-20261209-krtvaq)
-        vec![Line::from(vec![
-            Span::raw("> ").bold(),
-            Span::raw("▏").fg(ACCENT),
-            Span::raw(suggestion.to_string()).dim().italic(),
-            Span::raw("  (tab to take)").dim(),
-        ])]
-    } else if sc.draft.is_empty() {
-        let hint = if ended { "it ended: a prompt resumes it here" } else { "type a prompt for Claude" };
-        vec![Line::from(vec![Span::raw("> ").bold(), Span::raw("▏").fg(ACCENT), Span::raw(hint).dim()])]
+    let lead = Span::styled(format!("{} ", t::PROMPT), t::place());
+    let typed = if sc.draft.is_empty() {
+        // Claude Code's suggested next prompt, for Tab to take (EXP-20261209-krtvaq).
+        let hint = match suggestion {
+            "" if ended => "it ended: a prompt resumes it here".to_string(),
+            "" => "type a prompt for Claude".to_string(),
+            s => format!("{s}  (tab takes it)"),
+        };
+        vec![Line::from(vec![lead, t::cursor(), Span::styled(t::cut(&hint, inner.saturating_sub(3)), t::dim())])]
     } else {
-        let mut lines = wrap(&[(sc.draft.clone(), Style::new())], inner, Span::raw("> ").bold(), Span::raw("  "));
-        if let Some(l) = lines.last_mut() {
-            l.push_span(Span::raw("▏").fg(ACCENT));
-        }
+        let pieces = [(sc.draft.clone(), t::text()), (t::CURSOR.to_string(), t::place())];
+        let lines = wrap_in(&pieces, inner, lead, Span::raw("  "));
         let skip = lines.len().saturating_sub(6);
         lines.into_iter().skip(skip).collect()
     };
-    for l in typed {
-        out.push(side(l, c));
-    }
-    out.push(edge("╰", "╯", c));
-    out
+    pane(t::YOUR_PROMPT, Span::raw(""), t::edge(), typed, false, width)
 }
 
 /// The list of a session's agents, each with what it did last or how it ended; and the lines of the one under
@@ -918,31 +899,25 @@ pub fn team_lines(
     for (k, (depth, a)) in team.iter().enumerate() {
         let from = out.len();
         let on = at == Some(k);
-        let gutter = if on { "▌" } else { " " };
-        let pad = "  ".repeat((*depth).min(4));
-        let lead = Span::raw(format!("{gutter}{pad}{} ", agent_sign(a.state)));
-        let lead = if on { lead.fg(ACCENT) } else { lead.fg(standing(a).1) };
+        let pad = " ".repeat(2 * (*depth).min(4));
         let ran = if agent_works(a.state) { now_ms } else { a.since_ms } - a.started_ms;
-        let took = Span::raw(format!("{} ", elapsed(ran.max(0) as u64))).dim();
-        out.push(ends(lead, &a.name, Style::new().bold(), took, width));
+        let took = Span::styled(elapsed(ran.max(0) as u64), t::dim());
+        let sign = Span::styled(format!(" {pad}{} ", agent_sign(a.state)), standing(a).1);
+        let mut lines = vec![t::ends(vec![sign, Span::styled(a.name.clone(), t::strong())], vec![took], width - 2)];
         let room = width.saturating_sub(pad.len() + 4);
         let (said, style) = match a.state {
             AgentState::Failed | AgentState::Limit if !a.error.is_empty() => {
-                (a.error.lines().next().unwrap_or_default().to_string(), Style::new().fg(Color::Red))
+                (a.error.lines().next().unwrap_or_default().to_string(), t::bad())
             }
-            _ if a.silent => (format!("not heard of since: {}", a.doing), Style::new().fg(Color::Yellow)),
-            AgentState::Working if !a.doing.is_empty() => (a.doing.clone(), Style::new()),
-            state => (agent_word(state), Style::new().dim()),
+            _ if a.silent => (format!("not heard of since: {}", a.doing), t::bad()),
+            AgentState::Working if !a.doing.is_empty() => (a.doing.clone(), t::text()),
+            state => (agent_word(state), t::soft()),
         };
-        for (text, style) in [
-            (said, style),
-            (
-                format!("{} tokens, {}, {}", amount(a.tokens), a.model.trim_start_matches("claude-"), a.kind),
-                Style::new().dim(),
-            ),
-        ] {
-            out.push(Line::from(vec![Span::raw(format!(" {pad}  ")), Span::styled(cut(&text, room), style)]));
+        let facts = format!("{} tokens, {}, {}", amount(a.tokens), a.model.trim_start_matches("claude-"), a.kind);
+        for (text, style) in [(said, style), (facts, t::dim())] {
+            lines.push(Line::from(vec![Span::raw(format!(" {pad}  ")), Span::styled(t::cut(&text, room), style)]));
         }
+        out.extend(lines.into_iter().map(|l| t::pick(on, l, width)));
         if on {
             sight = from..out.len();
         }
@@ -958,7 +933,7 @@ pub const TEAM_FROM: u16 = 100;
 
 /// An agent's conversation has no box, as nobody writes in it: how the agent stands is there instead.
 fn agent_foot(a: Option<&Agent>, width: usize, now_ms: i64) -> Vec<Line<'static>> {
-    let mut out = vec![Line::from("─".repeat(width)).fg(Color::DarkGray)];
+    let mut out = vec![Line::from("─".repeat(width)).ink(t::rule())];
     let Some(a) = a else { return out };
     let ran = if agent_works(a.state) { now_ms } else { a.since_ms } - a.started_ms;
     let mut facts = vec![
@@ -972,11 +947,41 @@ fn agent_foot(a: Option<&Agent>, width: usize, now_ms: i64) -> Vec<Line<'static>
     let (word, c) = standing(a);
     let state = format!(" {} {}  ", agent_sign(a.state), word);
     let room = width.saturating_sub(state.chars().count());
-    out.push(Line::from(vec![Span::raw(state).fg(c).bold(), Span::raw(cut(&facts.join(" · "), room)).dim()]));
+    out.push(Line::from(vec![Span::styled(state, c), Span::styled(t::cut(&facts.join(" · "), room), t::soft())]));
     if !a.error.is_empty() {
-        out.extend(plain(&a.error, Style::new().fg(Color::Red), width, "   ").into_iter().take(3));
+        out.extend(plain(&a.error, t::bad(), width, "   ").into_iter().take(3));
     }
     out
+}
+
+/// The keys of an open session, the ones that matter most first.
+fn keys_here(own: bool, ended: bool, waiting: &[&PendingRequest], mode: &Mode) -> Vec<(&'static str, &'static str)> {
+    let mut keys = if let Mode::Agents { .. } = mode {
+        return vec![("↑↓", "pick"), ("⏎", "its conversation"), ("esc", "back")];
+    } else if let Mode::Answer { .. } = mode {
+        vec![("⏎", "next, or send"), ("1-9", "picks"), ("space", "ticks"), ("↑↓", "move"), ("esc", "later")]
+    } else if !own {
+        vec![("esc", "the session"), ("⏎", "fold, open"), ("[ ]", "the agent before, after"), ("ctrl-a", "all of them")]
+    } else if ended {
+        vec![("⏎", "resume with the prompt"), ("esc", "back"), ("↑↓", "scroll")]
+    } else {
+        match waiting.first().map(|p| p.kind()) {
+            None => vec![
+                ("⏎", "send"),
+                ("esc", "back"),
+                ("ctrl-c", "interrupt"),
+                ("↑↓", "scroll"),
+                ("ctrl-y", "copy"),
+                ("ctrl-v", "select"),
+            ],
+            Some(saarthi_proto::event::v1::PendingKind::Question) => {
+                vec![("⏎", "answer"), ("PgUp PgDn", "scroll"), ("esc", "back")]
+            }
+            Some(_) => vec![("⏎", "decide"), ("1 2", "choose"), ("esc", "back"), ("PgUp PgDn", "scroll")],
+        }
+    };
+    keys.push(("?", "keys"));
+    keys
 }
 
 /// The open session: its title line, its conversation, the prompts the node holds and those
@@ -989,6 +994,7 @@ pub fn draw(
     mode: &Mode,
     o: &OpenedSession,
     session: Option<&Session>,
+    machine: &str,
     waiting: &[&PendingRequest],
     unfiled: bool,
     now_ms: i64,
@@ -1008,24 +1014,24 @@ pub fn draw(
         .queued
         .iter()
         .map(|(_, text)| {
+            let first = text.lines().next().unwrap_or_default();
             Line::from(vec![
-                Span::raw("  ⏳ ").dim(),
-                Span::raw(text.lines().next().unwrap_or_default().to_string()).dim(),
+                Span::styled("  ▹ ", t::soft()),
+                Span::styled(t::cut(first, area.width as usize - 6), t::soft()),
             ])
         })
         .collect();
     if !queued.is_empty() {
-        queued.insert(
-            0,
-            Line::from("  queued, for when Claude is next idle (ctrl-u sends the first now, ctrl-k drops it)").dim(),
-        );
+        let head = "  queued, for when Claude is next idle (ctrl-u sends the first now, ctrl-k drops it)";
+        queued.insert(0, Line::from(head).ink(t::dim()));
     }
     queued.truncate(4);
     // Asked in a line, and not while the box asks something.
     if unfiled && waiting.is_empty() && own {
-        queued.push(Line::from("  no project yet · ctrl-g files it").dim());
+        queued.push(Line::from("  no project yet: ctrl-g files it").ink(t::dim()));
     }
-    let [title, body, held, boxed, keys] = ratatui::layout::Layout::vertical([
+    let [title, rule, body, held, boxed, keys] = ratatui::layout::Layout::vertical([
+        ratatui::layout::Constraint::Length(1),
         ratatui::layout::Constraint::Length(1),
         ratatui::layout::Constraint::Min(1),
         ratatui::layout::Constraint::Length(queued.len() as u16),
@@ -1033,94 +1039,96 @@ pub fn draw(
         ratatui::layout::Constraint::Length(1),
     ])
     .areas(area);
+    if !t::painted() {
+        f.render_widget(Paragraph::new("─".repeat(rule.width as usize)).style(t::rule()), rule);
+    }
     f.render_widget(Paragraph::new(queued), held);
     f.render_widget(Paragraph::new(bottom), boxed);
-    let hint = if !own {
-        " esc back to the session · ↑↓ PgUp PgDn scroll · ⏎ fold/open · [ ] the agent before or after · ctrl-a all · ? keys"
-    } else if session.is_none() {
-        " ended · ⏎ resumes it with the prompt · esc back · ↑↓ scroll · ? keys"
-    } else if waiting.is_empty() {
-        " esc back · ⏎ send, or fold/open · ↑↓ scroll · ctrl-y copy · ctrl-v select · ctrl-c interrupt · ? keys"
-    } else if waiting[0].kind() == saarthi_proto::event::v1::PendingKind::Question {
-        " answer in the box · PgUp PgDn scroll · esc back · ? keys"
-    } else {
-        " ↑↓ or 1 2 choose · ⏎ decide · esc back · ? keys"
-    };
-    // The permission mode under the box, as Claude Code shows it.
-    let line = match session.and_then(|s| vocabulary::mode(&s.permission_mode)) {
-        Some(m) if waiting.is_empty() && own => Line::from(vec![
-            Span::raw(format!(" {} {}", m.sign, m.said)).fg(ACCENT),
-            Span::raw(
-                " (shift+tab to cycle) · esc back · ⏎ send · ctrl-y copy · ctrl-v select · ctrl-c interrupt · ? keys",
-            )
-            .dim(),
-        ]),
-        _ => Line::from(hint).dim(),
-    };
-    // Its agents at work and running background shells, as Claude Code counts them under its box: at the right
-    // end, where a narrow window does not cut them off.
+
+    // The keys, with what goes on beside the talk at the right end, as it matters more than most of them.
     let running = session.map_or(0, super::state::running_shells);
     let at_work = agents_said(&sc.agents);
-    if own && (running > 0 || !at_work.is_empty()) {
-        let mut count = String::from(" ");
-        if !at_work.is_empty() {
-            count += &format!(" ⊕ {at_work} · ctrl+a ");
-        }
-        if running > 0 {
-            count += &format!(" ◌ {} · ctrl+b ", super::state::shells(running));
-        }
-        let [left, right] = ratatui::layout::Layout::horizontal([
-            ratatui::layout::Constraint::Min(1),
-            ratatui::layout::Constraint::Length(count.chars().count() as u16),
-        ])
-        .areas(keys);
-        f.render_widget(Paragraph::new(line), left);
-        f.render_widget(Paragraph::new(Line::from(count).fg(ACCENT)), right);
-    } else {
-        f.render_widget(Paragraph::new(line), keys);
+    let hint = |key: &str| Span::styled(if area.width < 100 { " ".into() } else { format!(" {key} ") }, t::dim());
+    let mut right = Vec::new();
+    if own && let Some(m) = session.and_then(|s| vocabulary::mode(&s.permission_mode)).filter(|_| waiting.is_empty()) {
+        right.push(Span::styled(format!("{} {}", m.sign, m.said), t::works()));
+        right.push(hint("shift+tab"));
     }
+    if own && !at_work.is_empty() {
+        right.push(Span::styled(format!(" {} {at_work}", t::wheel(now_ms)), t::works()));
+        right.push(hint("ctrl-a"));
+    }
+    if own && running > 0 {
+        right.push(Span::styled(format!(" {} {}", t::wheel(now_ms), super::state::shells(running)), t::works()));
+        right.push(hint("ctrl-b"));
+    }
+    let room = (keys.width as usize).saturating_sub(right.iter().map(|s| s.width()).sum::<usize>() + 2);
+    let left = t::keys(&keys_here(own, session.is_none(), waiting, mode), room);
+    f.render_widget(Paragraph::new(t::ends(left.spans, right, keys.width as usize)), keys);
 
-    // The title line: the session and what its stream says of it.
-    let mut head = Vec::new();
+    // The title line: how it stands and what it is about, then what its stream says of it, as much as fits.
+    let mut left = Vec::new();
     if let Some(a) = agent {
-        head.push(Span::raw(format!(" {} ", a.name)).bold());
+        left.push(Span::styled(format!(" {} ", agent_sign(a.state)), standing(a).1));
+        left.push(Span::styled(a.name.clone(), t::strong()));
         let of = session.map(|s| s.title.clone()).filter(|t| !t.is_empty()).unwrap_or("its session".into());
-        head.push(Span::raw(format!(" agent of {of} ")).dim());
+        left.push(Span::styled(format!("  agent of {of}"), t::dim()));
     } else if let Some(s) = session {
-        if !s.title.is_empty() {
-            head.push(Span::raw(format!(" {} ", s.title)).bold());
+        let state = session_state(&session_info(s.clone()), waiting.len() as u32);
+        let sign = if state == SessionState::Working { t::wheel(now_ms).to_string() } else { state_sign(state) };
+        left.push(Span::styled(format!(" {sign} "), t::state(state)));
+        let place = short_path(&s.cwd);
+        if s.title.is_empty() {
+            left.push(Span::styled(place, t::strong()));
+        } else {
+            left.push(Span::styled(s.title.clone(), t::strong()));
+            left.push(Span::styled(format!("  {place}"), t::dim()));
         }
-        head.push(Span::raw(format!(" {} ", s.cwd)).dim());
     } else {
-        head.push(Span::raw(format!(" {} ", sc.session)).bold());
-        head.push(Span::raw(" ended").dim());
+        left.push(Span::styled(format!(" {} ", state_sign(SessionState::Ended)), t::dim()));
+        left.push(Span::styled(sc.session.clone(), t::strong()));
+        left.push(Span::styled("  ended", t::dim()));
     }
-    let mut facts = Vec::new();
+    // Each with how much it matters: the least leaves first.
+    let mut facts: Vec<(u8, String, Style)> = Vec::new();
+    if !machine.is_empty() && own {
+        facts.push((2, format!("{} {machine}", t::strokes(machine)), t::soft()));
+    }
     if let Some(a) = agent {
-        facts.extend([a.kind.clone(), a.model.trim_start_matches("claude-").to_string()]);
+        facts.push((1, format!("{} · {}", a.kind, a.model.trim_start_matches("claude-")), t::dim()));
     } else if let Some(s) = session
         && !s.claude_token.is_empty()
     {
-        facts.push(format!("account {}", s.claude_token));
+        facts.push((4, format!("account {}", s.claude_token), t::dim()));
     }
     if let Some((label, effort)) = &sc.model {
-        facts.push(if effort.is_empty() { label.clone() } else { format!("{label} {effort}") });
+        facts.push((3, if effort.is_empty() { label.clone() } else { format!("{label} {effort}") }, t::dim()));
     }
     if let Some((used, max)) = sc.context
         && max > 0
     {
-        facts.push(format!("{}% context", used * 100 / max));
+        let pct = used * 100 / max;
+        facts.push((
+            if pct >= 80 { 0 } else { 1 },
+            format!("{pct}% context"),
+            if pct >= 80 { t::bad() } else { t::soft() },
+        ));
     }
     if sc.cost > 0.0 {
-        facts.push(dollars(sc.cost));
-    }
-    if !facts.is_empty() {
-        head.push(Span::raw(format!(" {}", facts.join(" · "))).dim());
+        facts.push((5, dollars(sc.cost), t::dim()));
     }
     if o.older_loading() {
-        head.push(Span::raw("  loading older lines…").fg(Color::Yellow));
+        facts.push((0, format!("{} older lines", t::wheel(now_ms)), t::works()));
     }
-    f.render_widget(Paragraph::new(Line::from(head)), title);
+    let width = title.width as usize;
+    let wide = |facts: &[(u8, String, Style)]| facts.iter().map(|f| f.1.width() + 3).sum::<usize>();
+    while wide(&facts) + 34 > width
+        && let Some(least) = facts.iter().map(|f| f.0).max().filter(|p| *p > 0)
+    {
+        facts.retain(|f| f.0 != least);
+    }
+    let right = facts.into_iter().map(|(_, text, style)| Span::styled(format!("{text}   "), style)).collect();
+    f.render_widget(Paragraph::new(t::ends(left, right, width)), title);
 
     // Beside the talk while any of them works, and when they are asked for.
     let picking = if let Mode::Agents { at } = mode { Some(*at) } else { None };
@@ -1130,21 +1138,17 @@ pub fn draw(
         ratatui::layout::Constraint::Length(if beside { TEAM_WIDTH } else { 0 }),
     ])
     .areas(body);
-    let width = body.width.saturating_sub(if beside { 3 } else { 2 }) as usize;
+    let width = body.width.saturating_sub(if beside { 4 } else { 3 }) as usize;
     if beside {
-        let block = ratatui::widgets::Block::new()
-            .borders(ratatui::widgets::Borders::LEFT)
-            .border_style(Style::new().fg(Color::DarkGray));
+        let block = ratatui::widgets::Block::new().borders(ratatui::widgets::Borders::LEFT).border_style(t::rule());
         let inner = block.inner(team);
         f.render_widget(block, team);
         let all: Vec<(usize, Agent)> = in_order(&sc.agents).into_iter().map(|(d, a)| (d, a.clone())).collect();
         let (mut lines, sight) = team_lines(&all, picking, inner.width as usize, now_ms);
         // "2 at work", under the word for them.
         let count = at_work.replacen(" agents", "", 1).replacen(" agent", "", 1) + " ";
-        lines.insert(
-            0,
-            ends(Span::raw(" "), "agents", Style::new().bold(), Span::raw(count).fg(ACCENT), inner.width as usize),
-        );
+        let count = Span::styled(count, t::works());
+        lines.insert(0, t::ends(vec![Span::styled(" agents", t::strong())], vec![count], inner.width as usize));
         lines.insert(1, Line::from(""));
         let skip = (sight.end + 2).saturating_sub(inner.height as usize);
         f.render_widget(Paragraph::new(lines.into_iter().skip(skip).collect::<Vec<_>>()), inner);
@@ -1157,34 +1161,29 @@ pub fn draw(
     let mut tail: Vec<Line<'static>> = Vec::new();
     for p in o.sending() {
         tail.push(Line::from(""));
-        tail.extend(wrap(&[(p.text, Style::new().dim())], width, Span::raw("❯ ").dim(), Span::raw("  ")));
-        tail.push(Line::from("sent, not yet in the transcript").dim().right_aligned());
+        let lead = Span::styled(format!("{} ", t::PROMPT), t::dim());
+        tail.extend(wrap_in(&[(p.text, t::soft())], width, lead, Span::raw("  ")));
+        tail.push(Line::from("sent, not yet in the transcript").ink(t::dim()).right_aligned());
     }
     if working && waiting.is_empty() {
-        let frames = ['·', '✢', '✳', '✶', '✻', '✽'];
-        let frame = frames[((now_ms / 1000) as usize) % frames.len()];
         tail.push(Line::from(""));
         // How long the turn has run and the tokens it has written, as Claude Code counts them
         // under its box (item 30).
         let progress = o.working().map(|p| {
             let took = elapsed((now_ms - p.since_ms).max(0) as u64);
             match p.output_tokens {
-                Some(t) => format!(" ({took} · ↓ {} tokens)", amount(t)),
-                None => format!(" ({took})"),
+                Some(n) => format!("  {took}, {} tokens", amount(n)),
+                None => format!("  {took}"),
             }
         });
-        tail.push(Line::from(vec![
-            Span::raw(format!("{frame} ")).fg(ACCENT),
-            Span::raw("Working…").fg(ACCENT).italic(),
-            Span::raw(progress.unwrap_or_default()).fg(ACCENT),
-            Span::raw("  (ctrl-c to interrupt)").dim(),
-        ]));
+        tail.push(at_work_line(now_ms, progress.unwrap_or_default()));
     }
     let tail: Vec<Line<'static>> = tail.into_iter().map(|l| placed(l, width, Span::raw("  "))).collect();
 
     if sc.rows == 0 {
         let mut lines = vec![
-            Line::from("  Nothing here yet: the conversation appears as the session's transcript is written.").dim(),
+            Line::from("  Nothing here yet: the conversation appears as the session's transcript is written.")
+                .ink(t::dim()),
         ];
         lines.extend(tail);
         f.render_widget(Paragraph::new(lines), body);
@@ -1198,12 +1197,7 @@ pub fn draw(
     let mut memo: std::collections::HashMap<usize, Vec<Line<'static>>> = std::collections::HashMap::new();
     let mut lines_of = |i: usize| -> Vec<Line<'static>> {
         memo.entry(i)
-            .or_insert_with(|| {
-                view.rows(i as u32, 1)
-                    .first()
-                    .map(|r| row_lines(r, sc.expanded.contains(&r.key), of, width, now_ms))
-                    .unwrap_or_default()
-            })
+            .or_insert_with(|| lines_at(&view, (i, n), |r| sc.expanded.contains(&r.key), of, width, now_ms))
             .clone()
     };
     let (mut tr, mut tl) = (sc.top_row.get().min(n - 1), sc.top_line.get());
@@ -1283,9 +1277,10 @@ pub fn draw(
     let mut i = tr;
     let mut skip = tl;
     while i < n && out.len() < height {
-        let gutter = if i == cursor { Span::raw("▌ ").fg(ACCENT) } else { Span::raw("  ") };
+        let gutter = Span::styled(format!("{} ", t::mark(i == cursor).content), t::place());
         let rows = lines_of(i);
         let total = rows.len();
+        // The blank line over a row is not of it.
         for (k, l) in rows.into_iter().enumerate().skip(skip) {
             if out.len() >= height {
                 break;
@@ -1294,7 +1289,8 @@ pub fn draw(
                 cursor_first.get_or_insert(k);
                 cursor_last = Some(k);
             }
-            out.push(placed(l, width, gutter.clone()));
+            let apart = k == 0 && total > 1 && l.width() == 0;
+            out.push(placed(l, width, if apart { Span::raw("  ") } else { gutter.clone() }));
         }
         if i == cursor && cursor_last.is_some_and(|k| k + 1 < total) {
             cursor_last = Some(cursor_last.unwrap());
@@ -1331,18 +1327,21 @@ mod tests {
 
     #[test]
     fn words_wrap_with_their_lead_and_long_words_are_cut() {
-        let l = wrap(&[("one two three four".into(), Style::new())], 12, Span::raw("❯ "), Span::raw("  "));
+        let l = wrap_in(&[("one two three four".into(), Style::new())], 12, Span::raw("❯ "), Span::raw("  "));
         assert_eq!(text(&l), vec!["❯ one two", "  three four"]);
-        let l = wrap(&[("abcdefghijklmnop".into(), Style::new())], 10, Span::raw(""), Span::raw(""));
+        let l = wrap_in(&[("abcdefghijklmnop".into(), Style::new())], 10, Span::raw(""), Span::raw(""));
         assert_eq!(text(&l), vec!["abcdefghij", "klmnop"]);
-        let l = wrap(&[("a\nb".into(), Style::new())], 20, Span::raw("│ "), Span::raw("│ "));
+        let l = wrap_in(&[("a\nb".into(), Style::new())], 20, Span::raw("│ "), Span::raw("│ "));
         assert_eq!(text(&l), vec!["│ a", "│ b"]);
     }
 
     #[test]
     fn markdown_becomes_lines_and_a_tool_shows_the_first_lines_of_its_output() {
         let md = markdown("# Head\n- one\n```\ncode\n```", 40);
-        assert_eq!(text(&md), vec!["Head", "", "• one", "", "│ code"]);
+        assert_eq!(
+            text(&md),
+            vec!["Head".to_string(), "".into(), "• one".into(), "".into(), format!(" code{}", " ".repeat(35))]
+        );
         let row = Row {
             kind: RowKind::Shown,
             key: "1".into(),
@@ -1362,15 +1361,20 @@ mod tests {
             caption_ms: None,
         };
         assert_eq!(
-            text(&row_lines(&row, false, Of::default(), 40, 0)),
-            vec!["", "⏺ Ran cargo test", "  ⎿  a", "     b", "     c", "     … +2 lines (⏎ to expand)"]
+            text(&row_lines(&row, false, Of::default(), Joined::default(), 40, 0)),
+            vec!["", "$ Ran cargo test", "  a", "  b", "  c", "  … 2 more lines ⏎"]
         );
-        assert_eq!(text(&row_lines(&row, true, Of::default(), 40, 0)).len(), 7);
+        assert_eq!(text(&row_lines(&row, true, Of::default(), Joined::default(), 40, 0)).len(), 7);
+        let between = Joined { before: true, after: true };
+        assert_eq!(text(&row_lines(&row, false, Of::default(), between, 40, 0))[..2], ["$ Ran cargo test", "│ a"]);
+        let failed = Item { result: Some(ToolResult { error: true, ..Default::default() }), ..row.item.clone() };
+        let line = &text(&row_lines(&Row { item: failed, ..row }, false, Of::default(), between, 40, 0))[0];
+        assert_eq!(line, &format!("$ Ran cargo test{}failed", " ".repeat(18)), "how it came out is at the end");
     }
 
-    /// AskUserQuestion, TodoWrite and Agent as Claude Code draws them (item 25).
+    /// What these three came to is in the drawing of them (item 25).
     #[test]
-    fn a_question_a_todo_list_and_a_subagent_are_drawn_as_claude_code_draws_them() {
+    fn a_question_a_todo_list_and_a_subagent_are_drawn_with_what_they_came_to() {
         let call = |kind: ToolKind, text: &str, detail: &str| Item {
             role: Role::Tool,
             kind,
@@ -1398,38 +1402,38 @@ mod tests {
             descriptions: vec!["per backend".into(), String::new()],
         };
         let ask = Item { questions: vec![asked], ..call(ToolKind::Ask, "Who?", "") };
-        let open = text(&row_lines(&row(ask.clone(), None), false, Of::default(), 60, 0));
+        let open = text(&row_lines(&row(ask.clone(), None), false, Of::default(), Joined::default(), 60, 0));
         assert_eq!(
             open[2..],
-            ["  ⎿  Principal: Who?", "       1. Machine — per backend", "       2. User", "     waiting for an answer"]
+            ["  Principal: Who?", "    1. Machine: per backend", "    2. User", "  waiting for an answer"]
         );
         let done = text(&row_lines(
             &row(ask, Some(r#"User has answered your questions: "Who?"="User". You can now continue."#)),
             false,
             Of::default(),
+            Joined::default(),
             60,
             0,
         ));
-        assert_eq!(done[2..], ["  ⎿  Principal: Who?", "       1. Machine — per backend", "     ✔ 2. User"]);
+        assert_eq!(done[2..], ["  Principal: Who?", "    1. Machine: per backend", "  ✓ 2. User"]);
         let todo = text(&row_lines(
             &row(call(ToolKind::Todo, "2 todos", "[x] read\n[~] write\n[ ] test"), Some("ok")),
             false,
             Of::default(),
+            Joined::default(),
             60,
             0,
         ));
-        assert_eq!(todo[2..], ["  ⎿  ☒ read", "     ◼ write", "     ☐ test"]);
+        assert_eq!(todo[2..], ["  ✓ read", "  ▸ write", "  ☐ test"]);
         let report = (1..=12).map(|k| format!("line {k}")).collect::<Vec<_>>().join("\n\n");
         let agent = text(&row_lines(
             &row(call(ToolKind::Agent, "Find it", "the prompt"), Some(&report)),
             false,
             Of::default(),
+            Joined::default(),
             60,
             0,
         ));
-        assert!(
-            agent.contains(&"  ⎿  line 1".to_string()) && agent.last().unwrap().contains("(⏎ to expand)"),
-            "{agent:?}"
-        );
+        assert!(agent.contains(&"  line 1".to_string()) && agent.last().unwrap().contains("more lines ⏎"), "{agent:?}");
     }
 }

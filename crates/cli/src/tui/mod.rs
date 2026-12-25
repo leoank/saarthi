@@ -6,9 +6,11 @@
 //! it, from the core's view of it (`saarthi_core::opened`, `rows`, `markdown`), live.
 
 mod actions;
+mod ask;
 mod loads;
 mod session;
 mod state;
+mod theme;
 mod tokens;
 mod view;
 mod watch;
@@ -43,7 +45,17 @@ fn filter_file() -> Option<PathBuf> {
     cache_dir().map(|d| d.join("filter.json"))
 }
 
-pub async fn run(route: &crate::route::Route, token: &str) -> Result<()> {
+/// How it looks, where `ctl.toml` or the environment says so (ADR-0106).
+pub struct Looks {
+    pub theme: Option<String>,
+    /// The headings' Hindi, where the terminal can draw it.
+    pub hindi: bool,
+}
+
+pub async fn run(route: &crate::route::Route, token: &str, looks: Looks) -> Result<()> {
+    // A theme that is none is said before anything is asked of the hub.
+    let depth = theme::depth(|name| std::env::var(name).ok());
+    theme::Look::of(looks.theme.as_deref(), looks.hindi, depth, Default::default())?;
     let hub = route;
     let mut c = route.client(token).await?;
     let mut state = State::new(&route.address);
@@ -57,11 +69,25 @@ pub async fn run(route: &crate::route::Route, token: &str) -> Result<()> {
         state.filter = f;
     }
 
+    let (watch_tx, mut watched) = mpsc::channel::<Watched>(256);
+    tokio::spawn(watch(route.client(token).await?, watch_tx));
+
+    let (session_tx, mut from_session) = mpsc::unbounded_channel::<FromSession>();
+    let (preview_tx, mut from_preview) = mpsc::unbounded_channel::<FromSession>();
+    let (ready_tx, mut preview_started) = mpsc::unbounded_channel::<PreviewReady>();
+    let (loaded_tx, mut loaded) = mpsc::unbounded_channel::<Loaded>();
+    let mut open = Open::default();
+
+    let mut terminal = ratatui::init();
+    // Before anything reads the keys, as the answers come where they do.
+    theme::set(theme::Look::of(looks.theme.as_deref(), looks.hindi, depth, ask::ask())?);
     let (key_tx, mut keys) = mpsc::channel::<Option<Key>>(64);
     // Off while `$EDITOR` has the terminal (item 7): its keys are its own.
     let reading = Arc::new(std::sync::atomic::AtomicBool::new(true));
     let reader = reading.clone();
     std::thread::spawn(move || {
+        // An answer of the terminal's that came late is typed text by then, and an `a` in it would allow a request.
+        let (began, mut answer) = (std::time::Instant::now(), false);
         loop {
             if !reader.load(std::sync::atomic::Ordering::SeqCst) {
                 std::thread::sleep(Duration::from_millis(50));
@@ -73,6 +99,19 @@ pub async fn run(route: &crate::route::Route, token: &str) -> Result<()> {
                 Err(_) => return,
             }
             let key = match event::read() {
+                Ok(Event::Key(k))
+                    if k.modifiers.contains(KeyModifiers::ALT)
+                        && k.code == KeyCode::Char(']')
+                        && began.elapsed().as_secs() < 10 =>
+                {
+                    answer = true;
+                    continue;
+                }
+                Ok(Event::Key(k)) if answer => {
+                    let ends = matches!(k.code, KeyCode::Char('\\' | 'g') if !k.modifiers.is_empty());
+                    answer = !ends && k.code != KeyCode::Esc;
+                    continue;
+                }
                 Ok(Event::Key(k)) if k.kind != KeyEventKind::Release => key(k.code, k.modifiers),
                 Ok(Event::Resize(..)) => None,
                 Ok(_) => continue,
@@ -84,16 +123,6 @@ pub async fn run(route: &crate::route::Route, token: &str) -> Result<()> {
         }
     });
 
-    let (watch_tx, mut watched) = mpsc::channel::<Watched>(256);
-    tokio::spawn(watch(route.client(token).await?, watch_tx));
-
-    let (session_tx, mut from_session) = mpsc::unbounded_channel::<FromSession>();
-    let (preview_tx, mut from_preview) = mpsc::unbounded_channel::<FromSession>();
-    let (ready_tx, mut preview_started) = mpsc::unbounded_channel::<PreviewReady>();
-    let (loaded_tx, mut loaded) = mpsc::unbounded_channel::<Loaded>();
-    let mut open = Open::default();
-
-    let mut terminal = ratatui::init();
     let outcome = async {
         let mut tick = tokio::time::interval(Duration::from_secs(1));
         // Redraws a spinner while something loads; idle otherwise.

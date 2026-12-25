@@ -1,54 +1,77 @@
 //! What is drawn over a tab or an open session: a question, a picker, a line of text.
 
 use ratatui::Frame;
-use ratatui::style::Stylize;
 use ratatui::text::{Line, Span};
 use saarthi_core::format::short_path;
 
 use super::form::form_overlay;
 use super::help::help;
+use super::popup;
 use super::shells::{output_overlay, tasks_overlay};
-use super::{ACCENT, SELECTED, popup};
 use crate::tui::state::{Mode, Pick, Purpose, State};
+use crate::tui::theme::{self as t, Ink};
+
+/// What fits in a sheet `width` wide, as [`popup`] draws it.
+fn inside(f: &Frame, width: u16) -> usize {
+    width.min(f.area().width.saturating_sub(4)).saturating_sub(4) as usize
+}
+
+/// A text being typed, behind the prompt's mark, with the cursor at its end.
+fn typed(text: &str) -> Vec<Line<'static>> {
+    let mut lines: Vec<Line> = text
+        .split('\n')
+        .enumerate()
+        .map(|(i, l)| {
+            let mark = if i == 0 { Span::styled(format!("{} ", t::PROMPT), t::place()) } else { Span::raw("  ") };
+            Line::from(vec![mark, Span::styled(l.to_string(), t::text())])
+        })
+        .collect();
+    if let Some(last) = lines.last_mut() {
+        last.push_span(t::cursor());
+    }
+    lines
+}
+
+/// The choices of a picker, one a line.
+fn choices(names: impl Iterator<Item = String>, at: usize, width: usize) -> Vec<Line<'static>> {
+    names
+        .enumerate()
+        .map(|(k, name)| {
+            let style = if k == at { t::strong() } else { t::text() };
+            t::pick(k == at, Line::from(Span::styled(format!(" {name}"), style)), width)
+        })
+        .collect()
+}
 
 pub(super) fn overlay(f: &mut Frame, s: &State, now_ms: i64) {
     match s.mode() {
         Mode::Normal => {}
         Mode::Help { scroll } => help(f, s, *scroll),
         Mode::Input { purpose, text } => {
-            let title = match purpose {
-                Purpose::Prompt { .. } => "Prompt",
-                Purpose::Deny { .. } => "Deny, with a message for Claude (optional)",
-                Purpose::Search => "Search every session",
-                Purpose::Expiry { .. } => "Token expires on (YYYY-MM-DD, or clear)",
-                Purpose::Labels { .. } => "Labels: key=value sets one, -key takes it off",
+            let (word, title) = match purpose {
+                Purpose::Prompt { .. } => (Some(t::YOUR_PROMPT), "your prompt"),
+                Purpose::Deny { .. } => (None, "deny, with a message for Claude (optional)"),
+                Purpose::Search => (Some(t::HISTORY), "search every session"),
+                Purpose::Expiry { .. } => (Some(t::ACCOUNTS), "token expires on (YYYY-MM-DD, or clear)"),
+                Purpose::Labels { .. } => (None, "labels: key=value sets one, -key takes it off"),
             };
-            let mut lines: Vec<Line> = text.split('\n').map(|l| Line::from(l.to_string())).collect();
-            if let Some(last) = lines.last_mut() {
-                last.push_span(Span::raw("▏"));
-            }
+            let mut lines = typed(text);
             if let Purpose::Labels { node, session } = purpose {
                 let have = s.labels_of(node, session);
-                lines.push(
-                    Line::from(if have.is_empty() { "none yet".to_string() } else { format!("now: {have}") }).dim(),
-                );
+                let have = if have.is_empty() { "none yet".to_string() } else { format!("now: {have}") };
+                lines.push(Line::from(format!("  {have}")).ink(t::dim()));
             }
-            let h = lines.len() as u16 + 2;
-            popup(f, title, lines, 70, h.min(14));
+            let h = lines.len() as u16 + 1;
+            popup(f, s, word, title, lines, 70, h.min(14));
         }
         Mode::ConfirmKill { node, session } => {
             let name = s.sessions.get(&(node.clone(), session.clone())).map(|x| x.cwd.clone()).unwrap_or_default();
-            popup(
-                f,
-                "End this session?",
-                vec![
-                    Line::from(short_path(&name)),
-                    Line::from(""),
-                    Line::from("y ends it; any other key keeps it").dim(),
-                ],
-                60,
-                5,
-            );
+            let lines = vec![
+                Line::from(short_path(&name)).ink(t::strong()),
+                Line::from(""),
+                Line::from("What it is doing stops; its conversation stays in the history.").ink(t::soft()),
+            ];
+            popup(f, s, None, "end this session?", lines, 66, 4);
         }
         // In an open session the question is asked in its box.
         Mode::Answer { .. } if s.screen.is_some() => {}
@@ -60,40 +83,28 @@ pub(super) fn overlay(f: &mut Frame, s: &State, now_ms: i64) {
                 *cursor,
                 picks,
                 own,
-                width.saturating_sub(2) as usize,
+                width.saturating_sub(4) as usize,
             );
-            let height = lines.len() as u16 + 2;
-            popup(f, "Claude asks", lines, width, height);
+            let height = lines.len() as u16 + 1;
+            popup(f, s, Some(t::ASKS), "Claude asks", lines, width, height);
         }
         Mode::Model { node, session, at, effort } => model_overlay(f, s, node, session, *at, *effort),
         Mode::Account { at, .. } => {
-            let lines: Vec<Line> = s
-                .tokens
-                .iter()
-                .enumerate()
-                .map(|(k, t)| {
-                    let line = Line::from(format!("{} {}", if k == *at { "▸" } else { " " }, t.name));
-                    if k == *at { line.fg(ACCENT).bold() } else { line }
-                })
-                .collect();
-            let h = lines.len() as u16 + 2;
-            popup(f, "Run under", lines, 34, h);
+            let lines = choices(s.tokens.iter().map(|a| a.name.clone()), *at, inside(f, 60));
+            let h = lines.len() as u16 + 1;
+            popup(f, s, Some(t::ACCOUNTS), "run under", lines, 60, h);
         }
         Mode::Resume { account, prompt, .. } => {
             let choices = s.resume_choices();
             let name = choices.get(*account).map(|c| c.0.clone()).unwrap_or_default();
             let mut lines = vec![
-                Line::from(vec![Span::raw("Account  ").dim(), Span::raw(format!("‹ {name} ›")).fg(ACCENT).bold()]),
+                Line::from(vec![Span::styled("account  ", t::dim()), Span::styled(format!("‹ {name} ›"), t::strong())]),
                 Line::from(""),
-                Line::from("Prompt (none resumes it idle)").dim(),
+                Line::from("prompt (none resumes it idle)").ink(t::dim()),
             ];
-            let mut typed: Vec<Line> = prompt.split('\n').map(|l| Line::from(l.to_string())).collect();
-            if let Some(last) = typed.last_mut() {
-                last.push_span(Span::raw("▏"));
-            }
-            lines.extend(typed);
-            let h = lines.len() as u16 + 2;
-            popup(f, "Resume", lines, 70, h.min(14));
+            lines.extend(typed(prompt));
+            let h = lines.len() as u16 + 1;
+            popup(f, s, None, "resume", lines, 70, h.min(14));
         }
         Mode::ConfirmDelete { node, session } => {
             let title = s
@@ -103,52 +114,39 @@ pub(super) fn overlay(f: &mut Frame, s: &State, now_ms: i64) {
                 .find(|h| &h.session.node_id == node && &h.session.id == session)
                 .map(|h| if h.title.is_empty() { h.session.cwd.clone() } else { h.title.clone() })
                 .unwrap_or_default();
-            popup(
-                f,
-                "Delete this session?",
-                vec![
-                    Line::from(title),
-                    Line::from(""),
-                    Line::from("The hub forgets it for good; Claude Code's own transcript on its machine stays.").dim(),
-                    Line::from("y deletes it; any other key keeps it").dim(),
-                ],
-                70,
-                8,
-            );
+            let lines = vec![
+                Line::from(title).ink(t::strong()),
+                Line::from(""),
+                Line::from("The hub forgets it for good; Claude Code's own transcript on its machine stays.")
+                    .ink(t::soft()),
+            ];
+            popup(f, s, None, "delete this session?", lines, 70, 6);
         }
         Mode::Filter { field, history, pick } => filter_overlay(f, s, *field, *history, pick.as_ref()),
         Mode::Project { sessions, query, at } => project_overlay(f, s, sessions, query, *at),
         Mode::DefaultAccount { node, at } => {
-            let lines: Vec<Line> = s
-                .default_choices()
-                .iter()
-                .enumerate()
-                .map(|(k, c)| {
-                    let line = Line::from(format!("{} {}", if k == *at { "▸" } else { " " }, c.0));
-                    if k == *at { line.fg(ACCENT).bold() } else { line }
-                })
-                .collect();
+            let lines = choices(s.default_choices().into_iter().map(|c| c.0), *at, inside(f, 60));
             let name = s.nodes.get(node).map(|n| n.name.clone()).unwrap_or_default();
-            let h = lines.len() as u16 + 2;
-            popup(f, &format!("{name} starts sessions under"), lines, 50, h);
+            let h = lines.len() as u16 + 1;
+            popup(f, s, Some(t::ACCOUNTS), &format!("{name} starts sessions under"), lines, 60, h);
         }
         Mode::AccountModel { name, at } => {
             let room = f.area().height.saturating_sub(6) as usize;
-            let lines = model_lines(&s.model_choices(name), *at, room);
-            let h = lines.len() as u16 + 2;
-            popup(f, &format!("{name} starts on"), lines, 56, h);
+            let lines = model_lines(&s.model_choices(name), *at, room, inside(f, 60));
+            let h = lines.len() as u16 + 1;
+            popup(f, s, Some(t::MODEL), &format!("{name} starts on"), lines, 60, h);
         }
         // Beside the talk where there is room, which the session draws.
         Mode::Agents { at } if f.area().width < crate::tui::session::TEAM_FROM || s.under.is_some() => {
             let width = f.area().width.saturating_sub(4).min(76);
-            let (lines, sight) = crate::tui::session::team_lines(&s.team(), Some(*at), width as usize - 2, now_ms);
+            let (lines, sight) = crate::tui::session::team_lines(&s.team(), Some(*at), width as usize - 4, now_ms);
             let height = (lines.len() as u16 + 1).min(f.area().height.saturating_sub(4));
-            let skip = sight.end.saturating_sub(height as usize - 2);
-            popup(f, "Agents", lines.into_iter().skip(skip).collect(), width, height);
+            let skip = sight.end.saturating_sub(height as usize - 1);
+            popup(f, s, None, "agents", lines.into_iter().skip(skip).collect(), width, height);
         }
         Mode::Agents { .. } => {}
         Mode::Tasks { node, session, at } => tasks_overlay(f, s, node, session, *at, now_ms),
-        Mode::Select { title, lines, anchor, at, .. } => select_overlay(f, title, lines, *anchor, *at),
+        Mode::Select { title, lines, anchor, at, .. } => select_overlay(f, s, title, lines, *anchor, *at),
         Mode::Output { node, session, task, text, truncated, back } => {
             output_overlay(f, s, (node, session, task), text, *truncated, *back, now_ms)
         }
@@ -160,145 +158,153 @@ pub(super) fn overlay(f: &mut Frame, s: &State, now_ms: i64) {
 fn model_overlay(f: &mut Frame, s: &State, node: &str, session: &str, at: usize, effort: usize) {
     let choices = s.session_choices(node, session);
     let room = f.area().height.saturating_sub(8) as usize;
-    let mut lines = model_lines(&choices, at, room);
+    let mut lines = model_lines(&choices, at, room, inside(f, 60));
     // the thinking effort, as Claude Code's /effort sets it (item 29), of those the
     // model takes (ADR-0093)
     lines.push(Line::from(""));
-    let mut spans = vec![Span::raw("effort ").dim()];
+    let mut spans = vec![Span::styled("  effort ", t::dim())];
     let efforts = choices.get(at).map(|c| c.efforts.clone()).unwrap_or_default();
     if efforts.is_empty() {
-        spans.push(Span::raw(" none: this model does not think ").dim());
+        spans.push(Span::styled(" none: this model does not think ", t::dim()));
     }
     for (k, e) in efforts.iter().enumerate() {
-        let s = Span::raw(format!(" {e} "));
-        spans.push(if k == effort { s.fg(ACCENT).bold().reversed() } else { s.dim() });
+        let on = k == effort;
+        spans.push(t::mark(on));
+        spans.push(Span::styled(format!("{e} "), if on { t::strong().patch(t::chosen()) } else { t::soft() }));
     }
     lines.push(Line::from(spans));
-    let h = lines.len() as u16 + 2;
-    popup(f, "Reply with", lines, 56, h);
+    let h = lines.len() as u16 + 1;
+    popup(f, s, Some(t::MODEL), "reply with", lines, 60, h);
 }
 
 /// What a list is filtered by, or a field's values.
 fn filter_overlay(f: &mut Frame, s: &State, field: usize, history: bool, pick: Option<&Pick>) {
+    let width = inside(f, 72);
     let mut lines = Vec::new();
     for (i, name) in crate::tui::state::FILTER_FIELDS.iter().enumerate() {
         let now = s.filter_field(i, history);
         let set = s.picked(i, history, "").into_iter().find(|c| c.0 == now);
         let label = set.as_ref().map(|c| c.1.clone()).unwrap_or_else(|| now.clone());
-        let mut spans = vec![Span::raw(format!("{} {name:<12}", if i == field { "▸" } else { " " })), Span::raw(label)];
+        let on = i == field;
+        let mut spans = vec![
+            Span::styled(format!(" {name:<12}"), if on { t::strong() } else { t::dim() }),
+            Span::styled(label, if on { t::strong() } else { t::text() }),
+        ];
         if let Some(Some(n)) = set.map(|c| c.2) {
-            spans.push(Span::raw(format!("  keeps {n}")).dim());
+            spans.push(Span::styled(format!("  keeps {n}"), t::dim()));
         }
-        let line = Line::from(spans);
-        lines.push(if i == field { line.fg(ACCENT).bold() } else { line });
+        // While its values are picked from, the mark is with them.
+        lines.push(t::pick(on && pick.is_none(), Line::from(spans), width));
     }
     lines.push(Line::from(""));
     match pick {
         // The field's values, narrowed by what is typed (item 14).
         Some(p) => {
             let choices = s.picked(field, history, &p.query);
-            lines.push(Line::from(vec![Span::raw("  find ").dim(), Span::raw(format!("{}▏", p.query))]));
+            lines.extend(typed(&p.query));
             let start = p.at.saturating_sub(crate::tui::state::PICK_ROWS - 1);
             for (k, c) in choices.iter().enumerate().skip(start).take(crate::tui::state::PICK_ROWS) {
-                let mut spans = vec![Span::raw(if k == p.at { "  ▸ " } else { "    " }), Span::raw(c.1.clone())];
+                let style = if k == p.at { t::strong() } else { t::text() };
+                let mut spans = vec![Span::styled(format!(" {}", c.1), style)];
                 if c.1 != c.0 && !c.0.is_empty() && c.0 != saarthi_core::lists::YOU {
-                    spans.push(Span::raw(format!("  {}", c.0)).dim());
+                    spans.push(Span::styled(format!("  {}", c.0), t::dim()));
                 }
                 if let Some(n) = c.2 {
-                    spans.push(Span::raw(format!("  {n}")).dim());
+                    spans.push(Span::styled(format!("  {n}"), t::dim()));
                 }
-                let line = Line::from(spans);
-                lines.push(if k == p.at { line.fg(ACCENT).bold() } else { line });
+                lines.push(t::pick(k == p.at, Line::from(spans), width));
             }
             let after = choices.len().saturating_sub(start + crate::tui::state::PICK_ROWS);
             if after > 0 {
-                lines.push(Line::from(format!("    … {after} more: type to narrow")).dim());
+                lines.push(Line::from(format!("  … {after} more: type to narrow")).ink(t::dim()));
             }
             if choices.is_empty() {
                 lines.push(
                     Line::from(match field {
-                        2 if !p.query.trim().is_empty() => "    nothing listed has it: ⏎ sets it as typed",
-                        3 if p.query.contains('=') => "    nothing listed has it: ⏎ sets it as typed",
-                        3 => "    nothing listed: a label is typed as key=value",
-                        _ => "    nothing listed has it",
+                        2 if !p.query.trim().is_empty() => "  nothing listed has it: ⏎ sets it as typed",
+                        3 if p.query.contains('=') => "  nothing listed has it: ⏎ sets it as typed",
+                        3 => "  nothing listed: a label is typed as key=value",
+                        _ => "  nothing listed has it",
                     })
-                    .dim(),
+                    .ink(t::dim()),
                 );
             }
         }
         None if history => {
-            lines.push(Line::from("The machine, launcher and label ask the hub again;").dim());
-            lines.push(Line::from("the repository keeps to what is loaded.").dim());
+            lines.push(Line::from("The machine, launcher and label ask the hub again;").ink(t::dim()));
+            lines.push(Line::from("the repository keeps to what is loaded.").ink(t::dim()));
         }
-        None => lines.push(Line::from("Requests of sessions it leaves out are left out too.").dim()),
+        None => lines.push(Line::from("Requests of sessions it leaves out are left out too.").ink(t::dim())),
     }
-    let h = lines.len() as u16 + 2;
-    popup(f, if history { "Show past sessions" } else { "Show sessions" }, lines, 72, h);
+    let h = lines.len() as u16 + 1;
+    let title = if history { "show past sessions" } else { "show sessions" };
+    popup(f, s, None, title, lines, 72, h);
 }
 
 /// What to file sessions under.
 fn project_overlay(f: &mut Frame, s: &State, sessions: &[(String, String)], query: &str, at: usize) {
     let rows = s.project_rows(sessions, query);
-    let mut lines = vec![Line::from(vec![Span::raw("  ").dim(), Span::raw(format!("{query}▏"))]), Line::from("")];
+    let width = inside(f, 72);
+    let mut lines = typed(query);
+    lines.push(Line::from(""));
     let start = at.saturating_sub(crate::tui::state::PICK_ROWS - 1);
     for (k, row) in rows.iter().enumerate().skip(start).take(crate::tui::state::PICK_ROWS) {
         let name = if row.name.is_empty() { "no project" } else { &row.name };
-        let mut spans = vec![Span::raw(if k == at { "▸ " } else { "  " }), Span::raw(name.to_string())];
+        let style = if k == at { t::strong() } else { t::text() };
+        let mut spans = vec![Span::styled(format!(" {name}"), style)];
         if !row.note.is_empty() {
-            spans.push(Span::raw(format!("  {}", row.note)).dim());
+            spans.push(Span::styled(format!("  {}", row.note), t::dim()));
         }
-        let line = Line::from(spans);
-        lines.push(if k == at { line.fg(ACCENT).bold() } else { line });
+        lines.push(t::pick(k == at, Line::from(spans), width));
     }
     let after = rows.len().saturating_sub(start + crate::tui::state::PICK_ROWS);
     if after > 0 {
-        lines.push(Line::from(format!("  … {after} more: type to narrow")).dim());
+        lines.push(Line::from(format!("  … {after} more: type to narrow")).ink(t::dim()));
     }
     if rows.is_empty() {
-        lines.push(Line::from("  type a project's name").dim());
+        lines.push(Line::from("  type a project's name").ink(t::dim()));
     }
-    lines.push(Line::from(""));
-    lines.push(Line::from("type to find one or to name a new one · ⏎ files it · esc leaves it").dim());
     let title = match sessions.len() {
-        1 => "Which project is this session of?".to_string(),
-        n => format!("Which project are these {n} sessions of?"),
+        1 => "which project is this session of?".to_string(),
+        n => format!("which project are these {n} sessions of?"),
     };
-    let h = lines.len() as u16 + 2;
-    popup(f, &title, lines, 72, h);
+    let h = lines.len() as u16 + 1;
+    popup(f, s, None, &title, lines, 72, h);
 }
 
 /// Lines being selected to copy.
-fn select_overlay(f: &mut Frame, title: &str, lines: &[String], anchor: usize, at: usize) {
+fn select_overlay(f: &mut Frame, s: &State, title: &str, lines: &[String], anchor: usize, at: usize) {
     // The snapshot, the selected lines marked; long lines cut here, copied whole.
     let area = f.area();
-    let (w, h) = (area.width.saturating_sub(4), area.height.saturating_sub(4));
-    let rows = h.saturating_sub(2) as usize;
+    let (w, h) = (area.width.saturating_sub(4), area.height.saturating_sub(5));
+    let rows = h.saturating_sub(1) as usize;
     let start = at.saturating_sub(rows / 2).min(lines.len().saturating_sub(rows));
     let (from, to) = (anchor.min(at), anchor.max(at));
-    let room = w.saturating_sub(4) as usize;
+    let room = w.saturating_sub(5) as usize;
     let shown: Vec<Line> = lines
         .iter()
         .enumerate()
         .skip(start)
         .take(rows)
         .map(|(k, l)| {
-            let cut = l.chars().count() > room;
-            let text: String = if cut {
-                format!("{}…", l.chars().take(room.saturating_sub(1)).collect::<String>())
-            } else {
-                l.clone()
-            };
-            let line = Line::from(vec![Span::raw(if k == at { "▸ " } else { "  " }).fg(ACCENT), Span::raw(text)]);
-            if (from..=to).contains(&k) { line.bg(SELECTED).bold() } else { line }
+            // The mark at each line of it, the cursor's end the brighter.
+            let on = (from..=to).contains(&k);
+            let style = if k == at { t::strong() } else { t::text() };
+            t::pick(on, Line::from(Span::styled(t::cut(l, room), style)), room + 1)
         })
         .collect();
     let n = to + 1 - from;
-    popup(f, &format!("Select from {title} · {n} line{}", if n == 1 { "" } else { "s" }), shown, w, h);
+    popup(f, s, None, &format!("select from {title}, {n} line{}", if n == 1 { "" } else { "s" }), shown, w, h);
 }
 
 /// A model picker's lines (ADR-0093), the one under the cursor marked, each with what it
 /// names; at most `room`, a window around the cursor when there are more.
-fn model_lines(choices: &[saarthi_core::models::ModelChoice], at: usize, room: usize) -> Vec<Line<'static>> {
+fn model_lines(
+    choices: &[saarthi_core::models::ModelChoice],
+    at: usize,
+    room: usize,
+    width: usize,
+) -> Vec<Line<'static>> {
     let room = room.max(3);
     let start = at.saturating_sub(room / 2).min(choices.len().saturating_sub(room));
     choices
@@ -307,10 +313,8 @@ fn model_lines(choices: &[saarthi_core::models::ModelChoice], at: usize, room: u
         .skip(start)
         .take(room)
         .map(|(k, c)| {
-            let mark = if k == at { "▸" } else { " " };
-            let line =
-                Line::from(vec![Span::raw(format!("{mark} {:<18}", c.label)), Span::raw(c.detail.clone()).dim()]);
-            if k == at { line.fg(ACCENT).bold() } else { line }
+            let label = Span::styled(format!(" {:<18}", c.label), if k == at { t::strong() } else { t::text() });
+            t::pick(k == at, Line::from(vec![label, Span::styled(c.detail.clone(), t::dim())]), width)
         })
         .collect()
 }

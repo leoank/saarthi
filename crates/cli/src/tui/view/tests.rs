@@ -104,7 +104,7 @@ fn the_dashboard_shows_nodes_sessions_requests_and_accounts() {
     // the preview of the session under the cursor, beside the list (item 5)
     let screen = text(&s, 140, 30);
     for want in
-        ["preview · → scrolls · v hides", "machine   rogue · at a terminal", "account", "▸ Bash  nix flake check"]
+        ["→ preview", "v hide the preview", "machine   rogue, at a terminal", "account", "▸ Bash  nix flake check"]
     {
         assert!(screen.contains(want), "{want:?} missing from the preview\n{screen}");
     }
@@ -152,11 +152,11 @@ fn the_dashboard_shows_nodes_sessions_requests_and_accounts() {
     assert_eq!(starts.len(), o.view().len() as usize);
     s.select("the conversation", lines, usize::MAX);
     let screen = draw_it(&mut t, &s);
-    assert!(screen.contains("Select from the conversation · 1 line") && screen.contains("▸ reply 59"), "{screen}");
+    assert!(screen.contains("select from the conversation, 1 line") && screen.contains("▐reply 59"), "{screen}");
     s.key(Key::Up);
     s.key(Key::Up);
     let screen = draw_it(&mut t, &s);
-    assert!(screen.contains("· 3 lines"), "{screen}");
+    assert!(screen.contains(", 3 lines"), "{screen}");
     assert!(matches!(s.key(Key::Char('y')), Some(Action::Copy { ref what, .. }) if what == "3 lines"));
     assert_eq!(s.mode(), &Mode::Normal);
     s.key(Key::End);
@@ -204,17 +204,17 @@ fn the_dashboard_shows_nodes_sessions_requests_and_accounts() {
     s.no_preview = true;
     let screen = text(&s, 110, 22);
     for want in [
-        "◆ saarthi",
-        "1 Agents",
-        "4 Accounts",
-        "2/3 machines up · 2 live sessions · 1 waiting for you",
-        "── waiting for you",
-        "▸ Bash  nix flake check",
-        "⏎ open · a allow · d deny",
-        "── working",
         "⊕ saarthi",
-        "saarthi · ghost001 · terminal",
-        "needs you",
+        "▸1 agents",
+        "4 accounts",
+        "2/3 machines up · 2 live sessions · 1 waiting for you",
+        "── needs you ─",
+        "allow Bash  nix flake check",
+        "⏎ open   a allow, answer   d deny",
+        "── working ─",
+        "⊕ saarthi",
+        " ghost001 10 min ago",
+        "no project: P",
         "work 5h 3% · 7d 37%",
     ] {
         assert!(screen.contains(want), "{want:?} missing from\n{screen}");
@@ -239,10 +239,10 @@ fn the_dashboard_shows_nodes_sessions_requests_and_accounts() {
     s.sessions.values_mut().next().unwrap().background_tasks =
         vec![shell("running"), shell("running"), shell("completed")];
     let screen = text(&s, 110, 22);
-    assert!(screen.contains("· 2 shells in the background") && screen.contains("◌ 2 shells"), "{screen}");
+    assert!(screen.contains("· 2 shells in the background") && screen.contains("2 shells"), "{screen}");
     s.key(Key::Char('3'));
     let screen = text(&s, 110, 22);
-    for want in ["3 Machines", "● ghost001", "○ curiosity", "offline", "account work", "⏎ its health"] {
+    for want in ["▸3 machines", "● ghost001", "○ curiosity", "offline", "account work", "⏎ its health"] {
         assert!(screen.contains(want), "{want:?} missing from the machines\n{screen}");
     }
     s.key(Key::Char('4'));
@@ -252,14 +252,17 @@ fn the_dashboard_shows_nodes_sessions_requests_and_accounts() {
     }
     assert_eq!(s.key(Key::Char('2')), Some(Action::HistoryLoad { more: false }), "the first page, once");
     let screen = text(&s, 110, 22);
-    assert!(screen.contains("every session · all machines") && screen.contains("No sessions yet."), "{screen}");
+    assert!(
+        screen.contains("── every session ─") && screen.contains("all machines") && screen.contains("No sessions yet."),
+        "{screen}"
+    );
     s.key(Key::Char('1'));
     s.key(Key::Char('n'));
     let form = text(&s, 110, 24);
     assert!(
-        form.contains("New session")
-            && form.contains("Node  ghost001")
-            && form.contains("/home/ank/workspace▏")
+        form.contains("new session")
+            && form.contains("node         ghost001")
+            && form.contains("/home/ank/workspace█")
             && form.contains("node default (work)"),
         "{form}"
     );
@@ -298,23 +301,26 @@ fn an_open_session_shows_its_conversation_folded_with_the_cursor_on_the_last_row
         sc.queued = vec![("q1".into(), "and then the docs".into())];
     }
     let screen = shown(&s, Some(&o), 100, 30);
-    assert!(screen.contains("Opus 5.5 high · 42% context · $1.50"), "{screen}");
-    assert!(screen.contains("Bash  nix flake check") && screen.contains("❯ 1. Yes"), "the request's box: {screen}");
-    assert!(screen.contains("⏳") && screen.contains("and then the docs"), "{screen}");
+    assert!(screen.contains("Opus 5.5 high   42% context   $1.50"), "{screen}");
+    assert!(screen.contains("Bash  nix flake check") && screen.contains("▐ 1  Yes"), "the request's box: {screen}");
+    assert!(screen.contains("▹ and then the docs") && screen.contains("and then the docs"), "{screen}");
     assert!(screen.contains("❯ fix the test"), "{screen}");
-    assert!(screen.contains("✻ Worked for 4s · 1 command  (⏎ for every step)"), "{screen}");
-    assert!(screen.contains("⏺ It passes now."), "{screen}");
+    assert!(screen.contains("› 4s, 1 command"), "{screen}");
+    assert!(screen.contains("  It passes now."), "{screen}");
     assert!(!screen.contains("cargo test"), "the tool call folds with its turn: {screen}");
-    assert!(screen.contains("▌") && screen.contains("4 s · $0.01"), "{screen}");
+    assert!(screen.contains("▐") && screen.contains("4 s · $0.01"), "{screen}");
     // without the request the prompt box is there
     s.pending.clear();
     let screen = shown(&s, Some(&o), 100, 30);
-    assert!(screen.contains("> ▏type a prompt for Claude"), "{screen}");
+    assert!(screen.contains("❯ █type a prompt for Claude"), "{screen}");
     // the turn opened, the call shows with the first lines of its output
     o.view().set_open(1, true);
     s.rows_changed(o.view().len() as usize, 0);
     let screen = shown(&s, Some(&o), 100, 30);
-    assert!(screen.contains("⏺ Ran cargo test") && screen.contains("⎿  ok"), "{screen}");
+    assert!(
+        screen.contains("▾ 4s, 1 command") && screen.contains("$ Ran cargo test\n   ") && screen.contains("  ok"),
+        "{screen}"
+    );
 }
 
 #[test]
@@ -326,13 +332,13 @@ fn a_session_with_no_project_says_so_and_the_box_asks_which() {
     s.projects.known = vec!["atlas".into()];
     s.key(Key::Char('P'));
     let screen = text(&s, 110, 30);
-    for want in ["Which project is this session of?", "new, as its folder is called", "  atlas", "esc leaves it"] {
+    for want in ["which project is this session of?", "new, as its folder is called", " atlas", "esc leave it"] {
         assert!(screen.contains(want), "{want:?} missing from\n{screen}");
     }
     s.key(Key::Esc);
     s.key(Key::Char('n'));
     let screen = text(&s, 110, 30);
-    assert!(screen.contains("Project  (none)"), "{screen}");
+    assert!(screen.contains("project      (none)"), "{screen}");
 }
 
 /// The story of the design's page: one agent reported and was asked again, one works and started another, one
@@ -421,7 +427,7 @@ fn a_session_s_agents_are_in_its_talk_and_beside_it_while_they_work() {
         "  ⊕ Read the notes",
         "You've hit your limit",
         "61k tokens",
-        "2 agents at work · ctrl+a",
+        "2 agents at work ctrl-a",
     ] {
         assert!(screen.contains(want), "{want:?} missing from\n{screen}");
     }
@@ -430,7 +436,7 @@ fn a_session_s_agents_are_in_its_talk_and_beside_it_while_they_work() {
         a.silent = true;
     }
     let silent = shown(&s, Some(&o), 120, 44);
-    for want in ["2 not heard of", "not heard of since: reads", "2 agents not heard of · ctrl+a"] {
+    for want in ["2 not heard of", "not heard of since: reads", "2 agents not heard of ctrl-a"] {
         assert!(silent.contains(want), "{want:?} missing from\n{silent}");
     }
     s.screen.as_mut().unwrap().agents.iter_mut().for_each(|a| a.silent = false);
@@ -439,7 +445,7 @@ fn a_session_s_agents_are_in_its_talk_and_beside_it_while_they_work() {
     assert!(!narrow.contains("reads docs/tus.md") && narrow.contains("2 agents at work"), "{narrow}");
     s.key(Key::Ctrl('a'));
     let narrow = shown(&s, Some(&o), 80, 40);
-    assert!(narrow.contains(" Agents ") && narrow.contains("reads docs/tus.md"), "{narrow}");
+    assert!(narrow.contains("── agents ─") && narrow.contains("reads docs/tus.md"), "{narrow}");
 }
 
 #[test]
@@ -455,7 +461,9 @@ fn an_agent_s_conversation_is_read_and_the_next_is_a_key_away() {
     s.open_agent("a2");
     let o = saarthi_core::opened::OpenedSession::of_agent("r".into(), "s2".into(), "a2".into(), false);
     let screen = shown(&s, Some(&o), 100, 24);
-    for want in ["How servers answer", "agent of", "Explore · haiku-5-5", "⊕ works", "18 steps", "[ ] the agent"] {
+    for want in
+        ["How servers answer", "agent of", "Explore · haiku-5-5", "⊕ works", "18 steps", "[ ] the agent before, after"]
+    {
         assert!(screen.contains(want), "{want:?} missing from\n{screen}");
     }
     assert!(!screen.contains("type a prompt"), "{screen}");
@@ -476,4 +484,91 @@ fn a_session_whose_agents_work_is_not_called_ready() {
     idle.agents = vec![Default::default(); 2];
     let screen = text(&s, 110, 30);
     assert!(screen.contains("2 agents at work"), "{screen}");
+}
+
+/// Every screen the app has, one after the other.
+fn each_screen(w: u16, h: u16, mut see: impl FnMut(&ratatui::buffer::Buffer)) {
+    let mut look = |s: &State, open: Option<&saarthi_core::opened::OpenedSession>| {
+        let mut t = ratatui::Terminal::new(ratatui::backend::TestBackend::new(w, h)).unwrap();
+        t.draw(|f| draw(f, s, open, None, 10 * 60_000)).unwrap();
+        see(t.backend().buffer());
+    };
+    let mut s = sample();
+    for tab in "12345".chars() {
+        s.key(Key::Char(tab));
+        look(&s, None);
+    }
+    s.key(Key::Char('1'));
+    for sheet in ['a', 'P', 'n', 'f', '?', 'p', 'x'] {
+        s.key(Key::Char(sheet));
+        look(&s, None);
+        s.key(Key::Esc);
+    }
+    let (mut s, o) = with_agents();
+    look(&s, Some(&o));
+    s.key(Key::Ctrl('a'));
+    look(&s, Some(&o));
+}
+
+#[test]
+fn no_screen_has_a_colour_the_terminal_has_not_and_the_page_has_no_ground_until_a_theme_is_asked_for() {
+    use crate::tui::ask::Told;
+    use crate::tui::theme::{Depth, Look, set};
+    use ratatui::style::Color;
+    let look = |theme: Option<&str>, depth| set(Look::of(theme, true, depth, Told::default()).unwrap());
+    let none = |c: Color| c == Color::Reset;
+    look(Some("dusk"), Depth::None);
+    each_screen(100, 30, |b| assert!(b.content.iter().all(|c| none(c.fg) && none(c.bg)), "NO_COLOR"));
+    look(None, Depth::Sixteen);
+    let named = |c: Color| !matches!(c, Color::Rgb(..) | Color::Indexed(_));
+    each_screen(100, 30, |b| assert!(b.content.iter().all(|c| named(c.fg) && none(c.bg)), "16 colours"));
+    look(Some("lac"), Depth::Many);
+    let indexed = |c: Color| none(c) || matches!(c, Color::Indexed(16..));
+    each_screen(100, 30, |b| assert!(b.content.iter().all(|c| indexed(c.fg) && indexed(c.bg)), "256 colours"));
+    look(None, Depth::Full);
+    // What is chosen has one; the terminal did not say what its own is.
+    each_screen(100, 30, |b| {
+        let grounds: std::collections::HashSet<Color> = b.content.iter().map(|c| c.bg).filter(|c| !none(*c)).collect();
+        assert!(grounds.len() <= 1, "{grounds:?}");
+    });
+    look(Some("day"), Depth::Full);
+    each_screen(100, 30, |b| assert!(b.content.iter().all(|c| !none(c.bg)), "a theme's ground is under everything"));
+}
+
+#[test]
+fn a_window_of_any_size_is_drawn_and_the_head_and_the_keys_say_what_matters_most() {
+    for (w, h) in [(20, 8), (40, 12), (60, 20), (99, 30), (240, 70)] {
+        each_screen(w, h, |_| {});
+    }
+    let mut s = sample();
+    let screen = text(&s, 80, 24);
+    let (head, keys) = (screen.lines().next().unwrap(), screen.lines().last().unwrap());
+    assert!(head.contains("5 stats") && !head.contains("7700"), "the hub goes first: {head}");
+    assert!(keys.contains("⏎ open   a allow, answer   d deny") && keys.ends_with("? keys"), "{keys}");
+    s.linked = false;
+    let screen = text(&s, 60, 24);
+    let head = screen.lines().next().unwrap();
+    assert!(head.contains("▸1 agents") && head.contains("reconnecting") && !head.contains("history"), "{head}");
+    let (s, o) = with_agents();
+    let screen = shown(&s, Some(&o), 60, 24);
+    let keys = screen.lines().last().unwrap();
+    assert!(keys.contains("⏎ send") && keys.contains("? keys") && keys.contains("2 agents at work"), "{keys}");
+}
+
+#[test]
+fn the_hindi_hangs_from_the_headings_only_where_the_terminal_draws_it() {
+    use crate::tui::ask::Told;
+    use crate::tui::theme::{Depth, Look, set};
+    let hung = |hindi, told| {
+        set(Look::of(None, hindi, Depth::Full, Told { hindi: told, ground: None }).unwrap());
+        let mut n = 0;
+        each_screen(100, 40, |b| {
+            n += b.content.iter().filter(|c| c.symbol().starts_with("\x1b]66;")).count();
+            let private = |c: &ratatui::buffer::Cell| c.symbol().chars().any(|c| ('\u{e000}'..'\u{f8ff}').contains(&c));
+            assert!(!b.content.iter().any(private), "no hook is left");
+        });
+        n
+    };
+    assert!(hung(true, true) > 8);
+    assert_eq!((hung(false, true), hung(true, false)), (0, 0));
 }

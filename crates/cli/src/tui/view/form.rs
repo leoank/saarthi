@@ -1,13 +1,13 @@
 //! The form that starts a session, or forks one.
 
 use ratatui::Frame;
-use ratatui::style::{Color, Modifier, Style, Stylize};
 use ratatui::text::{Line, Span};
 use saarthi_core::format::short_path;
 use saarthi_core::vocabulary::MODES;
 
-use super::{ACCENT, popup};
+use super::popup;
 use crate::tui::state::{FORM_FIELDS, NewForm, State};
+use crate::tui::theme::{self as t, Ink};
 
 /// The form that starts a session, or forks one.
 pub(super) fn form_overlay(f: &mut Frame, s: &State, form: &NewForm) {
@@ -46,38 +46,49 @@ pub(super) fn form_overlay(f: &mut Frame, s: &State, form: &NewForm) {
             form.fork.is_some(),
         ),
     ];
+    let width = f.area().width.saturating_sub(4).min(80);
     let mut lines = Vec::new();
     for (i, (label, value, choice)) in fields.into_iter().enumerate() {
         let on = i == form.field;
-        let value = match (on, choice) {
-            (true, true) => format!("‹ {value} ›"),
-            (true, false) => format!("{value}▏"),
-            _ => value,
-        };
-        let style = if on { Style::new().fg(ACCENT).add_modifier(Modifier::BOLD) } else { Style::new() };
-        lines.push(Line::from(vec![Span::raw(format!("{label:>12}  ")).dim(), Span::styled(value, style)]));
+        let quiet = value.starts_with('(') && !on;
+        let mut spans = vec![Span::styled(format!(" {:<12} ", label.to_lowercase()), t::dim())];
+        spans.push(Span::styled(
+            if on && choice { format!("‹ {value} ›") } else { value },
+            if on {
+                t::strong()
+            } else if quiet {
+                t::dim()
+            } else {
+                t::text()
+            },
+        ));
+        if on && !choice {
+            spans.push(t::cursor());
+        }
+        lines.push(t::pick(on, Line::from(spans), width as usize - 4));
     }
     lines.push(Line::from(""));
     lines.push(
         Line::from(format!(
-            "Under {}",
+            "  under {}",
             node.spawn_roots.iter().map(|r| short_path(r)).collect::<Vec<_>>().join(" or ")
         ))
-        .dim(),
+        .ink(t::dim()),
     );
     if MODES[form.mode].value == "bypassPermissions" {
-        lines.push(Line::from("Every tool runs without asking.").fg(Color::Red));
+        lines.push(Line::from("  Every tool runs without asking.").ink(t::bad()));
     }
     if form.fork.is_some() {
         lines.push(
             Line::from(
                 "Its conversation, with its paths moved here and its project memory; tell Claude what else changed.",
             )
-            .dim(),
+            .ink(t::dim()),
         );
     }
-    let height = lines.len() as u16 + 2;
-    popup(f, if form.fork.is_some() { "Fork session" } else { "New session" }, lines, 80, height);
+    let height = lines.len() as u16 + if form.fork.is_some() { 2 } else { 1 };
+    let title = if form.fork.is_some() { "fork session" } else { "new session" };
+    popup(f, s, Some(t::NEW_SESSION), title, lines, width, height);
 }
 
 /// The new-session form's model: the picked line's label and what it names.

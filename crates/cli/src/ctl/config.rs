@@ -29,6 +29,10 @@ pub struct Config {
     /// Always over this machine's own network, as `--direct`: for a hub with no tailnet.
     #[serde(default)]
     pub direct: bool,
+    /// How `saarthi tui` looks (ADR-0106): `terminal`, or a theme's name.
+    pub theme: Option<String>,
+    /// The Hindi in its headings, where the terminal can draw it; it is there unless this is false.
+    pub hindi: Option<bool>,
 }
 
 /// The hub's address on its tailnet when `tailnet_hub` is not set: the name and port the hub

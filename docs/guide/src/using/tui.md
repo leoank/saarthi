@@ -11,33 +11,41 @@ $ saarthi tui
 ```
 
 ```text
- ◆ saarthi   1 Agents   2 History   3 Machines   4 Accounts   5 Stats       ● ghost001:7700
-───────────────────────────────────────────────────────────────────────────────────────────
- ● 2/3 machines up · 2 live sessions · 1 waiting for you    f filter: all sessions
+ ⊕ saarthi   ▸1 agents   2 history   3 machines   4 accounts   5 stats
+────────────────────────────────────────────────────────────────────────────────
+ 3/4 machines up · 6 live sessions · 2 waiting for you             all sessions
 
-  ── waiting for you ───────────────────────────────────────────────────────────────── 1
-▌  ▸ Bash  nix flake check
-     neusis · rogue · 10 min ago   ⏎ open · a allow · d deny
+── needs you ──────────────────────────────────────────────────────────────── 2
+▐ ▸ Colour ramps for the tide map                         ∩≡◇ laptop  9 min ago
+▐   asks: Which ramp should the map start with?           tidemap:main  tidemap
+  ▸ Retry uploads after a restart                          ⋈Ⅲ∧ heron  2 min ago
+    allow Bash  cargo test --workspace               parcel:retry-queue  parcel
 
-  ── working ───────────────────────────────────────────────────────────────────────── 1
-  ⊕ Fix the word count test                                                     working
-    tally:main · ghost001 · headless · 10 min ago · work
-    The test now passes. python3 -m unittest runs 1 test with no failures.
- work 5h 3% ↻2h10m · 7d 37% ↻4d6h · 399d left
- ↑↓ move · ⏎ open · → preview · p prompt · t account · a/d answer · i interrupt · x end · n new · f filter · ? keys
+── working ────────────────────────────────────────────────────────────────── 1
+  ⊕ Nightly import of the gauges                         ⋈φ≡ kestrel    3 h ago
+    1 agent at work, 1 shell  Importing 2024. 11 of 14 s…  gauges:main  tidemap
+
+── ready ──────────────────────────────────────────────────────────────────── 1
+  ▹ What a sensor sends when its clock is wrong          ⋈φ≡ kestrel    2 h ago
+    It sends 1970 until the first sync, so the im…  gauges:clock  no project: P
+ work 5h 31% · 7d 58% · 212d left   lab 5h 92% · 7d 71% · 19d left
+ ⏎ open   a allow, answer   d deny   p prompt   n new   → preview   ? keys
 ```
 
+`▐` marks what is chosen, in every list, picker and form. The last line has the keys that work where you are,
+those that matter most first and as many as there is room for; `?` shows all. The three strokes before a machine's
+name are those of its badge on the phone and on the hub's page.
+
 Five places, along the top; `1` to `5`, Tab and Shift-Tab move between them. The line
-above the keys is the hub's Claude accounts: each window's use and, after ↻, how long
+above the keys is the hub's Claude accounts: each window's use and, after ↻ where there is room, how long
 until it resets, and how long the token has left. What just happened (a label set, a
 reload) and the spinner while the hub is asked for something take the keys' line for a few
 seconds, so the accounts stay in sight.
 
 - **Agents**, the home: what waits for you first (permission requests and Claude's
-  questions), then the live sessions at work and those ready for a prompt, each a card with
-  its title, its directory and branch, the machine, how it was started (*terminal* for
-  `saarthi run`, *headless* for one started from the app or here, *bare* for plain
-  `claude`), its account and the start of Claude's last reply. Enter opens a session, or a
+  questions), then the live sessions at work and those ready for a prompt, each in two lines:
+  its title, machine and age; the start of Claude's last reply, its directory and branch, and its project.
+  How it was started and its account are in the preview. Enter opens a session, or a
   request's session, where the box at the bottom asks the request. `f` filters it as the
   app's Home does: one machine, who launched the sessions (you, by hand at a machine, any
   client, or one launcher), one repository, one label. Enter on a field lists its values,
@@ -56,7 +64,7 @@ seconds, so the accounts stay in sight.
 - **History**: every session the hub holds, newest first under the day it started, a
   resumed or forked copy under the session it continues, each with how long it ran and what
   it cost. `f` filters it as the Agents tab is filtered, by machine, launcher, repository
-and label (the line above the list says what is shown); `m` shows one machine, then the
+and label (the heading's right end says what is shown); `m` shows one machine, then the
 next, then all again. The list stays while the hub answers, and keys work meanwhile; `/` searches what was
   typed and replied in every session, and its titles and folders (Esc goes back to the
   list). Enter reads a session in full; `R` resumes an ended one under the account it last
@@ -81,36 +89,51 @@ next, then all again. The list stays while the hub answers, and keys work meanwh
 
 ## A session's conversation
 
-Enter on a session opens it full screen, the way Claude Code's own terminal shows a
-conversation (and the app follows it): your prompts after `❯` on a band, Claude's replies
-after `⏺` with their Markdown, each tool call as `⏺` and what it did, with `⎿` and the first
-lines of its output under it (an edit's diff at once), a question Claude asked
-(AskUserQuestion) with every question and its options, the one picked marked ✔ or *waiting
-for an answer*, a task list (TodoWrite) as ☒ done, ◼ under way and ☐ to do,
-thinking as `✻ Thinking…`, and each
-finished turn folded under a line such as *✻ Worked for 2m 36s · 2 edits · 3 reads*,
-keeping its last reply in view, what you typed while it ran, and its agents. What stopped a turn is in red at its end: *INTERRUPTED*, *KILLED*,
-or *FAILED* with the API's words under it. While Claude works, *✻ Working… (2m 14s · ↓ 3.4k tokens)*
+Enter on a session opens it full screen: your prompts behind `❯`, Claude's replies with their Markdown, and
+its tool calls as a timeline of steps. A step is a line with its sign, what it did, and at the right end how it
+came out: what an edit added and took away, *failed*, or the wheel while it runs. Under it are the first lines of its
+output, or an edit's diff; Enter on it shows the rest.
+
+| Sign | Step | Sign | Step |
+|---|---|---|---|
+| `$` | ran a command | `↓` | fetched a page |
+| `◦` | read a file | `⊕` | started an agent |
+| `~` | edited one | `☐` | kept its list of things to do |
+| `+` | wrote one | `?` | asked you |
+| `/` | searched | `·` | used another tool |
+
+A question Claude asked (AskUserQuestion) has every question and its options, the one picked marked ✓, or *waiting
+for an answer*; a task list (TodoWrite) has ✓ done, ▸ under way and ☐ to do. Thinking folds under `› thinking`,
+and each finished turn under a line such as *› 2m 36s, 2 edits, 3 reads* (`▾` when it is open),
+keeping its last reply in view, what you typed while it ran, and its agents. What stopped a turn is marked `×` at its end: *INTERRUPTED*, *KILLED*,
+or *FAILED* with the API's words under it. While Claude works, *⊕ working  2m 14s, 3.4k tokens*
 under the last row says how long the turn has run and the tokens it has written. It follows the session live and stays at the end while you
 do; move up and it stays where you are. A reply taller than the window scrolls line by line.
 
 ```text
- Fix the word count test  ~/tally  Opus 5.5 high · 42% context · $0.31
+ ▹ Fix the word count test  ~/tally             ⋈Ⅲ∧ heron   42% context   $0.31
+────────────────────────────────────────────────────────────────────────────────
   ❯ The test in test_tally.py fails. Find out why, fix tally.py so it passes.
 
-  ✻ Worked for 7s · 1 edit · 2 commands  (⏎ for every step)
+  ▾ 7s, 1 edit, 1 command
 
-▌ ⏺ The test now passes. python3 -m unittest runs 1 test with no failures.
-                                                  14 s · 3.2k in · 410 out · $0.01
-╭──────────────────────────────────────────────────────────────────────────────╮
-│ > ▏type a prompt for Claude                                                  │
-╰──────────────────────────────────────────────────────────────────────────────╯
- esc back · ⏎ send, or fold/open · ↑↓ scroll · ctrl-c interrupt · ? keys
+  ~ Edited tally.py                                                       +1 −1
+  │ @@ -4,2 +4,2 @@
+  │ -    return len(text.split(" "))
+  │ +    return len(text.split())
+  $ Ran python3 -m unittest
+    Ran 1 test in 0.001s
+
+▐   The test now passes.
+                                              14 s · 3.2k in · 410 out · $0.01
+╭── your prompt ───────────────────────────────────────────────────────────────╮
+│ ❯ █type a prompt for Claude                                                  │
+ ⏎ send   esc back   ctrl-c interrupt   ↑↓ scroll   ? keys
 ```
 
 As in Claude Code you type straight into the box at the bottom and Enter sends; with the
 box empty, Enter folds or opens the row under the cursor. While a request of the session's
-waits, the box asks it instead: *Do you want to proceed?* with *1. Yes* and *2. No, and tell
+waits, the box asks it instead: what Claude wants to do, with *1 Yes* and *2 No, and tell
 Claude what to do differently*; a question of Claude's shows every option with its
 description and *Type your own answer* after them, as Claude Code asks it (↑↓ and Enter, or
 an option's number; type on the last line for your own words). A question still open after
@@ -122,7 +145,7 @@ above the box.
 
 While Claude runs shells in the background, the session is listed with the working ones and
 their count stays in view, as in Claude Code:
-at the right end of the line under the box (*◌ 2 shells · ctrl+b*), on the session's card in
+at the right end of the line under the box (*⊕ 2 shells ctrl-b*), on the session's card in
 Agents, and in total on the line above the list.
 
 **Agents.** Where Claude starts an agent, the line says what for and how that agent stands: `⊕` *works* or
@@ -142,8 +165,9 @@ of*: it may still work, or its end was lost, and nothing waits for it any more.
 An ended session opens the same way, read from the hub; a prompt typed in its box resumes
 it there, under the account it last ran on, and its conversation goes on live.
 
-The title line has the session's directory, the account it runs under, the model and
-effort it replies with, how full its context is and what it has cost.
+The title line has the session's directory and machine, the account it runs under, the model and
+effort it replies with, how full its context is and what it has cost. In a narrow window the cost leaves first,
+then the account and the model; how full the context is stays.
 
 A session opens with its last few hundred lines; moving above the first brings the page
 before it. What it has read is kept in `~/.cache/saarthi/tui` (or `$XDG_CACHE_HOME`), so
@@ -151,12 +175,35 @@ opening it again shows it at once and reads only what is new. The folding, the M
 and the cache are the app's own (ADR-0083): the terminal and the phone show a session the
 same way.
 
+## How it looks
+
+By default the TUI stands on your terminal's own background and brings only its inks: those for the dark, or for
+the light when the terminal says that its background is light. Four themes paint the window instead, the ones the app
+and the hub's page have: `dusk`, `soot` (a warmer black), `lac` (red in the shade) and `day` (light).
+
+```toml
+# ~/.config/saarthi/ctl.toml
+theme = "dusk"   # or soot, lac, day; "terminal" is the default
+hindi = false    # leaves the Hindi out of the headings
+```
+
+`--theme` and `--hindi`, or `SAARTHI_THEME` and `SAARTHI_HINDI`, win over the file, to try one. A `saarthi` from before
+0.30 refuses a `ctl.toml` with these two lines: set them when every `saarthi` on the machine is new.
+
+**The Hindi.** On the phone each heading has a Hindi word beside the English. Here it is there only in a terminal that
+can draw a word larger than a line, which the TUI finds out as it starts: today kitty 0.40 and later, and not inside
+tmux. Everywhere else the headings are English alone.
+
+**Colours.** The TUI goes by `COLORTERM` and `TERM`: 24-bit colours, the nearest of 256, or the terminal's own 16. With
+`NO_COLOR` set it uses none, and weight, dimness and the signs say the same. If the colours are pale or wrong inside tmux
+or over ssh, `COLORTERM=truecolor` is most often what is missing.
+
 ## Projects
 
 Every session should be of a [project](statistics.md#labels), so that history and statistics can
 be read by it. One that has none says so in a quiet line, and nothing more happens until you ask:
 
-- on its card in Agents and in the preview, *no project: P*; in an open session, *no project yet ·
+- on its row in Agents and in the preview, *no project: P*; in an open session, *no project yet ·
   ctrl-g files it* above the box;
 - `P`, or Ctrl-G in an open session, opens a box with the projects there are. The first is the likely
   one: that of the last session in the same folder, else of the same path on another machine or the
