@@ -151,11 +151,11 @@ pub fn agents_at_work(agents: u32) -> String {
     }
 }
 
-/// In the order of a list: those at work first, then the latest to end, and each that an agent started after
+/// In the order of a list: those at work first, then those not heard of for long, then the latest to end, and each that an agent started after
 /// that one. With how deep each is.
 pub fn in_order(agents: &[Agent]) -> Vec<(usize, &Agent)> {
     let mut top: Vec<&Agent> = agents.iter().collect();
-    top.sort_by_key(|a| if agent_works(a.state) { (0, a.started_ms) } else { (1, -a.since_ms) });
+    top.sort_by_key(|a| if agent_works(a.state) { (a.silent as u8, a.started_ms) } else { (2, -a.since_ms) });
     let known = |id: &str| agents.iter().any(|a| a.id == id);
     let mut out = Vec::with_capacity(agents.len());
     let mut next: Vec<(usize, &Agent)> =
@@ -188,9 +188,10 @@ mod tests {
             agent("limit", "", Limit, 3),
             agent("inner", "done", Working, 4),
             agent("orphan", "gone", Waiting, 5),
+            Agent { silent: true, ..agent("silent", "", Working, 1) },
         ];
         let listed: Vec<_> = in_order(&all).into_iter().map(|(depth, a)| (depth, a.id.as_str())).collect();
-        assert_eq!(listed, [(0, "works"), (0, "orphan"), (0, "limit"), (0, "done"), (1, "inner")]);
+        assert_eq!(listed, [(0, "works"), (0, "orphan"), (0, "silent"), (0, "limit"), (0, "done"), (1, "inner")]);
     }
 
     #[test]

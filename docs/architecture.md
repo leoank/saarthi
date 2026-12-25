@@ -667,7 +667,9 @@ the app and the TUI:
   its events, and a cache on disk of the last 2,000 items, with the seq to go on from and the hub's
   reading they are of.
 - `hub.rs`, `types.rs`, `streams.rs`, `error.rs`: the calls, what they answer, what stays open, what goes wrong.
-- `agents.rs`: a session's agents and the words for how each stands.
+- `agents.rs`: a session's agents, their order in a list and the words for how each stands. An agent's own conversation is
+  an `OpenedSession` too, of which the app draws the same rows; where one was started stands by itself between the
+  stretches of steps, in the app and in the TUI.
 - `lists.rs`, `markdown.rs`, `models.rs`: the session filter and history by day, Markdown as
   blocks and runs, the model picker's choices.
 - `projects.rs`: the project a session is of (its `project` label), the likely one for a folder and the ones to

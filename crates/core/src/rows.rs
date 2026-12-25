@@ -280,14 +280,17 @@ fn count_steps(items: &[Item], places: &[usize]) -> StepCount {
 }
 
 /// A turn's body in stretches: steps with the thinking, the notices and a subagent's own items among
-/// them, and by itself each item that is talk. A single step is no stretch.
+/// them, and by itself each item that is talk. Where an agent was started stands by itself too, as it has a state
+/// to be seen, with only what it did. A single step is no stretch.
 fn stretches(items: &[Item], body: &[usize]) -> Vec<(bool, Vec<usize>)> {
     let within = |i: usize| !items[i].parent.is_empty();
+    let starts = |i: usize| is_step(&items[i]) && items[i].kind == ToolKind::Agent;
     let mut out: Vec<(bool, Vec<usize>)> = Vec::new();
     for &i in body {
         let begins = is_step(&items[i]) || within(i) || items[i].role == Role::Thinking;
+        let joins = begins && !starts(i) || items[i].role == Role::System;
         match out.last_mut() {
-            Some((true, run)) if begins || items[i].role == Role::System => run.push(i),
+            Some((true, run)) if within(i) || joins && !starts(run[0]) => run.push(i),
             _ => out.push((begins, vec![i])),
         }
     }
@@ -991,21 +994,30 @@ mod tests {
         let threads: Vec<_> = v.rows(1, 8).iter().map(|r| r.thread).collect();
         use Thread::*;
         assert_eq!(threads, vec![Out, Out, On, On, On, End, Out, Out]);
-        // a question to the person is talk
+        // a question to the person is talk, and where an agent was started stands by itself between the steps
         v.replace(vec![
             item(20, Role::User),
             call(21, ToolKind::Ask),
             result(22, 21, false),
             call(23, ToolKind::Read),
             call(24, ToolKind::Agent),
+            call(25, ToolKind::Read),
+            call(26, ToolKind::Read),
         ]);
         assert_eq!(
             shape(&v),
-            [(Header, 20, false, true), (Shown, 20, false, false), (Shown, 21, true, false), (Steps, 23, false, false)]
+            [
+                (Header, 20, false, true),
+                (Shown, 20, false, false),
+                (Shown, 21, true, false),
+                (Shown, 23, false, false),
+                (Shown, 24, false, false),
+                (Steps, 25, false, false)
+            ]
         );
         assert_eq!(v.rows(0, 1)[0].steps, Some(v.count_steps(20)));
         assert_eq!(v.turn_rows(), [TurnAt { row: 0, key: "from-20".into(), prompt: Some("text 20".into()) }]);
-        assert_eq!(v.count_steps(20), StepCount { steps: 2, edits: 0, failed: 0, agents: 1 });
+        assert_eq!(v.count_steps(20), StepCount { steps: 4, edits: 0, failed: 0, agents: 1 });
         // one whose prompt is on an older page has none
         v.replace(vec![call(23, ToolKind::Read), item(24, Role::User), call(25, ToolKind::Read)]);
         let at: Vec<_> = v.turn_rows().into_iter().map(|t| (t.row, t.prompt.is_some())).collect();
