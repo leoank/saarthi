@@ -198,6 +198,7 @@ async fn accounts_labels_and_people_are_read_and_set() {
     let e = labels.set_rule(req(SetRuleRequest { rule: Some(rule("github.com/x")), dry_run: false })).await;
     assert!(matches!(why(&e.unwrap_err()), Some(Why::Unsupported(u)) if u.what == "rule.remote"));
     let mut sessions = SessionsClient::new(ch.clone());
+    until(&mut sessions, "s3", |_| true).await;
     let set = [("project".to_string(), "other".to_string())].into();
     sessions.set_labels(req(SetLabelsRequest { sessions: vec!["s3".into()], set, remove: vec![] })).await.unwrap();
     let values = labels.values(req(ValuesRequest::default())).await.unwrap().into_inner().values;
