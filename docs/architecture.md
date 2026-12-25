@@ -80,7 +80,7 @@ without TLS, so the hub's port belongs on a tailnet or on loopback.
 disk, network, claude processes, battery, and the GPU on macOS ([[EXP-20261016-rq1409]]). The
 hub keeps the series (ADR-0007); a sample taken while the link is down is lost. When keep-awake
 is on, the node holds the machine out of idle sleep while a session is busy, with `caffeinate`
-or a logind lock (ADR-0031, 0045). `--ignore-cwd` leaves a directory's sessions out altogether
+or a logind lock (ADR-0031, 0045); one that only waits for a person does so for an hour, each its own. `--ignore-cwd` leaves a directory's sessions out altogether
 (ADR-0028).
 
 **What survives what.**

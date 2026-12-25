@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use saarthi_harness::claude::Claude;
 use saarthi_harness::fact::{Body, Status, TaskNews};
-use saarthi_harness::{Dialog, Harness, HookEvent, Origin, Records, wire};
+use saarthi_harness::{Dialog, Files, Harness, HookEvent, Origin, Records, wire};
 use saarthi_proto::event::v1::{Launch, Session, SessionStatus};
 use serde_json::Value;
 use tokio::sync::{Mutex, mpsc, oneshot, watch};
@@ -48,11 +48,22 @@ pub struct Sessions {
     harnesses: Vec<Arc<dyn Harness>>,
 }
 
+/// A session with a turn under way.
+pub struct Busy {
+    pub id: String,
+    /// It is at a dialog, for a person to answer.
+    pub waits: bool,
+    /// When it last wrote, its subagents too.
+    pub written_ms: Option<i64>,
+}
+
 struct Entry {
     session: Session,
     harness: Arc<dyn Harness>,
     /// Seen in the registry, so leaving it means the process is gone.
     in_registry: bool,
+    /// The registry says that it is at a dialog.
+    waits: bool,
     /// From the registry: where a prompt can be delivered.
     socket: String,
     /// The harness's directory whose registry lists it, once seen there.
@@ -278,6 +289,21 @@ impl Sessions {
     pub async fn busy(&self, id: &str) -> bool {
         let entries = self.entries.lock().await;
         entries.get(id).is_some_and(|e| e.session.ended_ms.is_none() && e.session.status() == SessionStatus::Busy)
+    }
+
+    /// The sessions that work, or wait for a person in the middle of it.
+    pub async fn busy_ones(&self) -> Vec<Busy> {
+        let entries = self.entries.lock().await;
+        let busy =
+            entries.values().filter(|e| e.session.ended_ms.is_none() && e.session.status() == SessionStatus::Busy);
+        let one = |e: &Entry| {
+            let own = PathBuf::from(&e.session.transcript_path);
+            let beside = e.harness.records().and_then(|r| r.beside(&own)).map(|dir| Disk.list(&dir));
+            let files = std::iter::once(own).chain(beside.into_iter().flatten());
+            let written_ms = files.filter_map(|f| crate::disk::written_ms(&f)).max();
+            Busy { id: e.session.id.clone(), waits: e.waits, written_ms }
+        };
+        busy.map(one).collect()
     }
 
     /// The dialog that waits at its terminal, as the harness lists the session now, some 10 ms after the
@@ -574,6 +600,7 @@ impl Sessions {
                 }
             }
             let said = saarthi_harness::claude::registry::status(&record.status);
+            entry.waits = said == Status::Waiting;
             if !entry.spawned {
                 s.status = status(said).into();
             }
@@ -799,6 +826,7 @@ impl Entry {
             session,
             harness,
             in_registry: false,
+            waits: false,
             socket: String::new(),
             config: PathBuf::new(),
             spawned: false,

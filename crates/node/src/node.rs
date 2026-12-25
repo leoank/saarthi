@@ -236,6 +236,7 @@ impl Node {
         // Background shells as the transcripts show them, applied to their sessions.
         tokio::spawn(sessions.clone().follow_seen());
         let pending = Pending::new(outbox.clone());
+        let asked = pending.clone();
         let hub = opts.hub.as_ref().map(|h| HubClient::new(h.addr.clone(), h.token.clone()));
         let wrappers = Wrappers::new(sessions.clone(), pending.clone(), hub.clone());
         // Account switches of wrapped sessions, kept across a restart of this node.
@@ -418,7 +419,7 @@ impl Node {
                 tasks.push(tokio::spawn(poll_usage(u, outbox.clone())));
             }
         }
-        let awake = keep_awake_parts(&sessions, &keep_awake, awake_every, &outbox, &mut tasks).await;
+        let awake = keep_awake_parts(&sessions, asked, &keep_awake, awake_every, &outbox, &mut tasks).await;
         tasks.push(tokio::spawn(sample_health(home, cached_usage, opts.health_every, awake, outbox.clone())));
 
         Ok(Node { hook_addr, claude_dir, spawner, link, tasks, outbox: outbox.clone(), _lock: lock })
@@ -578,6 +579,7 @@ type Awake = Option<(Arc<AtomicBool>, awake::Held)>;
 
 async fn keep_awake_parts(
     sessions: &Arc<Sessions>,
+    pending: Arc<Pending>,
     enabled: &Arc<AtomicBool>,
     every: Duration,
     outbox: &Outbox,
@@ -588,6 +590,7 @@ async fn keep_awake_parts(
     tasks.push(tokio::spawn(awake::keep(
         hold,
         sessions.clone(),
+        pending,
         enabled.clone(),
         held.clone(),
         every.max(Duration::from_secs(1)),

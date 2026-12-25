@@ -21,6 +21,10 @@ app shows on the node's health screen. The neusis module exposes it as `keepAwak
 default. Switching it from the app is a node command and comes with the other node
 commands of phase 2.
 
+*Since 2026-12-25*, decided by the owner: a session that only waits for a person, at a permission, a
+question or a dialog, holds the machine for at most an hour, though what it asks stays open. An answer or
+new work takes the hold again. A constant, no setting.
+
 ## Consequences
 A laptop finishing a long turn on battery stays up until the turn ends, then sleeps as
 usual; an idle session holds nothing. Lid-close sleep is not prevented. Linux has no
