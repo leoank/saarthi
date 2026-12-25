@@ -779,6 +779,7 @@ impl<'a> Batch<'a> {
         now.queue = p.queue.clone().or(now.queue.take());
         now.model = p.model.clone().or(now.model.take());
         now.effort = p.effort.clone().or(now.effort.take());
+        now.ended_ms = p.ended_ms.or(now.ended_ms);
         Ok(*p != State::default())
     }
 

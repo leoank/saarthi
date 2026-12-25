@@ -196,8 +196,8 @@ async fn fork_origin(records: &dyn Records, transcript: &Path, first: &str) -> O
     best.map(|(_, id)| id)
 }
 
-/// Follows a session's transcripts until `stop` turns true, then reads once more and returns
-/// its state. A fresh state starts at the beginning of each file, so a session that predates
+/// Follows a session's transcripts until `stop` says when it ended, then reads once more, says that this
+/// was the last, and returns its state. A fresh state starts at the beginning of each file, so a session that predates
 /// the node is backfilled. What other sources say of its turns comes in over `told`; what the lines
 /// say of its background shells goes to `tasks`.
 #[allow(clippy::too_many_arguments)]
@@ -206,7 +206,7 @@ pub async fn tail(
     transcript: PathBuf,
     outbox: Outbox,
     poll: Duration,
-    mut stop: watch::Receiver<bool>,
+    mut stop: watch::Receiver<Option<i64>>,
     mut told: mpsc::UnboundedReceiver<Told>,
     mut state: TailState,
     tasks: mpsc::UnboundedSender<(String, TaskNews)>,
@@ -215,18 +215,20 @@ pub async fn tail(
     let mut t = Tailer { session_id, transcript, outbox, state, tasks };
     let mut next_read = tokio::time::Instant::now();
     loop {
-        let stopping = *stop.borrow();
-        if stopping || next_read <= tokio::time::Instant::now() {
+        let ended = *stop.borrow();
+        if ended.is_some() || next_read <= tokio::time::Instant::now() {
             t.read().await;
             next_read = tokio::time::Instant::now() + poll;
         }
         let over = t.state.turns.tick(now_ms());
         t.turns(over, true).await;
-        if stopping {
+        if ended.is_some() {
             while let Ok(what) = told.try_recv() {
                 t.told(what).await;
             }
             t.see(&Body::Mark(Mark::Gone), now_ms()).await;
+            let over = State { ended_ms: ended, ..Default::default() };
+            t.outbox.said(&t.session_id, vec![wire::fact(Said::State(over))]).await;
             return t.state;
         }
         let due = t.state.turns.due().map(|due| Duration::from_millis((due - now_ms()).max(0) as u64));
@@ -568,7 +570,7 @@ mod tests {
         write!(main, "{}", &line[..20]).unwrap();
 
         let (outbox, mut rx) = Outbox::new(64);
-        let (stop_tx, stop_rx) = watch::channel(false);
+        let (stop_tx, stop_rx) = watch::channel(None);
         let task = tokio::spawn(tail(
             "s1".into(),
             transcript.clone(),
@@ -583,7 +585,7 @@ mod tests {
         writeln!(main, "{}", &line[20..]).unwrap();
         std::fs::write(sub.join("agent-x.jsonl"), assistant("msg_2", "text") + "\n").unwrap();
         tokio::time::sleep(Duration::from_millis(100)).await;
-        stop_tx.send(true).unwrap();
+        stop_tx.send(Some(1)).unwrap();
         task.await.unwrap();
 
         let lines = lines_sent(&mut rx);
@@ -623,7 +625,7 @@ mod tests {
             async move {
                 let (outbox, mut rx) = Outbox::new(64);
                 outbox.remember_in(marks);
-                let (stop_tx, stop_rx) = watch::channel(false);
+                let (stop_tx, stop_rx) = watch::channel(None);
                 let task = tokio::spawn(tail(
                     "s1".into(),
                     transcript,
@@ -635,7 +637,7 @@ mod tests {
                     tokio::sync::mpsc::unbounded_channel().0,
                 ));
                 tokio::time::sleep(Duration::from_millis(80)).await;
-                stop_tx.send(true).unwrap();
+                stop_tx.send(Some(1)).unwrap();
                 task.await.unwrap();
                 (outbox, lines_sent(&mut rx))
             }

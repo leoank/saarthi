@@ -259,6 +259,10 @@ pub struct State {
     pub model: ::core::option::Option<::prost::alloc::string::String>,
     #[prost(string, optional, tag = "8")]
     pub effort: ::core::option::Option<::prost::alloc::string::String>,
+    /// Nothing more comes of the session up to this end of it, by its `ended_ms`: the end itself is said
+    /// ahead of its last events.
+    #[prost(int64, optional, tag = "9")]
+    pub ended_ms: ::core::option::Option<i64>,
 }
 #[derive(serde::Serialize, serde::Deserialize)]
 #[serde(default)]

@@ -171,6 +171,9 @@ message State {
   Windows windows = 6;
   optional string model = 7;    // switched to, before an answer says so
   optional string effort = 8;
+  // Nothing more comes of the session up to this end of it, by its `ended_ms`: the end itself is said
+  // ahead of its last events.
+  optional int64 ended_ms = 9;
 }
 
 message Title {

@@ -94,7 +94,7 @@ async fn a_long_conversation_is_written_and_read_in_little_memory() {
 
     let (outbox, mut rx) = Outbox::new(64);
     outbox.holds(&path, held);
-    let (_stop, stopped) = watch::channel(true);
+    let (_stop, stopped) = watch::channel(Some(1));
     let state = TailState::new(Arc::new(Claude), now_ms());
     let (told, tasks) = (mpsc::unbounded_channel().1, mpsc::unbounded_channel().0);
     let tailing = tail("new".into(), path, outbox, Duration::from_secs(1), stopped, told, state, tasks);

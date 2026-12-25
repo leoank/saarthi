@@ -231,7 +231,7 @@ all the facts read from one record, or what the node alone knows. `seq` is the h
 | `Item` | its id | what a person reads; said again, it adds what it has: a call, its result, what a hook knew of it |
 | `Turn` | its id | it started, or how it ended with its reply whole |
 | `Usage` | its message | tokens by kind, the largest output counting |
-| `State` | what it sets | title, branch, parent, context, queue, quota windows, a model switched to |
+| `State` | what it sets | title, branch, parent, context, queue, quota windows, a model switched to, up to which end of it all is said |
 | `Request`, `RequestClosed` | its id | a tool call held for a person, and how that ended |
 | `Before` | first on a client's stream, stored nowhere | what the messages before it cost, by model, and the hub's reading (section 7) |
 
@@ -272,7 +272,10 @@ took and in which mode, which go on the call's item.
 - **A turn's end** is found in one place, the session's tailer (`harness/turns.rs`, ADR-0101): hooks, the
   registry and the stream are told to it, so that what they say falls in order with the lines they
   outrun. An end carries the reply whole, or the API's error, and is stored after every item of the
-  turn's own thread, so whoever `AwaitTurn` answers can read all of it. One said for want of a sure word
+  turn's own thread, so whoever `AwaitTurn` answers can read all of it. A session's end is state and goes
+  ahead of its last events, a whole short turn's at worst, so the tailer says when it has read to the end
+  (`State.ended_ms`): until then, or for five seconds when no such word comes, neither a wait nor a fork
+  takes the session for over. One said for want of a sure word
   is marked, and said again if the word comes. The hub ends the turns of a session whose node no longer
   has it. A compaction fires no Stop and is no end ([[EXP-20261128-rjdjkt]]).
 

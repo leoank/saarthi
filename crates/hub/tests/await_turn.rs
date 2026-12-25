@@ -10,9 +10,12 @@ use std::time::Duration;
 
 use common::{HubProc, own_id, post_hook, req, start_node, start_spawning_node};
 use saarthi_harness::fact::{Body, Mark, Reason};
+use saarthi_harness::wire;
 use saarthi_node::transcript::Read;
 use saarthi_proto::control::v1::control_service_client::ControlServiceClient;
 use saarthi_proto::control::v1::*;
+use saarthi_proto::event::v1::Session;
+use saarthi_proto::event::v2::{self, Ended, State, Turn, fact::Body as Fact};
 use serde_json::json;
 use tonic::transport::Channel;
 
@@ -167,6 +170,63 @@ async fn a_turn_s_end_is_not_answered_before_its_reply_is_stored() {
         assert!(of(&format!("a{turn}")).is_some_and(|seq| seq < end.seq), "turn {turn}: {end:?} of {events:?}");
         after_seq = end.seq;
     }
+    hub.stop();
+}
+
+/// A session's state goes ahead of its events, so its end can come before anything of its last turn: who
+/// waits is told of the turn all the same, and of an end with no turn as soon as nothing more is to come.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_s_end_ahead_of_its_whole_last_turn_does_not_answer_for_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let (hub, addr) = HubProc::start(&dir.path().join("hub.db"), "127.0.0.1:0");
+    let node = start_node(&addr, "t-node", dir.path(), Duration::from_millis(300)).await;
+    let mut c = ControlServiceClient::connect(format!("http://{addr}")).await.unwrap();
+    let node_id = node_id(&mut c).await;
+    let ended = async |c: &mut ControlServiceClient<Channel>, ended_ms: i64| {
+        let (harness_session, harness) = ("s1".into(), "claude-code".into());
+        let s = Session { harness_session, harness, cwd: "/w".into(), ended_ms: Some(ended_ms), ..Default::default() };
+        node.outbox.session(s).await;
+        let all = ListSessionsRequest { include_ended: true, ..Default::default() };
+        let stored = async |c: &mut ControlServiceClient<Channel>| {
+            let sessions = c.list_sessions(req(all.clone())).await.unwrap().into_inner().sessions;
+            sessions.iter().any(|s| s.id == "s1" && s.ended_ms == Some(ended_ms))
+        };
+        while !stored(c).await {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    let wait = |c: &ControlServiceClient<Channel>, after_seq| {
+        let (mut c, node_id) = (c.clone(), node_id.clone());
+        tokio::spawn(async move {
+            let r = AwaitTurnRequest { node_id, session_id: "s1".into(), after_seq, timeout_s: 20 };
+            c.await_turn(req(r)).await.unwrap().into_inner()
+        })
+    };
+    let turn = |ended| wire::fact(Fact::Turn(Turn { id: "p".into(), ended }));
+    let over = |ms| wire::fact(Fact::State(State { ended_ms: Some(ms), ..Default::default() }));
+
+    let first = saarthi_node::outbox::now_ms();
+    ended(&mut c, first).await;
+    let waits = wait(&c, 0);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(!waits.is_finished(), "answered with its turn still on its way");
+    node.outbox.said("s1", vec![turn(None)]).await;
+    let done = Ended { reason: v2::Reason::Done.into(), reply: "all of it".into(), ..Default::default() };
+    node.outbox.said("s1", vec![turn(Some(done))]).await;
+    node.outbox.said("s1", vec![over(first)]).await;
+    let end = waits.await.unwrap();
+    assert_eq!((end.end.as_str(), end.reply.as_str()), ("stopped", "all of it"));
+
+    // It went on, and ended with no turn: the word for the end before is not for this one.
+    let second = saarthi_node::outbox::now_ms();
+    ended(&mut c, second).await;
+    let waits = wait(&c, end.seq);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(!waits.is_finished());
+    let said = std::time::Instant::now();
+    node.outbox.said("s1", vec![over(second)]).await;
+    assert_eq!(waits.await.unwrap().end, "ended");
+    assert!(said.elapsed() < Duration::from_secs(3), "waited {:?} though nothing more was to come", said.elapsed());
     hub.stop();
 }
 

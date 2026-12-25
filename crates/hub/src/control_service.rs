@@ -7,8 +7,8 @@ use std::time::Duration;
 
 use saarthi_proto::control::v1::control_service_server::ControlService;
 use saarthi_proto::control::v1::*;
-use saarthi_proto::event::v1::{Launch, resolution};
-use saarthi_proto::event::v2::{Ended, Event, Reason};
+use saarthi_proto::event::v1::{Launch, Session, resolution};
+use saarthi_proto::event::v2::{self, Ended, Event, Reason};
 use saarthi_proto::node::v2::{
     self as node, CommandResult, Interrupt, Kill, KillShell, ListShells, Prompt, Resume, SetKeepAwake, SetModel,
     SetPermissionMode, Spawn, StopTask, SwitchAccount, TaskOutput, Unqueue, command,
@@ -62,6 +62,15 @@ impl Hub {
             return Err(Status::not_found("no such session on this node"));
         }
         self.authz.check(client, action, Res::Session { node, id }, context)
+    }
+
+    /// Whether nothing of a session that ended is still to come. The end goes ahead of its last events, a
+    /// whole turn's at worst, and its node says when that was the last; a node that is gone does not, and is
+    /// not waited for longer than [`LINE_WAIT`].
+    pub(crate) async fn all_said(&self, s: &Session) -> Result<bool, Status> {
+        let Some(ended) = s.ended_ms else { return Ok(false) };
+        let long_past = crate::node_service::now_ms() - ended >= LINE_WAIT.as_millis() as i64;
+        Ok(long_past || self.db.session_state(&s.id).await.map_err(internal)?.ended_ms == Some(ended))
     }
 
     /// Notes a prompt about to be sent to a session started by hand, which takes it as another session's
@@ -534,14 +543,23 @@ impl ControlService for Hub {
             let end = "ended".into();
             Response::new(AwaitTurnResponse { done: true, end, seq: after, time_ms, ..Default::default() })
         };
-        if let Some((e, end)) = db.turn_end_after(id, after).await.map_err(internal)? {
-            return Ok(answer(&e, &end));
-        }
-        // A session's end comes ahead of its last lines, and of the end of the turn it was in.
-        let session = db.session(&r.node_id, id).await.map_err(internal)?;
-        let mut over = session.and_then(|s| s.ended_ms);
-        if over.is_some() && !db.in_a_turn(id, after).await.map_err(internal)? {
-            return Ok(ended(over.unwrap_or_default()));
+        // The answer as the record stands, and when the session ended if it has.
+        let stands = async || {
+            let session = db.session(&r.node_id, id).await.map_err(internal)?;
+            let over = session.as_ref().and_then(|s| s.ended_ms);
+            let all = match &session {
+                Some(s) => self.all_said(s).await?,
+                None => false,
+            };
+            // Looked for after that, as it comes before the word that nothing more does.
+            Ok::<_, Status>(match db.turn_end_after(id, after).await.map_err(internal)? {
+                Some((e, end)) => (Some(answer(&e, &end)), over),
+                None => (over.filter(|_| all).map(ended), over),
+            })
+        };
+        let (now, mut over) = stands().await?;
+        if let Some(now) = now {
+            return Ok(now);
         }
         let deadline = tokio::time::sleep(timeout);
         let last_words = tokio::time::sleep(LINE_WAIT);
@@ -556,11 +574,18 @@ impl ControlService for Hub {
                         {
                             return Ok(answer(&s.event, end));
                         }
+                        // The last word of an end, unless it goes on since.
+                        if s.event.session == id
+                            && s.facts().any(|b| matches!(b, v2::fact::Body::State(v2::State { ended_ms: Some(_), .. })))
+                            && let (Some(now), _) = stands().await?
+                        {
+                            return Ok(now);
+                        }
                     }
                     // Behind: the record has whatever was missed.
                     Err(RecvError::Lagged(_)) => {
-                        if let Some((e, end)) = db.turn_end_after(id, after).await.map_err(internal)? {
-                            return Ok(answer(&e, &end));
+                        if let (Some(now), _) = stands().await? {
+                            return Ok(now);
                         }
                     }
                     Err(RecvError::Closed) => return Err(Status::unavailable("the hub is stopping")),
@@ -571,9 +596,6 @@ impl ControlService for Hub {
                         && s.id == id
                         && let Some(ended_ms) = s.ended_ms
                     {
-                        if !db.in_a_turn(id, after).await.map_err(internal)? {
-                            return Ok(ended(ended_ms));
-                        }
                         over = Some(ended_ms);
                         last_words.as_mut().reset(tokio::time::Instant::now() + LINE_WAIT);
                     }

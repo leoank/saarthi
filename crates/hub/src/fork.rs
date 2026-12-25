@@ -366,7 +366,7 @@ fn at_work(s: &Session) -> bool {
 
 impl Hub {
     /// Waits up to [`LINE_WAIT`] for the record to have a session's line `line`, or, with none, for the end
-    /// of its turn when it is idle, as it is on its way then; whether it has.
+    /// of its turn when it is idle or over, as it is on its way then; whether it has.
     async fn comes(&self, node: &str, id: &str, line: Option<&str>) -> Result<bool, Status> {
         let until = Instant::now() + LINE_WAIT;
         loop {
@@ -374,8 +374,11 @@ impl Hub {
                 Some(line) => self.db.has_line(id, line).await.map_err(internal)?,
                 None => {
                     let turn = self.db.latest_turn(id).await.map_err(internal)?;
-                    let working = self.db.session(node, id).await.map_err(internal)?.is_none_or(|s| at_work(&s));
-                    working || !self.db.in_a_turn(id, turn).await.map_err(internal)?
+                    match self.db.session(node, id).await.map_err(internal)? {
+                        Some(s) if s.ended_ms.is_some() => self.all_said(&s).await?,
+                        Some(s) if !at_work(&s) => !self.db.in_a_turn(id, turn).await.map_err(internal)?,
+                        _ => true,
+                    }
                 }
             };
             if there {
@@ -449,7 +452,7 @@ impl Hub {
         };
         standing.machine = self.node_name(&r.node_id).await?;
 
-        if r.at.is_none() && parent.ended_ms.is_none() {
+        if r.at.is_none() {
             self.comes(&r.node_id, &r.session_id, None).await?;
             parent = self.source(&r.node_id, &r.session_id).await?;
         }

@@ -70,7 +70,8 @@ pub struct PromptTarget {
 
 struct Tail {
     tell: mpsc::UnboundedSender<Told>,
-    stop: watch::Sender<bool>,
+    /// Given when the session ended, it reads what is left and stops.
+    stop: watch::Sender<Option<i64>>,
     task: JoinHandle<TailState>,
 }
 
@@ -608,10 +609,10 @@ impl Sessions {
             entry.session.transcript_path =
                 records_path(&*entry.harness, &self.claude_dir, &entry.session.cwd, &entry.session.id);
         }
-        if entry.tail.as_ref().is_some_and(|t| !*t.stop.borrow()) {
+        if entry.tail.as_ref().is_some_and(|t| t.stop.borrow().is_none()) {
             return;
         }
-        let (stop, stop_rx) = watch::channel(false);
+        let (stop, stop_rx) = watch::channel(None);
         let (tell, told) = mpsc::unbounded_channel();
         let before = entry.tail.take();
         let fresh = TailState::new(entry.harness.clone(), entry.session.started_ms);
@@ -644,7 +645,7 @@ impl Entry {
         self.in_registry = false;
         if let Some(tail) = &self.tail {
             // The tailer reads once more before it stops, so the last lines are not lost.
-            let _ = tail.stop.send(true);
+            let _ = tail.stop.send(self.session.ended_ms);
         }
         true
     }
