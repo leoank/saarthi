@@ -48,6 +48,8 @@ import uniffi.saarthi_core.ConversationView
 import uniffi.saarthi_core.Found
 import uniffi.saarthi_core.Item
 import uniffi.saarthi_core.Role
+import uniffi.saarthi_core.isEditTool
+import androidx.compose.ui.platform.LocalDensity
 import uniffi.saarthi_core.Row
 import uniffi.saarthi_core.RowKind
 import uniffi.saarthi_core.SessionInfo
@@ -117,11 +119,14 @@ internal fun Conversation(
     // While searching, the match shown holds the view, not the end.
     val searching = (find?.trim()?.length ?: 0) >= 2
     // Again when the room for it changes, as with the keyboard or a taller pane under it: the end
-    // stays in sight.
+    // stays in sight. Never under a finger: what arrives while the person drags would pull the
+    // page back from under it.
     val room by remember { derivedStateOf { list.layoutInfo.viewportSize.height } }
     LaunchedEffect(count, version, room) {
-        if (count > 0 && stick && !searching) list.scrollToItem(count - 1, Int.MAX_VALUE)
+        if (count > 0 && stick && !dragged && !searching) list.scrollToItem(count - 1, Int.MAX_VALUE)
     }
+    // What is gone to stands under the line that keeps the last prompt at the head.
+    val overHead = with(LocalDensity.current) { (40.dp * grown).roundToPx() }
     // Search in the session: every entry whose text has the words, oldest first; the one
     // shown (the newest unless one was picked) opens its turn if folded, and is scrolled to
     // and marked.
@@ -137,7 +142,7 @@ internal fun Conversation(
         val found = matches.getOrNull(at) ?: return@LaunchedEffect
         if (found.hidden) model.setTurnOpen(s, found.turnStart, true)
         stick = false
-        v.view.rowOf(found.index)?.let { list.animateScrollToItem(it.toInt()) }
+        v.view.rowOf(found.index)?.let { list.animateScrollToItem(it.toInt(), -overHead) }
     }
     // Older pages: near the top, the next comes in; a search brings them all, so it finds
     // what was said before the session opened.
@@ -187,10 +192,12 @@ internal fun Conversation(
                         val summary = row.summary!!
                         TurnHeader(summary, row.open, working = !summary.finished && s.busy && !ended, gap) { model.setTurnOpen(s, row.turnStart, !row.open) }
                     }
-                    // What it asks stands in the pane under the conversation, not in both.
-                    RowKind.SHOWN -> if (!(row.item.tool == "AskUserQuestion" && row.result == null && waiting.isNotEmpty())) Column {
-                        // The first row's time is with its prompt, unless it was another day.
-                        val time = row.captionMs?.let(::whenLabel)?.takeIf { i > 0 || ' ' in it }
+                    // The call that is open stands in the pane under the conversation, as what it does
+                    // or asks, and not in both; here once it has a result.
+                    RowKind.SHOWN -> if (!(i == rows.size - 1 && (working || waiting.isNotEmpty()) && inPane(row))) Column {
+                        // The first row's time is with its prompt, unless it was another day; a
+                        // reply's stands under it.
+                        val time = row.captionMs?.let(::whenLabel)?.takeIf { ' ' in it || i > 0 && row.item.role != Role.ASSISTANT }
                         if (time != null) Lines { Line(Modifier.step(if (i == 0) 15.dp else 43.dp)) { Words(time, color = p.textDim) } }
                         // The match shown lies on `surface`; its words, and every other match's, are
                         // marked in the text.
@@ -213,7 +220,7 @@ internal fun Conversation(
             PromptMap(
                 prompts,
                 inView,
-                jump = { row -> stick = false; scope.launch { list.animateScrollToItem(row) } },
+                jump = { row -> stick = false; scope.launch { list.animateScrollToItem(row, -overHead) } },
                 modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(vertical = 56.dp),
             )
         }
@@ -235,6 +242,11 @@ private fun Over(modifier: Modifier, label: String? = null, go: (() -> Unit)? = 
         Line(Modifier.step(25.dp), sign = sign?.let { { GlyphSign(it, paint.textDim) } }) { words() }
     }
 }
+
+/** Whether a row is a call without a result that a line of the pane says whole: a question, or
+ *  anything but an edit or a script, which show what they change while they run. */
+private fun inPane(row: Row): Boolean =
+    row.item.role == Role.TOOL && row.result == null && !isEditTool(row.item.tool) && (row.item.tool == "AskUserQuestion" || row.item.detail?.contains('\n') != true)
 
 /** From the last baseline of the row before to this one's first, less the row's own foot: calls
  *  belong together, a prompt and a reply stand alone. */

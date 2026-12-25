@@ -183,7 +183,7 @@ internal fun PromptBar(
             notSent != null -> notSent to p.bad
             dictation.problem != null -> dictation.problem!! to p.textDim
             resuming -> "This session has ended. A prompt resumes it here." to p.textDim
-            !stoppable && !answering -> "Not under saarthi run: this goes as a message from another session, and it cannot be stopped from here." to p.textDim
+            !stoppable && !answering -> "Goes in as a message from another session, with no stop from here." to p.textDim
             else -> null to p.textDim
         }
         if (said != null) Lines { Line(Modifier.step(35.dp)) { Words(said, color = color, lines = 3) } }
@@ -297,11 +297,13 @@ private fun Works(v: OpenSession, stop: (() -> Unit)?, then: Boolean, tools: (@C
     val doing = remember(v.version) {
         v.view.rows((v.rows - 1).coerceAtLeast(0).toUInt(), 1u).lastOrNull()
             ?.takeIf { it.kind == RowKind.SHOWN && it.item.role == Role.TOOL && it.result == null }
-            ?.item?.let { said(it).lineSequence().first() }
+            ?.item?.let { said(it) }
             ?: "thinking"
     }
     Headline(Pane.Working, Modifier.padding(top = 15.dp), note = note)
-    Lines {
+    // A tap shows a long command whole: while it runs it stands nowhere else.
+    var whole by remember(doing) { mutableStateOf(false) }
+    Lines(Modifier.press(if (whole) "Show its first line" else "Show it whole") { whole = !whole }) {
         ButtonLine(
             Modifier.step(35.dp),
             sign = { SignMark(Sign.Works) },
@@ -311,7 +313,7 @@ private fun Works(v: OpenSession, stop: (() -> Unit)?, then: Boolean, tools: (@C
                     if (stop != null) GlyphButton("stop", if (then) "Interrupt, then send" else "Interrupt", p.text, onClick = stop)
                 }
             },
-        ) { Words(doing, color = p.textSoft) }
+        ) { Words(doing, color = p.textSoft, lines = if (whole) 8 else 1) }
     }
 }
 
