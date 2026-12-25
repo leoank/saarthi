@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """with_nodes.py <bin of v0.29.1's saarthi> <its saarthi-hub> <today's saarthi-node> <its saarthi-hub>
 
 There, back and there again with the real hubs and nodes of both sides, over made sessions that run, end,
@@ -128,13 +129,13 @@ try:
 
     print("a node of 0.29.1 at a new hub:")
     at = os.path.getsize("node.log"), os.path.getsize("hub.log")
-    h, n = hub(NEW_HUB), node(OLD_NODE); time.sleep(5); warned("node", at[0]); warned("hub", at[1]); stop(n, h)
+    h, n = hub(NEW_HUB), node(OLD_NODE); say("live", 1); time.sleep(5); warned("node", at[0]); warned("hub", at[1]); stop(n, h)
 
     sh("mkdir v2 && mv hub.db* v2/ && cp v1/hub.db* .")
     h = hub(OLD_HUB)
     print("a new node at a hub of 0.29.1:")
     at = os.path.getsize("node.log"), os.path.getsize("hub.log")
-    n = node(NEW_NODE); time.sleep(5); warned("node", at[0]); warned("hub", at[1]); stop(n)
+    n = node(NEW_NODE); say("live", 1); time.sleep(5); warned("node", at[0]); warned("hub", at[1]); stop(n)
 
     n = node(OLD_NODE)
     shows("back on 0.29.1", True, lacks=("cut", "alone", "between"))
