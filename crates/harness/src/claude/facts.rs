@@ -236,7 +236,8 @@ pub fn items(kind: &str, uuid: &str, v: &Value) -> Vec<Item> {
     let side = v["isSidechain"] == true;
     let parent = if side { format!("agent:{}", v["agentId"].as_str().unwrap_or_default()) } else { String::new() };
     let mut out = Out { uuid, parent, items: Vec::new() };
-    let content = &v["message"]["content"];
+    let queued = queued_prompt(kind, v);
+    let content = queued.unwrap_or(&v["message"]["content"]);
     match kind {
         "user" if v["isCompactSummary"] == true => {
             let summary = match content {
@@ -246,7 +247,8 @@ pub fn items(kind: &str, uuid: &str, v: &Value) -> Vec<Item> {
             };
             out.say(Role::Summary, summary.trim().to_string());
         }
-        "user" => {
+        "attachment" if queued.is_none() => {}
+        "user" | "attachment" => {
             let meta = v["isMeta"] == true;
             if let Value::String(s) = content
                 && let Some((role, t)) = user_text(s, meta)
@@ -307,6 +309,16 @@ pub fn items(kind: &str, uuid: &str, v: &Value) -> Vec<Item> {
         out.items.iter_mut().filter(|i| i.role == Role::User).for_each(|i| i.peer = true);
     }
     out.items
+}
+
+/// What the person typed while Claude worked. It is given to Claude within the turn, and stands in this
+/// attachment alone: one still queued at the turn's end is a user line instead ([[EXP-20261225-8eskt4]]).
+/// Before 2.1.289, and in a session the node drives, it does not say whose it is.
+fn queued_prompt<'a>(kind: &str, v: &'a Value) -> Option<&'a Value> {
+    let a = &v["attachment"];
+    let persons = a["origin"]["kind"].as_str().is_none_or(|k| k == "human") && a["isMeta"] != true;
+    let typed = kind == "attachment" && a["type"] == "queued_command" && a["commandMode"] == "prompt";
+    (typed && persons).then_some(&a["prompt"])
 }
 
 /// How a message over the messaging socket begins (ADR-0014).
@@ -789,6 +801,45 @@ mod tests {
         summary["isCompactSummary"] = true.into();
         let told = "This session is being continued from a previous conversation.";
         assert_eq!(shown(summary), [(Role::Summary, told.into())]);
+    }
+
+    /// Typed while Claude works, a prompt is in the talk where Claude was given it, and begins no turn. What
+    /// else is queued, and the queue's own lines, are none.
+    #[test]
+    fn a_prompt_typed_during_a_turn_is_an_item_and_no_turn() {
+        let queued = |more: Value| {
+            let mut a = json!({"type": "queued_command", "commandMode": "prompt", "source_uuid": "s",
+                "origin": {"kind": "human"}, "prompt": "and the docs"});
+            more.as_object().unwrap().iter().for_each(|(k, v)| a[k] = v.clone());
+            let raw = json!({"type": "attachment", "uuid": "q", "sessionId": "s1", "attachment": a,
+                "timestamp": "2026-12-25T00:00:00Z"});
+            let records = super::super::Claude.records().unwrap();
+            let raw = raw.to_string();
+            let facts = records.facts(&records.read(&raw, true).unwrap(), &mut ParseState::default());
+            facts.into_iter().map(|f| f.body).collect::<Vec<_>>()
+        };
+        let typed = |more: Value| match &queued(more)[..] {
+            [Body::Item(i)] => {
+                assert_eq!((i.id.as_str(), i.role, i.peer, i.parent.as_str()), ("q#0", Role::User, false, ""));
+                i.text.clone()
+            }
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(typed(json!({})), "and the docs");
+        assert_eq!(typed(json!({"origin": null})), "and the docs");
+        let photo = json!([{"type": "image", "source": {}}, {"type": "text", "text": "look"}]);
+        assert_eq!(typed(json!({"prompt": photo})), "look");
+        for other in [
+            json!({"commandMode": "task-notification", "origin": {"kind": "task-notification"}}),
+            json!({"origin": {"kind": "peer"}, "isMeta": true}),
+            json!({"commandMode": null, "origin": {"kind": "coordinator"}, "isMeta": true}),
+            json!({"type": "environment"}),
+        ] {
+            assert!(queued(other).is_empty());
+        }
+        let line = json!({"type": "queue-operation", "operation": "enqueue", "content": "and the docs"}).to_string();
+        let records = super::super::Claude.records().unwrap();
+        assert!(records.facts(&records.read(&line, true).unwrap(), &mut ParseState::default()).is_empty());
     }
 
     #[test]
