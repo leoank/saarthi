@@ -19,6 +19,45 @@ pub enum RowKind {
     Shown,
     /// The header a foldable turn folds under.
     Header,
+    /// With [`ConversationView::set_stretches`]: the line a stretch of steps folds under, between
+    /// one thing Claude said and the next.
+    Steps,
+}
+
+/// How many steps, and of which kinds one looks for.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct StepCount {
+    pub steps: u32,
+    pub edits: u32,
+    pub failed: u32,
+    pub agents: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, uniffi::Enum)]
+pub enum StepKind {
+    /// No step: what Claude said between two of them.
+    Said,
+    /// Changed a file.
+    Edit,
+    /// Asked another agent.
+    Agent,
+    /// Read or searched, and changed nothing.
+    Look,
+    /// A command, or any other tool.
+    Run,
+}
+
+/// A step of a turn, or what was said between steps, for a list of them; the items it is about are
+/// asked for with [`ConversationView::item`] as they are shown.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct Step {
+    pub seq: u64,
+    pub kind: StepKind,
+    pub failed: bool,
+    pub item: u32,
+    pub result: Option<u32>,
+    /// What was said, its first line.
+    pub said: String,
 }
 
 /// What a turn did, for its header: "Worked for 2m 36s · 2 edits · 3 reads", failures apart.
@@ -45,11 +84,13 @@ pub struct Row {
     pub item: Item,
     /// A tool call's result.
     pub result: Option<Item>,
-    /// The seq the row's turn starts at: what [`ConversationView::set_open`] takes.
+    /// The seq the row's turn starts at: what [`ConversationView::set_open`] takes to open the turn.
     pub turn_start: u64,
     /// For a header: whether its turn is open.
     pub open: bool,
     pub summary: Option<TurnSummary>,
+    /// For a stretch of steps: how many. It is opened by its first item's seq.
+    pub steps: Option<StepCount>,
     /// A time to caption the row with: the first row, and a row long after the one before.
     pub caption_ms: Option<i64>,
 }
@@ -67,8 +108,9 @@ pub struct Found {
     pub seq: u64,
     /// The item's place among the view's items, for [`ConversationView::row_of`].
     pub index: u32,
+    /// What opens it: its turn's start or, among stretches, its stretch's.
     pub turn_start: u64,
-    /// Its turn folds, and it is folded now: open it to show the item.
+    /// It is folded away now: open it to show the item.
     pub hidden: bool,
 }
 
@@ -237,6 +279,59 @@ impl Turn {
     }
 }
 
+/// Tools that only look.
+const LOOK_TOOLS: [&str; 6] = ["Read", "Grep", "Glob", "WebSearch", "WebFetch", "ToolSearch"];
+
+/// A question to the person is talk and no step.
+fn asks(item: &Item) -> bool {
+    item.tool == "AskUserQuestion" || item.tool.ends_with("__ask_user_question")
+}
+
+fn is_step(item: &Item) -> bool {
+    item.role == Role::Tool && !asks(item)
+}
+
+fn step_kind(item: &Item) -> StepKind {
+    match item.tool.as_str() {
+        t if EDIT_TOOLS.contains(&t) => StepKind::Edit,
+        "Task" | "Agent" => StepKind::Agent,
+        t if LOOK_TOOLS.contains(&t) => StepKind::Look,
+        _ => StepKind::Run,
+    }
+}
+
+fn count_steps(items: &[Item], entries: &[Entry]) -> StepCount {
+    let mut c = StepCount { steps: 0, edits: 0, failed: 0, agents: 0 };
+    for e in entries.iter().filter(|e| is_step(&items[e.item])) {
+        c.steps += 1;
+        c.failed += u32::from(e.result.is_some_and(|r| items[r].error));
+        match step_kind(&items[e.item]) {
+            StepKind::Edit => c.edits += 1,
+            StepKind::Agent => c.agents += 1,
+            _ => {}
+        }
+    }
+    c
+}
+
+/// A turn's body in stretches: steps with the thinking and the notices among them, and by itself
+/// each entry that is talk. A single step is no stretch.
+fn stretches(items: &[Item], body: &[Entry]) -> Vec<(bool, Vec<Entry>)> {
+    let mut out: Vec<(bool, Vec<Entry>)> = Vec::new();
+    for e in body {
+        let item = &items[e.item];
+        let begins = is_step(item) || matches!(item.role, Role::Thinking | Role::ToolResult);
+        match out.last_mut() {
+            Some((true, run)) if begins || item.role == Role::System => run.push(*e),
+            _ => out.push((begins, vec![*e])),
+        }
+    }
+    for (folds, run) in &mut out {
+        *folds = *folds && run.iter().filter(|e| is_step(&items[e.item])).count() > 1;
+    }
+    out
+}
+
 /// A row by the place of its items, before they are copied out.
 struct Placed {
     kind: RowKind,
@@ -246,6 +341,7 @@ struct Placed {
     turn: usize,
     open: bool,
     caption_ms: Option<i64>,
+    steps: Option<StepCount>,
 }
 
 struct State {
@@ -254,6 +350,8 @@ struct State {
     /// or always with `open_all`.
     open: HashMap<u64, bool>,
     open_all: bool,
+    /// Steps fold by stretches, and turns do not.
+    stretches: bool,
     turns: Vec<Turn>,
     rows: Vec<Placed>,
     prompts: Vec<PromptAt>,
@@ -284,11 +382,35 @@ impl State {
                 turn,
                 open: false,
                 caption_ms,
+                steps: None,
             });
         };
         for (k, t) in self.turns.iter().enumerate() {
             if let Some(p) = t.prompt {
                 shown(&mut rows, &mut seen, p, k);
+            }
+            if self.stretches {
+                for (folds, run) in stretches(items, &t.body) {
+                    let first = run[0].item;
+                    let open = !folds || self.open.get(&items[first].seq).copied().unwrap_or(self.open_all);
+                    if folds {
+                        rows.push(Placed {
+                            kind: RowKind::Steps,
+                            key: format!("steps-{}", items[first].seq),
+                            item: first,
+                            result: None,
+                            turn: k,
+                            open,
+                            caption_ms: None,
+                            steps: Some(count_steps(items, &run)),
+                        });
+                    }
+                    // Folded, its notices stay in view.
+                    for e in run.iter().filter(|e| open || items[e.item].role == Role::System) {
+                        shown(&mut rows, &mut seen, *e, k);
+                    }
+                }
+                continue;
             }
             if !t.foldable(items) {
                 for e in &t.body {
@@ -306,6 +428,7 @@ impl State {
                 turn: k,
                 open,
                 caption_ms: None,
+                steps: None,
             });
             for e in if open { t.body.clone() } else { t.folded(items) } {
                 shown(&mut rows, &mut seen, e, k);
@@ -330,6 +453,7 @@ impl State {
             turn_start: self.items[turn.first().item].seq,
             open: p.open,
             summary: (p.kind == RowKind::Header).then(|| turn.summary(&self.items)),
+            steps: p.steps.clone(),
             caption_ms: p.caption_ms,
         }
     }
@@ -355,6 +479,7 @@ impl ConversationView {
             items: Vec::new(),
             open: HashMap::new(),
             open_all,
+            stretches: false,
             turns: Vec::new(),
             rows: Vec::new(),
             prompts: Vec::new(),
@@ -392,6 +517,55 @@ impl ConversationView {
         self.change(|s| s.open_all = open_all)
     }
 
+    /// Folds steps by stretches, between what Claude said, where turns would fold: what is said
+    /// stays in view, and each stretch is a line that opens.
+    pub fn set_stretches(&self, stretches: bool) -> u32 {
+        self.change(|s| s.stretches = stretches)
+    }
+
+    /// The steps of the turn that starts at `turn_start`, with what was said between them.
+    pub fn steps(&self, turn_start: u64) -> Vec<Step> {
+        let s = self.0.lock().unwrap();
+        let Some(t) = s.turn(turn_start) else { return Vec::new() };
+        let said = |e: &&Entry| {
+            let item = &s.items[e.item];
+            is_step(item) || item.role == Role::Assistant
+        };
+        let step = |e: &Entry| {
+            let item = &s.items[e.item];
+            let talk = item.role == Role::Assistant;
+            Step {
+                seq: item.seq,
+                kind: if talk { StepKind::Said } else { step_kind(item) },
+                failed: e.result.is_some_and(|r| s.items[r].error),
+                item: e.item as u32,
+                result: e.result.map(|r| r as u32),
+                said: if talk {
+                    item.text.trim().lines().next().unwrap_or_default().to_string()
+                } else {
+                    String::new()
+                },
+            }
+        };
+        t.body.iter().filter(said).map(step).collect()
+    }
+
+    /// How many steps that turn took.
+    pub fn count_steps(&self, turn_start: u64) -> StepCount {
+        let s = self.0.lock().unwrap();
+        count_steps(&s.items, s.turn(turn_start).map_or(&[], |t| &t.body))
+    }
+
+    /// Whether any turn took a step.
+    pub fn has_steps(&self) -> bool {
+        self.0.lock().unwrap().items.iter().any(is_step)
+    }
+
+    /// An item by its place, as a [`Step`] names it.
+    pub fn item(&self, index: u32) -> Option<Item> {
+        self.0.lock().unwrap().items.get(index as usize).cloned()
+    }
+
     /// How many rows there are.
     pub fn len(&self) -> u32 {
         self.0.lock().unwrap().rows.len() as u32
@@ -424,7 +598,7 @@ impl ConversationView {
     pub fn open_question(&self) -> Option<String> {
         let n = self.len();
         let rows = self.rows(n.saturating_sub(30), 30);
-        let last = rows.iter().rev().find(|r| r.kind != RowKind::Header && r.item.role == Role::Tool)?;
+        let last = rows.iter().rev().find(|r| r.kind == RowKind::Shown && r.item.role == Role::Tool)?;
         (last.item.tool == "AskUserQuestion" && last.result.is_none()).then(|| last.item.detail.clone()).flatten()
     }
 
@@ -456,6 +630,29 @@ impl ConversationView {
         let mut out = Vec::new();
         for t in &s.turns {
             let start = s.items[t.first().item].seq;
+            if s.stretches {
+                let mut look = |e: &Entry, opens: u64, hidden: bool| {
+                    // The words of a step are in its call or in what came of it.
+                    for i in std::iter::once(e.item).chain(e.result) {
+                        let item = &s.items[i];
+                        if item.text.to_lowercase().contains(&q) {
+                            out.push(Found { seq: item.seq, index: i as u32, turn_start: opens, hidden });
+                            break;
+                        }
+                    }
+                };
+                if let Some(e) = &t.prompt {
+                    look(e, start, false);
+                }
+                for (folds, run) in stretches(&s.items, &t.body) {
+                    let first = s.items[run[0].item].seq;
+                    let open = !folds || s.open.get(&first).copied().unwrap_or(s.open_all);
+                    for e in &run {
+                        look(e, first, !open && s.items[e.item].role != Role::System);
+                    }
+                }
+                continue;
+            }
             let folds = t.foldable(&s.items);
             let open = s.open.get(&start).copied().unwrap_or(!t.finished || s.open_all);
             let kept: Vec<usize> =
@@ -477,6 +674,12 @@ impl ConversationView {
         let s = self.0.lock().unwrap();
         let i = index as usize;
         s.rows.iter().position(|r| r.kind == RowKind::Shown && (r.item == i || r.result == Some(i))).map(|p| p as u32)
+    }
+}
+
+impl State {
+    fn turn(&self, start: u64) -> Option<&Turn> {
+        self.turns.iter().find(|t| self.items[t.first().item].seq == start)
     }
 }
 
@@ -582,6 +785,67 @@ mod tests {
         );
         assert_eq!(v.set_open_all(true), 12);
         assert_eq!(v.set_open(1, false), 8);
+    }
+
+    #[test]
+    fn stretches_of_steps_fold_between_what_was_said() {
+        use RowKind::*;
+        let v = ConversationView::new(false);
+        v.push(session());
+        v.set_stretches(true);
+        // the thinking and the notice are the stretch's; the notice stays in view, both replies do,
+        // and the running turn's single step is no stretch
+        let folded = vec![
+            (Shown, 1, None, false),
+            (Steps, 2, None, false),
+            (Shown, 4, None, false),
+            (Shown, 8, None, false),
+            (Shown, 9, None, false),
+            (Shown, 10, None, false),
+            (Shown, 11, None, false),
+            (Shown, 12, Some(13), false),
+        ];
+        assert_eq!(shape(&v), folded);
+        let line = v.rows(1, 1).remove(0);
+        assert_eq!((line.key.as_str(), line.turn_start), ("steps-2", 1));
+        assert_eq!(line.steps, Some(StepCount { steps: 2, edits: 1, failed: 1, agents: 0 }));
+        assert_eq!(v.set_open_all(true), 11);
+        assert_eq!(v.set_open(2, false), 8);
+        v.set_open_all(false);
+        // what is found in a fold says what opens it
+        let found = v.find("text 7".into()).remove(0);
+        assert_eq!((found.turn_start, found.hidden), (2, true));
+        v.set_open(found.turn_start, true);
+        assert_eq!(v.row_of(found.index), Some(5));
+        // a question to the person is talk
+        let mut ask = tool(21, "AskUserQuestion");
+        ask.detail = Some("{}".into());
+        v.replace(vec![item(20, Role::User), ask, item(22, Role::ToolResult), tool(23, "Read"), tool(24, "Agent")]);
+        assert_eq!(shape(&v), vec![(Shown, 20, None, false), (Shown, 21, Some(22), false), (Steps, 23, None, false)]);
+        assert_eq!(v.count_steps(20), StepCount { steps: 2, edits: 0, failed: 0, agents: 1 });
+    }
+
+    #[test]
+    fn a_turns_steps_are_listed_with_what_was_said_between_them() {
+        let v = ConversationView::new(false);
+        assert!(!v.has_steps());
+        v.push(session());
+        assert!(v.has_steps());
+        let steps = v.steps(1);
+        assert_eq!(
+            steps.iter().map(|s| (s.seq, s.kind, s.failed)).collect::<Vec<_>>(),
+            vec![
+                (3, StepKind::Edit, false),
+                (6, StepKind::Run, true),
+                (8, StepKind::Said, false),
+                (9, StepKind::Said, false),
+            ]
+        );
+        assert_eq!(steps[2].said, "text 8");
+        assert_eq!(v.item(steps[1].result.unwrap()).unwrap().seq, 7);
+        assert_eq!(v.steps(11)[0].kind, StepKind::Look);
+        assert!(v.steps(99).is_empty());
+        assert_eq!(v.count_steps(99).steps, 0);
     }
 
     #[test]

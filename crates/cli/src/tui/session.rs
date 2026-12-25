@@ -1107,6 +1107,7 @@ mod tests {
             turn_start: 1,
             open: false,
             summary: None,
+            steps: None,
             caption_ms: None,
         };
         assert_eq!(
@@ -1147,6 +1148,7 @@ mod tests {
             turn_start: 1,
             open: false,
             summary: None,
+            steps: None,
             caption_ms: None,
         };
         let ask = call(
