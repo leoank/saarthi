@@ -75,6 +75,6 @@ wins, for the first provider alone. The proxy takes it out, as it does today, an
 (`before_provider_headers`) wins over both**, and the login never leaves Pi.
 
 ### What is left to repeat with a key
-Whether a real provider takes what Pi sends once the credential is replaced, above all OpenAI's own (its sockets, which Pi uses for some models, would not go through
+Whether a real provider takes what Pi sends once the credential is replaced, above all OpenAI's own (a WebSocket, which Pi may use for some models, would not go through
 `fetch`), and which of a real answer's headers tell of limits. `proxy.py` with the key in `REAL` and the provider's host for `up`, then `routes.py` as it is; or, once item 4 of the
 phase is built, a session under the account. Not tried either: Google's protocol through Pi, and the sandbox on Linux.
