@@ -1,0 +1,5 @@
+t ends 2 
+t-forked ends 1 
+the fork's lines: {('copied', 'sessionId', 'own', '[]'): 27, ('new', 'sessionId', 'own', '[]'): 7}
+of agents in them: {'starts one': 1, 'tells of its end': 2}
+agents' files beside it: 0 beside the session it is from: 2
