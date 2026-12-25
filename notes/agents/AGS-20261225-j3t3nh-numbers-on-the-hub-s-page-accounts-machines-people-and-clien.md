@@ -8,7 +8,7 @@ harness: claude-code
 session_id: 6e3f698c-7c9a-4cc9-b37d-8e5593ad313e
 host: rogue
 started: 2026-12-25T16:29+00:00
-active: 2026-12-25T16:30+00:00
+active: 2026-12-25T17:19+00:00
 finished: null
 created_entities: []
 edited_entities: []
@@ -37,3 +37,11 @@ The owner asked for usage on the hub's accounts page and for more numbers in the
 - **A client's calls by name:** they are counted by the hour. By name it is a row an hour for each kind of call, for thirty days.
 - **Since when a stream is open:** known while the hub runs, one more number in memory. **Since when a machine is up**, and **how far behind its record is:** its node would have to say it with its health.
 - **Who shares an account:** the policies' `shared_with` is empty for all today.
+
+## The prices, corrected before the merge
+
+The table asked 15 and 75 dollars for every Opus, of whatever version, and no price for an hour's cache. It is now the price page's of 25 December 2026, by version, and a message is priced by itself.
+
+- **What it changes:** the lines of this machine's last 30 days, counted once a message, came to 18,237 dollars by the old table and come to 3,601 by the new one. Counting every write to the cache as one for five minutes would have made it 3,327.
+- **Recorded now:** the part of what was written to the cache that is kept for an hour, from the harness's line to the statistics. Where only counts are left of a line, it is taken for five minutes. Sums keep the messages with a prompt over 100,000 tokens apart, since Haiku 5.5 asks five times as much for them; dollars are stored nowhere.
+- **On the page but not counted,** as the record does not say it: fast mode (twice the price), inference in the US alone (1.1 times), batches (half), a cent for a web search. In 42,577 messages on this machine none was of any of these.
