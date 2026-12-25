@@ -149,7 +149,8 @@ async fn never_asked(dir: &Path) {
 }
 
 async fn linked(addr: &str) {
-    for _ in 0..500 {
+    // Two processes begin, on a machine that may be busy with others.
+    for _ in 0..3000 {
         let mut nodes = NodesClient::new(channel(addr));
         if let Ok(all) = nodes.list(by(0, ListNodesRequest {})).await
             && all.get_ref().nodes.iter().any(|n| n.connected)
@@ -339,6 +340,10 @@ async fn a_node_knows_what_it_made_over_a_restart_though_the_hub_does_not() {
         call.told.lock().unwrap().pop().expect("an answer").unwrap()
     };
     let session = ask(Ask::Start(Box::new(start.clone()))).await;
+    // A fork is of what is finished.
+    let mut c = SessionsClient::new(channel(&addr));
+    let wait = WaitRequest { session: session.clone(), timeout_s: 60, ..Default::default() };
+    assert!(c.wait(by(0, wait)).await.unwrap().into_inner().what.is_some());
     let fork = StartRequest {
         from: Some(From { session: session.clone(), ..Default::default() }),
         request_id: "f".into(),
@@ -359,7 +364,6 @@ async fn a_node_knows_what_it_made_over_a_restart_though_the_hub_does_not() {
     let log = std::fs::read_to_string(dir.join("log")).unwrap();
     assert_eq!((log.matches("words-of-a-start").count(), log.matches("words-of-a-fork").count()), (1, 1));
     // What the hub had written down for others in their place is gone.
-    let mut c = SessionsClient::new(channel(&addr));
     let all = c.list(by(0, ListRequest::default())).await.unwrap().into_inner().found;
     assert_eq!(all.len(), 2, "{all:?}");
 }

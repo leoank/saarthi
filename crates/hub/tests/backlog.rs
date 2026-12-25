@@ -512,8 +512,16 @@ async fn little_is_queued_ahead_of_a_line_that_comes_now() {
     }
     let (_outbox, sessions, _task) = node("127.0.0.1:1", dir.path(), 1000, true);
     sessions.apply_hook(&hook).await;
+    let waits = || std::fs::metadata(dir.path().join("unacked")).map_or(0, |m| m.len());
+    // However long it takes to begin, and then as much as it reads in a while.
+    for _ in 0..600 {
+        if waits() >= 500_000 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
     tokio::time::sleep(Duration::from_millis(700)).await;
-    let waits = std::fs::metadata(dir.path().join("unacked")).unwrap().len();
+    let waits = waits();
     assert!((500_000..3_000_000).contains(&waits), "{waits} bytes wait");
 }
 
