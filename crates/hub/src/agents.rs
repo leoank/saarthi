@@ -764,7 +764,8 @@ mod tests {
         assert_eq!(
             told[2..],
             [
-                (Vec::new(), false),
+                // The session's first answer, by which its card has a model.
+                (Vec::new(), true),
                 (said("one", AgentState::Working), true),
                 (Vec::new(), false),
                 (said("two", AgentState::Working), true),
