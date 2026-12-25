@@ -1,0 +1,107 @@
+400           first  terminal  {"quiet": "1"} ended after 10 tries, 0.0 s; next prompt goes through
+    line     'API Error: 400 <OUR WORDS>' error=unknown type=invalid_request_error
+    hook     StopFailure unknown
+    tries at [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+402           first  headless  {"watch": "1"} ended after 1 tries, 0.0 s; next prompt goes through
+    line     'API Error: 402 <OUR WORDS>' error=unknown type=billing_error
+    hook     StopFailure unknown; result is_error=True 'API Error: 402 <OUR WORDS>'
+402sure       agent  headless  {"bg": "1"} ended after 1 tries, 0.0 s; next prompt goes through
+    line     'API Error: 402 <OUR WORDS>' error=unknown type=billing_error
+    hook     StopFailure unknown of the agent; result is_error=False 'the main session goes on'
+    main     is told 'ed</status>\n<summary>Agent "Look for a word" failed: Agent terminated early due to an API error: API Error: 402 <OUR WORDS> (error type unknown, HTTP 402, request id req_standin, model sent to the API: claude-sonnet-5-6)</summary>\n<note>A task-notification fires each time this agent stops with no live background children of its '
+402sure       agent  headless  {"text": "1"} ended after 1 tries, 0.0 s; next prompt goes through
+    line     'API Error: 402 <OUR WORDS>' error=unknown type=billing_error
+    hook     StopFailure unknown of the agent; result is_error=False 'the main session goes on'
+    main     is told '"Agent terminated early due to an API error: API Error: 402 <OUR WORDS> (error type unknown, HTTP 402, request id req_standin, model sent to the API: claude-sonnet-5-6)\\n\\nThis agent can go on from where it stopped: use SendMessage with to: \'a3d98935948976071\', summary: \'<5-10 word recap>\'."'
+402sure       agent  headless  ended after 1 tries, 0.0 s; next prompt goes through
+    line     'API Error: 402 <OUR WORDS>' error=unknown type=billing_error
+    hook     StopFailure unknown of the agent; result is_error=False 'the main session goes on'
+    main     is told '"Agent terminated early due to an API error: API Error: 402 <OUR WORDS> (error type unknown, HTTP 402, request id req_standin, model sent to the API: claude-sonnet-5-6)\\n\\nThis agent can go on from where it stopped: use SendMessage with to: \'ab88ba8f4af402acb\', summary: \'<5-10 word recap>\'."'
+402sure       agent  terminal  {"text": "1"} ended after 1 tries, 0.0 s; next prompt goes through
+    line     'API Error: 402 <OUR WORDS>' error=unknown type=billing_error
+    hook     StopFailure unknown of the agent
+    main     is told 'ed</status>\n<summary>Agent "Look for a word" failed: Agent terminated early due to an API error: API Error: 402 <OUR WORDS> (error type unknown, HTTP 402, request id req_standin, model sent to the API: claude-sonnet-5-6)</summary>\n<note>A task-notification fires each time this agent stops with no live background children of its '
+402sure       agent  terminal  ended after 1 tries, 0.0 s; next prompt goes through
+    line     'API Error: 402 <OUR WORDS>' error=unknown type=billing_error
+    hook     StopFailure unknown of the agent
+    main     is told 'ed</status>\n<summary>Agent "Look for a word" failed: Agent terminated early due to an API error: API Error: 402 <OUR WORDS> (error type unknown, HTTP 402, request id req_standin, model sent to the API: claude-sonnet-5-6)</summary>\n<note>A task-notification fires each time this agent stops with no live background children of its '
+402sure       all    headless  {"helpers": "1", "quiet": "180"} ended after 1 tries, 0.0 s; next prompt goes through
+    line     'API Error: 402 <OUR WORDS>' error=unknown type=billing_error
+    hook     StopFailure unknown; result is_error=True 'API Error: 402 <OUR WORDS>'
+402sure       all    terminal  {"helpers": "1", "quiet": "180"} ended after 1 tries, 2.9 s; next prompt goes through
+    line     'API Error: 402 <OUR WORDS>' error=unknown type=billing_error
+    hook     StopFailure unknown
+402sure       both   headless  {"bg": "1", "quiet": "180"} ended after 2 tries, 0.0 s; next prompt goes through
+    line     'API Error: 402 <OUR WORDS>' error=unknown type=billing_error
+    hook     StopFailure unknown of the agent; result is_error=False 'the main session goes on'
+    tries at [0.0, 0.0]
+402sure       both   headless  {"quiet": "180"} ended after 2 tries, 0.0 s; next prompt goes through
+    line     'API Error: 402 <OUR WORDS>' error=unknown type=billing_error
+    hook     StopFailure unknown of the agent; result is_error=True 'API Error: 402 <OUR WORDS>'
+    tries at [0.0, 0.0]
+402sure       both   terminal  {"quiet": "180"} ended after 2 tries, 0.0 s; next prompt goes through
+    line     'API Error: 402 <OUR WORDS>' error=unknown type=billing_error
+    hook     StopFailure unknown of the agent
+    tries at [0.0, 0.0]
+402sure       first  headless  {"watch": "1"} ended after 1 tries, 0.0 s; next prompt goes through
+    line     'API Error: 402 <OUR WORDS>' error=unknown type=billing_error
+    hook     StopFailure unknown; result is_error=True 'API Error: 402 <OUR WORDS>'
+402sure       first  headless  ended after 1 tries, 0.0 s; next prompt goes through
+    line     'API Error: 402 <OUR WORDS>' error=unknown type=billing_error
+    hook     StopFailure unknown; result is_error=True 'API Error: 402 <OUR WORDS>'
+402sure       first  terminal  ended after 1 tries, 0.0 s; next prompt goes through
+    line     'API Error: 402 <OUR WORDS>' error=unknown type=billing_error
+    hook     StopFailure unknown
+402sure       helpers headless  {"helpers": "1", "quiet": "180"} ended after 0 tries, 17.1 s; next prompt goes through
+    line     '' error=None type=None
+    hook     no StopFailure; result is_error=False 'the main session goes on'
+402sure       helpers terminal  {"helpers": "1", "quiet": "180"} ended after 0 tries, 2.9 s; next prompt goes through
+    line     '' error=None type=None
+    hook     no StopFailure
+402sure       late   headless  {"helpers": "1", "quiet": "180"} ended after 1 tries, 0.0 s; next prompt goes through
+    line     'API Error: 402 <OUR WORDS>' error=unknown type=billing_error
+    hook     StopFailure unknown; result is_error=True 'API Error: 402 <OUR WORDS>'
+402sure       late   terminal  {"helpers": "1", "quiet": "180"} ended after 1 tries, 0.0 s; next prompt goes through
+    line     'API Error: 402 <OUR WORDS>' error=unknown type=billing_error
+    hook     StopFailure unknown
+402sure       tool   headless  {"judge": "1"} ended after 0 tries, 0.0 s; next prompt goes through
+    line     '' error=None type=None
+    hook     no StopFailure; result is_error=True 'the main session goes on'
+402sure       tool   headless  ended after 1 tries, 0.0 s; next prompt goes through
+    line     'API Error: 402 <OUR WORDS>' error=unknown type=billing_error
+    hook     StopFailure unknown; result is_error=True 'API Error: 402 <OUR WORDS>'
+402sure       tool   terminal  {"judge": "1"} ended after 0 tries, 0.0 s; next prompt goes through
+    line     '' error=None type=None
+    hook     no StopFailure
+402sure       tool   terminal  ended after 1 tries, 0.0 s; next prompt goes through
+    line     'API Error: 402 <OUR WORDS>' error=unknown type=billing_error
+    hook     StopFailure unknown
+403           tool   terminal  {"quiet": "1"} ended after 2 tries, 0.0 s; next prompt goes through
+    line     'API Error: 403 <OUR WORDS>' error=authentication_failed type=permission_error
+    hook     StopFailure authentication_failed
+    tries at [0.0, 0.0]
+429gateway    first  headless  {"watch": "1"} ended after 1 tries, 0.0 s; next prompt goes through
+    line     'API Error: Server is temporarily limiting requests (not your usage limit) · <OUR WORDS>' error=rate_limit type=billing_error
+    hook     StopFailure rate_limit; result is_error=True 'API Error: Server is temporarily limiting requests (not your usage limit) · <OUR WORDS>'
+ssedone       agent  headless  ended after 1 tries, 0.0 s; next prompt goes through
+    line     'API Error: <OUR WORDS>' error=unknown type=billing_error
+    hook     StopFailure unknown of the agent; result is_error=False 'the main session goes on'
+    main     is told '"Agent terminated early due to an API error: API Error: <OUR WORDS> (error type unknown, request id req_standin, model sent to the API: claude-sonnet-5-6)\\n\\nThis agent can go on from where it stopped: use SendMessage with to: \'a0e0519bae1e29d2a\', summary: \'<5-10 word recap>\'."'
+ssedone       agent  terminal  ended after 1 tries, 0.0 s; next prompt goes through
+    line     'API Error: <OUR WORDS>' error=unknown type=billing_error
+    hook     StopFailure unknown of the agent
+    main     is told 'ed</status>\n<summary>Agent "Look for a word" failed: Agent terminated early due to an API error: API Error: <OUR WORDS> (error type unknown, request id req_standin, model sent to the API: claude-sonnet-5-6)</summary>\n<note>A task-notification fires each time this agent stops with no live background children of its own. The user '
+ssedone       first  headless  ended after 1 tries, 0.0 s; next prompt goes through
+    line     'API Error: <OUR WORDS>' error=unknown type=billing_error
+    hook     StopFailure unknown; result is_error=True 'API Error: <OUR WORDS>'
+ssedone       first  terminal  ended after 1 tries, 0.0 s; next prompt goes through
+    line     'API Error: <OUR WORDS>' error=unknown type=billing_error
+    hook     StopFailure unknown
+ssedone       tool   headless  ended after 1 tries, 0.0 s; next prompt goes through
+    line     'API Error: <OUR WORDS>' error=unknown type=billing_error
+    hook     StopFailure unknown; result is_error=True 'API Error: <OUR WORDS>'
+ssedone       tool   terminal  ended after 1 tries, 0.0 s; next prompt goes through
+    line     'API Error: <OUR WORDS>' error=unknown type=billing_error
+    hook     StopFailure unknown
+
+31 cases. Every request had the dummy and no other key: True. The login's file and the settings as before: True. Tried elsewhere, and refused: ['api.anthropic.com:443', 'downloads.claude.ai:443', 'github.com:443', 'raw.githubusercontent.com:443']. Asked of the keychain, and not answered: ['find-generic-password'].
