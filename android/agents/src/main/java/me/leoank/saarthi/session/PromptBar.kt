@@ -73,6 +73,7 @@ import uniffi.saarthi_core.ModelInUse
 import uniffi.saarthi_core.QueuedPrompt
 import uniffi.saarthi_core.SessionInfo
 import uniffi.saarthi_core.elapsed
+import uniffi.saarthi_core.modeWord
 import uniffi.saarthi_core.thousands
 
 /** The prompt (docs/design, *The prompt*): a pane without a box, its loudest thing the line one
@@ -421,8 +422,8 @@ internal fun Controls(mode: String, pickMode: (() -> Unit)?, modeChanged: Boolea
             Box(Modifier.fillMaxHeight().weight(1f).press(if (pickMode != null) "Change it" else null, enabled = pickMode != null) { pickMode?.invoke() }) {
                 if (mode.isNotEmpty()) {
                     val c = if (modeChanged) p.text else p.textSoft
-                    Lines(Modifier.semantics(mergeDescendants = true) { contentDescription = "Permission mode: ${modeLabel(mode)}" }) {
-                        ButtonLine(Modifier.step(27.dp), sign = { GlyphSign(modeIcon(mode), c) }, buttons = {}) { Words(modeLabel(mode), color = c, strong = modeChanged) }
+                    Lines(Modifier.semantics(mergeDescendants = true) { contentDescription = "Permission mode: ${modeWord(mode)}" }) {
+                        ButtonLine(Modifier.step(27.dp), sign = { GlyphSign(modeIcon(mode), c) }, buttons = {}) { Words(modeWord(mode), color = c, strong = modeChanged) }
                     }
                 }
             }
@@ -470,7 +471,7 @@ internal fun ModeSheet(now: String, can: (String) -> Boolean = { true }, dismiss
         Lines(Modifier.press("Switch to it", enabled = !on) { dismiss(); pick(mode) }, foot = 17.dp, hang = true) {
             val c = if (on) p.text else p.textSoft
             Line(Modifier.step(23.dp), sign = { GlyphSign(modeIcon(mode), c) }, end = if (on) ({ SignMark(Sign.Here, Modifier.beside(), back = true) }) else null) {
-                Words(modeLabel(mode), color = c, strong = on)
+                Words(modeWord(mode), color = c, strong = on)
             }
             Line(Modifier.step(20.dp)) { Words(what, color = p.textDim) }
         }

@@ -40,7 +40,7 @@ import androidx.compose.ui.window.DialogProperties
 import uniffi.saarthi_core.Item
 import uniffi.saarthi_core.ToolKind
 import uniffi.saarthi_core.ToolResult
-import uniffi.saarthi_core.toolVerb
+import uniffi.saarthi_core.verb
 
 /** What a step holds, under its line: the change Claude Code computed or, without one, an edit's own
  *  old and new text; a long command and what it printed; an agent's task and its report. */
@@ -61,7 +61,7 @@ internal fun said(call: Item, headline: String = call.text): String = when (call
     ToolKind.SHELL -> headline
     ToolKind.ASK -> "asked: $headline"
     // "read tally.py", but a tool's own name as it is written: "ExitPlanMode".
-    else -> toolVerb(call.tool).let { v -> if (v.drop(1).any { it.isUpperCase() }) v else v.replaceFirstChar { it.lowercase() } } + " " + headline
+    else -> verb(call.kind, call.tool).let { v -> if (v.drop(1).any { it.isUpperCase() }) v else v.replaceFirstChar { it.lowercase() } } + " " + headline
 }
 
 /** What came of a call in a few words, and their colour: its one line, else how many it wrote. */

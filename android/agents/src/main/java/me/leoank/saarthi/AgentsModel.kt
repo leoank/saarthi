@@ -39,6 +39,7 @@ import uniffi.saarthi_core.filterFromJson
 import uniffi.saarthi_core.filterFromScope
 import uniffi.saarthi_core.filterLauncher
 import uniffi.saarthi_core.filterToJson
+import uniffi.saarthi_core.modeWord
 
 /** A prompt the hub took from this phone, until the transcript echoes it. */
 data class Sent(
@@ -559,7 +560,7 @@ class AgentsModel(val conn: Connection) {
     /** Switches a session's permission mode (phase PHS-20261209-gmam6v item 18): a spawned one
      *  at once, one under `saarthi run` by Shift+Tab at its terminal; its next hook confirms. */
     fun setPermissionMode(s: SessionInfo, mode: String) = conn.withHub {
-        conn.done(it.setPermissionMode(s.nodeId, s.id, mode), "Mode: ${modeLabel(mode)}")
+        conn.done(it.setPermissionMode(s.nodeId, s.id, mode), "Mode: ${modeWord(mode)}")
     }
 
     /** Moves a session to another of the hub's Claude accounts (ADR-0086): a running one from
@@ -754,14 +755,4 @@ class AgentsModel(val conn: Connection) {
             }
         }
     }
-}
-
-/** A permission mode as Claude Code's terminal says it (EXP-20261209-m72qhj). */
-fun modeLabel(mode: String): String = when (mode) {
-    "default" -> "ask"
-    "acceptEdits" -> "accept edits"
-    "plan" -> "plan"
-    "auto" -> "auto"
-    "bypassPermissions" -> "bypass"
-    else -> mode
 }

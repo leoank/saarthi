@@ -91,8 +91,15 @@ pub fn mode(value: &str) -> Option<&'static PermissionMode> {
     MODES.iter().find(|m| m.value == value)
 }
 
+/// A mode in a word or two; one that is not known as it is called.
+#[uniffi::export]
+pub fn mode_word(value: &str) -> String {
+    mode(value).map_or(value, |m| m.word).into()
+}
+
 /// A tool call as what it did, `Read`, `Edited`, `Ran`, by its kind; one of no kind by its name, an MCP
 /// tool as its server and tool: `mcp__saarthi__ask_user_question` as "saarthi · ask_user_question".
+#[uniffi::export]
 pub fn verb(kind: ToolKind, name: &str) -> String {
     match kind {
         ToolKind::Shell => "Ran",
@@ -137,5 +144,6 @@ mod tests {
     #[test]
     fn the_cycle_is_of_modes_there_are() {
         assert!(MODE_CYCLE.iter().all(|m| mode(m).is_some()));
+        assert_eq!([mode_word("acceptEdits"), mode_word("dontAsk")], ["accept edits", "dontAsk"]);
     }
 }

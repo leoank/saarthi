@@ -597,7 +597,8 @@ the app and the TUI:
   pick from, told from the last 200 sessions and the hub's statistics by project. The TUI asks by it.
 - `format.rs`, `vocabulary.rs`: amounts, spans, ages and paths as a person reads them; the words and
   signs of a session's state, a shell's, a permission mode and a tool's kind, as the design has them. The
-  command line and the TUI have none of their own; the app still has its copies.
+  command line, the TUI and the app have none of their own; an age in a few letters (`26m`) and the time of day
+  are the app's.
 
 **The app** (`android/`, ADR-0077): `:core` has the bindings, the native libraries and the one
 connection to the active hub; `:ui` the theme and shared pieces; `:agents`, `:yajna` and

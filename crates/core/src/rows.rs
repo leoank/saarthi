@@ -127,30 +127,6 @@ pub fn is_edit_tool(kind: ToolKind) -> bool {
     kind.edits()
 }
 
-/// A tool call said as what it did: "Read", "Edited", "Ran"; an MCP tool as its server and
-/// tool, `mcp__saarthi__ask_user_question` as "saarthi · ask_user_question". By Claude Code's own names, for
-/// the app alone until it says a call by its kind, as [`crate::vocabulary::verb`] does.
-#[uniffi::export]
-pub fn tool_verb(tool: String) -> String {
-    match tool.as_str() {
-        "Edit" | "MultiEdit" => "Edited".into(),
-        "Write" => "Wrote".into(),
-        "NotebookEdit" => "Edited notebook".into(),
-        "Bash" => "Ran".into(),
-        "Grep" => "Searched".into(),
-        "Glob" => "Listed".into(),
-        "WebSearch" => "Searched the web".into(),
-        "WebFetch" => "Fetched".into(),
-        "ToolSearch" => "Loaded tools".into(),
-        "TodoWrite" => "Updated todos".into(),
-        "Task" | "Agent" => "Agent".into(),
-        _ => match tool.strip_prefix("mcp__") {
-            Some(rest) => rest.replace("__", " · "),
-            None => tool,
-        },
-    }
-}
-
 /// A turn's time as its header says it, a second at least: "45s", "2m 36s", "1h 4m".
 fn worked_for(ms: i64) -> String {
     crate::format::elapsed(ms.max(1000) as u64)
@@ -988,10 +964,7 @@ mod tests {
     }
 
     #[test]
-    fn tools_are_said_as_what_they_did() {
-        assert_eq!(tool_verb("Edit".into()), "Edited");
-        assert_eq!(tool_verb("mcp__saarthi__ask_user_question".into()), "saarthi · ask_user_question");
-        assert_eq!(tool_verb("Frobnicate".into()), "Frobnicate");
+    fn an_edit_is_told_and_a_turn_works_a_second_at_least() {
         assert!(is_edit_tool(ToolKind::Write) && !is_edit_tool(ToolKind::Read));
         assert_eq!(worked_for(156_000), "2m 36s");
         assert_eq!(worked_for(0), "1s");
