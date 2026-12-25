@@ -234,18 +234,17 @@ private val spinner = listOf("*     ", "**    ", "***   ", " ***  ", "  *** ", "
  *  log stays a moment and `finished` is called. */
 @Composable
 fun BootScreen(log: BootLog, retry: () -> Unit, settings: () -> Unit, finished: () -> Unit) {
-    // Light system-bar icons over black, put back on leaving.
+    // Light system-bar icons over black, the theme's own on leaving.
     val view = LocalView.current
+    val day = paint.light
     DisposableEffect(Unit) {
         val window = (view.context as? Activity)?.window
         val bars = window?.let { WindowCompat.getInsetsController(it, view) }
-        val status = bars?.isAppearanceLightStatusBars
-        val nav = bars?.isAppearanceLightNavigationBars
         bars?.isAppearanceLightStatusBars = false
         bars?.isAppearanceLightNavigationBars = false
         onDispose {
-            status?.let { bars.isAppearanceLightStatusBars = it }
-            nav?.let { bars.isAppearanceLightNavigationBars = it }
+            bars?.isAppearanceLightStatusBars = day
+            bars?.isAppearanceLightNavigationBars = day
         }
     }
     val running = log.lines.any { it.kind == BootLog.Kind.Job }

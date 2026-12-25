@@ -100,7 +100,7 @@ fun HomeScreen(
                         SessionRow(model, s, sign, s.startedMs, lastLine(s)) { openSession(s) }
                     }
                 }
-                if (live.isEmpty() && waiting.isEmpty()) item(key = "quiet") { Nobody(model) }
+                if (live.isEmpty() && waiting.isEmpty()) item(key = "quiet") { if (conn.link == Link.Connected) Nobody(model) else Away(model) }
                 item(key = "earlier") {
                     Hairline(Modifier.padding(top = 19.dp))
                     Act("earlier sessions", "search", icon = "find", onClick = openHistory)
@@ -127,7 +127,7 @@ private fun Shown(model: AgentsModel, live: Int, machines: List<NodeInfo>, openS
         conn.link == Link.Connecting -> "connecting to ${conn.hubName}"
         conn.reconnecting -> "reconnecting to ${conn.hubName}"
         filtered -> "$live of ${conn.sessions.size}: " + filterSummary(model, withRepo = true).joinToString(", ")
-        else -> (if (live == 1) "1 session, " else "all ${many(live, "session")}, ") + "${machines.count { it.connected }} of ${many(machines.size, "machine")}"
+        else -> (when (live) { 0 -> "no sessions, "; 1 -> "1 session, "; else -> "all $live sessions, " }) + "${machines.count { it.connected }} of ${many(machines.size, "machine")}"
     }
     Box {
         Lines(Modifier.press("Choose what is shown") { if (down) openSettings() else open = true }, foot = 13.dp) {
@@ -144,6 +144,24 @@ private fun Shown(model: AgentsModel, live: Int, machines: List<NodeInfo>, openS
 /** A section's headline with the air that belongs to it: 52 from the last baseline over it. */
 @Composable
 private fun Section(pane: Pane, count: Int) = Headline(pane, Modifier.padding(top = 19.dp, bottom = 20.dp), note = "$count")
+
+/** The hub has not answered since the app started, so nothing is known of its sessions. */
+@Composable
+private fun Away(model: AgentsModel) {
+    val conn = model.conn
+    val down = conn.link == Link.Disconnected
+    Lines(Modifier.padding(top = 19.dp), foot = 13.dp) {
+        Line(Modifier.step(15.dp)) {
+            Words(
+                if (down) "What the sessions do is not known until ${conn.hubName} answers. They go on meanwhile." else "waiting for ${conn.hubName}",
+                color = paint.textSoft, lines = 4,
+            )
+        }
+        val why = conn.connectError
+        if (down && !why.isNullOrBlank()) Line(Modifier.step(28.dp)) { Words(why, color = paint.textDim, lines = 4) }
+    }
+    if (down) Act("try again", icon = "enter", onClick = conn::connect)
+}
 
 /** Nobody waits and nobody works. */
 @Composable
