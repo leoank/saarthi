@@ -54,6 +54,7 @@ new file, and in its transcript on its machine.
 
 To move again later, do as the first time with a folder that is not there yet in the place of `v1`. Nothing
 is to be deleted at the nodes: a new node sees that an old one has run since it did, and sends every
-transcript again, of the sessions that ended too. So the new record has every conversation then. What is in
+transcript again that is still on its machine, of the sessions that ended too (Claude Code deletes them after a
+month, unless its `cleanupPeriodDays` says otherwise). So the new record has every conversation then. What is in
 no transcript stays in `v2/hub.db`: a name, a label or a draft given in between, who allowed a request, and
 which account a session ran under. Those sessions have other ids than they had there.
