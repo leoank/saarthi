@@ -27,8 +27,8 @@ use saarthi_proto::control::v1::*;
 use tokio::sync::mpsc;
 
 use actions::{
-    act_in_session, act_with_hub, arrived, ask_draft, copy, copy_from, edit_in_editor, hub_action, perform, save_draft,
-    send, session_action, went,
+    act_in_session, act_with_hub, arrived, ask_draft, copy, copy_from, edit_in_editor, follow, hub_action, perform,
+    save_draft, send, session_action, went,
 };
 use loads::{
     Loaded, MODELS_EVERY_MS, apply_loaded, fetch_models, fetch_output, fetch_projects, reload, reload_in_background,
@@ -303,6 +303,10 @@ pub async fn run(route: &crate::route::Route, token: &str, looks: Looks) -> Resu
                     Some(Watched::Up) => {
                         reload(&mut c, &mut state).await;
                         ask_draft(&mut c, &mut state).await;
+                        // The open conversation's stream went with the link.
+                        if let (Some(o), Some(hub)) = (open.session.clone(), open.hub.clone()) {
+                            follow(&o, hub, &mut state, &session_tx).await;
+                        }
                         state.drafts.values_mut().for_each(|d| d.linked());
                         fetch_projects(&c, &loaded_tx);
                     }

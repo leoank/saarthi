@@ -199,7 +199,7 @@ pub(super) fn session_action(a: &Action) -> bool {
 }
 
 /// Follows a conversation from what it holds on.
-async fn follow(
+pub(super) async fn follow(
     o: &Arc<OpenedSession>,
     hub: Arc<saarthi_core::Hub>,
     state: &mut State,
