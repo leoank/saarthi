@@ -136,7 +136,7 @@ private fun UserTurn(text: String, gap: Dp, time: Long, state: String?, open: Bo
     val dir = LocalPhotos.current
     Lines(if (open) Modifier else Modifier.press(if (facts) "Hide its time" else "Show its time, edit and copy") { facts = !facts }) {
         Line(Modifier.step(gap), sign = { GlyphSign("prompt") }) { Words(found(words), lines = MANY) }
-        if (images.isNotEmpty()) Line(Modifier.step(8.dp)) {
+        if (images.isNotEmpty()) Line(Modifier.step(12.dp).block()) {
             Row(Modifier.padding(start = Guide.Bearing).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 // Each as this phone kept it when it sent it.
                 for (path in images) SentPhoto(path.substringAfterLast('/').replace(Regex("^\\d+-\\d+-"), ""), dir)

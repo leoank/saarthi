@@ -106,6 +106,13 @@ fun Lines(modifier: Modifier = Modifier, foot: Dp = Guide.Below, content: @Compo
 /** How far a line in [Lines] is from the one before it. */
 fun Modifier.step(d: Dp): Modifier = then(Distance(d))
 
+/** What is no line of text, a photo, among [Lines]: its [step] is from the baseline before to its
+ *  top, and the next one's from its foot. */
+fun Modifier.block(): Modifier = layout { m, c ->
+    val p = m.measure(c)
+    layout(p.width, p.height, mapOf(FirstBaseline to 0, LastBaseline to p.height)) { p.placeRelative(0, 0) }
+}
+
 private class Distance(val dp: Dp) : ParentDataModifier {
     override fun Density.modifyParentData(parentData: Any?) = this@Distance
 }
