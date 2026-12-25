@@ -707,10 +707,10 @@ mod tests {
         let named = FromWrapper::Hello { pid: 7, account: "work".into(), api_socket: "/run/s.sock".into() };
         assert_eq!(
             serde_json::to_string(&named).unwrap(),
-            r#"{"type":"hello","pid":7,"account":"work","api_socket":"/run/s.sock"}"#
+            r#"{"type":"hello","pid":7,"claude_token":"work","api_socket":"/run/s.sock"}"#
         );
         let ask = serde_json::to_string(&FromWrapper::Account { name: None }).unwrap();
-        assert_eq!(ask, r#"{"type":"account","name":null}"#);
+        assert_eq!(ask, r#"{"type":"claude_token","name":null}"#);
         let interrupt = ToWrapper::Interrupt { then_prompt: Some("go on".into()) };
         assert_eq!(serde_json::to_string(&interrupt).unwrap(), r#"{"type":"interrupt","then_prompt":"go on"}"#);
         let typed = ToWrapper::Prompt { text: "hello".into() };

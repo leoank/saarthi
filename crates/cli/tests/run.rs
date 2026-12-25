@@ -268,14 +268,14 @@ fn the_wrapper_runs_its_program_under_the_account_the_daemon_gives() {
         let (asked, _) = daemon.accept().unwrap();
         let mut line = String::new();
         std::io::BufReader::new(&asked).read_line(&mut line).unwrap();
-        assert_eq!(line.trim(), r#"{"type":"account","name":null}"#);
+        assert_eq!(line.trim(), r#"{"type":"claude_token","name":null}"#);
         (&asked).write_all(b"{\"name\":\"work\",\"socket\":\"/run/api.sock\",\"model\":\"opus\"}\n").unwrap();
         drop(asked);
 
         let (hello, _) = daemon.accept().unwrap();
         let mut line = String::new();
         std::io::BufReader::new(&hello).read_line(&mut line).unwrap();
-        assert!(line.contains(r#""account":"work","api_socket":"/run/api.sock""#), "{line}");
+        assert!(line.contains(r#""claude_token":"work","api_socket":"/run/api.sock""#), "{line}");
         let want = format!("saarthi-proxied /run/api.sock http://api.anthropic.com {seen}");
         let start = Instant::now();
         while std::fs::read_to_string(&got).unwrap_or_default() != want {
