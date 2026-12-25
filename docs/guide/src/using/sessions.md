@@ -138,8 +138,7 @@ may have arrived). Allowing, denying or answering a request shows no
 confirmation: the request leaving is the confirmation, and a message appears only when the
 node has something to say.
 
-The session's title and the seal beside it open its sheet: what is known of it, how full its context is
-and its estimated cost, and what can be asked of it. *about this
+The session's title and the seal beside it open its sheet: how full its context is, and what can be asked of it. *about this
 session* there puts everything known about it on one sheet: its model and effort,
 machine and the tailnet it is reached over, folder, repository and branch, how it was started and by whom, the Claude account, the session
 it continues, when it started and ended, its id (tap to copy), its context, its tokens

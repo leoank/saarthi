@@ -64,7 +64,7 @@ fun OpenQuestionCard(model: AgentsModel, s: SessionInfo, questionsJson: String, 
     val questions = remember(questionsJson) { questionsOf(questionsJson) }
     if (questions.isEmpty()) return
     Column(modifier) {
-        Headline(Pane.Asks, Modifier.padding(top = 16.dp), note = "at its terminal")
+        Headline(Pane.Asks, Modifier.padding(top = 16.dp), note = if (LocalNarrow.current) "terminal" else "at its terminal")
         if (s.wrapped) QuestionForm(questions, maxBody, niche = true, own = true) { model.answerQuestion(s, it) }
         else {
             questions.forEachIndexed { i, q -> Asked(q.question, first = i == 0, niche = i == 0) }

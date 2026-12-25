@@ -131,7 +131,7 @@ fun Headline(
     ) {
         Spacer(Modifier.width(Guide.Text + after - Guide.Bearing))
         Words(english, Modifier.weight(1f).alignByBaseline(), strong = true)
-        if (note.isNotEmpty()) Words(note, Modifier.alignByBaseline(), color = if (count) color else p.textDim, strong = count)
+        if (note.isNotEmpty()) Words(note, Modifier.padding(start = 8.dp).alignByBaseline(), color = if (count) color else p.textDim, strong = count)
         if (end != null) androidx.compose.foundation.layout.Box(Modifier.alignByBaseline()) { end() }
     }
 }

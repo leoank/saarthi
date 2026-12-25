@@ -3,6 +3,7 @@ package me.leoank.saarthi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -26,6 +27,8 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,6 +59,16 @@ import kotlin.math.roundToInt
 val enlarged: Boolean
     @Composable get() = LocalDensity.current.fontScale > 1.15f
 
+/** Whether the page is narrower than it was drawn: a folded phone, or a pane of an unfolded one,
+ *  of some 345 dp. Then a title may wrap, and a note says less. */
+val LocalNarrow = compositionLocalOf { false }
+
+/** A page or a pane, which knows how wide it is. */
+@Composable
+fun Page(content: @Composable () -> Unit) = BoxWithConstraints {
+    CompositionLocalProvider(LocalNarrow provides (maxWidth < 380.dp), content = content)
+}
+
 /** A session in a list (docs/design, *Agents*): its sign and title with its [age], one line of
  *  what it wants or last said, and where it runs, the machine by seal and name. 72 high. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -74,11 +87,12 @@ fun SessionLines(
     val p = paint
     Lines(modifier.fillMaxWidth().press(onClick = onClick), foot = 13.dp) {
         val large = enlarged
+        val narrow = LocalNarrow.current
         Line(Modifier.step(Guide.Above), sign = { SignMark(sign) }, end = { Words(age, color = p.textDim) }) {
-            Words(title, strong = true, lines = if (large) 2 else 1)
+            Words(title, strong = true, lines = if (large || narrow) 2 else 1)
         }
         Line(Modifier.step(20.dp)) {
-            Words(said, color = when (sign) { Sign.NeedsYou -> p.attention; Sign.Failed -> p.bad; else -> p.textSoft }, lines = if (large) 2 else 1)
+            Words(said, color = when (sign) { Sign.NeedsYou -> p.attention; Sign.Failed -> p.bad; else -> p.textSoft }, lines = if (large || narrow && sign == Sign.NeedsYou) 2 else 1)
         }
         Line(Modifier.step(24.dp), end = if (large) null else ({ Words(account, color = p.textDim) })) {
             val where = @Composable {

@@ -224,7 +224,7 @@ internal fun PromptBar(
                     when {
                         resuming -> "go on with a prompt"
                         answering -> "or your own words"
-                        waiting -> "or say something else"
+                        waiting -> "or something else"
                         busy -> "and then?"
                         else -> "what next?"
                     },
@@ -290,8 +290,9 @@ private fun Works(v: OpenSession, stop: (() -> Unit)?, then: Boolean, tools: (@C
             delay(1000)
         }
     }
+    val narrow = LocalNarrow.current
     val note = progress?.let { w ->
-        listOfNotNull(w.outputTokens?.takeIf { it > 0uL }?.let { "${thousands(it)} tokens" }, elapsed((now - w.sinceMs).coerceAtLeast(0L).toULong())).joinToString(", ")
+        listOfNotNull(w.outputTokens?.takeIf { it > 0uL && !narrow }?.let { "${thousands(it)} tokens" }, elapsed((now - w.sinceMs).coerceAtLeast(0L).toULong())).joinToString(", ")
     }.orEmpty()
     // The call that is still open is what it does; between calls it thinks.
     val doing = remember(v.version) {
@@ -422,7 +423,7 @@ private fun Controls(mode: String, pickMode: (() -> Unit)?, modeChanged: Boolean
                 if (mode.isNotEmpty()) {
                     val c = if (modeChanged) p.text else p.textSoft
                     Lines(Modifier.semantics(mergeDescendants = true) { contentDescription = "Permission mode: ${modeLabel(mode)}" }) {
-                        Line(Modifier.step(27.dp), sign = { GlyphSign(modeIcon(mode), c) }) { Words(modeLabel(mode), color = c, strong = modeChanged) }
+                        ButtonLine(Modifier.step(27.dp), sign = { GlyphSign(modeIcon(mode), c) }, buttons = {}) { Words(modeLabel(mode), color = c, strong = modeChanged) }
                     }
                 }
             }

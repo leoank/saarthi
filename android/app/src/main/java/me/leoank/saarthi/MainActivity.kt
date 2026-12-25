@@ -128,31 +128,22 @@ private class Slot(w: Workspace) {
     val screens = androidx.compose.runtime.mutableStateMapOf<Workspace, Screen>()
 }
 
-/** A pane's header on a wide screen: its workspace, a line along the top while focused,
- *  and buttons to swap the panes and to give this one the whole width, or, while it has
- *  it ([swap] null), to split the screen again. */
+/** A pane's header on a wide screen: its workspace, bright while focused, and words that swap the
+ *  panes and give this one the whole width, or, while it has it ([swap] null), split the screen
+ *  again. */
 @Composable
 private fun PaneHeader(w: Workspace, focused: Boolean, swap: (() -> Unit)?, whole: () -> Unit) {
-    androidx.compose.foundation.layout.Column(
-        androidx.compose.ui.Modifier
-            .fillMaxWidth()
-            .background(Flame.S0)
-            .windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.statusBars),
-    ) {
-        androidx.compose.foundation.layout.Box(
-            androidx.compose.ui.Modifier.fillMaxWidth().height(2.dp).background(if (focused) Flame.Text else androidx.compose.ui.graphics.Color.Transparent),
-        )
-        androidx.compose.foundation.layout.Row(
-            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-            modifier = androidx.compose.ui.Modifier.fillMaxWidth().height(34.dp).padding(start = 12.dp),
-        ) {
-            androidx.compose.material3.Text(w.glyph, fontFamily = Mono, fontSize = 12.sp, color = if (focused) Flame.Text else Flame.Dim)
-            androidx.compose.foundation.layout.Spacer(androidx.compose.ui.Modifier.width(8.dp))
-            androidx.compose.material3.Text(w.label, fontFamily = Mono, fontSize = 12.sp, color = if (focused) Flame.Text else Flame.Dim, modifier = androidx.compose.ui.Modifier.weight(1f))
-            if (swap != null) androidx.compose.material3.TextButton(onClick = swap) { androidx.compose.material3.Text("⇆", fontFamily = Mono, color = Flame.Dim) }
-            androidx.compose.material3.TextButton(onClick = whole) { androidx.compose.material3.Text(if (swap != null) "▢" else "◫", fontFamily = Mono, color = Flame.Dim) }
+    val m = androidx.compose.ui.Modifier
+    androidx.compose.foundation.layout.Column {
+        Lines(foot = 13.dp) {
+            Line(m.step(29.dp), end = {
+                androidx.compose.foundation.layout.Row {
+                    if (swap != null) Words("swap", m.press("Swap the panes", onClick = swap).padding(horizontal = 8.dp, vertical = 14.dp), color = paint.textDim)
+                    Words(if (swap != null) "whole" else "split", m.press(if (swap != null) "Give it the whole screen" else "Split the screen", onClick = whole).padding(start = 8.dp).padding(vertical = 14.dp), color = paint.textDim)
+                }
+            }) { Words(w.label, color = if (focused) paint.text else paint.textDim, strong = focused) }
         }
-        androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxWidth().height(1.dp).background(Flame.Line))
+        Hairline()
     }
 }
 
@@ -366,60 +357,62 @@ fun App(
     fun Pane(i: Int) {
         val w = slots[i].w
         fun set(x: Screen) { slots[i].screens[w] = x }
-        when (val s = screenOf(w, i)) {
-            Screen.Home -> HomeScreen(
-                agents, snackbar,
-                openSession = {
-                    agents.open(it)
-                    set(Screen.Session(it.nodeId, it.id))
-                },
-                spawned = { node, id -> spawned = node to id },
-                openHistory = { set(Screen.History) },
-                openSettings = { openSettings(null) },
-                openAccounts = { set(Screen.Tokens) },
-            )
-            Screen.More -> MoreScreen(settings = { openSettings(null) }, history = { set(Screen.History) })
-            Screen.Machines -> MachinesScreen(
-                model.machines,
-                openShell = { set(Screen.Terminal(it.id, Screen.Machines)) },
-                newShell = { set(Screen.Terminal(model.machines.newShell(it).id, Screen.Machines)) },
-                openHealth = { set(Screen.Health(it.id, Screen.Machines)) },
-            )
-            Screen.Yajna -> NotebooksScreen(
-                model.yajna, snackbar,
-                open = { set(Screen.Notebook(it.nodeId, it.namespace, it.url)) },
-                spawned = { node, id -> spawnedFrom = Screen.Yajna; spawned = node to id },
-            )
-            is Screen.Notebook -> NotebookScreen(
-                model.yajna, snackbar, s.nodeId, s.namespace, s.url,
-                back = { set(Screen.Yajna) },
-            )
-            Screen.History -> HistoryScreen(
-                agents, snackbar,
-                back = { set(root(w)) },
-                openSession = { it, find ->
-                    agents.open(it)
-                    set(Screen.Session(it.nodeId, it.id, Screen.History, find))
-                },
-            )
-            is Screen.Session -> if (agents.opened(s.nodeId, s.sessionId) == null) {
-                // Dropped from memory while away (ADR-0076): opened again while it runs.
-                LaunchedEffect(s) { conn.session(s.nodeId, s.sessionId)?.let { agents.open(it) } ?: run { set(s.from) } }
-            } else SessionScreen(
-                agents, snackbar, s.nodeId, s.sessionId, s.find,
-                back = { set(s.from) },
-                openHealth = { showHealth(s.nodeId) },
-                openChanges = { set(Screen.Changes(s.nodeId, s.sessionId, s)) },
-                openSession = { id -> spawnedFrom = s.from; spawned = s.nodeId to id },
-                openForked = { node, id -> spawnedFrom = s.from; spawned = node to id },
-            )
-            is Screen.Health -> HealthScreen(model.machines, snackbar, s.nodeId, back = { set(s.from) })
-            is Screen.Terminal -> model.machines.shell(s.shellId)?.let { shell ->
-                TerminalScreen(model.machines, shell, back = { set(s.from) }, close = { model.machines.closeShell(shell); set(s.from) })
-            } ?: LaunchedEffect(s) { set(s.from) }
-            is Screen.Changes -> ChangesScreen(agents, s.nodeId, s.sessionId, back = { set(s.from) })
-            Screen.Tokens -> TokensScreen(conn, snackbar, back = { set(root(w)) })
-            Screen.Stats -> StatsScreen(agents, snackbar, back = { set(root(w)) })
+        Page {
+            when (val s = screenOf(w, i)) {
+                Screen.Home -> HomeScreen(
+                    agents, snackbar,
+                    openSession = {
+                        agents.open(it)
+                        set(Screen.Session(it.nodeId, it.id))
+                    },
+                    spawned = { node, id -> spawned = node to id },
+                    openHistory = { set(Screen.History) },
+                    openSettings = { openSettings(null) },
+                    openAccounts = { set(Screen.Tokens) },
+                )
+                Screen.More -> MoreScreen(settings = { openSettings(null) }, history = { set(Screen.History) })
+                Screen.Machines -> MachinesScreen(
+                    model.machines,
+                    openShell = { set(Screen.Terminal(it.id, Screen.Machines)) },
+                    newShell = { set(Screen.Terminal(model.machines.newShell(it).id, Screen.Machines)) },
+                    openHealth = { set(Screen.Health(it.id, Screen.Machines)) },
+                )
+                Screen.Yajna -> NotebooksScreen(
+                    model.yajna, snackbar,
+                    open = { set(Screen.Notebook(it.nodeId, it.namespace, it.url)) },
+                    spawned = { node, id -> spawnedFrom = Screen.Yajna; spawned = node to id },
+                )
+                is Screen.Notebook -> NotebookScreen(
+                    model.yajna, snackbar, s.nodeId, s.namespace, s.url,
+                    back = { set(Screen.Yajna) },
+                )
+                Screen.History -> HistoryScreen(
+                    agents, snackbar,
+                    back = { set(root(w)) },
+                    openSession = { it, find ->
+                        agents.open(it)
+                        set(Screen.Session(it.nodeId, it.id, Screen.History, find))
+                    },
+                )
+                is Screen.Session -> if (agents.opened(s.nodeId, s.sessionId) == null) {
+                    // Dropped from memory while away (ADR-0076): opened again while it runs.
+                    LaunchedEffect(s) { conn.session(s.nodeId, s.sessionId)?.let { agents.open(it) } ?: run { set(s.from) } }
+                } else SessionScreen(
+                    agents, snackbar, s.nodeId, s.sessionId, s.find,
+                    back = { set(s.from) },
+                    openHealth = { showHealth(s.nodeId) },
+                    openChanges = { set(Screen.Changes(s.nodeId, s.sessionId, s)) },
+                    openSession = { id -> spawnedFrom = s.from; spawned = s.nodeId to id },
+                    openForked = { node, id -> spawnedFrom = s.from; spawned = node to id },
+                )
+                is Screen.Health -> HealthScreen(model.machines, snackbar, s.nodeId, back = { set(s.from) })
+                is Screen.Terminal -> model.machines.shell(s.shellId)?.let { shell ->
+                    TerminalScreen(model.machines, shell, back = { set(s.from) }, close = { model.machines.closeShell(shell); set(s.from) })
+                } ?: LaunchedEffect(s) { set(s.from) }
+                is Screen.Changes -> ChangesScreen(agents, s.nodeId, s.sessionId, back = { set(s.from) })
+                Screen.Tokens -> TokensScreen(conn, snackbar, back = { set(root(w)) })
+                Screen.Stats -> StatsScreen(agents, snackbar, back = { set(root(w)) })
+            }
         }
     }
 

@@ -208,7 +208,7 @@ fun SessionScreen(
                 Line(Modifier.step(34.dp), end = { Words(if (ended) "ended" else if (s.busy) "works" else "ready", color = paint.textDim) }) { Words(s.title(), strong = true, lines = 3) }
             }
             Hairline()
-            Act("about this session", contextNote(model, v, s), leads = true, onClick = then { model.loadAbout(s); showUsage = true })
+            Act("about this session", contextNote(model, s), leads = true, onClick = then { model.loadAbout(s); showUsage = true })
             if (model.conn.node(nodeId)?.let { it.connected && CHANGES_SERVICE in it.services } == true) Act("what it changed", leads = true, onClick = then(openChanges))
             Act("this machine", node, leads = true, onClick = then(openHealth))
             Act("find in it", icon = "find", onClick = then { find = ""; findAt = null })
@@ -304,8 +304,8 @@ private fun Head(title: String, where: String, machine: String, others: Int, off
     Box {
         // 80 and 100 on the page, whose content begins 46 down. The titles stop before the seal.
         Lines(Modifier.press("About this session, and what it can be asked", onClick = more), foot = 13.dp) {
-            Line(Modifier.step(34.dp), sign = { GlyphSign("back", p.text) }) { Words(title, Modifier.padding(end = 28.dp), strong = true, lines = if (enlarged) 2 else 1) }
-            Line(Modifier.step(20.dp), sign = if (others > 0) ({ Waits(others) }) else null) { Words(where, Modifier.padding(end = 28.dp), color = p.textDim, lines = if (enlarged) 2 else 1) }
+            Line(Modifier.step(34.dp), sign = { GlyphSign("back", p.text) }) { Words(title, Modifier.padding(end = 33.dp), strong = true, lines = if (enlarged || LocalNarrow.current) 2 else 1) }
+            Line(Modifier.step(20.dp), sign = if (others > 0) ({ Waits(others) }) else null) { Words(where, Modifier.padding(end = 33.dp), color = p.textDim, lines = if (enlarged) 2 else 1) }
         }
         Seal(machine, 24.dp, Modifier.align(Alignment.TopEnd).padding(top = 39.dp * grown - 12.dp, end = Guide.Right), off = off)
         // The way back is the whole left end of the head.
@@ -342,11 +342,6 @@ private fun FindHead(words: String, onWords: (String) -> Unit, count: Int, at: I
     }
 }
 
-/** The session's context and what it has cost, in a few words, for the way to *About*. */
-private fun contextNote(model: AgentsModel, v: OpenSession, s: SessionInfo): String {
-    val cost = v.usage.sumOf { it.costUsd }
-    return listOfNotNull(
-        model.contextOf(s)?.takeIf { it.maxTokens > 0uL }?.let { "${(it.usedTokens.toDouble() * 100 / it.maxTokens.toDouble()).roundToInt()}% full" },
-        cost.takeIf { it > 0.0 }?.let(::dollars),
-    ).joinToString(", ")
-}
+/** How full the session's context is, for the way to *About*. */
+private fun contextNote(model: AgentsModel, s: SessionInfo): String =
+    model.contextOf(s)?.takeIf { it.maxTokens > 0uL }?.let { "${(it.usedTokens.toDouble() * 100 / it.maxTokens.toDouble()).roundToInt()}% full" }.orEmpty()

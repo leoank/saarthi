@@ -144,7 +144,7 @@ private fun Shown(model: AgentsModel, live: Int, machines: List<NodeInfo>, openS
     Box {
         Lines(Modifier.press("Choose what is shown") { if (down) openSettings() else open = true }, foot = 13.dp) {
             Line(Modifier.step(25.dp), sign = { GlyphSign("prompt", p.textDim) }, end = { Glyph(if (down) "next" else "down", p.textDim, Modifier.padding(end = Guide.Bearing).alpha(if (filtered) 0f else 1f).beside()) }) {
-                Words(text, color = if (down) p.bad else if (filtered) p.text else p.textSoft, lines = if (enlarged) 2 else 1)
+                Words(text, color = if (down) p.bad else if (filtered) p.text else p.textSoft, lines = 2)
             }
         }
         // While it chooses, the cross that shows everything again takes the arrow's place.
