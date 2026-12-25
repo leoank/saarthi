@@ -73,9 +73,10 @@ class Browser:
         self.call("Emulation.setEmulatedMedia", media="print" if print_ else "screen", features=[scheme])
 
     def open(self, url):
-        self.seen = []
-        self.call("Page.navigate", url=url)
-        self.wait("Page.loadEventFired")
+        for to in ("about:blank", url):  # from a page to a `#` of its own nothing is loaded
+            self.seen = []
+            self.call("Page.navigate", url=to)
+            self.wait("Page.loadEventFired")
         self.ask("await document.fonts.ready")
 
     def ask(self, script):

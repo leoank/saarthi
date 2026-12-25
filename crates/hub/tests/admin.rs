@@ -222,12 +222,26 @@ async fn setup(key: Option<&str>) -> Setup {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_passkey_enrolled_from_a_one_time_link_signs_the_owner_in_and_the_page_is_held_to_the_policies() {
-    let Setup { dir: _dir, hub: _, origin, mut c, mut page } = setup(None).await;
+    let Setup { dir: _dir, hub, origin, mut c, mut page } = setup(None).await;
 
     // The page itself, with a policy that runs only its own script.
     let html = page.http.get(format!("{origin}/")).send().await.unwrap();
     assert!(html.headers()["content-security-policy"].to_str().unwrap().contains("script-src 'self'"));
-    assert!(html.text().await.unwrap().contains("/app.js"));
+    let html = html.text().await.unwrap();
+    assert!(html.contains("/app.js"));
+    // Nothing inline, which that policy would refuse without a word, and every file it asks for is served.
+    assert!(!html.contains("<style") && !html.contains(" style=") && !html.contains("<script>"));
+    let css = page.http.get(format!("{origin}/app.css")).send().await.unwrap().text().await.unwrap();
+    let asked = |text: &str, mark: &str| -> Vec<String> {
+        text.split(mark).skip(1).map(|t| t.split(['\'', '"']).next().unwrap().to_string()).collect()
+    };
+    let files = [asked(&html, "src=\""), asked(&html, "<link rel=\"icon\" href=\""), asked(&css, "url('")].concat();
+    assert!(files.len() > 10, "{files:?}");
+    for file in files {
+        let r = page.http.get(format!("{origin}{file}")).send().await.unwrap();
+        assert_eq!(r.status(), StatusCode::OK, "{file}");
+        assert_ne!(r.headers()["content-type"], "application/octet-stream", "{file}");
+    }
     // A HEAD, such as `curl -I`, carries no Origin and changes nothing, as a GET.
     assert_eq!(page.http.head(format!("{origin}/")).send().await.unwrap().status(), StatusCode::OK);
     assert_eq!(page.get("/api/me").await.0, StatusCode::UNAUTHORIZED);
@@ -331,6 +345,25 @@ async fn a_passkey_enrolled_from_a_one_time_link_signs_the_owner_in_and_the_page
         .map(|n| (n["name"].as_str().unwrap(), n["last_ms"].as_i64().unwrap(), n["connected"].as_bool().unwrap()))
         .collect();
     assert_eq!(nodes, [("app-node", 0, false), ("other-node", 0, false), ("test-node", 0, false)]);
+    // A machine the hub knows comes with its last hour's load in per cent, for one who may read its health.
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64;
+    let (id, _) = hub.db.register_node("test-node", "0.0.0", now).await.unwrap();
+    let metric = |name: &str, value: f64| saarthi_proto::event::v1::Metric { name: name.into(), value };
+    let samples = [
+        (now - 2 * 3_600_000, vec![metric("cpu.util_pct", 99.0)]),
+        (
+            now - 60_000,
+            vec![metric("cpu.util_pct", 41.26), metric("mem.used_bytes", 1.0), metric("mem.total_bytes", 4.0)],
+        ),
+        (now - 1_000, vec![metric("node.keep_awake", 1.0)]),
+    ];
+    for (time_ms, metrics) in samples {
+        hub.db.store_health(&id, &saarthi_proto::event::v1::HealthSample { time_ms, metrics }).await.unwrap();
+    }
+    let (_, seen) = page.get("/api/activity").await;
+    assert_eq!(seen["nodes"][2]["load"], json!({"cpu": [41.3], "mem": [25.0], "disk": []}));
+    assert_eq!(seen["nodes"][0]["load"], json!({"cpu": [], "mem": [], "disk": []}));
+    assert_eq!(seen["known"], json!(["test-node"]));
     assert_eq!(
         (seen["people"][0]["person"].as_str(), seen["people"][0]["passkeys"].as_i64()),
         (Some("owner"), Some(1))

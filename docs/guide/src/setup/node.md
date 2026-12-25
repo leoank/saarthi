@@ -9,7 +9,7 @@ binaries: `saarthi-node`, the daemon, and `saarthi`, which you type (`saarthi ru
 ## 1. A token
 
 On the hub's [admin page](hub.md#people-and-tokens), add a node token for the machine
-(*Tokens*, kind `node`, a name such as `laptop`, and whose machine it is); the page shows
+(*machines*, *add a machine*: a name such as `laptop`, and whose machine it is); the page shows
 the token once. Or add a line for it to the hub's node-token file and restart the hub:
 
 ```text

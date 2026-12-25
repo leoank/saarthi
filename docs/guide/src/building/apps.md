@@ -15,7 +15,7 @@ defined in `crates/proto/proto/saarthi/control/v1/control.proto`.
 ## Adding an app
 
 1. **A token.** On the hub's [admin page](../setup/hub.md#people-and-tokens), under
-   *Tokens*, add a `client` token named for the app, such as `reports`, for the person
+   *clients*, add a client named for the app, such as `reports`, for the person
    whose app it is. The page shows the token once: put it where the app reads it, as a
    secret of its deployment. (Or add a line `reports 9c1e…` to the hub's client-token file
    and restart the hub; that one is the owner's.) The name is how the hub knows the app:
@@ -24,7 +24,7 @@ defined in `crates/proto/proto/saarthi/control/v1/control.proto`.
    node of the app's own, [embedded](embedded-node.md) in it, with a `node` token whose
    *in app* is `reports`.
 3. **What it may do.** Write the limits as stored policies on the admin page's
-   *Policies*, and try a request as `Client` `reports` before saving. For example, to let
+   *policies*, and try a request as `Client` `reports` before saving. For example, to let
    it spawn only on one node:
 
    ```cedar

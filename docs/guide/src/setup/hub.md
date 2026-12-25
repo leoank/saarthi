@@ -267,8 +267,8 @@ in your lists either way. Labels work the same way, with
 ## The admin page
 
 The hub can serve a web page for its admin on a listener of its own, signed in to with a
-passkey (ADR-0082). It lists your passkeys, who uses the hub and the calls the policies
-refused; adding and revoking tokens and editing policies come to it next.
+passkey (ADR-0082). It shows who uses the hub and the calls the policies refused, and manages people,
+tokens, Claude accounts and policies.
 
 ```console
 $ saarthi-hub ... \
@@ -328,26 +328,32 @@ link works once and for 24 hours; make another for each further device. Making o
 action `ManagePeople`, an admin's, and the page's own calls are checked against the
 policies as you (`Saarthi::Person::"owner"`), as any client's are.
 
-The page has a section for each part of the hub, chosen from the side (a strip along the
-top on a phone), and shows only those you may see. Each section has its own address
-(`#/nodes`, `#/people`, …), so a bookmark or the back button returns to it.
+The page has a part for each side of the hub, chosen from the list at the side (behind *pages* on
+a phone), and shows only those you may see. Each has its own address (`#/nodes`, `#/people`, …), so
+a bookmark or the back button returns to it.
 
-- **Overview**: nodes online, open streams, people and the day's refusals at a glance,
-  what needs attention (offline nodes, a missing secrets key), each node's state, the
-  busiest clients of the week and the latest refusals.
-- **People**: each person with their role, passkeys, last sign-in and how many clients and
-  nodes they hold.
-- **Clients** and **Nodes**: one row per name, with its token and what it has been doing:
-  the last call (its method, such as `Watch` or `Prompt`, and when), where it came from
-  (the machine and its tailnet when it came over one of the hub's tailnets, otherwise the
-  IP address), the calls open now (mostly streams: a phone watching, a node's link), the
-  sessions it launched, and its calls per hour over the last week as bars, each with its
-  count on hover. A node also shows whether it is connected, its version and the app it
-  is embedded in. Each list filters by name or person and can show the revoked tokens too.
-- **Claude accounts**, **Policies** and **Refusals**, below; and **Your passkeys**, the ones
-  that sign you in.
+- **overview**: machines up, open streams, people and the day's refusals at a glance, whether the
+  secrets key is missing, each machine's state, the busiest clients of the week and the latest
+  refusals.
+- **people**: each person with their role, passkeys, last sign-in and how many clients and
+  machines they hold.
+- **clients** and **machines** (the hub's nodes): one row per name. A client's says its last call (its
+  method, such as `Watch` or `Prompt`, and when), its calls per hour over the last week as a line, each
+  hour with its count on hover, and the calls open now (mostly streams: a phone watching). A machine's
+  has its seal, its version, and its processor, memory and disk over the last hour. Open a row for the
+  rest: whose it is, where the last call came from (the machine and its tailnet when it came over one of
+  the hub's tailnets, otherwise the IP address), the sessions it launched, and its token, to rotate or
+  revoke. Each list filters by name or person and can show the revoked tokens too.
+- **accounts** (Claude's), **policies** and **refusals**, below; and **passkeys**, the ones that sign
+  you in.
 
-The overview, the clients, nodes and people, and the refusals update every half minute.
+A machine's seal is made from its name and kept in the browser, so it can differ from the phone's when
+the two first saw your machines in another order.
+
+*theme* at the top has the four themes, *dusk*, *soot*, *lac* and *day*, or the system's choice between
+dusk and day, and a switch that leaves the Hindi words out. Both are kept in the browser.
+
+The overview, the clients, machines and people, and the refusals update every half minute.
 
 The hub writes the calls down every minute, so they outlast a restart, and keeps the hourly
 counts for 30 days. Seeing this is the action `ViewAudit`, as the refusals are.

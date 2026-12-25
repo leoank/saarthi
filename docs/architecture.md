@@ -431,7 +431,9 @@ plain on `localhost`. People sign in with passkeys, enrolled by a one-time link 
 hours; a sign-in lasts 12. A call that changes something must carry the page's own origin. It
 shows people, clients, nodes, accounts, policies (with a trial of any request), refusals, and
 who calls the hub: an activity layer around both services notes each caller's last call,
-address, open streams and calls per hour ([[EXP-20261127-1gz93p]]).
+address, open streams and calls per hour ([[EXP-20261127-1gz93p]]). Its look is `design/web`'s, shapes
+and fonts built into the hub: the page's content policy takes only files of the hub's own, nothing
+inline.
 
 **Who launched what.** `Session.launched_by` is the hub's: `client:<name>` or `node:<name>`,
 kept through a resume. Labels are anyone's who may operate the session, at most 16, set on a

@@ -24,6 +24,7 @@ use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use saarthi_proto::event::v1::HealthSample;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use sqlx::Row;
@@ -460,7 +461,7 @@ async fn same_origin(State(a): S, request: Request, next: Next) -> Response {
     let h = response.headers_mut();
     h.insert(
         header::CONTENT_SECURITY_POLICY,
-        HeaderValue::from_static("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"),
+        HeaderValue::from_static("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"),
     );
     h.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
     h.insert(header::REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
@@ -468,9 +469,33 @@ async fn same_origin(State(a): S, request: Request, next: Next) -> Response {
     response
 }
 
-fn asset(kind: &'static str, body: &'static str) -> Response {
+fn asset(kind: &'static str, body: impl IntoResponse) -> Response {
     ([(header::CONTENT_TYPE, kind)], body).into_response()
 }
+
+/// The shapes and fonts of the design, as `nix run .#design -- web --write` drew them
+/// (docs/design/README.md). They are files of their own: the page's policy takes nothing inline.
+macro_rules! drawn {
+    ($($name:literal),* $(,)?) => {
+        [$(($name, include_bytes!(concat!("../../../../design/web/", $name)).as_slice())),*]
+    };
+}
+const DRAWN: [(&str, &[u8]); 14] = drawn![
+    "icon.svg",
+    "leaves.svg",
+    "leaves-down.svg",
+    "turn.svg",
+    "wheel.svg",
+    "saarthi.svg",
+    "sign-note.svg",
+    "sign-needs.svg",
+    "sign-fail.svg",
+    "SaarthiMono-400.woff2",
+    "SaarthiMono-600.woff2",
+    "AnekDevanagari-600.woff2",
+    "OFL-Plex.txt",
+    "OFL-Anek.txt",
+];
 
 /// How the page names the person acting, in the record of what they changed.
 fn by(person: &str) -> String {
@@ -736,9 +761,26 @@ async fn delete_policy(State(a): S, headers: HeaderMap, UrlPath(id): UrlPath<Str
 /// Hours of calls the monitoring shows, ending with the current one.
 const CALL_HOURS: i64 = 7 * 24;
 
+/// The last hour of a machine's load, each part in per cent, oldest first. A sample that lacks one
+/// (keep-awake's come alone) is left out of it.
+fn load(samples: &[HealthSample]) -> Value {
+    let of = |s: &HealthSample, name: &str| s.metrics.iter().find(|m| m.name == name).map(|m| m.value);
+    let tenth = |v: f64| (v * 10.0).round() / 10.0;
+    let share = |part: &str, whole: &str| -> Vec<f64> {
+        samples.iter().filter_map(|s| Some(tenth(100.0 * of(s, part)? / of(s, whole).filter(|t| *t > 0.0)?))).collect()
+    };
+    json!({
+        "cpu": samples.iter().filter_map(|s| of(s, "cpu.util_pct").map(tenth)).collect::<Vec<_>>(),
+        "mem": share("mem.used_bytes", "mem.total_bytes"),
+        "disk": share("disk.used_bytes", "disk.total_bytes"),
+    })
+}
+
 /// Who uses the hub (phase PHS-20261126-f3e51h item 19): each person with their passkeys and
 /// last sign-in (registering a passkey signs in too); each client and node with its last call, where it came from, the calls it
-/// has open (its streams), the sessions it launched and its calls per hour over a week.
+/// has open (its streams), the sessions it launched and its calls per hour over a week; and of a
+/// node its last hour's load, where the person may read its health. `known` are the machines in the
+/// order `ListNodes` has them, which their seals go by.
 /// Reading it is `ViewAudit`, as the refusals are.
 async fn activity(State(a): S, headers: HeaderMap) -> Answer {
     let person = a.person(&headers).await?;
@@ -791,9 +833,15 @@ async fn activity(State(a): S, headers: HeaderMap) -> Answer {
         .map(|n| row(format!("client:{n}"), n, a.hub.client_tokens.person_of(n)))
         .collect();
     let mut known = HashMap::new();
+    let mut order = Vec::new();
     for r in a.hub.db.nodes().await.map_err(ApiError::internal)? {
         let node = a.hub.node_view(r).await;
-        known.insert(node.name.clone(), node);
+        let samples = match a.hub.authz.allows_person(&person, "GetHealth", Res::Node(&node.id), json!({})) {
+            true => a.hub.db.health_since(&node.id, now - 3_600_000).await.map_err(ApiError::internal)?,
+            false => Vec::new(),
+        };
+        order.push(node.name.clone());
+        known.insert(node.name.clone(), (node, load(&samples)));
     }
     let nodes: Vec<Value> = a
         .hub
@@ -803,9 +851,10 @@ async fn activity(State(a): S, headers: HeaderMap) -> Answer {
         .map(|n| {
             let mut v = row(format!("node:{n}"), n, a.hub.node_tokens.person_of(n));
             let node = known.get(n);
-            v["connected"] = json!(node.is_some_and(|x| x.connected));
-            v["version"] = json!(node.map(|x| x.version.clone()).unwrap_or_default());
-            v["app"] = json!(node.map(|x| x.app.clone()).unwrap_or_default());
+            v["connected"] = json!(node.is_some_and(|(x, _)| x.connected));
+            v["version"] = json!(node.map(|(x, _)| x.version.clone()).unwrap_or_default());
+            v["app"] = json!(node.map(|(x, _)| x.app.clone()).unwrap_or_default());
+            v["load"] = node.map_or_else(|| load(&[]), |(_, load)| load.clone());
             v
         })
         .collect();
@@ -825,21 +874,43 @@ async fn activity(State(a): S, headers: HeaderMap) -> Answer {
         json!({"person": p, "passkeys": keys, "last_signin_ms": signed_in.unwrap_or(0), "clients": held(&clients), "nodes": held(&nodes)})
     })
     .collect();
-    ok(json!({"now_ms": now, "first_hour_ms": first, "people": people, "clients": clients, "nodes": nodes}))
+    ok(
+        json!({"now_ms": now, "first_hour_ms": first, "people": people, "clients": clients, "nodes": nodes, "known": order}),
+    )
 }
 
 pub fn router(admin: Arc<Admin>) -> Router {
-    let page = || async { asset("text/html; charset=utf-8", include_str!("page.html")) };
-    Router::new()
+    let page = || async {
+        asset(
+            "text/html; charset=utf-8",
+            concat!(include_str!("page.html"), include_str!("../../../../design/web/sprite.svg")),
+        )
+    };
+    let mut router = Router::new();
+    for (name, body) in DRAWN {
+        let kind = match name.rsplit_once('.') {
+            Some((_, "svg")) => "image/svg+xml",
+            Some((_, "woff2")) => "font/woff2",
+            _ => "text/plain; charset=utf-8",
+        };
+        router = router.route(&format!("/{name}"), get(move || async move { asset(kind, body) }));
+    }
+    router
         .route("/", get(page))
         .route("/enrol", get(page))
         .route("/app.js", get(|| async { asset("text/javascript; charset=utf-8", include_str!("app.js")) }))
+        .route("/look.js", get(|| async { asset("text/javascript; charset=utf-8", include_str!("look.js")) }))
         .route(
             "/app.css",
             get(|| async {
                 asset(
                     "text/css; charset=utf-8",
-                    concat!(include_str!("../../../../design/tokens.css"), include_str!("app.css")),
+                    concat!(
+                        include_str!("../../../../design/tokens.css"),
+                        include_str!("../../../../design/web/drawn.css"),
+                        include_str!("../../../../design/web/page.css"),
+                        include_str!("app.css")
+                    ),
                 )
             }),
         )

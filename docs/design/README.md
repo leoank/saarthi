@@ -8,8 +8,8 @@ screen. A change to the design changes this page in the same commit
 [history.md](history.md) tells how it came to be, what was turned down and why. Read its two lists,
 *Rejected* and *Lessons*, before you propose something new.
 
-**Only [the guide](#the-guide) has this design yet.** The pictures here are drawings, made by
-`design/tools` from `design/tokens.json`. Nobody has seen them on a phone, in Compose, in a kitty window or under tmux.
+**[The guide](#the-guide) and [the hub's page](#the-hub) have this design.** The pictures here are
+drawings, made by `design/tools` from `design/tokens.json`. Nobody has seen them on a phone, in Compose, in a kitty window or under tmux.
 *What is not settled*, near the end, says what that leaves open.
 
 ![Agents, a session that asks, and Machines, in dusk](img/phone.webp)
@@ -446,8 +446,24 @@ The page is wide, so the width is used for air and not for more panes. Drawn at 
 
 ![The hub's machines by day](img/hub-day.webp)
 
-The other pages have not been drawn. They follow these two: one headline, one table or one row of
-figures, no box.
+That is as it was drawn. The page is in `crates/hub/src/admin`, with `design/web`; `nix run .#design --
+admin` puts it into one file with invented answers, to look at without a hub. What was decided there,
+since no round drew it and the owner has not judged it:
+
+- **The other pages** follow these two: one headline, one table, no box. What one can do stands at the
+  headline's right end (`+ add a client`) or at a row's.
+- **A row of clients or machines opens.** The row has what is compared; under it is the rest, and the
+  token with *rotate* and *revoke*. So nothing that cannot be undone stands in a list.
+- **Two signs answer**: a cross in `bad` for refused or failed, an open leaf in `run-bright` for allowed
+  or right. What needs you has the full leaf.
+- **A field** has an edge in `rule-strong` and the crimson block; a button the same edge, the one that
+  does it on `surface`. Where one begins, *sign in*, it is the phone's new-session line.
+- **A dialog** is a pane with a headline and one hairline round it, over the page dimmed to 28%.
+- **Narrower**: under 1160 px the list loses its Hindi and the charts of a row their lines, the numbers
+  stay; under 760 px the frame is the phone's, the list opens over the page from *pages*, and a
+  machine's load is in its opened row.
+- **Seals** are kept in the browser, by the rule and in the hub's order at the first look, as the phone
+  keeps its own. So the two can differ: see *What is not settled*, 5.
 
 ## The guide
 
@@ -586,11 +602,12 @@ Left open, and the builder must ask or decide, and write down which:
 4. **What scrolls.** The tall pages here are drawn at full length with the border at the end. The
    intent: both borders stay at the screen's ends and the page moves between them.
 5. **Who keeps a machine's seal.** The rule needs an order. Either the hub gives a seal when a
-   machine enrols and keeps it, or it is worked out from the order of enrolment.
+   machine enrols and keeps it, or it is worked out from the order of enrolment. Today each phone and
+   each browser keeps its own, so a machine may have two.
 6. **Motion** when a page or a sheet opens, when a row changes its section, when an answer is sent.
 7. **Screens nobody drew**: history, a failed turn, a wide diff (on a phone, code wraps at 38
-   letters), the notebook, a shell, statistics, settings and its choice of theme, the hub's six
-   other pages, sign-in.
+   letters), the notebook, a shell, statistics, settings and its choice of theme. (The hub's other
+   pages and sign-in are built, not drawn: see [The hub](#the-hub).)
 8. **The launcher icon.** Only round 2 drew one, in colours that were rejected. The wheel is the
    mark; it has a drawing for each size.
 9. How the TUI finds out that a terminal has OSC 66, and what 16 colours look like.
@@ -614,6 +631,7 @@ changed. `check` takes about 35 seconds.
 | `align` | Anything off its guide, baseline or scale by half a pixel; a border with a cut leaf; text that touches text; a rule that does not go on from its word. It asks Chrome where each thing was drawn, on 40 screens and parts. | Whether the guides are well chosen. A thing drawn without a `data-k`. A diff's coloured lines. The terminal's cells |
 | `contrast` | A word or icon under 4.5 against the pixels that are really under it. It draws the screen without its words to find them. The terminal is counted from its cells | Whether a word is understood; what a phone's panel makes of a dark colour; small Hindi strokes that are thinner than a letter's |
 | `web` | `design/web`, the shapes and fonts that the hub is built with, not being what is drawn. `--write` puts the drawn ones there | `page.css` there is written by hand |
+| `admin` | Nothing: puts the hub's page, as it is, into `design/out/admin.html` with invented answers, for `page` and for you | What the hub's content policy refuses; passkeys |
 | `calm` | A ground or a page with too much colour. Give it any picture, a screenshot from the phone too: `nix run .#design -- calm shot.png` | Whether the page is pleasant. It tells why one is not |
 | `page` | On real web pages, files or URLs: a word under 4.5, a loud ground or page, a page that scrolls sideways; in the four themes, at 1440, 1024 and 412. Between the hub's width and the phone's the limits of *calm* lie between theirs, and tint is counted under the words: ink itself is just over that chroma. `nix run .#design -- page result/index.html` | A Hindi word or a sign that CSS puts there. What is closed when the page opens. Whether anything is on a guide |
 | `views` | Nothing by itself: it draws the four states in grey, without green and without red, for you to look at | A real person's eyes |

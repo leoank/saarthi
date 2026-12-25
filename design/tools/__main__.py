@@ -10,6 +10,7 @@ STEPS = {
     "align": "every screen against its guides, by where Chrome put things",
     "contrast": "every word and icon against the pixels under it",
     "calm": "the chroma of the ground and of the page, on the three nights, or of the pictures named",
+    "admin": "the hub's admin page as it is, with invented answers, in design/out/admin.html",
     "page": "contrast, calm and width of the web pages named, files or URLs, in each theme at 1440, 1024 and 412",
     "web": "the shapes and fonts in design/web, for the hub's page, against what is drawn (--write to change them)",
     "views": "the four states in grey and as two kinds of colour-blind eyes see them",

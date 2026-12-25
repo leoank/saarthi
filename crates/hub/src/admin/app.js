@@ -47,14 +47,14 @@ function el(tag, attrs = {}, ...children) {
   return e;
 }
 const td = (attrs, ...children) => el("td", attrs, ...children);
-const pill = (text, kind = "", title) => el("span", { class: `pill ${kind}`, title }, text);
+const said = (text, kind = "", title) => el("span", { class: kind, title }, text);
 function nameCell(name, sub, title) {
   return td({}, el("span", { class: "name", title }, name), sub ? el("span", { class: "sub" }, sub) : null);
 }
 function timeCell(ms, now, extra = {}) {
   return td({ title: ms ? when(ms) : undefined, ...extra }, ago(ms, now));
 }
-function button(text, f, cls = "ghost small") {
+function button(text, f, cls = "act") {
   return el("button", { type: "button", class: cls, onclick: () => act(f) }, text);
 }
 function fill(tbody, rows, empty, emptyText) {
@@ -78,15 +78,15 @@ function toast(text, bad = false) {
   if (d && bad) {
     let p = d.querySelector(".dialog-error");
     if (!p) {
-      p = el("p", { class: "dialog-error", role: "alert" });
+      p = el("p", { class: "dialog-error wrong", role: "alert" });
       d.querySelector(".actions-row").before(p);
     }
     p.textContent = text;
     return;
   }
-  const t = el("div", { class: `toast${bad ? " bad" : ""}`, role: bad ? "alert" : "status" }, el("span", {}, text));
+  const t = el("div", { class: "toast", role: bad ? "alert" : "status" }, el("span", { class: bad ? "wrong" : "" }, text));
   const close = () => t.remove();
-  t.append(el("button", { type: "button", "aria-label": "Dismiss", onclick: close }, "✕"));
+  t.append(el("button", { type: "button", class: "act", onclick: close }, "dismiss"));
   $("toasts").append(t);
   setTimeout(close, bad ? 9000 : 4000);
 }
@@ -236,9 +236,15 @@ const VIEWS = {
 };
 const allowed = (v) => me && VIEWS[v] && VIEWS[v](me.may);
 
+// What stands in the head only for somebody signed in.
+function signedIn(is) {
+  $("app").hidden = !is;
+  $("gate").hidden = is;
+  for (const id of ["who", "pages", "signout"]) $(id).hidden = !is;
+}
+
 function gate(section) {
-  $("app").hidden = true;
-  $("gate").hidden = false;
+  signedIn(false);
   for (const s of ["enrol", "signin"]) $(s).hidden = s !== section;
 }
 
@@ -258,8 +264,8 @@ async function load() {
     may.audit ? call("GET", "/api/refusals").then((r) => r.refusals) : [],
     may.audit || may.policies ? call("GET", "/api/policies") : null,
   ]);
-  $("gate").hidden = true;
-  $("app").hidden = false;
+  signedIn(true);
+  await giveSeals(seen ? seen.known : []);
   render();
 }
 
@@ -267,6 +273,7 @@ async function load() {
 async function refresh() {
   if (!me || !me.may.audit) return;
   [seen, refusals] = await Promise.all([call("GET", "/api/activity"), call("GET", "/api/refusals").then((r) => r.refusals)]);
+  await giveSeals(seen.known);
   render();
 }
 
@@ -274,8 +281,7 @@ function render() {
   const may = me.may;
   const mine = all.people.find((p) => p.name === me.person);
   $("who-name").textContent = me.person;
-  $("who-initial").textContent = me.person.slice(0, 1);
-  $("who-role").textContent = mine ? (mine.owner ? "admin, the hub's owner" : mine.role) : "";
+  $("who-role").textContent = mine ? (mine.owner ? "admin" : mine.role) : "";
   for (const a of document.querySelectorAll("#nav a")) a.hidden = !allowed(a.dataset.view);
   const can = {
     people: may.people,
@@ -305,16 +311,14 @@ function route() {
   if (!allowed(v)) v = ["overview", "clients", "account"].find(allowed);
   for (const s of document.querySelectorAll("main.view > section")) s.hidden = s.dataset.view !== v;
   if (v !== shown) {
-    // a new view starts at its top, its tab in sight in the strip on a phone
-    if (shown !== null) window.scrollTo(0, 0);
-    document.querySelector(`#nav a[data-view="${v}"]`).scrollIntoView({ block: "nearest", inline: "nearest" });
+    if (shown !== null) window.scrollTo(0, 0); // a new view starts at its top
     shown = v;
   }
   for (const a of document.querySelectorAll("#nav a")) {
     if (a.dataset.view === v) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
   }
-  document.title = `${document.querySelector(`#nav a[data-view="${v}"] span`).textContent} · saarthi hub`;
+  document.title = `${document.querySelector(`#nav a[data-view="${v}"] span`).textContent}, saarthi hub`;
 }
 
 function counts() {
@@ -334,78 +338,133 @@ function overview() {
   const now = seen.now_ms;
   const nodes = seen.nodes, clients = seen.clients;
   const up = nodes.filter((n) => n.connected);
-  $("t-nodes").textContent = `${up.length} / ${nodes.length}`;
-  $("t-nodes-sub").textContent = nodes.length === up.length ? (nodes.length ? "all connected" : "none yet") : `${plural(nodes.length - up.length, "node")} offline`;
+  const down = nodes.filter((n) => !n.connected).map((n) => n.name);
+  $("t-nodes").textContent = `${up.length}/${nodes.length}`;
+  $("t-nodes-sub").textContent = !nodes.length ? "none yet" : !down.length ? "all of them" : down.length > 2 ? `${down.length} are off` : `${down.join(" and ")} ${down.length > 1 ? "are" : "is"} off`;
   const openC = clients.reduce((a, c) => a + c.open, 0), openN = nodes.reduce((a, n) => a + n.open, 0);
   $("t-open").textContent = openC + openN;
-  $("t-open-sub").textContent = `${openC} from clients, ${openN} from nodes`;
+  $("t-open-sub").textContent = `${plural(openC, "client")}, ${plural(openN, "machine")}`;
   $("t-people").textContent = seen.people.length;
   const today = seen.people.filter((p) => p.last_signin_ms && p.last_signin_ms > now - DAY).length;
-  $("t-people-sub").textContent = `${today} signed in today`;
+  $("t-people-sub").textContent = `${today} in today`;
   const recent = refusals.filter((r) => r.time_ms > now - DAY);
   $("t-refusals").textContent = recent.length;
   $("t-refusals-sub").textContent = refusals.length ? `latest ${ago(refusals[0].time_ms, now)}` : "none recorded";
 
-  const notes = [];
-  const down = nodes.filter((n) => !n.connected);
-  if (down.length) notes.push(el("div", { class: "note warn" }, `Offline: ${down.map((n) => n.name).join(", ")}. `, el("a", { href: "#/nodes" }, "Nodes")));
-  if (me.may.tokens && !all.secrets_key) notes.push(el("div", { class: "note warn" }, "The hub has no secrets key, so Claude accounts can be added only to its token file."));
-  $("attention").replaceChildren(...notes);
+  const keyless = me.may.tokens && !all.secrets_key;
+  $("attention").replaceChildren(...(keyless ? [el("p", { class: "needs" }, "The hub has no secrets key, so Claude accounts can be added only to its token file.")] : []));
 
   const byState = [...nodes].sort((a, b) => b.connected - a.connected || a.name.localeCompare(b.name));
   $("o-nodes").replaceChildren(
     ...byState.map((n) =>
-      el("li", {},
-        el("span", { class: `dot${n.connected ? " ok" : ""}`, title: n.connected ? "connected" : "offline" }),
-        el("span", { class: "grow" }, el("span", { class: "name" }, n.name), " ", el("span", { class: "muted small" }, n.app ? `in ${n.app}` : n.version || "")),
-        el("span", { class: "muted small", title: when(n.last_ms) }, ago(n.last_ms, now))),
-    ),
-    ...(nodes.length ? [] : [el("li", { class: "none" }, "No nodes yet.")]),
+      el("li", { class: n.connected ? "" : "off" },
+        seal(n.name, !n.connected),
+        el("strong", {}, n.name),
+        el("span", { class: "dim" }, n.app ? `in ${n.app}` : n.version || ""),
+        el("span", { class: "dim end", title: when(n.last_ms) }, n.connected ? "now" : `off, ${ago(n.last_ms, now)}`))),
+    ...(nodes.length ? [] : [el("li", { class: "empty" }, "No machines yet.")]),
   );
   const total = (c) => c.calls.reduce((a, b) => a + b, 0);
   const busy = [...clients].sort((a, b) => total(b) - total(a)).slice(0, 5);
+  const top = Math.max(1, ...busy.flatMap((c) => c.calls)); // one scale, so that the lines can be compared
   $("o-clients").replaceChildren(
     ...busy.map((c) =>
-      el("li", {},
-        el("span", { class: "grow" }, el("span", { class: "name" }, c.name), " ", el("span", { class: "muted small" }, c.person)),
-        sparkline(c.calls, seen.first_hour_ms),
-        el("span", { class: "muted small num" }, String(total(c))))),
-    ...(clients.length ? [] : [el("li", { class: "none" }, "No clients yet.")]),
+      el("li", { title: `${c.name} is ${c.person}'s` },
+        el("strong", {}, c.name),
+        week(c.calls, seen.first_hour_ms, top),
+        el("span", { class: "end" }, String(total(c))))),
+    ...(clients.length ? [] : [el("li", { class: "empty" }, "No clients yet.")]),
   );
   $("o-refusals").replaceChildren(
     ...refusals.slice(0, 5).map((r) =>
       el("li", { title: r.reason },
-        el("span", { class: "grow" }, el("span", { class: "name" }, r.action), " ", el("span", { class: "muted" }, `by ${short(r.principal)} on ${short(r.resource)}`)),
-        el("span", { class: "muted small", title: when(r.time_ms) }, ago(r.time_ms, now)))),
-    ...(refusals.length ? [] : [el("li", { class: "none" }, "The policies have refused nothing.")]),
+        el("strong", {}, r.action),
+        el("span", {}, `${short(r.principal)}, on ${short(r.resource)}`),
+        el("span", { class: "dim end", title: when(r.time_ms) }, ago(r.time_ms, now)))),
+    ...(refusals.length ? [] : [el("li", { class: "empty" }, "The policies have refused nothing.")]),
   );
 }
 
 // `Saarthi::Client::"pixel"` as `Client pixel`.
 const short = (uid) => (uid || "").replace(/^Saarthi::/, "").replace(/::"(.*)"$/, " $1");
 
-// Calls per hour as bars, oldest first; a bar's height is its share of the busiest hour.
-function sparkline(counts, firstHourMs) {
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  const w = 2, h = 22, max = Math.max(1, ...counts);
-  svg.setAttribute("viewBox", `0 0 ${counts.length * w} ${h}`);
-  svg.setAttribute("preserveAspectRatio", "none");
-  svg.setAttribute("class", "spark");
+// ---- Drawings ----
+
+function draw(tag, attrs, ...children) {
+  const e = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  e.append(...children);
+  return e;
+}
+
+// A line over its axis with dots under it, as every chart of the design; `top` is the value at its upper edge.
+function chart(values, w, h, top, kind = "") {
+  const x = (i) => (i * w) / Math.max(1, values.length - 1);
+  const y = (v) => h - 1 - (Math.min(v, top) / top) * (h - 3);
+  let dots = "";
+  const columns = Math.floor(w / 8.4);
+  for (let i = 0; i < columns && values.length; i++) {
+    const at = ((i + 0.5) * w) / columns;
+    const v = values[Math.min(values.length - 1, Math.round((at / w) * (values.length - 1)))];
+    for (let dy = h - 4; dy > y(v) + 3; dy -= 5) dots += `M${at.toFixed(1)} ${dy}h0`;
+  }
+  return draw("svg", { class: `chart ${kind}`, width: w, height: h, viewBox: `0 0 ${w} ${h}`, "aria-hidden": "true" },
+    draw("path", { class: "dots", d: dots }),
+    draw("polyline", { class: "values", points: values.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ") }),
+    draw("path", { class: "axis", d: `M0 ${h - 0.5}H${w}` }));
+}
+
+// Calls per hour over a week; each hour says its count when pointed at.
+function week(counts, firstHourMs, top = Math.max(1, ...counts)) {
+  const w = 240, h = 32, step = w / counts.length;
+  const svg = chart(counts, w, h, top);
   counts.forEach((n, i) => {
-    if (!n) return;
-    const bar = document.createElementNS("http://www.w3.org/2000/svg", "rect");
-    const bh = Math.max(1, (n / max) * h);
-    bar.setAttribute("x", i * w);
-    bar.setAttribute("y", h - bh);
-    bar.setAttribute("width", w - 0.5);
-    bar.setAttribute("height", bh);
-    const t = document.createElementNS("http://www.w3.org/2000/svg", "title");
-    t.textContent = `${n} call${n === 1 ? "" : "s"}, hour from ${new Date(firstHourMs + i * 3600000).toLocaleString()}`;
-    bar.append(t);
-    svg.append(bar);
+    if (n) svg.append(draw("rect", { class: "hour", x: i * step, y: 0, width: step, height: h }, draw("title", {}, document.createTextNode(`${plural(n, "call")}, hour from ${new Date(firstHourMs + i * 3600000).toLocaleString()}`))));
   });
-  const total = counts.reduce((a, b) => a + b, 0);
-  return el("div", { class: "spark-box", title: `${total} calls in 7 days, busiest hour ${Math.max(...counts)}` }, svg);
+  return svg;
+}
+
+// ---- Seals ----
+
+// A machine's seal comes from its name (design/tools/seals.py, `from_name`): the name's SHA-256 picks figure, stone and
+// strokes, and what a machine before it has goes to the next free one. The order is the hub's; a seal once given is kept in
+// this browser, so that a new machine never changes another's.
+const FIGURES = ["bull", "elephant", "antelope", "fish", "crane", "gharial", "boat", "jar"];
+const STONES = ["ash", "clay", "lilac", "moss", "plum", "sand", "sea", "slate"];
+const STROKES = 7;
+let seals = {};
+try {
+  seals = JSON.parse(localStorage.getItem("saarthi-seals")) || {};
+} catch {}
+
+async function sealFrom(name, taken) {
+  const d = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(name)));
+  const free = (all, at, used) => {
+    const turn = all.map((_, i) => all[(at + i) % all.length]);
+    return turn.find((x) => !used.includes(x)) || turn[0];
+  };
+  return {
+    figure: free(FIGURES, d[0], taken.map((t) => t.figure)),
+    stone: free(STONES, d[1], taken.map((t) => t.stone)),
+    strokes: [...new Set([...d.slice(2)].map((b) => b % STROKES))].slice(0, 3),
+  };
+}
+
+async function giveSeals(names) {
+  const fresh = names.filter((n) => !Object.hasOwn(seals, n));
+  for (const n of fresh) seals[n] = await sealFrom(n, Object.values(seals));
+  if (!fresh.length) return;
+  try {
+    localStorage.setItem("saarthi-seals", JSON.stringify(seals));
+  } catch {}
+}
+
+// A machine that was never connected has no seal yet: an empty tile.
+function seal(name, off, size = 40) {
+  const s = Object.hasOwn(seals, name) ? seals[name] : null;
+  return draw("svg", { class: `seal${s ? " stone-" + s.stone : ""}${off || !s ? " off" : ""}`, width: size, height: size, viewBox: "0 0 64 64", "aria-hidden": "true" },
+    draw("rect", { class: "tile", x: 1, y: 1, width: 62, height: 62, rx: 2.5 }),
+    ...(s ? [draw("use", { href: `#seal-${s.figure}` }), ...s.strokes.map((k, i) => draw("use", { href: `#stroke-${k}`, x: 9 + i * 9.5, y: 7, width: 6, height: 8 }))] : []));
 }
 
 // ---- People ----
@@ -430,38 +489,38 @@ function people() {
     if (!matches(q, p.name)) continue;
     const c = counts.get(p.name);
     const tr = el("tr", { class: p.offboarded_ms ? "gone" : "" });
-    const name = el("td", {}, el("span", { class: "name" }, p.name), p.name === me.person ? el("span", { class: "sub" }, "you") : null);
-    const role = td({}, p.owner ? pill("owner", "accent", "the hub's owner, an admin") : p.role ? pill(p.role, p.role === "admin" ? "accent" : "") : "");
+    const name = nameCell(p.name, p.name === me.person ? "you" : "");
+    const role = td({}, p.owner ? said("owner", "", "the hub's owner, an admin") : p.role || "");
     const actions = td({ class: "actions" });
     if (p.offboarded_ms) {
-      actions.append(el("span", { class: "muted small", title: p.offboarded_by || "" }, `offboarded ${ago(p.offboarded_ms, now)} `));
+      actions.append(el("span", { class: "dim", title: p.offboarded_by || "" }, `offboarded ${ago(p.offboarded_ms, now)} `));
       if (all.may.people) {
-        actions.append(button("Onboard again", async () => {
+        actions.append(button("onboard again", async () => {
           const r = await call("POST", "/api/people", { name: p.name, role: p.role });
           await load();
           showOnce(`${p.name} is back`, "Send them this one-time link to register a passkey:", r.link, `It works once, until ${when(r.expires_ms)}.`);
         }));
       }
     } else if (all.may.people) {
-      actions.append(button("New link", async () => {
+      actions.append(button("new link", async () => {
         const r = await call("POST", `/api/people/${encodeURIComponent(p.name)}/link`, {});
         showOnce("A one-time link", `It registers a passkey for ${p.name} on the device they open it on:`, r.link, `It works once, until ${when(r.expires_ms)}.`);
       }));
       if (!p.owner && p.name !== me.person) {
-        actions.append(button("Offboard", async () => {
+        actions.append(button("offboard", async () => {
           const held = c ? ` They hold ${plural(c.clients, "client")} and ${plural(c.nodes, "node")}.` : "";
-          if (!(await ask(`Offboard ${p.name}?`, `Every token they hold is revoked and what it has open closes, and their passkeys, sign-ins and Claude accounts go.${held} Their sessions stay in history.`, "Offboard"))) return;
+          if (!(await ask(`Offboard ${p.name}?`, `Every token they hold is revoked and what it has open closes, and their passkeys, sign-ins and Claude accounts go.${held} Their sessions stay in history.`, "offboard"))) return;
           await call("POST", `/api/people/${encodeURIComponent(p.name)}/offboard`, {});
           await load();
           toast(`${p.name} is offboarded.`);
-        }, "danger ghost small"));
+        }, "act danger"));
       }
     }
     tr.append(
       name,
       role,
-      td({ class: "num" }, c ? String(c.passkeys) : "–"),
       c ? timeCell(c.last_signin_ms, now) : td({}, "–"),
+      td({ class: "num opt" }, c ? String(c.passkeys) : "–"),
       td({ class: "num" }, c ? String(c.clients) : "–"),
       td({ class: "num" }, c ? String(c.nodes) : "–"),
       td({ class: "opt", title: p.created_by || "" }, p.owner ? "the start" : p.created_ms ? new Date(p.created_ms).toLocaleDateString() : "–"),
@@ -492,74 +551,107 @@ function mayChange(t) {
   return t.kind === "node" ? all.may.tokens : all.may.tokens || (all.may.own_clients && t.person === me.person);
 }
 
-function tokenCell(t, now) {
-  if (!t) return td({ class: "muted" }, "–");
-  if (t.revoked_ms) return td({ title: t.revoked_by || "" }, pill(`revoked ${ago(t.revoked_ms, now)}`, "bad"));
-  if (t.bootstrap) return td({}, pill("file", "", "a line of the token file"));
-  return td({ title: `added ${when(t.created_ms)}${t.created_by ? " by " + short(t.created_by) : ""}` }, el("span", { class: "muted small nowrap" }, `added ${ago(t.created_ms, now)}`));
+function tokenSaid(t, now) {
+  if (!t) return "–";
+  if (t.revoked_ms) return said(`revoked ${ago(t.revoked_ms, now)}`, "", t.revoked_by || "");
+  if (t.bootstrap) return said("from the file", "", "a line of the token file");
+  return said(`added ${ago(t.created_ms, now)}`, "", `${when(t.created_ms)}${t.created_by ? " by " + short(t.created_by) : ""}`);
 }
 
 function tokenActions(t) {
-  const cell = td({ class: "actions" });
+  const cell = el("div", { class: "actions" });
   if (!t || t.revoked_ms || !mayChange(t)) return cell;
   const what = `${t.kind} ${t.name}`;
   if (!t.bootstrap) {
-    cell.append(button("Rotate", async () => {
-      if (!(await ask(`Rotate the token of ${what}?`, "It gets a new token under the same name. The one it holds stops working now.", "Rotate"))) return;
+    cell.append(button("rotate the token", async () => {
+      if (!(await ask(`Rotate the token of ${what}?`, "It gets a new token under the same name. The one it holds stops working now.", "rotate"))) return;
       const r = await call("POST", `/api/tokens/${encodeURIComponent(t.id)}/rotate`, {});
       await load();
       showOnce(`The new token for ${what}`, "Copy it now: the hub keeps only its hash. The old one no longer works.", r.token, t.kind === "node" ? "Give it to saarthi-node serve --token-file." : "Give it to ctl (token_file in ctl.toml) or the app.");
     }));
   }
-  cell.append(button("Revoke", async () => {
+  cell.append(button("revoke it", async () => {
     const file = t.bootstrap ? " It stays revoked while its line is in the token file; only editing the file replaces it." : "";
-    if (!(await ask(`Revoke the token of ${what}?`, `It stops working now, and what it has open closes.${file}`, "Revoke"))) return;
+    if (!(await ask(`Revoke the token of ${what}?`, `It stops working now, and what it has open closes.${file}`, "revoke"))) return;
     await call("POST", `/api/tokens/${encodeURIComponent(t.id)}/revoke`, {});
     await load();
     toast(`${what} is revoked.`);
-  }, "danger ghost small"));
+  }, "act danger"));
   return cell;
 }
+
+const opened = new Set(); // the rows that are open, by kind and name, over the half minute's drawing
 
 function callers(kind) {
   const plural_ = kind + "s";
   const now = seen ? seen.now_ms : Date.now();
   const q = $(`${plural_}-filter`).value.trim().toLowerCase();
+  const node = kind === "node";
+  const columns = document.querySelectorAll(`[data-view="${plural_}"] th:not([hidden])`).length;
+  const list = rowsOf(kind);
+  const top = Math.max(1, ...list.flatMap((r) => (r.act ? r.act.calls : [])));
   const rows = [];
-  const audit = (...cells) => (seen ? cells : []);
-  for (const r of rowsOf(kind)) {
+  for (const r of list) {
     if (!matches(q, r.name, r.person, r.token && r.token.app, r.act && r.act.app)) continue;
-    const a = r.act;
+    const a = r.act, id = `${kind} ${r.name}`;
     const app = (a && a.app) || (r.token && r.token.app);
-    const sub = kind === "node" ? [app && `in ${app}`, a && a.version].filter(Boolean).join(" · ") : "";
-    const tr = el("tr", {}, nameCell(r.name, sub));
-    tr.append(td({}, r.person));
-    if (kind === "node") tr.append(...audit(td({}, a && a.connected ? pill("connected", "ok") : pill("offline"))));
-    tr.append(
-      ...audit(
-        a && a.last_ms ? td({ title: when(a.last_ms) }, el("span", {}, a.last_call), el("span", { class: "sub" }, ago(a.last_ms, now))) : td({ class: "muted" }, "never"),
-        td({ class: "opt" }, (a && a.address) || ""),
-        td({ class: a && a.open ? "num live" : "num" }, a ? String(a.open) : "–"),
-        td({ class: "num opt" }, a ? String(a.launched) : "–"),
-        td({ class: "opt" }, a ? sparkline(a.calls, seen.first_hour_ms) : ""),
-      ),
-      tokenCell(r.token, now),
-      tokenActions(r.token),
-    );
-    rows.push(tr);
+    const off = node && a && !a.connected;
+    const calls = a ? a.calls.reduce((x, y) => x + y, 0) : 0;
+    const more = el("button", { type: "button", class: "more", "aria-expanded": String(opened.has(id)), "aria-label": `more about ${r.name}` });
+    const tr = el("tr", { class: off ? "off" : "" });
+    if (node) tr.append(td({ class: "of-seal" }, seal(r.name, off, 56)));
+    tr.append(nameCell(r.name, [app && `in ${app}`, off && "off"].filter(Boolean).join(", ") || r.person));
+    if (seen && node) {
+      tr.append(td({ class: "opt dim" }, (a && a.version) || ""), ...["cpu", "mem", "disk"].map((k) => td({ class: "load" }, ...loadOf(a && !off ? a.load[k] : [], k))));
+      tr.append(td({ class: "num", title: a && a.last_ms ? when(a.last_ms) : undefined }, a && a.connected ? "now" : ago(a && a.last_ms, now)));
+    } else if (seen) {
+      tr.append(
+        a && a.last_ms ? td({ title: when(a.last_ms) }, a.last_call, el("span", { class: "sub" }, ago(a.last_ms, now))) : td({ class: "dim" }, "never"),
+        td({ class: "opt" }, a ? week(a.calls, seen.first_hour_ms, top) : ""),
+        td({ class: "num opt" }, String(calls)),
+        td({ class: "num" }, a ? String(a.open) : "–"),
+      );
+    }
+    tr.append(td({ class: "num" }, more));
+    const fact = (label, ...value) => el("div", {}, el("dt", {}, label), el("dd", {}, ...value));
+    const narrowFact = (label, value) => el("div", { class: "narrow" }, el("dt", {}, label), el("dd", { class: "load" }, ...value));
+    const rest = el("tr", { class: "rest", hidden: !opened.has(id) },
+      td({ colspan: columns },
+        el("dl", {},
+          fact("person", r.person),
+          ...(a && node && !off ? [["cpu", "cpu"], ["memory", "mem"], ["disk", "disk"]].map(([label, k]) => narrowFact(label, loadOf(a.load[k], k))) : []),
+          a && node ? fact("last call", a.last_ms ? `${a.last_call}, ${ago(a.last_ms, now)}` : "never") : null,
+          a ? fact("from", a.address || "–") : null,
+          a && node ? fact("open calls", String(a.open)) : null,
+          a ? fact("sessions started", String(a.launched)) : null,
+          a && node ? fact("calls, 7 days", week(a.calls, seen.first_hour_ms, top), ` ${calls}`) : null,
+          fact("token", tokenSaid(r.token, now))),
+        tokenActions(r.token)));
+    tr.onclick = () => {
+      if (!opened.delete(id)) opened.add(id);
+      rest.hidden = !opened.has(id);
+      more.setAttribute("aria-expanded", String(!rest.hidden));
+    };
+    rows.push(tr, rest);
   }
   if ($(`${plural_}-revoked`).checked) {
     for (const t of all.tokens.filter((t) => t.kind === kind && t.revoked_ms)) {
       if (!matches(q, t.name, t.person, t.app)) continue;
-      const tr = el("tr", { class: "gone" }, nameCell(t.name, t.app ? `in ${t.app}` : ""), td({}, t.person));
-      // empty under the activity's columns, hidden on a phone where those are
-      const blanks = !seen ? [] : kind === "node" ? ["", "", "opt", "", "opt", "opt"] : ["", "opt", "", "opt", "opt"];
-      for (const cls of blanks) tr.append(td({ class: cls }));
-      tr.append(tokenCell(t, now), td({}));
+      const tr = el("tr", { class: "gone" });
+      if (node) tr.append(td({}));
+      tr.append(nameCell(t.name, t.app ? `in ${t.app}` : t.person), td({ class: "num", colspan: columns - (node ? 2 : 1) }, tokenSaid(t, now)));
       rows.push(tr);
     }
   }
-  fill(`${plural_}-rows`, rows, `${plural_}-empty`, q ? "Nothing matches." : `No ${plural_} yet.`);
+  fill(`${plural_}-rows`, rows, `${plural_}-empty`, q ? "Nothing matches." : node ? "No machines yet." : "No clients yet.");
+}
+
+// The last hour of one part of a machine's load, and what it is now. A disk nearly full is a failure on its way.
+function loadOf(values, kind) {
+  if (!values.length) return [];
+  const last = Math.round(values[values.length - 1]);
+  const bad = kind === "disk" && last >= 90 ? "bad" : "";
+  return [chart(values, 84, 32, 100, bad), said(`${last}%`, bad)];
 }
 
 function openToken(kind) {
@@ -567,7 +659,7 @@ function openToken(kind) {
   const f = d.querySelector("form").elements;
   f.kind.value = kind;
   forWhom(f.person);
-  $("token-title").textContent = kind === "node" ? "Add a node" : "Add a client";
+  $("token-title").textContent = kind === "node" ? "add a machine" : "add a client";
   $("token-app").hidden = kind !== "node";
   $("token-hint").textContent =
     kind === "node"
@@ -584,20 +676,20 @@ function claude() {
   $("claude-open").title = all.secrets_key ? "" : "The hub has no secrets key";
   const rows = all.claude.map((c) => {
     const tr = el("tr", { class: c.revoked_ms ? "gone" : "" }, nameCell(c.name), td({}, c.person));
-    tr.append(c.bootstrap ? td({}, pill("file", "", "from the Claude-token file")) : timeCell(c.created_ms, now));
+    tr.append(c.bootstrap ? td({}, said("from the file", "", "from the Claude-token file")) : timeCell(c.created_ms, now));
     if (c.revoked_ms) {
-      tr.append(td({ title: c.revoked_by || "" }, pill(`revoked ${ago(c.revoked_ms, now)}`, "bad")), td({}));
+      tr.append(td({ title: c.revoked_by || "" }, `revoked ${ago(c.revoked_ms, now)}`), td({}));
       return tr;
     }
     tr.append(
-      td({}, pill("active", "ok")),
-      td({ class: "actions" }, button("Revoke", async () => {
+      td({}, "active"),
+      td({ class: "actions" }, button("revoke", async () => {
         const file = c.bootstrap ? " It stays revoked until the token file has another token under this name." : "";
-        if (!(await ask(`Revoke ${c.name}?`, `The hub stops relaying under this Claude account now.${file}`, "Revoke"))) return;
+        if (!(await ask(`Revoke ${c.name}?`, `The hub stops relaying under this Claude account now.${file}`, "revoke"))) return;
         await call("POST", `/api/claude/${encodeURIComponent(c.name)}/revoke`, {});
         await load();
         toast(`${c.name} is revoked.`);
-      }, "danger ghost small")),
+      }, "act danger")),
     );
     return tr;
   });
@@ -608,15 +700,14 @@ function claude() {
 
 function policies() {
   const p = pol;
-  $("bootstrap-what").textContent = ` ${p.bootstrap_source}`;
+  $("bootstrap-what").textContent = p.bootstrap_source;
   $("bootstrap-source").textContent = `Read from ${p.bootstrap_source}.`;
   $("bootstrap-text").textContent = p.bootstrap;
   $("stored-list").replaceChildren(
     ...p.stored.map((s) =>
       el("li", {},
         el("button", { type: "button", "aria-current": s.id === editing ? "true" : undefined, onclick: () => editPolicy(s) },
-          el("span", {}, el("strong", {}, s.id), el("span", { class: "muted small" }, `${ago(s.updated_ms)}, ${short(s.updated_by)}`)),
-          el("span", { class: "muted" }, p.may_edit ? "Edit" : "View")))),
+          el("strong", {}, s.id), el("span", {}, `${ago(s.updated_ms)}, ${short(s.updated_by)}`)))),
   );
   $("no-stored").hidden = p.stored.length > 0;
   // Nothing open yet: a new one for an editor, else the editor stays shut.
@@ -641,7 +732,7 @@ function editPolicy(s, focus = true) {
   f.elements.id.readOnly = !!s || !edit;
   f.elements.text.value = s ? s.text : "";
   f.elements.text.readOnly = !edit;
-  $("policy-edit-what").textContent = s ? s.id : "A new stored policy";
+  $("policy-edit-what").textContent = s ? s.id : "a new stored policy";
   $("policy-meta").textContent = s ? `set ${ago(s.updated_ms)} by ${short(s.updated_by)}` : "";
   $("policy-status").hidden = true;
   $("policy-delete").hidden = !(s && edit);
@@ -657,7 +748,7 @@ function editPolicy(s, focus = true) {
 
 function policyStatus(ok, text) {
   const s = $("policy-status");
-  s.className = `status ${ok ? "ok" : "bad"}`;
+  s.className = `status ${ok ? "passed" : "wrong"}`;
   s.textContent = text;
   s.hidden = false;
 }
@@ -676,11 +767,9 @@ function suggest(list, kind) {
 function verdict(label, r) {
   const by = r.reasons.map((x) => (x.part === "bootstrap" ? `bootstrap ${x.policy}` : `stored ${x.part} (${x.policy})`));
   const why = r.reasons.length ? `by ${by.join(", ")}` : r.allowed ? "" : "no policy permits it";
-  return el("div", { class: "verdict" },
-    pill(r.allowed ? "allowed" : "refused", r.allowed ? "ok" : "bad"),
-    el("div", { class: "what" },
-      el("strong", {}, label), why ? el("span", { class: "muted" }, ` ${why}`) : null,
-      ...r.errors.map((e) => el("div", { class: "errors" }, e))));
+  return el("div", { class: `status ${r.allowed ? "passed" : "wrong"}` },
+    el("strong", {}, r.allowed ? "allowed" : "refused"), ` ${label}${why ? ", " + why : ""}`,
+    ...r.errors.map((e) => el("div", {}, e)));
 }
 
 function wirePolicies() {
@@ -714,8 +803,8 @@ function wirePolicies() {
       }
       const r = await call("POST", "/api/policies/try", body);
       const out = $("try-result");
-      out.replaceChildren(verdict("In force now", r.now));
-      if (r.draft) out.append(verdict("With the policy being edited", r.draft));
+      out.replaceChildren(verdict("as it is now", r.now));
+      if (r.draft) out.append(verdict("with the policy being edited", r.draft));
       out.hidden = false;
       out.scrollIntoView({ block: "nearest", behavior: "smooth" });
     });
@@ -729,7 +818,7 @@ function wirePolicies() {
   $("policy-new").onclick = () => editPolicy(null);
   $("policy-delete").onclick = () => act(async () => {
     const id = editing;
-    if (!(await ask(`Delete ${id}?`, "The stored policy stops applying now, for every client and this page.", "Delete"))) return;
+    if (!(await ask(`Delete ${id}?`, "The stored policy stops applying now, for every client and this page.", "delete"))) return;
     await call("DELETE", `/api/policies/${encodeURIComponent(id)}`);
     editing = null;
     pol = await call("GET", "/api/policies");
@@ -762,7 +851,7 @@ function refusalList() {
   const q = $("refusals-filter").value.trim().toLowerCase();
   const rows = refusals
     .filter((r) => matches(q, r.principal, r.action, r.resource))
-    .map((r) => el("tr", {}, timeCell(r.time_ms, now), td({}, short(r.principal)), td({}, el("span", { class: "name" }, r.action)), td({ title: r.reason }, short(r.resource))));
+    .map((r) => el("tr", {}, timeCell(r.time_ms, now), td({}, short(r.principal)), td({}, el("strong", {}, r.action)), nameCell(short(r.resource), r.reason)));
   fill("refusals-rows", rows, "refusals-empty", q ? "Nothing matches." : "The policies have refused nothing.");
 }
 
@@ -776,12 +865,12 @@ function passkeys() {
       el("tr", {},
         timeCell(k.created_ms, now),
         timeCell(k.last_used_ms, now),
-        td({ class: "actions" }, last ? el("span", { class: "muted small" }, "your only passkey") : button("Remove", async () => {
-          if (!(await ask("Remove this passkey?", "It will no longer sign in to this hub.", "Remove"))) return;
+        td({ class: "actions" }, last ? el("span", { class: "dim" }, "your only passkey") : button("remove", async () => {
+          if (!(await ask("Remove this passkey?", "It will no longer sign in to this hub.", "remove"))) return;
           await call("DELETE", "/api/passkeys/" + encodeURIComponent(k.id));
           await load();
           toast("The passkey is removed.");
-        }, "danger ghost small")))),
+        }, "act danger")))),
   );
 }
 
@@ -831,8 +920,8 @@ function wire() {
   $("secret-copy").onclick = () =>
     navigator.clipboard.writeText($("secret-value").textContent).then(
       () => {
-        $("secret-copy").textContent = "Copied";
-        setTimeout(() => ($("secret-copy").textContent = "Copy"), 2000);
+        $("secret-copy").textContent = "copied";
+        setTimeout(() => ($("secret-copy").textContent = "copy"), 2000);
       },
       () => toast("Select the text and copy it.", true),
     );
