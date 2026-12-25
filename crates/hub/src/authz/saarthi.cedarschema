@@ -32,6 +32,7 @@ namespace Saarthi {
   // Groups.
   action "read";
   action "operate";
+  action "beside";
   action "shell";
   action "manage";
   action "admin";
@@ -59,8 +60,9 @@ namespace Saarthi {
     appliesTo { principal: [Person, Client, App], resource: [Node] };
   // What a start there is given beside its person's settings (ADR-0103): a prompt after the harness's own, tools that
   // run without asking and tools that never do, variables and MCP servers. Asked beside Spawn, and for a session
-  // that is gone on with or forked when it is given others than it had.
-  action AddSystemPrompt, AllowTools, ForbidTools, LendVariables, LendServers in ["operate"]
+  // that is gone on with or forked when it is given others than it had. A group of their own: what was permitted to
+  // `operate` before there were these is no more than it was.
+  action AddSystemPrompt, AllowTools, ForbidTools, LendVariables, LendServers in ["beside"]
     appliesTo { principal: [Person, Client, App], resource: [Node] };
   action Terminal, ListShells, Exec in ["shell"]
     appliesTo { principal: [Person, Client, App], resource: [Node] };

@@ -796,6 +796,25 @@ mod tests {
         assert!(a.allows("phone", "Kill", res, json!({})));
     }
 
+    /// A policy written before there was such a right gives none of them.
+    #[test]
+    fn a_permit_on_operating_gives_nothing_beside_a_persons_settings() {
+        let shared = r#"
+            permit (principal == Saarthi::Client::"guest", action in Saarthi::Action::"operate", resource);
+        "#;
+        let a = Authz::new(&format!("{DEFAULT_POLICIES}\n{shared}"), ["phone"], []).unwrap();
+        a.set_node("n1", &[]).unwrap();
+        a.upsert(vec![ent("Client", "guest", json!({"kind": "device"}), &[])]).unwrap();
+        assert!(a.allows("guest", "Spawn", Res::Node("n1"), spawn_context("n1", "", "", "")));
+        for right in ["AddSystemPrompt", "AllowTools", "ForbidTools", "LendVariables", "LendServers"] {
+            assert!(!a.allows("guest", right, Res::Node("n1"), json!({})), "{right}");
+            assert!(a.allows("phone", right, Res::Node("n1"), json!({})), "{right}");
+        }
+        let all = r#"permit (principal, action in Saarthi::Action::"beside", resource);"#;
+        a.set_stored(vec![("all".into(), all.into())]).unwrap();
+        assert!(a.allows("guest", "AllowTools", Res::Node("n1"), json!({})));
+    }
+
     #[test]
     fn a_member_is_held_to_their_own_and_a_monitor_only_reads() {
         // Until ADR-0082's principals land the hub makes neither; built here by hand.

@@ -77,7 +77,8 @@ may be called so.
   first added prompt and ignores another, so a fork given one of its own has the recorded prompt left out.
 
 - **As built**: the five rights are `AddSystemPrompt`, `AllowTools`, `ForbidTools`, `LendVariables` and `LendServers`, on the
-  node where the session starts; the default policies give them to whoever may start one there, and an app none of them. A
+  node where the session starts, in a group `beside` and not in `operate`, so that no policy written before gives them; the
+  default policies give them to whoever may start one there, and an app none of them. A
   fork or a resume asks for one only where it is given another than the session has. Of `Extras` the names are kept. A mode of
   `Harness.modes` that is none of `Caps.modes`, as `dontAsk`, is one to start in and not to switch to, and is kept over a
   resume. To take a session out of it, or to fork it in another, asks for `AllowTools`: its bounds hold little
