@@ -1,0 +1,17 @@
+test p1_the_example ... P1 the example: 21 lines, blank ones left out
+ok
+test p2_yajnas_driver ... P2 silent with the hub away: the hub is away, and a filter by label, launcher or words needs it
+P2 yajna's driver: 162 lines, blank ones left out
+ok
+test p3_a_node_by_itself ... P3 answered by the node, 22: Hub.Hello, Sessions.Start, Sessions.Wait, Sessions.Send, Sessions.Unqueue, Sessions.Interrupt, Sessions.SetModel, Sessions.SetMode, Sessions.SetAccount to local, Sessions.TaskOutput, Sessions.StopTask, Sessions.Get, Sessions.List, Sessions.Events, Requests.List, Requests.Resolve, Watch.Watch, Sessions.Kill, Sessions.Resume, Nodes.List, Nodes.Health, Nodes.Set keep_awake
+P3 refused for want of the hub, 10: Sessions.SetAccount to the hub's, Sessions.List by words, Sessions.List of mine, Sessions.SetLabels, Sessions.Delete, Sessions.GetDraft, Sessions.SetDraft, Sessions.Ask, Sessions.Start under the hub's account, Nodes.Shells
+ok
+test p4_a_refusal_says_which ... P4 a detail came whole from a call and at a stream's end, in 82 bytes
+ok
+test p4_a_start_is_made_once ... P4 a start asked for four times, behind a lost answer, is one session
+ok
+test p5_from_one_side_to_the_other_and_back ... P5 begun at the hub: 201 items and 4 ends, 306 facts heard over 9 changes of side, 0 times all dropped, none missing
+P5 begun at the node: 201 items and 4 ends, 284 facts heard over 9 changes of side, 0 times all dropped, none missing
+ok
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.39s
+P2 the same as yajna's rustfmt writes it (its defaults): 239 lines
