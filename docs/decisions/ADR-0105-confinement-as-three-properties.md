@@ -63,7 +63,8 @@ stay in it, and one that made a link of the directory itself, or of the three in
 the wrappers, the API proxies and the shell holder listen, every profile's state directory, and the files that hold a token. It holds whatever a profile grants, the home itself too.
 A test starts a node, asks the system which sockets it has bound, and tries each from inside, so one that is added elsewhere fails it.
 Neither a denied socket nor a denied directory holds by itself: a directory above it is moved, when the profile may write there, and what was denied lies in the open, for the next session at the latest. So the directories above what
-a rule names cannot be renamed: on macOS by a rule for each, on Linux as each is mounted on itself. This takes the place of ADR-0109's refusal of a profile that may write above the
+a rule names cannot be renamed: on macOS by a rule for each, on Linux as each is mounted on itself. Nor can a directory be cloned there on macOS, as one call (`clonefile`) copies all that is in it past
+every rule; this was found after the experiment, by a probe of its rules. This takes the place of ADR-0109's refusal of a profile that may write above the
 state directory.
 
 **5. Egress is decided by rules.** A profile gains

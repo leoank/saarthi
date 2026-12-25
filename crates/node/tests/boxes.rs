@@ -96,6 +96,15 @@ fn a_session_in_a_sandbox_reaches_nothing_of_saarthis_whatever_it_is_granted() {
             assert!(socket.exists(), "{way}: it is gone");
         }
     }
+    if cfg!(target_os = "macos") {
+        // A clone of a directory above them, which is one call and copies what is deeper (clonefileat, 462).
+        let clone = "/usr/bin/perl -e 'exit(syscall(462, -2, $ARGV[0], -2, $ARGV[1], 0) != 0)'";
+        for above in [home.join(".local"), state.parent().unwrap().into(), home.join(".config")] {
+            let (code, _) = session.run(&format!("{clone} '{}' \"$PWD/clone\"", above.display()));
+            assert!(code != 0 && !session.work.join("clone").exists(), "{} is cloned", above.display());
+        }
+        assert_eq!(session.run(&format!("{clone} '{}/plain' \"$PWD/clone\"", home.display())).0, 0, "a file is");
+    }
     for (file, holds) in [
         (home.join(".ssh/key"), "a key"),
         (home.join(".config/saarthi/ctl.toml"), "a token"),

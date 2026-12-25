@@ -40,3 +40,5 @@
     (require-all (regex #"^/dev/ttys[0-9]+$") (extension "com.apple.sandbox.pty")))
 (allow file-read* (subpath "/dev/fd"))
 (allow pseudo-tty)
+; A clone of a directory brings all that is in it, asking no rule about what lies deeper. File by file it works.
+(deny file-clone (vnode-type DIRECTORY))
