@@ -175,6 +175,9 @@ plan's.
 - [x] F6. ADR: confinement as three properties
   ADR-0105, proposed; Nix under an allowlist is the owner's to decide.
 - [ ] F7. `containment/`: the trait, `host`, `seatbelt`, `bubblewrap`, the socket registry (defects 3, 4)
+  The owner's answers, 2026-12-25: the Nix daemon stays under `open`; of a session that ended, `home/`
+  and `tmp/` go after 30 days and `claude/` stays; that secrets in the environment can be read on macOS
+  is accepted, and the guide says so; where the sockets cannot be guarded the session is refused.
 - [ ] F8. `egress/`: rules, the proxy, refusals as notices, `saarthi why`
 - [ ] F9. Modules, the threat model in the guide, profiles for the Linux nodes in neusis (edits only)
 
