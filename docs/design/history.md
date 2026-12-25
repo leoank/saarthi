@@ -342,16 +342,17 @@ Drawn for the hub by another agent, beside each other in all states.
 ## On the phone: a session's agents
 
 Drawn before the app had its steps in a sheet (`agents.html`, with three answers for where agents stand) and built after, so
-the drawings and the seventh build had to be brought together. The owner has not chosen yet; they see it as pictures
-of the app itself ([[ART-20261225-m2n113]]), as their phone cannot run it before its hub is of the same version. Ours stand until then: the talk in the order it happened, the
+the drawings and the seventh build had to be brought together. The owner saw it as pictures
+of the app itself ([[ART-20261225-m2n113]]), as their phone cannot run it before its hub is of the same version, and said: *"go with your picks on the
+agent screens."* So these are settled: the talk in the order it happened and each agent by itself in it, the
 pane the person's, the list saying how many work, the word दल.
 
 What is other than drawn, and why:
 
 - **An agent's start does not fold.** In the drawings the talk had few steps. Folded among twenty steps, one that hit its
   limit would be a number in a line.
-- **A finished agent has no first line of its report in the list**, only its state. The hub keeps an agent's state and not its
-  words, and thirty of them on two lines are shorter than on three.
+- **A finished agent has no first line of its report in the list**, only its state, as the hub keeps an agent's state and not its
+  words. It has them there as soon as the hub gives them.
 - **The way to the next agent** has its name and that of the one before has not: two names had ten letters
   each, and said nothing.
 - **"3 agents at work" goes while Claude asks something.** At 1.3 letters it left less than a line of the command to be allowed.
@@ -390,6 +391,22 @@ What is other than drawn, and why:
 - **Left out** because it answers nothing: a machine's calls to the hub and their wave, its tailnet beside
   its address, when an account was heard of first.
 
+## On the phone: the seventh build in the hand
+
+- **The owner:** *"For home action, the previous design was fine. I was talking about what happens when you expand the home
+  action. In the expanded state, at the bottom there is prompt style button that says start it. right now, that feels like a
+  text field and like a proper button."* (Meant: and **not** like a proper button.) And: *"go with your picks on the agent screens. The
+  hindi words are also fine for now. I might do another pass on the words later."*
+- **Our mistake:** "the main call to action on the homepage" was for us the line over the tabs, and for the owner the act of the
+  sheet it opens. We drew three answers to the wrong question and showed only those. When words can point at two things, both are to be shown, or it is to be asked.
+- **Back:** the area over the tabs as the sixth build had it. That had an arrow and never a cursor; the cursor was the button's.
+- **What a sheet ends in**, three answers in all states on the real sheets, dusk and day
+  ([ART-20261225-qm5nc9](../../notes/artifacts/ART-20261225-qm5nc9-what-a-sheet-ends-in-as-a-button-three-answers-on-the-real-s.md)): **A, the plate**, filled and from margin
+  to margin, as the hub's page has it in its tables; **B, the lit plate**, the text's colour as its ground; **C, the key**, no wider than its word, at the right, with an
+  edge that goes down when it is pressed. A is in the eighth build. B is the loudest thing on any screen, louder than what needs
+  the person; C is a small target and a new idea of depth in a flat design.
+- **Settled:** a session's agents as built, each by itself in the talk; दल; the Hindi words for now.
+
 ## Rejected, and why
 
 | Idea | Round | Why it went |
@@ -411,6 +428,8 @@ What is other than drawn, and why:
 | A frame round the phone's page | 6 | Its sides take the edge of a small screen |
 | The wheel as the new-session button | 6 | The wheel means *works*; beside the tabs a button is taken for a tab |
 | A floating or boxed new-session button | 1 to 5 | Lies over a row; belongs to nothing |
+| A tile in the middle of the border for the act over the tabs | the seventh build | An answer to words we had misread; the line was fine |
+| A sheet's act as a line with the prompt's chevron and a cursor | the seventh build | Reads as a field, beside a real one |
 | The prompt in a box with a row of tools | today, 1 to 5 | Looked laid over the design |
 | Hindi words from the chariot (reins, chariots, fruit) | 6 | The owner wrote plain working words instead |
 | शंख, conch, for *shells*; तप for *effort*; निषेध for *refusals* | 6 | A joke; a religious note; a word from a signboard |

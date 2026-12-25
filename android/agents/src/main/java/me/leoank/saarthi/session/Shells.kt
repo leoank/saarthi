@@ -110,7 +110,7 @@ internal fun ShellsSheet(model: AgentsModel, s: SessionInfo, dismiss: () -> Unit
                 else Lines { CodeBlock(out.output, Modifier.step(15.dp), color = p.textSoft) }
             }
         }
-        if (running) Acts(Modifier.padding(top = 8.dp, bottom = 8.dp)) { Ask("stop it", Weight.End) { stopping = task } }
+        if (running) Acts(Modifier.padding(top = 8.dp, bottom = 8.dp)) { Ask("stop it", bad = true) { stopping = task } }
     }
     stopping?.let { t ->
         AsksFirst("stop this shell?", "${t.description.ifEmpty { "It" }} ends where it is; the session goes on.", keep = "let it run", go = "stop it", dismiss = { stopping = null }) {

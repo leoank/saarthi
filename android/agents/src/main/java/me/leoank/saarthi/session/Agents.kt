@@ -194,9 +194,10 @@ private fun AgentRow(a: Agent, depth: Int, now: Long, open: () -> Unit) {
     }) {
         Lines(Modifier.padding(start = far), foot = 13.dp, hang = true) {
             Line(Modifier.step(25.dp), sign = { AgentSign(a) }, end = ran(a, now)?.let { { Words(it, color = p.textDim) } }) { Words(a.name, strong = true, color = if (atWork(a)) p.text else p.textSoft, lines = if (enlarged) 2 else 1) }
+            // The first words of its report stand here too, once the hub gives them.
             val said = a.error.trim().ifEmpty { if (atWork(a)) team.doing(a) else "" }
             if (said.isNotEmpty()) Line(Modifier.step(20.dp)) { Words(said, color = if (a.error.isEmpty()) p.textSoft else p.bad) }
-            Line(Modifier.step(20.dp)) { Words((if (said.isEmpty()) standing(a).first + ", " else "") + facts(a), color = p.textDim) }
+            Line(Modifier.step(20.dp)) { Words((if (atWork(a) || a.error.isNotEmpty()) "" else standing(a).first + ", ") + facts(a), color = p.textDim) }
         }
     }
 }

@@ -45,7 +45,7 @@ class NewProject(val model: YajnaModel, val spawned: (nodeId: String, sessionId:
         val lab = here?.let { (node, url) -> labs.firstOrNull { it.nodeId == node && it.url == url } } ?: labs.firstOrNull { it.key() == book } ?: labs.firstOrNull()
         return Deed(
             "project", Pane.NewProject, "Begin a project", deep = if (here != null) 1 else 0, enabled = lab != null,
-            why = "no lab yet",
+            note = { if (lab == null || !LocalNarrow.current) Words(lab?.namespace ?: "no lab", color = paint.textDim) },
         ) { r -> if (lab != null) Form(labs, lab, r) }
     }
 
@@ -72,7 +72,7 @@ class NewProject(val model: YajnaModel, val spawned: (nodeId: String, sessionId:
                 Line(Modifier.step(32.dp)) { Words("Claude reads the notebook, then asks you one thing at a time. Nothing is made until you agree.", color = p.textDim, lines = 4) }
             }
         }
-        Ask("start the interview", Weight.Main, if (LocalNarrow.current) "" else "on ${node?.name.orEmpty()}", works = starting, enabled = brief.text.isNotBlank()) {
+        Ends("start the interview", if (LocalNarrow.current) "" else "on ${node?.name.orEmpty()}", works = starting, enabled = brief.text.isNotBlank()) {
             // One line: the command takes the rest of the line as its brief.
             val text = brief.text.trim().replace(Regex("\\s+"), " ")
             val said = brief.text

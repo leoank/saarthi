@@ -25,7 +25,7 @@ class NewShell(val model: MachinesModel, val open: (Shell) -> Unit) {
         val node = nodes.firstOrNull { it.id == last } ?: nodes.firstOrNull()
         return Deed(
             "shell" + here.orEmpty(), Pane.NewShell, "Open a shell", deep = if (here != null) 1 else 0, enabled = node != null,
-            why = if (here != null) "it takes none" else "no machine",
+            note = { if (node != null) On(node.name) else Words(if (here != null) "it takes none" else "no machine", color = paint.textDim) },
         ) { r -> if (node != null) Form(nodes, node, here != null, r) }
     }
 
@@ -48,7 +48,7 @@ class NewShell(val model: MachinesModel, val open: (Shell) -> Unit) {
             }
             Lines(foot = 25.dp) { Line(Modifier.step(29.dp)) { Words("It goes on when you leave it, until you end it.", color = paint.textDim, lines = 2) } }
         }
-        Ask("open it", Weight.Main, "on ${node.name}") { go(model.newShell(node)) }
+        Ends("open it", "on ${node.name}") { go(model.newShell(node)) }
         if (choosing) ChoiceSheet(Pane.Machines, "on which machine", nodes.map { Triple(it.id, it.name, "") }, node.id, { choosing = false }) { last = it }
     }
 }

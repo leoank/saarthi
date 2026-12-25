@@ -328,7 +328,8 @@ initial.
 | in a table: in a row, or in the row that opened under it | **a ground of its own**, `rule`; where it cannot be undone, `bad-wash` |
 | the one act a page is for | **the prompt**: a line to write on, over the list it adds to, on `surface` under a cream hairline, with the cursor that waits |
 | in a dialog, and in the question asked before something is done, wherever it is asked | **the prompt's chevron** before the word; the act itself on `surface`, or on `bad-wash` when it cannot be undone |
-| in the app | the prompt's chevron |
+| in the app, what a sheet or a question ends in | **a ground of its own**, from margin to margin ([the app's](#buttons)) |
+| in the app, an act on a page | the prompt's chevron |
 
 - A page has at most one main act.
 - **An opened row begins on the edge of its name**: its facts, and under them on one line what can be done.
@@ -400,7 +401,7 @@ the distances to its own top and bottom, and the middle gives.
 | 28 | the system's clock | edge at 916 − 36 = 880 | lower border |
 | edge at 40 | upper border; it runs from x 16 to 396 | 852 | tabs, or the controls under the prompt |
 | 80 | wheel, सारथी, window; or back, title, seal | rule at 824 | over the tabs or the controls |
-| 100 | a session's second line | 764 to 824 | the area over the tabs, its border at 770 |
+| 100 | a session's second line | 768 to 824 | the area over the tabs |
 | 120 | what the list shows | 792 | the prompt's own line |
 | 144 | the first line of a conversation | 752 | the prompt's headline |
 
@@ -422,17 +423,16 @@ Five sessions that wait are five plain rows. They must look calm.
 **The area over the tabs** is on every tab and carries what the tab is for: a new session, a new project,
 a new shell, the search of the settings. In a place deeper in a tab it carries that place's: a shell on
 *this* machine, a project in *this* notebook, the search of every session in history. In a session and in a shell it is not
-there; they have a line of their own at the foot. It is 68 high across the whole width, under **a sheet's own
+there; they have a line of their own at the foot. It is 64 high across the whole width, under **a sheet's own
 border** and its strip of shade. Closed, that border has 40% of its strength, so that it and the page's
-own under the tabs do not weigh the same; it comes to full as the sheet opens. **In the middle of the border is a tile**,
-26 square with an edge in `text-soft`, and in it what the act is: a plus, or the glass of a search; under it, in the
-middle too, the word in both languages. An act must not look like a place to write: nothing here begins at the
-margin with a sign before it, and there is no cursor ([why](history.md#on-the-phone-the-sixth-build-in-the-hand)). It is the closed edge of a sheet: a tap
-or a drag upwards brings the rest up from it, the edge under the finger, the words going to the margin as its head and the
-tile to an arrow that closes it; a drag down, a tap beside it or back
-closes it and keeps what was written. Where the act cannot be done words and tile are dim and say why.
+own under the tabs do not weigh the same; it comes to full as the sheet opens. In it: an arrow that points up,
+the word in both languages, and at the right where it would be done. It has no cursor. It is the closed edge of a sheet: a tap
+or a drag upwards brings the rest up from it, the edge under the finger; a drag down, a tap beside it or back
+closes it and keeps what was written. It is a line and not a button because it begins something and does nothing yet; what
+does it is [the button](#buttons) at the open sheet's foot. Where the act cannot be done the words are dim and say why.
+(A tile in the middle of the border was there for one build: [we had misread the owner](history.md#on-the-phone-the-seventh-build-in-the-hand).)
 
-**From tab to tab one thing changes.** The area's border, ground and tile stay. The words in it go 24 the way
+**From tab to tab one thing changes.** The area's border, ground and arrow stay. The words in it go 24 the way
 of the tabs and are gone before the others come, so that two are never read over each other, and the
 garland's light passes along the border from leaf to leaf, which stay where they are. One clock drives
 both, 260 ms, and turns round from where it is when another tab is touched meanwhile. The page itself is
@@ -585,18 +585,25 @@ the turns on a time line, which are in the transcript only.
 **What can be changed has one form everywhere**: icon on the sign guide, name in `text-dim`, value
 in `text`, an arrow. The new-session sheet, *About* and the machine's page share it.
 
-**What does something** is a word behind the prompt's chevron, in one form for the whole app (`Ask`):
+#### Buttons
+
+**What a sheet or a question ends in is a button**, and nothing else is one (`Ends`): start it, fork it, open it, save it, answer,
+end it. It must not look like a place to write, which stands in the same sheet: no chevron, no cursor, no line over it, and its
+word in the middle, where nothing that one writes on begins. It is the filled form the hub's page has in its tables.
 
 | | |
 |---|---|
-| the main act of a page or a sheet | a line to write on, 56 high from edge to edge on `surface` under a `text-soft` line: the word in semibold, a block cursor in `text` that waits, and at the right in `text-dim` what it will do |
-| another act | chevron and word in `text`, 48 high; two stand beside each other or, where they do not fit, under each other |
-| one that cannot be undone | the same in `bad`; where it is asked for the second time, semibold on `bad-wash` |
-| pressed | a ground of `rule` under it; the pink one's own wash gets stronger |
-| while it works | the wheel in the chevron's place, the word in `text-soft`; it cannot be touched |
-| not possible | all in `text-dim`; the main one's line is dashed in `rule-strong` and it has no ground and no cursor |
+| at rest | a plate on `rule` from margin to margin, 52 high: the word in semibold and behind it in `text-soft` where or what for, *start it on heron*. For the thumb it is at the foot, 16 over the tabs or the keyboard, and the prompt never pushes it out |
+| pressed | `rule-strong` |
+| while it works | on `surface`, the wheel before the word, all in `text-soft`; it cannot be touched |
+| not possible | no ground, a dashed edge in `rule-strong`, all in `text-dim`, and why: *answer choose first* |
+| cannot be undone | `bad` on its wash with 14% of `bad` in it, 5.0 to 1 (4.7 by day) |
+| with a way out | two plates of the same width, the way out at the left, the act at the right. Where the words do not fit they stand under each other, the act over the way out |
 
-A question that asks first has the way out at the left and the act at the right. An act in the middle of a
+The answers to a question or a request are no buttons but its list, *1 allow*, *2 deny*, with their numbers in `attention`.
+
+**What does something on a page** is a word behind the prompt's chevron (`Ask`), 48 high, two beside each other or, where they do not
+fit, under each other: in `bad` where it cannot be undone, on a ground of `rule` while it is pressed, in `text-dim` where it is not possible. An act in the middle of a
 list of others keeps the form it had: icon, word, a quiet note.
 
 **A sheet** comes up from below with the same two borders and corners. The page behind it is dimmed
@@ -783,7 +790,7 @@ new session.
 | sessions | सत्र | satra | session, term | proposed; it follows from नव सत्र |
 | the five hours | अवधि | avadhi | a period | proposed |
 | shells | टर्मिनल | ṭarminal | terminal | proposed |
-| a session's agents | दल | dal | a team, a troop | proposed; our pick over सहायक, a helper |
+| a session's agents | दल | dal | a team, a troop | **the owner** agreed, for now; over सहायक, a helper |
 | effort | प्रयास | prayās | effort | proposed in place of तप, which sounded religious |
 | refusals | अस्वीकृत | asvīkṛt | refused | proposed in place of निषेध, a signboard's word |
 | runs with | विन्यास | vinyās | arrangement | proposed |
