@@ -9,7 +9,7 @@ mod common;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use common::apart::{Dice, hub, logs, node, run_node, stories};
 use common::{folder, free};
@@ -45,6 +45,8 @@ struct Call {
     ask: Ask,
     /// The session that each answer named, or why it was refused.
     told: Arc<Mutex<Vec<Result<String, Status>>>>,
+    /// When it was first told that it is done.
+    done: Arc<Mutex<Option<Instant>>>,
 }
 
 fn channel(addr: &str) -> Channel {
@@ -77,7 +79,10 @@ impl Call {
         };
         match tokio::time::timeout(within, made).await {
             Err(_) | Ok(Ok((true, _))) => {}
-            Ok(Ok((false, session))) => self.told.lock().unwrap().push(Ok(session)),
+            Ok(Ok((false, session))) => {
+                self.told.lock().unwrap().push(Ok(session));
+                self.done.lock().unwrap().get_or_insert_with(Instant::now);
+            }
             Ok(Err(e)) => self.told.lock().unwrap().push(Err(e)),
         }
     }
@@ -109,6 +114,8 @@ async fn story(seed: u64) {
     let mut calls: Vec<Call> = Vec::new();
     let mut made = tokio::task::JoinSet::new();
     let mut did = Vec::new();
+    // When a node or a session was last killed: what claude had not read by then it never did.
+    let killed = Arc::new(Mutex::new(Instant::now()));
     for step in 0..50 {
         // What was killed is not gone for long.
         if a_hub.is_none() && dice.roll(3) == 0 {
@@ -161,7 +168,7 @@ async fn story(seed: u64) {
                         ..start
                     })),
                 };
-                let call = Call { client, words, ask, told: Default::default() };
+                let call = Call { client, words, ask, told: Default::default(), done: Default::default() };
                 calls.push(call.clone());
                 made.spawn(call.made(addr.clone(), Duration::from_millis([20, 200, 2000][dice.roll(3)])));
                 format!("call {n} by {client}: {:?}", calls[n].ask)
@@ -184,14 +191,22 @@ async fn story(seed: u64) {
                 }
                 format!("the hub is killed{}", if forgets { ", and was never asked" } else { "" })
             }
-            10 if a_node.take().is_some() => "the node is killed".into(),
+            10 if a_node.take().is_some() => {
+                *killed.lock().unwrap() = Instant::now();
+                "the node is killed".into()
+            }
             _ if !calls.is_empty() => {
                 let n = dice.roll(calls.len());
                 let session = calls[n].told.lock().unwrap().iter().find_map(|t| t.as_ref().ok().cloned());
                 let Some(session) = session else { continue };
                 let mut c = SessionsClient::new(channel(&addr));
                 let killing = async move { c.kill(by(0, KillRequest { session })).await.is_ok() };
-                made.spawn(async move { drop(tokio::time::timeout(Duration::from_secs(2), killing).await) });
+                let killed = killed.clone();
+                made.spawn(async move {
+                    drop(tokio::time::timeout(Duration::from_secs(2), killing).await);
+                    // Its machine may still be at it.
+                    *killed.lock().unwrap() = Instant::now() + Duration::from_secs(2);
+                });
                 format!("the session of call {n} is killed")
             }
             _ => continue,
@@ -213,7 +228,7 @@ async fn story(seed: u64) {
     let read = || std::fs::read_to_string(dir.join("log")).unwrap_or_default();
     // One that was started last may take longer to read its prompt, on a machine that is busy.
     let queued = |c: &Call| matches!(&c.ask, Ask::Send(r) if r.when() == When::Queued);
-    let done = |c: &&Call| !queued(c) && c.told.lock().unwrap().iter().any(Result::is_ok);
+    let done = |c: &&Call| !queued(c) && c.done.lock().unwrap().is_some_and(|at| at > *killed.lock().unwrap());
     for _ in 0..400 {
         let log = read();
         if calls.iter().filter(done).all(|c| log.contains(&c.words)) {
@@ -226,12 +241,7 @@ async fn story(seed: u64) {
     for (n, call) in calls.iter().enumerate() {
         let (times, told) = (log.matches(&call.words).count(), call.told.lock().unwrap().clone());
         let named: std::collections::BTreeSet<&String> = told.iter().filter_map(|t| t.as_ref().ok()).collect();
-        let queued = queued(call);
-        if times > 1
-            || named.len() > 1
-            || (times == 0 && !named.is_empty() && !queued)
-            || (!call.settled() && !told.is_empty())
-        {
+        if times > 1 || named.len() > 1 || (times == 0 && done(&call)) || (!call.settled() && !told.is_empty()) {
             wrong.push(format!("call {n} reached claude {times} times, and was told {told:?}"));
         }
     }
@@ -262,7 +272,7 @@ async fn a_node_knows_what_it_made_over_a_restart_though_the_hub_does_not() {
         ..Default::default()
     };
     let ask = async |ask: Ask| {
-        let call = Call { client: 0, words: String::new(), ask, told: Default::default() };
+        let call = Call { client: 0, words: String::new(), ask, told: Default::default(), done: Default::default() };
         call.clone().made(addr.clone(), Duration::from_secs(25)).await;
         call.told.lock().unwrap().pop().expect("an answer").unwrap()
     };
