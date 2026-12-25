@@ -32,12 +32,12 @@ fn moves(from_cwd: &str, to_cwd: &str, from_home: &str, to_home: &str) -> Vec<(S
 
 /// Where the conversation's own directory `from` goes at `to`: there, or, when it was last in a
 /// directory `last` below its own and `to` is that same directory (which clients offer first) or its
-/// like in another checkout, to the one `to` is below.
-fn goes_to<'a>(from: &str, last: &str, to: &'a str) -> &'a str {
-    match Path::new(last).strip_prefix(from) {
-        Ok(below) if Path::new(to).ends_with(below) => {
-            Path::new(to).ancestors().nth(below.components().count()).and_then(Path::to_str).unwrap_or(to)
-        }
+/// like in another checkout, whose top is `checkout`, to the one `to` is below. A `to` that only ends in
+/// the same name is no such thing: `/w/pkg/pkg` forked into `~/pkg`.
+fn goes_to<'a>(from: &str, last: &str, to: &'a str, checkout: &str) -> &'a str {
+    let Ok(below) = Path::new(last).strip_prefix(from) else { return to };
+    match Path::new(to).ancestors().nth(below.components().count()).and_then(Path::to_str) {
+        Some(above) if to == last || (Path::new(to).ends_with(below) && above == checkout) => above,
         _ => to,
     }
 }
@@ -217,7 +217,7 @@ impl Restoring {
 
     fn moves(&self, project: &str) -> Vec<(String, String)> {
         let (from, to) = (&self.from, &self.to);
-        let mut all = moves(&from.cwd, goes_to(&from.cwd, &from.last, &to.cwd), &from.home, &to.home);
+        let mut all = moves(&from.cwd, goes_to(&from.cwd, &from.last, &to.cwd, &to.checkout), &from.home, &to.home);
         all.extend(name_moves(
             (!project.is_empty()).then_some(project),
             std::path::Path::new(if to.project.is_empty() { &to.cwd } else { &to.project }),
@@ -286,12 +286,16 @@ mod tests {
 
     #[test]
     fn a_fork_into_the_directory_a_session_had_gone_to_moves_what_is_above_it() {
-        assert_eq!(goes_to("/w/app", "/w/app", "/v/new"), "/v/new");
-        assert_eq!(goes_to("/w/app", "", "/v/new"), "/v/new");
-        assert_eq!(goes_to("/w/app", "/w/app/crates/node", "/v/new"), "/v/new");
-        assert_eq!(goes_to("/w/app", "/w/app/crates/node", "/w/app/crates/node"), "/w/app");
-        assert_eq!(goes_to("/w/app", "/w/app/crates/node", "/v/new/crates/node"), "/v/new");
-        assert_eq!(goes_to("/w/app", "/elsewhere", "/elsewhere"), "/elsewhere");
+        assert_eq!(goes_to("/w/app", "/w/app", "/v/new", ""), "/v/new");
+        assert_eq!(goes_to("/w/app", "", "/v/new", ""), "/v/new");
+        assert_eq!(goes_to("/w/app", "/w/app/crates/node", "/v/new", "/v/new"), "/v/new");
+        assert_eq!(goes_to("/w/app", "/w/app/crates/node", "/w/app/crates/node", ""), "/w/app");
+        assert_eq!(goes_to("/w/app", "/w/app/crates/node", "/v/new/crates/node", "/v/new"), "/v/new");
+        assert_eq!(goes_to("/w/app", "/elsewhere", "/elsewhere", ""), "/elsewhere");
+        // Of the same name below: just a name, or a checkout of its own.
+        assert_eq!(goes_to("/w/pkg", "/w/pkg/pkg", "/home/x/pkg", ""), "/home/x/pkg");
+        assert_eq!(goes_to("/w/pkg", "/w/pkg/pkg", "/co/pkg", "/co/pkg"), "/co/pkg");
+        assert_eq!(goes_to("/w/pkg", "/w/pkg/pkg", "/w/pkg/pkg", ""), "/w/pkg");
     }
 
     const SNAPSHOT: &str = r##"{"parentUuid":"e1","isSidechain":false,"attachment":{"type":"prompt_snapshot","systemPrompt":["\nYou are an agent.","# Memory\n\nYou have a persistent file-based memory at `/Users/ank/.claude/projects/-Users-ank-src-app--bare/memory/`. Write to it directly."],"contextRendering":"x","cutAtBoundary":false},"type":"attachment","uuid":"p1","cwd":"/Users/ank/src/app/main","sessionId":"old-id"}"##;
@@ -378,7 +382,7 @@ mod tests {
     fn place(machine: &str, session: &str, cwd: &str, home: &str, project: &str) -> Place {
         let s = str::to_string;
         let (machine, session, cwd) = (s(machine), s(session), s(cwd));
-        Place { machine, session, cwd, last: String::new(), home: s(home), project: s(project) }
+        Place { machine, session, cwd, home: s(home), project: s(project), ..Default::default() }
     }
 
     /// Pushed one at a time, with the project the recorded prompt names known beforehand and not: only

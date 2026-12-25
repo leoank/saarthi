@@ -154,6 +154,7 @@ impl Spawner {
             session: id.into(),
             cwd: dir.to_string_lossy().into_owned(),
             last: String::new(),
+            checkout: crate::fork::checkout(&dir).unwrap_or(Path::new("")).to_string_lossy().into_owned(),
             home: std::env::var("HOME").unwrap_or_default(),
             project: root.to_string_lossy().into_owned(),
         };
@@ -162,6 +163,7 @@ impl Spawner {
             session: f.from_harness_session.clone(),
             cwd: crate::fork::own_dir(records, &lines, &f.from_project).unwrap_or_else(|| f.from_cwd.clone()),
             last: f.from_cwd.clone(),
+            checkout: String::new(),
             home: f.from_home.clone(),
             project: lines.iter().find_map(|l| records.project(l)).unwrap_or_default(),
         };

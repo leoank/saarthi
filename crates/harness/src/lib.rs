@@ -345,6 +345,8 @@ pub struct Place {
     pub cwd: String,
     /// The one it was last in, when a `cd` took it to another; empty for none.
     pub last: String,
+    /// The top of the checkout `cwd` is in; empty when it is in none.
+    pub checkout: String,
     pub home: String,
     /// The directory whose project holds the memory: the repository's, which its worktrees share.
     /// Empty for a session recorded before the node said it.

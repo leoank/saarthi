@@ -333,8 +333,8 @@ and the new one lists under it (ADR-0087, ADR-0096).
 
 The old directory is the one the session belongs to, where it started, also when Claude has
 changed to another since. Forked into a directory below it that Claude had gone to, which the
-dialog offers, or the same one in another checkout, the old directory's paths go to the
-directory at the same height there.
+dialog offers, or the same one in another checkout of a repository, the old directory's paths
+go to the directory at the same height there.
 
 What Claude thought before the fork, as opposed to what it said and did, does not go to
 another place; a fork into the session's own directory on its own machine keeps it.

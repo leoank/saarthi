@@ -10,6 +10,11 @@ use saarthi_proto::node::v2::MemoryFile;
 /// The most of a project's memory a fork carries.
 pub const MEMORY_MAX: usize = 4 << 20;
 
+/// The top of the checkout `dir` is in.
+pub fn checkout(dir: &Path) -> Option<&Path> {
+    dir.ancestors().find(|a| a.join(".git").exists())
+}
+
 /// The directory whose project holds the memory of a session in `cwd` ([[EXP-20261224-g67txn]]):
 /// the repository's main directory, which its linked worktrees and subdirectories share, or
 /// `cwd` itself outside one. What `git rev-parse` says, read from the files, as the node may
@@ -17,7 +22,7 @@ pub const MEMORY_MAX: usize = 4 << 20;
 /// repository's; a submodule's has none, and it is a repository of its own.
 pub fn memory_root(cwd: &Path) -> PathBuf {
     let cwd = cwd.canonicalize().unwrap_or_else(|_| cwd.to_path_buf());
-    let Some(top) = cwd.ancestors().find(|a| a.join(".git").exists()) else {
+    let Some(top) = checkout(&cwd) else {
         return cwd;
     };
     let common = || {
