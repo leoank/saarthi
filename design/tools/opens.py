@@ -2,7 +2,7 @@
 
 Nothing moves sideways, at three widths, on a page that ends just before it would scroll and on one that scrolls. The row and
 what is above it stay where they are; what is below goes one way, a step at a time, and there is no jump at the end. An
-opened row begins on the edge of its name, its acts on one line. What it cannot see: whether it feels right. How evenly the
+opened row begins on the edge of its name, its acts on one line, and numbers that come later find their place kept. What it cannot see: whether it feels right. How evenly the
 steps come depends on how busy the machine is, so that is said and fails nothing."""
 
 import admin
@@ -80,7 +80,7 @@ return [said, gaps];
 TOGETHER = """
 const said = [], m = more();
 m[0].click(); await wait(300);
-scrollTo(0, 150); await wait(50);
+scrollTo(0, 520); await wait(50); // as far as what closes is high: at the very top there is nothing to scroll
 m[0].click(); await wait(60);
 let row = m[1].closest('tr'), top = row.getBoundingClientRect().top, seen = [];
 let s = await trace(() => m[1].click()); seen = s.map((f) => f[1][2]);
@@ -104,6 +104,16 @@ scrollTo(0, 0); await wait(100);
 if (document.querySelector('main').style.minHeight) said.push('the room it kept stays when one scrolls up');
 return said;
 """
+# What the hub is slow to count comes into the place that was kept for it, a row being open.
+LATE = """
+more()[0].click(); await wait(350);
+const y = tops(), x = cells(), what = () => document.querySelector('main section:not([hidden]) tr.rest:not([hidden])').innerText;
+const before = what(), seen = await trace(() => {}, 1100), said = [];
+if (what() === before) said.push('nothing came');
+const by = Math.max(...seen.map((s) => apart(s[1], y))), side = Math.max(...seen.map((s) => apart(s[2], x)));
+if (by > NEAR || side > NEAR) said.push(`numbers that come later move the page by ${Math.max(by, side).toFixed(1)} px`);
+return said;
+"""
 CALM = """
 const y = tops(), at = more()[0];
 at.click();
@@ -121,9 +131,9 @@ def run(page=None):
     script = f"const NEAR = {NEAR};{HELP}"
     with Browser(bars=True) as b:
 
-        def ask(view, width, height, js):
+        def ask(view, width, height, js, how=""):
             b.view(width, height, 1)
-            b.open(url + view)
+            b.open(url.replace("#", how + "#") + view)
             b.ask("await new Promise((r) => setTimeout(r, 60))")
             return b.ask(script + js)
 
@@ -141,6 +151,9 @@ def run(page=None):
                     said, more = ask(view, width, height, ONE)
                     gaps += more
                     say(f"{view} {width}, {what}", said)
+        for view in TABLES[:4]:
+            for width in WIDTHS:
+                say(f"{view} {width}, numbers that come later", ask(view, width, 900, LATE, "?late"))
         say("clients 1440, two at once and turned round", ask("clients", 1440, 560, TOGETHER))
         b.call("Emulation.setEmulatedMedia", features=[{"name": "prefers-reduced-motion", "value": "reduce"}])
         b.open(url + "clients")

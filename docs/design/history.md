@@ -362,6 +362,17 @@ Drawn for the hub by another agent, beside each other in all states.
 - **Learned:** drawing the program itself, with a test that writes its cells, showed in an hour what a drawing of it had hidden:
   narrow windows, long titles, a sheet over a heading.
 
+### In use
+
+- **The owner,** with the page on main: *"Feedback for the hub: There is no statistics shown in the accouts
+  page. I would like to know the usage metrics for the accounts. For machines, I think there are more
+  metrics that we can show when expanded. same with people and clients. The rest of the fixes looks good."*
+  and *"badges looks good."*
+- **Built at once** on the page, without a round of proposals: what the hub knew already, chosen by the
+  question it answers. *Numbers* in the README has the rules.
+- **Left out** because it answers nothing: a machine's calls to the hub and their wave, its tailnet beside
+  its address, when an account was heard of first.
+
 ## Rejected, and why
 
 | Idea | Round | Why it went |

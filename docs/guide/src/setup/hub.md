@@ -341,8 +341,9 @@ a bookmark or the back button returns to it.
 - **overview**: machines up, open streams, people and the day's refusals at a glance, whether the
   secrets key is missing, each machine's state, the busiest clients of the week and the latest
   refusals.
-- **people**: each person with their role, last sign-in and how many clients and machines they hold.
-  Open a row for their passkeys, since when they are here, and to offboard them.
+- **people**: each person with their role, last sign-in, and what their sessions did in the last seven days:
+  how long the agents worked and what that is worth at list prices. Open a row for more of it, for their
+  passkeys and what they hold, how often the policies refused them, and to offboard them.
 - **clients** and **machines** (the hub's nodes): one row per name. A client's says its last call (its
   method, such as `Watch` or `Prompt`, and when), its calls per hour over the last week as a line, each
   hour with its count on hover, and the calls open now (mostly streams: a phone watching). Open its row to
@@ -351,7 +352,18 @@ a bookmark or the back button returns to it.
   rest: whose it is, where the last call came from (the machine and its tailnet when it came over one of
   the hub's tailnets, otherwise the IP address), the sessions it launched, and its token, to rotate or
   revoke. Each list filters by name or person and can show the revoked tokens too.
-- **accounts** (Claude's), **policies** and **refusals**, below.
+- **accounts** (Claude's): how full each one's five hours and seven days are, what is left of them, and when
+  the five hours will be full if it goes on like this. Below are the policies and what they refused:
+  **policies** and **refusals**.
+
+An opened row says what was used in the last 7 and 30 days: sessions, turns, how long the agents worked,
+tokens written, read and read from the cache, and their worth at list prices, day by day and by model,
+person, machine, account or project. It is the sum of the [statistics](../using/statistics.md#statistics),
+in days of 24 hours that end now. The worth is an estimate by the model's family, and no bill. A machine has its last day
+too: processor, memory, disk or battery, and how many `claude` ran.
+
+Everybody sees the numbers of the sessions they may see: a member their own, their accounts and their
+machines, an admin and a monitor all.
 
 At the foot of the list you are, with *sign out* and **settings**: the four themes, *dusk*, *soot*, *lac*
 and *day*, or the system's choice between dusk and day; whether the Hindi words show, and in the list at

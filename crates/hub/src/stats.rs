@@ -194,6 +194,40 @@ impl Db {
     }
 }
 
+impl Rows {
+    /// The account the relay saw serve an answer, else the one its session was on at its time.
+    fn account(&self, s: &Session, spans: &[(String, i64)], m: &Message) -> String {
+        if let Some(name) = self.served.get(&m.request_id).filter(|_| !m.request_id.is_empty()) {
+            return name.clone();
+        }
+        let t = m.time_ms;
+        let name = spans.iter().rev().find(|(_, from)| *from <= t).or(spans.first()).map(|(n, _)| n.clone());
+        let name = name.unwrap_or_else(|| s.account.clone());
+        if name.is_empty() { OWN_LOGIN.into() } else { name }
+    }
+
+    /// A session's turns, each prompt to the last answer before the next, with its first answer and whether another
+    /// session began it; answers before the first prompt (a spawn's own) make a turn from the first of them.
+    fn turns<'a>(&self, k: &(String, String), messages: &'a [Message]) -> Vec<(&'a Message, bool, Turn)> {
+        let mut starts = self.prompts.get(k).cloned().unwrap_or_default();
+        if messages.first().is_some_and(|m| starts.first().is_none_or(|p| m.time_ms < p.0)) {
+            starts.insert(0, (messages[0].time_ms, false));
+        }
+        let turn = |(i, (start, peer)): (usize, &(i64, bool))| {
+            let end = starts.get(i + 1).map_or(i64::MAX, |s| s.0);
+            let inside: Vec<&Message> = messages.iter().filter(|m| m.time_ms >= *start && m.time_ms < end).collect();
+            let turn = Turn {
+                ms: inside.iter().map(|m| m.time_ms).max().unwrap_or(*start) - start,
+                messages: inside.len() as u32,
+                tool_uses: inside.iter().map(|m| m.tool_uses as u32).sum(),
+                output: inside.iter().map(|m| m.tokens[1]).sum(),
+            };
+            Some((*inside.first()?, *peer, turn))
+        };
+        starts.iter().enumerate().filter_map(turn).collect()
+    }
+}
+
 /// Builds the response: a group per key, most output first, and their total.
 pub fn compute(rows: &Rows, by: &GroupBy) -> StatsResponse {
     let mut groups: BTreeMap<String, Acc> = BTreeMap::new();
@@ -202,16 +236,7 @@ pub fn compute(rows: &Rows, by: &GroupBy) -> StatsResponse {
         let k = (s.node_id.clone(), s.id.clone());
         let Some(messages) = rows.messages.get(&k) else { continue };
         let spans = rows.accounts.get(&k).map(Vec::as_slice).unwrap_or(&[]);
-        // The account the relay saw serve it, else the one the session was on at its time.
-        let account = |m: &Message| -> String {
-            if let Some(name) = rows.served.get(&m.request_id).filter(|_| !m.request_id.is_empty()) {
-                return name.clone();
-            }
-            let t = m.time_ms;
-            let name = spans.iter().rev().find(|(_, from)| *from <= t).or(spans.first()).map(|(n, _)| n.clone());
-            let name = name.unwrap_or_else(|| s.account.clone());
-            if name.is_empty() { OWN_LOGIN.into() } else { name }
-        };
+        let account = |m: &Message| rows.account(s, spans, m);
         let key_of = |m: &Message| -> String {
             match by {
                 GroupBy::Label(l) => s.labels.get(l).cloned().unwrap_or_default(),
@@ -229,25 +254,9 @@ pub fn compute(rows: &Rows, by: &GroupBy) -> StatsResponse {
                 g.add(&k, m, &acc[0]);
             }
         }
-        // Turns: each prompt to the last answer before the next; answers before the first
-        // prompt (a spawn's own) make a turn from the first of them.
-        let prompts = rows.prompts.get(&k).map(Vec::as_slice).unwrap_or(&[]);
-        let mut starts: Vec<(i64, bool)> = prompts.to_vec();
-        if messages.first().is_some_and(|m| prompts.first().is_none_or(|p| m.time_ms < p.0)) {
-            starts.insert(0, (messages[0].time_ms, false));
-        }
-        for (i, (start, peer)) in starts.iter().enumerate() {
-            let end = starts.get(i + 1).map_or(i64::MAX, |s| s.0);
-            let inside: Vec<&Message> = messages.iter().filter(|m| m.time_ms >= *start && m.time_ms < end).collect();
-            let Some(first) = inside.first() else { continue };
-            let turn = Turn {
-                ms: inside.iter().map(|m| m.time_ms).max().unwrap_or(*start) - start,
-                messages: inside.len() as u32,
-                tool_uses: inside.iter().map(|m| m.tool_uses as u32).sum(),
-                output: inside.iter().map(|m| m.tokens[1]).sum(),
-            };
+        for (first, peer, turn) in rows.turns(&k, messages) {
             for g in [groups.entry(key_of(first)).or_default(), &mut total] {
-                if *peer {
+                if peer {
                     g.peer_turns += 1;
                     g.peer_ms += turn.ms;
                 } else {
@@ -372,6 +381,119 @@ impl Acc {
             last_ms: self.last_ms,
         }
     }
+}
+
+/// How many days [`uses`] goes back, and the last of them that it also adds up apart.
+pub const DAYS: usize = 30;
+const WEEK: usize = 7;
+const DAY_MS: i64 = 86_400_000;
+
+/// What was used, added up.
+#[derive(Default)]
+struct Sum {
+    sessions: HashSet<usize>,
+    turns: u32,
+    active_ms: i64,
+    tokens: [u64; 4],
+    cost: f64,
+}
+
+/// What one account, person, machine or client used.
+#[derive(Default, serde::Serialize)]
+pub struct Use {
+    week: Sum,
+    month: Sum,
+    /// Dollars at list prices, a day.
+    days: Vec<f64>,
+    /// By what it used and what used it, dollars in the week and in the month.
+    by: BTreeMap<&'static str, BTreeMap<String, [f64; 2]>>,
+}
+
+impl serde::Serialize for Sum {
+    fn serialize<S: serde::Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
+        serde_json::json!({
+            "sessions": self.sessions.len(), "turns": self.turns, "active_ms": self.active_ms,
+            "input": self.tokens[0], "output": self.tokens[1], "cache_read": self.tokens[2],
+            "cache_write": self.tokens[3], "cost": self.cost,
+        })
+        .serialize(to)
+    }
+}
+
+/// What was used in the [`DAYS`] before `now_ms`, by each account, person, machine and client, and in all. `rows` begin
+/// there; days are of 24 hours, ending now, so that nobody's midnight is in them. `person` says whose a session is.
+pub fn uses(
+    rows: &Rows,
+    now_ms: i64,
+    person: impl Fn(&Session) -> String,
+) -> BTreeMap<&'static str, BTreeMap<String, Use>> {
+    let since = now_ms - DAYS as i64 * DAY_MS;
+    let mut out: BTreeMap<&'static str, BTreeMap<String, Use>> = BTreeMap::new();
+    for (n, s) in rows.sessions.iter().enumerate() {
+        let k = (s.node_id.clone(), s.id.clone());
+        let Some(messages) = rows.messages.get(&k) else { continue };
+        let spans = rows.accounts.get(&k).map(Vec::as_slice).unwrap_or(&[]);
+        let person = person(s);
+        let node = rows.node_names.get(&s.node_id).cloned().unwrap_or_else(|| s.node_id.clone());
+        let project = s.labels.get("project").cloned().unwrap_or_default();
+        let client = s.launched_by.strip_prefix("client:").unwrap_or_default();
+        // Each of those that an answer is counted for, to be added to.
+        let mut each = |account: &str, add: &mut dyn FnMut(&mut Use)| {
+            for (kind, key) in [("account", account), ("person", &person), ("node", &node), ("client", client)] {
+                if !key.is_empty() {
+                    let of = out.entry(kind).or_default();
+                    if !of.contains_key(key) {
+                        of.insert(key.to_string(), Use::default());
+                    }
+                    add(of.get_mut(key).expect("just put there"));
+                }
+            }
+            add(out.entry("all").or_default().entry(String::new()).or_default());
+        };
+        let day = |m: &Message| ((m.time_ms - since) / DAY_MS).clamp(0, DAYS as i64 - 1) as usize;
+        for m in messages {
+            let (day, cost) = (day(m), saarthi_proto::prices::cost(&m.model, m.tokens));
+            let account = rows.account(s, spans, m);
+            each(&account, &mut |u: &mut Use| {
+                let late = day >= DAYS - WEEK;
+                for (sum, counts) in [(&mut u.month, true), (&mut u.week, late)] {
+                    if counts {
+                        sum.sessions.insert(n);
+                        add4(&mut sum.tokens, &m.tokens);
+                        sum.cost += cost;
+                    }
+                }
+                u.days.resize(DAYS, 0.0);
+                u.days[day] += cost;
+                for (by, key) in [
+                    ("model", &*m.model),
+                    ("account", &account),
+                    ("person", &person),
+                    ("node", &node),
+                    ("project", &project),
+                ] {
+                    let of = u.by.entry(by).or_default();
+                    if !of.contains_key(key) {
+                        of.insert(key.to_string(), [0.0; 2]);
+                    }
+                    let of = of.get_mut(key).expect("just put there");
+                    of[1] += cost;
+                    of[0] += if late { cost } else { 0.0 };
+                }
+            });
+        }
+        for (first, peer, turn) in rows.turns(&k, messages) {
+            each(&rows.account(s, spans, first), &mut |u: &mut Use| {
+                for (sum, counts) in [(&mut u.month, true), (&mut u.week, day(first) >= DAYS - WEEK)] {
+                    if counts {
+                        sum.turns += u32::from(!peer);
+                        sum.active_ms += turn.ms;
+                    }
+                }
+            });
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -559,6 +681,29 @@ mod tests {
         let all = r.total.unwrap();
         assert_eq!((all.sessions, all.messages, all.turns, all.peer_turns), (3, 7, 4, 1));
         assert_eq!(all.active_ms, 75_000 + 30_000 + 4_000);
+
+        // The page's numbers are of the same answers and turns: in all, by account and by whose a session is, with a week
+        // apart from the month and each day at its place.
+        let rows = db.stats_rows(&Scope { until_ms: i64::MAX, ..Default::default() }).await.unwrap();
+        let day = 86_400_000;
+        let last = 1_800_000_000_000 + 3_004_000;
+        let whose = |s: &Session| if s.id == "w1" { "ana" } else { "maya" }.to_string();
+        let used = uses(&rows, last + 1, whose);
+        let (whole, sum) = (&used["all"][""], all.tokens.unwrap());
+        assert_eq!(whole.month.tokens, [sum.input, sum.output, sum.cache_read, sum.cache_write]);
+        assert_eq!((whole.month.sessions.len(), whole.month.turns, whole.month.active_ms), (3, 4, all.active_ms));
+        assert_eq!((whole.days.len(), whole.days[..29].iter().sum::<f64>()), (30, 0.0));
+        assert!((whole.days[29] - whole.month.cost).abs() < 1e-9 && whole.month.cost > 0.0);
+        assert_eq!(used["person"].keys().collect::<Vec<_>>(), ["ana", "maya"]);
+        assert_eq!(used["account"].keys().collect::<Vec<_>>(), ["own login", "personal", "work"]);
+        let parts: f64 = used["account"].values().map(|u| u.month.cost).sum();
+        assert!((parts - whole.month.cost).abs() < 1e-9);
+        assert_eq!(used["person"]["ana"].by["project"].keys().collect::<Vec<_>>(), ["web"]);
+        // Ten days later it is still of the month, and of the week no more.
+        let used = uses(&rows, last + 10 * day, whose);
+        assert_eq!((used["all"][""].week.turns, used["all"][""].month.turns), (0, 4));
+        assert!(used["all"][""].days[20] > 0.0 || used["all"][""].days[19] > 0.0);
+
         let (_, _, usage) =
             db.history(i64::MAX, 9, &Default::default()).await.unwrap().into_iter().find(|h| h.0.id == "f1").unwrap();
         assert_eq!((usage[0].model.as_str(), usage[0].output), ("claude-opus-5-5", 100));

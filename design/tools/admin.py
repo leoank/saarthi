@@ -1,10 +1,13 @@
 """The hub's admin page itself, not a drawing of it: its HTML, scripts and styles in one file that opens from a disk, with
 invented answers where the hub would give its own. To look at it, and for `page` to measure it, without a hub.
 
-`#/people` and the others open a page of it, `?out` the page of somebody signed out. What it cannot show: what the hub's
+`#/people` and the others open a page of it, `?out` the page of somebody signed out, `?late` one whose dear numbers take
+their time. What it cannot show: what the hub's
 content policy lets through, and passkeys. crates/hub/tests/admin.rs and a hub of your own do."""
 
 import json
+import math
+import random
 import re
 import time
 from pathlib import Path
@@ -66,7 +69,7 @@ forbid (principal, action == Saarthi::Action::"Spawn", resource == Saarthi::Node
 unless { principal in Saarthi::Person::"maya" };"""
     may = dict(audit=True, people=True, tokens=True, policies=True, own_clients=True)
     onboarded = ((n, r, ago(d=d)) for n, r, d in (("tomas", "member", 64), ("ines", "monitor", 21)))
-    return {
+    pages = {
         "/api/me": dict(
             person="maya", may=may,
             passkeys=[dict(id="a", created_ms=ago(d=90), last_used_ms=ago(h=3)), dict(id="b", created_ms=ago(d=12), last_used_ms=None)],
@@ -78,7 +81,7 @@ unless { principal in Saarthi::Person::"maya" };"""
             tokens=[token(i, "client", c["name"], c["person"], ago(d=40 + i), file=i == 1) for i, c in enumerate(clients)]
             + [token(10 + i, "node", n["name"], n["person"], ago(d=50 + i), n["app"], file=i < 1) for i, n in enumerate(nodes)]
             + [token(20, "client", "old-phone", "maya", ago(d=200), revoked=ago(d=40)), token(21, "node", "magpie", "maya", ago(d=300), revoked=ago(d=9))],
-            claude=[
+            accounts=[
                 dict(name="work", person="maya", created_ms=ago(d=33), revoked_ms=None, bootstrap=False),
                 dict(name="personal", person="maya", created_ms=0, revoked_ms=None, bootstrap=True),
                 dict(name="trial", person="tomas", created_ms=ago(d=70), revoked_ms=ago(d=31), revoked_by="", bootstrap=False),
@@ -118,12 +121,91 @@ unless { principal in Saarthi::Person::"maya" };"""
         ),
         "/api/tokens": dict(id="99", token="sc_" + "invented-" * 4 + "token"),
     }  # fmt: skip
+    return pages | numbers(now, ago, [n["name"] for n in nodes if n["connected"]])
+
+
+def numbers(now, ago, up):
+    """What the hub counts: windows, what runs, thirty days of use, and each machine's day."""
+    rnd = random.Random(7)
+    s = lambda ms: ms // 1000
+    window = lambda heard, five, five_in, seven, seven_in: dict(
+        time_ms=heard, five_hour_pct=five, five_hour_resets_s=s(now + five_in * 60_000), seven_day_pct=seven, seven_day_resets_s=s(now + seven_in * 3_600_000)
+    )  # fmt: skip
+    accounts = {
+        "work": dict(expires_ms=now + 212 * 86_400_000, expiry_set=False, model="opus", usual_on=["heron", "kestrel"], windows=window(ago(m=4), 71, 124, 38, 98)),
+        "personal": dict(expires_ms=now + 21 * 86_400_000, expiry_set=True, model="", usual_on=["laptop"], windows=window(ago(m=31), 12, 65, 57, 41)),
+    }
+    running = dict(node=dict(heron=3, kestrel=1), person=dict(maya=3, ines=1), account=dict(work=3, personal=1), client=dict(phone=1, desk=1))
+    running["client"]["review-bot"] = 1
+
+    def use(size, by, seed):
+        """A plausible month of `size` dollars, five days of seven."""
+        r = random.Random(seed)
+        days = [size / 22 * (r.uniform(0.4, 1.7) if (d + 2) % 7 > 1 else r.uniform(0, 0.25)) for d in range(30)]
+        month, week = sum(days), sum(days[-7:])
+        add = lambda cost: dict(
+            sessions=max(1, round(cost / 14)), turns=round(cost / 1.9), active_ms=round(cost / 5.6 * 3_600_000), input=round(cost * 5200),
+            output=round(cost * 5100), cache_read=round(cost * 262_000), cache_write=round(cost * 9100), cost=cost,
+        )  # fmt: skip
+        split = lambda parts: {k: [week * p, month * p] for k, p in parts.items()}
+        return dict(week=add(week), month=add(month), days=days, by={k: split(p) for k, p in by.items()})
+
+    models = {"claude-opus-5-6": 0.83, "claude-sonnet-5": 0.12, "claude-haiku-5-5": 0.05}
+    projects = {"parcel": 0.41, "quill": 0.25, "aviary": 0.16, "ledger": 0.10, "darkroom": 0.05, "": 0.03}
+    one = lambda **k: k
+    used = dict(
+        all={"": use(1140, dict(model=models), 1)},
+        account=dict(
+            work=use(812, dict(model=models, person=one(maya=0.72, tomas=0.19, ines=0.09), node=one(heron=0.55, kestrel=0.36, reports=0.09), project=projects), 2),
+            personal=use(328, dict(model={"claude-opus-5-6": 0.6, "claude-sonnet-5": 0.4}, person=one(maya=1), node=one(laptop=0.9, heron=0.1), project=projects), 3),
+        ),
+        person=dict(
+            maya=use(905, dict(project=projects, node=one(heron=0.5, kestrel=0.29, laptop=0.21), account=one(work=0.65, personal=0.35), model=models), 4),
+            tomas=use(154, dict(project=one(parcel=0.8, ledger=0.2), node=one(heron=1), account=one(work=1), model=models), 5),
+            ines=use(81, dict(project=one(quill=1), node=one(reports=1), account=one(work=1), model=models), 6),
+        ),
+        node=dict(
+            heron=use(479, dict(account=one(work=0.93, personal=0.07), project=projects, person=one(maya=0.68, tomas=0.32), model=models), 7),
+            kestrel=use(292, dict(account=one(work=1), project=one(quill=0.7, aviary=0.3), person=one(maya=1), model=models), 8),
+            laptop=use(295, dict(account=one(personal=1), project=projects, person=one(maya=1), model=models), 9),
+            reports=use(74, dict(account=one(work=1), project=one(quill=1), person=one(ines=1), model=models), 10),
+        ),
+        client=dict(
+            phone=use(388, dict(project=projects, node=one(heron=0.7, kestrel=0.3), account=one(work=0.8, personal=0.2), model=models), 11),
+            desk=use(410, dict(project=projects, node=one(heron=0.4, laptop=0.6), account=one(work=0.5, personal=0.5), model=models), 12),
+        ),
+    )  # fmt: skip
+    used["client"]["review-bot"] = use(81, dict(project=one(quill=1), node=one(reports=1), account=one(work=1), model=models), 13)
+    used["client"]["tomas-phone"] = use(154, dict(project=one(parcel=0.8, ledger=0.2), node=one(heron=1), account=one(work=1), model=models), 14)
+    refused = {f'Saarthi::Client::"{n}"': dict(count=c, last_ms=at) for n, c, at in (("review-bot", 1, ago(m=38)), ("tomas-phone", 1, ago(h=7)), ("ines-tui", 2, ago(d=2)))}
+    made = {
+        "/api/now": dict(now_ms=now, accounts=accounts, running=running),
+        "/api/used": dict(now_ms=now, used=used, answered=dict(phone=143, desk=61, **{"tomas-phone": 12}), refused=refused),
+    }
+    for name in up:
+        busy, full, stored = {"heron": (41, 33, 92), "kestrel": (78, 54, 38), "laptop": (23, 61, 74), "reports": (6, 21, 12)}[name]  # as its row ends
+        cpu = [round(min(99, max(2, busy * (0.3 + 0.7 * (i > 30)) + (i < 95) * rnd.gauss(0, 9))), 1) for i in range(96)]
+        mem = [round(full + 6 * math.sin((95 - i) / 14) + (i < 95) * rnd.gauss(0, 0.8), 1) for i in range(96)]
+        own = name == "laptop"  # it has a battery, and slept for a while
+        asleep = lambda v: [None if own and 8 < i < 30 else x for i, x in enumerate(v)]
+        battery = [round(max(20, 100 - 1.4 * (i - 40)) if i > 40 else 100.0, 1) for i in range(96)] if own else [None] * 96
+        last = {
+            "cpu.util_pct": cpu[-1], "cpu.load_1m": busy / 9, "mem.used_bytes": mem[-1] / 100 * 2**36, "mem.total_bytes": 2.0**36, "swap.used_bytes": 1.4 * 2**30,
+            "disk.used_bytes": stored * 9.6 * 2**30, "disk.total_bytes": 960.0 * 2**30, "claude.processes": float(running["node"].get(name, 0)), "node.keep_awake": 1.0,
+        } | ({"battery.charge_pct": battery[-1], "battery.on_power": 0.0, "battery.charging": 0.0} if own else {})  # fmt: skip
+        account = {"heron": "work", "kestrel": "work", "laptop": "personal"}.get(name, "")
+        made[f"/api/nodes/{name}/day"] = dict(
+            since_ms=now - 86_400_000, step_ms=900_000, first_seen_ms=ago(d=50), account=account, cpu=asleep(cpu), mem=asleep(mem), battery=asleep(battery), last=last,
+            disk=[round(stored - (95 - i) / 60, 1) for i in range(96)], claudes=[round(max(0, running["node"].get(name, 0) + 2 * math.sin(i / 9)) * (30 < i), 1) for i in range(96)],
+        )  # fmt: skip
+    return made
 
 
 FETCH = """
 const ANSWERS = %s;
 window.fetch = async (path) => {
   const out = location.search.includes("out");
+  if (location.search.includes("late") && path !== "/api/me" && /used|day/.test(path)) await new Promise((r) => setTimeout(r, 700));
   const found = path === "/api/me" && out ? null : ANSWERS[path];
   return new Response(JSON.stringify(found || { error: out ? "not signed in" : "This is a copy without a hub: nothing changes here." }), { status: found ? 200 : out ? 401 : 409 });
 };

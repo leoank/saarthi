@@ -58,7 +58,7 @@ for (const table of document.querySelectorAll('table')) {
     const say = (i, what, by) => Math.abs(by) > 0.5 && off.push(`${row.innerText.trim().split(/\\s/)[0]}, column ${i + 1}: ${what} off by ${by.toFixed(1)}`);
     let at = 0;
     cells.forEach((c, i) => {
-      const badge = c.querySelector(':scope > .badge'), sign = c.querySelector('.more'), drawn = c.querySelector('.chart, .with > .badge'), led = drawn && drawn.checkVisibility();
+      const badge = c.querySelector(':scope > .badge'), sign = c.querySelector('.more'), drawn = c.querySelector('.chart, .dial, .with > .badge'), led = drawn && drawn.checkVisibility();
       if (own[i].length) say(i, 'its line', middle(own[i][0]) - line);
       if (badge) say(i, 'its badge', middle(badge.getBoundingClientRect()) - line - 10); // between the name and what stands under it
       if (sign) say(i, 'its sign', middle(sign.getBoundingClientRect()) - line);

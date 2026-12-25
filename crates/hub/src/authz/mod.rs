@@ -239,6 +239,13 @@ impl Authz {
         self.owners.write().unwrap().insert(format!("node:{name}"), person.to_string());
     }
 
+    /// Whose a session is: the person of whoever launched it, else its node's.
+    pub fn whose(&self, s: &Session) -> String {
+        let owners = self.owners.read().unwrap();
+        let owner = owners.get(&s.launched_by).or_else(|| owners.get(&format!("nodeid:{}", s.node_id)));
+        owner.cloned().unwrap_or_else(|| OWNER.to_string())
+    }
+
     /// The person holding `key` (`client:<name>`, `node:<name>`, `nodeid:<id>`), else the
     /// owner.
     fn owner_of(&self, key: &str) -> String {

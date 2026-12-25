@@ -508,7 +508,7 @@ fn by(person: &str) -> String {
 }
 
 /// People and secrets (phase PHS-20261126-f3e51h item 20): everyone and every token to one
-/// who may manage people or tokens; to anyone else, themselves and their own clients' tokens.
+/// who may manage people or tokens; to anyone else, themselves, their own tokens and the accounts they may see.
 async fn people(State(a): S, headers: HeaderMap) -> Answer {
     let person = a.person(&headers).await?;
     let may = |action| a.hub.authz.allows_person(&person, action, Res::Hub, json!({}));
@@ -519,8 +519,8 @@ async fn people(State(a): S, headers: HeaderMap) -> Answer {
         people.retain(|p| p.name == person);
     }
     if !tokens_ {
-        tokens.retain(|t| t.kind == "client" && t.person == person);
-        accounts.clear();
+        tokens.retain(|t| t.person == person);
+        accounts.retain(|x| x["name"].as_str().is_some_and(|name| a.hub.person_views_account(&person, name)));
     }
     ok(json!({
         "people": people,
@@ -847,6 +847,44 @@ async fn activity(State(a): S, headers: HeaderMap) -> Answer {
     )
 }
 
+/// How it stands now, asked for again every half minute: the windows of the accounts a person may see, and the sessions
+/// that run.
+async fn now(State(a): S, headers: HeaderMap) -> Answer {
+    let person = a.person(&headers).await?;
+    let account = |(x, usual): (crate::accounts::Account, Vec<String>)| {
+        let windows = x.windows.map(|w| {
+            json!({
+                "time_ms": w.time_ms, "five_hour_pct": w.five_hour_pct, "five_hour_resets_s": w.five_hour_resets_s,
+                "seven_day_pct": w.seven_day_pct, "seven_day_resets_s": w.seven_day_resets_s,
+            })
+        });
+        let of = json!({
+            "expires_ms": x.expires_ms, "expiry_set": x.expiry_set, "model": x.default_model, "usual_on": usual,
+            "windows": windows,
+        });
+        (x.name, of)
+    };
+    let accounts: HashMap<String, Value> = a.hub.accounts_of(&person).await?.into_iter().map(account).collect();
+    ok(json!({"now_ms": now_ms(), "accounts": accounts, "running": a.hub.running(&person).await?}))
+}
+
+/// What was used in the last thirty days, as far as the person may see the sessions, by account, person, machine and
+/// client: asked for once the page stands, and seldom again.
+async fn used(State(a): S, headers: HeaderMap) -> Answer {
+    let person = a.person(&headers).await?;
+    let now = now_ms();
+    let mut all = a.hub.answered(&person, now - crate::stats::DAYS as i64 * 86_400_000).await?;
+    all["now_ms"] = json!(now);
+    all["used"] = json!(a.hub.uses_for(&person, now).await?);
+    ok(all)
+}
+
+/// A machine's last day, when its row opens.
+async fn machine_day(State(a): S, headers: HeaderMap, UrlPath(name): UrlPath<String>) -> Answer {
+    let person = a.person(&headers).await?;
+    ok(a.hub.day_of(&person, &name, now_ms()).await?)
+}
+
 pub fn router(admin: Arc<Admin>) -> Router {
     let page = || async {
         asset(
@@ -891,6 +929,9 @@ pub fn router(admin: Arc<Admin>) -> Router {
         .route("/api/passkeys/{id}", delete(remove_passkey))
         .route("/api/refusals", get(refusals))
         .route("/api/activity", get(activity))
+        .route("/api/now", get(now))
+        .route("/api/used", get(used))
+        .route("/api/nodes/{name}/day", get(machine_day))
         .route("/api/people", get(people).post(onboard))
         .route("/api/people/{name}/link", post(person_link))
         .route("/api/people/{name}/offboard", post(offboard))

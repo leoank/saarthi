@@ -119,10 +119,11 @@ def lighter(drawn, body):
 
 
 def sprite():
-    """The lit leaf, and what stands on the seals: every class's objects, large (28 to 96 px) and small (`-s`, under 28), and the
+    """The lit leaf, the wheel without its rim, and what stands on the seals: every class's objects, large (28 to 96 px) and small (`-s`, under 28), and the
     seven strokes, in the stone's four tones: --stone-ground, -shade, -figure and -edge, a person in --badge-ink. A page puts tile,
     object and strokes together: `badge` in crates/hub/src/admin/app.js."""
     out = f'<symbol id="leaf" viewBox="0 0 24 24">{lit()}</symbol>'
+    out += f'<symbol id="spokes" viewBox="-50 -50 100 100" overflow="visible">{art.spokes_body(24)}</symbol>'  # for a rim that is a dial
     for kind, objects in badges.OBJECTS.items():
         for name, make in objects.items():
             for small, tail in ((False, ""), (True, "-s")):

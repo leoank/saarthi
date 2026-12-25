@@ -474,7 +474,10 @@ plain on `localhost`. People sign in with passkeys, enrolled by a one-time link 
 hours; a sign-in lasts 12. A call that changes something must carry the page's own origin. It
 shows people, clients, nodes, accounts, policies (with a trial of any request), refusals, and
 who calls the hub: an activity layer around both services notes each caller's last call,
-address, open streams and calls per hour ([[EXP-20261127-1gz93p]]). Its look is `design/web`'s, shapes
+address, open streams and calls per hour ([[EXP-20261127-1gz93p]]). Its numbers (`control/numbers.rs`) are the
+statistics' own rows, added up once for accounts, people, machines and clients (`stats::uses`), over the sessions
+the person may see; the page asks for them once it stands and every ten minutes, and for a machine's day when its
+row opens. Its look is `design/web`'s, shapes
 and fonts built into the hub: the page's content policy takes only files of the hub's own, nothing
 inline.
 

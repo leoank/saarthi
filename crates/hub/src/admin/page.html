@@ -81,14 +81,14 @@
     <!-- People -->
     <section data-view="people" hidden>
       <div class="head" data-word="सभा"><h1>people</h1></div>
-      <p class="lead">Everyone who may sign in here, with their role and what they hold.</p>
+      <p class="lead">Who may sign in here, with their role, what they hold and what their sessions used.</p>
       <button type="button" id="onboard-open" class="btn prompt main" data-may="people"><span>onboard a person</span><small>a name and a role</small></button>
       <div class="toolbar">
         <input type="search" id="people-filter" placeholder="filter by name" autocomplete="off" aria-label="Filter people">
         <label class="toggle"><input type="checkbox" id="people-gone"> show offboarded</label>
       </div>
       <table class="opens people">
-        <thead><tr><th class="of-badge"></th><th>name</th><th>last sign-in</th><th class="num opt">clients</th><th class="num opt">machines</th><th class="opt of-act">link</th><th class="of-more"></th></tr></thead>
+        <thead><tr><th class="of-badge"></th><th>name</th><th>last sign-in</th><th class="num opt">worked, 7 days</th><th class="opt of-worth">worth, 7 days</th><th class="opt of-act"><span data-may="people">link</span></th><th class="of-more"></th></tr></thead>
         <tbody id="people-rows"></tbody>
       </table><p class="empty" id="people-empty" hidden></p>
       <p class="hint">Offboarding revokes every token a person holds, ends their streams and sign-ins, removes their passkeys and stops their Claude accounts; their sessions stay in history.</p>
@@ -129,12 +129,14 @@
     <section data-view="claude" hidden>
       <div class="head" data-word="कोष"><h1>accounts</h1></div>
       <p class="lead">The Claude accounts that sessions run under. Nodes relay their sessions' requests here, and only the hub adds the token.</p>
-      <button type="button" id="claude-open" class="btn prompt main"><span>add an account</span><small>a name and a token</small></button>
+      <div class="figures" id="claude-sum"></div>
+      <button type="button" id="claude-open" class="btn prompt main" data-may="tokens"><span>add an account</span><small>a name and a token</small></button>
       <p id="no-key" class="needs" hidden>The hub has no secrets key (<code>--secrets-key-file</code>), so it cannot keep an account added here. Accounts from the token file still work.</p>
       <table class="opens accounts">
-        <thead><tr><th class="of-badge"></th><th>name</th><th>added</th><th>state</th><th class="of-more"></th></tr></thead>
+        <thead><tr><th class="of-badge"></th><th>name</th><th>5 hours</th><th class="wide">7 days</th><th class="opt of-worth">worth, 7 days</th><th class="of-more"></th></tr></thead>
         <tbody id="claude-rows"></tbody>
       </table><p class="empty" id="claude-empty" hidden></p>
+      <p class="hint">The windows are as a session or a probe last heard them. <em>worth</em> is an estimate at list prices by the family of the model: what the tokens would have cost, not what was paid. Days are of 24 hours, ending now.</p>
     </section>
 
     <!-- Policies -->

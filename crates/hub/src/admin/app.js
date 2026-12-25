@@ -328,15 +328,17 @@ async function signIn() {
 // me: /api/me; all: /api/people (people, tokens, Claude accounts, what may be changed);
 // seen: /api/activity; refusals; pol: /api/policies. Fetched together, drawn by view.
 let me = null, all = null, seen = null, refusals = [], pol = null;
+// stands: /api/now, the accounts' windows and what runs; used: /api/used, what was used in thirty days, null until it is there.
+let stands = null, used = null;
 let editing = null; // the stored policy open in the editor, by id
 
 // The views and who sees them.
 const VIEWS = {
   overview: (m) => m.audit,
-  people: (m) => m.people || m.audit,
+  people: () => true, // oneself at least
   clients: (m) => m.tokens || m.own_clients || m.audit,
-  nodes: (m) => m.tokens || m.audit,
-  claude: (m) => m.tokens,
+  nodes: (m) => m.tokens || m.audit || (all && all.tokens.some((t) => t.kind === "node")),
+  claude: (m) => m.tokens || (all && all.accounts.length > 0),
   policies: (m) => m.audit || m.policies,
   refusals: (m) => m.audit,
   settings: () => true,
@@ -363,8 +365,9 @@ async function load() {
     return;
   }
   const may = me.may;
-  [all, seen, refusals, pol] = await Promise.all([
+  [all, stands, seen, refusals, pol] = await Promise.all([
     call("GET", "/api/people"),
+    call("GET", "/api/now"),
     may.audit ? call("GET", "/api/activity") : null,
     may.audit ? call("GET", "/api/refusals").then((r) => r.refusals) : [],
     may.audit || may.policies ? call("GET", "/api/policies") : null,
@@ -372,12 +375,21 @@ async function load() {
   signedIn(true);
   await giveBadges();
   drawAnew();
+  if (!used) countUsed();
+}
+
+// What was used is the dearest thing the page asks for: once it stands, and every ten minutes. Its places are kept for it.
+async function countUsed() {
+  used = await call("GET", "/api/used").catch(() => used);
+  if (me) drawAnew();
 }
 
 // The activity and refusals again, every half minute while the page is in view.
 async function refresh() {
-  if (!me || !me.may.audit) return;
-  [seen, refusals] = await Promise.all([call("GET", "/api/activity"), call("GET", "/api/refusals").then((r) => r.refusals)]);
+  if (!me) return;
+  stands = await call("GET", "/api/now");
+  if (me.may.audit) [seen, refusals] = await Promise.all([call("GET", "/api/activity"), call("GET", "/api/refusals").then((r) => r.refusals)]);
+  if (used && Date.now() - used.now_ms > 600000) return countUsed();
   await giveBadges();
   drawAnew();
 }
@@ -531,7 +543,7 @@ function chart(values, w, h, top, kind = "") {
     const v = values[Math.min(values.length - 1, Math.round((at / w) * (values.length - 1)))];
     for (let dy = h - 4; dy > y(v) + 3; dy -= 5) dots += `M${at.toFixed(1)} ${dy}h0`;
   }
-  return draw("svg", { class: `chart ${kind}`, width: w, height: h, viewBox: `0 0 ${w} ${h}`, "aria-hidden": "true" },
+  return draw("svg", { class: `chart ${kind}`, width: w, height: h, viewBox: `0 0 ${w} ${h}`, preserveAspectRatio: "none", "aria-hidden": "true" },
     draw("path", { class: "dots", d: dots }),
     draw("polyline", { class: "values", points: values.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ") }),
     draw("path", { class: "axis", d: `M0 ${h - 0.5}H${w}` }));
@@ -583,7 +595,7 @@ async function badgeFrom(kind, name, taken) {
 async function giveBadges() {
   const inOrder = (rows) => [...rows].sort((a, b) => a.created_ms - b.created_ms).map((r) => r.name);
   const names = {
-    machine: seen ? seen.known : [],
+    machine: seen ? seen.known : inOrder(all.tokens.filter((t) => t.kind === "node")),
     person: [...inOrder(all.people), me.person, ...(seen ? seen.people.map((p) => p.person) : [])],
     account: inOrder(all.accounts),
     client: [...inOrder(all.tokens.filter((t) => t.kind === "client")), ...(seen ? seen.clients.map((c) => c.name) : [])],
@@ -623,9 +635,11 @@ function opens(id, tr, ...rest) {
   tr.dataset.id = id;
   const more = el("button", { type: "button", class: "more", "aria-expanded": String(opened.has(id)), "aria-label": `more about ${id}` });
   tr.append(td({ class: "of-more" }, more));
+  if (opened.has(id)) queueMicrotask(() => tr.dispatchEvent(new Event("opened")));
   tr.onclick = () => {
     const open = !opened.delete(id);
     if (open) opened.add(id);
+    if (open) tr.dispatchEvent(new Event("opened"));
     more.setAttribute("aria-expanded", String(open));
     pin = { row: tr, top: tr.getBoundingClientRect().top };
     if (open) glide(fold, () => (under.hidden = false));
@@ -642,6 +656,71 @@ function span() {
 }
 addEventListener("resize", span);
 const fact = (label, ...value) => el("div", {}, el("dt", {}, label), el("dd", {}, ...value));
+// ---- Numbers: what was used, of an account, a person, a machine or a client ----
+
+const dollars = (x) => (!x ? "–" : x < 1 ? "<$1" : `$${Math.round(x).toLocaleString("en")}`);
+function amount(n) {
+  if (!n) return "–";
+  const [by, unit] = [[1e9, "G"], [1e6, "M"], [1e3, "k"], [1, ""]].find(([by]) => n >= by);
+  return `${n / by < 10 && by > 1 ? (n / by).toFixed(1) : Math.round(n / by)}${unit}`;
+}
+const worked = (ms) => (!ms ? "–" : ms < 3600000 ? `${Math.max(1, Math.round(ms / 60000))} min` : `${Math.round(ms / 3600000)} h`);
+// From now to a time, short, in the two units that say it.
+function until(ms, now = Date.now()) {
+  const m = Math.round((ms - now) / 60000);
+  return m < 60 ? `${Math.max(1, m)}m` : m < 1440 ? `${Math.floor(m / 60)}h ${m % 60}m` : m < 14400 ? `${Math.floor(m / 1440)}d ${Math.floor((m % 1440) / 60)}h` : `${Math.floor(m / 1440)}d`;
+}
+const usedOf = (kind, name) => used && used.used[kind] && used.used[kind][name];
+const runs = (kind, name) => (stands && stands.running[kind] && stands.running[kind][name]) || 0;
+
+// Dollars a day, each day saying its own when pointed at.
+function daysOf(days, w, h) {
+  const svg = chart(days, w, h, Math.max(0.01, ...days)), step = w / Math.max(1, days.length);
+  days.forEach((d, i) => {
+    const back = days.length - 1 - i;
+    svg.append(draw("rect", { class: "hour", x: i * step, y: 0, width: step, height: h }, draw("title", {}, document.createTextNode(`${dollars(d)} ${back ? `in the 24 hours that ended ${back} d ago` : "in the last 24 hours"}`))));
+  });
+  return svg;
+}
+// A row's cell: the wave of a week and what it comes to. Until it is counted its place is empty.
+const worthCell = (u) => td({ class: "opt of-worth" }, u ? daysOf(u.days.slice(-7), 84, 32) : "", said(used ? dollars(u && u.week.cost) : "", "sum"));
+
+// What a row says when it is open: a week and a month beside each other, the days, and who or what it was by. Four of each
+// have their place, whether they are there yet or not.
+const OF = { model: "models", person: "people", node: "machines", account: "accounts", project: "projects" };
+function useOf(kind, name, by) {
+  const u = usedOf(kind, name);
+  if (used && !u) return [el("p", { class: "dim" }, "Nothing was used in the last 30 days.")];
+  const sums = u ? [u.week, u.month] : [{}, {}];
+  const column = (label, f) => [el("span", { class: "dim" }, label), ...sums.map((s) => el("span", {}, u ? f(s) : "\u00a0"))];
+  const table = el("div", { class: "sums" },
+    ...["\u00a0", "7 days", "30 days"].map((t) => el("span", { class: "dim" }, t)),
+    ...column("sessions", (s) => String(s.sessions || "–")),
+    ...column("turns", (s) => (s.turns || "–").toLocaleString("en")),
+    ...column("worked", (s) => worked(s.active_ms)),
+    ...column("written", (s) => amount(s.output)),
+    ...column("read", (s) => amount(s.input + s.cache_write)),
+    ...column("cached", (s) => amount(s.cache_read)),
+    ...column("worth", (s) => dollars(s.cost)));
+  const list = (what) => {
+    const of = Object.entries((u && u.by[what]) || {}).sort((a, b) => b[1][1] - a[1][1]);
+    const total = of.reduce((n, [, c]) => n + c[1], 0) || 1;
+    const shown = of.length > 4 ? [...of.slice(0, 3), [`${of.length - 3} more`, [0, of.slice(3).reduce((n, [, c]) => n + c[1], 0)]]] : of;
+    return el("div", { class: "shares" }, el("span", { class: "dim" }, OF[what]),
+      ...shown.map(([key, c]) => el("div", { title: `${dollars(c[1])} in 30 days` }, el("span", {}, what === "model" ? key.replace(/^claude-/, "") : key || "no project"), said(dollars(c[1])),
+        draw("svg", { width: "100%", height: 2, "aria-hidden": "true" }, draw("path", { class: "axis", d: "M0 1H9999" }), draw("rect", { class: "share", width: `${((100 * c[1]) / total).toFixed(1)}%`, height: 2 })))));
+  };
+  const wave = el("div", { class: "wave" }, el("span", { class: "dim" }, "worth a day"), u ? daysOf(u.days, 190, 64) : draw("svg", { width: 190, height: 64 }),
+    el("span", { class: "ends dim" }, el("span", {}, "30 days ago"), el("span", {}, "now")));
+  return [table, el("div", { class: "whose" }, wave, ...by.map(list))];
+}
+// The calls the policies refused of these, as `Saarthi::Client::"phone"`, in thirty days.
+function refusedOf(...who) {
+  const of = who.map((w) => used && used.refused[w]).filter(Boolean);
+  if (!of.length) return used ? "none" : "\u00a0";
+  return `${of.reduce((n, r) => n + r.count, 0)}, ${ago(Math.max(...of.map((r) => r.last_ms)))}`;
+}
+
 const doing = (...buttons) => el("div", { class: "actions" }, ...buttons);
 // What ends something: apart from the rest, and it asks in its own row.
 function ending(text, question, during, no, f) {
@@ -680,8 +759,8 @@ function people() {
       badgeCell("person", p.name, 40, !!p.offboarded_ms),
       nameCell(p.name, [role, p.name === me.person && "you"].filter(Boolean).join(", ")),
       p.offboarded_ms ? td({ title: when(p.offboarded_ms) }, `left ${ago(p.offboarded_ms, now)}`) : c ? timeCell(c.last_signin_ms, now) : td({}, "–"),
-      td({ class: "num opt" }, c ? String(c.clients) : "–"),
-      td({ class: "num opt" }, c ? String(c.nodes) : "–"),
+      td({ class: "num opt" }, used ? worked((usedOf("person", p.name) || { week: {} }).week.active_ms) : ""),
+      worthCell(usedOf("person", p.name)),
       td({ class: "opt of-act" }, all.may.people && !p.offboarded_ms ? invite("row") : ""));
     const acts = doing();
     if (all.may.people && p.offboarded_ms) {
@@ -707,9 +786,12 @@ function people() {
     rows.push(...opens(id, tr,
       el("dl", {},
         fact("role", role || "–"),
-        fact("passkeys", c ? String(c.passkeys) : "–"),
-        el("div", { class: "narrow" }, el("dt", {}, "holds"), el("dd", {}, c ? `${plural(c.clients, "client")}, ${plural(c.nodes, "machine")}` : "–")),
-        fact("since", p.owner ? "the start" : p.created_ms ? el("span", { title: p.created_by || "" }, new Date(p.created_ms).toLocaleDateString()) : "–")),
+        fact("passkeys", String(c ? c.passkeys : p.name === me.person ? me.passkeys.length : "–")),
+        fact("holds", (c && [c.clients && plural(c.clients, "client"), c.nodes && plural(c.nodes, "machine")].filter(Boolean).join(", ")) || "–"),
+        fact("since", p.owner ? "the start" : p.created_ms ? el("span", { title: p.created_by || "" }, new Date(p.created_ms).toLocaleDateString()) : "–"),
+        fact("running now", String(runs("person", p.name) || "nothing")),
+        me.may.audit ? fact("refused, 30 days", refusedOf(`Saarthi::Person::"${p.name}"`, ...all.tokens.filter((t) => t.kind === "client" && t.person === p.name).map((t) => `Saarthi::Client::"${t.name}"`))) : null),
+      ...useOf("person", p.name, ["project", "node", "account"]),
       acts));
   }
   fill("people-rows", rows, "people-empty", q ? "No one matches." : "No one yet.");
@@ -793,7 +875,8 @@ function callers(kind) {
     tr.append(nameCell(r.name, personOf(r.person, off ? ", off" : "")));
     if (seen && node) {
       tr.append(td({ class: "opt dim" }, (a && a.version) || ""), ...["cpu", "mem", "disk"].map((k) => td({ class: "load" }, ...loadOf(a && !off ? a.load[k] : [], k))));
-      tr.append(td({ class: "num", title: a && a.last_ms ? when(a.last_ms) : undefined }, a && a.connected ? "now" : ago(a && a.last_ms, now)));
+      const run = runs("node", r.name);
+      tr.append(td({ class: "num", title: a && a.last_ms ? when(a.last_ms) : undefined }, a && a.connected ? "now" : ago(a && a.last_ms, now), run ? el("span", { class: "sub" }, `${run} running`) : null));
     } else if (seen) {
       tr.append(
         a && a.last_ms ? td({ title: when(a.last_ms) }, a.last_call, el("span", { class: "sub" }, ago(a.last_ms, now))) : td({ class: "dim" }, "never"),
@@ -802,18 +885,19 @@ function callers(kind) {
         td({ class: "num" }, a ? String(a.open) : "–"),
       );
     }
-    const narrowFact = (label, value) => el("div", { class: "narrow" }, el("dt", {}, label), el("dd", { class: "load" }, ...value));
-    rows.push(...opens(id, tr,
+    const day = node ? dayOf(r.name) : null;
+    if (day) tr.addEventListener("opened", day.ask);
+    rows.push(...opens(id, tr, day && day.waves,
         el("dl", {},
           node ? null : fact("is", deviceOf(r.token)),
+          ...(day ? day.facts : []),
           app ? fact("in the app", app) : null,
-          ...(a && node && !off ? [["cpu", "cpu"], ["memory", "mem"], ["disk", "disk"]].map(([label, k]) => narrowFact(label, loadOf(a.load[k], k))) : []),
-          a && node ? fact("last call", a.last_ms ? `${a.last_call}, ${ago(a.last_ms, now)}` : "never") : null,
           a ? fact("from", a.address || "–") : null,
-          a && node ? fact("open calls", String(a.open)) : null,
-          a ? fact("sessions started", String(a.launched)) : null,
-          a && node ? fact("calls, 7 days", week(a.calls, seen.first_hour_ms, top), ` ${calls}`) : null,
-          fact("token", tokenSaid(r.token, now))),
+          a && !node ? fact("sessions started", String(a.launched)) : null,
+          fact("token", tokenSaid(r.token, now)),
+          node ? null : fact("answered, 30 days", used ? plural(used.answered[r.name] || 0, "request") : "\u00a0"),
+          node || !me.may.audit ? null : fact("refused, 30 days", refusedOf(`Saarthi::Client::"${r.name}"`))),
+        ...useOf(kind, r.name, node ? ["account", "project", "person"] : ["project", "node", "account"]),
         tokenActions(r.token)));
   }
   if ($(`${plural_}-revoked`).checked) {
@@ -826,6 +910,56 @@ function callers(kind) {
     }
   }
   fill(`${plural_}-rows`, rows, `${plural_}-empty`, q ? "Nothing matches." : node ? "No machines yet." : "No clients yet.");
+}
+
+// A machine's last day, asked for when its row opens and kept a minute: the waves and facts have their places before it comes.
+const daysSeen = new Map();
+function dayOf(name) {
+  const box = el("div", { class: "whose day" }), places = ["load", "free disk", "swap", "kept awake", "sessions run under", "here since"].map((t) => fact(t, "\u00a0"));
+  const show = () => {
+    const { day } = daysSeen.get(name) || {};
+    const last = day ? day.last : {}, share = (a, b) => (last[a] === undefined || !last[b] ? "–" : `${Math.round((100 * last[a]) / last[b])}%`);
+    const say = (v) => (day ? v : "\u00a0");
+    const wave = (label, values, now_, top) => el("div", { class: "wave" }, el("span", {}, el("span", { class: "dim" }, label), said(say(now_))), gaps(day ? values : [], 190, 48, top));
+    const pct = (k) => (last[k] === undefined ? "–" : `${Math.round(last[k])}%`);
+    const battery = day && last["battery.charge_pct"] !== undefined;
+    box.replaceChildren(
+      wave("cpu, a day", day && day.cpu, pct("cpu.util_pct")),
+      wave("memory, a day", day && day.mem, share("mem.used_bytes", "mem.total_bytes")),
+      battery ? wave("battery, a day", day.battery, pct("battery.charge_pct")) : wave("disk, a day", day && day.disk, share("disk.used_bytes", "disk.total_bytes")),
+      wave("claudes, a day", day && day.claudes, String(last["claude.processes"] ?? "–"), day && Math.max(1, ...day.claudes)));
+    const gb = (v) => (v === undefined ? "–" : `${(v / 2 ** 30).toFixed(v < 2 ** 33 ? 1 : 0)} GB`);
+    if (!day) return;
+    [
+      last["cpu.load_1m"] === undefined ? "–" : last["cpu.load_1m"].toFixed(1),
+      gb(last["disk.total_bytes"] - last["disk.used_bytes"] || undefined),
+      gb(last["swap.used_bytes"]),
+      (last["node.keep_awake"] ? "yes" : "no") + (!battery ? "" : last["battery.charging"] ? ", charging" : last["battery.on_power"] ? ", on power" : ", on battery"),
+      day.account || "its own login",
+      new Date(day.first_seen_ms).toLocaleDateString(),
+    ].forEach((v, i) => (places[i].lastChild.textContent = v));
+  };
+  const ask = async () => {
+    const had = daysSeen.get(name);
+    if (had && Date.now() - had.at < 60000) return;
+    try {
+      daysSeen.set(name, { at: Date.now(), day: await call("GET", `/api/nodes/${encodeURIComponent(name)}/day`) });
+      show();
+    } catch {} // one that never sent any, or whose health one may not read: the places stay empty
+  };
+  show();
+  return { waves: box, facts: places, ask };
+}
+// A line over a day, of shares of a hundred if nothing else is said, that is broken where there is nothing.
+function gaps(values, w, h, top = 100) {
+  const svg = chart([], w, h, top), at = (v, i) => `${((i * w) / Math.max(1, values.length - 1)).toFixed(1)} ${(h - 1 - (Math.min(v, top) / top) * (h - 3)).toFixed(1)}`;
+  let d = "", on = false;
+  values.forEach((v, i) => {
+    if (v !== null) d += `${on ? "L" : "M"}${at(v, i)}${on ? "" : "h.1"}`;
+    on = v !== null;
+  });
+  svg.querySelector(".values").replaceWith(draw("path", { class: "values", d }));
+  return svg;
 }
 
 // The last hour of one part of a machine's load, and what it is now. A disk nearly full is a failure on its way.
@@ -852,27 +986,85 @@ function openToken(kind) {
 
 // ---- Claude accounts ----
 
+// How a window stands: what is used of it, when it begins anew, and where it will be then if it goes on as it has. Before a
+// tenth of it is over nothing is said of that.
+function windowOf(w, name, hours) {
+  const pct = w && w[`${name}_pct`], resets = w && w[`${name}_resets_s`] * 1000, now = Date.now();
+  if (pct === null || pct === undefined) return { pct: null, line: "not heard yet", kind: "" };
+  if (!resets) return { pct, line: "", kind: "" };
+  if (resets < now) return { pct: 0, line: `began anew ${ago(resets, now)}`, kind: "" };
+  const long = hours * 3600000, over = w.time_ms - (resets - long), left = until(resets, now);
+  if (pct >= 100) return { pct, line: `back in ${left}`, kind: "bad" };
+  const then = over > long / 10 ? (pct * long) / over : null;
+  if (then >= 100) {
+    const full = w.time_ms + ((100 - pct) * over) / pct;
+    return { pct, then, line: full > now ? `full in ${until(full, now)}` : "full about now", kind: "attention", left };
+  }
+  return { pct, then, line: `${left} left`, kind: "", left };
+}
+// The rim of the wheel, filled as far as the five hours are used: it says that and nothing else.
+function dial(w) {
+  const part = Math.min(w.pct || 0, 100) / 100, round = 2 * Math.PI * 47;
+  return draw("svg", { class: `dial ${w.kind}`, width: 40, height: 40, viewBox: "-50 -50 100 100", "aria-hidden": "true" },
+    draw("use", { href: "#spokes", x: -50, y: -50, width: 100, height: 100 }), draw("circle", { r: 47, class: "rim" }),
+    draw("circle", { r: 47, class: "gone", transform: "rotate(-90)", "stroke-dasharray": `${(part * round).toFixed(1)} ${round.toFixed(1)}` }));
+}
+const windowText = (w) => el("span", {}, said(w.pct === null ? "–" : `${Math.round(w.pct)}%`, w.kind), el("span", { class: `sub ${w.kind}` }, w.line || "\u00a0"));
+
 function claude() {
   const now = Date.now();
   $("no-key").hidden = !!all.secrets_key;
   $("claude-open").disabled = !all.secrets_key;
   $("claude-open").title = all.secrets_key ? "" : "The hub has no secrets key";
+  const live = all.accounts.filter((c) => !c.revoked_ms);
+  const of = new Map(live.map((c) => {
+    const s = (stands && stands.accounts[c.name]) || {};
+    return [c.name, { ...s, five: windowOf(s.windows, "five_hour", 5), seven: windowOf(s.windows, "seven_day", 168) }];
+  }));
+  sums(live, of);
   const rows = all.accounts.flatMap((c) => {
     const tr = el("tr", { class: c.revoked_ms ? "gone" : "" }, badgeCell("account", c.name, 40, !!c.revoked_ms), nameCell(c.name, personOf(c.person)));
-    tr.append(c.bootstrap ? td({}, said("from the file", "", "from the accounts file")) : timeCell(c.created_ms, now));
     if (c.revoked_ms) {
-      tr.append(td({ colspan: 2, title: c.revoked_by || "" }, `revoked ${ago(c.revoked_ms, now)}`));
+      tr.append(td({ "data-but": 2, title: c.revoked_by || "" }, `revoked ${ago(c.revoked_ms, now)}`));
       return [tr];
     }
-    tr.append(td({}, "active"));
-    const file = c.bootstrap ? " It stays revoked until the token file has another token under this name." : "";
-    return opens(`account ${c.name}`, tr, doing(ending("revoke", `Revoke ${c.name}? The hub stops relaying under this Claude account now.${file}`, "revoking", "keep it", async () => {
-      await call("POST", `/api/accounts/${encodeURIComponent(c.name)}/revoke`, {});
-      await load();
-      toast(`${c.name} is revoked.`);
-    })));
+    const s = of.get(c.name), file = c.bootstrap ? " It stays revoked until the token file has another token under this name." : "";
+    tr.append(td({}, el("div", { class: "of-window" }, dial(s.five), windowText(s.five))), td({ class: "wide" }, windowText(s.seven)), worthCell(usedOf("account", c.name)));
+    const then = (w) => (w.then ? `${Math.round(w.then)}% at this pace` : "too early to say");
+    const expires = s.expires_ms ? said(`in ${until(s.expires_ms, now)}`, s.expires_ms - now < 30 * DAY ? "attention" : "", when(s.expires_ms)) : "–";
+    return opens(`account ${c.name}`, tr,
+      el("dl", {},
+        el("div", { class: "phone" }, el("dt", {}, "7 days"), el("dd", {}, windowText(s.seven))),
+        fact("5 h at its reset", then(s.five)),
+        fact("7 d at its reset", then(s.seven)),
+        fact("heard", s.windows ? ago(s.windows.time_ms, now) : "never"),
+        fact("running now", String(runs("account", c.name) || "nothing")),
+        fact("usual on", (s.usual_on || []).join(", ") || "no machine"),
+        fact("begins with", s.model || "the harness's own model"),
+        fact("token expires", expires),
+        fact("added", c.bootstrap ? said("from the file", "", "from the accounts file") : ago(c.created_ms, now))),
+      ...useOf("account", c.name, ["model", "person", "node"]),
+      me.may.tokens ? doing(ending("revoke", `Revoke ${c.name}? The hub stops relaying under this Claude account now.${file}`, "revoking", "keep it", async () => {
+        await call("POST", `/api/accounts/${encodeURIComponent(c.name)}/revoke`, {});
+        await load();
+        toast(`${c.name} is revoked.`);
+      })) : doing());
   });
   fill("claude-rows", rows, "claude-empty", "No Claude accounts.");
+}
+
+// Over the accounts: the window that is nearest its end, and what all of them did.
+function sums(live, of) {
+  const windows = live.flatMap((c) => [["5 h", of.get(c.name).five], ["7 d", of.get(c.name).seven]].filter(([, w]) => w.pct !== null).map(([long, w]) => ({ ...w, long, name: c.name })));
+  const worst = windows.sort((a, b) => Math.max(b.pct, b.then || 0) - Math.max(a.pct, a.then || 0))[0];
+  const everyone = used && used.used.all && used.used.all[""], { week = {}, month = {} } = everyone || {};
+  const running = live.map((c) => [c.name, runs("account", c.name)]).filter(([, n]) => n);
+  const figure = (label, value, line, kind = "") => el("div", {}, el("span", {}, label), el("b", { class: kind }, value || "\u00a0"), el("span", { class: kind }, line || "\u00a0"));
+  $("claude-sum").replaceChildren(
+    figure("nearest its end", worst ? `${Math.round(worst.pct)}%` : "–", worst ? `${worst.name}, ${worst.long}: ${worst.line}` : "no window heard yet", worst && worst.kind),
+    figure("worth, 7 days", used && dollars(week.cost), used && `${dollars(month.cost)} in 30 days`),
+    figure("worked, 7 days", used && worked(week.active_ms), used && `${plural(week.turns || 0, "turn")} in ${plural(week.sessions || 0, "session")}`),
+    figure("running now", String(running.reduce((n, [, r]) => n + r, 0)), running.map(([name, n]) => `${name} ${n}`).join(", ") || "nothing"));
 }
 
 // ---- Policies ----

@@ -650,7 +650,7 @@ header.top {
   gap: 32px 24px;
   margin: 28px 0 48px;
 }
-.figures a {
+.figures > * {
   display: block;
   color: var(--theme-text-soft);
 }
@@ -804,16 +804,16 @@ tr.gone td {
   table-layout: fixed;
 }
 .people th:nth-child(3) {
-  width: 22%;
+  width: 17%;
 }
 .people th:nth-child(4) {
-  width: 13%;
+  width: 142px;
 }
-.people th:nth-child(5) {
-  width: 14%;
+.opens th.of-worth {
+  width: 174px;
 }
 .people th:nth-child(6) {
-  width: 17%;
+  width: 124px;
 }
 .clients th:nth-child(3) {
   width: 170px;
@@ -836,8 +836,11 @@ tr.gone td {
 .machines th:nth-child(7) {
   width: 108px;
 }
-.accounts th:is(:nth-child(3), :nth-child(4)) {
-  width: 28%;
+.accounts th:nth-child(3) {
+  width: 196px;
+}
+.accounts th:nth-child(4) {
+  width: 160px;
 }
 .keys th:first-child {
   width: 45%;
@@ -914,6 +917,115 @@ tr.gone td {
 .opens:has(.of-badge) .under {
   padding-left: 56px;
 }
+/* what is counted comes later, so two lines have their place under each figure */
+#claude-sum {
+  margin-bottom: 28px;
+}
+#claude-sum span:last-child {
+  min-height: 2.5rem;
+}
+.of-window {
+  display: flex;
+  gap: 12px;
+}
+.of-worth .sum {
+  float: right;
+}
+.of-worth .chart {
+  margin: -2px 0 -10px;
+}
+.dial {
+  flex: none;
+  fill: var(--theme-text);
+}
+.dial circle {
+  fill: none;
+  stroke: var(--theme-run-dot);
+  stroke-width: 6;
+}
+.dial .gone {
+  stroke: var(--theme-text);
+}
+.dial.attention .gone {
+  stroke: var(--theme-attention);
+}
+.dial.bad .gone {
+  stroke: var(--theme-bad);
+}
+:is(td, dd, div) :is(span, b).attention {
+  color: var(--theme-attention);
+}
+:is(td, dd, div) :is(span, b).bad {
+  color: var(--theme-bad);
+}
+
+/* what was used: a week over a month, each number under its name and over its like */
+.sums {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(3, 24px);
+  grid-template-columns: 8ch repeat(7, 1fr);
+  margin: 0 0 24px;
+  color: var(--theme-text);
+  text-align: right;
+}
+.sums > :nth-child(-n + 3) {
+  text-align: left;
+}
+/* the days, and by what and whom, on the columns of the facts; four of each have their place */
+.whose {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 20px 24px;
+  min-height: 132px;
+  margin: 0 0 24px;
+}
+.whose.day {
+  min-height: 72px;
+}
+.wave > span {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+.wave .ends {
+  margin: 4px 0 0;
+}
+.rest .wave svg {
+  /* as wide as its column, its lines as thin as ever */
+  display: block;
+  width: 100%;
+  max-width: none;
+}
+.wave svg * {
+  vector-effect: non-scaling-stroke;
+}
+.shares > .dim {
+  display: block;
+  margin-bottom: 4px;
+}
+.shares > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 12px;
+  height: 27px;
+  color: var(--theme-text);
+}
+.shares span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.shares svg {
+  display: block;
+  grid-column: 1 / -1;
+}
+.shares .axis {
+  stroke: var(--theme-rule);
+}
+.share {
+  fill: var(--theme-run);
+}
 .rest dl {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -969,7 +1081,7 @@ tr.gone td {
   color: var(--theme-bad);
 }
 
-.rest .narrow {
+.rest :is(.narrow, .phone) {
   display: none;
 }
 
@@ -1357,6 +1469,18 @@ dialog .hint {
   }
 }
 @media (max-width: 1240px) {
+  .opens th.of-worth {
+    width: 136px;
+  }
+  .people th:nth-child(3) {
+    width: 130px;
+  }
+  .opens .of-worth {
+    text-align: right;
+  }
+  .opens .of-worth .chart {
+    display: none;
+  }
   .clients th:nth-child(3) {
     width: 150px;
   }
@@ -1389,6 +1513,13 @@ dialog .hint {
   }
   .actions > .narrow + .end {
     margin-left: 16px;
+  }
+  .whose {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    min-height: 284px;
+  }
+  .whose.day {
+    min-height: 164px;
   }
   .people th:nth-child(3) {
     width: 38%;
@@ -1487,6 +1618,27 @@ dialog .hint {
   }
   .opens:has(.of-badge) .under {
     padding-left: 52px;
+  }
+  .wide {
+    display: none;
+  }
+  .rest .phone {
+    display: block;
+  }
+  .accounts th:nth-child(3) {
+    width: 190px;
+  }
+  .sums {
+    grid-auto-flow: row;
+    grid-template-rows: none;
+    grid-template-columns: 1fr 10ch 10ch;
+    grid-auto-rows: 24px;
+  }
+  .sums > :nth-child(-n + 3) {
+    text-align: right;
+  }
+  .sums > :nth-child(3n + 1) {
+    text-align: left;
   }
   .clients th:nth-child(3) {
     width: 122px;

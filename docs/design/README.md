@@ -256,7 +256,7 @@ size; do not scale one.
 
 **The dial.** The wheel's rim, filled clockwise from the top. It says one thing only: **how much of
 the account's five-hour window is used**. It stands at the head of the phone's pages, in *Model and
-effort* and on *About*. Do not use it for another number.
+effort*, on *About* and in each row of the hub's accounts. Do not use it for another number.
 
 **A border** is a row of leaves lying head to tail with a dot at each joint, 12 px high, a leaf 9.4
 px. It always has a **whole number of leaves** (36 on the phone, 120 and 68 on the hub), takes the
@@ -354,6 +354,19 @@ beside it**, except photo, voice, send, stop, back, copy and the arrows.
 **Charts.** One line of 1.5 px, dots under it, an axis, and the number beside it. No motif in a
 chart. A line is in `run`; it is in `bad` only when it says something is wrong, as a disk at 90% or
 more.
+
+**Numbers.** Shown because somebody asks: *will this account last until its window begins anew, which
+machine is busy or in trouble, who used what this week, is this token still in use*. A table's row has the
+one or two that answer it, the opened row the rest, and what answers nothing is left out.
+
+- **Numbers end on one edge** under their name: a week over a month, so that two are compared by looking
+  down. Whole dollars, `4.6M`, `31 h`: two or three figures say it.
+- **By what and whom** is a line under the name as long as its share, in `run` on an axis in `rule`, the
+  largest first, four at most; what is over is the last, *3 more*.
+- **A window** says what is used and what is left; in `attention` when it will be full before it begins anew
+  if it goes on so, and when; in `bad` when it is full.
+- A line over time is broken where nothing was heard.
+- **What comes later has its place before it comes**, and moves nothing.
 
 **Rendering.** Flat shapes. An outline is a lighter cousin of its fill and never black. Tone is made
 of dots and fine lines, which a terminal can do too; there are no gradients and no shadows.
@@ -645,6 +658,8 @@ every badge and button. The owner chose its list, its buttons and its settings i
 2026-12-25: [history.md](history.md#the-hub-after-it-was-built).
 
 - **The other pages** follow these two: one headline, one table, no box.
+- *Accounts* leads with four figures as the overview does, the window that is nearest its end first. A
+  row has the dial for its five hours, the only place on the hub, with the seven days and a week's worth.
 - **A row opens**: of people, clients, machines, accounts, passkeys. The row has what is compared; under
   it is the rest, and what can be done.
 - **All cells of a row stand on one line**, the name's. What stands under the name (a role, a person) is as
@@ -885,7 +900,7 @@ changed. `check` takes about a minute and a half.
 | `pictures` | Nothing: draws the pictures of this page. It fails no check, but keep them all under 1.5 MB | |
 | `gallery` | Nothing: draws round 7's page again. A new round starts from a copy of `gallery.py` | |
 | `badges` | An object on a client's seal that takes more or less of the tile than the animals do. It prints the share of every class | Whether one can tell what it is |
-| `opens` | A row of the hub's tables that moves anything sideways, or itself, or what is above it, when it opens, asks or closes; a jump at the end; what can be done off the name's edge or not on one line; movement for somebody who asked for less | Whether it feels right. Late frames are said and fail nothing: they depend on how busy the machine is |
+| `opens` | A row of the hub's tables that moves anything sideways, or itself, or what is above it, when it opens, asks or closes; a jump at the end; numbers that come later and move something; what can be done off the name's edge or not on one line; movement for somebody who asked for less | Whether it feels right. Late frames are said and fail nothing: they depend on how busy the machine is |
 | `built` | Nothing: writes the hub's page as built, live, with every badge and every state of a button, to `design/gallery-hub2` | |
 
 Beside them `cargo test -p xtask` holds every theme to the limits in *Principles* and the generated

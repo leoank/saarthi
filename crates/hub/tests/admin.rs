@@ -527,6 +527,79 @@ async fn people_onboarded_hold_their_own_tokens_and_offboarding_takes_everything
         sqlx::query_scalar("SELECT sealed FROM accounts WHERE name = 'team'").fetch_one(&file).await.unwrap();
     assert!(!sealed.windows(6).any(|w| w == b"sk-ant"));
 
+    // Numbers: the owner's are of everything, hers of her own sessions, accounts and machines.
+    let now = saarthi_hub::node_service::now_ms();
+    let (hers_node, _) = hub.db.register_node("ana-mac", "0.1.0", now).await.unwrap();
+    let (his_node, _) = hub.db.register_node("test-node", "0.1.0", now).await.unwrap();
+    hub.authz.name_node(&hers_node, "ana-mac");
+    for (node, id, by, account, tokens) in [
+        (&hers_node, "s_hers", "client:ana-phone", "team", 1_000_000),
+        (&his_node, "s_his", "client:test-client", "kept", 2_000_000),
+    ] {
+        let s = saarthi_proto::event::v1::Session {
+            id: id.into(),
+            launched_by: by.into(),
+            started_ms: now - 5000,
+            account: account.into(),
+            ..Default::default()
+        };
+        hub.db.store_session(node, &s).await.unwrap();
+        let launched = "UPDATE sessions SET launched_by = ?2 WHERE id = ?1";
+        sqlx::query(launched).bind(id).bind(by).execute(&file).await.unwrap();
+        hub.authz.set_session(node, &s).unwrap();
+        hub.authz.set_node(node, &[]).unwrap();
+        sqlx::query(
+            "INSERT INTO usage_messages (node_id, session_id, message_id, seq, time_ms, model, effort, agent, input, output,
+               cache_read, cache_write, tool_uses, account) VALUES (?1, ?2, ?2, 1, ?3, 'claude-haiku-5-5', '', '', 0, ?4, 0, 0, 0, ?5)",
+        )
+        .bind(node)
+        .bind(id)
+        .bind(now - 1000)
+        .bind(tokens)
+        .bind(account)
+        .execute(&file)
+        .await
+        .unwrap();
+        let metrics = [("cpu.util_pct", 40.0), ("mem.used_bytes", 5.0), ("mem.total_bytes", 10.0)];
+        let metrics =
+            metrics.map(|(name, value)| saarthi_proto::event::v1::Metric { name: name.into(), value }).to_vec();
+        let sample = saarthi_proto::event::v1::HealthSample { time_ms: now - 1000, metrics };
+        hub.db.store_health(node, &sample).await.unwrap();
+    }
+    let names = |v: &Value| v.as_object().map(|o| o.keys().cloned().collect::<Vec<_>>()).unwrap_or_default();
+    let (_, hers) = ana.get("/api/used").await;
+    let (_, all) = owner.get("/api/used").await;
+    assert_eq!(
+        (names(&hers["used"]["account"]), names(&hers["used"]["client"])),
+        (vec!["team".into()], vec!["ana-phone".into()])
+    );
+    assert_eq!(names(&hers["used"]["person"]), ["ana"]);
+    assert_eq!(names(&all["used"]["person"]), ["ana", "owner"]);
+    assert_eq!(
+        (hers["used"]["all"][""]["week"]["cost"].as_f64(), all["used"]["all"][""]["month"]["cost"].as_f64()),
+        (Some(5.0), Some(15.0))
+    );
+    let (_, hers) = ana.get("/api/now").await;
+    let (_, all) = owner.get("/api/now").await;
+    assert_eq!(
+        (names(&hers["accounts"]), hers["running"]["node"].clone()),
+        (vec!["team".into()], json!({"ana-mac": 1}))
+    );
+    assert_eq!(
+        (names(&all["accounts"]).len() >= 2, all["running"]["person"].clone()),
+        (true, json!({"ana": 1, "owner": 1}))
+    );
+    let (status, day) = ana.get("/api/nodes/ana-mac/day").await;
+    assert_eq!((status, day["last"]["cpu.util_pct"].as_f64()), (StatusCode::OK, Some(40.0)), "{day}");
+    assert_eq!(day["mem"].as_array().map(|m| (m.len(), m[95].as_f64())), Some((96, Some(50.0))));
+    assert_eq!(ana.get("/api/nodes/test-node/day").await.0, StatusCode::NOT_FOUND);
+    assert_eq!(owner.get("/api/nodes/test-node/day").await.0, StatusCode::OK);
+    let (_, held) = ana.get("/api/people").await;
+    assert_eq!(
+        held["accounts"].as_array().unwrap().iter().map(|a| a["name"].as_str().unwrap()).collect::<Vec<_>>(),
+        ["team"]
+    );
+
     // Ana offboarded: her watch closes, her token fails, her sign-in ends, her account stops.
     // The owner is not offboarded, by anyone.
     assert_eq!(owner.post("/api/people/owner/offboard", json!({})).await.0, StatusCode::CONFLICT);
