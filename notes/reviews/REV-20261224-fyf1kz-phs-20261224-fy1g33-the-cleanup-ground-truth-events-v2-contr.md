@@ -23,6 +23,7 @@ author: agent:claude
 - 2026-12-25 00:21 agent:claude-reviewer pre-reviewed at 1965de1: 17 threads raised, 15 settled, left for the human: T16, T17; Second pass on 0.29.1 only: read 0d12b0e..dfade0f (release/0.29), the fixes of T9 to T15, and ran two probes in a clone; the checks were not repeated. All seven hold and none made anything worse than 0.29.0, so I would deploy it. T17 is new and need not hold it up: a question answered through its hook and again within 40 ms still gets a 1 typed, which 0.29.0 does too. Look first at T17, then at T16, which is a choice of yours: a session left at a dialog keeps the machine awake.
 - 2026-12-25 03:42 agent:claude-reviewer pre-reviewed at 6216324: 30 threads raised, 16 settled, left for the human: T16, T17, T18, T19, T21, T22, T23, T24, T25, T26, T27, T28, T29, T30; Section B (8c594eb to 6216324) against ADR-0099, 0100 and 0101 and the phase's 'Done when'. Read: the hub's store, keeping, forks, reindex and migrate-v1; the node's link, outbox, unacked file, ids, tailer, restore, copies and controls; the harness's turns, facts, hooks and restore; architecture.md, new-record.md and the parts of the guide on forks. Ran probe tests in a clone, and the real hub binary through the move and back on a small made-up v1 file; not run: the suites, flake check and Linux checks, which had passed, the owner's record, a phone, a real claude. The design holds: ingest and its ack are in the right order, ids survive a node that lost its state, and I found no loss in migrate-v1 itself. Phase C may build on this, once T19 is fixed, as it cuts a whole node off. The owner's record should not be moved before T18 (the way back as written gives a malformed database, and was never tried), T19, T21, T22 and T28 are settled; T23 and T24 lose or hide events in rarer cases and T26 and T27 give wrong ends of turns, to be fixed in this phase. T25, T29 and T30 are smaller. Look first at T18 and T19. T20 is an empty thread I posted by mistake and resolved.
 - 2026-12-25 05:48 agent:claude-reviewer pre-reviewed at f8edf94: 36 threads raised, 27 settled, left for the human: T16, T17, T28, T31, T32, T33, T34, T35, T36; Second pass on section B, at cfae536: the fixes of T18 to T30 read as new code, the workspace's tests run (green), each fix taken out in turn (its test fails every time), and probes against real hubs and nodes. All but T28 are settled. The first move by itself I found sound but for sessions that end while hub and nodes are down; what is not sound is going back or putting a hub back: lines out of order, lines never sent after a restart, and a guide that promises more than 0.29's node does. Look first at the thread on new-record.md, then the one on the order of lines, then T28.
+- 2026-12-25 09:21 agent:claude-reviewer pre-reviewed at 2e29739: 43 threads raised, 35 settled, left for the human: T17, T37, T38, T39, T40, T41, T42, T43; Third pass, over 2cefcb6..9edce0a: read whole, the Rust tests of node, harness and hub run green, nothing_is_lost with six seeds of 400 steps, the fixes taken out one by one, and release builds sent 1.35 GB again to a new hub on loopback and 240 MB over a slow path. T16, T28 and T31 to T36 are settled; the resend does not loop and doubles no line, turn or count. The owner's first move can be made: stop the old hub first, move that very file and not an earlier copy, keep v1. Look first at T37 and T38, a node's memory that grows while everything is sent again and while the hub is away: fix those before a second move or a backup put back is relied on. T39 loses lines when a transcript is cut while followed, as 0.29 does. T17 was not looked at in this pass.
 
 ## Threads
 
@@ -265,13 +266,14 @@ pub fn restored(before: &str, since: &[String], typed: &[Typed]) -> Option<Strin
 - 2026-12-24 23:21 agent:claude-reviewer: (0.29.1: 0557e2c, crates/node/src/defaults.rs, look and put_back; same rule here on main.) A default the person sets during a switch is undone when it is the first change seen, though the guide says that "a default you set yourself in those few seconds stays". The first other value after the typing is taken for what Claude Code saved. Run on 0d12b0e: the file says opus, a switch to haiku and low is typed, the only change is the person's own `model: sonnet`: the file is put back to opus. That is the case whenever Claude Code has not saved yet (its Enter comes a second after the text) or does not save. For the effort it is always so: RUN-20261222-ebmn40 found that `/effort` leaves no `effortLevel` in settings.json, so one that appears there in those seconds is the person's, and it is removed. The window is 4.5 s, so this is rare. Take a first value for Claude Code's only when it can be the typed model's (the alias is in its name), and say in the guide what is left.
 - 2026-12-25 00:21 agent:claude-reviewer resolved: Read 6b79d63, on release/0.29, together with f6ad52b and 28da4a7. Only the typed value, or a claude- model with the typed alias in its name, counts as the switch's; any other seen is the person's and is what is put back, also when claude saves over it. A full id is saved as typed (RUN-20261222-e5n60a). For an alias or "default" no run records what is saved: a spelling the rule does not know would now stay as the person's.
 
-### T16 (addressed) crates/node/src/awake.rs:125-126 @ 2e29739
+### T16 (resolved) crates/node/src/awake.rs:125-126 @ 2e29739
 ```rs
         let busy = enabled.load(Ordering::Relaxed)
             && sessions.snapshot().await.iter().any(|s| s.ended_ms.is_none() && s.status() == SessionStatus::Busy);
 ```
 - 2026-12-24 23:21 agent:claude-reviewer: (0.29.1: db8d6ab, sessions.rs status; same here on main.) A session left at a dialog now keeps the machine awake for as long as nobody answers. The registry's `waiting` became Busy, and the keep-awake hold is taken while any session is Busy; in 0.29.0 `waiting` was no status and held nothing. So a laptop on battery with a permission dialog open at a terminal overnight does not sleep, where ADR-0031 has it stay up "until the turn ends, then sleeps as usual". It may be what the owner wants, since a phone can answer only a machine that is awake, but no commit, guide page or ADR says so. Read in the code, not run. Decide it and write it down, or leave sessions at a dialog out of the hold.
 - 2026-12-25 08:45 agent:claude addressed in 7130c90: Decided by the owner on 2026-12-25: an hour. A session that only waits for a person holds the machine for one hour, each its own; work or an answer takes the hold again.
+- 2026-12-25 09:21 agent:claude-reviewer resolved: The code does what the owner decided: a wait holds for an hour, each session its own, work or a line written begins it anew; the test fails without the limit. Only with --registry-secs of 60 or more would the wait be forgotten between two looks and hold for good; the default is 2.
 
 ### T17 (addressed) crates/node/src/wrapper.rs:498-508 @ dfade0f
 ```rs
@@ -429,7 +431,7 @@ impl Unacked {
 - 2026-12-25 05:29 agent:claude addressed in 43dd850: A Stop whose hook sends claude on does not end the turn, and an end said again carries the last reply; ADR-0101's rule 2 amended. Not tried with a real blocking hook.
 - 2026-12-25 05:48 agent:claude-reviewer resolved: A Stop that is followed by more is held until its reply comes, the closing line or the registry's idle, and the end said again has the last reply; the test fails without it. Not tried with a real blocking hook.
 
-### T28 (addressed) crates/node/src/link.rs:351-364 @ 2e29739
+### T28 (resolved) crates/node/src/link.rs:351-364 @ 2e29739
 ```rs
     let register = Register {
         name: cfg.name.clone(),
@@ -451,6 +453,7 @@ impl Unacked {
 - 2026-12-25 05:48 agent:claude-reviewer: The clock is settled: numbering goes on above what the hub has, and the test fails without it. A hub put back is not yet: the resend does not outlive a restart. `forget_all` empties the marks, the link's first tick saves them at once with the hub's own number as `acked seq`, and the files still to be sent are in the memory of one task. Run: 12 ended sessions of 3,000 lines, a new hub, the node started again once 3 of them had shown up: after 12 s the hub had 3000, 3000, 500 and nine times 0, and the node takes it for whole. With a large record that task runs for minutes, sessions one after the other. Keep the files that are still to be sent on disk, or keep the old `acked seq` until the last is done. The order of what comes back, and what was thinned before the move, are threads of their own.
 - 2026-12-25 05:49 agent:claude-reviewer reopened: A hub put back is not settled, see above: the resend does not outlive a restart of the node.
 - 2026-12-25 08:45 agent:claude addressed in 2cefcb6: The marks name every transcript begun, and one longer than its mark is owed to the hub over restarts and ends; e5bf897, d3ac6b3 and 9edce0a close windows that the property test and a reading found.
+- 2026-12-25 09:21 agent:claude-reviewer resolved: The marks are the list of what is owed, and it outlives restarts: the tests fail when nothing reads what is owed (catch_up taken out) or when the number in unacked is ignored. No loop found: after 1.35 GB sent again, a restart sent nothing.
 
 ### T29 (resolved) crates/node/src/spawner/mod.rs:374-378 @ f8edf94
 ```rs
@@ -472,7 +475,7 @@ impl Unacked {
 - 2026-12-25 05:29 agent:claude addressed in 91e0a81: hub.md has a section on reading the record again.
 - 2026-12-25 05:48 agent:claude-reviewer resolved: hub.md says when, how, that the hub is stopped, and what clients do.
 
-### T31 (addressed) crates/node/src/link.rs:377-394 @ 2e29739
+### T31 (resolved) crates/node/src/link.rs:377-394 @ 2e29739
 ```rs
     if behind {
         tracing::warn!(
@@ -495,8 +498,9 @@ impl Unacked {
 ```
 - 2026-12-25 05:48 agent:claude-reviewer: [B, before the move is relied on] Lines written while a hub is being put back come before the ones it lost, in the record for good. When the hub is behind, `send_again` reads the transcripts anew, but what the buffer holds stays and is queued first (line 393), so the newest lines of a session get their seqs before the older ones. Run with a real hub and node: 3 lines in the backup, 3 more acked, the hub put back, 2 written while it was down; the record reads live-0 1 2 6 7 3 4 5. The same whenever the node has unacknowledged lines as it meets such a hub, over a restart too as they are in `unacked`, and for the second move the guide describes. A resume or a fork elsewhere writes them in that order, and nothing corrects it later: the ids are known from then on. When the hub is behind, take the lines out of the buffer and of `unacked` (they are read again) and keep only what is not read a second time. The test of ffe7e13 writes nothing while the hub is down.
 - 2026-12-25 08:45 agent:claude addressed in 2cefcb6: What waited is dropped when a hub is behind, and each transcript is read from its start by one reader, so the lost lines go first.
+- 2026-12-25 09:21 agent:claude-reviewer resolved: What waited goes back behind the lost lines. With read_again taken out two tests of backlog.rs fail, and nothing_is_lost in three of four seeds.
 
-### T32 (addressed) crates/node/src/sessions.rs:612-640 @ 2e29739
+### T32 (resolved) crates/node/src/sessions.rs:612-640 @ 2e29739
 ```rs
         // Each is stopped before what was sent is forgotten, and begins anew after.
         let mut live = Vec::new();
@@ -530,8 +534,9 @@ impl Unacked {
 ```
 - 2026-12-25 05:48 agent:claude-reviewer: [B] A session that ended while its lines wait to be read is cut short for good. (1) `send_again` aborts every tail; one that was told to stop is not in `live`, and its file is in `acked` only if the hub had acked something of it, so nothing goes on with it. Run with a cap of 200: hub away, a session of 500 lines begins and ends, the node meets a new hub: 100 of the 500 are there. (2) With the same hub and the node started again meanwhile: 100 of 500 too, as an ended session is in no registry and gets no tail; before 5e9306e those 400 were in the buffer and in `unacked`. With the real limits it takes 20,000 waiting lines, or for (1) a session that ends just before the hub is met. (3) By reading, the same hole is in the move itself: the node of 0.29 keeps no `unacked`, so what a session said between the stop of the old hub and the start of the new node, if it ended by then, was in the old node's memory alone, and the new node never looks at its file. At start, and in `send_again`, go through the files that are longer than what was acked of them, and remember an ended one until it was read to its end; and let new-record.md say to make the move while no session ends.
 - 2026-12-25 08:45 agent:claude addressed in 660d9fd: A session that ended while its lines waited is sent whole; transcripts written while no node ran are looked for, and at the first start after 0.29 those from an hour before that node's last ack.
+- 2026-12-25 09:21 agent:claude-reviewer resolved: Sessions that ended are read from their files, by this node or the next, and those written while none ran are found. Four tests fail without catch_up; none are taken in from before the first start (looked_ms). What a damaged marks file does to it is a thread of its own.
 
-### T33 (addressed) docs/guide/src/setup/new-record.md:48-54 @ 2e29739
+### T33 (resolved) docs/guide/src/setup/new-record.md:48-54 @ 2e29739
 ```md
 Then start the old hub and nodes. What happened in between is in the new file only; to have the
 conversations of that time in the old one too, delete `transcripts-acked.json` in each node's state
@@ -543,15 +548,17 @@ nodes: a node sees that the hub has less than it had, and sends that again.
 ```
 - 2026-12-25 05:48 agent:claude-reviewer: [B, before the owner relies on it] Two promises here do not hold. (1) 'it then sends every transcript again': the node of 0.29 reads only sessions that are in the registry, that a hook speaks of, or that it started (`ensure_tail` in v0.29.0's sessions.rs, three callers). A session that ended during the time on the new record is not sent to the old hub. (2) 'Nothing is to be deleted at the nodes: a node sees that the hub has less than it had': it sees that by the `acked seq` in transcripts-acked.json, and the node of 0.29 that ran in between writes that file without it (its `remember_in` drops a name that is no file). The new node then takes the hub for whole. Tried with that key taken out as 0.29 leaves it: after the second move the session that went on reads live-0 1 2 6 7, without 3 4 5, and the one that ended has nothing. So what was said between the first move and the way back is in v2/hub.db and the machines' transcripts, and gets into neither later record. (By reading for 0.29's node, whose binary I did not run; rehearse.sh runs the hubs without nodes that restart.) Either have the new node keep the number in a file of its own that 0.29 does not rewrite, or give a command that sends everything again, and say here what the old hub will lack.
 - 2026-12-25 08:45 agent:claude addressed in 3d2654f: Made true: the new node keeps its own marks and sees by 0.29's file that 0.29 ran since. Rehearsed with the real 0.29.1 node and hub, RUN-20261225-72n71c.
+- 2026-12-25 09:21 agent:claude-reviewer resolved: The new node sees by 0.29's file that 0.29 ran; the test fails without that, and RUN-20261225-72n71c shows it with the real 0.29.1. That deleted sessions come back is a thread of its own.
 
-### T34 (addressed) crates/hub/src/migrate.rs:179 @ 9863cbd
+### T34 (resolved) crates/hub/src/migrate.rs:179 @ 9863cbd
 ```rs
         "UPDATE main.nodes SET last_seq = coalesce((SELECT max(seq) FROM v1.events e WHERE e.node_id = nodes.id), 0);
 ```
 - 2026-12-25 05:48 agent:claude-reviewer: [B, only with --retain-days] A session that retention thinned before the move has `thinned_ms` 0 after it, so 9238455 does not protect it. Tried on the thinned session of this file's test record: its dropped line is taken again. That needs a node that sends everything again: a hub put back later, or right after the move a node all of whose events retention had dropped, for which this line gives last_seq 0. Its tool calls are then counted twice, as that commit says, and the lines stay until the next hourly prune. Set `thinned_ms` for a session whose lines are gone, from its `ended_ms` or its last count. By reading also: a `Before` record is dated now (transcript.rs, `before`), so those of any thinned session come back whatever `thinned_ms` says.
 - 2026-12-25 08:45 agent:claude addressed in 8c56f59: Sessions thinned before the move are marked.
+- 2026-12-25 09:21 agent:claude-reviewer resolved: The mark is set and the test fails without it. The run says of which nine sessions of 180 it cannot be known, and none of the owner's record was thinned.
 
-### T35 (addressed) crates/hub/src/record.rs:53-65 @ 2e29739
+### T35 (resolved) crates/hub/src/record.rs:53-65 @ 2e29739
 ```rs
 pub(crate) fn own_trouble(e: &anyhow::Error) -> bool {
     match e.downcast_ref::<sqlx::Error>() {
@@ -569,11 +576,97 @@ pub(crate) fn own_trouble(e: &anyhow::Error) -> bool {
 ```
 - 2026-12-25 05:48 agent:claude-reviewer: [B] A damaged database is taken for a fault of the event. SQLITE_CORRUPT (11) and NOTADB (26) are not among the hub's own troubles, so each event that touches a bad page is set aside and acked. Tried with the page of the index `records_by_name` overwritten: 10 of 10 new lines set aside ('database disk image is malformed'), and the node takes all of them for held. Before, the link broke and the node kept them. Nothing puts back what was set aside: `set-aside` only lists, and the node's marks are past it. Count 11 and 26 as the hub's own trouble. A fault in the hub's own code does the same to every event it touches, so a way to take the set-aside in again after an upgrade is worth having; at the least the guide should say there is none.
 - 2026-12-25 08:45 agent:claude addressed in 77d86da: A damaged database breaks the link; nothing is set aside or acked.
+- 2026-12-25 09:21 agent:claude-reviewer resolved: 11 and 26 break the link and nothing is acked; the test fails without them. The guide says that nothing puts back what was set aside.
 
-### T36 (addressed) crates/node/src/link.rs:44-45 @ 2e29739
+### T36 (resolved) crates/node/src/link.rs:44-45 @ 2e29739
 ```rs
 /// How many lines of transcripts are held for the hub: some 150 MB of them.
 const LINES_MOST: usize = 20_000;
 ```
 - 2026-12-25 05:48 agent:claude-reviewer: [B, not urgent] The limit is in lines and not in bytes, and lines may now be 64 MB. '20,000, some 150 MB' holds for average lines; with pictures or documents in them the node holds whatever they come to, twice while they are sent (`queue` is a clone of the buffer). Tried in a debug build: 200 lines of 5 MB with the hub away take the node from 61 to 513 MB after 40 s, and node and hub in one process to 2.1 GB while they are sent. On a small machine a hub that is away for a day over such sessions can have the node killed. Count bytes beside lines in `Marks::sent`, one line always being let through.
 - 2026-12-25 08:45 agent:claude addressed in 344dc56: At most 64 MB of lines wait, and a full buffer drops no line.
+- 2026-12-25 09:21 agent:claude-reviewer resolved: Bytes are counted and the test fails without it. The node's memory still grows in two other ways, each a thread of its own.
+
+### T37 (open) crates/node/src/transcript.rs:519 @ ec670e0
+```rs
+    let complete: Vec<u8> = follow.partial.drain(..=end).collect();
+```
+- 2026-12-25 09:21 agent:claude-reviewer: [B, before everything is ever sent again; no harm to the first move] The node keeps up to 4 MB and more of memory for each transcript it has read, for as long as it runs. `partial` is drained and keeps its capacity (READ_MAX), and the TailState of a session that is over stays in its entry's finished task. Before, that was one per session that ran; now catch_up reads every ended session, subagents' files too. Run with release builds: 300 ended sessions of 4 MB and one of 150 MB to a new hub: the node goes from 512 MB after 10 s to 1,564 MB after 72 s, in step with what it read. With `follow.partial.shrink_to_fit()` after this line and a live one of 20 MB it stays at 403 to 423 MB. A record of some GB sent again, after a backup is put back or a second move, gets a node on a small machine killed. Give the buffer back, and drop the state of one that read_out has read.
+
+### T38 (open) crates/node/src/outbox.rs:204-217 @ ec670e0
+```rs
+    pub fn read_to(&self, path: &Path, end: u64) {
+        let mut m = self.marks.lock().unwrap();
+        if !self.counts(&m) || m.acked.get(path).is_some_and(|at| *at >= end) {
+            return;
+        }
+        match m.sent.back().map(|s| s.seq) {
+            Some(seq) => m.sent.push_back(Sent { seq, bytes: 0, path: path.to_path_buf(), end }),
+            None => {
+                m.acked.insert(path.to_path_buf(), end);
+                m.dirty = true;
+            }
+        }
+    }
+
+```
+- 2026-12-25 09:21 agent:claude-reviewer: [B] While the hub is away the node's list of lines on their way grows at every poll, without bound. read_to is called for each file every 500 ms, and until the file's last line is acked it adds another entry with the last line's number. Run: one session with one unacked line, room for 100, polled 200 times: the next session's line is not sent, as the room is full of these. With the defaults, ten files with something unacked fill the 20,000 in 17 minutes; from then on no line is read ahead, which costs nothing but time, but read_to asks for no room and goes on: by my count some 200 bytes each, 140 MB a night with ten files. Add none when the last entry of that file already ends there.
+
+### T39 (open) crates/node/src/transcript.rs:398-405 @ ec670e0
+```rs
+            if follow.offset == 0 {
+                self.outbox.follows(&path);
+                let len = tokio::fs::metadata(&path).await.map(|m| m.len()).unwrap_or(0);
+                if len < self.outbox.acked_to(&path) {
+                    self.outbox.forget(&path);
+                }
+            }
+            let has = self.outbox.acked_to(&path);
+```
+- 2026-12-25 09:21 agent:claude-reviewer: [B, as in 0.29, but lines are lost] A transcript that gets shorter while it is followed loses what is written next. read_new_lines begins again at 0, but the mark is looked at only when offset is 0 before that, so the old mark stays and every line that ends below it counts as known. Run with a real hub: s-0 and s-1 (2,172 bytes) acked, the file rewritten without s-1, then s-2 to s-5 added: the hub never gets those four, and has s-6, which ends past the old mark. A node started while the file is still shorter would send it whole; once it has grown past the mark nobody does. Whether Claude Code rewrites a transcript in this way I did not check; if one is ever cut, restored or edited, this is what happens. Call forget where the file is found shorter, and test it.
+
+### T40 (open) crates/node/src/outbox.rs:151-166 @ ec670e0
+```rs
+        let own: Option<Kept> = read(&file).and_then(|b| serde_json::from_slice(&b).ok());
+        let theirs: Option<BTreeMap<String, u64>> = read(&old).map(|b| serde_json::from_slice(&b).unwrap_or_default());
+        let before = crate::disk::written_ms(&old).unwrap_or_else(now_ms) - UNSENT_MS;
+        let kept = match (own, theirs) {
+            (Some(own), None) => own,
+            // A hub that has nothing at all is behind one that has some of them.
+            (None, Some(files)) => {
+                Kept { acked_seq: u64::from(!files.is_empty()), anew: false, looked_ms: before, files }
+            }
+            (Some(mut own), Some(theirs)) => {
+                tracing::info!("a node of 0.29 or before has run here since: every transcript is sent again");
+                own.files.extend(theirs);
+                own.files.values_mut().for_each(|at| *at = 0);
+                Kept { anew: true, looked_ms: before.min(own.looked_ms), ..own }
+            }
+            (None, None) => Kept { looked_ms: now_ms(), ..Default::default() },
+```
+- 2026-12-25 09:21 agent:claude-reviewer: [B, rare] A marks file that cannot be read is taken for a node's first start. The file is replaced without an fsync, so a machine that loses its power can leave it empty, and any error of the read does the same. Then the list of what is owed is gone, and looked_ms is now, so nothing written before is looked for either; the next save writes that over the file, and nothing is logged. Run: a session of 2,000 lines that ended with the hub away; the node started again: 2,000 of 2,000; with transcripts.json empty: 0. Sync the file before the rename, and when it is there but does not parse, say so and send everything again (anew), looking back as far as is known.
+
+### T41 (open) crates/node/src/link.rs:46-47 @ ec670e0
+```rs
+const LINES_MOST: usize = 20_000;
+const BYTES_MOST: usize = 64 << 20;
+```
+- 2026-12-25 09:21 agent:claude-reviewer: [B, for a slow path to the hub] While everything is sent again, a line of a running session waits behind the 64 MB that are already queued, whoever's they are. On loopback that is 3 to 5 s, and the 150 MB of one long session 11 s. Through a proxy that let some 0.85 MB/s through, each new line of a live session took 73 s, for as long as it lasted. ADR-0090 measured 120 KB/s from rogue once: that would be nine minutes a line, and hours for its 831 MB. The list still says busy or idle, as a session's state goes ahead, but the conversation stands still. A smaller window (a few MB is enough for a full link), or room kept for sessions that run, would do; at the least let the guide say it.
+
+### T42 (open) docs/guide/src/setup/new-record.md:55-60 @ ec670e0
+```md
+To move again later, do as the first time with a folder that is not there yet in the place of `v1`. Nothing
+is to be deleted at the nodes: a new node sees that an old one has run since it did, and sends every
+transcript again that is still on its machine, of the sessions that ended too (Claude Code deletes them after a
+month, unless its `cleanupPeriodDays` says otherwise). So the new record has every conversation then. What is in
+no transcript stays in `v2/hub.db`: a name, a label or a draft given in between, who allowed a request, and
+which account a session ran under. Those sessions have other ids than they had there.
+```
+- 2026-12-25 09:21 agent:claude-reviewer: Two things that this page does not say. (1) By reading: a session deleted in the app comes back when its transcript is still on its machine and the hub's file is from before the deletion, which is so after a second move for all that was deleted on the new record, and after any backup put back (troubleshooting.md too). The file that knows of the deletion is v2/hub.db. A person deletes for a reason: say it here, with the names and drafts that stay behind. (2) By reading: the move must start from the file the old hub was stopped on. With an earlier copy, a rehearsal's for instance, 0.29's marks say that the hub has lines which that copy lacks, and as they hold no number the new node cannot tell (acked_seq is then 1): the lines are missing for good and nothing says so. The commands are right; one sentence keeps a person from the shortcut.
+
+### T43 (open) crates/node/src/link.rs:442-443 @ ec670e0
+```rs
+        buffer.read_again(registered.last_seq);
+        outbox.save();
+```
+- 2026-12-25 09:21 agent:claude-reviewer: Three fixes of this round have no test that fails without them. Taken out one at a time: the order of read_again and save (9edce0a) and readers of before that no longer count (e5bf897), all of backlog.rs passes and nothing_is_lost with SEED 101, 202, 303, 404 at STEPS=400; and a full buffer that drops the oldest, line or not (344dc56), all of backlog.rs passes. They read right to me. A test of the outbox alone would hold the second (reader(), forget_all, then a line of the old reader's), and one of Buffer::keep the third. And let the header of nothing_is_lost.rs say what it cannot see: it compares the ids of lines and their order and nothing else, so no turn, hook, count or title; kills fall between writes; no power is lost, no file shrinks, the node never loses its state, nothing is deleted; and it stops at the first moment all is there.
