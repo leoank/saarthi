@@ -8,8 +8,8 @@ screen. A change to the design changes this page in the same commit
 [history.md](history.md) tells how it came to be, what was turned down and why. Read its two lists,
 *Rejected* and *Lessons*, before you propose something new.
 
-**No code draws this design yet.** The pictures here are drawings, made by `design/tools` from
-`design/tokens.json`. Nobody has seen them on a phone, in Compose, in a kitty window or under tmux.
+**Only [the guide](#the-guide) has this design yet.** The pictures here are drawings, made by
+`design/tools` from `design/tokens.json`. Nobody has seen them on a phone, in Compose, in a kitty window or under tmux.
 *What is not settled*, near the end, says what that leaves open.
 
 ![Agents, a session that asks, and Machines, in dusk](img/phone.webp)
@@ -24,11 +24,12 @@ screen. A change to the design changes this page in the same commit
 8. [The phone](#the-phone)
 9. [The terminal](#the-terminal)
 10. [The hub](#the-hub)
-11. [The words](#the-words)
-12. [Accessibility](#accessibility)
-13. [What is not settled](#what-is-not-settled)
-14. [The tools](#the-tools)
-15. [How to change it](#how-to-change-it)
+11. [The guide](#the-guide)
+12. [The words](#the-words)
+13. [Accessibility](#accessibility)
+14. [What is not settled](#what-is-not-settled)
+15. [The tools](#the-tools)
+16. [How to change it](#how-to-change-it)
 
 ## What it is for
 
@@ -146,6 +147,10 @@ screens read them. Each one names in `becomes` what takes its place. `accent` be
 
 - **IBM Plex Mono**, 14 px on a line of 20, regular and semibold. A letter is 8.4 px wide, so a
   letter is a cell. All text is in it: titles, conversation, buttons.
+- **One exception, for long reading: the guide's prose is in IBM Plex Sans.** The owner saw both on
+  2026-12-25 and chose it. It holds for the paragraphs, lists and tables of the guide, and nowhere
+  else: what is written there in mono (code, chapters, headings, the head) is what the app has in
+  mono too.
 - A page's own title (a session's or a machine's name on its page) is 17 semibold. The hub's figures
   are 30 semibold. There is no other size on a screen.
 - **Anek Devanagari** for the Hindi, weight 600, width 92. The font is variable (weight and width).
@@ -444,6 +449,59 @@ The page is wide, so the width is used for air and not for more panes. Drawn at 
 The other pages have not been drawn. They follow these two: one headline, one table or one row of
 figures, no box.
 
+## The guide
+
+The web site made from `docs/guide`, a page to read. No round drew it: it was built from the hub's
+page and the phone's. The owner looked at it on 2026-12-25 and chose the sans for prose, the Hindi
+word before the title, a larger size on the phone, a book in the page's own look, and another way to
+the chapters than a word in the head. The theme is in `docs/guide/theme`;
+`docs/guide/drawn.py` takes colours, shapes and fonts from here when the site is built. Look at it
+with `nix build .#docs` and `result/index.html`.
+
+- **The frame** is the hub's, fixed to the window, and the page moves inside it. It is 1440 px wide
+  at most and stands in the middle of a wider screen. Under 760 px it is the phone's: two lines with
+  strips of `shade` outside them, and corners that end.
+- **The lit leaf** stands beside the open chapter; with the chapters folded, beside the sign that opens
+  them. On a phone it is in the upper border and says how far the page has been read, as in a session.
+- **The head**: wheel, सारथी, *guide*, and two words: *search*, *theme*. No icons. On a phone it goes
+  away with the page and comes back when you scroll up.
+- **The way to the chapters** belongs to them and is not in the head. On a wide window their list has
+  a head of its own, `chapters ‹`, that folds it to the border, where the leaf and `›` open it again.
+  On a phone it is a line over the lower border, where a thumb is: the chapter before, this chapter's
+  name with the list behind it, the next one.
+- **Prose is Plex Sans, 15 px on lines of 24**; on a phone one size up, 17 on 28. A line has about 70
+  letters. Code, tables and rules may take 100 letters of mono, so the page is 840 wide, at the left
+  as on the hub.
+- **Headings hang from the headline.** A chapter's title is 17 semibold under its rule, a section's
+  14 semibold under a rule, a part of a section 14 semibold without one.
+- **A Hindi word** stands at the head of a chapter only when the chapter is about its thing: परिचय
+  (introduction), यंत्र (a node), सत्र (sessions), अनुमति (permissions), भार (node health), उपयोग
+  (statistics), टर्मिनल (the terminal), विघ्न (troubleshooting, and the page that is not there). The
+  other chapters have none, nor have sections. The words are in `theme/css/general.css`. The menu
+  *theme* has a switch that leaves them out, kept in the browser.
+- **A link** is ink with a line under it in `rule-strong`. No colour is free to say "link".
+- **Code** lies on `surface`: a block without an edge, a phone's from side to side; in a sentence the
+  same ground, 4 px wider than the word at each side. This is the third use
+  of `surface`. Highlighting has weight and two greys, no hue: a word of the language is semibold, a
+  string `text-soft`, a comment and the `$` `text-dim`. Only a diff has colours, a change's own.
+- **A table** has a hairline under each row and none between columns, labels in `text-dim`. A wide
+  one scrolls in itself.
+- **A note** (`> [!NOTE]` in the source) has no box: the open leaf and the word *note*, and its text
+  32 px in. *Important* and *warning* have the full leaf in `attention`; *caution* the cross in `bad`.
+- **Search** is a line to write on, with the prompt's chevron and the crimson block.
+- **Themes**: day for a system that asks for light, dusk for every other, until the reader chooses.
+- **On paper** it looks as it does here, in the theme one reads in. *The guide as a book* at a page's
+  foot has a first page with the wheel, contents with page numbers, each chapter on a new page, and the
+  frame, the chapter's name and the number on every page, A4 or Letter; printing one chapter makes the
+  same pages of it. No heading ends a page, no code or table row that fits on a page is cut, wide code
+  wraps, and a link says its page or its address. A browser can do little of this by itself
+  ([EXP-20261225-3c7zmq](../../notes/experiments/EXP-20261225-3c7zmq-how-do-browsers-print-a-page-whose-ground-and-frame-go-to-th.md)),
+  so `theme/press.js` makes the pages.
+- **Fonts** come with the site, cut to the letters it uses. Cut, Plex may not keep its name: it is
+  called *Saarthi Mono*.
+- The icon in a browser's tab is the wheel's smallest drawing, dark or light with the system. A link
+  to the site shows the largest one with सारथी.
+
 ## The words
 
 Each pane has a Hindi word of its own, with the plain English always beside it. They are short words
@@ -533,9 +591,8 @@ Left open, and the builder must ask or decide, and write down which:
 7. **Screens nobody drew**: history, a failed turn, a wide diff (on a phone, code wraps at 38
    letters), the notebook, a shell, statistics, settings and its choice of theme, the hub's six
    other pages, sign-in.
-8. **The launcher icon and the favicon.** Only round 2 drew one, in colours that were rejected. The
-   wheel is the mark; it has a drawing for each size. The guide's web pages still have the old look,
-   too.
+8. **The launcher icon.** Only round 2 drew one, in colours that were rejected. The wheel is the
+   mark; it has a drawing for each size.
 9. How the TUI finds out that a terminal has OSC 66, and what 16 colours look like.
 
 ## The tools
@@ -556,7 +613,9 @@ changed. `check` takes about 35 seconds.
 | `derive` | A colour in `tokens.json` that the recipe does not give: somebody changed a hex value by hand. `--write` puts the recipe's values in; then run `cargo xtask tokens`. | Whether the recipe is good |
 | `align` | Anything off its guide, baseline or scale by half a pixel; a border with a cut leaf; text that touches text; a rule that does not go on from its word. It asks Chrome where each thing was drawn, on 40 screens and parts. | Whether the guides are well chosen. A thing drawn without a `data-k`. A diff's coloured lines. The terminal's cells |
 | `contrast` | A word or icon under 4.5 against the pixels that are really under it. It draws the screen without its words to find them. The terminal is counted from its cells | Whether a word is understood; what a phone's panel makes of a dark colour; small Hindi strokes that are thinner than a letter's |
+| `web` | `design/web`, the shapes and fonts that the hub is built with, not being what is drawn. `--write` puts the drawn ones there | `page.css` there is written by hand |
 | `calm` | A ground or a page with too much colour. Give it any picture, a screenshot from the phone too: `nix run .#design -- calm shot.png` | Whether the page is pleasant. It tells why one is not |
+| `page` | On real web pages, files or URLs: a word under 4.5, a loud ground or page, a page that scrolls sideways; in the four themes, at 1440, 1024 and 412. Between the hub's width and the phone's the limits of *calm* lie between theirs, and tint is counted under the words: ink itself is just over that chroma. `nix run .#design -- page result/index.html` | A Hindi word or a sign that CSS puts there. What is closed when the page opens. Whether anything is on a guide |
 | `views` | Nothing by itself: it draws the four states in grey, without green and without red, for you to look at | A real person's eyes |
 | `tui` | Nothing by itself: writes the terminal's screens to `cat`, and draws them with kitty's parser and rasteriser, without a window, if kitty is on `PATH` | tmux, other terminals, a window's real colours. It uses functions of kitty's own tests, seen in 0.51 |
 | `paths` | Nothing: writes every drawn shape as SVG path data to `design/out/shapes.json`, for a `PathParser`, a web page or an icon | |
@@ -569,7 +628,8 @@ files to `tokens.json`.
 The files, for who has to change a drawing: `grid.py` is the surface, its guides and the icons;
 `art.py` and `shapes.py` the leaf, the wheel, the borders and the Hindi as outlines; `seals.py` the
 seals; `parts.py` what screens share; `phone.py`, `hub.py`, `terminal.py` the screens; `content.py`
-what they say, with invented names only; `theme.py` reads the tokens.
+what they say, with invented names only; `theme.py` reads the tokens. `browser.py` opens a page that
+is not a drawing, and `web.py` makes what the web pages take: masks, seals, fonts, the icon.
 
 What no tool can do is **look**. Every fault the owner found had passed whatever checks there were
 at the time. Enlarge a drawing three times and go over it before anybody else sees it.

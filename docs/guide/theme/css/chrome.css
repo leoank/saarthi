@@ -1,0 +1,522 @@
+/* What stands round the page: the head, the chapters, search and the foot. The frame of leaves, the mark and the menu of
+ * themes are the hub's too: design/web/page.css, which drawn.py puts into variables.css. */
+
+:root {
+  --edge: 44px;
+  --side: 276px;
+}
+#mdbook-body-container {
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 0 var(--edge);
+}
+
+/* ---- the head */
+
+#mdbook-menu-bar {
+  position: sticky;
+  top: 0 !important; /* book.js moves it about */
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 97px;
+  padding-top: 22px;
+  margin: 0 calc(0px - var(--edge));
+  padding-inline: var(--edge);
+  background: linear-gradient(var(--theme-rule), var(--theme-rule)) var(--edge) 100% / calc(100% - 2 * var(--edge)) 1px no-repeat
+    var(--theme-ground);
+  color: var(--theme-text-soft);
+}
+.tools [aria-pressed="true"] {
+  color: var(--theme-text);
+  font-weight: 600;
+}
+.tools {
+  position: relative;
+  display: flex;
+  gap: 0 24px;
+}
+.tools > button {
+  border: 0;
+  padding: 12px 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.tools > button:hover,
+.tools > [aria-expanded="true"] {
+  color: var(--theme-text);
+}
+#mdbook-sidebar-toggle-anchor {
+  position: fixed;
+  opacity: 0;
+  pointer-events: none;
+}
+#mdbook-sidebar-toggle-anchor:focus-visible ~ .bar label {
+  outline: 1px solid var(--theme-text-soft);
+}
+html:not(.js) .tools > button {
+  display: none;
+}
+
+/* ---- the way to the chapters: their head, with the sign that folds them to the border; there the lit leaf and the same sign
+ * open them again */
+
+.bar {
+  position: fixed;
+  top: 97px;
+  left: max(44px, 50% - 676px);
+  z-index: 6;
+  width: calc(var(--side) - 16px);
+}
+.bar :is(.step, .here) {
+  display: none;
+}
+.bar label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  height: 48px;
+  margin-top: 16px;
+  color: var(--theme-text-dim);
+  cursor: pointer;
+}
+.bar label:hover {
+  color: var(--theme-text);
+}
+.bar label::after,
+.step::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  margin: 0 4px;
+  border: solid currentColor;
+  border-width: 0 0 1.6px 1.6px;
+  transform: rotate(45deg);
+}
+#mdbook-sidebar-toggle-anchor:not(:checked) ~ .bar {
+  left: max(16px, 50% - 704px); /* from the border's leaf on */
+  width: 48px;
+}
+#mdbook-sidebar-toggle-anchor:not(:checked) ~ .bar label {
+  flex-direction: row-reverse;
+  justify-content: flex-end;
+  padding-left: 26px;
+}
+#mdbook-sidebar-toggle-anchor:not(:checked) ~ .bar label::after {
+  transform: rotate(-135deg);
+}
+#mdbook-sidebar-toggle-anchor:not(:checked) ~ .bar .word {
+  position: absolute;
+  left: 52px;
+  padding: 0 8px;
+  background: var(--theme-ground);
+  opacity: 0;
+}
+#mdbook-sidebar-toggle-anchor:not(:checked) ~ .bar label:hover .word {
+  opacity: 1;
+}
+
+/* ---- the chapters */
+
+.sidebar {
+  position: fixed;
+  left: max(44px, 50% - 676px);
+  top: 97px;
+  bottom: 32px;
+  width: var(--side);
+  border-right: 1px solid var(--theme-rule);
+  color: var(--theme-text-soft);
+  line-height: 1.25rem;
+}
+#mdbook-sidebar-toggle-anchor:not(:checked) ~ .sidebar {
+  visibility: hidden;
+}
+#mdbook-sidebar {
+  display: block !important; /* book.js hides it after a slide that this theme does not have */
+}
+.sidebar-scrollbox {
+  position: absolute;
+  inset: 0;
+  top: 64px;
+  padding: 0 12px 24px 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--theme-rule) transparent;
+}
+.sidebar-iframe-outer {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+.chapter,
+.chapter ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.chapter ol {
+  padding-left: 16px;
+}
+.chapter a {
+  display: block;
+  flex: 1;
+  padding: 4px 0;
+  text-decoration: none;
+}
+.chapter a:hover,
+.chapter a.active {
+  color: var(--theme-text);
+}
+.chapter a.active {
+  font-weight: 600;
+}
+.chapter .part-title {
+  margin-top: 20px;
+  padding: 4px 0;
+  color: var(--theme-text-dim);
+}
+.chapter .spacer {
+  display: none;
+}
+.chapter-link-wrapper {
+  display: flex;
+}
+/* a decision's title is a sentence: two lines of it say which it is */
+.chapter ol a {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  padding: 0;
+  margin: 4px 0;
+}
+.chapter a.chapter-fold-toggle {
+  flex: none;
+  padding: 4px 8px;
+  cursor: pointer;
+  color: var(--theme-text-dim);
+}
+.chapter-fold-toggle div {
+  width: 8px;
+  height: 8px;
+  margin: 6px 0;
+  border: solid currentColor;
+  border-width: 0 1.6px 1.6px 0;
+  font-size: 0;
+  transform: rotate(-45deg);
+}
+.expanded > .chapter-link-wrapper > .chapter-fold-toggle div {
+  transform: rotate(45deg) translate(-2px, -2px);
+}
+.chapter li:not(.expanded) > :is(ol, .on-this-page) {
+  display: none;
+}
+.on-this-page > ol {
+  padding-left: 16px;
+}
+.chapter a.header-in-summary {
+  color: var(--theme-text-dim);
+}
+.chapter a.header-in-summary:is(.current-header, :hover) {
+  color: var(--theme-text);
+}
+/* the page's sections, and not each of their parts: the command line has a hundred */
+.chapter .header-item :is(ol, .header-toggle) {
+  display: none;
+}
+
+/* ---- the column */
+
+.page-wrapper {
+  min-height: calc(100vh - 97px);
+  margin-left: 40px;
+  padding: 27px 0 72px;
+}
+#mdbook-sidebar-toggle-anchor:checked ~ .page-wrapper {
+  margin-left: calc(var(--side) + 32px);
+}
+.print-hint {
+  max-width: 70ch;
+  margin: 0 auto;
+  color: var(--theme-text-soft);
+}
+
+/* ---- search: a line to write on, as the prompt is */
+
+#mdbook-search-wrapper {
+  max-width: var(--column);
+  margin-bottom: 40px;
+}
+#mdbook-searchbar {
+  width: 100%;
+  border: 0;
+  border-block: 1px solid var(--theme-rule);
+  border-radius: 0;
+  padding: 11px 0 11px 32px;
+  background: none;
+  color: var(--theme-text);
+  caret-color: var(--theme-place);
+  caret-shape: block;
+  font: inherit;
+  line-height: 1.5rem;
+  appearance: none;
+}
+#mdbook-searchbar:focus {
+  outline: 0;
+  border-block-color: var(--theme-text-soft);
+}
+#mdbook-searchbar::placeholder {
+  color: var(--theme-text-dim);
+  opacity: 1;
+}
+#mdbook-searchbar::-webkit-search-cancel-button {
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  background: var(--theme-text-soft);
+  mask: var(--sign-fail) center / 16px 16px no-repeat;
+}
+.searchbar-outer {
+  position: relative;
+}
+.searchbar-outer::before {
+  content: "";
+  position: absolute;
+  left: 3px;
+  top: 20px;
+  width: 8px;
+  height: 8px;
+  border: solid var(--theme-text);
+  border-width: 1.6px 1.6px 0 0;
+  transform: rotate(45deg);
+}
+.searchresults-header {
+  margin: 12px 0 0 32px;
+  color: var(--theme-text-dim);
+}
+#mdbook-searchresults {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+#mdbook-searchresults li {
+  padding: 8px 12px 8px 32px;
+}
+#mdbook-searchresults li.focus {
+  background: var(--theme-surface);
+}
+#mdbook-searchresults a {
+  font-weight: 600;
+  text-decoration: none;
+}
+#mdbook-searchresults a:hover {
+  text-decoration: underline;
+}
+.teaser {
+  display: block;
+  color: var(--theme-text-soft);
+  line-height: 1.25rem;
+}
+.teaser em {
+  color: var(--theme-text);
+  font-style: normal;
+  font-weight: 600;
+}
+
+/* ---- the foot */
+
+.nav-wrapper {
+  display: flex;
+  justify-content: space-between;
+  gap: 24px;
+  max-width: var(--column);
+  margin-top: 56px;
+  border-top: 1px solid var(--theme-rule);
+}
+.nav-chapters {
+  padding: 12px 0;
+  font-weight: 600;
+  line-height: 1.25rem;
+  text-decoration: none;
+}
+.nav-chapters span {
+  display: block;
+  color: var(--theme-text-dim);
+  font-weight: 400;
+}
+.nav-chapters.next {
+  margin-left: auto;
+  text-align: right;
+}
+.nav-chapters:hover span {
+  color: var(--theme-text);
+}
+footer {
+  display: flex;
+  justify-content: space-between;
+  max-width: var(--column);
+  margin-top: 28px;
+  color: var(--theme-text-dim);
+}
+footer a {
+  text-decoration: none;
+}
+footer a:hover {
+  color: var(--theme-text);
+}
+
+/* ---- the keys, asked for with ? */
+
+#mdbook-help-container {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--theme-ground) 72%, transparent);
+}
+#mdbook-help-popup {
+  padding: 20px 24px;
+  border: 1px solid var(--theme-rule-strong);
+  background: var(--theme-ground);
+}
+#mdbook-help-popup h2 {
+  margin: 0 0 12px;
+  font: 600 var(--size) / 1.25rem var(--mono);
+}
+#mdbook-help-popup dl {
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 8px 24px;
+  margin: 0;
+}
+#mdbook-help-popup dd {
+  margin: 0;
+  color: var(--theme-text-soft);
+}
+
+/* ---- a narrow window: the phone's lines above and below, corners that end, and the chapters over the page */
+
+@media (max-width: 759px) {
+  :root {
+    --edge: 20px;
+  }
+  #mdbook-menu-bar {
+    position: relative;
+    top: 0 !important;
+    flex-wrap: wrap; /* with large text the words stand under the mark */
+    height: auto;
+    padding-top: 28px;
+    padding-bottom: 8px;
+    background: var(--theme-ground);
+  }
+  #mdbook-menu-bar.sticky {
+    position: sticky; /* it comes back when the reader scrolls up: book.js */
+  }
+  .tools {
+    flex-wrap: wrap;
+    gap: 0 16px;
+  }
+  .page-wrapper {
+    padding-top: 16px;
+  }
+  main :is(h1, h2, h3, h4, h5, h6) {
+    scroll-margin-top: 40px;
+  }
+  main pre {
+    margin-inline: calc(0px - var(--edge));
+  }
+  main pre > code {
+    padding-inline: var(--edge);
+  }
+  .page-wrapper,
+  #mdbook-sidebar-toggle-anchor:checked ~ .page-wrapper {
+    margin-left: 0;
+    padding-bottom: 104px;
+  }
+  /* the chapter's name between the one before and the next, over the lower border, where a thumb is */
+  .bar,
+  #mdbook-sidebar-toggle-anchor:not(:checked) ~ .bar {
+    inset: auto 0 20px;
+    display: flex;
+    justify-content: center;
+    width: auto;
+    height: 49px;
+    padding: 0 var(--edge);
+    background: linear-gradient(var(--theme-rule), var(--theme-rule)) var(--edge) 0 / calc(100% - 2 * var(--edge)) 1px no-repeat
+      var(--theme-ground);
+  }
+  .bar label,
+  #mdbook-sidebar-toggle-anchor:not(:checked) ~ .bar label {
+    flex: 1;
+    flex-direction: row;
+    justify-content: center;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    color: var(--theme-text);
+  }
+  .bar .here {
+    display: block;
+    overflow: hidden;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .bar .word,
+  #mdbook-sidebar-toggle-anchor:not(:checked) ~ .bar .word {
+    display: none;
+  }
+  .bar label::after,
+  #mdbook-sidebar-toggle-anchor:not(:checked) ~ .bar label::after {
+    flex: none;
+    margin: 5px 0 0 14px;
+    transform: rotate(135deg);
+  }
+  #mdbook-sidebar-toggle-anchor:checked ~ .bar label::after {
+    margin-top: -5px;
+    transform: rotate(-45deg);
+  }
+  .step {
+    display: flex !important;
+    flex: none;
+    align-items: center;
+    width: 48px;
+    color: var(--theme-text-soft);
+  }
+  .step.on {
+    order: 1;
+    justify-content: flex-end;
+    margin-left: auto;
+  }
+  .step.on::before {
+    transform: rotate(-135deg);
+  }
+  .sidebar {
+    inset: var(--head, 84px) 0 69px; /* guide.js measures the head */
+    width: auto;
+    border: 0;
+    z-index: 5;
+    background: var(--theme-ground);
+  }
+  .sidebar-scrollbox {
+    top: 0;
+    padding: 0 var(--edge) 40px;
+  }
+  .sidebar .chapter a {
+    padding-block: 12px;
+  }
+  .sidebar .chapter ol a {
+    padding: 0;
+    margin: 12px 0;
+  }
+  html.sidebar-visible.js {
+    overflow: hidden;
+  }
+}

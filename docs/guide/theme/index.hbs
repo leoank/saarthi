@@ -1,0 +1,214 @@
+<!DOCTYPE HTML>
+{{!-- mdBook 0.5's page in saarthi's frame. book.js, searcher.js and toc.js find their parts by the ids. --}}
+<html lang="{{ language }}" class="{{ preferred_dark_theme }} sidebar-visible" dir="{{ text_direction }}">
+    <head>
+        <meta charset="UTF-8">
+        <title>{{ title }}</title>
+        {{#if is_print}}
+        <meta name="robots" content="noindex">
+        {{/if}}
+        {{#if base_url}}
+        <base href="{{ base_url }}">
+        {{/if}}
+        {{> head}}
+        <meta name="description" content="{{ description }}">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="theme-color" content="">
+
+        <link rel="icon" type="image/svg+xml" href="{{ resource "favicon.svg" }}">
+        <link rel="alternate icon" href="{{ resource "favicon.png" }}">
+        <link rel="stylesheet" href="{{ resource "fonts/fonts.css" }}">
+        <link rel="stylesheet" href="{{ resource "css/variables.css" }}">
+        <link rel="stylesheet" href="{{ resource "css/general.css" }}">
+        <link rel="stylesheet" href="{{ resource "css/chrome.css" }}">
+        <link rel="stylesheet" href="{{ resource "highlight.css" }}">
+        <link rel="stylesheet" href="{{ resource "css/print.css" }}">
+        <!-- book.js switches these off and on; the colours of code are the theme's -->
+        <style id="mdbook-highlight-css"></style>
+        <style id="mdbook-tomorrow-night-css"></style>
+        <style id="mdbook-ayu-highlight-css"></style>
+
+        <script>
+            const path_to_root = "{{ path_to_root }}";
+            const default_light_theme = "{{ default_theme }}";
+            const default_dark_theme = "{{ preferred_dark_theme }}";
+            window.path_to_searchindex_js = "{{ resource "searchindex.js" }}";
+        </script>
+        <script src="{{ resource "toc.js" }}"></script>
+    </head>
+    <body>
+    <div id="mdbook-help-container">
+        <div id="mdbook-help-popup">
+            <h2 class="mdbook-help-title">keys</h2>
+            <dl>
+                <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>the chapter before, the next one</dd>
+                <dt><kbd>s</kbd> <kbd>/</kbd></dt><dd>search</dd>
+                <dt><kbd>?</kbd></dt><dd>this list</dd>
+                <dt><kbd>esc</kbd></dt><dd>close it</dd>
+            </dl>
+        </div>
+    </div>
+    <div id="mdbook-body-container">
+        <!-- The theme, before anything is seen. Another guide on this host may have left a theme that is not ours. -->
+        <script>
+            const html = document.documentElement;
+            const default_theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? default_dark_theme : default_light_theme;
+            let theme = null;
+            try { theme = localStorage.getItem('mdbook-theme'); } catch (e) { }
+            if (!["dusk", "soot", "lac", "day"].includes(theme)) { theme = default_theme; }
+            html.classList.remove("{{ preferred_dark_theme }}");
+            html.classList.add(theme, "js");
+            try { html.classList.toggle("latin", localStorage.getItem("saarthi-latin") === "yes"); } catch (e) { }
+        </script>
+
+        <input type="checkbox" id="mdbook-sidebar-toggle-anchor">
+        <script>
+            let sidebar = null;
+            const sidebar_toggle = document.getElementById("mdbook-sidebar-toggle-anchor");
+            if (document.body.clientWidth >= 1080) {
+                try { sidebar = localStorage.getItem('mdbook-sidebar'); } catch (e) { }
+                sidebar = sidebar || 'visible';
+            } else {
+                sidebar = 'hidden';
+            }
+            sidebar_toggle.checked = sidebar === 'visible';
+            html.classList.toggle('sidebar-visible', sidebar === 'visible');
+        </script>
+
+        <div class="frame" aria-hidden="true">
+            <i class="top"></i><i class="foot"></i><i class="left"></i><i class="right"></i>
+            <b class="top left"></b><b class="top right"></b><b class="foot left"></b><b class="foot right"></b>
+            <svg id="lit" data-leaf="<!-- LEAF -->" width="24" height="24" viewBox="0 0 24 24" hidden><!-- LIT --></svg>
+        </div>
+
+        <header id="mdbook-menu-bar">
+            <a class="mark menu-title" href="{{ path_to_root }}index.html" aria-label="saarthi, the guide">
+                <span class="wheel"></span><span class="saarthi"></span><span>guide</span>
+            </a>
+            <div class="tools">
+                {{#if is_print}}
+                <button data-paper="A4" type="button">A4</button>
+                <button data-paper="Letter" type="button">Letter</button>
+                <button id="print" type="button">print</button>
+                {{/if}}
+                <button id="mdbook-search-toggle" type="button"{{#if is_print}} hidden{{/if}} aria-expanded="false" aria-keyshortcuts="/ s" aria-controls="mdbook-searchbar">search</button>
+                <button id="mdbook-theme-toggle" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="mdbook-theme-list">theme</button>
+                <ul id="mdbook-theme-list" class="menu" aria-label="Themes" role="menu">
+                    <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-dusk">dusk</button></li>
+                    <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-soot">soot</button></li>
+                    <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-lac">lac</button></li>
+                    <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-day">day</button></li>
+                    <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-default_theme">as the system</button></li>
+                    <li role="none"><button role="menuitemcheckbox" id="hindi" aria-checked="true">Hindi words</button></li>
+                </ul>
+            </div>
+        </header>
+
+        <!-- The way to the chapters: at the head of their list, and on a phone the line over the lower border. -->
+        <div class="bar">
+            {{#if previous}}
+            <a class="step back" href="{{ path_to_root }}{{ previous.link }}" title="{{ previous.title }}" aria-label="the chapter before, {{ previous.title }}"></a>
+            {{/if}}
+            <label id="mdbook-sidebar-toggle" for="mdbook-sidebar-toggle-anchor" title="chapters" aria-controls="mdbook-sidebar"><span class="word">chapters</span><span class="here">{{#if chapter_title}}{{ chapter_title }}{{else}}chapters{{/if}}</span></label>
+            {{#if next}}
+            <a class="step on" href="{{ path_to_root }}{{ next.link }}" title="{{ next.title }}" aria-label="the next chapter, {{ next.title }}"></a>
+            {{/if}}
+        </div>
+
+        <nav id="mdbook-sidebar" class="sidebar" aria-label="Chapters">
+            <mdbook-sidebar-scrollbox class="sidebar-scrollbox"></mdbook-sidebar-scrollbox>
+            <noscript>
+                <iframe class="sidebar-iframe-outer" title="Chapters" src="{{ path_to_root }}toc.html"></iframe>
+            </noscript>
+            <div id="mdbook-sidebar-resize-handle" hidden></div>
+        </nav>
+
+        <div id="mdbook-page-wrapper" class="page-wrapper">
+            <div id="mdbook-search-wrapper" class="hidden">
+                <form id="mdbook-searchbar-outer" class="searchbar-outer">
+                    <input type="search" id="mdbook-searchbar" name="searchbar" placeholder="search the guide" autocomplete="off" aria-controls="mdbook-searchresults-outer" aria-describedby="mdbook-searchresults-header">
+                </form>
+                <div id="mdbook-searchresults-outer" class="searchresults-outer hidden">
+                    <div id="mdbook-searchresults-header" class="searchresults-header"></div>
+                    <ul id="mdbook-searchresults"></ul>
+                </div>
+            </div>
+
+            <script>
+                document.getElementById('mdbook-sidebar-toggle').setAttribute('aria-expanded', sidebar === 'visible');
+                document.getElementById('mdbook-sidebar').setAttribute('aria-hidden', sidebar !== 'visible');
+                document.querySelectorAll('#mdbook-sidebar a').forEach(function (link) {
+                    link.setAttribute('tabIndex', sidebar === 'visible' ? 0 : -1);
+                });
+            </script>
+
+            {{#if is_print}}
+            <p class="print-hint">The guide as a book, in the theme you see: choose the paper, then print, or save as PDF. Where the browser's print dialog asks, choose the same paper, no margins, no headers, and backgrounds.</p>
+            {{/if}}
+            <div id="mdbook-content" class="content">
+                <main data-chapter="{{ path }}">
+                    {{{ content }}}
+                </main>
+
+                <nav class="nav-wrapper" aria-label="Page navigation">
+                    {{#if previous}}
+                    <a rel="prev" href="{{ path_to_root }}{{ previous.link }}" class="nav-chapters previous" aria-keyshortcuts="Left"><span>← previous</span>{{ previous.title }}</a>
+                    {{/if}}
+                    {{#if next}}
+                    <a rel="next prefetch" href="{{ path_to_root }}{{ next.link }}" class="nav-chapters next" aria-keyshortcuts="Right"><span>next →</span>{{ next.title }}</a>
+                    {{/if}}
+                </nav>
+                <footer>
+                    <a href="{{ git_repository_url }}">source</a>
+                    <a href="{{ path_to_root }}print.html">the guide as a book, to print or save</a>
+                </footer>
+            </div>
+        </div>
+
+        {{#if is_print}}
+        <template id="cover"><!-- WHEEL --><!-- WORD --><h1>The guide</h1><p>{{ description }}</p></template>
+        {{/if}}
+        <template id=fa-eye>show</template>
+        <template id=fa-eye-slash>hide</template>
+        <template id=fa-copy></template>
+        <template id=fa-play></template>
+        <template id=fa-clock-rotate-left></template>
+
+        {{#if live_reload_endpoint}}
+        <script>
+            const wsProtocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+            const socket = new WebSocket(wsProtocol + "//" + location.host + "/" + "{{{live_reload_endpoint}}}");
+            socket.onmessage = function (event) {
+                if (event.data === "reload") {
+                    socket.close();
+                    location.reload();
+                }
+            };
+            window.onbeforeunload = function () { socket.close(); };
+        </script>
+        {{/if}}
+        <script>window.playground_copyable = true;</script>
+        <script src="{{ resource "elasticlunr.min.js" }}"></script>
+        <script src="{{ resource "mark.min.js" }}"></script>
+        <script src="{{ resource "searcher.js" }}"></script>
+        <script src="{{ resource "clipboard.min.js" }}"></script>
+        <script src="{{ resource "highlight.js" }}"></script>
+        <script src="{{ resource "book.js" }}"></script>
+        {{#each additional_js}}
+        <script src="{{ resource this }}"></script>
+        {{/each}}
+
+        {{#if fragment_map}}
+        <script>
+            document.addEventListener('DOMContentLoaded', function () {
+                const fragmentMap = {{{fragment_map}}};
+                const target = fragmentMap[window.location.hash];
+                if (target) {
+                    window.location.replace(new URL(target, window.location.href).href);
+                }
+            });
+        </script>
+        {{/if}}
+    </div>
+    </body>
+</html>

@@ -349,14 +349,12 @@ def from_name(name, taken=()):
     return figure, stone, tuple(strokes)
 
 
-def seal(name, size, p, x=None, y=None, off=False):
-    fg, st, gl = MINE.get(name) or from_name(name)
-    g, d, m, e = p["seals"][st]
+def figure(fg, size, tones, off=False):
+    """A figure in its place on a tile of 64, drawn for a seal of `size`, in the four tones of a stone."""
+    g, d, m, e = tones
     F = FIG[fg]
     big = size >= 28
     q = uid("s")
-    if off:
-        g, d, m, e = p["ground"], p["surface"], p["leaf-1"], p["text-dim"]
     bx, by, bw, bh = F["box"]
     ax, ay, aw, ah = (8, 20, 48, 38) if big else (4, 5, 56, 54)
     k = min(aw / bw, ah / bh)
@@ -364,14 +362,6 @@ def seal(name, size, p, x=None, y=None, off=False):
     ty = ay + ah - (by + bh) * k if big else ay + (ah - bh * k) / 2 - by * k
     ew = (1.0 if size >= 96 else 1.3 if big else 2.2) / k
     body = smooth(F["body"])
-    o = ""
-    o += (
-        f'<rect x="1" y="1" width="62" height="62" rx="{2.5 if big else 4}" fill="{g}" stroke="{m}" stroke-width="{1.2 if big else 2.4}"'
-        + (' stroke-dasharray="5 4"' if off else "")
-        + "/>"
-    )
-    if size >= 64:
-        o += f'<rect x="3.6" y="3.6" width="56.8" height="56.8" rx="1" fill="none" stroke="{d}" stroke-width=".7"/>'
     w = '<g transform="translate(%s %s) scale(%s)">' % (f(tx), f(ty), f"{k:.4f}")
     w += "".join(
         f'<path d="{smooth(b)}" fill="{d}"' + (f' stroke="{m}" stroke-width="{f(ew * 0.7)}"' if big else "") + "/>" for b in F["back"]
@@ -407,7 +397,21 @@ def seal(name, size, p, x=None, y=None, off=False):
     )
     if F["eye"] and size >= 24:
         w += f'<circle cx="{F["eye"][0]}" cy="{F["eye"][1]}" r="{f(1.7 if big else 2.6)}" fill="{g}"/>'
-    o += w + "</g>"
+    return w + "</g>"
+
+
+def seal(name, size, p, x=None, y=None, off=False):
+    fg, st, gl = MINE.get(name) or from_name(name)
+    g, d, m, e = tones = (p["ground"], p["surface"], p["leaf-1"], p["text-dim"]) if off else p["seals"][st]
+    big = size >= 28
+    o = (
+        f'<rect x="1" y="1" width="62" height="62" rx="{2.5 if big else 4}" fill="{g}" stroke="{m}" stroke-width="{1.2 if big else 2.4}"'
+        + (' stroke-dasharray="5 4"' if off else "")
+        + "/>"
+    )
+    if size >= 64:
+        o += f'<rect x="3.6" y="3.6" width="56.8" height="56.8" rx="1" fill="none" stroke="{d}" stroke-width=".7"/>'
+    o += figure(fg, size, tones, off)
     if big:
         o += "".join(
             f'<path transform="translate({f(9 + i * 9.5)} 7)" d="{STROKE[k_]}" fill="none" stroke="{e}" stroke-width="{1.1 if size >= 64 else 1.5}" stroke-linecap="round" stroke-linejoin="round"/>'

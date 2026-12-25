@@ -1,0 +1,208 @@
+/* On paper as here: press.js makes pages of the paper's size, `.sheet`, each with its ground, frame, matter and number.
+ * print.html shows them on the screen too. A browser without scripts prints the last part alone. */
+
+.press {
+  --size: 0.875rem;
+  font-size: 14px; /* what 10 points are on paper */
+}
+.press :is(main:not(.sheets), .nav-wrapper, #mdbook-content > footer, body > .frame, #mdbook-body-container > .frame, .sidebar, .bar) {
+  display: none !important;
+}
+.press .page-wrapper {
+  margin: 0 !important;
+  padding: 32px 0;
+}
+.sheet {
+  position: relative;
+  width: var(--paper-width);
+  height: var(--paper-height);
+  margin: 0 auto 32px;
+  overflow: hidden;
+  contain: strict;
+  background: var(--theme-ground);
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+@media screen {
+  .sheets {
+    overflow-x: auto;
+  }
+  .sheet {
+    outline: 1px solid var(--theme-rule);
+  }
+}
+.border {
+  position: absolute;
+  inset: 24px;
+  overflow: visible;
+}
+.matter {
+  position: absolute;
+  inset: 18mm 18mm 22mm;
+}
+.sheet > footer {
+  position: absolute;
+  inset: auto 18mm 12mm;
+  display: flex;
+  justify-content: space-between;
+  gap: 24px;
+  max-width: none;
+  margin: 0;
+  color: var(--theme-text-dim);
+  line-height: 1.25rem;
+}
+.sheet > footer span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sheets,
+.matter,
+.matter :is(p, ul, ol, dl, blockquote) {
+  max-width: none;
+}
+.matter > :first-child {
+  margin-top: 0;
+}
+.matter pre {
+  margin-inline: 0;
+}
+.matter pre > code {
+  padding-inline: 14px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.matter :is(.table-wrapper, pre > code) {
+  overflow: visible;
+}
+.matter table {
+  width: 100%;
+  max-width: none;
+}
+.matter :is(td, th) {
+  min-width: 0;
+  padding: 9px 20px 8px 0;
+}
+.matter td:first-child > code {
+  white-space: normal;
+}
+.matter .goes-on {
+  list-style: none;
+}
+/* where a link leads */
+.matter .at,
+.matter .to {
+  color: var(--theme-text-dim);
+  font: 400 0.75em/1 var(--mono);
+}
+.matter .to {
+  overflow-wrap: anywhere;
+}
+
+/* the first page */
+.cover .matter {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  text-align: center;
+}
+.cover svg {
+  width: 84mm;
+  height: 84mm;
+  margin-bottom: 14mm;
+  fill: var(--theme-text);
+}
+.cover .word {
+  width: 56mm;
+  height: 26mm;
+  margin: 0;
+}
+.cover h1 {
+  display: block;
+  margin: 10mm 0 0;
+  font-size: 1.2143rem;
+}
+.cover p {
+  max-width: 44ch;
+  margin: 6mm 0 0;
+  color: var(--theme-text-soft);
+}
+.cover > footer {
+  display: none;
+}
+
+/* contents */
+.contents {
+  padding: 0;
+  font-family: var(--mono);
+  list-style: none;
+}
+.contents li {
+  margin: 0;
+  padding: 0;
+  font: 400 var(--size) / 1.4286rem var(--mono);
+}
+.contents .part {
+  margin-top: 1.2rem;
+  color: var(--theme-text-dim);
+}
+.contents .under {
+  padding-left: 2ch;
+}
+.matter .contents a {
+  display: flex;
+  gap: 2ch;
+  text-decoration: none;
+}
+.contents a span:first-child {
+  flex: 1;
+}
+.contents .at {
+  color: var(--theme-text-soft);
+  font: inherit;
+  text-align: right;
+}
+
+@media print {
+  html.press {
+    background: var(--theme-ground);
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+  #mdbook-menu-bar,
+  #mdbook-sidebar-toggle-anchor,
+  #mdbook-search-wrapper,
+  #mdbook-help-container,
+  .print-hint {
+    display: none !important;
+  }
+  .press #mdbook-body-container {
+    max-width: none;
+    margin: 0;
+    padding: 0;
+  }
+  .press .page-wrapper {
+    min-height: 0;
+    padding: 0 !important; /* the room for a phone's lower bar, which paper is narrow enough to get */
+  }
+  .press .sheet {
+    height: calc(var(--paper-height) - 1px); /* or a rounded page has room for a bit of it and makes another */
+    margin: 0;
+    break-after: page;
+    break-inside: avoid;
+  }
+  .press .sheet:last-child {
+    break-after: auto;
+  }
+
+  /* without scripts: the words, in ink */
+  html:not(.press) :is(.frame, .sidebar, .bar, .nav-wrapper, footer, .buttons) {
+    display: none !important;
+  }
+  html:not(.press) .page-wrapper {
+    margin: 0;
+  }
+  html:not(.press) pre > code {
+    white-space: pre-wrap;
+  }
+}

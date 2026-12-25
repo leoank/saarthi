@@ -1,0 +1,409 @@
+/* The page to read. Colours are the design tokens' (--theme-…, in variables.css, which drawn.py writes) and distances are of
+ * the design's scale: docs/design/README.md. Text is 14 px on lines of 24, 70 letters wide; a rem is the reader's own
+ * size, so that somebody who asks the browser for larger text gets it. */
+
+:root {
+  --mono: "Saarthi Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --hindi: "Anek Devanagari", sans-serif;
+  --sans: "Saarthi Sans", ui-sans-serif, system-ui, sans-serif; /* for reading, and here alone */
+  --size: 0.875rem;
+  --prose: 0.9375rem;
+  --measure: 39.2em; /* about seventy letters, with the code among them */
+  --column: 840px; /* a hundred letters: what a help text or a table takes */
+  --pad: 20px;
+  color-scheme: dark;
+}
+:root.day {
+  color-scheme: light;
+}
+@media (prefers-color-scheme: light) {
+  html:not(.js) {
+    color-scheme: light;
+  }
+}
+
+*,
+::before,
+::after {
+  box-sizing: border-box;
+}
+html {
+  background: var(--theme-ground);
+  color: var(--theme-text);
+  font: 400 1rem/1.5 var(--mono);
+  -webkit-font-smoothing: antialiased;
+  -webkit-text-size-adjust: none;
+  text-size-adjust: none;
+  scrollbar-color: var(--theme-rule-strong) transparent;
+}
+body {
+  margin: 0;
+  font-size: var(--size);
+  line-height: 1.5rem;
+}
+.hidden {
+  display: none !important;
+}
+:focus-visible {
+  outline: 1px solid var(--theme-text-soft);
+  outline-offset: 3px;
+}
+a {
+  color: inherit;
+}
+
+main {
+  max-width: var(--column);
+  overflow-wrap: break-word;
+}
+main > :first-child {
+  margin-top: 0;
+}
+main :is(p, li, dd, dt, td, th) {
+  font-family: var(--sans);
+  font-size: var(--prose);
+}
+main :is(p, ul, ol, dl) {
+  max-width: var(--measure);
+  margin: 0 0 16px;
+}
+main :is(ul, ol, dl) {
+  font-size: var(--prose);
+}
+main strong {
+  font-weight: 600;
+}
+
+/* ---- the headline: a section hangs from its rule, 20 px over the baseline, as Devanagari from its own */
+
+main :is(h1, h2, h3, h4, h5, h6) {
+  margin: 0;
+  font: 600 var(--size) / 1.25rem var(--mono);
+}
+main .header {
+  display: block;
+  text-decoration: none;
+}
+main h1,
+main h2 {
+  scroll-margin-top: 116px;
+}
+main :is(h3, h4, h5, h6) {
+  scroll-margin-top: 108px;
+}
+main h1 {
+  display: flex;
+  align-items: baseline;
+  margin: 0 0 24px;
+  font-size: 1.0625rem;
+  line-height: 1.5rem;
+}
+main h1 .header {
+  flex: 1;
+  border-top: 1px solid var(--theme-rule);
+  padding-top: 0.6px;
+}
+main h2 {
+  margin: 40px 0 16px;
+}
+main h2 .header {
+  border-top: 1px solid var(--theme-rule);
+  padding-top: 3.75px;
+}
+main h3 {
+  margin: 32px 0 12px;
+}
+main :is(h4, h5, h6) {
+  margin: 24px 0 8px;
+  color: var(--theme-text-soft);
+}
+
+/* A Hindi word of the design (docs/design/README.md, "The words") at the head of the chapter that is about its thing, and of
+ * no other. Its headline and the rule are one line: the rule stops where the word begins and goes on after it. */
+:is(
+    [data-chapter="index.md"],
+    [data-chapter="introduction.md"],
+    [data-chapter="setup/node.md"],
+    [data-chapter="using/sessions.md"],
+    [data-chapter="using/requests.md"],
+    [data-chapter="using/health.md"],
+    [data-chapter="using/statistics.md"],
+    [data-chapter="using/terminal.md"],
+    [data-chapter="using/troubleshooting.md"],
+    [data-chapter="404.md"]
+  )
+  > h1:where(html:not(.latin) *) {
+  &::before {
+    content: var(--word);
+    content: var(--word) / "";
+    flex: none;
+    font: 600 1.945rem/1.5rem var(--hindi);
+    color: var(--theme-text-soft);
+  }
+  & .header {
+    padding-left: 12px;
+  }
+}
+[data-chapter="index.md"],
+[data-chapter="introduction.md"] {
+  --word: "परिचय"; /* an introduction */
+}
+[data-chapter="setup/node.md"] {
+  --word: "यंत्र"; /* machines */
+}
+[data-chapter="using/sessions.md"] {
+  --word: "सत्र"; /* sessions */
+}
+[data-chapter="using/requests.md"] {
+  --word: "अनुमति"; /* permission */
+}
+[data-chapter="using/health.md"] {
+  --word: "भार"; /* load */
+}
+[data-chapter="using/statistics.md"] {
+  --word: "उपयोग"; /* usage */
+}
+[data-chapter="using/terminal.md"] {
+  --word: "टर्मिनल"; /* shells */
+}
+[data-chapter="using/troubleshooting.md"],
+[data-chapter="404.md"] {
+  --word: "विघ्न"; /* an obstacle on the way */
+}
+
+/* a decision's status, date and what it amends: a line each, as they are written */
+[data-chapter^="design/decisions/ADR-"] > h1 + p {
+  white-space: pre-line;
+  color: var(--theme-text-soft);
+}
+
+/* ---- links: ink with a line under it. A colour would say that something works, waits or has failed. */
+
+main a:not(.header) {
+  text-decoration: underline;
+  text-decoration-color: var(--theme-rule-strong);
+  text-underline-offset: 4px;
+}
+main a:not(.header):hover {
+  text-decoration-color: currentColor;
+}
+
+/* ---- lists */
+
+main :is(ul, ol) {
+  padding-left: 1.1em;
+}
+main ol {
+  padding-left: 2em;
+}
+main li {
+  margin-bottom: 8px;
+}
+main li > :is(p, ul, ol) {
+  margin-bottom: 8px;
+}
+main ul {
+  list-style: "·";
+}
+main ul > li {
+  padding-left: 0.6em;
+}
+main li::marker {
+  color: var(--theme-text-soft);
+}
+main dt {
+  font-weight: 600;
+}
+main dd {
+  margin: 0 0 8px 32px;
+}
+
+/* ---- code: what a terminal has, on a strip of its own */
+
+code,
+kbd,
+pre {
+  font: inherit;
+}
+main code {
+  font: 400 var(--size) / 1.25rem var(--mono);
+}
+main strong code {
+  font-weight: 600;
+}
+main :not(pre) > code {
+  padding: 1px 4px;
+  background: var(--theme-surface);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+main .header code {
+  padding: 0;
+  background: none;
+  font: inherit;
+}
+main pre {
+  position: relative;
+  margin: 0 0 20px;
+  background: var(--theme-surface);
+  line-height: 1.25rem;
+}
+main pre > code {
+  display: block;
+  overflow-x: auto;
+  padding: 12px 16px;
+}
+pre > .buttons {
+  position: absolute;
+  top: 0;
+  right: 0;
+  padding: 8px 12px 4px;
+  background: var(--theme-surface);
+  opacity: 0;
+}
+pre:hover > .buttons,
+pre > .buttons:focus-within {
+  opacity: 1;
+}
+@media (hover: none) {
+  pre > .buttons {
+    opacity: 1;
+  }
+}
+pre > .buttons button {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--theme-text-dim);
+  font: inherit;
+  cursor: pointer;
+}
+pre > .buttons button:hover {
+  color: var(--theme-text);
+}
+.clip-button::before {
+  content: "copy";
+}
+.clip-button.tooltipped::before {
+  content: "copied";
+}
+.clip-button .tooltiptext {
+  position: absolute;
+  clip-path: inset(50%);
+}
+
+/* ---- tables: no lines between columns. A wide one scrolls in itself. */
+
+.table-wrapper {
+  overflow-x: auto;
+  margin: 0 0 24px;
+}
+main table {
+  border-collapse: collapse;
+  line-height: 1.25rem;
+}
+main :is(td, th) {
+  padding: 12px 32px 11px 0;
+  border-bottom: 1px solid var(--theme-rule);
+  text-align: left;
+  vertical-align: top;
+  min-width: 12ch;
+}
+main :is(td, th):last-child {
+  padding-right: 0;
+}
+main th {
+  color: var(--theme-text-dim);
+  font-weight: 400;
+}
+main td:first-child > code {
+  white-space: nowrap;
+}
+
+/* ---- a quotation, and what stands beside the text: told by a sign and a word */
+
+main blockquote {
+  max-width: var(--measure);
+  margin: 0 0 20px;
+  padding-left: 31px;
+  border-left: 1px solid var(--theme-rule-strong);
+}
+main blockquote.blockquote-tag {
+  position: relative;
+  padding-left: 32px;
+  border: 0;
+}
+main .blockquote-tag-title {
+  margin: 0;
+  font: 400 var(--size) / 1.5rem var(--mono);
+  color: var(--tone);
+  text-transform: lowercase;
+}
+main .blockquote-tag-title svg {
+  display: none;
+}
+main .blockquote-tag-title::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 4px;
+  width: 16px;
+  height: 16px;
+  background: var(--tone);
+  mask: var(--sign) center / 16px 16px no-repeat;
+}
+.blockquote-tag-note,
+.blockquote-tag-tip {
+  --sign: var(--sign-note);
+  --tone: var(--theme-text-soft);
+}
+.blockquote-tag-important,
+.blockquote-tag-warning {
+  --sign: var(--sign-needs);
+  --tone: var(--theme-attention);
+}
+.blockquote-tag-caution {
+  --sign: var(--sign-fail);
+  --tone: var(--theme-bad);
+}
+
+main hr {
+  margin: 32px 0;
+  border: 0;
+  border-top: 1px solid var(--theme-rule);
+}
+main img {
+  max-width: 100%;
+}
+main mark {
+  background: var(--theme-rule-strong);
+  color: var(--theme-text);
+}
+main mark.fade-out {
+  background: none;
+}
+kbd {
+  color: var(--theme-text);
+  font-weight: 600;
+}
+
+/* a phone is read at arm's length: one size up. Not on paper, whatever the window. */
+@media (max-width: 759px) {
+  html:not(.press) {
+    --prose: 1.0625rem;
+    & main :is(p, li, dd, dt) {
+      line-height: 1.75rem;
+    }
+    & main :is(p, li, dd, dt) code {
+      font-size: 0.9375rem;
+    }
+    & main :is(td, th) {
+      min-width: 0;
+      padding-right: 24px;
+    }
+    & main table:has(th:nth-child(3)) {
+      width: max-content;
+      max-width: 640px;
+    }
+  }
+}

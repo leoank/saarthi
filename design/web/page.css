@@ -1,0 +1,232 @@
+/* What the pages of the web have in common, the guide's and the hub's: the frame of leaves, the mark and the menu of themes.
+ * The hub serves it after design/tokens.css; docs/guide/drawn.py puts it into the guide. The shapes are masks that each page
+ * names for itself (--leaves, --leaves-down, --turn, --wheel, --saarthi, --sign-needs). docs/design/README.md says why. */
+
+:root {
+  --line: max(16px, 50% - 704px); /* where the frame's left side runs; 1440 px at most from side to side */
+  --leaf-colours: var(--theme-leaf-1) 0 14.286%, var(--theme-leaf-2) 0 28.571%, var(--theme-leaf-3) 0 42.857%,
+    var(--theme-leaf-4) 0 57.143%, var(--theme-leaf-5) 0 71.429%, var(--theme-leaf-6) 0 85.714%, var(--theme-leaf-7) 0;
+}
+
+/* ---- the frame. `round` keeps a border a whole number of leaves, seven colours at a time. */
+
+.frame {
+  position: fixed;
+  inset: 16px var(--line);
+  z-index: 20;
+  pointer-events: none;
+}
+.frame::after {
+  /* the page goes under the frame's foot */
+  content: "";
+  position: absolute;
+  inset: auto 0 -16px;
+  height: 28px;
+  z-index: -1;
+  background: var(--theme-ground);
+}
+.frame i {
+  position: absolute;
+}
+.frame :is(i.top, i.foot) {
+  left: 8px;
+  right: 8px;
+  height: 12px;
+  background: linear-gradient(90deg, var(--leaf-colours)) 0 0 / 72px 12px round;
+  mask: var(--leaves) 0 0 / 72px 12px round;
+}
+.frame :is(i.left, i.right) {
+  top: 8px;
+  bottom: 8px;
+  width: 12px;
+  background: linear-gradient(var(--leaf-colours)) 0 0 / 12px 72px round;
+  mask: var(--leaves-down) 0 0 / 12px 72px round;
+}
+.frame :is(i, b).top {
+  top: -6px;
+}
+.frame :is(i, b).foot {
+  bottom: -6px;
+}
+.frame :is(i, b).left {
+  left: -6px;
+}
+.frame :is(i, b).right {
+  right: -6px;
+}
+.frame b {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  border: 1px solid var(--theme-rule-strong);
+  background: var(--theme-ground);
+}
+.frame b::after {
+  content: "";
+  position: absolute;
+  inset: 1.8px;
+  background: var(--theme-corner);
+  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+}
+#lit {
+  position: absolute;
+  overflow: visible;
+  /* no leaf shows beside it */
+  background: linear-gradient(var(--theme-ground), var(--theme-ground)) center / 14px 14px no-repeat;
+}
+#lit[hidden] {
+  display: none;
+}
+
+/* ---- the mark */
+
+.mark {
+  display: flex;
+  align-items: center;
+  height: 48px;
+  text-decoration: none;
+}
+.mark .wheel {
+  width: 40px;
+  height: 40px;
+  margin-right: 12px;
+  background: var(--theme-text);
+  mask: var(--wheel) center / 100% 100% no-repeat;
+}
+.mark .saarthi {
+  width: 56px;
+  height: 26px;
+  margin: -4px 13px 0 0;
+  background: var(--theme-text);
+  mask: var(--saarthi) center / 100% 100% no-repeat;
+}
+
+/* ---- the choice of theme */
+
+.menu {
+  display: none;
+  position: absolute;
+  top: 48px;
+  right: 0;
+  z-index: 30;
+  width: 272px;
+  margin: 0;
+  padding: 8px 0;
+  border: 1px solid var(--theme-rule-strong);
+  background: var(--theme-ground);
+  list-style: none;
+}
+.menu button {
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  width: 100%;
+  border: 0;
+  padding: 12px 16px 12px 44px;
+  background: none;
+  color: var(--theme-text-soft);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.menu button:is(:hover, :focus-visible) {
+  outline: 0;
+  background: var(--theme-surface);
+}
+.menu button::before {
+  content: var(--word, "");
+  content: var(--word, "") / "";
+  width: 60px;
+  font: 600 1.0775rem/1.5rem var(--hindi);
+}
+.menu [id$="theme-dusk"] {
+  --word: "साँझ";
+}
+.menu [id$="theme-soot"] {
+  --word: "काजल";
+}
+.menu [id$="theme-lac"] {
+  --word: "लाख";
+}
+.menu [id$="theme-day"] {
+  --word: "दिन";
+}
+.latin .menu button::before {
+  content: none;
+}
+.menu #hindi {
+  justify-content: space-between;
+  margin-top: 8px;
+  border-top: 1px solid var(--theme-rule);
+}
+#hindi::after {
+  content: "on";
+  color: var(--theme-text);
+}
+#hindi[aria-checked="false"]::after {
+  content: "off";
+}
+.menu #hindi::before {
+  content: none;
+}
+.menu .theme-selected {
+  color: var(--theme-text);
+  font-weight: 600;
+}
+.menu .theme-selected::after {
+  content: "";
+  position: absolute;
+  left: 16px;
+  top: 16px;
+  width: 16px;
+  height: 16px;
+  background: var(--theme-place);
+  mask: var(--sign-needs) center / 16px 16px no-repeat;
+}
+
+/* ---- a narrow window: the phone's lines above and below, and corners that end */
+
+@media (max-width: 759px) {
+  .frame {
+    inset: 12px 8px;
+  }
+  .frame :is(i.left, i.right) {
+    display: none;
+  }
+  .frame::before,
+  .frame::after {
+    content: "";
+    position: absolute;
+    inset: -12px -8px auto;
+    height: 20px;
+    z-index: -1;
+    background: linear-gradient(var(--theme-shade) 12px, var(--theme-ground) 0);
+  }
+  .frame::after {
+    inset: auto -8px -12px;
+    background: linear-gradient(0deg, var(--theme-shade) 12px, var(--theme-ground) 0);
+  }
+  #lit {
+    background-image: linear-gradient(var(--theme-shade) 50%, var(--theme-ground) 0);
+  }
+  .frame b::before {
+    content: "";
+    position: absolute;
+    left: -1px;
+    top: 12px;
+    width: 12px;
+    height: 22px;
+    background: linear-gradient(var(--theme-leaf-1) 11px, var(--theme-leaf-2) 0);
+    mask: var(--turn) 0 0 / 12px 22px no-repeat;
+  }
+  .frame b.foot::before {
+    top: -24px;
+    transform: scaleY(-1);
+  }
+  .mark span:last-child {
+    display: none;
+  }
+  .mark .saarthi {
+    margin-right: 0;
+  }
+}

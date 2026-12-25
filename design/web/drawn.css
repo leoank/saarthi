@@ -1,0 +1,14 @@
+/* Written by `nix run .#design -- web --write`. */
+@font-face { font-family: 'Saarthi Mono'; font-weight: 400; font-style: normal; font-display: swap; src: url('/SaarthiMono-400.woff2') format('woff2'); }
+@font-face { font-family: 'Saarthi Mono'; font-weight: 600; font-style: normal; font-display: swap; src: url('/SaarthiMono-600.woff2') format('woff2'); }
+@font-face { font-family: 'Anek Devanagari'; font-weight: 600; font-style: normal; font-display: swap; src: url('/AnekDevanagari-600.woff2') format('woff2'); }
+:root {
+  --leaves: url('/leaves.svg');
+  --leaves-down: url('/leaves-down.svg');
+  --turn: url('/turn.svg');
+  --wheel: url('/wheel.svg');
+  --saarthi: url('/saarthi.svg');
+  --sign-note: url('/sign-note.svg');
+  --sign-needs: url('/sign-needs.svg');
+  --sign-fail: url('/sign-fail.svg');
+}

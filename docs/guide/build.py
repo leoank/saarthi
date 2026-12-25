@@ -4,10 +4,10 @@
 
 Copies docs/guide/ to a temporary directory, adds what is generated so it cannot drift from
 the code (the command-line reference from `saarthi --help`, `saarthi-node --help` and `saarthi-hub --help`, the decision
-records from docs/decisions/ with one sidebar entry each, the design tokens' CSS), turns the notebook's `[[ID]]` links
-into links to the page on GitHub, checks every relative link, and runs `mdbook build` into
-<out dir>. Needs `saarthi`, `saarthi-node`, `saarthi-hub` and `mdbook` on PATH; `nix build .#docs` provides
-them.
+records from docs/decisions/ with one sidebar entry each), turns the notebook's `[[ID]]` links
+into links to the page on GitHub, checks every relative link, has drawn.py draw the look, and runs `mdbook build` into
+<out dir>. Needs `saarthi`, `saarthi-node`, `saarthi-hub` and `mdbook` on PATH, design/tools' Python and IBM_PLEX;
+`nix build .#docs` provides them.
 """
 
 import re
@@ -17,12 +17,13 @@ import sys
 import tempfile
 from pathlib import Path
 
+import drawn
+
 root, out = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()
 work = Path(tempfile.mkdtemp(prefix="saarthi-book-"))
-shutil.copytree(root / "docs/guide", work, dirs_exist_ok=True, ignore=shutil.ignore_patterns("build.py"))
+shutil.copytree(root / "docs/guide", work, dirs_exist_ok=True, ignore=shutil.ignore_patterns("*.py", "__pycache__"))
 for p in [work, *work.rglob("*")]:  # sources from the Nix store are read-only
     p.chmod(p.stat().st_mode | 0o200)
-shutil.copyfile(root / "design/tokens.css", work / "theme/tokens.css")
 src = work / "src"
 REPO = "https://github.com/leoank/saarthi/blob/main"
 
@@ -116,5 +117,6 @@ for page in src.rglob("*.md"):
 if broken:
     sys.exit("broken links:\n  " + "\n  ".join(broken))
 
+drawn.write(work)
 subprocess.run(["mdbook", "build", str(work), "--dest-dir", str(out)], check=True)
 shutil.rmtree(work)
