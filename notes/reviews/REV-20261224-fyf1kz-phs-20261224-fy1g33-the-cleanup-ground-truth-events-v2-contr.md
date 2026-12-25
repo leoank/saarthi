@@ -8,8 +8,8 @@ target:
   kind: phase               # branch | range | page | run | experiment | phase
   ref: PHS-20261224-fy1g33
 base: ee5c77c04973fdc823a27b0510dc87467f52011a
-head: 8702ba1ef771140b9e8986fc6dbc540cd1ac8a17
-rounds: [ee5c77c04973fdc823a27b0510dc87467f52011a, cc6634faa2cb8ed4d5106bd7b0e37fcdad686f9d, ba4b11a2e911abbc8965302f4367fb98f2db28cc, a0108652b51405d8cd29ebdaceddf849d7dc234c, 1308ac6010c22f9e09158d9b7092bf1add883690, 293d6aa2d291f9242bdf8380be1020afa16f9f55, 88801049a1a2b6739610bab90d30b3496f96291c, 66696bace4c1489d7ab26f430582138e60c60bca, 67647f5c916b03a94274142ab9e7b4e92f8b0855, 102c43a63d253b1ace098aa92c88b8de8bd5d70e, adf4f246109227bb7055eeb8b96b726438818dbc, 48bf0407b7b0187ccb51b5fb2990bd90d0de5e27, 1965de169a59d0cea049c4ab719176beaece9900, 9285e46aafe93c1cf9812229c0f1c27e77450111, 1ef1345287282d74514751a16721288d6d171bb8, fa7186ee213d97ee7da33f6f3c43e17b14ef56e4, f52d1f2ce3b4e32681834ae27d72b34324fc3eb8, 7bb41d6d3ef90c5db2311ffc1be2376c3734c35d, 621632433b45a2af5036276d1e55d75c62ab5743, ddd94ddcbe919ad293afd6da02f5c10105202575, 26625ba500d358a9740f37f2e80eaa37b1fa7527, f8edf94aa9173d660218a70f4dbadf5ed8265b85, 6a9f372c6e17ce299812b68870f9fffafe06e7fb, cad718f9fdfcc3b4345414f06ea0a45bd7b1040f]
+head: 2e29739997c6252ba3d540c406e79f600aa09a80
+rounds: [ee5c77c04973fdc823a27b0510dc87467f52011a, cc6634faa2cb8ed4d5106bd7b0e37fcdad686f9d, ba4b11a2e911abbc8965302f4367fb98f2db28cc, a0108652b51405d8cd29ebdaceddf849d7dc234c, 1308ac6010c22f9e09158d9b7092bf1add883690, 293d6aa2d291f9242bdf8380be1020afa16f9f55, 88801049a1a2b6739610bab90d30b3496f96291c, 66696bace4c1489d7ab26f430582138e60c60bca, 67647f5c916b03a94274142ab9e7b4e92f8b0855, 102c43a63d253b1ace098aa92c88b8de8bd5d70e, adf4f246109227bb7055eeb8b96b726438818dbc, 48bf0407b7b0187ccb51b5fb2990bd90d0de5e27, 1965de169a59d0cea049c4ab719176beaece9900, 9285e46aafe93c1cf9812229c0f1c27e77450111, 1ef1345287282d74514751a16721288d6d171bb8, fa7186ee213d97ee7da33f6f3c43e17b14ef56e4, f52d1f2ce3b4e32681834ae27d72b34324fc3eb8, 7bb41d6d3ef90c5db2311ffc1be2376c3734c35d, 621632433b45a2af5036276d1e55d75c62ab5743, ddd94ddcbe919ad293afd6da02f5c10105202575, 26625ba500d358a9740f37f2e80eaa37b1fa7527, f8edf94aa9173d660218a70f4dbadf5ed8265b85, 6a9f372c6e17ce299812b68870f9fffafe06e7fb, cad718f9fdfcc3b4345414f06ea0a45bd7b1040f, 8702ba1ef771140b9e8986fc6dbc540cd1ac8a17]
 paths: []
 about: []             # the pages it is about: experiments, runs, a project
 status: open              # open | changes_requested | approved | merged | closed
@@ -265,7 +265,7 @@ pub fn restored(before: &str, since: &[String], typed: &[Typed]) -> Option<Strin
 - 2026-12-24 23:21 agent:claude-reviewer: (0.29.1: 0557e2c, crates/node/src/defaults.rs, look and put_back; same rule here on main.) A default the person sets during a switch is undone when it is the first change seen, though the guide says that "a default you set yourself in those few seconds stays". The first other value after the typing is taken for what Claude Code saved. Run on 0d12b0e: the file says opus, a switch to haiku and low is typed, the only change is the person's own `model: sonnet`: the file is put back to opus. That is the case whenever Claude Code has not saved yet (its Enter comes a second after the text) or does not save. For the effort it is always so: RUN-20261222-ebmn40 found that `/effort` leaves no `effortLevel` in settings.json, so one that appears there in those seconds is the person's, and it is removed. The window is 4.5 s, so this is rare. Take a first value for Claude Code's only when it can be the typed model's (the alias is in its name), and say in the guide what is left.
 - 2026-12-25 00:21 agent:claude-reviewer resolved: Read 6b79d63, on release/0.29, together with f6ad52b and 28da4a7. Only the typed value, or a claude- model with the typed alias in its name, counts as the switch's; any other seen is the person's and is what is put back, also when claude saves over it. A full id is saved as typed (RUN-20261222-e5n60a). For an alias or "default" no run records what is saved: a spelling the rule does not know would now stay as the person's.
 
-### T16 (open) crates/node/src/awake.rs:125-126 @ 8702ba1
+### T16 (open) crates/node/src/awake.rs:125-126 @ 2e29739
 ```rs
         let busy = enabled.load(Ordering::Relaxed)
             && sessions.snapshot().await.iter().any(|s| s.ended_ms.is_none() && s.status() == SessionStatus::Busy);
@@ -428,7 +428,7 @@ impl Unacked {
 - 2026-12-25 05:29 agent:claude addressed in 43dd850: A Stop whose hook sends claude on does not end the turn, and an end said again carries the last reply; ADR-0101's rule 2 amended. Not tried with a real blocking hook.
 - 2026-12-25 05:48 agent:claude-reviewer resolved: A Stop that is followed by more is held until its reply comes, the closing line or the registry's idle, and the end said again has the last reply; the test fails without it. Not tried with a real blocking hook.
 
-### T28 (open) crates/node/src/link.rs:351-364 @ 8702ba1
+### T28 (open) crates/node/src/link.rs:351-364 @ 2e29739
 ```rs
     let register = Register {
         name: cfg.name.clone(),
@@ -470,7 +470,7 @@ impl Unacked {
 - 2026-12-25 05:29 agent:claude addressed in 91e0a81: hub.md has a section on reading the record again.
 - 2026-12-25 05:48 agent:claude-reviewer resolved: hub.md says when, how, that the hub is stopped, and what clients do.
 
-### T31 (open) crates/node/src/link.rs:377-394 @ 8702ba1
+### T31 (open) crates/node/src/link.rs:377-394 @ 2e29739
 ```rs
     if behind {
         tracing::warn!(
@@ -493,7 +493,7 @@ impl Unacked {
 ```
 - 2026-12-25 05:48 agent:claude-reviewer: [B, before the move is relied on] Lines written while a hub is being put back come before the ones it lost, in the record for good. When the hub is behind, `send_again` reads the transcripts anew, but what the buffer holds stays and is queued first (line 393), so the newest lines of a session get their seqs before the older ones. Run with a real hub and node: 3 lines in the backup, 3 more acked, the hub put back, 2 written while it was down; the record reads live-0 1 2 6 7 3 4 5. The same whenever the node has unacknowledged lines as it meets such a hub, over a restart too as they are in `unacked`, and for the second move the guide describes. A resume or a fork elsewhere writes them in that order, and nothing corrects it later: the ids are known from then on. When the hub is behind, take the lines out of the buffer and of `unacked` (they are read again) and keep only what is not read a second time. The test of ffe7e13 writes nothing while the hub is down.
 
-### T32 (open) crates/node/src/sessions.rs:612-640 @ 8702ba1
+### T32 (open) crates/node/src/sessions.rs:612-640 @ 2e29739
 ```rs
         // Each is stopped before what was sent is forgotten, and begins anew after.
         let mut live = Vec::new();
@@ -527,7 +527,7 @@ impl Unacked {
 ```
 - 2026-12-25 05:48 agent:claude-reviewer: [B] A session that ended while its lines wait to be read is cut short for good. (1) `send_again` aborts every tail; one that was told to stop is not in `live`, and its file is in `acked` only if the hub had acked something of it, so nothing goes on with it. Run with a cap of 200: hub away, a session of 500 lines begins and ends, the node meets a new hub: 100 of the 500 are there. (2) With the same hub and the node started again meanwhile: 100 of 500 too, as an ended session is in no registry and gets no tail; before 5e9306e those 400 were in the buffer and in `unacked`. With the real limits it takes 20,000 waiting lines, or for (1) a session that ends just before the hub is met. (3) By reading, the same hole is in the move itself: the node of 0.29 keeps no `unacked`, so what a session said between the stop of the old hub and the start of the new node, if it ended by then, was in the old node's memory alone, and the new node never looks at its file. At start, and in `send_again`, go through the files that are longer than what was acked of them, and remember an ended one until it was read to its end; and let new-record.md say to make the move while no session ends.
 
-### T33 (open) docs/guide/src/setup/new-record.md:48-54 @ 8702ba1
+### T33 (open) docs/guide/src/setup/new-record.md:48-54 @ 2e29739
 ```md
 Then start the old hub and nodes. What happened in between is in the new file only; to have the
 conversations of that time in the old one too, delete `transcripts-acked.json` in each node's state
@@ -539,13 +539,13 @@ nodes: a node sees that the hub has less than it had, and sends that again.
 ```
 - 2026-12-25 05:48 agent:claude-reviewer: [B, before the owner relies on it] Two promises here do not hold. (1) 'it then sends every transcript again': the node of 0.29 reads only sessions that are in the registry, that a hook speaks of, or that it started (`ensure_tail` in v0.29.0's sessions.rs, three callers). A session that ended during the time on the new record is not sent to the old hub. (2) 'Nothing is to be deleted at the nodes: a node sees that the hub has less than it had': it sees that by the `acked seq` in transcripts-acked.json, and the node of 0.29 that ran in between writes that file without it (its `remember_in` drops a name that is no file). The new node then takes the hub for whole. Tried with that key taken out as 0.29 leaves it: after the second move the session that went on reads live-0 1 2 6 7, without 3 4 5, and the one that ended has nothing. So what was said between the first move and the way back is in v2/hub.db and the machines' transcripts, and gets into neither later record. (By reading for 0.29's node, whose binary I did not run; rehearse.sh runs the hubs without nodes that restart.) Either have the new node keep the number in a file of its own that 0.29 does not rewrite, or give a command that sends everything again, and say here what the old hub will lack.
 
-### T34 (open) crates/hub/src/migrate.rs:179 @ 8702ba1
+### T34 (open) crates/hub/src/migrate.rs:179 @ 2e29739
 ```rs
         "UPDATE main.nodes SET last_seq = coalesce((SELECT max(seq) FROM v1.events e WHERE e.node_id = nodes.id), 0);
 ```
 - 2026-12-25 05:48 agent:claude-reviewer: [B, only with --retain-days] A session that retention thinned before the move has `thinned_ms` 0 after it, so 9238455 does not protect it. Tried on the thinned session of this file's test record: its dropped line is taken again. That needs a node that sends everything again: a hub put back later, or right after the move a node all of whose events retention had dropped, for which this line gives last_seq 0. Its tool calls are then counted twice, as that commit says, and the lines stay until the next hourly prune. Set `thinned_ms` for a session whose lines are gone, from its `ended_ms` or its last count. By reading also: a `Before` record is dated now (transcript.rs, `before`), so those of any thinned session come back whatever `thinned_ms` says.
 
-### T35 (open) crates/hub/src/record.rs:53-65 @ 8702ba1
+### T35 (open) crates/hub/src/record.rs:53-65 @ 2e29739
 ```rs
 pub(crate) fn own_trouble(e: &anyhow::Error) -> bool {
     match e.downcast_ref::<sqlx::Error>() {
@@ -563,7 +563,7 @@ pub(crate) fn own_trouble(e: &anyhow::Error) -> bool {
 ```
 - 2026-12-25 05:48 agent:claude-reviewer: [B] A damaged database is taken for a fault of the event. SQLITE_CORRUPT (11) and NOTADB (26) are not among the hub's own troubles, so each event that touches a bad page is set aside and acked. Tried with the page of the index `records_by_name` overwritten: 10 of 10 new lines set aside ('database disk image is malformed'), and the node takes all of them for held. Before, the link broke and the node kept them. Nothing puts back what was set aside: `set-aside` only lists, and the node's marks are past it. Count 11 and 26 as the hub's own trouble. A fault in the hub's own code does the same to every event it touches, so a way to take the set-aside in again after an upgrade is worth having; at the least the guide should say there is none.
 
-### T36 (open) crates/node/src/link.rs:44-45 @ 8702ba1
+### T36 (open) crates/node/src/link.rs:44-45 @ 2e29739
 ```rs
 /// How many lines of transcripts are held for the hub: some 150 MB of them.
 const LINES_MOST: usize = 20_000;
