@@ -13,6 +13,7 @@ use saarthi_proto::prost::Message;
 use sqlx::SqliteConnection;
 
 use crate::db::Db;
+use crate::node_service::now_ms;
 
 /// How the row of a call is named until a record has both the call and the agent it started.
 const CALL: &str = "call:";
@@ -38,8 +39,24 @@ pub(crate) struct Row {
     failed_ms: i64,
     failed_state: i32,
     error: String,
+    /// Something of its own was read here, and not only the lines that started it, which a fork has too.
+    seen: bool,
     last_ms: i64,
     last: Vec<u8>,
+}
+
+/// An agent as it stands, and from when on it is not waited for, while it is at work.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Standing {
+    pub agent: Agent,
+    pub silent_ms: i64,
+}
+
+impl std::ops::Deref for Standing {
+    type Target = Agent;
+    fn deref(&self) -> &Agent {
+        &self.agent
+    }
 }
 
 /// What ends the work of agents that nobody says anything of.
@@ -61,9 +78,10 @@ fn better(a: &mut String, b: String) {
 }
 
 impl Row {
-    /// What a record says of an agent.
-    fn said(a: &Agent) -> Self {
+    /// What a record says of an agent; `beside`, the file about it.
+    fn said(a: &Agent, beside: bool) -> Self {
         let mut row = Self {
+            seen: beside,
             id: a.id.clone(),
             call: a.call.clone(),
             name: a.name.clone(),
@@ -91,7 +109,7 @@ impl Row {
         if i.role() == Role::Notice || i.tool.as_ref().is_some_and(|t| t.name.is_empty()) {
             return None;
         }
-        let mut row = Self { id: i.parent.clone(), started_ms: at, active_ms: at, ..Default::default() };
+        let mut row = Self { id: i.parent.clone(), started_ms: at, active_ms: at, seen: true, ..Default::default() };
         if let Some(t) = &i.tool {
             let last = Tool { kind: t.kind, name: t.name.clone(), input: t.input.clone(), ..Default::default() };
             (row.last_ms, row.last) = (at, last.encode_to_vec());
@@ -100,6 +118,7 @@ impl Row {
     }
 
     fn join(&mut self, o: Self) {
+        self.seen |= o.seen;
         better(&mut self.name, o.name);
         better(&mut self.kind, o.kind);
         better(&mut self.model, o.model);
@@ -157,7 +176,6 @@ impl Row {
     fn agent(self, around: &Around, (steps, tokens): (i64, i64)) -> Agent {
         let (state, since_ms) = self.state(around);
         let failed = matches!(state, AgentState::Failed | AgentState::Limit) && self.failed_ms >= self.active_ms;
-        let silent_ms = if works(state) { self.silent_ms(state) } else { 0 };
         Agent {
             state: state.into(),
             since_ms,
@@ -172,7 +190,7 @@ impl Row {
             last: Tool::decode(self.last.as_slice()).ok().filter(|t| !t.name.is_empty()),
             steps: steps as u32,
             tokens: tokens as u64,
-            silent_ms,
+            silent: false,
         }
     }
 }
@@ -186,8 +204,8 @@ pub fn at_work(a: &Agent) -> bool {
 }
 
 /// Whether it is at work and was heard of lately.
-pub fn is_waited_for(a: &Agent, now_ms: i64) -> bool {
-    at_work(a) && a.silent_ms > now_ms
+pub fn is_waited_for(a: &Agent) -> bool {
+    at_work(a) && !a.silent
 }
 
 /// Adds what is said of an agent to its row in session `n`, and gives the id it is under.
@@ -230,8 +248,8 @@ async fn add(c: &mut SqliteConnection, n: i64, mut said: Row) -> Result<Option<S
     }
     sqlx::query(
         "INSERT OR REPLACE INTO agents (session, id, call, name, kind, model, parent, started_ms, active_ms, woke_ms, waiting_ms,
-             end_ms, end_state, failed_ms, failed_state, error, last_ms, last)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
+             end_ms, end_state, failed_ms, failed_state, error, last_ms, last, seen)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)",
     )
     .bind(n)
     .bind(&row.id)
@@ -251,13 +269,14 @@ async fn add(c: &mut SqliteConnection, n: i64, mut said: Row) -> Result<Option<S
     .bind(&row.error)
     .bind(row.last_ms)
     .bind(&row.last)
+    .bind(row.seen)
     .execute(&mut *c)
     .await?;
     Ok(Some(id))
 }
 
-pub(crate) async fn said(c: &mut SqliteConnection, n: i64, a: &Agent) -> Result<Option<String>> {
-    add(c, n, Row::said(a)).await
+pub(crate) async fn said(c: &mut SqliteConnection, n: i64, a: &Agent, beside: bool) -> Result<Option<String>> {
+    add(c, n, Row::said(a, beside)).await
 }
 
 pub(crate) async fn did(c: &mut SqliteConnection, n: i64, i: &Item, at: i64) -> Result<Option<String>> {
@@ -300,8 +319,20 @@ pub(crate) async fn forget(c: &mut SqliteConnection, n: i64) -> Result<()> {
     Ok(())
 }
 
-/// The agents of session `n`, in the order they were started: those of which more than who they are is known.
-pub(crate) async fn of(c: &mut SqliteConnection, n: i64) -> Result<Vec<Agent>> {
+/// What an agent did and spent. The index has the rows of agents alone, and is used only when that is said.
+const SPENT: &str =
+    "SELECT coalesce(sum(tool_uses), 0), coalesce(sum(input + output + cache_write), 0) FROM usage_messages
+     WHERE session_id = ?1 AND agent = ?2 AND agent <> ''";
+
+/// What is kept of the agents of session `n`, in the order they were started, and how each stands: its state,
+/// since when, and from when on it is not waited for. Those of another session, whose lines a fork has, are not
+/// among them.
+pub(crate) struct Kept {
+    rows: Vec<(Row, i64)>,
+    around: Around,
+}
+
+pub(crate) async fn kept(c: &mut SqliteConnection, n: i64) -> Result<Kept> {
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT * FROM agents WHERE session = ?1 AND id NOT LIKE 'call:%' AND started_ms > 0 ORDER BY started_ms, id",
     )
@@ -309,7 +340,7 @@ pub(crate) async fn of(c: &mut SqliteConnection, n: i64) -> Result<Vec<Agent>> {
     .fetch_all(&mut *c)
     .await?;
     if rows.is_empty() {
-        return Ok(Vec::new());
+        return Ok(Kept { rows: Vec::new(), around: Around::default() });
     }
     let around: (i64, i64, String) = sqlx::query_as(
         "SELECT max(agents_gone_ms, coalesce(ended_ms, 0)), agents_listed_ms, agents_listed FROM sessions WHERE n = ?1",
@@ -318,37 +349,58 @@ pub(crate) async fn of(c: &mut SqliteConnection, n: i64) -> Result<Vec<Agent>> {
     .fetch_one(&mut *c)
     .await?;
     let around = Around { gone_ms: around.0, listed_ms: around.1, listed: serde_json::from_str(&around.2)? };
-    let mut out = Vec::with_capacity(rows.len());
-    for row in rows {
-        let spent: (i64, i64) = sqlx::query_as(
-            "SELECT coalesce(sum(tool_uses), 0), coalesce(sum(input + output + cache_write), 0) FROM usage_messages
-             WHERE session_id = (SELECT id FROM sessions WHERE n = ?1) AND agent = ?2",
-        )
-        .bind(n)
-        .bind(&row.id)
-        .fetch_one(&mut *c)
-        .await?;
-        out.push(row.agent(&around, spent));
-    }
-    heard_through(&mut out);
-    Ok(out)
-}
-
-/// One that waits for an agent it started says nothing meanwhile: it is as silent as that one is.
-fn heard_through(agents: &mut [Agent]) {
-    // The latest first, so that each has heard of its own before it is asked.
-    for k in (0..agents.len()).rev() {
-        let (parent, silent_ms) = (agents[k].parent.clone(), agents[k].silent_ms);
-        if let Some(p) = agents.iter_mut().find(|a| a.id == parent && a.silent_ms > 0) {
-            p.silent_ms = p.silent_ms.max(silent_ms);
+    let own = rows.into_iter().filter(|r| r.seen || around.listed.contains(&r.id));
+    let mut rows: Vec<(Row, i64)> = own
+        .map(|r| {
+            let state = r.state(&around).0;
+            let silent_ms = if works(state) { r.silent_ms(state) } else { 0 };
+            (r, silent_ms)
+        })
+        .collect();
+    // One that waits for an agent it started says nothing meanwhile: it is as silent as that one is. The latest
+    // first, so that each has heard of its own before it is asked.
+    for k in (0..rows.len()).rev() {
+        let (parent, silent_ms) = (rows[k].0.parent.clone(), rows[k].1);
+        if let Some(p) = rows.iter_mut().find(|(r, silent)| r.id == parent && *silent > 0) {
+            p.1 = p.1.max(silent_ms);
         }
     }
+    Ok(Kept { rows, around })
 }
 
-/// Those at work, by id, to see whether that changes.
-pub(crate) fn busy(agents: &[Agent]) -> BTreeMap<String, i32> {
-    agents.iter().filter(|a| at_work(a)).map(|a| (a.id.clone(), a.state)).collect()
+impl Kept {
+    /// Those at work, by id, each with its state and whether it is silent, to see whether that changes.
+    pub(crate) fn busy(&self, now_ms: i64) -> Busy {
+        let works = self.rows.iter().filter(|(_, silent_ms)| *silent_ms > 0);
+        works.map(|(r, silent_ms)| (r.id.clone(), (r.state(&self.around).0.into(), *silent_ms <= now_ms))).collect()
+    }
+
+    /// The agents whole, `only` those named if any are.
+    pub(crate) async fn whole(
+        self,
+        c: &mut SqliteConnection,
+        n: i64,
+        only: Option<&HashSet<String>>,
+        now_ms: i64,
+    ) -> Result<Vec<Standing>> {
+        let rows = self.rows.into_iter().filter(|(r, _)| only.is_none_or(|ids| ids.contains(&r.id)));
+        let rows: Vec<_> = rows.collect();
+        if rows.is_empty() {
+            return Ok(Vec::new());
+        }
+        let id: String = sqlx::query_scalar("SELECT id FROM sessions WHERE n = ?1").bind(n).fetch_one(&mut *c).await?;
+        let mut out = Vec::with_capacity(rows.len());
+        for (row, silent_ms) in rows {
+            let spent: (i64, i64) = sqlx::query_as(SPENT).bind(&id).bind(&row.id).fetch_one(&mut *c).await?;
+            let silent = silent_ms > 0 && silent_ms <= now_ms;
+            out.push(Standing { agent: Agent { silent, ..row.agent(&self.around, spent) }, silent_ms });
+        }
+        Ok(out)
+    }
 }
+
+/// See [`Kept::busy`].
+pub(crate) type Busy = BTreeMap<String, (i32, bool)>;
 
 impl Db {
     /// All the agents of a session.
@@ -357,9 +409,19 @@ impl Db {
         let n: Option<i64> =
             sqlx::query_scalar("SELECT n FROM sessions WHERE id = ?1").bind(id).fetch_optional(&mut *c).await?;
         match n {
-            Some(n) => of(&mut c, n).await,
+            Some(n) => {
+                let all = kept(&mut c, n).await?.whole(&mut c, n, None, now_ms()).await?;
+                Ok(all.into_iter().map(|s| s.agent).collect())
+            }
             None => Ok(Vec::new()),
         }
+    }
+
+    /// Those at work in a session, by id, to see whether that changes.
+    pub(crate) async fn busy_agents(&self, id: &str, now_ms: i64) -> Result<Busy> {
+        let mut c = self.pool.acquire().await?;
+        let n: i64 = sqlx::query_scalar("SELECT n FROM sessions WHERE id = ?1").bind(id).fetch_one(&mut *c).await?;
+        Ok(kept(&mut c, n).await?.busy(now_ms))
     }
 
     /// Puts on each session that runs the agents at work in it.
@@ -378,27 +440,15 @@ impl Db {
         .await?;
         let mut by_id = HashMap::new();
         for (id, n) in have {
-            by_id.insert(id, of(&mut c, n).await?.into_iter().filter(at_work).collect::<Vec<_>>());
+            let kept = kept(&mut c, n).await?;
+            let works: HashSet<String> = kept.busy(0).into_keys().collect();
+            let agents = kept.whole(&mut c, n, Some(&works), now_ms()).await?;
+            by_id.insert(id, agents.into_iter().map(|s| s.agent).collect::<Vec<_>>());
         }
         for s in sessions {
             s.agents = by_id.remove(&s.id).unwrap_or_default();
         }
         Ok(())
-    }
-
-    /// When the person last asked something of a session, for a turn that ended at `seq` and that one of its
-    /// agents began: one was done since the turn before, and what it says is of that prompt still.
-    pub(crate) async fn asked_for_agents(&self, id: &str, seq: u64) -> Result<Option<i64>> {
-        Ok(sqlx::query_scalar(
-            "SELECT max(p.time_ms) FROM sessions s JOIN session_prompts p ON p.session_id = s.id AND p.peer = 0
-             WHERE s.id = ?1 AND EXISTS (SELECT 1 FROM agents a WHERE a.session = s.n AND a.end_ms >= coalesce(
-               (SELECT e.time_ms FROM events e WHERE e.id = s.n << 32 |
-                 (SELECT max(t.ended) FROM turns t WHERE t.session = s.n AND t.ended < ?2)), 0) AND a.end_ms > 0)",
-        )
-        .bind(id)
-        .bind(seq as i64)
-        .fetch_one(&self.pool)
-        .await?)
     }
 }
 
@@ -583,6 +633,45 @@ mod tests {
         }
     }
 
+    /// A fork made at a terminal has its parent's lines, each under the fork's own name, and none of the agents'
+    /// files ([[RUN-20261225-ba4n8y]]): the agents those lines start are its parent's.
+    #[tokio::test]
+    async fn an_agent_of_which_nothing_is_beside_a_session_s_lines_is_another_s() {
+        let (_dir, db, node) = hub().await;
+        let lines = || {
+            Source::Lines(vec![
+                call(1, "Agent", "t1", json!({"description": "one"})),
+                result(2, "t1", json!({"status": "async_launched", "agentId": ONE})),
+            ])
+        };
+        for id in ["fork", "own", "listed"] {
+            session(&db, &node, id, None).await;
+        }
+        db.ingest(&node, arrivals("fork", &[lines()], &[0, 0])).await.unwrap();
+        assert!(db.agents("fork").await.unwrap().is_empty());
+        let beside = Source::Beside(meta(ONE, "one", "t1", ""));
+        db.ingest(&node, arrivals("own", &[lines(), beside], &[0, 0, 1])).await.unwrap();
+        assert_eq!(db.agents("own").await.unwrap().len(), 1);
+        // One that a hook lists works here.
+        let listed = Source::Said(vec![(DAY + 3_000, Body::AtWork(AtWork { agents: vec![ONE.into()] }))]);
+        db.ingest(&node, arrivals("listed", &[lines(), listed], &[0, 0, 1])).await.unwrap();
+        assert_eq!(db.agents("listed").await.unwrap().len(), 1);
+    }
+
+    /// What an agent spent is read of its own rows alone: a session's can be ten thousand.
+    #[tokio::test]
+    async fn what_an_agent_spent_is_found_by_its_index() {
+        let (_dir, db, _) = hub().await;
+        let plan: Vec<(i64, i64, i64, String)> =
+            sqlx::query_as(sqlx::AssertSqlSafe(format!("EXPLAIN QUERY PLAN {SPENT}")))
+                .bind("s")
+                .bind(ONE)
+                .fetch_all(&db.pool)
+                .await
+                .unwrap();
+        assert!(plan.iter().any(|p| p.3.contains("usage_messages_by_agent")), "{plan:?}");
+    }
+
     /// Between two calls an agent is silent for minutes, in one it may be for an hour; and one that waits for
     /// another is as silent as that is.
     #[tokio::test]
@@ -601,20 +690,25 @@ mod tests {
                 TWO,
                 json!({"type": "assistant", "timestamp": at(9_100), "message": {"content": [{"type": "text", "text": "Made."}]}}),
             )]),
+            Source::Beside(meta(ONE, "one", "t1", "")),
         ];
         let mut silent = Vec::new();
-        for a in arrivals("s", &sources, &[0, 0, 1, 2, 3, 4]) {
+        for a in arrivals("s", &sources, &[5, 0, 0, 1, 2, 3, 4]) {
             db.ingest(&node, vec![a]).await.unwrap();
-            let agents = db.agents("s").await.unwrap();
-            silent.push(agents.iter().map(|a| (a.silent_ms - DAY) / 1000).collect::<Vec<_>>());
-            for a in &agents {
-                assert!(is_waited_for(a, a.silent_ms - 1) && !is_waited_for(a, a.silent_ms));
+            let mut c = db.pool.acquire().await.unwrap();
+            let all = kept(&mut c, 1).await.unwrap().whole(&mut c, 1, None, 0).await.unwrap();
+            silent.push(all.iter().map(|a| (a.silent_ms - DAY) / 1000).collect::<Vec<_>>());
+            for a in &all {
+                for (now_ms, waited_for) in [(a.silent_ms - 1, true), (a.silent_ms, false)] {
+                    let all = kept(&mut c, 1).await.unwrap().whole(&mut c, 1, None, now_ms).await.unwrap();
+                    assert_eq!(is_waited_for(all.iter().find(|b| b.id == a.id).unwrap()), waited_for);
+                }
             }
         }
         let (short, long) = (SILENT_MS / 1000, SILENT_IN_CALL_MS / 1000);
         // The small file alone says nothing of when: that comes with the first line.
-        assert_eq!(silent[..3], [vec![], vec![2 + short], vec![100 + long]]);
-        assert_eq!(silent[4..], [vec![9_000 + long, 9_000 + long], vec![100 + long.max(9_000 + short), 9_100 + short]]);
+        assert_eq!(silent[..4], [vec![], vec![], vec![2 + short], vec![100 + long]]);
+        assert_eq!(silent[5..], [vec![9_000 + long, 9_000 + long], vec![100 + long.max(9_000 + short), 9_100 + short]]);
     }
 
     /// A session's stream has no item of its agents', and a page of it is of its own lines; theirs are asked for
@@ -632,7 +726,8 @@ mod tests {
             note(9, ONE, "completed"),
         ]);
         let own = Source::Lines(vec![of_agent(TWO, call(5, "Bash", "t3", json!({"command": "ls"})))]);
-        let all = arrivals("s", &[lines, own], &[0, 0, 0, 0, 1, 0]);
+        let (one, two) = (Source::Beside(meta(ONE, "one", "t1", "")), Source::Beside(meta(TWO, "two", "t2", "")));
+        let all = arrivals("s", &[lines, own, one, two], &[2, 3, 0, 0, 0, 0, 1, 0]);
         let mut told = Vec::new();
         for a in all {
             let s = db.ingest(&node, vec![a]).await.unwrap().pop().unwrap();
@@ -640,7 +735,7 @@ mod tests {
         }
         let said = |name: &str, state| vec![(name.to_string(), state)];
         assert_eq!(
-            told,
+            told[2..],
             [
                 (Vec::new(), false),
                 (said("one", AgentState::Working), true),
@@ -656,13 +751,13 @@ mod tests {
         };
         assert_eq!(names().await, ["two"]);
         // Its report, which the line before had not said, is the notification's.
-        let last = db.session_events("s", 5, 9).await.unwrap().pop().unwrap().0;
+        let last = db.session_events("s", 7, 9).await.unwrap().pop().unwrap().0;
         let Some(Body::Item(i)) = &last.facts[1].body else { panic!("{last:?}") };
         let m = i.message.as_ref().unwrap();
         assert_eq!((i.text.as_str(), m.from(), m.agent.as_str(), m.report), ("So.", From::Agent, ONE, true));
 
         assert_eq!(db.events_of("s", TWO, 0, 9).await.unwrap().len(), 1);
-        assert_eq!((db.page_start("s", "", 0, 2).await.unwrap(), db.page_start("s", TWO, 0, 1).await.unwrap()), (4, 5));
+        assert_eq!((db.page_start("s", "", 0, 2).await.unwrap(), db.page_start("s", TWO, 0, 1).await.unwrap()), (6, 7));
 
         let over = State { ended_ms: Some(DAY + 60_000), ..Default::default() };
         let over = db.said(&node, "s", DAY + 60_000, vec![Fact { body: Some(Body::State(over)) }]).await.unwrap();

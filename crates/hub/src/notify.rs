@@ -19,14 +19,12 @@
 //! 404 or 410 is gone and forgotten, as UnifiedPush servers signal it.
 
 use saarthi_proto::event::v1::{HealthSample, Metric, PendingKind, PendingRequest, Session};
-use saarthi_proto::event::v2::Reason;
 use serde_json::{Value, json};
 
-use crate::agents::is_waited_for;
 use crate::authz::Authz;
 use crate::db::Db;
+use crate::finished::Verdict;
 use crate::node_service::now_ms;
-use crate::record::Stored;
 
 /// How much of a command or question goes into a notification.
 const BODY_CHARS: usize = 200;
@@ -45,6 +43,8 @@ pub struct Notifier {
     /// client holds.
     live: tokio::sync::broadcast::Sender<std::sync::Arc<String>>,
     holding: std::sync::Mutex<std::collections::HashMap<String, usize>>,
+    /// The sessions whose turn is over and whose agents are waited for.
+    waiting: std::sync::Mutex<std::collections::BTreeSet<String>>,
     /// Who hears of a session; without it, everyone.
     authz: Option<std::sync::Arc<Authz>>,
 }
@@ -90,6 +90,7 @@ impl Notifier {
             long_turn: std::time::Duration::from_secs(60),
             live: tokio::sync::broadcast::channel(64).0,
             holding: Default::default(),
+            waiting: Default::default(),
             authz: None,
         }
     }
@@ -139,45 +140,47 @@ impl Notifier {
         });
     }
 
-    /// A turn that ended, begun at `began_ms`: alerted when it finished and ran for
-    /// [`Notifier::long_turn`] or more. While the session's agents work it is not over: it goes on when they are
-    /// done, and the last turn of those is the one to hear of, counted from what the person asked. One whose end
-    /// was lost holds that back until it has been silent for longer than one that works is.
-    pub async fn turn(self: &std::sync::Arc<Self>, node: &str, s: &Stored, began_ms: i64) {
-        if s.ended().is_none_or(|e| e.reason() != Reason::Done) {
-            return;
+    /// Weighs where a session stands with what was asked of it ([`crate::finished`]), and tells of it when that is
+    /// done: at a turn's end, when its agents change, and again as time passes for one that waits.
+    pub async fn weigh(&self, id: &str, now_ms: i64) -> anyhow::Result<()> {
+        let long_ms = self.long_turn.as_millis() as i64;
+        let Some(story) = self.db.story(id, now_ms).await? else { return Ok(()) };
+        let verdict = story.verdict(now_ms, long_ms);
+        self.wait(id, verdict == Verdict::Later);
+        let failed = match verdict {
+            Verdict::Nothing | Verdict::Later => return Ok(()),
+            Verdict::Finished => None,
+            Verdict::Failed => Some(story.error.as_str()),
+        };
+        if self.db.claim_told(id, story.cause_ms).await? {
+            self.send(for_turn(&story.node, &story.node_id, id, &story.cwd, failed));
         }
-        let (id, seq) = (s.event.session.clone(), s.event.seq);
-        let asked = self.db.asked_for_agents(&id, seq).await.ok().flatten();
-        let began_ms = asked.map_or(began_ms, |at| at.min(began_ms));
-        let long = self.long_turn.as_millis() as i64;
-        let session = self.db.session(&s.node_id, &id).await.ok().flatten().unwrap_or_default();
-        let m = for_turn(node, &s.node_id, &id, &session.cwd);
-        if !session.agents.iter().any(|a| is_waited_for(a, now_ms())) {
-            if s.event.time_ms - began_ms >= long {
-                self.send(m);
+        Ok(())
+    }
+
+    fn wait(&self, id: &str, later: bool) {
+        let mut waiting = self.waiting.lock().expect("the waiting sessions' lock");
+        if later {
+            waiting.insert(id.to_string())
+        } else {
+            waiting.remove(id)
+        };
+    }
+
+    /// Whether a session waits to be weighed again.
+    pub fn waits(&self, id: &str) -> bool {
+        self.waiting.lock().expect("the waiting sessions' lock").contains(id)
+    }
+
+    /// Weighs again those that wait; and those named, which a hub that starts finds with agents at work.
+    pub async fn weigh_again(&self, also: Vec<String>, now_ms: i64) {
+        let mut ids = self.waiting.lock().expect("the waiting sessions' lock").clone();
+        ids.extend(also);
+        for id in ids {
+            if let Err(e) = self.weigh(&id, now_ms).await {
+                tracing::warn!(session = %id, error = %format!("{e:#}"), "whether a session is done could not be told");
             }
-            return;
         }
-        let (this, node_id) = (self.clone(), s.node_id.clone());
-        tokio::spawn(async move {
-            loop {
-                let Ok(Some(session)) = this.db.session(&node_id, &id).await else { return };
-                // The turn since then is told of in its own time, and so is the end.
-                if session.ended_ms.is_some() || this.db.latest_turn(&id).await.is_ok_and(|turn| turn > seq) {
-                    return;
-                }
-                let now = now_ms();
-                let Some(until) = session.agents.iter().filter(|a| is_waited_for(a, now)).map(|a| a.silent_ms).max()
-                else {
-                    if now - began_ms >= long {
-                        this.send(m);
-                    }
-                    return;
-                };
-                tokio::time::sleep(std::time::Duration::from_millis((until - now) as u64)).await;
-            }
-        });
     }
 
     /// Rate-limit alerts from a health sample, each sent once whichever node reports it.
@@ -295,10 +298,13 @@ pub fn for_ended(node: &str, node_id: &str, s: &Session) -> Message {
     Message { title, body, priority: 3, push }
 }
 
-/// A finished turn.
-pub fn for_turn(node: &str, node_id: &str, session_id: &str, cwd: &str) -> Message {
-    let title = format!("{node}: turn finished");
-    let body = clip(if cwd.is_empty() { session_id } else { cwd });
+/// What was asked is done, or `failed` with the API's words for it.
+pub fn for_turn(node: &str, node_id: &str, session_id: &str, cwd: &str, failed: Option<&str>) -> Message {
+    let place = if cwd.is_empty() { session_id } else { cwd };
+    let (title, body) = match failed {
+        None => (format!("{node}: turn finished"), clip(place)),
+        Some(error) => (format!("{node}: turn failed"), clip(&format!("{error} ({place})"))),
+    };
     let push = json!({
         "kind": "turn", "node_id": node_id, "node": node, "session_id": session_id,
         "title": title, "body": body,
@@ -540,7 +546,7 @@ mod tests {
         let clipped = for_pending("mac", "n1", &pending(PendingKind::Permission, "Bash", &long)).body;
         assert_eq!(clipped.chars().count(), BODY_CHARS + 1);
 
-        let m = for_turn("mac", "n1", "s1", "/w/saarthi");
+        let m = for_turn("mac", "n1", "s1", "/w/saarthi", None);
         assert_eq!((m.body.as_str(), &m.push["kind"]), ("/w/saarthi", &json!("turn")));
     }
 

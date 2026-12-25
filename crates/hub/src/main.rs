@@ -248,6 +248,7 @@ async fn main() -> Result<()> {
     if let Some(days) = cli.retain_days {
         tracing::info!(days, "dropping transcripts of sessions ended longer ago");
     }
+    tokio::spawn(saarthi_hub::node_service::look_after_agents(hub.clone()));
     tokio::spawn(saarthi_hub::keep::run_retention(hub.db.clone(), cli.retain_days));
     // Who called the hub, written every minute (phase item 19).
     let activity = hub.activity.clone();

@@ -3,7 +3,7 @@
 //! event is stored once: by its node's numbering on the link, by its record's name along the
 //! session's line of descent (ADR-0099), and a fact with no record by a key of its own.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 
 use anyhow::Result;
 use saarthi_proto::event::v2::{
@@ -17,6 +17,7 @@ use sqlx::{Row, SqliteConnection};
 
 use crate::agents;
 use crate::db::Db;
+use crate::node_service::now_ms;
 
 /// How much of a first prompt and of a reply a list shows.
 const PROMPT_CHARS: usize = 300;
@@ -148,7 +149,7 @@ pub(crate) struct Open {
 #[derive(Default)]
 struct Touched {
     /// Those at work before it.
-    was: Option<BTreeMap<String, i32>>,
+    was: Option<agents::Busy>,
     ids: HashSet<String>,
 }
 
@@ -990,10 +991,10 @@ impl<'a> Batch<'a> {
             match body {
                 Body::Usage(u) => self.usage(s, u, e).await?,
                 Body::Item(i) if i.text.is_empty() || !i.parent.is_empty() => {}
-                Body::Item(i) if i.role() == Role::User => asked = Some((i, false)),
-                Body::Item(i) if i.message.as_ref().is_some_and(|m| m.from() != From::Parent) => {
-                    asked = Some((i, true))
-                }
+                Body::Item(i) if i.role() == Role::User => asked = Some((i, 0)),
+                Body::Item(i) if i.message.as_ref().is_some_and(|m| m.from() == From::Session) => asked = Some((i, 1)),
+                Body::Item(i) if i.message.as_ref().is_some_and(|m| m.from() == From::Agent) => asked = Some((i, 2)),
+
                 Body::Item(i) if i.role() == Role::Assistant => reply.push(i.text.as_str()),
                 // What a list shows of a turn the API refused.
                 Body::Turn(Turn { ended: Some(end), .. }) if !end.error.is_empty() => reply.push(&end.error),
@@ -1011,7 +1012,7 @@ impl<'a> Batch<'a> {
             s.last_reply = opening(&reply.join("\n\n"), REPLY_CHARS);
         }
         if let Some((i, sent)) = asked {
-            if s.first_prompt.is_empty() && !sent {
+            if s.first_prompt.is_empty() && sent == 0 {
                 s.first_prompt = i.text.chars().take(PROMPT_CHARS).collect();
             }
             // One that came during a turn is part of that.
@@ -1041,11 +1042,15 @@ impl<'a> Batch<'a> {
             return Ok(());
         }
         if s.agents.was.is_none() {
-            s.agents.was = Some(agents::busy(&agents::of(self.c, s.n).await?));
+            s.agents.was = Some(agents::kept(self.c, s.n).await?.busy(now_ms()));
         }
         for body in bodies() {
             let of = match body {
-                Body::Agent(a) => agents::said(self.c, s.n, a).await?,
+                Body::Agent(a) => {
+                    // The record of the file about an agent has its name.
+                    let beside = !a.id.is_empty() && e.from_record == a.id;
+                    agents::said(self.c, s.n, a, beside).await?
+                }
                 Body::Item(i) if !i.parent.is_empty() => agents::did(self.c, s.n, i, e.time_ms).await?,
                 Body::Usage(u) if !u.agent.is_empty() => Some(u.agent.clone()),
                 Body::AtWork(AtWork { agents }) => {
@@ -1069,12 +1074,13 @@ impl<'a> Batch<'a> {
             let Some(was) = s.agents.was.take() else { continue };
             let Some(last) = out.iter_mut().rfind(|o| o.event.session == s.id) else { continue };
             let mut ids = std::mem::take(&mut s.agents.ids);
-            let all = agents::of(self.c, s.n).await?;
-            let now = agents::busy(&all);
+            let kept = agents::kept(self.c, s.n).await?;
+            let now = kept.busy(now_ms());
             last.shown |= now != was;
             // One that ended with its session, or was not listed, is new though nothing named it.
             ids.extend(was.into_iter().filter(|(id, state)| now.get(id) != Some(state)).map(|(id, _)| id));
-            last.agents = all.into_iter().filter(|a| ids.contains(&a.id)).collect();
+            let new = kept.whole(self.c, s.n, Some(&ids), now_ms()).await?;
+            last.agents = new.into_iter().map(|s| s.agent).collect();
         }
         Ok(())
     }

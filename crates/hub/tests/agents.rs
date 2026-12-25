@@ -78,7 +78,8 @@ async fn a_session_s_stream_tells_of_its_agents_and_an_agent_s_is_its_own() {
     let result = json!({"type": "user", "toolUseResult": {"resumedAgentId": ONE},
         "message": {"content": [{"type": "tool_result", "tool_use_id": "t1", "content": "launched"}]}});
     say("l3", false, result).await;
-    assert_eq!(next(&mut talk).await, (vec!["".into()], vec![AgentState::Working]));
+    // A fork has these lines too: the agent is this session's once something of its own is heard.
+    assert_eq!(next(&mut talk).await, (vec!["".into()], vec![]));
     say("a1", true, call("Bash", "t2")).await;
     assert_eq!(next(&mut talk).await, (vec![], vec![AgentState::Working]), "its step is not in the talk");
 
@@ -107,4 +108,50 @@ async fn a_session_s_stream_tells_of_its_agents_and_an_agent_s_is_its_own() {
     assert_eq!(next(&mut talk).await, (vec!["There.".into()], vec![AgentState::Done]));
     assert!(session(&mut c).await.agents.is_empty());
     hub.stop();
+}
+
+/// An agent that is not heard of any more is told of when it comes to that, though nothing happens then, and
+/// again as heard of with its next word.
+#[tokio::test(flavor = "multi_thread")]
+async fn that_an_agent_is_silent_is_said_as_time_passes_and_taken_back_when_it_speaks() {
+    use saarthi_harness::fact::SILENT_MS;
+    use saarthi_hub::node_service::{Hub, tell_of_silence};
+    use saarthi_proto::event::v1::Session;
+    use saarthi_proto::event::v2::{Fact, Item, Role};
+    let dir = tempfile::tempdir().unwrap();
+    let hub = Hub::build(common::config(&dir.path().join("hub.db"))).await.unwrap();
+    let (node, _) = hub.db.register_node("n", "0", 1).await.unwrap();
+    let live = Session { id: "s".into(), harness: "h".into(), started_ms: 1, ..Default::default() };
+    hub.db.store_session(&node, &live).await.unwrap();
+    let now = saarthi_node::outbox::now_ms();
+    let speaks = async |id: &str, at_ms: i64| {
+        let role = Role::Assistant.into();
+        let i = Item { id: id.into(), role, text: "x".into(), parent: ONE.into(), ..Default::default() };
+        hub.db.said(&node, "s", at_ms, vec![Fact { body: Some(Body::Item(i)) }]).await.unwrap().remove(0)
+    };
+    let (mut watch, mut events) = (hub.live.subscribe(), hub.live.subscribe_events());
+    let mut cards = || {
+        let mut out = Vec::new();
+        while let Ok(u) = watch.try_recv() {
+            if let Some(update::Body::Session(s)) = u.body {
+                out.extend(s.agents.iter().map(|a| a.silent));
+            }
+        }
+        out
+    };
+    let heard = now - SILENT_MS;
+    assert!(speaks("1", heard).await.shown);
+    let mut said = Default::default();
+    tell_of_silence(&hub, &mut said, heard + SILENT_MS - 1).await.unwrap();
+    assert!(cards().is_empty(), "it is waited for");
+    for at_ms in [heard + SILENT_MS, now + 1] {
+        tell_of_silence(&hub, &mut said, at_ms).await.unwrap();
+    }
+    assert_eq!(cards(), [true], "once");
+    let e = events.try_recv().unwrap();
+    assert_eq!((e.event.seq, e.agents.len(), e.agents[0].silent), (0, 1, true));
+    let again = speaks("2", now).await;
+    assert!(again.shown && !again.agents[0].silent);
+    tell_of_silence(&hub, &mut said, now).await.unwrap();
+    assert!(cards().is_empty());
 }

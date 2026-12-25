@@ -178,10 +178,10 @@ pub struct Agent {
     /// sent and written anew, not what was cached
     #[prost(uint64, tag = "13")]
     pub tokens: u64,
-    /// While it is at work: from here on it has been silent for longer than one that works is, and nothing
-    /// waits for it. Its next word moves this on.
-    #[prost(int64, tag = "14")]
-    pub silent_ms: i64,
+    /// At work, and for longer than one that works says nothing nobody has heard of it: nothing waits for it.
+    /// The hub says so when it comes to that, and again when the agent is heard of.
+    #[prost(bool, tag = "14")]
+    pub silent: bool,
 }
 /// The agents that work now, all of them: one that is not here is done, however little was said of it.
 #[derive(serde::Serialize, serde::Deserialize)]

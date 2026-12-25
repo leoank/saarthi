@@ -64,7 +64,9 @@ CREATE TABLE sessions (
   -- Which of its agents worked when a hook last listed them, and when it last ended, they with it.
   agents_listed_ms  INTEGER NOT NULL DEFAULT 0,
   agents_listed     TEXT NOT NULL DEFAULT '[]',
-  agents_gone_ms    INTEGER NOT NULL DEFAULT 0
+  agents_gone_ms    INTEGER NOT NULL DEFAULT 0,
+  -- When what somebody was last told is finished was asked for: one prompt, one push.
+  told_ms           INTEGER NOT NULL DEFAULT 0
 );
 CREATE UNIQUE INDEX sessions_by_harness ON sessions (node_id, harness, harness_session) WHERE harness_session <> '';
 CREATE INDEX sessions_by_inherits ON sessions (inherits) WHERE inherits IS NOT NULL;
@@ -143,6 +145,7 @@ CREATE TABLE agents (
   failed_ms    INTEGER NOT NULL,             -- the last error in its own lines
   failed_state INTEGER NOT NULL,
   error        TEXT NOT NULL,
+  seen         INTEGER NOT NULL,             -- a line or a file of its own was read: it is no other session's
   last_ms      INTEGER NOT NULL,             -- its latest call, a saarthi.event.v2.Tool
   last         BLOB NOT NULL,
   PRIMARY KEY (session, id)
@@ -248,7 +251,7 @@ CREATE TABLE session_prompts (
   session_id TEXT NOT NULL,
   line_id    TEXT NOT NULL,
   time_ms    INTEGER NOT NULL,
-  peer       INTEGER NOT NULL DEFAULT 0,     -- an agent's or another session's message, counted apart
+  peer       INTEGER NOT NULL DEFAULT 0,     -- 1 another session's message, 2 an agent's: counted apart
   PRIMARY KEY (session_id, line_id)
 );
 CREATE INDEX session_prompts_by_time ON session_prompts (time_ms);

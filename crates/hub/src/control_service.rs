@@ -527,7 +527,16 @@ impl ControlService for Hub {
             loop {
                 match live.recv().await {
                     Ok(s) => {
-                        if s.event.session == id && s.event.seq > last {
+                        // One with no seq says only what became of agents as time passed.
+                        if s.event.session == id && s.event.seq == 0 {
+                            let now = Event { seq: last, ..s.event.clone() };
+                            if let Some(e) = in_thread(now, agent, &s.agents)
+                                && !e.facts.is_empty()
+                                && tx.send(Ok(e)).await.is_err()
+                            {
+                                return;
+                            }
+                        } else if s.event.session == id && s.event.seq > last {
                             last = s.event.seq;
                             if let Some(e) = in_thread(s.event.clone(), agent, &s.agents)
                                 && tx.send(Ok(e)).await.is_err()
@@ -563,8 +572,8 @@ impl ControlService for Hub {
             n => n,
         };
         let at_work = async || {
-            let (agents, now) = (db.agents(id).await.map_err(internal)?, crate::node_service::now_ms());
-            Ok::<_, Status>(agents.iter().filter(|a| is_waited_for(a, now)).count())
+            let agents = db.agents(id).await.map_err(internal)?;
+            Ok::<_, Status>(agents.iter().filter(|a| is_waited_for(a)).count())
         };
         let answer = async |e: &Event, end: &Ended| {
             let how = match end.reason() {

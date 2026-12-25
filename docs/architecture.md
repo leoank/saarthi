@@ -529,9 +529,10 @@ One SQLite file in WAL mode. The tables are those of `crates/hub/migrations/`; t
   beside the other and arrive in any order. So its row keeps the latest of each kind of word, its last end,
   its last own line, when it was last woken, and what it is follows from the row: the same words give the
   same agent whichever came first, live or read again. One that a session took with it is LOST, and one a
-  Stop hook no longer lists is done. An end can be lost all the same: from
-  `silent_ms` on, 20 minutes after its last word and two hours in the middle of a call, nothing waits for an
-  agent, neither a push, nor the count `AwaitTurn` gives, nor the node's keep-awake. Its steps and tokens are its own calls and usage. An event is in the
+  Stop hook no longer lists is done. An end can be lost all the same: 20
+  minutes after its last word, or two hours in the middle of a call, the hub calls an agent `silent` and tells of
+  that, and nothing waits for it: neither a push, nor the count `AwaitTurn` gives, nor the node's keep-awake. An
+  agent of which there is nothing but the lines that started it is another session's, of which this is a fork. Its steps and tokens are its own calls and usage. An event is in the
   conversation of one agent or of the session (`events.agent`), and a stream is of one of them.
 - **Deleted stays deleted** as long as the hub's own file knows it. One put back from before does not, and
   the nodes send such a session again: `saarthi-hub delete-again` (`keep.rs`) takes over what another file of the
@@ -583,7 +584,7 @@ the two.
   `saarthi connect host command` and `saarthi cp` use, so rsync and git work over it.
 
 **Notifications** (`notify.rs`). A request still open after 10 s, a turn of a minute or more
-that finished (with agents at work not then, but when they are done, counted from what the person asked), a session that ended, a rate-limit window nearly used, used up or going too
+that finished, once for each thing asked and when its agents are done too (`finished.rs`, by the table in ADR-0104), a session that ended, a rate-limit window nearly used, used up or going too
 fast (once per window), and an account about to expire. Each goes to three places: the
 clients that hold the `Notifications` stream (ADR-0075), the UnifiedPush endpoints of those
 that do not (ADR-0026), and an optional ntfy topic. A kind can be switched off at the hub.

@@ -43,8 +43,8 @@ pub struct Agent {
     pub steps: u32,
     /// Sent and written anew, not what was cached.
     pub tokens: u64,
-    /// At work, from when on it has been silent for longer than one that works is ([`agent_silent`]).
-    pub silent_ms: i64,
+    /// At work, and not heard of for so long that its end may have been lost.
+    pub silent: bool,
 }
 
 impl From<v2::Agent> for Agent {
@@ -73,7 +73,7 @@ impl From<v2::Agent> for Agent {
             started_ms: a.started_ms,
             steps: a.steps,
             tokens: a.tokens,
-            silent_ms: a.silent_ms,
+            silent: a.silent,
         }
     }
 }
@@ -101,18 +101,12 @@ pub fn agent_works(state: AgentState) -> bool {
     matches!(state, AgentState::Working | AgentState::Waiting)
 }
 
-/// Whether one that is said to be at work has not been heard of for so long that its end may have been lost.
-#[uniffi::export]
-pub fn agent_silent(agent: &Agent, now_ms: i64) -> bool {
-    agent_works(agent.state) && agent.silent_ms > 0 && agent.silent_ms <= now_ms
-}
-
 /// What a session's agents are doing, in a few words: "2 agents at work", or when all of those have been silent
 /// for long "1 agent not heard of"; empty for none.
 #[uniffi::export]
-pub fn agents_said(agents: &[Agent], now_ms: i64) -> String {
+pub fn agents_said(agents: &[Agent]) -> String {
     let works = agents.iter().filter(|a| agent_works(a.state));
-    let (silent, heard): (Vec<_>, Vec<_>) = works.partition(|a| agent_silent(a, now_ms));
+    let (silent, heard): (Vec<_>, Vec<_>) = works.partition(|a| a.silent);
     match (heard.len(), silent.len()) {
         (0, 0) => String::new(),
         (0, 1) => "1 agent not heard of".into(),
@@ -203,12 +197,12 @@ mod tests {
     fn what_an_agent_does_is_said_in_words() {
         assert_eq!(doing(ToolKind::Read, "Read", "src/a.rs"), "reads src/a.rs");
         assert_eq!(doing(ToolKind::Other, "mcp__a__b", "x"), "a · b");
-        let agent = |state, silent_ms| Agent { state, silent_ms, ..Default::default() };
+        let agent = |state, silent| Agent { state, silent, ..Default::default() };
         let (works, silent, done) =
-            (agent(AgentState::Working, 9), agent(AgentState::Waiting, 5), agent(AgentState::Done, 0));
-        assert_eq!(agents_said(&[works, silent.clone(), done.clone()], 5), "1 agent at work");
-        assert_eq!(agents_said(&[silent.clone(), done.clone()], 5), "1 agent not heard of");
-        assert_eq!((agents_said(&[silent], 4), agents_said(&[done], 5)), ("1 agent at work".into(), String::new()));
+            (agent(AgentState::Working, false), agent(AgentState::Waiting, true), agent(AgentState::Done, false));
+        assert_eq!(agents_said(&[works, silent.clone(), done.clone()]), "1 agent at work");
+        assert_eq!(agents_said(&[silent, done.clone()]), "1 agent not heard of");
+        assert_eq!(agents_said(&[done]), "");
         assert_eq!(
             [agents_at_work(0), agents_at_work(1), agents_at_work(2)],
             ["", "1 agent at work", "2 agents at work"]

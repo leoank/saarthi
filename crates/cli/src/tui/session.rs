@@ -11,7 +11,7 @@ use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
-use saarthi_core::agents::{agent_sign, agent_silent, agent_word, agent_works, agents_said, in_order};
+use saarthi_core::agents::{agent_sign, agent_word, agent_works, agents_said, in_order};
 use saarthi_core::format::{ago, amount, dollars, elapsed};
 use saarthi_core::markdown::{BlockKind, markdown_blocks, markdown_spans};
 use saarthi_core::opened::OpenedSession;
@@ -220,8 +220,8 @@ fn agent_color(state: AgentState) -> Color {
 }
 
 /// How an agent stands, in words and colour: one at work that has been silent for long may be over.
-fn standing(a: &Agent, now_ms: i64) -> (String, Color) {
-    if agent_silent(a, now_ms) {
+fn standing(a: &Agent) -> (String, Color) {
+    if a.silent {
         return ("not heard of".into(), Color::Yellow);
     }
     (agent_word(a.state), agent_color(a.state))
@@ -249,8 +249,8 @@ fn ends(lead: Span<'static>, left: &str, style: Style, right: Span<'static>, wid
 }
 
 /// Where an agent was started: what for, and how it stands now.
-fn started(a: &Agent, width: usize, now_ms: i64) -> Line<'static> {
-    let (word, c) = standing(a, now_ms);
+fn started(a: &Agent, width: usize) -> Line<'static> {
+    let (word, c) = standing(a);
     let style = if agent_works(a.state) { Style::new() } else { Style::new().dim() };
     let lead = Span::raw(format!("{} ", agent_sign(a.state))).fg(c);
     ends(lead, &a.name, style, Span::raw(word).fg(c), width)
@@ -384,7 +384,7 @@ fn row_lines(r: &Row, open: bool, of: Of, width: usize, now_ms: i64) -> Vec<Line
         Role::Tool if agents.iter().any(|a| a.call == item.id) => {
             let a = agents.iter().find(|a| a.call == item.id).expect("just found");
             out.push(Line::from(""));
-            out.push(started(a, width, now_ms));
+            out.push(started(a, width));
             if let Some(res) = item.result.as_ref().filter(|r| !r.text.starts_with("Async agent launched")) {
                 out.extend(report(res, width));
             }
@@ -921,7 +921,7 @@ pub fn team_lines(
         let gutter = if on { "▌" } else { " " };
         let pad = "  ".repeat((*depth).min(4));
         let lead = Span::raw(format!("{gutter}{pad}{} ", agent_sign(a.state)));
-        let lead = if on { lead.fg(ACCENT) } else { lead.fg(standing(a, now_ms).1) };
+        let lead = if on { lead.fg(ACCENT) } else { lead.fg(standing(a).1) };
         let ran = if agent_works(a.state) { now_ms } else { a.since_ms } - a.started_ms;
         let took = Span::raw(format!("{} ", elapsed(ran.max(0) as u64))).dim();
         out.push(ends(lead, &a.name, Style::new().bold(), took, width));
@@ -930,9 +930,7 @@ pub fn team_lines(
             AgentState::Failed | AgentState::Limit if !a.error.is_empty() => {
                 (a.error.lines().next().unwrap_or_default().to_string(), Style::new().fg(Color::Red))
             }
-            _ if agent_silent(a, now_ms) => {
-                (format!("not heard of since: {}", a.doing), Style::new().fg(Color::Yellow))
-            }
+            _ if a.silent => (format!("not heard of since: {}", a.doing), Style::new().fg(Color::Yellow)),
             AgentState::Working if !a.doing.is_empty() => (a.doing.clone(), Style::new()),
             state => (agent_word(state), Style::new().dim()),
         };
@@ -971,7 +969,7 @@ fn agent_foot(a: Option<&Agent>, width: usize, now_ms: i64) -> Vec<Line<'static>
     if agent_works(a.state) && !a.doing.is_empty() {
         facts.insert(0, a.doing.clone());
     }
-    let (word, c) = standing(a, now_ms);
+    let (word, c) = standing(a);
     let state = format!(" {} {}  ", agent_sign(a.state), word);
     let room = width.saturating_sub(state.chars().count());
     out.push(Line::from(vec![Span::raw(state).fg(c).bold(), Span::raw(cut(&facts.join(" · "), room)).dim()]));
@@ -1062,7 +1060,7 @@ pub fn draw(
     // Its agents at work and running background shells, as Claude Code counts them under its box: at the right
     // end, where a narrow window does not cut them off.
     let running = session.map_or(0, super::state::running_shells);
-    let at_work = agents_said(&sc.agents, now_ms);
+    let at_work = agents_said(&sc.agents);
     if own && (running > 0 || !at_work.is_empty()) {
         let mut count = String::from(" ");
         if !at_work.is_empty() {

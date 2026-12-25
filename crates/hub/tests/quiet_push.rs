@@ -7,8 +7,12 @@ use std::time::Duration;
 
 use saarthi_hub::db::Db;
 use saarthi_hub::notify::Notifier;
+use saarthi_hub::record::Arrival;
 use saarthi_proto::event::v1::{PendingKind, PendingRequest, Session};
-use saarthi_proto::event::v2::{Ended, Fact, Reason, Request, RequestClosed, Turn, fact::Body};
+use saarthi_proto::event::v2::{
+    Agent, AgentState, AtWork, Ended, Event, Fact, From, Item, Message, Reason, Request, RequestClosed, Role, State,
+    Turn, fact::Body,
+};
 
 type Got = Arc<Mutex<Vec<String>>>;
 
@@ -72,8 +76,8 @@ async fn only_unanswered_requests_and_long_turns_are_alerted() {
     ] {
         let turn = Fact { body: Some(Body::Turn(Turn { id: "t".into(), ended })) };
         for s in db.said(&node_id, session, time_ms, vec![turn]).await.unwrap() {
-            if let Some(began) = s.turn_began_ms {
-                notifier.turn("n", &s, began).await;
+            if s.turn_began_ms.is_some() {
+                notifier.weigh(session, t + 120_000).await.unwrap();
             }
         }
     }
@@ -93,86 +97,239 @@ async fn only_unanswered_requests_and_long_turns_are_alerted() {
     assert!(titles.contains(&"n: Claude asks".to_string()), "{titles:?}");
 }
 
-/// A turn that ends with agents at work is not the end of what was asked: the one that ends with none is, and
-/// its minute is counted from the prompt.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_finished_turn_is_told_of_when_the_agents_are_done_too() {
-    use saarthi_proto::event::v2::{Agent, AgentState, Item, Role};
-    let dir = tempfile::tempdir().unwrap();
-    let db = Db::open(&dir.path().join("hub.db")).await.unwrap();
-    let (node_id, _) = db.register_node("n", "0", 1).await.unwrap();
-    let live = Session { id: "s".into(), harness: "h".into(), started_ms: 1, ..Default::default() };
-    db.store_session(&node_id, &live).await.unwrap();
-    let (url, got) = fake_ntfy().await;
-    let notifier =
-        Arc::new(Notifier::new(Some(url), db.clone(), Vec::new()).quiet(Duration::ZERO, Duration::from_secs(60)));
-    let t = saarthi_node::outbox::now_ms() - 200_000;
-    let turn = |id: &str, ended: bool| {
-        let ended = ended.then(|| Ended { reason: Reason::Done.into(), ..Default::default() });
-        Body::Turn(Turn { id: id.into(), ended })
-    };
-    let agent = |state: AgentState, since_ms| {
-        Body::Agent(Agent { id: "a1".into(), state: state.into(), since_ms, ..Default::default() })
-    };
-    let prompt = Item { id: "p".into(), role: Role::User.into(), text: "go".into(), ..Default::default() };
-    let mut told = Vec::new();
-    for (time_ms, body) in [
-        (t, Body::Item(prompt)),
-        (t, turn("one", false)),
-        (t + 1_000, agent(AgentState::Working, t + 1_000)),
-        (t + 90_000, turn("one", true)),
-        (t + 100_000, agent(AgentState::Done, t + 100_000)),
-        (t + 100_000, turn("two", false)),
-        (t + 105_000, turn("two", true)),
-        // Nobody asked for this one, and it was short.
-        (t + 190_000, turn("three", false)),
-        (t + 191_000, turn("three", true)),
-    ] {
-        for s in db.said(&node_id, "s", time_ms, vec![Fact { body: Some(body) }]).await.unwrap() {
-            if let Some(began) = s.turn_began_ms {
-                notifier.turn("n", &s, began).await;
-                tokio::time::sleep(Duration::from_millis(300)).await;
-                told.push(got.lock().unwrap().len());
-            }
-        }
-    }
-    assert_eq!(told, [0, 1, 1]);
+/// What a hub is told of a session, a fact at a time or all at once, and what it tells a person of it.
+struct Told {
+    _dir: tempfile::TempDir,
+    db: Db,
+    node_id: String,
+    url: String,
+    got: Arc<Mutex<Vec<String>>>,
+    notifier: Notifier,
 }
 
-/// The end of an agent can be lost. Then the turn is told of once that agent has been silent for longer than one
-/// that works is, unless the session went on by itself.
-#[tokio::test(flavor = "multi_thread")]
-async fn an_agent_whose_end_was_lost_does_not_hold_the_push_back_for_good() {
-    use saarthi_harness::fact::SILENT_MS;
-    use saarthi_proto::event::v2::{Agent, AgentState};
-    let dir = tempfile::tempdir().unwrap();
-    let db = Db::open(&dir.path().join("hub.db")).await.unwrap();
-    let (node_id, _) = db.register_node("n", "0", 1).await.unwrap();
-    let (url, got) = fake_ntfy().await;
-    let notifier =
-        Arc::new(Notifier::new(Some(url), db.clone(), Vec::new()).quiet(Duration::ZERO, Duration::from_secs(60)));
-    let turn = |id: &str, ended: bool| {
-        let ended = ended.then(|| Ended { reason: Reason::Done.into(), ..Default::default() });
-        Body::Turn(Turn { id: id.into(), ended })
-    };
-    for id in ["lost", "goes-on"] {
-        let live = Session { id: id.into(), harness: "h".into(), started_ms: 1, ..Default::default() };
-        db.store_session(&node_id, &live).await.unwrap();
-        // Last heard of so long ago that it is waited for a second more.
-        let heard = saarthi_node::outbox::now_ms() - SILENT_MS + 1_000;
-        let working = AgentState::Working.into();
-        let agent = Body::Agent(Agent { id: "a1".into(), state: working, since_ms: heard, ..Default::default() });
-        for body in [turn("one", false), agent, turn("one", true)] {
-            for s in db.said(&node_id, id, heard, vec![Fact { body: Some(body) }]).await.unwrap() {
-                if let Some(began) = s.turn_began_ms {
-                    notifier.turn("n", &s, began).await;
+const MINUTE: i64 = 60_000;
+
+fn notifier(url: &str, db: &Db) -> Notifier {
+    Notifier::new(Some(url.into()), db.clone(), Vec::new()).quiet(Duration::ZERO, Duration::from_secs(60))
+}
+
+impl Told {
+    async fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(&dir.path().join("hub.db")).await.unwrap();
+        let (node_id, _) = db.register_node("n", "0", 1).await.unwrap();
+        let (url, got) = fake_ntfy().await;
+        let told = Self { notifier: notifier(&url, &db), _dir: dir, db, node_id, url, got };
+        told.session(None).await;
+        told
+    }
+
+    async fn session(&self, ended_ms: Option<i64>) {
+        let s = Session { id: "s".into(), harness: "h".into(), started_ms: 1, ended_ms, ..Default::default() };
+        self.db.store_session(&self.node_id, &s).await.unwrap();
+    }
+
+    /// Takes facts, each said so many ms after `t`, and weighs as the hub does at `now_ms`, then.
+    async fn hear(&self, t: i64, at_once: bool, said: Vec<(i64, Body)>) {
+        let last = said.last().map_or(t, |(at, _)| t + at);
+        let arrival = |(at, body): (i64, Body)| {
+            let facts = vec![Fact { body: Some(body) }];
+            Arrival {
+                event: Event { session: "s".into(), time_ms: t + at, facts, ..Default::default() },
+                ..Default::default()
+            }
+        };
+        let all: Vec<Arrival> = said.into_iter().map(arrival).collect();
+        for some in all.chunks(if at_once { all.len() } else { 1 }) {
+            let now_ms = if at_once { last } else { some[0].event.time_ms };
+            for s in self.db.ingest(&self.node_id, some.to_vec()).await.unwrap() {
+                if s.turn_began_ms.is_some() || s.shown && self.notifier.waits("s") {
+                    self.notifier.weigh("s", now_ms).await.unwrap();
                 }
             }
         }
     }
-    let again = saarthi_node::outbox::now_ms();
-    db.said(&node_id, "goes-on", again, vec![Fact { body: Some(turn("two", false)) }]).await.unwrap();
-    assert!(got.lock().unwrap().is_empty(), "it may work still");
-    tokio::time::sleep(Duration::from_millis(2_500)).await;
-    assert_eq!(*got.lock().unwrap(), ["n: turn finished"]);
+
+    /// The titles sent so far.
+    async fn titles(&self) -> Vec<String> {
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        self.got.lock().unwrap().iter().map(|t| t.trim_start_matches("n: ").to_string()).collect()
+    }
+}
+
+fn turn(id: &str, ended: Option<Reason>) -> Body {
+    let ended = ended.map(|r| Ended { reason: r.into(), error: "You've hit your limit".into(), ..Default::default() });
+    Body::Turn(Turn { id: id.into(), ended })
+}
+
+fn says(id: &str, from: Option<From>, parent: &str) -> Body {
+    let message = from.map(|from| Message { from: from.into(), agent: "a1".into(), report: from == From::Agent });
+    let role = if message.is_some() { Role::Message } else { Role::User };
+    Body::Item(Item {
+        id: id.into(),
+        role: role.into(),
+        text: "go".into(),
+        message,
+        parent: parent.into(),
+        ..Default::default()
+    })
+}
+
+fn agent(state: AgentState, since_ms: i64) -> Body {
+    Body::Agent(Agent { id: "a1".into(), state: state.into(), since_ms, ..Default::default() })
+}
+
+fn listed(ids: &[&str]) -> Body {
+    Body::AtWork(AtWork { agents: ids.iter().map(|id| id.to_string()).collect() })
+}
+
+/// A prompt whose turn of a minute and a half starts an agent and leaves it at work.
+fn begins(t: i64) -> Vec<(i64, Body)> {
+    vec![
+        (0, says("p", None, "")),
+        (1, turn("one", None)),
+        (1_000, agent(AgentState::Working, t + 1_000)),
+        (2_000, says("i", Some(From::Parent), "a1")),
+        (90_000, listed(&["a1"])),
+        (90_100, turn("one", Some(Reason::Done))),
+    ]
+}
+
+/// One prompt is told of once, when nothing works on it any more, however its story comes.
+#[tokio::test(flavor = "multi_thread")]
+async fn one_prompt_is_told_of_once_whatever_becomes_of_its_agents() {
+    let done = Some(Reason::Done);
+    let t = 1_000_000_000_000;
+    let reports = |state| {
+        vec![
+            (200_000, turn("two", None)),
+            (200_001, agent(state, t + 200_001)),
+            (200_001, says("r", Some(From::Agent), "")),
+        ]
+    };
+    type Said = Vec<(i64, Body)>;
+    let story = |more: Said| [begins(t), more].concat();
+    let rows: Vec<(&str, Said, &[&str])> = vec![
+        ("nothing more is heard", story(vec![]), &[]),
+        (
+            "the agent reports and the turn of that ends",
+            story([reports(AgentState::Done), vec![(205_000, turn("two", done))]].concat()),
+            &["turn finished"],
+        ),
+        (
+            "and another turn comes of itself, a short one",
+            story(
+                [
+                    reports(AgentState::Done),
+                    vec![(205_000, turn("two", done)), (900_000, turn("3", None)), (901_000, turn("3", done))],
+                ]
+                .concat(),
+            ),
+            &["turn finished"],
+        ),
+        (
+            "a limit ends the agent, and the turn after it",
+            story([reports(AgentState::Failed), vec![(201_000, turn("two", Some(Reason::Error)))]].concat()),
+            &["turn failed"],
+        ),
+        (
+            "a person stops the turn after it",
+            story([reports(AgentState::Done), vec![(201_000, turn("two", Some(Reason::Interrupted)))]].concat()),
+            &[],
+        ),
+        (
+            // Its notification comes when the end was told of.
+            "the agent is done while the last reply is written",
+            {
+                let mut all = begins(t);
+                all[4].1 = listed(&[]);
+                all.extend([
+                    (90_200, turn("two", None)),
+                    (90_201, agent(AgentState::Done, t + 90_201)),
+                    (90_201, says("r", Some(From::Agent), "")),
+                    (95_000, turn("two", done)),
+                ]);
+                all
+            },
+            &["turn finished"],
+        ),
+        (
+            "a shell's end begins a long turn, which is of itself",
+            vec![
+                (0, says("p", None, "")),
+                (1, turn("one", None)),
+                (70_000, turn("one", done)),
+                (900_000, turn("two", None)),
+                (1_000_000, turn("two", done)),
+            ],
+            &["turn finished", "turn finished"],
+        ),
+        (
+            "another session asks for something, and it takes long",
+            vec![
+                (0, says("p", None, "")),
+                (1, turn("one", None)),
+                (70_000, turn("one", done)),
+                (900_000, turn("two", None)),
+                (900_001, says("m", Some(From::Session), "")),
+                (1_000_000, turn("two", done)),
+            ],
+            &["turn finished", "turn finished"],
+        ),
+    ];
+    for (what, said, wanted) in rows {
+        let told = Told::new().await;
+        told.hear(t, false, said.clone()).await;
+        assert_eq!(told.titles().await, wanted, "{what}");
+        // All of it after an outage: the last word counts, and no more than one is said.
+        let told = Told::new().await;
+        told.hear(t, true, said).await;
+        assert_eq!(told.titles().await, wanted[wanted.len().saturating_sub(1)..], "{what}, at once");
+    }
+}
+
+/// What nothing but time changes: an agent whose end begins no turn, one whose end was lost, a session that was
+/// killed and is there again; and a hub that starts anew knows of what it told and what it waits for.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_push_that_waits_goes_out_in_time_or_not_at_all() {
+    use saarthi_harness::fact::SILENT_MS;
+    let t = 1_000_000_000_000;
+    let after = |told: &Told, ms: i64| {
+        let n = notifier(&told.url, &told.db);
+        let db = told.db.clone();
+        // As a hub that was started since.
+        async move {
+            let also = db.with_agents_at_work().await.unwrap().into_iter().map(|(_, id)| id).collect();
+            n.weigh_again(also, t + ms).await;
+        }
+    };
+    // Its end begins no turn: the session is given a moment, and no two hours.
+    let told = Told::new().await;
+    told.hear(t, false, begins(t)).await;
+    told.hear(t, false, vec![(200_000, agent(AgentState::Stopped, t + 200_000))]).await;
+    told.notifier.weigh_again(Vec::new(), t + 205_000).await;
+    assert_eq!(told.titles().await, [""; 0]);
+    told.notifier.weigh_again(Vec::new(), t + 211_000).await;
+    assert_eq!(told.titles().await, ["turn finished"]);
+    told.notifier.weigh_again(vec!["s".into()], t + 300_000).await;
+    after(&told, 400_000).await;
+    assert_eq!(told.titles().await.len(), 1, "once");
+
+    // Its end was lost.
+    let told = Told::new().await;
+    told.hear(t, false, begins(t)).await;
+    after(&told, 2_000 + SILENT_MS - 1).await;
+    assert_eq!(told.titles().await, [""; 0], "it may work still");
+    after(&told, 2_000 + SILENT_MS + 11_000).await;
+    assert_eq!(told.titles().await, ["turn finished"]);
+
+    // Killed, which is told of by itself, and gone on with, idle.
+    let told = Told::new().await;
+    told.hear(t, false, begins(t)).await;
+    let over = State { ended_ms: Some(t + 100_000), ..Default::default() };
+    told.hear(t, false, vec![(100_000, Body::State(over))]).await;
+    told.session(Some(t + 100_000)).await;
+    told.session(None).await;
+    told.notifier.weigh_again(vec!["s".into()], t + 100 * MINUTE).await;
+    assert_eq!(told.titles().await, [""; 0]);
 }
