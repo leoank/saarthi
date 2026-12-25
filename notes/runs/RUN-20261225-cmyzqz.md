@@ -12,7 +12,7 @@ status: done           # planned | in_progress | done | aborted
 created: 2026-12-25
 author: agent:claude
 script: spikes/33-confinement/f5.sh           # executable that re-creates this run, relative to the repo root
-commit: 054174abac6d9f8f74e2c735b29249fa881ec68b
+commit: 2332f1b95b3ff4a9322dd54fcd39afd84547e1a4
 host: rogue
 outputs:
   - path: notes/runs/RUN-20261225-cmyzqz/out.log
