@@ -11,7 +11,7 @@ them, over 113 sessions and 138 agents, and drove sessions with agents of each k
 - An agent's items carry its id and nothing says what it is: no list, no state, no way into its conversation. The task list
   calls it a shell.
 - An agent's report is drawn as a prompt of another session's; a notification as "a background task finished".
-- **89 of 91 prompts typed while Claude worked are in no line that saarthi reads.** They are in no talk, search or count.
+- **The 91 prompts typed while Claude worked are in no line that saarthi reads.** They are in no talk, search or count.
 - A session whose turn is over is ready, though three agents work in it and will wake it.
 
 ## Decision

@@ -66,8 +66,10 @@ Listed from each run's `asks:` and `found:`.
 ## Conclusion
 *A draft, for the owner to approve.* From [[RUN-20261225-8kmpfr]] (files) and [[RUN-20261225-8knc46]] (sessions).
 
-- **P1 holds, and it is a loss.** 89 of the 91 prompts that the person typed while Claude worked stand in a
-  `queued_command` attachment alone. saarthi shows them nowhere, and neither search, statistics nor history has them. The
+- **P1 holds, and it is a loss.** All 91 prompts that the person typed while Claude worked stand in a
+  `queued_command` attachment alone. (The run counted 89: the other two have the same words as user lines thousands of lines
+  away, typed at another time.) The queue's own lines say why: each of the 91 was removed as `absorbed_mid_turn`, and one that is
+  not taken in the turn is dequeued into a user line, so none stands in both. saarthi shows them nowhere, and neither search, statistics nor history has them. The
   attachment has an id of its own and is kept as a record, so reading the records again brings them back.
 - **P2 does not hold as said.** One task's end with one status stands in both kinds of line in 26 of some 1,400 cases. An agent woken again ends
   again with the same status, so an end is known by its run and not by task and status.
