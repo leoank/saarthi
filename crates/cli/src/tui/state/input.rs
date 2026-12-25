@@ -34,7 +34,8 @@ pub(super) fn typed(text: &mut String, key: Key, lines: bool) -> bool {
     match key {
         Key::Backspace => drop(text.pop()),
         Key::Ctrl('j') if lines => text.push('\n'),
-        Key::Char(c) => text.push(c),
+        Key::Pasted('\n') if !lines => text.push(' '),
+        Key::Char(c) | Key::Pasted(c) => text.push(c),
         _ => return false,
     }
     true

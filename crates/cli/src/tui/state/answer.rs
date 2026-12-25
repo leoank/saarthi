@@ -28,7 +28,7 @@ pub(super) fn answer(
         Key::Esc => return (Mode::Normal, None),
         Key::Up => cursor = cursor.saturating_sub(1),
         Key::Down => cursor = (cursor + 1).min(q.options.len()),
-        Key::Backspace | Key::Char(_) if typing => drop(typed(&mut own[at], key, false)),
+        Key::Backspace | Key::Char(_) | Key::Pasted(_) if typing => drop(typed(&mut own[at], key, false)),
         Key::Char(' ') if q.multi_select => {
             if !picks[at].remove(&cursor) {
                 picks[at].insert(cursor);

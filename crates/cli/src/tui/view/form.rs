@@ -22,7 +22,11 @@ pub(super) fn form_overlay(f: &mut Frame, s: &State, form: &NewForm) {
         ("Directory", form.cwd.clone(), false),
         (
             "Prompt",
-            if form.prompt.is_empty() && form.field != 2 { "(none: starts idle)".into() } else { form.prompt.clone() },
+            if form.prompt.is_empty() && form.field != 2 {
+                "(none: starts idle)".into()
+            } else {
+                form.prompt.replace('\n', " ⏎ ")
+            },
             false,
         ),
         (
