@@ -1,14 +1,15 @@
 package me.leoank.saarthi
 
-import uniffi.saarthi_core.SessionInfo
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -16,12 +17,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -43,6 +40,7 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
+import uniffi.saarthi_core.SessionInfo
 import uniffi.saarthi_core.typedAnswer
 
 /** One session (docs/design, *A session*): its head, the conversation live as a terminal has it, and
@@ -269,25 +267,34 @@ fun SessionScreen(
         }
     }
 
-    if (confirmKill) {
-        AlertDialog(
-            onDismissRequest = { confirmKill = false },
-            title = { Text("Kill this session?") },
-            text = {
-                Text(
-                    if (s.wrapped || s.spawned) "Claude Code in ${s.cwd} is stopped at once. Nothing is saved beyond its transcript."
-                    else "Claude Code in ${s.cwd} was started outside saarthi: it gets SIGTERM, and if it runs in a terminal, that terminal's session ends. Nothing is saved beyond its transcript."
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = { confirmKill = false; model.kill(s); back() }) {
-                    Text("Kill", color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = { TextButton(onClick = { confirmKill = false }) { Text("Cancel") } },
-        )
-    }
+    if (confirmKill) AsksFirst(
+        "end this session?",
+        if (steered) "It stops at once. What was said stays."
+        else "It was started outside saarthi: it gets SIGTERM, and a terminal it runs in ends its session. What was said stays.",
+        keep = "keep it", go = "end it", dismiss = { confirmKill = false },
+    ) { confirmKill = false; model.kill(s); back() }
 }
+
+/** Asks before what cannot be taken back, in a sheet: what it does, the way out, and it in pink. */
+@Composable
+private fun AsksFirst(what: String, why: String, keep: String, go: String, dismiss: () -> Unit, then: () -> Unit) = Sheet(dismiss) {
+    Lines(foot = 15.dp) {
+        Line(Modifier.step(34.dp), sign = { GlyphSign("close", paint.bad) }) { Words(what, strong = true) }
+        Line(Modifier.step(20.dp)) { Words(why, color = paint.textSoft, lines = MANY) }
+    }
+    Act(keep, onClick = dismiss)
+    Act(go, bad = true, onClick = then)
+    Spacer(Modifier.height(16.dp))
+}
+
+/** Asks before a session is deleted from the hub for good (ADR-0065). */
+@Composable
+fun DeleteDialog(dismiss: () -> Unit, delete: () -> Unit) = AsksFirst(
+    "delete this session?",
+    "Its conversation is removed from the hub for good, and its machine cannot send it back. " +
+        "Claude Code's own transcript on that machine stays, so `claude --resume` still works there.",
+    keep = "keep it", go = "delete it", dismiss, delete,
+)
 
 /** A session's head: back, its title, what it works on and where, and the machine's seal. The
  *  title and the seal open what else can be asked of it. */
@@ -334,21 +341,4 @@ private fun contextNote(model: AgentsModel, v: OpenSession, s: SessionInfo): Str
         model.contextOf(s)?.takeIf { it.maxTokens > 0uL }?.let { "${(it.usedTokens.toDouble() * 100 / it.maxTokens.toDouble()).roundToInt()}% full" },
         cost.takeIf { it > 0.0 }?.let(::dollars),
     ).joinToString(", ")
-}
-
-/** Asks before a session is deleted from the hub for good (ADR-0065). */
-@Composable
-fun DeleteDialog(dismiss: () -> Unit, delete: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = dismiss,
-        title = { Text("Delete this session?") },
-        text = {
-            Text(
-                "Its conversation is removed from the hub for good, and its machine cannot send it back. " +
-                    "Claude Code's own transcript on that machine stays, so `claude --resume` still works there."
-            )
-        },
-        confirmButton = { TextButton(onClick = delete) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
-        dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } },
-    )
 }

@@ -148,7 +148,7 @@ private fun Shown(model: AgentsModel, live: Int, machines: List<NodeInfo>, openS
             }
         }
         // While it chooses, the cross that shows everything again takes the arrow's place.
-        if (filtered) GlyphButton("close", "Show every session", p.textSoft, modifier = Modifier.align(Alignment.TopEnd).padding(top = 0.dp)) { model.changeFilter(SessionsFilter()) }
+        if (filtered) GlyphButton("close", "Show every session", p.textSoft, modifier = Modifier.align(Alignment.TopEnd).padding(top = 10.dp).lineHigh()) { model.changeFilter(SessionsFilter()) }
     }
     if (open) FilterSheet(model, withRepo = true) { open = false }
 }
