@@ -41,7 +41,7 @@ signs and that the text-sizing protocol (OSC 66) draws it whole, seen by kitty's
 
 ## Plan
 
-One program, `spikes/32-terminal-design/probe.py`, writes each question to the terminal it runs in and reads the answers. It runs in a
+One program, `spikes/33-terminal-design/probe.py`, writes each question to the terminal it runs in and reads the answers. It runs in a
 tmux server of its own (`-L`, no configuration), detached. The same bytes go through kitty's own parser and rasteriser
 (`kitty +runpy`, no window) and through Ghostty's (`libghostty-vt`, which the flake has). No window is opened and no screen recorded.
 Terminal.app and WezTerm cannot be run without a window: their documentation, and it says so.
