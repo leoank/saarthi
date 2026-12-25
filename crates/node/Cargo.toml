@@ -88,3 +88,7 @@ required-features = ["daemon"]
 [[test]]
 name = "boxes_linux"
 required-features = ["daemon"]
+
+[[test]]
+name = "boxes_real"
+required-features = ["daemon"]
