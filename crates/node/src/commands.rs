@@ -701,4 +701,35 @@ mod tests {
         }
         assert_eq!(std::fs::read_to_string(&settings).unwrap(), BEFORE);
     }
+
+    /// Answered through its hook, a question stands in claude's registry and is open in the transcript
+    /// for a moment more: a second answer in that time is not typed.
+    #[tokio::test]
+    async fn an_answer_to_a_question_just_answered_through_its_hook_is_not_typed() {
+        let dir = tempfile::tempdir().unwrap();
+        let parts = parts(dir.path());
+        let typed = at_a_question(&parts, dir.path(), 4253).await;
+        let option = |label: &str| (label.to_string(), String::new());
+        let question = saarthi_harness::Question {
+            text: "Which?".into(),
+            options: vec![option("a"), option("b")],
+            ..Default::default()
+        };
+        let gate =
+            saarthi_harness::Gate { tool: "AskUserQuestion".into(), questions: vec![question], ..Default::default() };
+        let pending = parts.pending.clone();
+        let hold = tokio::spawn(async move { pending.hold("s1", &gate, Duration::from_secs(30), true).await });
+        while parts.pending.snapshot().await.is_empty() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        let first = carry_out(&parts, answer("a")).await;
+        assert!(first.ok, "{first:?}");
+        assert!(matches!(hold.await.unwrap(), saarthi_harness::Decision::Answers(_)));
+        for _ in 0..3 {
+            let again = carry_out(&parts, answer("a")).await;
+            assert!(!again.ok && again.error.contains("already"), "{again:?}");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(typed.lock().unwrap().0.is_empty());
+    }
 }

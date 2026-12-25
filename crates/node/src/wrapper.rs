@@ -500,6 +500,11 @@ impl Wrappers {
         false
     }
 
+    /// Whether a question of the session was answered just now, though not by keys.
+    pub fn just_answered(&self, session_id: &str) -> bool {
+        self.pending.just_answered(session_id)
+    }
+
     async fn connected(&self, session_id: &str) -> Result<Connected, String> {
         let pid = self.sessions.pid(session_id).await.unwrap_or(0);
         let connected = self.by_pid.lock().await.get(&pid).cloned();
