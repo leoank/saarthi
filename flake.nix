@@ -200,7 +200,8 @@
               ./Cargo.toml
               ./Cargo.lock
               ./crates
-              ./design
+              ./design/tokens.json
+              ./design/tokens.css
               ./android/app/src/main/assets/demo.json
               ./android/app/src/main/res/values/tokens.xml
               ./android/ui/src/main/java/me/leoank/saarthi/Tokens.kt
