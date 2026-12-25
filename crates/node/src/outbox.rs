@@ -46,6 +46,8 @@ struct Marks {
     /// Lines sent and not yet acked, and `bytes` of them.
     sent: VecDeque<Sent>,
     bytes: usize,
+    /// Files read to where they end now, past the last line for the hub: with which event it has all of that.
+    read: HashMap<PathBuf, (u64, u64)>,
     acked: HashMap<PathBuf, u64>,
     /// The highest number the hub has acknowledged: a hub that has less is an earlier one, put back.
     acked_seq: u64,
@@ -73,6 +75,15 @@ struct Sent {
 }
 
 impl Marks {
+    /// The hub has `path` up to `end`.
+    fn reaches(&mut self, path: PathBuf, end: u64) {
+        let at = self.acked.entry(path).or_insert(0);
+        if end > *at {
+            *at = end;
+            self.dirty = true;
+        }
+    }
+
     fn save(&mut self) {
         let Some(file) = &self.file else { return };
         if !self.dirty {
@@ -207,7 +218,9 @@ impl Outbox {
             return;
         }
         match m.sent.back().map(|s| s.seq) {
-            Some(seq) => m.sent.push_back(Sent { seq, bytes: 0, path: path.to_path_buf(), end }),
+            // At each poll again, so only a change of it counts: it would never be reached otherwise.
+            Some(_) if m.read.get(path).is_some_and(|(_, to)| *to == end) => {}
+            Some(seq) => drop(m.read.insert(path.to_path_buf(), (seq, end))),
             None => {
                 m.acked.insert(path.to_path_buf(), end);
                 m.dirty = true;
@@ -254,11 +267,12 @@ impl Outbox {
         while m.sent.front().is_some_and(|s| s.seq <= given) {
             let Sent { bytes, path, end, .. } = m.sent.pop_front().expect("not empty");
             m.bytes -= bytes;
-            let at = m.acked.entry(path).or_insert(0);
-            if end > *at {
-                *at = end;
-                m.dirty = true;
-            }
+            m.reaches(path, end);
+        }
+        let read: Vec<PathBuf> = m.read.iter().filter(|(_, (s, _))| *s <= given).map(|(p, _)| p.clone()).collect();
+        for path in read {
+            let (_, end) = m.read.remove(&path).expect("found there");
+            m.reaches(path, end);
         }
     }
 
@@ -296,6 +310,7 @@ impl Outbox {
         let _none_between = self.seq.lock().await;
         let mut m = self.marks.lock().unwrap();
         m.sent.clear();
+        m.read.clear();
         (m.bytes, m.reading) = (0, m.reading + 1);
         self.room.notify_waiters();
         m.acked.values_mut().for_each(|at| *at = 0);
@@ -501,5 +516,31 @@ mod tests {
         }
         assert_eq!(seen, [2, 1, 1, 3, 1]);
         assert_eq!(outbox.acked_to(Path::new("/t")), 8);
+    }
+
+    /// Each poll says again how far a file was read: while the hub is away that takes no room, and the hub has
+    /// a file to its end once its last line is acknowledged.
+    #[tokio::test]
+    async fn what_is_said_at_each_poll_takes_no_room() {
+        let (outbox, mut rx) = Outbox::new(100);
+        outbox.lines_at_most(3, 100);
+        let mut line = async |file: &'static str| {
+            let record = Record { kind: RecordKind::Line.into(), id: file.into(), body: b"x".to_vec() };
+            let sent = outbox.record("s", record, Vec::new(), 1, Some((Path::new(file), 5)));
+            tokio::time::timeout(std::time::Duration::from_millis(200), sent).await.expect("there is room");
+            let Some(NodeMessage { body: Some(Body::Event(a)) }) = rx.recv().await else { panic!() };
+            a.seq
+        };
+        let first = line("/a").await;
+        for _ in 0..200 {
+            outbox.read_to(Path::new("/a"), 9);
+            outbox.read_to(Path::new("/b"), 7);
+        }
+        let last = line("/c").await;
+        assert_eq!((outbox.acked_to(Path::new("/a")), outbox.acked_to(Path::new("/b"))), (0, 0));
+        outbox.acked(first);
+        assert_eq!((outbox.acked_to(Path::new("/a")), outbox.acked_to(Path::new("/b"))), (9, 7));
+        outbox.acked(last);
+        assert_eq!(outbox.acked_to(Path::new("/c")), 5);
     }
 }
