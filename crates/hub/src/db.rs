@@ -297,7 +297,7 @@ impl Db {
                 .bind(&s.id)
                 .execute(&self.pool)
                 .await?;
-            self.label_by_rules(node_id, &s.id, &s.cwd).await?;
+            self.label_by_rules(&s.id, &s.cwd).await?;
         }
         Ok(just_ended)
     }
