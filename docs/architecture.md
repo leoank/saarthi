@@ -477,7 +477,8 @@ One SQLite file in WAL mode. The tables are those of `crates/hub/migrations/`; t
 - **From before.** `saarthi-hub migrate-v1` (`migrate.rs`) reads a database of 0.28.8 to 0.29, whose
   migrations are kept in `migrations-v1/`, into a new file, by the same code that stores a node's events.
   A session's turns are found with the whole of it in view (`harness/claude/past.rs`), and a fork
-  inherits its first lines as far as its parent has them. The old file is only read
+  inherits its first lines as far as its parent has them. The old file is only read, and the way there
+  and back is tried by a test that runs the guide's own commands
   ([[EXP-20261224-k2gsd2]]).
 - **Reading again.** `saarthi-hub reindex` (`reindex.rs`) reads the records it keeps with the harness
   crate, puts the facts of each event in the place of the old at its seq, and makes what is kept of them

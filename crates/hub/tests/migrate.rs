@@ -1,6 +1,8 @@
 //! `migrate-v1`: a database as a hub of 0.28.8 to 0.29 made it, read into one of today's. The old
 //! migrations make the old file, and what is asked of the new one is asked of the hub's own store.
 
+mod common;
+
 use std::path::{Path, PathBuf};
 
 use saarthi_hub::db::Db;
@@ -338,6 +340,103 @@ async fn what_a_thinned_session_was_counted_for_stays_its_own() {
     let rows = db.stats_rows(&Scope { until_ms: i64::MAX, ..Default::default() }).await.unwrap();
     let counted: Vec<&str> = rows.sessions.iter().map(|s| s.harness_session.as_str()).collect();
     assert_eq!(counted, ["first"]);
+}
+
+/// The guide's own commands of one section, run in `dir`, `v1` the folder the old file is put in.
+fn as_the_guide_says(section: &str, dir: &Path, v1: &str) {
+    let guide = include_str!("../../../docs/guide/src/setup/new-record.md");
+    let of = guide.split("\n## ").find(|s| s.starts_with(section)).expect("a section of the guide");
+    let steps: Vec<&str> = of.lines().filter_map(|l| l.strip_prefix("$ ")).collect();
+    assert!(!steps.is_empty(), "no commands under {section}");
+    for step in steps {
+        let step = step.replace(" v1", &format!(" {v1}"));
+        let step = step.replace("saarthi-hub", env!("CARGO_BIN_EXE_saarthi-hub"));
+        let done = std::process::Command::new("sh").arg("-ec").arg(&step).current_dir(dir).output().unwrap();
+        assert!(done.status.success(), "{step}: {}", String::from_utf8_lossy(&done.stderr));
+    }
+}
+
+/// Runs the hub on `hub.db` with a node linked that says something, and stops it as systemd does.
+async fn a_hub_for_a_while(dir: &Path) {
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+    std::fs::write(dir.join("nodes"), "mac t-node\n").unwrap();
+    std::fs::write(dir.join("clients"), "c t-client\n").unwrap();
+    let addr = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().to_string();
+    let mut hub = Command::new(env!("CARGO_BIN_EXE_saarthi-hub"))
+        .args(["--listen", &addr, "--db", "hub.db", "--node-tokens", "nodes", "--client-tokens", "clients"])
+        .current_dir(dir)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let until = Instant::now() + Duration::from_secs(20);
+    while tokio::net::TcpStream::connect(&addr).await.is_err() {
+        assert!(Instant::now() < until && hub.try_wait().unwrap().is_none(), "the hub never served");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let node = common::start_node(&addr, "t-node", dir, Duration::from_secs(1)).await;
+    let line = json!({"type": "user", "uuid": "since", "message": {"content": "x".repeat(200_000)}});
+    common::say_line(&node.outbox, "s1", line.to_string()).await;
+    let db = Db::open(&dir.join("hub.db")).await.unwrap();
+    while !db.has_line("s1", "since").await.unwrap() {
+        assert!(Instant::now() < until, "the line never came");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    db.close().await;
+    // With its node still linked.
+    unsafe { libc::kill(hub.id() as i32, libc::SIGTERM) };
+    let asked = Instant::now();
+    let status = tokio::task::spawn_blocking(move || hub.wait().unwrap()).await.unwrap();
+    assert!(status.success(), "{status}");
+    assert!(asked.elapsed() < Duration::from_secs(8), "took {:?} to stop", asked.elapsed());
+    node.task.abort();
+}
+
+/// There, back, and there again, the old hub stopped each time with some of its record in the `-wal`, by the
+/// commands of the guide.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_way_there_and_back_is_as_the_guide_says() {
+    let home = tempfile::tempdir().unwrap();
+    let (made, dir, again) = (home.path().join("made"), home.path().join("hub"), home.path().join("again"));
+    for d in [&made, &dir, &again] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let mut v1 = record(&made).await;
+    // As an old hub leaves them, which closes nothing when it is told to stop.
+    let as_left = |v1: &V1, dir: &Path| {
+        for more in ["", "-wal"] {
+            let of = PathBuf::from(format!("{}{more}", v1.path.display()));
+            assert!(std::fs::metadata(&of).unwrap().len() > 0);
+            std::fs::copy(of, dir.join(format!("hub.db{more}"))).unwrap();
+        }
+    };
+    as_left(&v1, &dir);
+    as_the_guide_says("The move", &dir, "v1");
+    a_hub_for_a_while(&dir).await;
+    assert!(!dir.join("hub.db-wal").exists(), "the hub closes its database");
+    // One that was killed does not, and that file is not the old record's.
+    std::fs::write(dir.join("hub.db-wal"), bytes(&dir.join("v1/hub.db-wal"))).unwrap();
+
+    as_the_guide_says("The way back", &dir, "v1");
+    let options = SqliteConnectOptions::new().filename(dir.join("hub.db")).journal_mode(SqliteJournalMode::Wal);
+    let mut c = SqliteConnection::connect_with(&options).await.unwrap();
+    let whole: String = sqlx::query_scalar("PRAGMA integrity_check").fetch_one(&mut c).await.unwrap();
+    let count = "SELECT count(*) FROM events";
+    let there: i64 = sqlx::query_scalar(count).fetch_one(&mut c).await.unwrap();
+    let was: i64 = sqlx::query_scalar(count).fetch_one(&mut v1.c).await.unwrap();
+    assert_eq!((whole.as_str(), there), ("ok", was));
+
+    // The old hub goes on, and the move is made again.
+    let mut back = V1 { c, path: dir.join("hub.db"), seq: v1.seq };
+    back.line("one", user("later", "p9", "meanwhile")).await;
+    as_left(&back, &again);
+    as_the_guide_says("The move", &again, "v1b");
+    a_hub_for_a_while(&again).await;
+    let db = Db::open(&again.join("hub.db")).await.unwrap();
+    let sessions = db.history("", i64::MAX, 9, &Default::default()).await.unwrap();
+    let one = &sessions.iter().find(|(s, ..)| s.harness_session == "one").unwrap().0.id;
+    assert!(db.has_line(one, "later").await.unwrap() && db.has_line(one, "u1").await.unwrap());
 }
 
 /// A hub that writes while its file is read makes a record of no moment.

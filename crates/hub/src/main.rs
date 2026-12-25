@@ -267,14 +267,22 @@ async fn main() -> Result<()> {
         // A tailnet that cannot be joined costs that tailnet, not the hub (ADR-0044).
         tokio::spawn(serve_tailnet(opts, cli.tailnet_port, hub.clone()));
     }
-    tokio::select! {
+    let db = hub.db.clone();
+    let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    let served = tokio::select! {
         r = saarthi_hub::serve(listener, hub) => r,
-        _ = tokio::signal::ctrl_c() => {
-            tracing::info!("stopping");
-            Ok(())
-        }
+        _ = tokio::signal::ctrl_c() => Ok(()),
+        _ = term.recv() => Ok(()),
+    };
+    tracing::info!("stopping");
+    if tokio::time::timeout(CLOSING, db.close()).await.is_err() {
+        tracing::warn!("a query is still running: the last of the record stays in the file beside it, `-wal`");
     }
+    served
 }
+
+/// How long what still runs has before the hub stops without closing its database.
+const CLOSING: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// Joins one tailnet and serves on it; failures are logged and leave the rest running.
 async fn serve_tailnet(opts: saarthi_tailnet::Options, port: u16, hub: Hub) {

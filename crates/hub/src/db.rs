@@ -74,6 +74,12 @@ impl Db {
         Ok(Self { pool, deleted })
     }
 
+    /// Writes what is in the `-wal` into the file and leaves nothing beside it, once what is under way is
+    /// done; nothing can be asked of it afterwards.
+    pub async fn close(&self) {
+        self.pool.close().await;
+    }
+
     /// The node's id, created on first registration, and the highest seq stored for it.
     pub async fn register_node(&self, name: &str, version: &str, now_ms: i64) -> Result<(String, u64)> {
         let id: String = sqlx::query_scalar(

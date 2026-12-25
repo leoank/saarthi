@@ -192,7 +192,8 @@
 
           # The workspace source, shared by the checks and the binary packages:
           # spikes/, docs/ and android/ stay out of it, but for the app's demo
-          # recording, which the core's tests read, and its copies of the design
+          # recording, which the core's tests read, the guide's page on moving a
+          # hub, whose commands the hub's run, and the app's copies of the design
           # tokens, which xtask's test holds to design/ (ADR-0097).
           saarthiSrc = lib.fileset.toSource {
             root = ./.;
@@ -204,6 +205,7 @@
               ./design/tokens.css
               ./design/web
               ./android/app/src/main/assets/demo.json
+              ./docs/guide/src/setup/new-record.md
               ./android/app/src/main/res/values/tokens.xml
               ./android/ui/src/main/java/me/leoank/saarthi/Tokens.kt
             ];
