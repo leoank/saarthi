@@ -148,10 +148,7 @@ pub fn session_of(harness: &dyn Harness, path: &Path) -> Option<Session> {
     use std::io::BufRead;
     let records = harness.records()?;
     let meta = std::fs::metadata(path).ok()?;
-    let ms = |t: std::io::Result<std::time::SystemTime>| {
-        t.ok()?.duration_since(std::time::UNIX_EPOCH).ok().map(|d| d.as_millis() as i64)
-    };
-    let ended_ms = ms(meta.modified())?;
+    let ended_ms = crate::disk::written_ms(path)?;
     let id = path.file_stem()?.to_str()?.to_string();
     let lines = std::io::BufReader::new(std::fs::File::open(path).ok()?).lines();
     let cwd = lines.take(200).map_while(Result::ok).find_map(|raw| records.cwd(&raw))?;
@@ -161,7 +158,7 @@ pub fn session_of(harness: &dyn Harness, path: &Path) -> Option<Session> {
         harness: harness.id().into(),
         cwd,
         transcript_path: path.to_string_lossy().into_owned(),
-        started_ms: ms(meta.created()).unwrap_or(ended_ms).min(ended_ms),
+        started_ms: meta.created().ok().and_then(crate::disk::ms).unwrap_or(ended_ms).min(ended_ms),
         ended_ms: Some(ended_ms),
         from_records: true,
         caps: Some(wire::caps(&harness.caps(saarthi_harness::Origin::Bare))),

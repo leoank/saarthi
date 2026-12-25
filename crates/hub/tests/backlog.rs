@@ -477,6 +477,48 @@ async fn a_record_moved_again_after_a_while_on_029_is_sent_what_it_lacks() {
     hub.stop();
 }
 
+/// A session that ended while its lines waited is sent whole, by the node that ran then or the next; and so
+/// is one that no node heard of, as it ran while none did, or as a node of 0.29 had it in memory when it was
+/// stopped for good. One of long before the first node here is left alone.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_that_ended_before_the_hub_had_it_is_sent_whole() {
+    for restarted in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("hub.db");
+        let addr = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().to_string();
+        let ago = |id: &str, secs: u64| {
+            let hook = transcript(dir.path(), id, 0..3);
+            let file = std::fs::File::options().append(true).open(hook["transcript_path"].as_str().unwrap()).unwrap();
+            file.set_modified(std::time::SystemTime::now() - Duration::from_secs(secs)).unwrap();
+        };
+        ago("long-ago", 7200);
+        ago("unsent", 60);
+        std::fs::write(dir.path().join("transcripts-acked.json"), "{}").unwrap();
+        let (_outbox, sessions, task) = node(&addr, dir.path(), 200, true);
+        let waiting = transcript(dir.path(), "waiting", 0..500);
+        sessions.apply_hook(&waiting).await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        sessions.apply_hook(&end_of(&waiting)).await;
+        let mut again = None;
+        if restarted {
+            task.abort();
+            transcript(dir.path(), "unheard-of", 0..4);
+            again = Some(node(&addr, dir.path(), 200, true));
+        }
+        let (hub, _) = HubProc::start(&db_path, &addr);
+        let db = Db::open(&db_path).await.unwrap();
+        whole(&db, "waiting", 500).await;
+        whole(&db, "unsent", 3).await;
+        if restarted {
+            whole(&db, "unheard-of", 4).await;
+        }
+        let sessions = db.history("", i64::MAX, 99, &Default::default()).await.unwrap();
+        assert!(sessions.iter().all(|(s, ..)| s.harness_session != "long-ago"));
+        hub.stop();
+        drop(again);
+    }
+}
+
 /// What is to be sent again is known to a node that is stopped in the middle of it.
 #[tokio::test(flavor = "multi_thread")]
 async fn what_a_new_hub_lacks_is_sent_though_the_node_restarts_meanwhile() {

@@ -360,6 +360,8 @@ pub struct Place {
 pub trait Records: Send + Sync {
     /// Where the records of session `id` in `cwd` are, under the harness's directory `config`.
     fn path(&self, config: &Path, cwd: &str, id: &str) -> PathBuf;
+    /// The records of every session there are under `config`, whatever became of it.
+    fn all(&self, config: &Path) -> Vec<PathBuf>;
     /// A directory of more files of the same session, its subagents'.
     fn beside(&self, records: &Path) -> Option<PathBuf>;
     /// `None` for a line that is none of the harness's.

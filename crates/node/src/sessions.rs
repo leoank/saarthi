@@ -639,15 +639,26 @@ impl Sessions {
     }
 
     /// Reads what the hub lacks of the transcripts that nobody follows, those of sessions that ended, one
-    /// after the other; `profiles` have directories of their own. What the outbox holds for a session goes
-    /// once its lines are sent, and at once when it has none to send.
+    /// after the other; `profiles` have directories of their own. Of a session that began and ended while no
+    /// node ran the transcript is all there is. What the outbox holds for a session goes once its lines are
+    /// sent, and at once when it has none to send.
     pub fn catch_up(self: &Arc<Self>, profiles: Vec<(String, PathBuf)>) {
         let this = self.clone();
         let task = tokio::spawn(async move {
-            let (harness, outbox) = (this.harness().clone(), this.outbox.clone());
+            let (all, dirs) = (this.clone(), profiles.clone());
             let owed = tokio::task::spawn_blocking(move || {
-                let whole = |file: &Path, end: u64| outbox.read_to(file, end);
-                harness.records().map(|records| transcript::owed(records, &outbox.files(), whole)).unwrap_or_default()
+                let Some(records) = all.harness().records() else { return Default::default() };
+                let (now, since, known) = (now_ms(), all.outbox.looked(), all.outbox.files());
+                let dirs = std::iter::once(&all.claude_dir).chain(dirs.iter().map(|(_, dir)| dir));
+                for file in dirs.flat_map(|dir| records.all(dir)).filter(|f| !known.contains_key(f)) {
+                    let new = crate::disk::written_ms(&file).is_some_and(|at| at >= since);
+                    let session = new.then(|| transcript::session_of(&**all.harness(), &file)).flatten();
+                    if session.is_some_and(|s| !all.ignored(&s.cwd)) {
+                        all.outbox.follows(&file);
+                    }
+                }
+                all.outbox.have_looked(now);
+                transcript::owed(records, &all.outbox.files(), |file, end| all.outbox.read_to(file, end))
             });
             let owed = owed.await.unwrap_or_default();
             let of = |file: &Path| file.file_stem().and_then(|s| s.to_str()).unwrap_or_default().to_string();

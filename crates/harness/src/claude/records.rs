@@ -23,6 +23,12 @@ impl Records for Claude {
         config.join("projects").join(project_name(cwd)).join(format!("{id}.jsonl"))
     }
 
+    fn all(&self, config: &Path) -> Vec<PathBuf> {
+        let within = |dir: PathBuf| std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path());
+        let projects = within(config.join("projects"));
+        projects.flat_map(within).filter(|f| f.extension().is_some_and(|e| e == "jsonl")).collect()
+    }
+
     fn beside(&self, records: &Path) -> Option<PathBuf> {
         Some(records.with_extension("").join("subagents"))
     }

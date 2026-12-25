@@ -260,7 +260,9 @@ took and in which mode, which go on the call's item.
   lines it lacks. That file is also the list of what is still to be sent: it names each transcript the
   node has begun to read, and once a node has met its hub it reads those that are longer than what is acked
   of them and that nobody follows, one after the other, so neither a restart nor a session's end cuts one
-  short. Of a session what goes is in the order it was written: lines that waited for the hub are
+  short. With them go the transcripts that were written while no node ran, and on a node's first start after one
+  of 0.29 those of an hour before that one's last word, as what it had not sent was in its memory alone. Of a
+  session what goes is in the order it was written: lines that waited for the hub are
   dropped and read again, and what no transcript has, such as a turn's end, waits until its session's lines
   are on their way. What only a hook had said to the hub that is gone is lost.
   A node of 0.29 and before kept its marks in `transcripts-acked.json`, which is taken over once and removed:

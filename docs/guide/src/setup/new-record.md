@@ -18,7 +18,9 @@ $ mkdir v1 && mv hub.db* v1/              # with hub.db-wal, which can hold the 
 $ saarthi-hub migrate-v1 v1/hub.db hub.db
 ```
 
-Then start the new hub, and the new nodes. The command prints what it moved, in counts. A record of
+Then start the new hub, and the new nodes. Sessions may run on and end meanwhile: a new node reads the
+transcripts of those that ended in the hour before the old hub was last heard, and since, and sends what the
+hub lacks. The command prints what it moved, in counts. A record of
 3.3 GB took about two minutes. Until it is whole the new file is `hub.db.part`; when a run fails, run it
 again. It refuses a new file that is there already, and notices a hub that still writes to the old one.
 

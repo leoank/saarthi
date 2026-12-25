@@ -49,6 +49,8 @@ struct Marks {
     acked_seq: u64,
     /// The hub is another than the one that is told of here, whatever it says it has.
     anew: bool,
+    /// The files written to since then, that are not among these, are yet to be looked for.
+    looked_ms: i64,
     /// What is added to a number given here before it goes on the link, for a clock that went back.
     shift: u64,
     /// How many lines may be on their way, and how many bytes of them: more are not read until the hub has
@@ -73,7 +75,7 @@ impl Marks {
             return;
         }
         let files = self.acked.iter().map(|(p, o)| (p.to_string_lossy().into_owned(), *o)).collect();
-        let kept = Kept { acked_seq: self.acked_seq, anew: self.anew, files };
+        let kept = Kept { acked_seq: self.acked_seq, anew: self.anew, looked_ms: self.looked_ms, files };
         let tmp = file.with_extension("json.tmp");
         if std::fs::write(&tmp, serde_json::to_vec(&kept).unwrap_or_default()).is_ok()
             && std::fs::rename(&tmp, file).is_ok()
@@ -87,14 +89,18 @@ impl Marks {
 #[derive(Default, serde::Serialize, serde::Deserialize)]
 struct Kept {
     acked_seq: u64,
-    #[serde(default)]
     anew: bool,
+    looked_ms: i64,
     files: BTreeMap<String, u64>,
 }
 
 /// Where a node of 0.29 and before kept its marks, beside today's: the files alone, and how far the hub had
 /// each.
 const MARKS_OF_029: &str = "transcripts-acked.json";
+
+/// How long before such a node last wrote them a session may have ended of which its hub has nothing: what a
+/// hub that was away or slow had not acknowledged was in that node's memory alone.
+const UNSENT_MS: i64 = 3_600_000;
 
 /// Where numbering starts: the time in microseconds, so a restarted node continues above
 /// every seq it sent before (unless the clock went back or it sent over a million events a
@@ -139,19 +145,22 @@ impl Outbox {
         let old = file.with_file_name(MARKS_OF_029);
         let own: Option<Kept> = read(&file).and_then(|b| serde_json::from_slice(&b).ok());
         let theirs: Option<BTreeMap<String, u64>> = read(&old).map(|b| serde_json::from_slice(&b).unwrap_or_default());
+        let before = crate::disk::written_ms(&old).unwrap_or_else(now_ms) - UNSENT_MS;
         let kept = match (own, theirs) {
             (Some(own), None) => own,
             // A hub that has nothing at all is behind one that has some of them.
-            (None, Some(files)) => Kept { acked_seq: u64::from(!files.is_empty()), anew: false, files },
+            (None, Some(files)) => {
+                Kept { acked_seq: u64::from(!files.is_empty()), anew: false, looked_ms: before, files }
+            }
             (Some(mut own), Some(theirs)) => {
                 tracing::info!("a node of 0.29 or before has run here since: every transcript is sent again");
                 own.files.extend(theirs);
                 own.files.values_mut().for_each(|at| *at = 0);
-                Kept { anew: true, ..own }
+                Kept { anew: true, looked_ms: before.min(own.looked_ms), ..own }
             }
-            (None, None) => Kept::default(),
+            (None, None) => Kept { looked_ms: now_ms(), ..Default::default() },
         };
-        (m.acked_seq, m.anew) = (kept.acked_seq, kept.anew);
+        (m.acked_seq, m.anew, m.looked_ms) = (kept.acked_seq, kept.anew, kept.looked_ms);
         m.acked = kept.files.into_iter().map(|(p, o)| (PathBuf::from(p), o)).filter(|(p, _)| p.exists()).collect();
         (m.file, m.dirty) = (Some(file), true);
         m.save();
@@ -199,6 +208,18 @@ impl Outbox {
                 m.dirty = true;
             }
         }
+    }
+
+    /// Since when a transcript may have been written that this node never read.
+    pub fn looked(&self) -> i64 {
+        self.marks.lock().unwrap().looked_ms
+    }
+
+    /// Those written up to `at` are among [`Self::files`].
+    pub fn have_looked(&self, at: i64) {
+        let mut m = self.marks.lock().unwrap();
+        (m.looked_ms, m.dirty) = (at, true);
+        m.save();
     }
 
     /// Every file the node has read, and how far the hub has it.
@@ -428,7 +449,7 @@ mod tests {
         let from = outbox.clone();
         tokio::spawn(async move {
             for (n, size) in [40, 60, 10, 500, 1, 1, 1, 1].into_iter().enumerate() {
-                let record = Record { kind: RecordKind::Line.into(), id: n.to_string(), body: vec![b'x'; size].into() };
+                let record = Record { kind: RecordKind::Line.into(), id: n.to_string(), body: vec![b'x'; size] };
                 from.record("s", record, Vec::new(), 1, Some((Path::new("/t"), n as u64 + 1))).await;
             }
         });
