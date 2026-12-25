@@ -1,317 +1,231 @@
 package me.leoank.saarthi
 
-import androidx.compose.foundation.clickable
-import androidx.compose.runtime.remember
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.background
-import androidx.compose.ui.draw.clip
-import androidx.compose.material.icons.filled.SubdirectoryArrowRight
-import uniffi.saarthi_core.SearchHit
-import kotlinx.coroutines.delay
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.RocketLaunch
-import androidx.compose.material.icons.filled.Terminal
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+import uniffi.saarthi_core.HistoryItem
+import uniffi.saarthi_core.SearchHit
+import uniffi.saarthi_core.SessionInfo
+import uniffi.saarthi_core.SessionsFilter
+import uniffi.saarthi_core.dayLabel
+import uniffi.saarthi_core.historyDays
+import uniffi.saarthi_core.sessionWorking
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import uniffi.saarthi_core.HistoryItem
-import uniffi.saarthi_core.SessionInfo
-import uniffi.saarthi_core.historyDays
-import uniffi.saarthi_core.launcherLabel
-import uniffi.saarthi_core.dayLabel
 
-
-/** Past and live sessions from every node, newest first and grouped by day, under the
- *  filter Home shares (phase PHS-20261126-f3e51h item 6; its repository is Home's alone). A
- *  row opens the session; an ended one can be resumed there (ADR-0036). */
-@OptIn(ExperimentalMaterial3Api::class)
+/** Past and live sessions by the project they belong to (docs/design, *History*), under the filter
+ *  Home shares, or what a search found in them. A project's sessions come from the hub as it is
+ *  opened, newest first; those that belong to none stand first and can be given one, several at a
+ *  time. A row opens the session; an ended one can be resumed there (ADR-0036), and is deleted
+ *  with a long press. [here] is the session that stands beside the list, unfolded. */
 @Composable
-fun HistoryScreen(model: AgentsModel, snackbar: SnackbarHostState, back: () -> Unit, openSession: (SessionInfo, String?) -> Unit) {
-    val nodeId = model.filter.nodeId
+fun HistoryScreen(model: AgentsModel, snackbar: SnackbarHostState, back: () -> Unit, here: SessionInfo? = null, openSession: (SessionInfo, String?) -> Unit) {
+    val conn = model.conn
+    val projects = model.projects
+    val p = paint
     // The hub filters by launcher and labels; `you` comes with the first node list.
-    val hubSide = Triple(nodeId, model.launchedBy(), model.filter.labels)
+    val hubSide = Triple(model.filter.nodeId, model.launchedBy(), model.filter.labels)
     var query by rememberSaveable { mutableStateOf("") }
-    var deleting by remember { mutableStateOf<HistoryItem?>(null) }
-    deleting?.let { d ->
-        DeleteDialog(dismiss = { deleting = null }) {
-            deleting = null
-            model.deleteSession(d.session)
-        }
-    }
-    LaunchedEffect(hubSide) { model.loadHistory(nodeId) }
+    var field by remember { mutableStateOf(TextFieldValue(query, TextRange(query.length))) }
+    var deleting by remember { mutableStateOf<SessionInfo?>(null) }
+    var filtering by remember { mutableStateOf(false) }
+    // What was opened, by the project's name, empty for those without one.
+    val open = remember(hubSide) { mutableStateMapOf<String, ProjectPast>() }
+    // Sessions being chosen for a project, and whether it is asked for.
+    val chosen = remember { mutableStateListOf<Pair<String, String>>() }
+    var choosing by remember { mutableStateOf(false) }
+    var asking by remember { mutableStateOf(false) }
+    LaunchedEffect(conn.link) { if (conn.link == Link.Connected) projects.load() }
     // Searched a moment after typing stops, under the filter (ADR-0063).
     LaunchedEffect(query, hubSide) {
         delay(250)
-        model.search(query.trim(), nodeId)
+        model.search(query.trim(), model.filter.nodeId)
     }
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("History") },
-                navigationIcon = { IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
-            )
-        },
-        snackbarHost = { SnackbarHost(snackbar) },
-    ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding)) {
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                placeholder = { Text("Search every session") },
-                leadingIcon = { Icon(Icons.Filled.Search, null) },
-                trailingIcon = {
-                    if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Filled.Close, "Clear") }
-                },
-                singleLine = true,
-                shape = RoundedCornerShape(6.dp),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-            )
-            FilterBar(model, withRepo = false, live = null, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-            if (query.isNotBlank()) {
-                if (model.searching) LinearProgressIndicator(Modifier.fillMaxWidth())
-                LazyColumn(
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxSize(),
-                ) {
-                    if (model.searchHits.isEmpty() && !model.searching && model.searched == query.trim()) {
-                        item { Empty("Nothing matches", "Search looks at what you typed and what Claude replied, and at session titles and folders.") }
+    fun toggle(name: String) { if (open.remove(name) == null) open[name] = ProjectPast(model, name).also { it.load() } else if (name.isEmpty()) { choosing = false; chosen.clear() } }
+    val live = conn.sessions.groupingBy(projects::of).eachCount()
+    // Those one works on now first, then the largest.
+    val names = projects.names().sortedByDescending { projects.known[it] ?: 0 }.sortedByDescending { live[it] ?: 0 > 0 }
+
+    @Composable
+    fun Past(s: SessionInfo, title: String, cost: Double, continued: Boolean) {
+        val key = s.nodeId to s.id
+        val picks = choosing && projects.of(s).isEmpty()
+        PastRow(
+            s, title, conn.node(s.nodeId)?.name ?: "a gone machine", cost, continued,
+            sign = when {
+                picks && key in chosen || here?.id == s.id -> Sign.Here
+                picks -> null
+                s.endedMs != null -> null
+                else -> if (sessionWorking(s)) Sign.Works else Sign.Ready
+            },
+            hold = if (s.endedMs != null) ({ deleting = s }) else null,
+        ) { if (!picks) openSession(s, null) else if (!chosen.remove(key)) chosen.add(key) }
+    }
+
+    fun LazyListScope.project(name: String, title: String, count: Int?) {
+        val past = open[name]
+        item(key = "p$name") {
+            Lines(Modifier.press(if (past != null) "Fold it" else "Show its sessions") { toggle(name) }, foot = 19.dp) {
+                Line(
+                    Modifier.step(29.dp), sign = { GlyphSign(if (past != null) "down" else "next", p.textDim) },
+                    end = { Words(listOfNotNull(live[name]?.let { "$it live" }, count?.let { "$it" }).joinToString(", "), color = p.textDim) },
+                ) { Words(title, strong = name.isNotEmpty(), color = if (name.isEmpty()) p.attention else p.text) }
+            }
+        }
+        if (past == null) return
+        val items = past.items
+        if (name.isEmpty() && items.isNotEmpty()) item(key = "give") {
+            if (!choosing) Acts(Modifier.padding(bottom = 8.dp)) { Ask("give them a project") { choosing = true } }
+            else Lines(foot = 9.dp, hang = true) { Line(Modifier.step(20.dp), end = { Quiet("stop") { choosing = false; chosen.clear() } }) { Words("which belong together?", color = p.textSoft) } }
+        }
+        for (d in historyDays(items, System.currentTimeMillis(), offsetSeconds())) {
+            item(key = "d$name${d.date}") { Lines(foot = 9.dp, hang = true) { Line(Modifier.step(24.dp)) { Words(d.label.lowercase(), color = p.textDim) } } }
+            for (g in d.groups) for ((i, h) in (listOf(g.item) + g.continued).withIndex()) item(key = "h" + h.session.nodeId + h.session.id) {
+                // A name or Claude Code's title, else the first prompt, else the folder.
+                Past(h.session, h.session.title.ifBlank { h.title.ifEmpty { if (i > 0) "continued" else h.session.name() } }, h.costUsd, continued = i > 0)
+            }
+        }
+        item(key = "more$name") {
+            val said = when {
+                past.loading -> "one moment"
+                past.error != null -> past.error!!
+                // No hub can be asked for sessions without a label: how far they were looked for is said.
+                name.isEmpty() && past.more -> "looked through the newest ${past.seen} sessions"
+                name.isEmpty() && items.isEmpty() -> "every session has a project"
+                items.isEmpty() -> "none passes the filter"
+                else -> null
+            }
+            Lines(foot = 13.dp, hang = true) { if (said != null) Line(Modifier.step(20.dp)) { Words(said, color = if (past.error != null) p.bad else p.textDim, lines = 3) } }
+            if (past.more && !past.loading && past.seen > 0) Act("older", icon = "down") { past.load(older = true) }
+        }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        PageHead("history", Pane.History, back)
+        Lines(foot = 8.dp) {
+            Line(Modifier.step(20.dp), sign = { GlyphSign("find", p.text) }, end = if (query.isEmpty()) null else ({
+                GlyphButton("close", "Clear the search", p.textSoft, after = Guide.Bearing, modifier = Modifier.beside()) { query = ""; field = TextFieldValue("") }
+            })) { Writing(field, { field = it.copy(text = it.text.replace("\n", "")); query = field.text }, "search every session", lines = 1) }
+        }
+        Box {
+            val filtered = model.filter.count(withRepo = false) > 0
+            Lines(Modifier.press("Choose what is shown") { filtering = true }, foot = 13.dp) {
+                Line(Modifier.step(23.dp), sign = { GlyphSign("prompt", p.textDim) }, end = if (filtered) null else ({ Glyph("down", p.textDim, Modifier.padding(end = Guide.Bearing).beside()) })) {
+                    Words(if (filtered) filterSummary(model, withRepo = false).joinToString(", ") else "all sessions", color = if (filtered) p.text else p.textSoft)
+                }
+            }
+            if (filtered) GlyphButton("close", "Show every session", p.textSoft, modifier = Modifier.align(Alignment.TopEnd).padding(top = 8.dp).lineHigh()) { model.changeFilter(SessionsFilter()) }
+        }
+        Box(Modifier.weight(1f)) {
+            LazyColumn(contentPadding = PaddingValues(bottom = 24.dp), modifier = Modifier.fillMaxSize()) {
+                if (query.isNotBlank()) {
+                    val done = !model.searching && model.searched == query.trim()
+                    item(key = "found") {
+                        val n = model.searchHits.size
+                        Lines(foot = 9.dp, hang = true) { Line(Modifier.step(24.dp)) { Words(if (!done) "searching" else if (n == 0) "nobody said it" else if (n == 1) "1 session says it" else "$n sessions say it", color = p.textDim) } }
                     }
                     items(model.searchHits, key = { "s" + it.session.nodeId + it.session.id }) { hit ->
-                        androidx.compose.runtime.CompositionLocalProvider(LocalFind provides query.trim()) { SearchRow(hit, model.conn.node(hit.session.nodeId)?.name ?: "node") { openSession(hit.session, query.trim()) } }
+                        CompositionLocalProvider(LocalFind provides query.trim()) { FoundRow(hit, conn.node(hit.session.nodeId)?.name ?: "a gone machine") { openSession(hit.session, query.trim()) } }
                     }
+                    return@LazyColumn
                 }
-                return@Column
-            }
-            if (model.historyLoading && model.history.isEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth())
-            // By day where the phone is, a resumed or forked copy under the session it
-            // continues (phase PHS-20261117-f22kxe item 15), as the core groups them.
-            val days = historyDays(model.history, System.currentTimeMillis(), offsetSeconds())
-            LazyColumn(
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxSize(),
-            ) {
-                val error = model.historyError
-                if (error != null && model.history.isEmpty() && !model.historyLoading) {
-                    item { Empty("History did not load", error) }
-                } else if (model.history.isEmpty() && !model.historyLoading) {
-                    item {
-                        if (model.filter.count(withRepo = false) > 0) Empty("Nothing passes the filter", "Clear it, or change it, to see more.")
-                        else Empty("No sessions yet", "Sessions appear here once a node has reported them.")
-                    }
-                }
-                for (d in days) {
-                    item(key = "d" + d.date) { SectionTitle(d.label) }
-                    items(d.groups, key = { "h" + it.item.session.nodeId + it.item.session.id }) { g ->
-                        val h = g.item
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            HistoryRow(
-                                h,
-                                model.conn.node(h.session.nodeId)?.name ?: "node",
-                                you = model.conn.you,
-                                onDelete = if (h.session.endedMs != null) ({ deleting = h }) else null,
-                            ) { openSession(h.session, null) }
-                            for (c in g.continued) ContinuedRow(c) { openSession(c.session, null) }
-                        }
-                    }
-                }
-                if (model.historyMore && model.history.isNotEmpty()) {
-                    item(key = "more") {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                            if (model.historyLoading) CircularProgressIndicator(Modifier.size(24.dp))
-                            else TextButton(onClick = { model.loadHistory(nodeId, more = true) }) { Text("Show older") }
-                        }
-                    }
+                if (projects.without != 0) project("", "without a project", projects.without)
+                for (n in names) project(n, n, projects.known[n])
+                if (names.isEmpty()) item(key = "none") {
+                    Lines { Line(Modifier.step(31.dp)) { Words(if (conn.link == Link.Connected) "No project yet. Give your sessions one, and they stand here by it." else "What there is, ${conn.hubName} knows.", color = p.textDim, lines = 3) } }
                 }
             }
+            Notices(snackbar, Modifier.align(Alignment.BottomCenter))
+        }
+        if (choosing) Ask("give ${if (chosen.isEmpty()) "them" else "${chosen.size}"} a project", Weight.Main, enabled = chosen.isNotEmpty()) { asking = true }
+    }
+    if (filtering) FilterSheet(model, withRepo = false) { filtering = false }
+    if (asking) {
+        val rows = open[""]?.items.orEmpty().map { it.session }.filter { (it.nodeId to it.id) in chosen }
+        // Those of the folder most of them ran in.
+        val choices = rows.groupBy { it.nodeId to it.cwd }.maxByOrNull { it.value.size }?.value?.first()?.let { projects.choices(it.nodeId, it.cwd, it.gitBranch) }.orEmpty()
+        ProjectSheet(projects, "", choices, "What ${if (chosen.size == 1) "this session belongs" else "these ${chosen.size} sessions belong"} to.", dismiss = { asking = false }) { name ->
+            // An opened project is loaded again, with what it was given.
+            projects.give(chosen.toList(), name) { open[name]?.load() }
+            choosing = false
+            chosen.clear()
+        }
+    }
+    deleting?.let { s ->
+        DeleteDialog(dismiss = { deleting = null }) {
+            deleting = null
+            model.deleteSession(s) { open.values.forEach { it.drop(s) } }
         }
     }
 }
 
+/** A session of the past: its title and how long it ran, and where; a live one has its sign. */
 @Composable
-private fun HistoryRow(h: HistoryItem, node: String, you: String, onDelete: (() -> Unit)? = null, onOpen: () -> Unit) {
-    val s = h.session
-    Card(
-        // A long press on an ended session offers to delete it.
-        Modifier.fillMaxWidth().combinedClickable(onClick = onOpen, onLongClick = onDelete),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-    ) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    // A name or Claude Code's title, else the first prompt, else the folder.
-                    s.title.ifBlank { h.title.ifEmpty { s.name() } },
-                    style = MaterialTheme.typography.titleSmall,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                if (s.wrapped || s.spawned) {
-                    Icon(
-                        if (s.wrapped) Icons.Filled.Terminal else Icons.Filled.RocketLaunch,
-                        contentDescription = if (s.wrapped) "Under saarthi run" else "Spawned from a client",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(start = 8.dp).size(16.dp),
-                    )
-                }
-            }
-            // Where it stands at a glance, as atuin lists threads: how long ago, where, how much.
-            Text(
-                listOfNotNull(
-                    ago(s.endedMs ?: s.startedMs),
-                    node,
-                    // A detached checkout's branch reads `HEAD`, which says nothing.
-                    listOf(s.repo(), s.gitBranch.takeIf { it != "HEAD" }.orEmpty()).filter { it.isNotBlank() }.joinToString("/").ifEmpty { null },
-                    if (h.messages > 0uL) "${h.messages} ${if (h.messages == 1uL) "message" else "messages"}" else null,
-                ).joinToString(" · "),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                listOfNotNull(
-                    s.profile.ifEmpty { null },
-                    // Who launched it, when not by hand at its machine (phase item 6).
-                    s.launchedBy.takeIf { it.isNotEmpty() && !it.startsWith("node:") }?.let { "by " + launcherLabel(it, you) },
-                    clockTime(s.startedMs),
-                    s.endedMs?.let { e -> "ran ${span(e - s.startedMs)}" } ?: "live",
-                    if (h.inputTokens + h.outputTokens > 0uL) "${thousands(h.inputTokens)} in · ${thousands(h.outputTokens)} out" else null,
-                    if (h.costUsd > 0.0) dollars(h.costUsd) else null,
-                ).joinToString(" · "),
-                style = MonoMeta,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-            )
+private fun PastRow(s: SessionInfo, title: String, machine: String, cost: Double, continued: Boolean, sign: Sign?, hold: (() -> Unit)?, open: () -> Unit) {
+    val p = paint
+    val ran = s.endedMs?.let { span(it - s.startedMs) } ?: "live"
+    if (continued) {
+        Lines(Modifier.press("Open it", onHold = hold, onClick = open), foot = 9.dp) {
+            Line(Modifier.step(21.dp), sign = { if (sign == Sign.Here) SignMark(sign) else GlyphSign("fork", p.textDim) }, end = { Words(ran, color = p.textDim) }) { Words(title, color = p.textSoft) }
         }
+        return
+    }
+    Lines(Modifier.press("Open it", onHold = hold, onClick = open), foot = 11.dp, hang = true) {
+        Line(Modifier.step(21.dp), sign = sign?.let { { SignMark(it) } }, end = { Words(ran, color = p.textDim) }) { Words(title, strong = true, lines = if (LocalNarrow.current) 2 else 1) }
+        Line(Modifier.step(24.dp), end = if (cost > 0.0) ({ Words(dollars(cost), color = p.textDim) }) else null) { Place(machine, s.where()) }
     }
 }
 
-/** A session that continues the one above it, resumed or forked from it: one line, indented. */
+/** A session a search found: its title, what was said around the words, and where. */
 @Composable
-private fun ContinuedRow(h: HistoryItem, onOpen: () -> Unit) {
-    val s = h.session
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 20.dp)
-            .clip(RoundedCornerShape(6.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .clickable(onClick = onOpen)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-    ) {
-        Icon(Icons.Filled.SubdirectoryArrowRight, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        Column(Modifier.padding(start = 8.dp).weight(1f)) {
-            Text(
-                s.title.ifBlank { h.title.ifEmpty { "Continued" } },
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                listOfNotNull(
-                    "continued",
-                    ago(s.endedMs ?: s.startedMs),
-                    if (h.messages > 0uL) "${h.messages} messages" else null,
-                    if (s.endedMs == null) "live" else null,
-                ).joinToString(" · "),
-                style = MonoMeta,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-/** A session a search found: its title or folder, where it ran, and the words around the
- *  match. */
-@Composable
-private fun SearchRow(hit: SearchHit, node: String, onOpen: () -> Unit) {
+private fun FoundRow(hit: SearchHit, machine: String, open: () -> Unit) {
     val s = hit.session
-    Card(
-        Modifier.fillMaxWidth().clickable(onClick = onOpen),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-    ) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-            Text(
-                s.title.ifBlank { s.name() },
-                style = MaterialTheme.typography.titleSmall,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                listOfNotNull(node, s.place().ifEmpty { null }, dayLabel(s.startedMs, System.currentTimeMillis(), offsetSeconds())).joinToString(" · "),
-                style = MonoMeta,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (hit.snippet.isNotEmpty()) {
-                Text(
-                    found(hit.snippet),
-                    style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 6.dp),
-                )
-            }
-        }
+    val p = paint
+    Lines(Modifier.press("Open it there", onClick = open), foot = 11.dp, hang = true) {
+        Line(Modifier.step(21.dp)) { Words(s.title(), strong = true, lines = 2) }
+        if (hit.snippet.isNotEmpty()) Line(Modifier.step(20.dp)) { Words(found(hit.snippet), color = p.textSoft, lines = 3) }
+        Line(Modifier.step(24.dp)) { Place(machine, "${s.where()}, ${dayLabel(s.startedMs, System.currentTimeMillis(), offsetSeconds()).lowercase()}") }
     }
+}
+
+@Composable
+private fun Place(machine: String, place: String) = Row {
+    Seal(machine, 18.dp, Modifier.padding(start = Guide.Bearing).beside().alignByBaseline())
+    Words(machine, Modifier.padding(start = 7.dp).alignByBaseline(), color = paint.textSoft)
+    Words(place, Modifier.padding(start = 17.dp).alignByBaseline(), color = paint.textDim)
 }
 
 /** How far east of UTC the phone's clock is now, for the core's days. */
 private fun offsetSeconds(): Int = ZoneId.systemDefault().rules.getOffset(Instant.now()).totalSeconds
-
-/** How long ago, short: "just now", "12m ago", "2h ago", "3d ago", else the date. */
-private fun ago(ms: Long): String {
-    val m = (System.currentTimeMillis() - ms) / 60_000
-    return when {
-        m < 1 -> "just now"
-        m < 60 -> "${m}m ago"
-        m < 24 * 60 -> "${m / 60}h ago"
-        m < 7 * 24 * 60 -> "${m / (24 * 60)}d ago"
-        else -> DateTimeFormatter.ofPattern("d MMM").format(Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()))
-    }
-}
 
 /** How long a session ran: "40 s", "12 min", "3 h 5 min". */
 private fun span(ms: Long): String {

@@ -526,7 +526,10 @@ foreground service, with UnifiedPush as the fallback. Notebooks are web pages in
 whose requests are answered from the relay; it cannot stream and never sees a request's body,
 so a bridge carries event streams and bodies (ADR-0056, 0058). The terminal draws
 libghostty-vt's cells on a canvas ([[EXP-20261114-raqjf0]]). A photo sent with a prompt is
-saved on the node, and the session may read it without asking (ADR-0071).
+saved on the node, and the session may read it without asking (ADR-0071). History is by the label `project`: the
+names and counts come from the hub's statistics grouped by it, a project's sessions from `history`
+with that label. The hub has no filter for sessions *without* a label, so the app reads pages of all
+and keeps those.
 
 **The command line.** `saarthi tui` lists, watches and acts through the control client; an open
 session, history, search, statistics and health come through the core. `saarthi ctl` is a

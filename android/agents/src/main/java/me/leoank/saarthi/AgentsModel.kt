@@ -38,9 +38,6 @@ import uniffi.saarthi_core.filterFromJson
 import uniffi.saarthi_core.filterFromScope
 import uniffi.saarthi_core.filterLauncher
 import uniffi.saarthi_core.filterToJson
-import uniffi.saarthi_core.historyBefore
-import uniffi.saarthi_core.historyHasMore
-import uniffi.saarthi_core.historyPage
 import uniffi.saarthi_core.TaskOutput
 import java.io.File
 
@@ -142,6 +139,9 @@ class AgentsModel(val conn: Connection) {
         wrap = !wrap
         prefs.edit().putBoolean("wrap", wrap).apply()
     }
+
+    /** What the sessions' work belongs to. */
+    val projects = Projects(conn)
 
     /** What Home and History show, remembered across launches (phase PHS-20261126-f3e51h
      *  item 6; Home's old machine-or-repository scope carries over). */
@@ -345,15 +345,8 @@ class AgentsModel(val conn: Connection) {
     private val queues = mutableStateMapOf<String, List<QueuedPrompt>>()
     fun queueOf(s: SessionInfo): List<QueuedPrompt> = queues[key(s)].orEmpty()
 
-    /** Sessions newest first as the history screen pages them in (ADR-0036). */
+    /** The earlier sessions loaded so far, of any project (ADR-0036). */
     val history = mutableStateListOf<HistoryItem>()
-    var historyLoading by mutableStateOf(false)
-    /** Whether the hub may have older sessions than the ones loaded. */
-    var historyMore by mutableStateOf(true)
-        private set
-    /** Why the last page of history did not load; null once one does. */
-    var historyError by mutableStateOf<String?>(null)
-        private set
 
     /** What the last search found (ADR-0063), for the query in [searched]. */
     val searchHits = mutableStateListOf<SearchHit>()
@@ -544,26 +537,6 @@ class AgentsModel(val conn: Connection) {
     /** Stops a background shell: a spawned session's at once, another's by asking Claude to. */
     fun stopTask(s: SessionInfo, taskId: String) = conn.withHub {
         conn.done(it.stopTask(s.nodeId, s.id, taskId), "Stopping it")
-    }
-
-    /** Loads the first page of history for a node (empty for every node), or with [more]
-     *  the page after what is loaded. */
-    fun loadHistory(nodeId: String, more: Boolean = false) = conn.withHub {
-        if (historyLoading) return@withHub
-        historyLoading = true
-        try {
-            val before = historyBefore(history, more)
-            val page = hubFilter()?.let { f -> it.history(nodeId, before, historyPage(), f) }.orEmpty()
-            if (!more) history.clear()
-            history.addAll(page)
-            historyMore = historyHasMore(page.size.toUInt())
-            historyError = null
-        } catch (e: Exception) {
-            // Shown on the screen itself, not as a toast that leaves "No sessions yet" behind.
-            historyError = conn.describe(e)
-        } finally {
-            historyLoading = false
-        }
     }
 
     /** Whether a finished session can be resumed: its node is online and its directory is

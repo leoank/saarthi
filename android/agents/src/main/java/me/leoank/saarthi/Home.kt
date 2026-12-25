@@ -238,7 +238,12 @@ private fun BoxScope.NewSession(model: AgentsModel, spawnable: List<NodeInfo>, o
         NewSessionForm(c, spawnable, focus) {
             conn.prefs.edit().putString("last_node", c.nodeId).putString("last_folder", c.cwd).apply()
             val node = c.nodeId
-            conn.spawn(node, c.cwd, c.prompt.text, c.llm, c.create, c.mode, c.profile, c.token) { id -> spawned(node, id) }
+            val cwd = c.cwd
+            val project = c.projectOr(null)
+            conn.spawn(node, cwd, c.prompt.text, c.llm, c.create, c.mode, c.profile, c.token) { id ->
+                c.belongs(id, project, node)
+                spawned(node, id)
+            }
             // Started: the draft is used up (item 7).
             c.started()
             onOpen(false)

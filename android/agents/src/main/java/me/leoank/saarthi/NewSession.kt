@@ -42,6 +42,8 @@ class NewSessionChoice(val model: AgentsModel, nodeId: String, cwd: String, prom
     var profile by mutableStateOf("")
     /** The Claude account (ADR-0039): null for the node's default, or as a fork's session ran; empty for the node's own login. */
     var token by mutableStateOf<String?>(null)
+    /** What it belongs to; null for what its folder says. */
+    var project by mutableStateOf<String?>(null)
     var prompt by mutableStateOf(TextFieldValue(prompt, TextRange(prompt.length)))
 
     /** Once it is started: what was chosen for it alone does not reach the next one. */
@@ -52,10 +54,18 @@ class NewSessionChoice(val model: AgentsModel, nodeId: String, cwd: String, prom
         profile = ""
         token = null
         create = true
+        project = null
+    }
+
+    fun projectOr(s: SessionInfo?): String = project ?: s?.let(model.projects::of)?.ifEmpty { null } ?: model.projects.likely(nodeId, cwd).orEmpty()
+
+    /** Gives the session that was started from this its project. */
+    fun belongs(id: String, project: String, node: String) {
+        if (project.isNotEmpty()) model.projects.give(listOf(node to id), project)
     }
 }
 
-private enum class Choosing { Machine, Folder, Account, Profile, Mode, Model }
+private enum class Choosing { Machine, Folder, Project, Account, Profile, Mode, Model }
 
 /** What a new session is begun with (docs/design, *A new session*): the machine, folder and account,
  *  each in the form of what can be changed, then the prompt with its line, and under it what it may
@@ -76,6 +86,7 @@ fun ColumnScope.NewSessionForm(c: NewSessionChoice, nodes: List<NodeInfo>, focus
     Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
         Pick("machine", "machine", node.name, seal = node.name) { choosing = Choosing.Machine }
         Pick("folder", "folder", short(c.cwd).let { if (it.length <= 20) it else "…/" + it.trimEnd('/').substringAfterLast('/') }) { choosing = Choosing.Folder }
+        Pick("project", "project", c.projectOr(forkOf).ifEmpty { "none yet" }) { choosing = Choosing.Project }
         if (conn.claudeTokens.isNotEmpty()) Pick("account", "account", account.ifEmpty { "own login" }) { choosing = Choosing.Account }
         if (node.profiles.isNotEmpty() && forkOf == null) Pick("prompt", "runs as", profile?.name ?: "this node's user") { choosing = Choosing.Profile }
         if (c.mode == "bypassPermissions") Lines(hang = true) { Line(Modifier.step(24.dp)) { Words("Every tool runs without asking.", color = p.bad, lines = 2) } }
@@ -83,10 +94,7 @@ fun ColumnScope.NewSessionForm(c: NewSessionChoice, nodes: List<NodeInfo>, focus
         if (forkOf != null) Lines(hang = true) { Line(Modifier.step(24.dp)) { Words("The conversation comes with it, its paths moved there. Say what else differs.", color = p.textDim, lines = 3) } }
         Headline(Pane.Prompt, Modifier.padding(top = 27.dp))
         Lines(foot = 32.dp) {
-            ButtonLine(Modifier.step(35.dp), sign = { GlyphSign("prompt", p.text) }, buttons = {
-                // Without a prompt the session waits for its first message.
-                GlyphButton("enter", if (forkOf != null) "Fork the session" else "Start the session", if (c.prompt.text.isBlank()) p.textDim else p.text, enabled = c.cwd.isNotBlank(), onClick = start)
-            }) { Writing(c.prompt, { c.prompt = it }, if (forkOf != null) "and then?" else "what should it do?", Modifier.focusRequester(focus)) }
+            Line(Modifier.step(35.dp), sign = { GlyphSign("prompt", p.text) }) { Writing(c.prompt, { c.prompt = it }, if (forkOf != null) "and then?" else "what should it do?", Modifier.focusRequester(focus)) }
         }
     }
     // The shell's own swipes are the tabs' line's here.
@@ -97,6 +105,8 @@ fun ColumnScope.NewSessionForm(c: NewSessionChoice, nodes: List<NodeInfo>, focus
             if (c.llm.isEmpty()) null else ModelInUse(llm?.label?.removeSuffix(LATEST) ?: c.llm, ""), { choosing = Choosing.Model }, c.llm.isNotEmpty(),
         )
     }
+    // Without a prompt the session waits for its first message.
+    Ask(if (forkOf != null) "fork it" else "start it", Weight.Main, "on ${node.name}" + if (c.prompt.text.isBlank() && forkOf == null) ", to wait" else "", enabled = c.cwd.isNotBlank(), onClick = start)
     val done = { choosing = null }
     when (choosing) {
         Choosing.Machine -> ChoiceSheet(Pane.Machines, "on which machine", nodes.sortedBy { it.name }.map { Triple(it.id, it.name, "") }, node.id, done) { id ->
@@ -108,6 +118,7 @@ fun ColumnScope.NewSessionForm(c: NewSessionChoice, nodes: List<NodeInfo>, focus
                 c.cwd = forkOf?.let { folderOf(it, to) } ?: model.spawnDirs(to).firstOrNull().orEmpty()
             }
         }
+        Choosing.Project -> ProjectSheet(model.projects, c.projectOr(forkOf), model.projects.choices(c.nodeId, c.cwd), "What the session belongs to: history and usage are kept by it.", done) { c.project = it }
         Choosing.Folder -> FolderSheet(c, node, model.spawnDirs(node), done)
         Choosing.Account -> ChoiceSheet(
             Pane.RunsWith, "account",

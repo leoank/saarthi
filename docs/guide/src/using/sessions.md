@@ -56,13 +56,15 @@ The *new session* line at the end of the home screen starts Claude Code on a nod
 It shows only when a connected node allows it: the node must run
 with at least one `--spawn-root` (see [A node](../setup/node.md#starting-sessions-from-the-app)).
 Tap the line, or draw it upwards, and a sheet rises from it: write what the session should do and
-send. It starts on the machine and in the folder shown, those of the last one you started. A drag
+touch *start it*. It starts on the machine and in the folder shown, those of the last one you started. A drag
 down, a tap beside the sheet or back closes it and keeps what you wrote. In it you choose:
 
 - the **node**, when more than one allows it;
 - the **directory**: one of the node's spawn roots, the directory of a live session under
   them, or any path you type below a root. With *made if it is missing* at *yes* (the
   default), a path that does not exist yet is made first;
+- the **project** it belongs to (see [Projects](#projects)), filled in with what the folder's
+  other sessions belong to;
 - the **first prompt**, optional: left empty, the session starts idle and you type the
   first prompt in its screen;
 - the **model**: Claude Code's default, the newest of a line (*Opus (latest)*, with the
@@ -293,23 +295,27 @@ can then be resumed, from the hub's copy of its transcript if the machine lost i
 
 ## History
 
-*earlier sessions*, at the end of the home screen's list and under *more*, opens **History**: every session the hub
-knows, live and ended, newest first and grouped by day, under the home screen's
-[filter](#filtering) (its machine, launcher and labels; search keeps to it too). Each row shows the session's title or the first thing typed in it; under that,
-how long ago it was last active, its node, its repository and branch and how many
-messages Claude wrote; and then when it started, how long it ran, and its tokens and
-estimated cost; a terminal icon or a
-rocket says it ran under `saarthi run` or was started from the app. A session resumed
+*earlier sessions*, at the end of the home screen's list and under *more*, opens **History**: every
+session the hub knows, live and ended, by the [project](#projects) it belongs to, those with a live
+session first. Beside each is how many are live and how many there are in all. Touch one and its
+sessions stand under it, newest first and by day, 50 at a time; *older* loads the next.
+It keeps to the home screen's [filter](#filtering) (its machine, launcher and labels), and so does the
+search; the numbers beside the projects do not. Each row shows the session's title or the first thing
+typed in it, and *live* or how long it ran; under that its node, repository and branch, and estimated
+cost. A session resumed
 or forked from another (`claude --resume`, `--fork-session`, or continued after its
-context filled) is listed under the one it came from, as a *continued* line, not as a row
+context filled) is listed under the one it came from, behind a fork, not as a row
 of its own; a search that matches lines it copied finds the session that wrote them.
 Subagents' transcripts are part of their session and never rows.
+
+*without a project* stands first while there are any. The hub cannot be asked for them alone, so the app
+looks through the newest sessions and says how many it has looked through; *older* goes on.
+*give them a project* lets you touch several that belong together and give them one at once.
 
 Long-press an ended session in History, or use *delete the session* in its sheet, to delete it
 from the hub for good: its conversation goes, and its machine cannot send it back. Claude
 Code's own transcript on that machine stays, so `claude --resume` still works there. A
-running session has to be ended first. *Show older* at the
-bottom loads the next 50. Tap a row to read the whole conversation.
+running session has to be ended first. Tap a row to read the whole conversation.
 
 The field at the top searches every session: what you typed, what Claude replied, and
 session titles and folders (not tool output). Every word must match; the last may be the
@@ -317,6 +323,19 @@ start of one, so results come as you type. Sessions come best match first, a mat
 title counting most and older sessions lower, each with the words around its match. Tap
 one to open it already searching for the same words. A line is searchable a second or
 two after it arrives (ADR-0063).
+
+## Projects
+
+Every session should belong to a project; history and [usage](statistics.md) are kept by it. A project is
+the label `project`, so it can be given and changed wherever [labels](statistics.md) can.
+
+- A **new session** gets one as it starts: the sheet fills in the project of the last session in the same
+  folder, or else in the folder of that path on another machine, or in the same repository. Touch
+  the line to change it.
+- A session **without one** says *which project is this?* under its title. It is never asked again and
+  never held up by it. Touch the line, and the likely one comes first, then the others, and at the end you
+  can write a new one. Later the same sheet is behind the session's title.
+- Several **earlier ones** get a project at once in [History](#history).
 
 ## Resuming a session
 

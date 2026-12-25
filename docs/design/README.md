@@ -358,8 +358,17 @@ place.
 
 **Tabs**: agents, yajna, machines, more. Words, no icons. Under the chosen one the border comes up in a
 **garland**: the crimson leaf at 15 and three leaves at each side of it at 12.4, 11.2 and 10, from
-`text-soft` back to their own colour. (A pick; `nix run .#design -- tabs` draws it beside two others,
-and the owner has yet to choose.)
+`text-soft` back to their own colour. (`nix run .#design -- tabs` draws it beside the two that were not
+chosen.)
+
+**Projects.** Every session belongs to one; it is the label `project`. A new session's sheet has a line
+for it, filled in from what its folder's sessions belong to. A session without one says so on a third line
+of its head, "which project is this?", and never more loudly. The sheet that opens has the likely one
+first, then the others, then a line for a new one.
+
+**History** (इतिहास) is by project, each a line of 40 with how many live and how many in all, *without a
+project* first and in `attention`. It opens under itself, by day inside. There several are chosen by touch
+and given a project with the page's main act.
 
 **When nobody waits and nobody works**: विश्राम, all quiet, and the plan of a Nalanda monastery, its
 cells empty round a court. "Nobody is waiting for you."
@@ -419,6 +428,20 @@ the turns on a time line, which are in the transcript only.
 
 **What can be changed has one form everywhere**: icon on the sign guide, name in `text-dim`, value
 in `text`, an arrow. The new-session sheet, *About* and the machine's page share it.
+
+**What does something** is a word behind the prompt's chevron, in one form for the whole app (`Ask`):
+
+| | |
+|---|---|
+| the main act of a page or a sheet | a line to write on, 56 high from edge to edge on `surface` under a `text-soft` line: the word in semibold, a block cursor in `text` that waits, and at the right in `text-dim` what it will do |
+| another act | chevron and word in `text`, 48 high; two stand beside each other or, where they do not fit, under each other |
+| one that cannot be undone | the same in `bad`; where it is asked for the second time, semibold on `bad-wash` |
+| pressed | a ground of `rule` under it; the pink one's own wash gets stronger |
+| while it works | the wheel in the chevron's place, the word in `text-soft`; it cannot be touched |
+| not possible | all in `text-dim`; the main one's line is dashed in `rule-strong` and it has no ground and no cursor |
+
+A question that asks first has the way out at the left and the act at the right. An act in the middle of a
+list of others keeps the form it had: icon, word, a quiet note.
 
 **A sheet** comes up from below with the same two borders and corners. The page behind it is dimmed
 to 28%. The chosen item in a sheet has the crimson leaf.

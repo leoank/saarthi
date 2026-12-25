@@ -80,6 +80,7 @@ fun SessionScreen(
     var forking by remember { mutableStateOf(false) }
     var pickModel by remember { mutableStateOf(false) }
     var pickMode by remember { mutableStateOf(false) }
+    var askProject by remember { mutableStateOf(false) }
     var showShells by remember { mutableStateOf(false) }
     var showUsage by remember { mutableStateOf(false) }
     // Search in this session: the words, null while not searching; which match is shown.
@@ -129,6 +130,8 @@ fun SessionScreen(
                     else -> "${s.where()} on $node"
                 },
                 node, others = model.conn.pending.map { it.nodeId to it.sessionId }.distinct().count { it != nodeId to sessionId }, off = ended || model.conn.node(nodeId)?.connected != true, back = back, more = { menu = true },
+                // Asked for quietly, and not while something waits on the person.
+                project = if (model.projects.of(s).isEmpty() && model.pendingFor(s).isEmpty()) ({ askProject = true }) else null,
             )
             Box(Modifier.weight(1f).padding(bottom = if (line) 0.dp else LEDGE)) {
                 // *Edit* puts a prompt back on the line, in place of what was there.
@@ -220,6 +223,7 @@ fun SessionScreen(
             }
             Hairline()
             Act("about this session", contextNote(model, s), leads = true, onClick = then { model.loadAbout(s); showUsage = true })
+            Act("project", model.projects.of(s).ifEmpty { "none yet" }, icon = "project", onClick = then { askProject = true })
             if (model.conn.node(nodeId)?.let { it.connected && CHANGES_SERVICE in it.services } == true) Act("what it changed", leads = true, onClick = then(openChanges))
             Act("this machine", node, leads = true, onClick = then(openHealth))
             Act("find in it", icon = "find", onClick = then { find = ""; findAt = null })
@@ -240,6 +244,10 @@ fun SessionScreen(
             else Act("delete the session", "asks first", icon = "close", bad = true, onClick = then { confirmDelete = true })
         }
     }
+
+    if (askProject) ProjectSheet(
+        model.projects, model.projects.of(s), model.projects.choices(s.nodeId, s.cwd, s.gitBranch), "What this session belongs to: history and usage are kept by it.", dismiss = { askProject = false },
+    ) { model.projects.give(listOf(s.nodeId to s.id), it) }
 
     if (pickMode) ModeSheet(modeOf(s), dismiss = { pickMode = false }) { m ->
         model.setPermissionMode(s, m)
@@ -267,7 +275,11 @@ fun SessionScreen(
         if (spawnable.isEmpty()) forking = false
         else ForkSheet(model, s, spawnable, dismiss = { forking = false }) { c ->
             forking = false
-            model.fork(s, c.nodeId, c.cwd, c.prompt.text, c.llm, c.create, c.token) { id -> openForked(c.nodeId, id) }
+            val project = c.projectOr(s)
+            model.fork(s, c.nodeId, c.cwd, c.prompt.text, c.llm, c.create, c.token) { id ->
+                c.belongs(id, project, c.nodeId)
+                openForked(c.nodeId, id)
+            }
         }
     }
 
@@ -319,13 +331,14 @@ fun DeleteDialog(dismiss: () -> Unit, delete: () -> Unit) = AsksFirst(
 /** A session's head: back, its title, what it works on and where, and the machine's seal. The
  *  title and the seal open what else can be asked of it. */
 @Composable
-private fun Head(title: String, where: String, machine: String, others: Int, off: Boolean, back: () -> Unit, more: () -> Unit) {
+private fun Head(title: String, where: String, machine: String, others: Int, off: Boolean, back: () -> Unit, more: () -> Unit, project: (() -> Unit)? = null) {
     val p = paint
     Box {
         // 80 and 100 on the page, whose content begins 46 down. The titles stop before the seal.
         Lines(Modifier.press("About this session, and what it can be asked", onClick = more), foot = 13.dp, hang = true) {
             Line(Modifier.step(34.dp), sign = { GlyphSign("back", p.text) }) { Words(title, Modifier.padding(end = 33.dp), strong = true, lines = if (enlarged || LocalNarrow.current) 2 else 1) }
             Line(Modifier.step(20.dp), sign = if (others > 0) ({ Waits(others) }) else null) { Words(where, Modifier.padding(end = 33.dp), color = p.textDim, lines = if (enlarged) 2 else 1) }
+            if (project != null) Line(Modifier.step(24.dp).press("Say which project it belongs to", onClick = project), sign = { GlyphSign("project", p.textDim) }) { Words("which project is this?", color = p.textSoft) }
         }
         Seal(machine, 24.dp, Modifier.align(Alignment.TopEnd).padding(top = 39.dp * grown - 12.dp, end = Guide.Right), off = off)
         // The way back is the whole left end of the head.
