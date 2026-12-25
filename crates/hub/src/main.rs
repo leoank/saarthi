@@ -137,8 +137,14 @@ struct Serve {
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    tracing_subscriber::fmt().with_writer(std::io::stderr).with_ansi(std::io::stderr().is_terminal()).init();
     let cli = Cli::parse();
+    // A task says in counts what it did; that a statement took its time is no news of one.
+    let most = if cli.task.is_some() { tracing::Level::ERROR } else { tracing::Level::INFO };
+    tracing_subscriber::fmt()
+        .with_max_level(most)
+        .with_writer(std::io::stderr)
+        .with_ansi(std::io::stderr().is_terminal())
+        .init();
     match cli.task {
         Some(Task::MigrateV1 { old, new }) => {
             let report = saarthi_hub::migrate::run(&old, &new).await?;
