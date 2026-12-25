@@ -49,13 +49,13 @@ pub struct SetAside {
 }
 
 /// Whether an error is the hub's own trouble, which will pass or a person has to end, and not that of what
-/// was to be stored: a database that is busy, full, not to be read or written, or closed.
+/// was to be stored: a database that is busy, full, damaged, not to be read or written, or closed.
 pub(crate) fn own_trouble(e: &anyhow::Error) -> bool {
     match e.downcast_ref::<sqlx::Error>() {
-        // SQLite's own numbers: BUSY, LOCKED, NOMEM, READONLY, IOERR, FULL, CANTOPEN.
+        // SQLite's own numbers: BUSY, LOCKED, NOMEM, READONLY, IOERR, CORRUPT, FULL, CANTOPEN, NOTADB.
         Some(sqlx::Error::Database(d)) => {
             let code = d.code().and_then(|c| c.parse::<u32>().ok()).unwrap_or(0);
-            matches!(code & 0xff, 5 | 6 | 7 | 8 | 10 | 13 | 14)
+            matches!(code & 0xff, 5 | 6 | 7 | 8 | 10 | 11 | 13 | 14 | 26)
         }
         Some(sqlx::Error::Io(_) | sqlx::Error::PoolTimedOut | sqlx::Error::PoolClosed | sqlx::Error::WorkerCrashed) => {
             true

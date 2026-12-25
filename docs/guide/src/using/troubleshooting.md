@@ -78,8 +78,14 @@ set one.
 
 The hub met an event it could not put in its database. It kept it, whole, and went on; the rest of the
 conversation is there. `saarthi-hub set-aside hub.db`, on the hub's machine, lists all of these with why:
-it is a fault of saarthi's to report. *A line of the transcript is 70 MB, too large for the hub* is
+it is a fault of saarthi's to report. Nothing puts them back yet, so keep the file. *A line of the transcript is 70 MB, too large for the hub* is
 another matter: that line is only in the transcript on the session's machine.
+
+## A node links and drops again, and the hub's log says "database disk image is malformed"
+
+The hub's database is damaged, as a failing disk can leave it. The hub takes nothing more and the nodes keep
+what they have to say, so stop the hub and put a backup of `hub.db` in its place: each node sees that the
+hub has less than it had and sends that again.
 
 ## No notifications
 

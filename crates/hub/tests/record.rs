@@ -261,3 +261,34 @@ async fn a_stream_has_every_event_though_the_link_breaks_as_they_are_stored() {
     assert_eq!(told[1..], stored, "0 is where it begins");
     hub.stop();
 }
+
+/// A damaged database is no fault of what comes: nothing is set aside or acknowledged, and the node keeps it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_damaged_database_takes_nothing_for_stored() {
+    use std::io::{Seek, SeekFrom, Write};
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("hub.db");
+    let db = Db::open(&db_path).await.unwrap();
+    let (node, _) = db.register_node("test-node", "0", 1).await.unwrap();
+    db.close().await;
+    let pool = sqlx::SqlitePool::connect(&format!("sqlite://{}", db_path.display())).await.unwrap();
+    let sql = "SELECT rootpage FROM sqlite_schema WHERE name = 'records_by_name'";
+    let page: i64 = sqlx::query_scalar(sql).fetch_one(&pool).await.unwrap();
+    let size: i64 = sqlx::query_scalar("PRAGMA page_size").fetch_one(&pool).await.unwrap();
+    pool.close().await;
+    let mut file = std::fs::File::options().write(true).open(&db_path).unwrap();
+    file.seek(SeekFrom::Start(((page - 1) * size) as u64)).unwrap();
+    file.write_all(&vec![0xAB; size as usize]).unwrap();
+    drop(file);
+
+    let (hub, addr) = HubProc::start(&db_path, "127.0.0.1:0");
+    let n = start_node(&addr, "t-node", dir.path(), Duration::from_secs(1)).await;
+    for i in 0..5 {
+        say_line(&n.outbox, "s1", format!(r#"{{"type":"user","uuid":"u{i}"}}"#)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let db = Db::open(&db_path).await.unwrap();
+    assert_eq!(db.set_aside().await.unwrap().len(), 0);
+    assert_eq!(db.register_node("test-node", "0", 2).await.unwrap(), (node, 0), "nothing is acknowledged");
+    hub.stop();
+}
