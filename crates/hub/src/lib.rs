@@ -54,7 +54,8 @@ fn router(hub: Hub) -> tonic::transport::server::Router<tower_layer::Stack<activ
         .tcp_keepalive(Some(std::time::Duration::from_secs(30)))
         .layer(noted)
         .add_service(NodeServiceServer::new(hub.clone()).max_decoding_message_size(MESSAGE_MOST))
-        .add_service(ControlServiceServer::new(hub))
+        .add_service(ControlServiceServer::new(hub.clone()))
+        .add_service(node_service::Before030(hub))
 }
 
 /// Serves both services on a TCP listener until the task is dropped: the host's own

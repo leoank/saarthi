@@ -355,6 +355,17 @@ impl From<String> for HubAddr {
     }
 }
 
+/// Why the hub does not open the link, in words that say what to do.
+fn refused(status: tonic::Status) -> anyhow::Error {
+    if status.code() == tonic::Code::Unimplemented && status.message().is_empty() {
+        return anyhow!(
+            "this hub is of 0.29 or before and takes no node of 0.30 or later: upgrade the hub, or run its version of \
+             saarthi-node here"
+        );
+    }
+    anyhow::Error::new(status).context("opening the link")
+}
+
 /// One connection: register, resend what the hub lacks, then stream live until it breaks.
 /// Ok means the outbox closed.
 async fn stream(
@@ -384,7 +395,7 @@ async fn stream(
     };
     tx.send(NodeMessage { body: Some(Body::Register(register)) }).await?;
     let request = cfg.hub.authed(ReceiverStream::new(outbound)).map_err(|e| anyhow!(e))?;
-    let mut inbound = client.link(request).await.context("opening the link")?.into_inner();
+    let mut inbound = client.link(request).await.map_err(refused)?.into_inner();
 
     let Some(hub_message::Body::Registered(registered)) = inbound.message().await?.and_then(|m| m.body) else {
         bail!("the hub did not answer the registration");
@@ -774,6 +785,13 @@ mod tests {
         let dialled = tokio::time::timeout(Duration::from_secs(2), direct.dial()).await;
         assert!(!matches!(&dialled, Ok(Err(e)) if e.to_string().contains("tailnet")));
         accept.await.unwrap().unwrap();
+    }
+
+    #[test]
+    fn a_hub_of_029_is_named_as_what_it_is() {
+        // What a hub answers that has no such service.
+        assert!(refused(tonic::Status::unimplemented("")).to_string().contains("upgrade the hub"));
+        assert_eq!(refused(tonic::Status::unavailable("x")).to_string(), "opening the link");
     }
 
     fn event(seq: u64) -> NodeMessage {

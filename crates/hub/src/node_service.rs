@@ -277,6 +277,34 @@ impl Hub {
     }
 }
 
+/// Answers a node of 0.29 or before, which speaks to a service this hub does not have: such a node logs what
+/// it is told, tries again, and keeps what it has to say.
+#[derive(Clone)]
+pub(crate) struct Before030(pub(crate) Hub);
+
+impl tonic::server::NamedService for Before030 {
+    const NAME: &'static str = "saarthi.node.v1.NodeService";
+}
+
+impl tower_service::Service<http::Request<tonic::body::Body>> for Before030 {
+    type Response = http::Response<tonic::body::Body>;
+    type Error = std::convert::Infallible;
+    type Future = std::future::Ready<Result<Self::Response, Self::Error>>;
+
+    fn poll_ready(&mut self, _: &mut std::task::Context<'_>) -> std::task::Poll<Result<(), Self::Error>> {
+        std::task::Poll::Ready(Ok(()))
+    }
+
+    fn call(&mut self, request: http::Request<tonic::body::Body>) -> Self::Future {
+        let auth = request.headers().get("authorization").and_then(|v| v.to_str().ok()).unwrap_or_default();
+        if let Some(node) = self.0.tokens_name(auth) {
+            tracing::warn!(%node, "refused a node of 0.29 or before: it links once it is upgraded");
+        }
+        let why = "this hub is of 0.30 or later and takes no node of 0.29 or before: upgrade saarthi-node here";
+        std::future::ready(Ok(Status::unimplemented(why).into_http()))
+    }
+}
+
 async fn serve_node(
     hub: &Hub,
     name: &str,

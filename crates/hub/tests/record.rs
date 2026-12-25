@@ -292,3 +292,32 @@ async fn a_damaged_database_takes_nothing_for_stored() {
     assert_eq!(db.register_node("test-node", "0", 2).await.unwrap(), (node, 0), "nothing is acknowledged");
     hub.stop();
 }
+
+/// A node of 0.29, whose service has another name, is told what to do, in the words that it logs.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_node_of_029_is_told_to_upgrade() {
+    use saarthi_proto::node::v2::{SessionTranscriptRequest, node_service_client::NodeServiceClient};
+    use tonic::body::Body;
+    #[derive(Clone)]
+    struct Of029(tonic::transport::Channel);
+    impl tower_service::Service<http::Request<Body>> for Of029 {
+        type Response = http::Response<Body>;
+        type Error = tonic::transport::Error;
+        type Future = <tonic::transport::Channel as tower_service::Service<http::Request<Body>>>::Future;
+        fn poll_ready(&mut self, cx: &mut std::task::Context<'_>) -> std::task::Poll<Result<(), Self::Error>> {
+            self.0.poll_ready(cx)
+        }
+        fn call(&mut self, mut request: http::Request<Body>) -> Self::Future {
+            *request.uri_mut() = request.uri().to_string().replace("node.v2", "node.v1").parse().unwrap();
+            self.0.call(request)
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let (hub, addr) = HubProc::start(&dir.path().join("hub.db"), "127.0.0.1:0");
+    let channel = tonic::transport::Endpoint::new(format!("http://{addr}")).unwrap().connect().await.unwrap();
+    let asked = NodeServiceClient::new(Of029(channel)).session_transcript(SessionTranscriptRequest::default()).await;
+    let e = asked.err().unwrap();
+    assert_eq!(e.code(), tonic::Code::Unimplemented);
+    assert!(e.message().contains("upgrade saarthi-node"), "{e}");
+    hub.stop();
+}

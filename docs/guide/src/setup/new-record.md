@@ -4,7 +4,8 @@ A hub of 0.30 or later keeps its record in another shape than one of 0.29 or ear
 start on an older database: it says so and names the command below. The move is made once, by hand, and
 the old file is only read, so it is also the way back.
 
-Nodes and hub move together: a node of one side cannot link to a hub of the other.
+Nodes and hub move together: a node of one side cannot link to a hub of the other. It is refused, says so in its
+log, tries again, and sends what it kept once the two are of one side.
 
 ## The move
 
