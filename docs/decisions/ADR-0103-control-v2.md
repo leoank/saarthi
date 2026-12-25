@@ -165,7 +165,8 @@ And it showed three things the servers lack, for C2 and D3: a node gives its ref
 - A `Watch` began without the drafts, so one typed while a client was not connected never came to it. And a session labelled
   into a filter was told of as WAITING, and its request never.
 - "Not named by `ready`" says of a session that it has ended *or* has left, and a client that waits for its end has to know which.
-  It asks `Sessions.List` with the same filter for that one session. The library does, and says the end as an end.
+  So it says which sessions it knows of (`known`), and each is named as it is, ended or not, or has `left`. By `Sessions.List` it would be a call for
+  each, with the changes since coming in between.
 - `timeout_s` of `Wait` and `Ask` could not say *now*: 0 meant five minutes. An app that puts a question needs its id at once, to take the
   question back when it was answered in the app. Absent is five minutes now, and 0 is how it is.
 - `RequestClosed.by` was a bare name where every other `by` is a launcher (`client:phone`), so a client could not tell its own answer

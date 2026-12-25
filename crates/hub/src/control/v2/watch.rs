@@ -58,6 +58,8 @@ struct Watcher {
     /// The sessions it was told of, as it was told last.
     shown: HashMap<String, Session>,
     nodes: HashSet<String>,
+    /// What its client was told of by an earlier stream, and not yet by this one.
+    known: HashSet<String>,
     to: Sender<Result<Update, Status>>,
     /// Told how far it has come.
     at: tokio::sync::watch::Sender<u64>,
@@ -84,6 +86,7 @@ impl Watcher {
     /// Says a session as it is, if that is new to the client.
     async fn session(&mut self, k: Known, asked: Option<Asker>) -> Result<(), Over> {
         let s = self.hub.session_for(&self.client, k, asked);
+        self.known.remove(&s.id);
         if self.shown.get(&s.id) != Some(&s) {
             self.shown.insert(s.id.clone(), s.clone());
             self.say(Body::Session(s)).await?;
@@ -108,9 +111,9 @@ impl Watcher {
                     false => Ok(()),
                 }
             }
-            None => match self.shown.remove(id) {
-                Some(_) => self.say(Body::Left(id.into())).await,
-                None => Ok(()),
+            None => match self.known.remove(id) | self.shown.remove(id).is_some() {
+                true => self.say(Body::Left(id.into())).await,
+                false => Ok(()),
             },
         }
     }
@@ -134,7 +137,8 @@ impl Watcher {
                 self.session(k.clone(), *asked).await?;
             }
         }
-        for id in self.shown.keys().filter(|id| !told.contains(id)).cloned().collect::<Vec<_>>() {
+        let before = self.shown.keys().chain(&self.known);
+        for id in before.filter(|id| !told.contains(id)).cloned().collect::<Vec<_>>() {
             self.look(&id).await?;
         }
         self.on_sessions(None).await
@@ -214,7 +218,8 @@ impl watch_server::Watch for Hub {
 
     async fn watch(&self, request: Request<WatchRequest>) -> Result<Response<Self::WatchStream>, Status> {
         let client = self.client(&request)?;
-        let filter = request.into_inner().filter.unwrap_or_default();
+        let WatchRequest { filter, known } = request.into_inner();
+        let filter = filter.unwrap_or_default();
         // It begins with the live ones alone, unless it is told otherwise.
         let begins_with = (filter.life() == Life::Unspecified).then_some(false);
         let filter = self.filter_of(&client, Some(filter)).await?;
@@ -224,7 +229,8 @@ impl watch_server::Watch for Hub {
         let hub = self.clone();
         Ok(Response::new(async_stream(move |to| async move {
             let (shown, nodes) = Default::default();
-            let mut watcher = Watcher { hub, client, filter, shown, nodes, to, at };
+            let known = known.into_iter().collect();
+            let mut watcher = Watcher { hub, client, filter, shown, nodes, known, to, at };
             let watch = async {
                 watcher.all(begins_with).await?;
                 watcher.say(Body::Ready(Ready {})).await?;

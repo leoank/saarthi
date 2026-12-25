@@ -667,8 +667,9 @@ async fn a_watch_is_all_there_is_and_then_what_changes() {
     until(&mut c, &two, |s| s.state() == State::Ended).await;
 
     let mut watches = WatchClient::new(channel(&m.addr).await);
-    let mut watch =
-        async |filter: Filter| watches.watch(req(WatchRequest { filter: Some(filter) })).await.unwrap().into_inner();
+    let mut watch = async |filter: Filter| {
+        watches.watch(req(WatchRequest { filter: Some(filter), ..Default::default() })).await.unwrap().into_inner()
+    };
     // The whole of now: the machine, the sessions, `ready`.
     let whole = async |w: &mut tonic::Streaming<Update>| {
         let (mut nodes, mut sessions) = (0, Vec::new());
@@ -753,7 +754,7 @@ async fn a_watch_says_what_a_session_brings_and_which_machine_left() {
     until(&mut c, &id, |s| s.last_turn.is_some() && s.state() == State::Idle).await;
     let mut watches = WatchClient::new(channel(&m.addr).await);
     let filter = Some(Filter { labels: labels(&[("job", "1")]), ..Default::default() });
-    let mut of_job = watches.watch(req(WatchRequest { filter })).await.unwrap().into_inner();
+    let mut of_job = watches.watch(req(WatchRequest { filter, ..Default::default() })).await.unwrap().into_inner();
     told(&mut of_job, |t| matches!(t, Told::Ready(_)).then_some(())).await;
     let question = saarthi_proto::event::v2::Question { text: "Go on?".into(), ..Default::default() };
     let ask = AskRequest { session: id.clone(), questions: vec![question], timeout_s: Some(0), ..Default::default() };
@@ -783,6 +784,24 @@ async fn a_watch_says_what_a_session_brings_and_which_machine_left() {
     }
     drafts.sort();
     assert_eq!((requests, drafts), (vec![asked], vec!["and th".to_string(), "begin with".into()]));
+
+    // Whoever knew of sessions is told of each what became of it, and else hears of those that live.
+    c.kill(req(KillRequest { session: id.clone() })).await.unwrap();
+    until(&mut c, &id, |s| s.state() == State::Ended).await;
+    for (known, becomes) in [(vec![], None), (vec![id.clone(), "s_deleted".into()], Some(State::Ended))] {
+        let watch = WatchRequest { known: known.clone(), ..Default::default() };
+        let mut again = watches.watch(req(watch)).await.unwrap().into_inner();
+        let (mut is, mut left) = (None, Vec::new());
+        loop {
+            match again.message().await.unwrap().unwrap().body.unwrap() {
+                Told::Session(s) => is = Some(s.state()),
+                Told::Left(id) => left.push(id),
+                Told::Ready(_) => break,
+                _ => {}
+            }
+        }
+        assert_eq!((is, left), (becomes, known.into_iter().skip(1).collect::<Vec<_>>()));
+    }
 
     let node = connected(&mut NodesClient::new(channel(&m.addr).await)).await.id;
     let text = r#"forbid (principal, action == Saarthi::Action::"ViewNode", resource);"#;

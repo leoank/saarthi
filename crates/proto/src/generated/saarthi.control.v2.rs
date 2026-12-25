@@ -8249,6 +8249,9 @@ pub struct WatchRequest {
     /// of sessions, and by them of requests and drafts
     #[prost(message, optional, tag = "1")]
     pub filter: ::core::option::Option<Filter>,
+    /// The sessions that an earlier stream told of. Each is said as it is, or to have `left`, before `ready`.
+    #[prost(string, repeated, tag = "2")]
+    pub known: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Update {
@@ -8375,9 +8378,8 @@ pub mod watch_client {
         }
         /// Begins with every node, the live sessions the filter keeps, their open requests, and what is typed
         /// and not sent; then `ready`; then each change. A client that lost it opens it again and has the
-        /// whole anew. What was not named by `ready` is no more: a node, a request, a draft. A session that
-        /// is not named has ended, or has left: `Sessions.List` by the same filter, `session` and
-        /// `LIFE_BOTH` says which.
+        /// whole anew. What was not named by `ready` is no more: a node, a request, a draft, and a session,
+        /// which has ended or left. One that the client says it knows is named also when it has ended.
         pub async fn watch(
             &mut self,
             request: impl tonic::IntoRequest<super::WatchRequest>,
@@ -8425,9 +8427,8 @@ pub mod watch_server {
             + 'static;
         /// Begins with every node, the live sessions the filter keeps, their open requests, and what is typed
         /// and not sent; then `ready`; then each change. A client that lost it opens it again and has the
-        /// whole anew. What was not named by `ready` is no more: a node, a request, a draft. A session that
-        /// is not named has ended, or has left: `Sessions.List` by the same filter, `session` and
-        /// `LIFE_BOTH` says which.
+        /// whole anew. What was not named by `ready` is no more: a node, a request, a draft, and a session,
+        /// which has ended or left. One that the client says it knows is named also when it has ended.
         async fn watch(
             &self,
             request: tonic::Request<super::WatchRequest>,
