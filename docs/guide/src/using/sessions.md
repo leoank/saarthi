@@ -136,7 +136,8 @@ cost, and how much of it the hub holds. Tap the account to move the session
 to another of the hub's accounts: a running one from its next request, without a restart
 (the new account writes the conversation to its cache once); an ended one when it is next
 resumed. A session under the machine's own login cannot move while it runs. Time and tokens also appear under each turn.
-Costs are estimates from list prices, counted once per message, subagents included.
+Costs are estimates from the list prices of 25 December 2026, counted once per message, subagents included.
+What Claude keeps in its cache for an hour, and long prompts to Haiku 5.5, cost more than the estimate says.
 
 ### Finding your way
 

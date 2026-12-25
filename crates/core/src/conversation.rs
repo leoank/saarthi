@@ -28,8 +28,9 @@ const HEADLINE_CHARS: usize = 4000;
 /// different items: the app drops a session's cache written under another number and reads
 /// the session again. 2: a compaction's summary is its own item, no longer a prompt. 3: a tool
 /// call's headline is kept whole, no longer cut at 200 characters. 4: an AskUserQuestion's
-/// detail is its questions with their options, as JSON.
-pub const ITEMS_VERSION: u32 = 4;
+/// detail is its questions with their options, as JSON. 5: a turn's dollars, and the usage kept beside the items, are
+/// by the prices of each model's version.
+pub const ITEMS_VERSION: u32 = 5;
 
 #[derive(Debug, Clone, PartialEq, uniffi::Enum)]
 pub enum Role {
@@ -64,23 +65,45 @@ pub struct ModelTotals {
     pub output_tokens: u64,
     pub cache_read_tokens: u64,
     pub cache_write_tokens: u64,
-    /// An estimate from a price table by model family; 0 for an unknown model.
+    /// An estimate from a table of list prices; 0 for a model without one.
     pub cost_usd: f64,
 }
 
-/// Dollars per million tokens: input, output, cache read, cache write. By family, since
-/// model ids carry dates; kept here until the hub carries a table of its own (ADR-0030).
+/// Dollars per million tokens: input, output, cache read, cache write, by family and version, the newest of a family
+/// first, as <https://platform.claude.com/docs/en/about-claude/pricing> had them on 25 December 2026. The totals do not
+/// say which tokens were written to the cache for an hour (1.6 times the price of five minutes) nor which prompts of
+/// Haiku 5.5 had over 100,000 tokens (five times): both are taken for the cheaper.
+type Prices = (&'static str, (u32, u32), [f64; 4]);
+const PRICES: &[Prices] = &[
+    ("fable", (5, 2), [8.0, 40.0, 0.2, 10.0]),
+    ("fable", (5, 1), [10.0, 50.0, 0.25, 12.5]),
+    ("fable", (5, 0), [10.0, 50.0, 1.0, 12.5]),
+    ("mythos", (5, 2), [8.0, 40.0, 0.2, 10.0]),
+    ("mythos", (5, 1), [10.0, 50.0, 0.25, 12.5]),
+    ("mythos", (5, 0), [10.0, 50.0, 1.0, 12.5]),
+    ("opus", (5, 5), [4.0, 20.0, 0.2, 5.0]),
+    ("opus", (4, 5), [5.0, 25.0, 0.5, 6.25]),
+    ("opus", (4, 0), [15.0, 75.0, 1.5, 18.75]),
+    ("sonnet", (5, 5), [2.0, 10.0, 0.1, 2.5]),
+    ("sonnet", (5, 0), [2.0, 10.0, 0.2, 2.5]),
+    ("sonnet", (4, 0), [3.0, 15.0, 0.3, 3.75]),
+    ("haiku", (5, 5), [0.1, 0.5, 0.01, 0.125]),
+    ("haiku", (4, 5), [1.0, 5.0, 0.1, 1.25]),
+];
+
+/// By a model's id, which may carry a date, a cloud's prefix or a context's size. A version that is not in the table
+/// has the price of the one before it; an alias without one, the newest's; one older than all, none.
 fn price(model: &str) -> Option<[f64; 4]> {
-    let m = model.to_ascii_lowercase();
-    if m.contains("haiku") {
-        Some([1.0, 5.0, 0.1, 1.25])
-    } else if m.contains("sonnet") {
-        Some([3.0, 15.0, 0.3, 3.75])
-    } else if m.contains("opus") || m.contains("fable") || m.contains("mythos") {
-        Some([15.0, 75.0, 1.5, 18.75])
-    } else {
-        None
-    }
+    let id = model.to_ascii_lowercase();
+    let parts: Vec<&str> = id.split(|c: char| !c.is_ascii_alphanumeric()).collect();
+    let at = parts.iter().position(|p| PRICES.iter().any(|(family, ..)| family == p))?;
+    // A date is a number too, of eight digits.
+    let number = |p: &&str| p.parse::<u32>().ok().filter(|_| p.len() < 6);
+    let after: Vec<u32> = parts[at + 1..].iter().map_while(number).collect();
+    // `claude-3-5-sonnet` has it before its name.
+    let version = if after.is_empty() { parts[..at].iter().filter_map(number).collect() } else { after };
+    let version = version.first().map_or((u32::MAX, 0), |major| (*major, version.get(1).copied().unwrap_or(0)));
+    PRICES.iter().find(|(family, known, _)| *family == parts[at] && *known <= version).map(|(.., price)| *price)
 }
 
 impl ModelTotals {
@@ -1090,6 +1113,37 @@ mod tests {
             serde_json::json!([{"type": "tool_result", "content": [{"type": "image", "source": {"data": "AAAA"}}, {"type": "text", "text": "ok"}]}]),
         );
         assert_eq!(shown(image), [(Role::ToolResult, "[image]\nok".into())]);
+    }
+
+    /// The page's table, row by row, as far as the totals tell it apart.
+    #[test]
+    fn a_model_has_the_price_of_its_version() {
+        for (ids, prices) in [
+            (&["claude-fable-5-2", "claude-mythos-5-2", "fable"][..], [8.0, 40.0, 0.2, 10.0]),
+            (&["claude-fable-5-1", "claude-mythos-5-1"], [10.0, 50.0, 0.25, 12.5]),
+            (&["claude-fable-5", "claude-mythos-5"], [10.0, 50.0, 1.0, 12.5]),
+            (&["claude-opus-5-6", "claude-opus-5-5", "opus", "claude-opus-7"], [4.0, 20.0, 0.2, 5.0]),
+            (
+                &["claude-opus-5", "claude-opus-4-8", "claude-opus-4-7", "claude-opus-4-6", "claude-opus-4-5-20251101"],
+                [5.0, 25.0, 0.5, 6.25],
+            ),
+            (
+                &["claude-opus-4-1", "claude-opus-4-20250514", "us.anthropic.claude-opus-4-1-20250805-v1:0"],
+                [15.0, 75.0, 1.5, 18.75],
+            ),
+            (&["claude-sonnet-5-6", "claude-sonnet-5-5[1m]", "sonnet"], [2.0, 10.0, 0.1, 2.5]),
+            (&["claude-sonnet-5"], [2.0, 10.0, 0.2, 2.5]),
+            (&["claude-sonnet-4-6", "claude-sonnet-4-5", "claude-sonnet-4"], [3.0, 15.0, 0.3, 3.75]),
+            (&["claude-haiku-5-5"], [0.1, 0.5, 0.01, 0.125]),
+            (&["claude-haiku-4-5-20251001"], [1.0, 5.0, 0.1, 1.25]),
+        ] {
+            for id in ids {
+                assert_eq!(price(id), Some(prices), "{id}");
+            }
+        }
+        for none in ["claude-3-5-sonnet-20241022", "claude-3-opus-20240229", "gpt-5", "", "<synthetic>"] {
+            assert_eq!(price(none), None, "{none}");
+        }
     }
 
     #[test]
