@@ -567,7 +567,7 @@ impl Hub {
             return Ok(Begun { id, cursor, result });
         }
         self.lost(&r.to_node_id, &id, begun).await?;
-        self.db.set_session_account(&r.to_node_id, &id, &under.name).await.map_err(internal)?;
+        self.runs_under(&r.to_node_id, &id, &under.name).await?;
         let memory = match (carried, result.memory_added.len()) {
             _ if r.skip_memory => "forked, the project's memory left alone".to_string(),
             (None, _) => "forked".into(),

@@ -146,7 +146,7 @@ impl Hub {
         }
         if result.ok {
             self.lost(&b.node, &id, begun).await?;
-            self.db.set_session_account(&b.node, &id, &under.name).await.map_err(internal)?;
+            self.runs_under(&b.node, &id, &under.name).await?;
         }
         Ok(Begun { id, cursor: Cursor::default(), result })
     }
@@ -235,7 +235,7 @@ impl Hub {
             return self.fork_session(client, &by, fork, beside, Some(&result.error)).await;
         }
         if result.ok {
-            self.db.set_session_account(node, id, &under.name).await.map_err(internal)?;
+            self.runs_under(node, id, &under.name).await?;
             self.db.set_lent(id, &held.lent).await.map_err(internal)?;
             result.note = [result.note, without.unwrap_or_default()]
                 .into_iter()
@@ -328,6 +328,19 @@ impl Hub {
         Ok(result)
     }
 
+    /// Writes down whose account a session runs under, and tells of it when its node had not said so: that may say
+    /// nothing more of the session.
+    pub(crate) async fn runs_under(&self, node: &str, id: &str, account: &str) -> Result<(), Status> {
+        let before = self.db.session(node, id).await.map_err(internal)?;
+        self.db.set_session_account(node, id, account).await.map_err(internal)?;
+        if before.is_some_and(|s| s.account != account)
+            && let Some(now) = self.db.session(node, id).await.map_err(internal)?
+        {
+            self.show(node, now);
+        }
+        Ok(())
+    }
+
     /// Tells everyone watching how a session is now.
     fn show(&self, node: &str, session: Session) {
         let session = Session { node_id: node.into(), ..session };
@@ -394,7 +407,7 @@ impl Hub {
         let action = Action::SwitchAccount(SwitchAccount { account: account.into() });
         let result = self.ask(node, id, action).await?;
         if result.ok {
-            self.db.set_session_account(node, id, account).await.map_err(internal)?;
+            self.runs_under(node, id, account).await?;
         }
         Ok(result)
     }
