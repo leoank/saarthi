@@ -499,6 +499,31 @@ mod tests {
         assert_eq!((typed.0.len(), typed.1.len()), (1, 0), "{typed:?}");
     }
 
+    /// Answered through its hook, a question stands in claude's registry and is open in the transcript
+    /// for a moment more: a second answer in that time is not typed.
+    #[tokio::test]
+    async fn an_answer_to_a_question_just_answered_through_its_hook_is_not_typed() {
+        let dir = tempfile::tempdir().unwrap();
+        let parts = parts(dir.path());
+        let typed = at_a_question(&parts, dir.path(), 4253).await;
+        let input = serde_json::json!({"session_id": "s1", "tool_name": "AskUserQuestion", "tool_input": {"questions":
+            [{"question": "Which?", "multiSelect": false, "options": [{"label": "a"}, {"label": "b"}]}]}});
+        let pending = parts.pending.clone();
+        let hold = tokio::spawn(async move { pending.hold(&input, Duration::from_secs(30), true).await });
+        while parts.pending.snapshot().await.is_empty() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        let first = carry_out(&parts, answer("a")).await;
+        assert!(first.ok, "{first:?}");
+        assert_eq!(hold.await.unwrap()["hookSpecificOutput"]["decision"]["behavior"], "allow");
+        for _ in 0..3 {
+            let again = carry_out(&parts, answer("a")).await;
+            assert!(!again.ok && again.error.contains("already"), "{again:?}");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(typed.lock().unwrap().0.is_empty());
+    }
+
     /// While its question stays open, an answer is typed whole, key after key as the terminal takes them.
     #[tokio::test]
     async fn an_answer_of_several_keys_is_typed_whole() {

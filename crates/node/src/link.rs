@@ -839,7 +839,7 @@ async fn answer_question(
     if !wrappers.asks(id).await {
         return Err("its question is not what waits at its terminal now".into());
     }
-    if !turn.answers(&call) {
+    if pending.just_answered(id) || !turn.answers(&call) {
         return Err("its question was answered from here already: if it still waits, answer it at its terminal".into());
     }
     for (n, k) in keys.into_iter().enumerate() {

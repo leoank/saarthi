@@ -25,11 +25,18 @@ pub const QUESTION_TOOL: &str = "AskUserQuestion";
 /// kept waiting for nobody.
 pub const HUB_AWAY: Duration = Duration::from_secs(10);
 
+/// How long an answered question may still look open: claude's registry says so for 10 to 40 ms and its
+/// transcript for some 120 (RUN-20261224-n6vw4q).
+const JUST_ANSWERED: Duration = Duration::from_secs(5);
+
 pub struct Pending {
     outbox: Outbox,
     /// Since when the node has had no link to the hub; None while it has one.
     unlinked: watch::Sender<Option<Instant>>,
     held: Mutex<HashMap<String, Held>>,
+    /// When each session's question was last answered through its hook, which does not say which call
+    /// it is for.
+    answered: std::sync::Mutex<HashMap<String, Instant>>,
 }
 
 struct Held {
@@ -40,7 +47,12 @@ struct Held {
 
 impl Pending {
     pub fn new(outbox: Outbox) -> Arc<Self> {
-        Arc::new(Self { outbox, unlinked: watch::Sender::new(None), held: Mutex::new(HashMap::new()) })
+        Arc::new(Self {
+            outbox,
+            unlinked: watch::Sender::new(None),
+            held: Mutex::new(HashMap::new()),
+            answered: Default::default(),
+        })
     }
 
     /// The link to the hub came up, or is down: from the first of several failed attempts.
@@ -138,6 +150,11 @@ impl Pending {
             None => return Err("the resolution has no decision".into()),
         };
         let h = held.remove(&resolution.pending_id).expect("checked above");
+        if h.request.kind() == PendingKind::Question {
+            let mut answered = self.answered.lock().expect("not poisoned");
+            answered.retain(|_, at| at.elapsed() < JUST_ANSWERED);
+            answered.insert(h.request.session_id.clone(), Instant::now());
+        }
         let response = json!({
             "hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": decision}
         });
@@ -155,6 +172,13 @@ impl Pending {
                 let _ = h.release.send((json!({}), reason));
             }
         }
+    }
+
+    /// Whether a question of the session was answered through its hook just now, though claude may
+    /// not have said so yet. Another it asks since is held first.
+    pub fn just_answered(&self, session_id: &str) -> bool {
+        let answered = self.answered.lock().expect("not poisoned");
+        answered.get(session_id).is_some_and(|at| at.elapsed() < JUST_ANSWERED)
     }
 
     /// Whether a request of the session is held.
