@@ -26,7 +26,8 @@ use tonic::{Request, Response, Status, Streaming};
 
 use crate::accounts::Accounts;
 use crate::db::Db;
-use crate::live::{Live, Serving, ToNode};
+
+use crate::live::{Live, Offers, Serving, ToNode};
 use crate::notify::Notifier;
 use crate::record::{Arrival, Stored, own_trouble};
 use crate::tokens::Tokens;
@@ -308,7 +309,9 @@ async fn serve_node(
     // reads its session registry before it registers, so a running session is reported.
     let reported: std::collections::HashSet<&str> = register.sessions.iter().map(|s| s.id.as_str()).collect();
     let mut gone_sessions = Vec::new();
-    for mut session in db.sessions(&node_id, false, &Default::default()).await? {
+    for mut session in
+        db.sessions(&crate::db::Filter { node: node_id.clone(), ended: Some(false), ..Default::default() }).await?
+    {
         if !reported.contains(session.id.as_str()) {
             session.ended_ms = Some(now_ms());
             db.store_session(&node_id, &session).await?;
@@ -333,17 +336,14 @@ async fn serve_node(
     )
     .await?;
     db.hears(&node_id, Some(now_ms()));
-    let link = hub
-        .live
-        .link(
-            &node_id,
-            tx.clone(),
-            register.spawn_roots.clone(),
-            register.profiles.clone(),
-            register.services.clone(),
-            register.terminal,
-        )
-        .await;
+    let offers = Offers {
+        spawn_roots: register.spawn_roots,
+        profiles: register.profiles,
+        harnesses: register.harnesses,
+        services: register.services,
+        terminal: register.terminal,
+    };
+    let link = hub.live.link(&node_id, tx.clone(), offers).await;
     tracing::info!(node = %name, %node_id, last_seq, sessions = register.sessions.len(),
         pending = register.pending.len(), "node registered");
     hub.show_node(&node_id).await?;

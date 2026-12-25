@@ -543,7 +543,7 @@ impl Authz {
                 &[],
             ));
         }
-        let sessions = db.sessions("", true, &Default::default()).await?;
+        let sessions = db.sessions(&Default::default()).await?;
         ents.extend(sessions.iter().map(|s| self.session_entity(&s.node_id, s)));
         tracing::info!(entities = ents.len(), "authorization entities loaded");
         self.upsert(ents)

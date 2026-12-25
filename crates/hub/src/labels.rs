@@ -89,20 +89,33 @@ impl Db {
         .bind(rule.set_ms)
         .execute(&self.pool)
         .await?;
-        let prefix = rule.cwd_prefix.trim_end_matches('/');
+        let labelled = self.labelled_by(rule).await?;
+        for (node_id, id, labels) in &labelled {
+            self.write_labels(node_id, id, labels).await?;
+        }
+        Ok(labelled.len() as u32)
+    }
+
+    /// How many sessions a rule would give a label.
+    pub async fn would_label(&self, rule: &LabelRule) -> Result<u32> {
+        Ok(self.labelled_by(rule).await?.len() as u32)
+    }
+
+    /// The sessions there are under a rule's directory that lack labels of it, each with its node and all its
+    /// labels with those.
+    async fn labelled_by(&self, rule: &LabelRule) -> Result<Vec<(String, String, HashMap<String, String>)>> {
         let rows = sqlx::query("SELECT node_id, id, cwd, labels FROM sessions WHERE cwd = ?1 OR substr(cwd, 1, length(?1) + 1) = ?1 || '/'")
-            .bind(prefix)
+            .bind(rule.cwd_prefix.trim_end_matches('/'))
             .fetch_all(&self.pool)
             .await?;
-        let mut changed = 0;
+        let mut out = Vec::new();
         for r in rows {
             let mut labels: HashMap<String, String> = serde_json::from_str(r.get("labels")).unwrap_or_default();
             if fill(&mut labels, &rule.labels) {
-                self.write_labels(r.get("node_id"), r.get("id"), &labels).await?;
-                changed += 1;
+                out.push((r.get("node_id"), r.get("id"), labels));
             }
         }
-        Ok(changed)
+        Ok(out)
     }
 
     pub async fn delete_label_rule(&self, id: &str) -> Result<bool> {

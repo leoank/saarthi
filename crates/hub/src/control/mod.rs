@@ -11,6 +11,7 @@ mod notifications;
 mod requests;
 mod sessions;
 mod v1;
+mod v2;
 
 use std::pin::Pin;
 use std::time::Duration;
@@ -26,6 +27,7 @@ use tokio_stream::Stream;
 use tonic::{Request, Status};
 
 use crate::authz::Res;
+use crate::db::Filter;
 use crate::live::CARRY_TIMEOUT;
 use crate::node_service::Hub;
 
@@ -151,9 +153,9 @@ pub(crate) fn check_labels(labels: &std::collections::HashMap<String, String>) -
 
 /// The sessions a list, history, search or watch keeps, from its request's fields; labels
 /// are checked as a spawn's are, since their keys go into a JSON path.
-fn filter(launched_by: String, labels: std::collections::HashMap<String, String>) -> Result<crate::db::Filter, Status> {
+fn filter(launched_by: String, labels: std::collections::HashMap<String, String>) -> Result<Filter, Status> {
     check_labels(&labels)?;
-    Ok(crate::db::Filter { launched_by, labels })
+    Ok(Filter { launched_by, labels, ..Default::default() })
 }
 
 /// A response stream fed by a task, which ends when the client goes away.

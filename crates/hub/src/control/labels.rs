@@ -17,13 +17,14 @@ impl Hub {
         self.db.label_rules().await.map_err(internal)
     }
 
-    /// Sets a rule, and how many sessions it labelled.
+    /// Sets a rule, or only says how many sessions it would label.
     pub(crate) async fn set_rule(
         &self,
         client: &str,
         id: String,
         cwd_prefix: String,
         labels: HashMap<String, String>,
+        only_say: bool,
     ) -> Result<u32, Status> {
         self.authz.check(client, "ManageLabelRules", Res::Hub, json!({}))?;
         check_labels(&labels)?;
@@ -31,7 +32,10 @@ impl Hub {
             return Err(Status::invalid_argument("a rule needs an id, an absolute directory and at least one label"));
         }
         let rule = LabelRule { id, cwd_prefix, labels, set_by: client.into(), set_ms: now_ms() };
-        self.db.set_label_rule(&rule).await.map_err(internal)
+        match only_say {
+            true => self.db.would_label(&rule).await.map_err(internal),
+            false => self.db.set_label_rule(&rule).await.map_err(internal),
+        }
     }
 
     pub(crate) async fn remove_rule(&self, client: &str, id: &str) -> Result<(), Status> {
@@ -44,7 +48,6 @@ impl Hub {
 
     /// What was used, of the sessions a client may see.
     pub(crate) async fn stats_of(&self, client: &str, scope: &Scope, by: &GroupBy) -> Result<StatsResponse, Status> {
-        check_labels(&scope.labels)?;
         let mut rows = self.db.stats_rows(scope).await.map_err(internal)?;
         rows.sessions.retain(|s| self.sees(client, s));
         Ok(crate::stats::compute(&rows, by))

@@ -1,0 +1,244 @@
+//! Accounts, statistics, labels and notifications.
+
+use saarthi_proto::control::v1;
+use saarthi_proto::control::v2::accounts_server::Accounts;
+use saarthi_proto::control::v2::labels_server::Labels;
+use saarthi_proto::control::v2::notifications_server::Notifications;
+use saarthi_proto::control::v2::stats_server::Stats;
+use saarthi_proto::control::v2::*;
+use saarthi_proto::event::v2::{Window, Windows};
+use serde_json::json;
+use tokio_stream::StreamExt;
+use tonic::{Request, Response, Status};
+
+use super::super::Stream_;
+use super::internal;
+use crate::authz::Res;
+use crate::node_service::Hub;
+use crate::stats::{GroupBy as By, Scope};
+
+impl Hub {
+    fn account_for(&self, client: &str, a: crate::accounts::Account) -> Account {
+        let may = |action| self.authz.allows(client, action, Res::Account(&a.name), json!({}));
+        let window = |name: &str, used_pct: Option<f64>, resets_s| {
+            used_pct.is_some().then(|| Window { name: name.into(), used_pct, resets_s })
+        };
+        let windows = a.windows.as_ref().map(|w| {
+            let five = window("five_hour", w.five_hour_pct, w.five_hour_resets_s);
+            let seven = window("seven_day", w.seven_day_pct, w.seven_day_resets_s);
+            Windows { windows: five.into_iter().chain(seven).collect() }
+        });
+        Account {
+            can_set: may("SetAccountExpiry") && may("SetAccountModel"),
+            windows_ms: a.windows.map(|w| w.time_ms).unwrap_or_default(),
+            windows,
+            kind: match a.kind.as_str() {
+                "oauth-token" => account::Kind::OauthToken,
+                "api-key" => account::Kind::ApiKey,
+                _ => account::Kind::Unspecified,
+            }
+            .into(),
+            name: a.name,
+            provider: a.provider,
+            person: a.person,
+            first_seen_ms: a.first_seen_ms,
+            expires_ms: a.expires_ms,
+            expiry_set: a.expiry_set,
+            default_model: a.default_model,
+        }
+    }
+}
+
+#[tonic::async_trait]
+impl Accounts for Hub {
+    async fn list(&self, request: Request<ListAccountsRequest>) -> Result<Response<ListAccountsResponse>, Status> {
+        let client = self.client(&request)?;
+        let accounts = self.accounts_for(&client).await?.into_iter().map(|a| self.account_for(&client, a)).collect();
+        Ok(Response::new(ListAccountsResponse { accounts }))
+    }
+
+    async fn set(&self, request: Request<SetAccountDefaultsRequest>) -> Result<Response<Account>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        if let Some(expires) = r.expires_ms {
+            self.set_expiry(&client, &r.name, (expires > 0).then_some(expires)).await?;
+        }
+        if let Some(model) = r.default_model {
+            self.set_default_model(&client, &r.name, &model).await?;
+        }
+        let account = self.accounts_for(&client).await?.into_iter().find(|a| a.name == r.name);
+        let account = account.ok_or_else(|| Status::not_found(format!("the hub has no account named {}", r.name)))?;
+        Ok(Response::new(self.account_for(&client, account)))
+    }
+
+    async fn models(&self, request: Request<ModelsRequest>) -> Result<Response<ModelsResponse>, Status> {
+        let client = self.client(&request)?;
+        let (account, models) = self.models_of(&client, request.into_inner().account).await?;
+        let model = |m: v1::Model| Model {
+            id: m.id,
+            name: m.display_name,
+            line: m.line,
+            efforts: m.efforts,
+            created_ms: m.created_ms,
+        };
+        Ok(Response::new(ModelsResponse { account, models: models.into_iter().map(model).collect() }))
+    }
+}
+
+fn group(g: v1::StatsGroup) -> Group {
+    let tokens = |messages, t: Option<v1::TokenCounts>| {
+        let t = t.unwrap_or_default();
+        let (input, output) = (t.input, t.output);
+        Some(Tokens { messages, input, output, cache_read: t.cache_read, cache_write: t.cache_write })
+    };
+    let splits = |all: Vec<v1::StatsSplit>| {
+        all.into_iter().map(|s| Split { key: s.key, tokens: tokens(s.messages, s.tokens) }).collect()
+    };
+    Group {
+        key: g.key,
+        sessions: g.sessions,
+        tokens: tokens(g.messages, g.tokens),
+        // How many of the messages were theirs is not counted.
+        subagents: tokens(0, g.subagents),
+        by_account: splits(g.by_account),
+        by_model: splits(g.by_model),
+        by_effort: splits(g.by_effort),
+        turns: Some(Turns {
+            count: g.turns,
+            of_peers: g.peer_turns,
+            active_ms: g.active_ms,
+            ms_p50: g.turn_ms_p50,
+            ms_p90: g.turn_ms_p90,
+            ms_max: g.turn_ms_max,
+            messages_p90: g.turn_messages_p90,
+            tool_uses_p90: g.turn_tool_uses_p90,
+            output_p90: g.turn_output_p90,
+        }),
+        wall_ms: g.wall_ms,
+        tool_uses: g.tool_uses,
+        first_ms: g.first_ms,
+        last_ms: g.last_ms,
+    }
+}
+
+/// The label that a request is about when it names none.
+fn or_project(label: String) -> String {
+    if label.is_empty() { "project".into() } else { label }
+}
+
+#[tonic::async_trait]
+impl Stats for Hub {
+    async fn query(&self, request: Request<StatsRequest>) -> Result<Response<StatsResponse>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        let by = match r.group_by() {
+            GroupBy::Unspecified => By::Label(or_project(r.label)),
+            GroupBy::Node => By::Node,
+            GroupBy::Account => By::Account,
+            GroupBy::Model => By::Model,
+            GroupBy::Directory => By::Directory,
+            GroupBy::Launcher => By::Launcher,
+        };
+        let scope = Scope {
+            since_ms: r.since_ms,
+            until_ms: if r.until_ms > 0 { r.until_ms } else { i64::MAX },
+            filter: self.filter_of(&client, r.filter).await?,
+        };
+        let mut all = self.stats_of(&client, &scope, &by).await?;
+        // An account goes by one name everywhere here.
+        let own = |key: &mut String| {
+            if key == crate::stats::OWN_LOGIN {
+                *key = super::LOCAL.into();
+            }
+        };
+        for g in all.groups.iter_mut().chain(&mut all.total) {
+            if by == By::Account {
+                own(&mut g.key);
+            }
+            g.by_account.iter_mut().for_each(|s| own(&mut s.key));
+        }
+        Ok(Response::new(StatsResponse {
+            groups: all.groups.into_iter().map(group).collect(),
+            total: all.total.map(group),
+        }))
+    }
+}
+
+#[tonic::async_trait]
+impl Labels for Hub {
+    async fn rules(&self, request: Request<RulesRequest>) -> Result<Response<RulesResponse>, Status> {
+        let rules = Hub::rules(self, &self.client(&request)?).await?;
+        let rule = |r: v1::LabelRule| Rule {
+            id: r.id,
+            cwd: r.cwd_prefix,
+            labels: r.labels,
+            everyone: true,
+            set_by: r.set_by,
+            set_ms: r.set_ms,
+            ..Default::default()
+        };
+        Ok(Response::new(RulesResponse { rules: rules.into_iter().map(rule).collect() }))
+    }
+
+    async fn set_rule(&self, request: Request<SetRuleRequest>) -> Result<Response<SetRuleResponse>, Status> {
+        let client = self.client(&request)?;
+        let SetRuleRequest { rule, dry_run } = request.into_inner();
+        let rule = rule.unwrap_or_default();
+        // What this hub does not do yet it says, rather than file everybody's sessions of every machine by it.
+        for (what, set) in [("remote", !rule.remote.is_empty()), ("node", !rule.node.is_empty())] {
+            if set {
+                return Err(super::unsupported(&format!("rule.{what}"), "this hub's rules go by a directory alone"));
+            }
+        }
+        if !rule.everyone || !rule.person.is_empty() {
+            return Err(super::unsupported("rule.person", "this hub's rules label everybody's sessions"));
+        }
+        let filed = Hub::set_rule(self, &client, rule.id, rule.cwd, rule.labels, dry_run).await?;
+        Ok(Response::new(SetRuleResponse { filed, cleared: 0 }))
+    }
+
+    async fn delete_rule(&self, request: Request<DeleteRuleRequest>) -> Result<Response<DeleteRuleResponse>, Status> {
+        let client = self.client(&request)?;
+        self.remove_rule(&client, &request.into_inner().id).await?;
+        Ok(Response::new(DeleteRuleResponse { cleared: 0 }))
+    }
+
+    async fn values(&self, request: Request<ValuesRequest>) -> Result<Response<ValuesResponse>, Status> {
+        let client = self.client(&request)?;
+        let label = or_project(request.into_inner().label);
+        let mut values: Vec<values_response::Value> = Vec::new();
+        for s in self.db.sessions(&Default::default()).await.map_err(internal)? {
+            let Some(value) = s.labels.get(&label).filter(|_| self.sees(&client, &s)) else { continue };
+            let last_ms = s.ended_ms.unwrap_or(s.started_ms);
+            match values.iter_mut().find(|v| v.value == *value) {
+                Some(v) => {
+                    v.sessions += 1;
+                    v.last_ms = v.last_ms.max(last_ms);
+                }
+                None => values.push(values_response::Value { value: value.clone(), sessions: 1, last_ms }),
+            }
+        }
+        values.sort_by(|a, b| b.last_ms.cmp(&a.last_ms).then(a.value.cmp(&b.value)));
+        Ok(Response::new(ValuesResponse { values }))
+    }
+}
+
+#[tonic::async_trait]
+impl Notifications for Hub {
+    type SubscribeStream = Stream_<Notification>;
+
+    async fn subscribe(&self, request: Request<SubscribeRequest>) -> Result<Response<Self::SubscribeStream>, Status> {
+        let pushes = self.pushes(&self.client(&request)?).await?;
+        Ok(Response::new(Box::pin(pushes.map(|p| p.map(|push_json| Notification { push_json })))))
+    }
+
+    async fn register_push(
+        &self,
+        request: Request<RegisterPushRequest>,
+    ) -> Result<Response<RegisterPushResponse>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        self.push_to(&client, &r.endpoint, r.unregister).await?;
+        Ok(Response::new(RegisterPushResponse {}))
+    }
+}

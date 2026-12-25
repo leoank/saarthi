@@ -297,7 +297,7 @@ fn transcript(dir: &std::path::Path, id: &str, lines: std::ops::Range<usize>) ->
 async fn whole(db: &Db, own: &str, lines: usize) {
     let mut had = Vec::new();
     for _ in 0..200 {
-        let sessions = db.history("", i64::MAX, 99, &Default::default()).await.unwrap();
+        let sessions = db.history(i64::MAX, 99, &Default::default()).await.unwrap();
         if let Some((s, ..)) = sessions.iter().find(|(s, ..)| s.harness_session == own) {
             let rows = db.transcript(&s.id, 0, 10_000).await.unwrap();
             let id = |raw: &str| {
@@ -421,7 +421,7 @@ async fn a_hub_put_back_to_an_earlier_day_is_sent_what_it_lost() {
         // And it goes on.
         transcript(dir.path(), "live", 8..10);
         whole(&db, "live", 10).await;
-        let sessions = db.history("", i64::MAX, 99, &Default::default()).await.unwrap();
+        let sessions = db.history(i64::MAX, 99, &Default::default()).await.unwrap();
         let id = &sessions.iter().find(|(s, ..)| s.harness_session == "live").unwrap().0.id;
         let events = db.session_events(id, 0, 1000).await.unwrap();
         let said = |e: &saarthi_proto::event::v2::Event| format!("{:?}", e.facts).contains("\"said\"");
@@ -622,7 +622,7 @@ async fn a_session_that_ended_before_the_hub_had_it_is_sent_whole() {
         if restarted {
             whole(&db, "unheard-of", 4).await;
         }
-        let sessions = db.history("", i64::MAX, 99, &Default::default()).await.unwrap();
+        let sessions = db.history(i64::MAX, 99, &Default::default()).await.unwrap();
         assert!(sessions.iter().all(|(s, ..)| s.harness_session != "long-ago"));
         hub.stop();
         drop(again);
@@ -652,7 +652,7 @@ async fn what_a_new_hub_lacks_is_sent_though_the_node_restarts_meanwhile() {
     // Twice, once a few more of them are there.
     for some in [2, 4] {
         for _ in 0..1000 {
-            if db.history("", i64::MAX, 99, &Default::default()).await.unwrap().len() >= some {
+            if db.history(i64::MAX, 99, &Default::default()).await.unwrap().len() >= some {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(5)).await;

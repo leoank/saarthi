@@ -269,7 +269,7 @@ fn returned(id: &str, more: Value) -> Value {
 /// ended first, and when, no line says.
 async fn agents(db: &Db) -> BTreeMap<String, Vec<Agent>> {
     let mut out = BTreeMap::new();
-    for s in db.sessions("", true, &Default::default()).await.unwrap() {
+    for s in db.sessions(&Default::default()).await.unwrap() {
         let mut agents = db.agents(&s.id).await.unwrap();
         for a in &mut agents {
             if matches!(a.state(), AgentState::Working | AgentState::Waiting | AgentState::Lost) {
@@ -286,7 +286,7 @@ async fn agents(db: &Db) -> BTreeMap<String, Vec<Agent>> {
 /// What the hub at `db` has, by each transcript's name.
 async fn stored(db: &Db) -> BTreeMap<String, Vec<String>> {
     let mut out: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for (s, ..) in db.history("", i64::MAX, 9999, &Default::default()).await.unwrap() {
+    for (s, ..) in db.history(i64::MAX, 9999, &Default::default()).await.unwrap() {
         for (_, raw) in db.transcript(&s.id, 0, 1_000_000).await.unwrap() {
             let id = serde_json::from_str::<Value>(&raw).unwrap()["uuid"].as_str().unwrap().to_string();
             let (file, _) = id.rsplit_once('/').unwrap();

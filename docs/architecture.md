@@ -600,7 +600,11 @@ the last write wins, except over a box typed in within two seconds.
 ## 9. Clients and the shared core
 
 All clients use the control service (`control.proto`, 50 calls) with their own token.
-What takes its place, `saarthi.control.v2`, is defined beside it and served by nothing yet (ADR-0103).
+What takes its place, `saarthi.control.v2`, is served beside it (ADR-0103): so far `Hub`, `Nodes`, `Accounts`,
+`Stats`, `Labels`, `Notifications` and `Admin`. What the hub does for a client is in `control/`, a file a
+concern; `v1.rs` and `v2/` put what they are asked to those functions and answer in their own words, and the
+admin page's handlers call the same. A failure is a status with a `Failure` in its details, which says to a
+program what its message says to a person.
 `ListNodes`, `ListSessions` and `ListPending` give the state and `Watch` its changes; a
 client that falls behind is told to list again. `StreamSession` sends a session's events, as nodes sent
 their facts, after a seq, or its last lines and older pages, then live; and first where they begin. It has

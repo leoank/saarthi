@@ -76,6 +76,7 @@ message Credential {
   string created_by = 8;
   int64 revoked_ms = 9;         // 0 while it holds
   string revoked_by = 10;
+  string device = 11;           // what a client is: `phone`, `terminal`, `web`, `app`; empty: not said
 }
 
 message CredentialsRequest {}

@@ -13,7 +13,10 @@ use saarthi_proto::control::v1::{StatsGroup, StatsResponse, StatsSplit, TokenCou
 use saarthi_proto::event::v1::Session;
 use sqlx::Row;
 
-use crate::db::Db;
+use crate::db::{Db, Filter};
+
+/// The account of answers under the machine's own login.
+pub const OWN_LOGIN: &str = "own login";
 
 /// What a statistics query covers.
 #[derive(Clone, Debug, Default)]
@@ -21,10 +24,7 @@ pub struct Scope {
     pub since_ms: i64,
     /// Exclusive; `i64::MAX` for now.
     pub until_ms: i64,
-    pub node_id: String,
-    pub labels: HashMap<String, String>,
-    /// One session of `node_id`'s; empty for all.
-    pub session_id: String,
+    pub filter: Filter,
 }
 
 /// How answers are grouped.
@@ -103,8 +103,8 @@ impl Db {
             sqlx::query(concat!("SELECT * FROM sessions WHERE (node_id, id) IN (", in_scope!(), ")"))
                 .bind(scope.since_ms)
                 .bind(scope.until_ms)
-                .bind(&scope.node_id)
-                .bind(&scope.session_id)
+                .bind(&scope.filter.node)
+                .bind(&scope.filter.session)
                 .fetch_all(&self.pool)
                 .await?
                 .iter()
@@ -113,7 +113,7 @@ impl Db {
                     s.node_id = r.get("node_id");
                     s
                 })
-                .filter(|s| scope.labels.iter().all(|(k, v)| s.labels.get(k) == Some(v)))
+                .filter(|s| scope.filter.matches(s))
                 .collect();
         let mut rows = Rows { sessions, ..Default::default() };
         let kept: HashSet<(String, String)> = rows.sessions.iter().map(|s| (s.node_id.clone(), s.id.clone())).collect();
@@ -124,8 +124,8 @@ impl Db {
         )
         .bind(scope.since_ms)
         .bind(scope.until_ms)
-        .bind(&scope.node_id)
-        .bind(&scope.session_id)
+        .bind(&scope.filter.node)
+        .bind(&scope.filter.session)
         .fetch_all(&self.pool)
         .await?
         {
@@ -151,8 +151,8 @@ impl Db {
         ))
         .bind(scope.since_ms)
         .bind(scope.until_ms)
-        .bind(&scope.node_id)
-        .bind(&scope.session_id)
+        .bind(&scope.filter.node)
+        .bind(&scope.filter.session)
         .fetch_all(&self.pool)
         .await?
         {
@@ -165,8 +165,8 @@ impl Db {
         ))
         .bind(scope.since_ms)
         .bind(scope.until_ms)
-        .bind(&scope.node_id)
-        .bind(&scope.session_id)
+        .bind(&scope.filter.node)
+        .bind(&scope.filter.session)
         .fetch_all(&self.pool)
         .await?
         {
@@ -180,8 +180,8 @@ impl Db {
         )
         .bind(scope.since_ms)
         .bind(scope.until_ms)
-        .bind(&scope.node_id)
-        .bind(&scope.session_id)
+        .bind(&scope.filter.node)
+        .bind(&scope.filter.session)
         .fetch_all(&self.pool)
         .await?
         {
@@ -210,7 +210,7 @@ pub fn compute(rows: &Rows, by: &GroupBy) -> StatsResponse {
             let t = m.time_ms;
             let name = spans.iter().rev().find(|(_, from)| *from <= t).or(spans.first()).map(|(n, _)| n.clone());
             let name = name.unwrap_or_else(|| s.account.clone());
-            if name.is_empty() { "own login".into() } else { name }
+            if name.is_empty() { OWN_LOGIN.into() } else { name }
         };
         let key_of = |m: &Message| -> String {
             match by {
@@ -436,7 +436,8 @@ mod tests {
             put(&db, &node, "s1", line_id, v).await;
         }
         db.record_answer_account("req_b", &node, "personal", 0).await.unwrap();
-        let scope = Scope { until_ms: i64::MAX, node_id: node.clone(), session_id: "s1".into(), ..Default::default() };
+        let filter = Filter { session: "s1".into(), ..Default::default() };
+        let scope = Scope { until_ms: i64::MAX, filter, ..Default::default() };
         let r = compute(&db.stats_rows(&scope).await.unwrap(), &GroupBy::Account);
         let by: Vec<(&str, u64)> = r.groups.iter().map(|g| (g.key.as_str(), g.messages)).collect();
         assert_eq!(by, [("work", 1), ("personal", 1)], "req_a by the switch times, req_b as the relay saw");
@@ -527,10 +528,12 @@ mod tests {
             r.groups.iter().map(|g| (g.key.as_str(), g.messages)).collect::<Vec<_>>(),
             [("work", 4), ("personal", 1), ("own login", 1)]
         );
-        let web = Scope { labels: [("project".to_string(), "web".to_string())].into(), ..scope.clone() };
+        let of_web = Filter { labels: [("project".to_string(), "web".to_string())].into(), ..Default::default() };
+        let web = Scope { filter: of_web, ..scope.clone() };
         assert_eq!(compute(&db.stats_rows(&web).await.unwrap(), &GroupBy::Node).groups[0].key, "mac");
         // One session, by account (item 21): a1 moved from work to personal midway.
-        let one = Scope { node_id: node.clone(), session_id: "a1".into(), ..scope.clone() };
+        let of_one = Filter { node: node.clone(), session: "a1".into(), ..Default::default() };
+        let one = Scope { filter: of_one, ..scope.clone() };
         let r = compute(&db.stats_rows(&one).await.unwrap(), &GroupBy::Account);
         assert_eq!(r.total.as_ref().unwrap().sessions, 1);
         assert_eq!(
@@ -556,13 +559,8 @@ mod tests {
         let all = r.total.unwrap();
         assert_eq!((all.sessions, all.messages, all.turns, all.peer_turns), (3, 7, 4, 1));
         assert_eq!(all.active_ms, 75_000 + 30_000 + 4_000);
-        let (_, _, usage) = db
-            .history("", i64::MAX, 9, &Default::default())
-            .await
-            .unwrap()
-            .into_iter()
-            .find(|h| h.0.id == "f1")
-            .unwrap();
+        let (_, _, usage) =
+            db.history(i64::MAX, 9, &Default::default()).await.unwrap().into_iter().find(|h| h.0.id == "f1").unwrap();
         assert_eq!((usage[0].model.as_str(), usage[0].output), ("claude-opus-5-5", 100));
     }
 }

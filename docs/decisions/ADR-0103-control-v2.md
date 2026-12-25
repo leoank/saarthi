@@ -72,7 +72,7 @@ may be called so.
   first added prompt and ignores another, so a fork given one of its own has the recorded prompt left out.
 
 **7. One `Filter`** for `Sessions.List`, `Requests.List`, `Watch` and `Stats`: alive or ended, words, node,
-launcher (`me` for the caller), labels, labels it lacks, repository, one session. `List` is v1's
+launcher (`me` for the caller), labels, labels it lacks, a directory with all under it, repository, one session. `List` is v1's
 `ListSessions`, `History` and `Search`; its pages go by an opaque `next`, and only an empty one is the end, since
 what a caller may not see leaves a page short. What an answerer cannot judge is refused and not passed over.
 
@@ -159,6 +159,8 @@ And it showed three things the servers lack, for C2 and D3: a node gives its ref
   stopped to match would allow what it forbade.
 - An app that filters by itself (`me`) hears nothing while the hub is away, and is told that the hub is needed.
 - `account_label` and `title_source` go from a session: nothing reads them. `killed` and `stopped` of a background task are one.
+- Until C8 the hub files by a directory alone, for everybody, and knows neither who set a label nor a session's
+  repository: a rule or a filter that asks for more is refused as `Unsupported`, and `Label.set` is not said.
 - Not in it: effort at a start, structured output (phase PHS-20261126-f3e51h item 12), a page of history from a chosen
   date. Each is a field to add when somebody needs it.
 
@@ -183,7 +185,7 @@ And it showed three things the servers lack, for C2 and D3: a node gives its ref
 | `TaskOutput`, `StopTask` | the same |
 | `Spawn`, `Fork` | `Sessions.Start`: `permission_mode` is `mode`, `to_node_id` is `node`, `at` and `skip_memory` in `from`; `memory_added` and `memory_kept` in `Started` |
 | `Resume` | `Sessions.Resume`; `session_id` of a resume that forked in `Started.session` |
-| `SetLabels` | `Sessions.SetLabels`; the labels after, which were in `note`, are the answer |
+| `SetLabels` | `Sessions.SetLabels`, on several at once, all or none; the labels after, which were in `note`, are the answer |
 | `GetDraft`, `SetDraft` | `Sessions.GetDraft`, `SetDraft` |
 | `ListLabelRules`, `SetLabelRule`, `DeleteLabelRule` | `Labels.Rules`, `SetRule`, `DeleteRule`: `cwd_prefix` is `cwd`, `applied` is `filed`; the list is asked for |
 | `Stats` | `Stats.Query`: `labels`, `node_id`, `session_id` in `filter`; `group_by` an enum and a `label`; the turns' numbers in `Turns`; the answer no longer repeats what it was asked |
@@ -198,5 +200,6 @@ And it showed three things the servers lack, for C2 and D3: a node gives its ref
 | `ListRefusals` | `Admin.Refusals` |
 | `EnrolAdmin` | `Admin.Invite` with `person` |
 
-New: `Hub.Hello`, `Sessions.Ask`, and the admin page's own: `People`, `Onboard`, `Offboard`, `Credentials`,
+New: `Hub.Hello`, `Sessions.Ask`, `Labels.Values` (what a label is set to, so the projects there are, with those whose
+sessions were never answered, which `Stats` leaves out), and the admin page's own: `People`, `Onboard`, `Offboard`, `Credentials`,
 `RevokeCredential`, `AddAccount`, `RevokeAccount`, `TryPolicy`, `Activity`.

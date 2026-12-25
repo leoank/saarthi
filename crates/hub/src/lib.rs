@@ -33,6 +33,10 @@ use std::time::Duration;
 use anyhow::Result;
 use saarthi_proto::MESSAGE_MOST;
 use saarthi_proto::control::v1::control_service_server::ControlServiceServer;
+use saarthi_proto::control::v2::{
+    accounts_server::AccountsServer, admin_server::AdminServer, hub_server::HubServer, labels_server::LabelsServer,
+    nodes_server::NodesServer, notifications_server::NotificationsServer, stats_server::StatsServer,
+};
 use saarthi_proto::node::v2::node_service_server::NodeServiceServer;
 use tokio::net::TcpListener;
 use tokio_stream::wrappers::TcpListenerStream;
@@ -55,6 +59,13 @@ fn router(hub: Hub) -> tonic::transport::server::Router<tower_layer::Stack<activ
         .layer(noted)
         .add_service(NodeServiceServer::new(hub.clone()).max_decoding_message_size(MESSAGE_MOST))
         .add_service(ControlServiceServer::new(hub.clone()))
+        .add_service(HubServer::new(hub.clone()))
+        .add_service(NodesServer::new(hub.clone()))
+        .add_service(AccountsServer::new(hub.clone()))
+        .add_service(StatsServer::new(hub.clone()))
+        .add_service(LabelsServer::new(hub.clone()))
+        .add_service(NotificationsServer::new(hub.clone()))
+        .add_service(AdminServer::new(hub.clone()))
         .add_service(node_service::Before030(hub))
 }
 
@@ -126,7 +137,7 @@ async fn probe_due(
     let Some(node_id) = hub.db.nodes().await?.into_iter().find(|n| n.name == node).map(|n| n.id) else {
         return Ok(());
     };
-    if hub.live.spawning(&node_id).await.is_none() {
+    if hub.live.offers(&node_id).await.is_none() {
         return Ok(());
     }
     let names = hub.accounts.names();

@@ -651,6 +651,9 @@ pub struct Credential {
     pub revoked_ms: i64,
     #[prost(string, tag = "10")]
     pub revoked_by: ::prost::alloc::string::String,
+    /// what a client is: `phone`, `terminal`, `web`, `app`; empty: not said
+    #[prost(string, tag = "11")]
+    pub device: ::prost::alloc::string::String,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct CredentialsRequest {}
@@ -2127,6 +2130,9 @@ pub struct Filter {
     /// this one alone
     #[prost(string, tag = "8")]
     pub session: ::prost::alloc::string::String,
+    /// this directory and all under it
+    #[prost(string, tag = "9")]
+    pub cwd: ::prost::alloc::string::String,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
@@ -3208,10 +3214,11 @@ pub mod wait_response {
         Request(super::OpenRequest),
     }
 }
+/// On all of them, or, when one of them cannot, on none.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct SetLabelsRequest {
-    #[prost(string, tag = "1")]
-    pub session: ::prost::alloc::string::String,
+    #[prost(string, repeated, tag = "1")]
+    pub sessions: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
     #[prost(map = "string, string", tag = "2")]
     pub set: ::std::collections::HashMap<
         ::prost::alloc::string::String,
@@ -3222,9 +3229,22 @@ pub struct SetLabelsRequest {
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct SetLabelsResponse {
-    /// all of them, after
-    #[prost(map = "string, message", tag = "1")]
-    pub labels: ::std::collections::HashMap<::prost::alloc::string::String, Label>,
+    #[prost(message, repeated, tag = "1")]
+    pub sessions: ::prost::alloc::vec::Vec<set_labels_response::Labelled>,
+}
+/// Nested message and enum types in `SetLabelsResponse`.
+pub mod set_labels_response {
+    #[derive(Clone, PartialEq, ::prost::Message)]
+    pub struct Labelled {
+        #[prost(string, tag = "1")]
+        pub session: ::prost::alloc::string::String,
+        /// all it has, after
+        #[prost(map = "string, message", tag = "2")]
+        pub labels: ::std::collections::HashMap<
+            ::prost::alloc::string::String,
+            super::Label,
+        >,
+    }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct DeleteRequest {
@@ -7341,6 +7361,32 @@ pub struct SetRuleResponse {
     pub cleared: u32,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ValuesRequest {
+    /// empty: `project`
+    #[prost(string, tag = "1")]
+    pub label: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ValuesResponse {
+    /// the latest used first
+    #[prost(message, repeated, tag = "1")]
+    pub values: ::prost::alloc::vec::Vec<values_response::Value>,
+}
+/// Nested message and enum types in `ValuesResponse`.
+pub mod values_response {
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct Value {
+        #[prost(string, tag = "1")]
+        pub value: ::prost::alloc::string::String,
+        /// of those the caller may see
+        #[prost(uint32, tag = "2")]
+        pub sessions: u32,
+        /// when one of them last began, or ended
+        #[prost(int64, tag = "3")]
+        pub last_ms: i64,
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct DeleteRuleRequest {
     #[prost(string, tag = "1")]
     pub id: ::prost::alloc::string::String,
@@ -7841,6 +7887,28 @@ pub mod labels_client {
                 .insert(GrpcMethod::new("saarthi.control.v2.Labels", "DeleteRule"));
             self.inner.unary(req, path, codec).await
         }
+        /// What a label is set to: the projects there are, with those whose sessions were never answered.
+        pub async fn values(
+            &mut self,
+            request: impl tonic::IntoRequest<super::ValuesRequest>,
+        ) -> std::result::Result<tonic::Response<super::ValuesResponse>, tonic::Status> {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/saarthi.control.v2.Labels/Values",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("saarthi.control.v2.Labels", "Values"));
+            self.inner.unary(req, path, codec).await
+        }
     }
 }
 /// Generated server implementations.
@@ -7871,6 +7939,11 @@ pub mod labels_server {
             tonic::Response<super::DeleteRuleResponse>,
             tonic::Status,
         >;
+        /// What a label is set to: the projects there are, with those whose sessions were never answered.
+        async fn values(
+            &self,
+            request: tonic::Request<super::ValuesRequest>,
+        ) -> std::result::Result<tonic::Response<super::ValuesResponse>, tonic::Status>;
     }
     /// Rules that label the sessions they match.
     #[derive(Debug)]
@@ -8063,6 +8136,49 @@ pub mod labels_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = DeleteRuleSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/saarthi.control.v2.Labels/Values" => {
+                    #[allow(non_camel_case_types)]
+                    struct ValuesSvc<T: Labels>(pub Arc<T>);
+                    impl<T: Labels> tonic::server::UnaryService<super::ValuesRequest>
+                    for ValuesSvc<T> {
+                        type Response = super::ValuesResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::ValuesRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as Labels>::values(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = ValuesSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(

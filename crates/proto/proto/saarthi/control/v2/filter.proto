@@ -14,6 +14,7 @@ message Filter {
   repeated string without = 6;  // none of these labels, by key
   string remote = 7;            // the repository
   string session = 8;           // this one alone
+  string cwd = 9;               // this directory and all under it
 }
 
 enum Life {

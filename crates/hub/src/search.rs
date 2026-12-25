@@ -103,16 +103,8 @@ impl Db {
         Ok(())
     }
 
-    /// The sessions matching `query`, on one node or (empty) every node, that `filter`
-    /// keeps, best first.
-    pub async fn search(
-        &self,
-        query: &str,
-        node_id: &str,
-        limit: usize,
-        now_ms: i64,
-        filter: &crate::db::Filter,
-    ) -> Result<Vec<Hit>> {
+    /// The sessions matching `query`, that `filter` keeps, best first.
+    pub async fn search(&self, query: &str, limit: usize, now_ms: i64, filter: &crate::db::Filter) -> Result<Vec<Hit>> {
         let Some(q) = fts_query(query) else {
             return Ok(Vec::new());
         };
@@ -126,7 +118,7 @@ impl Db {
              WHERE ?2 = '' OR s.node_id = ?2 ORDER BY score LIMIT ?3",
         )
         .bind(&q)
-        .bind(node_id)
+        .bind(&filter.node)
         .bind(LINES)
         .fetch_all(&self.pool)
         .await?;
@@ -145,7 +137,7 @@ impl Db {
              ORDER BY rank LIMIT ?3",
         )
         .bind(&q)
-        .bind(node_id)
+        .bind(&filter.node)
         .bind(LINES)
         .fetch_all(&self.pool)
         .await?;
@@ -247,18 +239,19 @@ mod tests {
         }
 
         let all = crate::db::Filter::default();
-        let hits = db.search("parse", &node, 10, now, &all).await.unwrap();
+        let hits =
+            db.search("parse", 10, now, &crate::db::Filter { node: node.clone(), ..Default::default() }).await.unwrap();
         let ids: Vec<&str> = hits.iter().map(|h| h.session.id.as_str()).collect();
         // The title counts five times; of the same words, the newer session first.
         assert_eq!(ids, ["titled", "new", "old"]);
         assert_eq!(hits[0].seq, 0);
         assert!(hits[1].snippet.contains("parser"), "{}", hits[1].snippet);
-        assert_eq!(db.search("parser tabs", "", 10, now, &all).await.unwrap().len(), 2);
-        assert!(db.search("nothing like it", "", 10, now, &all).await.unwrap().is_empty());
+        assert_eq!(db.search("parser tabs", 10, now, &all).await.unwrap().len(), 2);
+        assert!(db.search("nothing like it", 10, now, &all).await.unwrap().is_empty());
         // Only what the filter keeps: these were all started at their machine.
         let by = |l: &str| crate::db::Filter { launched_by: l.into(), ..Default::default() };
-        assert_eq!(db.search("parser tabs", "", 10, now, &by("node:")).await.unwrap().len(), 2);
-        assert!(db.search("parser tabs", "", 10, now, &by("client:")).await.unwrap().is_empty());
+        assert_eq!(db.search("parser tabs", 10, now, &by("node:")).await.unwrap().len(), 2);
+        assert!(db.search("parser tabs", 10, now, &by("client:")).await.unwrap().is_empty());
         // What a fork inherits is found in the session that wrote it, its own in itself.
         let copy = Session { id: "copy".into(), harness: "h".into(), started_ms: 1, ..Default::default() };
         db.store_session(&node, &copy).await.unwrap();
@@ -266,12 +259,12 @@ mod tests {
         put(&db, &node, "copy", "2", line("user", "fix the parser for tabs")).await;
         put(&db, &node, "copy", "7", line("user", "now the spaces too")).await;
         let ids: Vec<String> =
-            db.search("parser tabs", "", 10, now, &all).await.unwrap().into_iter().map(|h| h.session.id).collect();
+            db.search("parser tabs", 10, now, &all).await.unwrap().into_iter().map(|h| h.session.id).collect();
         assert!(!ids.contains(&"copy".to_string()), "{ids:?}");
-        let hit = &db.search("spaces", "", 10, now, &all).await.unwrap()[0];
+        let hit = &db.search("spaces", 10, now, &all).await.unwrap()[0];
         assert_eq!((hit.session.id.as_str(), hit.seq), ("copy", 3));
         // A title that changes is found by its new words.
         titled(&db, &node, "old", "Tab handling").await;
-        assert_eq!(db.search("handling", "", 10, now, &all).await.unwrap()[0].session.id, "old");
+        assert_eq!(db.search("handling", 10, now, &all).await.unwrap()[0].session.id, "old");
     }
 }

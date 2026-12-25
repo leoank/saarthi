@@ -212,7 +212,7 @@ mod tests {
         }
         let mut found = Vec::new();
         for word in ["parser", "tests", "fixed", "asked"] {
-            for h in db.search(word, "", 9, 1, &Default::default()).await.unwrap() {
+            for h in db.search(word, 9, 1, &Default::default()).await.unwrap() {
                 found.push(format!("{word} in {} at {}: {}", h.session.id, h.seq, h.snippet));
             }
         }

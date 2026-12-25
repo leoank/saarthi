@@ -194,7 +194,7 @@ async fn an_old_record_is_read_into_a_new_file_whole() {
     let wrong = migrate::run(&new, &dir.path().join("other.db")).await.unwrap_err().to_string();
     assert!(wrong.contains("not a database of a hub from"), "{wrong}");
 
-    let sessions = db.history("", i64::MAX, 9, &Default::default()).await.unwrap();
+    let sessions = db.history(i64::MAX, 9, &Default::default()).await.unwrap();
     let named = |own: &str| sessions.iter().find(|(s, ..)| s.harness_session == own).unwrap();
     let (one, first, usage) = named("one");
     assert!(one.id.starts_with("s_") && one.node_id == "n1");
@@ -275,7 +275,7 @@ async fn an_old_record_is_read_into_a_new_file_whole() {
     let found = |q: &'static str| {
         let db = db.clone();
         async move {
-            db.search(q, "", 9, T0, &Default::default())
+            db.search(q, 9, T0, &Default::default())
                 .await
                 .unwrap()
                 .into_iter()
@@ -334,7 +334,7 @@ async fn what_a_thinned_session_was_counted_for_stays_its_own() {
     v1.c.close().await.unwrap();
     migrate::run(&old, &new).await.unwrap();
     let db = Db::open(&new).await.unwrap();
-    for (s, _, usage) in db.history("", i64::MAX, 9, &Default::default()).await.unwrap() {
+    for (s, _, usage) in db.history(i64::MAX, 9, &Default::default()).await.unwrap() {
         assert_eq!(usage[0].output, 5, "{}", s.harness_session);
     }
     let rows = db.stats_rows(&Scope { until_ms: i64::MAX, ..Default::default() }).await.unwrap();
@@ -405,7 +405,7 @@ async fn the_accounts_come_along() {
         r#"forbid (principal, action == Saarthi::Action::"UseAccount", resource == Saarthi::Account::"work");"#
     );
     assert_eq!(db.default_account("n1").await.unwrap().as_deref(), Some("work"));
-    let sessions = db.history("", i64::MAX, 9, &Default::default()).await.unwrap();
+    let sessions = db.history(i64::MAX, 9, &Default::default()).await.unwrap();
     assert_eq!(sessions.iter().find(|(s, ..)| s.harness_session == "one").unwrap().0.account, "team");
 }
 
@@ -420,7 +420,7 @@ async fn what_was_thinned_before_the_move_stays_so() {
     v1.c.close().await.unwrap();
     migrate::run(&old, &new).await.unwrap();
     let db = Db::open(&new).await.unwrap();
-    let sessions = db.history("", i64::MAX, 9, &Default::default()).await.unwrap();
+    let sessions = db.history(i64::MAX, 9, &Default::default()).await.unwrap();
     let records = Claude.records().unwrap();
     for (own, uuid, at, taken) in
         [("thin", "t3", "00:00:00", 0), ("thin", "t9", "00:01:00", 1), ("one", "a0", "00:00:00", 1)]
@@ -514,7 +514,7 @@ async fn the_way_there_and_back_is_as_the_guide_says() {
     assert!(!dir.join("hub.db-wal").exists(), "the hub closes its database");
     // Deleted on the new record, of which the old one knows nothing.
     let db = Db::open(&dir.join("hub.db")).await.unwrap();
-    let forked = db.history("", i64::MAX, 9, &Default::default()).await.unwrap();
+    let forked = db.history(i64::MAX, 9, &Default::default()).await.unwrap();
     let fork = &forked.iter().find(|(s, ..)| s.harness_session == "fork").unwrap().0;
     assert_eq!(db.delete_session("n1", &fork.id, 7).await.unwrap(), saarthi_hub::keep::Deleted::Done);
     db.close().await;
@@ -540,7 +540,7 @@ async fn the_way_there_and_back_is_as_the_guide_says() {
     as_the_guide_says("Moving again", &again, "v1");
     a_hub_for_a_while(&again).await;
     let db = Db::open(&again.join("hub.db")).await.unwrap();
-    let sessions = db.history("", i64::MAX, 9, &Default::default()).await.unwrap();
+    let sessions = db.history(i64::MAX, 9, &Default::default()).await.unwrap();
     let one = &sessions.iter().find(|(s, ..)| s.harness_session == "one").unwrap().0.id;
     assert!(db.has_line(one, "later").await.unwrap() && db.has_line(one, "u1").await.unwrap());
     // It stays deleted, though its node says it again.

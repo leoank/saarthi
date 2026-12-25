@@ -1422,11 +1422,17 @@ mod tests {
         let (_dir, db, node) = hub().await;
         let line = json!({"type": "user", "message": {"content": "early"}});
         assert_eq!(put(&db, &node, "later", "1", line.clone()).await.len(), 1);
-        assert!(db.sessions("", false, &Default::default()).await.unwrap().iter().all(|s| s.id != "later"));
-        assert!(db.history("", i64::MAX, 9, &Default::default()).await.unwrap().is_empty());
+        assert!(
+            db.sessions(&crate::db::Filter { ended: Some(false), ..Default::default() })
+                .await
+                .unwrap()
+                .iter()
+                .all(|s| s.id != "later")
+        );
+        assert!(db.history(i64::MAX, 9, &Default::default()).await.unwrap().is_empty());
         let s = Session { id: "later".into(), harness: "h".into(), started_ms: 3, ..Default::default() };
         db.store_session(&node, &s).await.unwrap();
-        let listed = db.history("", i64::MAX, 9, &Default::default()).await.unwrap().remove(0);
+        let listed = db.history(i64::MAX, 9, &Default::default()).await.unwrap().remove(0);
         assert_eq!((listed.1.as_str(), listed.0.launched_by.as_str(), listed.0.ended_ms), ("early", "node:n", None));
         let (other, _) = db.register_node("other", "0", 1).await.unwrap();
         assert!(put(&db, &other, "s", "9", line).await.is_empty(), "another node's");

@@ -403,7 +403,7 @@ mod tests {
         }
         let turn = Fact { body: Some(Body::Turn(Turn { id: "t".into(), ended: None })) };
         hub.said(&node, "old", 1, vec![turn]).await.unwrap();
-        let history = async || hub.history("", i64::MAX, 9, &Default::default()).await.unwrap().remove(0);
+        let history = async || hub.history(i64::MAX, 9, &Default::default()).await.unwrap().remove(0);
         let before = history().await;
         assert_eq!((before.1.as_str(), before.0.last_reply.as_str()), ("fix the tests", "Fixed."));
         assert_eq!(before.2[0].output, 5);
@@ -510,7 +510,7 @@ mod tests {
                     assert_eq!(hub.page_start(id, "", 0, was.len() as u32).await.unwrap(), was[1].0);
                 }
                 // What was found in the parent is found in who holds its lines now.
-                let found = hub.search("word2", "", 9, 1, &Default::default()).await.unwrap();
+                let found = hub.search("word2", 9, 1, &Default::default()).await.unwrap();
                 assert_eq!(found.len(), usize::from(!kept.is_empty()).max(usize::from(thin)), "{goes:?} {thin}");
             }
         }

@@ -4,10 +4,11 @@ use std::collections::HashMap;
 
 use saarthi_proto::control::v1::Policy;
 use serde::Serialize;
+use serde_json::json;
 use tonic::Status;
 
 use super::internal;
-use crate::authz::Trial;
+use crate::authz::{Refusal, Res, Trial};
 use crate::node_service::{Hub, now_ms};
 
 /// Hours of calls that are shown, ending with the current one.
@@ -36,6 +37,33 @@ pub(crate) struct Caller {
 }
 
 impl Hub {
+    /// The refusals the policies made, newest first and older than `before`; at most `limit`, 0 for 100.
+    pub(crate) async fn refusals(&self, client: &str, before: i64, limit: u32) -> Result<Vec<(i64, Refusal)>, Status> {
+        self.authz.check(client, "ViewAudit", Res::Hub, json!({}))?;
+        let limit = if limit == 0 { 100 } else { limit.min(1000) };
+        self.db.refusals(before, limit.into()).await.map_err(internal)
+    }
+
+    /// A single-use link that registers a passkey of `person`'s on the admin page (ADR-0082).
+    pub(crate) async fn invite(&self, client: &str, person: &str) -> Result<(String, i64), Status> {
+        self.authz.check(client, "ManagePeople", Res::Hub, json!({}))?;
+        let Some(origin) = &self.admin_origin else {
+            return Err(Status::failed_precondition(
+                "this hub serves no admin page: start it with --admin-listen and --admin-origin",
+            ));
+        };
+        if !self.authz.is_person(person) {
+            return Err(Status::not_found(format!(
+                "no person {person:?}: the hub knows only {:?} until people are onboarded",
+                crate::authz::OWNER
+            )));
+        }
+        let by = format!("Saarthi::Client::\"{client}\"");
+        let made = crate::admin::enrol(&self.db, origin, person, &by).await.map_err(internal)?;
+        tracing::info!(%client, %person, "admin enrolment link made");
+        Ok(made)
+    }
+
     pub(crate) async fn used(&self, now: i64) -> Result<Used, Status> {
         self.activity.flush(now).await.map_err(internal)?;
         let open = self.activity.open();

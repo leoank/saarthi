@@ -568,21 +568,12 @@ impl Db {
         .await?)
     }
 
-    /// Sessions of one node, or of every node when `node_id` is empty, that `filter` keeps.
-    pub async fn sessions(&self, node_id: &str, include_ended: bool, filter: &Filter) -> Result<Vec<Session>> {
-        let rows = sqlx::query(concat!(
-            "SELECT * FROM sessions s WHERE (?1 = '' OR node_id = ?1) AND (?2 OR ended_ms IS NULL)
-               -- a fork whose node has not answered yet is none
-               AND NOT (harness = '' AND forked_at > 0) AND ",
-            filter_sql!("3", "4"),
-            " ORDER BY started_ms",
-        ))
-        .bind(node_id)
-        .bind(include_ended)
-        .bind(&filter.launched_by)
-        .bind(serde_json::to_string(&filter.labels)?)
-        .fetch_all(&self.pool)
-        .await?;
+    /// The sessions that `filter` keeps, the oldest first.
+    pub async fn sessions(&self, filter: &Filter) -> Result<Vec<Session>> {
+        let rows = sqlx::query(concat!("SELECT * FROM sessions s WHERE ", filter_sql!(), " ORDER BY started_ms"))
+            .bind(filter.json())
+            .fetch_all(&self.pool)
+            .await?;
         let mut sessions: Vec<Session> = rows.iter().map(session_from).collect();
         self.with_agents(&mut sessions).await?;
         Ok(sessions)
@@ -593,22 +584,18 @@ impl Db {
     /// run that kept none) has no conversation to show or resume.
     pub async fn history(
         &self,
-        node_id: &str,
         before_ms: i64,
         limit: i64,
         filter: &Filter,
     ) -> Result<Vec<(Session, String, Vec<Spent>)>> {
         let rows = sqlx::query(concat!(
-            "SELECT * FROM sessions s WHERE (?1 = '' OR node_id = ?1) AND started_ms < ?2 AND lines > 0
-               AND harness <> '' AND ",
-            filter_sql!("4", "5"),
-            " ORDER BY started_ms DESC LIMIT ?3",
+            "SELECT * FROM sessions s WHERE ",
+            filter_sql!(),
+            " AND started_ms < ?2 AND lines > 0 AND harness <> '' ORDER BY started_ms DESC LIMIT ?3"
         ))
-        .bind(node_id)
+        .bind(filter.json())
         .bind(before_ms)
         .bind(limit)
-        .bind(&filter.launched_by)
-        .bind(serde_json::to_string(&filter.labels)?)
         .fetch_all(&self.pool)
         .await?;
         Ok(rows.iter().map(|r| (session_from(r), r.get("first_prompt"), spent(r.get("usage")))).collect())
@@ -691,47 +678,65 @@ fn pending_from_row(r: &SqliteRow) -> PendingRequest {
     }
 }
 
-/// [`Filter`] as SQL, its launcher bound to `?$by` and its labels, as a JSON object, to
-/// `?$labels`. A launcher ending in `:` matches by prefix, compared with `substr` so a name
-/// holding `%` or `_` stays literal.
+/// A [`Filter`] as SQL on `sessions s`, bound as JSON to `?1`. A name that holds a `%` or a `_` stays literal.
 macro_rules! filter_sql {
-    ($by:literal, $labels:literal) => {
-        concat!(
-            "(?",
-            $by,
-            " = '' OR s.launched_by = ?",
-            $by,
-            " OR (substr(?",
-            $by,
-            ", -1) = ':' AND substr(s.launched_by, 1, length(?",
-            $by,
-            ")) = ?",
-            $by,
-            "))",
-            " AND NOT EXISTS (SELECT 1 FROM json_each(?",
-            $labels,
-            ") w",
-            " WHERE json_extract(s.labels, '$.\"' || w.key || '\"') IS NOT w.value)"
-        )
+    () => {
+        "(?1 ->> 'node' IN ('', s.node_id))
+       AND (?1 ->> 'session' IN ('', s.id))
+       AND (?1 ->> 'by' IN ('', s.launched_by)
+            OR (substr(?1 ->> 'by', -1) = ':' AND substr(s.launched_by, 1, length(?1 ->> 'by')) = ?1 ->> 'by'))
+       AND (?1 ->> 'cwd' IN ('', s.cwd) OR substr(s.cwd, 1, length(?1 ->> 'cwd') + 1) = (?1 ->> 'cwd') || '/')
+       AND (?1 ->> 'ended' IS NULL OR (?1 ->> 'ended') = (s.ended_ms IS NOT NULL))
+       AND NOT EXISTS (SELECT 1 FROM json_each(?1, '$.labels') w
+                       WHERE json_extract(s.labels, '$.\"' || w.key || '\"') IS NOT w.value)
+       AND NOT EXISTS (SELECT 1 FROM json_each(?1, '$.without') w
+                       WHERE json_extract(s.labels, '$.\"' || w.value || '\"') IS NOT NULL)
+       -- a fork whose node has not answered yet is none
+       AND NOT (s.harness = '' AND s.forked_at > 0)"
     };
 }
+
 use filter_sql;
 
-/// Which sessions a list, the history, a search or a watch keeps (phase PHS-20261126-f3e51h
-/// item 6): those `launched_by` names, exactly or, ending in `:`, every launcher of that kind;
-/// and those with every one of `labels`. The default keeps all.
-#[derive(Debug, Default, Clone)]
+/// Which sessions a list, the history, a search, a watch or the statistics keep: those that match everything
+/// set here. The default keeps all.
+#[derive(Debug, Default, Clone, PartialEq)]
 pub struct Filter {
+    /// By its id.
+    pub node: String,
+    /// Exactly, or ending in `:` every launcher of that kind.
     pub launched_by: String,
+    /// Every one of these.
     pub labels: std::collections::HashMap<String, String>,
+    /// And none of these, by key.
+    pub without: Vec<String>,
+    /// This directory and all under it.
+    pub cwd: String,
+    pub session: String,
+    /// Ended ones alone, or alone those that live.
+    pub ended: Option<bool>,
 }
 
 impl Filter {
+    fn json(&self) -> String {
+        serde_json::json!({
+            "node": self.node, "session": self.session, "by": self.launched_by, "cwd": self.cwd.trim_end_matches('/'),
+            "ended": self.ended, "labels": self.labels, "without": self.without,
+        })
+        .to_string()
+    }
+
     pub fn matches(&self, s: &Session) -> bool {
         let by = &self.launched_by;
         let launcher = by.is_empty()
             || if by.ends_with(':') { s.launched_by.starts_with(by.as_str()) } else { s.launched_by == *by };
-        launcher && self.labels.iter().all(|(k, v)| s.labels.get(k) == Some(v))
+        launcher
+            && (self.node.is_empty() || self.node == s.node_id)
+            && (self.session.is_empty() || self.session == s.id)
+            && (self.cwd.is_empty() || crate::labels::under(&s.cwd, &self.cwd))
+            && self.ended.is_none_or(|ended| ended == s.ended_ms.is_some())
+            && self.labels.iter().all(|(k, v)| s.labels.get(k) == Some(v))
+            && !self.without.iter().any(|k| s.labels.contains_key(k))
     }
 }
 
@@ -918,7 +923,7 @@ mod tests {
         let ids = |l: HashMap<String, String>| {
             let db = db.clone();
             let f = Filter { labels: l, ..Default::default() };
-            async move { db.sessions("", true, &f).await.unwrap().into_iter().map(|s| s.id).collect::<Vec<_>>() }
+            async move { db.sessions(&f).await.unwrap().into_iter().map(|s| s.id).collect::<Vec<_>>() }
         };
         assert_eq!(db.session(&node, "a").await.unwrap().unwrap().labels, map(&[("job", "1234"), ("app/run.id", "7")]));
         assert_eq!(db.session(&node, "c").await.unwrap().unwrap().labels, map(&[]));
@@ -979,7 +984,7 @@ mod tests {
             line["type"] = "user".into();
             put(&db, &node, "talked", id, line).await;
         }
-        let found = db.history("", i64::MAX, 50, &Filter::default()).await.unwrap();
+        let found = db.history(i64::MAX, 50, &Filter::default()).await.unwrap();
         assert_eq!(found.iter().map(|(s, ..)| s.id.as_str()).collect::<Vec<_>>(), ["talked"]);
         assert_eq!(found[0].1, "y".repeat(300), "the opening of what was asked first");
     }

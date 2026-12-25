@@ -188,7 +188,7 @@ async fn a_node_started_while_logged_out_says_so_and_takes_a_key() {
         let wait = async {
             loop {
                 if let Some(n) = db.nodes().await.unwrap().first()
-                    && live.spawning(&n.id).await.is_some()
+                    && live.offers(&n.id).await.is_some()
                 {
                     return n.id.clone();
                 }
@@ -200,7 +200,7 @@ async fn a_node_started_while_logged_out_says_so_and_takes_a_key() {
     let node = start().await.unwrap();
     let before = linked().await;
     node.stop().await;
-    while live.spawning(&before).await.is_some() {
+    while live.offers(&before).await.is_some() {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
 

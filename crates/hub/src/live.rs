@@ -73,14 +73,21 @@ pub struct Serving {
 struct NodeLink {
     link: u64,
     tx: ToNode,
-    /// Where the node allows spawning, and the launch profiles it offers, from its
-    /// registration.
-    spawn_roots: Vec<String>,
-    profiles: Vec<LaunchProfile>,
+    offers: Offers,
+}
+
+/// What a node said it offers when it registered.
+#[derive(Clone, Default)]
+pub struct Offers {
+    /// Where it allows spawning.
+    pub spawn_roots: Vec<String>,
+    pub profiles: Vec<LaunchProfile>,
+    /// The harnesses it starts sessions of, the first when none is named.
+    pub harnesses: Vec<String>,
     /// The local services it offers through the hub (ADR-0052).
-    services: Vec<String>,
+    pub services: Vec<String>,
     /// Whether it offers a shell (ADR-0054).
-    terminal: bool,
+    pub terminal: bool,
 }
 
 impl Live {
@@ -108,20 +115,9 @@ impl Live {
 
     /// Marks a node linked through `tx`, replacing an older link of the same node. The
     /// returned number identifies this link for `unlink`.
-    pub async fn link(
-        &self,
-        node_id: &str,
-        tx: ToNode,
-        spawn_roots: Vec<String>,
-        profiles: Vec<LaunchProfile>,
-        services: Vec<String>,
-        terminal: bool,
-    ) -> u64 {
+    pub async fn link(&self, node_id: &str, tx: ToNode, offers: Offers) -> u64 {
         let link = self.links.fetch_add(1, Ordering::Relaxed);
-        self.nodes
-            .lock()
-            .await
-            .insert(node_id.to_string(), NodeLink { link, tx, spawn_roots, profiles, services, terminal });
+        self.nodes.lock().await.insert(node_id.to_string(), NodeLink { link, tx, offers });
         link
     }
 
@@ -135,20 +131,9 @@ impl Live {
         false
     }
 
-    /// A linked node's spawn roots and launch profiles; None when the node is not linked.
-    pub async fn spawning(&self, node_id: &str) -> Option<(Vec<String>, Vec<LaunchProfile>)> {
-        let nodes = self.nodes.lock().await;
-        nodes.get(node_id).map(|n| (n.spawn_roots.clone(), n.profiles.clone()))
-    }
-
-    /// A linked node's services; None when the node is not linked.
-    pub async fn services(&self, node_id: &str) -> Option<Vec<String>> {
-        self.nodes.lock().await.get(node_id).map(|n| n.services.clone())
-    }
-
-    /// Whether a linked node offers a shell.
-    pub async fn terminal(&self, node_id: &str) -> bool {
-        self.nodes.lock().await.get(node_id).is_some_and(|n| n.terminal)
+    /// What a linked node offers; None when it is not linked.
+    pub async fn offers(&self, node_id: &str) -> Option<Offers> {
+        self.nodes.lock().await.get(node_id).map(|n| n.offers.clone())
     }
 
     /// Asks a node to open something for a client: it waits under a fresh id until the node dials its
@@ -162,10 +147,10 @@ impl Live {
         let tx = match self.nodes.lock().await.get(node_id) {
             None => return Err(away("the node is not connected")),
             Some(n) => match &what {
-                What::Service(s) if !n.services.contains(&s.service) => {
+                What::Service(s) if !n.offers.services.contains(&s.service) => {
                     return Err(Status::not_found(format!("the node offers no service named {}", s.service)));
                 }
-                What::Terminal(_) | What::Exec(_) if !n.terminal => {
+                What::Terminal(_) | What::Exec(_) if !n.offers.terminal => {
                     return Err(fail(
                         "the node offers no terminal: it runs without --terminal",
                         Why::Unsupported(Unsupported { what: "terminal".into() }),

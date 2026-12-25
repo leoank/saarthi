@@ -20,6 +20,7 @@ use tonic::{Request, Response, Status};
 use super::events::Span;
 use super::{Begin, Outgoing, Stream_, async_stream, filter, internal};
 use crate::authz::Res;
+use crate::db::Filter;
 use crate::node_service::{Hub, now_ms};
 
 /// A draft names a session by both its ids, or the new-session form by neither; one id
@@ -127,7 +128,10 @@ impl ControlService for Hub {
             .get::<saarthi_tailnet::Remote>()
             .map(|r| r.tailnet_name().to_string())
             .unwrap_or_default();
-        let nodes = self.nodes_for(&client).await?;
+        let mut nodes = Vec::new();
+        for row in self.nodes_for(&client).await? {
+            nodes.push(self.node_view(row).await);
+        }
         Ok(Response::new(ListNodesResponse { nodes, tailnet, you: format!("client:{client}") }))
     }
 
@@ -137,8 +141,9 @@ impl ControlService for Hub {
     ) -> Result<Response<ListSessionsResponse>, Status> {
         let client = self.client(&request)?;
         let r = request.into_inner();
-        let filter = filter(r.launched_by, r.labels)?;
-        let mut sessions = self.db.sessions(&r.node_id, r.include_ended, &filter).await.map_err(internal)?;
+        let ended = (!r.include_ended).then_some(false);
+        let filter = Filter { node: r.node_id, ended, ..filter(r.launched_by, r.labels)? };
+        let mut sessions = self.db.sessions(&filter).await.map_err(internal)?;
         sessions.retain(|s| self.sees(&client, s));
         Ok(Response::new(ListSessionsResponse { sessions }))
     }
@@ -439,7 +444,7 @@ impl ControlService for Hub {
     ) -> Result<Response<ListLabelRulesResponse>, Status> {
         let client = self.client(&request)?;
         let r = request.into_inner();
-        let applied = self.set_rule(&client, r.id, r.cwd_prefix, r.labels).await?;
+        let applied = self.set_rule(&client, r.id, r.cwd_prefix, r.labels, false).await?;
         self.rule_list(applied).await
     }
 
@@ -462,11 +467,9 @@ impl ControlService for Hub {
         let scope = crate::stats::Scope {
             since_ms: r.since_ms,
             until_ms: if r.until_ms > 0 { r.until_ms } else { i64::MAX },
-            node_id: r.node_id,
-            labels: r.labels,
-            session_id: r.session_id,
+            filter: Filter { node: r.node_id, session: r.session_id, ..filter(String::new(), r.labels)? },
         };
-        if !scope.session_id.is_empty() && scope.node_id.is_empty() {
+        if !scope.filter.session.is_empty() && scope.filter.node.is_empty() {
             return Err(Status::invalid_argument("a session is named with its node"));
         }
         self.stats_of(&client, &scope, &by).await.map(Response::new)
@@ -476,11 +479,8 @@ impl ControlService for Hub {
         let client = self.client(&request)?;
         let r = request.into_inner();
         let limit = if r.limit > 0 { r.limit.min(100) } else { 30 } as usize;
-        let hits = self
-            .db
-            .search(&r.query, &r.node_id, limit, now_ms(), &filter(r.launched_by, r.labels)?)
-            .await
-            .map_err(internal)?;
+        let filter = Filter { node: r.node_id, ..filter(r.launched_by, r.labels)? };
+        let hits = self.db.search(&r.query, limit, now_ms(), &filter).await.map_err(internal)?;
         Ok(Response::new(SearchResponse {
             hits: hits
                 .into_iter()
@@ -497,8 +497,8 @@ impl ControlService for Hub {
         let limit = if r.limit > 0 { r.limit.min(200) } else { 50 };
         let db = &self.db;
         let mut sessions = Vec::new();
-        let filter = filter(r.launched_by, r.labels)?;
-        let found = db.history(&r.node_id, before, limit.into(), &filter).await.map_err(internal)?;
+        let filter = Filter { node: r.node_id, ..filter(r.launched_by, r.labels)? };
+        let found = db.history(before, limit.into(), &filter).await.map_err(internal)?;
         for (session, first_prompt, spent) in found {
             if !self.sees(&client, &session) {
                 continue;
@@ -683,13 +683,8 @@ impl ControlService for Hub {
         request: Request<ListRefusalsRequest>,
     ) -> Result<Response<ListRefusalsResponse>, Status> {
         let client = self.client(&request)?;
-        self.authz.check(&client, "ViewAudit", Res::Hub, json!({}))?;
         let r = request.into_inner();
-        let limit = match r.limit {
-            0 => 100,
-            n => n.min(1000),
-        };
-        let refusals = self.db.refusals(r.before_id, limit.into()).await.map_err(internal)?;
+        let refusals = self.refusals(&client, r.before_id, r.limit).await?;
         let refusals = refusals
             .into_iter()
             .map(|(id, r)| Refusal {
@@ -706,22 +701,7 @@ impl ControlService for Hub {
 
     async fn enrol_admin(&self, request: Request<EnrolAdminRequest>) -> Result<Response<EnrolAdminResponse>, Status> {
         let client = self.client(&request)?;
-        self.authz.check(&client, "ManagePeople", Res::Hub, json!({}))?;
-        let Some(origin) = &self.admin_origin else {
-            return Err(Status::failed_precondition(
-                "this hub serves no admin page: start it with --admin-listen and --admin-origin",
-            ));
-        };
-        let person = request.into_inner().person;
-        if !self.authz.is_person(&person) {
-            return Err(Status::not_found(format!(
-                "no person {person:?}: the hub knows only {:?} until people are onboarded",
-                crate::authz::OWNER
-            )));
-        }
-        let by = format!("Saarthi::Client::\"{client}\"");
-        let (link, expires_ms) = crate::admin::enrol(&self.db, origin, &person, &by).await.map_err(internal)?;
-        tracing::info!(%client, %person, "admin enrolment link made");
+        let (link, expires_ms) = self.invite(&client, &request.into_inner().person).await?;
         Ok(Response::new(EnrolAdminResponse { link, expires_ms }))
     }
 

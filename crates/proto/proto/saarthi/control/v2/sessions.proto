@@ -423,14 +423,20 @@ message WaitResponse {
 
 // ---- the hub's alone
 
+// On all of them, or, when one of them cannot, on none.
 message SetLabelsRequest {
-  string session = 1;
+  repeated string sessions = 1;
   map<string, string> set = 2;
   repeated string remove = 3;
 }
 
 message SetLabelsResponse {
-  map<string, Label> labels = 1; // all of them, after
+  repeated Labelled sessions = 1;
+
+  message Labelled {
+    string session = 1;
+    map<string, Label> labels = 2; // all it has, after
+  }
 }
 
 message DeleteRequest {

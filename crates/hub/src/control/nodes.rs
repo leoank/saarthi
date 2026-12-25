@@ -8,17 +8,17 @@ use tonic::Status;
 
 use super::internal;
 use crate::authz::Res;
+use crate::db::NodeRow;
+use crate::live::Offers;
 use crate::node_service::Hub;
 
 impl Hub {
     /// A node as clients see it: its record, and what its live link registered.
     pub(crate) async fn node_view(&self, row: crate::db::NodeRow) -> Node {
         let crate::db::NodeRow { id, name, version, last_seen_ms, default_account, tailnet, tailnet_peer, app } = row;
-        let spawning = self.live.spawning(&id).await;
-        let connected = spawning.is_some();
-        let (spawn_roots, profiles) = spawning.unwrap_or_default();
-        let services = self.live.services(&id).await.unwrap_or_default();
-        let terminal = self.live.terminal(&id).await;
+        let offers = self.live.offers(&id).await;
+        let connected = offers.is_some();
+        let Offers { spawn_roots, profiles, services, terminal, .. } = offers.unwrap_or_default();
         Node {
             id,
             name,
@@ -37,13 +37,9 @@ impl Hub {
     }
 
     /// Those a client may see.
-    pub(crate) async fn nodes_for(&self, client: &str) -> Result<Vec<Node>, Status> {
-        let mut nodes = Vec::new();
-        for row in self.db.nodes().await.map_err(internal)? {
-            if self.authz.allows(client, "ViewNode", Res::Node(&row.id), json!({})) {
-                nodes.push(self.node_view(row).await);
-            }
-        }
+    pub(crate) async fn nodes_for(&self, client: &str) -> Result<Vec<NodeRow>, Status> {
+        let mut nodes = self.db.nodes().await.map_err(internal)?;
+        nodes.retain(|n| self.authz.allows(client, "ViewNode", Res::Node(&n.id), json!({})));
         Ok(nodes)
     }
 
