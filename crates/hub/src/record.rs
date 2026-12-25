@@ -500,6 +500,8 @@ impl Db {
     /// and with `now` the state the session is in.
     pub async fn before(&self, id: &str, after: u64, now: bool) -> Result<Event> {
         let reading = self.reading(id).await?;
+        // Before a connection is held: many that begin at once would each hold one and wait for another.
+        let state = if now { Some(self.session_state(id).await?) } else { None };
         let mut c = self.pool.acquire().await?;
         let chain = serde_json::to_string(&self.chain_of(&mut c, id).await?.unwrap_or_default())?;
         // A message is written as several lines, the last with its last count. One that may go on after
@@ -526,9 +528,7 @@ impl Db {
             cache_write: n(r, "w"),
         });
         let mut said = vec![Body::Before(Before { spent: spent.collect(), reading })];
-        if now {
-            said.push(Body::State(self.session_state(id).await?));
-        }
+        said.extend(state.map(Body::State));
         let rows = sqlx::query(
             "SELECT u.* FROM json_each(?1) c JOIN sessions a ON a.n = c.value ->> 0
              JOIN usage_messages u ON u.session_id = a.id AND u.seq <= c.value ->> 1 AND u.seq > ?2 AND u.seq <= ?3

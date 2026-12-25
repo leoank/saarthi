@@ -637,6 +637,27 @@ async fn a_prompts_own_turn_is_waited_for_and_events_go_on_from_where_a_client_i
     m.hub.unwrap().stop();
 }
 
+/// More streams begin at once than the hub has connections to its record, as when it is started again under clients that
+/// follow many sessions: each begins, and none waits for a connection that another holds while it waits too.
+#[tokio::test(flavor = "multi_thread")]
+async fn many_streams_that_begin_at_once_hold_each_other_up_for_nothing() {
+    let m = Machine::start().await;
+    let mut c = m.sessions().await;
+    let id = c.start(req(m.asked("begin"))).await.unwrap().into_inner().session;
+    until(&mut c, &id, |s| s.last_turn.is_some()).await;
+    for _ in 0..5 {
+        let mut all = tokio::task::JoinSet::new();
+        for _ in 0..60 {
+            let (mut c, ask) = (c.clone(), EventsRequest { session: id.clone(), ..Default::default() });
+            all.spawn(async move { events(&mut c, ask).await.len() });
+        }
+        let all =
+            tokio::time::timeout(Duration::from_secs(20), all.join_all()).await.expect("they wait for each other");
+        assert!(all.iter().all(|n| *n == all[0]));
+    }
+    m.hub.unwrap().stop();
+}
+
 /// What a watch says next that `f` takes something from.
 async fn told<T>(w: &mut tonic::Streaming<Update>, f: impl Fn(Told) -> Option<T>) -> T {
     let next = async {
