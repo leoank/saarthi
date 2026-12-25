@@ -651,7 +651,7 @@ async fn asked(hub: &Hub, node_id: &str, name: &str, p: PendingRequest) -> Resul
         input_json: p.tool_input_json.clone(),
     };
     if said(hub, node_id, &p.session_id, p.created_ms, v2::fact::Body::Request(request)).await? {
-        hub.notifier.pending(name, node_id, &p);
+        hub.notifier.pending(name, node_id, &p, "Claude");
         publish(hub, update::Body::Pending(PendingOnNode { node_id: node_id.to_string(), request: Some(p) }));
     }
     Ok(())

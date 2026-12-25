@@ -3279,6 +3279,7 @@ pub struct Draft {
     #[prost(string, tag = "4")]
     pub by: ::prost::alloc::string::String,
 }
+/// At most 10 are open on a session; one more is RESOURCE_EXHAUSTED.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct AskRequest {
     /// the same again waits on for the same question

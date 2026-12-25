@@ -53,6 +53,9 @@ answerable from the phone and the TUI for a session under `saarthi run`: it says
 its terminal*, and the node types your answer into Claude Code's
 dialog. For another session it says to answer it at its terminal.
 
+An app that started a session may ask you something about it too. Its question looks the same and is answered the
+same way, but Claude hears nothing of it; the notification names the app that asks.
+
 ## From the command line
 
 `saarthi ctl pending` lists what is waiting, and `allow`, `deny` and `answer` decide it;

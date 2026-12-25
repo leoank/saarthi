@@ -974,6 +974,48 @@ async fn an_app_asks_people_on_a_session_of_its_own() {
     m.hub.unwrap().stop();
 }
 
+/// Its person is told which app asks, and not of more questions than somebody can answer.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_apps_question_is_pushed_in_its_name_and_only_so_many_are_open() {
+    let m = Machine::start().await;
+    let mut c = m.sessions().await;
+    let id = c.start(req(m.asked("begin"))).await.unwrap().into_inner().session;
+    until(&mut c, &id, |s| s.last_turn.is_some()).await;
+    let mut pushes = NotificationsClient::new(channel(&m.addr).await);
+    let mut pushes = pushes.subscribe(req(SubscribeRequest {})).await.unwrap().into_inner();
+    let ask = |n: u32| {
+        let options = vec![saarthi_proto::event::v2::Option { label: "Yes".into(), description: String::new() }];
+        let question = saarthi_proto::event::v2::Question { text: "Go on?".into(), options, ..Default::default() };
+        let questions = vec![question];
+        AskRequest { request_id: n.to_string(), session: id.clone(), questions, timeout_s: 1, open_s: 0 }
+    };
+    let mut asked = tokio::task::JoinSet::new();
+    for n in 0..11 {
+        let (mut c, ask) = (c.clone(), ask(n));
+        asked.spawn(async move { c.ask(req(ask)).await });
+    }
+    let all: Vec<_> = asked.join_all().await;
+    let refused: Vec<_> = all.iter().filter_map(|a| a.as_ref().err()).collect();
+    assert_eq!(refused.iter().map(|e| e.code()).collect::<Vec<_>>(), [Code::ResourceExhausted], "{refused:?}");
+    let told = async {
+        loop {
+            let push = pushes.message().await.unwrap().unwrap().push_json;
+            if push.contains("Go on?") {
+                break push;
+            }
+        }
+    };
+    let push = tokio::time::timeout(Duration::from_secs(5), told).await.unwrap();
+    assert!(push.contains("test-node: test-client asks"), "{push}");
+    // One that is taken back makes room.
+    let one = all.iter().find_map(|a| a.as_ref().ok()).unwrap().get_ref().request.clone();
+    let (which, decision) = (resolve_request::Which::Request(one), resolve_request::Decision::Withdraw(Withdraw {}));
+    let withdraw = ResolveRequest { which: Some(which), decision: Some(decision) };
+    RequestsClient::new(channel(&m.addr).await).resolve(req(withdraw)).await.unwrap();
+    c.ask(req(ask(20))).await.unwrap();
+    m.hub.unwrap().stop();
+}
+
 /// Of two who answer at once one is taken: that is what the asker hears and what is written down, and the other is
 /// told whose it was.
 #[tokio::test(flavor = "multi_thread")]

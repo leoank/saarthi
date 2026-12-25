@@ -59,7 +59,7 @@ async fn only_unanswered_requests_and_long_turns_are_alerted() {
         let q = question(id);
         let request = Request { id: id.into(), tool: q.tool_name.clone(), ..Default::default() };
         db.said(&node_id, "s1", 1, vec![Fact { body: Some(Body::Request(request)) }]).await.unwrap();
-        notifier.pending("n", &node_id, &q);
+        notifier.pending("n", &node_id, &q, "Claude");
     }
     let closed = RequestClosed { id: "answered".into(), ..Default::default() };
     db.said(&node_id, "s1", 2, vec![Fact { body: Some(Body::Closed(closed)) }]).await.unwrap();

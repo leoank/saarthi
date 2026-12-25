@@ -121,9 +121,9 @@ impl Notifier {
         self.send(for_ended(node, node_id, s));
     }
 
-    /// A held request, alerted after [`Notifier::hold_alerts`] if nobody answered it by then.
-    pub fn pending(self: &std::sync::Arc<Self>, node: &str, node_id: &str, p: &PendingRequest) {
-        let m = for_pending(node, node_id, p);
+    /// A held request, `by` the agent or an app, alerted after [`Notifier::hold_alerts`] if nobody answered it by then.
+    pub fn pending(self: &std::sync::Arc<Self>, node: &str, node_id: &str, p: &PendingRequest, by: &str) {
+        let m = for_pending(node, node_id, p, by);
         if self.hold_alerts.is_zero() {
             return self.send(m);
         }
@@ -238,12 +238,12 @@ fn hears(authz: Option<&Authz>, client: Option<&str>, push: &Value) -> bool {
     }
 }
 
-pub fn for_pending(node: &str, node_id: &str, p: &PendingRequest) -> Message {
+pub fn for_pending(node: &str, node_id: &str, p: &PendingRequest, by: &str) -> Message {
     let input: Value = serde_json::from_str(&p.tool_input_json).unwrap_or_default();
     let question = p.kind() == PendingKind::Question;
     let (title, body) = if question {
         let q = input["questions"][0]["question"].as_str().unwrap_or("a question");
-        (format!("{node}: Claude asks"), clip(q))
+        (format!("{node}: {by} asks"), clip(q))
     } else {
         // The part of the input a person decides on: the command, or the file it touches.
         let what = ["command", "file_path", "url", "pattern"]
@@ -507,7 +507,7 @@ mod tests {
     #[test]
     fn messages_say_what_waits_and_where() {
         let p = pending(PendingKind::Permission, "Bash", r#"{"command":"make deploy"}"#);
-        let m = for_pending("mac", "n1", &p);
+        let m = for_pending("mac", "n1", &p, "Claude");
         assert_eq!((m.title.as_str(), m.body.as_str(), m.priority), ("mac: allow Bash?", "make deploy", 4));
         assert_eq!(
             m.push,
@@ -516,10 +516,10 @@ mod tests {
                    "body": "make deploy"})
         );
         let q = pending(PendingKind::Question, "AskUserQuestion", r#"{"questions":[{"question":"Ship it?"}]}"#);
-        let m = for_pending("mac", "n1", &q);
+        let m = for_pending("mac", "n1", &q, "Claude");
         assert_eq!((m.body.as_str(), &m.push["kind"]), ("Ship it?", &json!("question")));
         let long = format!(r#"{{"command":"{}"}}"#, "x".repeat(500));
-        let clipped = for_pending("mac", "n1", &pending(PendingKind::Permission, "Bash", &long)).body;
+        let clipped = for_pending("mac", "n1", &pending(PendingKind::Permission, "Bash", &long), "Claude").body;
         assert_eq!(clipped.chars().count(), BODY_CHARS + 1);
 
         let m = for_turn("mac", "n1", "s1", "/w/saarthi", None);

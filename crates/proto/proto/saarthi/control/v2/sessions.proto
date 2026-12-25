@@ -463,6 +463,7 @@ message Draft {
   string by = 4;                // the launcher that wrote it, so a client knows its own echo
 }
 
+// At most 10 are open on a session; one more is RESOURCE_EXHAUSTED.
 message AskRequest {
   string request_id = 1;        // the same again waits on for the same question
   string session = 2;

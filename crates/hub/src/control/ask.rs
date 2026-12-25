@@ -27,6 +27,12 @@ use crate::node_service::{Hub, now_ms, tell};
 /// How long a question stays when its asker does not say.
 const OPEN: Duration = Duration::from_secs(24 * 3600);
 
+/// How many questions of apps may be open on a session: a person answers them one after the other.
+const MOST: i64 = 10;
+
+/// Held while one is put, so that no two count the same.
+static PUTTING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// What became of a question.
 pub(crate) enum Asked {
     Answered(Answers),
@@ -144,6 +150,12 @@ impl Hub {
             tool: tool.clone(),
             input_json: input.to_string(),
         };
+        let putting = PUTTING.lock().await;
+        if self.db.asked_on(session, id).await.map_err(internal)? >= MOST {
+            return Err(Status::resource_exhausted(format!(
+                "{MOST} questions are open on the session: wait for an answer, or withdraw one"
+            )));
+        }
         let said = vec![v2::Fact { body: Some(Body::Request(request)) }];
         let stored = self.db.said(node, session, now, said).await.map_err(internal)?;
         // Two calls at once: the other has put it.
@@ -152,6 +164,7 @@ impl Hub {
         }
         let asked_by = format!("client:{client}");
         self.db.note_asker(id, &asked_by, now + open.as_millis() as i64).await.map_err(internal)?;
+        drop(putting);
         for s in stored {
             tell(self, s).await.map_err(internal)?;
         }
@@ -163,7 +176,7 @@ impl Hub {
             tool_input_json: input.to_string(),
             created_ms: now,
         };
-        self.notifier.pending(&self.node_name(node).await?, node, &p);
+        self.notifier.pending(&self.node_name(node).await?, node, &p, client);
         let on = PendingOnNode { node_id: node.clone(), request: Some(p) };
         self.live.publish(saarthi_proto::control::v1::Update { body: Some(update::Body::Pending(on)) });
         Ok(())
@@ -267,6 +280,18 @@ impl Db {
             .execute(&self.pool)
             .await?;
         Ok(())
+    }
+
+    /// How many questions of apps are open on a session beside this one.
+    async fn asked_on(&self, session: &str, but: &str) -> anyhow::Result<i64> {
+        Ok(sqlx::query_scalar(
+            "SELECT count(*) FROM requests
+             WHERE session_id = ?1 AND id <> ?2 AND closed_ms IS NULL AND asked_by <> ''",
+        )
+        .bind(session)
+        .bind(but)
+        .fetch_one(&self.pool)
+        .await?)
     }
 
     async fn stays_until(&self, id: &str) -> anyhow::Result<i64> {
