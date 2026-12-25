@@ -125,6 +125,8 @@ plan's.
 - [ ] C8. Projects on the admin page, where labels came from, rules; its ADR
 - [x] C9. Agents within a session: who said what from `origin`, the agents as facts, their conversations, in the TUI and the app
 - [ ] C10. Quotas for a project, a label or a client on an account: two experiments, an ADR, the relay, the page, the app
+  Agreed by the owner on 2026-12-25, with two measures to choose from for each quota: percent of the account's window, and
+  fresh tokens. [[EXP-20261225-q7x22b]] says how the first is told; the refusal's experiment is under way.
 
 ### D: identity
 - [x] D1. ADRs: invites and the local socket; apps and sessions as principals

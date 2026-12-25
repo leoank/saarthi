@@ -1406,11 +1406,17 @@ Goal: section 4, and every client on one client.
    sheet and in a session's head from 80%. An admin sets them; an app sees its own. Not held: sessions on a machine's
    own login (counted, never stopped), what several sessions have under way at the end, and whoever may change a
    session's label.
-   **What it is measured in is open.** The owner would have a share of the subscription; dollars at list prices are what
-   is left if that cannot be told. Two experiments first: (a) whether a project's or a client's share of a
-   subscription's window can be worked out from its tokens, on the 9,709 readings of the windows beside the usage of
-   seven weeks in the record's copy; (b) which refusal makes Claude Code end its turn at once, with our words, and
-   not try again for minutes. Then an ADR, then the build, with the other providers of ADR-0108 in mind.
+   **What it is measured in**: two measures, chosen for each quota (the owner, 2026-12-25). *Percent of the account's
+   window*, the default for a subscription: the relay reads the window in each answer's headers and gives each rise to
+   the sessions whose answers came since the last one, by their worth, and a rise with nothing of ours beside it to
+   *elsewhere* ([[EXP-20261225-q7x22b]]: never by a learnt price of a percent; whole percents, so nothing under some 5
+   points of a week). *Fresh tokens* (input, cache writes and output, without what came from the cache), a plain ceiling
+   for a client or for an account with an API key, which has no window. The hub counts both for all.
+   To build, in this order: (a) which refusal makes Claude Code end its turn at once with our words, an experiment
+   under way; (b) the hub keeps the windows' readings from now on, decided already, which shows within two weeks how
+   the sharing does with several sessions at once; (c) the ADR; (d) the session in the relay's request, the count, the
+   refusal, the push; (e) the account's page, the new session's sheet, a session's head, the TUI and `saarthi`.
+   With the other providers of ADR-0108 in mind.
 
 Done when: on the admin page, a rule made from the unfiled list files its sessions, and
 editing it refiles them; the example app is under 30 lines; yajna's driver, ported as Appendix F says, is
