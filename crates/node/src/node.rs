@@ -29,7 +29,7 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use tokio::task::JoinHandle;
 
-use crate::containment::Profiles;
+use crate::containment::{self, Profiles, Told};
 use crate::hub_client::HubClient;
 use crate::link::{self, HubAddr};
 use crate::outbox::Outbox;
@@ -139,6 +139,8 @@ pub struct Options {
     /// Entries of `user_claude` linked into an embedded node's own config directory, such
     /// as `CLAUDE.md` or `skills` (as a profile's, ADR-0038).
     pub claude_files: Vec<String>,
+    /// Files that hold a token of the node's, which no sandbox may have.
+    pub tokens: Vec<PathBuf>,
     /// Working directories whose sessions are not tracked (ADR-0028).
     pub ignore_cwd: Vec<glob::Pattern>,
     pub transcript_poll: Duration,
@@ -177,6 +179,7 @@ impl Options {
             services: Services::default(),
             user_claude: home.join(".claude"),
             claude_files: Vec::new(),
+            tokens: Vec::new(),
             ignore_cwd: Vec::new(),
             transcript_poll: Duration::from_millis(500),
             health_every: Duration::from_secs(30),
@@ -271,20 +274,22 @@ impl Node {
         let lent = state.join("lent");
         let _ = std::fs::remove_dir_all(&lent);
         crate::sockets::private_dir(&lent).with_context(|| format!("making {}", lent.display()))?;
-        let api_deny = api_dir.clone().unwrap_or_else(crate::claude_api::host_socket_dir);
+        let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+        let machine = opts.machine.iter().flat_map(|m| [m.wrapper_socket.clone(), m.shells_socket.clone()]);
+        let told = Told {
+            state_dir: state.clone(),
+            home,
+            sockets: machine.chain(services.sockets()).collect(),
+            files: opts.tokens.clone(),
+        };
         let contained = Contained {
             hooks: Some(hooks::socket_settings(&hook_socket, HOOK_TIMEOUT_SECS)),
+            hook_socket: hook_socket.clone(),
             user_claude: opts.user_claude.clone(),
-            // The wrappers' socket would let a sandbox pose as `saarthi run`, the proxies of
-            // host and terminal sessions spend the hub's tokens (ADR-0051), and the local
-            // services answer the owner (ADR-0052). What sessions are lent is another's secret.
-            deny: opts
-                .machine
-                .iter()
-                .map(|m| m.wrapper_socket.clone())
-                .chain([api_deny, lent.clone()])
-                .chain(services.sockets())
-                .collect(),
+            // The shell holder starts any program, the wrappers' socket would let a sandbox pose as `saarthi run`, the
+            // proxies of host and terminal sessions spend the hub's tokens (ADR-0051), the local services answer the
+            // owner (ADR-0052), and what sessions are lent is another's secret.
+            kept: containment::kept(&told, &opts.profiles, &**sessions.harness()),
             profiles: opts.profiles,
             own_claude: own.then(|| claude_dir.clone()),
             api_dir,
@@ -306,6 +311,9 @@ impl Node {
         let profile_dirs = spawner.claude_dirs();
         for p in spawner.profiles().all() {
             tracing::info!(profile = %p.name, backend = ?p.backend, "launch profile");
+            for what in p.void(spawner.kept()) {
+                tracing::warn!(profile = %p.name, "{what}");
+            }
         }
         if !opts.spawn_roots.is_empty() {
             tracing::info!(roots = ?spawner.roots(), "spawning allowed");
@@ -440,6 +448,12 @@ impl Node {
     /// The Claude config directory its sessions run in.
     pub fn claude_dir(&self) -> &Path {
         &self.claude_dir
+    }
+
+    /// What starts its sessions, for the tests of one without a hub.
+    #[doc(hidden)]
+    pub fn spawner(&self) -> &Arc<Spawner> {
+        &self.spawner
     }
 
     /// Resolves when the link to the hub (or the stdout sink) ends, which happens only when

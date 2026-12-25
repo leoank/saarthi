@@ -1,0 +1,77 @@
+//! What a session in a box may do with which part of the disk, as one list whatever holds it there.
+
+use std::path::{Path, PathBuf};
+
+use super::Profile;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum May {
+    /// Not even see it.
+    Nothing,
+    Read,
+    /// Speak to the sockets there.
+    Connect,
+    Write,
+}
+
+/// Of the rules that a path is under the last one holds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Rule {
+    pub path: PathBuf,
+    pub may: May,
+}
+
+/// What a session is started with, beside its profile.
+pub struct Start<'a> {
+    pub cwd: &'a Path,
+    /// The session's own directory, in its profile's.
+    pub own: &'a Path,
+    pub user_claude: &'a Path,
+    /// What no box may have ([`super::kept`]).
+    pub kept: &'a [PathBuf],
+    /// Where every sandboxed session's hooks go, which lies in what is kept.
+    pub hooks: &'a Path,
+}
+
+/// The profile's grants, a deeper one before the one it is in, then what is kept from every box, then what is the
+/// session's own, which lies in what is kept from the others, and last what the profile denies.
+pub fn rules(p: &Profile, s: &Start) -> Result<Vec<Rule>, String> {
+    let rule = |may: May| move |path: PathBuf| Rule { path, may };
+    if let Some(k) = s.kept.iter().find(|k| s.cwd.starts_with(k)) {
+        return Err(format!(
+            "{} is saarthi's own ({}) and kept from every sandbox: start the session elsewhere",
+            s.cwd.display(),
+            k.display()
+        ));
+    }
+    let claude_files = p.claude_files.iter().map(|f| s.user_claude.join(f));
+    let read = std::iter::once(PathBuf::from("/nix/store")).chain(p.readonly.iter().cloned()).chain(claude_files);
+    let write = std::iter::once(s.cwd.to_path_buf()).chain(p.readwrite.iter().cloned());
+    // Of a path that is named twice the lesser holds.
+    let mut out: Vec<Rule> = write.map(rule(May::Write)).chain(read.map(rule(May::Read))).collect();
+    out.sort_by_key(|r| r.path.components().count());
+    // Of the machine's sockets those that the profile's own environment names, as an SSH agent's, and the Nix daemon's.
+    let named = p.env.values().map(PathBuf::from).filter(|v| v.is_absolute() && is_socket(v));
+    out.extend(named.chain([PathBuf::from(NIX_DAEMON)]).map(|v| rule(May::Connect)(real(&v))));
+    out.extend(s.kept.iter().cloned().map(rule(May::Nothing)));
+    out.push(rule(May::Write)(s.own.to_path_buf()));
+    out.push(rule(May::Connect)(real(s.hooks)));
+    out.extend(p.denied.iter().cloned().map(rule(May::Nothing)));
+    Ok(out)
+}
+
+const NIX_DAEMON: &str = "/nix/var/nix/daemon-socket";
+
+fn is_socket(path: &Path) -> bool {
+    use std::os::unix::fs::FileTypeExt;
+    path.metadata().is_ok_and(|m| m.file_type().is_socket())
+}
+
+/// What of `path` is there with its links followed, and the rest as it is written.
+pub fn real(path: &Path) -> PathBuf {
+    let there = path.ancestors().find_map(|a| Some((a, a.canonicalize().ok()?)));
+    match there {
+        Some((a, real)) => real.join(path.strip_prefix(a).expect("an ancestor")).components().collect(),
+        None => path.to_path_buf(),
+    }
+}

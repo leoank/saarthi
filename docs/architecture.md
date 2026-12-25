@@ -726,7 +726,7 @@ each, with their previews in `Previews.kt`. The drawn shapes are the design's ow
 ## 10. Confinement
 
 A launch profile (`--profiles`, ADR-0038) is a named way to start a session: `host`, or
-`seatbelt` on macOS, through mxc. The node registers its profiles, and a client names one in a
+`seatbelt` on macOS, through mxc with a profile of ours. The node registers its profiles, and a client names one in a
 spawn. On Linux a profiles file that names seatbelt is refused whole.
 
 What holds everywhere: **no account's token is in a session's reach**, only the dummy, for every
@@ -740,8 +740,12 @@ What seatbelt adds:
 - Network: outbound is open; inbound and loopback TCP are closed. Allowing loopback in seatbelt
   allows every inbound connection, so hooks leave as `curl` to the node's unix socket
   ([[EXP-20261107-413q82]]).
-- Sockets: open egress covers unix sockets too, so these are denied by path: other sessions'
-  messaging sockets, the wrappers', the host sessions' API proxies, and the node's services.
+- Sockets: open egress covers unix sockets too, so all are refused but those under what may be written, the
+  resolver's, the Nix daemon's and those that the profile's `env` names ([[EXP-20261225-n6ffnc]]).
+- What is saarthi's own is kept from every box whatever its profile grants (`containment/kept.rs`): the node's state
+  directory, `~/.config/saarthi`, where the wrappers, the API proxies and the shell holder listen, every profile's state
+  directory but one's own, the token files. No directory above these can be renamed from inside.
+- Terminals: only one that was made inside can be opened.
 - Environment: only the profile's, not the node's.
 - An API proxy per session, in the profile's `tmp/` (ADR-0050, [[EXP-20261110-g5mh89]]).
 
@@ -824,11 +828,10 @@ Identity:
 
 Confinement:
 
-- No `Containment` trait (ADR-0017) and nothing on Linux; no limits on egress, CPU, memory or
-  time.
-- A `host` profile's `path`, `env` and path lists are read and ignored.
-- The shell holder's socket is not on the list a sandbox is denied, and the hook endpoints take
-  events for any session id from any local process.
+- Nothing on Linux; no limits on egress, CPU, memory or time.
+- On macOS a box reads the arguments and the environment of the user's other processes, which the system gives to all of
+  them and no profile can keep back.
+- The hook endpoints take events for any session id from any local process.
 - A host spawn inherits the node's whole environment.
 - PreToolUse is recorded only; no rule can allow or refuse a tool (ADR-0011).
 

@@ -1,32 +1,56 @@
-//! Launch profiles and the containment a spawned session runs under (ADR-0038, from
-//! ADR-0017). A profile is named in the node's profiles file and picked at spawn time; the
-//! empty name is the host, where a session runs as before with the user's own login. A
-//! sandboxed profile runs claude under mxc's seatbelt backend on macOS with:
+//! Launch profiles and how a session that names one is held (ADR-0105, from ADR-0038 and ADR-0017). A profile is named
+//! in the node's profiles file and picked at spawn time; the empty name is the host, where a session runs with the
+//! user's own login. In a sandbox a session has:
 //!
-//! - its own state directory: Claude's config directory (`claude/`, which receives the
-//!   registry entry and transcripts), a scratch directory and a home, all read-write;
-//! - the long-lived token of `claude setup-token`, never inside: claude there holds a dummy
-//!   and sends its API requests over a unix socket to the node's proxy (ADR-0050,
-//!   `claude_api`), which relays them to the hub when the session runs under one of the
-//!   hub's tokens (ADR-0051), or else adds the profile's `token_file`, read at each start
-//!   and never written anywhere (EXP-20261107-413q6m);
-//! - the working directory read-write, `/nix/store` and the profile's paths read-only,
-//!   the rest of the home directory unreadable;
-//! - outbound network, no inbound and no loopback TCP: hooks come back over the node's unix
-//!   socket, and the other sessions' sockets and the wrappers' socket are denied
+//! - its profile's state directory: Claude's config directory (`claude/`), a scratch directory and a home, all read-write;
+//! - no token: claude there holds a dummy and sends its API requests over a unix socket to the node's proxy (ADR-0050,
+//!   `claude_api`), which relays them to the hub when the session runs under one of the hub's tokens (ADR-0051), or else
+//!   adds the profile's `token_file`, read at each start and never written anywhere (EXP-20261107-413q6m);
+//! - the working directory read-write, `/nix/store` and the profile's paths read-only, the rest of the home directory
+//!   unreadable, and nothing of saarthi's own, whatever the profile grants ([`kept`]);
+//! - outbound network, no inbound and no loopback TCP: hooks come back over a unix socket of the node's
 //!   (EXP-20261107-413q82).
+
+mod host;
+mod kept;
+mod rules;
+mod seatbelt;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use saarthi_harness::Harness;
-#[cfg(test)]
-use saarthi_harness::claude::CC_SOCKS;
 use saarthi_harness::claude::Claude;
 use serde::Deserialize;
 
+pub use host::Host;
+pub use kept::{Told, kept};
+pub use rules::{May, Rule, Start, real, rules};
+pub use seatbelt::Seatbelt;
+
 /// The base `PATH` entries every sandboxed session gets after the profile's own.
 const SYSTEM_PATH: [&str; 4] = ["/usr/bin", "/bin", "/usr/sbin", "/sbin"];
+
+/// How a session is held where it runs: not at all, or by one of the system's own ways.
+#[async_trait::async_trait]
+pub trait Containment: Send + Sync {
+    /// Starts `program` as `at` says, its three pipes the caller's.
+    async fn spawn(&self, at: &Prepared, program: &str, args: &[String]) -> Result<Child, String>;
+}
+
+/// What a session's process is started with.
+#[derive(Debug, Default)]
+pub struct Prepared {
+    pub cwd: PathBuf,
+    /// In a box all it has; on the host what is added to the node's own.
+    pub env: Vec<(String, String)>,
+    /// On the host: what it is not to have of the node's own environment.
+    pub without: Vec<&'static str>,
+    /// On the host: what goes before the login's `PATH`.
+    pub path: Vec<String>,
+    /// In a box: what it may do on the disk.
+    pub rules: Vec<Rule>,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -188,8 +212,21 @@ impl Profile {
         Ok(())
     }
 
+    /// What it names that comes to nothing, for the log at the start.
+    pub fn void(&self, kept: &[PathBuf]) -> Vec<String> {
+        let paths = self.readonly.iter().chain(&self.readwrite);
+        if self.backend == Backend::Host {
+            let (own, denied) = (self.state_dir.iter().chain(&self.token_file), &self.denied);
+            let all = paths.chain(denied).chain(own);
+            return all.map(|p| format!("{} means nothing without a sandbox", p.display())).collect();
+        }
+        let own = self.state_dir.as_deref().expect("checked at load");
+        let shut = paths.filter(|p| kept.iter().any(|k| p.starts_with(k)) && !p.starts_with(own));
+        shut.map(|p| format!("{} is saarthi's own and stays out of reach", p.display())).collect()
+    }
+
     /// The token of a session that runs under none of the hub's: the profile's token file.
-    fn file_token(&self) -> Result<String, String> {
+    pub fn file_token(&self) -> Result<String, String> {
         let token = match &self.token_file {
             Some(f) => std::fs::read_to_string(f)
                 .map_err(|e| format!("reading the profile's token file {}: {e}", f.display()))?,
@@ -210,13 +247,13 @@ impl Profile {
     /// Where a session's Claude API proxy listens: in the state directory, which the
     /// sandbox may use. One socket per session, since sessions may run under different
     /// tokens.
-    fn api_socket(&self) -> PathBuf {
+    pub fn api_socket(&self) -> PathBuf {
         self.state_dir.as_ref().expect("checked at load").join("tmp").join(crate::claude_api::socket_name())
     }
 
     /// The environment inside: the node's own variables first, then the profile's. Claude
     /// gets a dummy token and sends its API requests to the proxy on `api_socket`.
-    fn env(&self, user: &str, api_socket: &Path) -> Vec<(String, String)> {
+    pub fn env(&self, user: &str, api_socket: &Path) -> Vec<(String, String)> {
         let state = self.state_dir.as_ref().expect("checked at load");
         let path: Vec<&str> = self.path.iter().map(String::as_str).chain(SYSTEM_PATH).collect();
         let s = |p: &Path| p.to_string_lossy().into_owned();
@@ -234,33 +271,6 @@ impl Profile {
         env.extend(self.env.clone());
         env.into_iter().collect()
     }
-
-    /// The filesystem grants: (read-only, read-write, denied).
-    fn grants(&self, cwd: &Path, user_claude: &Path, deny: &[PathBuf]) -> (Vec<String>, Vec<String>, Vec<String>) {
-        let s = |p: &Path| p.to_string_lossy().into_owned();
-        let readonly = std::iter::once(PathBuf::from("/nix/store"))
-            .chain(self.readonly.iter().cloned())
-            .chain(self.claude_files.iter().map(|f| user_claude.join(f)))
-            .map(|p| s(&p))
-            .collect();
-        let readwrite = self
-            .state_dir
-            .iter()
-            .cloned()
-            .chain([cwd.to_path_buf()])
-            .chain(self.readwrite.iter().cloned())
-            .map(|p| s(&p))
-            .collect();
-        let denied = Claude
-            .needs(cwd)
-            .denied
-            .into_iter()
-            .chain(deny.iter().cloned())
-            .chain(self.denied.iter().cloned())
-            .map(|p| s(&p))
-            .collect();
-        (readonly, readwrite, denied)
-    }
 }
 
 /// A started session process, contained or not: its pipes, and a handle to wait on or kill.
@@ -273,31 +283,31 @@ pub struct Child {
 }
 
 pub enum Proc {
-    /// A process on the host, and the Claude API proxy of a session under one of the hub's
-    /// tokens, which stops when this is dropped.
-    Host(tokio::process::Child, Option<crate::claude_api::Proxy>),
+    Own(tokio::process::Child),
     #[cfg(all(target_os = "macos", feature = "sandbox"))]
-    /// The sandboxed process and its Claude API proxy, which stops when this is dropped.
-    Seatbelt(mxc_sdk::v1::MxcProcess, crate::claude_api::Proxy),
+    Seatbelt(mxc_sdk::v1::MxcProcess),
+}
+
+impl Child {
+    /// Of a process whose three streams are pipes.
+    fn of(mut child: tokio::process::Child) -> Self {
+        Self {
+            pid: child.id().unwrap_or_default(),
+            stdin: Box::new(child.stdin.take().expect("piped")),
+            stdout: Box::new(child.stdout.take().expect("piped")),
+            stderr: Box::new(child.stderr.take().expect("piped")),
+            proc: Proc::Own(child),
+        }
+    }
 }
 
 impl Proc {
-    /// The token name its Claude API proxy sends under, for a session under one of the hub's
-    /// tokens; `None` for the machine's own login or a token the node holds.
-    pub fn account(&self) -> Option<crate::claude_api::AccountName> {
-        match self {
-            Proc::Host(_, proxy) => proxy.as_ref().and_then(|p| p.account()),
-            #[cfg(all(target_os = "macos", feature = "sandbox"))]
-            Proc::Seatbelt(_, proxy) => proxy.account(),
-        }
-    }
-
     /// Waits for the process to exit, and says how it ended.
     pub async fn wait(&mut self) -> String {
         match self {
-            Proc::Host(c, _) => format!("{:?}", c.wait().await),
+            Proc::Own(c) => format!("{:?}", c.wait().await),
             #[cfg(all(target_os = "macos", feature = "sandbox"))]
-            Proc::Seatbelt(p, _) => loop {
+            Proc::Seatbelt(p) => loop {
                 // mxc's wait blocks; polling keeps the handle free for a kill.
                 match p.try_wait() {
                     Ok(Some(code)) => break format!("exited {code}"),
@@ -313,11 +323,11 @@ impl Proc {
     pub fn kill(&mut self, pid: u32) {
         let groups = tool_groups(pid);
         match self {
-            Proc::Host(c, _) => {
+            Proc::Own(c) => {
                 let _ = c.start_kill();
             }
             #[cfg(all(target_os = "macos", feature = "sandbox"))]
-            Proc::Seatbelt(p, _) => {
+            Proc::Seatbelt(p) => {
                 let _ = p.kill();
             }
         }
@@ -350,112 +360,6 @@ pub fn tool_groups(pid: u32) -> Vec<libc::pid_t> {
     groups.sort();
     groups.dedup();
     groups
-}
-
-/// Starts `program args` under a sandboxed profile in `cwd`, through mxc's seatbelt
-/// backend. `hub` is the hub's upstream when the session runs under one of its tokens;
-/// without it, the profile's token file. `deny` adds paths the node keeps to itself, such
-/// as the wrappers' socket.
-#[cfg(all(target_os = "macos", feature = "sandbox"))]
-pub fn spawn_seatbelt(
-    profile: &Profile,
-    hub: Option<crate::claude_api::Upstream>,
-    program: &str,
-    args: &[String],
-    cwd: &Path,
-    user_claude: &Path,
-    deny: &[PathBuf],
-) -> Result<Child, String> {
-    use std::os::fd::OwnedFd;
-
-    use mxc_sdk::v1::configs::SeatbeltConfig;
-    use mxc_sdk::v1::policy::{
-        FilesystemPolicy, NetworkAction, NetworkEgressPolicy, NetworkIngressPolicy, NetworkPolicy,
-    };
-    use mxc_sdk::v1::{self, ContainerRequest, Containment};
-
-    profile.prepare(user_claude).map_err(|e| format!("preparing the profile's state directory: {e}"))?;
-    let user = std::env::var("USER").unwrap_or_default();
-    let upstream = match hub {
-        Some(hub) => hub,
-        None => crate::claude_api::Upstream::Direct {
-            base: crate::claude_api::UPSTREAM.into(),
-            token: profile.file_token()?,
-        },
-    };
-    let proxy = crate::claude_api::Proxy::start(&profile.api_socket(), upstream)
-        .map_err(|e| format!("starting the Claude API proxy: {e}"))?;
-    let env = profile.env(&user, proxy.path());
-    let (readonly, readwrite, denied) = profile.grants(cwd, user_claude, deny);
-    let mut seatbelt = SeatbeltConfig::default();
-    // getpwuid, which ssh and git need, goes through opendirectoryd (EXP-20261016-rq1407).
-    seatbelt.extra_mach_lookups = vec!["com.apple.system.opendirectoryd.libinfo".into()];
-    // `exec`, so the process mxc reports and kills is claude, not the shell around it.
-    let command =
-        std::iter::once(program).chain(args.iter().map(String::as_str)).map(shell_quote).collect::<Vec<_>>().join(" ");
-    let request = ContainerRequest {
-        containment: Containment::Seatbelt(seatbelt),
-        filesystem: Some(FilesystemPolicy {
-            readwrite_paths: readwrite,
-            readonly_paths: readonly,
-            denied_paths: denied,
-            ..Default::default()
-        }),
-        network: Some(NetworkPolicy {
-            egress: Some(NetworkEgressPolicy { default: Some(NetworkAction::Allow), ..Default::default() }),
-            ingress: Some(NetworkIngressPolicy {
-                default: Some(NetworkAction::Deny),
-                host_loopback: Some(NetworkAction::Deny),
-            }),
-            ..Default::default()
-        }),
-        environment: Some(env),
-        inherit_default_environment: Some(false),
-        working_directory: Some(cwd.to_string_lossy().into_owned()),
-        ..ContainerRequest::new(format!("exec {command}"))
-    };
-    let mut proc = v1::spawn(request, Default::default()).map_err(|e| format!("starting the sandbox: {e}"))?;
-    let stdio = proc
-        .take_native_stdio()
-        .map_err(|e| format!("the sandbox's pipes: {e}"))?
-        .ok_or("the sandbox gave no pipes")?;
-    let (Some(stdin), Some(stdout), Some(stderr)) = (stdio.stdin, stdio.stdout, stdio.stderr) else {
-        let _ = proc.kill();
-        return Err("the sandbox gave no stdin, stdout or stderr".into());
-    };
-    let reader = |fd: OwnedFd| -> Result<Box<dyn tokio::io::AsyncRead + Send + Unpin>, String> {
-        Ok(Box::new(tokio::net::unix::pipe::Receiver::from_owned_fd(fd).map_err(|e| format!("a sandbox pipe: {e}"))?))
-    };
-    let stdin: Box<dyn tokio::io::AsyncWrite + Send + Unpin> = Box::new(
-        tokio::net::unix::pipe::Sender::from_owned_fd(stdin).map_err(|e| format!("the sandbox's stdin: {e}"))?,
-    );
-    Ok(Child {
-        pid: proc.id(),
-        stdin,
-        stdout: reader(stdout)?,
-        stderr: reader(stderr)?,
-        proc: Proc::Seatbelt(proc, proxy),
-    })
-}
-
-#[cfg(not(all(target_os = "macos", feature = "sandbox")))]
-pub fn spawn_seatbelt(
-    _profile: &Profile,
-    _hub: Option<crate::claude_api::Upstream>,
-    _program: &str,
-    _args: &[String],
-    _cwd: &Path,
-    _user_claude: &Path,
-    _deny: &[PathBuf],
-) -> Result<Child, String> {
-    if cfg!(target_os = "macos") {
-        return Err("this node is built without sandboxes (saarthi-node's feature `sandbox`)".into());
-    }
-    Err("seatbelt runs only on macOS".into())
-}
-
-fn shell_quote(s: &str) -> String {
-    format!("'{}'", s.replace('\'', "'\\''"))
 }
 
 #[cfg(test)]
@@ -548,12 +452,6 @@ backend = "host"
         assert_eq!(env["CLAUDE_CONFIG_DIR"], dir.path().join("state/claude").to_string_lossy());
         assert_eq!(env["TMPDIR"], dir.path().join("state/tmp").to_string_lossy());
         assert_eq!(env["TERM"], "xterm", "the profile's environment wins");
-        let (ro, rw, denied) =
-            s.grants(Path::new("/work/repo"), Path::new("/u/.claude"), &[PathBuf::from("/run/node")]);
-        assert_eq!(ro, ["/nix/store", "/u/.claude/CLAUDE.md"]);
-        assert_eq!(rw, [dir.path().join("state").to_string_lossy().into_owned(), "/work/repo".into()]);
-        assert_eq!(denied, [CC_SOCKS, "/run/node"]);
-
         let user_claude = dir.path().join("uc");
         std::fs::create_dir_all(&user_claude).unwrap();
         std::fs::write(user_claude.join("CLAUDE.md"), "be kind").unwrap();
@@ -562,6 +460,45 @@ backend = "host"
         let linked = dir.path().join("state/claude/CLAUDE.md");
         assert_eq!(std::fs::read_to_string(linked).unwrap(), "be kind");
         assert!(dir.path().join("state/home").is_dir());
+    }
+
+    /// What is the session's own lies in what is kept from the others, and what the profile denies it does not have,
+    /// however it was granted.
+    #[test]
+    fn the_last_rule_of_a_path_is_the_one_that_is_meant() {
+        let p: Profile = toml::from_str(
+            "backend = \"seatbelt\"\nstate_dir = \"/h/st/box\"\nreadonly = [\"/h/w/ref\", \"/h\"]\n\
+             readwrite = [\"/h/w\", \"/h/st\"]\ndenied = [\"/h/w/ref/key\"]\nclaude_files = [\"CLAUDE.md\"]\n",
+        )
+        .unwrap();
+        let kept = [PathBuf::from("/h/st")];
+        let start = |cwd: &'static str| Start {
+            cwd: Path::new(cwd),
+            own: Path::new("/h/st/box"),
+            user_claude: Path::new("/u/.claude"),
+            kept: &kept,
+            hooks: Path::new("/h/st/hook.sock"),
+        };
+        let all = rules(&p, &start("/h/w/app")).unwrap();
+        let may = |path: &str| all.iter().rev().find(|r| Path::new(path).starts_with(&r.path)).map(|r| r.may);
+        for (path, is) in [
+            ("/h/x", Some(May::Read)),
+            ("/h/w/a", Some(May::Write)),
+            ("/h/w/ref/a", Some(May::Read)),
+            ("/h/w/ref/key", Some(May::Nothing)),
+            ("/h/st/run/control.sock", Some(May::Nothing)),
+            ("/h/st/hook.sock", Some(May::Connect)),
+            ("/h/st/box/claude/x", Some(May::Write)),
+            ("/u/.claude/CLAUDE.md", Some(May::Read)),
+            ("/u/.claude/history.jsonl", None),
+            ("/nix/var/nix/daemon-socket/socket", Some(May::Connect)),
+        ] {
+            assert_eq!(may(path), is, "{path}");
+        }
+        assert_eq!(p.void(&kept), ["/h/st is saarthi's own and stays out of reach"]);
+        let host = Profile { backend: Backend::Host, ..p.clone() };
+        assert_eq!(host.void(&kept).len(), 6);
+        assert!(rules(&p, &start("/h/st/uploads")).unwrap_err().contains("start the session elsewhere"));
     }
 
     /// Whether a seatbelt sandbox can start here: not inside another one, such as the
@@ -600,7 +537,7 @@ backend = "host"
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         };
         assert_eq!(tool_groups(pid), vec![pid as libc::pid_t]);
-        let mut proc = Proc::Host(child, None);
+        let mut proc = Proc::Own(child);
         proc.kill(pid);
         proc.wait().await;
         let gone = |p: i32| unsafe { libc::kill(p, 0) } != 0;

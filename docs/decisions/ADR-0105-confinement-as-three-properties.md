@@ -30,11 +30,15 @@ section 6). Five experiments asked what holds:
 | bounds | the owner's files, keys, sockets and other sessions | `seatbelt`, `bubblewrap` |
 | egress | data from leaving but to the hosts of a list | `network = "allowlist"` or `"none"` |
 
-**2. One trait**, `Containment`, as in the plan's 6.1: `prepare`, `spawn`, `place`, `endpoints`, `network`, `stop`. Three
-implementations:
+**2. One trait**, `Containment`, with one method, `spawn`: what a session may do is made once, by the same code for all, as a list of rules on
+paths, an environment and a kind of network (`Prepared`), and a backend turns that into its own. The rest of the plan's 6.1 (`place`, `endpoints`, `network`, `stop`) would be the same in
+all three, so it waits for a backend in which a path or a socket is another inside. Three implementations:
 
 - `host`: no bounds. The profile's `path` and `env` hold; its path lists are a warning at the start.
-- `seatbelt`: through mxc, as now.
+- `seatbelt`: started by mxc, as now, **with a profile whose text is ours** (`profile_override`). mxc's own puts what is denied last, so a session's directory
+  cannot be allowed inside one that its siblings are denied, and it leaves every unix socket that nobody named in reach: a tmux server of
+  the user's starts a program outside as the shell holder did ([[EXP-20261225-n6ffnc]]). Ours refuses every socket but those under what may be written, the
+  resolver's, the Nix daemon's and those that the profile's `env` names, and opens no terminal but one made inside.
 - `bubblewrap`: `bwrap` called directly, its arguments made from the same profile. No mxc on Linux. The program is started by the node
   itself with nothing between that could outlive it, in a pid namespace, with `--die-with-parent`, its environment by a
   descriptor and not in its arguments, where `ps` shows it.
@@ -45,9 +49,12 @@ node knows such a session by the process it started, not by the pid in claude's 
 profile, as it is today, given to each session of that project. The old directory of a profile is still read, so its sessions
 stay in history; one that is resumed gets its own.
 
-**4. What is denied comes from one register** of every socket that the node and its helpers bind: a socket is bound through it, so none
-is forgotten. It is needed where a list fails open, which is seatbelt with open egress. Elsewhere what is not granted is
-not there.
+**4. What is kept from every box comes from one register** (`containment/kept.rs`), **of directories and not of sockets**: the node's state directory, the user's configuration of saarthi, where
+the wrappers, the API proxies and the shell holder listen, every profile's state directory, and the files that hold a token. It holds whatever a profile grants, the home itself too.
+A test starts a node, asks the system which sockets it has bound, and tries each from inside, so one that is added elsewhere fails it.
+Neither a denied socket nor a denied directory holds by itself: a directory above it is moved, when the profile may write there. So on macOS the directories above what
+a rule names may not be renamed; on Linux what is mounted there goes with them. This takes the place of ADR-0109's refusal of a profile that may write above the
+state directory.
 
 **5. Egress is decided by rules.** A profile gains
 

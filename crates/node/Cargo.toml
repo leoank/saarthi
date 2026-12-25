@@ -76,3 +76,7 @@ required-features = ["shells"]
 [[test]]
 name = "start"
 required-features = ["daemon"]
+
+[[test]]
+name = "boxes"
+required-features = ["daemon"]

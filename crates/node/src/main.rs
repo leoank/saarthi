@@ -227,6 +227,7 @@ async fn serve(args: Serve) -> Result<()> {
         }),
         None => Default::default(),
     };
+    let tokens = args.token_file.iter().chain(&args.tailnet_authkey_file).cloned().collect();
     let hub = match (args.hub, args.token_file) {
         (Some(hub), Some(token_file)) => {
             let token = std::fs::read_to_string(&token_file)
@@ -266,6 +267,7 @@ async fn serve(args: Serve) -> Result<()> {
         services,
         user_claude: claude_dir.clone(),
         claude_files: Vec::new(),
+        tokens,
         ignore_cwd: ignore,
         transcript_poll: Duration::from_millis(args.transcript_poll_ms),
         health_every: Duration::from_secs(args.health_secs),

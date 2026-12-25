@@ -329,6 +329,15 @@ env = { GIT_CONFIG_GLOBAL = "~/.config/git/config", SSH_AUTH_SOCK = "~/.bitwarde
 - `env` adds variables. With `SSH_AUTH_SOCK` naming your agent's socket, the session can
   fetch and push with your keys without seeing them; leave it out to keep it from pushing.
   `nix develop` works through the Nix daemon.
+- **Sockets**: a session reaches the Unix sockets under the paths it may write, the Nix daemon's and any that `env`
+  names. Every other one on the machine is out of reach, a tmux server's or Docker's too, as whoever answers there could
+  start a program outside the sandbox. An agent that only your `~/.ssh/config` names (`IdentityAgent`) goes into
+  `readwrite`.
+- What is saarthi's own (its state directory, `~/.config/saarthi`, the sockets it listens on) is out of a sandbox's reach
+  whatever the lists say, so `readwrite = ["~"]` does not open it.
+
+A `host` profile runs without a sandbox: its `path` goes before the login shell's `PATH` and its `env` is added; its
+lists of paths mean nothing there, and the node says so in its log.
 
 The app's *New session* offers the node's profiles under *Runs as*, with each one's
 `description`; `saarthi ctl spawn ... --profile sandbox` does the same from a terminal. A
