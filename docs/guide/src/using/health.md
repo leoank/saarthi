@@ -1,9 +1,9 @@
 # Node health and rate limits
 
 Every node samples its machine every 30 seconds and the hub keeps the samples. Open a
-node's health from the chart icon on the home screen, or *Node health* in a session's
-menu. It shows one chart per metric over the last hour, 6 hours or 24 hours, refreshed
-every minute:
+machine's page with a tap on it under *machines*, or with *this machine* in a session's
+sheet. Under *load* it has a chart per metric over the last hour, 6 hours or 24 hours, refreshed
+every minute, the first three at once and the rest behind *and … more*:
 
 - **CPU**, **Memory** and **Disk** (the disk holding your home directory), in percent;
 - **GPU** utilisation, on macOS;
@@ -15,21 +15,21 @@ every minute:
 - your Claude rate limits: **Claude 5-hour limit**, **Claude 7-day limit** and
   **Claude 7-day Fable limit**, in percent used.
 
-Each chart shows the latest value and the peak over the span. The full list of what a
+Each chart shows the latest value, in pink when a disk, a battery or a limit is running out; tap one
+for the peak and the times it spans. The full list of what a
 node reports, including what is not charted, is in [Health metrics](../reference/metrics.md).
 
-The subtitle under the node's name says whether it is online and, when keep-awake is on,
-whether it is *holding the machine awake* (a session is busy) or has *nothing working*,
-in which case the machine may sleep as usual.
+Beside the machine's seal stand whether it is up and the tailnet its link came over, and its node's
+version at the top.
 
-The **Keep awake** switch at the top turns that hold on and off while the node runs
-(on macOS, and on Linux where polkit allows the lock: a node that cannot hold the machine shows no switch; `--keep-awake` sets it at start). On, the node keeps the machine out of idle
+**awake**, under *runs with*, turns keep-awake on and off while the node runs
+(on macOS, and on Linux where polkit allows the lock: a node that cannot hold the machine does not show it; `--keep-awake` sets it at start). On, the node keeps the machine out of idle
 sleep while any session is busy, so a turn started from the phone finishes when the
 screen turns off; lid-close sleep still happens. A session that only waits for you, for a permission, an answer or
 a choice at its terminal, does so for an hour: then the machine may sleep, and the question stays open for when it
-wakes. The switch shows the state the node
-last reported; the node reports a change at once, and the screen reads it back a few
-seconds after you flip the switch.
+wakes. Its sheet says whether it holds the machine awake now. It shows the state the node
+last reported; the node reports a change at once, and the page reads it back a few
+seconds after you change it.
 
 ## Rate limits
 
@@ -67,7 +67,7 @@ All the machines logged in to the same Claude account show the same numbers; tur
 on for one of them is enough.
 
 The accounts the hub holds as [named tokens](../setup/hub.md#claude-accounts) have their
-own figures, under *Claude accounts* in the app's menu and in `saarthi ctl tokens`. The
+own figures, under *Claude* in the app's settings (*agents*), or by a tap on the wheel at the top of the home screen, and in `saarthi ctl tokens`. The
 usage endpoint refuses those tokens, so they come from the sessions themselves: every API
 answer the hub relays for a session under a token carries its account's windows (ADR-0051),
 and the hub keeps the latest per account, with its time. With

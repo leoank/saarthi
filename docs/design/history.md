@@ -216,6 +216,105 @@ beside the first version as built. Shown on 2026-12-25:
   *messenger* at once, and which one only by its sign and colour.
 - **Learned:** we had told "what cannot be undone" by distance. Distance reads as misalignment; colour and
   the last place are enough.
+## On the phone: the first build
+
+The first build of the design in the Android app, used by the owner on a Galaxy Z Fold4 on 25
+December 2026.
+
+- **The owner:** *"Fix the app icon, i think it is still using the old one. The boot animation should
+  start with saarthi's logo including the devanagri text as ascii art. Dusk is warm enough. The
+  corner are beautiful and the hindi text in the new session box is sharp. The new session box needs
+  more work though. There is an arrow in the box which should point upwards. And the whole thing
+  should open up like a sheet and should be upwards draggable. In the session screen, the separation
+  between the "working" title and the last msg or scrolling msg is very clear. Also ask to confirm
+  before interrupting sessions. I also think a lot of white space is wasted on the left side of the
+  screen in the sessions page. It is also difficult to view and navigate the steps that the agent
+  took complete a task."*
+- **Settled by it:** dusk, the corners, the Hindi.
+- **To build:** the icon, the logo at the start, the new session as a sheet that rises from its line,
+  a question before every interrupt.
+- **To draw first:** the session's left side and the steps of a long task.
+- **To mend:** the edge between the conversation and the *working* pane. "Very clear" stood among
+  complaints; asked, the owner confirmed that it is **not** clear.
+
+## On the phone: the second look
+
+[A page](../../design/tools/steps.py) of screens that scroll, shown before the second build: three answers for a
+session's left side, three for the steps of a long task, two for the edge over *working*, two for the
+line of a new session.
+
+- **The owner:** *"Use you pick for the left side margin. For steps of task, use your pick with the sheets
+  as well and go with your unfolded suggestion with the option to hide the step sheet. for the edge over
+  working, I like the today's version, I think if we make the edge line also fold aroud the corners and
+  extend a bit vertical, then it will create enough contrast. And with the step sheet dialog above it
+  we'll also have enough contrast. I think the problem was when "the latest" dialog shows up, that kills
+  all the contrast. And now for the new session button, I like the sheet's own border approach. we might
+  want to decorate "agents" section there a bit more, right now with only the read leaf below it is too
+  subtle."* And of the page with the undrawn screens: *"I'll give the feedback for next set of screens
+  after this."*
+- **Chosen:** text at the margin, on every page; the steps folded between what Claude said, with the sheet
+  that sifts them and goes from failure to failure; unfolded, the steps in a pane of their own that can be
+  hidden; the sheet's own border over a new session.
+- **Turned down:** the lit lip and the surface of its own under a conversation. The pane keeps the
+  conversation's ground, and its line folds round both corners and runs down a little at the sides.
+- **Learned:** the edge was weak because a strip, *the latest*, stood between the talk and the line. We had
+  made the line louder; the owner saw what stood in front of it.
+- **Asked for:** the chosen tab needs more than its leaf.
+
+## On the phone: the screens no round had drawn
+
+[A page](../../design/tools/rest.py) with history, notebooks, statistics, settings and a shell, folded and
+unfolded.
+
+- **The owner:** *"In the permission mode screen, the red leaf should be pointed in the opposite direction.
+  History should be by project. If a session doesn't have a project tag, then both the app and tui should ask
+  the user to add or select an existing tag. I'll later run a model to tag my sessions automatically, or
+  suggest ways to do this. We should have project tags for all our sessions. For shells, between the borders
+  version looks better. Go with your suggestion for the unfloded case. I am not sure about the single page
+  settings, we eventually might have a lot of settings. I like the current separation and organization. Also
+  in most screens you showed me, there is a lot of wasted space in the left. Everything else you asked me to
+  look for is working and looks great."*
+- **Chosen:** history by project; a shell between the borders; unfolded, a list at the left and what was
+  chosen from it at the right; notebooks, statistics and the four new words as drawn.
+- **Turned down:** settings as one page, and as a list that leads. The four sections stay.
+- **Said again:** the left. These screens were drawn before the margin was chosen; it holds for all.
+- **New:** every session belongs to a project. One without is asked for it, and never held up by it.
+- **To mend:** a leaf that marks the chosen line points **at** it. At a line's right end it pointed away.
+
+## Buttons, for all of saarthi
+
+Drawn for the hub by another agent, beside each other in all states.
+
+- **The owner:** *"For buttons, I like a mix of A and B. The prompts for the main call to actions looks
+  really nice. And A buttons looks nice and more readable inside a table. B buttons in the dialogs looks
+  nicer. [...] I also liked the B buttons in the app more."*
+- **In the app:** B, a word behind the prompt's chevron, for a page's or a sheet's main act and in every
+  question that asks before something is done.
+
+## The area over the tabs
+
+- **The owner,** on the garland and on the acts: *"go with you suggestions. Also, for each tab, the new
+  session area should also morph into the main call to action on that tab. Add some good transition effects
+  there."*
+- **Settled:** the garland under the chosen tab.
+- **New:** the area over the tabs is on every tab, one area whose words change, and carries what that tab is
+  for.
+
+## On the phone: the third build in the hand
+
+- **The owner:** *"for the app, in the session page, drop the vertical lines further and make meet the bottom
+  corners tastefully. And then think about showing steps properly again. Opening a steps accordian in the
+  transcript should show me catergory icons like bash, read etc. there should also be proper separation
+  between two actions.. maybe use a timeline like thing to make it clear. Also, things should be added to
+  sheet as well. Now the steps sheet right now currently feel like a part of the prompt box. which looks odd.
+  because of our border which already separates the prompt box from the rest. So, try making the sheet line a
+  part of the scrolling transcript. Also, I no longer have a way here to jump back to previous prompt or
+  latest prompt/end of transcript."*
+- **And on the steps' line, after that:** *"the steps line shouldn't scroll with the conversation. it should be
+  sticky but not attached to the prompt box but rather the "transcript box". Or maybe also try the scrolling
+  version."*
+- **Our mistake:** the ways to the prompt before and to the end were lost when the strip went that had killed
+  the edge. A way to move is not an ornament of the place it stood in.
 
 ## Rejected, and why
 
@@ -247,6 +346,10 @@ beside the first version as built. Shown on 2026-12-25:
 | Phones and screens on the clients' seals | the hub | Too large, and of another world than the animals |
 | An act alone at the far end of its row | the hub | Looked misaligned |
 | A shape of its own for each class of badge | the hub | The square seal with its strokes is what they share |
+| A conversation's pane on a surface of its own under a lit edge | second look | The edge had been killed by the strip in front of it; without the strip the quiet line is enough |
+| History by day | the undrawn screens | Work is remembered by project |
+| Settings on one page, or as a list that leads | the undrawn screens | There will be more of them, and today's four sections are good |
+| A shell on the whole screen, without the borders | the undrawn screens | Four rows more were not worth the page's look |
 | A seal's strokes that looked like letters or numerals, a leaf like a heart or a map pin, a stroke like a trident, a wash like blood | 2 to 4 | Taken out by us before the owner saw them: they said something nobody meant |
 
 Never to be used, whatever the round: anything near a swastika (some Indus seals carry one),

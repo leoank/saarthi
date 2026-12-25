@@ -1,77 +1,90 @@
 # Sessions
 
-The bar at the bottom of the app moves between its parts: *agents*, your sessions, with
-how many need you; *notes*, your [notebooks](notebooks.md); and *term*, a
-[shell](terminal.md) on your machines. Each keeps its place when you switch, and the bar
-steps aside inside a session, a notebook or a shell, which have the whole screen. Back
-returns to a part's first screen, then to *agents*.
+The tabs at the bottom of the app are its parts: *agents*, your sessions; *yajna*, your
+[notebooks](notebooks.md); *machines*, with a [shell](terminal.md) on each; and *more*, with
+the settings and earlier sessions. The crimson leaf in the border under a tab says which one
+you are in. Each keeps its place when you switch, and in another than *agents* a number beside
+it says how many sessions need you: tap it to answer them there and then. A session has no tabs:
+its foot is the prompt's. Back returns to a part's first screen, then to *agents*.
+
+Drag up on the tabs, or in a session on the line under its prompt, for everything you have open;
+a sideways swipe there steps through it.
 
 ## The home screen
 
-The home screen is one list of live sessions across your machines, under the
+*agents* is one list of live sessions across your machines, under the
 [filter](#filtering), by what each needs:
 
-- **Needs you**: sessions waiting on a permission dialog or a question, oldest first,
+- **Needs you**: sessions waiting on a permission dialog or a question, the longest first,
   each with one line on what it asks; you answer in its chat.
 - **Working**, then **Ready**: the rest, busy or idle, newest first.
 
-A row shows the session's title, its state, `repository:branch` (or its folder), the
-machine and how long ago it started, the Claude account it runs under (`own login` for the
-machine's own), and Claude's latest reply. On the right it says
-`run` for a session under `saarthi run`, `by you` for one this phone started, and `by`
-another client's or app's name (`by ctl`) for one it started through the hub.
+A row shows the session's title and how long ago it started (for one that needs you, how long it
+has waited); what it asks or last said; and the machine, by its seal and name, `repository:branch`
+(or its folder) and the Claude account it runs under (`own login` for the machine's own). How it
+was started and by whom is on *About this session*. A machine keeps the seal it got when this
+phone first saw it.
+
+The wheel at the top is a dial: how much of the five-hour window is used, of the account that has
+used the most. Tap it for all of them. At the end of the list, *earlier sessions* opens
+[History](#history).
 
 ### Filtering
 
-The bar under the title says what the list shows, *all sessions* until you narrow it. Tap
-it for the filter, where each choice shows how many sessions it keeps and applies at once:
+The line under the name says what the list shows and of how many machines, *all 6 sessions, 3 of 4
+machines* until you narrow it. Tap it for the filter, where each choice shows how many sessions it keeps and applies at once:
 
 - **Launched by**: anyone; this phone; *by hand at a machine* (in a terminal, or under
-  `saarthi run`); any client or app; or one client or app by name. A session a client or
-  app started says so on its row, *by ctl*, in place of *spawn*.
+  `saarthi run`); any client or app; or one client or app by name.
 - **Labels**: the `key = value` labels on sessions: an app's, a directory rule's, or set by
-  hand on *About this session* (see [Labels and statistics](statistics.md)). Type one, or
+  hand on *About this session* (see [Labels and statistics](statistics.md)). Write one as `key=value`, or
   pick one the sessions carry.
 - **Machine** and **repository**, when there is more than one.
 
-The bar then lists what is set, `ghost001 · by you · job=1234`, with how many live
-sessions pass, and × clears it. The filter is remembered, and History uses it too,
+The line then says how many live sessions pass and what is set, `2 of 6: ghost001, by you`, and
+the cross clears it. The filter's sheet also says which hub this is and how the phone reaches it. The filter is remembered, and History uses it too,
 without the repository.
 
-Pull down or tap refresh to reload. The app keeps one stream open to the hub and
+Pull down to reload. The app keeps one stream open to the hub and
 reconnects on its own with backoff when it breaks. A phone's link often drops for a
-second or two, so the subtitle says *Reconnecting to …* only after about 4 seconds, or at
+second or two, so the line says *reconnecting to …* only after about 4 seconds, or at
 once when a prompt you sent is waiting on it.
 
 ## Starting a session
 
-*New session* at the bottom of the home screen starts Claude Code on a node, headless.
-It shows only when a connected node allows it: the node must run
+The *new session* line over the tabs starts Claude Code on a node, headless.
+It can be used when a connected node allows it: the node must run
 with at least one `--spawn-root` (see [A node](../setup/node.md#starting-sessions-from-the-app)).
-Pick:
+Tap the line, or draw it upwards, and a sheet rises from it: write what the session should do and
+touch *start it*. It starts on the machine and in the folder shown, those of the last one you started. A drag
+down, a tap beside the sheet or back closes it and keeps what you wrote. In it you choose:
 
 - the **node**, when more than one allows it;
 - the **directory**: one of the node's spawn roots, the directory of a live session under
-  them, or any path you type below a root. With *Create it if it does not exist* on (the
+  them, or any path you type below a root. With *made if it is missing* at *yes* (the
   default), a path that does not exist yet is made first;
+- the **project** it belongs to (see [Projects](#projects)), filled in with what the folder's
+  other sessions belong to;
 - the **first prompt**, optional: left empty, the session starts idle and you type the
   first prompt in its screen;
 - the **model**: Claude Code's default, the newest of a line (*Opus (latest)*, with the
   model it names now beside it), or any model the session's account can use, newest first,
   as the hub lists them from Anthropic's Models API: a new model shows up within the hour
-  it is released, with no update to saarthi;
-- **runs as**, when the node has launch profiles: *This node's user*, or a profile such
+  it is released, with no update to saarthi. It stands under the prompt, at the right;
+- **runs as**, when the node has launch profiles: *this node's user*, or a profile such
   as a sandbox (see [Sandboxed sessions](../setup/node.md#sandboxed-sessions)). A session
   under a profile shows its name beside it;
 - the **Claude account**, when the hub holds [named tokens](../setup/hub.md#claude-accounts):
-  *Default* (the node's default account, named in brackets), one of the accounts, or
-  *Node's login*, the Claude login of the machine itself;
-- the **permissions**: *Ask* (your default mode: what needs approval comes to the app),
-  *Accept edits* (file edits go ahead, the rest asks), *Plan* (Claude plans and changes
-  nothing) or *Bypass*, which runs every tool without asking anyone, as
-  `--dangerously-skip-permissions` does.
+  the node's default account, another one, or *own login*, the Claude login of the machine
+  itself;
+- the **permissions**, under the prompt at the left: *plan* (Claude plans and changes nothing),
+  *ask* (what needs approval comes to the app), *accept edits* (file edits go ahead, the rest
+  asks), *auto* (Claude decides what is safe) or *bypass*, which runs every tool without asking
+  anyone, as `--dangerously-skip-permissions` does. Until you choose, a session under an account
+  of the hub runs in *auto*, and one under the machine's own login *as set there*, in Claude
+  Code's settings on that machine.
 
-*Start* opens the new session as soon as its node has started it. It runs under the
+Sending opens the new session as soon as its node has started it. It runs under the
 account chosen (with no accounts at the hub, the node's own login, or a sandboxed
 profile's token), as `claude -p` with its input and output owned by the node, so:
 
@@ -80,10 +93,11 @@ profile's token), as `claude -p` with its input and output owned by the node, so
   session's (`--wrapped-hold-secs`); one left unanswered is denied, and Claude carries on
   without the tool. The node gives the session its hooks itself, so this works even if
   your `~/.claude/settings.json` has lost them;
-- it asks you its questions as any session does, as question cards: AskUserQuestion does
+- it asks you its questions as any session does, over the prompt: AskUserQuestion does
   not exist in that mode, so the node gives the session a question tool of its own that
   waits for your answer (in a sandbox profile it has none, and asks in its messages);
-- after each turn the header shows how full its context is (*context 12%*);
+- how full its context is after each turn is in the session's sheet, beside *about this session* (*12% full*),
+  and from 80% on in its head;
 - it ends if the node daemon stops, and you cannot attach a terminal to it while it
   runs. Afterwards `claude --resume` in its directory continues it.
 
@@ -91,47 +105,64 @@ profile's token), as `claude -p` with its input and output owned by the node, so
 
 Tap a session to open it. The conversation reads loosely like the terminal:
 
-- your prompts as cards on the right, Claude's replies as formatted text, its thinking
+- what you said behind a chevron, Claude's replies as formatted text without a sign, its thinking
   folded;
-- each tool call as one line, such as `Bash  cargo test`, with its output folded to a count
-  of lines (or the error's first line) until you tap it;
-- an edit shows its diff, a long command its script: the first lines under the call, and
-  the whole thing full screen when you tap *N more lines*;
-- a turn that was interrupted or killed, and one the API refused, with its words, in red at the turn's
+- the steps Claude took between one thing it said and the next folded into a line, *20 steps, 8
+  edits, 4 failed*, which a tap opens; a single step stands by itself;
+- each step as one line: a file it changed, with how many lines came and went; a command by
+  itself, such as `cargo test`; what it only read or searched, dimmer; with what came of it at the
+  right, and for one that failed its first error line under it in pink. A tap opens the step alone:
+  the changed lines on their colours, `+` and `−` at the left, a command's script and what it
+  printed, an agent's task and its report; the first lines at once, and the whole thing full screen
+  when you tap them;
+- a question Claude asked you with your answer, which never folds;
+- a turn that was interrupted or killed, and one the API refused, with its words, in pink at the turn's
   end;
-- notices from Claude Code and from saarthi (a slash command, a compaction) as small
-  captions;
-- a compaction as the caption *Conversation compacted* and, folded under it, the summary
-  Claude Code wrote for itself to carry on with, tapped to read; both stay in view when the
-  turn before them is folded. It is not one of your prompts: it does not
+- notices from Claude Code and from saarthi (a slash command, a compaction) as quiet lines;
+- a compaction as the line *Conversation compacted* and, folded under it, the summary
+  Claude Code wrote for itself to carry on with, tapped to read. It is not one of your prompts: it does not
   start a turn, count as your last prompt, title a session in History or turn up in search.
 
-While Claude is on a turn, a turning star and *Working…* sit under the last line, with how
-long since the prompt that began the turn and the tokens Claude has written since (*Working…
-2m 14s · ↓ 3.4k tokens*); opened in the middle of a turn, it shows the time only. The view follows new output while you are at the bottom; scroll up
-to read and a *Jump to latest* button brings you back. When your last prompt is off
-screen, *Your last prompt* at the top scrolls to it. Long-press any text to select and
-copy it.
+Opened, the steps hang from a line with a sign for what each did: a command, reading, an edit, a new file, a
+search, the web, an agent, a list of things to do, or another tool.
 
-Your prompts sit on the right as cards; Claude's replies read as plain text across the
-screen. Under a reply, *Copy* copies it as Markdown or as plain text (no `**`, ticks or
-heading marks; a link keeps its address in brackets), with its time beside. Under a
-prompt, *Copy* copies it and *Edit and resend* puts it back in the prompt bar, in place
-of what you had typed, to change and send again.
+Over each turn stands a line with how many **steps** it took and how many failed. It stays at the top while
+you read that turn, with your prompt on it once that has scrolled away: a tap on the prompt's words goes
+back to it, one on the rest shows the steps in a list, with what Claude said between
+them: *edits*, *failed* and *agents* sift them, and *failure before* and *next failure* go from one to the
+next and open it. (*To try: the steps' line scrolls*, in the settings under *agents*, leaves each line at its
+place in the conversation instead.) On an unfolded phone what you choose from a list, a machine, a notebook or an earlier session, stands at the
+right of that list; *hide list* gives it the whole width. A session chosen from the home screen has the whole width, the conversation at the left
+and its steps at the right, and a stretch of steps you tap in the conversation is gone to there. *hide
+steps* gives the conversation the whole width, and *split* puts the session beside another
+place, as the other tabs have it; the app remembers both.
 
-Your prompts and Claude's replies show the time Claude Code wrote them. A prompt you send
-stays in the bar, *Sending…* above it, until the hub has it; it then shows with one tick,
-and two once it is in the transcript. If the link is down it waits in the bar for the hub
+While Claude is on a turn, the pane at the foot says *working*, with the tokens Claude has written
+and how long since the prompt that began the turn (*3.4k tokens, 2m 14s*; opened in the middle of a
+turn, the time only), and under it a turning wheel with the call it is on. The crimson leaf in the
+upper border is your place in the conversation, from its beginning at the left to its end. The view
+follows new output while you are at the end; scroll up to read, and three arrows in the pane's first line take you to the prompt before, to the next one
+and back to the end.
+Long-press any text to select and copy it.
+
+Under a reply stand its time and *copy*, as *markdown* or as *text* (no `**`, ticks or
+heading marks; a link keeps its address in brackets). Tap a prompt of yours for its time, *copy*, and
+*edit*, which puts it back on the prompt's line to change
+and send again, and asks first when something is written there.
+
+The times are those Claude Code wrote. A prompt you send
+stays on its line, *sending* over it, until the hub has it; it then shows in the conversation as
+*sent*, until it is in the transcript. If the link is down it waits in the bar for the hub
 to come back, up to 45 seconds. It is sent once and never again by itself: if the hub
 refuses it, or does not answer in time, it stays in the bar with the reason, for you to
 send again (when the hub took it but did not answer, look at the conversation first: it
 may have arrived). Allowing, denying or answering a request shows no
-confirmation: the card leaving is the confirmation, and a message appears only when the
-node has something to say.
+confirmation: the request goes dim at once and leaves, and a message appears only when it did not
+get through or the node has something to say.
 
-The header shows the session's tokens in and out and its estimated cost. *About this
-session* in the menu puts everything known about it on one sheet: its model and effort,
-machine, folder, repository and branch, how it was started, the Claude account, the session
+The session's title and the seal beside it open its sheet: how full its context is, and what can be asked of it. *about this
+session* there puts everything known about it on one sheet: its model and effort,
+machine and the tailnet it is reached over, folder, repository and branch, how it was started and by whom, the Claude account, the session
 it continues, when it started and ended, its id (tap to copy), its context, its tokens
 under each account that served it (two lines after a switch), its usage per model with the
 cost, and how much of it the hub holds. Tap the account to move the session
@@ -143,9 +174,9 @@ Costs are estimates from list prices, counted once per message, subagents includ
 ### Finding your way
 
 A session opens with its last 300 transcript lines; older ones come in as you scroll
-towards the top, without moving what you are reading. The magnifier in the top bar
-searches the session: the count shows which match of how many, the arrows step to older
-and newer ones (a folded turn opens to show its match), and the newest comes first. A
+towards the top, without moving what you are reading. *find in it*, in the session's sheet,
+searches the session: the count shows which match of how many, *older* and *newer* step through
+them (a folded turn opens to show its match), and the newest comes first. A
 search brings in the session's older lines first, so it covers the whole session.
 
 Down the right edge, a tick for each of your prompts, those on screen brighter: touch or
@@ -153,27 +184,28 @@ drag along it to see the nearest prompt, and let go to jump there.
 
 ### Wrapping long lines
 
-Code, diffs and command output scroll sideways by default. The wrap button in the top
-bar (also in the full-screen viewer) wraps them to the screen instead. It is one setting
+Code, diffs and command output scroll sideways by default. *wrap long lines* in the session's
+sheet (also in the full-screen viewer) wraps them to the screen instead. It is one setting
 for the whole app and is remembered.
 
 ### What it changed
 
-*Changes* in a session's menu shows what is uncommitted in the repository the session works
+*what it changed* in a session's sheet shows what is uncommitted in the repository the session works
 in, and its recent commits: the changed, staged and untracked files, each opening its diff
 in one column, and each commit with the files it touched. *Open* on a diff opens the whole
 file in a viewer that follows it as it changes, with the repository's files beside it. It
 works for an ended session too, as long as its directory is still there, and shows the
 repository as it is now, not as the session left it. It is read-only.
 
-saarthi does not serve this view: it is yajna's, and the entry is in the menu only where the
+saarthi does not serve this view: it is yajna's, and the entry is in the sheet only where the
 session's machine offers a [local service](../setup/node.md#local-services) named `changes`. Up
 to 0.28.10 every node served one itself. yajna does not serve it yet, so a newer node has no
-*Changes* until it does.
+such entry until it does.
 
 ## Prompting
 
-Type in the prompt bar at the bottom and tap send. What you type and do not send stays as
+Type on the prompt's line at the foot and tap send. While the line is empty a photo and your voice are
+at its end; with something on it they move up, to the line over it. What you type and do not send stays as
 that session's draft: leave the session, open others, and it is there when you come back,
 also after the app restarts. The hub keeps it too, so the same draft is in the session's box
 on every phone and in `saarthi tui`: start typing on the phone, finish in the terminal. A
@@ -188,15 +220,15 @@ of yours the same way. What happens when you send depends on the session:
 - **Started from the app**: the prompt goes to the process's input as your next turn.
 - **Started with plain `claude`**: the prompt goes through Claude Code's own messaging
   socket and arrives as a message from another session; Claude sees it that way. The
-  prompt bar says so before you send.
+  prompt says so before you send.
 
-A line under the prompt bar says, as Claude Code's terminal does under its prompt, the
-permission mode in force and the model the session replies with, its reasoning effort as
-bars: *▶▶ accept edits ▾ · ◇ opus-5.5 ▁▃▅*. A ▾ marks what a tap switches. The stop button
-on the bar shows only while Claude is working.
+Under the prompt's line stand, as in Claude Code's terminal, the
+permission mode in force at the left, and at the right the model the session replies with, its reasoning
+effort as five steps. Each half opens its sheet, where a tap switches it; what you switched is bright
+until the next reply has taken it. *Stop* shows only while Claude is working, beside what it does.
 
 The model and effort come from the session's latest reply (or a `/model` or `/effort` it
-just answered). Tap them to switch either, to a line's newest or to any model the account
+just answered). Tap them for the sheet to switch either, to a line's newest or to any model the account
 can use; the efforts offered are those the picked model takes. A session started from the
 app switches at once, through Claude Code's own controls; one under `saarthi run` gets
 `/model`, the Enter that confirms Claude Code's *Switch model?*, and `/effort` typed at its
@@ -207,14 +239,15 @@ stays, unless it is the very model you switch to. Sessions switched at the same 
 turns, and one that would wait too long is refused. The next reply is the new model's. A
 session started with plain `claude` shows its model but cannot be switched from here.
 
-After a turn the empty prompt bar may show, dim, the prompt Claude Code expects next,
-*commit this*, as its own terminal does; *take* puts it in the bar to send or change. It
+After a turn the empty line may show, dim, the prompt Claude Code expects next,
+*commit this*, as its own terminal does; *take* puts it on the line to send or change. It
 goes at your next prompt. Sessions started from the app are asked for one after each turn
 (the node's `--no-prompt-suggestions` turns that off: each costs one more request on the
 session's account); a session at a terminal shows one when Claude Code suggests there, which
 it does with `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=1` set.
 
-The mode (*▶ ask*, *▶▶ accept edits*, *‖ plan*, *▶▶ auto*, *▶▶ bypass*) is the one the
+The mode (*plan*, *ask*, *accept edits*, *auto*, *bypass*, each with the prompt's chevron and what holds
+it back) is the one the
 session's latest hook reported. Tap it to switch: a session started from the app
 switches at once; one under `saarthi run` gets Shift+Tab typed at its terminal until it
 reaches the mode, as you would, and its next prompt confirms it. Bypass is only for a
@@ -223,22 +256,22 @@ switched from here.
 
 When Claude runs a command in the background (a dev server, a long build, a watch, or a
 command moved there after its two minutes), the session counts as working on Home while it
-runs, and a line above the prompt bar names the one running longest, what it does and for
-how long, and how many more run: *● Run the test suite · running 4m · +1 running*. Tap it
+runs, and a line over the prompt's names the one running longest, what it does and for
+how long, and how many more run: *Run the test suite, 4m +1*. Tap it
 for the list, running shells first: each with what Claude said it does, its whole command,
-whether it is running, done (✓), failed (✗) or stopped (■), and how long it ran, with *Stop*
-beside a running one. Tap one for its command, which you can select and copy, and the end
-of what it wrote (the last 64 KB), followed every three seconds while it runs; *No wrap*
-shows long lines as a terminal does, *Again* fetches it anew, and *Stop* stops it. A session started from the app stops it at
+the wheel while it runs, an open leaf when it is done and a cross when it failed, and how long it runs or
+ran. Tap one for its command, which you can select and copy, and the end
+of what it wrote (the last 64 KB), followed every three seconds while it runs; *unwrapped*, a tap away from
+*wrapped*, shows long lines as a terminal does, and *stop it* asks first and stops it. A session started from the app stops it at
 once; any other is sent a prompt asking Claude to stop it, as Claude Code offers no other way
 in from outside its terminal, so it stops at Claude's next turn. The list keeps the running
 shells and the latest ten that ended; one of a terminal session shows *ended* when its node
 did not hear how it ended.
 
-While Claude is working, send becomes *Queue* (a clock) and the stop button turns red.
-A queued prompt waits on the node, not in Claude Code, and shows as a bubble above the
-prompt bar until the turn ends; then the node sends the oldest, one per turn. Each bubble
-has *Send now*, which hands it to Claude straight away (Claude takes it at its next step,
+While Claude is working, send becomes *queue* (three lines).
+A queued prompt waits on the node, not in Claude Code, and shows as a line over the
+prompt's until the turn ends; then the node sends the oldest, one per turn. Each
+has *now*, which hands it to Claude straight away (Claude takes it at its next step,
 without stopping the turn), and a cross that drops it. The queue is the same on every
 device, and survives the app closing; a restart of the node loses it (ADR-0062).
 
@@ -248,20 +281,20 @@ landed.
 
 ## Interrupting and killing
 
-**Interrupt** (the stop button in the prompt bar, or the menu) ends the current turn, for
+**Interrupt** (*stop* beside what Claude does, or the session's sheet) ends the current turn, for
 sessions under `saarthi run` (it presses Escape, as you would at the keyboard) and sessions
-started from the app. With text in the prompt bar, the stop button interrupts and then
-sends that text as the next prompt. A session started with plain `claude` cannot be
-interrupted from outside, so it has no stop button.
+started from the app. It asks first. With text on the prompt's line, that text goes in as the next
+prompt once the turn has stopped; while a prompt is still on its way it only interrupts, and says so. A session started with plain `claude` cannot be
+interrupted from outside, so it has no *stop*.
 
-**Kill session** (the menu) ends any session's Claude Code process after a confirmation:
+**End the session** (the session's sheet) ends any session's Claude Code process after a confirmation:
 a wrapped one through its wrapper, one started from the app by interrupting it and
 closing its input, and one started with plain `claude` by sending it SIGTERM, which
 ends that terminal's session too. The transcript stays; nothing else is saved.
 
 ## When a session ends
 
-It leaves the home screen's live list, and its screen says *This session has ended*.
+It leaves the home screen's live list, and its screen says *ended* beside where it ran.
 With the `ended` notification on, you get a push.
 
 A session whose machine went away while it ran (a reboot, a live disk restarted, a crash)
@@ -270,38 +303,55 @@ can then be resumed, from the hub's copy of its transcript if the machine lost i
 
 ## History
 
-The clock icon in the home screen's top bar opens **History**: every session the hub
-knows, live and ended, newest first and grouped by day, under the home screen's
-[filter](#filtering) (its machine, launcher and labels; search keeps to it too). Each row shows the session's title or the first thing typed in it; under that,
-how long ago it was last active, its node, its repository and branch and how many
-messages Claude wrote; and then when it started, how long it ran, and its tokens and
-estimated cost; a terminal icon or a
-rocket says it ran under `saarthi run` or was started from the app. A session resumed
+*earlier sessions*, at the end of the home screen's list and under *more*, opens **History**: every
+session the hub knows, live and ended, by the [project](#projects) it belongs to, those with a live
+session first. Beside each is how many are live and how many there are in all. Touch one and its
+sessions stand under it, newest first and by day, 50 at a time; *older* loads the next.
+It keeps to the home screen's [filter](#filtering) (its machine, launcher and labels), and so does the
+search; the numbers beside the projects do not. Each row shows the session's title or the first thing
+typed in it, and *live* or how long it ran; under that its node, repository and branch, and estimated
+cost. A session resumed
 or forked from another (`claude --resume`, `--fork-session`, or continued after its
-context filled) is listed under the one it came from, as a *continued* line, not as a row
+context filled) is listed under the one it came from, behind a fork, not as a row
 of its own; a search that matches lines it copied finds the session that wrote them.
 Subagents' transcripts are part of their session and never rows.
 
-Long-press an ended session in History, or use *Delete session* in its menu, to delete it
+*without a project* stands first while there are any. The hub cannot be asked for them alone, so the app
+looks through the newest sessions and says how many it has looked through; *older* goes on.
+*give them a project* lets you touch several that belong together and give them one at once.
+
+Long-press an ended session in History, or use *delete the session* in its sheet, to delete it
 from the hub for good: its conversation goes, and its machine cannot send it back. Claude
 Code's own transcript on that machine stays, so `claude --resume` still works there. A
-running session has to be ended first. *Show older* at the
-bottom loads the next 50. Tap a row to read the whole conversation.
+running session has to be ended first. Tap a row to read the whole conversation.
 
-The field at the top searches every session: what you typed, what Claude replied, and
+*search every session*, over the tabs here and under *more*, searches them all: what you typed, what Claude replied, and
 session titles and folders (not tool output). Every word must match; the last may be the
 start of one, so results come as you type. Sessions come best match first, a match in a
 title counting most and older sessions lower, each with the words around its match. Tap
 one to open it already searching for the same words. A line is searchable a second or
 two after it arrives (ADR-0063).
 
+## Projects
+
+Every session should belong to a project; history and [usage](statistics.md) are kept by it. A project is
+the label `project`, so it can be given and changed wherever [labels](statistics.md) can.
+
+- A **new session** gets one as it starts: the sheet fills in the project of the last session in the same
+  folder, or else in the folder of that path on another machine, or in the same repository. Touch
+  the line to change it.
+- A session **without one** says *which project is this?* under its title. It is never asked again and
+  never held up by it. Touch the line, and the likely one comes first, then the others, and at the end you
+  can write a new one. Later the same sheet is behind the session's title.
+- Several **earlier ones** get a project at once in [History](#history).
+
 ## Resuming a session
 
 A finished session can be continued from the phone when its node is online and its directory is
 under one of the node's spawn roots (see [Starting a session](#starting-a-session)), whether it
-was started from the app or in a terminal. Its screen then keeps the prompt bar: type and send,
+was started from the app or in a terminal. Its screen then keeps the prompt: type and send,
 and the node runs `claude --resume` on it in its directory, headless, with your text as the
-next turn. *Resume* in the menu resumes it without a prompt, waiting for one. Its directory is
+next turn. *resume* in the sheet resumes it without a prompt, waiting for one. Its directory is
 the one it started in, also when Claude had changed to another since; if that one is gone, the
 conversation goes on in the one it was last in, as a new session listed under the old.
 
@@ -323,8 +373,8 @@ node's copy is left as it was, so nothing is merged or lost (ADR-0099).
 
 ## Forking a session onto another machine
 
-*Fork to…* in a session's menu starts a copy of it on any machine, the same or another, in
-a directory there: the dialog of a new session, with the machine, the directory (made if it
+*fork* in a session's sheet starts a copy of it on any machine, the same or another, in
+a directory there: a sheet like a new session's, with the machine, the directory (made if it
 is missing), a first prompt, the model and the account. The new session has the
 conversation, with every path under the old directory, and under the old home, moved to the
 new ones, so Claude works in the new place. The old session is left as it was, and the new one lists
@@ -376,7 +426,7 @@ nothing was started. If the machine itself does not answer, the message says tha
 still have been made: look for it in the list before you fork again.
 
 A session started from the app can be continued at a terminal on its machine too: end it
-here (*Kill session*), take Claude's id for it with *Copy session id* in the menu, then run
+here (*end the session*), take Claude's id for it with *copy its id* in its sheet, then run
 `claude --resume <id>` in its directory. Killing a session whose process is already gone
 (its machine restarted) just marks it ended.
 

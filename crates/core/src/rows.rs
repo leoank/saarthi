@@ -18,8 +18,44 @@ const CAPTION_GAP_MS: i64 = 10 * 60_000;
 pub enum RowKind {
     /// An item, a tool's call with its result.
     Shown,
-    /// The header a foldable turn folds under.
+    /// The header a foldable turn folds under; with [`ConversationView::set_stretches`] the line
+    /// that stands over every turn, with its steps, and folds nothing.
     Header,
+    /// With [`ConversationView::set_stretches`]: the line a stretch of steps folds under, between
+    /// one thing Claude said and the next.
+    Steps,
+}
+
+/// Where a row stands among the steps of an opened stretch.
+#[derive(Debug, Clone, Copy, PartialEq, uniffi::Enum)]
+pub enum Thread {
+    /// In none.
+    Out,
+    /// Others follow it.
+    On,
+    /// It is the last one.
+    End,
+}
+
+/// How many steps, and of which kinds one looks for.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct StepCount {
+    pub steps: u32,
+    pub edits: u32,
+    pub failed: u32,
+    pub agents: u32,
+}
+
+/// A step of a turn, or what was said between steps, for a list of them; its item is asked for with
+/// [`ConversationView::item`] as it is shown.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct Step {
+    pub seq: u64,
+    /// What was said, its first line; nothing for a step.
+    pub said: Option<String>,
+    pub kind: ToolKind,
+    pub failed: bool,
+    pub item: u32,
 }
 
 /// What a turn did, for its header: "Worked for 2m 36s · 2 edits · 3 reads", failures apart.
@@ -39,18 +75,31 @@ pub struct TurnSummary {
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct Row {
     pub kind: RowKind,
-    /// The list key, the same for the same row as rows come and go around it: an item's id, or
-    /// `from-<start>` for a header.
+    /// The list key, the same for the same row as rows come and go around it: an item's id,
+    /// `from-<start>` for a header, or `steps-<its first item's>` for a stretch.
     pub key: String,
-    /// The item shown; for a header, its turn's first.
+    /// The item shown; for a header, its turn's first, and for a stretch, the stretch's.
     pub item: Item,
-    /// The seq the row's turn starts at: what [`ConversationView::set_open`] takes.
+    /// The seq the row's turn starts at: what [`ConversationView::set_open`] takes to open the turn.
     pub turn_start: u64,
     /// For a header: whether its turn is open.
     pub open: bool,
     pub summary: Option<TurnSummary>,
+    /// For a stretch of steps: how many. It is opened by its first item's seq. For the line over a
+    /// turn among stretches, all of the turn's.
+    pub steps: Option<StepCount>,
+    /// Where it stands in an opened stretch, for the line that is drawn down one.
+    pub thread: Thread,
     /// A time to caption the row with: the first row, and a row long after the one before.
     pub caption_ms: Option<i64>,
+}
+
+/// Where a turn begins, by its header's row and key, and the prompt that began it, if that is loaded.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct TurnAt {
+    pub row: u32,
+    pub key: String,
+    pub prompt: Option<String>,
 }
 
 /// A prompt of the person's, by its row: the map of prompts at the list's edge.
@@ -66,8 +115,9 @@ pub struct Found {
     pub seq: u64,
     /// The item's place among the view's items, for [`ConversationView::row_of`].
     pub index: u32,
+    /// What opens it: its turn's start or, among stretches, its stretch's.
     pub turn_start: u64,
-    /// Its turn folds, and it is folded now: open it to show the item.
+    /// It is folded away now: open it to show the item.
     pub hidden: bool,
 }
 
@@ -188,6 +238,44 @@ impl Turn {
     }
 }
 
+/// A call of the session's own. A question to the person is talk and no step.
+fn is_step(item: &Item) -> bool {
+    item.role == Role::Tool && item.kind != ToolKind::Ask && item.parent.is_empty() && !item.unnamed()
+}
+
+fn failed(item: &Item) -> bool {
+    item.result.as_ref().is_some_and(|r| r.error)
+}
+
+fn count_steps(items: &[Item], places: &[usize]) -> StepCount {
+    let steps: Vec<&Item> = places.iter().map(|i| &items[*i]).filter(|i| is_step(i)).collect();
+    let count = |of: fn(&Item) -> bool| steps.iter().filter(|i| of(i)).count() as u32;
+    StepCount {
+        steps: steps.len() as u32,
+        edits: count(|i| i.kind.edits()),
+        failed: count(failed),
+        agents: count(|i| i.kind == ToolKind::Agent),
+    }
+}
+
+/// A turn's body in stretches: steps with the thinking, the notices and a subagent's own items among
+/// them, and by itself each item that is talk. A single step is no stretch.
+fn stretches(items: &[Item], body: &[usize]) -> Vec<(bool, Vec<usize>)> {
+    let within = |i: usize| !items[i].parent.is_empty();
+    let mut out: Vec<(bool, Vec<usize>)> = Vec::new();
+    for &i in body {
+        let begins = is_step(&items[i]) || within(i) || items[i].role == Role::Thinking;
+        match out.last_mut() {
+            Some((true, run)) if begins || items[i].role == Role::System => run.push(i),
+            _ => out.push((begins, vec![i])),
+        }
+    }
+    for (folds, run) in &mut out {
+        *folds = *folds && (count_steps(items, run).steps > 1 || run.iter().any(|i| within(*i)));
+    }
+    out
+}
+
 /// A row by the place of its item, before it is copied out.
 struct Placed {
     kind: RowKind,
@@ -195,6 +283,8 @@ struct Placed {
     turn: usize,
     open: bool,
     caption_ms: Option<i64>,
+    steps: Option<StepCount>,
+    thread: Thread,
 }
 
 struct State {
@@ -208,6 +298,8 @@ struct State {
     /// or always with `open_all`.
     open: HashMap<u64, bool>,
     open_all: bool,
+    /// Steps fold by stretches, and turns do not.
+    stretches: bool,
     turns: Vec<Turn>,
     rows: Vec<Placed>,
     prompts: Vec<PromptAt>,
@@ -261,31 +353,69 @@ impl State {
         self.open.get(&start).copied().unwrap_or(!t.finished || self.open_all)
     }
 
+    /// Whether a stretch that begins with that item is open.
+    fn is_run_open(&self, first: usize) -> bool {
+        self.open.get(&self.items[first].seq).copied().unwrap_or(self.open_all)
+    }
+
+    fn turn(&self, start: u64) -> Option<&Turn> {
+        self.turns.iter().find(|t| self.items[t.first()].seq == start)
+    }
+
     fn rebuild(&mut self) {
         self.turns = turns(&self.items);
         let items = &self.items;
         let mut rows: Vec<Placed> = Vec::new();
         let shown = |rows: &mut Vec<Placed>, item: usize, turn: usize| {
             let time_ms = items[item].time_ms;
-            let caption_ms = match rows.last() {
+            // Among stretches a turn's line stands between a row and the one before it.
+            let before = rows.iter().rev().find(|r| !self.stretches || r.kind != RowKind::Header);
+            let caption_ms = match before {
                 None => Some(time_ms),
                 Some(p) if p.kind == RowKind::Shown && time_ms - items[p.item].time_ms > CAPTION_GAP_MS => {
                     Some(time_ms)
                 }
                 _ => None,
             };
-            rows.push(Placed { kind: RowKind::Shown, item, turn, open: false, caption_ms });
+            let (steps, thread) = (None, Thread::Out);
+            rows.push(Placed { kind: RowKind::Shown, item, turn, open: false, caption_ms, steps, thread });
+        };
+        let line = |kind, item, turn, open, steps| {
+            let (caption_ms, thread) = (None, Thread::Out);
+            Placed { kind, item, turn, open, caption_ms, steps, thread }
         };
         for (k, t) in self.turns.iter().enumerate() {
+            if self.stretches {
+                rows.push(line(RowKind::Header, t.first(), k, true, Some(count_steps(items, &t.body))));
+            }
             if let Some(p) = t.prompt {
                 shown(&mut rows, p, k);
+            }
+            if self.stretches {
+                for (folds, run) in stretches(items, &t.body) {
+                    let open = !folds || self.is_run_open(run[0]);
+                    if folds {
+                        rows.push(line(RowKind::Steps, run[0], k, open, Some(count_steps(items, &run))));
+                    }
+                    // Folded, its notices stay in view.
+                    for i in run.iter().filter(|i| open || items[**i].role == Role::System) {
+                        shown(&mut rows, *i, k);
+                        if folds && open {
+                            rows.last_mut().expect("just shown").thread = Thread::On;
+                        }
+                    }
+                    if folds && open {
+                        rows.last_mut().expect("its items").thread = Thread::End;
+                    }
+                }
+                continue;
             }
             if !t.foldable(items) {
                 t.body.iter().for_each(|i| shown(&mut rows, *i, k));
                 continue;
             }
             let open = self.is_open(t);
-            rows.push(Placed { kind: RowKind::Header, item: t.first(), turn: k, open, caption_ms: None });
+            rows.push(line(RowKind::Header, t.first(), k, open, None));
             if open {
                 t.body.iter().for_each(|i| shown(&mut rows, *i, k));
             } else {
@@ -307,11 +437,17 @@ impl State {
         let item = self.items[p.item].clone();
         Row {
             kind: p.kind,
-            key: if p.kind == RowKind::Header { format!("from-{turn_start}") } else { item.id.clone() },
+            key: match p.kind {
+                RowKind::Header => format!("from-{turn_start}"),
+                RowKind::Steps => format!("steps-{}", item.id),
+                RowKind::Shown => item.id.clone(),
+            },
             item,
             turn_start,
             open: p.open,
             summary: (p.kind == RowKind::Header).then(|| turn.summary(&self.items)),
+            steps: p.steps.clone(),
+            thread: p.thread,
             caption_ms: p.caption_ms,
         }
     }
@@ -357,6 +493,7 @@ impl ConversationView {
             last_seq: 0,
             open: HashMap::new(),
             open_all,
+            stretches: false,
             turns: Vec::new(),
             rows: Vec::new(),
             prompts: Vec::new(),
@@ -388,6 +525,52 @@ impl ConversationView {
     /// Finished turns open (true) or folded (false), except those opened or closed by hand.
     pub fn set_open_all(&self, open_all: bool) -> u32 {
         self.change(|s| s.open_all = open_all)
+    }
+
+    /// Folds steps by stretches, between what Claude said, where turns would fold: what is said
+    /// stays in view, and each stretch is a line that opens.
+    pub fn set_stretches(&self, stretches: bool) -> u32 {
+        self.change(|s| s.stretches = stretches)
+    }
+
+    /// The steps of the turn that starts at `turn_start`, with what was said between them.
+    pub fn steps(&self, turn_start: u64) -> Vec<Step> {
+        let s = self.0.lock().unwrap();
+        let step = |i: &usize| {
+            let item = &s.items[*i];
+            let talk = item.role == Role::Assistant && item.parent.is_empty();
+            (talk || is_step(item)).then(|| Step {
+                seq: item.seq,
+                said: talk.then(|| item.text.trim().lines().next().unwrap_or_default().to_string()),
+                kind: item.kind,
+                failed: failed(item),
+                item: *i as u32,
+            })
+        };
+        s.turn(turn_start).map_or_else(Vec::new, |t| t.body.iter().filter_map(step).collect())
+    }
+
+    /// How many steps that turn took.
+    pub fn count_steps(&self, turn_start: u64) -> StepCount {
+        let s = self.0.lock().unwrap();
+        count_steps(&s.items, s.turn(turn_start).map_or(&[], |t| &t.body))
+    }
+
+    /// Whether any turn took a step.
+    pub fn has_steps(&self) -> bool {
+        self.0.lock().unwrap().items.iter().any(is_step)
+    }
+
+    /// The call that is still open, which is what the session does now; between calls it thinks.
+    pub fn doing(&self) -> Option<Item> {
+        let s = self.0.lock().unwrap();
+        let last = s.items.iter().rev().find(|i| i.parent.is_empty() && !i.unnamed());
+        last.filter(|i| i.role == Role::Tool && i.result.is_none()).cloned()
+    }
+
+    /// An item by its place, as a [`Step`] names it.
+    pub fn item(&self, index: u32) -> Option<Item> {
+        self.0.lock().unwrap().items.get(index as usize).cloned()
     }
 
     /// How many rows there are.
@@ -422,6 +605,20 @@ impl ConversationView {
         self.0.lock().unwrap().prompts.clone()
     }
 
+    /// Where each turn begins among the rows, by its header: what a list needs of every turn at once,
+    /// without its rows.
+    pub fn turn_rows(&self) -> Vec<TurnAt> {
+        let s = self.0.lock().unwrap();
+        let heads = s.rows.iter().enumerate().filter(|(_, r)| r.kind == RowKind::Header);
+        heads
+            .map(|(i, r)| {
+                let t = &s.turns[r.turn];
+                let key = format!("from-{}", s.items[t.first()].seq);
+                TurnAt { row: i as u32, key, prompt: t.prompt.map(|p| s.items[p].text.clone()) }
+            })
+            .collect()
+    }
+
     /// The row of the person's last prompt.
     pub fn last_prompt_row(&self) -> Option<u32> {
         self.0.lock().unwrap().prompts.last().map(|p| p.row)
@@ -434,18 +631,30 @@ impl ConversationView {
         if q.is_empty() {
             return Vec::new();
         }
+        let has = |i: usize| {
+            let item = &s.items[i];
+            let result = item.result.as_ref().map(|r| r.text.as_str());
+            [Some(item.text.as_str()), result].into_iter().flatten().any(|t| t.to_lowercase().contains(&q))
+        };
         let mut out = Vec::new();
         for t in &s.turns {
             let start = s.items[t.first()].seq;
-            let folded = (t.foldable(&s.items) && !s.is_open(t)).then(|| t.folded(&s.items));
-            for i in t.prompt.iter().chain(&t.body) {
-                let item = &s.items[*i];
-                let result = item.result.as_ref().map(|r| r.text.as_str());
-                if [Some(item.text.as_str()), result].into_iter().flatten().any(|t| t.to_lowercase().contains(&q)) {
-                    let hidden = t.prompt != Some(*i) && folded.as_ref().is_some_and(|kept| !kept.contains(i));
-                    out.push(Found { seq: item.seq, index: *i as u32, turn_start: start, hidden });
+            let mut look = |i: usize, turn_start: u64, hidden: bool| {
+                if has(i) {
+                    out.push(Found { seq: s.items[i].seq, index: i as u32, turn_start, hidden });
                 }
+            };
+            t.prompt.iter().for_each(|i| look(*i, start, false));
+            if s.stretches {
+                for (folds, run) in stretches(&s.items, &t.body) {
+                    let folded = folds && !s.is_run_open(run[0]);
+                    let opens = s.items[run[0]].seq;
+                    run.iter().for_each(|i| look(*i, opens, folded && s.items[*i].role != Role::System));
+                }
+                continue;
             }
+            let folded = (t.foldable(&s.items) && !s.is_open(t)).then(|| t.folded(&s.items));
+            t.body.iter().for_each(|i| look(*i, start, folded.as_ref().is_some_and(|kept| !kept.contains(i))));
         }
         out
     }
@@ -564,6 +773,110 @@ mod tests {
         assert_eq!(steps, vec![(2, false), (3, true)]);
         assert_eq!(v.set_open_all(true), 12);
         assert_eq!(v.set_open(1, false), 8);
+    }
+
+    #[test]
+    fn stretches_of_steps_fold_between_what_was_said() {
+        use RowKind::*;
+        let v = ConversationView::new(false);
+        v.push(session());
+        v.set_stretches(true);
+        // the thinking and the notice are the stretch's; the notice stays in view, both replies do,
+        // and the running turn's single step is no stretch; over each turn stands its line
+        let folded = vec![
+            (Header, 1, false, true),
+            (Shown, 1, false, false),
+            (Steps, 2, false, false),
+            (Shown, 4, false, false),
+            (Shown, 8, false, false),
+            (Shown, 9, false, false),
+            (Shown, 10, false, false),
+            (Header, 11, false, true),
+            (Shown, 11, false, false),
+            (Shown, 12, true, false),
+        ];
+        assert_eq!(shape(&v), folded);
+        let line = v.rows(2, 1).remove(0);
+        assert_eq!((line.key.as_str(), line.turn_start), ("steps-2", 1));
+        assert_eq!(line.steps, Some(StepCount { steps: 2, edits: 1, failed: 1, agents: 0 }));
+        assert_eq!(v.set_open_all(true), 13);
+        assert_eq!(v.set_open(2, false), 10);
+        v.set_open_all(false);
+        // what is found in a fold says what opens it, the words of a result in its call's row
+        let found = v.find("result 6".into()).remove(0);
+        assert_eq!((found.turn_start, found.hidden), (2, true));
+        v.set_open(found.turn_start, true);
+        assert_eq!(v.row_of(found.index), Some(6));
+        // an opened stretch is a thread from its first row to its last
+        let threads: Vec<_> = v.rows(1, 8).iter().map(|r| r.thread).collect();
+        use Thread::*;
+        assert_eq!(threads, vec![Out, Out, On, On, On, End, Out, Out]);
+        // a question to the person is talk
+        v.replace(vec![
+            item(20, Role::User),
+            call(21, ToolKind::Ask),
+            result(22, 21, false),
+            call(23, ToolKind::Read),
+            call(24, ToolKind::Agent),
+        ]);
+        assert_eq!(
+            shape(&v),
+            [(Header, 20, false, true), (Shown, 20, false, false), (Shown, 21, true, false), (Steps, 23, false, false)]
+        );
+        assert_eq!(v.rows(0, 1)[0].steps, Some(v.count_steps(20)));
+        assert_eq!(v.turn_rows(), [TurnAt { row: 0, key: "from-20".into(), prompt: Some("text 20".into()) }]);
+        assert_eq!(v.count_steps(20), StepCount { steps: 2, edits: 0, failed: 0, agents: 1 });
+        // one whose prompt is on an older page has none
+        v.replace(vec![call(23, ToolKind::Read), item(24, Role::User), call(25, ToolKind::Read)]);
+        let at: Vec<_> = v.turn_rows().into_iter().map(|t| (t.row, t.prompt.is_some())).collect();
+        assert_eq!(at, [(0, false), (2, true)]);
+    }
+
+    /// What a subagent did is in the stretch it was asked in, and is no step or word of the session's own.
+    #[test]
+    fn a_subagent_s_items_fold_with_the_step_that_asked_for_them() {
+        let of = |i: Item| Item { parent: "agent:x".into(), ..i };
+        let v = ConversationView::new(false);
+        v.set_stretches(true);
+        v.push(vec![
+            item(1, Role::User),
+            call(2, ToolKind::Agent),
+            of(item(3, Role::User)),
+            of(call(4, ToolKind::Read)),
+            of(item(5, Role::Assistant)),
+            item(6, Role::Assistant),
+        ]);
+        let seqs = |v: &ConversationView| v.rows(0, 99).iter().map(|r| r.item.seq).collect::<Vec<_>>();
+        assert_eq!(seqs(&v), [1, 1, 2, 6]);
+        assert_eq!(v.count_steps(1).steps, 1);
+        assert_eq!(v.steps(1).iter().map(|s| s.seq).collect::<Vec<_>>(), [2, 6]);
+        v.set_open(2, true);
+        assert_eq!(seqs(&v), [1, 1, 2, 2, 3, 4, 5, 6]);
+    }
+
+    #[test]
+    fn a_turns_steps_are_listed_with_what_was_said_between_them() {
+        let v = ConversationView::new(false);
+        assert!(!v.has_steps());
+        v.push(session());
+        assert!(v.has_steps());
+        let steps = v.steps(1);
+        assert_eq!(
+            steps.iter().map(|s| (s.seq, s.kind, s.failed, s.said.as_deref())).collect::<Vec<_>>(),
+            [
+                (3, ToolKind::Edit, false, None),
+                (6, ToolKind::Shell, true, None),
+                (8, ToolKind::Other, false, Some("text 8")),
+                (9, ToolKind::Other, false, Some("text 9")),
+            ]
+        );
+        assert_eq!(v.item(steps[1].item).unwrap().result.unwrap().text, "result 6");
+        assert_eq!(v.steps(11)[0].kind, ToolKind::Read);
+        assert_eq!(v.doing(), None);
+        v.push(vec![call(14, ToolKind::Shell)]);
+        assert_eq!(v.doing().unwrap().seq, 14);
+        assert!(v.steps(99).is_empty());
+        assert_eq!(v.count_steps(99).steps, 0);
     }
 
     /// An interrupt ends the turn as its own line does; a subagent's prompt begins none, and its last

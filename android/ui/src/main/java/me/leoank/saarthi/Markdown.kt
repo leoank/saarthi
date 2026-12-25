@@ -1,29 +1,23 @@
 package me.leoank.saarthi
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import uniffi.saarthi_core.BlockKind
 import uniffi.saarthi_core.markdownBlocks
@@ -33,13 +27,13 @@ import uniffi.saarthi_core.markdownSpans
  *  when nothing is searched. */
 val LocalFind = compositionLocalOf { "" }
 
-/** [text] with each place it has one of the searched words marked in the flame's amber. */
+/** [text] with each place it has one of the searched words marked in the colour of what needs the person. */
 @Composable
 fun found(text: AnnotatedString): AnnotatedString {
     // Each word on its own, as the hub's search matches them.
     val words = LocalFind.current.split(' ').filter { it.length >= 2 }
     if (words.isEmpty()) return text
-    val mark = SpanStyle(background = Flame.Hot.copy(alpha = 0.38f), color = Flame.Text)
+    val mark = SpanStyle(background = paint.attention.copy(alpha = 0.38f), color = paint.text)
     var b: AnnotatedString.Builder? = null
     for (w in words) {
         var i = text.text.indexOf(w, ignoreCase = true)
@@ -57,69 +51,85 @@ fun found(text: String): AnnotatedString = found(AnnotatedString(text))
 /** Enough markdown for what Claude writes: headings, bullet and numbered lists, fenced
  *  code, tables and quotes as blocks; code, bold, italic and links inline. Anything else is
  *  shown as it is, never hidden. The rules are the core's (ADR-0083), which `saarthi tui`
- *  draws from too. */
+ *  draws from too. Its blocks are lines for [Lines], the first [gap] under what is before. */
 @Composable
-fun Markdown(text: String, modifier: Modifier = Modifier, style: TextStyle = MaterialTheme.typography.bodyLarge) {
+fun Markdown(text: String, gap: Dp = 20.dp, color: Color = paint.text) {
     val blocks = remember(text) { markdownBlocks(text) }
-    Column(modifier) {
-        for (block in blocks) when (block.kind) {
-            BlockKind.CODE -> CodeBlock(block.text)
-            BlockKind.HEADING -> Text(
-                inline(block.text),
-                style = if (block.level <= 2u) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall,
-                modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
-            )
-            BlockKind.LIST_ITEM -> Row(Modifier.padding(start = (12 * block.level.toInt()).dp, top = 2.dp)) {
-                Text(block.marker, style = style, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.width(8.dp))
-                Text(inline(block.text), style = style)
+    val p = paint
+    blocks.forEachIndexed { i, block ->
+        val before = blocks.getOrNull(i - 1)
+        val step = Modifier.step(
+            when {
+                before == null -> gap
+                block.kind == BlockKind.LIST_ITEM && before.kind == BlockKind.LIST_ITEM -> 20.dp
+                block.kind == BlockKind.HEADING -> 40.dp
+                else -> 28.dp
+            },
+        )
+        when (block.kind) {
+            BlockKind.CODE -> CodeBlock(block.text, step)
+            // One size on a screen: a heading is its weight and the air over it.
+            BlockKind.HEADING -> Line(step) { Words(inline(block.text), style = Type.Strong, color = color, lines = MANY) }
+            BlockKind.LIST_ITEM -> Line(step) {
+                Row(Modifier.padding(start = (17 * block.level.toInt()).dp)) {
+                    Words(block.marker, Modifier.alignByBaseline(), color = p.textDim)
+                    Words(inline(block.text), Modifier.padding(start = 8.dp).alignByBaseline(), color = color, lines = MANY)
+                }
             }
-            // The row is as tall as the text, and the bar as tall as the row.
-            BlockKind.QUOTE -> Row(Modifier.padding(vertical = 2.dp).height(IntrinsicSize.Min)) {
-                Spacer(Modifier.width(3.dp).fillMaxHeight().background(MaterialTheme.colorScheme.outlineVariant))
-                Text(
+            BlockKind.QUOTE -> Line(step) {
+                Words(
                     inline(block.text),
-                    style = style,
-                    fontStyle = FontStyle.Italic,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 10.dp),
+                    Modifier
+                        .drawBehind { drawRect(p.ruleStrong, Offset(Guide.Bearing.toPx(), 0f), Size(1.dp.toPx(), size.height)) }
+                        .padding(start = 17.dp),
+                    color = p.textSoft,
+                    lines = MANY,
                 )
             }
-            BlockKind.PARAGRAPH -> Text(inline(block.text), style = style, modifier = Modifier.padding(vertical = 3.dp))
+            BlockKind.PARAGRAPH -> Line(step) { Words(inline(block.text), color = color, lines = MANY) }
         }
     }
 }
 
+/** As many lines as it takes. */
+const val MANY = Int.MAX_VALUE
+
+/** Text as it was typed or printed, on `surface` from edge to edge: code, a command, what a
+ *  tool wrote. It wraps or scrolls sideways, as the app-wide choice says. */
 @Composable
-fun CodeBlock(text: String, modifier: Modifier = Modifier) {
-    val wrap = LocalWrap.current.on
-    Text(
-        found(text),
-        fontFamily = Mono,
-        style = MaterialTheme.typography.bodySmall,
-        softWrap = wrap,
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp)
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(8.dp))
-            .padding(10.dp)
-            .scrollUnlessWrapped(wrap),
-    )
+fun CodeBlock(text: String, modifier: Modifier = Modifier, color: Color = paint.text, wrap: Boolean = LocalWrap.current.on) {
+    Line(modifier.wash(paint.surface)) {
+        Words(found(text), Modifier.scrollUnlessWrapped(wrap), color = color, lines = MANY, wrap = wrap)
+    }
 }
+
+/** A ground under lines, from edge to edge: their text begins at the margin, and a ground that began
+ *  there too would cut into it. */
+@Composable
+fun Modifier.wash(color: Color): Modifier {
+    val (from, until) = LocalGround.current
+    return drawBehind { drawRect(color, Offset(from.toPx(), 0f), Size(size.width - (from + until).toPx(), size.height)) }
+}
+
+/** How far in such a ground begins and ends: at the edges, between a pane's sides, or where what it holds
+ *  hangs from a line. */
+val LocalGround = compositionLocalOf { 0.dp to 0.dp }
+
+/** What stands between a pane's sides ([walls]). */
+val WALLED = 9.dp to 9.dp
 
 @Composable
 private fun inline(text: String): AnnotatedString {
-    val codeBg = MaterialTheme.colorScheme.surfaceContainerHigh
-    val link = MaterialTheme.colorScheme.primary
+    val code = paint.surface
     val spans = remember(text) { markdownSpans(text) }
     return found(buildAnnotatedString {
         for (s in spans) {
             val style = SpanStyle(
                 fontWeight = if (s.bold) FontWeight.SemiBold else null,
+                // Plex's italic is not carried: a slant is made of the upright.
                 fontStyle = if (s.italic) FontStyle.Italic else null,
-                fontFamily = if (s.code) Mono else null,
-                background = if (s.code) codeBg else androidx.compose.ui.graphics.Color.Unspecified,
-                color = if (s.link != null) link else androidx.compose.ui.graphics.Color.Unspecified,
+                background = if (s.code) code else Color.Unspecified,
+                textDecoration = if (s.link != null) TextDecoration.Underline else null,
             )
             withStyle(style) { append(s.text) }
         }

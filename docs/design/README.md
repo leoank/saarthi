@@ -8,8 +8,9 @@ screen. A change to the design changes this page in the same commit
 [history.md](history.md) tells how it came to be, what was turned down and why. Read its two lists,
 *Rejected* and *Lessons*, before you propose something new.
 
-**[The guide](#the-guide) and [the hub's page](#the-hub) have this design.** The pictures here are
-drawings, made by `design/tools` from `design/tokens.json`. Nobody has seen them on a phone, in Compose, in a kitty window or under tmux.
+**The app, [the guide](#the-guide) and [the hub's page](#the-hub) have this design**; the TUI does not yet. The
+pictures here are drawings, made by `design/tools` from `design/tokens.json`. Nobody has seen them in a kitty
+window or under tmux.
 *What is not settled*, near the end, says what that leaves open.
 
 ![Agents, a session that asks, and Machines, in dusk](img/phone.webp)
@@ -172,11 +173,21 @@ A phone screen is drawn at 412 dp wide. Distances from the left edge:
 
 | Guide | At | What lies on it |
 |---|---|---|
-| margin | 20 | rules begin; the right margin is the same |
-| sign | 40 | the **centre** of every sign, icon and wheel |
-| text | 72 | the left edge of titles, Hindi words, seals in a row |
+| margin | 20 | rules, Hindi words and **every line without a sign** begin; the right margin is the same |
+| sign | 28 | the **centre** of every sign and icon |
+| text | 48 | the left edge of a line behind its sign, and of the lines that belong to it |
 | middle | 206 | tab labels and an empty screen's sentence are centred by it |
 | right | 392 | numbers, ages, arrows **end** here |
+
+**Text begins at the margin.** Only a line that has a sign stands in, behind it, and what belongs to
+that line hangs under its text: a row's second and third lines, a prompt's. A grid of 40 for the
+sign and 72 for all text, as the rounds had it, left a column that was empty on most lines and 32
+letters on a folded phone; it is 38 now. What is 40 wide in a sign's place, the dial, a machine's
+seal in its list and the niche, has its centre at 40 and its text at 72. The ground under code or
+changed lines runs from edge to edge, with `+` and `−` at the margin.
+
+The pictures of the phone in this document and `design/tools/phone.py` still show the older guides;
+the app is what is true.
 
 On a wider or narrower screen the first three keep their place, and *right* is the width less 20.
 
@@ -208,7 +219,7 @@ Every section hangs from a line, as Devanagari hangs from its headline (शि�
 idea that holds the design together, and the owner has kept it since round 2.
 
 - The section's rule and the Hindi word's own headline are **one line**. The rule begins at the
-  margin, the word hangs at the text guide, the rule goes on to the right edge.
+  margin, where the word hangs too, and goes on after it to the right edge.
 - The word, the English beside it and the count share one baseline, 20 px under the rule. In Anek
   the headline is 0.638 em over the baseline, so the size is 20 ÷ 0.638 = 31.35 px. The English
   follows 12 px after the word's ink, semibold. The count or a note ends at the right guide.
@@ -219,7 +230,7 @@ idea that holds the design together, and the owner has kept it since round 2.
   म, य and घ. भार, load, turns into मार, a beating. Round 5 had this fault and nobody saw it.
 - Vowel signs reach above the line (कार्यरत, निर्देश). They need the free space over the rule;
   nothing else may stand there.
-- With the Hindi off, the rule is whole and the English stands at the text guide.
+- With the Hindi off, the rule is whole and the English stands at the margin.
 
 In the terminal the same line is the pane's box rule: see [The terminal](#the-terminal).
 
@@ -260,7 +271,8 @@ borders too.)
 **The lit leaf** is one leaf of the border, larger (14 px) and in crimson, at your place: in the
 phone's lower border under the current tab (leaf 4, 13, 22 or 31, counted from 0), in a session's
 upper border at the place in the conversation (0 the beginning, 35 the end), in the hub's left
-border beside the current page. There is never more than one.
+border beside the current page. There is never more than one. Where a leaf marks a chosen line, its tip is towards
+the line: at the right end it points to the left.
 
 **The niche** is a cusped arch with halftone light in it and the full leaf inside, 56 by 36. It
 appears **only where Claude asks**, once. It was tried on every row that waits, and repeated it is
@@ -347,7 +359,8 @@ more.
 **Rendering.** Flat shapes. An outline is a lighter cousin of its fill and never black. Tone is made
 of dots and fine lines, which a terminal can do too; there are no gradients and no shadows.
 
-**Motion.** The wheel turns while an agent works, and not at all when the system asks for less motion. On
+**Motion.** The wheel turns while an agent works, and not at all when the system asks for less motion. In the
+app the words over the tabs and the garland's light pass from tab to tab, and nothing else has been designed. On
 the hub what changes its height does so in 200 ms, `cubic-bezier(0.2, 0, 0, 1)`: a row that opens or
 closes, a question in it, a message. For less motion it is there at once.
 
@@ -375,7 +388,7 @@ the distances to its own top and bottom, and the middle gives.
 | 28 | the system's clock | edge at 916 − 36 = 880 | lower border |
 | edge at 40 | upper border; it runs from x 16 to 396 | 852 | tabs, or the controls under the prompt |
 | 80 | wheel, सारथी, window; or back, title, seal | rule at 824 | over the tabs or the controls |
-| 100 | a session's second line | 768 to 824 | the new-session line |
+| 100 | a session's second line | 768 to 824 | the area over the tabs |
 | 120 | what the list shows | 792 | the prompt's own line |
 | 144 | the first line of a conversation | 752 | the prompt's headline |
 
@@ -392,33 +405,123 @@ the distances to its own top and bottom, and the middle gives.
 
 Five sessions that wait are five plain rows. They must look calm.
 
-**The new-session line** stands over the tabs, 56 high across the whole width, on `surface` under a
-cream hairline (`text-soft`): the chevron, नव सत्र, *new session*, a block cursor that waits, and
-under it where it will start (the last machine and folder). Tap it and write. The arrow at the right
-is a target of its own and opens the sheet to change machine, folder and account. It is a line and
-not a button because beginning a session is saying something, and it is no tab because it is no
-place.
+**The area over the tabs** is on every tab and carries what the tab is for: a new session, a new project,
+a new shell, the search of every session. In a place deeper in a tab it carries that place's: a shell on
+*this* machine, a project in *this* notebook, the search in history. In a session and in a shell it is not
+there; they have a line of their own at the foot. It is 64 high across the whole width, under **a sheet's own
+border** and its strip of shade. Closed, that border has 40% of its strength, so that it and the page's
+own under the tabs do not weigh the same; it comes to full as the sheet opens. In it: an arrow that points up,
+the word in both languages, and at the right where it would be done. It is the closed edge of a sheet: a tap
+or a drag upwards brings the rest up from it, the edge under the finger; a drag down, a tap beside it or back
+closes it and keeps what was written. It is a line and not a button because beginning a session is saying
+something, and it is no tab because it is no place. Where the act cannot be done the words are dim and say why.
 
-**Tabs**: agents, yajna, machines, more. Words, no icons; the lit leaf in the border says which.
+**From tab to tab one thing changes.** The area's border, ground and arrow stay. The words in it go 24 the way
+of the tabs and are gone before the others come, so that two are never read over each other, and the
+garland's light passes along the border from leaf to leaf, which stay where they are. One clock drives
+both, 260 ms, and turns round from where it is when another tab is touched meanwhile. The page itself is
+there at once. With the system's animations off all of it is.
+
+**Tabs**: agents, yajna, machines, more. Words, no icons. Under the chosen one the border comes up in a
+**garland**: the crimson leaf at 15 and three leaves at each side of it at 12.4, 11.2 and 10, from
+`text-soft` back to their own colour. (`nix run .#design -- tabs` draws it beside the two that were not
+chosen.)
+
+**Projects.** Every session belongs to one; it is the label `project`. A new session's sheet has a line
+for it, filled in from what its folder's sessions belong to. A session without one says so on a third line
+of its head, "which project is this?", and never more loudly. The sheet that opens has the likely one
+first, then the others, then a line for a new one. From 80% on the head also has a line in `attention` with how
+full the context is; under it all that is left of the head with little height is the title.
+
+**History** (इतिहास) is by project, each a line of 40 with how many live and how many in all, *without a
+project* first and in `attention`. It opens under itself, by day inside. There several are chosen by touch
+and given a project with the page's main act.
+
+**Notebooks** (पुस्तिका). The machine with its seal, its notebooks under it: name, *many projects* or *one
+project*, and the path. A notebook's own pages are yajna's; the app gives them a head with *files* and
+*reload* and stays out of the way.
+
+**Usage** (उपयोग). The span in quiet words, what it is counted *by*, the sum in two lines, then each with its
+tokens, its time and turns, and its share as a line of 3 in `run` on `rule`. A tap shows what the hub knows
+of it, a word of 96 and what it says.
+
+**Settings.** Four parts, *general*, *agents*, *yajna*, *machines*, as words over them. Each has its headlines:
+केंद्र, रूप, सूचना, परिचय in *general*. **A setting is one line**: a word and what it is. *on* is in `run-bright`
+and *off* in `text-dim`, and the tap itself switches it; what opens has its arrow. A sentence under it only
+where the word does not say enough. What needs the owner is in `attention`. A part with nothing in it says
+what will stand there. A form is a line for each thing: its name in `text-dim`, the prompt's chevron, the
+line itself; what is secret has *show* at its right.
+
+**A shell** (टर्मिनल) stands between the borders like any page: its own title, its machine, the way back; behind
+the title what can be done with it. The keys that a phone's keyboard lacks lie on a ledge of 48 on `surface`
+under a `text-soft` line, and there are no tabs. A terminal's ground and text are the theme's, by day
+dusk's, as programs choose their colours for a dark screen.
+
+**Unfolded, a place takes both panes**: the list at the left with the leaf at what was chosen (a machine, which
+has a seal in that place, lies on `surface`), and that at the right. The area over the tabs stays under the
+list. *hide list* gives the right one the width and *split* puts another place beside it. A session chosen
+from *agents* has its steps there instead.
+
+**What is told of something** (*about a session*, an account, usage) is a word of 96 in `text-dim` and beside it
+as many lines as it takes, in `text-soft`; in `text` where a touch changes it.
 
 **When nobody waits and nobody works**: विश्राम, all quiet, and the plan of a Nalanda monastery, its
 cells empty round a court. "Nobody is waiting for you."
 
 **A session.** The title and `repository:branch on machine`, the seal at the right. Then the
 conversation as a terminal has it: what you said behind a chevron, what Claude said without a sign,
-a file with its count of lines, the changed lines on `run-wash` and `bad-wash` across the full width
-with `+` and `−` on the sign guide, a command with its result at the right. Times and *copy* are dim
+and **the steps between two things it said folded into one line**: "20 steps, 8 edits, 4 failed".
+
+**Steps** are the same in the talk and in the sheet: a line of 1 px in `rule-strong` goes down the signs'
+line from the fold to the last step, and each step hangs from it by the sign of what it did, a break of 11
+at each side of the sign. From one step to the next are 38. A step is one line: what it changed in `text`,
+what it ran in `text-soft`, what it only read or searched in `text-dim`, sign and words alike, and at the
+right what came of it. What failed has its sign in `bad`, the word *failed* and its reason under it. A step
+opens alone: its changed lines on `run-wash` and `bad-wash`, or what it printed on `surface`, begin at 40
+and so hang from the line, which goes on past them to the next sign; 20 under them is where it ends. What a
+machine does has ten signs, by the core's kinds of tools: `shell`, `read`, `edit`, `write`, `find`, `web`,
+`agent`, `todo`, `question`, and `tool` for any other. On a page of 344 a step's line has 32 letters, where it had
+36 without a sign.
+
+**A turn's line** stands over each turn and belongs to the talk: 40 high on the talk's ground with a hairline
+under it, all the steps the turn took at the left and an arrow for their sheet. It stays at the head while
+its turn is read, and the next one's pushes it out. Once the prompt has left at the top its words are on
+the line, behind the chevron, with the number short beside them ("43 steps ×5"), and a tap on them goes back
+to it. A turn of one step or none has its time there. The only stretch of a turn says "the steps", as the
+line over it has their number. While a turn runs the number goes up and nothing moves. (For the owner to
+try in the hand, a switch in the settings lets the line scroll with the talk; one of the two will go.)
+
+Times and *copy* are dim
 under a reply.
 
 **When Claude asks**, प्रश्न hangs over the prompt with the niche: the question in semibold, the
 answers numbered in `attention` with a dim line of explanation, and **your own words as the last
 answer**, behind the prompt's chevron. It is one list, not a box and a prompt. The numbers are what
-you would type in a terminal.
+you would type in a terminal. Over the question stand its header and, where it is so, *pick several*, dim.
+Of several requests **one is shown at a time**, the oldest, and a line in `attention` goes to the next. The pane
+takes three quarters of the height at most, so that what was said before stays in sight; what is asked scrolls
+in it, and *allow* and *deny* never do. With less than 640 of height, counted in the letters' own size, those
+two stand beside each other; under 450 the headline, the niche and what is under the hairline step aside. What was
+answered is at 45% until the hub has closed it, *taken* in its age's place.
 
 **The prompt**, निर्देश.
 
 ![The prompt at rest, while typing, while an agent works](img/prompt.webp)
 
+- **Where the conversation ends**, the headline's rule folds round both corners, radius 12, and runs
+  down at 8 from the edge into the corners' tiles, which take its colour: edge, sides and lower border are
+  one frame. No leaves hang at a corner a side comes down to. Beside another pane the side that ends in the
+  middle of the border has a tile there. With the keyboard up the sides end at it. The pane has the
+  conversation's own ground. The line is `text-dim`, 5.3 to 1 against it, where a rule has 1.5, and
+  apricot all round where Claude waits for you; what scrolls stops 16 before it, into which the vowel signs
+  reach. **Nothing stands between the two**: a strip did, twice, and hid the edge.
+- **The ways through the talk** are in the headline, in place of its note, whenever the talk is not at its end:
+  to the prompt before, to the next, to the end, 40 apart, in `text`. The thumb is there. The first goes to
+  where the turn that is read begins and, touched again, to the one before.
+- **As a session is opened** its pane comes up from where the area over the tabs was, 260 ms.
+- **The steps' sheet**: the turn's prompt, words that sift, the list with what was said between steps on
+  a dim line under a hairline, and at its foot the ways from failure to failure. Unfolded the same list is
+  a pane at the right, which can be hidden.
 - A pane with a headline and no box. The loudest thing is the line you write on; its cursor is a
   crimson block.
 - Under it, behind a hairline, two halves: at the left what it may do (icon and word), at the right
@@ -446,6 +549,20 @@ the turns on a time line, which are in the transcript only.
 
 **What can be changed has one form everywhere**: icon on the sign guide, name in `text-dim`, value
 in `text`, an arrow. The new-session sheet, *About* and the machine's page share it.
+
+**What does something** is a word behind the prompt's chevron, in one form for the whole app (`Ask`):
+
+| | |
+|---|---|
+| the main act of a page or a sheet | a line to write on, 56 high from edge to edge on `surface` under a `text-soft` line: the word in semibold, a block cursor in `text` that waits, and at the right in `text-dim` what it will do |
+| another act | chevron and word in `text`, 48 high; two stand beside each other or, where they do not fit, under each other |
+| one that cannot be undone | the same in `bad`; where it is asked for the second time, semibold on `bad-wash` |
+| pressed | a ground of `rule` under it; the pink one's own wash gets stronger |
+| while it works | the wheel in the chevron's place, the word in `text-soft`; it cannot be touched |
+| not possible | all in `text-dim`; the main one's line is dashed in `rule-strong` and it has no ground and no cursor |
+
+A question that asks first has the way out at the left and the act at the right. An act in the middle of a
+list of others keeps the form it had: icon, word, a quiet note.
 
 **A sheet** comes up from below with the same two borders and corners. The page behind it is dimmed
 to 28%. The chosen item in a sheet has the crimson leaf.
@@ -597,6 +714,9 @@ new session.
 | permission mode | अनुमति | anumati | permission | **the owner** |
 | overview | विवरण | vivaraṇ | the account of it | **the owner** |
 | new session | नव सत्र | nav satra | new session | **the owner** |
+| new project | नव परियोजना | nav pariyojanā | new project | proposed |
+| new shell | नव टर्मिनल | nav ṭarminal | new terminal | proposed |
+| search | खोज | khoj | a search, a seeking | proposed |
 | your prompt | निर्देश | nirdeś | an instruction | **the owner** |
 | needs you | आज्ञा | ājñā | your word is awaited | seen, not objected to |
 | Claude asks | प्रश्न | praśna | a question | seen, not objected to |
@@ -619,6 +739,10 @@ new session.
 | refusals | अस्वीकृत | asvīkṛt | refused | proposed in place of निषेध, a signboard's word |
 | runs with | विन्यास | vinyās | arrangement | proposed |
 | usage | उपयोग | upayog | use | proposed |
+| notebooks | पुस्तिका | pustikā | a booklet | **the owner** agreed |
+| hubs | केंद्र | kendra | a centre | **the owner** agreed |
+| look | रूप | rūp | a form | **the owner** agreed |
+| notifications | सूचना | sūcnā | a notice | **the owner** agreed |
 
 *Proposed* words were in the pictures of round 7 and nobody objected. That is not the same as
 chosen. A new pane needs a new word: propose one or two with sound and meaning, and ask.
@@ -637,9 +761,11 @@ chosen. A new pane needs a new word: propose one or two with sound and meaning, 
   too. The crimson leaf and the cursor are at 3.7: they mark a place that a word also names.
 - With reduced motion the wheel stands still. Nothing depends on its turning.
 - Targets are 48 px.
-- **Not solved:** text enlarged by the system. All distances were drawn at 14 px. A title may wrap
-  to a second line and the third line of a row may wrap under itself; the guides stay. Try it at 1.3
-  and 2.0.
+- **Text enlarged by the system** keeps the guides, and the distances between baselines grow with
+  it. At 1.3 a title and the second line of a row may wrap once and the account goes under the
+  machine. The Hindi word is always as large as its rule asks, 20 ÷ 0.638 of the *grown* distance:
+  Android enlarges a large letter less than a small one, and the word would leave the rule. The tabs
+  and the controls stop growing at 1.3. At 2.0 everything can be read and little fits.
 
 ## What is not settled
 
@@ -654,23 +780,61 @@ Not yet seen on hardware, so be ready to change it:
 
 Left open, and the builder must ask or decide, and write down which:
 
-1. **Do the tabs show inside a session?** ADR-0076 says that the bar never hides. The drawings have
-   none there, as the prompt takes the foot. The owner has seen the drawings and said nothing of it.
-   **ADR-0076 holds until the owner is asked.** Then the prompt needs a place over the tabs, 56 px
-   less of conversation.
-2. **Where the settings gear goes**, and *Nitya*. The drawings have a tab *more* and no gear.
-3. **The unfolded phone.** No round drew two panes. ADR-0076 wants them.
-4. **What scrolls.** The tall pages here are drawn at full length with the border at the end. The
-   intent: both borders stay at the screen's ends and the page moves between them.
-5. **Who keeps a seal.** The rule needs an order. Either the hub gives a seal when a machine enrols
-   or a token is added and keeps it, or it is worked out from that order. Today each phone and
-   each browser keeps its own, so a machine may have two.
+1. **Do the tabs show inside a session?** Built without, as drawn, for the owner to judge on the
+   phone (ADR-0102). With them the prompt needs a place over the tabs, 56 px less of conversation.
+2. *Settled:* the settings and *Nitya* are under *more*. That page itself nobody has drawn.
+3. **The unfolded phone.** No round drew two panes. They are built as two pages side by side, each
+   about as wide as the folded phone.
+4. *Settled:* both borders stay at the screen's ends and the page moves between them, though the
+   tall pages here are drawn at full length with the border at the end.
+5. **Who keeps a machine's seal.** The phone does, in the order the hub lists the machines. Two
+   phones and the hub's page can differ until the hub gives a seal when a machine enrols.
 6. **Motion** when a page or a sheet opens, when a row changes its section, when an answer is sent.
-7. **Screens nobody drew**: history, a failed turn, a wide diff (on a phone, code wraps at 38
-   letters), the notebook, a shell, statistics, the app's settings.
-8. **The launcher icon.** Only round 2 drew one, in colours that were rejected. The wheel is the
-   mark; it has a drawing for each size.
-9. How the TUI finds out that a terminal has OSC 66, and what 16 colours look like.
+7. **Which sessions have *failed*.** Nothing the hub says of a session tells it, so the section is
+   drawn and never shown. The ages, too: the app has when a session started and when a request came,
+   not when it was last heard of.
+8. **Screens nobody drew**: a failed turn; the Claude accounts, the filter, the switcher and the shells in the
+   background are built of the parts above and have not been before the owner; *about a session* is built
+   without its drawn time line.
+9. **The launcher icon and the favicon.** Only round 2 drew one, in colours that were rejected. The
+   wheel is the mark; it has a drawing for each size.
+10. How the TUI finds out that a terminal has OSC 66, and what 16 colours look like.
+
+### Built without a drawing
+
+The app needed these and no round drew them. Each is made of the parts above; each is a guess until
+the owner has seen it.
+
+- **A permission to give**: आज्ञा over the prompt, the niche, *Allow Bash?*, the command whole on
+  `surface`, then *1 allow* and *2 deny*, which asks for a reason on a line of its own.
+- **Several questions, or several answers to one**: what is chosen has the crimson leaf at its right,
+  and *answer* under a hairline sends all. The niche is at the first question only.
+- **A session's sheet**, behind its title and seal: what the old menu had (about, the machine, find,
+  wrap, copy, interrupt, fork, end). When *About* is built it takes most of this.
+- **The number of sessions that wait**, beside *agents* while another tab is in front.
+- **Earlier sessions**, as the last line of the list; the page *more*.
+- **While something is on the prompt's line**, photo and voice move up to the headline's end. The
+  drawing has *send* alone there, and then no photo could follow a word.
+- **A prompt's time, edit and copy** come with a tap on it.
+- **On a phone whose status bar is higher than 32**, the upper border stands 8 under the bar, and
+  the lower one 8 over the navigation bar's top. With the keyboard up there is no lower border.
+- **On another width** a border has a whole, odd number of leaves for each tab, so that one of them
+  lies under the tab's middle: 28, 36 or 44.
+
+- **Others that wait, inside a session**, which has no tabs to say it: the leaf in apricot and their number,
+  on the signs' line under the way back. Nothing when nobody waits.
+- **A page of some 345**, a folded phone or a pane of an unfolded one: a title and what a session asks
+  may wrap once, and a pane's note keeps only the time. A pane has a head of its own: its name, *swap*
+  and *whole*, over a hairline.
+- **The hub away since the app started**: that nothing is known until it answers, why, and *try again*. Not
+  विश्राम, which says that nobody waits.
+- **An open call** is said by the pane; in the conversation it counts among its stretch's steps.
+- **On a machine's page** *up 6 days* is not there, as no node reports it: it says how the hub reaches the
+  machine. Beyond the three charts drawn, the others are behind *and 6 more*. The span is three quiet words
+  at the end of *load*'s headline.
+
+Two of the page's own rules cannot both be kept: photo and voice stand 15 apart, and each target is
+48 wide. The app gives them the height, and the voice what is left to the screen's edge.
 
 ## The tools
 
@@ -696,7 +860,7 @@ changed. `check` takes about a minute and a half.
 | `page` | On real web pages, files or URLs: a word under 4.5, a loud ground or page, a page that scrolls sideways; a table's row whose cells, button and arrow are not on one line under their columns' names; a button in the wrong form for its place; in the four themes, at 1440, 1024 and 412. Between the hub's width and the phone's the limits of *calm* lie between theirs, and tint is counted under the words: ink itself is just over that chroma. The hub's pictures of the four themes are left out of *calm*: their colours are those themes'. `nix run .#design -- page result/index.html` | A Hindi word or a sign that CSS puts there. What is closed when the page opens. Whether anything is on a guide |
 | `views` | Nothing by itself: it draws the four states in grey, without green and without red, for you to look at | A real person's eyes |
 | `tui` | Nothing by itself: writes the terminal's screens to `cat`, and draws them with kitty's parser and rasteriser, without a window, if kitty is on `PATH` | tmux, other terminals, a window's real colours. It uses functions of kitty's own tests, seen in 0.51 |
-| `paths` | Nothing: writes every drawn shape as SVG path data to `design/out/shapes.json`, for a `PathParser`, a web page or an icon | |
+| `paths` | Nothing: writes every drawn shape as SVG path data to `design/out/shapes.json`, for a web page or an icon, and what the app draws of it to `android/ui/src/main/res/raw/shapes.json`, which is committed: run it when a shape changes | |
 | `pictures` | Nothing: draws the pictures of this page. It fails no check, but keep them all under 1.5 MB | |
 | `gallery` | Nothing: draws round 7's page again. A new round starts from a copy of `gallery.py` | |
 | `badges` | An object on a client's seal that takes more or less of the tile than the animals do. It prints the share of every class | Whether one can tell what it is |

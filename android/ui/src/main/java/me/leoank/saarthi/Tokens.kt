@@ -124,7 +124,7 @@ object Tokens {
 }
 
 /** A theme of the design (ADR-0102, docs/design). */
-class Palette(
+data class Palette(
     val name: String,
     val light: Boolean,
     /** The page. Nearly without colour: at night its OKLCH chroma is 0.005 or less. */
@@ -367,8 +367,8 @@ object Step {
     val X72 = 72.dp
     val X80 = 80.dp
     val Margin = 20.dp
-    val Sign = 40.dp
-    val Text = 72.dp
+    val Sign = 28.dp
+    val Text = 48.dp
 }
 
 /** The design's type but for its faces, IBM Plex Mono and, for the Hindi, Anek Devanagari, which the app has yet to carry. */

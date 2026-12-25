@@ -1,288 +1,198 @@
 package me.leoank.saarthi
 
-import uniffi.saarthi_core.PendingInfo
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
+import android.os.SystemClock
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.FilterChip
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.RocketLaunch
-import androidx.compose.material.icons.filled.Terminal
-import androidx.compose.material3.Badge
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.foundation.background
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import uniffi.saarthi_core.NodeInfo
+import uniffi.saarthi_core.PendingInfo
 import uniffi.saarthi_core.SessionInfo
+import uniffi.saarthi_core.SessionsFilter
 import uniffi.saarthi_core.sessionWorking
-import uniffi.saarthi_core.launcherLabel
 
-/** Everything waiting on the person first, then each node with its live sessions. */
+/** Everything waiting on the person first, then what works, then what is ready (docs/design,
+ *  *Agents*): one page that moves between the borders. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     model: AgentsModel,
     snackbar: SnackbarHostState,
     openSession: (SessionInfo) -> Unit,
-    spawned: (nodeId: String, sessionId: String) -> Unit,
     openHistory: () -> Unit,
     openSettings: () -> Unit,
+    openAccounts: () -> Unit,
 ) {
-    var newSession by remember { mutableStateOf(false) }
+    val conn = model.conn
     // A node embedded in an app is the app's (phase PHS-20261126-f3e51h item 16): kept apart
-    // from the person's machines, counted on its own and not offered for a new session.
-    val machines = model.conn.nodes.filter { it.app.isEmpty() }
-    val appNodes = model.conn.nodes.size - machines.size
-    val spawnable = machines.filter { it.connected && it.spawnRoots.isNotEmpty() }
+    // from the person's machines and counted on its own.
+    val machines = conn.nodes.filter { it.app.isEmpty() }
     var refreshing by remember { mutableStateOf(false) }
     if (refreshing) {
-        androidx.compose.runtime.LaunchedEffect(Unit) {
-            model.conn.pull()
+        LaunchedEffect(Unit) {
+            conn.pull()
             delay(600)
             refreshing = false
         }
     }
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    val up = machines.count { it.connected }
-                    val apps = if (appNodes > 0) " · $appNodes app node${if (appNodes == 1) "" else "s"}" else ""
-                    val ok = model.conn.link == Link.Connected || model.conn.link == Link.Connecting || !model.conn.reconnecting && model.conn.link == Link.Reconnecting
-                    PromptLine(
-                        model.conn.hubName,
-                        "~/agents",
-                        when (model.conn.link) {
-                            Link.Connected -> "● $up/${machines.size} machines up$apps · ${model.conn.sessions.size} sessions"
-                            Link.Connecting -> "○ connecting…"
-                            Link.Reconnecting -> if (model.conn.reconnecting) "○ reconnecting…" else "● hub · $up machines up"
-                            Link.Disconnected -> "✕ not connected · settings ›"
-                        },
-                        statusColor = if (ok) Flame.Dim else Flame.Bad,
-                        onStatus = if (model.conn.link == Link.Disconnected) openSettings else null,
-                        tailnet = model.conn.tailnet,
-                    )
-                },
-                actions = {
-                    // Settings and the Claude accounts are behind the gear; a pull down on the
-                    // list reloads it, or reconnects.
-                    IconButton(onClick = openHistory) { Icon(Icons.Filled.History, "History") }
-                },
-            )
-        },
-        snackbarHost = { SnackbarHost(snackbar) },
-        floatingActionButton = {
-            if (spawnable.isNotEmpty()) {
-                ActionButton("new session", onClick = { newSession = true })
-            }
-        },
-    ) { padding ->
-        PullToRefreshBox(
-            isRefreshing = refreshing,
-            onRefresh = { refreshing = true },
-            modifier = Modifier.fillMaxSize().padding(padding),
-        ) {
+    Box(Modifier.fillMaxSize()) {
+        PullToRefreshBox(isRefreshing = refreshing, onRefresh = { refreshing = true }, modifier = Modifier.fillMaxSize()) {
             // One list across machines, by what each session needs (phase PHS-20261117-f22kxe
-            // item 4): what waits on the person, then what works, then what is ready.
-            val live = model.conn.sessions.filter { model.inScope(it.nodeId, it) }
-            val waiting = model.conn.pending.filter { p ->
-                model.inScope(p.nodeId, model.conn.sessions.firstOrNull { it.id == p.sessionId && it.nodeId == p.nodeId })
+            // item 4).
+            val live = conn.sessions.filter { model.inScope(it.nodeId, it) }
+            val waiting = conn.pending.filter { p ->
+                model.inScope(p.nodeId, conn.sessions.firstOrNull { it.id == p.sessionId && it.nodeId == p.nodeId })
             }
-            val asking = live.filter { model.pendingFor(it).isNotEmpty() }
+            // The one that has waited longest first.
+            val asking = live.filter { model.pendingFor(it).isNotEmpty() }.sortedBy { s -> model.pendingFor(s).minOf { it.createdMs } }
             val working = live.filter { sessionWorking(it) && it !in asking }.sortedByDescending { it.startedMs }
             val ready = live.filter { !sessionWorking(it) && it !in asking }.sortedByDescending { it.startedMs }
-            val oneNode = model.filter.nodeId.isNotEmpty() || model.conn.nodes.size == 1
-            val you = model.conn.you
-            LazyColumn(
-                // Room under the last row for the New session button, which floats over the
-                // list's end: its 56 dp, its 16 dp margin and a little air, so the last
-                // machine's row and its health button scroll clear of it.
-                contentPadding = PaddingValues(
-                    start = 16.dp,
-                    end = 16.dp,
-                    top = 8.dp,
-                    bottom = if (spawnable.isNotEmpty()) 96.dp else 8.dp,
-                ),
-                verticalArrangement = Arrangement.spacedBy(0.dp),
-                modifier = Modifier.fillMaxSize(),
-            ) {
-                item(key = "filter") {
-                    FilterBar(model, withRepo = true, live = live.size to model.conn.sessions.size, modifier = Modifier.padding(bottom = 4.dp))
+            // Only a request whose session this phone does not know shows here in full.
+            val orphans = waiting.filter { p -> live.none { it.id == p.sessionId && it.nodeId == p.nodeId } }
+            val settling = remember { Settling(SystemClock::uptimeMillis) }
+            settling.show(orphans.map { it.id })
+            LazyColumn(contentPadding = PaddingValues(bottom = 15.dp), modifier = Modifier.fillMaxSize()) {
+                item(key = "top") {
+                    val near = conn.claudeTokens.filter { it.fiveHourPct != null }.maxByOrNull { it.fiveHourPct!! }
+                    PageTop(near?.let { (it.fiveHourPct!! / 100).toFloat() }, near?.name.orEmpty(), openAccounts)
                 }
-                // A session that asks is a row like the rest, marked `input`, with one line on
-                // what it asks (ADR-0069); the request itself is answered in its chat. Only a
-                // request whose session this phone does not know shows here in full.
-                val orphans = waiting.filter { p -> live.none { it.id == p.sessionId && it.nodeId == p.nodeId } }
+                item(key = "shown") { Shown(model, live.size, machines, openSettings) }
                 if (asking.isNotEmpty() || orphans.isNotEmpty()) {
-                    item(key = "waiting") { SectionTitle("Needs you", count = asking.size + orphans.size, hot = true) }
-                    val oldestFirst = asking.sortedBy { s -> model.pendingFor(s).minOfOrNull { it.createdMs } ?: Long.MAX_VALUE }
-                    itemsIndexed(oldestFirst, key = { _, it -> "a" + it.nodeId + it.id }) { i, s ->
-                        val asks = model.pendingFor(s)
-                        SessionRow(s, asks.size, if (oneNode) null else model.conn.node(s.nodeId)?.name, model.conn.node(s.nodeId)?.tailnet, first = i == 0, asks = asks.firstOrNull()?.let(::askLine), you = you) { openSession(s) }
+                    item(key = "waiting") { Section(Pane.NeedsYou, asking.size + orphans.size) }
+                    items(asking, key = { "a" + it.nodeId + it.id }) { s ->
+                        val asks = model.pendingFor(s).minBy { it.createdMs }
+                        SessionRow(model, s, Sign.NeedsYou, asks.createdMs, askLine(asks)) { openSession(s) }
                     }
                     items(orphans, key = { "p" + it.id }) { p ->
-                        PendingCard(model, p, model.conn.node(p.nodeId)?.name.orEmpty(), Modifier.padding(vertical = 8.dp))
+                        PendingCard(model, p, conn.node(p.nodeId)?.name.orEmpty(), settling, Modifier.padding(bottom = 16.dp), headline = false, niche = false)
                     }
                 }
-                for ((name, list) in listOf("Working" to working, "Ready" to ready)) {
+                for ((pane, sign, list) in listOf(Triple(Pane.Working, Sign.Works, working), Triple(Pane.Ready, Sign.Ready, ready))) {
                     if (list.isEmpty()) continue
-                    item(key = "t$name") { SectionTitle(name, count = list.size) }
-                    itemsIndexed(list, key = { _, it -> "s" + it.nodeId + it.id }) { i, s ->
-                        SessionRow(s, model.pendingFor(s).size, if (oneNode) null else model.conn.node(s.nodeId)?.name, model.conn.node(s.nodeId)?.tailnet, first = i == 0, you = you) { openSession(s) }
+                    item(key = "t$pane") { Section(pane, list.size) }
+                    items(list, key = { "s" + it.nodeId + it.id }) { s ->
+                        SessionRow(model, s, sign, s.startedMs, lastLine(s)) { openSession(s) }
                     }
                 }
-                if (live.isEmpty() && waiting.isEmpty() && model.conn.nodes.isNotEmpty()) {
-                    item(key = "quiet") {
-                        Caption(if (model.filter.count() > 0) "No live session passes the filter" else "No live sessions here")
-                    }
-                }
-                if (model.conn.nodes.isEmpty()) {
-                    item(key = "none") {
-                        Empty("No nodes yet", "Start saarthi node on a machine with this hub's address and a node token.")
-                    }
+                if (live.isEmpty() && waiting.isEmpty()) item(key = "quiet") { if (conn.link == Link.Connected) Nobody(model) else Away(model) }
+                item(key = "earlier") {
+                    Hairline(Modifier.padding(top = 19.dp))
+                    Act("earlier sessions", "by project", icon = "find", onClick = openHistory)
                 }
             }
-        }
-    }
-    if (newSession && spawnable.isNotEmpty()) {
-        NewSessionDialog(model, spawnable, model.conn.claudeTokens, dismiss = { newSession = false }) { nodeId, cwd, prompt, m, create, mode, profile, token ->
-            newSession = false
-            model.conn.spawn(nodeId, cwd, prompt, m, create, mode, profile, token) { id -> spawned(nodeId, id) }
-            // Started: the new-session draft is used up (item 7).
-            model.setDraft("", "", "")
+            Notices(snackbar, Modifier.align(Alignment.BottomCenter))
         }
     }
 }
+
+/** What the list shows, how many and of which machines, and the arrow to choose; while the hub
+ *  is not there, that. */
+@Composable
+private fun Shown(model: AgentsModel, live: Int, machines: List<NodeInfo>, openSettings: () -> Unit) {
+    val conn = model.conn
+    val p = paint
+    var open by rememberSaveable { mutableStateOf(false) }
+    val filtered = model.filter.count() > 0
+    val down = conn.link == Link.Disconnected
+    fun many(n: Int, what: String) = "$n $what" + if (n == 1) "" else "s"
+    val text = when {
+        down -> "not connected, see settings"
+        conn.link == Link.Connecting -> "connecting to ${conn.hubName}"
+        conn.reconnecting -> "reconnecting to ${conn.hubName}"
+        filtered -> "$live of ${conn.sessions.size}: " + filterSummary(model, withRepo = true).joinToString(", ")
+        else -> (when (live) { 0 -> "no sessions, "; 1 -> "1 session, "; else -> "all $live sessions, " }) + "${machines.count { it.connected }} of ${many(machines.size, "machine")}"
+    }
+    Box {
+        Lines(Modifier.press("Choose what is shown") { if (down) openSettings() else open = true }, foot = 13.dp) {
+            Line(Modifier.step(25.dp), sign = { GlyphSign("prompt", p.textDim) }, end = { Glyph(if (down) "next" else "down", p.textDim, Modifier.padding(end = Guide.Bearing).alpha(if (filtered) 0f else 1f).beside()) }) {
+                Words(text, color = if (down) p.bad else if (filtered) p.text else p.textSoft, lines = 2)
+            }
+        }
+        // While it chooses, the cross that shows everything again takes the arrow's place.
+        if (filtered) GlyphButton("close", "Show every session", p.textSoft, modifier = Modifier.align(Alignment.TopEnd).padding(top = 10.dp).lineHigh()) { model.changeFilter(SessionsFilter()) }
+    }
+    if (open) FilterSheet(model, withRepo = true) { open = false }
+}
+
+/** A section's headline with the air that belongs to it: 52 from the last baseline over it. */
+@Composable
+private fun Section(pane: Pane, count: Int) = Headline(pane, Modifier.padding(top = 19.dp, bottom = 20.dp), note = "$count")
+
+/** The hub has not answered since the app started, so nothing is known of its sessions. */
+@Composable
+private fun Away(model: AgentsModel) {
+    val conn = model.conn
+    val down = conn.link == Link.Disconnected
+    Lines(Modifier.padding(top = 19.dp), foot = 13.dp) {
+        Line(Modifier.step(15.dp)) {
+            Words(
+                if (down) "What the sessions do is not known until ${conn.hubName} answers. They go on meanwhile." else "waiting for ${conn.hubName}",
+                color = paint.textSoft, lines = 4,
+            )
+        }
+        val why = conn.connectError
+        if (down && !why.isNullOrBlank()) Line(Modifier.step(28.dp)) { Words(why, color = paint.textDim, lines = 4) }
+    }
+    if (down) Act("try again", icon = "enter", onClick = conn::connect)
+}
+
+/** Nobody waits and nobody works. */
+@Composable
+private fun Nobody(model: AgentsModel) {
+    val p = paint
+    Headline(Pane.AllQuiet, Modifier.padding(top = 19.dp))
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Monastery(Modifier.padding(top = 72.dp, bottom = 32.dp))
+        Words(
+            when {
+                model.conn.nodes.isEmpty() -> "No machine yet. Start saarthi node on one with this hub's address and a node token."
+                model.filter.count() > 0 -> "No live session passes the filter."
+                else -> "Nobody is waiting for you."
+            },
+            Modifier.padding(horizontal = Guide.BroadText),
+            color = p.textSoft,
+            lines = 5,
+        )
+    }
+}
+
+@Composable
+private fun SessionRow(model: AgentsModel, s: SessionInfo, sign: Sign, sinceMs: Long, said: String, open: () -> Unit) = SessionLines(
+    sign = sign,
+    title = s.title(),
+    age = shortAge(sinceMs),
+    said = said,
+    machine = model.conn.node(s.nodeId)?.name ?: "a gone machine",
+    place = s.where(),
+    // The account it runs under (ADR-0086).
+    account = s.claudeToken.ifEmpty { "own login" },
+    onClick = open,
+)
 
 /** What a request asks, on one line: the question, or the tool and what it would act on. */
 private fun askLine(p: PendingInfo): String =
-    p.questions.firstOrNull()?.question?.let { "asks: $it" } ?: listOf("allow ${p.toolName}", p.summary).filter { it.isNotBlank() }.joinToString(": ")
+    p.questions.firstOrNull()?.question?.let { "asks: $it" }
+        ?: listOf("allow", p.toolName.takeIf { it != "Bash" || p.summary.isBlank() }.orEmpty(), p.summary.trim().replace('\n', ' ')).filter { it.isNotBlank() }.joinToString(" ")
 
-/** A session as a terminal row (ADR-0069): a gutter mark, the title as Claude or the owner
- *  named it, its state as a word, `repo:branch · machine · age` in mono, and the last reply;
- *  a client's or app's session says who launched it in place of `spawn`;
- *  rows are set apart by dashed hairlines, and one that needs the owner gets an amber wash. */
-@Composable
-private fun SessionRow(s: SessionInfo, waiting: Int, machine: String?, tailnet: String?, first: Boolean, asks: String? = null, you: String = "", onOpen: () -> Unit) {
-    val state = s.state(waiting)
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .then(if (first) Modifier else Modifier.dashedTop())
-            .then(
-                if (state == SessionState.INPUT) Modifier.background(Brush.horizontalGradient(listOf(Flame.soft(Flame.Hot, 0.08f), Color.Transparent)))
-                else Modifier,
-            )
-            .clickable(onClick = onOpen)
-            .padding(start = 2.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
-    ) {
-        Box(Modifier.width(16.dp).padding(top = 2.dp)) {
-            when (state) {
-                SessionState.INPUT -> Text("▌", fontFamily = Mono, fontSize = 13.sp, color = Flame.Hot)
-                SessionState.RUN -> Spinner()
-                else -> Text("·", fontFamily = Mono, fontSize = 13.sp, color = Flame.Dim)
-            }
-        }
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    s.title(),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                // How it runs, or who launched it when a client or app did (phase item 6).
-                val by = s.launchedBy.takeIf { it.isNotEmpty() && !it.startsWith("node:") }?.let { "by " + launcherLabel(it, you) }
-                if (s.wrapped || s.spawned) {
-                    Text(if (s.wrapped) "run " else (by ?: "spawn") + " ", fontFamily = Mono, fontSize = 10.sp, color = if (by != null) Flame.Soft else Flame.Dim, maxLines = 1)
-                }
-                StatePill(state)
-            }
-            Text(
-                androidx.compose.ui.text.buildAnnotatedString {
-                    if (s.gitBranch.isNotBlank()) {
-                        withStyle(SpanStyle(color = Flame.Soft)) { append(s.repo()) }
-                        append(":")
-                        withStyle(SpanStyle(color = Flame.Nitya)) { append(s.gitBranch) }
-                    } else append(s.parentPath())
-                    // The machine, and the tailnet its link came over (ADR-0076).
-                    val where = listOfNotNull(machine, tailnet?.let(::netLabel)).joinToString(" ").ifEmpty { null }
-                    for (part in listOfNotNull(where, relative(s.startedMs))) append(" · $part")
-                    // The account it runs under (ADR-0086), as the TUI's cards show it.
-                    append(" · ")
-                    withStyle(SpanStyle(color = Flame.Soft)) { append(s.claudeToken.ifEmpty { "own login" }) }
-                    s.profile.ifEmpty { null }?.let { append(" · $it") }
-                },
-                style = MonoMeta,
-                color = Flame.Dim,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 1.dp),
-            )
-            if (asks != null) {
-                // What it asks, in place of its last reply.
-                Text(
-                    asks,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Flame.Hot,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
-            } else if (s.lastReply.isNotBlank()) {
-                Text(
-                    s.lastReply,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Flame.Soft,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
-            }
-        }
-    }
-}
+/** The opening of the last reply, without its Markdown. */
+private fun lastLine(s: SessionInfo): String = plainText(s.lastReply).replace(Regex("(^| )[#>]+ "), " ").trim().ifEmpty { "no reply yet" }
+

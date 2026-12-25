@@ -1,88 +1,76 @@
 package me.leoank.saarthi
 
-import androidx.compose.ui.graphics.Color
-import androidx.compose.foundation.layout.wrapContentHeight
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.foundation.background
-import androidx.compose.ui.unit.Dp
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Checkbox
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.layout.Arrangement
+import android.os.SystemClock
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import uniffi.saarthi_core.PendingInfo
 import uniffi.saarthi_core.Question
 import uniffi.saarthi_core.SessionInfo
 
-/** A request waiting on the person: a permission to allow or deny, or questions to answer.
- *  [where] names the session when the card is shown away from it. Its body scrolls within
- *  [maxBody], so a long command or many options never push its buttons out of reach. */
+/** A request waiting on the person (docs/design, *When Claude asks*): the question with its answers
+ *  numbered, or a call to allow or deny, as one list. [where] names the machine when it is shown
+ *  away from its session, and then or with several questions one's own words are a line of it;
+ *  under a session the prompt's line is that. [bounded], it keeps to the height it is given: what is asked
+ *  scrolls, and what allows, denies or answers stays in sight. Once it is answered it is dim until the hub
+ *  has closed it, and what has just come under the finger takes no touch ([settling]). */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PendingCard(
     model: AgentsModel,
     p: PendingInfo,
     where: String?,
+    settling: Settling,
     modifier: Modifier = Modifier,
-    maxBody: Dp = Dp.Unspecified,
-) {
+    bounded: Boolean = false,
+    headline: Boolean = true,
+    /** The prompt's own line stands under it and takes one's own words. */
+    prompt: Boolean = false,
+    /** In the niche's light, which a page has once: not for one request of several. */
+    niche: Boolean = true,
+    /** The first under a conversation: its headline is the edge between the two. */
+    edge: Boolean = false,
+    /** How many others wait on the same session, and the way to the next of them. */
+    others: Pair<Int, () -> Unit>? = null,
+) = key(p.id) {
     val question = p.questions.isNotEmpty()
-    Surface(
-        modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(6.dp),
-        color = Flame.S0,
-        border = BorderStroke(1.dp, Flame.Hot.copy(alpha = 0.45f)),
-    ) {
-        Column(
-            Modifier
-                .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Flame.soft(Flame.Hot, 0.07f), Flame.S0)))
-                .padding(14.dp),
-        ) {
-            // `── claude asks ──` (ADR-0069).
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 6.dp)) {
-                Text("── ", fontFamily = Mono, fontSize = 11.sp, color = Flame.Hot.copy(alpha = 0.6f))
-                Text(if (question) "claude asks" else "allow?", fontFamily = Mono, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Flame.Hot)
-                Text(" ──", fontFamily = Mono, fontSize = 11.sp, color = Flame.Hot.copy(alpha = 0.6f))
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    if (question) "Claude asks" else "Allow ${p.toolName}?",
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-            val sub = listOfNotNull(where, relative(p.createdMs)).joinToString(" · ")
-            Text(sub, style = MonoMeta, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (question) QuestionForm(p.questions, maxBody) { answers -> model.answer(p, answers) }
-            else PermissionForm(p, maxBody, allow = { model.allow(p) }, deny = { model.deny(p, it) })
+    val taken = model.taken(p)
+    val tight = bounded && tight()
+    val act = { what: () -> Unit -> if (!taken && settling.ready()) what() }
+    Column(modifier.alpha(if (taken) 0.45f else 1f).then(if (taken) Modifier.semantics { disabled() } else Modifier)) {
+        if (tight) Shoulders(if (question) Pane.Asks else Pane.NeedsYou)
+        else if (headline) Headline(if (question) Pane.Asks else Pane.NeedsYou, Modifier.padding(top = if (edge) 0.dp else 16.dp), note = if (taken) "taken" else shortAge(p.createdMs), count = false, edge = edge)
+        if (!where.isNullOrEmpty()) Lines { Line(Modifier.step(20.dp)) { Words("$where, ${if (taken) "taken" else shortAge(p.createdMs)}", color = paint.textDim) } }
+        if (question) QuestionForm(p.questions, model.reply(p.id), bounded, niche && !tight, own = !prompt, act) { model.answer(p, it) }
+        else PermissionForm(p, model.reply(p.id), bounded, niche && !tight, act, allow = { model.allow(p) }, deny = { model.deny(p, it) })
+        if (others != null && !(tight && WindowInsets.isImeVisible)) Lines(Modifier.press("The next that waits", onClick = others.second), foot = 15.dp, hang = true) {
+            Line(Modifier.step(21.dp), end = { Glyph("next", paint.attention, Modifier.padding(end = Guide.Bearing).beside()) }) { Words("and ${others.first} more wait" + if (others.first == 1) "s" else "", color = paint.attention) }
         }
     }
 }
@@ -91,127 +79,140 @@ fun PendingCard(
  *  here for a session under saarthi run, by the node typing into Claude Code's dialog at its
  *  terminal (item 27); another's is answered at its terminal. */
 @Composable
-fun OpenQuestionCard(model: AgentsModel, s: SessionInfo, questions: List<Question>, modifier: Modifier = Modifier, maxBody: Dp = Dp.Unspecified) {
-    Surface(
-        modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(6.dp),
-        color = Flame.S0,
-        border = BorderStroke(1.dp, Flame.Hot.copy(alpha = 0.45f)),
-    ) {
-        Column(
-            Modifier
-                .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Flame.soft(Flame.Hot, 0.07f), Flame.S0)))
-                .padding(14.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 6.dp)) {
-                Text("── ", fontFamily = Mono, fontSize = 11.sp, color = Flame.Hot.copy(alpha = 0.6f))
-                Text("claude asks", fontFamily = Mono, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Flame.Hot)
-                Text(" ──", fontFamily = Mono, fontSize = 11.sp, color = Flame.Hot.copy(alpha = 0.6f))
-            }
-            Text("Claude asks", style = MaterialTheme.typography.titleMedium)
-            if (s.caps.dialogs) {
-                Text("at its terminal; your answer is typed there", style = MonoMeta, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                QuestionForm(questions, maxBody) { answers -> model.answerQuestion(s, answers) }
-            } else {
-                for (q in questions) Text(q.question, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp))
-                Text(
-                    "Answer it at its terminal: only a session under saarthi run is answered from here.",
-                    style = MonoMeta,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 6.dp),
-                )
-            }
+fun OpenQuestionCard(model: AgentsModel, s: SessionInfo, questions: List<Question>, modifier: Modifier = Modifier) {
+    val settling = remember { Settling(SystemClock::uptimeMillis) }
+    settling.show(questions.map { it.question })
+    Column(modifier) {
+        if (tight()) Shoulders(Pane.Asks) else Headline(Pane.Asks, edge = true, note = if (LocalNarrow.current) "terminal" else "at its terminal")
+        if (s.caps.dialogs) QuestionForm(questions, model.reply("${s.nodeId}/${s.id}/${questions.hashCode()}"), bounded = true, niche = true, own = true, act = { if (settling.ready()) it() }) { model.answerQuestion(s, it) }
+        else Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+            questions.forEachIndexed { i, q -> Asked(q.question, first = i == 0, niche = i == 0) }
+            Lines { Line(Modifier.step(15.dp)) { Words("Answer it at its terminal: only a session under saarthi run is answered from here.", color = paint.textDim, lines = 3) } }
         }
     }
 }
 
+/** What is asked, with the sign of what waits when it is the first, in the [niche] or without; over it what
+ *  it is about, and whether [several] answers may be chosen. */
 @Composable
-private fun PermissionForm(p: PendingInfo, maxBody: Dp, allow: () -> Unit, deny: (String) -> Unit) {
-    var asking by remember(p.id) { mutableStateOf(false) }
-    Text(
-        p.summary.ifBlank { p.toolInputJson },
-        fontFamily = Mono,
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 12.dp)
-            .capped(maxBody)
-            .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp))
-            .padding(10.dp),
-    )
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(onClick = allow, modifier = Modifier.weight(1f)) { Text("Allow") }
-        OutlinedButton(onClick = { asking = true }, modifier = Modifier.weight(1f)) { Text("Deny") }
-    }
-    if (asking) {
-        var message by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { asking = false },
-            title = { Text("Deny ${p.toolName}") },
-            text = {
-                Column {
-                    Text("Claude sees the reason and can try another way.", style = MaterialTheme.typography.bodyMedium)
-                    OutlinedTextField(
-                        message, { message = it },
-                        label = { Text("Reason (optional)") },
-                        modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-                    )
-                }
-            },
-            confirmButton = { TextButton(onClick = { asking = false; deny(message.trim()) }) { Text("Deny") } },
-            dismissButton = { TextButton(onClick = { asking = false }) { Text("Cancel") } },
-        )
+private fun Asked(text: String, first: Boolean, niche: Boolean, about: String = "", several: Boolean = false) = Lines(foot = if (tight()) 5.dp else 19.dp) {
+    Row(Modifier.step(if (first && !tight()) 35.dp else 21.dp).padding(end = Guide.Right - Guide.Bearing), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.width((if (niche) Guide.BroadText else Guide.Text) - Guide.Bearing).centredOn(if (niche) Guide.Broad else Guide.Sign)) { if (niche) Niche() else if (first) SignMark(Sign.NeedsYou) }
+        Column(Modifier.weight(1f)) {
+            val over = listOf(about.trim().lowercase(), if (several) "pick several" else "").filter { it.isNotEmpty() }.joinToString(", ")
+            if (over.isNotEmpty()) Words(over, color = paint.textDim, lines = 2)
+            Words(text, strong = true, lines = MANY)
+        }
     }
 }
 
-/** At most [max] tall, scrolling within; unchanged without a cap, as in a list that scrolls
- *  itself (a scroll inside one has no height to scroll within). */
+/** One answer of the list: its number, which is what one would type in a terminal, and under it
+ *  what it means. Chosen, it has the crimson leaf. */
 @Composable
-private fun Modifier.capped(max: Dp): Modifier =
-    if (max == Dp.Unspecified) this else heightIn(max = max).verticalScroll(rememberScrollState())
+private fun Answer(number: Int, label: String, meaning: String, note: String = "", chosen: Boolean = false, onClick: () -> Unit) {
+    val p = paint
+    val more = meaning.isNotBlank()
+    Lines(Modifier.press(onClick = onClick).semantics { selected = chosen }, foot = if (more) 11.dp else 19.dp, hang = true) {
+        Line(
+            Modifier.step(if (more) 21.dp else 29.dp),
+            sign = { Words("$number", color = p.attention, strong = true) },
+            end = {
+                Row {
+                    if (note.isNotEmpty()) Words(note, Modifier.alignByBaseline(), color = p.textDim)
+                    if (chosen) SignMark(Sign.Here, Modifier.padding(start = 8.dp).beside().alignByBaseline(), back = true)
+                }
+            },
+        ) { Words(label, strong = true, lines = 3) }
+        if (more) Line(Modifier.step(20.dp)) { Words(meaning, color = p.textDim, lines = MANY) }
+    }
+}
+
+/** One's own words as the last of the list, behind the prompt's chevron. */
+@Composable
+private fun OwnWords(text: String, onText: (String) -> Unit, hint: String, send: (() -> Unit)?, label: String = "Answer") {
+    var field by remember { mutableStateOf(TextFieldValue(text)) }
+    if (field.text != text) field = TextFieldValue(text)
+    Lines(foot = 19.dp) {
+        ButtonLine(
+            Modifier.step(29.dp),
+            sign = { GlyphSign("prompt", paint.text) },
+            buttons = { if (send != null) GlyphButton("enter", label, paint.text, onClick = send) },
+        ) { Writing(field, { field = it; onText(it.text) }, hint, Modifier.padding(end = if (send == null) Guide.Right else 0.dp), waits = false) }
+    }
+}
+
+/** How much height is left over the keyboard, in dp of the letters' size: what a request may take of a
+ *  session's screen goes by it. */
+@Composable
+private fun height(): Float {
+    val density = LocalDensity.current
+    val window = LocalWindowInfo.current.containerSize.height
+    val ime = WindowInsets.ime
+    val left by remember(density, window) { derivedStateOf { with(density) { (window - ime.getBottom(this)).toDp().value / fontScale } } }
+    return left
+}
+
+/** Little: what allows and what denies stand beside each other, and the request may take all of it. */
+@Composable
+internal fun low(): Boolean = height() < 640
+
+/** So little, with large letters, that all steps aside but what is asked, its answers and the line. */
+@Composable
+internal fun tight(): Boolean = height() < 450
+
+@Composable
+private fun ColumnScope.PermissionForm(p: PendingInfo, reply: Reply, bounded: Boolean, niche: Boolean, act: (() -> Unit) -> Unit, allow: () -> Unit, deny: (String) -> Unit) {
+    Column(within(bounded).padding(bottom = 11.dp)) {
+        Asked("Allow ${p.toolName}?", first = true, niche)
+        // Wrapped whatever the choice for code: all of it has to be seen before it is allowed.
+        Lines { CodeBlock(p.summary.ifBlank { p.toolInputJson }, Modifier.step(24.dp), wrap = true) }
+    }
+    if (bounded && low() && !reply.denying) Row {
+        Box(Modifier.weight(1f)) { Answer(1, "allow", "") { act(allow) } }
+        Box(Modifier.weight(1f)) { Answer(2, "deny", "") { act { reply.denying = true } } }
+    } else {
+        Answer(1, "allow", "") { act(allow) }
+        if (!reply.denying) Answer(2, "deny", "", note = "and say why") { act { reply.denying = true } }
+        else OwnWords(reply.why, { reply.why = it }, "why not? Claude sees it", send = { act { deny(reply.why.trim()) } }, label = "Deny")
+    }
+}
+
+/** What scrolls within the height that is left, [bounded]; as high as it is where the list it stands in
+ *  scrolls. */
+@Composable
+private fun ColumnScope.within(bounded: Boolean): Modifier =
+    if (bounded) Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()) else Modifier
 
 /** Claude marks the option it recommends with this, as Claude Code's dialog shows it. */
 private const val RECOMMENDED = "(Recommended)"
 
-/** One block per question: numbered option rows with their descriptions, a *Recommended*
- *  pill where Claude marked one, checkboxes and *Submit (n)* for a multi-select, and an
- *  answer of the person's own. A single question with a single answer goes with one tap. */
+/** The questions with their answers. A single question with a single answer goes with one tap;
+ *  otherwise each is chosen and all go with *answer*. [own]: one's own words are a line under
+ *  each question. */
 @Composable
-private fun QuestionForm(questions: List<Question>, maxBody: Dp, submit: (Map<String, List<String>>) -> Unit) {
-    val chosen = remember(questions) { mutableStateMapOf<String, List<String>>() }
-    val own = remember(questions) { mutableStateMapOf<String, String>() }
-    var typing by remember(questions) { mutableStateOf(false) }
+private fun ColumnScope.QuestionForm(questions: List<Question>, reply: Reply, bounded: Boolean, niche: Boolean, own: Boolean, act: (() -> Unit) -> Unit, submit: (Map<String, List<String>>) -> Unit) {
+    val chosen = reply.chosen
+    val words = reply.words
     val oneTap = questions.size == 1 && !questions[0].multiSelect
-    Column(
-        Modifier
-            .padding(top = 8.dp)
-            .capped(maxBody),
-    ) {
-        for (q in questions) {
-            if (q.header.isNotBlank()) {
-                Text(
-                    q.header.uppercase(),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 8.dp),
-                )
-            }
-            Text(q.question, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 2.dp, bottom = 6.dp))
+    fun send() = act { submit(questions.associate { q ->
+        val typed = words[q.question].orEmpty().trim()
+        q.question to if (typed.isNotEmpty()) listOf(typed) else chosen[q.question].orEmpty()
+    }) }
+    Column(within(bounded)) {
+        questions.forEachIndexed { n, q ->
+            Asked(q.question, first = n == 0, niche && n == 0, q.header, q.multiSelect)
             q.options.forEachIndexed { i, option ->
+                val recommended = option.trimEnd().endsWith(RECOMMENDED)
                 val picked = option in chosen[q.question].orEmpty()
-                OptionRow(
-                    number = i + 1,
-                    option = option,
-                    description = q.descriptions.getOrNull(i).orEmpty(),
-                    picked = picked,
-                    multi = q.multiSelect,
+                Answer(
+                    i + 1,
+                    if (recommended) option.trimEnd().removeSuffix(RECOMMENDED).trimEnd() else option,
+                    q.descriptions.getOrNull(i).orEmpty(),
+                    note = if (recommended) "recommended" else "",
+                    chosen = picked,
                 ) {
-                    own[q.question] = ""
-                    if (oneTap) {
-                        submit(mapOf(q.question to listOf(option)))
-                        return@OptionRow
-                    }
+                    if (oneTap) return@Answer act { submit(mapOf(q.question to listOf(option))) }
+                    words[q.question] = ""
                     val now = chosen[q.question].orEmpty()
                     chosen[q.question] = when {
                         picked -> now - option
@@ -220,72 +221,16 @@ private fun QuestionForm(questions: List<Question>, maxBody: Dp, submit: (Map<St
                     }
                 }
             }
-            if (typing) {
-                OutlinedTextField(
-                    own[q.question].orEmpty(), { own[q.question] = it; if (it.isNotBlank()) chosen.remove(q.question) },
-                    label = { Text("Your answer") },
-                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-                )
+            if (own) {
+                val typed = words[q.question].orEmpty()
+                OwnWords(typed, { words[q.question] = it; if (it.isNotBlank()) chosen.remove(q.question) }, "or your own words", send = if (oneTap && typed.isNotBlank()) ::send else null)
             }
         }
     }
-    if (!typing) {
-        TextButton(onClick = { typing = true }, contentPadding = PaddingValues(horizontal = 4.dp)) {
-            Text("Or type your own answer")
-        }
-    }
-    val answered = questions.all { q -> own[q.question].orEmpty().isNotBlank() || chosen[q.question].orEmpty().isNotEmpty() }
-    if (!oneTap || typing) {
-        val count = questions.sumOf { q -> if (own[q.question].orEmpty().isNotBlank()) 1 else chosen[q.question].orEmpty().size }
-        Button(
-            onClick = {
-                submit(questions.associate { q ->
-                    val typed = own[q.question].orEmpty().trim()
-                    q.question to if (typed.isNotEmpty()) listOf(typed) else chosen[q.question].orEmpty()
-                })
-            },
-            enabled = answered,
-            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-        ) { Text(if (questions.size == 1 && questions[0].multiSelect) "Submit ($count)" else "Answer") }
-    }
-}
-
-/** One option: its number, its label, a *Recommended* pill, and what it means beneath. */
-@Composable
-private fun OptionRow(number: Int, option: String, description: String, picked: Boolean, multi: Boolean, onClick: () -> Unit) {
-    val recommended = option.trimEnd().endsWith(RECOMMENDED)
-    val label = if (recommended) option.trimEnd().removeSuffix(RECOMMENDED).trimEnd() else option
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(4.dp),
-        color = if (picked) Flame.soft(Flame.Hot, 0.12f) else if (recommended) Flame.soft(Flame.Hot, 0.06f) else Color.Transparent,
-        border = BorderStroke(1.dp, if (picked) Flame.Hot.copy(alpha = 0.6f) else Flame.Line),
-        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
-    ) {
-        Row(verticalAlignment = Alignment.Top, modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-            if (multi) {
-                Checkbox(checked = picked, onCheckedChange = { onClick() }, modifier = Modifier.size(20.dp).padding(top = 2.dp))
-                Spacer(Modifier.width(10.dp))
-            }
-            Text(
-                "$number",
-                fontFamily = Mono,
-                fontWeight = FontWeight.Bold,
-                color = Flame.Hot,
-                modifier = Modifier.width(28.dp),
-            )
-            Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f, fill = false))
-                    if (recommended) {
-                        Spacer(Modifier.width(8.dp))
-                        Text("recommended", fontFamily = Mono, fontSize = 10.5.sp, color = Flame.Dim)
-                    }
-                }
-                if (description.isNotBlank()) {
-                    Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        }
+    if (!oneTap) {
+        val answered = questions.all { q -> words[q.question].orEmpty().isNotBlank() || chosen[q.question].orEmpty().isNotEmpty() }
+        val count = questions.sumOf { q -> if (words[q.question].orEmpty().isNotBlank()) 1 else chosen[q.question].orEmpty().size }
+        Hairline()
+        Act("answer", if (answered) "$count chosen" else if (enlarged) "" else "choose first", icon = "enter", enabled = answered, onClick = ::send)
     }
 }

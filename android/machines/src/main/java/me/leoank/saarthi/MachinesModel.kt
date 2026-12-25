@@ -90,16 +90,20 @@ class MachinesModel(val conn: Connection) {
      *  last quarter hour: the machine cards' meters and keep-awake. */
     val latest = mutableStateMapOf<String, Map<String, Double>>()
 
+    /** Each connected machine's CPU over the last hour, for the line in its row. */
+    val busy = mutableStateMapOf<String, List<Pair<Long, Double>>>()
+
     /** Keep-awake as switched from this phone, by node, until the node's samples say so. */
     val keepAwakeSet = mutableStateMapOf<String, Boolean>()
 
     fun loadLatest() {
         val h = conn.connection ?: return
-        val since = System.currentTimeMillis() - 15 * 60_000
+        val now = System.currentTimeMillis()
         for (n in conn.nodes.filter { it.connected }) {
             conn.scope.launch {
-                runCatching { h.health(n.id, since) }.onSuccess { points ->
-                    val m = buildMap { for (p in points) for (v in p.metrics) put(v.name, v.value) }
+                runCatching { h.health(n.id, now - 60 * 60_000) }.onSuccess { points ->
+                    busy[n.id] = points.mapNotNull { p -> p.metrics.firstOrNull { it.name == "cpu.util_pct" }?.let { p.timeMs to it.value } }
+                    val m = buildMap { for (p in points) if (p.timeMs >= now - 15 * 60_000) for (v in p.metrics) put(v.name, v.value) }
                     latest[n.id] = m
                     val reported = m["node.keep_awake_enabled"]?.let { it == 1.0 }
                     if (reported != null && keepAwakeSet[n.id] == reported) keepAwakeSet.remove(n.id)

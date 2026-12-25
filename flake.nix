@@ -356,6 +356,14 @@
             # The terminal's face: the same, with the Nerd Font icons that yazi, starship
             # and the like draw, each within a cell.
             JETBRAINS_MONO_NERD = "${pkgs.nerd-fonts.jetbrains-mono}/share/fonts/truetype/NerdFonts/JetBrainsMono";
+            # The design's faces (ADR-0102): Plex whole, as its reserved name asks, and Anek unpacked,
+            # as Android reads no woff2.
+            IBM_PLEX = "${pkgs.ibm-plex}/share/fonts/truetype";
+            ANEK_DEVANAGARI = pkgs.runCommand "AnekDevanagari.ttf" { nativeBuildInputs = [ pkgs.woff2 ]; } ''
+              cp ${./design/tools/fonts/AnekDevanagari.woff2} anek.woff2
+              woff2_decompress anek.woff2
+              cp anek.ttf $out
+            '';
             ANDROID_HOME = sdk;
             ANDROID_SDK_ROOT = sdk;
             ANDROID_NDK_HOME = "${sdk}/ndk/${android.ndk-bundle.version}";

@@ -582,7 +582,9 @@ the app and the TUI:
   with the API's words. The price table behind cost estimates is here.
 - `rows.rs`: the items, put together by their ids, and the rows to draw. A call and its result are one
   item; one of which only the later part is known is not shown until the call comes, with an older page
-  or behind its hook. A turn folds under a summary. An event that comes again replaces what it said.
+  or behind its hook. A turn folds under a summary
+  or, for the app, the steps between two things Claude said fold under a count; a turn's steps can also be
+  asked for as a list. An event that comes again replaces what it said.
   Rows are asked for by range, as passing the whole list to Kotlin costs about 150 ms at 5,000
   items ([[EXP-20261209-gmkec8]]).
 - `opened.rs`: a session a client has open: its stream, older pages, prompts sent and not yet back in
@@ -603,9 +605,15 @@ connection to the active hub; `:ui` the theme and shared pieces; `:agents`, `:ya
 A session open on the phone keeps its own stream. Notifications come over a stream held by a
 foreground service, with UnifiedPush as the fallback. Notebooks are web pages in a web view
 whose requests are answered from the relay; it cannot stream and never sees a request's body,
-so a bridge carries event streams and bodies (ADR-0056, 0058). The terminal draws
+so a bridge carries event streams and bodies (ADR-0056, 0058). What decides whom a touch or a prompt is for is in `:agents`' `Rules.kt`,
+apart from the screens and tested without one (`gradle test`), and what is begun for a request is kept by
+its id in the model. A pane's screen moves with it when the phone is folded and is not built again. The core is
+loaded in `SaarthiApp`, on one thread, before the screen and the service call it. The terminal draws
 libghostty-vt's cells on a canvas ([[EXP-20261114-raqjf0]]). A photo sent with a prompt is
-saved on the node, and the session may read it without asking (ADR-0071).
+saved on the node, and the session may read it without asking (ADR-0071). History is by the label `project`: the
+names and counts come from the hub's statistics grouped by it, a project's sessions from `history`
+with that label. The hub has no filter for sessions *without* a label, so the app reads pages of all
+and keeps those.
 
 **The command line.** `saarthi tui` lists, watches and acts through the control client; an open
 session, history, search, statistics and health come through the core. `saarthi ctl` is a
@@ -619,7 +627,11 @@ for the app, `tokens.rs` for the TUI and `design/tokens.css` for the admin page 
 (whose other shapes and fonts `docs/guide/drawn.py` takes from `design/tools`). The
 copies are committed. Tests in the workspace's suite fail where a copy is not what the file says, or a theme
 leaves the design's limits. `design/tools` draws the design from the same file and checks the drawings
-(`nix run .#design -- check`). No surface reads the themes yet: each does when it is rebuilt.
+(`nix run .#design -- check`). In the app `:ui` has the design's ground (`Look.kt`: the theme and the Hindi, chosen in
+Settings and read through one CompositionLocal; `Guides.kt`: the lines everything stands on) and its parts, a composable
+each, with their previews in `Previews.kt`. The drawn shapes are the design's own: `nix run .#design -- paths` writes them to
+`:ui`'s `res/raw/shapes.json`. A screen not rebuilt yet reads the old names in `Flame`, which are the new roles by what
+`tokens.json` says each becomes. The TUI, the admin page and the guide read the themes when they are rebuilt.
 
 **Apps** use `saarthi-client` or the protos, and may embed a node.
 `crates/node/examples/app.rs` does both, and a hub test runs it.
@@ -664,7 +676,7 @@ through libtailscale (ADR-0004, 0015, 0048, [[EXP-20261112-rq8kgc]]).
   looks every 5 s, says in the log what is missing and joins again once another key is there;
   so for the hub.
 - **The app** has an identity per hub that has an auth key, kept encrypted under the Android
-  Keystore; without one it uses the phone's network (ADR-0049, [[EXP-20261113-1h4ztf]]).
+  Keystore as the hub's client token is, and out of the phone's backups; without one it uses the phone's network (ADR-0049, [[EXP-20261113-1h4ztf]]).
 - **The command line** goes by default through `saarthi agent`, a process per user that holds one
   identity and carries bytes from a private socket. It starts on demand and leaves after ten
   idle minutes (ADR-0085): two processes on one tsnet state knock each other off

@@ -11,4 +11,6 @@ tasks.named("preBuild") { dependsOn(":core:buildCore") }
 
 dependencies {
     api(project(":core"))
+    // Draws Previews.kt, in the editor and on a device.
+    debugImplementation("androidx.compose.ui:ui-tooling")
 }

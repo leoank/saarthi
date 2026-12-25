@@ -1112,6 +1112,8 @@ mod tests {
             turn_start: 1,
             open: false,
             summary: None,
+            steps: None,
+            thread: saarthi_core::rows::Thread::Out,
             caption_ms: None,
         };
         assert_eq!(
@@ -1139,6 +1141,8 @@ mod tests {
             turn_start: 1,
             open: false,
             summary: None,
+            steps: None,
+            thread: saarthi_core::rows::Thread::Out,
             caption_ms: None,
         };
         let asked = Question {

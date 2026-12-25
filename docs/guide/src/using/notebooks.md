@@ -15,19 +15,19 @@ or the phone.
 
 ## In the app
 
-*notes* on the bar at the bottom lists the notebooks of each node that offers `yajna`,
+*yajna* in the tabs at the bottom lists the notebooks of each node that offers `yajna`,
 asking the node for them each time the list opens; a node whose notebook server does not
 answer shows why, without holding up the others.
 
-Tapping a notebook opens its site: the project pages, the log and the tasks. The folder
-icon opens its files viewer, which follows open files as they grow, as it does in a browser.
+Tapping a notebook opens its site: the project pages, the log and the tasks. *files*
+opens its files viewer, which follows open files as they grow, as it does in a browser.
 Back goes back through the pages you visited, then to the list. Links that leave the
 notebook open in your browser.
 
 ## Starting a project
 
-*New project* on the notebooks screen starts one in a lab notebook (a project-shaped
-notebook is a single project already). Pick the notebook, the kind of project (general,
+The *new project* line over the tabs starts one in a lab notebook (a project-shaped
+notebook is a single project already). Tap it or draw it upwards. Pick the notebook, the kind of project (general,
 software, wet lab, machine learning or hardware, each with its own yajna command), write a
 sentence or two about it, and start the interview. The node starts a session in the
 notebook on `/yajna:project` (or the kind's command) with your brief, and the app opens it.

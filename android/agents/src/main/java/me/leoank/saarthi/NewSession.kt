@@ -1,331 +1,224 @@
 package me.leoank.saarthi
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.UnfoldMore
-import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.WarningAmber
-import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SuggestionChip
-import androidx.compose.material3.SuggestionChipDefaults
-import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.foundation.border
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import uniffi.saarthi_core.ClaudeTokenInfo
+import uniffi.saarthi_core.ModelInUse
 import uniffi.saarthi_core.NodeInfo
 import uniffi.saarthi_core.SessionInfo
 
-/** Permission modes offered: claude's `--permission-mode` values, empty for the user's
- *  default, each with a line saying what it means. */
-private val modes = listOf(
-    Triple("Ask", "", "Permission requests come to this app"),
-    Triple("Accept edits", "acceptEdits", "File edits go ahead; other tools ask"),
-    Triple("Auto", "auto", "Claude Code decides what is safe to run; the rest asks"),
-    Triple("Plan", "plan", "Reads and plans; changes nothing"),
-    Triple("Bypass", "bypassPermissions", "Every tool runs without asking"),
-)
+/** Where and how a session will be started (ADR-0034): a node that allows spawning, a directory
+ *  under one of its roots, made if it is missing, and its options. Kept while its sheet is closed. */
+class NewSessionChoice(val model: AgentsModel, nodeId: String, cwd: String, prompt: String) {
+    var nodeId by mutableStateOf(nodeId)
+    var cwd by mutableStateOf(cwd)
+    var create by mutableStateOf(true)
+    /** Claude Code's `--permission-mode`, whose word for asking is `manual`; empty for none named: the
+     *  machine's own setting, or *auto* under an account of the hub, which cannot read its own. */
+    var mode by mutableStateOf("")
+    /** A model's alias or name; empty for the account's. */
+    var llm by mutableStateOf("")
+    /** The launch profile (ADR-0038); empty for the node's own user. */
+    var profile by mutableStateOf("")
+    /** The Claude account (ADR-0039): null for the node's default, or as a fork's session ran; empty for the node's own login. */
+    var token by mutableStateOf<String?>(null)
+    /** What it belongs to; null for what its folder says. */
+    var project by mutableStateOf<String?>(null)
+    var prompt by mutableStateOf(TextFieldValue(prompt, TextRange(prompt.length)))
 
-/** A new headless session (ADR-0034), as a full-screen sheet: the first prompt on top, then
- *  where it runs (a node that allows spawning, a directory under one of its roots, made if
- *  missing unless unticked), then its options as rows that each open a menu: model,
- *  permission mode, the Claude account when the hub holds named tokens (ADR-0039) and the
- *  launch profile when the node has any (ADR-0038). [start] gets the node's id and the
- *  choices; its token is null for the node's default, empty for the node's own login. */
-@OptIn(ExperimentalMaterial3Api::class)
+    /** On its way to the machine: what was written stays until it is taken. */
+    var starting by mutableStateOf(false)
+
+    /** Once it is started with [said]: what was chosen for it alone does not reach the next one. */
+    fun started(said: String) {
+        if (prompt.text == said) prompt = TextFieldValue("")
+        mode = ""
+        llm = ""
+        profile = ""
+        token = null
+        create = true
+        project = null
+    }
+
+    fun projectOr(s: SessionInfo?): String = project ?: s?.let(model.projects::of)?.ifEmpty { null } ?: model.projects.likely(nodeId, cwd).orEmpty()
+
+    /** Gives the session that was started from this its project. */
+    fun belongs(id: String, project: String, node: String) {
+        if (project.isNotEmpty()) model.projects.give(listOf(node to id), project)
+    }
+}
+
+/** A new session, begun from the area over the tabs: where the last one was started from here, or on the
+ *  first machine that takes one. */
 @Composable
-fun NewSessionDialog(
-    model: AgentsModel,
-    nodes: List<NodeInfo>,
-    tokens: List<ClaudeTokenInfo>,
-    dismiss: () -> Unit,
-    /** The session this forks onto a node (ADR-0087); null for a new session. */
-    forkOf: SessionInfo? = null,
-    start: (nodeId: String, cwd: String, prompt: String, model: String, create: Boolean, mode: String, profile: String, token: String?) -> Unit,
-) {
-    var nodeId by remember { mutableStateOf(forkOf?.nodeId?.takeIf { id -> nodes.any { it.id == id } } ?: nodes.first().id) }
-    val node = nodes.firstOrNull { it.id == nodeId } ?: nodes.first()
-    // A fork goes to its own directory on its own node, else to one of the same name under
-    // the node's first root.
-    val forkDir = forkOf?.let { f ->
-        if (f.nodeId == node.id) f.cwd
-        else node.spawnRoots.firstOrNull()?.trimEnd('/')?.let { "$it/${f.cwd.trimEnd('/').substringAfterLast('/')}" }
+fun newSession(model: AgentsModel, spawned: (nodeId: String, sessionId: String) -> Unit): Deed {
+    val conn = model.conn
+    // A node embedded in an app is the app's, and not offered (phase PHS-20261126-f3e51h item 16).
+    val spawnable = conn.nodes.filter { it.app.isEmpty() && it.connected && it.spawnRoots.isNotEmpty() }
+    // Begun with the first machine that takes one, and kept from then on, also while none does.
+    var begun by remember(conn.activeId) { mutableStateOf<NewSessionChoice?>(null) }
+    if (begun == null && spawnable.isNotEmpty()) begun = run {
+        val last = conn.prefs.getString("last_node", null)
+        val node = spawnable.firstOrNull { it.id == last } ?: spawnable.first()
+        val folder = conn.prefs.getString("last_folder", null)?.takeIf { f -> node.id == last && node.spawnRoots.any { f.startsWith(it) } }
+        NewSessionChoice(model, node.id, folder ?: model.spawnDirs(node).first(), model.draft("", ""))
     }
-    val dirs = model.spawnDirs(node)
-    var cwd by remember(nodeId) { mutableStateOf(forkDir ?: dirs.firstOrNull() ?: "") }
-    var prompt by remember { mutableStateOf(if (forkOf == null) model.draft("", "") else "") }
-    // A new session's prompt is this person's draft on the hub too (item 7); a fork's is not.
-    if (forkOf == null) {
+    val c = begun
+    if (c == null || spawnable.isEmpty()) return Deed("session", Pane.NewSession, "", enabled = false, note = { Words("no machine", color = paint.textDim) }) {}
+    // The prompt is this person's draft, on the hub too (item 7).
+    LaunchedEffect(c.prompt.text) { model.setDraft("", "", c.prompt.text) }
+    val remote = conn.drafts["/"]
+    LaunchedEffect(remote) {
+        if (remote != null && model.draftReplaces("", "", remote.text, c.prompt.text)) c.prompt = TextFieldValue(remote.text, TextRange(remote.text.length))
+    }
+    return Deed("session", Pane.NewSession, "Begin a session", note = { On(conn.node(c.nodeId)?.name.orEmpty()) }) { r ->
         LaunchedEffect(Unit) { model.loadDraft("", "") }
-        LaunchedEffect(prompt) { model.setDraft("", "", prompt) }
-        val remote = model.conn.drafts["/"]
-        LaunchedEffect(remote) {
-            if (remote != null && model.draftReplaces("", "", remote.text, prompt)) prompt = remote.text
-        }
-    }
-    var chosen by remember { mutableStateOf("") }
-    var create by remember { mutableStateOf(true) }
-    var mode by remember { mutableStateOf("") }
-    var profileName by remember(nodeId) { mutableStateOf("") }
-    val profile = node.profiles.firstOrNull { it.name == profileName }
-    var token by remember(nodeId) { mutableStateOf<String?>(null) }
-    val effective = token ?: forkOf?.claudeToken ?: node.defaultClaudeToken
-    val bypass = mode == "bypassPermissions"
-
-    Dialog(
-        onDismissRequest = dismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
-    ) {
-        Scaffold(
-            topBar = {
-                TopAppBar(
-                    title = { Text(if (forkOf != null) "Fork session" else "New session") },
-                    navigationIcon = { IconButton(onClick = dismiss) { Icon(Icons.Filled.Close, "Cancel") } },
-                )
-            },
-            bottomBar = {
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surface)
-                        .navigationBarsPadding()
-                        .imePadding()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                ) {
-                    Button(
-                        enabled = cwd.isNotBlank(),
-                        onClick = { start(node.id, cwd, prompt, chosen, create, mode, profile?.name ?: "", token) },
-                        contentPadding = PaddingValues(vertical = 14.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(
-                            when {
-                                forkOf != null -> if (prompt.isBlank()) "Fork idle" else "Fork with this prompt"
-                                prompt.isBlank() -> "Start idle"
-                                else -> "Start session"
-                            },
-                        )
-                    }
-                }
-            },
-        ) { padding ->
-            Column(
-                Modifier
-                    .fillMaxSize()
-                    .padding(padding)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp),
-            ) {
-                OutlinedTextField(
-                    value = prompt,
-                    onValueChange = { prompt = it },
-                    minLines = 4,
-                    maxLines = 10,
-                    placeholder = { Text(if (forkOf != null) "Tell Claude it is on another machine, and what changed" else "What should Claude work on?") },
-                    supportingText = {
-                        Text(
-                            if (forkOf != null) "Optional. The conversation comes with its paths moved here and its project's memory; anything else that differs is yours to say."
-                            else "Optional. Without it the session waits for your first message.",
-                        )
-                    },
-                    shape = RoundedCornerShape(16.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                        unfocusedBorderColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                    ),
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                )
-
-                Heading("Where")
-                // A menu rather than buttons: there will be many nodes. Shown with one too,
-                // so the sheet says where the session runs.
-                Group(Modifier.padding(bottom = 12.dp)) {
-                    Choice("Node", node.name, nodes.sortedBy { it.name }.map { it.name to it.id }, nodeId) { nodeId = it }
-                }
-                OutlinedTextField(
-                    value = cwd,
-                    onValueChange = { cwd = it },
-                    singleLine = true,
-                    leadingIcon = { Icon(Icons.Outlined.Folder, null) },
-                    supportingText = { Text("Under ${node.spawnRoots.joinToString(" or ") { short(it) }}") },
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                if (dirs.size > 1) {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(dirs) { d ->
-                            val on = d == cwd
-                            SuggestionChip(
-                                onClick = { cwd = d },
-                                label = { Text(d.trimEnd('/').substringAfterLast('/'), maxLines = 1) },
-                                colors = if (on) {
-                                    SuggestionChipDefaults.suggestionChipColors(
-                                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                        labelColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    )
-                                } else {
-                                    SuggestionChipDefaults.suggestionChipColors()
-                                },
-                                border = if (on) null else SuggestionChipDefaults.suggestionChipBorder(true),
-                            )
-                        }
-                    }
-                }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { create = !create },
-                ) {
-                    Checkbox(checked = create, onCheckedChange = { create = it })
-                    Text("Create the directory if it is missing", style = MaterialTheme.typography.bodyMedium)
-                }
-
-                Heading("Options")
-                Group {
-                    // The account's models from the hub, newest first (ADR-0093).
-                    LaunchedEffect(Unit) { model.conn.loadModels() }
-                    val choices = model.conn.modelChoices(effective)
-                    Choice(
-                        "Model",
-                        choices.firstOrNull { it.value == chosen }?.label ?: chosen.ifEmpty { "Default" },
-                        choices.map { it.label to it.value },
-                        chosen,
-                        details = choices.associate { it.value to it.detail },
-                    ) { chosen = it }
-                    if (forkOf == null) Divider()
-                    if (forkOf == null) Choice(
-                        "Permissions",
-                        modes.first { it.second == mode }.first,
-                        modes.map { it.first to it.second },
-                        mode,
-                        details = modes.associate { it.second to it.third },
-                    ) { mode = it }
-                    if (tokens.isNotEmpty() && forkOf != null) {
-                        Divider()
-                        // As a resume: the account it last ran under unless another is picked.
-                        val last = "As it ran (${forkOf.claudeToken.ifEmpty { "own login" }})"
-                        Choice(
-                            "Claude account",
-                            when (token) {
-                                null -> forkOf.claudeToken.ifEmpty { "Node's login" }
-                                "" -> "Node's login"
-                                else -> token!!
-                            },
-                            listOf(last to "\u0000") + tokens.map { it.name to it.name } + listOf("Node's own login" to ""),
-                            token ?: "\u0000",
-                        ) { token = if (it == "\u0000") null else it }
-                    } else if (tokens.isNotEmpty()) {
-                        Divider()
-                        val default = "Node default (${node.defaultClaudeToken.ifEmpty { "own login" }})"
-                        val options = listOf(default to "\u0000") + tokens.map { it.name to it.name } +
-                            // With no default the first option already is the node's own login.
-                            if (node.defaultClaudeToken.isEmpty()) emptyList() else listOf("Node's own login" to "")
-                        Choice(
-                            "Claude account",
-                            when (token) {
-                                null -> node.defaultClaudeToken.ifEmpty { "Node's login" }
-                                "" -> "Node's login"
-                                else -> token!!
-                            },
-                            options,
-                            token ?: "\u0000",
-                        ) { token = if (it == "\u0000") null else it }
-                    }
-                    if (node.profiles.isNotEmpty() && forkOf == null) {
-                        Divider()
-                        Choice(
-                            "Runs as",
-                            profile?.name ?: "This node's user",
-                            listOf("This node's user" to "") + node.profiles.map { it.name to it.name },
-                            profileName,
-                            details = node.profiles.associate { it.name to it.description },
-                        ) { profileName = it }
-                    }
-                }
-
-                val sandbox = if (profile?.sandboxed == true) " in the ${profile.name} sandbox" else ""
-                val login = when {
-                    effective.isNotEmpty() -> "$sandbox under the $effective account".trimStart()
-                    profile?.sandboxed == true -> "in the ${profile.name} sandbox, with its own Claude login"
-                    else -> "with ${node.name}'s own Claude login"
-                }
-                if (bypass) {
-                    Row(
-                        verticalAlignment = Alignment.Top,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 16.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(MaterialTheme.colorScheme.errorContainer)
-                            .padding(12.dp),
-                    ) {
-                        Icon(
-                            Icons.Outlined.WarningAmber,
-                            null,
-                            tint = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.size(20.dp),
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        Text(
-                            "Runs headless $login, and every tool runs without asking, as with --dangerously-skip-permissions.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                        )
-                    }
-                } else {
-                    Text(
-                        "Runs headless $login. Its questions and permission requests come here" + (if (profile?.sandboxed == true) "; in a sandbox it cannot ask questions." else "."),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 12.dp, start = 4.dp, end = 4.dp),
-                    )
-                }
-                Spacer(Modifier.height(24.dp))
+        NewSessionForm(c, spawnable, r.focus) {
+            conn.prefs.edit().putString("last_node", c.nodeId).putString("last_folder", c.cwd).apply()
+            val node = c.nodeId
+            val project = c.projectOr(null)
+            val said = c.prompt.text
+            c.starting = true
+            conn.spawn(node, c.cwd, said, c.llm, c.create, c.mode, c.profile, c.token, taken = { c.starting = false }) { id ->
+                c.belongs(id, project, node)
+                // Started: the draft is used up (item 7).
+                c.started(said)
+                r.close()
+                spawned(node, id)
             }
         }
+    }
+}
+
+private enum class Choosing { Machine, Folder, Project, Account, Profile, Mode, Model }
+
+/** What a new session is begun with (docs/design, *A new session*): the machine, folder and account,
+ *  each in the form of what can be changed, then the prompt with its line, and under it what it may
+ *  do and what thinks. With [forkOf] it is a session's copy, which may go to another node (ADR-0087). */
+@Composable
+fun ColumnScope.NewSessionForm(c: NewSessionChoice, nodes: List<NodeInfo>, focus: FocusRequester, forkOf: SessionInfo? = null, start: () -> Unit) {
+    val model = c.model
+    val conn = model.conn
+    val p = paint
+    // The one that was chosen, or none: another in its place would be shown and not be where it starts.
+    val here = nodes.firstOrNull { it.id == c.nodeId }
+    val name = conn.node(c.nodeId)?.name
+    val node = here ?: conn.node(c.nodeId) ?: nodes.first()
+    val cannot = cannotStart(here?.id, name, c.cwd)
+    val profile = node.profiles.firstOrNull { it.name == c.profile }
+    val account = c.token ?: forkOf?.claudeToken ?: node.defaultClaudeToken
+    val mode = if (c.mode == "manual") "default" else c.mode.ifEmpty { if (account.isNotEmpty()) "auto" else "as set there" }
+    var choosing by remember { mutableStateOf<Choosing?>(null) }
+    // The account's models from the hub, newest first (ADR-0093).
+    LaunchedEffect(Unit) { conn.loadModels() }
+    val llms = conn.modelChoices(account)
+    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+        Pick("machine", "machine", if (here != null) node.name else cannot.orEmpty(), seal = name) { choosing = Choosing.Machine }
+        Pick("folder", "folder", short(c.cwd).let { if (it.length <= 20) it else "…/" + it.trimEnd('/').substringAfterLast('/') }) { choosing = Choosing.Folder }
+        Pick("project", "project", c.projectOr(forkOf).ifEmpty { "none yet" }) { choosing = Choosing.Project }
+        if (conn.claudeTokens.isNotEmpty()) Pick("account", "account", account.ifEmpty { "own login" }, seal = account.ifEmpty { null }, kind = SealKind.Account) { choosing = Choosing.Account }
+        if (node.profiles.isNotEmpty() && forkOf == null) Pick("prompt", "runs as", profile?.name ?: "this node's user") { choosing = Choosing.Profile }
+        if (c.mode == "bypassPermissions") Lines(hang = true) { Line(Modifier.step(24.dp)) { Words("Every tool runs without asking.", color = p.bad, lines = 2) } }
+        if (profile?.sandboxed == true) Lines(hang = true) { Line(Modifier.step(24.dp)) { Words("In the ${profile.name} sandbox it cannot ask questions.", color = p.textDim, lines = 2) } }
+        if (forkOf != null) Lines(hang = true) { Line(Modifier.step(24.dp)) { Words("The conversation comes with it, its paths moved there. Say what else differs.", color = p.textDim, lines = 3) } }
+        Headline(Pane.Prompt, Modifier.padding(top = 27.dp))
+        Lines(foot = 32.dp) {
+            Line(Modifier.step(35.dp), sign = { GlyphSign("prompt", p.text) }) { Writing(c.prompt, { c.prompt = it }, if (forkOf != null) "and then?" else "what should it do?", Modifier.focusRequester(focus)) }
+        }
+    }
+    // The shell's own swipes are the tabs' line's here.
+    CompositionLocalProvider(LocalFoot provides Modifier) {
+        val llm = llms.firstOrNull { it.value == c.llm }
+        Controls(
+            if (forkOf == null) mode else "", { choosing = Choosing.Mode }, c.mode.isNotEmpty(),
+            if (c.llm.isEmpty()) null else ModelInUse(llm?.label?.removeSuffix(LATEST) ?: c.llm, ""), { choosing = Choosing.Model }, c.llm.isNotEmpty(),
+        )
+    }
+    // Without a prompt the session waits for its first message.
+    Ask(if (forkOf != null) "fork it" else "start it", Weight.Main, cannot ?: ("on ${node.name}" + if (c.prompt.text.isBlank() && forkOf == null) ", to wait" else ""), works = c.starting, enabled = cannot == null, onClick = start)
+    val done = { choosing = null }
+    when (choosing) {
+        Choosing.Machine -> ChoiceSheet(Pane.Machines, "on which machine", nodes.sortedBy { it.name }.map { Triple(it.id, it.name, "") }, node.id, done) { id ->
+            if (id != c.nodeId) {
+                val to = nodes.first { it.id == id }
+                c.nodeId = id
+                c.profile = ""
+                c.token = null
+                c.cwd = forkOf?.let { folderOf(it, to) } ?: model.spawnDirs(to).firstOrNull().orEmpty()
+            }
+        }
+        Choosing.Project -> ProjectSheet(model.projects, c.projectOr(forkOf), model.projects.choices(c.nodeId, c.cwd), "What the session belongs to: history and usage are kept by it.", done) { c.project = it }
+        Choosing.Folder -> FolderSheet(c, node, model.spawnDirs(node), done)
+        Choosing.Account -> ChoiceSheet(
+            Pane.RunsWith, "account",
+            // Of the node's default and its own login only one shows where they are the same.
+            listOf(Triple("\u0000", (forkOf?.claudeToken ?: node.defaultClaudeToken).ifEmpty { "own login" }, if (forkOf != null) "as it ran" else "${node.name}'s default")) +
+                conn.claudeTokens.filter { it.name != (forkOf?.claudeToken ?: node.defaultClaudeToken) }.map { Triple(it.name, it.name, "") } +
+                if ((forkOf?.claudeToken ?: node.defaultClaudeToken).isEmpty()) emptyList() else listOf(Triple("", "own login", "Claude's login on ${node.name}")),
+            c.token ?: "\u0000", done,
+        ) { c.token = if (it == "\u0000") null else it }
+        Choosing.Profile -> ChoiceSheet(Pane.RunsWith, "runs as", listOf(Triple("", "this node's user", "")) + node.profiles.map { Triple(it.name, it.name, it.description) }, c.profile, done) { c.profile = it }
+        Choosing.Mode -> ModeSheet(mode, dismiss = done) { c.mode = if (it == "default") "manual" else it }
+        Choosing.Model -> ChoiceSheet(Pane.Model, "model", llms.map { Triple(it.value, it.label.removeSuffix(LATEST), if (it.value.isEmpty()) "what the account picks" else it.detail) }, c.llm, done) { c.llm = it }
+        null -> Unit
+    }
+}
+
+/** A fork goes to its own directory on its own node, else to one of the same name under the other's first root. */
+internal fun folderOf(s: SessionInfo, to: NodeInfo): String? =
+    if (s.nodeId == to.id) s.cwd else to.spawnRoots.firstOrNull()?.trimEnd('/')?.let { "$it/${s.cwd.trimEnd('/').substringAfterLast('/')}" }
+
+/** Where on the machine: a folder it knows, or one written here, made if it is missing. */
+@Composable
+private fun FolderSheet(c: NewSessionChoice, node: NodeInfo, known: List<String>, dismiss: () -> Unit) = Sheet(dismiss) {
+    val p = paint
+    var written by remember { mutableStateOf(TextFieldValue(c.cwd, TextRange(c.cwd.length))) }
+    Column(Modifier.imePadding().verticalScroll(rememberScrollState())) {
+        Lines(foot = 11.dp) { Line(Modifier.step(34.dp), sign = { GlyphSign("folder", p.text) }) { Words("in which folder", strong = true) } }
+        for (d in known) OneOf(d.trimEnd('/').substringAfterLast('/'), short(d), d == c.cwd) { dismiss(); c.cwd = d }
+        Hairline(Modifier.padding(top = 12.dp))
+        Lines(foot = 11.dp, hang = true) {
+            ButtonLine(Modifier.step(33.dp), sign = { GlyphSign("prompt", p.text) }, buttons = {
+                GlyphButton("enter", "Take this folder", p.text, enabled = written.text.isNotBlank()) { dismiss(); c.cwd = written.text.trim() }
+            }) { Writing(written, { written = it.copy(text = it.text.replace("\n", "")) }, "another folder", waits = false) }
+            Line(Modifier.step(24.dp)) { Words("under ${node.spawnRoots.joinToString(" or ") { short(it) }}", color = p.textDim, lines = 3) }
+        }
+        Act("made if it is missing", if (c.create) "yes" else "no") { c.create = !c.create }
+        Spacer(Modifier.height(16.dp))
+    }
+}
+
+/** A session's fork, in a sheet of its own. */
+@Composable
+fun ForkSheet(model: AgentsModel, s: SessionInfo, nodes: List<NodeInfo>, dismiss: () -> Unit, start: (NewSessionChoice) -> Unit) = Sheet(dismiss) {
+    val c = remember(s.id) {
+        val to = nodes.firstOrNull { it.id == s.nodeId } ?: nodes.first()
+        NewSessionChoice(model, to.id, folderOf(s, to).orEmpty(), "")
+    }
+    Column(Modifier.imePadding()) {
+        Box(Modifier.padding(top = 1.dp)) {
+            Lines(foot = 11.dp) { Line(Modifier.step(33.dp), sign = { GlyphSign("fork", paint.text) }) { Words("fork “${s.title()}”", strong = true, lines = 2) } }
+        }
+        NewSessionForm(c, nodes, remember { FocusRequester() }, forkOf = s) { start(c) }
     }
 }

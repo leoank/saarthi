@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -15,34 +16,29 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import uniffi.saarthi_core.ContextUsage
-import uniffi.saarthi_core.OpenedListener
-import uniffi.saarthi_core.OpenedSession
-import uniffi.saarthi_core.SentPrompt
 import uniffi.saarthi_core.HistoryItem
-import uniffi.saarthi_core.StatsGroupInfo
 import uniffi.saarthi_core.Hub
 import uniffi.saarthi_core.ModelInUse
 import uniffi.saarthi_core.ModelTotals
 import uniffi.saarthi_core.NodeInfo
+import uniffi.saarthi_core.OpenedListener
+import uniffi.saarthi_core.OpenedSession
 import uniffi.saarthi_core.PendingInfo
 import uniffi.saarthi_core.Photo
 import uniffi.saarthi_core.PromptSent
 import uniffi.saarthi_core.QueuedPrompt
-import uniffi.saarthi_core.Role
 import uniffi.saarthi_core.SearchHit
+import uniffi.saarthi_core.SentPrompt
 import uniffi.saarthi_core.SessionAbout
-import uniffi.saarthi_core.StatsInfo
 import uniffi.saarthi_core.SessionInfo
 import uniffi.saarthi_core.SessionsFilter
+import uniffi.saarthi_core.StatsGroupInfo
+import uniffi.saarthi_core.StatsInfo
+import uniffi.saarthi_core.TaskOutput
 import uniffi.saarthi_core.filterFromJson
 import uniffi.saarthi_core.filterFromScope
 import uniffi.saarthi_core.filterLauncher
 import uniffi.saarthi_core.filterToJson
-import uniffi.saarthi_core.historyBefore
-import uniffi.saarthi_core.historyHasMore
-import uniffi.saarthi_core.historyPage
-import uniffi.saarthi_core.TaskOutput
-import java.io.File
 
 /** A prompt the hub took from this phone, until the transcript echoes it. */
 data class Sent(
@@ -63,7 +59,8 @@ private const val STREAM_LINGER_MS = 3 * 60_000L
 /** Sessions kept open in memory at most; the oldest unseen one goes first. */
 private const val OPEN_MOST = 8
 
-/** Sessions per history page. */
+/** How long an answer is shown as taken while the request still stands. */
+private const val TAKEN_MS = 10_000L
 
 /** A session opened on this phone: its conversation as streamed, what was sent from here
  *  and not yet echoed, its usage, and the paging of older lines. Several can be open at
@@ -74,7 +71,7 @@ class OpenSession(val nodeId: String, val id: String, first: SessionInfo, intern
     var session by mutableStateOf(first)
         internal set
     /** Its conversation, kept in the core, which says what rows to show (ADR-0083). */
-    val view = core.view()
+    val view = core.view().apply { setStretches(true) }
     /** The turn under way: since its prompt, and the output tokens since, when known (phase
      *  item 30). */
     fun working(): uniffi.saarthi_core.TurnProgress? = core.working()
@@ -143,6 +140,9 @@ class AgentsModel(val conn: Connection) {
         prefs.edit().putBoolean("wrap", wrap).apply()
     }
 
+    /** What the sessions' work belongs to. */
+    val projects = Projects(conn)
+
     /** What Home and History show, remembered across launches (phase PHS-20261126-f3e51h
      *  item 6; Home's old machine-or-repository scope carries over). */
     var filter by mutableStateOf(
@@ -174,7 +174,7 @@ class AgentsModel(val conn: Connection) {
         launchedBy().takeIf { it.isNotEmpty() || filter.launcher.isEmpty() }
             ?.let { uniffi.saarthi_core.SessionFilter(it, filter.labels) }
 
-    /** Finished turns open with every step shown, instead of folded under their header. */
+    /** Steps stand open between what Claude says, instead of folded a stretch at a time. */
     var openTurns by mutableStateOf(prefs.getBoolean("open_turns", false))
         private set
 
@@ -182,6 +182,25 @@ class AgentsModel(val conn: Connection) {
         openTurns = !openTurns
         prefs.edit().putBoolean("open_turns", openTurns).apply()
         for (v in open.values) v.changed(v.view.setOpenAll(openTurns))
+    }
+
+    /** Unfolded, a session's steps stand beside its conversation, until the person hides them. */
+    var stepsBeside by mutableStateOf(prefs.getBoolean("steps_beside", true))
+        private set
+
+    /** To be tried beside the other (docs/design/history.md): the line over a turn scrolls with the talk
+     *  and does not stay at its head. */
+    var lineScrolls by mutableStateOf(prefs.getBoolean("turn_line_scrolls", false))
+        private set
+
+    fun letLineScroll(on: Boolean) {
+        lineScrolls = on
+        prefs.edit().putBoolean("turn_line_scrolls", on).apply()
+    }
+
+    fun showStepsBeside(on: Boolean) {
+        stepsBeside = on
+        prefs.edit().putBoolean("steps_beside", on).apply()
     }
 
     /** Turns the person opened or folded by hand, by session and the turn's first item,
@@ -336,15 +355,8 @@ class AgentsModel(val conn: Connection) {
     private val queues = mutableStateMapOf<String, List<QueuedPrompt>>()
     fun queueOf(s: SessionInfo): List<QueuedPrompt> = queues[key(s)].orEmpty()
 
-    /** Sessions newest first as the history screen pages them in (ADR-0036). */
+    /** The earlier sessions loaded so far, of any project (ADR-0036). */
     val history = mutableStateListOf<HistoryItem>()
-    var historyLoading by mutableStateOf(false)
-    /** Whether the hub may have older sessions than the ones loaded. */
-    var historyMore by mutableStateOf(true)
-        private set
-    /** Why the last page of history did not load; null once one does. */
-    var historyError by mutableStateOf<String?>(null)
-        private set
 
     /** What the last search found (ADR-0063), for the query in [searched]. */
     val searchHits = mutableStateListOf<SearchHit>()
@@ -382,12 +394,29 @@ class AgentsModel(val conn: Connection) {
 
     fun pendingFor(s: SessionInfo): List<PendingInfo> = conn.pending.filter { it.sessionId == s.id && it.nodeId == s.nodeId }
 
+    /** What was begun to be answered, by the request, or by the session for a question only its transcript has. */
+    private val replies = HashMap<String, Reply>()
+    fun reply(id: String): Reply = replies.getOrPut(id) { Reply() }
+
+    /** Requests answered here that the hub has not closed yet: they are shown as taken, and cannot be
+     *  answered again unless it did not go through. */
+    private val taken = mutableStateMapOf<String, Unit>()
+    fun taken(p: PendingInfo): Boolean = p.id in taken
+
     // The card leaving is the confirmation; only the node's note, if any, is worth a toast.
-    fun allow(p: PendingInfo) = conn.withHub { conn.noted(it.allow(p.nodeId, p.id)) }
-    fun deny(p: PendingInfo, message: String) = conn.withHub { conn.noted(it.deny(p.nodeId, p.id, message)) }
-    fun answer(p: PendingInfo, answers: Map<String, List<String>>) {
+    private fun settle(p: PendingInfo, sent: () -> Unit = {}, call: suspend (Hub) -> String) {
+        if (p.id in taken) return
+        taken[p.id] = Unit
+        // The hub closes it with the next word of the watch. If that never comes, or the call hangs, it is asked again.
+        jobs.launch { delay(TAKEN_MS); taken.remove(p.id) }
+        conn.withHub({ through -> if (through) sent() else taken.remove(p.id) }) { conn.noted(call(it)) }
+    }
+
+    fun allow(p: PendingInfo) = settle(p) { it.allow(p.nodeId, p.id) }
+    fun deny(p: PendingInfo, message: String) = settle(p) { it.deny(p.nodeId, p.id, message) }
+    fun answer(p: PendingInfo, answers: Map<String, List<String>>, sent: () -> Unit = {}) {
         dropDraftSave(p.nodeId, p.sessionId)
-        conn.withHub { conn.noted(it.answer(p.nodeId, p.id, answers)) }
+        settle(p, sent) { it.answer(p.nodeId, p.id, answers) }
     }
 
     /** Answers a session's open question that the hub does not hold (phase item 27): the node
@@ -430,13 +459,29 @@ class AgentsModel(val conn: Connection) {
         if (all.sumOf { it.bytes.size } > PHOTOS_MOST_BYTES) conn.say("Too many photos for one prompt · send these first")
         else photos[key(s)] = all
     }
+    /** Photos picked, read and shrunk here and not by the screen, which may be gone before they are. */
+    fun attachFrom(s: SessionInfo, uris: List<android.net.Uri>) {
+        jobs.launch { attach(s, uris.mapNotNull { attach(conn.app, it) }) }
+    }
     fun detach(s: SessionInfo, photo: Attached) {
         photos[key(s)] = photosOf(s) - photo
     }
-    fun interrupt(s: SessionInfo, then: String?, sent: () -> Unit = {}) {
-        val follow = then?.takeIf { t -> t.isNotBlank() }
-        if (follow == null) conn.withHub { conn.done(it.interrupt(s.nodeId, s.id, null), "Interrupted") }
-        else send(s, follow, sent) { PromptSent(it.interrupt(s.nodeId, s.id, follow), false) }
+    /** Whether a prompt to it is still on its way to the hub, which takes one at a time. */
+    fun outgoing(s: SessionInfo): Boolean = "${s.nodeId}/${s.id}" in outgoing
+
+    /** Stops the turn, and puts what is on the line after it where that can go. */
+    fun interrupt(s: SessionInfo, text: String, sent: () -> Unit) {
+        when (interrupts(text, photosOf(s).size, outgoing(s))) {
+            Interrupts.Alone -> conn.withHub {
+                val going = outgoing(s)
+                conn.done(it.interrupt(s.nodeId, s.id, null), if (going) "Interrupted. Your prompt is still on its way." else "Interrupted")
+            }
+            Interrupts.WithWords -> send(s, text.trim(), sent) { PromptSent(it.interrupt(s.nodeId, s.id, text.trim()), false) }
+            Interrupts.ThenPrompt -> {
+                conn.withHub { conn.done(it.interrupt(s.nodeId, s.id, null), "Interrupted") }
+                prompt(s, text.trim(), sent)
+            }
+        }
     }
 
     /** Deletes an ended session from the hub for good (ADR-0065); [done] once it is gone. */
@@ -468,7 +513,10 @@ class AgentsModel(val conn: Connection) {
      *  still have arrived. */
     private fun send(s: SessionInfo, text: String, sent: () -> Unit, photos: Int = 0, call: suspend (Hub) -> PromptSent) {
         val key = "${s.nodeId}/${s.id}"
-        if (key in outgoing) return
+        if (key in outgoing) {
+            conn.say("Another prompt is still on its way: this one stays on the line")
+            return
+        }
         dropDraftSave(s.nodeId, s.id)
         if (conn.demo != null) {
             notSent[key] = "The demo sends nothing · add a hub in Settings to prompt real sessions"
@@ -537,26 +585,6 @@ class AgentsModel(val conn: Connection) {
         conn.done(it.stopTask(s.nodeId, s.id, taskId), "Stopping it")
     }
 
-    /** Loads the first page of history for a node (empty for every node), or with [more]
-     *  the page after what is loaded. */
-    fun loadHistory(nodeId: String, more: Boolean = false) = conn.withHub {
-        if (historyLoading) return@withHub
-        historyLoading = true
-        try {
-            val before = historyBefore(history, more)
-            val page = hubFilter()?.let { f -> it.history(nodeId, before, historyPage(), f) }.orEmpty()
-            if (!more) history.clear()
-            history.addAll(page)
-            historyMore = historyHasMore(page.size.toUInt())
-            historyError = null
-        } catch (e: Exception) {
-            // Shown on the screen itself, not as a toast that leaves "No sessions yet" behind.
-            historyError = conn.describe(e)
-        } finally {
-            historyLoading = false
-        }
-    }
-
     /** Whether a finished session can be resumed: its harness can, its node is online and its
      *  directory is under one of the node's spawn roots. */
     fun resumable(s: SessionInfo): Boolean =
@@ -566,7 +594,7 @@ class AgentsModel(val conn: Connection) {
      *  watch reports it running. A blank prompt resumes it idle. */
     /** [forked]: the new session's id, when the node's copy and the hub's had diverged and
      *  the hub's resumed as a new session (ADR-0066). */
-    fun resume(s: SessionInfo, prompt: String, forked: (String) -> Unit = {}) = conn.withHub {
+    fun resume(s: SessionInfo, prompt: String, taken: (Boolean) -> Unit = {}, forked: (String) -> Unit = {}) = conn.withHub(taken) {
         dropDraftSave(s.nodeId, s.id)
         // Under the token the session last ran under.
         val r = it.resume(s.nodeId, s.id, prompt.trim(), "", null)
@@ -577,8 +605,8 @@ class AgentsModel(val conn: Connection) {
     /** Forks a session onto a node, this or another, in a directory there (ADR-0087): a new
      *  session from the hub's copy of its conversation, with its paths moved and its project
      *  memory carried; `token` null for the account it last ran under. */
-    fun fork(s: SessionInfo, toNodeId: String, cwd: String, prompt: String, model: String, create: Boolean, token: String?, opened: (String) -> Unit) =
-        conn.withHub {
+    fun fork(s: SessionInfo, toNodeId: String, cwd: String, prompt: String, model: String, create: Boolean, token: String?, taken: (Boolean) -> Unit, opened: (String) -> Unit) =
+        conn.withHub(taken) {
             val r = it.fork(s.nodeId, s.id, toNodeId, cwd.trim(), create, prompt.trim(), model, token)
             conn.done(r.note, "Forked")
             opened(r.sessionId)
@@ -712,6 +740,13 @@ class AgentsModel(val conn: Connection) {
             open.values.forEach { it.core.stop(); persist(it) }
             open.clear()
         }
+        jobs.launch {
+            snapshotFlow { conn.pending.map { it.id } }.collect { ids ->
+                taken.keys.filter { it !in ids }.forEach { taken.remove(it) }
+                // A draft of an answer goes with its request; those kept by a session have a slash.
+                replies.keys.removeAll { it !in ids && '/' !in it }
+            }
+        }
         // The watch keeps an open session's row current while it runs.
         jobs.launch {
             snapshotFlow { conn.sessions.toList() }.collect { list ->
@@ -729,12 +764,4 @@ fun modeLabel(mode: String): String = when (mode) {
     "auto" -> "auto"
     "bypassPermissions" -> "bypass"
     else -> mode
-}
-
-/** Its mark, after Claude Code's ⏸ and ⏵⏵, in glyphs the app's JetBrains Mono has (it has
- *  neither of those, which drew nothing): ‖ for plan, ▶▶ for the modes that go ahead. */
-fun modeMark(mode: String): String = when (mode) {
-    "plan" -> "‖"
-    "default" -> "▶"
-    else -> "▶▶"
 }
