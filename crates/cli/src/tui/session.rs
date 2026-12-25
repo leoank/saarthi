@@ -410,8 +410,8 @@ pub fn tail_lines(
     out
 }
 
-/// What a call asks, with the options, those
-/// picked for each marked ✔ once `result` has the answers, or a note that it waits for one.
+/// What a call asks, with the options, those picked marked ✔ once `result` has the answers, or a note
+/// that it waits for one.
 fn questions(asked: &[Question], result: Option<&str>, width: usize) -> Vec<Line<'static>> {
     let answers = result.map(saarthi_core::conversation::question_answers).unwrap_or_default();
     let mut out = Vec::new();
