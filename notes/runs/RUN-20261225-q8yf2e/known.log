@@ -1,0 +1,29 @@
+messages once over forks 41647 | worth by account: {'own login, this machine': 390, 'hub account 1': 3200, 'hub account 2': 809}
+keys {'isUsingOverage': 263, 'overageDisabledReason:str': 263, 'overageStatus:str': 263, 'rateLimitType:str': 263, 'resetsAt:int': 263, 'status:str': 263, 'unifiedWindows': 263, 'unifiedWindows.five_hour': 263, 'unifiedWindows.five_hour.resetsAt:int': 263, 'unifiedWindows.five_hour.status:str': 263, 'unifiedWindows.five_hour.utilization:int': 14, 'unifiedWindows.seven_day': 263, 'unifiedWindows.seven_day.resetsAt:int': 263, 'unifiedWindows.seven_day.status:str': 263, 'unifiedWindows.seven_day.utilization:float': 263, 'unifiedWindows.five_hour.utilization:float': 249, 'usageScopes': 215, 'usageScopes.others': 215, 'utilization:float': 6, 'surpassedThreshold:float': 6, 'unifiedWindows.five_hour.surpassedThreshold:float': 6, 'unifiedWindows.five_hour.surpassedThreshold:int': 2}
+readings by account Counter({'hub account 1': 526})
+
+== five_hour, hub account 1: 12 windows
+   worth       corr with the reading 0.90
+   all tokens  corr with the reading 0.87
+   output      corr with the reading 0.96
+   reading   3.0% | $   40.0 | $ a percent  13.35 | sessions   7 | readings 4
+   reading  20.0% | $   29.5 | $ a percent   1.47 | sessions   4 | readings 23
+   reading   5.0% | $    2.1 | $ a percent   0.43 | sessions   2 | readings 2
+   reading  31.0% | $   12.1 | $ a percent   0.39 | sessions   3 | readings 11
+   reading   3.0% | $    0.5 | $ a percent   0.15 | sessions   1 | readings 3
+   reading  32.0% | $   25.9 | $ a percent   0.81 | sessions   7 | readings 1
+   reading   8.0% | $   10.0 | $ a percent   1.25 | sessions   3 | readings 3
+   reading   9.0% | $   11.0 | $ a percent   1.22 | sessions   4 | readings 1
+   reading  88.0% | $   85.6 | $ a percent   0.97 | sessions  18 | readings 28
+   reading 100.0% | $   81.0 | $ a percent   0.81 | sessions  31 | readings 117
+   reading  21.0% | $   10.8 | $ a percent   0.51 | sessions  10 | readings 67
+   reading   3.0% | $    0.9 | $ a percent   0.31 | sessions   1 | readings 3
+
+== seven_day, hub account 1: 4 windows
+   worth       corr with the reading 0.68
+   all tokens  corr with the reading 0.58
+   output      corr with the reading 0.91
+   reading  49.0% | $  535.9 | $ a percent  10.94 | sessions  10 | readings 44
+   reading  16.0% | $  147.4 | $ a percent   9.21 | sessions   9 | readings 1
+   reading  24.0% | $  172.2 | $ a percent   7.18 | sessions  28 | readings 3
+   reading  60.0% | $  288.4 | $ a percent   4.81 | sessions  56 | readings 215
