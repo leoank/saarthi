@@ -40,6 +40,9 @@ use crate::wrapper::{TURN_WAIT, Wrappers};
 const MIN_BACKOFF: Duration = Duration::from_secs(1);
 const MAX_BACKOFF: Duration = Duration::from_secs(30);
 
+/// How many lines of transcripts are held for the hub: some 150 MB of them.
+const LINES_MOST: usize = 20_000;
+
 /// How long a command's answer is kept to be sent again on a new link: about what it takes to
 /// notice that the old one is dead and to be back.
 const ANSWER_KEPT: Duration = Duration::from_secs(60);
@@ -90,6 +93,8 @@ pub async fn run(cfg: Config, mut rx: mpsc::Receiver<NodeMessage>, parts: Parts)
     let parts = Arc::new(parts);
     let holder = cfg.terminal.is_some().then(|| cfg.shells.clone());
     let mut commands = Commands::new(parts.clone(), holder);
+    // Those of a transcript are read as they fit, so that what is full leaves none of them out.
+    parts.sessions.outbox().lines_at_most(LINES_MOST.min(cfg.buffer_cap / 2));
     let (log, unacked) = Unacked::open(cfg.unacked.as_ref());
     let mut buffer = Buffer { events: unacked.into(), log, answers: VecDeque::new(), cap: cfg.buffer_cap, dropped: 0 };
     let mut backoff = MIN_BACKOFF;

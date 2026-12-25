@@ -8,7 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use saarthi_proto::event::v1::{HealthSample, PendingClosed, PendingRequest, ReleaseReason, Session};
 use saarthi_proto::event::v2::{Event, Fact, Record};
 use saarthi_proto::node::v2::{Arrival, CommandResult, NodeMessage, node_message::Body};
-use tokio::sync::{Mutex, mpsc};
+use tokio::sync::{Mutex, Notify, mpsc};
 
 use crate::ids::Ids;
 
@@ -19,6 +19,8 @@ pub struct Outbox {
     seq: Arc<Mutex<u64>>,
     marks: Arc<std::sync::Mutex<Marks>>,
     ids: Arc<Ids>,
+    /// Told when lines were acknowledged, for whoever waits to send more.
+    room: Arc<Notify>,
 }
 
 /// How far into each transcript file the hub has acknowledged lines (phase PHS-20261214-rk9bm8
@@ -31,6 +33,9 @@ struct Marks {
     /// Lines sent and not yet acked: their event's seq, file and where the line ends.
     sent: std::collections::VecDeque<(u64, std::path::PathBuf, u64)>,
     acked: std::collections::HashMap<std::path::PathBuf, u64>,
+    /// How many lines may be on their way: more are not read until the hub has some of those, as they stay
+    /// where they are. Without a limit, until the link sets one.
+    most: Option<usize>,
     file: Option<std::path::PathBuf>,
     dirty: bool,
 }
@@ -62,7 +67,16 @@ fn first_seq() -> u64 {
 impl Outbox {
     pub fn new(capacity: usize) -> (Self, mpsc::Receiver<NodeMessage>) {
         let (tx, rx) = mpsc::channel(capacity);
-        (Self { tx, seq: Arc::new(Mutex::new(first_seq())), marks: Default::default(), ids: Default::default() }, rx)
+        (
+            Self {
+                tx,
+                seq: Arc::new(Mutex::new(first_seq())),
+                marks: Default::default(),
+                ids: Default::default(),
+                room: Default::default(),
+            },
+            rx,
+        )
     }
 
     /// What its sessions are called at the hub: here they still go by their harness's ids.
@@ -106,6 +120,7 @@ impl Outbox {
     /// on disk with `save`.
     pub fn acked(&self, seq: u64) {
         let mut m = self.marks.lock().unwrap();
+        self.room.notify_waiters();
         while m.sent.front().is_some_and(|(s, _, _)| *s <= seq) {
             let (_, path, end) = m.sent.pop_front().expect("not empty");
             let at = m.acked.entry(path).or_insert(0);
@@ -121,6 +136,7 @@ impl Outbox {
     pub fn forget_all(&self) {
         let mut m = self.marks.lock().unwrap();
         m.sent.clear();
+        self.room.notify_waiters();
         if !m.acked.is_empty() {
             m.acked.clear();
             m.dirty = true;
@@ -130,6 +146,27 @@ impl Outbox {
     /// Writes what was acked since the last save.
     pub fn save(&self) {
         self.marks.lock().unwrap().save();
+    }
+
+    /// At most `lines` lines are on their way to the hub from now on.
+    pub fn lines_at_most(&self, lines: usize) {
+        self.marks.lock().unwrap().most = Some(lines.max(1));
+    }
+
+    /// Waits until one more line may be sent.
+    async fn room(&self) {
+        loop {
+            let told = self.room.notified();
+            tokio::pin!(told);
+            told.as_mut().enable();
+            {
+                let m = self.marks.lock().unwrap();
+                if m.most.is_none_or(|most| m.sent.len() < most) {
+                    return;
+                }
+            }
+            told.await;
+        }
     }
 
     /// What is said of a session with no record behind it.
@@ -158,6 +195,9 @@ impl Outbox {
         record: Option<Record>,
         line: Option<(&std::path::Path, u64)>,
     ) {
+        if line.is_some() {
+            self.room().await;
+        }
         let mut seq = self.seq.lock().await;
         *seq += 1;
         if let Some((path, end)) = line {

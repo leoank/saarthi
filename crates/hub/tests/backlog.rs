@@ -22,15 +22,20 @@ use saarthi_proto::control::v1::{
 
 const EVENTS: usize = 30_000;
 
-#[tokio::test(flavor = "multi_thread")]
-async fn a_large_backlog_is_resent_on_one_link() {
-    let dir = tempfile::tempdir().unwrap();
-    // A port with no hub on it yet: the node buffers everything until there is one.
-    let addr = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().to_string();
+/// A node on `dir` that keeps at most `buffer_cap` unacknowledged events, its task, and what an earlier run
+/// kept in its state there when `state` says so.
+fn node(
+    addr: &str,
+    dir: &std::path::Path,
+    buffer_cap: usize,
+    state: bool,
+) -> (Outbox, Arc<Sessions>, tokio::task::JoinHandle<()>) {
     let (outbox, rx) = Outbox::new(1024);
     ["s1", "s2", "late"].iter().for_each(|s| outbox.ids().bind(s, s));
-    let sessions =
-        Arc::new(Sessions::new(dir.path().join(".claude"), outbox.clone(), Duration::from_millis(20), Vec::new()));
+    if state {
+        outbox.remember_in(dir.join("acked.json"));
+    }
+    let sessions = Arc::new(Sessions::new(dir.join(".claude"), outbox.clone(), Duration::from_millis(20), Vec::new()));
     let pending = Pending::new(outbox.clone());
     let dialled = saarthi_node::hub_client::HubClient::new(format!("http://{addr}").into(), "t-node".into());
     let parts = link::Parts {
@@ -54,12 +59,21 @@ async fn a_large_backlog_is_resent_on_one_link() {
     let cfg = link::Config {
         hub: dialled.clone(),
         name: "test-node".into(),
-        buffer_cap: 100_000,
-        unacked: None,
+        buffer_cap,
+        unacked: state.then(|| dir.join("unacked")),
         terminal: None,
         shells: Default::default(),
     };
-    tokio::spawn(link::run(cfg, rx, parts));
+    let task = tokio::spawn(link::run(cfg, rx, parts));
+    (outbox, sessions, task)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_large_backlog_is_resent_on_one_link() {
+    let dir = tempfile::tempdir().unwrap();
+    // A port with no hub on it yet: the node buffers everything until there is one.
+    let addr = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().to_string();
+    let (outbox, _, _) = node(&addr, dir.path(), 100_000, false);
     for i in 0..EVENTS {
         say_line(&outbox, "s1", format!(r#"{{"type":"user","uuid":"u{i}"}}"#)).await;
     }
@@ -116,39 +130,7 @@ async fn resend_rate() {
     let addr = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().to_string();
     let db_path = dir.path().join("hub.db");
     let (hub, _) = HubProc::start(&db_path, &addr);
-    let (outbox, rx) = Outbox::new(1024);
-    ["s1", "s2", "late"].iter().for_each(|s| outbox.ids().bind(s, s));
-    let sessions =
-        Arc::new(Sessions::new(dir.path().join(".claude"), outbox.clone(), Duration::from_millis(20), Vec::new()));
-    let pending = Pending::new(outbox.clone());
-    let dialled = saarthi_node::hub_client::HubClient::new(format!("http://{addr}").into(), "t-node".into());
-    let parts = link::Parts {
-        sessions: sessions.clone(),
-        pending: pending.clone(),
-        wrappers: saarthi_node::wrapper::Wrappers::new(sessions.clone(), pending.clone(), Some(dialled.clone())),
-        spawner: saarthi_node::spawner::Spawner::new(
-            "claude".into(),
-            "/bin/sh".into(),
-            &[],
-            None,
-            Default::default(),
-            sessions.clone(),
-            Some(dialled.clone()),
-        ),
-        keep_awake: Default::default(),
-        services: Default::default(),
-        queue: saarthi_node::queue::Queue::new(sessions.clone()),
-        uploads: std::env::temp_dir().join("saarthi-test-uploads"),
-    };
-    let cfg = link::Config {
-        hub: dialled.clone(),
-        name: "test-node".into(),
-        buffer_cap: 100_000,
-        unacked: None,
-        terminal: None,
-        shells: Default::default(),
-    };
-    tokio::spawn(link::run(cfg, rx, parts));
+    let (outbox, _, _) = node(&addr, dir.path(), 100_000, false);
     let pool = sqlx::SqlitePool::connect(&format!("sqlite://{}", db_path.display())).await.unwrap();
     // about the average transcript line on rogue (3.1 KB)
     let pad = "x".repeat(3_000);
@@ -190,39 +172,7 @@ async fn resend_rate() {
 async fn a_session_overtakes_a_backlog_of_events() {
     let dir = tempfile::tempdir().unwrap();
     let addr = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().to_string();
-    let (outbox, rx) = Outbox::new(1024);
-    ["s1", "s2", "late"].iter().for_each(|s| outbox.ids().bind(s, s));
-    let sessions =
-        Arc::new(Sessions::new(dir.path().join(".claude"), outbox.clone(), Duration::from_millis(20), Vec::new()));
-    let pending = Pending::new(outbox.clone());
-    let dialled = saarthi_node::hub_client::HubClient::new(format!("http://{addr}").into(), "t-node".into());
-    let parts = link::Parts {
-        sessions: sessions.clone(),
-        pending: pending.clone(),
-        wrappers: saarthi_node::wrapper::Wrappers::new(sessions.clone(), pending.clone(), Some(dialled.clone())),
-        spawner: saarthi_node::spawner::Spawner::new(
-            "claude".into(),
-            "/bin/sh".into(),
-            &[],
-            None,
-            Default::default(),
-            sessions.clone(),
-            Some(dialled.clone()),
-        ),
-        keep_awake: Default::default(),
-        services: Default::default(),
-        queue: saarthi_node::queue::Queue::new(sessions.clone()),
-        uploads: std::env::temp_dir().join("saarthi-test-uploads"),
-    };
-    let cfg = link::Config {
-        hub: dialled.clone(),
-        name: "test-node".into(),
-        buffer_cap: 100_000,
-        unacked: None,
-        terminal: None,
-        shells: Default::default(),
-    };
-    tokio::spawn(link::run(cfg, rx, parts));
+    let (outbox, _, _) = node(&addr, dir.path(), 100_000, false);
     let pad = "x".repeat(1_000);
     for i in 0..EVENTS {
         say_line(&outbox, "s1", format!(r#"{{"type":"user","uuid":"u{i}","pad":"{pad}"}}"#)).await;
@@ -343,5 +293,61 @@ async fn a_slow_command_keeps_the_order_and_does_not_stop_the_link() {
     drop((held, silent));
     slow.await.unwrap().unwrap_err();
     assert!(next.await.unwrap().unwrap().into_inner().ok);
+    hub.stop();
+}
+
+/// A session's transcript of `lines` in `dir`, and the hook that tells a node of it.
+fn transcript(dir: &std::path::Path, id: &str, lines: std::ops::Range<usize>) -> serde_json::Value {
+    use std::io::Write;
+    let path = dir.join(format!(".claude/projects/-w/{id}.jsonl"));
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let mut file = std::fs::OpenOptions::new().create(true).append(true).open(&path).unwrap();
+    for i in lines {
+        let line = serde_json::json!({"type": "user", "uuid": format!("{id}-{i}"), "sessionId": id, "cwd": "/w",
+            "message": {"content": format!("line {i}")}});
+        writeln!(file, "{line}").unwrap();
+    }
+    serde_json::json!({"hook_event_name": "UserPromptSubmit", "session_id": id, "cwd": "/w", "transcript_path": path})
+}
+
+/// Waits until the hub's record at `db` has all of `lines` of a session, in order and none missing.
+async fn whole(db: &Db, own: &str, lines: usize) {
+    let mut had = Vec::new();
+    for _ in 0..200 {
+        let sessions = db.history("", i64::MAX, 99, &Default::default()).await.unwrap();
+        if let Some((s, ..)) = sessions.iter().find(|(s, ..)| s.harness_session == own) {
+            let rows = db.transcript(&s.id, 0, 10_000).await.unwrap();
+            let id = |raw: &str| {
+                serde_json::from_str::<serde_json::Value>(raw).unwrap()["uuid"].as_str().unwrap().to_string()
+            };
+            had = rows.iter().map(|(_, raw)| id(raw)).collect();
+            if had.len() == lines {
+                break;
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(had, (0..lines).map(|i| format!("{own}-{i}")).collect::<Vec<_>>());
+}
+
+/// A node with more lines than it keeps, met by a hub that was away, leaves none out: it does not read on
+/// until the hub has some of them.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_full_buffer_costs_no_line_of_a_transcript() {
+    let dir = tempfile::tempdir().unwrap();
+    let addr = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().to_string();
+    let hook = transcript(dir.path(), "s1", 0..500);
+    let (outbox, sessions, _task) = node(&addr, dir.path(), 20, true);
+    sessions.apply_hook(&hook).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let db_path = dir.path().join("hub.db");
+    let (hub, _) = HubProc::start(&db_path, &addr);
+    let db = Db::open(&db_path).await.unwrap();
+    whole(&db, "s1", 500).await;
+    let path = hook["transcript_path"].as_str().unwrap();
+    let size = std::fs::metadata(path).unwrap().len();
+    while outbox.acked_to(path.as_ref()) < size {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
     hub.stop();
 }
