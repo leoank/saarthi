@@ -503,9 +503,11 @@ chosen. A new pane needs a new word: propose one or two with sound and meaning, 
   too. The crimson leaf and the cursor are at 3.7: they mark a place that a word also names.
 - With reduced motion the wheel stands still. Nothing depends on its turning.
 - Targets are 48 px.
-- **Not solved:** text enlarged by the system. All distances were drawn at 14 px. A title may wrap
-  to a second line and the third line of a row may wrap under itself; the guides stay. Try it at 1.3
-  and 2.0.
+- **Text enlarged by the system** keeps the guides, and the distances between baselines grow with
+  it. At 1.3 a title and the second line of a row may wrap once and the account goes under the
+  machine. The Hindi word is always as large as its rule asks, 20 ÷ 0.638 of the *grown* distance:
+  Android enlarges a large letter less than a small one, and the word would leave the rule. The tabs
+  and the controls stop growing at 1.3. At 2.0 everything can be read and little fits.
 
 ## What is not settled
 
@@ -529,13 +531,42 @@ Left open, and the builder must ask or decide, and write down which:
 5. **Who keeps a machine's seal.** The phone does, in the order the hub lists the machines. Two
    phones and the hub's page can differ until the hub gives a seal when a machine enrols.
 6. **Motion** when a page or a sheet opens, when a row changes its section, when an answer is sent.
-7. **Screens nobody drew**: history, a failed turn, a wide diff (on a phone, code wraps at 38
+7. **Which sessions have *failed*.** Nothing the hub says of a session tells it, so the section is
+   drawn and never shown. The ages, too: the app has when a session started and when a request came,
+   not when it was last heard of.
+8. **Screens nobody drew**: history, a failed turn, a wide diff (on a phone, code wraps at 38
    letters), the notebook, a shell, statistics, settings and its choice of theme, the hub's six
    other pages, sign-in.
-8. **The launcher icon and the favicon.** Only round 2 drew one, in colours that were rejected. The
+9. **The launcher icon and the favicon.** Only round 2 drew one, in colours that were rejected. The
    wheel is the mark; it has a drawing for each size. The guide's web pages still have the old look,
    too.
-9. How the TUI finds out that a terminal has OSC 66, and what 16 colours look like.
+10. How the TUI finds out that a terminal has OSC 66, and what 16 colours look like.
+
+### Built without a drawing
+
+The app needed these and no round drew them. Each is made of the parts above; each is a guess until
+the owner has seen it.
+
+- **A permission to give**: आज्ञा over the prompt, the niche, *Allow Bash?*, the command whole on
+  `surface`, then *1 allow* and *2 deny*, which asks for a reason on a line of its own.
+- **Several questions, or several answers to one**: what is chosen has the crimson leaf at its right,
+  and *answer* under a hairline sends all. The niche is at the first question only.
+- **A session's sheet**, behind its title and seal: what the old menu had (about, the machine, find,
+  wrap, copy, interrupt, fork, end). When *About* is built it takes most of this.
+- **The number of sessions that wait**, beside *agents* while another tab is in front.
+- **Earlier sessions**, as the last line of the list; the page *more*.
+- **While something is on the prompt's line**, photo and voice move up to the headline's end. The
+  drawing has *send* alone there, and then no photo could follow a word.
+- **Your last prompt** at the head of a conversation that has left it behind, and *the latest* at its
+  foot when you are not at the end: lines on `ground`, no buttons.
+- **A prompt's time, edit and copy** come with a tap on it.
+- **On a phone whose status bar is higher than 32**, the upper border stands 8 under the bar, and
+  the lower one 8 over the navigation bar's top. With the keyboard up there is no lower border.
+- **On another width** a border has a whole, odd number of leaves for each tab, so that one of them
+  lies under the tab's middle: 28, 36 or 44.
+
+Two of the page's own rules cannot both be kept: photo and voice stand 15 apart, and each target is
+48 wide. The app gives them the height, and the voice what is left to the screen's edge.
 
 ## The tools
 
