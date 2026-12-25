@@ -4,10 +4,11 @@ type: experiment
 schema_version: 1
 title: Does the node's question tool reach a session begun at a terminal and resumed by the node
 asks: "whether the prompt that tells of the node's question tool reaches a session begun at a terminal and resumed headless, and whether the session asks through the tool without it"
-found: null               # what came of it, written when it is concluded
+found: "no (draft): claude sends such a session the prompt recorded at the terminal and not the one added at the resume, and it asks in plain text; with the recorded prompt left out it is told and asks through the tool"
 project: PRJ-0001
-status: active
-outcome: null             # null | positive | negative | inconclusive | infra
+status: concluded
+outcome: negative          # null | positive | negative | inconclusive | infra
+review: pending
 influenced_by: [EXP-20261225-5g9x6m, EXP-20261016-rq1404]
 created: 2026-12-25
 author: agent:claude
@@ -48,3 +49,18 @@ fails there is no question.
 Listed from each run's `asks:` and `found:`.
 
 ## Conclusion
+*A draft, for the owner to approve.* From [[RUN-20261225-e4a44e]].
+
+- **P1 holds.** The terminal session's transcript has its prompt recorded, and none of the six resumes that kept it sent the
+  added one.
+- **P2 fails.** The tool was offered in all of them and never looked for: the model called `AskUserQuestion`, which the
+  recorded prompt speaks of, was told that there is no such tool, and asked in plain text, 3 of 3 with the node's flags
+  and 3 of 3 without the added prompt. No client shows that as a question, and nobody is told that one waits.
+- **P3 holds.** With the `prompt_snapshot` lines left out the added prompt was sent, and the tool was loaded and called, 3 of 3.
+
+So the defect is real: a session begun at a terminal and gone on with from a phone cannot put a question today. By the criteria, the
+node leaves the recorded prompt out when it resumes a session whose recorded prompt is not one that the node added to,
+once, at the price of that session's prompt cache. The same takes a `Bounds` prompt to such a session.
+
+Not tried: a session that goes back to a terminal after that, which has no `AskUserQuestion` prompt recorded then but
+the node's.

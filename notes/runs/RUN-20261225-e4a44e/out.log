@@ -1,0 +1,10 @@
+terminal ends 1 
+{"case": "today", "n": 0, "snapshots": 2, "shapes": 1, "told": false, "offered": true, "asked": 0, "calls": ["AskUserQuestion"], "error": false, "end": "Which colour would you like for your garden shed: red, green or blue?"}
+{"case": "dropped", "n": 0, "snapshots": 2, "shapes": 1, "told": true, "offered": true, "asked": 1, "calls": ["ToolSearch", "mcp__saarthi__ask_user_question"], "error": false, "end": "Blue"}
+{"case": "tool-alone", "n": 0, "snapshots": 2, "shapes": 1, "told": false, "offered": true, "asked": 0, "calls": ["AskUserQuestion"], "error": false, "end": "Which colour would you like for your garden shed: red, green or blue?"}
+{"case": "today", "n": 1, "snapshots": 2, "shapes": 1, "told": false, "offered": true, "asked": 0, "calls": ["AskUserQuestion"], "error": false, "end": "Which colour do you want for your garden shed: red, green or blue?"}
+{"case": "dropped", "n": 1, "snapshots": 2, "shapes": 1, "told": true, "offered": true, "asked": 1, "calls": ["ToolSearch", "mcp__saarthi__ask_user_question"], "error": false, "end": "Blue"}
+{"case": "tool-alone", "n": 1, "snapshots": 2, "shapes": 1, "told": false, "offered": true, "asked": 0, "calls": ["AskUserQuestion"], "error": false, "end": "Which colour would you like for your garden shed: red, green or blue?"}
+{"case": "today", "n": 2, "snapshots": 2, "shapes": 1, "told": false, "offered": true, "asked": 0, "calls": ["AskUserQuestion"], "error": false, "end": "Which colour would you like for the shed: red, green or blue?"}
+{"case": "dropped", "n": 2, "snapshots": 2, "shapes": 1, "told": true, "offered": true, "asked": 1, "calls": ["ToolSearch", "mcp__saarthi__ask_user_question"], "error": false, "end": "Blue"}
+{"case": "tool-alone", "n": 2, "snapshots": 2, "shapes": 1, "told": false, "offered": true, "asked": 0, "calls": ["AskUserQuestion"], "error": false, "end": "Which colour would you like for your garden shed: red, green or blue?"}
