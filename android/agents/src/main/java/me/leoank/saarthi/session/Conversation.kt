@@ -23,7 +23,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material.icons.filled.Search
 import uniffi.saarthi_core.Thread
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider

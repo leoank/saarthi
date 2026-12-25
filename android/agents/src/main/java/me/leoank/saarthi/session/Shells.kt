@@ -1,59 +1,34 @@
 package me.leoank.saarthi
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import uniffi.saarthi_core.BackgroundTask
-import uniffi.saarthi_core.Row
 import uniffi.saarthi_core.SessionInfo
 
-/** A shell's status as a mark and its colour. */
-private fun shellMark(status: String): Pair<String, Color> = when (status) {
-    "running" -> "●" to Flame.Core
-    "completed" -> "✓" to Flame.Ok
-    "failed" -> "✗" to Flame.Bad
-    "killed", "stopped" -> "■" to Flame.Soft
-    else -> "○" to Flame.Dim
+/** How a shell stands, by the design's signs. */
+@Composable
+private fun Stands(status: String) = when (status) {
+    "running" -> SignMark(Sign.Works)
+    "failed" -> SignMark(Sign.Failed)
+    "completed" -> SignMark(Sign.Ready)
+    else -> GlyphSign("stop", paint.textDim)
 }
 
 /** How long a shell has run, or ran: "running 4m", "ran 12s". */
@@ -94,141 +69,60 @@ internal fun ShellsLine(tasks: List<BackgroundTask>, open: () -> Unit) {
     )
 }
 
-/** The session's background shells, running first (phase PHS-20261214-rk9bm8 item 8): each
- *  with what Claude said it does, its whole command, its status and how long it ran; one
- *  opened shows its command to copy and what it wrote, followed every few seconds while it
- *  runs, wrapped or not, and stops it. */
-@OptIn(ExperimentalMaterial3Api::class)
+/** The session's background shells, running first (phase PHS-20261214-rk9bm8 item 8): each with what Claude
+ *  said it does, its command and how long it ran; one that is opened shows its command to copy and what it
+ *  wrote, followed every few seconds while it runs, and stops it. */
 @Composable
 internal fun ShellsSheet(model: AgentsModel, s: SessionInfo, dismiss: () -> Unit) {
     var shown by remember { mutableStateOf<String?>(null) }
-    ModalBottomSheet(
-        onDismissRequest = dismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = Flame.S0,
-        shape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp),
-    ) {
-        val now = System.currentTimeMillis()
-        Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 20.dp)) {
-            val task = shown?.let { id -> s.backgroundTasks.find { it.id == id } }
-            if (task == null) {
-                val tasks = shellOrder(s.backgroundTasks)
-                Text(
-                    "Background shells · ${tasks.count { it.status == "running" }} running",
-                    fontFamily = Mono, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Flame.Text,
-                )
-                Spacer(Modifier.height(8.dp))
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    for (t in tasks) {
-                        val running = t.status == "running"
-                        val (mark, color) = shellMark(t.status)
-                        Row(
-                            verticalAlignment = Alignment.Top,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 4.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(Flame.S1)
-                                .clickable {
-                                    shown = t.id
-                                    model.loadTaskOutput(s, t.id)
-                                }
-                                .padding(10.dp),
-                        ) {
-                            Text(mark, fontFamily = Mono, fontSize = 13.sp, color = color)
-                            Spacer(Modifier.width(10.dp))
-                            Column(Modifier.weight(1f)) {
-                                if (t.description.isNotEmpty()) {
-                                    Text(t.description, style = MaterialTheme.typography.bodyMedium, color = Flame.Text)
-                                }
-                                if (t.command.isNotEmpty()) {
-                                    // Whole, wrapped: up to eight lines here, all of it when opened.
-                                    Text(t.command, fontFamily = Mono, fontSize = 11.sp, lineHeight = 15.sp, color = Flame.Soft, maxLines = 8, overflow = TextOverflow.Ellipsis)
-                                }
-                                Text(
-                                    listOf(shellTook(t, now), relative(t.startedMs)).filter { it.isNotEmpty() }.joinToString(" · "),
-                                    style = MaterialTheme.typography.bodySmall, color = if (running) Flame.Core else Flame.Dim,
-                                    modifier = Modifier.padding(top = 2.dp),
-                                )
-                            }
-                            if (running) {
-                                TextButton(onClick = { model.stopTask(s, t.id) }) { Text("Stop", color = MaterialTheme.colorScheme.error) }
-                            }
-                        }
-                    }
-                }
-            } else {
-                val running = task.status == "running"
-                val (mark, color) = shellMark(task.status)
-                var wrap by remember { mutableStateOf(true) }
-                // Followed while it runs.
-                LaunchedEffect(task.id, running) {
-                    while (running) {
-                        delay(3_000)
-                        model.loadTaskOutput(s, task.id, again = true)
-                    }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { shown = null }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to the shells", Modifier.size(18.dp)) }
-                    Text(
-                        task.description.ifEmpty { "Background shell" },
-                        style = MaterialTheme.typography.titleSmall, color = Flame.Text, modifier = Modifier.weight(1f),
-                    )
-                }
-                Text(
-                    "$mark ${shellTook(task, now)}" + (if (running) " · following" else "") + " · started ${relative(task.startedMs)}",
-                    fontFamily = Mono, fontSize = 12.sp, color = color, modifier = Modifier.padding(start = 12.dp),
-                )
-                if (task.command.isNotEmpty()) {
-                    SelectionContainer {
-                        Text(
-                            task.command, fontFamily = Mono, fontSize = 11.sp, lineHeight = 15.sp, color = Flame.Soft,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 8.dp)
-                                .heightIn(max = 160.dp)
-                                .verticalScroll(rememberScrollState())
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(Flame.S1)
-                                .padding(10.dp),
-                        )
-                    }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
-                    Text("What it wrote", style = MaterialTheme.typography.labelMedium, color = Flame.Dim, modifier = Modifier.weight(1f).padding(start = 4.dp))
-                    TextButton(onClick = { wrap = !wrap }) { Text(if (wrap) "No wrap" else "Wrap") }
-                    TextButton(onClick = { model.loadTaskOutput(s, task.id, again = true) }) { Text("Again") }
-                    if (running) {
-                        TextButton(onClick = { model.stopTask(s, task.id) }) { Text("Stop", color = MaterialTheme.colorScheme.error) }
-                    }
-                }
-                val out = model.taskOutput
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 120.dp, max = 420.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(Flame.S1)
-                        .padding(10.dp),
-                ) {
-                    when {
-                        out == null -> Text("…", fontFamily = Mono, fontSize = 11.sp, color = Flame.Dim)
-                        out.output.isEmpty() -> Text("(nothing yet)", fontFamily = Mono, fontSize = 11.sp, color = Flame.Dim)
-                        else -> {
-                            // From its end, as a terminal shows what is still coming.
-                            val scroll = rememberScrollState()
-                            LaunchedEffect(out) { scroll.scrollTo(scroll.maxValue) }
-                            val inner = Modifier.verticalScroll(scroll).let { if (wrap) it else it.horizontalScroll(rememberScrollState()) }
-                            SelectionContainer {
-                                Column(inner) {
-                                    if (out.truncated) Text("… its end only", fontFamily = Mono, fontSize = 11.sp, color = Flame.Dim)
-                                    Text(out.output, fontFamily = Mono, fontSize = 11.sp, color = Flame.Soft, softWrap = wrap)
-                                }
-                            }
-                        }
+    var stopping by remember { mutableStateOf<BackgroundTask?>(null) }
+    val task = shown?.let { id -> s.backgroundTasks.find { it.id == id } }
+    val now = System.currentTimeMillis()
+    val p = paint
+    Sheet(dismiss) {
+        if (task == null) {
+            val tasks = shellOrder(s.backgroundTasks)
+            Headline(Pane.Shells, Modifier.padding(top = 34.dp, bottom = 10.dp), english = "background", note = "${tasks.count { it.status == "running" }}")
+            LazyColumn(Modifier.weight(1f, fill = false), contentPadding = PaddingValues(bottom = 16.dp)) {
+                items(tasks, key = { it.id }) { t ->
+                    Lines(Modifier.press("What it wrote") { shown = t.id; model.loadTaskOutput(s, t.id) }, foot = 15.dp, hang = true) {
+                        Line(Modifier.step(25.dp), sign = { Stands(t.status) }, end = { Words(shellTook(t, now).removePrefix("running "), color = p.textDim) }) { Words(t.description.ifEmpty { "a shell" }, strong = true, lines = 2) }
+                        if (t.command.isNotEmpty()) Line(Modifier.step(20.dp)) { Words(t.command, color = p.textSoft, lines = 4) }
                     }
                 }
             }
+            return@Sheet
+        }
+        val running = task.status == "running"
+        // Followed while it runs.
+        LaunchedEffect(task.id, running) {
+            while (running) {
+                delay(3_000)
+                model.loadTaskOutput(s, task.id, again = true)
+            }
+        }
+        Lines(Modifier.press("Back to the shells") { shown = null }, foot = 9.dp, hang = true) {
+            Line(Modifier.step(34.dp), sign = { GlyphSign("back", p.text) }) { Words(task.description.ifEmpty { "a shell" }, strong = true, lines = 2) }
+            Line(Modifier.step(20.dp), sign = { Stands(task.status) }) { Words(shellTook(task, now), color = p.textDim) }
+        }
+        // As a terminal has it, sideways or wrapped by the app's own choice.
+        SelectionContainer { Column(Modifier.heightIn(max = 160.dp).verticalScroll(rememberScrollState())) { if (task.command.isNotEmpty()) Lines { CodeBlock(task.command, Modifier.step(15.dp), color = p.textSoft) } } }
+        Lines(foot = 9.dp) { Line(Modifier.step(33.dp), end = { Quiet(if (LocalWrap.current.on) "wrapped" else "unwrapped", "Wrap long lines or not", onClick = LocalWrap.current.toggle) }) { Words(if (model.taskOutput?.truncated == true) "the end of what it wrote" else "what it wrote", color = p.textDim) } }
+        val out = model.taskOutput
+        val scroll = rememberScrollState()
+        LaunchedEffect(out) { scroll.scrollTo(scroll.maxValue) }
+        SelectionContainer(Modifier.weight(1f, fill = false)) {
+            Column(Modifier.heightIn(min = 120.dp).verticalScroll(scroll)) {
+                if (out == null || out.output.isEmpty()) Lines { Line(Modifier.step(20.dp)) { Words(if (out == null) "one moment" else "nothing yet", color = p.textDim) } }
+                else Lines { CodeBlock(out.output, Modifier.step(15.dp), color = p.textSoft) }
+            }
+        }
+        if (running) Acts(Modifier.padding(top = 8.dp, bottom = 8.dp)) { Ask("stop it", Weight.End) { stopping = task } }
+    }
+    stopping?.let { t ->
+        AsksFirst("stop this shell?", "${t.description.ifEmpty { "It" }} ends where it is; the session goes on.", keep = "let it run", go = "stop it", dismiss = { stopping = null }) {
+            stopping = null
+            model.stopTask(s, t.id)
         }
     }
 }

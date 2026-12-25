@@ -410,6 +410,24 @@ fun OnOff(name: String, on: Boolean, why: String = "", switch: () -> Unit) {
 @Composable
 fun Fact(name: String, value: String) = Lines(foot = 11.dp) { Line(Modifier.step(21.dp), end = { Words(value, color = paint.textSoft) }) { Words(name, color = paint.textDim) } }
 
+/** What is told of something: a word, and beside it as many lines as it takes. One with [change] is touched to
+ *  change it, or for what [change] does. */
+@Composable
+fun Told(name: String, value: String, bad: Boolean = false, change: (() -> Unit)? = null) {
+    if (value.isBlank()) return
+    Row((if (change != null) Modifier.press("Change it", onClick = change) else Modifier).fillMaxWidth().padding(start = Guide.Margin - Guide.Bearing, end = Guide.Right, top = 4.dp, bottom = 4.dp)) {
+        Words(name, Modifier.width(96.dp * grown), color = paint.textDim)
+        Words(value, Modifier.weight(1f), color = if (bad) paint.bad else if (change != null) paint.text else paint.textSoft, lines = MANY)
+    }
+}
+
+/** A part of a sheet that has no pane's name: a hairline and a quiet word. */
+@Composable
+fun Part(word: String, note: String = "") {
+    Hairline(Modifier.padding(top = 12.dp))
+    Lines(foot = 7.dp) { Line(Modifier.step(29.dp), end = if (note.isEmpty()) null else ({ Words(note, color = paint.textDim) })) { Words(word, color = paint.textDim) } }
+}
+
 /** A line of a form: what it is for, and under it the line itself; [secret] is written unseen, with a word
  *  that shows it. */
 @Composable
@@ -427,10 +445,10 @@ fun Fill(name: String, value: TextFieldValue, onValue: (TextFieldValue) -> Unit,
 
 /** One of several in a sheet: the chosen one has the crimson leaf. */
 @Composable
-fun OneOf(name: String, note: String, chosen: Boolean, onClick: () -> Unit) {
+fun OneOf(name: String, note: String, chosen: Boolean, end: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
     val p = paint
     Lines(Modifier.press("Choose it", enabled = !chosen, onClick = onClick), foot = if (note.isEmpty()) 19.dp else 13.dp, hang = true) {
-        Line(Modifier.step(if (note.isEmpty()) 29.dp else 23.dp), sign = if (chosen) ({ SignMark(Sign.Here) }) else null) {
+        Line(Modifier.step(if (note.isEmpty()) 29.dp else 23.dp), sign = if (chosen) ({ SignMark(Sign.Here) }) else null, end = end) {
             Words(name, color = if (chosen) p.text else p.textSoft, strong = chosen)
         }
         if (note.isNotEmpty()) Line(Modifier.step(20.dp)) { Words(note, color = p.textDim, lines = 3) }

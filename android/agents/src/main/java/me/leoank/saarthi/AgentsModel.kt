@@ -28,7 +28,6 @@ import uniffi.saarthi_core.PendingInfo
 import uniffi.saarthi_core.Photo
 import uniffi.saarthi_core.PromptSent
 import uniffi.saarthi_core.QueuedPrompt
-import uniffi.saarthi_core.Role
 import uniffi.saarthi_core.SearchHit
 import uniffi.saarthi_core.SessionAbout
 import uniffi.saarthi_core.StatsInfo
@@ -721,12 +720,4 @@ fun modeLabel(mode: String): String = when (mode) {
     "auto" -> "auto"
     "bypassPermissions" -> "bypass"
     else -> mode
-}
-
-/** Its mark, after Claude Code's ⏸ and ⏵⏵, in glyphs the app's JetBrains Mono has (it has
- *  neither of those, which drew nothing): ‖ for plan, ▶▶ for the modes that go ahead. */
-fun modeMark(mode: String): String = when (mode) {
-    "plan" -> "‖"
-    "default" -> "▶"
-    else -> "▶▶"
 }

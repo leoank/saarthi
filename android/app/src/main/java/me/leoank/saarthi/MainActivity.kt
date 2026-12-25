@@ -524,7 +524,7 @@ fun App(
                 androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.weight(1f).consumeWindowInsets(androidx.compose.foundation.layout.WindowInsets.statusBars)) { Pane(focus) }
             } else if (!split) Pane(focus) else androidx.compose.foundation.layout.Row(androidx.compose.ui.Modifier.fillMaxSize()) {
                 for (i in slots.indices) {
-                    if (i > 0) androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.width(1.dp).fillMaxHeight().background(Flame.Line))
+                    if (i > 0) androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.width(1.dp).fillMaxHeight().background(paint.rule))
                     androidx.compose.foundation.layout.Column(
                         androidx.compose.ui.Modifier
                             .weight(1f)

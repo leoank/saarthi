@@ -421,6 +421,9 @@ has a seal in that place, lies on `surface`), and that at the right. The area ov
 list. *hide list* gives the right one the width and *split* puts another place beside it. A session chosen
 from *agents* has its steps there instead.
 
+**What is told of something** (*about a session*, an account, usage) is a word of 96 in `text-dim` and beside it
+as many lines as it takes, in `text-soft`; in `text` where a touch changes it.
+
 **When nobody waits and nobody works**: विश्राम, all quiet, and the plan of a Nalanda monastery, its
 cells empty round a court. "Nobody is waiting for you."
 
@@ -666,8 +669,9 @@ Left open, and the builder must ask or decide, and write down which:
 7. **Which sessions have *failed*.** Nothing the hub says of a session tells it, so the section is
    drawn and never shown. The ages, too: the app has when a session started and when a request came,
    not when it was last heard of.
-8. **Screens nobody drew**: a failed turn, the Claude accounts, the filter, *about a session* on the phone as it
-   was drawn, the switcher, what a session changed.
+8. **Screens nobody drew**: a failed turn; the Claude accounts, the filter, the switcher and the shells in the
+   background are built of the parts above and have not been before the owner; *about a session* is built
+   without its drawn time line.
 9. **The launcher icon and the favicon.** Only round 2 drew one, in colours that were rejected. The
    wheel is the mark; it has a drawing for each size. The guide's web pages still have the old look,
    too.

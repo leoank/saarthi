@@ -16,6 +16,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.geometry.Offset
 import androidx.activity.findViewTreeOnBackPressedDispatcherOwner
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import kotlinx.coroutines.delay
 import androidx.compose.foundation.layout.Column
@@ -293,7 +294,7 @@ fun TerminalScreen(model: MachinesModel, shell: Shell, back: () -> Unit, close: 
             Lines(foot = 5.dp) { Line(Modifier.step(16.dp)) { Words(why, color = p.textSoft, lines = 3) } }
             Acts { Ask("open another in its place") { shell.reopen() } }
         }
-        Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 9.dp)) {
+        Box(Modifier.weight(1f).fillMaxWidth().background((if (p.light) Palettes.Dusk else p).ground).padding(horizontal = 9.dp)) {
             // A tap the program does not take brings the keyboard back.
             TerminalCanvas(model, shell, tapped = { keys?.show() })
             KeyInput({ keys = it }) { key(it) }

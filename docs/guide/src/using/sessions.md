@@ -37,7 +37,7 @@ machines* until you narrow it. Tap it for the filter, where each choice shows ho
 - **Launched by**: anyone; this phone; *by hand at a machine* (in a terminal, or under
   `saarthi run`); any client or app; or one client or app by name.
 - **Labels**: the `key = value` labels on sessions: an app's, a directory rule's, or set by
-  hand on *About this session* (see [Labels and statistics](statistics.md)). Type one, or
+  hand on *About this session* (see [Labels and statistics](statistics.md)). Write one as `key=value`, or
   pick one the sessions carry.
 - **Machine** and **repository**, when there is more than one.
 
@@ -257,10 +257,10 @@ command moved there after its two minutes), the session counts as working on Hom
 runs, and a line over the prompt's names the one running longest, what it does and for
 how long, and how many more run: *Run the test suite, 4m +1*. Tap it
 for the list, running shells first: each with what Claude said it does, its whole command,
-whether it is running, done (✓), failed (✗) or stopped (■), and how long it ran, with *Stop*
-beside a running one. Tap one for its command, which you can select and copy, and the end
-of what it wrote (the last 64 KB), followed every three seconds while it runs; *No wrap*
-shows long lines as a terminal does, *Again* fetches it anew, and *Stop* stops it. A session started from the app stops it at
+the wheel while it runs, an open leaf when it is done and a cross when it failed, and how long it runs or
+ran. Tap one for its command, which you can select and copy, and the end
+of what it wrote (the last 64 KB), followed every three seconds while it runs; *unwrapped*, a tap away from
+*wrapped*, shows long lines as a terminal does, and *stop it* asks first and stops it. A session started from the app stops it at
 once; any other is sent a prompt asking Claude to stop it, as Claude Code offers no other way
 in from outside its terminal, so it stops at Claude's next turn. The list keeps the running
 shells and the latest ten that ended; one of a terminal session shows *ended* when its node

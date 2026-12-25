@@ -108,7 +108,14 @@ fun StatsScreen(model: AgentsModel, snackbar: SnackbarHostState, back: () -> Uni
                         Column(Modifier.press(if (under) "Fold it" else "What is known of it") { open = if (under) null else g.key }) {
                             val share = if (stats.total.output == 0uL) 0f else (g.output.toDouble() / stats.total.output.toDouble()).toFloat()
                             Lines(foot = 7.dp, hang = here) {
-                                Line(Modifier.step(27.dp), sign = if (here) ({ SignMark(Sign.Here) }) else null, end = { Words(amount(g.output), strong = true) }) { Words(name(g), strong = true) }
+                                Line(Modifier.step(27.dp), sign = if (here) ({ SignMark(Sign.Here) }) else null, end = { Words(amount(g.output), strong = true) }) {
+                                    Row {
+                                        // What has a seal has it here too.
+                                        val kind = when (by) { "account" -> SealKind.Account; "node" -> SealKind.Machine; else -> null }
+                                        if (kind != null && g.key.isNotEmpty()) Seal(g.key, 18.dp, Modifier.padding(start = Guide.Bearing, end = 7.dp).beside().alignByBaseline(), kind = kind)
+                                        Words(name(g), Modifier.alignByBaseline(), strong = true)
+                                    }
+                                }
                                 Line(Modifier.step(20.dp), end = { Words("${(share * 100).roundToInt()}%", color = p.textDim) }) { Words("${spanOf(g.activeMs)}, ${g.turns} turn" + if (g.turns == 1u) "" else "s", color = p.textDim) }
                             }
                             Spacer(Modifier.fillMaxWidth().padding(horizontal = Guide.Margin).padding(bottom = 9.dp).height(3.dp).drawBehind {
@@ -141,26 +148,17 @@ fun StatsScreen(model: AgentsModel, snackbar: SnackbarHostState, back: () -> Uni
 /** All the hub knows of one of them. */
 @Composable
 private fun Known(g: StatsGroupInfo) {
-    val p = paint
     fun splits(v: List<StatsSplitInfo>): String = v.joinToString(", ") { s ->
         "${s.key.ifEmpty { "own login" }.removePrefix("claude-")} ${if (g.output == 0uL) 0 else (s.output.toDouble() * 100 / g.output.toDouble()).roundToInt()}%"
     }
-    @Composable
-    fun row(name: String, value: String) {
-        if (value.isBlank()) return
-        Row(Modifier.fillMaxWidth().padding(start = Guide.Margin - Guide.Bearing, end = Guide.Right, top = 4.dp, bottom = 4.dp)) {
-            Words(name, Modifier.width(96.dp * grown), color = p.textDim)
-            Words(value, Modifier.weight(1f), color = p.textSoft, lines = 6)
-        }
-    }
     Column(Modifier.padding(bottom = 16.dp)) {
-        row("accounts", splits(g.byAccount))
-        row("models", splits(g.byModel))
-        row("effort", splits(g.byEffort))
-        row("a turn", "${spanOf(g.turnMsP50)} in the middle, nine in ten under ${spanOf(g.turnMsP90)}, the longest ${spanOf(g.turnMsMax)}")
-        row("on its own", "nine turns in ten stay under ${g.turnToolUsesP90} calls and ${amount(g.turnOutputP90)} tokens; ${g.toolUses} calls in all")
-        if (g.subagentOutput > 0uL) row("agents", "${amount(g.subagentOutput)} of what was written")
-        row("tokens", "${amount(g.output)} written, ${amount(g.input + g.cacheWrite)} read, ${amount(g.cacheRead)} from the cache")
-        row("time", "${spanOf(g.wallMs)} from the first answer to the last")
+        Told("accounts", splits(g.byAccount))
+        Told("models", splits(g.byModel))
+        Told("effort", splits(g.byEffort))
+        Told("a turn", "${spanOf(g.turnMsP50)} in the middle, nine in ten under ${spanOf(g.turnMsP90)}, the longest ${spanOf(g.turnMsMax)}")
+        Told("on its own", "nine turns in ten stay under ${g.turnToolUsesP90} calls and ${amount(g.turnOutputP90)} tokens; ${g.toolUses} calls in all")
+        if (g.subagentOutput > 0uL) Told("agents", "${amount(g.subagentOutput)} of what was written")
+        Told("tokens", "${amount(g.output)} written, ${amount(g.input + g.cacheWrite)} read, ${amount(g.cacheRead)} from the cache")
+        Told("time", "${spanOf(g.wallMs)} from the first answer to the last")
     }
 }
