@@ -929,9 +929,14 @@ impl<'a> Batch<'a> {
                 .await?;
             s.lines += i64::from(r.kind() == RecordKind::Line);
         }
-        let ran_on = (s.model.clone(), s.effort.clone());
+        // What a reply was is told with its turn's end, and by itself when it comes after the session's.
+        let shows = |s: &Open| {
+            let reply = s.over.then(|| s.last_reply.clone());
+            (s.model.clone(), s.effort.clone(), s.first_prompt.clone(), s.last_turn.clone(), reply)
+        };
+        let shown = shows(s);
         self.derive(s, &event).await?;
-        stored.shown |= ran_on != (s.model.clone(), s.effort.clone());
+        stored.shown |= shown != shows(s);
         if self.news {
             self.work(s, &event, &stored).await?;
         }
@@ -1379,6 +1384,21 @@ mod tests {
             event: Event { session: "s".into(), time_ms: 5, facts, ..Default::default() },
             record: None,
         }
+    }
+
+    /// A reply that comes after its session's end has no turn's end to be told with.
+    #[tokio::test]
+    async fn the_last_words_of_a_session_that_ended_are_told_of() {
+        let (_dir, db, node) = hub().await;
+        let says = async |id: &str, role: Role| {
+            let item = Item { id: id.into(), role: role.into(), text: id.into(), ..Default::default() };
+            db.said(&node, "s", 5, vec![Fact { body: Some(Body::Item(item)) }]).await.unwrap().remove(0).shown
+        };
+        assert!(says("ask", Role::User).await, "what it is about is new");
+        assert!(!says("reply", Role::Assistant).await, "its turn's end is to come");
+        let over = Session { ended_ms: Some(9), ..db.session(&node, "s").await.unwrap().unwrap() };
+        db.store_session(&node, &over).await.unwrap();
+        assert!(says("last", Role::Assistant).await);
     }
 
     /// What a client is told where its stream begins: what came before it by model, but for the messages
