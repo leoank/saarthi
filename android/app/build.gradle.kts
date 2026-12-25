@@ -8,6 +8,13 @@ plugins {
 val workspaceVersion = Regex("""^version = "(\d+)\.(\d+)\.(\d+)"""", RegexOption.MULTILINE)
     .find(rootDir.parentFile.resolve("Cargo.toml").readText())!!.destructured.toList().map(String::toInt)
 
+// Which test build of the design this is: raised for each one handed over, so that it installs over
+// the last while the workspace's version stays.
+val DUSK = 2
+androidComponents {
+    onVariants(selector().withBuildType("dusk")) { v -> v.outputs.forEach { it.versionCode.set(it.versionCode.get()!! + DUSK) } }
+}
+
 android {
     namespace = "me.leoank.saarthi"
     compileSdk = 35
@@ -31,6 +38,7 @@ android {
             matchingFallbacks += "debug"
             applicationIdSuffix = ".dusk"
             manifestPlaceholders["label"] = "saarthi dusk"
+            versionNameSuffix = "-dusk.$DUSK"
         }
     }
     buildFeatures { compose = true }
