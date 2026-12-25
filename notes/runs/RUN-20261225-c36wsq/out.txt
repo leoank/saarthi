@@ -1,0 +1,51 @@
+# tmux-256color tmux COLORTERM=truecolor
+needs     printed 3  by OSC 66 0 of 6
+working   printed 5  by OSC 66 0 of 10
+ready     printed 4  by OSC 66 0 of 10
+asks      printed 4  by OSC 66 0 of 6
+prompt    printed 4  by OSC 66 0 of 10
+history   printed 4  by OSC 66 0 of 10
+machines  printed 3  by OSC 66 0 of 4
+accounts  printed 2  by OSC 66 0 of 4
+usage     printed 4  by OSC 66 0 of 8
+signs not one cell: none
+OSC 11 and CSI c: b'\x1b[?1;2;4c' in 0 ms
+after it all, the line holds: 0
+tmux 3.8
+^[[38;2;215;181;134mcolour
+kitty 0.51.1 created by Kovid Goyal
+# kitty's parser
+needs     printed 2  by OSC 66 6 of 6
+working   printed 4  by OSC 66 10 of 10
+ready     printed 4  by OSC 66 10 of 10
+asks      printed 2  by OSC 66 6 of 6
+prompt    printed 3  by OSC 66 10 of 10
+history   printed 4  by OSC 66 10 of 10
+machines  printed 2  by OSC 66 4 of 4
+accounts  printed 2  by OSC 66 4 of 4
+usage     printed 4  by OSC 66 8 of 8
+signs not one cell: none
+# libghostty-vt
+needs     printed 4  by OSC 66 0 of 6
+working   printed 6  by OSC 66 0 of 10
+ready     printed 6  by OSC 66 0 of 10
+asks      printed 4  by OSC 66 0 of 6
+prompt    printed 5  by OSC 66 0 of 10
+history   printed 6  by OSC 66 0 of 10
+machines  printed 3  by OSC 66 0 of 4
+accounts  printed 3  by OSC 66 0 of 4
+usage     printed 5  by OSC 66 0 of 8
+signs not one cell: none
+OSC 11 and CSI c: b'\x1b[?62;22c' in 0 ms
+after it all, the line holds: 0
+# unicode-width
+आज्ञा 4
+कार्यरत 6
+परिणाम 6
+प्रश्न 4
+निर्देश 5
+इतिहास 6
+यंत्र 3
+कोष 3
+उपयोग 5
+signs not one cell: []
