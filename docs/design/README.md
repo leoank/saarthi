@@ -8,8 +8,9 @@ screen. A change to the design changes this page in the same commit
 [history.md](history.md) tells how it came to be, what was turned down and why. Read its two lists,
 *Rejected* and *Lessons*, before you propose something new.
 
-**No code draws this design yet.** The pictures here are drawings, made by `design/tools` from
-`design/tokens.json`. Nobody has seen them on a phone, in Compose, in a kitty window or under tmux.
+**The app draws the inbox and a session by it**, in `android/ui` and `android/agents`; no other screen
+or surface does yet. The pictures here are drawings, made by `design/tools` from
+`design/tokens.json`. Nobody has seen them in a kitty window or under tmux.
 *What is not settled*, near the end, says what that leaves open.
 
 ![Agents, a session that asks, and Machines, in dusk](img/phone.webp)
@@ -519,16 +520,14 @@ Not yet seen on hardware, so be ready to change it:
 
 Left open, and the builder must ask or decide, and write down which:
 
-1. **Do the tabs show inside a session?** ADR-0076 says that the bar never hides. The drawings have
-   none there, as the prompt takes the foot. The owner has seen the drawings and said nothing of it.
-   **ADR-0076 holds until the owner is asked.** Then the prompt needs a place over the tabs, 56 px
-   less of conversation.
-2. **Where the settings gear goes**, and *Nitya*. The drawings have a tab *more* and no gear.
+1. **Do the tabs show inside a session?** Built without, as drawn, for the owner to judge on the
+   phone (ADR-0102). With them the prompt needs a place over the tabs, 56 px less of conversation.
+2. *Settled:* the settings and *Nitya* are under *more*. That page itself nobody has drawn.
 3. **The unfolded phone.** No round drew two panes. ADR-0076 wants them.
-4. **What scrolls.** The tall pages here are drawn at full length with the border at the end. The
-   intent: both borders stay at the screen's ends and the page moves between them.
-5. **Who keeps a machine's seal.** The rule needs an order. Either the hub gives a seal when a
-   machine enrols and keeps it, or it is worked out from the order of enrolment.
+4. *Settled:* both borders stay at the screen's ends and the page moves between them, though the
+   tall pages here are drawn at full length with the border at the end.
+5. **Who keeps a machine's seal.** The phone does, in the order the hub lists the machines. Two
+   phones and the hub's page can differ until the hub gives a seal when a machine enrols.
 6. **Motion** when a page or a sheet opens, when a row changes its section, when an answer is sent.
 7. **Screens nobody drew**: history, a failed turn, a wide diff (on a phone, code wraps at 38
    letters), the notebook, a shell, statistics, settings and its choice of theme, the hub's six

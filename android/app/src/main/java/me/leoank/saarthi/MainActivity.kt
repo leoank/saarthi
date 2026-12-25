@@ -3,36 +3,35 @@ package me.leoank.saarthi
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.setContent
-import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.layout.consumeWindowInsets
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 
@@ -44,13 +43,18 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Dark bars whatever the phone's setting: the app is dark only (ADR-0068).
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
-        )
+        val prefs = getSharedPreferences("saarthi", 0)
+        Look.load(prefs)
         take(intent)
         setContent {
+            // The system's bars in the theme's light, whatever the phone's own setting: a theme is
+            // chosen here (ADR-0102).
+            val light = Look.palette.light
+            androidx.compose.runtime.SideEffect {
+                val clear = android.graphics.Color.TRANSPARENT
+                val bars = if (light) SystemBarStyle.light(clear, clear) else SystemBarStyle.dark(clear)
+                enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
+            }
             SaarthiTheme {
                 App(requested.value, consumed = { requested.value = null }, paired.value, pairedSeen = { paired.value = null })
             }
@@ -94,6 +98,7 @@ sealed interface Screen {
     data object Machines : Screen
     /** [find]: words to search the session for as it opens, from a search's hit. */
     data class Session(val nodeId: String, val sessionId: String, val from: Screen = Home, val find: String? = null) : Screen
+    data object More : Screen
     data object History : Screen
     data object Tokens : Screen
     /** Usage and time by project, account, model, machine or folder (ADR-0088). */
@@ -123,7 +128,7 @@ private class Slot(w: Workspace) {
     val screens = androidx.compose.runtime.mutableStateMapOf<Workspace, Screen>()
 }
 
-/** A pane's header on a wide screen: its workspace, its hue along the top while focused,
+/** A pane's header on a wide screen: its workspace, a line along the top while focused,
  *  and buttons to swap the panes and to give this one the whole width, or, while it has
  *  it ([swap] null), to split the screen again. */
 @Composable
@@ -135,13 +140,13 @@ private fun PaneHeader(w: Workspace, focused: Boolean, swap: (() -> Unit)?, whol
             .windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.statusBars),
     ) {
         androidx.compose.foundation.layout.Box(
-            androidx.compose.ui.Modifier.fillMaxWidth().height(2.dp).background(if (focused) w.hue else androidx.compose.ui.graphics.Color.Transparent),
+            androidx.compose.ui.Modifier.fillMaxWidth().height(2.dp).background(if (focused) Flame.Text else androidx.compose.ui.graphics.Color.Transparent),
         )
         androidx.compose.foundation.layout.Row(
             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
             modifier = androidx.compose.ui.Modifier.fillMaxWidth().height(34.dp).padding(start = 12.dp),
         ) {
-            androidx.compose.material3.Text(w.glyph, fontFamily = Mono, fontSize = 12.sp, color = if (focused) w.hue else Flame.Dim)
+            androidx.compose.material3.Text(w.glyph, fontFamily = Mono, fontSize = 12.sp, color = if (focused) Flame.Text else Flame.Dim)
             androidx.compose.foundation.layout.Spacer(androidx.compose.ui.Modifier.width(8.dp))
             androidx.compose.material3.Text(w.label, fontFamily = Mono, fontSize = 12.sp, color = if (focused) Flame.Text else Flame.Dim, modifier = androidx.compose.ui.Modifier.weight(1f))
             if (swap != null) androidx.compose.material3.TextButton(onClick = swap) { androidx.compose.material3.Text("⇆", fontFamily = Mono, color = Flame.Dim) }
@@ -178,6 +183,7 @@ fun App(
         Workspace.Agents -> Screen.Home
         Workspace.Yajna -> Screen.Yajna
         Workspace.Machines -> Screen.Machines
+        Workspace.More -> Screen.More
     }
     fun screenOf(w: Workspace, i: Int = focus): Screen = slots[i].screens[w] ?: root(w)
     var screen by object : kotlin.properties.ReadWriteProperty<Any?, Screen> {
@@ -370,7 +376,9 @@ fun App(
                 spawned = { node, id -> spawned = node to id },
                 openHistory = { set(Screen.History) },
                 openSettings = { openSettings(null) },
+                openAccounts = { set(Screen.Tokens) },
             )
+            Screen.More -> MoreScreen(settings = { openSettings(null) }, history = { set(Screen.History) })
             Screen.Machines -> MachinesScreen(
                 model.machines,
                 openShell = { set(Screen.Terminal(it.id, Screen.Machines)) },
@@ -415,15 +423,28 @@ fun App(
         }
     }
 
-    // The bar is on every screen (ADR-0076), stepping aside only while the keyboard is up.
-    val keyboard = androidx.compose.foundation.layout.WindowInsets.isImeVisible
-    val bar = !keyboard
-    androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.fillMaxSize()) {
-        androidx.compose.foundation.layout.Box(
-            androidx.compose.ui.Modifier
-                .weight(1f)
-                .then(if (bar) androidx.compose.ui.Modifier.consumeWindowInsets(androidx.compose.foundation.layout.WindowInsets.navigationBars) else androidx.compose.ui.Modifier),
-        ) {
+    // The tabs are on every screen but a session's, whose foot is the prompt's (ADR-0102, where
+    // ADR-0076 had them on each); split, they stay, as the other pane has no other way. Frame has
+    // them step aside while the keyboard is up.
+    val inSession = !settings && !split && screenOf(tab) is Screen.Session
+    val foot: @Composable () -> Unit = {
+        Tabs(
+            if (settings) Workspace.More else tab,
+            conn.pending.map { it.nodeId to it.sessionId }.distinct().size,
+            ::switchTo,
+            answer = { needs = true },
+            switcher = { switcher = true },
+            step = ::step,
+            // Held, a tab opens its workspace in the other pane.
+            hold = { w -> if (split) slots[1 - focus].w = w },
+            panes = if (split) slots.mapIndexed { i, sl -> sl.w to if (i == 0) "L" else "R" }.groupBy({ it.first }, { it.second }).mapValues { it.value.joinToString("") } else emptyMap(),
+        )
+    }
+    // Every machine has a seal, given in the order the hub lists them and kept.
+    val seals = remember { Seals(conn.prefs) }
+    val names = conn.nodes.map { it.name }
+    CompositionLocalProvider(LocalSeals provides remember(names) { seals.of(names) }, LocalFoot provides androidx.compose.ui.Modifier.barGestures({ switcher = true }, ::step)) {
+        Frame(if (inSession) null else (if (settings) Workspace.More else tab).ordinal, foot = if (inSession) null else foot) {
             if (settings) SettingsScreen(
                 model, snackbar,
                 back = if (noHub) null else ({ settings = false }),
@@ -464,19 +485,6 @@ fun App(
                 }
             }
         }
-        if (bar) WorkspaceBar(
-            tab,
-            conn.pending.map { it.nodeId to it.sessionId }.distinct().size,
-            ::switchTo,
-            settings = { if (settings) settings = false else openSettings() },
-            settingsOn = settings,
-            answer = { needs = true },
-            switcher = { switcher = true },
-            step = ::step,
-            // Held, a tab opens its workspace in the other pane.
-            hold = { w -> if (split) slots[1 - focus].w = w },
-            panes = if (split) slots.mapIndexed { i, sl -> sl.w to if (i == 0) "L" else "R" }.groupBy({ it.first }, { it.second }).mapValues { it.value.joinToString("") } else emptyMap(),
-        )
     }
     if (switcher) SwitcherSheet(
         model, places, places.firstOrNull { it.w == tab && it.screen.key() == screen.key() },

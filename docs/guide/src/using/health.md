@@ -1,8 +1,8 @@
 # Node health and rate limits
 
 Every node samples its machine every 30 seconds and the hub keeps the samples. Open a
-node's health from the chart icon on the home screen, or *Node health* in a session's
-menu. It shows one chart per metric over the last hour, 6 hours or 24 hours, refreshed
+node's health from its card under *machines*, or with *this machine* in a session's
+sheet. It shows one chart per metric over the last hour, 6 hours or 24 hours, refreshed
 every minute:
 
 - **CPU**, **Memory** and **Disk** (the disk holding your home directory), in percent;
@@ -65,7 +65,7 @@ All the machines logged in to the same Claude account show the same numbers; tur
 on for one of them is enough.
 
 The accounts the hub holds as [named tokens](../setup/hub.md#claude-accounts) have their
-own figures, under *Claude accounts* in the app's menu and in `saarthi ctl tokens`. The
+own figures, under *Claude accounts* in the app's settings, or by a tap on the wheel at the top of the home screen, and in `saarthi ctl tokens`. The
 usage endpoint refuses those tokens, so they come from the sessions themselves: every API
 answer the hub relays for a session under a token carries its account's windows (ADR-0051),
 and the hub keeps the latest per account, with its time. With

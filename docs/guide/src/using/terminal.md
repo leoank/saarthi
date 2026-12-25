@@ -16,7 +16,7 @@ and you can come back to it from any phone with the app.
 
 ## In the app
 
-*machines* on the bar at the bottom has a card for each machine that is up, and a line for
+*machines* in the tabs at the bottom has a card for each machine that is up, and a line for
 each that is off. A card shows how the machine is doing from its latest health sample (CPU,
 memory, disk and, with a battery, its charge), its sessions and how many are working, the
 account sessions started there run under (*account … ▾* to change it), and whether it is

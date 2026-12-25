@@ -81,7 +81,7 @@ fun FilterBar(model: AgentsModel, withRepo: Boolean, live: Pair<Int, Int>?, modi
         Icon(Icons.Filled.Tune, null, tint = if (n > 0) Flame.Agents else Flame.Dim, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(8.dp))
         Text(
-            if (n == 0) "all sessions" else summary(model, withRepo).joinToString(" · "),
+            if (n == 0) "all sessions" else filterSummary(model, withRepo).joinToString(" · "),
             fontFamily = Mono,
             fontSize = 12.sp,
             color = if (n > 0) Flame.Text else Flame.Dim,
@@ -104,7 +104,7 @@ fun FilterBar(model: AgentsModel, withRepo: Boolean, live: Pair<Int, Int>?, modi
 }
 
 /** The filter's parts as short phrases: `ghost001`, `app`, `by you`, `job=1234`. */
-private fun summary(model: AgentsModel, withRepo: Boolean): List<String> {
+internal fun filterSummary(model: AgentsModel, withRepo: Boolean): List<String> {
     val f = model.filter
     val node = f.nodeId.ifEmpty { null }?.let { model.conn.node(it)?.name } ?: "a gone machine"
     return filterPhrases(f, node, model.conn.you, withRepo)
@@ -141,6 +141,13 @@ fun FilterSheet(model: AgentsModel, withRepo: Boolean, dismiss: () -> Unit) {
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp),
         ) {
+            // Which hub this list is of and how the phone reaches it (ADR-0076), which the page's
+            // own top has no room for.
+            if (withRepo) {
+                val apps = conn.nodes.count { it.app.isNotEmpty() }
+                val facts = listOfNotNull(conn.hubName, conn.tailnet?.let(::netLabel), apps.takeIf { it > 0 }?.let { "$it app node" + if (it == 1) "" else "s" })
+                Text("on " + facts.joinToString(" · "), fontFamily = Mono, fontSize = 11.sp, color = Flame.Dim, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
+            }
             SectionTitle("launched by")
             val seen = known.map { it.launchedBy }.filter { it.isNotEmpty() && it != you && !it.startsWith("node:") }.distinct().sorted()
             Option("anyone", null, f.launcher.isEmpty(), keeps(f.copy(launcher = ""))) { set(f.copy(launcher = "")) }

@@ -2,9 +2,7 @@ package me.leoank.saarthi
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -44,7 +42,7 @@ fun Screen.isPlace(): Boolean =
 
 /** How the switcher names a place: its title and a line on where and what it is; null once
  *  it is gone (a shell closed, a session neither live nor open on this phone). */
-class PlaceLabel(val glyph: String, val hue: Color, val title: String, val meta: String, val hot: Boolean = false)
+class PlaceLabel(val glyph: String, val title: String, val meta: String, val hot: Boolean = false)
 
 fun HubModel.label(p: Place): PlaceLabel? {
     fun where(nodeId: String): String {
@@ -61,21 +59,20 @@ fun HubModel.label(p: Place): PlaceLabel? {
                 info.busy -> "working"
                 else -> "idle"
             }
-            PlaceLabel("◆", Flame.Agents, info.title(), "${where(s.nodeId)} · $state", hot = asks)
+            PlaceLabel("◆", info.title(), "${where(s.nodeId)} · $state", hot = asks)
         }
-        is Screen.Notebook -> PlaceLabel(
-            "▤", Flame.Yajna,
+        is Screen.Notebook -> PlaceLabel("▤",
             s.namespace,
             "yajna · ${conn.node(s.nodeId)?.name ?: "machine gone"}",
         )
         is Screen.Terminal -> {
             val sh = machines.shell(s.shellId) ?: return null
-            PlaceLabel("❯_", Flame.Machines, "${sh.nodeName} · shell ${sh.id}", sh.ended ?: "opened ${relative(sh.startedMs)}")
+            PlaceLabel("❯_", "${sh.nodeName} · shell ${sh.id}", sh.ended ?: "opened ${relative(sh.startedMs)}")
         }
-        is Screen.Health -> PlaceLabel("∿", Flame.Machines, "${conn.node(s.nodeId)?.name ?: "machine"} · health", "machines")
+        is Screen.Health -> PlaceLabel("∿", "${conn.node(s.nodeId)?.name ?: "machine"} · health", "machines")
         is Screen.Changes -> {
             val info = conn.session(s.nodeId, s.sessionId) ?: agents.opened(s.nodeId, s.sessionId)?.session
-            PlaceLabel("±", Flame.Agents, "Changes · ${info?.title() ?: "session"}", where(s.nodeId))
+            PlaceLabel("±", "Changes · ${info?.title() ?: "session"}", where(s.nodeId))
         }
         else -> null
     }
@@ -121,7 +118,7 @@ fun SwitcherSheet(
                             .size(32.dp)
                             .background(Flame.S2, MaterialTheme.shapes.small)
                             .border(1.dp, if (l.hot) Flame.Hot.copy(alpha = 0.5f) else Flame.LineStrong, MaterialTheme.shapes.small),
-                    ) { Text(l.glyph, fontFamily = Mono, fontSize = 12.sp, color = if (l.hot) Flame.Hot else l.hue) }
+                    ) { Text(l.glyph, fontFamily = Mono, fontSize = 12.sp, color = if (l.hot) Flame.Hot else Flame.Soft) }
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(l.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -136,42 +133,19 @@ fun SwitcherSheet(
 }
 
 /** What waits on the owner, answered here from whatever workspace is in front (ADR-0076):
- *  each request as its card, with the session it is from and a way to open it. */
-@OptIn(ExperimentalMaterial3Api::class)
+ *  each request with the session it is from and a way to open it. */
 @Composable
 fun NeedsYouSheet(model: HubModel, open: (nodeId: String, sessionId: String) -> Unit, dismiss: () -> Unit) {
     val conn = model.conn
-    ModalBottomSheet(onDismissRequest = dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Flame.S1) {
-        Text(
-            "◆ needs you · ${conn.pending.size}",
-            fontFamily = Mono,
-            fontSize = 12.sp,
-            color = Flame.Hot,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-        )
-        if (conn.pending.isEmpty()) {
-            Caption("Nothing waits on you.", Modifier.padding(16.dp))
-        }
-        LazyColumn(Modifier.heightIn(max = 600.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Sheet(dismiss) {
+        Headline(Pane.NeedsYou, Modifier.padding(top = 34.dp, bottom = 10.dp), note = "${conn.pending.size}")
+        LazyColumn(Modifier.heightIn(max = 600.dp)) {
             items(conn.pending.sortedBy { it.createdMs }, key = { it.id }) { p ->
                 val s = conn.session(p.nodeId, p.sessionId)
-                Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 4.dp)) {
-                        Column(Modifier.weight(1f)) {
-                            Text(s?.title() ?: "A session", style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            val n = conn.node(p.nodeId)
-                            Text(
-                                listOfNotNull(s?.repo(), n?.let { "${it.name} ${netLabel(it.tailnet)}" }).joinToString(" · "),
-                                style = MonoMeta,
-                                color = Flame.Dim,
-                            )
-                        }
-                        if (s != null) MiniAction("open ›") { open(p.nodeId, p.sessionId) }
-                    }
-                    PendingCard(model.agents, p, null, Modifier.padding(top = 6.dp))
-                }
+                val machine = conn.node(p.nodeId)?.name.orEmpty()
+                Act(s?.title() ?: "a session", listOfNotNull(machine, shortAge(p.createdMs)).joinToString(", "), leads = s != null, enabled = s != null) { open(p.nodeId, p.sessionId) }
+                PendingCard(model.agents, p, null, Modifier.padding(bottom = 12.dp), headline = false)
             }
         }
-        Spacer(Modifier.padding(bottom = 16.dp))
     }
 }

@@ -34,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -171,12 +172,15 @@ fun Writing(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     lines: Int = 6,
-    cursor: Color = paint.place,
+    /** The one place a page waits for words at: its cursor is crimson also while nobody writes. */
+    waits: Boolean = true,
     shown: VisualTransformation = VisualTransformation.None,
     cursorAt: Int = value.selection.end,
     empty: (@Composable () -> Unit)? = null,
 ) {
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    var here by remember { mutableStateOf(false) }
+    val cursor = if (here || waits) paint.place else paint.ruleStrong
     val high = with(LocalDensity.current) { (20.sp * lines).toDp() }
     Box(modifier.heightIn(max = high).verticalScroll(rememberScrollState())) {
         BasicTextField(
@@ -187,7 +191,7 @@ fun Writing(
             textStyle = Type.Text.copy(color = paint.text),
             cursorBrush = SolidColor(Color.Transparent),
             onTextLayout = { layout = it },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().onFocusChanged { here = it.isFocused },
             decorationBox = { inner ->
                 Box(Modifier.fillMaxWidth().cursor(layout, cursorAt, cursor)) {
                     // 16 from the cursor's left edge, as drawn.

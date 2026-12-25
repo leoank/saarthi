@@ -15,7 +15,7 @@ or the phone.
 
 ## In the app
 
-*notes* on the bar at the bottom lists the notebooks of each node that offers `yajna`,
+*yajna* in the tabs at the bottom lists the notebooks of each node that offers `yajna`,
 asking the node for them each time the list opens; a node whose notebook server does not
 answer shows why, without holding up the others.
 

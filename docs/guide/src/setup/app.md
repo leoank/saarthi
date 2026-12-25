@@ -76,13 +76,16 @@ reaches a hub; adding a hub leaves it.
 
 ## Settings
 
-*Settings*, in the home screen's menu, is where the app's settings live:
+*Settings*, under the *more* tab, is where the app's settings live:
 
 - **Hubs**: every hub you have added, the one the app connects to selected, with how its
   connection stands. Tap another to switch to it; the pencil edits one, and *Remove this
   hub* forgets its address and token. *Add a hub* adds another, for example a second hub
   or the same hub at another address; *Paste a pairing link* adds one from
   `saarthi ctl pair --link`.
+- **Look**: the theme, one of four: *dusk* (a black without colour, the default), *soot* (a little
+  warmer), *lac* (red in the shade and the leaves) and *day* (the light one); and whether a pane's name
+  stands in Hindi beside the English, or in English alone.
 - **Display**: whether code, diffs and tool output wrap instead of scrolling sideways.
 - **About**: the app's and the core's versions and the phone.
 

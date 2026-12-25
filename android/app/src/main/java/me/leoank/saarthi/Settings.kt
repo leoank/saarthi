@@ -63,6 +63,14 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import uniffi.saarthi_core.coreVersion
 
+/** The four themes (ADR-0102), by what sets each apart. */
+private val THEMES = mapOf(
+    "dusk" to "साँझ: a black without colour, teal in the shade",
+    "soot" to "काजल: a slightly warmer black, no red",
+    "lac" to "लाख: red in the shade and the leaves",
+    "day" to "दिन: paper and dark teal ink",
+)
+
 /** The app's settings, one for every workspace (ADR-0076), reached from the gear at the
  *  bar's end: *general* (the hubs it knows and which one it connects to, notifications,
  *  what is running), then a tab per workspace for its own. It opens on [start]'s tab, the
@@ -104,13 +112,13 @@ fun SettingsScreen(
                 .padding(horizontal = 16.dp),
         ) {
             Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                for (t in listOf<Workspace?>(null) + Workspace.entries) {
+                for (t in listOf<Workspace?>(null) + (Workspace.entries - Workspace.More)) {
                     val on = t == tab
                     Text(
                         t?.label ?: "general",
                         fontFamily = Mono,
                         fontSize = 12.5.sp,
-                        color = if (on) t?.hue ?: Flame.Text else Flame.Dim,
+                        color = if (on) Flame.Text else Flame.Dim,
                         modifier = Modifier
                             .clip(MaterialTheme.shapes.small)
                             .background(if (on) Flame.S2 else Color.Transparent)
@@ -271,6 +279,7 @@ fun SettingsScreen(
                 }
             }
             }
+            Workspace.More -> {}
             Workspace.Yajna -> Caption("Nothing to set for yajna yet: its notebooks keep their own settings.")
             Workspace.Machines -> {
             Heading("Terminal")
@@ -297,6 +306,30 @@ fun SettingsScreen(
             }
             }
             if (tab == null) {
+            Heading("Look")
+            Group {
+                Choice("Theme", Look.palette.name, Palettes.All.map { it.name to it.name }, Look.palette.name, THEMES) { name ->
+                    Look.choose(model.conn.prefs, Palettes.All.first { it.name == name })
+                }
+                Divider()
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { Look.showHindi(model.conn.prefs, !Look.hindi) }
+                        .padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Hindi", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "A pane's name in Hindi beside the English; off, the English alone",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(checked = Look.hindi, onCheckedChange = { Look.showHindi(model.conn.prefs, it) })
+                }
+            }
             Heading("Notifications")
             val context = LocalContext.current
             var link by remember { mutableStateOf(LinkService.enabled(context)) }

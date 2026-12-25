@@ -1,54 +1,63 @@
 # Sessions
 
-The bar at the bottom of the app moves between its parts: *agents*, your sessions, with
-how many need you; *notes*, your [notebooks](notebooks.md); and *term*, a
-[shell](terminal.md) on your machines. Each keeps its place when you switch, and the bar
-steps aside inside a session, a notebook or a shell, which have the whole screen. Back
-returns to a part's first screen, then to *agents*.
+The tabs at the bottom of the app are its parts: *agents*, your sessions; *yajna*, your
+[notebooks](notebooks.md); *machines*, with a [shell](terminal.md) on each; and *more*, with
+the settings and earlier sessions. The crimson leaf in the border under a tab says which one
+you are in. Each keeps its place when you switch, and in another than *agents* a number beside
+it says how many sessions need you: tap it to answer them there and then. A session has no tabs:
+its foot is the prompt's. Back returns to a part's first screen, then to *agents*.
+
+Drag up on the tabs, or in a session on the line under its prompt, for everything you have open;
+a sideways swipe there steps through it.
 
 ## The home screen
 
-The home screen is one list of live sessions across your machines, under the
+*agents* is one list of live sessions across your machines, under the
 [filter](#filtering), by what each needs:
 
-- **Needs you**: sessions waiting on a permission dialog or a question, oldest first,
+- **Needs you**: sessions waiting on a permission dialog or a question, the longest first,
   each with one line on what it asks; you answer in its chat.
 - **Working**, then **Ready**: the rest, busy or idle, newest first.
 
-A row shows the session's title, its state, `repository:branch` (or its folder), the
-machine and how long ago it started, the Claude account it runs under (`own login` for the
-machine's own), and Claude's latest reply. On the right it says
-`run` for a session under `saarthi run`, `by you` for one this phone started, and `by`
-another client's or app's name (`by ctl`) for one it started through the hub.
+A row shows the session's title and how long ago it started (for one that needs you, how long it
+has waited); what it asks or last said; and the machine, by its seal and name, `repository:branch`
+(or its folder) and the Claude account it runs under (`own login` for the machine's own). How it
+was started and by whom is on *About this session*. A machine keeps the seal it got when this
+phone first saw it.
+
+The wheel at the top is a dial: how much of the five-hour window is used, of the account that has
+used the most. Tap it for all of them. At the end of the list, *earlier sessions* opens
+[History](#history).
 
 ### Filtering
 
-The bar under the title says what the list shows, *all sessions* until you narrow it. Tap
-it for the filter, where each choice shows how many sessions it keeps and applies at once:
+The line under the name says what the list shows and of how many machines, *all 6 sessions, 3 of 4
+machines* until you narrow it. Tap it for the filter, where each choice shows how many sessions it keeps and applies at once:
 
 - **Launched by**: anyone; this phone; *by hand at a machine* (in a terminal, or under
-  `saarthi run`); any client or app; or one client or app by name. A session a client or
-  app started says so on its row, *by ctl*, in place of *spawn*.
+  `saarthi run`); any client or app; or one client or app by name.
 - **Labels**: the `key = value` labels on sessions: an app's, a directory rule's, or set by
   hand on *About this session* (see [Labels and statistics](statistics.md)). Type one, or
   pick one the sessions carry.
 - **Machine** and **repository**, when there is more than one.
 
-The bar then lists what is set, `ghost001 · by you · job=1234`, with how many live
-sessions pass, and × clears it. The filter is remembered, and History uses it too,
+The line then says how many live sessions pass and what is set, `2 of 6: ghost001, by you`, and
+the cross clears it. The filter's sheet also says which hub this is and how the phone reaches it. The filter is remembered, and History uses it too,
 without the repository.
 
-Pull down or tap refresh to reload. The app keeps one stream open to the hub and
+Pull down to reload. The app keeps one stream open to the hub and
 reconnects on its own with backoff when it breaks. A phone's link often drops for a
-second or two, so the subtitle says *Reconnecting to …* only after about 4 seconds, or at
+second or two, so the line says *reconnecting to …* only after about 4 seconds, or at
 once when a prompt you sent is waiting on it.
 
 ## Starting a session
 
-*New session* at the bottom of the home screen starts Claude Code on a node, headless.
+The *new session* line at the end of the home screen starts Claude Code on a node, headless.
 It shows only when a connected node allows it: the node must run
 with at least one `--spawn-root` (see [A node](../setup/node.md#starting-sessions-from-the-app)).
-Pick:
+Tap the line, write what it should do and send: it starts on the machine and in the folder named
+under it, those of the last one you started. The arrow at its right opens the sheet, with what you
+have written, to choose:
 
 - the **node**, when more than one allows it;
 - the **directory**: one of the node's spawn roots, the directory of a live session under
@@ -268,7 +277,7 @@ can then be resumed, from the hub's copy of its transcript if the machine lost i
 
 ## History
 
-The clock icon in the home screen's top bar opens **History**: every session the hub
+*earlier sessions*, at the end of the home screen's list and under *more*, opens **History**: every session the hub
 knows, live and ended, newest first and grouped by day, under the home screen's
 [filter](#filtering) (its machine, launcher and labels; search keeps to it too). Each row shows the session's title or the first thing typed in it; under that,
 how long ago it was last active, its node, its repository and branch and how many
