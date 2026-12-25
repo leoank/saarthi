@@ -40,7 +40,8 @@ all three, so it waits for a backend in which a path or a socket is another insi
 - `seatbelt`: started by mxc, as now, **with a profile whose text is ours** (`profile_override`). mxc's own puts what is denied last, so a session's directory
   cannot be allowed inside one that its siblings are denied, and it leaves every unix socket that nobody named in reach: a tmux server of
   the user's starts a program outside as the shell holder did ([[EXP-20261225-n6ffnc]]). Ours refuses every socket but those under what may be written, the
-  resolver's, the Nix daemon's and those that the profile's `env` names, and opens no terminal but one made inside.
+  resolver's, the Nix daemon's and those that the profile's `env` names, and opens no terminal but one made inside. It has IPv4 alone, as an IPv6 socket reached this
+  machine's ports by `::ffff:127.0.0.1` ([[EXP-20261225-rwyvtp]]).
 - `bubblewrap`: `bwrap` called directly, its arguments made from the same profile. No mxc on Linux. The program is started by the node
   itself with nothing between that could outlive it, in a pid namespace, with `--die-with-parent`, its environment by a
   descriptor and not in its arguments, where `ps` shows it. `--die-with-parent` means the *thread* that started it, so the node keeps one for that ([[EXP-20261225-n6fpkk]]).

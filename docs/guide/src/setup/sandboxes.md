@@ -21,7 +21,7 @@ Three things are kept apart, and a profile may have the one without the other:
 | reads and writes | all that you can | its working directory, a directory of its own, `readwrite`; reads `readonly`, the Nix store and the system | the same |
 | reads other sessions' conversations | yes | no | no |
 | reaches your other programs' sockets (a tmux server, Docker, an editor) | yes | only those that `env` or `readwrite` name | the same |
-| reaches what listens on this machine's ports | yes | no | no, but by an address of the machine's that its network knows, as any other host there |
+| reaches what listens on this machine's ports | yes | no, by none of the addresses its interfaces have | no by `localhost`; by another address of the machine's, as any other host of that network does |
 | sees your other programs | yes | their arguments **and their environment** | no |
 | leaves programs running when it is killed | those that made a session of their own | the same | no |
 | saarthi's own files and sockets | reaches them | does not, whatever the profile grants | the same |
@@ -39,6 +39,8 @@ In plain words:
   as you may do anything on the machine: write `nix = false` for a session that you do not trust with that.
 - **On macOS keep secrets out of the environment** of programs that run for long: the system shows it to
   every program of yours, and no sandbox can be told otherwise.
+- **On macOS a sandbox has IPv4 alone**, as an IPv6 socket could reach this machine's own ports past the rule that closes them. A program that
+  speaks IPv4 through IPv6 sockets, as Java does, has to be told (`-Djava.net.preferIPv4Stack=true`), and on a network that has only IPv6 a sandbox reaches no host.
 - An agent's socket in `env` (`SSH_AUTH_SOCK`) lets the session use your keys, though not see them.
 - Sessions of a profile share the memory that Claude keeps of a project, so one can leave words there for the next.
 - None of it withstands a hole in the system's kernel. That would take a virtual machine.
@@ -144,5 +146,5 @@ What a profile written for 0.29 means now, option by option. Nothing that was cl
 | sockets of other programs | every one that was not denied | none but those that `env` or `readwrite` name, and the Nix daemon's |
 | terminals | those of all your windows could be opened | only one that the session made |
 | `path`, `env` of a `host` profile | ignored | used |
-| `network`, `nix` | | `"open"`, and the Nix daemon in reach, as before |
+| `network`, `nix` | | `"open"`, and the Nix daemon in reach, as before; on macOS IPv4 alone, as 0.29 let a session reach this machine's ports by an IPv6 spelling of 127.0.0.1 |
 | `seatbelt` on Linux | the whole file was left out | that profile is refused |

@@ -753,7 +753,8 @@ What a sandbox adds:
   written; `/nix/store`, its `readonly` paths and the linked Claude files read; the rest of the
   home directory is closed ([[EXP-20261016-rq1407]]).
 - Network: `network = "open"`, the default, has every host but the machine itself; `"none"` has nothing but the session's own
-  sockets; `"allowlist"` is not built yet and refused. Inbound and loopback TCP are closed in all. Allowing loopback in seatbelt
+  sockets; `"allowlist"` is not built yet and refused. Inbound and loopback TCP are closed in all. On macOS it is IPv4 alone,
+  since `::ffff:127.0.0.1` is no `localhost` to seatbelt ([[EXP-20261225-rwyvtp]]). Allowing loopback in seatbelt
   allows every inbound connection, so hooks leave as `curl` to a unix socket of the
   session's own ([[EXP-20261107-413q82]]). What comes there is that session's, and one that names another is refused.
 - Sockets: on macOS open egress covers unix sockets too, so all are refused but those under what may be written, and with `open` the

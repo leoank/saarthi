@@ -24,9 +24,13 @@ const SOCKETS: &str = "network-bind network-outbound";
 fn text(at: &Prepared) -> String {
     let mut out = BASE.to_string();
     if at.network == Network::Open {
-        // Not to this machine, by any of its addresses, and to no socket but where a rule below says so.
-        out += "(allow network-outbound)\n(allow network-bind (local ip))\n(allow system-socket)\n\
-                (deny network-outbound (remote ip \"localhost:*\"))\n(deny network-outbound (subpath \"/\"))\n";
+        // Not to this machine by any of its addresses, and to no socket but where a rule below says so. By IPv4 alone: an
+        // IPv4 address written as an IPv6 one (`::ffff:127.0.0.1`) is no `localhost` to seatbelt. These four in this order
+        // hold; with `ip` for the protocol, or a refusal before the last of what is allowed, 127.0.0.1 answered
+        // ([[EXP-20261225-rwyvtp]]). `tests/boxes_net.rs` tries them.
+        out += "(allow network-outbound (remote tcp4 \"*:*\"))\n(allow network-outbound (remote udp4 \"*:*\"))\n\
+                (deny network-outbound (remote tcp4 \"localhost:*\"))\n(deny network-outbound (remote udp4 \"localhost:*\"))\n\
+                (allow network-bind (local ip))\n(allow system-socket)\n";
         let _ = writeln!(out, "(allow network-outbound (literal {}))", quoted(Path::new(RESOLVER)));
     }
     if let Some(dir) = developer_dir() {
