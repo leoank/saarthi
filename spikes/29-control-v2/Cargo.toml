@@ -1,0 +1,18 @@
+# EXP-20261225-4b44z6: three users of saarthi.control.v2, written against its generated types.
+[package]
+name = "control-v2"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+async-stream = "0.3.6"
+prost = "=0.14.4"
+saarthi-proto = { path = "../../crates/proto" }
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["full"] }
+tokio-stream = { version = "0.1.19", features = ["net"] }
+tonic = "=0.14.6"
+uuid = { version = "1", features = ["v4"] }
