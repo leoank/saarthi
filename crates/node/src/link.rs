@@ -495,7 +495,7 @@ async fn stream(
                     let (spawner, sessions) = (parts.spawner.clone(), parts.sessions.clone());
                     tokio::spawn(async move {
                         let Some(command::Action::Probe(p)) = &cmd.action else { return };
-                        let outcome = spawner.probe(p.claude_token.as_ref()).await;
+                        let outcome = spawner.probe(p.account.as_ref()).await;
                         if let Err(e) = &outcome {
                             tracing::info!(id = %cmd.id, error = %e, "usage probe failed");
                         }
@@ -605,10 +605,10 @@ pub(crate) async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path:
             carried = c;
             String::new()
         }),
-        Some(command::Action::SwitchAccount(a)) if a.claude_token.is_empty() => {
-            Err("name one of the hub's Claude tokens to move the session to".into())
+        Some(command::Action::SwitchAccount(a)) if a.account.is_empty() => {
+            Err("name one of the hub's accounts to move the session to".into())
         }
-        Some(command::Action::SwitchAccount(a)) => controls.of(id, by).await.switch_account(&a.claude_token).await,
+        Some(command::Action::SwitchAccount(a)) => controls.of(id, by).await.switch_account(&a.account).await,
         Some(command::Action::SetPermissionMode(m))
             if !sessions.harness_of(id).await.caps(Origin::Spawned).modes.contains(&m.mode) =>
         {
@@ -655,12 +655,12 @@ pub(crate) async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path:
                 s.create,
                 &s.permission_mode,
                 &s.profile,
-                s.claude_token.as_ref(),
+                s.account.as_ref(),
             )
             .await
             .map(|()| String::new()),
         Some(command::Action::Resume(r)) => spawner
-            .resume(&r.harness, id, &r.cwd, &r.prompt, &r.model, r.claude_token.as_ref(), &r.profile, &r.last_line_id)
+            .resume(&r.harness, id, &r.cwd, &r.prompt, &r.model, r.account.as_ref(), &r.profile, &r.last_line_id)
             .await
             .and_then(|done| match done {
                 Resumed::InPlace => Ok(String::new()),

@@ -55,7 +55,7 @@ pub async fn run(db: &Db, session: Option<&str>) -> Result<(usize, usize)> {
 async fn again(c: &mut SqliteConnection, n: i64, id: &str, node_id: &str, harness: &dyn Harness) -> Result<usize> {
     // What its lines do not say: for whom an answer counts, and who paid.
     let paid: Vec<(String, bool, Option<String>)> = sqlx::query_as(
-        "SELECT message_id, copy, claude_token FROM usage_messages WHERE session_id = ?1 AND (copy OR claude_token IS NOT NULL)",
+        "SELECT message_id, copy, account FROM usage_messages WHERE session_id = ?1 AND (copy OR account IS NOT NULL)",
     )
     .bind(id)
     .fetch_all(&mut *c)
@@ -163,7 +163,7 @@ async fn again(c: &mut SqliteConnection, n: i64, id: &str, node_id: &str, harnes
         paid.iter().map(|(m, copy, token)| (m.as_str(), (*copy, token.as_deref()))).collect();
     for message in &counted {
         let (copy, token) = was.get(message.as_str()).copied().unwrap_or_default();
-        sqlx::query("UPDATE usage_messages SET copy = ?3, claude_token = ?4 WHERE session_id = ?1 AND message_id = ?2")
+        sqlx::query("UPDATE usage_messages SET copy = ?3, account = ?4 WHERE session_id = ?1 AND message_id = ?2")
             .bind(id)
             .bind(message)
             .bind(copy)
@@ -204,7 +204,7 @@ mod tests {
         let mut out = Vec::new();
         for sql in [
             "SELECT json_array(id, first_prompt, last_reply, usage, title, last_seq, lines) FROM sessions ORDER BY n",
-            "SELECT json_array(session_id, message_id, seq, copy, output, tool_uses, claude_token) FROM usage_messages ORDER BY 1",
+            "SELECT json_array(session_id, message_id, seq, copy, output, tool_uses, account) FROM usage_messages ORDER BY 1",
             "SELECT json_array(session_id, line_id, time_ms, peer) FROM session_prompts ORDER BY 1",
             "SELECT json_array(session, id, started, ended) FROM turns ORDER BY 1",
         ] {

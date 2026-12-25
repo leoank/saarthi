@@ -443,7 +443,7 @@ function counts() {
   set("clients", rowsOf("client").filter((r) => r.active).length);
   const nodes = rowsOf("node").filter((r) => r.active);
   set("nodes", seen ? `${nodes.filter((r) => r.act && r.act.connected).length}/${nodes.length}` : nodes.length);
-  set("claude", all.claude.filter((c) => !c.revoked_ms).length);
+  set("claude", all.accounts.filter((c) => !c.revoked_ms).length);
   set("refusals", refusals.filter((r) => r.time_ms > now - DAY).length);
 }
 
@@ -507,7 +507,7 @@ const short = (uid) => (uid || "").replace(/^Saarthi::/, "").replace(/::"(.*)"$/
 // The same with the badge of what it names, where that has one; its kind is then the badge's to say.
 function named(uid) {
   const [, kind, id] = /^Saarthi::(\w+)::"(.*)"$/.exec(uid) || [];
-  const of = { Client: "client", Node: "machine", Person: "person", ClaudeAccount: "account" }[kind];
+  const of = { Client: "client", Node: "machine", Person: "person", Account: "account" }[kind];
   return of && Object.hasOwn(badges[of], id) ? el("span", { class: "with" }, badge(of, id, 20), id) : short(uid);
 }
 
@@ -585,7 +585,7 @@ async function giveBadges() {
   const names = {
     machine: seen ? seen.known : [],
     person: [...inOrder(all.people), me.person, ...(seen ? seen.people.map((p) => p.person) : [])],
-    account: inOrder(all.claude),
+    account: inOrder(all.accounts),
     client: [...inOrder(all.tokens.filter((t) => t.kind === "client")), ...(seen ? seen.clients.map((c) => c.name) : [])],
   };
   let fresh = false;
@@ -857,9 +857,9 @@ function claude() {
   $("no-key").hidden = !!all.secrets_key;
   $("claude-open").disabled = !all.secrets_key;
   $("claude-open").title = all.secrets_key ? "" : "The hub has no secrets key";
-  const rows = all.claude.flatMap((c) => {
+  const rows = all.accounts.flatMap((c) => {
     const tr = el("tr", { class: c.revoked_ms ? "gone" : "" }, badgeCell("account", c.name, 40, !!c.revoked_ms), nameCell(c.name, personOf(c.person)));
-    tr.append(c.bootstrap ? td({}, said("from the file", "", "from the Claude-token file")) : timeCell(c.created_ms, now));
+    tr.append(c.bootstrap ? td({}, said("from the file", "", "from the accounts file")) : timeCell(c.created_ms, now));
     if (c.revoked_ms) {
       tr.append(td({ colspan: 2, title: c.revoked_by || "" }, `revoked ${ago(c.revoked_ms, now)}`));
       return [tr];
@@ -867,7 +867,7 @@ function claude() {
     tr.append(td({}, "active"));
     const file = c.bootstrap ? " It stays revoked until the token file has another token under this name." : "";
     return opens(`account ${c.name}`, tr, doing(ending("revoke", `Revoke ${c.name}? The hub stops relaying under this Claude account now.${file}`, "revoking", "keep it", async () => {
-      await call("POST", `/api/claude/${encodeURIComponent(c.name)}/revoke`, {});
+      await call("POST", `/api/accounts/${encodeURIComponent(c.name)}/revoke`, {});
       await load();
       toast(`${c.name} is revoked.`);
     })));
@@ -1091,7 +1091,7 @@ function wire() {
   });
   $("claude-open").onclick = () => forWhom(open("dlg-claude").querySelector("select"));
   dialogForm("dlg-claude", async (d) => {
-    await call("POST", "/api/claude", d);
+    await call("POST", "/api/accounts", d);
     await load();
     toast(`${d.name} is added.`);
   });

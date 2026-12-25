@@ -130,7 +130,7 @@
       <div class="head" data-word="कोष"><h1>accounts</h1></div>
       <p class="lead">The Claude accounts that sessions run under. Nodes relay their sessions' requests here, and only the hub adds the token.</p>
       <button type="button" id="claude-open" class="btn prompt main"><span>add an account</span><small>a name and a token</small></button>
-      <p id="no-key" class="needs" hidden>The hub has no secrets key (<code>--secrets-key-file</code>), so it cannot keep a Claude token added here. Accounts from the token file still work.</p>
+      <p id="no-key" class="needs" hidden>The hub has no secrets key (<code>--secrets-key-file</code>), so it cannot keep an account added here. Accounts from the token file still work.</p>
       <table class="opens accounts">
         <thead><tr><th class="of-badge"></th><th>name</th><th>added</th><th>state</th><th class="of-more"></th></tr></thead>
         <tbody id="claude-rows"></tbody>
@@ -177,7 +177,7 @@
             <div class="try-grid">
               <label class="field"><span>who</span><span class="pair"><select name="ptype"><option>Client</option><option>Person</option><option>Node</option><option>App</option></select><input name="pid" list="try-pids" placeholder="id" required autocomplete="off"></span></label>
               <label class="field"><span>does</span><select name="action"></select></label>
-              <label class="field"><span>on</span><span class="pair"><select name="rtype"><option>Session</option><option>Node</option><option>ClaudeAccount</option><option>Shell</option><option>Hub</option><option>Person</option></select><input name="rid" list="try-rids" placeholder="id" required autocomplete="off"></span></label>
+              <label class="field"><span>on</span><span class="pair"><select name="rtype"><option>Session</option><option>Node</option><option>Account</option><option>Shell</option><option>Hub</option><option>Person</option></select><input name="rid" list="try-rids" placeholder="id" required autocomplete="off"></span></label>
             </div>
             <details>
               <summary>context</summary>

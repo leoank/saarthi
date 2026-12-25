@@ -21,10 +21,10 @@ struct Hub;
 impl NodeService for Hub {
     type LinkStream = Pin<Box<dyn Stream<Item = Result<HubMessage, Status>> + Send>>;
 
-    async fn claude_token(
+    async fn account(
         &self,
-        _: Request<saarthi_proto::node::v2::ClaudeTokenRequest>,
-    ) -> Result<Response<saarthi_proto::node::v2::ClaudeTokenReply>, Status> {
+        _: Request<saarthi_proto::node::v2::AccountRequest>,
+    ) -> Result<Response<saarthi_proto::node::v2::AccountReply>, Status> {
         Err(Status::unimplemented("not part of this test"))
     }
 

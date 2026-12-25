@@ -4,7 +4,7 @@
 # and relays a client's decisions back. Nodes and clients (the app, `saarthi ctl`) connect
 # to it. Auth is tokens: two files of `<name> <token>` lines, one for nodes, one for
 # clients, bootstrap the hub, and more are added from its admin page (ADR-0082); keep the
-# files, and the key Claude tokens added there are sealed under, in a secrets manager
+# files, and the key accounts added there are sealed under, in a secrets manager
 # (agenix, sops-nix) readable by the service user. The SQLite database under `dataDir` is
 # the hub's record: put it on storage that survives reprovisioning.
 #
@@ -23,6 +23,14 @@ let
   admin = cfg.admin;
 in
 {
+  # Its name until 0.29.
+  imports = [
+    (lib.mkRenamedOptionModule
+      [ "services" "saarthi-hub" "claudeTokensFile" ]
+      [ "services" "saarthi-hub" "accountsFile" ]
+    )
+  ];
+
   options.services.saarthi-hub = {
     enable = lib.mkEnableOption "the saarthi hub";
 
@@ -110,10 +118,10 @@ in
       '';
     };
 
-    claudeTokensFile = lib.mkOption {
+    accountsFile = lib.mkOption {
       type = lib.types.nullOr lib.types.path;
       default = null;
-      example = "/run/agenix/saarthiClaudeTokens";
+      example = "/run/agenix/saarthiAccounts";
       description = ''
         File of `<name> <token>` lines: `claude setup-token` tokens that spawned sessions
         may run under, chosen per session or by a node's default (ADR-0039). Readable by the
@@ -129,8 +137,8 @@ in
       description = ''
         File holding the 32-byte key (64 hex digits, `openssl rand -hex 32`) that Claude
         tokens added from the admin page are encrypted under (ADR-0082). Readable by the
-        service user. Null: the page adds no Claude tokens, and those added before are left
-        out. Losing it loses them, not those in `claudeTokensFile`.
+        service user. Null: the page adds no accounts, and those added before are left
+        out. Losing it loses them, not those in `accountsFile`.
       '';
     };
 
@@ -188,7 +196,7 @@ in
       default = null;
       example = "ghost001";
       description = ''
-        The node that runs usage probes: one throwaway Haiku turn under each Claude token
+        The node that runs usage probes: one throwaway Haiku turn under each account
         about every `usageProbeMinutes`, so every account's usage stays fresh (ADR-0043).
         It must allow headless sessions (`spawnRoots`). Null: an account's usage comes only
         from the sessions that run under its token.
@@ -233,7 +241,7 @@ in
         ]
       );
       default = [ ];
-      description = "Notification kinds not to send (ADR-0029, ADR-0032); `token` is a Claude token's expiry reminder.";
+      description = "Notification kinds not to send (ADR-0029, ADR-0032); `token` is the reminder that an account's token expires.";
     };
 
     extraArgs = lib.mkOption {
@@ -309,9 +317,9 @@ in
             "--policies"
             (toString cfg.policiesFile)
           ]
-          ++ lib.optionals (cfg.claudeTokensFile != null) [
-            "--claude-tokens"
-            (toString cfg.claudeTokensFile)
+          ++ lib.optionals (cfg.accountsFile != null) [
+            "--accounts"
+            (toString cfg.accountsFile)
           ]
           ++ lib.optionals (cfg.secretsKeyFile != null) [
             "--secrets-key-file"

@@ -251,7 +251,7 @@ then how to sign in although the account is already there. To
 pick another account, or the machine's own login:
 
 ```console
-$ saarthi run --claude-token personal
+$ saarthi run --account personal
 $ saarthi run --own-login
 ```
 
@@ -285,7 +285,7 @@ On macOS a started session can run confined, under a *launch profile* (ADR-0038)
 session then sees only its working directory, the Nix store and the paths the profile
 lists; the rest of your home directory, your SSH keys and other sessions are out of reach.
 It has the network, but no inbound connections. It never sees your own Claude login: it
-runs under a Claude token, the account picked when it starts or the node's default, from
+runs under one of the hub's accounts, the one picked when it starts or the node's default, from
 the [hub's Claude accounts](hub.md#claude-accounts). It never sees that token either: Claude
 inside holds a dummy and sends its API requests over a socket in the profile's state
 directory to the node, which relays them to the hub, which adds the token (ADR-0050,

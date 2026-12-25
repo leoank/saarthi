@@ -259,7 +259,7 @@ fn an_open_session_follows_its_end_scrolls_back_and_keeps_its_row_as_older_rows_
     // another of the hub's accounts, starting at the one it runs under (ADR-0086)
     assert_eq!(s.key(Key::Ctrl('t')), None);
     assert!(s.status.as_ref().unwrap().0.contains("own login"), "{:?}", s.status);
-    s.sessions.get_mut(&("a".to_string(), "s2".to_string())).unwrap().claude_token = "work".into();
+    s.sessions.get_mut(&("a".to_string(), "s2".to_string())).unwrap().account = "work".into();
     s.tokens = ["personal", "work"].map(|n| ClaudeToken { name: n.into(), ..Default::default() }).to_vec();
     s.key(Key::Ctrl('t'));
     assert_eq!(s.mode(), &Mode::Account { node: "a".into(), session: "s2".into(), at: 1 });

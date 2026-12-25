@@ -6,11 +6,11 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 
+use crate::accounts::Accounts;
 use crate::authz::{Authz, DEFAULT_POLICIES};
-use crate::claude_tokens::ClaudeTokens;
 use crate::db::Db;
 use crate::live::Live;
-use crate::node_service::{Hub, now_ms};
+use crate::node_service::Hub;
 use crate::notify::Notifier;
 use crate::people::{self, Kind, SecretsKey};
 use crate::tokens::Tokens;
@@ -19,7 +19,7 @@ pub struct Config {
     pub db: PathBuf,
     pub node_tokens: Tokens,
     pub client_tokens: Tokens,
-    pub claude_tokens: ClaudeTokens,
+    pub accounts: Accounts,
     pub secrets_key: Option<SecretsKey>,
     /// The bootstrap policies in place of the built-in ones, and where they are from.
     pub policies: Option<(String, String)>,
@@ -40,7 +40,7 @@ impl Config {
             db,
             node_tokens,
             client_tokens,
-            claude_tokens: ClaudeTokens::default(),
+            accounts: Accounts::default(),
             secrets_key: None,
             policies: None,
             ntfy: None,
@@ -55,7 +55,7 @@ impl Config {
 impl Hub {
     /// Opens the record and puts in force what it and the configuration say of who may do what.
     pub async fn build(cfg: Config) -> Result<Self> {
-        let Config { node_tokens, client_tokens, claude_tokens, .. } = cfg;
+        let Config { node_tokens, client_tokens, accounts, .. } = cfg;
         if !client_tokens.apps().is_empty() {
             bail!("`app=` belongs on a node's line, in the node-token file, and not in the client-token file");
         }
@@ -71,16 +71,15 @@ impl Hub {
         let authz = Authz::new(
             DEFAULT_POLICIES,
             client_tokens.names().iter().map(String::as_str),
-            claude_tokens.names().iter().map(String::as_str),
+            accounts.names().iter().map(String::as_str),
         )?;
         // The people onboarded, the tokens added from the admin page beside the files' lines
-        // (less those revoked), and the Claude tokens sealed there (ADR-0082).
+        // (less those revoked), and the accounts sealed there (ADR-0082).
         people::load_people(&db, &authz).await?;
         people::load_tokens(&db, Kind::Client, &client_tokens, &authz).await?;
         people::load_tokens(&db, Kind::Node, &node_tokens, &authz).await?;
-        people::load_claude(&db, &claude_tokens, cfg.secrets_key.as_ref(), &authz).await?;
-        db.sync_claude_tokens(&claude_tokens.fingerprints(), now_ms()).await?;
-        tracing::info!(names = ?claude_tokens, "Claude tokens");
+        accounts.load(&db, cfg.secrets_key.as_ref(), &authz).await?;
+        tracing::info!(names = ?accounts, "accounts");
         authz.fill(&db).await?;
         if let Some((text, source)) = &cfg.policies {
             authz.set_bootstrap(text, source)?;
@@ -107,7 +106,7 @@ impl Hub {
             node_tokens: Arc::new(node_tokens),
             client_tokens: Arc::new(client_tokens),
             authz,
-            claude_tokens: Arc::new(claude_tokens),
+            accounts: Arc::new(accounts),
             claude_api: Arc::new(crate::claude_api::ClaudeApi::new(&cfg.upstream)),
             live: Live::new(),
             admin_origin: cfg.admin_origin.map(|o| o.origin().ascii_serialization()),

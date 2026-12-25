@@ -36,7 +36,7 @@ pub struct Sessions {
     reporting: Mutex<()>,
     /// Pids running under an `saarthi run` wrapper.
     wrapped: Mutex<HashSet<u32>>,
-    /// The named Claude token each wrapped pid runs under (ADR-0046); absent for its own login.
+    /// The named Claude account each wrapped pid runs under (ADR-0046); absent for its own login.
     wrapped_tokens: Mutex<HashMap<u32, String>>,
     /// What the transcripts' tailers see of background shells, applied by `follow_seen`.
     seen: mpsc::UnboundedSender<(String, TaskNews)>,
@@ -238,15 +238,15 @@ impl Sessions {
     }
 
     /// Marks a pid as running under a wrapper, or no longer, and updates its session; a
-    /// wrapper that started it under a named Claude token says which (ADR-0046).
-    pub async fn set_wrapped(&self, pid: u32, wrapped: bool, claude_token: &str) {
+    /// wrapper that started it under a named Claude account says which (ADR-0046).
+    pub async fn set_wrapped(&self, pid: u32, wrapped: bool, account: &str) {
         {
             let mut set = self.wrapped.lock().await;
             let mut tokens = self.wrapped_tokens.lock().await;
             if wrapped {
                 set.insert(pid);
-                if !claude_token.is_empty() {
-                    tokens.insert(pid, claude_token.to_string());
+                if !account.is_empty() {
+                    tokens.insert(pid, account.to_string());
                 }
             } else {
                 set.remove(&pid);
@@ -256,9 +256,9 @@ impl Sessions {
         let mut changed = Vec::new();
         for entry in self.entries.lock().await.values_mut().filter(|e| e.session.pid == pid) {
             let launch = if wrapped { Launch::Wrapper } else { Launch::Bare };
-            let token_changed = wrapped && !claude_token.is_empty() && entry.session.claude_token != claude_token;
+            let token_changed = wrapped && !account.is_empty() && entry.session.account != account;
             if token_changed {
-                entry.session.claude_token = claude_token.to_string();
+                entry.session.account = account.to_string();
             }
             if entry.session.launch() != launch || token_changed {
                 entry.session.launch = launch.into();
@@ -271,8 +271,8 @@ impl Sessions {
     }
 
     /// The hub's token a session now runs under, after a switch (ADR-0086); reported.
-    pub async fn set_claude_token(&self, id: &str, name: &str) {
-        let set = |e: &mut Entry| std::mem::replace(&mut e.session.claude_token, name.to_string()) != name;
+    pub async fn set_account(&self, id: &str, name: &str) {
+        let set = |e: &mut Entry| std::mem::replace(&mut e.session.account, name.to_string()) != name;
         self.change(id, set).await;
         let Some(pid) = self.pid(id).await else { return };
         // A wrapped session's name is kept by pid too, for the registry's next read.
@@ -445,7 +445,7 @@ impl Sessions {
     /// hook reports it: spawned, busy when it was given a first prompt, idle otherwise, its
     /// transcript tailed (from when the first prompt writes it) in `claude_dir`, the node's
     /// own config directory or a sandboxed profile's, under the launch `profile` (empty for
-    /// the host) and the named Claude token `claude_token` (empty for the node's own login).
+    /// the host) and the named Claude account `account` (empty for the node's own login).
     #[allow(clippy::too_many_arguments)]
     pub async fn add_spawned(
         &self,
@@ -455,7 +455,7 @@ impl Sessions {
         cwd: &str,
         claude_dir: &Path,
         profile: &str,
-        claude_token: &str,
+        account: &str,
         busy: bool,
     ) {
         {
@@ -469,7 +469,7 @@ impl Sessions {
             s.transcript_path = records_path(&*harness, claude_dir, cwd, id);
             s.status = if busy { SessionStatus::Busy } else { SessionStatus::Idle }.into();
             s.profile = profile.to_string();
-            s.claude_token = claude_token.to_string();
+            s.account = account.to_string();
             s.ended_ms = None;
             self.ensure_tail(entry);
         }
@@ -622,7 +622,7 @@ impl Sessions {
             if wrapped {
                 s.launch = Launch::Wrapper.into();
                 if let Some(name) = self.wrapped_tokens.lock().await.get(&record.pid) {
-                    s.claude_token = name.clone();
+                    s.account = name.clone();
                 }
             }
             let said = saarthi_harness::claude::registry::status(&record.status);

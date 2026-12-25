@@ -75,8 +75,8 @@ puts an embedded node and a client together in one app; see [Apps](apps.md#an-ex
   hooks in that directory's `settings.json`. They do not see your `CLAUDE.md`, plugins or
   MCP servers unless you list them in `claude_files`, and your daemon does not see them.
 - **They run only under the hub's Claude accounts.** That directory has no login, so a
-  spawn on the node names one of the hub's Claude tokens, or the node needs a default
-  account set at the hub (`saarthi ctl default-token`); one without is refused.
+  spawn on the node names one of the hub's accounts, or the node needs a default
+  account set at the hub (`saarthi ctl default-account`); one without is refused.
 - **Everything it writes is under its state directory**: sockets, the Claude config,
   photos sent to sessions, its lock. Two nodes may not share one, and the path must be
   short (a socket's path has at most 103 bytes on macOS). The hook endpoint takes a free

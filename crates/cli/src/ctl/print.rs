@@ -5,7 +5,7 @@ use saarthi_core::format::{amount, date, span};
 use saarthi_proto::control::v1::*;
 
 /// `work  expires 2027-11-11 (set)  model opus  5h 4%  7d 36%  (2 min ago)`
-pub(super) fn token_line(t: &ClaudeToken, now_ms: i64) -> String {
+pub(super) fn account_line(t: &ClaudeToken, now_ms: i64) -> String {
     let set = if t.expiry_set { " (set)" } else { "" };
     let mut line = format!("{}  expires {}{set}", t.name, date(t.expires_ms));
     if !t.default_model.is_empty() {

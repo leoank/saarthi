@@ -342,6 +342,73 @@ async fn what_a_thinned_session_was_counted_for_stays_its_own() {
     assert_eq!(counted, ["first"]);
 }
 
+/// The accounts are there with all that was set and known of them: the file's by its tokens, one from the admin
+/// page under the hub's key, and what was revoked stays so; and what ran under which, and what each machine's is.
+#[tokio::test]
+async fn the_accounts_come_along() {
+    use saarthi_hub::accounts::{Accounts, Windows};
+    use saarthi_hub::people::SecretsKey;
+    const KEY: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    let dir = tempfile::tempdir().unwrap();
+    let mut v1 = record(dir.path()).await;
+    // As the old hub fingerprinted a token.
+    let print = |token: &str| {
+        use sha2::Digest;
+        sha2::Sha256::digest(token).iter().take(8).map(|b| format!("{b:02x}")).collect::<String>()
+    };
+    let key = SecretsKey::parse(KEY).unwrap();
+    let (nonce, sealed) = key.seal("team", "tok-team");
+    let mine =
+        r#"forbid (principal, action == Saarthi::Action::"UseClaudeApi", resource == Saarthi::ClaudeAccount::"work");"#;
+    let hex = |b: &[u8]| b.iter().map(|b| format!("{b:02x}")).collect::<String>();
+    let (work, stopped, renewed, team) =
+        (print("tok-work"), print("tok-stopped"), print("tok-renewed"), print("tok-team"));
+    v1.sql(&format!(
+        "INSERT INTO claude_tokens (name, fingerprint, first_seen_ms, expires_ms, reminded_ms, usage_ms, five_hour_pct, seven_day_pct, seven_day_resets_s, default_model)
+           VALUES ('work', '{work}', 5, 99, 7, 8, 12.5, 40.0, 123, 'opus'), ('stopped', '{stopped}', 5, NULL, NULL, NULL, NULL, NULL, NULL, ''),
+                  ('renewed', '{renewed}', 6, NULL, NULL, NULL, NULL, NULL, NULL, ''), ('team', '{team}', 7, NULL, NULL, NULL, NULL, NULL, NULL, 'haiku');
+         INSERT INTO claude_secrets (name, person, bootstrap, fingerprint, nonce, sealed, created_ms, created_by, revoked_ms, revoked_by)
+           VALUES ('team', 'ana', 0, '{team}', x'{}', x'{}', 7, 'me', NULL, NULL),
+                  ('stopped', 'owner', 1, '{stopped}', x'', x'', 8, 'the token file', 8, 'me'),
+                  ('renewed', 'owner', 1, 'an older one', x'', x'', 3, 'the token file', 3, 'me');
+         INSERT INTO policies VALUES ('mine', '{mine}', 1, 'me');
+         UPDATE nodes SET default_claude_token = 'work'; UPDATE sessions SET claude_token = 'team' WHERE id = 'one';",
+        hex(&nonce),
+        hex(&sealed)
+    ))
+    .await;
+    let (old, new) = (v1.path.clone(), dir.path().join("new.db"));
+    v1.c.close().await.unwrap();
+    assert_eq!(migrate::run(&old, &new).await.unwrap().get("accounts"), 4);
+
+    let db = Db::open(&new).await.unwrap();
+    let authz = saarthi_hub::authz::Authz::new(saarthi_hub::authz::DEFAULT_POLICIES, [], []).unwrap();
+    let accounts = Accounts::parse("work tok-work\nstopped tok-stopped\nrenewed tok-renewed\n").unwrap();
+    accounts.load(&db, Some(&key), &authz).await.unwrap();
+    assert_eq!(accounts.names(), ["renewed", "team", "work"], "and not the one that was stopped");
+    assert!(accounts.get("team").is_some_and(|t| t == "tok-team"), "it opens under the key");
+    let kept = db.accounts(&["work".into(), "team".into()]).await.unwrap();
+    let windows = Windows {
+        time_ms: 8,
+        five_hour_pct: Some(12.5),
+        five_hour_resets_s: None,
+        seven_day_pct: Some(40.0),
+        seven_day_resets_s: Some(123),
+    };
+    assert_eq!((kept[0].first_seen_ms, kept[0].expires_ms, kept[0].default_model.as_str()), (5, 99, "opus"));
+    assert_eq!((kept[0].windows.clone(), kept[0].person.as_str()), (Some(windows), "owner"));
+    assert_eq!((kept[1].person.as_str(), kept[1].default_model.as_str()), ("ana", "haiku"));
+    assert!(!db.claim_expiry_reminder("work", 50).await.unwrap(), "it was reminded of");
+    let mine = db.policies().await.unwrap().into_iter().find(|p| p.0 == "mine").unwrap().1;
+    assert_eq!(
+        mine,
+        r#"forbid (principal, action == Saarthi::Action::"UseAccount", resource == Saarthi::Account::"work");"#
+    );
+    assert_eq!(db.default_account("n1").await.unwrap().as_deref(), Some("work"));
+    let sessions = db.history("", i64::MAX, 9, &Default::default()).await.unwrap();
+    assert_eq!(sessions.iter().find(|(s, ..)| s.harness_session == "one").unwrap().0.account, "team");
+}
+
 /// What retention dropped before the move is not taken again after it, whoever sends it; a session that lost
 /// nothing takes what it lacks.
 #[tokio::test]

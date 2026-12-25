@@ -29,5 +29,5 @@ usage alerts; 3 (default) for a finished turn and an ended session.
 To the app, through UnifiedPush, each is a JSON object the app turns into its own
 notification. Its fields are `kind`, `node_id`, `node`, `title` and `body`, plus
 `session_id` for anything about a session, `pending_id` and `tool` for a held request,
-and `window` and `key` for a usage alert, with `claude_token` for an account's. A `token`
-reminder carries `claude_token`, `expires_ms` and `key`.
+and `window` and `key` for a usage alert, with `account` for an account's. A `token`
+reminder carries `account`, `expires_ms` and `key`.

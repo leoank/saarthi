@@ -154,7 +154,9 @@ And it showed three things the servers lack, for C2 and D3: a node gives its ref
 - `can` is per caller, so a watch computes it per client. A change of policies sends each watcher its sessions
   again.
 - The policies' schema gains an action for each part of `Bounds` and `Extras` and one for `Ask`, and its names lose
-  `ClaudeToken` for `Account`; a stored policy that has an old name is rewritten at the migration.
+  `ClaudeToken` for `Account`: the entity `ClaudeAccount` is `Account`, `UseClaudeApi` is `UseAccount`. A stored policy that has an
+  old name is rewritten at the migration, and one that a person keeps in a file is read by today's names, as a `forbid` that
+  stopped to match would allow what it forbade.
 - An app that filters by itself (`me`) hears nothing while the hub is away, and is told that the hub is needed.
 - `account_label` and `title_source` go from a session: nothing reads them. `killed` and `stopped` of a background task are one.
 - Not in it: effort at a start, structured output (phase PHS-20261126-f3e51h item 12), a page of history from a chosen

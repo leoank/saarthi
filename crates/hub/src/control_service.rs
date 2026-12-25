@@ -170,8 +170,7 @@ impl Hub {
 
     /// A node as clients see it: its record, and what its live link registered.
     pub(crate) async fn node_view(&self, row: crate::db::NodeRow) -> Node {
-        let crate::db::NodeRow { id, name, version, last_seen_ms, default_claude_token, tailnet, tailnet_peer, app } =
-            row;
+        let crate::db::NodeRow { id, name, version, last_seen_ms, default_account, tailnet, tailnet_peer, app } = row;
         let spawning = self.live.spawning(&id).await;
         let connected = spawning.is_some();
         let (spawn_roots, profiles) = spawning.unwrap_or_default();
@@ -185,7 +184,7 @@ impl Hub {
             last_seen_ms,
             spawn_roots,
             profiles,
-            default_claude_token,
+            default_claude_token: default_account,
             tailnet,
             tailnet_peer,
             services,
@@ -194,39 +193,52 @@ impl Hub {
         }
     }
 
-    /// The token to name to a node for a spawn or resume under `name`, without its value
-    /// (ADR-0051); None for the node's own login (the empty name). `why` says where the
+    /// The account to name to a node for a spawn or resume under `name` (ADR-0051); None for the node's own login (the empty name). `why` says where the
     /// name came from, for the error.
-    pub(crate) fn claude_token(&self, name: &str, why: &str) -> Result<Option<node::ClaudeToken>, Status> {
+    pub(crate) fn account(&self, name: &str, why: &str) -> Result<Option<node::Account>, Status> {
         if name.is_empty() {
             return Ok(None);
         }
-        match self.claude_tokens.get(name) {
-            Some(_) => Ok(Some(node::ClaudeToken { name: name.to_string(), token: String::new() })),
-            None => Err(Status::failed_precondition(format!("the hub holds no Claude token named {name} ({why})"))),
+        match self.accounts.get(name) {
+            Some(_) => Ok(Some(node::Account { name: name.to_string() })),
+            None => Err(Status::failed_precondition(format!("the hub has no account named {name} ({why})"))),
         }
     }
 
-    /// The model a spawn or resume runs on: the one picked, else the default of the token it
+    /// The model a spawn or resume runs on: the one picked, else the default of the account it
     /// runs under (ADR-0079), else none, for Claude Code's own default.
     pub(crate) async fn model(&self, picked: String, token: &str) -> Result<String, Status> {
         if !picked.is_empty() || token.is_empty() {
             return Ok(picked);
         }
-        self.db.claude_token_model(token).await.map_err(internal)
+        self.db.account_model(token).await.map_err(internal)
     }
 
-    /// The Claude tokens `client` may see, by name with their dates and usage.
+    /// The accounts `client` may see, by name with their dates and usage.
     async fn token_list(&self, client: &str) -> Result<Response<ListClaudeTokensResponse>, Status> {
         let names: Vec<String> = self
-            .claude_tokens
+            .accounts
             .names()
             .into_iter()
             .filter(|n| self.authz.allows(client, "ViewAccount", Res::Account(n), json!({})))
             .collect();
-        let names: Vec<&str> = names.iter().map(String::as_str).collect();
-        let tokens = self.db.claude_tokens(&names).await.map_err(internal)?;
-        Ok(Response::new(ListClaudeTokensResponse { tokens }))
+        let accounts = self.db.accounts(&names).await.map_err(internal)?;
+        let tokens = accounts.into_iter().map(|a| {
+            let w = a.windows.unwrap_or_default();
+            ClaudeToken {
+                name: a.name,
+                first_seen_ms: a.first_seen_ms,
+                expires_ms: a.expires_ms,
+                expiry_set: a.expiry_set,
+                usage_ms: w.time_ms,
+                five_hour_pct: w.five_hour_pct,
+                five_hour_resets_s: w.five_hour_resets_s,
+                seven_day_pct: w.seven_day_pct,
+                seven_day_resets_s: w.seven_day_resets_s,
+                default_model: a.default_model,
+            }
+        });
+        Ok(Response::new(ListClaudeTokensResponse { tokens: tokens.collect() }))
     }
 }
 
@@ -787,14 +799,14 @@ impl ControlService for Hub {
         let client = self.client(&request)?;
         let r = request.into_inner();
         if r.claude_token.is_empty() {
-            return Err(Status::invalid_argument("name one of the hub's Claude tokens to move the session to"));
+            return Err(Status::invalid_argument("name one of the hub's accounts to move the session to"));
         }
         let Some(session) = self.db.session(&r.node_id, &r.session_id).await.map_err(internal)? else {
             return Err(Status::not_found("no such session on this node"));
         };
         self.may_session(&client, "SwitchAccount", &r.node_id, &r.session_id, account_context(&r.claude_token)).await?;
-        self.claude_token(&r.claude_token, "picked")?;
-        if session.claude_token == r.claude_token {
+        self.account(&r.claude_token, "picked")?;
+        if session.account == r.claude_token {
             return Ok(Response::new(CommandResponse {
                 ok: true,
                 note: format!("already under {}", r.claude_token),
@@ -803,7 +815,7 @@ impl ControlService for Hub {
         }
         // An ended session runs under it from its next resume, which takes the last token.
         if session.ended_ms.is_some() {
-            self.db.set_session_claude_token(&r.node_id, &r.session_id, &r.claude_token).await.map_err(internal)?;
+            self.db.set_session_account(&r.node_id, &r.session_id, &r.claude_token).await.map_err(internal)?;
             return Ok(Response::new(CommandResponse {
                 ok: true,
                 note: format!("it resumes under {}", r.claude_token),
@@ -812,10 +824,10 @@ impl ControlService for Hub {
         }
         // A running one from its next API request ([[EXP-20261214-rkr4j5]]); the node refuses
         // one under the machine's own login.
-        let action = command::Action::SwitchAccount(SwitchAccount { claude_token: r.claude_token.clone() });
+        let action = command::Action::SwitchAccount(SwitchAccount { account: r.claude_token.clone() });
         let result = self.live.command(&r.node_id, &r.session_id, action).await?;
         if result.ok {
-            self.db.set_session_claude_token(&r.node_id, &r.session_id, &r.claude_token).await.map_err(internal)?;
+            self.db.set_session_account(&r.node_id, &r.session_id, &r.claude_token).await.map_err(internal)?;
         }
         Ok(response(result))
     }
@@ -899,11 +911,11 @@ impl ControlService for Hub {
         let (name, why) = match r.claude_token {
             Some(name) => (name, "picked"),
             None => {
-                let default = self.db.default_claude_token(&r.node_id).await.map_err(internal)?;
+                let default = self.db.default_account(&r.node_id).await.map_err(internal)?;
                 (default.unwrap_or_default(), "the node's default; pick another or change it")
             }
         };
-        let claude_token = self.claude_token(&name, why)?;
+        let account = self.account(&name, why)?;
         let model = self.model(r.model, &name).await?;
         self.authz.check(
             &client,
@@ -924,13 +936,13 @@ impl ControlService for Hub {
             create: r.create,
             permission_mode: r.permission_mode,
             profile: r.profile,
-            claude_token,
+            account,
             harness: String::new(),
         });
         let result = self.live.command(&r.node_id, &session_id, action).await?;
         let mut response = response(result);
         if response.get_ref().ok {
-            self.db.set_session_claude_token(&r.node_id, &session_id, &name).await.map_err(internal)?;
+            self.db.set_session_account(&r.node_id, &session_id, &name).await.map_err(internal)?;
             response.get_mut().session_id = session_id;
         }
         Ok(response)
@@ -1072,10 +1084,10 @@ impl ControlService for Hub {
         // A token picked, else the one the session last ran under (ADR-0039).
         let (name, why) = match r.claude_token.clone() {
             Some(name) => (name, "picked"),
-            None => (session.claude_token, "the session's last; pick another"),
+            None => (session.account, "the session's last; pick another"),
         };
         self.may_session(&client, "Resume", &r.node_id, &r.session_id, account_context(&name)).await?;
-        let claude_token = self.claude_token(&name, why)?;
+        let account = self.account(&name, why)?;
         let model = self.model(r.model.clone(), &name).await?;
         // The last of its own thread, which is what its transcript has.
         let end = match saarthi_harness::named(&session.harness) {
@@ -1087,7 +1099,7 @@ impl ControlService for Hub {
             cwd: session.cwd,
             prompt: r.prompt.clone(),
             model,
-            claude_token,
+            account,
             profile: session.profile,
             last_line_id,
             harness_session: session.harness_session,
@@ -1109,7 +1121,7 @@ impl ControlService for Hub {
             return self.fork_session(&client, fork, Some(&result.error)).await.map(Response::new);
         }
         if result.ok {
-            self.db.set_session_claude_token(&r.node_id, &r.session_id, &name).await.map_err(internal)?;
+            self.db.set_session_account(&r.node_id, &r.session_id, &name).await.map_err(internal)?;
         }
         Ok(response(result))
     }
@@ -1172,13 +1184,13 @@ impl ControlService for Hub {
     ) -> Result<Response<ListClaudeTokensResponse>, Status> {
         let client = self.client(&request)?;
         let r = request.into_inner();
-        self.authz.check(&client, "SetClaudeTokenExpiry", Res::Account(&r.name), json!({}))?;
-        if self.claude_tokens.get(&r.name).is_none() {
-            return Err(Status::not_found(format!("the hub holds no Claude token named {}", r.name)));
+        self.authz.check(&client, "SetAccountExpiry", Res::Account(&r.name), json!({}))?;
+        if self.accounts.get(&r.name).is_none() {
+            return Err(Status::not_found(format!("the hub has no account named {}", r.name)));
         }
         let expires = (r.expires_ms > 0).then_some(r.expires_ms);
-        self.db.set_claude_token_expiry(&r.name, expires).await.map_err(internal)?;
-        tracing::info!(%client, token = %r.name, expires_ms = r.expires_ms, "Claude token expiry set");
+        self.db.set_account_expiry(&r.name, expires).await.map_err(internal)?;
+        tracing::info!(%client, account = %r.name, expires_ms = r.expires_ms, "account expiry set");
         self.token_list(&client).await
     }
 
@@ -1188,16 +1200,16 @@ impl ControlService for Hub {
     ) -> Result<Response<ListClaudeTokensResponse>, Status> {
         let client = self.client(&request)?;
         let r = request.into_inner();
-        self.authz.check(&client, "SetClaudeTokenModel", Res::Account(&r.name), json!({}))?;
+        self.authz.check(&client, "SetAccountModel", Res::Account(&r.name), json!({}))?;
         if !valid_model(&r.model) {
             return Err(Status::invalid_argument(format!("not a model Claude Code takes: {:?}", r.model)));
         }
-        if self.claude_tokens.get(&r.name).is_none()
-            || !self.db.set_claude_token_model(&r.name, &r.model).await.map_err(internal)?
+        if self.accounts.get(&r.name).is_none()
+            || !self.db.set_account_model(&r.name, &r.model).await.map_err(internal)?
         {
-            return Err(Status::not_found(format!("the hub holds no Claude token named {}", r.name)));
+            return Err(Status::not_found(format!("the hub has no account named {}", r.name)));
         }
-        tracing::info!(%client, token = %r.name, model = %r.model, "Claude token default model set");
+        tracing::info!(%client, account = %r.name, model = %r.model, "account default model set");
         self.token_list(&client).await
     }
 
@@ -1205,19 +1217,19 @@ impl ControlService for Hub {
         let client = self.client(&request)?;
         let r = request.into_inner();
         let name = if r.claude_token.is_empty() {
-            self.claude_tokens
+            self.accounts
                 .names()
                 .into_iter()
                 .find(|n| self.authz.allows(&client, "ViewAccount", Res::Account(n), json!({})))
-                .ok_or_else(|| Status::not_found("the hub holds no Claude token this client may see"))?
+                .ok_or_else(|| Status::not_found("the hub has no account this client may see"))?
         } else {
             self.authz.check(&client, "ViewAccount", Res::Account(&r.claude_token), json!({}))?;
             r.claude_token
         };
         let token = self
-            .claude_tokens
+            .accounts
             .get(&name)
-            .ok_or_else(|| Status::not_found(format!("the hub holds no Claude token named {name}")))?;
+            .ok_or_else(|| Status::not_found(format!("the hub has no account named {name}")))?;
         let models = self.claude_api.models(&name, &token).await.map_err(|e| {
             tracing::warn!(token = %name, error = %format!("{e:#}"), "could not list an account's models");
             Status::unavailable(format!("the Models API could not be asked: {e:#}"))
@@ -1231,14 +1243,14 @@ impl ControlService for Hub {
     ) -> Result<Response<SetDefaultClaudeTokenResponse>, Status> {
         let client = self.client(&request)?;
         let r = request.into_inner();
-        self.authz.check(&client, "SetDefaultClaudeToken", Res::Node(&r.node_id), account_context(&r.name))?;
-        if !r.name.is_empty() && self.claude_tokens.get(&r.name).is_none() {
-            return Err(Status::not_found(format!("the hub holds no Claude token named {}", r.name)));
+        self.authz.check(&client, "SetDefaultAccount", Res::Node(&r.node_id), account_context(&r.name))?;
+        if !r.name.is_empty() && self.accounts.get(&r.name).is_none() {
+            return Err(Status::not_found(format!("the hub has no account named {}", r.name)));
         }
-        if !self.db.set_default_claude_token(&r.node_id, &r.name).await.map_err(internal)? {
+        if !self.db.set_default_account(&r.node_id, &r.name).await.map_err(internal)? {
             return Err(Status::not_found("no such node"));
         }
-        tracing::info!(%client, node = %r.node_id, token = %r.name, "default Claude token set");
+        tracing::info!(%client, node = %r.node_id, account = %r.name, "default account set");
         if let Some(row) = self.db.node(&r.node_id).await.map_err(internal)? {
             let node = self.node_view(row).await;
             self.live.publish(Update { body: Some(update::Body::Node(node)) });

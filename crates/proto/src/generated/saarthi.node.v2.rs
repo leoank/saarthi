@@ -54,7 +54,7 @@ pub struct ClaudeApiRequest {
 pub struct ClaudeApiHead {
     /// the name of the hub's token to run under
     #[prost(string, tag = "1")]
-    pub claude_token: ::prost::alloc::string::String,
+    pub account: ::prost::alloc::string::String,
     #[prost(string, tag = "2")]
     pub method: ::prost::alloc::string::String,
     /// with its query; only /v1/ is relayed
@@ -86,16 +86,16 @@ pub struct HttpHeader {
     pub value: ::prost::alloc::vec::Vec<u8>,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct ClaudeTokenRequest {
+pub struct AccountRequest {
     /// unset: the node's default
     #[prost(string, optional, tag = "1")]
     pub name: ::core::option::Option<::prost::alloc::string::String>,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct ClaudeTokenReply {
+pub struct AccountReply {
     /// unset: the node's own login
     #[prost(message, optional, tag = "1")]
-    pub claude_token: ::core::option::Option<ClaudeToken>,
+    pub account: ::core::option::Option<Account>,
     /// The account's default model (ADR-0079), which `saarthi run` gives the program as
     /// `ANTHROPIC_MODEL`; empty for Claude Code's own default.
     #[prost(string, tag = "2")]
@@ -438,14 +438,14 @@ pub struct SetPermissionMode {
     pub mode: ::prost::alloc::string::String,
 }
 /// Moves a running session under one of the hub's tokens to another (ADR-0086): its relay
-/// sends the next API request under `claude_token`, with no restart. A spawned session's
+/// sends the next API request under `account`, with no restart. A spawned session's
 /// relay, or a wrapped one's, whose wrapper is told so it names the new token when it
 /// reconnects; refused for a session under the machine's own login, whose credential is
 /// inside claude.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SwitchAccount {
     #[prost(string, tag = "1")]
-    pub claude_token: ::prost::alloc::string::String,
+    pub account: ::prost::alloc::string::String,
 }
 /// What a fork of the session needs of the node it ran on (ADR-0087, ADR-0096): its project's memory
 /// files, the last line of its transcript, and how its directory stands. None is no error.
@@ -507,7 +507,7 @@ pub struct Fork {
     pub model: ::prost::alloc::string::String,
     /// as for Spawn
     #[prost(message, optional, tag = "6")]
-    pub claude_token: ::core::option::Option<ClaudeToken>,
+    pub account: ::core::option::Option<Account>,
     /// as for Spawn
     #[prost(string, tag = "7")]
     pub profile: ::prost::alloc::string::String,
@@ -613,23 +613,20 @@ pub struct Spawn {
     /// empty to run on the host. The node refuses a name it does not have.
     #[prost(string, tag = "6")]
     pub profile: ::prost::alloc::string::String,
-    /// The Claude token to run under, chosen by the hub (ADR-0039); absent for the node's own
+    /// The Claude account to run under, chosen by the hub (ADR-0039); absent for the node's own
     /// login. Its name only: the node relays the session's API requests through `ClaudeApi`
     /// (ADR-0051).
     #[prost(message, optional, tag = "7")]
-    pub claude_token: ::core::option::Option<ClaudeToken>,
+    pub account: ::core::option::Option<Account>,
     /// which of the node's; empty for its first
     #[prost(string, tag = "8")]
     pub harness: ::prost::alloc::string::String,
 }
-/// A named `claude setup-token` token. Since ADR-0051 the hub sends the name only and
-/// `token` is always empty: the value never leaves the hub.
+/// One of the hub's accounts, by its name: its token never leaves the hub (ADR-0051).
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct ClaudeToken {
+pub struct Account {
     #[prost(string, tag = "1")]
     pub name: ::prost::alloc::string::String,
-    #[prost(string, tag = "2")]
-    pub token: ::prost::alloc::string::String,
 }
 /// Continues the finished session named by the command's session_id headless, in place
 /// (ADR-0036, EXP-20261106-62st4b): same id, same transcript, its directory under a spawn
@@ -647,7 +644,7 @@ pub struct Resume {
     pub model: ::prost::alloc::string::String,
     /// as for Spawn
     #[prost(message, optional, tag = "4")]
-    pub claude_token: ::core::option::Option<ClaudeToken>,
+    pub account: ::core::option::Option<Account>,
     /// The launch profile the session ran under, from the hub's record; empty for the host. A
     /// node restoring the transcript from the hub puts it there.
     #[prost(string, tag = "5")]
@@ -663,7 +660,7 @@ pub struct Resume {
     #[prost(string, tag = "8")]
     pub harness: ::prost::alloc::string::String,
 }
-/// Node-level: one throwaway Haiku turn under a Claude token, for the account's rate-limit
+/// Node-level: one throwaway Haiku turn under a Claude account, for the account's rate-limit
 /// windows (ADR-0043): in an empty config directory under a temporary directory, never
 /// listed as a session, everything removed afterwards. The command's session_id is empty;
 /// the result carries them in `windows`. Refused by a node that does
@@ -671,7 +668,7 @@ pub struct Resume {
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Probe {
     #[prost(message, optional, tag = "1")]
-    pub claude_token: ::core::option::Option<ClaudeToken>,
+    pub account: ::core::option::Option<Account>,
 }
 /// Node-level: turns the keep-awake hold (ADR-0031) on or off; the command's session_id is
 /// empty.
@@ -848,15 +845,12 @@ pub mod node_service_client {
                 .insert(GrpcMethod::new("saarthi.node.v2.NodeService", "Link"));
             self.inner.streaming(req, path, codec).await
         }
-        /// The Claude token a session started at the node's terminal runs under (ADR-0046): the
+        /// The Claude account a session started at the node's terminal runs under (ADR-0046): the
         /// named one, or without a name the node's default; none for the node's own login.
-        pub async fn claude_token(
+        pub async fn account(
             &mut self,
-            request: impl tonic::IntoRequest<super::ClaudeTokenRequest>,
-        ) -> std::result::Result<
-            tonic::Response<super::ClaudeTokenReply>,
-            tonic::Status,
-        > {
+            request: impl tonic::IntoRequest<super::AccountRequest>,
+        ) -> std::result::Result<tonic::Response<super::AccountReply>, tonic::Status> {
             self.inner
                 .ready()
                 .await
@@ -867,11 +861,11 @@ pub mod node_service_client {
                 })?;
             let codec = tonic_prost::ProstCodec::default();
             let path = http::uri::PathAndQuery::from_static(
-                "/saarthi.node.v2.NodeService/ClaudeToken",
+                "/saarthi.node.v2.NodeService/Account",
             );
             let mut req = request.into_request();
             req.extensions_mut()
-                .insert(GrpcMethod::new("saarthi.node.v2.NodeService", "ClaudeToken"));
+                .insert(GrpcMethod::new("saarthi.node.v2.NodeService", "Account"));
             self.inner.unary(req, path, codec).await
         }
         /// A Claude API request of a session under one of the hub's tokens (ADR-0051): the hub
@@ -1035,15 +1029,12 @@ pub mod node_service_server {
             &self,
             request: tonic::Request<tonic::Streaming<super::NodeMessage>>,
         ) -> std::result::Result<tonic::Response<Self::LinkStream>, tonic::Status>;
-        /// The Claude token a session started at the node's terminal runs under (ADR-0046): the
+        /// The Claude account a session started at the node's terminal runs under (ADR-0046): the
         /// named one, or without a name the node's default; none for the node's own login.
-        async fn claude_token(
+        async fn account(
             &self,
-            request: tonic::Request<super::ClaudeTokenRequest>,
-        ) -> std::result::Result<
-            tonic::Response<super::ClaudeTokenReply>,
-            tonic::Status,
-        >;
+            request: tonic::Request<super::AccountRequest>,
+        ) -> std::result::Result<tonic::Response<super::AccountReply>, tonic::Status>;
         /// Server streaming response type for the ClaudeApi method.
         type ClaudeApiStream: tonic::codegen::tokio_stream::Stream<
                 Item = std::result::Result<super::ClaudeApiResponse, tonic::Status>,
@@ -1238,25 +1229,25 @@ pub mod node_service_server {
                     };
                     Box::pin(fut)
                 }
-                "/saarthi.node.v2.NodeService/ClaudeToken" => {
+                "/saarthi.node.v2.NodeService/Account" => {
                     #[allow(non_camel_case_types)]
-                    struct ClaudeTokenSvc<T: NodeService>(pub Arc<T>);
+                    struct AccountSvc<T: NodeService>(pub Arc<T>);
                     impl<
                         T: NodeService,
-                    > tonic::server::UnaryService<super::ClaudeTokenRequest>
-                    for ClaudeTokenSvc<T> {
-                        type Response = super::ClaudeTokenReply;
+                    > tonic::server::UnaryService<super::AccountRequest>
+                    for AccountSvc<T> {
+                        type Response = super::AccountReply;
                         type Future = BoxFuture<
                             tonic::Response<Self::Response>,
                             tonic::Status,
                         >;
                         fn call(
                             &mut self,
-                            request: tonic::Request<super::ClaudeTokenRequest>,
+                            request: tonic::Request<super::AccountRequest>,
                         ) -> Self::Future {
                             let inner = Arc::clone(&self.0);
                             let fut = async move {
-                                <T as NodeService>::claude_token(&inner, request).await
+                                <T as NodeService>::account(&inner, request).await
                             };
                             Box::pin(fut)
                         }
@@ -1267,7 +1258,7 @@ pub mod node_service_server {
                     let max_encoding_message_size = self.max_encoding_message_size;
                     let inner = self.inner.clone();
                     let fut = async move {
-                        let method = ClaudeTokenSvc(inner);
+                        let method = AccountSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(

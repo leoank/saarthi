@@ -12,22 +12,22 @@ namespace Saarthi {
   type Grant = {
     nodes: Set<Node>,
     profiles: Set<Profile>,
-    accounts: Set<ClaudeAccount>,
+    accounts: Set<Account>,
     terminal: Bool,
   };
   entity App in [Role] { owner: Person, grant: Grant };
   // A node belongs to a person, may be shared, and may be embedded in an app.
   entity Node { owner: Person, shared_with: Set<Person>, app?: App };
   entity Profile { node: Node, sandboxed: Bool };
-  entity ClaudeAccount { owner: Person, shared_with: Set<Person> };
+  entity Account { owner: Person, shared_with: Set<Person> };
   // A session's owner is the person it is for (the launcher's, or the node's for a session
   // started on the node); `app` is the app that launched it. Labels are tags.
   entity Session { node: Node, owner: Person, launched_by: String, app?: App } tags String;
   entity Shell { node: Node };
   entity Hub;
 
-  type SpawnContext = { profile: Profile, account?: ClaudeAccount, model: String };
-  type ResumeContext = { account?: ClaudeAccount };
+  type SpawnContext = { profile: Profile, account?: Account, model: String };
+  type ResumeContext = { account?: Account };
 
   // Groups.
   action "read";
@@ -63,12 +63,12 @@ namespace Saarthi {
     appliesTo { principal: [Person, Client, App], resource: [Shell] };
   // Accounts.
   action ViewAccount in ["read"]
-    appliesTo { principal: [Person, Client, App], resource: [ClaudeAccount] };
-  action SetClaudeTokenExpiry, SetClaudeTokenModel in ["manage"]
-    appliesTo { principal: [Person, Client, App], resource: [ClaudeAccount] };
+    appliesTo { principal: [Person, Client, App], resource: [Account] };
+  action SetAccountExpiry, SetAccountModel in ["manage"]
+    appliesTo { principal: [Person, Client, App], resource: [Account] };
   // No account: back to the node's own login.
-  action SetDefaultClaudeToken in ["manage"]
-    appliesTo { principal: [Person, Client, App], resource: [Node], context: { account?: ClaudeAccount } };
+  action SetDefaultAccount in ["manage"]
+    appliesTo { principal: [Person, Client, App], resource: [Node], context: { account?: Account } };
   // A person's own clients and apps (onboarding a device, adding an app).
   action ManageClients in ["manage"]
     appliesTo { principal: [Person, Client], resource: [Person] };
@@ -85,8 +85,8 @@ namespace Saarthi {
   action ManagePeople, ManageTokens, ManagePolicies, ViewAudit in ["admin"]
     appliesTo { principal: [Person, Client, App], resource: [Hub] };
   // What a node asks of the hub.
-  action GetClaudeToken, UseClaudeApi
-    appliesTo { principal: [Node], resource: [ClaudeAccount] };
+  action GetAccount, UseAccount
+    appliesTo { principal: [Node], resource: [Account] };
   action ReportSession
     appliesTo { principal: [Node], resource: [Session] };
   // The hub's copy of a session's transcript, to resume it (ADR-0066).

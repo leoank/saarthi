@@ -163,7 +163,7 @@ impl Db {
         let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
         // The account that served an answer goes on the answer's own row.
         sqlx::query(
-            "UPDATE usage_messages SET claude_token = a.claude_token FROM answer_accounts a
+            "UPDATE usage_messages SET account = a.account FROM answer_accounts a
              WHERE a.request_id = usage_messages.request_id AND a.time_ms < ?1",
         )
         .bind(now_ms - HEALTH_DAYS * DAY_MS)

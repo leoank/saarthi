@@ -8,7 +8,7 @@
 //! $ SAARTHI_HUB=http://hub:7700 \
 //!   APP_CLIENT_TOKEN_FILE=/run/secrets/reports-token \
 //!   APP_NODE_TOKEN_FILE=/run/secrets/reports-node-token \
-//!   APP_STATE=/var/lib/reports/node APP_ROOT=/srv/reports APP_CLAUDE_TOKEN=work \
+//!   APP_STATE=/var/lib/reports/node APP_ROOT=/srv/reports APP_ACCOUNT=work \
 //!   cargo run -p saarthi-node --example app -- "Summarise yesterday's failures"
 //! ```
 //!
@@ -32,7 +32,7 @@ pub struct Config {
     pub node_token: String,
     pub state: PathBuf,
     pub root: PathBuf,
-    pub claude_token: String,
+    pub account: String,
     pub job: String,
     pub prompt: String,
     /// The `claude` to run; Claude Code's own when empty.
@@ -77,7 +77,7 @@ async fn job(config: &Config) -> Result<String> {
             cwd: config.root.join(&config.job).to_string_lossy().into_owned(),
             create: true,
             prompt: config.prompt.clone(),
-            claude_token: Some(config.claude_token.clone()),
+            claude_token: Some(config.account.clone()),
             labels: [("job".to_string(), config.job.clone())].into(),
             ..Default::default()
         })
@@ -107,7 +107,7 @@ async fn main() -> Result<()> {
         node_token: read("APP_NODE_TOKEN_FILE")?,
         state: var("APP_STATE")?.into(),
         root: var("APP_ROOT")?.into(),
-        claude_token: var("APP_CLAUDE_TOKEN")?,
+        account: var("APP_ACCOUNT")?,
         job: std::env::var("APP_JOB").unwrap_or_else(|_| "example".into()),
         prompt: std::env::args().nth(1).context("the prompt is the first argument")?,
         claude: String::new(),

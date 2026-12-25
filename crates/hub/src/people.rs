@@ -1,6 +1,6 @@
 //! People and secrets (ADR-0082, phase PHS-20261126-f3e51h item 20): onboarding and
 //! offboarding people, client and node tokens added, revoked and rotated from the admin
-//! page and kept as hashes, and Claude tokens added there kept sealed under the key in
+//! page and kept as hashes, and accounts added there kept sealed under the key in
 //! `--secrets-key-file`. The token files bootstrap the hub: their lines are listed, and a
 //! revocation of one holds while the line stays.
 
@@ -16,7 +16,6 @@ use sqlx::Row;
 use tonic::Status;
 
 use crate::authz::OWNER;
-use crate::claude_tokens::{ClaudeTokens, fingerprint, valid_name};
 use crate::db::Db;
 use crate::node_service::{Hub, now_ms};
 use crate::tokens::{Holder, Tokens, hash};
@@ -60,7 +59,7 @@ pub fn mint(kind: Kind) -> String {
     format!("{}{}", kind.prefix(), URL_SAFE_NO_PAD.encode(bytes))
 }
 
-/// The key Claude tokens added from the admin page are sealed under: 32 bytes, written in
+/// The key accounts added from the admin page are sealed under: 32 bytes, written in
 /// the file as 64 hex digits (`openssl rand -hex 32`) or as base64.
 pub struct SecretsKey(XChaCha20Poly1305);
 
@@ -189,60 +188,18 @@ pub async fn load_people(db: &Db, authz: &crate::authz::Authz) -> Result<()> {
     Ok(())
 }
 
-/// At start: the Claude-token file's tokens revoked from the page taken away (while the file
-/// still has the same token under the name), and those added from the page opened with the
-/// key and put beside them. Without the key those are left out, and said so.
-pub async fn load_claude(
-    db: &Db,
-    claude: &ClaudeTokens,
-    key: Option<&SecretsKey>,
-    authz: &crate::authz::Authz,
-) -> Result<()> {
-    let file: std::collections::HashMap<String, String> = claude.fingerprints().into_iter().collect();
-    for r in sqlx::query("SELECT name, person, bootstrap, fingerprint, nonce, sealed, revoked_ms FROM claude_secrets")
-        .fetch_all(&db.pool)
-        .await?
-    {
-        let name: String = r.get("name");
-        let revoked = r.get::<Option<i64>, _>("revoked_ms").is_some();
-        if r.get::<i64, _>("bootstrap") == 1 {
-            if revoked && file.get(&name) == Some(&r.get::<String, _>("fingerprint")) {
-                claude.remove(&name);
-            }
-            continue;
-        }
-        if revoked || file.contains_key(&name) {
-            continue;
-        }
-        let Some(key) = key else {
-            tracing::warn!(%name, "a Claude token added from the admin page is left out: the hub has no --secrets-key-file");
-            continue;
-        };
-        match key.open(&name, r.get("nonce"), r.get("sealed")) {
-            Ok(token) => {
-                claude.insert(&name, &token);
-                authz.set_account_of(&name, &r.get::<String, _>("person"))?;
-            }
-            Err(e) => {
-                tracing::error!(%name, error = %format!("{e:#}"), "a Claude token added from the admin page is left out")
-            }
-        }
-    }
-    Ok(())
-}
-
-fn conflict(m: impl Into<String>) -> Status {
+pub(crate) fn conflict(m: impl Into<String>) -> Status {
     Status::already_exists(m.into())
 }
 
-fn internal(e: impl std::fmt::Display) -> Status {
+pub(crate) fn internal(e: impl std::fmt::Display) -> Status {
     tracing::warn!(error = %e, "people and secrets");
     Status::internal("the hub could not change its record")
 }
 
 /// A person the hub knows and who still holds anything: the owner, or one onboarded and not
 /// offboarded.
-async fn active_person(db: &Db, name: &str) -> Result<bool, Status> {
+pub(crate) async fn active_person(db: &Db, name: &str) -> Result<bool, Status> {
     if name == OWNER {
         return Ok(true);
     }
@@ -252,6 +209,10 @@ async fn active_person(db: &Db, name: &str) -> Result<bool, Status> {
         .await
         .map_err(internal)?;
     Ok(row.is_some())
+}
+
+pub fn valid_name(name: &str) -> bool {
+    !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
 /// Onboards a person in a role; one offboarded comes back.
@@ -298,7 +259,7 @@ pub async fn offboard(hub: &Hub, name: &str, by: &str) -> Result<(), Status> {
         .await
         .map_err(internal)?;
     let accounts: Vec<String> =
-        sqlx::query_scalar("SELECT name FROM claude_secrets WHERE person = ?1 AND revoked_ms IS NULL")
+        sqlx::query_scalar("SELECT name FROM accounts WHERE person = ?1 AND revoked_ms IS NULL")
             .bind(name)
             .fetch_all(&hub.db.pool)
             .await
@@ -306,7 +267,7 @@ pub async fn offboard(hub: &Hub, name: &str, by: &str) -> Result<(), Status> {
     let mut tx = hub.db.pool.begin().await.map_err(internal)?;
     for q in [
         "UPDATE tokens SET revoked_ms = ?2, revoked_by = ?3 WHERE person = ?1 AND revoked_ms IS NULL",
-        "UPDATE claude_secrets SET revoked_ms = ?2, revoked_by = ?3, nonce = x'', sealed = x'' WHERE person = ?1 AND revoked_ms IS NULL",
+        "UPDATE accounts SET revoked_ms = ?2, revoked_by = ?3, nonce = NULL, sealed = NULL WHERE person = ?1 AND revoked_ms IS NULL",
         "UPDATE people SET offboarded_ms = ?2, offboarded_by = ?3 WHERE name = ?1",
     ] {
         sqlx::query(q).bind(name).bind(now).bind(by).execute(&mut *tx).await.map_err(internal)?;
@@ -325,7 +286,7 @@ pub async fn offboard(hub: &Hub, name: &str, by: &str) -> Result<(), Status> {
         hub.activity.revoke(id);
     }
     for a in &accounts {
-        hub.claude_tokens.remove(a);
+        hub.accounts.remove(a);
     }
     hub.authz.retire_person(name).map_err(internal)?;
     tracing::info!(person = %name, %by, tokens = ids.len(), accounts = accounts.len(), "person offboarded");
@@ -483,97 +444,8 @@ pub async fn rotate_token(hub: &Hub, id: &str, by: &str) -> Result<(String, Stri
     issue(hub, kind, &name, &person, &app, &device, by).await
 }
 
-/// A Claude token added from the page, sealed, for a person; needs the key.
-pub async fn add_claude(hub: &Hub, name: &str, token: &str, person: &str, by: &str) -> Result<(), Status> {
-    let Some(key) = &hub.secrets_key else {
-        return Err(Status::failed_precondition("the hub has no --secrets-key-file to keep Claude tokens under"));
-    };
-    if !valid_name(name) {
-        return Err(Status::invalid_argument("a name is letters, digits, - and _ only"));
-    }
-    let token = token.trim();
-    if token.is_empty() || token.chars().any(char::is_whitespace) {
-        return Err(Status::invalid_argument("paste the token `claude setup-token` printed"));
-    }
-    if !active_person(&hub.db, person).await? {
-        return Err(Status::not_found(format!("no person {person}")));
-    }
-    if hub.claude_tokens.get(name).is_some() {
-        return Err(conflict(format!("the hub has a Claude token named {name}")));
-    }
-    let (nonce, sealed) = key.seal(name, token);
-    let print = fingerprint(token);
-    let now = now_ms();
-    sqlx::query(
-        "INSERT INTO claude_secrets (name, person, bootstrap, fingerprint, nonce, sealed, created_ms, created_by)
-         VALUES (?1, ?2, 0, ?3, ?4, ?5, ?6, ?7)
-         ON CONFLICT (name) DO UPDATE SET person = excluded.person, bootstrap = 0, fingerprint = excluded.fingerprint,
-           nonce = excluded.nonce, sealed = excluded.sealed, created_ms = excluded.created_ms,
-           created_by = excluded.created_by, revoked_ms = NULL, revoked_by = NULL",
-    )
-    .bind(name)
-    .bind(person)
-    .bind(&print)
-    .bind(nonce)
-    .bind(sealed)
-    .bind(now)
-    .bind(by)
-    .execute(&hub.db.pool)
-    .await
-    .map_err(internal)?;
-    hub.db.sync_claude_tokens(&[(name.to_string(), print)], now).await.map_err(internal)?;
-    hub.claude_tokens.insert(name, token);
-    hub.authz.set_account_of(name, person).map_err(internal)?;
-    tracing::info!(%name, %person, %by, "Claude token added");
-    Ok(())
-}
-
-/// Stops relaying under a Claude token: one added from the page is forgotten; the file's is
-/// revoked until the file has another token under the name.
-pub async fn revoke_claude(hub: &Hub, name: &str, by: &str) -> Result<(), Status> {
-    let Some(token) = hub.claude_tokens.get(name) else {
-        return Err(Status::not_found(format!("no Claude token named {name}")));
-    };
-    let added = sqlx::query("SELECT 1 FROM claude_secrets WHERE name = ?1 AND bootstrap = 0 AND revoked_ms IS NULL")
-        .bind(name)
-        .fetch_optional(&hub.db.pool)
-        .await
-        .map_err(internal)?
-        .is_some();
-    let now = now_ms();
-    if added {
-        sqlx::query(
-            "UPDATE claude_secrets SET revoked_ms = ?2, revoked_by = ?3, nonce = x'', sealed = x'' WHERE name = ?1",
-        )
-        .bind(name)
-        .bind(now)
-        .bind(by)
-        .execute(&hub.db.pool)
-        .await
-        .map_err(internal)?;
-    } else {
-        sqlx::query(
-            "INSERT INTO claude_secrets (name, person, bootstrap, fingerprint, nonce, sealed, created_ms, created_by, revoked_ms, revoked_by)
-             VALUES (?1, ?2, 1, ?3, x'', x'', ?4, 'the token file', ?4, ?5)
-             ON CONFLICT (name) DO UPDATE SET bootstrap = 1, fingerprint = excluded.fingerprint, nonce = x'', sealed = x'',
-               revoked_ms = excluded.revoked_ms, revoked_by = excluded.revoked_by",
-        )
-        .bind(name)
-        .bind(OWNER)
-        .bind(fingerprint(&token))
-        .bind(now)
-        .bind(by)
-        .execute(&hub.db.pool)
-        .await
-        .map_err(internal)?;
-    }
-    hub.claude_tokens.remove(name);
-    tracing::info!(%name, %by, "Claude token revoked");
-    Ok(())
-}
-
 /// What the admin page lists: people, client and node tokens (never their values), and the
-/// Claude tokens by name. Revoked ones are listed too, marked.
+/// accounts by name. Revoked ones are listed too, marked.
 pub async fn list(hub: &Hub) -> Result<Value, Status> {
     let db = &hub.db.pool;
     let mut people = vec![
@@ -609,37 +481,9 @@ pub async fn list(hub: &Hub) -> Result<Value, Status> {
         })
     })
     .collect();
-    let rows = sqlx::query(
-        "SELECT name, person, bootstrap, created_ms, created_by, revoked_ms, revoked_by FROM claude_secrets",
+    Ok(
+        json!({"people": people, "tokens": tokens, "accounts": crate::accounts::list(hub).await?, "secrets_key": hub.secrets_key.is_some()}),
     )
-    .fetch_all(db)
-    .await
-    .map_err(internal)?;
-    let mut claude = Vec::new();
-    let live = hub.claude_tokens.names();
-    for name in &live {
-        let row = rows.iter().find(|r| r.get::<String, _>("name") == *name && r.get::<i64, _>("bootstrap") == 0);
-        claude.push(json!({
-            "name": name,
-            "person": row.map(|r| r.get::<String, _>("person")).unwrap_or_else(|| OWNER.to_string()),
-            "bootstrap": row.is_none(),
-            "created_ms": row.map(|r| r.get::<i64, _>("created_ms")),
-            "created_by": row.map(|r| r.get::<String, _>("created_by")),
-            "revoked_ms": null, "revoked_by": null,
-        }));
-    }
-    for r in rows.iter().filter(|r| r.get::<Option<i64>, _>("revoked_ms").is_some()) {
-        let name: String = r.get("name");
-        if live.contains(&name) {
-            continue;
-        }
-        claude.push(json!({
-            "name": name, "person": r.get::<String, _>("person"), "bootstrap": r.get::<i64, _>("bootstrap") == 1,
-            "created_ms": r.get::<i64, _>("created_ms"), "created_by": r.get::<String, _>("created_by"),
-            "revoked_ms": r.get::<Option<i64>, _>("revoked_ms"), "revoked_by": r.get::<Option<String>, _>("revoked_by"),
-        }));
-    }
-    Ok(json!({"people": people, "tokens": tokens, "claude": claude, "secrets_key": hub.secrets_key.is_some()}))
 }
 
 #[cfg(test)]

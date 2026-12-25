@@ -27,7 +27,7 @@ buzzes, and you can answer from the notification without opening a laptop.
   a directory you allow. Send a prompt to any session and kill any session; sessions
   started from the phone or with `saarthi run` can also be interrupted and switched to another
   model or permission mode. Resume a finished session, or fork one onto another machine.
-- **Several Claude accounts.** The hub holds named Claude tokens and never hands them out;
+- **Several Claude accounts.** The hub holds their tokens and never hands them out;
   pick one per session, set a default per machine, and move a running session between them.
 - **Sandboxed sessions**, on macOS: a session started from a client can be kept to its
   directory and what you allow besides.

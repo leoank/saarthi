@@ -368,7 +368,7 @@ impl State {
     /// The models an open session can be switched to: its account's, without Claude Code's
     /// default, which a running session cannot be sent back to.
     pub fn session_choices(&self, node: &str, session: &str) -> Vec<ModelChoice> {
-        let account = self.sessions.get(&(node.to_string(), session.to_string())).map(|s| s.claude_token.clone());
+        let account = self.sessions.get(&(node.to_string(), session.to_string())).map(|s| s.account.clone());
         let mut c = self.model_choices(&account.unwrap_or_default());
         c.remove(0);
         c
@@ -412,7 +412,7 @@ impl State {
     /// The hub's accounts to move a running session to (ADR-0086), the one it runs under on
     /// the cursor; or why it cannot be moved. Ctrl-T in an open session, `t` on the Agents tab.
     pub(super) fn account_mode(&mut self, node: String, session: String) -> (Mode, Option<Action>) {
-        let now = self.sessions.get(&(node.clone(), session.clone())).map(|s| s.claude_token.clone());
+        let now = self.sessions.get(&(node.clone(), session.clone())).map(|s| s.account.clone());
         match now {
             None => {
                 self.say("it has ended: resume it under another account", false);

@@ -1,0 +1,483 @@
+//! The accounts sessions run under (ADR-0039, ADR-0103), one table of them and one loader. Their tokens,
+//! from `claude setup-token`, are in the `--accounts` file, `<name> <token>` lines read at start, or were
+//! added on the admin page and are sealed in the table (ADR-0082). Clients see names and dates, never a
+//! token; the table keeps a fingerprint of each, so a renewed one under the same name is recognised.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::sync::RwLock;
+
+use anyhow::{Context, Result, bail};
+use saarthi_proto::event::v2;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use sqlx::Row;
+use sqlx::sqlite::SqliteRow;
+use tonic::Status;
+
+use crate::authz::{Authz, OWNER};
+use crate::db::Db;
+use crate::node_service::{Hub, now_ms};
+use crate::people::{SecretsKey, active_person, conflict, internal};
+
+/// A year, the life of a `setup-token` token, from when the hub first reads it.
+pub const LIFETIME_MS: i64 = 365 * 24 * 3600 * 1000;
+
+/// How long before expiry the reminder goes out.
+pub const REMIND_MS: i64 = 30 * 24 * 3600 * 1000;
+
+/// What a start calls the machine's own login, which no account may be called.
+pub const LOCAL: &str = "local";
+
+/// The tokens by account, each with whether it is from the file. Those added on the admin page come and go
+/// while the hub runs.
+#[derive(Default)]
+pub struct Accounts(RwLock<BTreeMap<String, (String, bool)>>);
+
+// Never print a value, even in a debug log.
+impl std::fmt::Debug for Accounts {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_list().entries(self.0.read().unwrap().keys()).finish()
+    }
+}
+
+/// What the hub keeps of an account.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Account {
+    pub name: String,
+    pub provider: String,
+    pub kind: String,
+    /// Whose it is.
+    pub person: String,
+    pub first_seen_ms: i64,
+    pub expires_ms: i64,
+    /// By hand; else a year after it was first seen.
+    pub expiry_set: bool,
+    /// Empty for the harness's own.
+    pub default_model: String,
+    /// Its quota as last heard, if ever.
+    pub windows: Option<Windows>,
+}
+
+/// An account's rate-limit windows as one `rate_limit_event` reported them (ADR-0042).
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct Windows {
+    pub time_ms: i64,
+    pub five_hour_pct: Option<f64>,
+    pub five_hour_resets_s: Option<i64>,
+    pub seven_day_pct: Option<f64>,
+    pub seven_day_resets_s: Option<i64>,
+}
+
+impl Accounts {
+    /// Those of a file, before [`Self::load`] puts what the hub knows of them in force.
+    pub fn read(path: &Path) -> Result<Self> {
+        let text = std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+        Self::parse(&text)
+    }
+
+    pub fn parse(text: &str) -> Result<Self> {
+        let mut map: BTreeMap<String, (String, bool)> = BTreeMap::new();
+        for (n, line) in text.lines().enumerate() {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let mut parts = line.split_whitespace();
+            let (Some(name), Some(token), None) = (parts.next(), parts.next(), parts.next()) else {
+                bail!("line {}: expected `<name> <token>`", n + 1);
+            };
+            if let Err(why) = valid_name(name) {
+                bail!("line {}: {why}", n + 1);
+            }
+            if map.values().any(|(t, _)| t == token) {
+                bail!("line {}: the same token under two names", n + 1);
+            }
+            if map.insert(name.to_string(), (token.to_string(), true)).is_some() {
+                bail!("line {}: {name} named twice", n + 1);
+            }
+        }
+        Ok(Self(RwLock::new(map)))
+    }
+
+    /// At start: of the file's, the ones revoked from the admin page go, while the file has the same token under
+    /// the name; those added on the page are opened with the key and put beside them, a name in both being the
+    /// file's; and the table is brought up to the tokens there are. Without the key the page's are left out, and
+    /// said so.
+    pub async fn load(&self, db: &Db, key: Option<&SecretsKey>, authz: &Authz) -> Result<()> {
+        let rows = sqlx::query("SELECT name, person, fingerprint, nonce, sealed, revoked_ms FROM accounts")
+            .fetch_all(&db.pool)
+            .await?;
+        for r in &rows {
+            let (name, print): (String, String) = (r.get("name"), r.get("fingerprint"));
+            let revoked = r.get::<Option<i64>, _>("revoked_ms").is_some();
+            if let Some(token) = self.get(&name) {
+                if revoked && fingerprint(&token) == print {
+                    self.remove(&name);
+                }
+                continue;
+            }
+            let (Some(nonce), Some(sealed)) =
+                (r.get::<Option<Vec<u8>>, _>("nonce"), r.get::<Option<Vec<u8>>, _>("sealed"))
+            else {
+                continue;
+            };
+            let Some(key) = key else {
+                tracing::warn!(%name, "an account added on the admin page is left out: the hub has no --secrets-key-file");
+                continue;
+            };
+            match key.open(&name, &nonce, &sealed) {
+                Ok(token) => {
+                    self.insert(&name, &token);
+                    authz.set_account_of(&name, &r.get::<String, _>("person"))?;
+                }
+                Err(e) => {
+                    tracing::error!(%name, error = %format!("{e:#}"), "an account added on the admin page is left out")
+                }
+            }
+        }
+        db.sync_accounts(&self.fingerprints(), now_ms()).await
+    }
+
+    pub fn get(&self, name: &str) -> Option<String> {
+        self.0.read().unwrap().get(name).map(|(token, _)| token.clone())
+    }
+
+    /// Every name with its token's fingerprint.
+    fn fingerprints(&self) -> Vec<(String, String)> {
+        self.0.read().unwrap().iter().map(|(n, (t, _))| (n.clone(), fingerprint(t))).collect()
+    }
+
+    pub fn names(&self) -> Vec<String> {
+        self.0.read().unwrap().keys().cloned().collect()
+    }
+
+    fn is_the_files(&self, name: &str) -> bool {
+        self.0.read().unwrap().get(name).is_some_and(|(_, file)| *file)
+    }
+
+    fn insert(&self, name: &str, token: &str) {
+        self.0.write().unwrap().insert(name.to_string(), (token.to_string(), false));
+    }
+
+    pub fn remove(&self, name: &str) -> bool {
+        self.0.write().unwrap().remove(name).is_some()
+    }
+}
+
+/// Whether an account may be called so, else why not.
+fn valid_name(name: &str) -> Result<(), &'static str> {
+    if !crate::people::valid_name(name) {
+        return Err("a name is letters, digits, - and _ only");
+    }
+    if name == LOCAL {
+        return Err("no account may be called local, which is a machine's own login");
+    }
+    Ok(())
+}
+
+/// The first 16 hex digits of the token's SHA-256: enough to tell a renewed token from the
+/// old one, nothing to recover it from.
+fn fingerprint(token: &str) -> String {
+    let hash = Sha256::digest(token.as_bytes());
+    hash.iter().take(8).map(|b| format!("{b:02x}")).collect()
+}
+
+/// The windows the hub keeps of those a session or a probe reported; none when it told neither.
+pub fn windows(said: &v2::Windows, time_ms: i64) -> Option<Windows> {
+    let get = |name: &str| said.windows.iter().find(|w| w.name == name);
+    let (five, seven) = (get("five_hour"), get("seven_day"));
+    let out = Windows {
+        time_ms,
+        five_hour_pct: five.and_then(|w| w.used_pct),
+        five_hour_resets_s: five.and_then(|w| w.resets_s),
+        seven_day_pct: seven.and_then(|w| w.used_pct),
+        seven_day_resets_s: seven.and_then(|w| w.resets_s),
+    };
+    (out.five_hour_pct.is_some() || out.seven_day_pct.is_some()).then_some(out)
+}
+
+fn account(r: &SqliteRow) -> Account {
+    let first_seen_ms: i64 = r.get("first_seen_ms");
+    let set: Option<i64> = r.get("expires_ms");
+    let person: String = r.get("person");
+    Account {
+        name: r.get("name"),
+        provider: r.get("provider"),
+        kind: r.get("kind"),
+        person: if person.is_empty() { OWNER.into() } else { person },
+        first_seen_ms,
+        expires_ms: set.unwrap_or(first_seen_ms + LIFETIME_MS),
+        expiry_set: set.is_some(),
+        default_model: r.get("default_model"),
+        windows: r.get::<Option<i64>, _>("windows_ms").map(|time_ms| Windows {
+            time_ms,
+            five_hour_pct: r.get("five_hour_pct"),
+            five_hour_resets_s: r.get("five_hour_resets_s"),
+            seven_day_pct: r.get("seven_day_pct"),
+            seven_day_resets_s: r.get("seven_day_resets_s"),
+        }),
+    }
+}
+
+impl Db {
+    /// Brings the table up to the tokens the hub holds: a new name is first seen now; a known name whose
+    /// fingerprint changed has a renewed token, first seen now, with its hand-set expiry, reminder and usage
+    /// cleared and its revocation over. Names it holds no more keep their rows.
+    async fn sync_accounts(&self, fingerprints: &[(String, String)], now_ms: i64) -> Result<()> {
+        let mut tx = self.pool.begin().await?;
+        for (name, fp) in fingerprints {
+            sqlx::query(
+                "INSERT INTO accounts (name, fingerprint, first_seen_ms) VALUES (?1, ?2, ?3)
+                 ON CONFLICT (name) DO UPDATE SET
+                   fingerprint = excluded.fingerprint, first_seen_ms = excluded.first_seen_ms,
+                   expires_ms = NULL, reminded_ms = NULL, windows_ms = NULL,
+                   five_hour_pct = NULL, five_hour_resets_s = NULL,
+                   seven_day_pct = NULL, seven_day_resets_s = NULL, revoked_ms = NULL, revoked_by = NULL
+                 WHERE accounts.fingerprint <> excluded.fingerprint",
+            )
+            .bind(name)
+            .bind(fp)
+            .bind(now_ms)
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// What is kept of these, in the order given (the names the hub holds now).
+    pub async fn accounts(&self, names: &[String]) -> Result<Vec<Account>> {
+        let mut out = Vec::new();
+        for name in names {
+            let row =
+                sqlx::query("SELECT * FROM accounts WHERE name = ?1").bind(name).fetch_optional(&self.pool).await?;
+            out.extend(row.as_ref().map(account));
+        }
+        Ok(out)
+    }
+
+    /// Sets an account's default model (ADR-0079), empty to clear; false when there is no such account.
+    pub async fn set_account_model(&self, name: &str, model: &str) -> Result<bool> {
+        let done = sqlx::query("UPDATE accounts SET default_model = ?2 WHERE name = ?1")
+            .bind(name)
+            .bind(model)
+            .execute(&self.pool)
+            .await?;
+        Ok(done.rows_affected() == 1)
+    }
+
+    /// An account's default model; empty when it has none or the hub has no record of it.
+    pub async fn account_model(&self, name: &str) -> Result<String> {
+        let model: Option<String> = sqlx::query_scalar("SELECT default_model FROM accounts WHERE name = ?1")
+            .bind(name)
+            .fetch_optional(&self.pool)
+            .await?;
+        Ok(model.unwrap_or_default())
+    }
+
+    /// Sets (or with None clears) an account's expiry by hand, and lets its reminder go out
+    /// again for the new date; false when there is no such account.
+    pub async fn set_account_expiry(&self, name: &str, expires_ms: Option<i64>) -> Result<bool> {
+        let done = sqlx::query("UPDATE accounts SET expires_ms = ?2, reminded_ms = NULL WHERE name = ?1")
+            .bind(name)
+            .bind(expires_ms)
+            .execute(&self.pool)
+            .await?;
+        Ok(done.rows_affected() == 1)
+    }
+
+    /// Claims the expiry reminder of an account due one by `now_ms`: true once, when it is
+    /// within `REMIND_MS` of expiring and has not been reminded for this date.
+    pub async fn claim_expiry_reminder(&self, name: &str, now_ms: i64) -> Result<bool> {
+        let done = sqlx::query(
+            "UPDATE accounts SET reminded_ms = ?2
+             WHERE name = ?1 AND reminded_ms IS NULL
+               AND coalesce(expires_ms, first_seen_ms + ?3) - ?4 <= ?2",
+        )
+        .bind(name)
+        .bind(now_ms)
+        .bind(LIFETIME_MS)
+        .bind(REMIND_MS)
+        .execute(&self.pool)
+        .await?;
+        Ok(done.rows_affected() == 1)
+    }
+
+    /// Records the windows a session under an account reported; older reports than the one
+    /// stored are ignored.
+    pub async fn record_account_windows(&self, name: &str, w: &Windows) -> Result<()> {
+        sqlx::query(
+            "UPDATE accounts SET windows_ms = ?2, five_hour_pct = ?3, five_hour_resets_s = ?4,
+               seven_day_pct = ?5, seven_day_resets_s = ?6
+             WHERE name = ?1 AND coalesce(windows_ms, 0) <= ?2",
+        )
+        .bind(name)
+        .bind(w.time_ms)
+        .bind(w.five_hour_pct)
+        .bind(w.five_hour_resets_s)
+        .bind(w.seven_day_pct)
+        .bind(w.seven_day_resets_s)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+}
+
+/// An account added on the admin page, its token sealed, for a person; needs the key.
+pub async fn add(hub: &Hub, name: &str, token: &str, person: &str, by: &str) -> Result<(), Status> {
+    let Some(key) = &hub.secrets_key else {
+        return Err(Status::failed_precondition("the hub has no --secrets-key-file to keep an account's token under"));
+    };
+    valid_name(name).map_err(Status::invalid_argument)?;
+    let token = token.trim();
+    if token.is_empty() || token.chars().any(char::is_whitespace) {
+        return Err(Status::invalid_argument("paste the token `claude setup-token` printed"));
+    }
+    if !active_person(&hub.db, person).await? {
+        return Err(Status::not_found(format!("no person {person}")));
+    }
+    if hub.accounts.get(name).is_some() {
+        return Err(conflict(format!("the hub has an account named {name}")));
+    }
+    let (nonce, sealed) = key.seal(name, token);
+    let now = now_ms();
+    hub.db.sync_accounts(&[(name.to_string(), fingerprint(token))], now).await.map_err(internal)?;
+    sqlx::query(
+        "UPDATE accounts SET person = ?2, nonce = ?3, sealed = ?4, added_ms = ?5, added_by = ?6, revoked_ms = NULL,
+           revoked_by = NULL WHERE name = ?1",
+    )
+    .bind(name)
+    .bind(person)
+    .bind(nonce)
+    .bind(sealed)
+    .bind(now)
+    .bind(by)
+    .execute(&hub.db.pool)
+    .await
+    .map_err(internal)?;
+    hub.accounts.insert(name, token);
+    hub.authz.set_account_of(name, person).map_err(internal)?;
+    tracing::info!(%name, %person, %by, "account added");
+    Ok(())
+}
+
+/// Stops relaying under an account: the token of one added on the page is forgotten; one of the file's is
+/// revoked until the file has another token under the name.
+pub async fn revoke(hub: &Hub, name: &str, by: &str) -> Result<(), Status> {
+    if hub.accounts.get(name).is_none() {
+        return Err(Status::not_found(format!("no account named {name}")));
+    }
+    sqlx::query("UPDATE accounts SET revoked_ms = ?2, revoked_by = ?3, nonce = NULL, sealed = NULL WHERE name = ?1")
+        .bind(name)
+        .bind(now_ms())
+        .bind(by)
+        .execute(&hub.db.pool)
+        .await
+        .map_err(internal)?;
+    hub.accounts.remove(name);
+    tracing::info!(%name, %by, "account revoked");
+    Ok(())
+}
+
+/// What the admin page lists of the accounts: those the hub holds, then those revoked. `bootstrap` is one of the
+/// file's.
+pub async fn list(hub: &Hub) -> Result<Vec<Value>, Status> {
+    let rows = sqlx::query("SELECT * FROM accounts ORDER BY revoked_ms IS NOT NULL, name")
+        .fetch_all(&hub.db.pool)
+        .await
+        .map_err(internal)?;
+    let there = |r: &&SqliteRow| {
+        hub.accounts.get(&r.get::<String, _>("name")).is_some() || r.get::<Option<i64>, _>("revoked_ms").is_some()
+    };
+    let one = |r: &SqliteRow| {
+        let a = account(r);
+        let live = hub.accounts.get(&a.name).is_some();
+        let file =
+            if live { hub.accounts.is_the_files(&a.name) } else { r.get::<Option<i64>, _>("added_ms").is_none() };
+        json!({
+            "name": a.name, "person": if file { OWNER.to_string() } else { a.person }, "bootstrap": file,
+            "created_ms": r.get::<Option<i64>, _>("added_ms").filter(|_| !file),
+            "created_by": r.get::<Option<String>, _>("added_by").filter(|_| !file),
+            "revoked_ms": r.get::<Option<i64>, _>("revoked_ms").filter(|_| !live),
+            "revoked_by": r.get::<Option<String>, _>("revoked_by").filter(|_| !live),
+        })
+    };
+    Ok(rows.iter().filter(there).map(one).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_names_and_refuses_what_would_be_ambiguous() {
+        let t = Accounts::parse("# accounts\nwork  sk-a\n\npersonal sk-b\n").unwrap();
+        assert_eq!(t.get("work").as_deref(), Some("sk-a"));
+        assert_eq!(t.names(), ["personal", "work"]);
+        assert_eq!(fingerprint("sk-a").len(), 16);
+        assert_ne!(fingerprint("sk-a"), fingerprint("sk-b"));
+        assert!(!format!("{t:?}").contains("sk-"));
+        for bad in ["work", "a sk-b c", "a sk-t\na sk-u", "a sk-t\nb sk-t", "wo/rk sk-t", "local sk-t"] {
+            let why = Accounts::parse(bad).unwrap_err().to_string();
+            assert!(!why.contains("sk-"), "{why}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_renewed_token_starts_its_year_again_and_reminds_once_per_expiry() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(&dir.path().join("hub.db")).await.unwrap();
+        let fp = |n: &str, f: &str| vec![(n.to_string(), f.to_string())];
+        db.sync_accounts(&fp("work", "aaaa"), 1_000).await.unwrap();
+        // The same token at the next start: nothing changes.
+        db.sync_accounts(&fp("work", "aaaa"), 2_000).await.unwrap();
+        let t = &db.accounts(&["work".into(), "gone".into()]).await.unwrap()[0];
+        assert_eq!((t.first_seen_ms, t.expires_ms), (1_000, 1_000 + LIFETIME_MS));
+        assert_eq!((t.provider.as_str(), t.kind.as_str(), t.person.as_str()), ("anthropic", "oauth-token", OWNER));
+
+        let due = 1_000 + LIFETIME_MS - REMIND_MS;
+        assert!(!db.claim_expiry_reminder("work", due - 1).await.unwrap(), "not yet");
+        assert!(db.claim_expiry_reminder("work", due).await.unwrap(), "a month before");
+        assert!(!db.claim_expiry_reminder("work", due + 1).await.unwrap(), "once");
+        // A new date by hand: reminded again when that one is near.
+        assert!(db.set_account_expiry("work", Some(due + REMIND_MS + 10)).await.unwrap());
+        assert!(!db.claim_expiry_reminder("work", due).await.unwrap());
+        assert!(db.claim_expiry_reminder("work", due + 10).await.unwrap());
+
+        let w = Windows { time_ms: 50, five_hour_pct: Some(4.0), ..Default::default() };
+        db.record_account_windows("work", &w).await.unwrap();
+        let older = Windows { time_ms: 40, five_hour_pct: Some(99.0), ..Default::default() };
+        db.record_account_windows("work", &older).await.unwrap();
+        assert_eq!(db.accounts(&["work".into()]).await.unwrap()[0].windows, Some(w));
+
+        // Renewed: a new fingerprint under the name starts over, its hand-set date and
+        // usage gone.
+        db.sync_accounts(&fp("work", "bbbb"), 9_000).await.unwrap();
+        let t = &db.accounts(&["work".into()]).await.unwrap()[0];
+        assert_eq!((t.first_seen_ms, t.expires_ms, t.expiry_set), (9_000, 9_000 + LIFETIME_MS, false));
+        assert_eq!(t.windows, None);
+        assert!(!db.set_account_expiry("nope", None).await.unwrap());
+    }
+
+    /// One of the file's stays revoked while the file has the same token, and is there again with another.
+    #[tokio::test]
+    async fn a_revocation_holds_for_the_token_it_was_of() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(&dir.path().join("hub.db")).await.unwrap();
+        let authz = Authz::new(crate::authz::DEFAULT_POLICIES, [], []).unwrap();
+        let start = async |text: &str| {
+            let accounts = Accounts::parse(text).unwrap();
+            accounts.load(&db, None, &authz).await.unwrap();
+            accounts.names()
+        };
+        assert_eq!(start("work sk-a\nhome sk-h").await, ["home", "work"]);
+        sqlx::query("UPDATE accounts SET revoked_ms = 5, revoked_by = 'me' WHERE name = 'work'")
+            .execute(&db.pool)
+            .await
+            .unwrap();
+        assert_eq!(start("work sk-a\nhome sk-h").await, ["home"]);
+        assert_eq!(start("work sk-new\nhome sk-h").await, ["home", "work"]);
+        assert_eq!(start("work sk-new").await, ["work"]);
+    }
+}

@@ -1,6 +1,6 @@
 //! Two nodes built as a library (ADR-0080) in one process, against a real hub on loopback:
 //! each registers with a token of its own and lists only the sessions it starts; those run
-//! in the node's own Claude config directory, only under the hub's Claude tokens, through a
+//! in the node's own Claude config directory, only under the hub's accounts, through a
 //! proxy whose socket is in the node's state directory; an app's labels come back with the
 //! session and find it (phase item 5); stopping a node ends its sessions. A node whose line
 //! in the hub's node-token file names an app is listed as that app's (phase item 16).
@@ -148,7 +148,7 @@ async fn two_embedded_nodes_in_one_process_keep_to_their_own_sessions() {
     // Its config dir has no login: without a hub token there is nothing to run under.
     let r = c.spawn(req(spawn(None))).await.unwrap().into_inner();
     assert!(!r.ok);
-    assert!(r.error.contains("only under the hub's Claude tokens"), "{}", r.error);
+    assert!(r.error.contains("only under the hub's accounts"), "{}", r.error);
     assert!(!log.exists(), "nothing started");
 
     // Watches that keep the app's sessions, and ones started at a machine (phase item 6).

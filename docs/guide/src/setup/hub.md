@@ -18,7 +18,7 @@ one process, a SQLite file, a few tens of MB of memory.
   The hub knows a peer by its token, not its name; the name is what logs and the app show.
   Use long random tokens (`openssl rand -hex 24`), and give every node and client its
   own, so one can be revoked by deleting its line and restarting the hub.
-- Optionally, a file of **Claude tokens**, kept secret: `<name> <token>` lines of tokens
+- Optionally, a file of **Claude accounts**, kept secret: `<name> <token>` lines of tokens
   from `claude setup-token`, one per Claude account sessions should be able to run under
   (see [Claude accounts](#claude-accounts)).
 - Optionally, an [ntfy](https://ntfy.sh) topic URL for notifications. The phone's push
@@ -30,7 +30,7 @@ one process, a SQLite file, a few tens of MB of memory.
 $ saarthi-hub --listen 100.101.102.103:7700 --db /var/lib/saarthi-hub/hub.db \
     --node-tokens /run/secrets/saarthi-node-tokens \
     --client-tokens /run/secrets/saarthi-client-tokens \
-    --claude-tokens /run/secrets/saarthi-claude-tokens \
+    --accounts /run/secrets/saarthi-accounts \
     --ntfy https://ntfy.example.org/saarthi
 ```
 
@@ -39,11 +39,11 @@ $ saarthi-hub --listen 100.101.102.103:7700 --db /var/lib/saarthi-hub/hub.db \
 | `--listen` | Where nodes and clients connect. Default `127.0.0.1:7700`, reachable only from the same machine. Use the machine's tailnet address, or `0.0.0.0:7700` with the port closed in every firewall except to the tailnet. |
 | `--db` | The SQLite database. Back it up like any other SQLite file; it is the hub's whole record. |
 | `--node-tokens`, `--client-tokens` | The token files. Read at start; restart the hub after editing them. |
-| `--claude-tokens` | The Claude tokens file. Read at start, like the others. Without it, or when it does not parse (the log says why), sessions run under each node's own login. |
-| `--secrets-key-file` | A 32-byte key (`openssl rand -hex 32`, kept as an agenix secret) that Claude tokens added from the admin page are encrypted under. Without it the page adds none. Losing it loses those tokens, not the file's. |
-| `--usage-probe-node` | A node that runs a throwaway Haiku turn under each Claude token about every `--usage-probe-minutes` (default 30), so every account's usage stays fresh. It must allow headless sessions. |
+| `--accounts` | The accounts file; `--claude-tokens` until 0.29, which still works. Read at start, like the others. Without it, or when it does not parse (the log says why), sessions run under each node's own login. |
+| `--secrets-key-file` | A 32-byte key (`openssl rand -hex 32`, kept as an agenix secret) that the tokens of accounts added on the admin page are encrypted under. Without it the page adds none. Losing it loses those tokens, not the file's. |
+| `--usage-probe-node` | A node that runs a throwaway Haiku turn under each account about every `--usage-probe-minutes` (default 30), so every account's usage stays fresh. It must allow headless sessions. |
 | `--ntfy` | An ntfy topic URL to publish notifications to, besides the phones' own push. |
-| `--no-notify <kind>` | Turn one kind of notification off: `permission`, `question`, `turn`, `ended`, `usage` or `token` (a Claude token about to expire). Repeat for several. |
+| `--no-notify <kind>` | Turn one kind of notification off: `permission`, `question`, `turn`, `ended`, `usage` or `token` (an account's token about to expire). Repeat for several. |
 | `--retain-days <n>` | Once an hour, drop the conversations of sessions that ended more than *n* days ago, keeping each one's title, first prompt and totals so History still lists it (ADR-0065). Without it, the hub keeps everything. The NixOS module's `retainDays`. |
 
 ## Reading the record again
@@ -112,24 +112,24 @@ work      sk-ant-oat01-...
 personal  sk-ant-oat01-...
 ```
 
-and give it to the hub with `--claude-tokens`. The names are what the app and `ctl` show;
+and give it to the hub with `--accounts`. The names are what the app and `ctl` show;
 the tokens never leave the hub (ADR-0051). A session under one holds a dummy, and its node
 sends its Claude API requests to the hub over the node's own connection; the hub adds the
 token and passes them on to Anthropic. So cutting a machine off is deleting its line in the
-node tokens file and restarting the hub: no Claude token needs renewing. The flip side is
+node tokens file and restarting the hub: no account needs a new token. The flip side is
 that every turn under a hub token goes through the hub: a restart costs a retried request,
 and an outage of more than about two minutes ends the turns running then (they can be
 resumed). Sessions under the node's own login are not affected. Adding, replacing or
 removing a token is an edit to the file and a restart. Then:
 
 - each node gets a **default account**, set from its health screen in the app or with
-  `saarthi ctl default-token <node> <name>`; sessions started on it run under that token
+  `saarthi ctl default-account <node> <name>`; sessions started on it run under that token
   unless another account, or the node's own login, is picked on *New session*, and so do
   sessions started at the machine's terminal through `saarthi run` (see
   [The wrapper](node.md#5-the-wrapper));
 - the hub dates each token from when it first read it and **reminds you a month before**
   it expires, a year later; set another date from *Claude accounts* in the app's menu or
-  with `saarthi ctl token-expiry`. A new token under the same name starts a new year;
+  with `saarthi ctl account-expiry`. A new token under the same name starts a new year;
 - each account's **5-hour and 7-day usage** shows under *Claude accounts*, from the last
   session that ran under its token, and the hub sends the
   [rate-limit alerts](notifications.md#rate-limit-alerts) per account. Anthropic's usage
@@ -157,12 +157,12 @@ The flake exports a NixOS module, with the token files from your secrets manager
     listen = "0.0.0.0:7700";
     nodeTokensFile = "/run/agenix/saarthiNodeTokens";
     clientTokensFile = "/run/agenix/saarthiClientTokens";
-    claudeTokensFile = "/run/agenix/saarthiClaudeTokens";   # optional
+    accountsFile = "/run/agenix/saarthiAccounts";       # optional
     usageProbeNode = "server";                               # optional, a node on the hub's host
     ntfy = "http://127.0.0.1:2586/saarthi";                  # optional
     tailnets.home.authKeyFile = "/run/agenix/saarthiHubHomeTailnetKey";  # optional
     policiesFile = ./policies.cedar;                         # optional, the bootstrap policies
-    secretsKeyFile = "/run/agenix/saarthiHubSecretsKey";     # optional, for Claude tokens added on the admin page
+    secretsKeyFile = "/run/agenix/saarthiHubSecretsKey";     # optional, for accounts added on the admin page
     admin = {                                                # optional, the admin page
       listen = "0.0.0.0:7701";
       origin = "https://hub.example.ts.net:7701";
@@ -206,7 +206,7 @@ $ saarthi ctl refusals
 The hub keeps the latest 10 000; reading them is the action `ViewAudit`, an admin's. A
 list that leaves out what you may not read is not a refusal and is not recorded.
 
-Nodes are asked too: a node gets a Claude token, and its sessions reach the Claude API,
+Nodes are asked too: a node gets the name of an account, and its sessions reach the Claude API,
 only under the accounts the policies give it (by default its owner's, which is every
 account), and it fetches the hub's copy of a transcript only for its own sessions.
 
@@ -393,7 +393,7 @@ opened row and asks there first.
 
 The token files' lines are listed as *from the file*. Revoking one from the page holds while
 the line stays in the file; only editing the file (and restarting) replaces it, with a new
-token. The same goes for the Claude-token file's: a revocation holds until the file has
+token. The same goes for the accounts file's: a revocation holds until the file has
 another token under that name.
 
 ### Policies

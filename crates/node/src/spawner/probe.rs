@@ -7,7 +7,7 @@ use std::time::Duration;
 use saarthi_harness::fact::{Body, Fact, Mark, Reason};
 use saarthi_harness::{Control, Launch, Signal, wire};
 use saarthi_proto::event::v2::Windows;
-use saarthi_proto::node::v2::ClaudeToken;
+use saarthi_proto::node::v2::Account;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 use super::{KILL_GRACE, Spawner};
@@ -19,15 +19,15 @@ const PROBE_PROMPT: &str = "Reply with the single word ok.";
 const PROBE_TIMEOUT: Duration = Duration::from_secs(90);
 
 impl Spawner {
-    /// One throwaway turn under `claude_token`, for its account's quota windows (ADR-0043), on the
+    /// One throwaway turn under `account`, for its account's quota windows (ADR-0043), on the
     /// harness's cheapest model: through the login shell in a fresh temporary directory, with
     /// an empty config directory there, so no settings, hooks or session of the node's see
     /// it; the directory is removed afterwards. Its request goes through the hub, as every
     /// session's under the hub's tokens (ADR-0051). Returns what the turn said of the windows as
     /// JSON. Only a node that runs headless sessions (spawn roots) takes probes.
-    pub async fn probe(&self, claude_token: Option<&ClaudeToken>) -> Result<Windows, String> {
-        let Some(token) = claude_token.filter(|t| !t.name.is_empty()) else {
-            return Err("a usage probe needs a Claude token".into());
+    pub async fn probe(&self, account: Option<&Account>) -> Result<Windows, String> {
+        let Some(token) = account.filter(|t| !t.name.is_empty()) else {
+            return Err("a usage probe needs an account".into());
         };
         if self.roots.is_empty() {
             return Err("this node does not run headless sessions (no --spawn-root)".into());

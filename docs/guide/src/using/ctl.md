@@ -127,15 +127,15 @@ See [Policies of your own](../setup/hub.md#policies-of-your-own).
 ## Claude accounts
 
 ```console
-$ saarthi ctl tokens                              # name, expiry, the account's latest usage
+$ saarthi ctl accounts                            # name, expiry, the account's latest usage
 work      expires 2027-11-11  5h 8%  7d 36%  (3 min ago)
 personal  expires 2027-11-12
-$ saarthi ctl default-token laptop work           # what laptop's sessions run under by default
-$ saarthi ctl default-token laptop --own-login    # back to laptop's own login
-$ saarthi ctl spawn laptop ~/workspace/app "go" --claude-token personal
+$ saarthi ctl default-account laptop work         # what laptop's sessions run under by default
+$ saarthi ctl default-account laptop --own-login  # back to laptop's own login
+$ saarthi ctl spawn laptop ~/workspace/app "go" --account personal
 $ saarthi ctl spawn laptop ~/workspace/app "go" --own-login
-$ saarthi ctl resume laptop <session id> "go on" --claude-token work
-$ saarthi ctl token-expiry work 2027-10-01        # or clear, for a year after first seen
+$ saarthi ctl resume laptop <session id> "go on" --account work
+$ saarthi ctl account-expiry work 2027-10-01      # or clear, for a year after first seen
 $ saarthi ctl switch-account laptop <session id> personal   # move a session to another account
 ```
 
@@ -149,7 +149,7 @@ session started from saarthi under one of the hub's accounts can move while it r
 under the machine's own login has its credential inside Claude Code); an ended session
 resumes under the account it was moved to.
 
-Without `--claude-token` or `--own-login`, `spawn` runs under the node's default account
+Without `--account` or `--own-login`, `spawn` runs under the node's default account
 and `resume` under the one the session last ran under. See
 [Claude accounts](../setup/hub.md#claude-accounts).
 
@@ -177,7 +177,7 @@ $ saarthi ctl fork laptop <session id> ghost001 '~/src/app' "we are on ghost001 
 `fork` starts a copy of a session on any machine, in a directory there (`--create` makes it):
 the conversation up to the end of its last finished turn, with its paths moved to the new place
 and the project's memory carried, running under the account the session last ran under unless
-`--claude-token` or `--own-login` picks another, and in the launch profile the session ran in.
+`--account` or `--own-login` picks another, and in the launch profile the session ran in.
 Claude is told where it came from; what else changed is yours to say in the prompt. Quote a `~`
 meant for the other machine, or give the whole path, so your own shell does not expand it.
 

@@ -29,13 +29,11 @@ use crate::record::{Arrival, Batch, line_along};
 use crate::reindex::line;
 
 /// Tables whose rows are the same in both, as far as both have a column.
-const SAME: [&str; 17] = [
+const SAME: [&str; 15] = [
     "nodes",
     "label_rules",
     "answer_accounts",
-    "claude_tokens",
     "usage_alerts",
-    "claude_secrets",
     "people",
     "tokens",
     "passkeys",
@@ -161,8 +159,9 @@ struct Old {
 /// Copies what is no session's, and gives each session its id; the sessions, parents first.
 async fn begin(new: &mut SqliteConnection, report: &mut Report) -> Result<Vec<Old>> {
     for table in SAME {
-        let columns: Vec<String> = sqlx::query_scalar(AssertSqlSafe(format!(
-            "SELECT o.name FROM pragma_table_info('{table}', 'v1') o JOIN pragma_table_info('{table}', 'main') n ON n.name = o.name"
+        let columns: Vec<(String, String)> = sqlx::query_as(AssertSqlSafe(format!(
+            "SELECT o.name, n.name FROM pragma_table_info('{table}', 'v1') o JOIN pragma_table_info('{table}', 'main') n
+             ON o.name = CASE n.name WHEN 'account' THEN 'claude_token' WHEN 'default_account' THEN 'default_claude_token' ELSE n.name END"
         )))
         .fetch_all(&mut *new)
         .await?;
@@ -170,10 +169,28 @@ async fn begin(new: &mut SqliteConnection, report: &mut Report) -> Result<Vec<Ol
             report.add("tables the old file lacks", 1);
             continue;
         }
-        let columns = columns.join(", ");
-        let copy = format!("INSERT INTO main.{table} ({columns}) SELECT {columns} FROM v1.{table}");
+        let (from, to): (Vec<String>, Vec<String>) = columns.into_iter().unzip();
+        let copy = format!("INSERT INTO main.{table} ({}) SELECT {} FROM v1.{table}", to.join(", "), from.join(", "));
         sqlx::raw_sql(AssertSqlSafe(copy)).execute(&mut *new).await?;
     }
+    // An account was two rows: what the hub knew of its token, and one more when it was added on the admin page
+    // or revoked there. A revocation is of the token it had then.
+    let done = sqlx::query(
+        "INSERT INTO main.accounts (name, person, fingerprint, first_seen_ms, expires_ms, reminded_ms, default_model,
+             windows_ms, five_hour_pct, five_hour_resets_s, seven_day_pct, seven_day_resets_s, nonce, sealed,
+             added_ms, added_by, revoked_ms, revoked_by)
+         SELECT name, iif(s.bootstrap = 0, s.person, ''), coalesce(t.fingerprint, s.fingerprint),
+             coalesce(t.first_seen_ms, s.created_ms), t.expires_ms, t.reminded_ms, coalesce(t.default_model, ''),
+             t.usage_ms, t.five_hour_pct, t.five_hour_resets_s, t.seven_day_pct, t.seven_day_resets_s,
+             iif(s.revoked_ms IS NULL, s.nonce, NULL), iif(s.revoked_ms IS NULL, s.sealed, NULL),
+             iif(s.bootstrap = 0, s.created_ms, NULL), iif(s.bootstrap = 0, s.created_by, NULL),
+             iif(s.fingerprint = coalesce(t.fingerprint, s.fingerprint), s.revoked_ms, NULL),
+             iif(s.fingerprint = coalesce(t.fingerprint, s.fingerprint), s.revoked_by, NULL)
+         FROM v1.claude_tokens t FULL JOIN v1.claude_secrets s USING (name)",
+    )
+    .execute(&mut *new)
+    .await?;
+    report.add("accounts", done.rows_affected() as usize);
     // Where each node's numbering stands, so that what it sends again is known.
     sqlx::raw_sql(
         "UPDATE main.nodes SET last_seq = coalesce((SELECT max(seq) FROM v1.events e WHERE e.node_id = nodes.id), 0);
@@ -210,23 +227,23 @@ async fn begin(new: &mut SqliteConnection, report: &mut Report) -> Result<Vec<Ol
         "INSERT INTO main.deleted_sessions (node_id, session_id, deleted_ms, harness_session)
            SELECT d.node_id, i.id, d.deleted_ms, d.session_id FROM v1.deleted_sessions d
            JOIN ids i ON i.node_id = d.node_id AND i.own = d.session_id;
-         INSERT INTO main.session_accounts (node_id, session_id, claude_token, from_ms)
+         INSERT INTO main.session_accounts (node_id, session_id, account, from_ms)
            SELECT a.node_id, i.id, a.claude_token, a.from_ms FROM v1.session_accounts a
            JOIN ids i ON i.node_id = a.node_id AND i.own = a.session_id ORDER BY a.rowid;
          UPDATE main.drafts SET session_id = i.id FROM ids i WHERE i.node_id = drafts.node_id AND i.own = drafts.session_id;",
     )
     .execute(&mut *new)
     .await?;
-    // A policy names a session by its node and id.
+    // A policy names a session by its node and id, and some things by names they had.
     let policies: Vec<(String, String)> =
         sqlx::query_as("SELECT id, text FROM main.policies").fetch_all(&mut *new).await?;
     for (id, text) in policies {
         let named = |text: String, s: &Old| {
             text.replace(&format!("{}/{}", s.node_id, s.own), &format!("{}/{}", s.node_id, s.id))
         };
-        let now = sessions.iter().fold(text.clone(), named);
+        let now = crate::authz::by_todays_names(&sessions.iter().fold(text.clone(), named));
         if now != text {
-            report.add("policies that name a session, now by its new id", 1);
+            report.add("policies that name a session or an account's rights, now by their new names", 1);
             sqlx::query("UPDATE main.policies SET text = ?2 WHERE id = ?1")
                 .bind(id)
                 .bind(now)
@@ -530,7 +547,7 @@ fn reported(kind: &str, v: &Value) -> Option<State> {
 async fn write_session(c: &mut SqliteConnection, s: &Old, built: Built, report: &mut Report) -> Result<()> {
     sqlx::query(
         "INSERT INTO main.sessions (n, id, node_id, harness, harness_session, cwd, transcript_path, launch, pid,
-             account_label, status, started_ms, ended_ms, profile, claude_token, permission_mode, prompt_suggestion,
+             account_label, status, started_ms, ended_ms, profile, account, permission_mode, prompt_suggestion,
              background_tasks, launched_by, labels)
          SELECT ?1, ?2, node_id, harness, id, cwd, transcript_path, launch, pid, account_label, status, started_ms,
              ended_ms, profile, claude_token, permission_mode, prompt_suggestion, background_tasks, launched_by, labels

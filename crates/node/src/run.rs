@@ -74,7 +74,7 @@ pub fn account_token(socket: &std::path::Path, account: &Account) -> Result<Opti
     let asked = (|| -> Result<TokenReply> {
         let mut s = UnixStream::connect(socket).with_context(|| format!("no node daemon at {}", socket.display()))?;
         s.set_read_timeout(Some(TOKEN_WAIT))?;
-        send(&mut s, &FromWrapper::ClaudeToken { name: name.clone() })?;
+        send(&mut s, &FromWrapper::Account { name: name.clone() })?;
         let mut line = String::new();
         BufReader::new(s).read_line(&mut line).context("the node daemon did not answer")?;
         serde_json::from_str(&line).context("the node daemon's answer")
@@ -89,7 +89,7 @@ pub fn account_token(socket: &std::path::Path, account: &Account) -> Result<Opti
         Err(e) => format!("{e:#}"),
     };
     match name {
-        Some(name) => anyhow::bail!("no Claude token {name}: {failed}"),
+        Some(name) => anyhow::bail!("no account {name}: {failed}"),
         None => {
             eprintln!(
                 "saarthi run: the node's default Claude account could not be had ({failed}); running under this machine's own login"
@@ -263,7 +263,7 @@ fn follow_daemon(
     socket: &std::path::Path,
     pid: u32,
     // The hub's token it runs under, which a switch changes (ADR-0086).
-    claude_token: &Mutex<String>,
+    account: &Mutex<String>,
     api_socket: &str,
     writer: &Writer,
     link: &Link,
@@ -275,7 +275,7 @@ fn follow_daemon(
                 &mut s,
                 &FromWrapper::Hello {
                     pid,
-                    claude_token: claude_token.lock().unwrap().clone(),
+                    account: account.lock().unwrap().clone(),
                     api_socket: api_socket.to_string(),
                 },
             )?;
@@ -284,7 +284,7 @@ fn follow_daemon(
         match attempt {
             Ok((commands, notices)) => {
                 *link.lock().unwrap() = Some(notices);
-                follow_commands(commands, writer, pid, claude_token);
+                follow_commands(commands, writer, pid, account);
                 *link.lock().unwrap() = None;
             }
             Err(e) if !warned => {
@@ -307,7 +307,7 @@ fn send(stream: &mut UnixStream, msg: &FromWrapper) -> std::io::Result<()> {
 }
 
 /// Carries out the daemon's commands until it closes the link.
-fn follow_commands(stream: UnixStream, writer: &Writer, pid: u32, claude_token: &Mutex<String>) {
+fn follow_commands(stream: UnixStream, writer: &Writer, pid: u32, account: &Mutex<String>) {
     for line in BufReader::new(stream).lines() {
         let Ok(line) = line else { return };
         match serde_json::from_str::<ToWrapper>(&line) {
@@ -318,7 +318,7 @@ fn follow_commands(stream: UnixStream, writer: &Writer, pid: u32, claude_token: 
             }
             Ok(ToWrapper::Prompt { text }) => type_step(Step::Submit(text), writer),
             Ok(ToWrapper::Keys { keys, times }) => type_step(Step::Press { keys, times }, writer),
-            Ok(ToWrapper::Account { name }) => *claude_token.lock().unwrap() = name,
+            Ok(ToWrapper::Account { name }) => *account.lock().unwrap() = name,
             Ok(ToWrapper::Kill) => {
                 let pid = pid as libc::pid_t;
                 unsafe { libc::kill(pid, libc::SIGTERM) };

@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use saarthi_hub::claude_tokens::ClaudeTokens;
+use saarthi_hub::accounts::Accounts;
 use saarthi_hub::config::Config;
 use saarthi_hub::node_service::Hub;
 use saarthi_hub::tokens::Tokens;
@@ -75,16 +75,11 @@ impl HubProc {
         Self::start_as(Config { ntfy, ..config(db_path) }, addr, None)
     }
 
-    /// The same, holding the named Claude tokens of a `--claude-tokens` file's text and relaying
+    /// The same, holding the accounts of an `--accounts` file's text and relaying
     /// nodes' Claude API requests to `upstream` instead of Anthropic (ADR-0051).
-    pub fn start_relaying(
-        db_path: &std::path::Path,
-        addr: &str,
-        claude_tokens: &str,
-        upstream: &str,
-    ) -> (Self, String) {
-        let claude_tokens = ClaudeTokens::parse(claude_tokens).unwrap();
-        Self::start_as(Config { claude_tokens, upstream: upstream.into(), ..config(db_path) }, addr, None)
+    pub fn start_relaying(db_path: &std::path::Path, addr: &str, accounts: &str, upstream: &str) -> (Self, String) {
+        let accounts = Accounts::parse(accounts).unwrap();
+        Self::start_as(Config { accounts, upstream: upstream.into(), ..config(db_path) }, addr, None)
     }
 
     /// A hub of `cfg`, with usage probes run on the node named about every so often, the first at

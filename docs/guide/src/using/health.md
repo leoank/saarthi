@@ -67,7 +67,7 @@ All the machines logged in to the same Claude account show the same numbers; tur
 on for one of them is enough.
 
 The accounts the hub holds as [named tokens](../setup/hub.md#claude-accounts) have their
-own figures, under *Claude* in the app's settings (*agents*), or by a tap on the wheel at the top of the home screen, and in `saarthi ctl tokens`. The
+own figures, under *Claude* in the app's settings (*agents*), or by a tap on the wheel at the top of the home screen, and in `saarthi ctl accounts`. The
 usage endpoint refuses those tokens, so they come from the sessions themselves: every API
 answer the hub relays for a session under a token carries its account's windows (ADR-0051),
 and the hub keeps the latest per account, with its time. With

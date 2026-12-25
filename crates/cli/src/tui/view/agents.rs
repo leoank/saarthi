@@ -241,7 +241,7 @@ pub(super) fn preview(
     ));
     head.push(field(
         "account",
-        if sess.claude_token.is_empty() { "the machine's own login".into() } else { sess.claude_token.clone() },
+        if sess.account.is_empty() { "the machine's own login".into() } else { sess.account.clone() },
     ));
     // Its tokens so far, by the accounts that served it (item 21): a switch shows as two.
     if let Some((_, usage)) = s.preview_usage.as_ref().filter(|(k, _)| k == &(node.clone(), id.clone()))

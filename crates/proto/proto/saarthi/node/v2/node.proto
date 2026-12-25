@@ -10,9 +10,9 @@ import "saarthi/shells/v1/shells.proto";
 
 service NodeService {
   rpc Link(stream NodeMessage) returns (stream HubMessage);
-  // The Claude token a session started at the node's terminal runs under (ADR-0046): the
+  // The Claude account a session started at the node's terminal runs under (ADR-0046): the
   // named one, or without a name the node's default; none for the node's own login.
-  rpc ClaudeToken(ClaudeTokenRequest) returns (ClaudeTokenReply);
+  rpc Account(AccountRequest) returns (AccountReply);
   // A Claude API request of a session under one of the hub's tokens (ADR-0051): the hub
   // adds the token and relays it to Anthropic, streaming the answer back.
   rpc ClaudeApi(stream ClaudeApiRequest) returns (stream ClaudeApiResponse);
@@ -68,7 +68,7 @@ message ClaudeApiRequest {
 }
 
 message ClaudeApiHead {
-  string claude_token = 1;           // the name of the hub's token to run under
+  string account = 1;           // the name of the hub's token to run under
   string method = 2;
   string path = 3;                   // with its query; only /v1/ is relayed
   repeated HttpHeader headers = 4;
@@ -90,12 +90,12 @@ message HttpHeader {
   bytes value = 2;
 }
 
-message ClaudeTokenRequest {
+message AccountRequest {
   optional string name = 1;  // unset: the node's default
 }
 
-message ClaudeTokenReply {
-  ClaudeToken claude_token = 1;  // unset: the node's own login
+message AccountReply {
+  Account account = 1;  // unset: the node's own login
   // The account's default model (ADR-0079), which `saarthi run` gives the program as
   // `ANTHROPIC_MODEL`; empty for Claude Code's own default.
   string model = 2;
@@ -301,12 +301,12 @@ message SetPermissionMode {
 }
 
 // Moves a running session under one of the hub's tokens to another (ADR-0086): its relay
-// sends the next API request under `claude_token`, with no restart. A spawned session's
+// sends the next API request under `account`, with no restart. A spawned session's
 // relay, or a wrapped one's, whose wrapper is told so it names the new token when it
 // reconnects; refused for a session under the machine's own login, whose credential is
 // inside claude.
 message SwitchAccount {
-  string claude_token = 1;
+  string account = 1;
 }
 
 // What a fork of the session needs of the node it ran on (ADR-0087, ADR-0096): its project's memory
@@ -344,7 +344,7 @@ message Fork {
   bool create = 3;
   string prompt = 4;
   string model = 5;
-  ClaudeToken claude_token = 6; // as for Spawn
+  Account account = 6; // as for Spawn
   string profile = 7;           // as for Spawn
   string last_line_id = 8;      // the last line it inherits
   Author source = 9;            // the session it was made from
@@ -416,18 +416,16 @@ message Spawn {
   // A launch profile the node's profiles file names, such as a seatbelt sandbox (ADR-0038);
   // empty to run on the host. The node refuses a name it does not have.
   string profile = 6;
-  // The Claude token to run under, chosen by the hub (ADR-0039); absent for the node's own
+  // The Claude account to run under, chosen by the hub (ADR-0039); absent for the node's own
   // login. Its name only: the node relays the session's API requests through `ClaudeApi`
   // (ADR-0051).
-  ClaudeToken claude_token = 7;
+  Account account = 7;
   string harness = 8;           // which of the node's; empty for its first
 }
 
-// A named `claude setup-token` token. Since ADR-0051 the hub sends the name only and
-// `token` is always empty: the value never leaves the hub.
-message ClaudeToken {
+// One of the hub's accounts, by its name: its token never leaves the hub (ADR-0051).
+message Account {
   string name = 1;
-  string token = 2;
 }
 
 // Continues the finished session named by the command's session_id headless, in place
@@ -437,7 +435,7 @@ message Resume {
   string cwd = 1;               // the session's directory, from the hub's record
   string prompt = 2;            // the next turn; empty to resume idle
   string model = 3;             // empty for claude's default
-  ClaudeToken claude_token = 4; // as for Spawn
+  Account account = 4; // as for Spawn
   // The launch profile the session ran under, from the hub's record; empty for the host. A
   // node restoring the transcript from the hub puts it there.
   string profile = 5;
@@ -449,13 +447,13 @@ message Resume {
   string harness = 8;           // which it is of
 }
 
-// Node-level: one throwaway Haiku turn under a Claude token, for the account's rate-limit
+// Node-level: one throwaway Haiku turn under a Claude account, for the account's rate-limit
 // windows (ADR-0043): in an empty config directory under a temporary directory, never
 // listed as a session, everything removed afterwards. The command's session_id is empty;
 // the result carries them in `windows`. Refused by a node that does
 // not run headless sessions (no spawn roots).
 message Probe {
-  ClaudeToken claude_token = 1;
+  Account account = 1;
 }
 
 // Node-level: turns the keep-awake hold (ADR-0031) on or off; the command's session_id is

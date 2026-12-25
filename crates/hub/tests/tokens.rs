@@ -26,8 +26,8 @@ const HOLD: Duration = Duration::from_secs(30);
 /// A hub that probes the accounts through `test-node`: often, so that a test sees it; a second round may
 /// come.
 fn start_probing(dir: &std::path::Path) -> (HubProc, String) {
-    let claude_tokens = saarthi_hub::claude_tokens::ClaudeTokens::parse(TOKENS).unwrap();
-    let cfg = saarthi_hub::config::Config { claude_tokens, ..common::config(&dir.join("hub.db")) };
+    let accounts = saarthi_hub::accounts::Accounts::parse(TOKENS).unwrap();
+    let cfg = saarthi_hub::config::Config { accounts, ..common::config(&dir.join("hub.db")) };
     HubProc::start_as(cfg, "127.0.0.1:0", Some(("test-node".into(), Duration::from_secs(4))))
 }
 
@@ -186,7 +186,7 @@ async fn sessions_run_under_named_tokens_chosen_or_by_default_and_report_their_u
     let r = c.spawn(req(spawn(None))).await.unwrap().into_inner();
     assert!(r.ok, "{}", r.error);
     own_login(&nth_start(&log, 0).await);
-    assert_eq!(session(&mut c, &r.session_id, false).await.claude_token, "");
+    assert_eq!(session(&mut c, &r.session_id, false).await.account, "");
     // The hub says who launched it (ADR-0082).
     assert_eq!(session(&mut c, &r.session_id, false).await.launched_by, "client:test-client");
 
@@ -203,7 +203,7 @@ async fn sessions_run_under_named_tokens_chosen_or_by_default_and_report_their_u
     let by_default = c.spawn(req(spawn(None))).await.unwrap().into_inner();
     assert!(by_default.ok, "{}", by_default.error);
     under_hub_token(&nth_start(&log, 1).await, "tok-work").await;
-    assert_eq!(session(&mut c, &by_default.session_id, false).await.claude_token, "work");
+    assert_eq!(session(&mut c, &by_default.session_id, false).await.account, "work");
 
     // Picked: another token, or the own login despite the default.
     let picked = c.spawn(req(spawn(Some("personal")))).await.unwrap().into_inner();
@@ -268,7 +268,7 @@ async fn sessions_run_under_named_tokens_chosen_or_by_default_and_report_their_u
     let r = c.resume(req(resume(Some("personal")))).await.unwrap().into_inner();
     assert!(r.ok, "{}", r.error);
     under_hub_token(&nth_start(&log, 5).await, "tok-personal").await;
-    assert_eq!(session(&mut c, &id, false).await.claude_token, "personal");
+    assert_eq!(session(&mut c, &id, false).await.account, "personal");
     // Kept through a resume.
     assert_eq!(session(&mut c, &id, false).await.launched_by, "client:test-client");
 
@@ -397,7 +397,7 @@ async fn a_session_switches_account_between_requests_without_a_restart() {
     assert!(moved.ok, "{}", moved.error);
     under_hub_token(&start, "tok-personal").await;
     assert_eq!(starts(&log).len(), 1);
-    assert_eq!(session(&mut c, &id, false).await.claude_token, "personal");
+    assert_eq!(session(&mut c, &id, false).await.account, "personal");
 
     // An unknown token, and an empty name, are the hub's to refuse.
     let unknown = c.switch_account(req(switch(&id, "nope"))).await.unwrap_err();
@@ -439,7 +439,7 @@ async fn a_session_switches_account_between_requests_without_a_restart() {
     // work, then personal after the switch, then work again after the resume.
     let pool = sqlx::SqlitePool::connect(&format!("sqlite://{}", dir.path().join("hub.db").display())).await.unwrap();
     let served: Vec<String> =
-        sqlx::query_scalar("SELECT claude_token FROM answer_accounts WHERE node_id = ?1 ORDER BY time_ms, rowid")
+        sqlx::query_scalar("SELECT account FROM answer_accounts WHERE node_id = ?1 ORDER BY time_ms, rowid")
             .bind(&node.id)
             .fetch_all(&pool)
             .await
@@ -646,7 +646,7 @@ async fn a_terminal_session_runs_under_the_node_default_or_a_named_account() {
         // The node reports the session under its new account.
         let mut recorded = String::new();
         for _ in 0..250 {
-            recorded = session(&mut c, "s-wrapped", false).await.claude_token;
+            recorded = session(&mut c, "s-wrapped", false).await.account;
             if recorded == "work" {
                 break;
             }
@@ -664,11 +664,11 @@ async fn a_terminal_session_runs_under_the_node_default_or_a_named_account() {
     }
     assert_eq!(ask(Account::OwnLogin).await.unwrap(), None);
     let unknown = ask(Account::Named("nope".into())).await.unwrap_err();
-    assert!(format!("{unknown:#}").contains("no Claude token named nope"), "{unknown:#}");
+    assert!(format!("{unknown:#}").contains("no account named nope"), "{unknown:#}");
 
     // A wrong node token gets nothing.
     let refused = saarthi_node::hub_client::HubClient::new(format!("http://{addr}").into(), "t-wrong".into())
-        .claude_token(None)
+        .account(None)
         .await
         .unwrap_err();
     assert!(refused.contains("unknown node token"), "{refused}");
@@ -687,13 +687,13 @@ async fn a_terminal_session_runs_under_the_node_default_or_a_named_account() {
         profile: String::new(),
     };
     node.sessions.apply_registry(std::slice::from_ref(&record)).await;
-    assert_eq!(session(&mut c, "s-term", false).await.claude_token, "personal");
+    assert_eq!(session(&mut c, "s-term", false).await.account, "personal");
     // Started at the node's terminal: the node's.
     assert_eq!(session(&mut c, "s-term", false).await.launched_by, "node:test-node");
     node.sessions.set_wrapped(4242, false, "").await;
     node.sessions.apply_registry(&[record]).await;
     tokio::time::sleep(Duration::from_millis(300)).await;
-    assert_eq!(session(&mut c, "s-term", false).await.claude_token, "personal");
+    assert_eq!(session(&mut c, "s-term", false).await.account, "personal");
     hub.stop();
 }
 

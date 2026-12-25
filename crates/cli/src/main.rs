@@ -155,11 +155,11 @@ struct RunArgs {
     /// The node daemon's wrapper socket; the daemon's default when omitted.
     #[arg(long)]
     wrapper_socket: Option<PathBuf>,
-    /// Run under this one of the hub's Claude tokens (ADR-0046). Without it the program
+    /// Run under this one of the hub's accounts (ADR-0046). Without it the program
     /// runs under the node's default account, as set from the app, or the machine's own
     /// login when the node has none.
-    #[arg(long, conflicts_with = "own_login")]
-    claude_token: Option<String>,
+    #[arg(long, alias = "claude-token", conflicts_with = "own_login")]
+    account: Option<String>,
     /// Run under the machine's own Claude login, whatever the node's default.
     #[arg(long)]
     own_login: bool,
@@ -195,7 +195,7 @@ async fn main() -> Result<()> {
                 command: args.command,
                 args: args.args,
                 socket: args.wrapper_socket.unwrap_or_else(wrapper::default_socket),
-                account: match (args.own_login, args.claude_token) {
+                account: match (args.own_login, args.account) {
                     (true, _) => saarthi_node::run::Account::OwnLogin,
                     (false, Some(name)) => saarthi_node::run::Account::Named(name),
                     (false, None) => saarthi_node::run::Account::NodeDefault,
@@ -235,26 +235,28 @@ async fn main() -> Result<()> {
     }
 }
 
-/// Extracts `--claude-token <name>`, `--claude-token=<name>`, or `--own-login` from the
+/// Extracts `--account <name>`, `--account=<name>`, either as `--claude-token` too, or `--own-login` from the
 /// arguments after `--` if `saarthi run` was not given an account option itself (e.g. when
 /// invoked via a shell wrapper like `claude "$@"`).
 fn extract_account_args(args: &mut RunArgs) {
-    if args.claude_token.is_some() || args.own_login {
+    if args.account.is_some() || args.own_login {
         return;
     }
     let mut i = 0;
     while i < args.args.len() {
+        let (flag, value) = args.args[i].split_once('=').map_or((&*args.args[i], None), |(f, v)| (f, Some(v)));
+        let named = matches!(flag, "--account" | "--claude-token");
         if args.args[i] == "--own-login" {
             args.own_login = true;
             args.args.remove(i);
             return;
-        } else if args.args[i] == "--claude-token" && i + 1 < args.args.len() {
+        } else if let Some(name) = value.filter(|_| named) {
+            args.account = Some(name.to_string());
             args.args.remove(i);
-            args.claude_token = Some(args.args.remove(i));
             return;
-        } else if let Some(token) = args.args[i].strip_prefix("--claude-token=") {
-            args.claude_token = Some(token.to_string());
+        } else if named && i + 1 < args.args.len() {
             args.args.remove(i);
+            args.account = Some(args.args.remove(i));
             return;
         }
         i += 1;
@@ -270,29 +272,29 @@ mod run_arg_tests {
         let mut args = RunArgs {
             command: "claude".into(),
             wrapper_socket: None,
-            claude_token: None,
+            account: None,
             own_login: false,
-            args: vec!["--claude-token".into(), "work".into(), "--continue".into()],
+            args: vec!["--account".into(), "work".into(), "--continue".into()],
         };
         extract_account_args(&mut args);
-        assert_eq!(args.claude_token.as_deref(), Some("work"));
+        assert_eq!(args.account.as_deref(), Some("work"));
         assert_eq!(args.args, vec!["--continue"]);
 
         let mut args = RunArgs {
             command: "claude".into(),
             wrapper_socket: None,
-            claude_token: None,
+            account: None,
             own_login: false,
             args: vec!["--claude-token=personal".into(), "-p".into(), "hi".into()],
         };
         extract_account_args(&mut args);
-        assert_eq!(args.claude_token.as_deref(), Some("personal"));
+        assert_eq!(args.account.as_deref(), Some("personal"));
         assert_eq!(args.args, vec!["-p", "hi"]);
 
         let mut args = RunArgs {
             command: "claude".into(),
             wrapper_socket: None,
-            claude_token: None,
+            account: None,
             own_login: false,
             args: vec!["--own-login".into()],
         };

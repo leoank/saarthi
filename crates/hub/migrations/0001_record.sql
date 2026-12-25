@@ -11,7 +11,7 @@ CREATE TABLE nodes (
   -- The node's own numbering on its link (ADR-0019): what it sends again up to here is passed over.
   last_seq             INTEGER NOT NULL DEFAULT 0,
   -- The account its spawned sessions run under when none is picked; empty for its own login.
-  default_claude_token TEXT NOT NULL DEFAULT '',
+  default_account      TEXT NOT NULL DEFAULT '',
   tailnet              TEXT NOT NULL DEFAULT '',
   tailnet_peer         TEXT NOT NULL DEFAULT '',
   app                  TEXT NOT NULL DEFAULT '' -- `client:<name>` for one embedded in an app
@@ -32,7 +32,7 @@ CREATE TABLE sessions (
   started_ms        INTEGER NOT NULL,
   ended_ms          INTEGER,
   profile           TEXT NOT NULL DEFAULT '', -- the launch profile (ADR-0038); empty for the host
-  claude_token      TEXT NOT NULL DEFAULT '',
+  account           TEXT NOT NULL DEFAULT '',
   permission_mode   TEXT NOT NULL DEFAULT '',
   prompt_suggestion TEXT NOT NULL DEFAULT '',
   background_tasks  BLOB NOT NULL DEFAULT X'', -- length-delimited saarthi.event.v1.BackgroundTask
@@ -240,7 +240,7 @@ CREATE TABLE usage_messages (
   cache_write INTEGER NOT NULL,
   tool_uses   INTEGER NOT NULL,
   request_id  TEXT NOT NULL DEFAULT '',
-  claude_token TEXT,                         -- from `answer_accounts`, which keeps a week
+  account     TEXT,                       -- from `answer_accounts`, which keeps a week
   PRIMARY KEY (session_id, message_id)
 );
 CREATE INDEX usage_messages_by_time ON usage_messages (time_ms);
@@ -263,7 +263,7 @@ CREATE INDEX session_prompts_by_time ON session_prompts (time_ms);
 CREATE TABLE session_accounts (
   node_id      TEXT NOT NULL,
   session_id   TEXT NOT NULL,
-  claude_token TEXT NOT NULL,
+  account      TEXT NOT NULL,
   from_ms      INTEGER NOT NULL
 );
 CREATE INDEX session_accounts_by_session ON session_accounts (session_id, from_ms);
@@ -273,7 +273,7 @@ CREATE INDEX session_accounts_by_session ON session_accounts (session_id, from_m
 CREATE TABLE answer_accounts (
   request_id   TEXT PRIMARY KEY,
   node_id      TEXT NOT NULL,
-  claude_token TEXT NOT NULL,
+  account      TEXT NOT NULL,
   time_ms      INTEGER NOT NULL
 );
 
@@ -294,19 +294,32 @@ CREATE TABLE health (
 );
 CREATE INDEX health_by_node ON health (node_id, time_ms);
 
--- The accounts whose tokens the hub holds: never the token.
-CREATE TABLE claude_tokens (
+-- The accounts sessions run under (ADR-0039, ADR-0103): those of the `--accounts` file, whose tokens are
+-- in it alone, and those added on the admin page. One that is revoked keeps its row, with no token.
+CREATE TABLE accounts (
   name               TEXT PRIMARY KEY,
-  fingerprint        TEXT NOT NULL,
+  provider           TEXT NOT NULL DEFAULT 'anthropic',
+  kind               TEXT NOT NULL DEFAULT 'oauth-token',
+  person             TEXT NOT NULL DEFAULT '', -- whose one from the page is; the file's are the owner's
+  fingerprint        TEXT NOT NULL,          -- of its token
   first_seen_ms      INTEGER NOT NULL,       -- restarts when the fingerprint changes
   expires_ms         INTEGER,                -- set by hand; NULL for a year after first seen
   reminded_ms        INTEGER,                -- when the expiry reminder went out
-  usage_ms           INTEGER,                -- when a session last reported its windows
+  default_model      TEXT NOT NULL DEFAULT '', -- empty for the harness's own default (ADR-0079)
+  windows_ms         INTEGER,                -- when a session last reported its windows
   five_hour_pct      REAL,
   five_hour_resets_s INTEGER,
   seven_day_pct      REAL,
   seven_day_resets_s INTEGER,
-  default_model      TEXT NOT NULL DEFAULT '' -- empty for the harness's own default (ADR-0079)
+  -- One from the page: its token, sealed with XChaCha20-Poly1305 under `--secrets-key-file`, the name as
+  -- associated data; and who added it when.
+  nonce              BLOB,
+  sealed             BLOB,
+  added_ms           INTEGER,
+  added_by           TEXT,
+  -- For one of the file's this holds while the file has the same token.
+  revoked_ms         INTEGER,
+  revoked_by         TEXT
 );
 
 -- Rate-limit alerts sent, so each goes out once (ADR-0032).
@@ -314,21 +327,6 @@ CREATE TABLE usage_alerts (
   key        TEXT PRIMARY KEY,               -- <window>:<reset minute>:<rule>
   node_id    TEXT NOT NULL,
   created_ms INTEGER NOT NULL
-);
-
--- Accounts added on the admin page, sealed with XChaCha20-Poly1305 under `--secrets-key-file`, the
--- name as associated data; and the revocations of the token file's, by fingerprint.
-CREATE TABLE claude_secrets (
-  name        TEXT PRIMARY KEY,
-  person      TEXT NOT NULL,
-  bootstrap   INTEGER NOT NULL,
-  fingerprint TEXT NOT NULL,
-  nonce       BLOB NOT NULL,
-  sealed      BLOB NOT NULL,
-  created_ms  INTEGER NOT NULL,
-  created_by  TEXT NOT NULL,
-  revoked_ms  INTEGER,
-  revoked_by  TEXT
 );
 
 -- People besides the owner, who always is (ADR-0082). An offboarded one stays, for their sessions'

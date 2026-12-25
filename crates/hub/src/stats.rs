@@ -159,7 +159,7 @@ impl Db {
             rows.prompts.entry(key(&r)).or_default().push((r.get("time_ms"), r.get("peer")));
         }
         for r in sqlx::query(concat!(
-            "SELECT node_id, session_id, claude_token, from_ms FROM session_accounts WHERE (node_id, session_id) IN (",
+            "SELECT node_id, session_id, account, from_ms FROM session_accounts WHERE (node_id, session_id) IN (",
             in_scope!(),
             ") ORDER BY from_ms, rowid"
         ))
@@ -170,13 +170,13 @@ impl Db {
         .fetch_all(&self.pool)
         .await?
         {
-            rows.accounts.entry(key(&r)).or_default().push((r.get("claude_token"), r.get("from_ms")));
+            rows.accounts.entry(key(&r)).or_default().push((r.get("account"), r.get("from_ms")));
         }
         // The account the relay saw serve each answer (item 22), for the answers in scope.
         for r in sqlx::query(
-            "SELECT u.request_id, coalesce(u.claude_token, a.claude_token) AS claude_token
+            "SELECT u.request_id, coalesce(u.account, a.account) AS account
              FROM usage_messages u LEFT JOIN answer_accounts a ON a.request_id = u.request_id
-             WHERE coalesce(u.claude_token, a.claude_token) IS NOT NULL AND u.request_id <> '' AND u.time_ms >= ?1 AND u.time_ms < ?2 AND (?3 = '' OR u.node_id = ?3) AND (?4 = '' OR u.session_id = ?4)",
+             WHERE coalesce(u.account, a.account) IS NOT NULL AND u.request_id <> '' AND u.time_ms >= ?1 AND u.time_ms < ?2 AND (?3 = '' OR u.node_id = ?3) AND (?4 = '' OR u.session_id = ?4)",
         )
         .bind(scope.since_ms)
         .bind(scope.until_ms)
@@ -185,7 +185,7 @@ impl Db {
         .fetch_all(&self.pool)
         .await?
         {
-            rows.served.insert(r.get("request_id"), r.get("claude_token"));
+            rows.served.insert(r.get("request_id"), r.get("account"));
         }
         for r in sqlx::query("SELECT id, name FROM nodes").fetch_all(&self.pool).await? {
             rows.node_names.insert(r.get("id"), r.get("name"));
@@ -209,7 +209,7 @@ pub fn compute(rows: &Rows, by: &GroupBy) -> StatsResponse {
             }
             let t = m.time_ms;
             let name = spans.iter().rev().find(|(_, from)| *from <= t).or(spans.first()).map(|(n, _)| n.clone());
-            let name = name.unwrap_or_else(|| s.claude_token.clone());
+            let name = name.unwrap_or_else(|| s.account.clone());
             if name.is_empty() { "own login".into() } else { name }
         };
         let key_of = |m: &Message| -> String {
@@ -420,7 +420,7 @@ mod tests {
             id: "s1".into(),
             cwd: "/w/app".into(),
             started_ms: 1_800_000_000_000,
-            claude_token: "work".into(),
+            account: "work".into(),
             ..Default::default()
         };
         db.store_session(&node, &s).await.unwrap();
@@ -452,7 +452,7 @@ mod tests {
             harness: "h".into(),
             cwd: format!("/w/{project}"),
             started_ms: 1_800_000_000_000,
-            claude_token: token.into(),
+            account: token.into(),
             labels: [("project".to_string(), project.to_string())].into(),
             ..Default::default()
         };
@@ -497,8 +497,8 @@ mod tests {
             put(&db, &node, session, id, line).await;
         }
         // a1 moved to personal before its second turn
-        db.set_session_claude_token(&node, "a1", "personal").await.unwrap();
-        sqlx::query("UPDATE session_accounts SET from_ms = ?1 WHERE session_id = 'a1' AND claude_token = 'personal'")
+        db.set_session_account(&node, "a1", "personal").await.unwrap();
+        sqlx::query("UPDATE session_accounts SET from_ms = ?1 WHERE session_id = 'a1' AND account = 'personal'")
             .bind(1_800_000_000_000i64 + 500_000)
             .execute(&db.pool)
             .await

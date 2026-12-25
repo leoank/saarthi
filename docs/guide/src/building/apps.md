@@ -117,7 +117,7 @@ token (`reports <token>`) and its node's token with the app named
 $ SAARTHI_HUB=http://hub:7700 \
   APP_CLIENT_TOKEN_FILE=/run/secrets/reports-token \
   APP_NODE_TOKEN_FILE=/run/secrets/reports-node-token \
-  APP_STATE=/var/lib/reports/node APP_ROOT=/srv/reports APP_CLAUDE_TOKEN=work \
+  APP_STATE=/var/lib/reports/node APP_ROOT=/srv/reports APP_ACCOUNT=work \
   cargo run -p saarthi-node --example app -- "Summarise yesterday's failures"
 Summary written to failures.md.
 ```

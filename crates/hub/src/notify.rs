@@ -171,7 +171,7 @@ impl Notifier {
 
     /// Rate-limit alerts for the account behind a Claude token (ADR-0042), from the windows
     /// a session under it reported; each once, keyed by the token, whichever node reports it.
-    pub async fn token_usage(&self, name: &str, node_id: &str, w: &crate::db::Windows) {
+    pub async fn token_usage(&self, name: &str, node_id: &str, w: &crate::accounts::Windows) {
         let now = now_ms();
         for (key, m) in for_token_usage(name, node_id, w, now / 1000) {
             match self.db.claim_usage_alert(&key, node_id, now).await {
@@ -358,7 +358,7 @@ pub fn for_usage(node: &str, node_id: &str, metrics: &[Metric], now_s: i64) -> V
 
 /// The alerts of `for_usage` for the account behind a Claude token: titled with the token's
 /// name and keyed by it, so two accounts whose windows reset together alert separately.
-pub fn for_token_usage(name: &str, node_id: &str, w: &crate::db::Windows, now_s: i64) -> Vec<(String, Message)> {
+pub fn for_token_usage(name: &str, node_id: &str, w: &crate::accounts::Windows, now_s: i64) -> Vec<(String, Message)> {
     let mut metrics = Vec::new();
     let mut add = |n: &str, v: Option<f64>| {
         if let Some(value) = v {
@@ -374,6 +374,8 @@ pub fn for_token_usage(name: &str, node_id: &str, w: &crate::db::Windows, now_s:
         .map(|(key, mut m)| {
             let key = format!("token:{name}:{key}");
             m.push["key"] = json!(key);
+            m.push["account"] = json!(name);
+            // Its name until 0.29, which an app may read.
             m.push["claude_token"] = json!(name);
             (key, m)
         })
@@ -395,7 +397,7 @@ pub fn for_token_expiry(name: &str, expires_ms: i64, now_ms: i64) -> Message {
         )
     };
     let push = json!({
-        "kind": "token", "claude_token": name, "expires_ms": expires_ms,
+        "kind": "token", "account": name, "claude_token": name, "expires_ms": expires_ms,
         "key": format!("token-expiry:{name}:{expires_ms}"),
         "title": title, "body": body,
     });
@@ -527,7 +529,7 @@ mod tests {
     #[test]
     fn a_token_s_usage_alerts_name_the_account_and_are_keyed_by_it() {
         let now = 1_800_000_000;
-        let w = crate::db::Windows {
+        let w = crate::accounts::Windows {
             time_ms: 0,
             five_hour_pct: Some(96.0),
             five_hour_resets_s: Some(now + 3600),
@@ -539,7 +541,7 @@ mod tests {
         let (key, m) = &got[0];
         assert!(key.starts_with("token:work:five_hour:"), "{key}");
         assert_eq!(m.title, "work account: Claude 5-hour limit at 96%");
-        assert_eq!(m.push["claude_token"], "work");
+        assert_eq!((&m.push["account"], &m.push["claude_token"]), (&json!("work"), &json!("work")));
         assert_eq!(m.push["key"], key.as_str());
         let other = for_token_usage("personal", "n1", &w, now);
         assert_ne!(other[0].0, *key);

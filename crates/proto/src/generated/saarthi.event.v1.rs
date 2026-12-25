@@ -31,10 +31,10 @@ pub struct Session {
     /// the launch profile a spawned session runs under; empty for the host
     #[prost(string, tag = "12")]
     pub profile: ::prost::alloc::string::String,
-    /// The named Claude token a spawned session runs under (ADR-0039); empty for the node's own
+    /// The named Claude account a spawned session runs under (ADR-0039); empty for the node's own
     /// login, or for a session the node did not start.
     #[prost(string, tag = "13")]
-    pub claude_token: ::prost::alloc::string::String,
+    pub account: ::prost::alloc::string::String,
     /// What it is about and where, as the hub has it from the node's `meta` events: the best
     /// title, where it came from ("name", "ai-title", "summary"), and the git branch. The node
     /// sends them empty; the hub fills them.

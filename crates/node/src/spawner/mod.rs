@@ -27,7 +27,7 @@ use saarthi_harness::claude::LAUNCH_MODES;
 use saarthi_harness::fact::{Body, Mark, Reason};
 use saarthi_harness::{Answer, Control, Driver, Gate, Harness, Launch as How, Signal};
 use saarthi_proto::event::v1::{LaunchProfile, SessionStatus};
-use saarthi_proto::node::v2::ClaudeToken;
+use saarthi_proto::node::v2::Account;
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::{Mutex, mpsc, oneshot};
@@ -198,7 +198,7 @@ impl Spawner {
         create: bool,
         mode: &str,
         profile: &str,
-        claude_token: Option<&ClaudeToken>,
+        account: Option<&Account>,
     ) -> Result<(), String> {
         if uuid::Uuid::parse_str(id).is_err() {
             return Err("the session id is not a UUID".into());
@@ -210,7 +210,7 @@ impl Spawner {
         let harness = self.sessions.harness_called(harness)?;
         let profile = self.contained.profiles.get(profile)?.cloned();
         let dir = self.allowed(cwd, create)?;
-        self.start(harness, id, &dir, prompt, model, mode, false, profile.as_ref(), claude_token).await
+        self.start(harness, id, &dir, prompt, model, mode, false, profile.as_ref(), account).await
     }
 
     /// Starts the harness for session `id` in `dir`, as a new session or a resumed one, and sends
@@ -228,15 +228,15 @@ impl Spawner {
         mode: &str,
         resume: bool,
         profile: Option<&Profile>,
-        claude_token: Option<&ClaudeToken>,
+        account: Option<&Account>,
     ) -> Result<(), String> {
-        let hub = match claude_token.filter(|t| !t.name.is_empty()) {
+        let hub = match account.filter(|t| !t.name.is_empty()) {
             Some(t) => Some(self.via_hub(&t.name)?),
             None => None,
         };
         let contained = profile.filter(|p| p.claude_dir().is_some());
         if contained.is_none() && hub.is_none() && self.contained.own_claude.is_some() {
-            return Err("this node runs its sessions only under the hub's Claude tokens: name one, or set the node's default at the hub".into());
+            return Err("this node runs its sessions only under the hub's accounts: name one, or set the node's default at the hub".into());
         }
         let hooks = match contained {
             Some(_) => self.contained.hooks.as_ref().map(Value::to_string),
@@ -281,9 +281,9 @@ impl Spawner {
         };
         let Child { pid, mut stdin, stdout, stderr, proc: mut child } = child;
         let profile_name = profile.map(|p| p.name.as_str()).unwrap_or("");
-        let token_name = claude_token.map(|t| t.name.as_str()).unwrap_or("");
+        let token_name = account.map(|t| t.name.as_str()).unwrap_or("");
         tracing::info!(session = %id, pid, cwd = %dir.display(), profile = profile_name,
-            claude_token = token_name, "spawned a session");
+            account = token_name, "spawned a session");
         let claude_dir =
             contained.and_then(Profile::claude_dir).unwrap_or_else(|| self.sessions.claude_dir().to_path_buf());
 
@@ -524,11 +524,11 @@ impl Spawner {
     /// token the node holds.
     pub async fn switch_account(&self, id: &str, name: &str) -> Result<(), String> {
         let Some(account) = self.accounts.lock().await.get(id).cloned() else {
-            return Err("the session runs under the machine's own login (or a token the node holds), which is inside claude: resume it under one of the hub's Claude tokens to move it".into());
+            return Err("the session runs under the machine's own login (or a token the node holds), which is inside claude: resume it under one of the hub's accounts to move it".into());
         };
         *account.write().expect("not poisoned") = name.to_string();
-        self.sessions.set_claude_token(id, name).await;
-        tracing::info!(session = %id, claude_token = %name, "moved a session to another Claude account");
+        self.sessions.set_account(id, name).await;
+        tracing::info!(session = %id, account = %name, "moved a session to another Claude account");
         Ok(())
     }
 

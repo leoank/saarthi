@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use saarthi_proto::node::v2::node_service_client::NodeServiceClient;
 use saarthi_proto::node::v2::{
-    Author, ClaudeTokenReply, ClaudeTokenRequest, ExecIn, ExecOut, ServiceDown, ServiceUp, SessionTranscriptRequest,
+    AccountReply, AccountRequest, Author, ExecIn, ExecOut, ServiceDown, ServiceUp, SessionTranscriptRequest,
     TerminalIn, TerminalOut,
 };
 use tokio::io::{AsyncWrite, AsyncWriteExt};
@@ -86,12 +86,12 @@ impl HubClient {
         self.answer(self.client().await?.exec_stream(self.authed(up)?).await).await
     }
 
-    /// The Claude token a session started at this machine's terminal runs under (ADR-0046): `name`, or
+    /// The Claude account a session started at this machine's terminal runs under (ADR-0046): `name`, or
     /// the node's default without one, with the account's default model (ADR-0079). No token is the
     /// node's own login.
-    pub async fn claude_token(&self, name: Option<String>) -> Answer<ClaudeTokenReply> {
-        let request = self.authed(ClaudeTokenRequest { name })?;
-        self.answer(self.client().await?.claude_token(request).await).await
+    pub async fn account(&self, name: Option<String>) -> Answer<AccountReply> {
+        let request = self.authed(AccountRequest { name })?;
+        self.answer(self.client().await?.account(request).await).await
     }
 
     /// Writes the lines the hub has of one of this node's sessions to `out`, in order, and says who wrote

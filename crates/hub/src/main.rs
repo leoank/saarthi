@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use anyhow::{Context, Result};
 use clap::Parser;
-use saarthi_hub::claude_tokens::ClaudeTokens;
+use saarthi_hub::accounts::Accounts;
 use saarthi_hub::config::Config;
 use saarthi_hub::db::Db;
 use saarthi_hub::node_service::Hub;
@@ -99,18 +99,18 @@ struct Serve {
     /// refused and the one in force stays.
     #[arg(long)]
     policies: Option<PathBuf>,
-    /// A file of `<name> <token>` lines: `claude setup-token` tokens that spawned sessions
-    /// may run under (ADR-0039). Read at start. No value leaves the hub: it adds the token
-    /// to the Claude API requests nodes relay for those sessions (ADR-0051); clients and
-    /// nodes see the names only.
-    #[arg(long)]
-    claude_tokens: Option<PathBuf>,
+    /// The accounts sessions may run under (ADR-0039): a file of `<name> <token>` lines, the tokens from
+    /// `claude setup-token`. Read at start. No token leaves the hub: it adds it to the Claude API requests
+    /// that nodes relay for those sessions (ADR-0051); clients and nodes see the names only. Until
+    /// 0.29 this was `--claude-tokens`, which goes on working.
+    #[arg(long, alias = "claude-tokens")]
+    accounts: Option<PathBuf>,
     /// A file holding the 32-byte key (64 hex digits, `openssl rand -hex 32`, or base64)
-    /// that Claude tokens added from the admin page are sealed under (ADR-0082). Without it
+    /// that the tokens of accounts added on the admin page are sealed under (ADR-0082). Without it
     /// the page adds none, and those added before are left out.
     #[arg(long)]
     secrets_key_file: Option<PathBuf>,
-    /// The node that runs usage probes: one throwaway Haiku turn under each Claude token
+    /// The node that runs usage probes: one throwaway Haiku turn under each account
     /// about every `--usage-probe-minutes`, so every account's usage stays fresh (ADR-0043).
     /// It must allow headless sessions (`--spawn-root`). Without it, an account's usage
     /// comes only from the sessions that run under its token.
@@ -186,12 +186,12 @@ async fn main() -> Result<()> {
     }
     let cli = cli.serve.expect("clap asks for its arguments when no task is named");
     let mut cfg = Config::new(cli.db.clone(), Tokens::load(&cli.node_tokens)?, Tokens::load(&cli.client_tokens)?);
-    if let Some(path) = &cli.claude_tokens {
-        // A bad file costs the Claude tokens, not the hub: sessions run under each node's
+    if let Some(path) = &cli.accounts {
+        // A bad file costs its accounts, not the hub: sessions run under each node's
         // own login until it is fixed and the hub restarted (ADR-0044).
-        cfg.claude_tokens = ClaudeTokens::load(path).unwrap_or_else(|e| {
-            tracing::error!(error = %format!("{e:#}"), "Claude tokens left out");
-            ClaudeTokens::default()
+        cfg.accounts = Accounts::read(path).unwrap_or_else(|e| {
+            tracing::error!(error = %format!("{e:#}"), "the accounts of the file are left out");
+            Accounts::default()
         });
     }
     if let Some(path) = &cli.secrets_key_file {
@@ -267,7 +267,7 @@ async fn main() -> Result<()> {
         loop {
             hourly.tick().await;
             if let Err(e) = saarthi_hub::remind_expiring(&reminders).await {
-                tracing::warn!(error = %format!("{e:#}"), "checking Claude token expiry failed");
+                tracing::warn!(error = %format!("{e:#}"), "checking the accounts' expiry failed");
             }
         }
     });
@@ -341,6 +341,10 @@ mod tests {
         let c = parse("saarthi-hub --db a --node-tokens b --client-tokens c").unwrap();
         assert!(c.task.is_none() && c.serve.unwrap().retain_days.is_none());
         assert!(parse("saarthi-hub --db a").is_err());
+        for flag in ["--accounts", "--claude-tokens"] {
+            let c = parse(&format!("saarthi-hub --db a --node-tokens b --client-tokens c {flag} d")).unwrap();
+            assert!(c.serve.unwrap().accounts.is_some_and(|f| f.ends_with("d")), "{flag}");
+        }
         assert!(parse("saarthi-hub").is_err());
         let c = parse("saarthi-hub migrate-v1 a b").unwrap();
         assert!(matches!(c.task, Some(Task::MigrateV1 { old, new }) if old.ends_with("a") && new.ends_with("b")));

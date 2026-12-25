@@ -10,7 +10,7 @@ use saarthi_proto::event::v1::{AnswerValue, Answers, Deny, Resolution, resolutio
 
 use super::args::{Admin, Ctl, since_ms};
 use super::config::read_secret;
-use super::print::{print_policies, refusal_line, report, rule_line, stats_table, token_line};
+use super::print::{account_line, print_policies, refusal_line, report, rule_line, stats_table};
 
 pub async fn run(route: &crate::route::Route, token: &str, cmd: Ctl) -> Result<()> {
     if let Ctl::Pair { phone_token_file, address, name, tailnet_key_file, link } = cmd {
@@ -33,10 +33,10 @@ pub async fn run(route: &crate::route::Route, token: &str, cmd: Ctl) -> Result<(
                     let names: Vec<_> = n.profiles.iter().map(|p| p.name.as_str()).collect();
                     format!("  profiles: {}", names.join(", "))
                 };
-                let token = if n.default_claude_token.is_empty() {
+                let account = if n.default_claude_token.is_empty() {
                     String::new()
                 } else {
-                    format!("  default token: {}", n.default_claude_token)
+                    format!("  default account: {}", n.default_claude_token)
                 };
                 let services = if n.services.is_empty() {
                     String::new()
@@ -51,7 +51,7 @@ pub async fn run(route: &crate::route::Route, token: &str, cmd: Ctl) -> Result<(
                 // A node embedded in an app (phase item 16), apart from a person's machine.
                 let app = n.app.strip_prefix("client:").map(|a| format!("  app: {a}")).unwrap_or_default();
                 println!(
-                    "{}  {}  {}  {state}{app}{roots}{profiles}{services}{token}{tailnet}",
+                    "{}  {}  {}  {state}{app}{roots}{profiles}{services}{account}{tailnet}",
                     n.id, n.name, n.version
                 );
             }
@@ -157,7 +157,7 @@ pub async fn run(route: &crate::route::Route, token: &str, cmd: Ctl) -> Result<(
             let req = KillRequest { node_id, session_id };
             report(c.kill(req).await?.into_inner())?;
         }
-        Ctl::Spawn { node, cwd, prompt, create, model, permission_mode, profile, token, labels } => {
+        Ctl::Spawn { node, cwd, prompt, create, model, permission_mode, profile, account, labels } => {
             let node_id = c.node_id(&node).await?;
             let req = SpawnRequest {
                 node_id,
@@ -167,7 +167,7 @@ pub async fn run(route: &crate::route::Route, token: &str, cmd: Ctl) -> Result<(
                 create,
                 permission_mode,
                 profile,
-                claude_token: token.pick(),
+                claude_token: account.pick(),
                 labels: labels.into_iter().collect(),
             };
             let r = c.spawn(req).await?.into_inner();
@@ -176,9 +176,9 @@ pub async fn run(route: &crate::route::Route, token: &str, cmd: Ctl) -> Result<(
             }
             println!("{}", r.session_id);
         }
-        Ctl::Resume { node, session_id, prompt, model, token } => {
+        Ctl::Resume { node, session_id, prompt, model, account } => {
             let node_id = c.node_id(&node).await?;
-            let req = ResumeRequest { node_id, session_id, prompt, model, claude_token: token.pick() };
+            let req = ResumeRequest { node_id, session_id, prompt, model, claude_token: account.pick() };
             report(c.resume(req).await?.into_inner())?;
         }
         Ctl::Fork {
@@ -193,7 +193,7 @@ pub async fn run(route: &crate::route::Route, token: &str, cmd: Ctl) -> Result<(
             profile,
             on_host,
             skip_memory,
-            token,
+            account,
         } => {
             let req = ForkRequest {
                 node_id: c.node_id(&node).await?,
@@ -203,7 +203,7 @@ pub async fn run(route: &crate::route::Route, token: &str, cmd: Ctl) -> Result<(
                 create,
                 prompt,
                 model,
-                claude_token: token.pick(),
+                claude_token: account.pick(),
                 at,
                 profile: if on_host { Some(String::new()) } else { profile },
                 skip_memory,
@@ -268,13 +268,13 @@ pub async fn run(route: &crate::route::Route, token: &str, cmd: Ctl) -> Result<(
             let r = c.stats(req).await?.into_inner();
             print!("{}", stats_table(&r, &since));
         }
-        Ctl::Tokens => {
+        Ctl::Accounts => {
             let r = c.list_claude_tokens(ListClaudeTokensRequest {}).await?;
             for t in r.into_inner().tokens {
-                println!("{}", token_line(&t, saarthi_node::outbox::now_ms()));
+                println!("{}", account_line(&t, saarthi_node::outbox::now_ms()));
             }
         }
-        Ctl::TokenExpiry { name, date } => {
+        Ctl::AccountExpiry { name, date } => {
             let expires_ms = if date == "clear" {
                 0
             } else {
@@ -285,15 +285,15 @@ pub async fn run(route: &crate::route::Route, token: &str, cmd: Ctl) -> Result<(
             let req = SetClaudeTokenExpiryRequest { name, expires_ms };
             let r = c.set_claude_token_expiry(req).await?;
             for t in r.into_inner().tokens {
-                println!("{}", token_line(&t, saarthi_node::outbox::now_ms()));
+                println!("{}", account_line(&t, saarthi_node::outbox::now_ms()));
             }
         }
-        Ctl::TokenModel { name, model } => {
+        Ctl::AccountModel { name, model } => {
             let model = if model == "clear" { String::new() } else { model };
             let req = SetClaudeTokenModelRequest { name, model };
             let r = c.set_claude_token_model(req).await?;
             for t in r.into_inner().tokens {
-                println!("{}", token_line(&t, saarthi_node::outbox::now_ms()));
+                println!("{}", account_line(&t, saarthi_node::outbox::now_ms()));
             }
         }
         Ctl::Policies { full } => {
@@ -326,7 +326,7 @@ pub async fn run(route: &crate::route::Route, token: &str, cmd: Ctl) -> Result<(
                 .unwrap_or_default();
             println!("{}\n(one use, until {until})", r.link);
         }
-        Ctl::DefaultToken { node, name, own_login: _ } => {
+        Ctl::DefaultAccount { node, name, own_login: _ } => {
             let node_id = c.node_id(&node).await?;
             let req = SetDefaultClaudeTokenRequest { node_id, name: name.unwrap_or_default() };
             c.set_default_claude_token(req).await?;
@@ -385,9 +385,12 @@ pub async fn run(route: &crate::route::Route, token: &str, cmd: Ctl) -> Result<(
             let r = c.set_permission_mode(SetPermissionModeRequest { node_id, session_id, mode }).await?.into_inner();
             report(r)?;
         }
-        Ctl::SwitchAccount { node, session_id, claude_token } => {
+        Ctl::SwitchAccount { node, session_id, account } => {
             let node_id = c.node_id(&node).await?;
-            let r = c.switch_account(SwitchAccountRequest { node_id, session_id, claude_token }).await?.into_inner();
+            let r = c
+                .switch_account(SwitchAccountRequest { node_id, session_id, claude_token: account })
+                .await?
+                .into_inner();
             report(r)?;
         }
         Ctl::Pair { .. } => unreachable!("pairing is handled before connecting"),

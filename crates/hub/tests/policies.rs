@@ -122,6 +122,7 @@ async fn the_bootstrap_file_is_read_again_when_it_changes() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_node_runs_only_under_the_accounts_policies_give_it() {
     let dir = tempfile::tempdir().unwrap();
+    // By the names of a hub of 0.29, in the file a person keeps.
     let not_personal = r#"
         @id("not-personal")
         forbid (principal is Saarthi::Node, action in [Saarthi::Action::"GetClaudeToken", Saarthi::Action::"UseClaudeApi"], resource)
@@ -130,8 +131,7 @@ async fn a_node_runs_only_under_the_accounts_policies_give_it() {
     let policies = format!("{}\n{not_personal}", saarthi_hub::authz::DEFAULT_POLICIES);
     let (hub, addr) = HubProc::start_as(
         saarthi_hub::config::Config {
-            claude_tokens: saarthi_hub::claude_tokens::ClaudeTokens::parse("work tok-work\npersonal tok-personal\n")
-                .unwrap(),
+            accounts: saarthi_hub::accounts::Accounts::parse("work tok-work\npersonal tok-personal\n").unwrap(),
             upstream: fake_claude_api().await,
             policies: Some((policies, "the test".into())),
             ..common::config(&dir.path().join("hub.db"))
@@ -143,10 +143,10 @@ async fn a_node_runs_only_under_the_accounts_policies_give_it() {
     let mut c = ControlServiceClient::connect(format!("http://{addr}")).await.unwrap();
     node_id(&mut c).await;
     let node_s = saarthi_node::hub_client::HubClient::new(format!("http://{addr}").into(), "t-node".into());
-    let ask = |name: &str| node_s.claude_token(Some(name.to_string()));
-    assert!(ask("work").await.unwrap().claude_token.is_some());
+    let ask = |name: &str| node_s.account(Some(name.to_string()));
+    assert!(ask("work").await.unwrap().account.is_some());
     let refused = ask("personal").await.unwrap_err();
-    assert!(refused.contains("not allowed: GetClaudeToken on this Claude account"), "{refused}");
+    assert!(refused.contains("not allowed: GetAccount on this account"), "{refused}");
 
     // Through a proxy to the hub, as a session's requests go (ADR-0051).
     let api = |name: &str| {

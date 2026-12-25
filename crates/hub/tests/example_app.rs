@@ -51,7 +51,7 @@ async fn the_example_app_runs_a_job_on_its_own_node_and_collects_the_reply() {
         node_token: "t-app".into(),
         state: dir.path().join("node"),
         root,
-        claude_token: "work".into(),
+        account: "work".into(),
         job: "1234".into(),
         prompt: "Summarise yesterday's failures".into(),
         claude: fake.to_string_lossy().into_owned(),

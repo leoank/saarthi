@@ -31,20 +31,22 @@ use crate::transcript::Read;
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum FromWrapper {
     /// First message: the pid of the process the wrapper runs under its PTY, and the named
-    /// Claude token it started that process under, if any (ADR-0046), with the socket the
+    /// Claude account it started that process under, if any (ADR-0046), with the socket the
     /// process sends its API requests to, which the daemon serves for as long as this
     /// connection lasts (ADR-0051).
     Hello {
         pid: u32,
-        #[serde(default, skip_serializing_if = "String::is_empty")]
-        claude_token: String,
+        // As a wrapper of 0.29 calls it, which goes on running when the daemon is upgraded.
+        #[serde(default, alias = "claude_token", skip_serializing_if = "String::is_empty")]
+        account: String,
         #[serde(default, skip_serializing_if = "String::is_empty")]
         api_socket: String,
     },
     /// First and only message on a connection of its own, before the wrapper starts its
-    /// program: which Claude token to start it under, `name` or the node's default without
+    /// program: which Claude account to start it under, `name` or the node's default without
     /// one (ADR-0046). The daemon answers with one [`TokenReply`] and closes.
-    ClaudeToken { name: Option<String> },
+    #[serde(alias = "claude_token")]
+    Account { name: Option<String> },
     /// A person typed at the wrapper's terminal.
     Keystroke,
 }
@@ -74,7 +76,7 @@ pub enum ToWrapper {
     },
 }
 
-/// The daemon's answer to [`FromWrapper::ClaudeToken`]: the name of one of the hub's tokens
+/// The daemon's answer to [`FromWrapper::Account`]: the name of one of the hub's tokens
 /// and the socket to start the program with (ADR-0051), or neither for the node's own
 /// login; `error` when the hub could not be asked or refused. The token itself never
 /// leaves the hub. `model` is the account's default model (ADR-0079), empty for none.
@@ -224,7 +226,7 @@ pub struct Wrappers {
     switch_file: std::sync::OnceLock<std::path::PathBuf>,
     /// What each connected wrapper said at its hello, by pid.
     said: Mutex<HashMap<u32, String>>,
-    /// The hub, when the node links to one: where a wrapper's Claude token comes from, and what relays
+    /// The hub, when the node links to one: where a wrapper's Claude account comes from, and what relays
     /// the API requests of programs under its tokens.
     hub: Option<Arc<HubClient>>,
 }
@@ -283,7 +285,7 @@ impl Wrappers {
         said.to_string()
     }
 
-    async fn claude_token(&self, name: Option<String>) -> TokenReply {
+    async fn account(&self, name: Option<String>) -> TokenReply {
         let Some(hub) = &self.hub else {
             return match name {
                 None => TokenReply::default(),
@@ -293,8 +295,8 @@ impl Wrappers {
                 },
             };
         };
-        match hub.claude_token(name).await {
-            Ok(saarthi_proto::node::v2::ClaudeTokenReply { claude_token: Some(t), model }) => {
+        match hub.account(name).await {
+            Ok(saarthi_proto::node::v2::AccountReply { account: Some(t), model }) => {
                 match crate::claude_api::host_socket() {
                     Ok(socket) => TokenReply {
                         name: t.name,
@@ -351,12 +353,12 @@ impl Wrappers {
         let Some(first) = lines.next_line().await? else {
             return Ok(());
         };
-        let (pid, claude_token, api_socket) = match serde_json::from_str(&first)? {
-            FromWrapper::Hello { pid, claude_token, api_socket } => (pid, claude_token, api_socket),
-            FromWrapper::ClaudeToken { name } => {
-                let reply = self.claude_token(name).await;
+        let (pid, account, api_socket) = match serde_json::from_str(&first)? {
+            FromWrapper::Hello { pid, account, api_socket } => (pid, account, api_socket),
+            FromWrapper::Account { name } => {
+                let reply = self.account(name).await;
                 if let Some(e) = &reply.error {
-                    tracing::warn!(error = %e, "no Claude token for a wrapper");
+                    tracing::warn!(error = %e, "no Claude account for a wrapper");
                 }
                 let mut line = serde_json::to_string(&reply)?;
                 line.push('\n');
@@ -366,23 +368,23 @@ impl Wrappers {
             FromWrapper::Keystroke => anyhow::bail!("a wrapper must say hello first"),
         };
         // A switch made before this node restarted holds (the wrapper may not know of it).
-        let said = claude_token;
-        let claude_token = self.after_switch(pid, &said).await;
-        if claude_token != said {
-            tracing::info!(pid, said = %said, claude_token = %claude_token, "a wrapped session keeps the account it was moved to");
+        let said = account;
+        let account = self.after_switch(pid, &said).await;
+        if account != said {
+            tracing::info!(pid, said = %said, account = %account, "a wrapped session keeps the account it was moved to");
         }
         self.said.lock().await.insert(pid, said);
         // Held for as long as the wrapper is connected, and started again when it says hello
         // to a restarted daemon.
-        let _proxy = self.proxy(&claude_token, &api_socket);
+        let _proxy = self.proxy(&account, &api_socket);
         if let Some(account) = _proxy.as_ref().and_then(|p| p.account()) {
             self.accounts.lock().await.insert(pid, account);
         }
         let (tx, mut rx) = mpsc::channel::<ToWrapper>(8);
         let connected = Connected { commands: tx, typing: Default::default() };
         self.by_pid.lock().await.insert(pid, connected);
-        self.sessions.set_wrapped(pid, true, &claude_token).await;
-        tracing::info!(pid, claude_token = %claude_token, "wrapper connected");
+        self.sessions.set_wrapped(pid, true, &account).await;
+        tracing::info!(pid, account = %account, "wrapper connected");
 
         let outcome = async {
             loop {
@@ -429,7 +431,7 @@ impl Wrappers {
             return None;
         }
         let Some(api) = &self.hub else {
-            tracing::warn!(claude_token = %name, "no hub to relay a wrapped session's API requests");
+            tracing::warn!(account = %name, "no hub to relay a wrapped session's API requests");
             return None;
         };
         let upstream = crate::claude_api::Upstream::Hub { api: api.clone(), name: name.to_string() };
@@ -454,7 +456,7 @@ impl Wrappers {
     pub async fn switch_account(&self, session_id: &str, name: &str) -> Result<(), String> {
         let pid = self.sessions.pid(session_id).await.unwrap_or(0);
         let Some(account) = self.accounts.lock().await.get(&pid).cloned() else {
-            return Err("the session runs under the machine's own login, which is inside claude: start it with saarthi run under one of the hub's Claude tokens to move it".into());
+            return Err("the session runs under the machine's own login, which is inside claude: start it with saarthi run under one of the hub's accounts to move it".into());
         };
         // The wrapper first: if it is gone, nothing has moved.
         self.command(session_id, ToWrapper::Account { name: name.to_string() }).await?;
@@ -470,8 +472,8 @@ impl Wrappers {
             }
         }
         self.save_switches().await;
-        self.sessions.set_claude_token(session_id, name).await;
-        tracing::info!(session = %session_id, claude_token = %name, "moved a wrapped session to another Claude account");
+        self.sessions.set_account(session_id, name).await;
+        tracing::info!(session = %session_id, account = %name, "moved a wrapped session to another Claude account");
         Ok(())
     }
 
@@ -663,20 +665,17 @@ mod tests {
 
     #[test]
     fn wire_messages_are_tagged_json_lines() {
-        let hello = serde_json::to_string(&FromWrapper::Hello {
-            pid: 7,
-            claude_token: String::new(),
-            api_socket: String::new(),
-        })
-        .unwrap();
+        let hello =
+            serde_json::to_string(&FromWrapper::Hello { pid: 7, account: String::new(), api_socket: String::new() })
+                .unwrap();
         assert_eq!(hello, r#"{"type":"hello","pid":7}"#);
-        let named = FromWrapper::Hello { pid: 7, claude_token: "work".into(), api_socket: "/run/s.sock".into() };
+        let named = FromWrapper::Hello { pid: 7, account: "work".into(), api_socket: "/run/s.sock".into() };
         assert_eq!(
             serde_json::to_string(&named).unwrap(),
-            r#"{"type":"hello","pid":7,"claude_token":"work","api_socket":"/run/s.sock"}"#
+            r#"{"type":"hello","pid":7,"account":"work","api_socket":"/run/s.sock"}"#
         );
-        let ask = serde_json::to_string(&FromWrapper::ClaudeToken { name: None }).unwrap();
-        assert_eq!(ask, r#"{"type":"claude_token","name":null}"#);
+        let ask = serde_json::to_string(&FromWrapper::Account { name: None }).unwrap();
+        assert_eq!(ask, r#"{"type":"account","name":null}"#);
         let interrupt = ToWrapper::Interrupt { then_prompt: Some("go on".into()) };
         assert_eq!(serde_json::to_string(&interrupt).unwrap(), r#"{"type":"interrupt","then_prompt":"go on"}"#);
         let typed = ToWrapper::Prompt { text: "hello".into() };

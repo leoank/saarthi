@@ -16,7 +16,7 @@
 //! ```
 //!
 //! An embedded node sees only the sessions it starts. They run in a Claude config directory
-//! of its own, `<state>/claude`, under the hub's Claude tokens through the node's proxy
+//! of its own, `<state>/claude`, under the hub's accounts through the node's proxy
 //! (ADR-0051): the directory has no login. The machine's node ([`Machine`]) alone watches
 //! the user's Claude directory, serves `saarthi run` and the terminal, and reads the usage.
 

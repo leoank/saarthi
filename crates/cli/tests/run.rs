@@ -268,14 +268,14 @@ fn the_wrapper_runs_its_program_under_the_account_the_daemon_gives() {
         let (asked, _) = daemon.accept().unwrap();
         let mut line = String::new();
         std::io::BufReader::new(&asked).read_line(&mut line).unwrap();
-        assert_eq!(line.trim(), r#"{"type":"claude_token","name":null}"#);
+        assert_eq!(line.trim(), r#"{"type":"account","name":null}"#);
         (&asked).write_all(b"{\"name\":\"work\",\"socket\":\"/run/api.sock\",\"model\":\"opus\"}\n").unwrap();
         drop(asked);
 
         let (hello, _) = daemon.accept().unwrap();
         let mut line = String::new();
         std::io::BufReader::new(&hello).read_line(&mut line).unwrap();
-        assert!(line.contains(r#""claude_token":"work","api_socket":"/run/api.sock""#), "{line}");
+        assert!(line.contains(r#""account":"work","api_socket":"/run/api.sock""#), "{line}");
         let want = format!("saarthi-proxied /run/api.sock http://api.anthropic.com {seen}");
         let start = Instant::now();
         while std::fs::read_to_string(&got).unwrap_or_default() != want {
@@ -293,11 +293,11 @@ fn the_wrapper_runs_its_program_under_the_account_the_daemon_gives() {
         let mut line = String::new();
         std::io::BufReader::new(&asked).read_line(&mut line).unwrap();
         assert!(line.contains(r#""name":"nope""#), "{line}");
-        (&asked).write_all(b"{\"error\":\"the hub holds no Claude token named nope\"}\n").unwrap();
+        (&asked).write_all(b"{\"error\":\"the hub has no account named nope\"}\n").unwrap();
     });
     let out = Command::new(env!("CARGO_BIN_EXE_saarthi"))
         .env_remove("SAARTHI_RUN")
-        .args(["run", "--claude-token", "nope", "--command", "sh", "--wrapper-socket"])
+        .args(["run", "--account", "nope", "--command", "sh", "--wrapper-socket"])
         .arg(&socket)
         .args(["--", "-c", "echo started"])
         .stdin(Stdio::null())
@@ -305,7 +305,7 @@ fn the_wrapper_runs_its_program_under_the_account_the_daemon_gives() {
         .unwrap();
     refused.join().unwrap();
     assert!(!out.status.success());
-    assert!(String::from_utf8_lossy(&out.stderr).contains("no Claude token nope"));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("no account nope"));
     assert!(!String::from_utf8_lossy(&out.stdout).contains("started"));
 }
 

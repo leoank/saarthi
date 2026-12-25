@@ -402,7 +402,7 @@ claude ──HTTP over a unix socket──► node's proxy ──ClaudeApi──
 
 **Which account.** A spawn's own choice, else the node's default, which clients set. A resume
 or fork without a choice keeps the session's last. `saarthi run` follows the node's default,
-or `--claude-token` or `--own-login`; when the default cannot be had it says so and uses the
+or `--account` or `--own-login`; when the default cannot be had it says so and uses the
 machine's login (ADR-0046).
 
 **What the hub knows of an account**: a fingerprint, when it was first seen, its expiry (a year,
@@ -492,8 +492,7 @@ One SQLite file in WAL mode. The tables are those of `crates/hub/migrations/`; t
 | `answer_accounts` | Which account served each API answer, for a week, until it is on the answer's row |
 | `search_text` | Full-text index of prompts and replies |
 | `search_title` | Full-text index of titles and directories |
-| `claude_tokens` | Each account's fingerprint, dates, default model and latest windows; never the token |
-| `claude_secrets` | Accounts added on the admin page, sealed; and revocations of the file's |
+| `accounts` | Each account: provider and kind, its token's fingerprint and dates, default model, latest windows, whether it is revoked; and the token, sealed, of one added on the admin page |
 | `usage_alerts` | Rate-limit alerts already sent |
 | `people` | People besides the owner, with their role |
 | `tokens` | Client and node tokens, as hashes; what kind of thing a client is, when somebody said it |
@@ -506,7 +505,7 @@ One SQLite file in WAL mode. The tables are those of `crates/hub/migrations/`; t
 | `calls` | Calls per caller and hour, for 30 days |
 | `push_endpoints` | UnifiedPush endpoints, by client |
 
-- **Secrets.** Accounts in the `--claude-tokens` file are in no table. Those added on the admin
+- **Secrets.** The tokens of the `--accounts` file are in no table. Those of accounts added on the admin
   page are sealed with XChaCha20-Poly1305 under `--secrets-key-file`. Lines are stored as they
   came: a secret in a transcript is in the record.
 - **Ingest** (`record.rs`) is the one place that writes events, and nothing else reads a payload:

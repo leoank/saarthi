@@ -13,7 +13,7 @@ use openssl::ecdsa::EcdsaSig;
 use openssl::nid::Nid;
 use openssl::pkey::Private;
 use reqwest::StatusCode;
-use saarthi_hub::claude_tokens::ClaudeTokens;
+use saarthi_hub::accounts::Accounts;
 use saarthi_hub::node_service::Hub;
 use saarthi_hub::tokens::Tokens;
 use saarthi_proto::control::v1::control_service_client::ControlServiceClient;
@@ -518,13 +518,13 @@ async fn people_onboarded_hold_their_own_tokens_and_offboarding_takes_everything
 
     // Claude accounts: kept sealed under the key, relayed, and stopped.
     let (status, added) =
-        owner.post("/api/claude", json!({"name": "team", "token": "sk-ant-oat01-team", "person": "ana"})).await;
+        owner.post("/api/accounts", json!({"name": "team", "token": "sk-ant-oat01-team", "person": "ana"})).await;
     assert_eq!(status, StatusCode::OK, "{added}");
-    owner.post("/api/claude", json!({"name": "kept", "token": "sk-ant-oat01-kept", "person": "owner"})).await;
-    assert_eq!(hub.claude_tokens.get("team").as_deref(), Some("sk-ant-oat01-team"));
+    owner.post("/api/accounts", json!({"name": "kept", "token": "sk-ant-oat01-kept", "person": "owner"})).await;
+    assert_eq!(hub.accounts.get("team").as_deref(), Some("sk-ant-oat01-team"));
     let file = sqlx::SqlitePool::connect(&format!("sqlite://{}", dir.path().join("hub.db").display())).await.unwrap();
     let sealed: Vec<u8> =
-        sqlx::query_scalar("SELECT sealed FROM claude_secrets WHERE name = 'team'").fetch_one(&file).await.unwrap();
+        sqlx::query_scalar("SELECT sealed FROM accounts WHERE name = 'team'").fetch_one(&file).await.unwrap();
     assert!(!sealed.windows(6).any(|w| w == b"sk-ant"));
 
     // Ana offboarded: her watch closes, her token fails, her sign-in ends, her account stops.
@@ -546,12 +546,12 @@ async fn people_onboarded_hold_their_own_tokens_and_offboarding_takes_everything
     assert_eq!(refused.code(), tonic::Code::Unauthenticated);
     assert_eq!(ana.get("/api/me").await.0, StatusCode::UNAUTHORIZED);
     assert_eq!(hub.node_tokens.name_for(&format!("Bearer {new_mac}")), None);
-    assert_eq!(hub.claude_tokens.get("team"), None);
+    assert_eq!(hub.accounts.get("team"), None);
     assert!(!hub.authz.is_person("ana"));
 
     // After a restart: the revoked file line stays revoked, the page's tokens and the kept
     // account come back under the key, and nothing of Ana's does.
-    use saarthi_hub::people::{Kind, SecretsKey, load_claude, load_tokens};
+    use saarthi_hub::people::{Kind, SecretsKey, load_tokens};
     let nodes = Tokens::parse(common::TOKENS).unwrap();
     load_tokens(&hub.db, Kind::Node, &nodes, &hub.authz).await.unwrap();
     assert_eq!(
@@ -559,13 +559,13 @@ async fn people_onboarded_hold_their_own_tokens_and_offboarding_takes_everything
         (None, Some("test-node"))
     );
     assert_eq!(nodes.name_for(&format!("Bearer {new_mac}")), None);
-    let claude = ClaudeTokens::parse("").unwrap();
-    load_claude(&hub.db, &claude, Some(&SecretsKey::parse(KEY).unwrap()), &hub.authz).await.unwrap();
+    let claude = Accounts::parse("").unwrap();
+    claude.load(&hub.db, Some(&SecretsKey::parse(KEY).unwrap()), &hub.authz).await.unwrap();
     assert_eq!(claude.names(), ["kept"]);
     assert_eq!(claude.get("kept").as_deref(), Some("sk-ant-oat01-kept"));
     // Under another key it does not open, and is left out.
-    let other = ClaudeTokens::parse("").unwrap();
-    load_claude(&hub.db, &other, Some(&SecretsKey::parse(&KEY.replace('0', "f")).unwrap()), &hub.authz).await.unwrap();
+    let other = Accounts::parse("").unwrap();
+    other.load(&hub.db, Some(&SecretsKey::parse(&KEY.replace('0', "f")).unwrap()), &hub.authz).await.unwrap();
     assert!(other.names().is_empty());
 }
 

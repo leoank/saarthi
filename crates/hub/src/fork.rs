@@ -402,14 +402,14 @@ impl Hub {
         let mut parent = self.source(&r.node_id, &r.session_id).await?;
         let (name, why) = match r.claude_token {
             Some(name) => (name, "picked"),
-            None => (parent.claude_token.clone(), "the session's last; pick another"),
+            None => (parent.account.clone(), "the session's last; pick another"),
         };
         // It stays in the sandbox it is in, unless told.
         let profile = r.profile.unwrap_or_else(|| parent.profile.clone());
         // Carrying the session on, as a resume would (reading is not enough: the fork takes
         // its project's memory along), and starting one on the target as a spawn there would.
         self.may_session(client, "Resume", &r.node_id, &r.session_id, account_context(&name)).await?;
-        let claude_token = self.claude_token(&name, why)?;
+        let account = self.account(&name, why)?;
         let model = self.model(r.model, &name).await?;
         let context = spawn_context(&r.to_node_id, &profile, &name, &model);
         self.authz.check(client, "Spawn", Res::Node(&r.to_node_id), context)?;
@@ -483,7 +483,7 @@ impl Hub {
             create: r.create,
             prompt: r.prompt,
             model,
-            claude_token,
+            account,
             profile,
             last_line_id: point.line,
             source: Some(author.place(&r.to_node_id)),
@@ -503,7 +503,7 @@ impl Hub {
         if !result.ok {
             return Ok(CommandResponse { error: result.error, ..Default::default() });
         }
-        self.db.set_session_claude_token(&r.to_node_id, &id, &name).await.map_err(internal)?;
+        self.db.set_session_account(&r.to_node_id, &id, &name).await.map_err(internal)?;
         let memory = match (carried, result.memory_added.len()) {
             _ if r.skip_memory => "forked, the project's memory left alone".to_string(),
             (None, _) => "forked".into(),

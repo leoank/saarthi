@@ -186,7 +186,7 @@ async fn fetch_all(c: &mut Client) -> Result<Snapshot, String> {
     };
     match tokio::time::timeout(CALL, all).await {
         Ok(Ok((nodes, sessions, pending, you))) => {
-            // A hub without Claude tokens answers with none; an older one may not answer.
+            // A hub without accounts answers with none; an older one may not answer.
             let accounts = tokens(c).await.unwrap_or_default();
             // This person's new-session draft (item 7).
             let draft = c.get_draft(GetDraftRequest::default()).await.ok().map(|d| d.into_inner());

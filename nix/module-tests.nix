@@ -38,7 +38,7 @@ let
   hubBase = hub { };
   hubFull = hub {
     ntfy = "http://127.0.0.1:2586/saarthi";
-    claudeTokensFile = "/run/agenix/k";
+    claudeTokensFile = "/run/agenix/k"; # its name until 0.29
     usageProbeNode = "ghost001";
     noNotify = [ "turn" ];
     retainDays = 365;
@@ -80,7 +80,7 @@ let
           db = lib.hasInfix "--db /var/lib/saarthi-hub/hub.db" e;
           tokens = lib.hasInfix "--node-tokens /run/agenix/n --client-tokens /run/agenix/c" e;
           noNtfy = !(lib.hasInfix "--ntfy" e);
-          noClaudeTokens = !(lib.hasInfix "--claude-tokens" e);
+          noAccounts = !(lib.hasInfix "--accounts" e);
           noProbes = !(lib.hasInfix "--usage-probe" e);
           systemUser = hubBase.users.users.saarthi-hub.isSystemUser;
           rw = s.serviceConfig.ReadWritePaths;
@@ -94,7 +94,7 @@ let
         db = true;
         tokens = true;
         noNtfy = true;
-        noClaudeTokens = true;
+        noAccounts = true;
         noProbes = true;
         systemUser = true;
         rw = [ "/var/lib/saarthi-hub" ];
@@ -177,7 +177,7 @@ let
           e = exec hubFull;
         in
         {
-          tail = lib.hasSuffix "--claude-tokens /run/agenix/k --usage-probe-node ghost001 --usage-probe-minutes 30 --ntfy http://127.0.0.1:2586/saarthi --no-notify turn --retain-days 365 --x" e;
+          tail = lib.hasSuffix "--accounts /run/agenix/k --usage-probe-node ghost001 --usage-probe-minutes 30 --ntfy http://127.0.0.1:2586/saarthi --no-notify turn --retain-days 365 --x" e;
           db = lib.hasInfix "--db /srv/saarthi/hub.db" e;
           port = builtins.elem 7700 hubFull.networking.firewall.allowedTCPPorts;
         };

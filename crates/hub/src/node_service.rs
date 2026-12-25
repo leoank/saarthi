@@ -16,15 +16,15 @@ use saarthi_proto::event::v2;
 use saarthi_proto::node::v2 as node;
 use saarthi_proto::node::v2::node_service_server::NodeService;
 use saarthi_proto::node::v2::{
-    Ack, ClaudeApiRequest, ClaudeToken, ClaudeTokenReply, ClaudeTokenRequest, HubMessage, NodeMessage, Registered,
-    ServiceUp, SessionName, SessionTranscriptPart, SessionTranscriptRequest, hub_message, node_message::Body,
+    Account, AccountReply, AccountRequest, Ack, ClaudeApiRequest, HubMessage, NodeMessage, Registered, ServiceUp,
+    SessionName, SessionTranscriptPart, SessionTranscriptRequest, hub_message, node_message::Body,
 };
 use tokio::sync::{mpsc, oneshot};
 use tokio_stream::wrappers::ReceiverStream;
 use tokio_stream::{Stream, StreamExt};
 use tonic::{Request, Response, Status, Streaming};
 
-use crate::claude_tokens::ClaudeTokens;
+use crate::accounts::Accounts;
 use crate::db::Db;
 use crate::live::{Live, Serving, ToNode};
 use crate::notify::Notifier;
@@ -37,8 +37,8 @@ pub struct Hub {
     pub db: Db,
     pub node_tokens: Arc<Tokens>,
     pub client_tokens: Arc<Tokens>,
-    /// The named Claude tokens from `--claude-tokens` (ADR-0039); empty without the flag.
-    pub claude_tokens: Arc<ClaudeTokens>,
+    /// The accounts of the `--accounts` file and the admin page (ADR-0039).
+    pub accounts: Arc<Accounts>,
     /// Relays nodes' Claude API requests under those tokens (ADR-0051).
     pub claude_api: Arc<crate::claude_api::ClaudeApi>,
     pub live: Arc<Live>,
@@ -51,7 +51,7 @@ pub struct Hub {
     pub admin_origin: Option<String>,
     /// Who calls the hub, for the admin page (phase PHS-20261126-f3e51h item 19).
     pub activity: Arc<crate::activity::Activity>,
-    /// The key Claude tokens added from the admin page are sealed under
+    /// The key accounts added from the admin page are sealed under
     /// (`--secrets-key-file`, ADR-0082); without it the page takes none.
     pub secrets_key: Option<Arc<crate::people::SecretsKey>>,
 }
@@ -82,7 +82,7 @@ impl NodeService for Hub {
     /// For a session started at the node's own terminal (ADR-0046): the token named, or the
     /// node's default without a name; none for its own login. The name only: the node
     /// relays the session's requests through `ClaudeApi` (ADR-0051).
-    async fn claude_token(&self, request: Request<ClaudeTokenRequest>) -> Result<Response<ClaudeTokenReply>, Status> {
+    async fn account(&self, request: Request<AccountRequest>) -> Result<Response<AccountReply>, Status> {
         let auth = request.metadata().get("authorization").and_then(|v| v.to_str().ok()).unwrap_or_default();
         let Some(node) = self.tokens_name(auth) else {
             return Err(Status::unauthenticated("unknown node token"));
@@ -92,23 +92,23 @@ impl NodeService for Hub {
             None => {
                 let internal = |e: anyhow::Error| Status::internal(format!("{e:#}"));
                 match self.db.node_id(&node).await.map_err(internal)? {
-                    Some(id) => self.db.default_claude_token(&id).await.map_err(internal)?.unwrap_or_default(),
+                    Some(id) => self.db.default_account(&id).await.map_err(internal)?.unwrap_or_default(),
                     None => String::new(),
                 }
             }
         };
         if name.is_empty() {
-            return Ok(Response::new(ClaudeTokenReply { claude_token: None, model: String::new() }));
+            return Ok(Response::new(AccountReply { account: None, model: String::new() }));
         }
-        if self.claude_tokens.get(&name).is_none() {
-            return Err(Status::not_found(format!("the hub holds no Claude token named {name}")));
+        if self.accounts.get(&name).is_none() {
+            return Err(Status::not_found(format!("the hub has no account named {name}")));
         }
         // Which accounts this node may run under (phase item 9).
         let node_id = self.registered(&node).await?;
-        self.authz.check_node(&node_id, "GetClaudeToken", crate::authz::Res::Account(&name), serde_json::json!({}))?;
-        let model = self.db.claude_token_model(&name).await.map_err(|e| Status::internal(format!("{e:#}")))?;
-        tracing::info!(%node, claude_token = %name, %model, "named a Claude token for a terminal session");
-        Ok(Response::new(ClaudeTokenReply { claude_token: Some(ClaudeToken { name, token: String::new() }), model }))
+        self.authz.check_node(&node_id, "GetAccount", crate::authz::Res::Account(&name), serde_json::json!({}))?;
+        let model = self.db.account_model(&name).await.map_err(|e| Status::internal(format!("{e:#}")))?;
+        tracing::info!(%node, account = %name, %model, "named an account for a terminal session");
+        Ok(Response::new(AccountReply { account: Some(Account { name }), model }))
     }
 
     type ClaudeApiStream = crate::claude_api::ResponseStream;
@@ -743,20 +743,20 @@ async fn publish_node(hub: &Hub, node_id: &str) -> Result<()> {
     Ok(())
 }
 
-/// A session's account windows (ADR-0042): recorded for the Claude token the session runs
+/// A session's account windows (ADR-0042): recorded for the account the session runs
 /// under, and alerted on as that account's, once whichever node reports them.
 async fn token_usage(hub: &Hub, node_id: &str, id: &str, windows: &v2::Windows, time_ms: i64) -> Result<()> {
     let Some(session) = hub.db.session(node_id, id).await? else {
         return Ok(());
     };
-    if session.claude_token.is_empty() {
+    if session.account.is_empty() {
         return Ok(());
     }
-    let Some(w) = crate::claude_tokens::windows(windows, time_ms) else {
+    let Some(w) = crate::accounts::windows(windows, time_ms) else {
         return Ok(());
     };
-    hub.db.record_claude_token_usage(&session.claude_token, &w).await?;
-    hub.notifier.token_usage(&session.claude_token, node_id, &w).await;
+    hub.db.record_account_windows(&session.account, &w).await?;
+    hub.notifier.token_usage(&session.account, node_id, &w).await;
     Ok(())
 }
 

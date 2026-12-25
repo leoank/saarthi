@@ -521,7 +521,7 @@ async fn people(State(a): S, headers: HeaderMap) -> Answer {
     if !tokens_ {
         let own = |t: &&Value| t["kind"] == "client" && t["person"] == person;
         all["tokens"] = json!(all["tokens"].as_array().unwrap().iter().filter(own).collect::<Vec<_>>());
-        all["claude"] = json!([]);
+        all["accounts"] = json!([]);
     }
     all["may"] = json!({"people": people_, "tokens": tokens_, "own_clients": a.hub.authz.allows_person(&person, "ManageClients", Res::Person(&person), json!({}))});
     ok(all)
@@ -629,23 +629,23 @@ async fn rotate_token(State(a): S, headers: HeaderMap, UrlPath(id): UrlPath<Stri
 }
 
 #[derive(serde::Deserialize)]
-struct NewClaude {
+struct NewAccount {
     name: String,
     token: String,
     person: String,
 }
 
-async fn add_claude(State(a): S, headers: HeaderMap, Json(body): Json<NewClaude>) -> Answer {
+async fn add_account(State(a): S, headers: HeaderMap, Json(body): Json<NewAccount>) -> Answer {
     let person = a.person(&headers).await?;
     a.hub.authz.check_person(&person, "ManageTokens", Res::Hub, json!({}))?;
-    crate::people::add_claude(&a.hub, &body.name, &body.token, &body.person, &by(&person)).await?;
+    crate::accounts::add(&a.hub, &body.name, &body.token, &body.person, &by(&person)).await?;
     ok(json!({}))
 }
 
-async fn revoke_claude(State(a): S, headers: HeaderMap, UrlPath(name): UrlPath<String>) -> Answer {
+async fn revoke_account(State(a): S, headers: HeaderMap, UrlPath(name): UrlPath<String>) -> Answer {
     let person = a.person(&headers).await?;
     a.hub.authz.check_person(&person, "ManageTokens", Res::Hub, json!({}))?;
-    crate::people::revoke_claude(&a.hub, &name, &by(&person)).await?;
+    crate::accounts::revoke(&a.hub, &name, &by(&person)).await?;
     ok(json!({}))
 }
 
@@ -952,8 +952,8 @@ pub fn router(admin: Arc<Admin>) -> Router {
         .route("/api/tokens/{id}/device", axum::routing::put(set_device))
         .route("/api/tokens/{id}/revoke", post(revoke_token))
         .route("/api/tokens/{id}/rotate", post(rotate_token))
-        .route("/api/claude", post(add_claude))
-        .route("/api/claude/{name}/revoke", post(revoke_claude))
+        .route("/api/accounts", post(add_account))
+        .route("/api/accounts/{name}/revoke", post(revoke_account))
         .route("/api/policies", get(policies))
         .route("/api/policies/check", post(check_policy))
         .route("/api/policies/try", post(try_policy))

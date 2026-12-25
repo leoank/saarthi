@@ -87,7 +87,7 @@ pub enum Ctl {
         #[arg(long, default_value = "")]
         profile: String,
         #[command(flatten)]
-        token: TokenChoice,
+        account: AccountChoice,
         /// A label for the session, `key=value`, returned with it and matched by
         /// `sessions --label`; repeatable.
         #[arg(long = "label", value_parser = label)]
@@ -103,7 +103,7 @@ pub enum Ctl {
         #[arg(long, default_value = "")]
         model: String,
         #[command(flatten)]
-        token: TokenChoice,
+        account: AccountChoice,
     },
     /// Fork a session onto a machine, the same or another, in a directory under one of its
     /// spawn roots (ADR-0099): a new session with the conversation up to the end of its last
@@ -138,7 +138,7 @@ pub enum Ctl {
         #[arg(long)]
         skip_memory: bool,
         #[command(flatten)]
-        token: TokenChoice,
+        account: AccountChoice,
     },
     /// Label a session, any session, live or ended (ADR-0088): `key=value` to set, `--remove
     /// key` to take one off; prints its labels after.
@@ -184,15 +184,17 @@ pub enum Ctl {
         #[arg(long, requires = "node")]
         session: Option<String>,
     },
-    /// The named Claude tokens the hub holds (ADR-0039): expiry and the account's latest
-    /// usage seen under each.
-    Tokens,
-    /// Set a Claude token's expiry by hand (`YYYY-MM-DD`), or `clear` it back to a year
+    /// The accounts the hub has (ADR-0039): when each one's token expires, and its latest usage.
+    #[command(alias = "tokens")]
+    Accounts,
+    /// Set when an account's token expires by hand (`YYYY-MM-DD`), or `clear` it back to a year
     /// after the hub first saw the token.
-    TokenExpiry { name: String, date: String },
-    /// Set the model a session under a Claude token starts on when none is picked
+    #[command(alias = "token-expiry")]
+    AccountExpiry { name: String, date: String },
+    /// Set the model a session under an account starts on when none is picked
     /// (ADR-0079): an alias such as `opus` or a model id, or `clear` for Claude Code's own.
-    TokenModel { name: String, model: String },
+    #[command(alias = "token-model")]
+    AccountModel { name: String, model: String },
     /// The policies the hub decides by (ADR-0081): where the bootstrap set comes from, and
     /// each stored policy with when and by whom it was set. `--full` prints their text.
     Policies {
@@ -214,12 +216,13 @@ pub enum Ctl {
     /// The hub's admin page (ADR-0082).
     #[command(subcommand)]
     Admin(Admin),
-    /// Set the Claude token a node's spawned sessions run under when none is picked.
-    DefaultToken {
+    /// Set the account a node's spawned sessions run under when none is picked.
+    #[command(alias = "default-token")]
+    DefaultAccount {
         node: String,
         #[arg(required_unless_present = "own_login")]
         name: Option<String>,
-        /// The node's own login instead of a token.
+        /// The node's own login instead of one of the hub's.
         #[arg(long, conflicts_with = "name")]
         own_login: bool,
     },
@@ -252,10 +255,10 @@ pub enum Ctl {
         #[arg(value_parser = saarthi_core::vocabulary::MODES.map(|m| m.value))]
         mode: String,
     },
-    /// Move a session to another of the hub's Claude tokens (ADR-0086): a running one from its
+    /// Move a session to another of the hub's accounts (ADR-0086): a running one from its
     /// next API request, with no restart; an ended one from its next resume. Only a session
-    /// under one of the hub's tokens can move while it runs.
-    SwitchAccount { node: String, session_id: String, claude_token: String },
+    /// under one of the hub's accounts can move while it runs.
+    SwitchAccount { node: String, session_id: String, account: String },
     /// A session's background shells (phase PHS-20261209-gmam6v item 17): listed; with an id,
     /// the end of what one wrote; with `--stop`, stopped.
     Bg {
@@ -307,21 +310,21 @@ pub enum Ctl {
     },
 }
 
-/// Which Claude credential a spawn or resume runs under (ADR-0039).
+/// Which account a spawn or resume runs under (ADR-0039).
 #[derive(Debug, clap::Args)]
-pub struct TokenChoice {
-    /// A named Claude token the hub holds (`saarthi ctl tokens`). Without it a spawn runs
-    /// under the node's default token and a resume under the session's last.
-    #[arg(long)]
-    claude_token: Option<String>,
-    /// The node's own login, not a token.
-    #[arg(long, conflicts_with = "claude_token")]
+pub struct AccountChoice {
+    /// One of the hub's accounts (`saarthi ctl accounts`). Without it a spawn runs under the node's default
+    /// and a resume under the session's last.
+    #[arg(long, alias = "claude-token")]
+    account: Option<String>,
+    /// The node's own login, not one of the hub's.
+    #[arg(long, conflicts_with = "account")]
     own_login: bool,
 }
 
-impl TokenChoice {
+impl AccountChoice {
     pub(super) fn pick(self) -> Option<String> {
-        if self.own_login { Some(String::new()) } else { self.claude_token }
+        if self.own_login { Some(String::new()) } else { self.account }
     }
 }
 

@@ -1,12 +1,12 @@
 //! The saarthi hub: records every node's sessions, events and health, and passes a person's
 //! decisions and prompts from a client to the node that holds the session.
 
+pub mod accounts;
 pub mod activity;
 pub mod admin;
 pub mod agents;
 pub mod authz;
 pub mod claude_api;
-pub mod claude_tokens;
 pub mod config;
 pub mod control_service;
 pub mod db;
@@ -74,15 +74,14 @@ pub async fn serve_tailnet(tailnet: &std::sync::Arc<saarthi_tailnet::Tailnet>, p
     Ok(())
 }
 
-/// Sends the reminder for every Claude token within a month of expiring that has not had
+/// Sends the reminder for every account whose token is within a month of expiring that has not had
 /// one for its current expiry date (ADR-0039). Run at start and then hourly.
 pub async fn remind_expiring(hub: &Hub) -> Result<()> {
     let now = now_ms();
-    let names = hub.claude_tokens.names();
-    let names: Vec<&str> = names.iter().map(String::as_str).collect();
-    for t in hub.db.claude_tokens(&names).await? {
+    let names = hub.accounts.names();
+    for t in hub.db.accounts(&names).await? {
         if hub.db.claim_expiry_reminder(&t.name, now).await? {
-            tracing::info!(token = %t.name, expires_ms = t.expires_ms, "Claude token expiry reminder");
+            tracing::info!(account = %t.name, expires_ms = t.expires_ms, "account expiry reminder");
             hub.notifier.token_expiry(&t.name, t.expires_ms, now);
         }
     }
@@ -92,7 +91,7 @@ pub async fn remind_expiring(hub: &Hub) -> Result<()> {
 /// How long the hub waits for a node to run a usage probe.
 const PROBE_TIMEOUT: Duration = Duration::from_secs(120);
 
-/// Usage probes (ADR-0043): keeps every Claude token's account windows fresh by having
+/// Usage probes (ADR-0043): keeps every account's windows fresh by having
 /// the node named `node` run one throwaway Haiku turn under each, about every `every`
 /// (each wait drawn between 85% and 115% of it), skipping an account a real session has
 /// reported on within 85% of `every`. The first probes after a start come within
@@ -124,7 +123,7 @@ async fn probe_due(
     first_within: Duration,
     next: &mut HashMap<String, i64>,
 ) -> Result<()> {
-    use saarthi_proto::node::v2::{ClaudeToken, Probe, command};
+    use saarthi_proto::node::v2::{Account, Probe, command};
     let now = now_ms();
     let Some(node_id) = hub.db.nodes().await?.into_iter().find(|n| n.name == node).map(|n| n.id) else {
         return Ok(());
@@ -132,42 +131,41 @@ async fn probe_due(
     if hub.live.spawning(&node_id).await.is_none() {
         return Ok(());
     }
-    let names = hub.claude_tokens.names();
-    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let names = hub.accounts.names();
     let fresh = every.as_millis() as i64 * 85 / 100;
-    for t in hub.db.claude_tokens(&names).await? {
+    for t in hub.db.accounts(&names).await? {
         let first = first_within.as_millis().max(1);
         let at = *next.entry(t.name.clone()).or_insert_with(|| now + (uuid::Uuid::new_v4().as_u128() % first) as i64);
         if now < at {
             continue;
         }
-        if t.usage_ms > 0 && now - t.usage_ms < fresh {
+        if let Some(w) = &t.windows
+            && now - w.time_ms < fresh
+        {
             // A session under the token reported its windows lately.
-            next.insert(t.name.clone(), t.usage_ms + spread(every));
+            next.insert(t.name.clone(), w.time_ms + spread(every));
             continue;
         }
         next.insert(t.name.clone(), now + spread(every));
         // The name only: the node relays the probe's request through the hub (ADR-0051).
-        let action = command::Action::Probe(Probe {
-            claude_token: Some(ClaudeToken { name: t.name.clone(), token: String::new() }),
-        });
+        let action = command::Action::Probe(Probe { account: Some(Account { name: t.name.clone() }) });
         let result = match hub.live.command_within(&node_id, "", action, PROBE_TIMEOUT).await {
             Ok(r) => r,
             Err(e) => {
-                tracing::warn!(token = %t.name, error = %e.message(), "usage probe not run");
+                tracing::warn!(account = %t.name, error = %e.message(), "usage probe not run");
                 continue;
             }
         };
         if !result.ok {
-            tracing::warn!(token = %t.name, error = %result.error, "usage probe failed");
+            tracing::warn!(account = %t.name, error = %result.error, "usage probe failed");
             continue;
         }
-        let Some(w) = result.windows.and_then(|w| claude_tokens::windows(&w, now_ms())) else {
-            tracing::warn!(token = %t.name, "usage probe reported no windows");
+        let Some(w) = result.windows.and_then(|w| accounts::windows(&w, now_ms())) else {
+            tracing::warn!(account = %t.name, "usage probe reported no windows");
             continue;
         };
-        tracing::info!(token = %t.name, five_hour = ?w.five_hour_pct, seven_day = ?w.seven_day_pct, "usage probe");
-        hub.db.record_claude_token_usage(&t.name, &w).await?;
+        tracing::info!(account = %t.name, five_hour = ?w.five_hour_pct, seven_day = ?w.seven_day_pct, "usage probe");
+        hub.db.record_account_windows(&t.name, &w).await?;
         hub.notifier.token_usage(&t.name, &node_id, &w).await;
     }
     Ok(())

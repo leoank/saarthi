@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use saarthi_harness::{Harness, Place};
-use saarthi_proto::node::v2::{ClaudeToken, MemoryFile, Standing};
+use saarthi_proto::node::v2::{Account, MemoryFile, Standing};
 use tokio::io::AsyncReadExt;
 
 use super::Spawner;
@@ -99,7 +99,7 @@ impl Spawner {
         cwd: &str,
         prompt: &str,
         model: &str,
-        claude_token: Option<&ClaudeToken>,
+        account: Option<&Account>,
         ran_in: &str,
         last_line_id: &str,
     ) -> Result<Resumed, String> {
@@ -170,7 +170,7 @@ impl Spawner {
                 ));
             }
         }
-        self.start(harness, id, &dir, prompt, model, "", true, profile.as_ref(), claude_token).await?;
+        self.start(harness, id, &dir, prompt, model, "", true, profile.as_ref(), account).await?;
         Ok(Resumed::InPlace)
     }
 
@@ -224,17 +224,7 @@ impl Spawner {
         };
         let started = match carried() {
             Ok(carried) => self
-                .start(
-                    harness.clone(),
-                    id,
-                    &dir,
-                    &f.prompt,
-                    &f.model,
-                    "",
-                    true,
-                    profile.as_ref(),
-                    f.claude_token.as_ref(),
-                )
+                .start(harness.clone(), id, &dir, &f.prompt, &f.model, "", true, profile.as_ref(), f.account.as_ref())
                 .await
                 .map(|()| carried),
             Err(e) => Err(e),

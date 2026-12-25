@@ -520,7 +520,7 @@ pub(super) fn session(s: ev::Session) -> SessionInfo {
         started_ms: s.started_ms,
         ended_ms: s.ended_ms,
         profile: s.profile,
-        claude_token: s.claude_token,
+        claude_token: s.account,
         title: s.title,
         title_source: s.title_source,
         git_branch: s.git_branch,

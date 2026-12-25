@@ -11,7 +11,7 @@ use saarthi_proto::node::v2::{ClaudeApiRequest, ClaudeApiResponse, ClaudeApiStat
 use tokio_stream::{Stream, StreamExt};
 use tonic::{Status, Streaming};
 
-use crate::db::Windows;
+use crate::accounts::Windows;
 use crate::node_service::{Hub, now_ms};
 
 /// Where the requests go.
@@ -172,7 +172,7 @@ fn passes(name: &str) -> bool {
 }
 
 /// The token's windows from an answer's unified rate-limit headers: utilization from 0 to
-/// 1 and resets in Unix seconds, as [`crate::claude_tokens::windows`] reads them from a
+/// 1 and resets in Unix seconds, as [`crate::accounts::windows`] reads them from a
 /// session's stream. None when the answer carries neither window.
 pub fn windows(headers: &reqwest::header::HeaderMap, time_ms: i64) -> Option<Windows> {
     let get = |k: &str| headers.get(format!("anthropic-ratelimit-unified-{k}"))?.to_str().ok().map(str::to_string);
@@ -192,17 +192,12 @@ pub fn windows(headers: &reqwest::header::HeaderMap, time_ms: i64) -> Option<Win
 pub async fn relay(hub: &Hub, node: &str, mut inbound: Streaming<ClaudeApiRequest>) -> Result<ResponseStream, Status> {
     let first = inbound.message().await?.ok_or_else(|| Status::invalid_argument("an empty request"))?;
     let head = first.head.ok_or_else(|| Status::invalid_argument("the first message carries the request head"))?;
-    let Some(token) = hub.claude_tokens.get(&head.claude_token) else {
-        return Err(Status::not_found(format!("the hub holds no Claude token named {}", head.claude_token)));
+    let Some(token) = hub.accounts.get(&head.account) else {
+        return Err(Status::not_found(format!("the hub has no account named {}", head.account)));
     };
     // Under the accounts this node may use (phase item 9).
     let node_id = hub.registered(node).await?;
-    hub.authz.check_node(
-        &node_id,
-        "UseClaudeApi",
-        crate::authz::Res::Account(&head.claude_token),
-        serde_json::json!({}),
-    )?;
+    hub.authz.check_node(&node_id, "UseAccount", crate::authz::Res::Account(&head.account), serde_json::json!({}))?;
     if !head.path.starts_with("/v1/") {
         tracing::warn!(%node, path = %head.path, "refused a Claude API request outside /v1/");
         return Err(Status::permission_denied("the hub relays only the Claude API's /v1/"));
@@ -229,7 +224,7 @@ pub async fn relay(hub: &Hub, node: &str, mut inbound: Streaming<ClaudeApiReques
         }
     }
     let bearer = reqwest::header::HeaderValue::from_str(&format!("Bearer {token}"))
-        .map_err(|_| Status::internal("the Claude token is not valid in a header"))?;
+        .map_err(|_| Status::internal("the account's token is not valid in a header"))?;
     headers.insert(reqwest::header::AUTHORIZATION, bearer);
     let resp = hub
         .claude_api
@@ -244,16 +239,16 @@ pub async fn relay(hub: &Hub, node: &str, mut inbound: Streaming<ClaudeApiReques
             Status::unavailable(format!("the hub could not reach the Claude API: {e}"))
         })?;
     let status = resp.status();
-    tracing::debug!(%node, claude_token = %head.claude_token, path = %head.path, %status, "relayed a Claude API request");
+    tracing::debug!(%node, account = %head.account, path = %head.path, %status, "relayed a Claude API request");
     if let Some(w) = windows(resp.headers(), now_ms())
-        && hub.claude_api.due(&head.claude_token, &w)
+        && hub.claude_api.due(&head.account, &w)
     {
-        record_usage(hub, node, &head.claude_token, w);
+        record_usage(hub, node, &head.account, w);
     }
     // Which account served this answer, by its request id, which the transcript names too
     // (phase PHS-20261214-rk9bm8 item 22, EXP-20261216-jz81e0): off the answer's path.
     if let Some(rid) = resp.headers().get("request-id").and_then(|v| v.to_str().ok()).filter(|r| !r.is_empty()) {
-        let (hub, rid, node_id, name) = (hub.clone(), rid.to_string(), node_id.clone(), head.claude_token.clone());
+        let (hub, rid, node_id, name) = (hub.clone(), rid.to_string(), node_id.clone(), head.account.clone());
         tokio::spawn(async move {
             if let Err(e) = hub.db.record_answer_account(&rid, &node_id, &name, now_ms()).await {
                 tracing::warn!(error = %format!("{e:#}"), "recording which account served an answer failed");
@@ -286,7 +281,7 @@ pub async fn relay(hub: &Hub, node: &str, mut inbound: Streaming<ClaudeApiReques
 fn record_usage(hub: &Hub, node: &str, name: &str, w: Windows) {
     let (hub, node, name) = (hub.clone(), node.to_string(), name.to_string());
     tokio::spawn(async move {
-        if let Err(e) = hub.db.record_claude_token_usage(&name, &w).await {
+        if let Err(e) = hub.db.record_account_windows(&name, &w).await {
             tracing::warn!(error = %format!("{e:#}"), "recording a token's usage failed");
             return;
         }

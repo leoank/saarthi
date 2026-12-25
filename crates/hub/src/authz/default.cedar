@@ -69,19 +69,19 @@ unless {
 };
 
 @id("member-accounts")
-permit (principal, action == Saarthi::Action::"ViewAccount", resource is Saarthi::ClaudeAccount)
+permit (principal, action == Saarthi::Action::"ViewAccount", resource is Saarthi::Account)
 when { principal in resource.owner || principal in resource.shared_with };
 
 @id("member-accounts-manage")
 permit (
   principal,
-  action in [Saarthi::Action::"SetClaudeTokenExpiry", Saarthi::Action::"SetClaudeTokenModel"],
-  resource is Saarthi::ClaudeAccount
+  action in [Saarthi::Action::"SetAccountExpiry", Saarthi::Action::"SetAccountModel"],
+  resource is Saarthi::Account
 )
 when { principal in resource.owner };
 
 @id("member-default-account")
-permit (principal, action == Saarthi::Action::"SetDefaultClaudeToken", resource is Saarthi::Node)
+permit (principal, action == Saarthi::Action::"SetDefaultAccount", resource is Saarthi::Node)
 when {
   principal in resource.owner &&
   (if context has account
@@ -134,7 +134,7 @@ when {
 };
 
 @id("app-accounts")
-permit (principal is Saarthi::App, action == Saarthi::Action::"ViewAccount", resource is Saarthi::ClaudeAccount)
+permit (principal is Saarthi::App, action == Saarthi::Action::"ViewAccount", resource is Saarthi::Account)
 when { principal.grant.accounts.contains(resource) };
 
 @id("app-terminal")
@@ -150,8 +150,8 @@ when { principal.grant.terminal && principal.grant.nodes.contains(resource.node)
 @id("node-accounts")
 permit (
   principal is Saarthi::Node,
-  action in [Saarthi::Action::"GetClaudeToken", Saarthi::Action::"UseClaudeApi"],
-  resource is Saarthi::ClaudeAccount
+  action in [Saarthi::Action::"GetAccount", Saarthi::Action::"UseAccount"],
+  resource is Saarthi::Account
 )
 when {
   if principal has app

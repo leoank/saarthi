@@ -40,6 +40,23 @@ What is different afterwards:
   hand, before the move, are among those, as nothing had recorded who sent them.
 - Health older than seven days is left behind.
 
+### Names that changed
+
+What was called a *Claude token* is an **account** everywhere, as other providers will have them too. What you have
+written by the old names goes on working:
+
+| Until 0.29 | Now | The old name |
+|---|---|---|
+| `saarthi-hub --claude-tokens` | `--accounts` | works; the file is the same, `<name> <token>` lines |
+| the NixOS option `claudeTokensFile` | `accountsFile` | works, with a warning when the system is built |
+| `saarthi run --claude-token`, and on `ctl`'s `spawn`, `resume` and `fork` | `--account` | works |
+| `ctl tokens`, `token-expiry`, `token-model`, `default-token` | `accounts`, `account-expiry`, `account-model`, `default-account` | works |
+| in policies: `ClaudeAccount`; `SetClaudeTokenExpiry`, `SetClaudeTokenModel`, `SetDefaultClaudeToken`; `GetClaudeToken`, `UseClaudeApi` | `Account`; `SetAccountExpiry`, `SetAccountModel`, `SetDefaultAccount`; `GetAccount`, `UseAccount` | works, in the policies file and in those stored; the move writes the stored ones by today's names |
+| an account called `local` | | refused, and the log says so: a machine's own login will be called that. Rename it in the file before the move |
+
+`saarthi.control.v1`, which the app and your own programs speak, keeps its names. A push for an account carries it as
+`account`, and as `claude_token` as before.
+
 ## The way back
 
 Stop the new hub and nodes. Everything of the new record goes out of the way first: a `hub.db-wal` of it

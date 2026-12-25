@@ -1097,9 +1097,9 @@ pub fn draw(
     if let Some(a) = agent {
         facts.push((1, format!("{} · {}", a.kind, a.model.trim_start_matches("claude-")), t::dim()));
     } else if let Some(s) = session
-        && !s.claude_token.is_empty()
+        && !s.account.is_empty()
     {
-        facts.push((4, format!("account {}", s.claude_token), t::dim()));
+        facts.push((4, format!("account {}", s.account), t::dim()));
     }
     if let Some((label, effort)) = &sc.model {
         facts.push((3, if effort.is_empty() { label.clone() } else { format!("{label} {effort}") }, t::dim()));

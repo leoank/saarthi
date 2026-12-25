@@ -51,7 +51,7 @@ impl Res<'_> {
             Res::Hub => uid("Hub", "hub"),
             Res::Node(n) => uid("Node", n),
             Res::Session { node, id } => uid("Session", &format!("{node}/{id}")),
-            Res::Account(a) => uid("ClaudeAccount", a),
+            Res::Account(a) => uid("Account", a),
             Res::Shell { node, id } => uid("Shell", &format!("{node}/{id}")),
             Res::Person(p) => uid("Person", p),
         }
@@ -63,7 +63,7 @@ impl Res<'_> {
             Res::Hub => "hub",
             Res::Node(_) => "node",
             Res::Session { .. } => "session",
-            Res::Account(_) => "Claude account",
+            Res::Account(_) => "account",
             Res::Shell { .. } => "shell",
             Res::Person(_) => "person",
         }
@@ -87,14 +87,14 @@ fn r(kind: &str, id: &str) -> Value {
 pub fn spawn_context(node: &str, profile: &str, account: &str, model: &str) -> Value {
     let mut c = json!({"profile": r("Profile", &format!("{node}/{profile}")), "model": model});
     if !account.is_empty() {
-        c["account"] = r("ClaudeAccount", account);
+        c["account"] = r("Account", account);
     }
     c
 }
 
 /// A resume's or a default account's context: the account, none for the node's own login.
 pub fn account_context(account: &str) -> Value {
-    if account.is_empty() { json!({}) } else { json!({"account": r("ClaudeAccount", account)}) }
+    if account.is_empty() { json!({}) } else { json!({"account": r("Account", account)}) }
 }
 
 pub struct Authz {
@@ -362,7 +362,7 @@ impl Authz {
         context: Value,
     ) -> Result<Trial> {
         const PRINCIPALS: [&str; 4] = ["Person", "Client", "App", "Node"];
-        const RESOURCES: [&str; 7] = ["Session", "Node", "ClaudeAccount", "Shell", "Hub", "Person", "Profile"];
+        const RESOURCES: [&str; 7] = ["Session", "Node", "Account", "Shell", "Hub", "Person", "Profile"];
         if !PRINCIPALS.contains(&principal.0) {
             return Err(anyhow!("a principal is a Person, Client, App or Node"));
         }
@@ -382,7 +382,7 @@ impl Authz {
         for (part, text) in std::iter::once(("bootstrap", bootstrap.as_str()))
             .chain(stored.iter().map(|(i, t)| (i.as_str(), t.as_str())))
         {
-            let parsed = PolicySet::from_str(text).map_err(|e| anyhow!("{part}: {e}"))?;
+            let parsed = PolicySet::from_str(&by_todays_names(text)).map_err(|e| anyhow!("{part}: {e}"))?;
             let mut policies: Vec<_> = parsed.policies().collect();
             policies.sort_by_key(|p| p.id().to_string());
             for (n, p) in policies.into_iter().enumerate() {
@@ -550,7 +550,7 @@ impl Authz {
 
     /// A Claude account of a person's (phase item 20).
     pub fn set_account_of(&self, name: &str, person: &str) -> Result<()> {
-        self.upsert(vec![ent("ClaudeAccount", name, json!({"owner": r("Person", person), "shared_with": []}), &[])])
+        self.upsert(vec![ent("Account", name, json!({"owner": r("Person", person), "shared_with": []}), &[])])
     }
 
     /// A shell on a node, before a request about it.
@@ -608,9 +608,26 @@ pub async fn watch_file(authz: Arc<Authz>, path: std::path::PathBuf) {
     }
 }
 
+/// What a policy written for a hub of 0.29 calls things (ADR-0103), and their names today.
+const RENAMED: [(&str, &str); 6] = [
+    ("Saarthi::ClaudeAccount", "Saarthi::Account"),
+    ("\"SetClaudeTokenExpiry\"", "\"SetAccountExpiry\""),
+    ("\"SetClaudeTokenModel\"", "\"SetAccountModel\""),
+    ("\"SetDefaultClaudeToken\"", "\"SetDefaultAccount\""),
+    ("\"GetClaudeToken\"", "\"GetAccount\""),
+    ("\"UseClaudeApi\"", "\"UseAccount\""),
+];
+
+/// A policy's text by today's names. Each is read so, in the file and among those stored, and a stored one is
+/// written so when the record is moved: one that forbids something must not stop to.
+pub fn by_todays_names(text: &str) -> String {
+    RENAMED.iter().fold(text.to_string(), |text, (was, is)| text.replace(was, is))
+}
+
 /// `text` as a policy set, refused unless it validates against `schema`.
 fn validated(schema: &Schema, text: &str) -> Result<PolicySet> {
-    let policies = PolicySet::from_str(text).map_err(|e| anyhow!("the policies do not parse: {e}"))?;
+    let policies =
+        PolicySet::from_str(&by_todays_names(text)).map_err(|e| anyhow!("the policies do not parse: {e}"))?;
     let result = Validator::new(schema.clone()).validate(&policies, ValidationMode::Strict);
     if !result.validation_passed() {
         let errors: Vec<String> = result.validation_errors().map(|e| e.to_string()).collect();
@@ -682,10 +699,10 @@ mod tests {
         }
         a.check("phone", "Spawn", Res::Node("n1"), spawn_context("n1", "", "work", "")).unwrap();
         a.check("phone", "Spawn", Res::Node("n1"), spawn_context("n1", "sandbox", "", "opus")).unwrap();
-        a.check("phone", "SetDefaultClaudeToken", Res::Node("n1"), account_context("work")).unwrap();
-        a.check("phone", "SetDefaultClaudeToken", Res::Node("n1"), account_context("")).unwrap();
+        a.check("phone", "SetDefaultAccount", Res::Node("n1"), account_context("work")).unwrap();
+        a.check("phone", "SetDefaultAccount", Res::Node("n1"), account_context("")).unwrap();
         a.check("phone", "KillShell", Res::Shell { node: "n1", id: "sh1" }, json!({})).unwrap();
-        for action in ["ViewAccount", "SetClaudeTokenExpiry", "SetClaudeTokenModel"] {
+        for action in ["ViewAccount", "SetAccountExpiry", "SetAccountModel"] {
             a.check("phone", action, Res::Account("work"), json!({})).unwrap();
         }
         for action in ["RegisterPush", "Notifications"] {
@@ -841,7 +858,7 @@ mod tests {
         let a = authz();
         a.set_node("n2", &[]).unwrap();
         a.set_session("n2", &Session { id: "s2".into(), ..Default::default() }).unwrap();
-        for action in ["GetClaudeToken", "UseClaudeApi"] {
+        for action in ["GetAccount", "UseAccount"] {
             a.check_node("n1", action, Res::Account("work"), json!({})).unwrap();
         }
         a.check_node("n1", "GetTranscript", Res::Session { node: "n1", id: "s1" }, json!({})).unwrap();
@@ -849,6 +866,22 @@ mod tests {
         assert_eq!(e.message(), "not allowed: GetTranscript on this session");
         // A node is not a client: it may not prompt.
         assert!(a.check_node("n1", "Prompt", Res::Session { node: "n1", id: "s1" }, json!({})).is_err());
+    }
+
+    #[test]
+    fn a_policy_by_the_names_of_029_does_what_it_did() {
+        let a = authz();
+        a.set_account("personal").unwrap();
+        let old = r#"forbid (principal, action in [Saarthi::Action::"SetClaudeTokenExpiry", Saarthi::Action::"SetClaudeTokenModel"], resource)
+            when { resource is Saarthi::ClaudeAccount && resource == Saarthi::ClaudeAccount::"personal" };"#;
+        let may = |a: &Authz| a.allows("phone", "SetAccountExpiry", Res::Account("personal"), json!({}));
+        assert!(may(&a));
+        a.set_stored(vec![("old".into(), old.into())]).unwrap();
+        assert!(!may(&a));
+        let as_file = authz();
+        as_file.set_account("personal").unwrap();
+        as_file.set_bootstrap(&format!("{DEFAULT_POLICIES}\n{old}"), "a file").unwrap();
+        assert!(!may(&as_file));
     }
 
     #[test]

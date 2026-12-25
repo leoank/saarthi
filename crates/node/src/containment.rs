@@ -195,7 +195,7 @@ impl Profile {
                 .map_err(|e| format!("reading the profile's token file {}: {e}", f.display()))?,
             None => {
                 return Err(format!(
-                    "the {} sandbox needs a Claude token: pick one, or set the node's default at the hub",
+                    "the {} sandbox needs an account: pick one, or set the node's default at the hub",
                     self.name
                 ));
             }
@@ -510,7 +510,7 @@ backend = "host"
             let tokenless =
                 Profiles::parse("[profiles.x]\nbackend = \"seatbelt\"\nstate_dir = \"/s\"\n", home).unwrap();
             let x = tokenless.get("x").unwrap().unwrap();
-            assert!(x.file_token().unwrap_err().contains("needs a Claude token"));
+            assert!(x.file_token().unwrap_err().contains("needs an account"));
             let two = "[profiles.a]\nbackend = \"seatbelt\"\nstate_dir = \"/s\"\ntoken_file = \"/t\"\n\
                        [profiles.b]\nbackend = \"seatbelt\"\nstate_dir = \"/s\"\ntoken_file = \"/t\"\n";
             assert!(bad(two).contains("same state_dir"));

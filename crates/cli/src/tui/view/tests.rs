@@ -55,7 +55,7 @@ fn sample() -> State {
         started_ms: 0,
         status: if busy { SessionStatus::Busy } else { SessionStatus::Idle }.into(),
         launch: saarthi_proto::event::v1::Launch::Wrapper.into(),
-        claude_token: "work".into(),
+        account: "work".into(),
         ..Default::default()
     };
     s.load(
