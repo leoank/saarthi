@@ -1,7 +1,7 @@
 //! The hub's record: SQLite in WAL mode through sqlx, schema in `migrations/`. Queries are
 //! checked at run time, so building needs no database.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
@@ -380,11 +380,14 @@ impl Db {
         Ok(rows.iter().map(|r| (r.get("node_id"), pending_from_row(r))).collect())
     }
 
-    /// The sessions with a request open.
-    pub async fn asking(&self) -> Result<HashSet<String>> {
-        let ids: Vec<String> =
-            sqlx::query_scalar("SELECT session_id FROM requests WHERE closed_ms IS NULL").fetch_all(&self.pool).await?;
-        Ok(ids.into_iter().collect())
+    /// The sessions with a request open, each with whose.
+    pub async fn asking(&self) -> Result<HashMap<String, Asker>> {
+        let all: Vec<(String, bool)> = sqlx::query_as(
+            "SELECT session_id, max(asked_by = '') FROM requests WHERE closed_ms IS NULL GROUP BY session_id",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(all.into_iter().map(|(id, agent)| (id, if agent { Asker::Agent } else { Asker::App })).collect())
     }
 
     /// Every node's record.
@@ -889,6 +892,13 @@ pub struct Known {
     pub last_turn: Option<LastTurn>,
     pub held: Held,
     pub spent: Vec<Spent>,
+}
+
+/// Who waits for a person on a session: its agent, which goes on after it, or apps alone.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Asker {
+    Agent,
+    App,
 }
 
 /// A request that a node holds or held.

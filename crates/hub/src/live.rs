@@ -19,7 +19,7 @@ use tokio::sync::{Mutex, OnceCell, broadcast, mpsc, oneshot, watch};
 use tokio::time::Instant;
 use tonic::Status;
 
-use crate::db::Known;
+use crate::db::{Asker, Known};
 use crate::record::Stored;
 
 /// How long a client waits for a node to act on a command.
@@ -89,8 +89,8 @@ struct Ear {
     late: bool,
 }
 
-/// Sessions as the record has them, each with whether a request of its is open.
-pub type Seen = Arc<OnceCell<Vec<(Known, bool)>>>;
+/// Sessions as the record has them, each with who asks a person on it.
+pub type Seen = Arc<OnceCell<Vec<(Known, Option<Asker>)>>>;
 
 pub struct Live {
     nodes: Mutex<HashMap<String, NodeLink>>,

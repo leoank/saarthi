@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::time::Duration;
 
 use saarthi_harness::{named, wire};
@@ -18,7 +18,7 @@ use super::{called, done, internal, unsupported};
 use crate::authz::{Res, account_context};
 use crate::control::events::{Span, Waited};
 use crate::control::{Asked, Attempt, Begin, Begun, Beside, Came, Onward, Outgoing, Stream_, leaves};
-use crate::db::{Filter as Kept, Known};
+use crate::db::{Asker, Filter as Kept, Known};
 use crate::node_service::{Hub, now_ms};
 
 /// How long a call may take that is not said to wait: under the 20 s that a client is promised.
@@ -34,10 +34,10 @@ fn cursor((seq, reading): (u64, u32)) -> Option<Cursor> {
     Some(Cursor { seq, reading, record: String::new() })
 }
 
-fn state(k: &Known, asked: bool) -> State {
+fn state(k: &Known, asked: Option<Asker>) -> State {
     match k.session.status() {
         _ if k.session.ended_ms.is_some() => State::Ended,
-        _ if asked || k.session.at_dialog => State::Waiting,
+        _ if asked.is_some() || k.session.at_dialog => State::Waiting,
         SessionStatus::Busy => State::Busy,
         SessionStatus::Idle => State::Idle,
         SessionStatus::Unspecified => State::Unspecified,
@@ -71,13 +71,14 @@ fn labels(all: HashMap<String, String>) -> HashMap<String, Label> {
 impl Hub {
     /// What `client` would not be refused now of a session: the policies allow it, its harness can, and it is in a
     /// state for it.
-    fn can(&self, client: &str, k: &Known, caps: &Caps, state: State) -> Vec<i32> {
+    fn can(&self, client: &str, k: &Known, caps: &Caps, state: State, asked: Option<Asker>) -> Vec<i32> {
         let s = &k.session;
         let lives = state != State::Ended;
         let allows =
             |action, context| self.authz.allows(client, action, Res::Session { node: &s.node_id, id: &s.id }, context);
         let yes = |action| allows(action, json!({}));
-        let works = matches!(state, State::Busy | State::Waiting);
+        // One with nothing but an app's question open does nothing.
+        let works = lives && (s.status() == SessionStatus::Busy || s.at_dialog || asked == Some(Asker::Agent));
         // What the machine's own login runs, or a session begun by hand, holds its account for as long as it lives.
         let moves = !lives || (s.launch() != Launch::Bare && !s.account.is_empty());
         let frees = || !leaves(s, "") || self.authz.allows(client, "AllowTools", Res::Node(&s.node_id), json!({}));
@@ -99,12 +100,12 @@ impl Hub {
         acts.into_iter().filter(|(_, may)| *may).map(|(act, _)| act.into()).collect()
     }
 
-    /// A session as `client` is told of it; `asked` when a request of its is open.
-    pub(super) fn session_for(&self, client: &str, k: Known, asked: bool) -> Session {
+    /// A session as `client` is told of it; `asked` by whom, when a request of its is open.
+    pub(super) fn session_for(&self, client: &str, k: Known, asked: Option<Asker>) -> Session {
         let state = state(&k, asked);
         let origin = wire::origin(k.session.launch());
         let caps = k.session.caps.clone().or_else(|| Some(wire::caps(&named(&k.session.harness)?.caps(origin))));
-        let can = self.can(client, &k, &caps.clone().unwrap_or_default(), state);
+        let can = self.can(client, &k, &caps.clone().unwrap_or_default(), state, asked);
         let s = k.session;
         Session {
             state: state.into(),
@@ -146,7 +147,7 @@ impl Hub {
     }
 
     /// The sessions with a request open.
-    pub(super) async fn asking(&self) -> Result<HashSet<String>, Status> {
+    pub(super) async fn asking(&self) -> Result<HashMap<String, Asker>, Status> {
         self.db.asking().await.map_err(internal)
     }
 
@@ -446,7 +447,7 @@ impl sessions_server::Sessions for Hub {
             }
             None => None,
         };
-        let asked = self.asking().await?.contains(&id);
+        let asked = self.asking().await?.get(&id).copied();
         Ok(Response::new(GetResponse {
             session: Some(self.session_for(&client, k, asked)),
             pid,
@@ -520,7 +521,7 @@ impl sessions_server::Sessions for Hub {
                 0 => None,
                 seq => cursor((seq, self.db.reading(&k.session.id).await.map_err(internal)?)),
             };
-            let (spent, asked) = (std::mem::take(&mut k.spent), asking.contains(&k.session.id));
+            let (spent, asked) = (std::mem::take(&mut k.spent), asking.get(&k.session.id).copied());
             all.push(Found { session: Some(self.session_for(&client, k, asked)), spent, snippet, at });
         }
         Ok(Response::new(ListResponse { found: all, next: next.unwrap_or_default() }))
@@ -644,7 +645,7 @@ impl sessions_server::Sessions for Hub {
         let k = self.found(&client, &id).await?;
         self.may_session(&client, "DeleteSession", &k.session.node_id, &id, json!({})).await?;
         if k.session.ended_ms.is_none() {
-            let is = state(&k, self.asking().await?.contains(&id)).into();
+            let is = state(&k, self.asking().await?.get(&id).copied()).into();
             return Err(fail("the session is still running: end it first", Why::State(WrongState { is })));
         }
         done(Hub::delete(self, &client, &k.session.node_id, &id).await)?;

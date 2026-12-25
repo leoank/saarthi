@@ -920,6 +920,8 @@ async fn an_app_asks_people_on_a_session_of_its_own() {
     assert_eq!((open.len(), &open[0].id, open[0].asked_by.as_str()), (1, &put.request, "client:test-client"));
     assert_eq!(open[0].tool.as_ref().unwrap().questions, std::slice::from_ref(&question));
     assert_eq!(until(&mut c, &id, |_| true).await.state(), State::Waiting);
+    // It waits for its person and does no work, so there is nothing to interrupt.
+    assert!(!until(&mut c, &id, |_| true).await.can().any(|a| a == Act::Interrupt));
     assert!(!m.log().contains("Which lesson"));
     // The same call again waits on for the same question.
     let decide = |request: &str, decision| {

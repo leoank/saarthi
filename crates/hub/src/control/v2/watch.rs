@@ -15,7 +15,7 @@ use super::internal;
 use super::sessions::draft;
 use crate::authz::Res;
 use crate::control::{Stream_, async_stream};
-use crate::db::{Asked, Filter as Kept, Known};
+use crate::db::{Asked, Asker, Filter as Kept, Known};
 use crate::live::{News, Seen};
 use crate::node_service::Hub;
 
@@ -28,8 +28,8 @@ pub(super) fn again(why: &str) -> Status {
 type Over = Option<Status>;
 
 impl Hub {
-    /// The sessions that `filter` keeps as the record has them, each with whether a request of its is open.
-    async fn read(&self, filter: &Kept) -> Result<Vec<(Known, bool)>, Status> {
+    /// The sessions that `filter` keeps as the record has them, each with who asks a person on it.
+    async fn read(&self, filter: &Kept) -> Result<Vec<(Known, Option<Asker>)>, Status> {
         let ids: Vec<String> = match filter.session.is_empty() {
             true => self.db.sessions(filter).await.map_err(internal)?.into_iter().map(|s| s.id).collect(),
             false => vec![filter.session.clone()],
@@ -37,7 +37,7 @@ impl Hub {
         let asking = self.asking().await?;
         let known = self.db.sessions_of(&ids).await.map_err(internal)?.into_iter();
         let kept = known.filter(|k| filter.matches(&k.session));
-        Ok(kept.map(|k| (asking.contains(&k.session.id), k)).map(|(asked, k)| (k, asked)).collect())
+        Ok(kept.map(|k| (asking.get(&k.session.id).copied(), k)).map(|(asked, k)| (k, asked)).collect())
     }
 
     /// The same of one session, or by no id of all that live, read once after a change for all who watch.
@@ -74,7 +74,7 @@ impl Watcher {
     }
 
     /// Says a session as it is, if that is new to the client.
-    async fn session(&mut self, k: Known, asked: bool) -> Result<(), Over> {
+    async fn session(&mut self, k: Known, asked: Option<Asker>) -> Result<(), Over> {
         let s = self.hub.session_for(&self.client, k, asked);
         if self.shown.get(&s.id) != Some(&s) {
             self.shown.insert(s.id.clone(), s.clone());
@@ -87,7 +87,9 @@ impl Watcher {
     /// left, if the client was told of it.
     async fn look(&mut self, id: &str) -> Result<(), Over> {
         let seen = self.hub.seen(id).await?;
-        let of = |(k, _): &&(Known, bool)| self.filter.matches(&k.session) && self.hub.sees(&self.client, &k.session);
+        let of = |(k, _): &&(Known, Option<Asker>)| {
+            self.filter.matches(&k.session) && self.hub.sees(&self.client, &k.session)
+        };
         match seen.get().and_then(|s| s.first()).filter(of) {
             Some((k, asked)) => self.session(k.clone(), *asked).await,
             None => match self.shown.remove(id) {
