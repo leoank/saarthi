@@ -103,8 +103,12 @@ class OpenSession(val nodeId: String, val id: String, first: SessionInfo, intern
     /** Which start of its stream is the latest, so an old stream's error says nothing. */
     internal var starts = 0
 
-    /** The last prompt it has, by whomever. */
-    internal fun lastPrompt(): uniffi.saarthi_core.Item? = view.lastPromptRow()?.let { view.rows(it, 1u).firstOrNull()?.item }
+    /** How far it goes. */
+    internal fun lastSeq(): ULong = view.len().let { n -> if (n == 0u) 0uL else view.rows(n - 1u, 1u).firstOrNull()?.item?.seq ?: 0uL }
+
+    /** What people said in it after [seq] that has [words]. */
+    internal fun said(words: String, seq: ULong): List<String> =
+        view.find(words).filter { it.seq > seq }.mapNotNull { view.item(it.index) }.filter { it.role == uniffi.saarthi_core.Role.USER }.map { it.text }
 
     internal fun changed(rows: UInt) {
         this.rows = rows.toInt()
@@ -547,8 +551,7 @@ class AgentsModel(val conn: Connection) {
         d.goes()
         draftWaits.remove(key)?.cancel()
         // Whether it arrived is seen in the session, if the hub does not say: by a prompt that was not there before.
-        val v = open[key(s)]
-        arrives[key] = Arrives(v?.lastPrompt()?.seq ?: 0uL, sent)
+        arrives[key] = Arrives(open[key(s)]?.lastSeq() ?: 0uL, photos > 0, sent)
         notSent.remove(key)
         jobs.launch {
             var called = false
@@ -568,7 +571,7 @@ class AgentsModel(val conn: Connection) {
             val error = outcome?.exceptionOrNull()
             if (outcome?.isSuccess != true) d.failed()
             when {
-                outcome == null && called || error is CoreException.Connection && called -> notSent[key] = "No answer from the hub · it goes from here once the session shows it"
+                outcome == null && called || error is CoreException.Connection && called -> notSent[key] = "${error?.let { conn.describe(it as Exception) } ?: "No answer from the hub in 45 s"} · if it arrived, it goes from here once the session shows it"
                 outcome == null -> notSent[key] = "Not sent · no connection to the hub for 45 s"
                 error != null -> notSent[key] = "Not sent · ${if (error is Exception) conn.describe(error) else error.toString()}"
                 else -> {
@@ -584,17 +587,19 @@ class AgentsModel(val conn: Connection) {
         }
     }
 
-    /** The last prompt a session had when one was sent to it, and what to do once that has arrived. */
-    private class Arrives(val after: ULong, val then: () -> Unit)
+    /** How far a session went when a prompt was sent to it, and what to do once that has arrived. */
+    private class Arrives(val after: ULong, val photos: Boolean, val then: () -> Unit)
     private val arrives = HashMap<String, Arrives>()
 
     /** A prompt of which no answer came leaves the line when the session shows it, or its queue. */
     private fun arrived(v: OpenSession) {
         val key = "${v.nodeId}/${v.id}"
-        val d = drafts[key]?.takeIf { it.unsure != null } ?: return
+        val d = drafts[key] ?: return
+        val words = d.unsure?.trim()?.ifEmpty { null } ?: return
         val a = arrives[key] ?: return
-        val shown = listOfNotNull(v.lastPrompt()?.takeIf { it.seq > a.after }?.text) + queues[key(v.session)].orEmpty().map { it.text }
-        if (shown.none(d::shows)) return
+        val shown = v.said(words, a.after) + queues[key(v.session)].orEmpty().map { it.text }
+        // The node writes where the photos are after the words.
+        if (shown.none { d.shows(if (a.photos && it.startsWith(words)) words else it) }) return
         notSent.remove(key)
         a.then()
         keep(v.nodeId, v.id)
