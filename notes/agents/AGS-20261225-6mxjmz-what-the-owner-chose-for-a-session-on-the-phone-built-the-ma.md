@@ -9,10 +9,10 @@ session_id: 6e3f698c-7c9a-4cc9-b37d-8e5593ad313e
 host: rogue
 started: 2026-12-25T06:03+00:00
 active: null              # last activity; `yajna log` moves it
-finished: null
+finished: 2026-12-25T08:15+00:00
 created_entities: []
 edited_entities: []
-outcome: pending          # done | failed | aborted | pending
+outcome: done          # done | failed | aborted | pending
 created: 2026-12-25
 author: agent:claude-saarthi-design-system
 ---
@@ -50,12 +50,24 @@ pages (their words are in `docs/design/history.md`), a third test build, then th
   most. The emulator's drawing takes 50 to 80 ms a frame whatever it draws, a plain scroll too, so it says nothing about a phone.
 - A notebook's web view stayed blank after the rewrite: it was put into its place and then taken out by showing it. Found by looking.
 
+- **The rest of the screens**, for the fifth build: a shell between the borders, settings in their four parts, usage; and those nobody
+  drew, of the same parts: the accounts, about a session, the filter, the switcher, the shells in the background. Unfolded a place
+  takes both panes, its list at the left.
+- **The hub's seals** in the app: for 20 names of each of the four kinds, one after another, the app gives what `badgeFrom` of the
+  hub's page gives (run in node beside a log of the app's own function): 80 of 80 the same.
+- A script of mine that was to take out unused code emptied most of the app's files in this worktree. Nothing committed was lost;
+  what was not committed was made again. Unused code was then taken out by hand.
+
 Decided without asking:
 
 - The search moved from history's head into the area, there and under *more*. In a place without an act of its own the tab's stays.
 - A sideways swipe does not change tabs: on the line of the tabs it already steps through what is open.
 - When Claude waits for the owner the whole frame of the pane is apricot, not its edge alone.
 - A turn of one step has its time on its line and no number; a turn's only stretch says *the steps*.
+- By day a terminal keeps dusk's ground: programs choose their colours for a dark screen.
+- Usage and the accounts open under *more*, where the settings are, and no longer in *agents*.
+- An account's day to end is written, year first, and not picked from a calendar.
+- People have no seal anywhere yet: the app names no person today, only clients.
 - Unfolded, a session takes both panes. *split* puts it beside another place, *hide steps* gives the talk the width; both are kept.
 - The steps line speaks of the turn that is looked at, not of the whole session.
 - A question Claude asked is talk and never folds.
@@ -68,3 +80,9 @@ To the list in [[AGS-20261225-512wz0]]: `AgentsModel.kt` has `setStretches` wher
 and no `loadHistory` any more. `crates/core/src/rows.rs` has the stretches, a `Header` row over every turn among them, and a row's
 `thread`. Two things in Kotlin are main's own and go when the core is there: `Projects.kt`'s `projectOf`, `likelyProject` and
 `projectChoices` (`core::projects`), and `session/Kinds.kt` (`ToolKind`, `core::vocabulary`).
+
+Taken from main by path, at 02c6dbb: `design/tools/badges.py`, `design/tools/seals.py`, `docs/design/img/seals.webp` and
+`docs/design/img/badges.webp`; the *Seals* part of `docs/design/README.md` is main's text. `design/tools/paths.py` has main's older
+form with the objects added. A phone gives its machines' seals anew once: they are kept under `seals_Machine` and not `seals`.
+The hub gives people and clients in the order they were made, which the app is not told, so a client's seal here is by its name
+alone and can differ from the page's where two would have the same.
