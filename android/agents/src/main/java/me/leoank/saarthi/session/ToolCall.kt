@@ -97,7 +97,7 @@ internal fun ToolCall(call: Item, result: Item?, cwd: String, gap: Dp) {
             )
             open && call.detail != null -> CodeBlock(call.detail!!, Modifier.step(24.dp))
         }
-        if (result != null && open && !edits && diff == null) Output(result, open = true, gap = 24.dp)
+        if (result != null && result.text.isNotBlank() && open && !edits && diff == null) Output(result, open = true, gap = 24.dp)
     }
 }
 

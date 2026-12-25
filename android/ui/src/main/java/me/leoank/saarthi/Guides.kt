@@ -165,7 +165,8 @@ fun Modifier.beside(): Modifier {
     }
 }
 
-/** Text in the design's face: a line unless [lines] allows more. */
+/** Text in the design's face: a line unless [lines] allows more. Unwrapped it is cut and has no
+ *  ellipsis: with one Compose shows the first line of several and nothing else. */
 @Composable
 fun Words(
     text: AnnotatedString,
@@ -174,7 +175,7 @@ fun Words(
     style: TextStyle = Type.Text,
     lines: Int = 1,
     wrap: Boolean = true,
-) = Text(text, modifier, color, style = style, maxLines = lines, softWrap = wrap, overflow = TextOverflow.Ellipsis)
+) = Text(text, modifier, color, style = style, maxLines = lines, softWrap = wrap, overflow = if (wrap) TextOverflow.Ellipsis else TextOverflow.Clip)
 
 @Composable
 fun Words(
