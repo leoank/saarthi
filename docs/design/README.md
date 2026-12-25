@@ -369,8 +369,9 @@ you would type in a terminal.
   it lies on `surface`; after a change it stays bright until the next reply has taken it.
 - At the line's right end: photo and voice at rest; send while there is text; stop while listening;
   queue while an agent works.
-- While an agent works, a second pane, कार्यरत, stands over the line with what it does, the time and
-  *stop*. What you write meanwhile is queued.
+- While an agent works, the pane's headline is कार्यरत in place of निर्देश: the time at its end,
+  then a line with the turning wheel, what it does and *stop*, then your own line. What you write
+  meanwhile is queued.
 - A photo stands over the line as a small picture with a cross to remove it.
 
 **About a session, a machine, a new session.**
@@ -532,7 +533,9 @@ Left open, and the builder must ask or decide, and write down which:
 7. **Screens nobody drew**: history, a failed turn, a wide diff (on a phone, code wraps at 38
    letters), the notebook, a shell, statistics, settings and its choice of theme, the hub's six
    other pages, sign-in.
-8. **The guide's web pages** still have the old look.
+8. **The launcher icon and the favicon.** Only round 2 drew one, in colours that were rejected. The
+   wheel is the mark; it has a drawing for each size. The guide's web pages still have the old look,
+   too.
 9. How the TUI finds out that a terminal has OSC 66, and what 16 colours look like.
 
 ## The tools
