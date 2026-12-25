@@ -1,17 +1,15 @@
 package me.leoank.saarthi
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.DragInteraction
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -24,20 +22,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SmallFloatingActionButton
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -50,9 +39,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
@@ -125,10 +113,13 @@ internal fun Conversation(
             stick = !list.canScrollForward
         }
     }
-    val count = rows.size + sent.size + (if (working) 1 else 0)
+    val count = rows.size + sent.size
     // While searching, the match shown holds the view, not the end.
     val searching = (find?.trim()?.length ?: 0) >= 2
-    LaunchedEffect(count) {
+    // Again when the room for it changes, as with the keyboard or a taller pane under it: the end
+    // stays in sight.
+    val room by remember { derivedStateOf { list.layoutInfo.viewportSize.height } }
+    LaunchedEffect(count, version, room) {
         if (count > 0 && stick && !searching) list.scrollToItem(count - 1, Int.MAX_VALUE)
     }
     // Search in the session: every entry whose text has the words, oldest first; the one
@@ -159,62 +150,67 @@ internal fun Conversation(
     val inView by remember {
         derivedStateOf { list.layoutInfo.visibleItemsInfo.let { v -> if (v.isEmpty()) IntRange.EMPTY else v.first().index..v.last().index } }
     }
+    // The place in the conversation is the lit leaf in the page's upper border, read as it is drawn.
+    val whereabouts = LocalWhereabouts.current
+    DisposableEffect(list, whereabouts) {
+        val at: () -> Float = {
+            val info = list.layoutInfo
+            val last = info.visibleItemsInfo.lastOrNull()
+            if (last == null || !list.canScrollForward) 1f
+            else if (!list.canScrollBackward) 0f
+            // How far down the rows the screen's end is, the last one in part.
+            else ((last.index + (info.viewportEndOffset - last.offset).toFloat() / last.size.coerceAtLeast(1)) / info.totalItemsCount)
+        }
+        whereabouts.at = at
+        onDispose { if (whereabouts.at === at) whereabouts.at = null }
+    }
+    val p = paint
     Box(modifier.fillMaxSize()) {
-        if (rows.size == 0 && waiting.isEmpty()) {
-            Empty("Nothing here yet", "The conversation appears as the session's transcript is written.")
+        if (rows.size == 0 && sent.isEmpty() && waiting.isEmpty() && !working) {
+            Lines { Line(Modifier.step(31.dp)) { Words("Nothing here yet. The conversation appears as its transcript is written.", color = p.textDim, lines = 3) } }
         }
         // A long press selects text to copy, as in any other app.
         CompositionLocalProvider(LocalFind provides if (searching) query else "", LocalPhotos provides model.photoDir(s)) {
         SelectionContainer {
         LazyColumn(
             state = list,
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            // The first line on 144 of the page, and air before the pane under it, into which its
+            // headline's vowel signs reach.
+            contentPadding = PaddingValues(top = 16.dp, bottom = 12.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
             items(rows.size, key = { i -> rows[i].key }) { i ->
                 val row = rows[i]
+                val gap = airOver(rows.getOrNull(i - 1), row)
                 when (row.kind) {
                     RowKind.HEADER -> {
                         val summary = row.summary!!
-                        TurnHeader(summary, row.open, working = working && !summary.finished) {
-                            model.setTurnOpen(s, row.turnStart, !row.open)
-                        }
+                        TurnHeader(summary, row.open, working = !summary.finished, gap) { model.setTurnOpen(s, row.turnStart, !row.open) }
                     }
-                    RowKind.SHOWN -> {
-                        val e = Entry(row.item, row.result)
+                    // What it asks stands in the pane under the conversation, not in both.
+                    RowKind.SHOWN -> if (!(row.item.tool == "AskUserQuestion" && row.result == null && waiting.isNotEmpty())) Column {
                         row.captionMs?.let { ms ->
-                            Caption(whenLabel(ms), Modifier.padding(top = if (i == 0) 0.dp else 8.dp))
+                            // The first row's time is with its prompt, unless it was another day.
+                            val label = whenLabel(ms)
+                            if (i > 0 || ' ' in label) Lines { Line(Modifier.step(if (i == 0) 15.dp else 43.dp)) { Words(label, color = p.textDim) } }
                         }
-                        // The match shown, framed in amber; its words, and every other match's,
-                        // are marked in the text.
-                        val marked = current != null && e.item.seq == current
-                        Box(
-                            if (marked) Modifier
-                                .background(Flame.soft(Flame.Hot, 0.08f), RoundedCornerShape(4.dp))
-                                .border(1.dp, Flame.soft(Flame.Hot, 0.55f), RoundedCornerShape(4.dp))
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
-                            else Modifier,
-                        ) {
-                            ConversationRow(e, s.cwd, delivered = e.item.role == Role.USER && e.item.text in v.delivered, edit = edit)
+                        // The match shown lies on `surface`; its words, and every other match's, are
+                        // marked in the text.
+                        val marked = current != null && row.item.seq == current
+                        Box(if (marked) Modifier.wash(p.surface) else Modifier) {
+                            ConversationRow(Entry(row.item, row.result), s.cwd, gap, delivered = row.item.role == Role.USER && row.item.text in v.delivered, edit = edit)
                         }
                     }
                 }
             }
-            itemsIndexed(sent, key = { _, x -> "sent" + x.timeMs }) { _, x ->
-                SentTurn(x)
+            itemsIndexed(sent, key = { _, x -> "sent" + x.timeMs }) { i, x ->
+                SentTurn(x, if (i == 0 && rows.size == 0) 15.dp else 43.dp)
             }
-            if (working) item(key = "working") { Working(v) }
         }
         }
         }
         // An older page coming in: over the list, so its rows keep their places.
-        if (v.olderLoading) {
-            CircularProgressIndicator(
-                Modifier.align(Alignment.TopCenter).padding(top = 48.dp).size(22.dp),
-                strokeWidth = 2.dp,
-            )
-        }
+        if (v.olderLoading) Over(Modifier.align(Alignment.TopCenter)) { Words("earlier lines are coming", color = p.textDim) }
         if (prompts.size >= 3 && (list.canScrollBackward || list.canScrollForward)) {
             PromptMap(
                 prompts,
@@ -223,38 +219,32 @@ internal fun Conversation(
                 modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(vertical = 56.dp),
             )
         }
-        AnimatedVisibility(
-            visible = !promptShown,
-            modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp),
-        ) {
-            Surface(
-                onClick = {
-                    stick = false
-                    scope.launch { list.animateScrollToItem(lastPrompt) }
-                },
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.secondaryContainer,
-                shadowElevation = 2.dp,
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 10.dp, end = 14.dp, top = 6.dp, bottom = 6.dp)) {
-                    Icon(Icons.Filled.KeyboardArrowUp, null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Your last prompt", style = MaterialTheme.typography.labelLarge)
-                }
-            }
+        // The last prompt, once it has left at the top, and the way back to it.
+        if (!promptShown && !v.olderLoading) Over(Modifier.align(Alignment.TopCenter), "Go to your last prompt", { stick = false; scope.launch { list.animateScrollToItem(lastPrompt) } }, sign = "prompt") {
+            Words(prompts.lastOrNull()?.second?.replace('\n', ' ') ?: "your last prompt", color = p.textDim)
         }
-        AnimatedVisibility(
-            visible = !atBottom && rows.size > 0,
-            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
-        ) {
-            SmallFloatingActionButton(onClick = {
-                stick = true
-                scope.launch { list.animateScrollToItem(count - 1, Int.MAX_VALUE) }
-            }) {
-                Icon(Icons.Filled.KeyboardArrowDown, "Jump to latest")
-            }
+        if (!atBottom && rows.size > 0) Over(Modifier.align(Alignment.BottomCenter), "Jump to the latest", { stick = true; scope.launch { list.animateScrollToItem(count - 1, Int.MAX_VALUE) } }, sign = "down") {
+            Words("the latest", color = p.textDim)
         }
     }
+}
+
+/** A quiet line that keeps its place at the head or foot of the conversation, on the page's own
+ *  ground: a way to somewhere else in it, where a button would lie on a row. */
+@Composable
+private fun Over(modifier: Modifier, label: String? = null, go: (() -> Unit)? = null, sign: String? = null, words: @Composable () -> Unit) {
+    Lines(modifier.background(paint.ground).press(label, enabled = go != null) { go?.invoke() }, foot = 15.dp) {
+        Line(Modifier.step(25.dp), sign = sign?.let { { GlyphSign(it, paint.textDim) } }) { words() }
+    }
+}
+
+/** From the last baseline of the row before to this one's first, less the row's own foot: calls
+ *  belong together, a prompt and a reply stand alone. */
+private fun airOver(before: Row?, row: Row): Dp = when {
+    before == null -> 15.dp
+    before.kind == RowKind.HEADER || row.kind == RowKind.HEADER -> 23.dp
+    before.item.role == Role.TOOL && row.item.role == Role.TOOL -> 19.dp
+    else -> 43.dp
 }
 
 /** The person's prompts as ticks down the right edge, those on screen bright: a touch or a
@@ -262,8 +252,9 @@ internal fun Conversation(
 @Composable
 private fun PromptMap(prompts: List<Pair<Int, String>>, inView: IntRange, jump: (Int) -> Unit, modifier: Modifier) {
     var touched by remember { mutableStateOf<Int?>(null) }
-    val bright = MaterialTheme.colorScheme.primary
-    val dim = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+    val p = paint
+    val bright = p.textSoft
+    val dim = p.ruleStrong
     val latest by rememberUpdatedState(prompts)
     BoxWithConstraints(modifier.width(260.dp)) {
         val height = maxHeight
@@ -300,31 +291,23 @@ private fun PromptMap(prompts: List<Pair<Int, String>>, inView: IntRange, jump: 
                             if (lit) bright else dim,
                             start = Offset(size.width - 16.dp.toPx(), y),
                             end = Offset(size.width - 4.dp.toPx(), y),
-                            strokeWidth = (if (lit) 3 else 2).dp.toPx(),
-                            cap = StrokeCap.Round,
+                            strokeWidth = 1.5.dp.toPx(),
                         )
                     }
                 },
         )
         touched?.let { k ->
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.inverseSurface,
-                shadowElevation = 3.dp,
-                modifier = Modifier
+            Words(
+                prompts.getOrNull(k)?.second.orEmpty(),
+                Modifier
                     .align(Alignment.TopEnd)
-                    .offset(x = (-30).dp, y = (height * at(k) - 18.dp).coerceAtLeast(0.dp))
-                    .widthIn(max = 220.dp),
-            ) {
-                Text(
-                    prompts.getOrNull(k)?.second.orEmpty(),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.inverseOnSurface,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                )
-            }
+                    .offset(x = (-24).dp, y = (height * at(k) - 18.dp).coerceAtLeast(0.dp))
+                    .widthIn(max = 220.dp)
+                    .background(p.surface)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                color = p.textSoft,
+                lines = 2,
+            )
         }
     }
 }

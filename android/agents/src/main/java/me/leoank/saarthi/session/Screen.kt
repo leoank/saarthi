@@ -1,36 +1,26 @@
 package me.leoank.saarthi
 
+import uniffi.saarthi_core.SessionInfo
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Close
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -43,17 +33,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import uniffi.saarthi_core.typedAnswer
 
-/** One session: its requests waiting at the top, the conversation live, and a prompt
- *  box; interrupt when the session runs under `saarthi run` or was spawned, kill for any. */
+/** One session (docs/design, *A session*): its head, the conversation live as a terminal has it, and
+ *  the prompt's pane, or the request's that waits, at the foot. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SessionScreen(
@@ -86,6 +78,7 @@ fun SessionScreen(
     var confirmDelete by remember { mutableStateOf(false) }
     var forking by remember { mutableStateOf(false) }
     var pickModel by remember { mutableStateOf(false) }
+    var pickMode by remember { mutableStateOf(false) }
     var showShells by remember { mutableStateOf(false) }
     var showUsage by remember { mutableStateOf(false) }
     // Search in this session: the words, null while not searching; which match is shown.
@@ -105,241 +98,142 @@ fun SessionScreen(
     LaunchedEffect(remote) {
         if (remote != null && model.draftReplaces(nodeId, sessionId, remote.text, text)) text = remote.text
     }
-    val tokensIn = v.usage.sumOf { it.inputTokens }
-    val tokensOut = v.usage.sumOf { it.outputTokens }
-    val cost = v.usage.sumOf { it.costUsd }
+    // What was just switched is bright until the next reply has taken it.
+    var modeChanged by remember(nodeId, sessionId, s.lastReply) { mutableStateOf(false) }
+    var modelChanged by remember(nodeId, sessionId, s.lastReply) { mutableStateOf(false) }
+    val steered = s.wrapped || s.spawned
 
     CompositionLocalProvider(LocalWrap provides Wrap(model.wrap, model::toggleWrap)) {
-        Scaffold(
-            topBar = {
-                TopAppBar(
-                    title = {
-                        if (find != null) {
-                            val focus = remember { FocusRequester() }
-                            LaunchedEffect(Unit) { focus.requestFocus() }
-                            BasicTextField(
-                                value = find.orEmpty(),
-                                onValueChange = { find = it; findAt = null },
-                                singleLine = true,
-                                textStyle = MaterialTheme.typography.titleMedium.copy(color = MaterialTheme.colorScheme.onSurface),
-                                cursorBrush = SolidColor(Flame.Core),
-                                decorationBox = { field ->
-                                    Box(contentAlignment = Alignment.CenterStart) {
-                                        if (find.isNullOrEmpty()) {
-                                            Text("Search this session", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        }
-                                        field()
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth().focusRequester(focus),
-                            )
-                            return@TopAppBar
-                        }
-                        Column {
-                            Text(s.title(), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(
-                                listOf(
-                                    if (s.gitBranch.isNotBlank()) "$node:${s.repo()}@${s.gitBranch}" else node,
-                                    // The tailnet its machine's link came over (ADR-0076).
-                                    model.conn.node(nodeId)?.tailnet?.let(::netLabel),
-                                    when {
-                                        ended -> "ended"
-                                        model.pendingFor(s).isNotEmpty() -> "waiting for you"
-                                        s.busy -> "working"
-                                        else -> "idle"
-                                    },
-                                    when {
-                                        s.wrapped -> "saarthi run"
-                                        s.spawned && s.profile.isNotEmpty() -> "spawned in ${s.profile}"
-                                        s.spawned -> "spawned"
-                                        else -> "started outside saarthi"
-                                    },
-                                    model.contextOf(s)?.takeIf { it.maxTokens > 0uL }?.let {
-                                        "context ${(it.usedTokens.toDouble() * 100 / it.maxTokens.toDouble()).roundToInt()}%"
-                                    },
-                                    if (tokensIn + tokensOut > 0uL) "${thousands(tokensIn)} in · ${thousands(tokensOut)} out" + (if (cost > 0.0) " · ${dollars(cost)}" else "") else null,
-                                ).filterNotNull().joinToString(" · "),
-                                style = MonoMeta,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
+        Column(Modifier.fillMaxSize()) {
+            if (find != null) FindHead(
+                find.orEmpty(), { find = it; findAt = null }, findCount, findAt ?: (findCount - 1),
+                go = { findAt = it.mod(findCount.coerceAtLeast(1)) },
+                close = { find = null },
+            ) else Head(
+                s.title(),
+                when {
+                    model.conn.reconnecting -> "reconnecting to ${model.conn.hubName}"
+                    ended -> "${s.where()} on $node, ended"
+                    else -> "${s.where()} on $node"
+                },
+                node, off = ended || model.conn.node(nodeId)?.connected != true, back = back, more = { menu = true },
+            )
+            Box(Modifier.weight(1f)) {
+                // *Edit* puts a prompt back on the line, in place of what was there.
+                Conversation(
+                    model, v, s, Modifier, edit = { text = it },
+                    find = find, findAt = findAt, found = { n -> findCount = n; if ((findAt ?: 0) >= n) findAt = null },
+                )
+                Notices(snackbar, Modifier.align(Alignment.BottomCenter))
+            }
+            if (!ended) {
+                val waiting = model.pendingFor(s)
+                // A single question waiting takes what is typed as its answer: an option's
+                // number, or the person's own words (phase PHS-20261117-f22kxe item 2).
+                val asked = waiting.singleOrNull()?.takeIf { typedAnswer(it, "1") != null }
+                // What waits on the person stands over the line, not in the scroll.
+                val maxBody = (LocalConfiguration.current.screenHeightDp * 0.35f).dp
+                for (p in waiting) PendingCard(model, p, null, maxBody = maxBody, prompt = true)
+                // A question its transcript shows open that the hub no longer holds
+                // (phase items 26 and 27).
+                val open = remember(v.version, v.rows) { v.view.openQuestion() }
+                if (waiting.isEmpty() && open != null) OpenQuestionCard(model, s, open, maxBody = maxBody)
+                PromptBar(
+                    text, { text = it },
+                    stoppable = steered,
+                    busy = s.busy,
+                    waiting = waiting.isNotEmpty() || open != null,
+                    answering = asked != null,
+                    outgoing = "${s.nodeId}/${s.id}" in model.outgoing,
+                    modelInUse = model.modelOf(s),
+                    mode = s.permissionMode,
+                    suggestion = s.promptSuggestion,
+                    // Switched where the node can: spawned, or under saarthi run. A session started
+                    // outside it is shown, not switched.
+                    pickMode = if (steered) ({ pickMode = true }) else null,
+                    pickModel = if (steered) ({ pickModel = true }) else null,
+                    modeChanged = modeChanged,
+                    modelChanged = modelChanged,
+                    reconnecting = model.conn.reconnecting,
+                    notSent = model.notSent["${s.nodeId}/${s.id}"],
+                    photos = model.photosOf(s),
+                    attachPhotos = { model.attach(s, it) },
+                    detachPhoto = { model.detach(s, it) },
+                    v = v,
+                    more = {
+                        // Prompts the node holds until this turn ends, oldest first.
+                        for (q in model.queueOf(s)) QueuedLine(q, sendNow = { model.unqueue(s, q, true) }, discard = { model.unqueue(s, q, false) })
+                        // The shells Claude runs in the background, as Claude Code counts them.
+                        if (s.backgroundTasks.isNotEmpty()) ShellsLine(s.backgroundTasks) { showShells = true }
                     },
-                    navigationIcon = { IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
-                    actions = {
-                        if (find != null) {
-                            if (find.orEmpty().trim().length >= 2) {
-                                Text(
-                                    if (findCount == 0) "none" else "${(findAt ?: (findCount - 1)) + 1} of $findCount",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+                    send = {
+                        val answer = asked?.let { typedAnswer(it, text) }
+                        if (asked != null && answer != null) {
+                            model.answer(asked, answer)
+                            text = ""
+                        } else model.prompt(s, text.trim()) { text = "" }
+                    },
+                    stop = {
+                        when {
+                            // Photos ride on a prompt only: interrupt, then send it.
+                            model.photosOf(s).isNotEmpty() -> {
+                                model.interrupt(s, null)
+                                model.prompt(s, text.trim()) { text = "" }
                             }
-                            // Up to the older match, down to the newer, around at the ends.
-                            val at = findAt ?: (findCount - 1)
-                            IconButton(onClick = { findAt = (at - 1).mod(findCount.coerceAtLeast(1)) }, enabled = findCount > 1) {
-                                Icon(Icons.Filled.KeyboardArrowUp, "Older match")
-                            }
-                            IconButton(onClick = { findAt = (at + 1).mod(findCount.coerceAtLeast(1)) }, enabled = findCount > 1) {
-                                Icon(Icons.Filled.KeyboardArrowDown, "Newer match")
-                            }
-                            IconButton(onClick = { find = null }) { Icon(Icons.Filled.Close, "Stop searching") }
-                            return@TopAppBar
-                        }
-                        IconButton(onClick = { find = ""; findAt = null }) { Icon(Icons.Filled.Search, "Search this session") }
-                        WrapButton()
-                        Box {
-                            IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More") }
-                            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                                DropdownMenuItem(text = { Text("About this session") }, onClick = { menu = false; model.loadAbout(s); showUsage = true })
-                                if (model.conn.node(nodeId)?.let { it.connected && CHANGES_SERVICE in it.services } == true) {
-                                    DropdownMenuItem(text = { Text("Changes") }, onClick = { menu = false; openChanges() })
-                                }
-                                DropdownMenuItem(text = { Text("Node health") }, onClick = { menu = false; openHealth() })
-                                // For `claude --resume <id>` at a terminal; the rest of the session's
-                                // facts come with About (phase PHS-20261117-f22kxe item 19).
-                                DropdownMenuItem(
-                                    text = { Text("Copy session id") },
-                                    onClick = {
-                                        menu = false
-                                        clipboard.setText(AnnotatedString(s.harnessSession))
-                                        model.conn.say("Session id copied: ${s.harnessSession}")
-                                    },
-                                )
-                                if ((s.wrapped || s.spawned) && !ended) {
-                                    DropdownMenuItem(
-                                        text = { Text("Interrupt") },
-                                        onClick = { menu = false; model.interrupt(s, null) },
-                                    )
-                                }
-                                // Onto a machine, this or another, in a directory there (ADR-0087).
-                                if (model.conn.nodes.any { it.connected && it.spawnRoots.isNotEmpty() }) {
-                                    DropdownMenuItem(text = { Text("Fork to…") }, onClick = { menu = false; forking = true })
-                                }
-                                if (ended && model.resumable(s)) {
-                                    DropdownMenuItem(
-                                        text = { Text("Resume") },
-                                        onClick = { menu = false; model.resume(s, "", openSession) },
-                                    )
-                                }
-                                if (!ended) {
-                                    DropdownMenuItem(
-                                        text = { Text("Kill session", color = MaterialTheme.colorScheme.error) },
-                                        onClick = { menu = false; confirmKill = true },
-                                    )
-                                } else {
-                                    DropdownMenuItem(
-                                        text = { Text("Delete session", color = MaterialTheme.colorScheme.error) },
-                                        onClick = { menu = false; confirmDelete = true },
-                                    )
-                                }
-                            }
+                            text.isBlank() -> model.interrupt(s, null)
+                            else -> model.interrupt(s, text.trim()) { text = "" }
                         }
                     },
                 )
-            },
-            snackbarHost = { SnackbarHost(snackbar) },
-            bottomBar = {
-                if (!ended) {
-                    val waiting = model.pendingFor(s)
-                    // A single question waiting takes what is typed as its answer: an option's
-                    // number, or the person's own words (phase PHS-20261117-f22kxe item 2).
-                    val asked = waiting.singleOrNull()?.takeIf { typedAnswer(it, "1") != null }
-                    Column {
-                        // What waits on the person sits above the bar, not in the scroll.
-                        val maxBody = (LocalConfiguration.current.screenHeightDp * 0.35f).dp
-                        for (p in waiting) {
-                            PendingCard(model, p, null, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), maxBody = maxBody)
-                        }
-                        // A question its transcript shows open that the hub no longer holds
-                        // (phase items 26 and 27).
-                        val open = remember(v.version, v.rows) { v.view.openQuestion() }
-                        if (waiting.isEmpty() && open != null) {
-                            OpenQuestionCard(model, s, open, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), maxBody = maxBody)
-                        }
-                        // Prompts the node holds until this turn ends, oldest first.
-                        for (q in model.queueOf(s)) {
-                            QueuedBubble(q, sendNow = { model.unqueue(s, q, true) }, discard = { model.unqueue(s, q, false) })
-                        }
-                        // The shells Claude runs in the background, as Claude Code counts them.
-                        if (s.backgroundTasks.isNotEmpty()) {
-                            ShellsStrip(s.backgroundTasks) { showShells = true }
-                        }
-                        PromptBar(
-                            text, { text = it },
-                            stoppable = s.wrapped || s.spawned,
-                            busy = s.busy,
-                            waiting = waiting.isNotEmpty(),
-                            answering = asked != null,
-                            outgoing = "${s.nodeId}/${s.id}" in model.outgoing,
-                            modelInUse = model.modelOf(s),
-                            mode = s.permissionMode,
-                            suggestion = s.promptSuggestion,
-                            // Switched where the node can: spawned, or under saarthi run.
-                            pickMode = if ((s.wrapped || s.spawned) && !ended) ({ m -> model.setPermissionMode(s, m) }) else null,
-                            // A session started outside saarthi run: shown, not switched.
-                            pickModel = if (s.wrapped || s.spawned) ({ pickModel = true }) else null,
-                            reconnecting = model.conn.reconnecting,
-                            notSent = model.notSent["${s.nodeId}/${s.id}"],
-                            photos = model.photosOf(s),
-                            attachPhotos = { model.attach(s, it) },
-                            detachPhoto = { model.detach(s, it) },
-                            send = {
-                                val answer = asked?.let { typedAnswer(it, text) }
-                                if (asked != null && answer != null) {
-                                    model.answer(asked, answer)
-                                    text = ""
-                                } else model.prompt(s, text.trim()) { text = "" }
-                            },
-                            stop = {
-                                when {
-                                    // Photos ride on a prompt only: interrupt, then send it.
-                                    model.photosOf(s).isNotEmpty() -> {
-                                        model.interrupt(s, null)
-                                        model.prompt(s, text.trim()) { text = "" }
-                                    }
-                                    text.isBlank() -> model.interrupt(s, null)
-                                    else -> model.interrupt(s, text.trim()) { text = "" }
-                                }
-                            },
-                        )
-                    }
-                } else if (model.resumable(s)) {
-                    // Sending resumes the session in place with the text as its next turn.
-                    PromptBar(
-                        text, { text = it },
-                        stoppable = false,
-                        busy = false,
-                        waiting = false,
-                        resuming = true,
-                        send = { model.resume(s, text.trim(), openSession); text = "" },
-                        stop = {},
-                    )
-                }
-            },
-        ) { padding ->
-            Column(Modifier.fillMaxSize().padding(padding)) {
-                if (model.conn.reconnecting) {
-                    Surface(color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
-                        Caption("Reconnecting to ${model.conn.hubName}…", color = MaterialTheme.colorScheme.onErrorContainer)
-                    }
-                }
-                if (ended) {
-                    Surface(color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxWidth()) {
-                        Caption(
-                            if (model.resumable(s)) "This session has ended · send a prompt to resume it here"
-                            else "This session has ended"
-                        )
-                    }
-                }
-                // *Edit and resend* puts a prompt back in the bar, in place of what was there.
-                Conversation(
-                    model, v, s, Modifier.weight(1f), edit = { text = it },
-                    find = find, findAt = findAt, found = { n -> findCount = n; if ((findAt ?: 0) >= n) findAt = null },
+            } else if (model.resumable(s)) {
+                // Sending resumes the session in place with the text as its next turn.
+                PromptBar(
+                    text, { text = it },
+                    stoppable = false,
+                    busy = false,
+                    waiting = false,
+                    resuming = true,
+                    send = { model.resume(s, text.trim(), openSession); text = "" },
+                    stop = {},
                 )
             }
         }
+    }
+
+    if (menu) Sheet({ menu = false }) {
+        // What a session can be asked for and has no place on its page. Most of it is *About*'s,
+        // once that page is drawn as the design has it.
+        fun then(what: () -> Unit) = { menu = false; what() }
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            Lines(foot = 15.dp) {
+                Line(Modifier.step(34.dp), end = { Words(if (ended) "ended" else if (s.busy) "works" else "ready", color = paint.textDim) }) { Words(s.title(), strong = true, lines = 3) }
+            }
+            Hairline()
+            Act("about this session", contextNote(model, v, s), leads = true, onClick = then { model.loadAbout(s); showUsage = true })
+            if (model.conn.node(nodeId)?.let { it.connected && CHANGES_SERVICE in it.services } == true) Act("what it changed", leads = true, onClick = then(openChanges))
+            Act("this machine", node, leads = true, onClick = then(openHealth))
+            Act("find in it", icon = "find", onClick = then { find = ""; findAt = null })
+            Act("wrap long lines", if (model.wrap) "on" else "off", onClick = { model.toggleWrap() })
+            // For `claude --resume <id>` at a terminal; the rest of the session's
+            // facts come with About (phase PHS-20261117-f22kxe item 19).
+            Act("copy its id", icon = "copy", onClick = then {
+                clipboard.setText(AnnotatedString(s.harnessSession))
+                model.conn.say("Session id copied: ${s.harnessSession}")
+            })
+            Hairline()
+            if (steered && !ended) Act("interrupt", "this turn only", icon = "stop", onClick = then { model.interrupt(s, null) })
+            // Onto a machine, this or another, in a directory there (ADR-0087).
+            if (model.conn.nodes.any { it.connected && it.spawnRoots.isNotEmpty() }) Act("fork", "here, or to a machine", icon = "fork", onClick = then { forking = true })
+            if (ended && model.resumable(s)) Act("resume", "in place", icon = "prompt", onClick = then { model.resume(s, "", openSession) })
+            Hairline()
+            if (!ended) Act("end the session", "asks first", icon = "close", bad = true, onClick = then { confirmKill = true })
+            else Act("delete the session", "asks first", icon = "close", bad = true, onClick = then { confirmDelete = true })
+        }
+    }
+
+    if (pickMode) ModeSheet(s.permissionMode, dismiss = { pickMode = false }) { m ->
+        model.setPermissionMode(s, m)
+        modeChanged = true
     }
 
     if (showUsage) {
@@ -352,9 +246,9 @@ fun SessionScreen(
 
     if (pickModel) {
         LaunchedEffect(Unit) { model.conn.loadModels() }
-        ModelPicker(model.modelOf(s), model.conn.modelChoices(s.claudeToken), dismiss = { pickModel = false }) { m, e ->
-            pickModel = false
+        ModelSheet(model.modelOf(s), model.conn.modelChoices(s.claudeToken), model.conn.claudeTokens.firstOrNull { it.name == s.claudeToken }, dismiss = { pickModel = false }) { m, e ->
             model.setModel(s, m, e)
+            modelChanged = true
         }
     }
 
@@ -392,6 +286,54 @@ fun SessionScreen(
             dismissButton = { TextButton(onClick = { confirmKill = false }) { Text("Cancel") } },
         )
     }
+}
+
+/** A session's head: back, its title, what it works on and where, and the machine's seal. The
+ *  title and the seal open what else can be asked of it. */
+@Composable
+private fun Head(title: String, where: String, machine: String, off: Boolean, back: () -> Unit, more: () -> Unit) {
+    val p = paint
+    Box {
+        // 80 and 100 on the page, whose content begins 46 down. The titles stop before the seal.
+        Lines(Modifier.press("About this session, and what it can be asked", onClick = more).padding(end = 28.dp), foot = 13.dp) {
+            Line(Modifier.step(34.dp)) { Words(title, strong = true, lines = if (enlarged) 2 else 1) }
+            Line(Modifier.step(20.dp)) { Words(where, color = p.textDim) }
+        }
+        Seal(machine, 24.dp, Modifier.align(Alignment.TopEnd).padding(top = 27.dp, end = Guide.Right), off = off)
+        Box(Modifier.size(width = 64.dp, height = 58.dp).press("Back", onClick = back).semantics { contentDescription = "Back" }) {
+            Box(Modifier.padding(top = 21.dp).centredOn(Guide.Sign)) { GlyphSign("back", p.text) }
+        }
+    }
+}
+
+/** The head while it searches: the words, which match is shown of how many, and the ways to the
+ *  older and the newer one, around at the ends. */
+@Composable
+private fun FindHead(words: String, onWords: (String) -> Unit, count: Int, at: Int, go: (Int) -> Unit, close: () -> Unit) {
+    val p = paint
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    var field by remember { mutableStateOf(TextFieldValue(words, TextRange(words.length))) }
+    Lines(foot = 8.dp) {
+        Line(Modifier.step(34.dp), sign = { GlyphSign("find", p.text) }, end = {
+            GlyphButton("close", "Stop searching", p.textSoft, after = Guide.Bearing, modifier = Modifier.beside(), onClick = close)
+        }) { Writing(field, { field = it; onWords(it.text.replace("\n", "")) }, "find in this session", Modifier.focusRequester(focus), lines = 1) }
+        Line(Modifier.step(25.dp), end = {
+            Row(horizontalArrangement = Arrangement.spacedBy(17.dp)) {
+                Quiet("older", "Older match", Modifier.padding(vertical = 8.dp)) { if (count > 1) go(at - 1) }
+                Quiet("newer", "Newer match", Modifier.padding(vertical = 8.dp)) { if (count > 1) go(at + 1) }
+            }
+        }) { Words(if (words.trim().length < 2) "two letters or more" else if (count == 0) "none" else "${at + 1} of $count", color = p.textDim) }
+    }
+}
+
+/** The session's context and what it has cost, in a few words, for the way to *About*. */
+private fun contextNote(model: AgentsModel, v: OpenSession, s: SessionInfo): String {
+    val cost = v.usage.sumOf { it.costUsd }
+    return listOfNotNull(
+        model.contextOf(s)?.takeIf { it.maxTokens > 0uL }?.let { "${(it.usedTokens.toDouble() * 100 / it.maxTokens.toDouble()).roundToInt()}% full" },
+        cost.takeIf { it > 0.0 }?.let(::dollars),
+    ).joinToString(", ")
 }
 
 /** Asks before a session is deleted from the hub for good (ADR-0065). */

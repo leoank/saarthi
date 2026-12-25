@@ -38,8 +38,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -52,9 +50,9 @@ import uniffi.saarthi_core.SessionInfo
 /** A shell's status as a mark and its colour. */
 private fun shellMark(status: String): Pair<String, Color> = when (status) {
     "running" -> "●" to Flame.Core
-    "completed" -> "✓" to Color(0xFF6FCF97)
-    "failed" -> "✗" to Color(0xFFEB5757)
-    "killed", "stopped" -> "■" to Color(0xFFF2C94C)
+    "completed" -> "✓" to Flame.Ok
+    "failed" -> "✗" to Flame.Bad
+    "killed", "stopped" -> "■" to Flame.Soft
     else -> "○" to Flame.Dim
 }
 
@@ -79,39 +77,21 @@ private fun shellTook(t: BackgroundTask, now: Long): String {
 private fun shellOrder(tasks: List<BackgroundTask>): List<BackgroundTask> =
     tasks.sortedWith(compareBy<BackgroundTask> { it.status != "running" }.thenByDescending { it.startedMs })
 
-/** The session's background shells in a line above the prompt bar (phase PHS-20261209-gmam6v
+/** The session's background shells in a line over the prompt's (phase PHS-20261209-gmam6v
  *  item 17, made to say more in PHS-20261214-rk9bm8 item 8): the shell running longest, what
  *  it does and for how long, and how many more; a tap lists them. */
 @Composable
-internal fun ShellsStrip(tasks: List<BackgroundTask>, open: () -> Unit) {
+internal fun ShellsLine(tasks: List<BackgroundTask>, open: () -> Unit) {
     val running = shellOrder(tasks).filter { it.status == "running" }
     val ended = tasks.size - running.size
-    val now = System.currentTimeMillis()
     val lead = running.minByOrNull { it.startedMs }
-    val said = when {
-        lead != null -> listOfNotNull(
-            lead.description.ifEmpty { lead.command.lineSequence().firstOrNull().orEmpty() },
-            shellTook(lead, now),
-            (running.size - 1).takeIf { it > 0 }?.let { "+$it running" },
-        ).joinToString(" · ")
-        else -> if (ended == 1) "1 shell ended" else "$ended shells ended"
-    }
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 3.dp)
-            .clip(RoundedCornerShape(6.dp))
-            .background(Flame.S1)
-            .clickable(onClick = open)
-            .semantics { contentDescription = "Background shells: $said" }
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-    ) {
-        Text(if (lead != null) "●" else "○", fontFamily = Mono, fontSize = 11.sp, color = if (lead != null) Flame.Core else Flame.Dim)
-        Spacer(Modifier.width(8.dp))
-        Text(said, fontFamily = Mono, fontSize = 12.sp, color = Flame.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        Text("all ›", fontFamily = Mono, fontSize = 12.sp, color = Flame.Dim)
-    }
+    Act(
+        lead?.let { it.description.ifEmpty { it.command.lineSequence().firstOrNull().orEmpty() } } ?: if (ended == 1) "1 shell ended" else "$ended shells ended",
+        listOfNotNull(lead?.let { shellTook(it, System.currentTimeMillis()).removePrefix("running ") }, (running.size - 1).takeIf { it > 0 }?.let { "+$it" }).joinToString(" "),
+        icon = "machine",
+        leads = true,
+        onClick = open,
+    )
 }
 
 /** The session's background shells, running first (phase PHS-20261214-rk9bm8 item 8): each

@@ -6,10 +6,14 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
@@ -21,56 +25,30 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AddPhotoAlternate
-import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.MicNone
-import androidx.compose.material.icons.filled.PhotoCamera
-import androidx.compose.material.icons.filled.PhotoLibrary
-import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
@@ -79,28 +57,29 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import uniffi.saarthi_core.ClaudeTokenInfo
 import uniffi.saarthi_core.ModelChoice
 import uniffi.saarthi_core.ModelInUse
 import uniffi.saarthi_core.QueuedPrompt
 import uniffi.saarthi_core.Role
-import uniffi.saarthi_core.Row
+import uniffi.saarthi_core.RowKind
+import uniffi.saarthi_core.elapsed
 
-/** The prompt box (ADR-0072): the session's state on a line of its own above it, then a
- *  box with `❯` and the text, and under a dashed rule its tools: the model chip, stop and
- *  send on the right. Nothing sits over the state line, so it reads in full. */
+/** The prompt (docs/design, *The prompt*): a pane without a box, its loudest thing the line one
+ *  writes on. Its headline says निर्देश, or कार्यरत while an agent works, with what it does and
+ *  *stop* on a line of its own; with a request waiting the pane is the request's, and this is its
+ *  last answer. Under a hairline two halves: what it may do, and what thinks. */
 @Composable
 internal fun PromptBar(
     text: String,
@@ -115,20 +94,28 @@ internal fun PromptBar(
     notSent: String? = null,
     modelInUse: ModelInUse? = null,
     pickModel: (() -> Unit)? = null,
-    /** Claude Code's suggested next prompt (EXP-20261209-krtvaq), shown dim in the empty bar
-     *  with a chip that takes it; empty when there is none. */
+    /** Claude Code's suggested next prompt (EXP-20261209-krtvaq), shown dim on the empty line
+     *  with a word that takes it; empty when there is none. */
     suggestion: String = "",
     /** The permission mode in force, and how to switch it; null where it cannot be. */
     mode: String = "",
-    pickMode: ((String) -> Unit)? = null,
+    pickMode: (() -> Unit)? = null,
+    /** Which of the two was changed and no reply has taken yet. */
+    modeChanged: Boolean = false,
+    modelChanged: Boolean = false,
     /** Photos in the prompt (ADR-0071), and how more are added and one taken out; null
      *  where a prompt takes none. */
     photos: List<Attached> = emptyList(),
     attachPhotos: ((List<Attached>) -> Unit)? = null,
     detachPhoto: (Attached) -> Unit = {},
+    /** The open session, for what it does now. */
+    v: OpenSession? = null,
+    /** What stands between the pane's headline and its line: queued prompts, background shells. */
+    more: @Composable () -> Unit = {},
     send: () -> Unit,
     stop: () -> Unit,
 ) {
+    val p = paint
     // The text with its cursor, so what is put in lands where the cursor is; a change from
     // outside (a draft restored, the bar cleared once sent) puts the cursor at the end.
     var field by remember { mutableStateOf(TextFieldValue(text, TextRange(text.length))) }
@@ -150,7 +137,7 @@ internal fun PromptBar(
     }
     // Photos from the phone's picker or its camera, shrunk before they are shown.
     val scope = rememberCoroutineScope()
-    var attachMenu by remember { mutableStateOf(false) }
+    var attaching by remember { mutableStateOf(false) }
     fun took(uris: List<Uri>) {
         val add = attachPhotos ?: return
         scope.launch { add(uris.mapNotNull { attach(context, it) }) }
@@ -166,261 +153,178 @@ internal fun PromptBar(
             dictation.clearProblem()
         }
     }
-    Column(Modifier.navigationBarsPadding().imePadding().padding(horizontal = 12.dp, vertical = 8.dp)) {
-        // One line on the session's state, where it changes what Send does.
-        val (state, tint) = when {
-            outgoing && reconnecting -> "Waiting for the hub · sent once it is back, or left here after 45 s" to MaterialTheme.colorScheme.onSurfaceVariant
-            outgoing -> "Sending…" to MaterialTheme.colorScheme.onSurfaceVariant
-            notSent != null -> notSent to MaterialTheme.colorScheme.error
-            resuming -> "Ended · Send resumes it headless on its node, in place" to MaterialTheme.colorScheme.onSurfaceVariant
-            answering -> "Claude asks · tap an option, or type its number or your own answer" to MaterialTheme.colorScheme.tertiary
-            waiting -> "Waiting for you · answer the card above" to MaterialTheme.colorScheme.tertiary
-            !stoppable -> "Started outside saarthi run · Claude sees this as a message from another session · no stop from here" to MaterialTheme.colorScheme.onSurfaceVariant
-            busy -> "Claude is working · Send queues it for when this turn ends · ■ interrupts" to MaterialTheme.colorScheme.onSurfaceVariant
-            else -> null to MaterialTheme.colorScheme.onSurfaceVariant
+    val full = text.isNotBlank() || photos.isNotEmpty()
+    // Photo and voice stand on the line while it is empty. With something on it *send* does, and
+    // they move up to the headline's end, or to the line over it, so that a photo or more words can
+    // still be put in.
+    val tools: @Composable () -> Unit = {
+        Row {
+            if (attachPhotos != null && !answering && !outgoing && !dictation.listening) GlyphButton("photo", "Add a photo", before = 24.dp, after = if (dictation.available) 7.dp else Guide.Right) { attaching = true }
+            if (dictation.available && !outgoing) MicButton(dictation.listening, ::micDown, dictation::lift)
         }
-        state?.let {
-            Text(
-                it,
-                style = MaterialTheme.typography.labelSmall,
-                color = tint,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 6.dp),
-            )
+    }
+    Column(Modifier.navigationBarsPadding().imePadding()) {
+        val seconds = heard(dictation.listening)
+        val note = when {
+            dictation.listening -> "%d:%02d".format(seconds / 60, seconds % 60)
+            outgoing -> if (reconnecting) "waiting for the hub" else "sending"
+            else -> ""
         }
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .background(Flame.S0, RoundedCornerShape(6.dp))
-                .border(1.dp, Flame.LineStrong, RoundedCornerShape(6.dp)),
+        val above = full && note.isEmpty()
+        if (busy && !waiting && !resuming && v != null) Works(v, if (stoppable) stop else null, full, if (full) tools else null)
+        else if (!waiting) Box(Modifier.padding(top = 15.dp)) {
+            Headline(Pane.Prompt, note = note)
+            if (above) Box(Modifier.align(Alignment.TopEnd).padding(top = 5.dp).lineHigh()) { tools() }
+        }
+        more()
+        // What changes what *send* does, or why it did not.
+        val (said, color) = when {
+            outgoing && reconnecting -> "Sent once the hub is back, or left here after 45 s." to p.textDim
+            notSent != null -> notSent to p.bad
+            dictation.problem != null -> dictation.problem!! to p.textDim
+            resuming -> "This session has ended. A prompt resumes it here." to p.textDim
+            !stoppable && !answering -> "Not under saarthi run: this goes as a message from another session, and it cannot be stopped from here." to p.textDim
+            else -> null to p.textDim
+        }
+        if (said != null) Lines { Line(Modifier.step(35.dp)) { Words(said, color = color, lines = 3) } }
+        // The photos going with it, each with a cross to take it out.
+        if (photos.isNotEmpty()) Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(start = Guide.Text, top = 16.dp).horizontalScroll(rememberScrollState()),
         ) {
-            // A shell's prompt (ADR-0069), and the text after it.
-            Row(Modifier.padding(start = 12.dp, end = 12.dp, top = 4.dp)) {
-                Text(
-                    "❯",
-                    fontFamily = Mono,
-                    fontWeight = FontWeight.Bold,
-                    color = Flame.Blue,
-                    style = MaterialTheme.typography.bodyLarge,
-                    modifier = Modifier.padding(top = 8.dp, end = 10.dp),
-                )
-                // The words being heard, faint at the cursor until they are put in.
-                val ghost = dictation.partial.takeIf { dictation.listening && it.isNotBlank() }
-                val ghostColor = Flame.Dim
-                BasicTextField(
-                    value = field,
-                    onValueChange = { field = it; if (it.text != text) onText(it.text) },
-                    readOnly = outgoing,
-                    visualTransformation = ghost?.let { Ghost(field.selection.start, it, ghostColor) } ?: VisualTransformation.None,
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                    maxLines = 6,
-                    modifier = Modifier.weight(1f),
-                    decorationBox = { inner ->
-                        Box(Modifier.heightIn(min = 40.dp).padding(vertical = 8.dp)) {
-                            val suggested = suggestion.takeIf { it.isNotBlank() && !resuming && !answering && !busy }
-                            if (field.text.isEmpty() && ghost == null && suggested != null) {
-                                // As Claude Code's terminal offers it: dim, taken whole with a tap.
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        suggested,
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        fontStyle = FontStyle.Italic,
-                                        color = Flame.Dim,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f, fill = false),
-                                    )
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(
-                                        "take ⇥",
-                                        fontFamily = Mono,
-                                        fontSize = 11.sp,
-                                        color = Flame.Soft,
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(4.dp))
-                                            .border(1.dp, Flame.LineStrong, RoundedCornerShape(4.dp))
-                                            .clickable {
-                                                field = TextFieldValue(suggested, TextRange(suggested.length))
-                                                onText(suggested)
-                                            }
-                                            .padding(horizontal = 6.dp, vertical = 2.dp),
-                                    )
-                                }
-                            } else if (field.text.isEmpty() && ghost == null) {
-                                Text(
-                                    when {
-                                        resuming -> "Resume with a prompt"
-                                        answering -> "An option's number, or your answer"
-                                        busy -> "Queue a prompt"
-                                        else -> "Prompt Claude"
-                                    },
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+            for (photo in photos) Row(verticalAlignment = Alignment.CenterVertically) {
+                Image(photo.thumb, photo.name, contentScale = ContentScale.Crop, modifier = Modifier.size(96.dp, 60.dp))
+                GlyphButton("close", "Take ${photo.name} out", p.textDim, before = 12.dp, after = 12.dp, enabled = !outgoing) { detachPhoto(photo) }
+            }
+        }
+        // The line itself.
+        val ghost = dictation.partial.takeIf { dictation.listening && it.isNotBlank() }
+        // A tap anywhere on it begins to write: the letters themselves are a small thing to hit.
+        val focus = remember { FocusRequester() }
+        val keyboard = LocalSoftwareKeyboardController.current
+        Lines(Modifier.clickable(remember { MutableInteractionSource() }, indication = null) { focus.requestFocus(); keyboard?.show() }, foot = 32.dp) {
+            val shown = ghost?.let { Ghost(field.selection.start, it, p.textDim) }
+            val suggested = suggestion.takeIf { it.isNotBlank() && !resuming && !answering && !busy && !waiting }
+            ButtonLine(
+                Modifier.step(if (waiting) 25.dp else 35.dp),
+                sign = { if (dictation.listening) GlyphSign("mic", p.placeEdge) else GlyphSign("prompt", p.text) },
+                buttons = {
+                    if (full && !dictation.listening) {
+                        if (busy && !resuming && !answering) GlyphButton("queue", "Queue", p.text, enabled = !outgoing, onClick = send)
+                        else GlyphButton("enter", if (answering) "Answer" else "Send", p.text, enabled = !outgoing, onClick = send)
+                    } else tools()
+                },
+            ) {
+                if (dictation.listening && field.text.isEmpty() && ghost == null) {
+                    Voice(dictation.level, Modifier.fillMaxWidth())
+                    Words(if (dictation.latched) "listening" else "let go to stop", Modifier.align(Alignment.CenterEnd).background(p.ground).padding(start = 8.dp, end = 4.dp), color = p.textSoft)
+                } else Writing(
+                    field,
+                    { field = it; if (it.text != text) onText(it.text) },
+                    when {
+                        resuming -> "go on with a prompt"
+                        answering -> "or your own words"
+                        waiting -> "or say something else"
+                        busy -> "and then?"
+                        else -> "what next?"
+                    },
+                    Modifier.focusRequester(focus),
+                    enabled = !outgoing,
+                    // Where a request has lines of its own to write on, the place is there.
+                    waits = !waiting || answering,
+                    shown = shown ?: VisualTransformation.None,
+                    cursorAt = shown?.filter(AnnotatedString(field.text))?.offsetMapping?.originalToTransformed(field.selection.end) ?: field.selection.end,
+                    // As Claude Code's terminal offers it: dim, taken whole with a tap.
+                    empty = suggested?.let {
+                        {
+                            Row {
+                                Words(it, Modifier.weight(1f, fill = false).alignByBaseline(), color = p.textDim)
+                                Words("take", Modifier.padding(start = 17.dp).alignByBaseline().press("Take the suggestion") {
+                                    field = TextFieldValue(it, TextRange(it.length))
+                                    onText(it)
+                                }, color = p.textSoft)
                             }
-                            inner()
                         }
                     },
                 )
             }
-            // The photos going with it, each with a cross to take it out.
-            if (photos.isNotEmpty()) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
-                ) {
-                    for (p in photos) {
-                        Box {
-                            Image(
-                                p.thumb,
-                                p.name,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.size(56.dp).clip(RoundedCornerShape(4.dp)).border(1.dp, Flame.LineStrong, RoundedCornerShape(4.dp)),
-                            )
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(2.dp)
-                                    .size(20.dp)
-                                    .clip(RoundedCornerShape(50))
-                                    .background(Flame.Bg.copy(alpha = 0.8f))
-                                    .clickable(enabled = !outgoing) { detachPhoto(p) },
-                            ) {
-                                Icon(Icons.Filled.Close, "Take ${p.name} out", tint = Flame.Text, modifier = Modifier.size(13.dp))
-                            }
-                        }
-                    }
-                }
-            }
-            // The tools, under a dashed rule.
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth().dashedTop().padding(start = 6.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
-            ) {
-                if (attachPhotos != null && !outgoing) {
-                    Box {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .size(ROUND_BUTTON)
-                                .clip(TOOL_SHAPE)
-                                .background(Flame.S2)
-                                .border(1.dp, Flame.LineStrong, TOOL_SHAPE)
-                                .clickable(role = androidx.compose.ui.semantics.Role.Button) { attachMenu = true },
-                        ) {
-                            Icon(Icons.Filled.AddPhotoAlternate, "Add a photo", tint = Flame.Soft, modifier = Modifier.size(20.dp))
-                        }
-                        DropdownMenu(attachMenu, onDismissRequest = { attachMenu = false }, containerColor = Flame.S1) {
-                            DropdownMenuItem(
-                                text = { Text("Photos", fontFamily = Mono) },
-                                leadingIcon = { Icon(Icons.Filled.PhotoLibrary, null) },
-                                onClick = {
-                                    attachMenu = false
-                                    pickPhotos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Camera", fontFamily = Mono) },
-                                leadingIcon = { Icon(Icons.Filled.PhotoCamera, null) },
-                                onClick = {
-                                    attachMenu = false
-                                    val uri = cameraFile(context)
-                                    shot = uri
-                                    takePhoto.launch(uri)
-                                },
-                            )
-                        }
-                    }
-                    Spacer(Modifier.width(6.dp))
-                }
-                if (dictation.available && !outgoing) {
-                    MicButton(dictation.listening, dictation.level, ::micDown, dictation::lift)
-                    Spacer(Modifier.width(8.dp))
-                }
-                // While listening, how it ends; after a try that gave nothing, why. The words
-                // themselves show in the prompt.
-                val heard = when {
-                    dictation.listening && dictation.latched -> "tap to stop"
-                    dictation.listening -> "let go to stop"
-                    else -> dictation.problem
-                }
-                Box(Modifier.weight(1f)) {
-                    heard?.let {
-                        Text(
-                            it,
-                            style = MaterialTheme.typography.bodySmall,
-                            fontStyle = FontStyle.Italic,
-                            color = if (dictation.listening) Flame.Soft else Flame.Dim,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(end = 8.dp),
-                        )
-                    }
-                }
-                // Only while Claude works: idle, there is nothing to stop.
-                if (stoppable && busy && !resuming) {
-                    RoundButton(
-                        onClick = stop,
-                        enabled = true,
-                        container = MaterialTheme.colorScheme.error,
-                        content = MaterialTheme.colorScheme.onError,
-                    ) {
-                        Icon(Icons.Filled.Stop, if (text.isBlank()) "Interrupt" else "Interrupt, then send", Modifier.size(18.dp))
-                    }
-                    Spacer(Modifier.width(8.dp))
-                }
-                RoundButton(
-                    onClick = send,
-                    enabled = (text.isNotBlank() || photos.isNotEmpty()) && !outgoing,
-                    container = MaterialTheme.colorScheme.primary,
-                    content = MaterialTheme.colorScheme.onPrimary,
-                ) {
-                    if (busy && !resuming) Icon(Icons.Filled.Schedule, "Queue", Modifier.size(20.dp))
-                    else Icon(Icons.Filled.ArrowUpward, "Send", Modifier.size(20.dp))
-                }
-            }
         }
-        // The mode and the model on a line under the box, as Claude Code says its mode under
-        // its prompt: on the tools' row they crowded out the stop button.
-        val model = modelInUse?.takeIf { it.label.isNotEmpty() }
-        if (mode.isNotEmpty() || model != null) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth().padding(start = 4.dp, top = 2.dp),
-            ) {
-                if (mode.isNotEmpty()) ModeChip(mode, pickMode)
-                if (mode.isNotEmpty() && model != null) Text("·", fontFamily = Mono, fontSize = 12.sp, color = Flame.Dim, modifier = Modifier.padding(horizontal = 2.dp))
-                model?.let { ModelChip(it, pickModel) }
-            }
+        Controls(mode, pickMode, modeChanged, modelInUse?.takeIf { it.label.isNotEmpty() }, pickModel, modelChanged)
+    }
+    if (attaching) Sheet({ attaching = false }) {
+        Spacer(Modifier.height(20.dp))
+        Act("from the phone's photos", icon = "photo") {
+            attaching = false
+            pickPhotos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
         }
+        Act("with the camera", icon = "photo") {
+            attaching = false
+            val uri = cameraFile(context)
+            shot = uri
+            takePhoto.launch(uri)
+        }
+        Spacer(Modifier.height(20.dp))
     }
 }
 
-private val ROUND_BUTTON = 36.dp
-/** Every key on the prompt's tools row: one corner, one height. */
-private val TOOL_SHAPE = RoundedCornerShape(6.dp)
-/** The status line under the prompt box: tall enough to tap, no taller. */
-private val STATUS_HEIGHT = 28.dp
-
-/** The mic, a wide key: tapped, it listens until the next tap; held, until let go (ADR-0074).
- *  Dim at rest; listening, amber, with a ring that swells with the voice. [down] says whether
- *  listening started; [up] gets how long it was held, the press taken by a scroll counting
- *  as let go. */
+/** How many seconds it has listened. */
 @Composable
-private fun MicButton(listening: Boolean, level: Float, down: () -> Boolean, up: (Long) -> Unit) {
+private fun heard(listening: Boolean): Int {
+    var seconds by remember(listening) { mutableIntStateOf(0) }
+    LaunchedEffect(listening) { while (listening) { delay(1000); seconds++ } }
+    return seconds
+}
+
+/** While an agent works: how long since the prompt that began it and the tokens it has written
+ *  (phase item 30), from the turn and not from when this was drawn; the turning wheel, what it
+ *  does, and *stop*, with [tools] before it. */
+@Composable
+private fun Works(v: OpenSession, stop: (() -> Unit)?, then: Boolean, tools: (@Composable () -> Unit)?) {
+    val p = paint
+    var progress by remember { mutableStateOf(v.working()) }
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(v) {
+        while (true) {
+            progress = v.working()
+            now = System.currentTimeMillis()
+            delay(1000)
+        }
+    }
+    val note = progress?.let { w ->
+        listOfNotNull(w.outputTokens?.takeIf { it > 0uL }?.let { "${thousands(it)} tokens" }, elapsed((now - w.sinceMs).coerceAtLeast(0L).toULong())).joinToString(", ")
+    }.orEmpty()
+    // The call that is still open is what it does; between calls it thinks.
+    val doing = remember(v.version) {
+        v.view.rows((v.rows - 1).coerceAtLeast(0).toUInt(), 1u).lastOrNull()
+            ?.takeIf { it.kind == RowKind.SHOWN && it.item.role == Role.TOOL && it.result == null }
+            ?.item?.let { said(it).lineSequence().first() }
+            ?: "thinking"
+    }
+    Headline(Pane.Working, Modifier.padding(top = 15.dp), note = note)
+    Lines {
+        ButtonLine(
+            Modifier.step(35.dp),
+            sign = { SignMark(Sign.Works) },
+            buttons = {
+                Row {
+                    tools?.invoke()
+                    if (stop != null) GlyphButton("stop", if (then) "Interrupt, then send" else "Interrupt", p.text, onClick = stop)
+                }
+            },
+        ) { Words(doing, color = p.textSoft) }
+    }
+}
+
+/** The microphone: tapped, it listens until the next tap; held, until let go (ADR-0074). While it
+ *  listens it is *stop*. [down] says whether listening started; [up] gets how long it was held,
+ *  the press taken by a scroll counting as let go. */
+@Composable
+private fun MicButton(listening: Boolean, down: () -> Boolean, up: (Long) -> Unit) {
     val haptics = LocalHapticFeedback.current
-    val shape = TOOL_SHAPE
-    Box(
-        contentAlignment = Alignment.Center,
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
-            .width(52.dp)
-            .height(ROUND_BUTTON)
-            .clip(shape)
-            .background(if (listening) Flame.soft(Flame.Hot, 0.14f) else Flame.S2)
-            .border(1.dp, if (listening) Flame.soft(Flame.Hot, 0.6f) else Flame.LineStrong, shape)
+            .height(48.dp)
             .semantics { contentDescription = if (listening) "Stop dictating" else "Dictate: tap, or hold" }
             .pointerInput(Unit) {
                 awaitEachGesture {
@@ -434,21 +338,24 @@ private fun MicButton(listening: Boolean, level: Float, down: () -> Boolean, up:
                     } while (event.changes.any { it.pressed })
                     up(last - start)
                 }
-            },
-    ) {
-        if (listening) {
-            Box(
-                Modifier
-                    .size(20.dp + 14.dp * level)
-                    .border(1.5.dp, Flame.soft(Flame.Hot, 0.35f + 0.5f * level), RoundedCornerShape(50)),
-            )
+            }
+            .padding(start = 8.dp, end = Guide.Right),
+    ) { if (listening) Glyph("stop", paint.text) else Glyph("mic") }
+}
+
+/** What is heard, as fine lines as high as the voice was loud, the latest at the right. */
+@Composable
+private fun Voice(level: Float, modifier: Modifier = Modifier) {
+    val color = paint.textSoft
+    val loud = remember { mutableStateListOf<Float>() }
+    LaunchedEffect(level) { loud += level; if (loud.size > 90) loud.removeAt(0) }
+    Canvas(modifier.padding(start = Guide.Bearing).height(20.dp)) {
+        val pitch = 4.2.dp.toPx()
+        val n = (size.width / pitch).toInt()
+        for (i in 0 until n) {
+            val high = maxOf(1.2.dp.toPx(), loud.getOrElse(loud.size - n + i) { 0f } * size.height / 2)
+            drawLine(color, Offset(i * pitch, center.y - high), Offset(i * pitch, center.y + high), 1.8.dp.toPx())
         }
-        Icon(
-            if (listening) Icons.Filled.Mic else Icons.Filled.MicNone,
-            null,
-            tint = if (listening) Flame.Hot else Flame.Text,
-            modifier = Modifier.size(22.dp),
-        )
     }
 }
 
@@ -461,7 +368,7 @@ private class Ghost(private val at: Int, private val words: String, private val 
         val n = ghost.length
         val shown = buildAnnotatedString {
             append(text.subSequence(0, i))
-            withStyle(SpanStyle(color = color, fontStyle = FontStyle.Italic)) { append(ghost) }
+            withStyle(SpanStyle(color = color)) { append(ghost) }
             append(text.subSequence(i, text.length))
         }
         return TransformedText(shown, object : OffsetMapping {
@@ -475,130 +382,60 @@ private class Ghost(private val at: Int, private val words: String, private val 
     }
 }
 
-/** A prompt the node holds until the turn ends: *Send now* hands it to Claude, which takes it
+/** A prompt the node holds until the turn ends: *now* hands it to Claude, which takes it
  *  at its next step; the cross drops it. */
 @Composable
-internal fun QueuedBubble(q: QueuedPrompt, sendNow: () -> Unit, discard: () -> Unit) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 3.dp)
-            .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(6.dp))
-            .padding(start = 14.dp, end = 2.dp),
-    ) {
-        Icon(Icons.Filled.Schedule, "Queued", Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(
-            q.text,
-            style = MaterialTheme.typography.bodyMedium,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f).padding(horizontal = 10.dp, vertical = 8.dp),
-        )
-        TextButton(onClick = sendNow) { Text("Send now") }
-        IconButton(onClick = discard) { Icon(Icons.Filled.Close, "Discard", Modifier.size(18.dp)) }
-    }
+internal fun QueuedLine(q: QueuedPrompt, sendNow: () -> Unit, discard: () -> Unit) = Lines {
+    ButtonLine(
+        Modifier.step(35.dp),
+        sign = { Box(Modifier.semantics { contentDescription = "Queued" }) { GlyphSign("queue", paint.textDim) } },
+        buttons = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Quiet("now", "Send it now", Modifier.padding(vertical = 14.dp, horizontal = 12.dp), sendNow)
+                GlyphButton("close", "Drop it", paint.textDim, before = 4.dp, onClick = discard)
+            }
+        },
+    ) { Words(q.text, color = paint.textSoft, lines = 2) }
 }
 
-/** A round button whose icon sits at its exact centre; dimmed while disabled. */
-@Composable
-private fun RoundButton(
-    onClick: () -> Unit,
-    enabled: Boolean,
-    container: Color,
-    content: Color,
-    icon: @Composable () -> Unit,
-) {
-    val bg = if (enabled) container else MaterialTheme.colorScheme.surfaceContainerHigh
-    val fg = if (enabled) content else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .size(ROUND_BUTTON)
-            .clip(TOOL_SHAPE)
-            .background(bg)
-            .clickable(enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick),
-    ) {
-        CompositionLocalProvider(LocalContentColor provides fg) { icon() }
-    }
+/** How a permission mode is drawn: the prompt's chevron with what holds it back. */
+internal fun modeIcon(mode: String): String = when (mode) {
+    "plan" -> "plan"
+    "acceptEdits" -> "edits"
+    "auto" -> "auto"
+    "bypassPermissions" -> "bypass"
+    else -> "ask"
 }
 
-/** The modes a session can be switched to, in Claude Code's Shift+Tab order; bypass only for
- *  a session started in it (EXP-20261209-m72qhj). */
-private val switchModes = listOf("acceptEdits", "plan", "auto", "default")
-
-/** The permission mode as Claude Code's terminal says it under its prompt, `⏵⏵ accept edits`;
- *  a tap offers the others where the node can switch it (phase PHS-20261209-gmam6v item 18). */
+/** Under the line: how freely it goes at the left, which model and how hard it thinks at the
+ *  right. Each half is a target 48 high that opens its sheet; what was changed is bright until a
+ *  reply has taken it. */
 @Composable
-private fun ModeChip(mode: String, pick: ((String) -> Unit)?) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .clip(RoundedCornerShape(4.dp))
-                .clickable(enabled = pick != null) { open = true }
-                .semantics { contentDescription = "Permission mode: ${modeLabel(mode)}" }
-                .heightIn(min = STATUS_HEIGHT)
-                .padding(horizontal = 6.dp),
-        ) {
-            Text(modeMark(mode), fontFamily = Mono, fontSize = 12.sp, color = Flame.Core)
-            Spacer(Modifier.width(5.dp))
-            Text(modeLabel(mode), fontFamily = Mono, fontSize = 12.sp, color = Flame.Soft)
-            if (pick != null) Text(" ▾", fontFamily = Mono, fontSize = 11.sp, color = Flame.Dim)
-        }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            for (m in switchModes) {
-                DropdownMenuItem(
-                    text = { Text("${modeMark(m).padEnd(2)}  ${modeLabel(m)}", fontFamily = Mono, fontSize = 13.sp) },
-                    enabled = m != mode,
-                    onClick = {
-                        open = false
-                        pick?.invoke(m)
-                    },
-                )
+private fun Controls(mode: String, pickMode: (() -> Unit)?, modeChanged: Boolean, model: ModelInUse?, pickModel: (() -> Unit)?, modelChanged: Boolean) {
+    val p = paint
+    Hairline()
+    Row(Modifier.height(48.dp).then(LocalFoot.current)) {
+        Box(Modifier.fillMaxHeight().weight(1f).press(if (pickMode != null) "Change it" else null, enabled = pickMode != null) { pickMode?.invoke() }) {
+            if (mode.isNotEmpty()) {
+                val c = if (modeChanged) p.text else p.textSoft
+                Lines(Modifier.semantics(mergeDescendants = true) { contentDescription = "Permission mode: ${modeLabel(mode)}" }) {
+                    Line(Modifier.step(27.dp), sign = { GlyphSign(modeIcon(mode), c) }) { Words(modeLabel(mode), color = c, strong = modeChanged) }
+                }
             }
         }
-    }
-}
-
-/** The session's model and effort as a terminal would put them, `◇ opus-5.5 ▁▃▅▆█` (◇, as JetBrains Mono has no ◢): the
- *  model's name and the effort as five bars lit to its level (ADR-0069); a tap offers to
- *  switch them when the node can (phase PHS-20261117-f22kxe item 18). */
-@Composable
-private fun ModelChip(m: ModelInUse, pick: (() -> Unit)?) {
-    val level = EFFORTS.indexOf(m.effort) + 1
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .clip(RoundedCornerShape(4.dp))
-            .clickable(enabled = pick != null) { pick?.invoke() }
-            .semantics { contentDescription = listOf(m.label, effortLabel(m.effort)).filter { it.isNotEmpty() }.joinToString(", ") }
-            .heightIn(min = STATUS_HEIGHT)
-            .padding(horizontal = 6.dp),
-    ) {
-        Text("◇", fontFamily = Mono, fontSize = 11.sp, color = Flame.Core)
-        Spacer(Modifier.width(5.dp))
-        Text(m.label.lowercase().replace(' ', '-'), fontFamily = Mono, fontSize = 12.sp, color = Flame.Soft, maxLines = 1)
-        if (level > 0) {
-            Spacer(Modifier.width(6.dp))
-            EffortBars(level, height = 9.dp)
-        }
-        if (pick != null) Text(" ▾", fontFamily = Mono, fontSize = 11.sp, color = Flame.Dim)
-    }
-}
-
-/** Five bars rising left to right, lit up to `level` in the flame's core. */
-@Composable
-private fun EffortBars(level: Int, height: androidx.compose.ui.unit.Dp) {
-    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(1.5.dp), modifier = Modifier.height(height)) {
-        for (i in 1..EFFORTS.size) {
-            Box(
-                Modifier
-                    .width(3.dp)
-                    .fillMaxHeight(i / EFFORTS.size.toFloat())
-                    .background(if (i <= level) Flame.Core else Flame.LineStrong, RoundedCornerShape(1.dp)),
-            )
+        val level = EFFORTS.indexOf(model?.effort)
+        val c = if (modelChanged) p.text else p.textSoft
+        Box(
+            Modifier.fillMaxHeight().press(if (pickModel != null) "Change it" else null, enabled = pickModel != null) { pickModel?.invoke() }
+                .semantics(mergeDescendants = true) { contentDescription = "Model: " + (model?.let { m -> listOf(m.label, effortLabel(m.effort)).filter { it.isNotEmpty() }.joinToString(", ") } ?: "the account's") },
+        ) {
+            if (model != null || pickModel != null) Lines(Modifier.width(androidx.compose.foundation.layout.IntrinsicSize.Max)) {
+                Row(Modifier.step(27.dp).padding(start = 16.dp, end = Guide.Right)) {
+                    Glyph("model", c, Modifier.beside().alignByBaseline())
+                    Words(model?.label?.lowercase()?.replace(' ', '-') ?: "model", Modifier.padding(start = 8.dp).alignByBaseline(), color = c, strong = modelChanged)
+                    if (level >= 0) Effort(level, c, Modifier.padding(start = 8.dp).beside().alignByBaseline())
+                }
+            }
         }
     }
 }
@@ -608,126 +445,91 @@ internal fun effortLabel(e: String): String = if (e == "xhigh") "Extra high" els
 
 private val EFFORTS = listOf("low", "medium", "high", "xhigh", "max")
 
-/** Picks a model and an effort for the session, as a sheet that echoes the commands it will
- *  send (ADR-0069); what is not changed is left as it is. The models are the aliases and the
- *  session's account's list ([choices], ADR-0093), then Claude Code's default; the efforts
- *  those the model takes. */
-@OptIn(ExperimentalMaterial3Api::class)
+/** The modes a session can be switched to; bypass only for a session started in it
+ *  (EXP-20261209-m72qhj). */
+private val MODES = listOf(
+    "plan" to "reads and plans, changes nothing",
+    "default" to "asks before each change",
+    "acceptEdits" to "edits go ahead, the rest asks",
+    "auto" to "Claude decides what is safe",
+    "bypassPermissions" to "every tool runs without asking",
+)
+
+/** Picks the permission mode: a tap switches it. */
 @Composable
-internal fun ModelPicker(now: ModelInUse?, choices: List<ModelChoice>, dismiss: () -> Unit, pick: (String, String) -> Unit) {
-    var model by remember { mutableStateOf("") }
-    var effort by remember { mutableStateOf("") }
+internal fun ModeSheet(now: String, dismiss: () -> Unit, pick: (String) -> Unit) = Sheet(dismiss) {
+    val p = paint
+    Headline(Pane.Mode, Modifier.padding(top = 34.dp, bottom = 16.dp))
+    for ((mode, what) in MODES) {
+        val on = mode == now
+        if (mode == "bypassPermissions" && !on) continue
+        Lines(Modifier.press("Switch to it", enabled = !on) { dismiss(); pick(mode) }, foot = 17.dp) {
+            val c = if (on) p.text else p.textSoft
+            Line(Modifier.step(23.dp), sign = { GlyphSign(modeIcon(mode), c) }, end = if (on) ({ SignMark(Sign.Here, Modifier.beside()) }) else null) {
+                Words(modeLabel(mode), color = c, strong = on)
+            }
+            Line(Modifier.step(20.dp)) { Words(what, color = p.textDim) }
+        }
+    }
+    Spacer(Modifier.height(16.dp))
+}
+
+/** How the core marks an alias, which always names a line's newest. */
+private const val LATEST = " (latest)"
+
+/** Picks a model and an effort for the session: a tap switches it, from the next reply on. The
+ *  models are the aliases and the session's account's list ([choices], ADR-0093), then Claude
+ *  Code's default; the efforts those the model takes. Under them what is left to think with. */
+@Composable
+internal fun ModelSheet(now: ModelInUse?, choices: List<ModelChoice>, account: ClaudeTokenInfo?, dismiss: () -> Unit, pick: (String, String) -> Unit) = Sheet(dismiss) {
+    val p = paint
     val rows = choices.drop(1) + ModelChoice("default", "Default", "what the account picks", EFFORTS)
     // What runs now: its model's line ("Opus 5.6"), else its alias.
     val nowLabel = now?.label.orEmpty()
     val nowValue = rows.firstOrNull { it.label == nowLabel }?.value
         ?: nowLabel.substringBefore(' ').lowercase().takeIf { a -> rows.any { it.value == a } }.orEmpty()
-    val efforts = rows.firstOrNull { it.value == model.ifEmpty { nowValue } }?.efforts ?: EFFORTS
-    // Fully open: half-open, its buttons would sit below the screen's edge.
-    ModalBottomSheet(
-        onDismissRequest = dismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = Flame.S0,
-        shape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp),
-    ) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 20.dp)) {
-            @Composable
-            fun rule(name: String) = Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 14.dp, bottom = 8.dp)) {
-                Text("── ", fontFamily = Mono, fontSize = 11.sp, color = Flame.Dim)
-                Text(name, fontFamily = Mono, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Flame.Text)
-                Spacer(Modifier.width(8.dp))
-                Box(Modifier.weight(1f).height(1.dp).background(Flame.Line))
-            }
-            rule("model and effort")
-            // What the switch will send, or what runs now.
-            val echo = listOfNotNull(
-                model.ifEmpty { null }?.let { "/model $it" },
-                effort.ifEmpty { null }?.let { "/effort $it" },
-            )
-            Row {
-                Text("❯ ", fontFamily = Mono, fontSize = 12.sp, color = Flame.Blue, fontWeight = FontWeight.Bold)
-                Text(
-                    if (echo.isEmpty()) now?.let { listOf(it.label.lowercase().replace(' ', '-'), it.effort).filter { v -> v.isNotEmpty() }.joinToString(" · ") }.orEmpty()
-                    else echo.joinToString(" · "),
-                    fontFamily = Mono, fontSize = 12.sp, color = Flame.Soft,
-                )
-                Text(if (echo.isEmpty()) "  # now" else "", fontFamily = Mono, fontSize = 12.sp, color = Flame.Dim)
-            }
-            Spacer(Modifier.height(10.dp))
-            for (c in rows) {
-                val (value, name, what) = Triple(c.value, c.label, c.detail)
-                val on = model == value || model.isEmpty() && value == nowValue
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(4.dp))
-                        .then(if (on) Modifier.background(Flame.soft(Flame.Blue, 0.12f)).border(1.dp, Flame.soft(Flame.Blue, 0.5f), RoundedCornerShape(4.dp)) else Modifier)
-                        .clickable {
-                            model = if (model == value) "" else value
-                            // an effort the new model does not take is dropped
-                            val takes = rows.firstOrNull { it.value == model.ifEmpty { nowValue } }?.efforts ?: EFFORTS
-                            if (effort !in takes) effort = ""
-                        }
-                        .padding(horizontal = 8.dp, vertical = 9.dp),
-                ) {
-                    Text(if (on) "●" else "○", fontFamily = Mono, fontSize = 12.sp, color = if (on) Flame.Blue else Flame.Dim)
-                    Spacer(Modifier.width(10.dp))
-                    Text(name, fontFamily = Mono, fontSize = 13.sp, color = Flame.Text, modifier = Modifier.width(132.dp))
-                    Text(what, style = MaterialTheme.typography.bodySmall, color = Flame.Dim)
+    val efforts = rows.firstOrNull { it.value == nowValue }?.efforts ?: EFFORTS
+    Column(Modifier.verticalScroll(rememberScrollState())) {
+        Headline(Pane.Model, Modifier.padding(top = 34.dp, bottom = 10.dp))
+        for (c in rows) {
+            val on = c.value == nowValue
+            Lines(Modifier.press("Switch to it", enabled = !on) { pick(c.value, "") }, foot = 19.dp) {
+                Line(Modifier.step(29.dp), sign = if (on) ({ SignMark(Sign.Here) }) else null, end = { Words(listOf(if (c.label.endsWith(LATEST)) "latest" else "", c.detail).filter { it.isNotEmpty() }.joinToString(", "), color = p.textDim) }) {
+                    Words(c.label.removeSuffix(LATEST), color = if (on) p.text else p.textSoft, strong = on)
                 }
             }
-            rule("effort")
-            val chosen = efforts.indexOf(effort.ifEmpty { now?.effort.orEmpty() }) + 1
-            if (efforts.isEmpty()) {
-                Text("This model does not think: it takes no effort.", style = MaterialTheme.typography.bodySmall, color = Flame.Dim)
+        }
+        Headline(Pane.Effort, Modifier.padding(top = 16.dp), note = now?.effort.orEmpty())
+        val chosen = efforts.indexOf(now?.effort.orEmpty())
+        if (efforts.isEmpty()) Lines { Line(Modifier.step(35.dp)) { Words("This model takes no effort.", color = p.textDim) } }
+        Row(Modifier.padding(start = Guide.Text, end = Guide.Right, top = 15.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            efforts.forEachIndexed { i, e ->
+                Column(Modifier.weight(1f).press("Switch to it") { pick("", e) }, horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(Modifier.height(44.dp), contentAlignment = Alignment.BottomCenter) {
+                        Box(Modifier.fillMaxWidth().height((8 + 7 * i).dp).background(if (i == chosen) p.textSoft else if (i < chosen) p.ruleStrong else p.rule))
+                    }
+                    Words(if (e == "medium") "med" else e, Modifier.padding(top = 9.dp), color = if (i == chosen) p.text else p.textDim, strong = i == chosen)
+                }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                efforts.forEachIndexed { i, e ->
-                    val lit = i + 1 <= chosen
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.weight(1f).clip(RoundedCornerShape(4.dp)).clickable { effort = if (effort == e) "" else e }.padding(vertical = 4.dp),
-                    ) {
-                        Box(
-                            contentAlignment = Alignment.BottomCenter,
-                            modifier = Modifier.fillMaxWidth().height(36.dp).border(1.dp, Flame.LineStrong, RoundedCornerShape(3.dp)).padding(2.dp),
-                        ) {
-                            Box(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .fillMaxHeight((i + 1) / efforts.size.toFloat())
-                                    .background(
-                                        if (lit) Brush.verticalGradient(listOf(Flame.Core, Flame.Blue)) else Brush.verticalGradient(listOf(Flame.S2, Flame.S2)),
-                                        RoundedCornerShape(2.dp),
-                                    ),
-                            )
-                        }
-                        Spacer(Modifier.height(5.dp))
-                        Text(
-                            if (e == "medium") "med" else e,
-                            fontFamily = Mono,
-                            fontSize = 11.sp,
-                            color = if (i + 1 == chosen) Flame.Text else Flame.Dim,
-                            fontWeight = if (i + 1 == chosen) FontWeight.SemiBold else FontWeight.Normal,
-                        )
+        }
+        val used = account?.fiveHourPct
+        if (account != null && used != null) {
+            Headline(Pane.Window, Modifier.padding(top = 35.dp), note = account.name)
+            Lines(foot = 23.dp) {
+                Line(Modifier.step(35.dp), sign = { Dial((used / 100).toFloat(), 32.dp) }, end = account.fiveHourResetsS?.let { { Words("back " + backIn(it), color = p.textDim) } }) {
+                    Row {
+                        Words("${used.roundToInt()}%", strong = true)
+                        Words(" used", color = p.textDim)
                     }
                 }
             }
-            Text(
-                "# from the next reply on; a session under saarthi run gets /model and /effort typed at its terminal",
-                fontFamily = Mono, fontSize = 11.sp, lineHeight = 15.sp, color = Flame.Dim,
-                modifier = Modifier.padding(top = 12.dp),
-            )
-            Row(horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
-                TextButton(onClick = dismiss) { Text("cancel", fontFamily = Mono, color = Flame.Dim) }
-                Spacer(Modifier.width(8.dp))
-                Button(
-                    onClick = { pick(model, effort) },
-                    enabled = model.isNotEmpty() || effort.isNotEmpty(),
-                    shape = RoundedCornerShape(4.dp),
-                ) { Text("switch ⏎", fontFamily = Mono, fontWeight = FontWeight.Bold) }
-            }
         }
+        Spacer(Modifier.height(12.dp))
     }
+}
+
+/** "in 2h 09m". */
+private fun backIn(resetsS: Long): String {
+    val minutes = ((resetsS * 1000 - System.currentTimeMillis()) / 60_000).coerceAtLeast(0)
+    return if (minutes < 60) "in ${minutes}m" else "in ${minutes / 60}h ${"%02d".format(minutes % 60)}m"
 }

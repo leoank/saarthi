@@ -121,7 +121,7 @@ internal fun AboutSheet(model: AgentsModel, v: OpenSession, s: SessionInfo, node
             section("Session")
             row("Agent", "Claude Code")
             model.modelOf(s)?.let { m -> row("Model", listOf(m.label, effortLabel(m.effort)).filter { it.isNotEmpty() }.joinToString(" · ")) }
-            row("Machine", listOfNotNull(node, s.profile.ifEmpty { null }?.let { "profile $it" }).joinToString(" · "))
+            row("Machine", listOfNotNull(node, model.conn.node(s.nodeId)?.tailnet?.let(::netLabel), s.profile.ifEmpty { null }?.let { "profile $it" }).joinToString(" · "))
             row("Folder", s.cwd)
             row("Repository", listOf(s.repo(), s.gitBranch.takeIf { it != "HEAD" }.orEmpty()).filter { it.isNotBlank() }.joinToString(" / "))
             row(
@@ -132,6 +132,7 @@ internal fun AboutSheet(model: AgentsModel, v: OpenSession, s: SessionInfo, node
                     else -> "a terminal, plain claude"
                 },
             )
+            s.launchedBy.takeIf { it.isNotEmpty() && !it.startsWith("node:") }?.let { row("Launched by", uniffi.saarthi_core.launcherLabel(it, model.conn.you)) }
             // Moved to another of the hub's accounts (ADR-0086): a running session under one
             // from its next request, an ended one from its next resume.
             val movable = model.conn.claudeTokens.isNotEmpty() && (ended || s.claudeToken.isNotEmpty())
