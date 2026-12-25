@@ -43,11 +43,15 @@ all three, so it waits for a backend in which a path or a socket is another insi
   itself with nothing between that could outlive it, in a pid namespace, with `--die-with-parent`, its environment by a
   descriptor and not in its arguments, where `ps` shows it.
 
-**3. A state directory a session**: `<state_dir>/sessions/<id>/{claude,tmp,home}`, and it alone is granted. In it are its API socket and
-its hook socket, `$SAARTHI_HOOK_SOCK`; the node takes what comes on a hook socket as that session's and refuses another id. The
-node knows such a session by the process it started, not by the pid in claude's registry. A project's memory is one a
-profile, as it is today, given to each session of that project. The old directory of a profile is still read, so its sessions
-stay in history; one that is resumed gets its own.
+**3. A state directory a session**: `<state_dir>/s/<id>/{claude,tmp,home}`, and it alone is granted. `<id>` is 16 digits of the session's, and `s` is short, as `$TMPDIR` and the
+sockets are in it and a socket's path has 103 bytes on macOS; so no `state_dir` that worked in 0.29 is too long now. In it are its API socket and
+its hook socket, `$SAARTHI_HOOK_SOCK`; the node takes what comes on a hook socket as that session's and refuses another id, and follows a file that a hook names only in
+that directory. The node knows such a session by the process it started, and does not read claude's registry there at all. A project's memory is one a
+profile, where it is today (`<state_dir>/claude/projects/<project>/memory`), and that directory alone of the old one is given to each session of that project, with a link to it in its own ([[EXP-20261225-n6fjn9]]).
+The old directory of a profile is still read, so its sessions stay in history; one that is resumed is moved to its own.
+
+A session may put anything in its directory, a link to elsewhere too, and the node, which is not confined, writes there at the next start. So each thing that the node does in it is checked to
+stay in it, and one that made a link of the directory itself, or of the three in it, is not started again.
 
 **4. What is kept from every box comes from one register** (`containment/kept.rs`), **of directories and not of sockets**: the node's state directory, the user's configuration of saarthi, where
 the wrappers, the API proxies and the shell holder listen, every profile's state directory, and the files that hold a token. It holds whatever a profile grants, the home itself too.
@@ -103,9 +107,12 @@ withstands a kernel exploit; a VM behind the same trait is what would.
 - `bwrap` and `pasta` are needed on a Linux node; the module brings them. Ubuntu closes user namespaces to programs that AppArmor does
   not know, and the sparks run it: whether a session can have a box there is to be tried first. Where not, the profile
   is refused with that reason.
-- `home/` apart means that each session fetches its caches anew; a profile may name one as `readwrite`, and then its sessions share it.
+- `home/` apart means that each session fetches its caches anew; a profile may name one as `readwrite`, and then its sessions share it. Nothing removes the directory of a
+  session that is over, as it can be resumed.
+- A `settings.json` or a `.claude.json` that somebody put into a profile's one directory by hand is no longer read. `claude_files` brings one from `~/.claude`.
+- A fork in the same profile is in another config directory than its source. Its paths are moved as in a fork to another place, so claude leaves out what it thought and
+  reads the conversation without its cache, once.
 - Under `allowlist` and `none` an SSH agent's socket is out of reach on macOS too unless its path is granted: a profile that is to push
   with the owner's keys has to say so in two places.
 - sandhi is asked, not waited for, for host patterns, an identity for a host and word of what it refused.
-- Not tried, and to be tried before the code that rests on it: whether claude follows a link to a memory outside its directory; the
-  matching and telling in our resolver; `pasta` told to die with the node.
+- Not tried, and to be tried before the code that rests on it: the matching and telling in our resolver.

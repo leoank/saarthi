@@ -104,7 +104,7 @@ what can be done with it.
 |---|---|---|---|---|---|
 | Started by | `claude` in a terminal | `saarthi run` in a terminal | a client, on a node | a client, naming a sandboxed profile | a client, on an app's node |
 | Process | the person's | under a PTY `saarthi run` owns | `claude -p`, stream-json on stdin and stdout, through the login shell | the same, under seatbelt, with no login shell | as spawned, or under a profile |
-| Claude's config directory | the user's | the user's | the user's | `<profile's state>/claude` | `<node's state>/claude` |
+| Claude's config directory | the user's | the user's | the user's | `<profile's state>/s/<id>/claude` | `<node's state>/claude` |
 | Credential | the machine's login | the node's default account, a named one, or the machine's login | the account picked, else the node's default, else the machine's login | a hub account, or the profile's token file | a hub account only, or under a sandboxed profile its token file |
 | Permission request held | 120 s | up to 540 s, let go by a keystroke | up to 540 s, then denied | as spawned | as spawned |
 | Question answered from a client | while it is held | while held, then by keys typed into the dialog | a tool the node serves, up to 24 h | no question tool | as spawned |
@@ -734,12 +734,12 @@ session under a hub account (section 5).
 
 What seatbelt adds:
 
-- Files: the working directory, the profile's state directory and its `readwrite` paths can be
+- Files: the working directory, the session's own directory and the profile's `readwrite` paths can be
   written; `/nix/store`, its `readonly` paths and the linked Claude files read; the rest of the
   home directory is closed ([[EXP-20261016-rq1407]]).
 - Network: outbound is open; inbound and loopback TCP are closed. Allowing loopback in seatbelt
-  allows every inbound connection, so hooks leave as `curl` to the node's unix socket
-  ([[EXP-20261107-413q82]]).
+  allows every inbound connection, so hooks leave as `curl` to a unix socket of the
+  session's own ([[EXP-20261107-413q82]]). What comes there is that session's, and one that names another is refused.
 - Sockets: open egress covers unix sockets too, so all are refused but those under what may be written, the
   resolver's, the Nix daemon's and those that the profile's `env` names ([[EXP-20261225-n6ffnc]]).
 - What is saarthi's own is kept from every box whatever its profile grants (`containment/kept.rs`): the node's state
@@ -747,11 +747,14 @@ What seatbelt adds:
   directory but one's own, the token files. No directory above these can be renamed from inside.
 - Terminals: only one that was made inside can be opened.
 - Environment: only the profile's, not the node's.
-- An API proxy per session, in the profile's `tmp/` (ADR-0050, [[EXP-20261110-g5mh89]]).
+- A directory per session, `<state_dir>/s/<id>/` (`containment/own.rs`): its Claude config directory, scratch and home, its
+  hook socket and its API proxy's (ADR-0050, [[EXP-20261110-g5mh89]]). A project's memory is the profile's, in
+  `<state_dir>/claude/`, where all sessions of a profile were until 0.29; one of those is moved to its own directory when
+  it is resumed. The node reads every session's transcript there and no registry: a session in a box is its own child.
 
 **Against what.** Seatbelt is a guard rail against accidents and stray writes. It does not keep
-data in, since egress is open, nor one session of a profile from another, since they share a
-state directory. A host session, however started, has the user's whole account.
+data in, since egress is open. One session of a profile does not see another, but for what they write into the same
+project and its memory. A host session, however started, has the user's whole account.
 
 ## 11. Network
 
@@ -831,7 +834,7 @@ Confinement:
 - Nothing on Linux; no limits on egress, CPU, memory or time.
 - On macOS a box reads the arguments and the environment of the user's other processes, which the system gives to all of
   them and no profile can keep back.
-- The hook endpoints take events for any session id from any local process.
+- The hook endpoint for sessions on the host takes events for any session id from any local process.
 - A host spawn inherits the node's whole environment.
 - PreToolUse is recorded only; no rule can allow or refuse a tool (ADR-0011).
 

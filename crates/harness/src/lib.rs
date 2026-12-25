@@ -488,9 +488,11 @@ pub enum HookEndpoint<'a> {
     Http {
         url: &'a str,
     },
-    /// For a sandbox, whose loopback is closed.
+    /// For a sandbox, whose loopback is closed: a socket of the session's own, which this variable of its environment
+    /// names, so that sessions may share their settings.
     Socket {
-        path: &'a Path,
+        variable: &'a str,
+        curl: &'a Path,
     },
 }
 

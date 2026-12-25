@@ -156,8 +156,6 @@ pub struct Options {
     /// Ask the sessions the node starts for a suggested next prompt after each turn, as
     /// Claude Code's terminal suggests one (EXP-20261209-krtvaq): one more request per turn.
     pub prompt_suggestions: bool,
-    /// The hooks of sandboxed sessions; `<state>/hook.sock` when `None`.
-    pub hook_socket: Option<PathBuf>,
     /// The daemon's parts; `None` for an embedded node.
     pub machine: Option<Machine>,
 }
@@ -188,7 +186,6 @@ impl Options {
             buffer_events: 200_000,
             keep_awake: false,
             prompt_suggestions: true,
-            hook_socket: None,
             machine: None,
         }
     }
@@ -215,13 +212,10 @@ impl Node {
         std::fs::create_dir_all(state).with_context(|| format!("creating {}", state.display()))?;
         let lock = lock(state).await?;
         let own = opts.machine.is_none();
-        let hook_socket = opts.hook_socket.clone().unwrap_or_else(|| state.join("hook.sock"));
         let api_dir = own.then(|| state.join("api"));
-        let longest = std::iter::once(hook_socket.clone())
-            .chain(api_dir.iter().map(|d| d.join(crate::claude_api::socket_name())))
-            .max_by_key(|p| p.as_os_str().len())
-            .expect("not empty");
-        crate::sockets::fits(&longest)?;
+        if let Some(dir) = &api_dir {
+            crate::sockets::fits(&dir.join(crate::claude_api::socket_name()))?;
+        }
 
         let claude_dir = match &opts.machine {
             Some(m) => m.claude_dir.clone(),
@@ -283,8 +277,7 @@ impl Node {
             files: opts.tokens.clone(),
         };
         let contained = Contained {
-            hooks: Some(hooks::socket_settings(&hook_socket, HOOK_TIMEOUT_SECS)),
-            hook_socket: hook_socket.clone(),
+            hooks: Some(hooks::socket_settings(Path::new("/usr/bin/curl"), HOOK_TIMEOUT_SECS)),
             user_claude: opts.user_claude.clone(),
             // The shell holder starts any program, the wrappers' socket would let a sandbox pose as `saarthi run`, the
             // proxies of host and terminal sessions spend the hub's tokens (ADR-0051), the local services answer the
@@ -307,8 +300,6 @@ impl Node {
             hub.clone(),
         );
         spawner.set_prompt_suggestions(opts.prompt_suggestions);
-        let sandboxed = spawner.profiles().any_sandboxed();
-        let profile_dirs = spawner.claude_dirs();
         for p in spawner.profiles().all() {
             tracing::info!(profile = %p.name, backend = ?p.backend, "launch profile");
             for what in p.void(spawner.kept()) {
@@ -323,7 +314,7 @@ impl Node {
         // The sessions running now, read before the hub link starts: the hub ends any
         // session it has as live that the registration does not report.
         if opts.machine.is_some() {
-            sessions.apply_registry(&scan_registry(&sessions, &profile_dirs).await).await;
+            sessions.apply_registry(&scan_registry(&sessions).await).await;
         }
         let mut hold = None;
         let mut asking = None;
@@ -357,14 +348,7 @@ impl Node {
                     pending: pending.clone(),
                     duration: opts.hold,
                     wrapped_duration: opts.wrapped_hold,
-                    upload_roots: std::iter::once(uploads.clone())
-                        .chain(
-                            spawner
-                                .profiles()
-                                .all()
-                                .filter_map(|p| p.state_dir.as_deref().map(crate::uploads::profile_root)),
-                        )
-                        .collect(),
+                    upload_roots: vec![uploads.clone()],
                 });
                 spawner.hold_gates(pending.clone(), opts.wrapped_hold);
                 // Spawned sessions ask their questions through the hook port (ADR-0061).
@@ -387,27 +371,15 @@ impl Node {
             None => tokio::spawn(sink::stdout(rx)),
         };
 
+        spawner.take_hooks(hooks::Hooks::new(outbox.clone(), sessions.clone(), hold.clone()));
         tracing::info!(name = %opts.name, addr = %hook_addr, claude_dir = %claude_dir.display(), "node serving");
-        let mut app = hooks::router(outbox.clone(), sessions.clone(), hold.clone());
+        let mut app = hooks::router(outbox.clone(), sessions.clone(), hold);
         if let Some((questions, pending)) = asking {
             app = app.merge(crate::questions::router(questions, pending));
         }
         tasks.push(tokio::spawn(async move {
             let _ = axum::serve(listener, app).await;
         }));
-        if sandboxed {
-            if let Some(dir) = hook_socket.parent() {
-                std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
-            }
-            let listener = crate::sockets::bind(&hook_socket)
-                .with_context(|| format!("binding the hook socket {}", hook_socket.display()))?;
-            tracing::info!(socket = %hook_socket.display(), "hooks of sandboxed sessions");
-            let app = hooks::router(outbox.clone(), sessions.clone(), hold);
-            tasks.push(tokio::spawn(async move {
-                let _ = axum::serve(listener, app).await;
-            }));
-        }
-
         let (home, mut cached_usage, awake_every) = match &opts.machine {
             Some(m) => (m.home.clone(), None, m.registry_every),
             None => (state.clone(), None, Duration::from_secs(2)),
@@ -421,7 +393,7 @@ impl Node {
                 tick.tick().await;
                 loop {
                     tick.tick().await;
-                    scan.apply_registry(&scan_registry(&scan, &profile_dirs).await).await;
+                    scan.apply_registry(&scan_registry(&scan).await).await;
                 }
             }));
             // With the usage polled the poller reports the same metrics live; Claude
@@ -558,19 +530,12 @@ async fn join_tailnet(hub: HubAddr, opts: saarthi_tailnet::Options) {
     }
 }
 
-/// The sessions the harness lists as running, the host's and each launch profile's.
-async fn scan_registry(sessions: &Sessions, profile_dirs: &[(String, PathBuf)]) -> Vec<registry::Record> {
+/// The sessions the harness lists as running on the host. One in a sandbox is this node's own child, and is known by that:
+/// the pid that it lists is the one it has inside, where it may have a namespace for them, and outside another process's
+/// ([[EXP-20261225-bey1ps]]).
+async fn scan_registry(sessions: &Sessions) -> Vec<registry::Record> {
     let (harness, dir) = (sessions.harness().clone(), sessions.claude_dir().to_path_buf());
-    let others = profile_dirs.to_vec();
-    tokio::task::spawn_blocking(move || {
-        let mut live = registry::running(&*harness, &dir, None);
-        for (profile, dir) in others {
-            live.extend(registry::running(&*harness, &dir, Some(&profile)));
-        }
-        live
-    })
-    .await
-    .unwrap_or_default()
+    tokio::task::spawn_blocking(move || registry::running(&*harness, &dir, None)).await.unwrap_or_default()
 }
 
 #[cfg(feature = "daemon")]

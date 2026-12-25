@@ -35,7 +35,8 @@ use tokio::sync::{Mutex, mpsc, oneshot};
 pub use copies::{Carried, ForFork, Resumed};
 
 use crate::claude_api::{Proxy, Upstream};
-use crate::containment::{Child, Containment, Host, Prepared, Profile, Profiles, Seatbelt, Start, rules};
+use crate::containment::{Child, Containment, Host, Own, Prepared, Profile, Profiles, Seatbelt, Start, rules};
+use crate::hooks::{Hooks, Served};
 use crate::hub_client::HubClient;
 use crate::pending::Pending;
 use crate::refusal::Refusal;
@@ -71,6 +72,8 @@ pub struct Spawner {
     questions: Arc<crate::questions::Questions>,
     /// Requests waiting for their reply, by session and the name the driver gave ([`Self::ask`]).
     answers: Mutex<HashMap<(String, String), oneshot::Sender<Replied>>>,
+    /// What takes the hooks of its sandboxed sessions, each on a socket of its own.
+    hooked: std::sync::OnceLock<Hooks>,
     /// Where a tool call a stream asks about is held, and for how long.
     gates: std::sync::OnceLock<(Arc<Pending>, Duration)>,
     /// Whether its sessions suggest the next prompt after each turn (EXP-20261209-krtvaq).
@@ -106,7 +109,6 @@ pub struct Contained {
     pub hooks: Option<Value>,
     /// The user's own Claude config directory, which the profiles' Claude files come from.
     pub user_claude: PathBuf,
-    pub hook_socket: PathBuf,
     /// What no sandbox may have ([`crate::containment::kept`]).
     pub kept: Vec<PathBuf>,
     /// The Claude config directory sessions on the host run in, an embedded node's own
@@ -146,6 +148,7 @@ impl Spawner {
             answers: Mutex::new(HashMap::new()),
             suggest: std::sync::atomic::AtomicBool::new(true),
             hub,
+            hooked: std::sync::OnceLock::new(),
             gates: std::sync::OnceLock::new(),
             questions: Default::default(),
         })
@@ -159,6 +162,11 @@ impl Spawner {
     /// Holds in `pending`, for at most `hold`, what a harness asks about in its stream.
     pub fn hold_gates(&self, pending: Arc<Pending>, hold: Duration) {
         let _ = self.gates.set((pending, hold));
+    }
+
+    /// Has `hooks` take what its sandboxed sessions post.
+    pub fn take_hooks(&self, hooks: Hooks) {
+        let _ = self.hooked.set(hooks);
     }
 
     /// Where the API requests of a session under the hub's token `name` go.
@@ -176,10 +184,10 @@ impl Spawner {
         &self.contained.kept
     }
 
-    /// Claude's config directories of the sandboxed profiles, with their profiles' names,
-    /// whose registries and transcripts the node watches beside its own.
+    /// Claude's config directories of the sandboxed profiles' sessions, with their profiles' names, whose transcripts
+    /// the node reads beside its own.
     pub fn claude_dirs(&self) -> Vec<(String, PathBuf)> {
-        self.contained.profiles.all().filter_map(|p| Some((p.name.clone(), p.claude_dir()?))).collect()
+        self.contained.profiles.all().flat_map(|p| p.claude_dirs().into_iter().map(|d| (p.name.clone(), d))).collect()
     }
 
     /// The launch profiles, as the node registers them for the app to offer.
@@ -190,7 +198,7 @@ impl Spawner {
             .map(|p| LaunchProfile {
                 name: p.name.clone(),
                 description: p.description.clone(),
-                sandboxed: p.claude_dir().is_some(),
+                sandboxed: p.sandboxed().is_some(),
             })
             .collect()
     }
@@ -248,7 +256,7 @@ impl Spawner {
             Some(t) => Some(self.via_hub(&t.name)?),
             None => None,
         };
-        let contained = profile.filter(|p| p.claude_dir().is_some());
+        let contained = profile.and_then(|p| Some((p, p.own(id)?)));
         if contained.is_none() && hub.is_none() && self.contained.own_claude.is_some() {
             return Err("this node runs its sessions only under the hub's accounts: name one, or set the node's default at the hub".into());
         }
@@ -286,7 +294,7 @@ impl Spawner {
             private: private.as_ref().map(Private::path),
         };
         let claude_dir =
-            contained.and_then(Profile::claude_dir).unwrap_or_else(|| self.sessions.claude_dir().to_path_buf());
+            contained.as_ref().map_or_else(|| self.sessions.claude_dir().to_path_buf(), |(_, own)| own.claude());
         if resume {
             self.tell_anew(&harness, &harness.added(&launch), &claude_dir, &cwd, id).await?;
         }
@@ -299,9 +307,12 @@ impl Spawner {
         if first {
             opening.extend(driver.encode(Control::Prompt(prompt))?.lines);
         }
-        let (at, proxy) = match contained {
-            Some(p) => self.boxed(p, dir, hub)?,
-            None => self.on_the_host(&*harness, &invocation, profile, &given.extras.env, dir, hub)?,
+        let (at, proxy, hooked) = match &contained {
+            Some((p, own)) => self.boxed(&*harness, id, p, own, dir, hub)?,
+            None => {
+                let (at, proxy) = self.on_the_host(&*harness, &invocation, profile, &given.extras.env, dir, hub)?;
+                (at, proxy, None)
+            }
         };
         let way: &dyn Containment = match contained {
             // Inside, claude is found on the profile's PATH; no login shell runs there.
@@ -355,8 +366,8 @@ impl Spawner {
         let this = self.clone();
         let sid = id.to_string();
         tokio::spawn(async move {
-            // Read once, but by a server that is started again later too. The proxy goes with the session.
-            let _its_own = (private, proxy);
+            // Read once, but by a server that is started again later too. Its sockets go with it.
+            let _its_own = (private, proxy, hooked);
             let mut out = BufReader::new(stdout).lines();
             let reader = async {
                 while let Ok(Some(line)) = out.next_line().await {
@@ -447,14 +458,25 @@ impl Spawner {
         Ok((at, proxy))
     }
 
-    /// What a session in a sandbox is started with, and its proxy.
-    fn boxed(&self, p: &Profile, dir: &Path, hub: Option<Upstream>) -> Result<(Prepared, Option<Proxy>), String> {
+    /// What session `id` is started with in a sandbox, its proxy, and what takes its hooks.
+    fn boxed(
+        &self,
+        harness: &dyn Harness,
+        id: &str,
+        p: &Profile,
+        own: &Own,
+        dir: &Path,
+        hub: Option<Upstream>,
+    ) -> Result<(Prepared, Option<Proxy>, Option<Served>), String> {
         let user_claude = &self.contained.user_claude;
-        let own = p.state_dir.as_deref().expect("checked at load");
+        own.prepare(&p.claude_files, user_claude)?;
+        let memory = match harness.records() {
+            Some(records) => own.remember(records, &crate::fork::memory_root(dir))?,
+            None => None,
+        };
         let start =
-            Start { cwd: dir, own, user_claude, kept: &self.contained.kept, hooks: &self.contained.hook_socket };
+            Start { cwd: dir, own: &own.dir, memory: memory.as_deref(), user_claude, kept: &self.contained.kept };
         let rules = rules(p, &start)?;
-        p.prepare(user_claude).map_err(|e| format!("preparing the profile's state directory: {e}"))?;
         let upstream = match hub {
             Some(hub) => hub,
             #[cfg(feature = "sandbox")]
@@ -463,9 +485,11 @@ impl Spawner {
             None => return Err(p.file_token().err().unwrap_or("this node is built without sandboxes".into())),
         };
         let proxy =
-            Proxy::start(&p.api_socket(), upstream).map_err(|e| format!("starting the Claude API proxy: {e}"))?;
-        let env = p.env(&std::env::var("USER").unwrap_or_default(), proxy.path());
-        Ok((Prepared { cwd: dir.to_path_buf(), env, rules, ..Default::default() }, Some(proxy)))
+            Proxy::start(&own.api_socket(), upstream).map_err(|e| format!("starting the Claude API proxy: {e}"))?;
+        let hooked = self.hooked.get().map(|h| h.serve_only(id, own.clone())).transpose();
+        let hooked = hooked.map_err(|e| format!("the session's hook socket: {e}"))?;
+        let env = p.env(&std::env::var("USER").unwrap_or_default(), own);
+        Ok((Prepared { cwd: dir.to_path_buf(), env, rules, ..Default::default() }, Some(proxy), hooked))
     }
 
     /// Where what session `id` is lent is written, in a directory of this user's alone.
@@ -1066,7 +1090,6 @@ echo closed >> LOG
             Contained {
                 profiles,
                 hooks: Some(json!({"hooks": "socket"})),
-                hook_socket: base.join("hook.sock"),
                 user_claude: base.join(".claude"),
                 ..Default::default()
             },
@@ -1092,19 +1115,21 @@ echo closed >> LOG
         // Inside, a dummy; the token stays with the node's proxy (ADR-0050).
         assert!(env.contains(&format!("token={}", crate::claude_api::DUMMY_TOKEN)), "{env}");
         assert!(!text.contains("tok-abc"), "the token reached the sandbox: {text}");
-        assert!(env.contains(&format!("config={}/state/claude", base.display())), "{env}");
-        assert!(env.contains(&format!("home={}/state/home", base.display())), "{env}");
+        let own = |id: &str| base.join("state/s").join(id.replace('-', "").get(..16).unwrap());
+        assert!(env.contains(&format!("config={}/claude", own(&id).display())), "{env}");
+        assert!(env.contains(&format!("home={}/home", own(&id).display())), "{env}");
         let read = lines.next().unwrap();
         assert!(read.contains("Operation not permitted"), "the sandbox read the secret: {read}");
         let api = lines.next().unwrap();
         let socket = api.split_whitespace().next().unwrap().trim_start_matches("socket=").to_string();
-        assert!(socket.starts_with(&*base.join("state/tmp").to_string_lossy()), "{api}");
+        assert_eq!(Path::new(&socket), own(&id).join("api.sock"), "{api}");
         assert!(api.ends_with("base=http://api.anthropic.com"), "{api}");
         // The sandbox reaches the proxy, which forwards only the API's /v1/.
         assert_eq!(lines.next().unwrap(), "proxy=403", "{text}");
         let s = f.sessions.snapshot().await;
         let s = s.iter().find(|s| s.id == id).unwrap();
-        assert!(s.transcript_path.starts_with(&*base.join("state/claude/projects").to_string_lossy()));
+        let transcript = crate::sessions::transcript_path(&own(&id).join("claude"), &cwd, &id);
+        assert_eq!(s.transcript_path, transcript.to_string_lossy());
         spawner.kill(&id).await.unwrap();
         log_has(&log, "closed").await;
         for _ in 0..100 {
@@ -1121,8 +1146,7 @@ echo closed >> LOG
         }
         assert!(!Path::new(&socket).exists(), "the proxy outlived its session");
 
-        // Its transcript is in the profile's config directory, so the resume runs there too.
-        let transcript = crate::sessions::transcript_path(&base.join("state/claude"), &cwd, &id);
+        // Its transcript is in the profile's directory, so the resume runs in the sandbox too.
         std::fs::create_dir_all(transcript.parent().unwrap()).unwrap();
         std::fs::write(&transcript, "").unwrap();
         std::fs::remove_file(&log).unwrap();
@@ -1132,14 +1156,18 @@ echo closed >> LOG
         assert!(text.contains("proxy=403"), "resumed inside the sandbox, with its proxy: {text}");
         spawner.kill(&id).await.unwrap();
 
-        // A fork of it is written in the profile's directory and runs inside too, with the memory of the
+        // A fork of it is written in a directory of its own in the profile's and runs inside too, with the memory of the
         // project there and not of the host's project of the same name.
         std::fs::write(
             &transcript,
             format!("{}\n", json!({"type": "user", "uuid": "u1", "cwd": cwd, "sessionId": id})),
         )
         .unwrap();
-        for (dir, text) in [(f.sessions.claude_dir().to_path_buf(), "host"), (base.join("state/claude"), "box")] {
+        for (dir, text) in [
+            (f.sessions.claude_dir().to_path_buf(), "host"),
+            (base.join("state/claude"), "box"),
+            (own(&id).join("claude"), "box"),
+        ] {
             let memory = crate::sessions::transcript_path(&dir, &cwd, "x").with_file_name("memory");
             std::fs::create_dir_all(&memory).unwrap();
             std::fs::write(memory.join("a.md"), text).unwrap();
@@ -1167,9 +1195,34 @@ echo closed >> LOG
         spawner.fork(&new, &fork).await.unwrap();
         let text = log_has(&log, "another way").await;
         assert!(text.contains(&format!("--resume {new}")) && text.contains("proxy=403"), "{text}");
-        let copy = std::fs::read_to_string(transcript.with_file_name(format!("{new}.jsonl"))).unwrap();
+        let copy = crate::sessions::transcript_path(&own(&new).join("claude"), &cwd, &new);
+        let copy = std::fs::read_to_string(copy).unwrap();
         assert!(copy.lines().count() == 2 && !copy.contains(&id), "{copy}");
         spawner.kill(&new).await.unwrap();
+
+        // One of the time when a profile's sessions shared a directory goes on, and has one of its own then, with what
+        // its subagents said; a link that lies there in the place of a transcript is not taken along.
+        let (old, linked) = (uuid::Uuid::new_v4().to_string(), uuid::Uuid::new_v4().to_string());
+        let shared = |id: &str| crate::sessions::transcript_path(&base.join("state/claude"), &cwd, id);
+        std::fs::create_dir_all(shared(&old).with_extension("").join("subagents")).unwrap();
+        std::fs::write(shared(&old).with_extension("").join("subagents/agent-a.jsonl"), "a").unwrap();
+        std::fs::write(shared(&old), format!("{}\n", json!({"type": "user", "uuid": "u1", "cwd": cwd}))).unwrap();
+        std::os::unix::fs::symlink(&secret, shared(&linked)).unwrap();
+        f.sessions.outbox().holds(&shared(&old), 7);
+        std::fs::remove_file(&log).unwrap();
+        spawner.resume("", &old, &cwd, "as before", "", None, "box", "", "", &Default::default()).await.unwrap();
+        let text = log_has(&log, "as before").await;
+        assert!(
+            text.contains(&format!("config={}/claude", own(&old).display())) && text.contains("proxy=403"),
+            "{text}"
+        );
+        let moved = crate::sessions::transcript_path(&own(&old).join("claude"), &cwd, &old);
+        assert!(moved.exists() && !shared(&old).exists());
+        assert!(moved.with_extension("").join("subagents/agent-a.jsonl").exists());
+        assert!(f.sessions.outbox().acked_to(&moved) >= 7);
+        spawner.kill(&old).await.unwrap();
+        let resumed = spawner.resume("", &linked, &cwd, "", "", None, "box", "", "", &Default::default()).await;
+        assert!(resumed.unwrap_err().contains("no transcript"));
     }
 
     #[tokio::test]

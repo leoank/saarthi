@@ -24,13 +24,13 @@ pub struct Rule {
 /// What a session is started with, beside its profile.
 pub struct Start<'a> {
     pub cwd: &'a Path,
-    /// The session's own directory, in its profile's.
+    /// The session's own directory.
     pub own: &'a Path,
+    /// The memory of its project, which every session of the profile has.
+    pub memory: Option<&'a Path>,
     pub user_claude: &'a Path,
     /// What no box may have ([`super::kept`]).
     pub kept: &'a [PathBuf],
-    /// Where every sandboxed session's hooks go, which lies in what is kept.
-    pub hooks: &'a Path,
 }
 
 /// The profile's grants, a deeper one before the one it is in, then what is kept from every box, then what is the
@@ -50,12 +50,13 @@ pub fn rules(p: &Profile, s: &Start) -> Result<Vec<Rule>, String> {
     // Of a path that is named twice the lesser holds.
     let mut out: Vec<Rule> = write.map(rule(May::Write)).chain(read.map(rule(May::Read))).collect();
     out.sort_by_key(|r| r.path.components().count());
+    let granted = out.clone();
     // Of the machine's sockets those that the profile's own environment names, as an SSH agent's, and the Nix daemon's.
     let named = p.env.values().map(PathBuf::from).filter(|v| v.is_absolute() && is_socket(v));
     out.extend(named.chain([PathBuf::from(NIX_DAEMON)]).map(|v| rule(May::Connect)(real(&v))));
     out.extend(s.kept.iter().cloned().map(rule(May::Nothing)));
-    out.push(rule(May::Write)(s.own.to_path_buf()));
-    out.push(rule(May::Connect)(real(s.hooks)));
+    out.extend(granted.into_iter().filter(|r| p.shares(&r.path)));
+    out.extend(s.memory.into_iter().chain([s.own]).map(real).map(rule(May::Write)));
     out.extend(p.denied.iter().cloned().map(rule(May::Nothing)));
     Ok(out)
 }

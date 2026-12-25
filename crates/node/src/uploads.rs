@@ -3,8 +3,7 @@
 //! tools; that works for every kind of session, a terminal one included, which only takes
 //! typed text. A session on the host gets `uploads/<session>/` in its node's state
 //! directory (`~/.local/state/saarthi` for the daemon); one
-//! in a sandboxed profile gets `tmp/uploads/<session>/` in the profile's state directory,
-//! which its sandbox can read.
+//! in a sandbox gets `tmp/uploads/<session>/` in its own directory.
 
 use std::path::{Path, PathBuf};
 
@@ -15,16 +14,16 @@ use saarthi_proto::node::v2::Attachment;
 /// few hundred KB.
 pub const MAX_BYTES: usize = 3 << 20;
 
-/// Where the photos of a sandboxed profile's sessions go, inside what its sandbox reads.
-pub fn profile_root(state_dir: &Path) -> PathBuf {
-    state_dir.join("tmp/uploads")
+/// Where the photos of a sandboxed session go, in its own directory.
+pub fn own_root(own: &Path) -> PathBuf {
+    own.join("tmp/uploads")
 }
 
-/// Where session `id`'s photos go: under `profile_state` for a sandboxed session, else
+/// Where session `id`'s photos go: in its `own` directory for a sandboxed session, else
 /// under `host`, the node's root for sessions on the host.
-pub fn dir(host: &Path, profile_state: Option<&Path>, id: &str) -> PathBuf {
-    match profile_state {
-        Some(state) => profile_root(state).join(id),
+pub fn dir(host: &Path, own: Option<&Path>, id: &str) -> PathBuf {
+    match own {
+        Some(own) => own_root(own).join(id),
         None => host.join(id),
     }
 }

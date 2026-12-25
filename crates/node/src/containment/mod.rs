@@ -2,17 +2,18 @@
 //! in the node's profiles file and picked at spawn time; the empty name is the host, where a session runs with the
 //! user's own login. In a sandbox a session has:
 //!
-//! - its profile's state directory: Claude's config directory (`claude/`), a scratch directory and a home, all read-write;
+//! - a directory of its own in its profile's ([`Own`]): Claude's config directory, a scratch directory and a home;
 //! - no token: claude there holds a dummy and sends its API requests over a unix socket to the node's proxy (ADR-0050,
 //!   `claude_api`), which relays them to the hub when the session runs under one of the hub's tokens (ADR-0051), or else
 //!   adds the profile's `token_file`, read at each start and never written anywhere (EXP-20261107-413q6m);
 //! - the working directory read-write, `/nix/store` and the profile's paths read-only, the rest of the home directory
 //!   unreadable, and nothing of saarthi's own, whatever the profile grants ([`kept`]);
-//! - outbound network, no inbound and no loopback TCP: hooks come back over a unix socket of the node's
+//! - outbound network, no inbound and no loopback TCP: its hooks come back over a unix socket of its own
 //!   (EXP-20261107-413q82).
 
 mod host;
 mod kept;
+mod own;
 mod rules;
 mod seatbelt;
 
@@ -25,6 +26,7 @@ use serde::Deserialize;
 
 pub use host::Host;
 pub use kept::{Told, kept};
+pub use own::{HOOK_SOCKET, Own};
 pub use rules::{May, Rule, Start, real, rules};
 pub use seatbelt::Seatbelt;
 
@@ -70,7 +72,7 @@ pub struct Profile {
     /// One line for the app's chooser.
     #[serde(default)]
     pub description: String,
-    /// Read-write; holds `claude/` (the config directory), `tmp/` and `home/`.
+    /// Holds a directory for each of its sessions, and what they share ([`Own`]).
     #[serde(default)]
     pub state_dir: Option<PathBuf>,
     /// A file holding the token `claude setup-token` printed, used when the hub sends none
@@ -171,10 +173,6 @@ impl Profiles {
     pub fn all(&self) -> impl Iterator<Item = &Profile> {
         self.0.values()
     }
-
-    pub fn any_sandboxed(&self) -> bool {
-        self.all().any(|p| p.backend == Backend::Seatbelt)
-    }
 }
 
 fn expand(p: &Path, home: &Path) -> PathBuf {
@@ -185,31 +183,9 @@ fn expand(p: &Path, home: &Path) -> PathBuf {
 }
 
 impl Profile {
-    /// Claude's config directory for sessions of this profile; `None` for one on the host,
-    /// which uses the node's own.
-    pub fn claude_dir(&self) -> Option<PathBuf> {
-        match self.backend {
-            Backend::Host => None,
-            Backend::Seatbelt => self.state_dir.as_ref().map(|s| s.join("claude")),
-        }
-    }
-
-    /// Makes the state directory and links the user's Claude files into its config
-    /// directory, leaving anything already there alone.
-    pub fn prepare(&self, user_claude: &Path) -> std::io::Result<()> {
-        let Some(state) = &self.state_dir else {
-            return Ok(());
-        };
-        for d in ["claude", "tmp", "home"] {
-            std::fs::create_dir_all(state.join(d))?;
-        }
-        for f in &self.claude_files {
-            let (from, to) = (user_claude.join(f), state.join("claude").join(f));
-            if from.exists() && std::fs::symlink_metadata(&to).is_err() {
-                std::os::unix::fs::symlink(&from, &to)?;
-            }
-        }
-        Ok(())
+    /// The state directory of one that is a sandbox.
+    pub fn sandboxed(&self) -> Option<&Path> {
+        self.state_dir.as_deref().filter(|_| self.backend != Backend::Host)
     }
 
     /// What it names that comes to nothing, for the log at the start.
@@ -220,8 +196,7 @@ impl Profile {
             let all = paths.chain(denied).chain(own);
             return all.map(|p| format!("{} means nothing without a sandbox", p.display())).collect();
         }
-        let own = self.state_dir.as_deref().expect("checked at load");
-        let shut = paths.filter(|p| kept.iter().any(|k| p.starts_with(k)) && !p.starts_with(own));
+        let shut = paths.filter(|p| kept.iter().any(|k| p.starts_with(k)) && !self.shares(p));
         shut.map(|p| format!("{} is saarthi's own and stays out of reach", p.display())).collect()
     }
 
@@ -244,31 +219,25 @@ impl Profile {
         Ok(token)
     }
 
-    /// Where a session's Claude API proxy listens: in the state directory, which the
-    /// sandbox may use. One socket per session, since sessions may run under different
-    /// tokens.
-    pub fn api_socket(&self) -> PathBuf {
-        self.state_dir.as_ref().expect("checked at load").join("tmp").join(crate::claude_api::socket_name())
-    }
-
     /// The environment inside: the node's own variables first, then the profile's. Claude
-    /// gets a dummy token and sends its API requests to the proxy on `api_socket`.
-    pub fn env(&self, user: &str, api_socket: &Path) -> Vec<(String, String)> {
-        let state = self.state_dir.as_ref().expect("checked at load");
+    /// gets a dummy token and sends its API requests to the proxy in its own directory.
+    pub fn env(&self, user: &str, own: &Own) -> Vec<(String, String)> {
         let path: Vec<&str> = self.path.iter().map(String::as_str).chain(SYSTEM_PATH).collect();
-        let s = |p: &Path| p.to_string_lossy().into_owned();
+        let s = |p: PathBuf| p.to_string_lossy().into_owned();
         let mut env: BTreeMap<String, String> = BTreeMap::from([
             ("PATH".into(), path.join(":")),
-            ("HOME".into(), s(&state.join("home"))),
+            ("HOME".into(), s(own.dir.join("home"))),
             ("USER".into(), user.into()),
             ("TERM".into(), "dumb".into()),
             ("LANG".into(), std::env::var("LANG").unwrap_or_else(|_| "en_US.UTF-8".into())),
-            ("TMPDIR".into(), s(&state.join("tmp"))),
-            ("XDG_CACHE_HOME".into(), s(&state.join("home/.cache"))),
+            ("TMPDIR".into(), s(own.dir.join("tmp"))),
+            ("XDG_CACHE_HOME".into(), s(own.dir.join("home/.cache"))),
         ]);
-        env.extend(Claude.needs(state).env);
-        env.extend(Claude.api_env(api_socket));
+        env.extend(Claude.needs(&own.dir).env);
+        env.extend(Claude.api_env(&own.api_socket()));
         env.extend(self.env.clone());
+        // Not the profile's to say.
+        env.insert(HOOK_SOCKET.into(), s(own.hook_socket()));
         env.into_iter().collect()
     }
 }
@@ -393,13 +362,13 @@ backend = "host"
         let s = p.get("sandbox").unwrap().unwrap();
         assert_eq!(s.backend, Backend::Seatbelt);
         assert_eq!(s.state_dir.as_deref(), Some(Path::new("/home/me/.local/state/saarthi/sandbox")));
-        assert_eq!(s.claude_dir().unwrap(), Path::new("/home/me/.local/state/saarthi/sandbox/claude"));
+        let own = s.own("0a1b2c3d-4e5f-4789-8abc-def012345678").unwrap();
+        assert_eq!(own.claude(), Path::new("/home/me/.local/state/saarthi/sandbox/s/0a1b2c3d4e5f4789/claude"));
         assert_eq!(s.path[0], "/home/me/.nix-profile/bin");
         assert_eq!(s.env["GIT_CONFIG_GLOBAL"], "/home/me/.config/git/config");
         assert!(p.get("").unwrap().is_none(), "the empty name is the host");
-        assert!(p.get("plain").unwrap().unwrap().claude_dir().is_none());
+        assert!(p.get("plain").unwrap().unwrap().own("x").is_none());
         assert!(p.get("nope").is_err());
-        assert!(p.any_sandboxed());
     }
 
     #[test]
@@ -440,26 +409,45 @@ backend = "host"
         assert_eq!(s.file_token().unwrap(), "tok-123");
         std::fs::write(&token, "a\nb").unwrap();
         assert!(s.file_token().unwrap_err().contains("not valid"));
-        let socket = s.api_socket();
-        assert!(socket.starts_with(dir.path().join("state/tmp")), "{}", socket.display());
-        let env: BTreeMap<_, _> = s.env("me", &socket).into_iter().collect();
+        let own = s.own("0a1b2c3d-4e5f").unwrap();
+        let env: BTreeMap<_, _> = s.env("me", &own).into_iter().collect();
         // The token never goes inside: a dummy, and the proxy's socket.
         assert_eq!(env["CLAUDE_CODE_OAUTH_TOKEN"], crate::claude_api::DUMMY_TOKEN);
-        assert_eq!(env["ANTHROPIC_UNIX_SOCKET"], socket.to_string_lossy());
+        assert_eq!(env["ANTHROPIC_UNIX_SOCKET"], own.api_socket().to_string_lossy());
+        assert_eq!(env[HOOK_SOCKET], own.hook_socket().to_string_lossy());
         assert_eq!(env["ANTHROPIC_BASE_URL"], "http://api.anthropic.com");
         assert!(!env.values().any(|v| v.contains("tok-123")));
         assert_eq!(env["PATH"], "/p/bin:/usr/bin:/bin:/usr/sbin:/sbin");
-        assert_eq!(env["CLAUDE_CONFIG_DIR"], dir.path().join("state/claude").to_string_lossy());
-        assert_eq!(env["TMPDIR"], dir.path().join("state/tmp").to_string_lossy());
+        assert_eq!(env["CLAUDE_CONFIG_DIR"], own.claude().to_string_lossy());
+        assert_eq!(env["TMPDIR"], own.dir.join("tmp").to_string_lossy());
         assert_eq!(env["TERM"], "xterm", "the profile's environment wins");
         let user_claude = dir.path().join("uc");
         std::fs::create_dir_all(&user_claude).unwrap();
         std::fs::write(user_claude.join("CLAUDE.md"), "be kind").unwrap();
-        s.prepare(&user_claude).unwrap();
-        s.prepare(&user_claude).unwrap();
-        let linked = dir.path().join("state/claude/CLAUDE.md");
-        assert_eq!(std::fs::read_to_string(linked).unwrap(), "be kind");
-        assert!(dir.path().join("state/home").is_dir());
+        let files = ["CLAUDE.md".to_string()];
+        own.prepare(&files, &user_claude).unwrap();
+        own.prepare(&files, &user_claude).unwrap();
+        assert_eq!(std::fs::read_to_string(own.claude().join("CLAUDE.md")).unwrap(), "be kind");
+
+        // One memory for a project's sessions, each with a link to it.
+        let records = Claude.records().unwrap();
+        let memory = own.remember(records, Path::new("/work/app")).unwrap().unwrap();
+        assert_eq!(memory, dir.path().join("state/claude/projects/-work-app/memory"));
+        std::fs::write(memory.join("a.md"), "known").unwrap();
+        let other = s.own("ffff").unwrap();
+        other.prepare(&files, &user_claude).unwrap();
+        other.remember(records, Path::new("/work/app")).unwrap();
+        let read = std::fs::read_to_string(other.claude().join("projects/-work-app/memory/a.md"));
+        assert_eq!(read.unwrap(), "known");
+
+        // What a session put in the place of its own directories leads the node nowhere.
+        let elsewhere = dir.path().join("elsewhere");
+        std::fs::create_dir(&elsewhere).unwrap();
+        std::fs::rename(own.claude(), own.dir.join("was")).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, own.claude()).unwrap();
+        assert!(own.prepare(&files, &user_claude).unwrap_err().contains("is a link"));
+        assert!(own.make(&own.claude().join("projects/x")).unwrap_err().contains("leads out"));
+        assert_eq!(std::fs::read_dir(&elsewhere).unwrap().count(), 0);
     }
 
     /// What is the session's own lies in what is kept from the others, and what the profile denies it does not have,
@@ -468,16 +456,16 @@ backend = "host"
     fn the_last_rule_of_a_path_is_the_one_that_is_meant() {
         let p: Profile = toml::from_str(
             "backend = \"seatbelt\"\nstate_dir = \"/h/st/box\"\nreadonly = [\"/h/w/ref\", \"/h\"]\n\
-             readwrite = [\"/h/w\", \"/h/st\"]\ndenied = [\"/h/w/ref/key\"]\nclaude_files = [\"CLAUDE.md\"]\n",
+             readwrite = [\"/h/w\", \"/h/st\", \"/h/st/box/caches\"]\ndenied = [\"/h/w/ref/key\"]\nclaude_files = [\"CLAUDE.md\"]\n",
         )
         .unwrap();
         let kept = [PathBuf::from("/h/st")];
         let start = |cwd: &'static str| Start {
             cwd: Path::new(cwd),
-            own: Path::new("/h/st/box"),
+            own: Path::new("/h/st/box/s/1"),
+            memory: Some(Path::new("/h/st/box/claude/projects/-h-w/memory")),
             user_claude: Path::new("/u/.claude"),
             kept: &kept,
-            hooks: Path::new("/h/st/hook.sock"),
         };
         let all = rules(&p, &start("/h/w/app")).unwrap();
         let may = |path: &str| all.iter().rev().find(|r| Path::new(path).starts_with(&r.path)).map(|r| r.may);
@@ -487,8 +475,12 @@ backend = "host"
             ("/h/w/ref/a", Some(May::Read)),
             ("/h/w/ref/key", Some(May::Nothing)),
             ("/h/st/run/control.sock", Some(May::Nothing)),
-            ("/h/st/hook.sock", Some(May::Connect)),
-            ("/h/st/box/claude/x", Some(May::Write)),
+            ("/h/st/box/s/1/claude/x", Some(May::Write)),
+            ("/h/st/box/s/2/claude/x", Some(May::Nothing)),
+            ("/h/st/box/claude/projects/-h-w/x.jsonl", Some(May::Nothing)),
+            ("/h/st/box/claude/projects/-h-w/memory/a.md", Some(May::Write)),
+            ("/h/st/box/caches/npm", Some(May::Write)),
+            ("/h/st/box/token", Some(May::Nothing)),
             ("/u/.claude/CLAUDE.md", Some(May::Read)),
             ("/u/.claude/history.jsonl", None),
             ("/nix/var/nix/daemon-socket/socket", Some(May::Connect)),
@@ -497,7 +489,7 @@ backend = "host"
         }
         assert_eq!(p.void(&kept), ["/h/st is saarthi's own and stays out of reach"]);
         let host = Profile { backend: Backend::Host, ..p.clone() };
-        assert_eq!(host.void(&kept).len(), 6);
+        assert_eq!(host.void(&kept).len(), 7);
         assert!(rules(&p, &start("/h/st/uploads")).unwrap_err().contains("start the session elsewhere"));
     }
 

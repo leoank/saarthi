@@ -175,10 +175,9 @@ struct Serve {
     /// `~/.local/state/saarthi/shells.sock`.
     #[arg(long)]
     shells_socket: Option<PathBuf>,
-    /// The unix socket sandboxed sessions post their hooks to, since loopback TCP is closed
-    /// inside. Defaults to `hook.sock` in the state directory; bound only when a profile is
-    /// sandboxed. Keep it short: a socket path has at most 104 bytes on macOS.
-    #[arg(long)]
+    /// Until 0.29 where sandboxed sessions posted their hooks; each has a socket of its own now (ADR-0105), and this
+    /// is taken and passed over.
+    #[arg(long, hide = true)]
     hook_socket: Option<PathBuf>,
 }
 
@@ -219,6 +218,9 @@ async fn serve(args: Serve) -> Result<()> {
         }),
         None => Profiles::default(),
     };
+    if args.hook_socket.is_some() {
+        tracing::warn!("--hook-socket is no longer used: each sandboxed session has a socket of its own");
+    }
     let services = match &args.services {
         // A bad services file costs the services, not the node (ADR-0044).
         Some(path) => saarthi_node::services::Services::load(path, &home).unwrap_or_else(|e| {
@@ -276,7 +278,6 @@ async fn serve(args: Serve) -> Result<()> {
         buffer_events: args.buffer_events,
         keep_awake: args.keep_awake,
         prompt_suggestions: !args.no_prompt_suggestions,
-        hook_socket: args.hook_socket,
         machine: Some(node::Machine {
             home: home.clone(),
             claude_dir,

@@ -213,6 +213,22 @@ impl Outbox {
         m.save();
     }
 
+    /// The file at `from`, or the files in it, are at `to` now.
+    pub fn moved(&self, from: &Path, to: &Path) {
+        let mut m = self.marks.lock().unwrap();
+        let (gone, kept) = std::mem::take(&mut m.acked).into_iter().partition(|(p, _)| p.starts_with(from));
+        m.acked = kept;
+        let gone: HashMap<PathBuf, u64> = gone;
+        // Of itself the path is empty, and joined it would end in a slash.
+        let there = |p: PathBuf| match p.strip_prefix(from).expect("it starts with it") {
+            p if p.as_os_str().is_empty() => to.to_path_buf(),
+            p => to.join(p),
+        };
+        m.acked.extend(gone.into_iter().map(|(p, end)| (there(p), end)));
+        m.dirty = true;
+        m.save();
+    }
+
     /// The node reads `path` from here on. Kept at once, as its session may be over by the time the hub or
     /// the node is back.
     pub fn follows(&self, path: &Path) {

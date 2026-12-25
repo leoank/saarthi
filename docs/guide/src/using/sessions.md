@@ -445,7 +445,7 @@ old conversations dropped, leaves its forks whole.
 What a fork does not carry:
 
 - what Claude thought, as opposed to what it said and did, except into the session's own
-  directory on its own machine;
+  directory on its own machine, and not there either in a sandbox;
 - subagents' own transcripts, though what they answered is there;
 - background shells;
 - the snapshots of files behind Claude Code's `/rewind`;

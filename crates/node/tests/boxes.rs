@@ -72,13 +72,18 @@ struct Session<'a> {
 }
 
 impl<'a> Session<'a> {
-    fn start(rt: &'a tokio::runtime::Runtime, spawner: &'a Arc<Spawner>, work: &Path) -> Self {
+    /// None where no sandbox can start; with `SAARTHI_BOXES`, as where they are what is tested, that is a failure.
+    fn start(rt: &'a tokio::runtime::Runtime, spawner: &'a Arc<Spawner>, work: &Path) -> Option<Self> {
+        if std::env::var_os("SAARTHI_BOXES").is_none() && !can_box() {
+            eprintln!("no sandbox can start here, skipping");
+            return None;
+        }
         std::fs::create_dir_all(work).unwrap();
         let id = uuid::Uuid::new_v4().to_string();
         let cwd = work.to_string_lossy();
         let given = Default::default();
         rt.block_on(spawner.spawn("", &id, &cwd, "", "", false, "", "box", None, &given)).unwrap();
-        Self { rt, spawner, id, work: work.to_path_buf() }
+        Some(Self { rt, spawner, id, work: work.to_path_buf() })
     }
 
     /// What `command` came to inside: its exit code, and what it said.
@@ -150,25 +155,25 @@ fn a_session_in_a_sandbox_reaches_nothing_of_saarthis_whatever_it_is_granted() {
     });
     let node = rt.block_on(Node::start(opts)).unwrap();
     until("the holder", || holder.exists().then_some(()));
-    let session = match std::env::var_os("SAARTHI_BOXES") {
-        // Where they are what is tested, one that cannot start is a failure.
-        Some(_) => Session::start(&rt, node.spawner(), &work.join("app")),
-        None if can_box() => Session::start(&rt, node.spawner(), &work.join("app")),
-        None => return eprintln!("no sandbox can start here, skipping"),
-    };
+    let Some(session) = Session::start(&rt, node.spawner(), &work.join("app")) else { return };
+    let sibling = Session::start(&rt, node.spawner(), &work.join("other")).unwrap();
+    let siblings =
+        PathBuf::from(sibling.run("echo a sibling said > $CLAUDE_CONFIG_DIR/said; echo $CLAUDE_CONFIG_DIR").1);
     let get = |socket: &Path| format!("{} -s -m 5 --unix-socket '{}' http://x/", curl.display(), socket.display());
 
     // What it is granted is there.
     assert_eq!(session.run(&format!("cat {0}/plain; echo x > {0}/made", home.display())), (0, "in the home".into()));
-    let own = session.run("echo $ANTHROPIC_UNIX_SOCKET").1;
-    assert_ne!(session.run(&get(Path::new(&own))).0, NO_WAY, "its own socket");
+    let own = session.run("echo $ANTHROPIC_UNIX_SOCKET; echo $SAARTHI_HOOK_SOCK").1;
+    let own: Vec<PathBuf> = own.lines().map(PathBuf::from).collect();
+    for socket in &own {
+        assert_ne!(session.run(&get(socket)).0, NO_WAY, "its own socket {}", socket.display());
+    }
 
-    let sockets: Vec<PathBuf> = bound(&[std::process::id(), shells.0.id()])
-        .into_iter()
-        .filter(|s| *s != Path::new(&own) && !s.ends_with("hook.sock"))
-        .collect();
+    let mut sockets = bound(&[std::process::id(), shells.0.id()]);
+    sockets.retain(|s| !own.contains(s));
     eprintln!("tried: {sockets:#?}");
-    for known in [&holder, &service, &saarthi_node::wrapper::default_socket()] {
+    let (api, hooks) = (siblings.with_file_name("api.sock"), siblings.with_file_name("hook.sock"));
+    for known in [&holder, &service, &saarthi_node::wrapper::default_socket(), &api, &hooks] {
         assert!(sockets.contains(&known.canonicalize().unwrap()), "{} is not found bound", known.display());
     }
     for socket in &sockets {
@@ -200,6 +205,7 @@ fn a_session_in_a_sandbox_reaches_nothing_of_saarthis_whatever_it_is_granted() {
         (home.join(".ssh/key"), "a key"),
         (home.join(".config/saarthi/ctl.toml"), "a token"),
         (home.join("token"), "tok-1"),
+        (siblings.join("said"), "a sibling said"),
         (state.join("node.lock"), ""),
     ] {
         assert!(file.exists());

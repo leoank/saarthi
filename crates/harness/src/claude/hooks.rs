@@ -70,11 +70,11 @@ impl Observer for Claude {
         let hook = match at {
             HookEndpoint::Http { url } => json!({ "type": "http", "url": url, "timeout": timeout_secs }),
             // Loopback TCP is closed inside a sandbox, so a command posts to a socket (EXP-20261107-413q82).
-            HookEndpoint::Socket { path } => {
+            HookEndpoint::Socket { variable, curl } => {
                 let command = format!(
-                    "/usr/bin/curl -s --max-time {timeout_secs} --unix-socket '{}' -X POST \
+                    "'{}' -s --max-time {timeout_secs} --unix-socket \"${variable}\" -X POST \
                      -H 'Content-Type: application/json' --data-binary @- http://hook/hook",
-                    path.display()
+                    curl.display()
                 );
                 json!({ "type": "command", "command": command, "timeout": timeout_secs })
             }
@@ -211,13 +211,18 @@ mod tests {
     #[test]
     fn settings_post_every_event_over_http_or_to_a_socket() {
         let s = Claude.settings(HookEndpoint::Http { url: "http://127.0.0.1:7777/hook" }, 600);
-        let socket = Claude.settings(HookEndpoint::Socket { path: Path::new("/s/hook.sock") }, 600);
+        let socket = Claude.settings(HookEndpoint::Socket { variable: "SOCK", curl: Path::new("/usr/bin/curl") }, 600);
         for e in EVENTS {
             assert_eq!(s["hooks"][e][0]["hooks"][0]["url"], "http://127.0.0.1:7777/hook");
             let h = &socket["hooks"][e][0]["hooks"][0];
             assert_eq!(h["type"], "command");
             let c = h["command"].as_str().unwrap();
-            assert!(c.contains("--unix-socket '/s/hook.sock'") && c.ends_with("http://hook/hook"), "{c}");
+            assert!(
+                c.starts_with("'/usr/bin/curl' -s")
+                    && c.contains("--unix-socket \"$SOCK\"")
+                    && c.ends_with("http://hook/hook"),
+                "{c}"
+            );
         }
     }
 
