@@ -32,6 +32,7 @@ class NewProject(val model: YajnaModel, val spawned: (nodeId: String, sessionId:
     var kind by mutableStateOf(projectKinds.first().first)
     var brief by mutableStateOf(TextFieldValue(""))
     var llm by mutableStateOf("")
+    private var starting by mutableStateOf(false)
     /** Null for the machine's default. */
     var token by mutableStateOf<String?>(null)
 
@@ -70,12 +71,17 @@ class NewProject(val model: YajnaModel, val spawned: (nodeId: String, sessionId:
                 Line(Modifier.step(32.dp)) { Words("Claude reads the notebook, then asks you one thing at a time. Nothing is made until you agree.", color = p.textDim, lines = 4) }
             }
         }
-        Ask("start the interview", Weight.Main, if (LocalNarrow.current) "" else "on ${node?.name.orEmpty()}", enabled = brief.text.isNotBlank()) {
+        Ask("start the interview", Weight.Main, if (LocalNarrow.current) "" else "on ${node?.name.orEmpty()}", works = starting, enabled = brief.text.isNotBlank()) {
             // One line: the command takes the rest of the line as its brief.
             val text = brief.text.trim().replace(Regex("\\s+"), " ")
-            conn.spawn(lab.nodeId, lab.path, "/yajna:$kind $text", llm, false, "", "", token) { id -> spawned(lab.nodeId, id) }
-            brief = TextFieldValue("")
-            r.close()
+            val said = brief.text
+            starting = true
+            conn.spawn(lab.nodeId, lab.path, "/yajna:$kind $text", llm, false, "", "", token, taken = { starting = false }) { id ->
+                // Taken: what was written has done its work.
+                if (brief.text == said) brief = TextFieldValue("")
+                r.close()
+                spawned(lab.nodeId, id)
+            }
         }
         val done = { choosing = null }
         when (choosing) {

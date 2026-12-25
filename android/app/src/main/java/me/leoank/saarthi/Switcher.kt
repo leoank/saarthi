@@ -1,5 +1,6 @@
 package me.leoank.saarthi
 
+import android.os.SystemClock
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.heightIn
@@ -9,6 +10,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -87,6 +89,8 @@ fun SwitcherSheet(
 @Composable
 fun NeedsYouSheet(model: HubModel, open: (nodeId: String, sessionId: String) -> Unit, dismiss: () -> Unit) {
     val conn = model.conn
+    val settling = remember { Settling(SystemClock::uptimeMillis) }
+    settling.show(conn.pending.map { it.id })
     Sheet(dismiss) {
         Headline(Pane.NeedsYou, Modifier.padding(top = 34.dp, bottom = 10.dp), note = "${conn.pending.size}")
         LazyColumn(Modifier.heightIn(max = 600.dp)) {
@@ -94,7 +98,7 @@ fun NeedsYouSheet(model: HubModel, open: (nodeId: String, sessionId: String) -> 
                 val s = conn.session(p.nodeId, p.sessionId)
                 val machine = conn.node(p.nodeId)?.name.orEmpty()
                 Act(s?.title() ?: "a session", listOfNotNull(machine, shortAge(p.createdMs)).joinToString(", "), leads = s != null, enabled = s != null) { open(p.nodeId, p.sessionId) }
-                PendingCard(model.agents, p, null, Modifier.padding(bottom = 12.dp), headline = false, niche = i == 0)
+                PendingCard(model.agents, p, null, settling, Modifier.padding(bottom = 12.dp), headline = false, niche = i == 0)
             }
         }
     }

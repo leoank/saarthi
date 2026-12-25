@@ -6,15 +6,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.foundation.layout.Column
-import uniffi.saarthi_core.Thread
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -22,8 +19,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -36,6 +36,7 @@ import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import uniffi.saarthi_core.Role
+import uniffi.saarthi_core.Thread
 
 /** A quiet line that opens on a tap: the arrow on the signs' line says which way. */
 @Composable
@@ -44,6 +45,9 @@ internal fun Fold(open: Boolean, label: String, gap: Dp, toggle: () -> Unit, wor
         Line(Modifier.step(gap), sign = { GlyphSign(if (open) "down" else "next", paint.textDim) }) { words() }
     }
 }
+
+/** Told when something in the conversation is opened, which then grows under what is read. */
+internal val LocalOpened = staticCompositionLocalOf<() -> Unit> { {} }
 
 /** Claude's question to the person, by its own tool or by the node's. */
 internal fun asksPerson(tool: String): Boolean = tool == "AskUserQuestion" || tool.endsWith("__ask_user_question")
@@ -56,6 +60,7 @@ internal fun ConversationRow(e: Entry, cwd: String, gap: Dp, thread: Thread = Th
     val item = e.item
     val p = paint
     val threaded = thread != Thread.OUT
+    val opened = LocalOpened.current
     when (item.role) {
         Role.USER -> UserTurn(item.text, gap, time = item.timeMs, state = if (delivered) "in the transcript" else null, edit = edit)
         Role.ASSISTANT -> Lines {
@@ -65,11 +70,11 @@ internal fun ConversationRow(e: Entry, cwd: String, gap: Dp, thread: Thread = Th
         Role.THINKING -> Box(Modifier.thread(threaded, thread == Thread.ON, gap, p.ruleStrong)) { Opening("thinking", gap, threaded) { Markdown(item.text, 24.dp, p.textDim) } }
         Role.TOOL -> if (asksPerson(item.tool)) AskedLine(item, e.result, gap) else {
             var open by remember(item.seq) { mutableStateOf(false) }
-            StepLine(item, e.result, cwd, open, gap, over = threaded, under = thread == Thread.ON) { open = !open }
+            StepLine(item, e.result, cwd, open, gap, over = threaded, under = thread == Thread.ON) { open = !open; if (open) opened() }
         }
         Role.TOOL_RESULT -> {
             var open by remember(item.seq) { mutableStateOf(false) }
-            Lines(Modifier.press { open = !open }, hang = threaded) { Output(item, open, gap) }
+            Lines(Modifier.press { open = !open; if (open) opened() }, hang = threaded) { Output(item, open, gap) }
         }
         // Claude Code's summary for itself after a compaction: folded, as it is not the person's.
         Role.COMPACTION -> Opening("compaction summary", gap) { Markdown(item.text, 24.dp, p.textSoft) }
@@ -83,7 +88,8 @@ internal fun ConversationRow(e: Entry, cwd: String, gap: Dp, thread: Thread = Th
 @Composable
 private fun Opening(label: String, gap: Dp, hang: Boolean = false, content: @Composable () -> Unit) = Column {
     var open by remember(label) { mutableStateOf(false) }
-    Fold(open, if (open) "Fold it" else "Open it", gap, { open = !open }) { Words(label, color = paint.textDim) }
+    val opened = LocalOpened.current
+    Fold(open, if (open) "Fold it" else "Open it", gap, { open = !open; if (open) opened() }) { Words(label, color = paint.textDim) }
     if (open) Lines(hang = hang, content = content)
 }
 
@@ -119,7 +125,8 @@ private fun UserTurn(text: String, gap: Dp, time: Long, state: String?, open: Bo
     // Photos the node saved and named in the text (ADR-0071) stand under it.
     val (words, images) = remember(text) { splitImages(text) }
     val dir = LocalPhotos.current
-    Lines(if (open) Modifier else Modifier.press(if (facts) "Hide its time" else "Show its time, edit and copy") { facts = !facts }, hang = true) {
+    val opened = LocalOpened.current
+    Lines(if (open) Modifier else Modifier.press(if (facts) "Hide its time" else "Show its time, edit and copy") { facts = !facts; if (facts) opened() }, hang = true) {
         Line(Modifier.step(gap), sign = { GlyphSign("prompt") }) { Words(found(words), lines = MANY) }
         if (images.isNotEmpty()) Line(Modifier.step(12.dp).block()) {
             Row(Modifier.padding(start = Guide.Bearing).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -17,8 +17,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -28,9 +31,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import uniffi.saarthi_core.coreVersion
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 
 /** The four themes (ADR-0102), by what sets each apart. */
 private val THEMES = mapOf(
@@ -77,7 +77,7 @@ fun SettingsScreen(
                 for (t in parts) OneOf(t?.label ?: "general", "", t == part) { part = t }
             }
             Box(Modifier.width(1.dp).fillMaxHeight().background(paint.rule))
-            Box(Modifier.weight(1f)) { Page { Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 8.dp)) { body() } } }
+            Box(Modifier.weight(1f)) { Half { Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 8.dp)) { body() } } }
         } else Column(Modifier.fillMaxSize()) {
             head()
             Row(Modifier.fillMaxWidth().padding(horizontal = Guide.Margin - Guide.Bearing), horizontalArrangement = Arrangement.SpaceBetween) {

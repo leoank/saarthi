@@ -390,7 +390,8 @@ chosen.)
 **Projects.** Every session belongs to one; it is the label `project`. A new session's sheet has a line
 for it, filled in from what its folder's sessions belong to. A session without one says so on a third line
 of its head, "which project is this?", and never more loudly. The sheet that opens has the likely one
-first, then the others, then a line for a new one.
+first, then the others, then a line for a new one. From 80% on the head also has a line in `attention` with how
+full the context is; under it all that is left of the head with little height is the title.
 
 **History** (इतिहास) is by project, each a line of 40 with how many live and how many in all, *without a
 project* first and in `attention`. It opens under itself, by day inside. There several are chosen by touch
@@ -456,7 +457,12 @@ under a reply.
 **When Claude asks**, प्रश्न hangs over the prompt with the niche: the question in semibold, the
 answers numbered in `attention` with a dim line of explanation, and **your own words as the last
 answer**, behind the prompt's chevron. It is one list, not a box and a prompt. The numbers are what
-you would type in a terminal.
+you would type in a terminal. Over the question stand its header and, where it is so, *pick several*, dim.
+Of several requests **one is shown at a time**, the oldest, and a line in `attention` goes to the next. The pane
+takes three quarters of the height at most, so that what was said before stays in sight; what is asked scrolls
+in it, and *allow* and *deny* never do. With less than 640 of height, counted in the letters' own size, those
+two stand beside each other; under 450 the headline, the niche and what is under the hairline step aside. What was
+answered is at 45% until the hub has closed it, *taken* in its age's place.
 
 **The prompt**, निर्देश.
 

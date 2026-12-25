@@ -1,5 +1,6 @@
 package me.leoank.saarthi
 
+import android.os.SystemClock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,8 +28,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -101,6 +102,25 @@ fun SessionScreen(
     var modeChanged by remember(nodeId, sessionId, s.lastReply) { mutableStateOf(false) }
     var modelChanged by remember(nodeId, sessionId, s.lastReply) { mutableStateOf(false) }
     val steered = s.wrapped || s.spawned
+    // A prompt that resumes an ended session, on its way.
+    var resuming by remember { mutableStateOf(false) }
+
+    // Whom what is on the line was begun for. Words kept from before were a prompt.
+    val addressed = remember { Addressed().also { it.typed(text, null) } }
+    val waiting = model.pendingFor(s).sortedBy { it.createdMs }
+    // One request at a time, the oldest first, and a way to the others.
+    var turned by remember { mutableStateOf<String?>(null) }
+    val asking = waiting.firstOrNull { it.id == turned } ?: waiting.firstOrNull()
+    // What is typed answers the one that is shown, where it can: an option's number, or the person's own
+    // words (phase PHS-20261117-f22kxe item 2).
+    val asked = asking?.takeIf { typedAnswer(it, "1") != null }
+    fun write(to: String) { text = to; addressed.typed(to, asked?.id) }
+    // A question its transcript shows open that the hub no longer holds (phase items 26 and 27).
+    val open = remember(v.version, v.rows) { v.view.openQuestion() }
+    // With little height a request takes what else is there.
+    val tight = (asking != null || open != null) && tight()
+    // A prompt that is to take the place of what is on the line.
+    var instead by remember { mutableStateOf<String?>(null) }
 
     val reading = remember(v) { Reading() }
     val place = remember(v) { StepsPlace() }
@@ -111,7 +131,7 @@ fun SessionScreen(
 
     CompositionLocalProvider(LocalWrap provides Wrap(model.wrap, model::toggleWrap), LocalWays provides reading.ways) {
         Row(Modifier.fillMaxSize()) {
-        Box(Modifier.weight(1f)) { Page { Column(Modifier.fillMaxSize()) {
+        Box(Modifier.weight(1f)) { Half(alone = !beside) { Column(Modifier.fillMaxSize()) {
             if (find != null) FindHead(
                 find.orEmpty(), { find = it; findAt = null }, findCount, findAt ?: (findCount - 1),
                 go = { findAt = it.mod(findCount.coerceAtLeast(1)) },
@@ -123,33 +143,34 @@ fun SessionScreen(
                     ended -> "${s.where()} on $node, ended"
                     else -> "${s.where()} on $node"
                 },
-                node, others = model.conn.pending.map { it.nodeId to it.sessionId }.distinct().count { it != nodeId to sessionId }, off = ended || model.conn.node(nodeId)?.connected != true, back = back, more = { menu = true },
+                node, others = model.conn.pending.map { it.nodeId to it.sessionId }.distinct().count { it != nodeId to sessionId }, off = ended || model.conn.node(nodeId)?.connected != true, back = back, more = { menu = true }, tight = tight,
                 // Asked for quietly, and not while something waits on the person.
-                project = if (model.projects.of(s).isEmpty() && model.pendingFor(s).isEmpty()) ({ askProject = true }) else null,
+                project = if (model.projects.of(s).isEmpty() && waiting.isEmpty()) ({ askProject = true }) else null,
+                // What changes how one goes on is said without being asked for.
+                full = contextFull(model, s)?.takeIf { it >= FULL_CONTEXT && !ended }, about = { model.loadAbout(s); showUsage = true },
             )
             Box(Modifier.weight(1f).padding(bottom = LEDGE)) {
-                // *Edit* puts a prompt back on the line, in place of what was there.
+                // *Edit* puts a prompt back on the line, and asks before it takes the place of something.
                 Conversation(
-                    model, v, s, Modifier, edit = { text = it },
+                    model, v, s, Modifier, edit = { if (text.isBlank() || text == it) write(it) else instead = it },
                     reading = reading, beside = if (beside) ({ place.asked = it }) else null, stays = !model.lineScrolls,
                     steps = if (beside) null else ({ start, prompt -> if (wide) model.showStepsBeside(true) else sheet = start to prompt }),
                     find = find, findAt = findAt, found = { n -> findCount = n; if ((findAt ?: 0) >= n) findAt = null },
                 )
                 Notices(snackbar, Modifier.align(Alignment.TopCenter))
             }
-            // A question its transcript shows open that the hub no longer holds (phase items 26 and 27).
-            val waiting = model.pendingFor(s)
-            val open = remember(v.version, v.rows) { v.view.openQuestion() }
-            if (!ended) CompositionLocalProvider(LocalGround provides WALLED) { Column(Modifier.rises().walls(edgeOf(waiting.isNotEmpty() || open != null))) {
-                // A single question waiting takes what is typed as its answer: an option's
-                // number, or the person's own words (phase PHS-20261117-f22kxe item 2).
-                val asked = waiting.singleOrNull()?.takeIf { typedAnswer(it, "1") != null }
-                // What waits on the person stands over the line, not in the scroll.
-                val maxBody = (LocalConfiguration.current.screenHeightDp * 0.35f).dp
-                waiting.forEachIndexed { i, p -> PendingCard(model, p, null, maxBody = maxBody, prompt = true, edge = i == 0) }
-                if (waiting.isEmpty() && open != null) OpenQuestionCard(model, s, open, maxBody = maxBody)
+            if (!ended) CompositionLocalProvider(LocalGround provides WALLED) { Column(Modifier.within(if (low()) 1f else 0.75f).rises().walls(edgeOf(waiting.isNotEmpty() || open != null))) {
+                // What waits on the person stands over the line, not in the scroll, in the height that is left.
+                val settling = remember { Settling(SystemClock::uptimeMillis) }
+                settling.show(waiting.map { it.id } + asking?.id.orEmpty())
+                if (asking != null) PendingCard(
+                    model, asking, null, settling, Modifier.weight(1f, fill = false), bounded = true, prompt = asked != null, edge = true,
+                    others = (waiting.size - 1).takeIf { it > 0 }?.let { n -> n to { turned = waiting[(waiting.indexOf(asking) + 1) % waiting.size].id } },
+                )
+                if (waiting.isEmpty() && open != null) OpenQuestionCard(model, s, open, Modifier.weight(1f, fill = false))
                 PromptBar(
-                    text, { text = it },
+                    text, ::write,
+                    controls = !tight,
                     stoppable = steered,
                     busy = s.busy,
                     waiting = waiting.isNotEmpty() || open != null,
@@ -167,7 +188,7 @@ fun SessionScreen(
                     reconnecting = model.conn.reconnecting,
                     notSent = model.notSent["${s.nodeId}/${s.id}"],
                     photos = model.photosOf(s),
-                    attachPhotos = { model.attach(s, it) },
+                    attachPhotos = { model.attachFrom(s, it) },
                     detachPhoto = { model.detach(s, it) },
                     v = v,
                     more = {
@@ -177,30 +198,35 @@ fun SessionScreen(
                         if (s.backgroundTasks.isNotEmpty()) ShellsLine(s.backgroundTasks) { showShells = true }
                     },
                     send = {
-                        val answer = asked?.let { typedAnswer(it, text) }
-                        if (asked != null && answer != null) {
-                            model.answer(asked, answer)
-                            text = ""
-                        } else model.prompt(s, text.trim()) { text = "" }
+                        val said = text
+                        val answer = asked?.let { typedAnswer(it, said) }
+                        if (!addressed.may(asked?.id)) model.conn.say(if (asked != null) "Claude asks something now: send again to answer it with this" else "The question is gone: send again to say this as a prompt")
+                        else if (asked != null && answer != null) model.answer(asked, answer) { if (text == said) write("") }
+                        else model.prompt(s, said.trim()) { if (text == said) write("") }
                     },
                     stop = { confirmStop = true },
                 )
             } } else if (model.resumable(s)) Column(Modifier.walls(edgeOf(false))) {
                 // Sending resumes the session in place with the text as its next turn.
                 PromptBar(
-                    text, { text = it },
+                    text, ::write,
                     stoppable = false,
                     busy = false,
                     waiting = false,
                     resuming = true,
-                    send = { model.resume(s, text.trim(), openSession); text = "" },
+                    outgoing = resuming,
+                    send = {
+                        val said = text
+                        resuming = true
+                        model.resume(s, said.trim(), { through -> resuming = false; if (through && text == said) write("") }, openSession)
+                    },
                     stop = {},
                 )
             }
         } } }
         if (beside) {
             Box(Modifier.width(1.dp).fillMaxHeight().background(paint.rule))
-            Box(Modifier.weight(1f)) { Page { if (turn != null) StepsList(v, turn, reading.prompt, s.busy && !ended, place, Modifier.fillMaxSize()) } }
+            Box(Modifier.weight(1f)) { Half { if (turn != null) StepsList(v, turn, reading.prompt, s.busy && !ended, place, Modifier.fillMaxSize()) } }
         }
         }
         sheet?.let { (of, prompt) -> Sheet({ sheet = null }) { StepsList(v, of, prompt, s.busy && !ended && of == turn, place, Modifier.fillMaxHeight(0.84f)) { sheet = null } } }
@@ -228,10 +254,10 @@ fun SessionScreen(
                 model.conn.say("Session id copied: ${s.harnessSession}")
             })
             Hairline()
-            if (steered && !ended) Act("interrupt", "asks first", icon = "stop", onClick = then { confirmStop = true })
+            if (steered && !ended && s.busy) Act("interrupt", "asks first", icon = "stop", onClick = then { confirmStop = true })
             // Onto a machine, this or another, in a directory there (ADR-0087).
             if (model.conn.nodes.any { it.connected && it.spawnRoots.isNotEmpty() }) Act("fork", "here, or to a machine", icon = "fork", onClick = then { forking = true })
-            if (ended && model.resumable(s)) Act("resume", "in place", icon = "prompt", onClick = then { model.resume(s, "", openSession) })
+            if (ended && model.resumable(s)) Act("resume", "in place", icon = "prompt", onClick = then { model.resume(s, "", forked = openSession) })
             Hairline()
             if (!ended) Act("end the session", "asks first", icon = "close", bad = true, onClick = then { confirmKill = true })
             else Act("delete the session", "asks first", icon = "close", bad = true, onClick = then { confirmDelete = true })
@@ -267,55 +293,67 @@ fun SessionScreen(
         val spawnable = model.conn.nodes.filter { it.connected && it.spawnRoots.isNotEmpty() }
         if (spawnable.isEmpty()) forking = false
         else ForkSheet(model, s, spawnable, dismiss = { forking = false }) { c ->
-            forking = false
             val project = c.projectOr(s)
-            model.fork(s, c.nodeId, c.cwd, c.prompt.text, c.llm, c.create, c.token) { id ->
-                c.belongs(id, project, c.nodeId)
-                openForked(c.nodeId, id)
+            val node = c.nodeId
+            c.starting = true
+            // The sheet and what is written in it stay until the machine has taken it.
+            model.fork(s, node, c.cwd, c.prompt.text, c.llm, c.create, c.token, { c.starting = false }) { id ->
+                forking = false
+                c.belongs(id, project, node)
+                openForked(node, id)
             }
         }
     }
 
     if (confirmDelete) {
-        DeleteDialog(dismiss = { confirmDelete = false }) {
+        DeleteDialog(s.title(), dismiss = { confirmDelete = false }) {
             confirmDelete = false
             model.deleteSession(s) { back() }
         }
     }
 
-    // What stands on the line goes in once it has stopped.
-    val then = text.isNotBlank() || model.photosOf(s).isNotEmpty()
+    instead?.let { said ->
+        AsksFirst("put this prompt on the line?", "What you have written there goes: “${text.trim().take(120)}”", keep = "keep what is there", go = "replace it", dismiss = { instead = null }) {
+            instead = null
+            write(said)
+        }
+    }
+
+    // What stands on the line goes in once it has stopped, unless another prompt is still on its way.
+    val then = interrupts(text, model.photosOf(s).size, model.outgoing(s)) != Interrupts.Alone
     // It may finish while this is asked: then there is nothing left to stop.
     LaunchedEffect(s.busy) { if (!s.busy) confirmStop = false }
     if (confirmStop) AsksFirst(
-        "interrupt this turn?",
+        "interrupt “${s.title()}”?",
         "Claude stops where it is; what it has done stays, and the session waits for you." + if (then) " Your prompt goes in next." else "",
         keep = "let it work", go = if (then) "interrupt and send" else "interrupt it", dismiss = { confirmStop = false },
     ) {
         confirmStop = false
-        when {
-            // Photos ride on a prompt only: interrupt, then send it.
-            model.photosOf(s).isNotEmpty() -> {
-                model.interrupt(s, null)
-                model.prompt(s, text.trim()) { text = "" }
-            }
-            text.isBlank() -> model.interrupt(s, null)
-            else -> model.interrupt(s, text.trim()) { text = "" }
-        }
+        val said = text
+        model.interrupt(s, said) { if (text == said) write("") }
     }
 
     if (confirmKill) AsksFirst(
-        "end this session?",
-        if (steered) "It stops at once. What was said stays."
-        else "It was started outside saarthi: it gets SIGTERM, and a terminal it runs in ends its session. What was said stays.",
+        "end “${s.title()}”?",
+        if (steered) "It stops at once on $node. What was said stays."
+        else "It was started outside saarthi: it gets SIGTERM, and a terminal it runs in on $node ends its session. What was said stays.",
         keep = "keep it", go = "end it", dismiss = { confirmKill = false },
     ) { confirmKill = false; model.kill(s); back() }
 }
 
+/** At most a [part] of the height that is left: what was said before a request stays in sight over it. */
+private fun Modifier.within(part: Float) = layout { m, c ->
+    val pane = m.measure(c.copy(minHeight = 0, maxHeight = (c.maxHeight * part).toInt()))
+    layout(pane.width, pane.height) { pane.place(0, 0) }
+}
+
+/** From here on, in hundredths, how full a session's context is stands in its head. */
+private const val FULL_CONTEXT = 80
+
 /** Asks before a session is deleted from the hub for good (ADR-0065). */
 @Composable
-fun DeleteDialog(dismiss: () -> Unit, delete: () -> Unit) = AsksFirst(
-    "delete this session?",
+fun DeleteDialog(title: String, dismiss: () -> Unit, delete: () -> Unit) = AsksFirst(
+    "delete “$title”?",
     "Its conversation is removed from the hub for good, and its machine cannot send it back. " +
         "Claude Code's own transcript on that machine stays, so `claude --resume` still works there.",
     keep = "keep it", go = "delete it", dismiss, delete,
@@ -324,13 +362,14 @@ fun DeleteDialog(dismiss: () -> Unit, delete: () -> Unit) = AsksFirst(
 /** A session's head: back, its title, what it works on and where, and the machine's seal. The
  *  title and the seal open what else can be asked of it. */
 @Composable
-private fun Head(title: String, where: String, machine: String, others: Int, off: Boolean, back: () -> Unit, more: () -> Unit, project: (() -> Unit)? = null) {
+private fun Head(title: String, where: String, machine: String, others: Int, off: Boolean, back: () -> Unit, more: () -> Unit, tight: Boolean, project: (() -> Unit)? = null, full: Int? = null, about: () -> Unit = {}) {
     val p = paint
     Box {
         // 80 and 100 on the page, whose content begins 46 down. The titles stop before the seal.
         Lines(Modifier.press("About this session, and what it can be asked", onClick = more), foot = 13.dp, hang = true) {
-            Line(Modifier.step(34.dp), sign = { GlyphSign("back", p.text) }) { Words(title, Modifier.padding(end = 33.dp), strong = true, lines = if (enlarged || LocalNarrow.current) 2 else 1) }
-            Line(Modifier.step(20.dp), sign = if (others > 0) ({ Waits(others) }) else null) { Words(where, Modifier.padding(end = 33.dp), color = p.textDim, lines = if (enlarged) 2 else 1) }
+            Line(Modifier.step(34.dp), sign = { GlyphSign("back", p.text) }) { Words(title, Modifier.padding(end = 33.dp), strong = true, lines = if (!tight && (enlarged || LocalNarrow.current)) 2 else 1) }
+            if (!tight) Line(Modifier.step(20.dp), sign = if (others > 0) ({ Waits(others) }) else null) { Words(where, Modifier.padding(end = 33.dp), color = p.textDim, lines = if (enlarged) 2 else 1) }
+            if (full != null && !tight) Line(Modifier.step(24.dp).press("How full it is, and by what", onClick = about), sign = { GlyphSign("model", p.attention) }) { Words("its context is $full% full", color = p.attention) }
             if (project != null) Line(Modifier.step(24.dp).press("Say which project it belongs to", onClick = project), sign = { GlyphSign("project", p.textDim) }) { Words("which project is this?", color = p.textSoft) }
         }
         Seal(machine, 24.dp, Modifier.align(Alignment.TopEnd).padding(top = 39.dp * grown - 12.dp, end = Guide.Right), off = off)
@@ -369,6 +408,8 @@ private fun FindHead(words: String, onWords: (String) -> Unit, count: Int, at: I
     }
 }
 
-/** How full the session's context is, for the way to *About*. */
-private fun contextNote(model: AgentsModel, s: SessionInfo): String =
-    model.contextOf(s)?.takeIf { it.maxTokens > 0uL }?.let { "${(it.usedTokens.toDouble() * 100 / it.maxTokens.toDouble()).roundToInt()}% full" }.orEmpty()
+/** How full the session's context is, in hundredths, once it has said. */
+private fun contextFull(model: AgentsModel, s: SessionInfo): Int? =
+    model.contextOf(s)?.takeIf { it.maxTokens > 0uL }?.let { (it.usedTokens.toDouble() * 100 / it.maxTokens.toDouble()).roundToInt() }
+
+private fun contextNote(model: AgentsModel, s: SessionInfo): String = contextFull(model, s)?.let { "$it% full" }.orEmpty()

@@ -1,5 +1,6 @@
 package me.leoank.saarthi
 
+import android.os.SystemClock
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -67,6 +68,8 @@ fun HomeScreen(
             val ready = live.filter { !sessionWorking(it) && it !in asking }.sortedByDescending { it.startedMs }
             // Only a request whose session this phone does not know shows here in full.
             val orphans = waiting.filter { p -> live.none { it.id == p.sessionId && it.nodeId == p.nodeId } }
+            val settling = remember { Settling(SystemClock::uptimeMillis) }
+            settling.show(orphans.map { it.id })
             LazyColumn(contentPadding = PaddingValues(bottom = 15.dp), modifier = Modifier.fillMaxSize()) {
                 item(key = "top") {
                     val near = conn.claudeTokens.filter { it.fiveHourPct != null }.maxByOrNull { it.fiveHourPct!! }
@@ -80,7 +83,7 @@ fun HomeScreen(
                         SessionRow(model, s, Sign.NeedsYou, asks.createdMs, askLine(asks)) { openSession(s) }
                     }
                     items(orphans, key = { "p" + it.id }) { p ->
-                        PendingCard(model, p, conn.node(p.nodeId)?.name.orEmpty(), Modifier.padding(bottom = 16.dp), headline = false, niche = false)
+                        PendingCard(model, p, conn.node(p.nodeId)?.name.orEmpty(), settling, Modifier.padding(bottom = 16.dp), headline = false, niche = false)
                     }
                 }
                 for ((pane, sign, list) in listOf(Triple(Pane.Working, Sign.Works, working), Triple(Pane.Ready, Sign.Ready, ready))) {

@@ -3,6 +3,7 @@ package me.leoank.saarthi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -23,18 +24,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.semantics.Role
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
@@ -51,16 +47,21 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
@@ -74,11 +75,18 @@ val enlarged: Boolean
  *  of some 345 dp. Then a title may wrap, and a note says less. */
 val LocalNarrow = compositionLocalOf { false }
 
-/** A page or a pane, which knows how wide it is. */
+/** How wide the page is that this stands on. */
+val LocalPage = compositionLocalOf { 0.dp }
+
+/** A page of the screen or a pane of it, [wide] by what the screen is and not measured: what it shows is
+ *  composed with the rest, so that it can be moved from one place to another when the phone is folded. */
 @Composable
-fun Page(content: @Composable () -> Unit) = BoxWithConstraints {
-    CompositionLocalProvider(LocalNarrow provides (maxWidth < 380.dp), content = content)
-}
+fun Page(wide: Dp, content: @Composable () -> Unit) =
+    CompositionLocalProvider(LocalPage provides wide, LocalNarrow provides (wide < 380.dp), content = content)
+
+/** One of two beside each other on a page; the page itself while it is [alone]. */
+@Composable
+fun Half(alone: Boolean = false, content: @Composable () -> Unit) = Page(if (alone) LocalPage.current else LocalPage.current / 2, content)
 
 /** A session in a list (docs/design, *Agents*): its sign and title with its [age], one line of
  *  what it wants or last said, and where it runs, the machine by seal and name. 72 high. */
@@ -370,7 +378,7 @@ fun Acts(modifier: Modifier = Modifier, content: @Composable () -> Unit) =
 @Composable
 fun AsksFirst(what: String, why: String, keep: String, go: String, dismiss: () -> Unit, then: () -> Unit) = Sheet(dismiss) {
     Lines(foot = 15.dp, hang = true) {
-        Line(Modifier.step(34.dp), sign = { GlyphSign("close", paint.bad) }) { Words(what, strong = true) }
+        Line(Modifier.step(34.dp), sign = { GlyphSign("close", paint.bad) }) { Words(what, strong = true, lines = 4) }
         Line(Modifier.step(20.dp)) { Words(why, color = paint.textSoft, lines = MANY) }
     }
     Acts(Modifier.padding(bottom = 16.dp)) {

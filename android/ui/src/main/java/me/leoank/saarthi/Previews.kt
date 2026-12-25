@@ -14,6 +14,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.TextFieldValue
@@ -99,7 +101,7 @@ fun RowsPreview() = Themes {
 @Composable
 fun NewSessionPreview() = On {
     val deeds = listOf(Pane.NewSession, Pane.NewProject, Pane.NewShell, Pane.Search).map { Deed(it.name, it, "", note = { On("heron") }) {} }
-    for (tab in deeds.indices) Box(Modifier.height(96.dp)) { Area(deeds, tab, Passing(tab)) {} }
+    for (tab in deeds.indices) Box(Modifier.height(96.dp)) { Area(deeds, tab, Passing(tab), remember { mutableStateOf(null) }) {} }
 }
 
 @Preview

@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -23,23 +22,25 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.selection.SelectionContainer
-import uniffi.saarthi_core.Thread
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
@@ -48,11 +49,11 @@ import uniffi.saarthi_core.ConversationView
 import uniffi.saarthi_core.Found
 import uniffi.saarthi_core.Item
 import uniffi.saarthi_core.Role
-import uniffi.saarthi_core.isEditTool
-import androidx.compose.ui.platform.LocalDensity
 import uniffi.saarthi_core.Row
 import uniffi.saarthi_core.RowKind
 import uniffi.saarthi_core.SessionInfo
+import uniffi.saarthi_core.Thread
+import uniffi.saarthi_core.isEditTool
 
 /** A row's item, with a tool call's result attached to it. */
 internal data class Entry(val item: Item, val result: Item?)
@@ -107,20 +108,18 @@ internal fun Conversation(
     val promptShown by remember(lastPrompt) {
         derivedStateOf { lastPrompt < 0 || list.layoutInfo.visibleItemsInfo.any { it.index == lastPrompt } }
     }
-    // Follow new items while the person stays at the end. Only their own drag decides
-    // otherwise (a programmatic scroll never does): once it settles, follow again if it
-    // ended at the bottom, else stop until they come back down or tap the jump button.
+    // Follow new items while the person stays at the end. Any scroll that is not ours decides otherwise, by a
+    // finger, a wheel or a screen reader: once it settles, follow again if it ended at the bottom, else stop
+    // until they come back down or go to the end; and so does opening something in it.
     val atBottom by remember { derivedStateOf { !list.canScrollForward } }
-    var stick by remember { mutableStateOf(true) }
-    var dragged by remember { mutableStateOf(false) }
-    LaunchedEffect(list) {
-        list.interactionSource.interactions.collect { if (it is DragInteraction.Start) dragged = true }
+    val following = remember { Following() }
+    var ours by remember { mutableIntStateOf(0) }
+    suspend fun move(how: suspend () -> Unit) {
+        ours++
+        try { how() } finally { ours-- }
     }
-    LaunchedEffect(list.isScrollInProgress) {
-        if (!list.isScrollInProgress && dragged) {
-            dragged = false
-            stick = !list.canScrollForward
-        }
+    LaunchedEffect(list) {
+        snapshotFlow { Triple(list.isScrollInProgress, ours > 0, !list.canScrollForward) }.collect { (scrolls, byUs, atEnd) -> following.saw(scrolls, byUs, atEnd) }
     }
     val count = rows.size + sent.size
     // While searching, the match shown holds the view, not the end.
@@ -129,11 +128,13 @@ internal fun Conversation(
     // stays in sight. Never under a finger: what arrives while the person drags would pull the
     // page back from under it.
     val room by remember { derivedStateOf { list.layoutInfo.viewportSize.height } }
-    LaunchedEffect(count, version, room) {
-        if (count > 0 && stick && !dragged && !searching) list.scrollToItem(count - 1, Int.MAX_VALUE)
+    suspend fun follow() {
+        val held = list.isScrollInProgress && ours == 0
+        if (rows.size + sent.size > 0 && following.on && !held && !searching) move { list.scrollToItem(rows.size + sent.size - 1, Int.MAX_VALUE) }
     }
+    LaunchedEffect(count, version, room) { follow() }
     // And when what is there grows, as a photo does once it is read.
-    LaunchedEffect(atBottom) { if (!atBottom && count > 0 && stick && !dragged && !searching) list.scrollToItem(count - 1, Int.MAX_VALUE) }
+    LaunchedEffect(atBottom) { if (!atBottom) follow() }
     // What is gone to stands under the line that keeps the last prompt at the head.
     val overHead = with(LocalDensity.current) { (TURN * grown).roundToPx() }
     // Search in the session: every entry whose text has the words, oldest first; the one
@@ -150,8 +151,8 @@ internal fun Conversation(
     LaunchedEffect(current, query, v.olderMore) {
         val found = matches.getOrNull(at) ?: return@LaunchedEffect
         if (found.hidden) model.setTurnOpen(s, found.turnStart, true)
-        stick = false
-        v.view.rowOf(found.index)?.let { list.animateScrollToItem(it.toInt(), -overHead) }
+        following.on = false
+        v.view.rowOf(found.index)?.let { move { list.animateScrollToItem(it.toInt(), -overHead) } }
     }
     // Older pages: near the top, the next comes in; a search brings them all, so it finds
     // what was said before the session opened.
@@ -159,37 +160,38 @@ internal fun Conversation(
     LaunchedEffect(nearTop, v.olderMore, v.olderLoading, query.length >= 2, rows.size == 0) {
         if ((nearTop || query.length >= 2) && rows.size > 0 && v.olderMore && !v.olderLoading) model.loadOlder(v)
     }
+    // Where every turn begins, asked for at once and without the rows. The first may have none of its prompt,
+    // which is on an older page.
+    val turns = remember(version) { v.view.turnRows() }
     // The person's prompts, for the minimap at the edge.
-    val prompts = remember(version) { v.view.prompts().map { it.row.toInt() to it.text } }
+    val prompts = remember(turns) { turns.mapNotNull { t -> t.prompt?.let { t.row.toInt() + 1 to it } } }
     val inView by remember {
         derivedStateOf { list.layoutInfo.visibleItemsInfo.let { v -> if (v.isEmpty()) IntRange.EMPTY else v.first().index..v.last().index } }
     }
     // What stands under the conversation says whose steps they are, and has the way to its end.
     val foot by remember { derivedStateOf { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index } }
     LaunchedEffect(foot, version) { reading.turn = rows.getOrNull((foot ?: rows.size).coerceAtMost(rows.size - 1))?.turnStart; reading.prompt = prompts.lastOrNull { it.first <= (foot ?: rows.size) }?.second.orEmpty() }
-    // Every turn begins with its line; the first may have none of its prompt, which is on an older page.
-    val turns = remember(version) { (listOf(0).filter { rows.size > 0 } + prompts.map { it.first - 1 }).distinct() }
     // The ways through the talk: to where a turn begins, the one that is read first, and on from there
     // when it is touched again before the page has come to rest.
     val away = !atBottom && rows.size > 0
     var aim by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(away, version) {
         fun go(to: Int?) {
-            stick = to == null
+            following.on = to == null
             aim = to
             scope.launch {
-                if (to != null) list.animateScrollToItem(to) else list.animateScrollToItem(rows.size + sent.size - 1, Int.MAX_VALUE)
+                move { if (to != null) list.animateScrollToItem(to) else list.animateScrollToItem(rows.size + sent.size - 1, Int.MAX_VALUE) }
                 aim = null
             }
         }
         reading.ways = if (!away) null else Ways(
             before = {
                 val from = aim ?: (list.firstVisibleItemIndex + if (list.firstVisibleItemScrollOffset > 0) 1 else 0)
-                go(turns.lastOrNull { it < from } ?: 0)
+                go(turns.lastOrNull { it.row.toInt() < from }?.row?.toInt() ?: 0)
             },
             next = {
                 val from = aim ?: list.firstVisibleItemIndex
-                go(turns.firstOrNull { it > from })
+                go(turns.firstOrNull { it.row.toInt() > from }?.row?.toInt())
             },
             end = { go(null) },
         )
@@ -214,7 +216,7 @@ internal fun Conversation(
             Lines { Line(Modifier.step(31.dp)) { Words("Nothing here yet. The conversation appears as its transcript is written.", color = p.textDim, lines = 3) } }
         }
         // A long press selects text to copy, as in any other app.
-        CompositionLocalProvider(LocalFind provides if (searching) query else "", LocalPhotos provides model.photoDir(s)) {
+        CompositionLocalProvider(LocalOpened provides { following.on = false }, LocalFind provides if (searching) query else "", LocalPhotos provides model.photoDir(s)) {
         SelectionContainer {
         LazyColumn(
             state = list,
@@ -222,12 +224,11 @@ internal fun Conversation(
             contentPadding = PaddingValues(bottom = 12.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
-            val line: @Composable (Int) -> Unit = { i ->
+            val line: @Composable (Int, String?) -> Unit = { i, prompt ->
                 val row = rows[i]
-                val prompt = prompts.firstOrNull { it.first == i + 1 }
                 // Its prompt is on it once that has left at the top, where the line stays.
                 val left by remember(i, stays) { derivedStateOf { stays && (list.firstVisibleItemIndex > i + 1 || list.firstVisibleItemIndex == i + 1 && list.firstVisibleItemScrollOffset > 0 && list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == i + 1 }?.let { it.offset + it.size < overHead + 8 } == true) } }
-                if (stays || row.steps!!.steps > 1u) TurnLine(row.steps!!, part = i == 0 && prompt == null && v.olderMore, prompt?.second?.takeIf { left }, clockTime(row.item.timeMs), back = { stick = false; scope.launch { list.animateScrollToItem(i) } }, open = steps?.let { { it(row.turnStart, prompt?.second.orEmpty()) } })
+                if (stays || row.steps!!.steps > 1u) TurnLine(row.steps!!, part = i == 0 && prompt == null && v.olderMore, prompt?.takeIf { left }, clockTime(row.item.timeMs), back = { following.on = false; scope.launch { move { list.animateScrollToItem(i) } } }, open = steps?.let { { it(row.turnStart, prompt.orEmpty()) } })
             }
             val row: @Composable (Int) -> Unit = { i ->
                 val row = rows[i]
@@ -236,7 +237,7 @@ internal fun Conversation(
                     RowKind.HEADER -> Unit
                     RowKind.STEPS -> Stretch(row.steps!!, only = remember(version) { v.view.countSteps(row.turnStart) } == row.steps, row.open && beside == null, gap) {
                         if (beside != null) beside(row.item.seq) else {
-                            stick = false
+                            following.on = false
                             model.setTurnOpen(s, row.item.seq, !row.open)
                         }
                     }
@@ -258,9 +259,10 @@ internal fun Conversation(
                 } }
             }
             // In the order they are, each turn's line and then its rows.
-            for ((k, at) in turns.withIndex()) {
-                val end = turns.getOrNull(k + 1) ?: rows.size
-                if (stays) stickyHeader(key = rows[at].key, contentType = "line") { line(at) } else item(key = rows[at].key, contentType = "line") { line(at) }
+            for ((k, turn) in turns.withIndex()) {
+                val at = turn.row.toInt()
+                val end = turns.getOrNull(k + 1)?.row?.toInt() ?: rows.size
+                if (stays) stickyHeader(key = turn.key, contentType = "line") { line(at, turn.prompt) } else item(key = turn.key, contentType = "line") { line(at, turn.prompt) }
                 items(end - at - 1, key = { i -> rows[at + 1 + i].key }) { i -> row(at + 1 + i) }
             }
             itemsIndexed(sent, key = { _, x -> "sent" + x.timeMs }) { i, x ->
@@ -275,12 +277,12 @@ internal fun Conversation(
             PromptMap(
                 prompts,
                 inView,
-                jump = { row -> stick = false; scope.launch { list.animateScrollToItem(row - 1) } },
+                jump = { row -> following.on = false; scope.launch { move { list.animateScrollToItem(row - 1) } } },
                 modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(vertical = 56.dp),
             )
         }
         // The last prompt, once it has left at the top, and the way back to it.
-        if (!stays && !promptShown && !v.olderLoading) Over(Modifier.align(Alignment.TopCenter), "Go to your last prompt", { stick = false; scope.launch { list.animateScrollToItem(lastPrompt) } }, sign = "prompt") {
+        if (!stays && !promptShown && !v.olderLoading) Over(Modifier.align(Alignment.TopCenter), "Go to your last prompt", { following.on = false; scope.launch { move { list.animateScrollToItem(lastPrompt) } } }, sign = "prompt") {
             Words(prompts.lastOrNull()?.second?.replace('\n', ' ') ?: "your last prompt", color = p.textDim)
         }
     }

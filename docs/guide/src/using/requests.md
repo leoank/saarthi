@@ -30,13 +30,23 @@ machine loses power, takes up to 25 seconds more to notice.
 The request then disappears from the phone and the terminal works as usual. Nothing is
 ever decided for you.
 
+## On the phone
+
+In a session one request is shown at a time, the oldest first, and *and 2 more wait* goes to the next.
+What is asked scrolls when it is long; *allow* and *deny* stay in sight, with the keyboard up and with
+large letters too. What you answer is dim, *taken*, until the hub has closed it; if it did not get through
+it is there again with the reason. What has just come under your finger takes no touch for a moment, so
+that a second tap does not allow the next request unread. What you have chosen or written for a
+request stays with it while you look elsewhere, and when you fold the phone.
+
 ## Questions
 
 When Claude asks a question with options (its AskUserQuestion tool), the phone shows the
 question over the prompt with its answers numbered, and your **own words** as the last of them. For one
 question with one answer a tap on it is enough, and on the prompt's line you can type its number, or
-anything else. With several questions, or where you may pick several answers, choose and tap *answer*.
-Claude continues with your answer; the terminal never shows the question dialog. Questions are held and fall
+anything else. With several questions, or where you may pick several answers (*pick several* stands over it), choose and tap *answer*.
+What you began to type before a question came was a prompt: it is sent only after you have been told what
+it goes to now. Claude continues with your answer; the terminal never shows the question dialog. Questions are held and fall
 through to the terminal exactly like permission dialogs. A question that fell through stays
 answerable from the phone and the TUI for a session under `saarthi run`: it says *at
 its terminal*, and the node types your answer into Claude Code's

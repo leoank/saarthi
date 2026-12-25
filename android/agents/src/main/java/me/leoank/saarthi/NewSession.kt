@@ -46,9 +46,12 @@ class NewSessionChoice(val model: AgentsModel, nodeId: String, cwd: String, prom
     var project by mutableStateOf<String?>(null)
     var prompt by mutableStateOf(TextFieldValue(prompt, TextRange(prompt.length)))
 
-    /** Once it is started: what was chosen for it alone does not reach the next one. */
-    fun started() {
-        prompt = TextFieldValue("")
+    /** On its way to the machine: what was written stays until it is taken. */
+    var starting by mutableStateOf(false)
+
+    /** Once it is started with [said]: what was chosen for it alone does not reach the next one. */
+    fun started(said: String) {
+        if (prompt.text == said) prompt = TextFieldValue("")
         mode = ""
         llm = ""
         profile = ""
@@ -72,32 +75,37 @@ fun newSession(model: AgentsModel, spawned: (nodeId: String, sessionId: String) 
     val conn = model.conn
     // A node embedded in an app is the app's, and not offered (phase PHS-20261126-f3e51h item 16).
     val spawnable = conn.nodes.filter { it.app.isEmpty() && it.connected && it.spawnRoots.isNotEmpty() }
-    if (spawnable.isEmpty()) return Deed("session", Pane.NewSession, "", enabled = false, note = { Words("no machine", color = paint.textDim) }) {}
-    val c = remember {
+    // Begun with the first machine that takes one, and kept from then on, also while none does.
+    var begun by remember(conn.activeId) { mutableStateOf<NewSessionChoice?>(null) }
+    if (begun == null && spawnable.isNotEmpty()) begun = run {
         val last = conn.prefs.getString("last_node", null)
         val node = spawnable.firstOrNull { it.id == last } ?: spawnable.first()
         val folder = conn.prefs.getString("last_folder", null)?.takeIf { f -> node.id == last && node.spawnRoots.any { f.startsWith(it) } }
         NewSessionChoice(model, node.id, folder ?: model.spawnDirs(node).first(), model.draft("", ""))
     }
+    val c = begun
+    if (c == null || spawnable.isEmpty()) return Deed("session", Pane.NewSession, "", enabled = false, note = { Words("no machine", color = paint.textDim) }) {}
     // The prompt is this person's draft, on the hub too (item 7).
     LaunchedEffect(c.prompt.text) { model.setDraft("", "", c.prompt.text) }
     val remote = conn.drafts["/"]
     LaunchedEffect(remote) {
         if (remote != null && model.draftReplaces("", "", remote.text, c.prompt.text)) c.prompt = TextFieldValue(remote.text, TextRange(remote.text.length))
     }
-    return Deed("session", Pane.NewSession, "Begin a session", note = { On(spawnable.firstOrNull { it.id == c.nodeId }?.name.orEmpty()) }) { r ->
+    return Deed("session", Pane.NewSession, "Begin a session", note = { On(conn.node(c.nodeId)?.name.orEmpty()) }) { r ->
         LaunchedEffect(Unit) { model.loadDraft("", "") }
         NewSessionForm(c, spawnable, r.focus) {
             conn.prefs.edit().putString("last_node", c.nodeId).putString("last_folder", c.cwd).apply()
             val node = c.nodeId
             val project = c.projectOr(null)
-            conn.spawn(node, c.cwd, c.prompt.text, c.llm, c.create, c.mode, c.profile, c.token) { id ->
+            val said = c.prompt.text
+            c.starting = true
+            conn.spawn(node, c.cwd, said, c.llm, c.create, c.mode, c.profile, c.token, taken = { c.starting = false }) { id ->
                 c.belongs(id, project, node)
+                // Started: the draft is used up (item 7).
+                c.started(said)
+                r.close()
                 spawned(node, id)
             }
-            // Started: the draft is used up (item 7).
-            c.started()
-            r.close()
         }
     }
 }
@@ -112,7 +120,11 @@ fun ColumnScope.NewSessionForm(c: NewSessionChoice, nodes: List<NodeInfo>, focus
     val model = c.model
     val conn = model.conn
     val p = paint
-    val node = nodes.firstOrNull { it.id == c.nodeId } ?: nodes.first()
+    // The one that was chosen, or none: another in its place would be shown and not be where it starts.
+    val here = nodes.firstOrNull { it.id == c.nodeId }
+    val name = conn.node(c.nodeId)?.name
+    val node = here ?: conn.node(c.nodeId) ?: nodes.first()
+    val cannot = cannotStart(here?.id, name, c.cwd)
     val profile = node.profiles.firstOrNull { it.name == c.profile }
     val account = c.token ?: forkOf?.claudeToken ?: node.defaultClaudeToken
     val mode = if (c.mode == "manual") "default" else c.mode.ifEmpty { if (account.isNotEmpty()) "auto" else "as set there" }
@@ -121,7 +133,7 @@ fun ColumnScope.NewSessionForm(c: NewSessionChoice, nodes: List<NodeInfo>, focus
     LaunchedEffect(Unit) { conn.loadModels() }
     val llms = conn.modelChoices(account)
     Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-        Pick("machine", "machine", node.name, seal = node.name) { choosing = Choosing.Machine }
+        Pick("machine", "machine", if (here != null) node.name else cannot.orEmpty(), seal = name) { choosing = Choosing.Machine }
         Pick("folder", "folder", short(c.cwd).let { if (it.length <= 20) it else "…/" + it.trimEnd('/').substringAfterLast('/') }) { choosing = Choosing.Folder }
         Pick("project", "project", c.projectOr(forkOf).ifEmpty { "none yet" }) { choosing = Choosing.Project }
         if (conn.claudeTokens.isNotEmpty()) Pick("account", "account", account.ifEmpty { "own login" }, seal = account.ifEmpty { null }, kind = SealKind.Account) { choosing = Choosing.Account }
@@ -143,7 +155,7 @@ fun ColumnScope.NewSessionForm(c: NewSessionChoice, nodes: List<NodeInfo>, focus
         )
     }
     // Without a prompt the session waits for its first message.
-    Ask(if (forkOf != null) "fork it" else "start it", Weight.Main, "on ${node.name}" + if (c.prompt.text.isBlank() && forkOf == null) ", to wait" else "", enabled = c.cwd.isNotBlank(), onClick = start)
+    Ask(if (forkOf != null) "fork it" else "start it", Weight.Main, cannot ?: ("on ${node.name}" + if (c.prompt.text.isBlank() && forkOf == null) ", to wait" else ""), works = c.starting, enabled = cannot == null, onClick = start)
     val done = { choosing = null }
     when (choosing) {
         Choosing.Machine -> ChoiceSheet(Pane.Machines, "on which machine", nodes.sortedBy { it.name }.map { Triple(it.id, it.name, "") }, node.id, done) { id ->
@@ -205,7 +217,7 @@ fun ForkSheet(model: AgentsModel, s: SessionInfo, nodes: List<NodeInfo>, dismiss
     }
     Column(Modifier.imePadding()) {
         Box(Modifier.padding(top = 1.dp)) {
-            Lines(foot = 11.dp) { Line(Modifier.step(33.dp), sign = { GlyphSign("fork", paint.text) }) { Row { Words("fork this session", strong = true) } } }
+            Lines(foot = 11.dp) { Line(Modifier.step(33.dp), sign = { GlyphSign("fork", paint.text) }) { Words("fork “${s.title()}”", strong = true, lines = 2) } }
         }
         NewSessionForm(c, nodes, remember { FocusRequester() }, forkOf = s) { start(c) }
     }

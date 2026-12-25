@@ -10,13 +10,10 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,10 +36,12 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -51,6 +50,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -62,7 +62,6 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import kotlin.math.roundToInt
@@ -103,10 +102,12 @@ internal fun PromptBar(
     /** Which of the two was changed and no reply has taken yet. */
     modeChanged: Boolean = false,
     modelChanged: Boolean = false,
+    /** Whether there is height for the two under the hairline. */
+    controls: Boolean = true,
     /** Photos in the prompt (ADR-0071), and how more are added and one taken out; null
      *  where a prompt takes none. */
     photos: List<Attached> = emptyList(),
-    attachPhotos: ((List<Attached>) -> Unit)? = null,
+    attachPhotos: ((List<Uri>) -> Unit)? = null,
     detachPhoto: (Attached) -> Unit = {},
     /** The open session, for what it does now. */
     v: OpenSession? = null,
@@ -136,14 +137,11 @@ internal fun PromptBar(
         return granted
     }
     // Photos from the phone's picker or its camera, shrunk before they are shown.
-    val scope = rememberCoroutineScope()
     var attaching by remember { mutableStateOf(false) }
-    fun took(uris: List<Uri>) {
-        val add = attachPhotos ?: return
-        scope.launch { add(uris.mapNotNull { attach(context, it) }) }
-    }
+    fun took(uris: List<Uri>) { attachPhotos?.invoke(uris) }
     val pickPhotos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(4)) { took(it) }
-    var shot by remember { mutableStateOf<Uri?>(null) }
+    // Saved: the camera may take the app's place in memory meanwhile.
+    var shot by rememberSaveable { mutableStateOf<Uri?>(null) }
     val takePhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         shot?.takeIf { ok }?.let { took(listOf(it)) }
     }
@@ -249,7 +247,7 @@ internal fun PromptBar(
                 )
             }
         }
-        Controls(mode, pickMode, modeChanged, modelInUse?.takeIf { it.label.isNotEmpty() }, pickModel, modelChanged)
+        if (controls) Controls(mode, pickMode, modeChanged, modelInUse?.takeIf { it.label.isNotEmpty() }, pickModel, modelChanged)
     }
     if (attaching) Sheet({ attaching = false }) {
         Spacer(Modifier.height(20.dp))

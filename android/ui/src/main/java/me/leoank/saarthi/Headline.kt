@@ -3,9 +3,11 @@ package me.leoank.saarthi
 import android.content.Context
 import android.graphics.RectF
 import android.graphics.Typeface
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.RowScope
@@ -164,14 +166,17 @@ fun Headline(
             .hung(20.sp),
     ) {
         Spacer(Modifier.width(Guide.Margin + after - Guide.Bearing))
-        Words(english, Modifier.weight(1f).alignByBaseline(), strong = true)
+        // With large letters there is no room for it beside the Hindi and what is at the end.
+        if (word != null && enlarged && taken > 0.dp) Spacer(Modifier.weight(1f).semantics { contentDescription = english })
+        else Words(english, Modifier.weight(1f).alignByBaseline(), strong = true)
         val ways = LocalWays.current.takeIf { edge }
         if (ways != null) Row(Modifier.alignByBaseline().padding(end = taken)) {
             Way("down", "The prompt before", up = true, go = ways.before)
             // Where there is little room, on from there is the end.
             if (taken == 0.dp && !(enlarged && LocalNarrow.current)) Way("down", "The next prompt", go = ways.next)
             Way("end", "The end", last = true, go = ways.end)
-        } else if (note.isNotEmpty()) Words(note, Modifier.padding(start = 8.dp).alignByBaseline(), color = if (count) color else p.textDim, strong = count)
+        } else if (taken > 0.dp) Spacer(Modifier.width(taken))
+        else if (note.isNotEmpty()) Words(note, Modifier.padding(start = 8.dp).alignByBaseline(), color = if (count) color else p.textDim, strong = count)
         if (end != null) androidx.compose.foundation.layout.Box(Modifier.alignByBaseline()) { end() }
     }
 }
@@ -214,6 +219,13 @@ fun Modifier.stands(color: Color): Modifier {
         val x = it.positionInRoot().x
         whereabouts.feet[me] = Foot(x, x + it.size.width, color)
     }
+}
+
+/** The edge of the pane that [pane] would head, where there is no height for its word. */
+@Composable
+fun Shoulders(pane: Pane) {
+    val color = edgeOf(pane == Pane.NeedsYou || pane == Pane.Asks)
+    Box(Modifier.fillMaxWidth().height(12.dp).drawBehind { shoulders(color, null) })
 }
 
 /** The edge's line, from corner to corner of the page and round them: it stops for a word's ink. It

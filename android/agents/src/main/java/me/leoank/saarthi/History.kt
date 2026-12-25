@@ -6,14 +6,13 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -24,8 +23,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
+import java.time.Instant
+import java.time.ZoneId
 import kotlinx.coroutines.delay
 import uniffi.saarthi_core.SearchHit
 import uniffi.saarthi_core.SessionInfo
@@ -33,8 +35,6 @@ import uniffi.saarthi_core.SessionsFilter
 import uniffi.saarthi_core.dayLabel
 import uniffi.saarthi_core.historyDays
 import uniffi.saarthi_core.sessionWorking
-import java.time.Instant
-import java.time.ZoneId
 
 /** Past and live sessions by the project they belong to (docs/design, *History*), under the filter
  *  Home shares. A project's sessions come from the hub as it is
@@ -52,11 +52,12 @@ fun HistoryScreen(model: AgentsModel, snackbar: SnackbarHostState, back: () -> U
     var filtering by remember { mutableStateOf(false) }
     // What was opened, by the project's name, empty for those without one.
     val open = projects.open
-    LaunchedEffect(hubSide) { if (projects.filter != hubSide) { projects.filter = hubSide; open.clear() } }
     // Sessions being chosen for a project, and whether it is asked for.
     val chosen = remember { mutableStateListOf<Pair<String, String>>() }
     var choosing by remember { mutableStateOf(false) }
     var asking by remember { mutableStateOf(false) }
+    // What a filter leaves out is neither open nor chosen.
+    LaunchedEffect(hubSide) { if (projects.filter != hubSide) { projects.filter = hubSide; open.clear(); chosen.clear(); choosing = false } }
     LaunchedEffect(conn.link) { if (conn.link == Link.Connected) projects.load() }
     fun toggle(name: String) { if (open.remove(name) == null) open[name] = ProjectPast(model, name).also { it.load() } else if (name.isEmpty()) { choosing = false; chosen.clear() } }
     val live = conn.sessions.groupingBy(projects::of).eachCount()
@@ -146,14 +147,17 @@ fun HistoryScreen(model: AgentsModel, snackbar: SnackbarHostState, back: () -> U
         // Those of the folder most of them ran in.
         val choices = rows.groupBy { it.nodeId to it.cwd }.maxByOrNull { it.value.size }?.value?.first()?.let { projects.choices(it.nodeId, it.cwd, it.gitBranch) }.orEmpty()
         ProjectSheet(projects, "", choices, "What ${if (chosen.size == 1) "this session belongs" else "these ${chosen.size} sessions belong"} to.", dismiss = { asking = false }) { name ->
-            // An opened project is loaded again, with what it was given.
-            projects.give(chosen.toList(), name) { open[name]?.load() }
-            choosing = false
-            chosen.clear()
+            // An opened project is loaded again, with what it was given; what it could not be given stays chosen.
+            projects.give(chosen.toList(), name) { failed ->
+                open[name]?.load()
+                chosen.clear()
+                chosen.addAll(failed)
+                choosing = failed.isNotEmpty()
+            }
         }
     }
     deleting?.let { s ->
-        DeleteDialog(dismiss = { deleting = null }) {
+        DeleteDialog(s.title(), dismiss = { deleting = null }) {
             deleting = null
             model.deleteSession(s) { open.values.forEach { it.drop(s) } }
         }

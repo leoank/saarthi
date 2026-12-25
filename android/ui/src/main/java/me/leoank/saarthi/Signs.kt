@@ -32,7 +32,7 @@ import androidx.compose.ui.unit.dp
 
 /** What a sign says (docs/design, *The parts*): each has a form of its own, so that it is told
  *  without its colour. */
-enum class Sign { NeedsYou, Works, Ready, Failed, Here }
+enum class Sign(val said: String) { NeedsYou("needs you"), Works("works"), Ready("ready"), Failed("failed"), Here("chosen") }
 
 /** A state's sign, 16 dp: a full leaf waits for the person, the wheel turns while an agent works,
  *  an open leaf is ready, a cross has failed; the crimson leaf is the person's own place. A leaf's tip
@@ -42,10 +42,10 @@ fun SignMark(sign: Sign, modifier: Modifier = Modifier, back: Boolean = false) {
     val s = shapes()
     val p = paint
     if (sign == Sign.Works) {
-        Wheel(17.dp, p.runBright, modifier, turning = true)
+        Wheel(17.dp, p.runBright, modifier.semantics { contentDescription = sign.said }, turning = true)
         return
     }
-    Canvas(modifier.size(16.dp)) {
+    Canvas(modifier.semantics { contentDescription = sign.said }.size(16.dp)) {
         when (sign) {
             Sign.NeedsYou -> leaf(s, center, 16.5.dp.toPx(), p.attention, edge = p.attentionEdge, veins = p.attentionVein)
             Sign.Here -> leaf(s, center, 16.5.dp.toPx(), p.place, edge = p.placeEdge, veins = p.placeVein, turn = if (back) 90f else -90f)

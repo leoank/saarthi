@@ -15,10 +15,10 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import uniffi.saarthi_core.Change
-import uniffi.saarthi_core.DraftInfo
 import uniffi.saarthi_core.ClaudeTokenInfo
 import uniffi.saarthi_core.CoreException
 import uniffi.saarthi_core.Demo
+import uniffi.saarthi_core.DraftInfo
 import uniffi.saarthi_core.Hub
 import uniffi.saarthi_core.ModelChoice
 import uniffi.saarthi_core.ModelInfo
@@ -360,8 +360,8 @@ class Connection(val app: Application, val scope: CoroutineScope) {
      *  user's default), under the node's launch [profile] (empty for its own user); [opened]
      *  gets its id once the node has started it. A notebook starts one too, so it is here. */
     /** [claudeToken]: null for the node's default, empty for its own login (ADR-0039). */
-    fun spawn(nodeId: String, cwd: String, prompt: String, model: String, create: Boolean, mode: String, profile: String, claudeToken: String?, opened: (String) -> Unit) =
-        withHub { opened(it.spawn(nodeId, cwd.trim(), prompt.trim(), model, create, mode, profile, claudeToken)) }
+    fun spawn(nodeId: String, cwd: String, prompt: String, model: String, create: Boolean, mode: String, profile: String, claudeToken: String?, taken: (Boolean) -> Unit = {}, opened: (String) -> Unit) =
+        withHub(taken) { opened(it.spawn(nodeId, cwd.trim(), prompt.trim(), model, create, mode, profile, claudeToken)) }
 
     private suspend fun tokensOf(h: Hub): List<ClaudeTokenInfo> =
         try { h.claudeTokens() } catch (e: CoreException.Hub) { emptyList() }
@@ -422,22 +422,27 @@ class Connection(val app: Application, val scope: CoroutineScope) {
         if (note.isNotEmpty()) say(note)
     }
 
-    fun withHub(block: suspend (Hub) -> Unit) {
+    /** A call to the hub, what went wrong said; [taken] tells whether it went through. */
+    fun withHub(taken: (Boolean) -> Unit = {}, block: suspend (Hub) -> Unit) {
         scope.launch {
             val h = hub
             if (h == null && demo != null) {
                 say("This is the demo: add a hub in Settings to act on real sessions")
+                taken(false)
                 return@launch
             }
             if (h == null) {
                 if (link == Link.Reconnecting) say("Reconnecting to the hub, try again in a moment")
                 else if (link == Link.Connected) say("Not connected")
+                taken(false)
                 return@launch
             }
             try {
                 block(h)
+                taken(true)
             } catch (e: Exception) {
                 say(describe(e))
+                taken(false)
             }
         }
     }

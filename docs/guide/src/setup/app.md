@@ -116,7 +116,9 @@ itself, as a device of its own for that hub (ADR-0049).
    by default.
 
 The boot log then shows `Joined tailnet as <device name>` before connecting. The key is
-stored on the phone encrypted with a key held by the Android Keystore. Removing the hub
+stored on the phone encrypted with a key held by the Android Keystore, and so is each hub's client
+token. Android backs up nothing of the app and moves nothing of it to a new phone: pair that one
+anew. Removing the hub
 forgets the key and the identity; the device stays in the tailnet until you remove it in
 the admin console. A hub without a key is reached through the phone's own network as
 before.

@@ -96,7 +96,8 @@ profile's token), as `claude -p` with its input and output owned by the node, so
 - it asks you its questions as any session does, over the prompt: AskUserQuestion does
   not exist in that mode, so the node gives the session a question tool of its own that
   waits for your answer (in a sandbox profile it has none, and asks in its messages);
-- how full its context is after each turn is in the session's sheet, beside *about this session* (*12% full*);
+- how full its context is after each turn is in the session's sheet, beside *about this session* (*12% full*),
+  and from 80% on in its head;
 - it ends if the node daemon stops, and you cannot attach a terminal to it while it
   runs. Afterwards `claude --resume` in its directory continues it.
 
@@ -145,8 +146,8 @@ Long-press any text to select and copy it.
 
 Under a reply stand its time and *copy*, as *markdown* or as *text* (no `**`, ticks or
 heading marks; a link keeps its address in brackets). Tap a prompt of yours for its time, *copy*, and
-*edit*, which puts it back on the prompt's line, in place
-of what you had typed, to change and send again.
+*edit*, which puts it back on the prompt's line to change
+and send again, and asks first when something is written there.
 
 The times are those Claude Code wrote. A prompt you send
 stays on its line, *sending* over it, until the hub has it; it then shows in the conversation as
@@ -155,8 +156,8 @@ to come back, up to 45 seconds. It is sent once and never again by itself: if th
 refuses it, or does not answer in time, it stays in the bar with the reason, for you to
 send again (when the hub took it but did not answer, look at the conversation first: it
 may have arrived). Allowing, denying or answering a request shows no
-confirmation: the request leaving is the confirmation, and a message appears only when the
-node has something to say.
+confirmation: the request goes dim at once and leaves, and a message appears only when it did not
+get through or the node has something to say.
 
 The session's title and the seal beside it open its sheet: how full its context is, and what can be asked of it. *about this
 session* there puts everything known about it on one sheet: its model and effort,
@@ -282,7 +283,7 @@ landed.
 **Interrupt** (*stop* beside what Claude does, or the session's sheet) ends the current turn, for
 sessions under `saarthi run` (it presses Escape, as you would at the keyboard) and sessions
 started from the app. It asks first. With text on the prompt's line, that text goes in as the next
-prompt once the turn has stopped. A session started with plain `claude` cannot be
+prompt once the turn has stopped; while a prompt is still on its way it only interrupts, and says so. A session started with plain `claude` cannot be
 interrupted from outside, so it has no *stop*.
 
 **End the session** (the session's sheet) ends any session's Claude Code process after a confirmation:

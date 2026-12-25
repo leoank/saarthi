@@ -18,10 +18,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
@@ -33,9 +36,6 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import uniffi.saarthi_core.StatsGroupInfo
 import uniffi.saarthi_core.StatsSplitInfo
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 
 /** What usage is counted by, as the hub names it, and how it is said. */
 private val GROUPINGS = listOf("label:project" to "project", "account" to "account", "model" to "model", "node" to "machine", "directory" to "folder")
@@ -77,7 +77,7 @@ fun StatsScreen(model: AgentsModel, snackbar: SnackbarHostState, back: () -> Uni
     fun name(g: StatsGroupInfo) = if (by == "directory" && g.key.isNotEmpty()) short(g.key) else g.key.ifEmpty { if (by.startsWith("label:")) "without a ${by.removePrefix("label:")}" else "not known" }
     val beside = if (wide) stats?.groups?.let { all -> all.firstOrNull { it.key == open } ?: all.firstOrNull() } else null
     Row(Modifier.fillMaxSize()) {
-        Box(Modifier.weight(1f)) { Page {
+        Box(Modifier.weight(1f)) { Half(alone = beside == null) {
             Column(Modifier.fillMaxSize()) {
                 PageHead("usage", Pane.Usage, back)
                 LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 24.dp)) {
@@ -131,7 +131,7 @@ fun StatsScreen(model: AgentsModel, snackbar: SnackbarHostState, back: () -> Uni
         } }
         if (beside != null) {
             Box(Modifier.width(1.dp).fillMaxHeight().background(p.rule))
-            Box(Modifier.weight(1f)) { Page {
+            Box(Modifier.weight(1f)) { Half {
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                     Lines(foot = 9.dp) {
                         Line(Modifier.step(34.dp), end = { Words(amount(beside.output), strong = true) }) { Words(name(beside), strong = true, lines = 2) }

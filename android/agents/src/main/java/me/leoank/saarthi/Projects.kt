@@ -5,9 +5,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -16,9 +16,11 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 import uniffi.saarthi_core.HistoryItem
 import uniffi.saarthi_core.SessionFilter
@@ -85,7 +87,7 @@ class Projects(private val conn: Connection) {
     var without by mutableStateOf<Int?>(null)
         private set
     /** Given here and not yet back from the hub with the session, by `node/session`. */
-    private val given = mutableStateMapOf<String, String>()
+    private val given = mutableStateMapOf<String, Given>()
     /** Earlier sessions this phone was told of, by which a folder's project is known. */
     private val past = mutableStateMapOf<String, SessionInfo>()
 
@@ -97,14 +99,24 @@ class Projects(private val conn: Connection) {
         if (past.isEmpty()) saw(h.history("", 0L, historyPage(), SessionFilter("", emptyMap())).map { it.session })
     }
 
-    fun saw(sessions: List<SessionInfo>) { for (s in sessions) past["${s.nodeId}/${s.id}"] = s }
+    fun saw(sessions: List<SessionInfo>) {
+        for (s in sessions) past["${s.nodeId}/${s.id}"] = s
+        heard(sessions)
+    }
+
+    /** What the hub says of a session's project stands over what was given here, once it says anything. */
+    private fun heard(sessions: List<SessionInfo>) {
+        for (s in sessions) if (given["${s.nodeId}/${s.id}"]?.done(projectOf(s)) == true) given.remove("${s.nodeId}/${s.id}")
+    }
+
+    init { conn.scope.launch { snapshotFlow { conn.sessions.toList() }.collect(::heard) } }
 
     /** Every session known here, with the project it was just given. */
     private fun sessions(): List<SessionInfo> = (past + conn.sessions.associateBy { "${it.nodeId}/${it.id}" }).map { (k, s) ->
-        given[k]?.let { s.copy(labels = if (it.isEmpty()) s.labels - PROJECT else s.labels + (PROJECT to it)) } ?: s
+        given[k]?.over(projectOf(s))?.let { s.copy(labels = if (it.isEmpty()) s.labels - PROJECT else s.labels + (PROJECT to it)) } ?: s
     }
 
-    fun of(s: SessionInfo): String = given["${s.nodeId}/${s.id}"] ?: projectOf(s)
+    fun of(s: SessionInfo): String = projectOf(s).let { given["${s.nodeId}/${s.id}"]?.over(it) ?: it }
 
     /** The names there are: the hub's, and those of live sessions it has not counted yet. */
     fun names(): List<String> = (known.keys + conn.sessions.map(::of).filter { it.isNotEmpty() }).distinct()
@@ -113,20 +125,17 @@ class Projects(private val conn: Connection) {
 
     fun choices(nodeId: String, cwd: String, gitBranch: String = ""): List<ProjectChoice> = projectChoices(nodeId, cwd, gitBranch, sessions(), names())
 
-    /** Gives sessions a project, or takes it off with an empty [name]; shown at once. */
-    fun give(sessions: List<Pair<String, String>>, name: String, done: () -> Unit = {}) = conn.withHub { h ->
-        for ((node, id) in sessions) {
-            given["$node/$id"] = name
-            try {
-                if (name.isEmpty()) h.setLabels(node, id, emptyMap(), listOf(PROJECT)) else h.setLabels(node, id, mapOf(PROJECT to name), emptyList())
-            } catch (e: Exception) {
-                given.remove("$node/$id")
-                throw e
-            }
-        }
-        if (name.isNotEmpty() && name !in known) known = known + (name to sessions.size)
+    /** Gives sessions a project, or takes it off with an empty [name]; shown at once. One that fails holds
+     *  up no other: [done] is told which did. */
+    fun give(sessions: List<Pair<String, String>>, name: String, done: (failed: List<Pair<String, String>>) -> Unit = {}) = conn.withHub({ if (!it) done(sessions) }) { h ->
+        val all = (past + conn.sessions.associateBy { "${it.nodeId}/${it.id}" })
+        for ((node, id) in sessions) given["$node/$id"] = Given(all["$node/$id"]?.let(::projectOf).orEmpty(), name)
+        val (failed, why) = each(sessions) { (node, id) -> h.setLabels(node, id, if (name.isEmpty()) emptyMap() else mapOf(PROJECT to name), if (name.isEmpty()) listOf(PROJECT) else emptyList()) }
+        for ((node, id) in failed) given.remove("$node/$id")
+        if (why != null) conn.say((if (failed.size == sessions.size) "Not given: " else "${failed.size} of ${sessions.size} not given: ") + conn.describe(why))
+        if (name.isNotEmpty() && name !in known && failed.size < sessions.size) known = known + (name to sessions.size - failed.size)
         load()
-        done()
+        done(failed)
     }
 }
 
