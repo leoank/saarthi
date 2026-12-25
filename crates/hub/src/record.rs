@@ -42,7 +42,6 @@ pub struct Arrival {
 pub struct Stored {
     pub node_id: String,
     pub event: Event,
-    pub record: Option<Record>,
     /// A turn ended with it, said for the first time: when it began, 0 when nothing said so.
     pub turn_began_ms: Option<i64>,
     /// What a list shows of the session changed with it.
@@ -650,7 +649,7 @@ impl<'a> Batch<'a> {
             s.lines += i64::from(r.kind() == RecordKind::Line);
         }
         self.derive(s, &event).await?;
-        (stored.event, stored.record) = (event, record);
+        stored.event = event;
         Ok(Some(stored))
     }
 
