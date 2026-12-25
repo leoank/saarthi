@@ -41,8 +41,10 @@ impl Story {
     }
 }
 
-/// Whether it got as far as claude, as far as the app was told.
-const DONE: &str = "done";
+/// Whether it got as far as claude, as far as the app was told: it did, as it was answered.
+const ANSWERED: &str = "answered";
+/// Its machine took it, and may have been killed before claude read it.
+const TAKEN: &str = "taken";
 const NOT: &str = "not done";
 /// Its node was killed in the midst of it, and nobody can ever say.
 const UNSURE: &str = "it may have been done";
@@ -55,7 +57,7 @@ async fn within<T>(what: &str, f: impl Future<Output = T>) -> T {
 
 fn note(told: &Told, words: &str, made: &Result<(), Failure>) {
     let is = match made {
-        Ok(()) => DONE,
+        Ok(()) => TAKEN,
         Err(Failure::Unsure { request_id: Some(_), .. }) => UNSURE,
         Err(Failure::WrongState { .. } | Failure::Away { .. } | Failure::Unreached { .. }) => NOT,
         Err(e) => panic!("{words}: {e:?}"),
@@ -102,7 +104,10 @@ async fn app(n: usize, hub: Hub, on: On, story: Story, mut dice: Dice) {
         let turn = within(&what, s.wait()).await.unwrap_or_else(|e| panic!("{what}: {e:?}"));
         // Its own turn's end, or that of a session that its node took with it.
         match turn.end {
-            Reason::Done => assert_eq!(turn.reply, format!("did: {words}"), "{what}"),
+            Reason::Done => {
+                assert_eq!(turn.reply, format!("did: {words}"), "{what}");
+                story.told.lock().unwrap().insert(words.clone(), ANSWERED.into());
+            }
             Reason::Ended | Reason::Killed => {}
             end => panic!("{what} ended as {end:?}: {turn:?}"),
         }
@@ -236,7 +241,7 @@ async fn story(seed: u64) {
     let wrong = |what: String| panic!("SEED={seed} {what}\n{}\n{}", did.join("\n"), logs(dir));
     for (words, is) in &told {
         let times = log.lines().filter(|l| l.contains(r#""type":"user""#) && l.contains(words)).count();
-        if times > 1 || (is != UNSURE && times != usize::from(is == DONE)) {
+        if times > 1 || (is == ANSWERED && times == 0) || (is == NOT && times > 0) {
             wrong(format!("{words} reached claude {times} times, and its app was told: {is}"));
         }
     }
@@ -277,9 +282,10 @@ async fn story(seed: u64) {
     let of = |what: &str| told.values().filter(|is| *is == what).count();
     let (kills, sessions) = (did.iter().filter(|d| d.contains("killed")).count(), whole.sessions.len());
     eprintln!(
-        "SEED={seed}: prompts: {} done, {} not, {} nobody can say; {kills} kills, {sessions} sessions, {lines} events, {} \
+        "SEED={seed}: prompts: {} answered, {} more taken, {} not, {} nobody can say; {kills} kills, {sessions} sessions, {lines} events, {} \
          changes, in {:?}",
-        of(DONE),
+        of(ANSWERED),
+        of(TAKEN),
         of(NOT),
         of(UNSURE),
         changes.len(),
