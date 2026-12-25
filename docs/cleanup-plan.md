@@ -1412,8 +1412,8 @@ Goal: section 4, and every client on one client.
    *elsewhere* ([[EXP-20261225-q7x22b]]: never by a learnt price of a percent; whole percents, so nothing under some 5
    points of a week). *Fresh tokens* (input, cache writes and output, without what came from the cache), a plain ceiling
    for a client or for an account with an API key, which has no window. The hub counts both for all.
-   To build, in this order: (a) which refusal makes Claude Code end its turn at once with our words, an experiment
-   under way; (b) the hub keeps the windows' readings from now on, decided already, which shows within two weeks how
+   To build, in this order: (a) done: a 402 with `billing_error` ends a turn at the first try with our words, in
+   agents and helpers too ([[EXP-20261225-qemdsq]] has the ADR's ten lines); (b) the hub keeps the windows' readings from now on, decided already, which shows within two weeks how
    the sharing does with several sessions at once; (c) the ADR; (d) the session in the relay's request, the count, the
    refusal, the push; (e) the account's page, the new session's sheet, a session's head, the TUI and `saarthi`.
    With the other providers of ADR-0108 in mind.

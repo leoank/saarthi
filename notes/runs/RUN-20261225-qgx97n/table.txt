@@ -1,0 +1,404 @@
+400           agent  headless  ended after 4 tries, 0.1 s; next prompt goes through
+    line     'API Error: 400 <OUR WORDS>' error=unknown type=invalid_request_error
+    hook     StopFailure unknown of the agent; result is_error=False 'the main session goes on'
+    main     is told '"Agent terminated early due to an API error: API Error: 400 <OUR WORDS> (error type unknown, HTTP 400, request id req_standin, model sent to the API: claude-sonnet-5-6)\\n\\nThis agent can go on from where it stopped: use SendMessage with to: \'a641f932e3e27cf7e\', summary: \'<5-10 word recap>\'."'
+    tries at [0.0, 0.0, 0.0, 0.0]
+400           agent  terminal  ended after 4 tries, 0.0 s; next prompt goes through
+    line     'API Error: 400 <OUR WORDS>' error=unknown type=invalid_request_error
+    hook     StopFailure unknown of the agent
+    main     is told ''
+    tries at [0.0, 0.0, 0.0, 0.0]
+400           first  headless  ended after 10 tries, 0.1 s; next prompt goes through
+    line     'API Error: 400 <OUR WORDS>' error=unknown type=invalid_request_error
+    hook     StopFailure unknown; result is_error=True 'API Error: 400 <OUR WORDS>'
+    tries at [0.0, 0.0, 0.0, 0.0, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1]
+400           first  terminal  ended after 10 tries, 0.1 s; next prompt goes through
+    line     'API Error: 400 <OUR WORDS>' error=unknown type=invalid_request_error
+    hook     StopFailure unknown
+    tries at [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+400           tool   headless  ended after 4 tries, 0.0 s; next prompt goes through
+    line     'API Error: 400 <OUR WORDS>' error=unknown type=invalid_request_error
+    hook     StopFailure unknown; result is_error=True 'API Error: 400 <OUR WORDS>'
+    tries at [0.0, 0.0, 0.0, 0.0]
+400           tool   terminal  ended after 4 tries, 0.0 s; next prompt goes through
+    line     'API Error: 400 <OUR WORDS>' error=unknown type=invalid_request_error
+    hook     StopFailure unknown
+    tries at [0.0, 0.0, 0.0, 0.0]
+401           agent  headless  ended after 2 tries, 1.8 s; next prompt goes through
+    line     'Failed to authenticate. API Error: 401 <OUR WORDS>' error=authentication_failed type=authentication_error
+    hook     StopFailure authentication_failed of the agent; result is_error=False 'the main session goes on'
+    main     is told '"Agent terminated early due to an API error: Failed to authenticate. API Error: 401 <OUR WORDS> (error type authentication_failed, HTTP 401, request id req_standin, model sent to the API: claude-sonnet-5-6)\\n\\nThis agent can go on from where it stopped: use SendMessage with to: \'abb801800881307fa\', summary: \'<5-10 word recap>\'."'
+    tries at [0.0, 0.6]
+401           agent  terminal  ended after 2 tries, 1.9 s; next prompt goes through
+    line     'Please run /login · API Error: 401 <OUR WORDS>' error=authentication_failed type=authentication_error
+    hook     StopFailure authentication_failed of the agent
+    main     is told ''
+    tries at [0.0, 0.6]
+401           first  headless  ended after 2 tries, 1.8 s; next prompt goes through
+    line     'Failed to authenticate. API Error: 401 <OUR WORDS>' error=authentication_failed type=authentication_error
+    hook     StopFailure authentication_failed; result is_error=True 'Failed to authenticate. API Error: 401 <OUR WORDS>'
+    tries at [0.0, 0.6]
+401           first  terminal  ended after 2 tries, 1.7 s; next prompt goes through
+    line     'Please run /login · API Error: 401 <OUR WORDS>' error=authentication_failed type=authentication_error
+    hook     StopFailure authentication_failed
+    tries at [0.0, 0.6]
+401           tool   headless  ended after 2 tries, 1.5 s; next prompt goes through
+    line     'Failed to authenticate. API Error: 401 <OUR WORDS>' error=authentication_failed type=authentication_error
+    hook     StopFailure authentication_failed; result is_error=True 'Failed to authenticate. API Error: 401 <OUR WORDS>'
+    tries at [0.0, 0.5]
+401           tool   terminal  ended after 2 tries, 1.6 s; next prompt goes through
+    line     'Please run /login · API Error: 401 <OUR WORDS>' error=authentication_failed type=authentication_error
+    hook     StopFailure authentication_failed
+    tries at [0.0, 0.5]
+402           agent  headless  ended after 1 tries, 0.0 s; next prompt goes through
+    line     'API Error: 402 <OUR WORDS>' error=unknown type=billing_error
+    hook     StopFailure unknown of the agent; result is_error=False 'the main session goes on'
+    main     is told '"Agent terminated early due to an API error: API Error: 402 <OUR WORDS> (error type unknown, HTTP 402, request id req_standin, model sent to the API: claude-sonnet-5-6)\\n\\nThis agent can go on from where it stopped: use SendMessage with to: \'af535591d581e7993\', summary: \'<5-10 word recap>\'."'
+402           agent  terminal  ended after 1 tries, 0.0 s; next prompt goes through
+    line     'API Error: 402 <OUR WORDS>' error=unknown type=billing_error
+    hook     StopFailure unknown of the agent
+    main     is told ''
+402           first  headless  ended after 1 tries, 0.0 s; next prompt goes through
+    line     'API Error: 402 <OUR WORDS>' error=unknown type=billing_error
+    hook     StopFailure unknown; result is_error=True 'API Error: 402 <OUR WORDS>'
+402           first  terminal  ended after 1 tries, 0.0 s; next prompt goes through
+    line     'API Error: 402 <OUR WORDS>' error=unknown type=billing_error
+    hook     StopFailure unknown
+402           tool   headless  ended after 1 tries, 0.0 s; next prompt goes through
+    line     'API Error: 402 <OUR WORDS>' error=unknown type=billing_error
+    hook     StopFailure unknown; result is_error=True 'API Error: 402 <OUR WORDS>'
+402           tool   terminal  ended after 1 tries, 0.0 s; next prompt goes through
+    line     'API Error: 402 <OUR WORDS>' error=unknown type=billing_error
+    hook     StopFailure unknown
+403           agent  headless  ended after 1 tries, 0.0 s; next prompt goes through
+    line     'API Error: 403 <OUR WORDS>' error=authentication_failed type=permission_error
+    hook     StopFailure authentication_failed of the agent; result is_error=False 'the main session goes on'
+    main     is told '"Agent terminated early due to an API error: API Error: 403 <OUR WORDS> (error type authentication_failed, HTTP 403, request id req_standin, model sent to the API: claude-sonnet-5-6)\\n\\nThis agent can go on from where it stopped: use SendMessage with to: \'acd3b9a1f119fe62c\', summary: \'<5-10 word recap>\'."'
+403           agent  terminal  ended after 1 tries, 0.0 s; next prompt goes through
+    line     'API Error: 403 <OUR WORDS>' error=authentication_failed type=permission_error
+    hook     StopFailure authentication_failed of the agent
+    main     is told ''
+403           first  headless  ended after 2 tries, 0.1 s; next prompt goes through
+    line     'API Error: 403 <OUR WORDS>' error=authentication_failed type=permission_error
+    hook     StopFailure authentication_failed; result is_error=True 'API Error: 403 <OUR WORDS>'
+    tries at [0.0, 0.1]
+403           first  terminal  ended after 2 tries, 0.0 s; next prompt goes through
+    line     'API Error: 403 <OUR WORDS>' error=authentication_failed type=permission_error
+    hook     StopFailure authentication_failed
+    tries at [0.0, 0.0]
+403           tool   headless  ended after 2 tries, 0.0 s; next prompt goes through
+    line     'API Error: 403 <OUR WORDS>' error=authentication_failed type=permission_error
+    hook     StopFailure authentication_failed; result is_error=True 'API Error: 403 <OUR WORDS>'
+    tries at [0.0, 0.0]
+403           tool   terminal  ended after 2 tries, 0.0 s; next prompt goes through
+    line     'API Error: 403 <OUR WORDS>' error=authentication_failed type=permission_error
+    hook     StopFailure authentication_failed
+    tries at [0.0, 0.0]
+403plain      agent  headless  ended after 1 tries, 0.0 s; next prompt goes through
+    line     'API Error: 403 <OUR WORDS>' error=authentication_failed type=None
+    hook     StopFailure authentication_failed of the agent; result is_error=False 'the main session goes on'
+    main     is told '"Agent terminated early due to an API error: API Error: 403 <OUR WORDS> (error type authentication_failed, HTTP 403, request id req_standin, model sent to the API: claude-sonnet-5-6)\\n\\nThis agent can go on from where it stopped: use SendMessage with to: \'a5dec4fd611f7b2cc\', summary: \'<5-10 word recap>\'."'
+403plain      agent  terminal  ended after 1 tries, 0.0 s; next prompt goes through
+    line     'API Error: 403 <OUR WORDS>' error=authentication_failed type=None
+    hook     StopFailure authentication_failed of the agent
+    main     is told ''
+403plain      first  headless  ended after 2 tries, 0.0 s; next prompt goes through
+    line     'API Error: 403 <OUR WORDS>' error=authentication_failed type=None
+    hook     StopFailure authentication_failed; result is_error=True 'API Error: 403 <OUR WORDS>'
+    tries at [0.0, 0.0]
+403plain      first  terminal  ended after 2 tries, 0.0 s; next prompt goes through
+    line     'API Error: 403 <OUR WORDS>' error=authentication_failed type=None
+    hook     StopFailure authentication_failed
+    tries at [0.0, 0.0]
+403plain      tool   headless  ended after 2 tries, 0.0 s; next prompt goes through
+    line     'API Error: 403 <OUR WORDS>' error=authentication_failed type=None
+    hook     StopFailure authentication_failed; result is_error=True 'API Error: 403 <OUR WORDS>'
+    tries at [0.0, 0.0]
+403plain      tool   terminal  ended after 2 tries, 0.0 s; next prompt goes through
+    line     'API Error: 403 <OUR WORDS>' error=authentication_failed type=None
+    hook     StopFailure authentication_failed
+    tries at [0.0, 0.0]
+429           agent  headless  ended after 11 tries, 182.9 s; next prompt goes through
+    line     'API Error: Server is temporarily limiting requests (not your usage limit) · <OUR WORDS>' error=rate_limit type=rate_limit_error
+    hook     StopFailure rate_limit of the agent; result is_error=False 'the main session goes on'
+    main     is told '"Agent terminated early due to an API error: API Error: Server is temporarily limiting requests (not your usage limit) \\u00b7 <OUR WORDS> (error type rate_limit, HTTP 429, request id req_standin, model sent to the API: claude-sonnet-5-6)\\n\\nThis agent can go on from where it stopped: use SendMessage with to: \'aab4b634c7764e56e\','
+    tries at [0.0, 0.5, 1.6, 3.7, 8.0, 17.7, 34.7, 67.9, 105.2, 143.3, 182.9]
+429           agent  terminal  ended after 11 tries, 179.3 s; next prompt goes through
+    line     'API Error: Server is temporarily limiting requests (not your usage limit) · <OUR WORDS>' error=rate_limit type=rate_limit_error
+    hook     StopFailure rate_limit of the agent
+    main     is told ''
+    tries at [0.0, 0.6, 1.7, 4.0, 8.5, 16.7, 34.0, 73.1, 107.3, 144.3, 179.3]
+429           first  headless  ended after 11 tries, 183.4 s; next prompt goes through
+    line     'API Error: Server is temporarily limiting requests (not your usage limit) · <OUR WORDS>' error=rate_limit type=rate_limit_error
+    hook     StopFailure rate_limit; result is_error=True 'API Error: Server is temporarily limiting requests (not your usage limit) · <OUR WORDS>'
+    tries at [0.0, 0.6, 1.7, 4.2, 8.5, 16.8, 35.7, 75.3, 113.1, 151.4, 183.4]
+429           first  terminal  ended after 11 tries, 182.6 s; next prompt goes through
+    line     'API Error: Server is temporarily limiting requests (not your usage limit) · <OUR WORDS>' error=rate_limit type=rate_limit_error
+    hook     StopFailure rate_limit
+    tries at [0.0, 0.6, 1.6, 3.8, 8.2, 17.2, 37.2, 76.4, 111.6, 150.4, 182.5]
+429           tool   headless  ended after 11 tries, 171.7 s; next prompt goes through
+    line     'API Error: Server is temporarily limiting requests (not your usage limit) · <OUR WORDS>' error=rate_limit type=rate_limit_error
+    hook     StopFailure rate_limit; result is_error=True 'API Error: Server is temporarily limiting requests (not your usage limit) · <OUR WORDS>'
+    tries at [0.0, 0.5, 1.6, 3.7, 8.3, 17.5, 33.6, 69.1, 102.8, 138.3, 171.7]
+429           tool   terminal  ended after 11 tries, 172.2 s; next prompt goes through
+    line     'API Error: Server is temporarily limiting requests (not your usage limit) · <OUR WORDS>' error=rate_limit type=rate_limit_error
+    hook     StopFailure rate_limit
+    tries at [0.0, 0.6, 1.6, 4.1, 8.9, 18.7, 35.4, 68.3, 100.6, 137.5, 172.2]
+429after3600  agent  headless  ended after 1 tries, 0.0 s; next prompt goes through
+    line     'API Error: Server is temporarily limiting requests (not your usage limit) · <OUR WORDS>' error=rate_limit type=rate_limit_error
+    hook     StopFailure rate_limit of the agent; result is_error=False 'the main session goes on'
+    main     is told '"Agent terminated early due to an API error: API Error: Server is temporarily limiting requests (not your usage limit) \\u00b7 <OUR WORDS> (error type rate_limit, HTTP 429, request id req_standin, model sent to the API: claude-sonnet-5-6)\\n\\nThis agent can go on from where it stopped: use SendMessage with to: \'a956ecb955041b0d4\','
+429after3600  agent  terminal  ended after 1 tries, 0.0 s; next prompt goes through
+    line     'API Error: Server is temporarily limiting requests (not your usage limit) · <OUR WORDS>' error=rate_limit type=rate_limit_error
+    hook     StopFailure rate_limit of the agent
+    main     is told ''
+429after3600  first  headless  ended after 1 tries, 0.0 s; next prompt goes through
+    line     'API Error: Server is temporarily limiting requests (not your usage limit) · <OUR WORDS>' error=rate_limit type=rate_limit_error
+    hook     StopFailure rate_limit; result is_error=True 'API Error: Server is temporarily limiting requests (not your usage limit) · <OUR WORDS>'
+429after3600  first  terminal  ended after 1 tries, 0.0 s; next prompt goes through
+    line     'API Error: Server is temporarily limiting requests (not your usage limit) · <OUR WORDS>' error=rate_limit type=rate_limit_error
+    hook     StopFailure rate_limit
+429after3600  tool   headless  ended after 1 tries, 0.0 s; next prompt goes through
+    line     'API Error: Server is temporarily limiting requests (not your usage limit) · <OUR WORDS>' error=rate_limit type=rate_limit_error
+    hook     StopFailure rate_limit; result is_error=True 'API Error: Server is temporarily limiting requests (not your usage limit) · <OUR WORDS>'
+429after3600  tool   terminal  ended after 1 tries, 0.0 s; next prompt goes through
+    line     'API Error: Server is temporarily limiting requests (not your usage limit) · <OUR WORDS>' error=rate_limit type=rate_limit_error
+    hook     StopFailure rate_limit
+429after5     agent  headless  ended after 11 tries, 200.9 s; next prompt goes through
+    line     'API Error: Server is temporarily limiting requests (not your usage limit) · <OUR WORDS>' error=rate_limit type=rate_limit_error
+    hook     StopFailure rate_limit of the agent; result is_error=False 'the main session goes on'
+    main     is told '"Agent terminated early due to an API error: API Error: Server is temporarily limiting requests (not your usage limit) \\u00b7 <OUR WORDS> (error type rate_limit, HTTP 429, request id req_standin, model sent to the API: claude-sonnet-5-6)\\n\\nThis agent can go on from where it stopped: use SendMessage with to: \'ae349f2e67d24cf2c\','
+    tries at [0.0, 5.8, 11.5, 17.7, 23.2, 31.4, 49.6, 85.4, 124.5, 163.9, 200.9]
+429after5     agent  terminal  ended after 11 tries, 204.4 s; next prompt goes through
+    line     'API Error: Server is temporarily limiting requests (not your usage limit) · <OUR WORDS>' error=rate_limit type=rate_limit_error
+    hook     StopFailure rate_limit of the agent
+    main     is told ''
+    tries at [0.0, 5.5, 11.8, 17.3, 23.2, 32.4, 51.2, 90.9, 129.2, 167.1, 204.4]
+429after5     first  headless  ended after 11 tries, 192.3 s; next prompt goes through
+    line     'API Error: Server is temporarily limiting requests (not your usage limit) · <OUR WORDS>' error=rate_limit type=rate_limit_error
+    hook     StopFailure rate_limit; result is_error=True 'API Error: Server is temporarily limiting requests (not your usage limit) · <OUR WORDS>'
+    tries at [0.0, 5.3, 10.7, 16.9, 23.0, 31.8, 51.6, 85.6, 121.5, 153.6, 192.3]
+429after5     first  terminal  ended after 11 tries, 198.2 s; next prompt goes through
+    line     'API Error: Server is temporarily limiting requests (not your usage limit) · <OUR WORDS>' error=rate_limit type=rate_limit_error
+    hook     StopFailure rate_limit
+    tries at [0.0, 5.2, 11.3, 17.4, 23.1, 33.0, 51.5, 89.3, 124.9, 164.4, 198.2]
+429after5     tool   headless  ended after 11 tries, 188.2 s; next prompt goes through
+    line     'API Error: Server is temporarily limiting requests (not your usage limit) · <OUR WORDS>' error=rate_limit type=rate_limit_error
+    hook     StopFailure rate_limit; result is_error=True 'API Error: Server is temporarily limiting requests (not your usage limit) · <OUR WORDS>'
+    tries at [0.0, 5.1, 11.0, 16.2, 21.3, 30.1, 48.0, 82.7, 118.7, 153.8, 188.2]
+429after5     tool   terminal  ended after 11 tries, 203.9 s; next prompt goes through
+    line     'API Error: Server is temporarily limiting requests (not your usage limit) · <OUR WORDS>' error=rate_limit type=rate_limit_error
+    hook     StopFailure rate_limit
+    tries at [0.0, 5.4, 11.2, 16.8, 23.0, 32.7, 52.7, 90.9, 130.4, 164.7, 203.9]
+429billing    agent  headless  ended after 11 tries, 191.1 s; next prompt goes through
+    line     'API Error: Server is temporarily limiting requests (not your usage limit) · <OUR WORDS>' error=rate_limit type=billing_error
+    hook     StopFailure rate_limit of the agent; result is_error=False 'the main session goes on'
+    main     is told '"Agent terminated early due to an API error: API Error: Server is temporarily limiting requests (not your usage limit) \\u00b7 <OUR WORDS> (error type rate_limit, HTTP 429, request id req_standin, model sent to the API: claude-sonnet-5-6)\\n\\nThis agent can go on from where it stopped: use SendMessage with to: \'ab2cbaed68f2f5c11\','
+    tries at [0.0, 0.5, 1.6, 4.1, 8.5, 18.2, 36.9, 74.5, 112.3, 152.3, 191.1]
+429billing    agent  terminal  ended after 11 tries, 169.7 s; next prompt goes through
+    line     'API Error: Server is temporarily limiting requests (not your usage limit) · <OUR WORDS>' error=rate_limit type=billing_error
+    hook     StopFailure rate_limit of the agent
+    main     is told ''
+    tries at [0.0, 0.6, 1.7, 3.7, 8.6, 17.3, 33.9, 66.0, 100.5, 133.7, 169.7]
+429billing    first  headless  ended after 11 tries, 186.8 s; next prompt goes through
+    line     'API Error: Server is temporarily limiting requests (not your usage limit) · <OUR WORDS>' error=rate_limit type=billing_error
+    hook     StopFailure rate_limit; result is_error=True 'API Error: Server is temporarily limiting requests (not your usage limit) · <OUR WORDS>'
+    tries at [0.0, 0.6, 1.6, 3.7, 8.4, 18.4, 36.9, 76.5, 116.0, 148.7, 186.8]
+429billing    first  terminal  ended after 11 tries, 184.3 s; next prompt goes through
+    line     'API Error: Server is temporarily limiting requests (not your usage limit) · <OUR WORDS>' error=rate_limit type=billing_error
+    hook     StopFailure rate_limit
+    tries at [0.0, 0.5, 1.7, 4.1, 9.0, 17.4, 36.6, 73.5, 111.1, 145.7, 184.3]
+429billing    tool   headless  ended after 11 tries, 180.7 s; next prompt goes through
+    line     'API Error: Server is temporarily limiting requests (not your usage limit) · <OUR WORDS>' error=rate_limit type=billing_error
+    hook     StopFailure rate_limit; result is_error=True 'API Error: Server is temporarily limiting requests (not your usage limit) · <OUR WORDS>'
+    tries at [0.0, 0.6, 1.7, 4.0, 8.2, 17.5, 34.8, 67.1, 106.6, 145.0, 180.7]
+429billing    tool   terminal  ended after 11 tries, 177.2 s; next prompt goes through
+    line     'API Error: Server is temporarily limiting requests (not your usage limit) · <OUR WORDS>' error=rate_limit type=billing_error
+    hook     StopFailure rate_limit
+    tries at [0.0, 0.6, 1.7, 3.9, 8.7, 17.8, 36.9, 70.9, 105.3, 141.3, 177.2]
+429gateway    agent  headless  ended after 1 tries, 0.0 s; next prompt goes through
+    line     'API Error: Server is temporarily limiting requests (not your usage limit) · <OUR WORDS>' error=rate_limit type=billing_error
+    hook     StopFailure rate_limit of the agent; result is_error=False 'the main session goes on'
+    main     is told '"Agent terminated early due to an API error: API Error: Server is temporarily limiting requests (not your usage limit) \\u00b7 <OUR WORDS> (error type rate_limit, HTTP 429, request id req_standin, model sent to the API: claude-sonnet-5-6)\\n\\nThis agent can go on from where it stopped: use SendMessage with to: \'a687be6d2c50267b0\','
+429gateway    agent  terminal  ended after 1 tries, 0.0 s; next prompt goes through
+    line     'API Error: Server is temporarily limiting requests (not your usage limit) · <OUR WORDS>' error=rate_limit type=billing_error
+    hook     StopFailure rate_limit of the agent
+    main     is told ''
+429gateway    first  headless  ended after 1 tries, 0.0 s; next prompt goes through
+    line     'API Error: Server is temporarily limiting requests (not your usage limit) · <OUR WORDS>' error=rate_limit type=billing_error
+    hook     StopFailure rate_limit; result is_error=True 'API Error: Server is temporarily limiting requests (not your usage limit) · <OUR WORDS>'
+429gateway    first  terminal  ended after 1 tries, 0.0 s; next prompt goes through
+    line     'API Error: Server is temporarily limiting requests (not your usage limit) · <OUR WORDS>' error=rate_limit type=billing_error
+    hook     StopFailure rate_limit
+429gateway    tool   headless  ended after 1 tries, 0.0 s; next prompt goes through
+    line     'API Error: Server is temporarily limiting requests (not your usage limit) · <OUR WORDS>' error=rate_limit type=billing_error
+    hook     StopFailure rate_limit; result is_error=True 'API Error: Server is temporarily limiting requests (not your usage limit) · <OUR WORDS>'
+429gateway    tool   terminal  ended after 1 tries, 0.0 s; next prompt goes through
+    line     'API Error: Server is temporarily limiting requests (not your usage limit) · <OUR WORDS>' error=rate_limit type=billing_error
+    hook     StopFailure rate_limit
+429no         agent  headless  ended after 1 tries, 0.0 s; next prompt goes through
+    line     'API Error: Server is temporarily limiting requests (not your usage limit) · <OUR WORDS>' error=rate_limit type=rate_limit_error
+    hook     StopFailure rate_limit of the agent; result is_error=False 'the main session goes on'
+    main     is told '"Agent terminated early due to an API error: API Error: Server is temporarily limiting requests (not your usage limit) \\u00b7 <OUR WORDS> (error type rate_limit, HTTP 429, request id req_standin, model sent to the API: claude-sonnet-5-6)\\n\\nThis agent can go on from where it stopped: use SendMessage with to: \'ac6639d2ccdbaa749\','
+429no         agent  terminal  ended after 1 tries, 0.0 s; next prompt goes through
+    line     'API Error: Server is temporarily limiting requests (not your usage limit) · <OUR WORDS>' error=rate_limit type=rate_limit_error
+    hook     StopFailure rate_limit of the agent
+    main     is told ''
+429no         first  headless  ended after 1 tries, 0.0 s; next prompt goes through
+    line     'API Error: Server is temporarily limiting requests (not your usage limit) · <OUR WORDS>' error=rate_limit type=rate_limit_error
+    hook     StopFailure rate_limit; result is_error=True 'API Error: Server is temporarily limiting requests (not your usage limit) · <OUR WORDS>'
+429no         first  terminal  ended after 1 tries, 0.0 s; next prompt goes through
+    line     'API Error: Server is temporarily limiting requests (not your usage limit) · <OUR WORDS>' error=rate_limit type=rate_limit_error
+    hook     StopFailure rate_limit
+429no         tool   headless  ended after 1 tries, 0.0 s; next prompt goes through
+    line     'API Error: Server is temporarily limiting requests (not your usage limit) · <OUR WORDS>' error=rate_limit type=rate_limit_error
+    hook     StopFailure rate_limit; result is_error=True 'API Error: Server is temporarily limiting requests (not your usage limit) · <OUR WORDS>'
+429no         tool   terminal  ended after 1 tries, 0.0 s; next prompt goes through
+    line     'API Error: Server is temporarily limiting requests (not your usage limit) · <OUR WORDS>' error=rate_limit type=rate_limit_error
+    hook     StopFailure rate_limit
+429unified    agent  headless  ended after 1 tries, 0.0 s; next prompt goes through
+    line     "You've hit your 5-hour limit · resets 11:32pm (Europe/London)" error=rate_limit type=rate_limit_error
+    hook     StopFailure rate_limit of the agent; result is_error=False 'the main session goes on'
+    main     is told '"Agent terminated early due to an API error: You\'ve hit your 5-hour limit \\u00b7 resets 11:32pm (Europe/London) (error type rate_limit, HTTP 429, request id req_standin, model sent to the API: claude-sonnet-5-6)\\n\\nThis agent can go on from where it stopped: use SendMessage with to: \'a749d9f4ee1d9474d\', summary: \'<5-10 word reca'
+429unified    agent  terminal  ended after 1 tries, 0.0 s; next prompt goes through
+    line     "You've hit your 5-hour limit · resets 11:32pm (Europe/London)" error=rate_limit type=rate_limit_error
+    hook     StopFailure rate_limit of the agent
+    main     is told ''
+429unified    first  headless  ended after 1 tries, 0.0 s; next prompt goes through
+    line     "You've hit your 5-hour limit · resets 11:31pm (Europe/London)" error=rate_limit type=rate_limit_error
+    hook     StopFailure rate_limit; result is_error=True "You've hit your 5-hour limit · resets 11:31pm (Europe/London)"
+429unified    first  terminal  ended after 1 tries, 0.0 s; next prompt goes through
+    line     "You've hit your 5-hour limit · resets 11:32pm (Europe/London)" error=rate_limit type=rate_limit_error
+    hook     StopFailure rate_limit
+429unified    tool   headless  ended after 1 tries, 0.0 s; next prompt goes through
+    line     "You've hit your 5-hour limit · resets 11:32pm (Europe/London)" error=rate_limit type=rate_limit_error
+    hook     StopFailure rate_limit; result is_error=True "You've hit your 5-hour limit · resets 11:32pm (Europe/London)"
+429unified    tool   terminal  ended after 1 tries, 0.0 s; next prompt goes through
+    line     "You've hit your 5-hour limit · resets 11:32pm (Europe/London)" error=rate_limit type=rate_limit_error
+    hook     StopFailure rate_limit
+529           agent  headless  ended after 11 tries, 181.9 s; next prompt goes through
+    line     'API Error: 529 <OUR WORDS> This is a server-side issue, usually temporary — try again in a moment. If it persists, check https://status.claude.com.' error=server_error type=overloaded_error
+    hook     StopFailure server_error of the agent; result is_error=False 'the main session goes on'
+    main     is told '"Agent terminated early due to an API error: API Error: 529 <OUR WORDS> This is a server-side issue, usually temporary \\u2014 try again in a moment. If it persists, check https://status.claude.com. (error type server_error, HTTP 529, request id req_standin, model sent to the API: claude-sonnet-5-6)\\n\\nThis agent can go on from w'
+    tries at [0.0, 0.5, 1.6, 4.0, 8.6, 17.6, 37.2, 73.8, 107.2, 142.7, 181.9]
+529           agent  terminal  ended after 11 tries, 170.2 s; next prompt goes through
+    line     'API Error: 529 <OUR WORDS> This is a server-side issue, usually temporary — try again in a moment. If it persists, check https://status.claude.com.' error=server_error type=overloaded_error
+    hook     StopFailure server_error of the agent
+    main     is told ''
+    tries at [0.0, 0.6, 1.7, 3.7, 8.7, 18.4, 38.0, 72.1, 105.2, 137.2, 170.2]
+529           first  headless  ended after 11 tries, 179.5 s; next prompt goes through
+    line     'API Error: 529 <OUR WORDS> This is a server-side issue, usually temporary — try again in a moment. If it persists, check https://status.claude.com.' error=server_error type=overloaded_error
+    hook     StopFailure server_error; result is_error=True 'API Error: 529 <OUR WORDS> This is a server-side issue, usually temporary — try again in a moment. If it persists, check https://status.claude.com.'
+    tries at [0.0, 0.5, 1.7, 4.1, 8.5, 18.3, 37.0, 74.3, 109.3, 141.8, 179.5]
+529           first  terminal  ended after 11 tries, 174.1 s; next prompt goes through
+    line     'API Error: 529 <OUR WORDS> This is a server-side issue, usually temporary — try again in a moment. If it persists, check https://status.claude.com.' error=server_error type=overloaded_error
+    hook     StopFailure server_error
+    tries at [0.0, 0.6, 1.7, 3.8, 7.9, 16.1, 32.2, 71.6, 104.2, 137.8, 174.1]
+529           tool   headless  ended after 11 tries, 185.9 s; next prompt goes through
+    line     'API Error: 529 <OUR WORDS> This is a server-side issue, usually temporary — try again in a moment. If it persists, check https://status.claude.com.' error=server_error type=overloaded_error
+    hook     StopFailure server_error; result is_error=True 'API Error: 529 <OUR WORDS> This is a server-side issue, usually temporary — try again in a moment. If it persists, check https://status.claude.com.'
+    tries at [0.0, 0.6, 1.8, 4.0, 8.5, 17.0, 35.5, 72.0, 109.6, 146.5, 185.9]
+529           tool   terminal  ended after 11 tries, 173.9 s; next prompt goes through
+    line     'API Error: 529 <OUR WORDS> This is a server-side issue, usually temporary — try again in a moment. If it persists, check https://status.claude.com.' error=server_error type=overloaded_error
+    hook     StopFailure server_error
+    tries at [0.0, 0.6, 1.8, 3.8, 8.5, 16.6, 34.7, 67.2, 106.6, 139.6, 173.9]
+529no         agent  headless  ended after 1 tries, 0.0 s; next prompt goes through
+    line     'API Error: 529 <OUR WORDS> This is a server-side issue, usually temporary — try again in a moment. If it persists, check https://status.claude.com.' error=server_error type=overloaded_error
+    hook     StopFailure server_error of the agent; result is_error=False 'the main session goes on'
+    main     is told '"Agent terminated early due to an API error: API Error: 529 <OUR WORDS> This is a server-side issue, usually temporary \\u2014 try again in a moment. If it persists, check https://status.claude.com. (error type server_error, HTTP 529, request id req_standin, model sent to the API: claude-sonnet-5-6)\\n\\nThis agent can go on from w'
+529no         agent  terminal  ended after 1 tries, 0.0 s; next prompt goes through
+    line     'API Error: 529 <OUR WORDS> This is a server-side issue, usually temporary — try again in a moment. If it persists, check https://status.claude.com.' error=server_error type=overloaded_error
+    hook     StopFailure server_error of the agent
+    main     is told ''
+529no         first  headless  ended after 1 tries, 0.0 s; next prompt goes through
+    line     'API Error: 529 <OUR WORDS> This is a server-side issue, usually temporary — try again in a moment. If it persists, check https://status.claude.com.' error=server_error type=overloaded_error
+    hook     StopFailure server_error; result is_error=True 'API Error: 529 <OUR WORDS> This is a server-side issue, usually temporary — try again in a moment. If it persists, check https://status.claude.com.'
+529no         first  terminal  ended after 1 tries, 0.0 s; next prompt goes through
+    line     'API Error: 529 <OUR WORDS> This is a server-side issue, usually temporary — try again in a moment. If it persists, check https://status.claude.com.' error=server_error type=overloaded_error
+    hook     StopFailure server_error
+529no         tool   headless  ended after 1 tries, 0.0 s; next prompt goes through
+    line     'API Error: 529 <OUR WORDS> This is a server-side issue, usually temporary — try again in a moment. If it persists, check https://status.claude.com.' error=server_error type=overloaded_error
+    hook     StopFailure server_error; result is_error=True 'API Error: 529 <OUR WORDS> This is a server-side issue, usually temporary — try again in a moment. If it persists, check https://status.claude.com.'
+529no         tool   terminal  ended after 1 tries, 0.0 s; next prompt goes through
+    line     'API Error: 529 <OUR WORDS> This is a server-side issue, usually temporary — try again in a moment. If it persists, check https://status.claude.com.' error=server_error type=overloaded_error
+    hook     StopFailure server_error
+sse           agent  headless  ended after 11 tries, 183.7 s; next prompt goes through
+    line     'API Error: Server is temporarily limiting requests (not your usage limit) · <OUR WORDS>' error=rate_limit type=rate_limit_error
+    hook     StopFailure rate_limit of the agent; result is_error=False 'the main session goes on'
+    main     is told '"Agent terminated early due to an API error: API Error: Server is temporarily limiting requests (not your usage limit) \\u00b7 <OUR WORDS> (error type rate_limit, HTTP 429, request id req_standin, model sent to the API: claude-sonnet-5-6)\\n\\nThis agent can go on from where it stopped: use SendMessage with to: \'a3b53bda878ac7614\','
+    tries at [0.0, 0.6, 1.7, 4.0, 8.3, 16.4, 36.0, 75.0, 108.3, 145.1, 183.7]
+sse           agent  terminal  ended after 11 tries, 184.9 s; next prompt goes through
+    line     'API Error: Server is temporarily limiting requests (not your usage limit) · <OUR WORDS>' error=rate_limit type=rate_limit_error
+    hook     StopFailure rate_limit of the agent
+    main     is told ''
+    tries at [0.0, 0.6, 1.8, 4.0, 8.2, 17.5, 36.9, 71.0, 110.5, 148.2, 184.8]
+sse           first  headless  ended after 11 tries, 174.1 s; next prompt goes through
+    line     'API Error: Server is temporarily limiting requests (not your usage limit) · <OUR WORDS>' error=rate_limit type=rate_limit_error
+    hook     StopFailure rate_limit; result is_error=True 'API Error: Server is temporarily limiting requests (not your usage limit) · <OUR WORDS>'
+    tries at [0.0, 0.6, 1.8, 3.9, 8.2, 18.2, 36.2, 71.8, 104.8, 137.7, 174.1]
+sse           first  terminal  ended after 11 tries, 177.4 s; next prompt goes through
+    line     'API Error: Server is temporarily limiting requests (not your usage limit) · <OUR WORDS>' error=rate_limit type=rate_limit_error
+    hook     StopFailure rate_limit
+    tries at [0.0, 0.6, 1.8, 4.1, 8.3, 17.7, 36.2, 75.4, 112.0, 144.1, 177.4]
+sse           tool   headless  ended after 11 tries, 186.1 s; next prompt goes through
+    line     'API Error: Server is temporarily limiting requests (not your usage limit) · <OUR WORDS>' error=rate_limit type=rate_limit_error
+    hook     StopFailure rate_limit; result is_error=True 'API Error: Server is temporarily limiting requests (not your usage limit) · <OUR WORDS>'
+    tries at [0.0, 0.6, 1.6, 4.1, 8.1, 17.9, 35.1, 72.1, 112.1, 150.0, 186.0]
+sse           tool   terminal  ended after 11 tries, 188.3 s; next prompt goes through
+    line     'API Error: Server is temporarily limiting requests (not your usage limit) · <OUR WORDS>' error=rate_limit type=rate_limit_error
+    hook     StopFailure rate_limit
+    tries at [0.0, 0.6, 1.7, 4.0, 8.4, 17.6, 35.4, 73.9, 113.1, 151.6, 188.2]
+sse0          agent  headless  ended after 11 tries, 177.0 s; next prompt goes through
+    line     'API Error: Server is temporarily limiting requests (not your usage limit) · <OUR WORDS>' error=rate_limit type=rate_limit_error
+    hook     StopFailure rate_limit of the agent; result is_error=False 'the main session goes on'
+    main     is told '"Agent terminated early due to an API error: API Error: Server is temporarily limiting requests (not your usage limit) \\u00b7 <OUR WORDS> (error type rate_limit, HTTP 429, request id req_standin, model sent to the API: claude-sonnet-5-6)\\n\\nThis agent can go on from where it stopped: use SendMessage with to: \'a16c636abeda1cca3\','
+    tries at [0.0, 0.5, 1.6, 3.6, 8.1, 17.0, 35.5, 73.0, 105.7, 138.2, 177.0]
+sse0          agent  terminal  ended after 11 tries, 180.0 s; next prompt goes through
+    line     'API Error: Server is temporarily limiting requests (not your usage limit) · <OUR WORDS>' error=rate_limit type=rate_limit_error
+    hook     StopFailure rate_limit of the agent
+    main     is told ''
+    tries at [0.0, 0.5, 1.8, 3.8, 8.1, 16.3, 34.4, 69.9, 108.5, 143.6, 179.9]
+sse0          first  headless  ended after 11 tries, 180.8 s; next prompt goes through
+    line     'API Error: Server is temporarily limiting requests (not your usage limit) · <OUR WORDS>' error=rate_limit type=rate_limit_error
+    hook     StopFailure rate_limit; result is_error=True 'API Error: Server is temporarily limiting requests (not your usage limit) · <OUR WORDS>'
+    tries at [0.0, 0.6, 1.6, 4.1, 8.4, 16.6, 35.8, 72.1, 105.7, 145.6, 180.8]
+sse0          first  terminal  ended after 11 tries, 184.3 s; next prompt goes through
+    line     'API Error: Server is temporarily limiting requests (not your usage limit) · <OUR WORDS>' error=rate_limit type=rate_limit_error
+    hook     StopFailure rate_limit
+    tries at [0.0, 0.6, 1.7, 4.1, 8.4, 17.0, 37.0, 70.3, 109.5, 148.8, 184.3]
+sse0          tool   headless  ended after 11 tries, 166.8 s; next prompt goes through
+    line     'API Error: Server is temporarily limiting requests (not your usage limit) · <OUR WORDS>' error=rate_limit type=rate_limit_error
+    hook     StopFailure rate_limit; result is_error=True 'API Error: Server is temporarily limiting requests (not your usage limit) · <OUR WORDS>'
+    tries at [0.0, 0.5, 1.6, 3.9, 8.5, 18.3, 36.8, 69.1, 101.5, 133.7, 166.8]
+sse0          tool   terminal  ended after 11 tries, 180.1 s; next prompt goes through
+    line     'API Error: Server is temporarily limiting requests (not your usage limit) · <OUR WORDS>' error=rate_limit type=rate_limit_error
+    hook     StopFailure rate_limit
+    tries at [0.0, 0.5, 1.7, 3.8, 8.1, 16.1, 35.1, 71.8, 106.1, 142.5, 180.1]
+ssebilling    agent  headless  ended after 2 tries, 0.0 s; next prompt goes through
+    line     'API Error: API returned an empty or malformed response (HTTP 200) — check for a proxy or gateway intercepting the request. Response: content-type event-stream, body is an event stream (the non-streaming request was answered with a stream), 801 bytes, request-id req_standin, server other. This was the non-streaming retry of streaming request req_standin, which failed with: other; 3 stream events received, first after 1 ms, none in the final 0 ms.' error=unknown type=None
+    hook     StopFailure unknown of the agent; result is_error=False 'the main session goes on'
+    main     is told '"Agent terminated early due to an API error: API Error: API returned an empty or malformed response (HTTP 200) \\u2014 check for a proxy or gateway intercepting the request. Response: content-type event-stream, body is an event stream (the non-streaming request was answered with a stream), 801 bytes, request-id req_standin, serve'
+    tries at [0.0, 0.0]
+ssebilling    agent  terminal  ended after 2 tries, 0.0 s; next prompt goes through
+    line     'API Error: API returned an empty or malformed response (HTTP 200) — check for a proxy or gateway intercepting the request. Response: content-type event-stream, body is an event stream (the non-streaming request was answered with a stream), 801 bytes, request-id req_standin, server other. This was the non-streaming retry of streaming request req_standin, which failed with: other; 3 stream events received, first after 2 ms, none in the final 0 ms.' error=unknown type=None
+    hook     StopFailure unknown of the agent
+    main     is told ''
+    tries at [0.0, 0.0]
+ssebilling    first  headless  ended after 2 tries, 0.0 s; next prompt goes through
+    line     'API Error: API returned an empty or malformed response (HTTP 200) — check for a proxy or gateway intercepting the request. Response: content-type event-stream, body is an event stream (the non-streaming request was answered with a stream), 801 bytes, request-id req_standin, server other. This was the non-streaming retry of streaming request req_standin, which failed with: other; 3 stream events received, first after 5 ms, none in the final 0 ms.' error=unknown type=None
+    hook     StopFailure unknown; result is_error=True 'API Error: API returned an empty or malformed response (HTTP 200) — check for a proxy or gateway intercepting the request. Response: content-type event-stream, body is an event stream (the non-streaming request was answered with a stream), 801 bytes, request-id req_standin, server other. This was the non-streaming retry of streaming request req_standin, which failed with: other; 3 stream events received, first after 5 ms, none in the final 0 ms.'
+    tries at [0.0, 0.0]
+ssebilling    first  terminal  ended after 2 tries, 0.0 s; next prompt goes through
+    line     'API Error: API returned an empty or malformed response (HTTP 200) — check for a proxy or gateway intercepting the request. Response: content-type event-stream, body is an event stream (the non-streaming request was answered with a stream), 801 bytes, request-id req_standin, server other. This was the non-streaming retry of streaming request req_standin, which failed with: other; 3 stream events received, first after 3 ms, none in the final 0 ms.' error=unknown type=None
+    hook     StopFailure unknown
+    tries at [0.0, 0.0]
+ssebilling    tool   headless  ended after 2 tries, 0.0 s; next prompt goes through
+    line     'API Error: API returned an empty or malformed response (HTTP 200) — check for a proxy or gateway intercepting the request. Response: content-type event-stream, body is an event stream (the non-streaming request was answered with a stream), 801 bytes, request-id req_standin, server other. This was the non-streaming retry of streaming request req_standin, which failed with: other; 3 stream events received, first after 1 ms, none in the final 0 ms.' error=unknown type=None
+    hook     StopFailure unknown; result is_error=True 'API Error: API returned an empty or malformed response (HTTP 200) — check for a proxy or gateway intercepting the request. Response: content-type event-stream, body is an event stream (the non-streaming request was answered with a stream), 801 bytes, request-id req_standin, server other. This was the non-streaming retry of streaming request req_standin, which failed with: other; 3 stream events received, first after 1 ms, none in the final 0 ms.'
+    tries at [0.0, 0.0]
+ssebilling    tool   terminal  ended after 2 tries, 0.0 s; next prompt goes through
+    line     'API Error: API returned an empty or malformed response (HTTP 200) — check for a proxy or gateway intercepting the request. Response: content-type event-stream, body is an event stream (the non-streaming request was answered with a stream), 801 bytes, request-id req_standin, server other. This was the non-streaming retry of streaming request req_standin, which failed with: other; 3 stream events received, first after 2 ms, none in the final 0 ms.' error=unknown type=None
+    hook     StopFailure unknown
+    tries at [0.0, 0.0]
+
+102 cases. Every request had the dummy and no other key: True. The login's file and the settings as before: True. Tried elsewhere, and refused: ['api.anthropic.com:443', 'downloads.claude.ai:443', 'github.com:443', 'raw.githubusercontent.com:443']. Asked of the keychain, and not answered: ['find-generic-password'].

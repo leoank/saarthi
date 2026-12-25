@@ -1,0 +1,23 @@
+402sure       all    terminal  {"helpers": "1", "warm": "2", "quiet": "90"} ended after 1 tries, 0.0 s; next prompt goes through
+    line     'API Error: 402 <OUR WORDS>' error=unknown type=billing_error
+    hook     StopFailure unknown
+402sure       helpers headless  {"helpers": "1", "warm": "2", "quiet": "90"} ended after 0 tries, -0.0 s; next prompt goes through
+    line     '' error=None type=None
+    hook     StopFailure unknown of the agent; result is_error=False 'the main session goes on'
+402sure       helpers terminal  {"helpers": "1", "warm": "2", "quiet": "90"} ended after 0 tries, 0.0 s; next prompt goes through
+    line     '' error=None type=None
+    hook     StopFailure unknown of the agent
+429           helpers headless  {"helpers": "1", "warm": "2", "quiet": "90"} ended after 0 tries, 0.0 s; next prompt goes through
+    line     '' error=None type=None
+    hook     no StopFailure; result is_error=False 'the main session goes on'
+429           helpers terminal  {"helpers": "1", "warm": "2", "quiet": "90"} ended after 0 tries, 0.0 s; next prompt goes through
+    line     '' error=None type=None
+    hook     no StopFailure
+529           helpers headless  {"helpers": "1", "warm": "2", "quiet": "90"} ended after 0 tries, -0.0 s; next prompt goes through
+    line     '' error=None type=None
+    hook     StopFailure server_error of the agent; result is_error=False 'the main session goes on'
+529           helpers terminal  {"helpers": "1", "warm": "2", "quiet": "90"} ended after 0 tries, -0.0 s; next prompt goes through
+    line     '' error=None type=None
+    hook     StopFailure server_error of the agent
+
+7 cases. Every request had the dummy and no other key: True. The login's file and the settings as before: True. Tried elsewhere, and refused: ['api.anthropic.com:443', 'downloads.claude.ai:443', 'github.com:443', 'raw.githubusercontent.com:443']. Asked of the keychain, and not answered: ['find-generic-password'].
